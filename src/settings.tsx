@@ -3,7 +3,7 @@ import type {ReactNode} from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
-import {FOR_YOU_KINDS, LABEL_EXAMPLES, MARK, allServices, defaultAddons, fillOrder, labelKind, labelText, orderOf, signUp} from './data';
+import {FOR_YOU_KINDS, LABEL_EXAMPLES, MARKS, allServices, defaultAddons, fillOrder, labelKind, labelText, orderOf, signUp} from './data';
 import type {ForYouDetail, Hub, Label, Level, Resolved, Settings, Shown} from './data';
 import {Chips, Confirm, Segments, Setting, Switch, hash} from './ui';
 import type {Scope} from './ui';
@@ -60,12 +60,13 @@ export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset
   </section>;
 }
 
-/* The stream label: two ready-made ones, each beside three streams as an app lists them (fixed text: src/data.ts, LABEL_EXAMPLES),
+/* The stream label: three ready-made ones, each with three streams as an app lists them (fixed text: src/data.ts, LABEL_EXAMPLES),
    and, for the manager on the hub or a group, a label of their own wording. A person picks a ready-made one; a custom label
    that reaches them is shown, not edited. */
 const LABEL_CHOICES = [
-  {id: 'short', title: 'Short', does: 'Two lines: the picture and the size, then the sound.'},
-  {id: 'detailed', title: 'Detailed', does: 'A third line adds the video format and the file name.'},
+  {id: 'standard', title: 'Standard', does: 'Four lines: the picture, the title, the size and length, the sound.'},
+  {id: 'full', title: 'Full', does: 'Everything known about the stream, one kind of fact a line.'},
+  {id: 'compact', title: 'Compact', does: 'Two lines, for small screens: the picture and the size, then the sound.'},
 ] as const;
 function StreamLabel({value, canWrite, mine, editor, onSave}: {value: Label; canWrite: boolean; mine?: boolean; editor: string; onSave: (value: Label) => void}) {
   const kind = labelKind(value), text = labelText(value);
@@ -77,12 +78,12 @@ function StreamLabel({value, canWrite, mine, editor, onSave}: {value: Label; can
     <div className="label-choices">
       {LABEL_CHOICES.map(choice => <button type="button" key={choice.id} role="radio" aria-checked={kind === choice.id && !writing} className={`label-choice${kind === choice.id && !writing ? ' on' : ''}`} onClick={() => {setWriting(false); onSave(choice.id);}}>
         <strong>{choice.title}</strong><span className="muted small">{choice.does}</span>
-        {LABEL_EXAMPLES.map(example => {const [first, ...rest] = example[choice.id].split('\n'); return <span className="label-example" key={example.what} aria-label={`${choice.title}: ${example.what.charAt(0).toLowerCase() + example.what.slice(1)}`}><b>{first}</b>{rest.map(line => <span key={line}>{line}</span>)}</span>;})}
+        <span className="label-examples">{LABEL_EXAMPLES.map(example => {const [first, ...rest] = example[choice.id].split('\n'); return <span className="label-example" key={example.what} aria-label={`${choice.title}: ${example.what.charAt(0).toLowerCase() + example.what.slice(1)}`}><b>{first}</b>{rest.map((line, at) => <span key={at}>{line}</span>)}</span>;})}</span>
       </button>)}
     </div>
-    <p className="muted small">The examples are an episode, a 4K film, and a stream that is not ready yet. {MARK} means the file has to be fetched first, which can take minutes.</p>
+    <p className="muted small">The examples are an episode, a 4K film, and a stream that is not ready yet. {MARKS.ready} plays at once. {MARKS.waiting} has to be fetched first, which can take minutes. {MARKS.library} is already in the debrid account’s library.</p>
     {canWrite ? <button type="button" role="radio" aria-checked={open} className={`label-choice wide${open ? ' on' : ''}`} onClick={() => setWriting(true)}><strong>Custom</strong><span className="muted small">A label in your own wording.</span></button>
-      : kind === 'custom' && <p className="muted small">{mine ? 'A custom label is in use, set by whoever runs the hub. Pick Short or Detailed to use one of those.' : 'A custom label is in use. It is written under Hub or on the group. Pick Short or Detailed to use one of those here.'}</p>}
+      : kind === 'custom' && <p className="muted small">{mine ? 'A custom label is in use, set by whoever runs the hub. Pick Standard, Full or Compact to use one of those.' : 'A custom label is in use. It is written under Hub or on the group. Pick Standard, Full or Compact to use one of those here.'}</p>}
     {open && <div className="stack label-edit">
       <p className="muted small">Written as an AIOStreams formatter template. {editor && <><a className="link" href={`${editor}/stremio/configure?menu=formatter`} target="_blank" rel="noreferrer">Build one in AIOStreams’ editor</a>, then paste its two parts here. </>}<a className="link" href="https://aiostreams.org/reference/custom-formatter/" target="_blank" rel="noreferrer">What can go in a template</a></p>
       <label htmlFor="label-first">First line</label><textarea id="label-first" rows={3} spellCheck={false} value={draft.name} onChange={event => setDraft({...draft, name: event.target.value})}/>

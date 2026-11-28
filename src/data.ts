@@ -10,26 +10,33 @@ export interface Row {id: string; title: string; kind: string; source: string; o
   /* Site only, never saved: on a person's Home, the kind of today's For you pick in this place (FOR_YOU_KINDS id, or 'popular'). */
   pick?: string}
 export interface Template {name: string; description: string}
-/* How each stream is named in a player app's list of versions: one of the two ready-made labels, or text the manager wrote
+/* How each stream is named in a player app's list of versions: one of the three ready-made labels, or text the manager wrote
    (`custom`, in AIOStreams' formatter syntax: the first line, and the rest).
+   - Standard is what a new hub starts with. Full is the label every hub started with until 2026-11-28, character for character.
+     Compact is two lines.
    - A hub saved before the ready-made labels holds a bare {name, description} with no `custom` mark. One that is exactly the label
-     hubs used to start with (OLD_LABEL) now means Short, so those hubs get the short label with nothing to do; any other is
-     custom, its text as it was.
-   - A label saved as custom from now on carries `custom: true` and is always custom, whatever its text: the old long label can
-     be pasted back and kept. */
-export type Label = 'short' | 'detailed' | (Template & {custom?: true});
-/* The two ready-made labels, as AIOStreams formatter text, and three streams as each shows them (`examples`: the first line,
-   then the rest, as an app lists a version). The examples are not worked out here: they were rendered once with AIOStreams
-   v2.37.0's own formatter on 2026-11-28 and copied in, so they are what a server really sends. Every field and modifier used
-   is also in AIOStreams main (v2.38.1). tests/api.test.mjs checks the shape of both.
-   MARK leads the first line only when a stream is not ready to play at once. */
-export const LABELS: {short: Template; detailed: Template} = {short: labels.short, detailed: labels.detailed};
-export const LABEL_EXAMPLES: {what: string; short: string; detailed: string}[] = labels.examples, MARK = labels.mark;
-/* The label every hub started with until 2026-11-28 (the whole of the old src/formatter.json, character for character). Kept
-   only to recognise it in what a hub has stored: see Label. Never sent anywhere. */
-export const OLD_LABEL: Template = labels.old;
-export const labelKind = (value: Label | undefined): 'short' | 'detailed' | 'custom' => value === 'detailed' ? 'detailed'
-  : !value || value === 'short' || (!value.custom && value.name === OLD_LABEL.name && value.description === OLD_LABEL.description) ? 'short' : 'custom';
+     hubs used to start with means Full, so those hubs keep the label they had, to the letter; any other is custom, its text as
+     it was.
+   - A label saved as custom from now on carries `custom: true` and is always custom, whatever its text.
+   - For one day (2026-11-28) the ready-made labels were 'short' and 'detailed'. Where one of those is still stored, 'short' means
+     Compact and 'detailed' means Standard (LABEL_WAS); the Worker saves them under today's names (worker/api.ts). */
+export type Label = 'standard' | 'full' | 'compact' | (Template & {custom?: true});
+export type LabelKind = 'standard' | 'full' | 'compact';
+/* The three ready-made labels, as AIOStreams formatter text, and three streams as each shows them (`examples`: the first line,
+   then the rest, as an app lists a version). The examples are not worked out here: all of them, Full's too, were rendered with
+   AIOStreams v2.37.0's own formatter on 2026-11-28 and copied in, so they are what a server really sends. Every field and
+   modifier used is also in AIOStreams main (v2.38.1). tests/api.test.mjs checks the shape of them.
+   MARKS are the first mark of a first line: ready to play at once, has to be fetched first, already in the debrid library.
+   A stream with no debrid service carries none. In Standard and Compact the mark after it is the picture: 🔥 4K, ✨ 1440p,
+   🚀 1080p, 💿 720p, 💩 lower or not known. A line with nothing to show is left out by AIOStreams itself. */
+export const LABELS: Record<LabelKind, Template> = {standard: labels.standard, full: labels.full, compact: labels.compact};
+export const LABEL_EXAMPLES: ({what: string} & Record<LabelKind, string>)[] = labels.examples, MARKS: {ready: string; waiting: string; library: string} = labels.marks;
+export const LABEL_WAS: Record<string, LabelKind> = {short: 'compact', detailed: 'standard'};
+const isKind = (value: unknown): value is LabelKind => value === 'standard' || value === 'full' || value === 'compact';
+/* A ready-made label by the name it is saved under today, from that or an earlier name; undefined for anything else. */
+export const labelNamed = (value: unknown): LabelKind | undefined => isKind(value) ? value : typeof value === 'string' && Object.hasOwn(LABEL_WAS, value) ? LABEL_WAS[value] : undefined;
+export const labelKind = (value: Label | undefined): LabelKind | 'custom' => !value ? 'standard' : typeof value === 'string' ? labelNamed(value) ?? 'standard'
+  : !value.custom && value.name === LABELS.full.name && value.description === LABELS.full.description ? 'full' : 'custom';
 /* The text AIOStreams is given for a label. */
 export const labelText = (value: Label | undefined): Template => {const kind = labelKind(value); return kind === 'custom' ? {name: (value as Template).name, description: (value as Template).description} : LABELS[kind];};
 export interface Settings {
@@ -468,7 +475,7 @@ export const defaultSettings = (): Settings => ({
   quality: 'balanced', maxSizeGb: 25, languages: ['English'], cachedFirst: true, search: 'balanced',
   subtitles: ['English'], skip: true,
   limit: 'all', hideWatched: false, spoilers: false, unreleased: true, posters: 'better', ageBadge: false,
-  debrid: 'TorBox', sources: ['library', 'torrentio', 'comet', 'meteor'], formatter: 'short', forYouOff: [], forYouOrder: [], forYouBecause: 'lately',
+  debrid: 'TorBox', sources: ['library', 'torrentio', 'comet', 'meteor'], formatter: 'standard', forYouOff: [], forYouOrder: [], forYouBecause: 'lately',
 });
 export interface Resolved {values: Settings; from: Record<keyof Settings, Level>}
 export function resolve(hub: Hub, group?: Group, person?: Person): Resolved {

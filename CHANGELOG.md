@@ -10,14 +10,18 @@ Newest first. Dates are the commit dates on `main`.
   removed whenever convenient. Nothing in the database changes.
 - The licence is now MIT or Apache 2.0, your choice. It was AGPL only because of the AIOStreams formatter code, which is
   no longer here. Earlier versions stay under the licence they were published with.
-- Stream labels are ready-made now. Under Sources, "Stream label" offers Short (two lines: resolution, HDR, source and
-  size, then languages and sound) and Detailed (a third line with the video format and the file name), each shown beside
-  three example streams. A stream that is not ready to play at once starts with ⏳; nothing else carries a symbol. A
-  person can pick either for themselves.
-- New hubs start on Short. A hub still on the long label every hub used to start with gets Short too, with nothing to
-  do: its apps show it after the hub's next sync. A label somebody wrote themselves is kept as it is, as Custom.
+- Stream labels are ready-made now. Under Sources, "Stream label" offers three, each shown with three example streams:
+  - Standard, four lines: the picture (resolution, source, video format, HDR and the like), the title with its year and
+    episode, the size with bitrate and length, then the sound and a flag for each language.
+  - Full: the label every hub has had until now, unchanged, with everything known about the stream.
+  - Compact, two lines: the picture and the size, then the sound and the languages.
+- A hub on the earlier default label keeps it, as Full. Nothing about its streams changes unless somebody picks another
+  label. New hubs start on Standard. A person can pick any of the three for themselves.
+- In Standard and Compact every stream starts with two marks. The first says how soon it plays: ⚡ at once, ⏳ after the
+  file is fetched, ☁️ already in the debrid account's library. The second is the picture: 🔥 4K, ✨ 1440p, 🚀 1080p,
+  💿 720p, 💩 anything lower. A line with nothing to show is left out.
 - Custom is for the manager, on the hub or a group: two boxes of AIOStreams formatter text, with a link to AIOStreams'
-  own editor and to its reference. The old long label can be pasted there to keep it. There is no live preview any more.
+  own editor and to its reference. There is no live preview any more.
 - The copy of AIOStreams' formatter that drew the live preview is gone (`formatter-preview/`, and the `buffer`
   dependency with it).
 - Passkeys are for everyone now, not only the manager. A person adds one on their own page, under You, and after that
