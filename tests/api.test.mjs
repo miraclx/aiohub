@@ -661,76 +661,106 @@ test('what a group or a person changes for themselves reaches the players as the
   assert.equal(playerOf('Ada L').config.jellyfinStreamUrl, `${UP}/stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/manifest.json`); assert.equal(playerOf('Ada L').config.ageRating, 'None');
 });
 
-/* The stream label (src/labels.json): the two ready-made ones and three streams as each shows them. The examples were rendered
-   once with AIOStreams' own formatter and copied in; the site has no formatter of its own, so this checks only their shape. */
-test('the ready-made stream labels are well formed, and their examples are what an app would show', () => {
-  const emoji = /\p{Extended_Pictographic}/gu;
-  for (const [id, most] of [['short', 2], ['detailed', 3]]) {
+/* The stream label (src/labels.json): the three ready-made ones and three streams as each shows them. The examples were rendered
+   with AIOStreams' own formatter and copied in; the site has no formatter of its own, so this checks only their shape. (Every
+   mix of what a stream has and lacks was run through that formatter too, when the labels were written: no stray separator, no
+   blank line, never an empty first line.)
+   The symbols Standard and Compact may carry: the three state marks, the five picture marks, 🎬 title, 📁 file name, 📦 size,
+   ⏱️ length, 🎧 sound, and, in what an app shows, a flag for each language. Full is the label hubs started with, to the letter. */
+test('the ready-made stream labels are well formed, and their examples are what an app would show', async () => {
+  const emoji = /\p{Extended_Pictographic}️?|\p{Regional_Indicator}{2}/gu, flag = /^\p{Regional_Indicator}{2}$/u;
+  const {ready, waiting, library} = labels.marks, tiers = ['🔥', '✨', '🚀', '💿', '💩'];
+  assert.deepEqual([ready, waiting, library], ['⚡', '⏳', '☁️']);
+  const state = `{service.cached::istrue::and::stream.library::isfalse["${ready} "||""]}{service.cached::isfalse["${waiting} "||""]}{stream.library::istrue["${library} "||""]}`;
+  const sound = ['🎧', '🎧'], marks = {standard: {first: [ready, waiting, library, ...tiers], rest: ['🎬', '📁', '🎬', '📦', '⏱️', ...sound]}, compact: {first: [ready, waiting, library, ...tiers, '📦'], rest: sound}};
+  const shown = {'An episode': [ready, '🚀'], 'A 4K film': [ready, '🔥'], 'Not ready yet': [waiting, '🚀']};
+  const spaced = line => !/\S◆|◆\S/.test(line.replace(emoji, '◆'));
+  assert.deepEqual(Object.keys(labels), ['marks', 'standard', 'full', 'compact', 'examples']); assert.equal(labels.examples.length, 3);
+  for (const [id, most] of [['standard', 4], ['compact', 2]]) {
     const label = labels[id];
     for (const part of [label.name, label.description]) {
       for (const [open, close] of ['{}', '[]']) assert.equal(part.split(open).length, part.split(close).length, `${id}: ${open}${close} are balanced`);
       assert.equal(part.split('"').length % 2, 1, `${id}: quotes are paired`);
       assert.equal(part.split('["').length, part.split('"||"').length, `${id}: every choice is ["this"||"that"]`); assert.equal(part.split('["').length, part.split('"]').length);
+      // AIOStreams reads a choice inside a choice five deep and no further.
+      let deep = 0, deepest = 0; for (const piece of part.split(/(\["|"\])/)) {if (piece === '["') deepest = Math.max(deepest, ++deep); else if (piece === '"]') deep--;} assert.ok(deepest <= 4, `${id}: nothing nested too deep`);
     }
-    assert.deepEqual((label.name + label.description).match(emoji) ?? [], [labels.mark], `${id}: the waiting mark is the only symbol, used once`);
-    assert.ok(label.name.startsWith(`{service.cached::isfalse["${labels.mark} "||""]}`), `${id}: the mark leads the first line, only for a stream that is not ready`);
+    assert.deepEqual(label.name.match(emoji), marks[id].first, `${id}: the first line carries each state mark and each picture mark once`);
+    assert.deepEqual(label.description.match(emoji), marks[id].rest, `${id}: the rest carries only its own marks`);
+    assert.ok(label.name.startsWith(state + '{stream.resolution::=2160p["🔥 4K"||""]}'), `${id}: the state mark leads the first line, then the picture`);
     assert.ok(!label.name.includes('\n')); assert.equal(label.description.split('\n').length, most - 1);
     assert.ok(label.name.length < 20_000 && label.description.length < 20_000);
     for (const example of labels.examples) {
-      const lines = example[id].split('\n');
+      const lines = example[id].split('\n'), found = lines.map(line => line.match(emoji) ?? []);
       assert.equal(lines.length, most, `${id}, ${example.what}`);
-      for (const line of lines) {assert.ok(line && line === line.trim() && !/^·|·$|·\s*·|\s\s/.test(line), `${id}, ${example.what}: no stray separator in “${line}”`); assert.ok(!/[{}\[\]"|]/.test(line), `${id}, ${example.what}: nothing left unfilled`);}
-      assert.deepEqual(lines.join('').match(emoji) ?? [], example.what === 'Not ready yet' ? [labels.mark] : [], `${id}, ${example.what}`);
+      for (const line of lines) {assert.ok(line && line === line.trim() && !/^·|·$|·\s*·|\s\s/.test(line) && spaced(line), `${id}, ${example.what}: no stray separator in “${line}”`); assert.ok(!/[{}\[\]"|]/.test(line), `${id}, ${example.what}: nothing left unfilled`);}
+      assert.deepEqual(found[0], [...shown[example.what], ...(id === 'compact' ? ['📦'] : [])], `${id}, ${example.what}: state, then picture`);
+      const last = found.at(-1); assert.equal(last[0], '🎧'); assert.ok(last.length > 1 && last.length <= 4 && last.slice(1).every(mark => flag.test(mark)), `${id}, ${example.what}: sound, then up to three flags`);
+      if (id === 'standard') {assert.deepEqual(found[1], ['🎬']); assert.deepEqual(found[2], ['📦', '⏱️']); assert.match(lines[1], /^🎬 The (Show \(2023\) · S01 E02|Film \(2024\))$/); assert.match(lines[2], /^📦 [\d.]+ [MG]B · [\d.]+ Mbps · ⏱️ (\dh )?\d+m$/);}
     }
   }
-  assert.equal(labels.examples.length, 3); assert.equal(labels.detailed.name, labels.short.name); assert.ok(labels.detailed.description.startsWith(labels.short.description + '\n'));
-  // The label hubs used to start with is kept to be recognised, word for word.
-  assert.ok(labels.old.name.startsWith('{stream.size::>1073741824["😑 "||""]}')); assert.equal(labels.old.description.split('\n').length, 8);
+  assert.equal(labels.standard.description.split('\n')[2], labels.compact.description, 'the sound line is the same in both');
+  // Full is the label every hub started with until 2026-11-28, character for character: nobody's label changes under them.
+  const {createHash} = await import('node:crypto');
+  assert.equal(createHash('sha256').update(labels.full.name + '\n\n' + labels.full.description).digest('hex'), 'c19e0b864ac5c8fb8ea77eeeea7a6e890fccdee8a237aa74101d127eca3f3bfa');
+  assert.ok(labels.full.name.startsWith('{stream.size::>1073741824["😑 "||""]}')); assert.equal(labels.full.description.split('\n').length, 8);
+  for (const example of labels.examples) {
+    const lines = example.full.split('\n'); assert.equal(lines.length, 9, `full, ${example.what}`);
+    for (const line of lines) assert.ok(line.trim() && !/[{}\[\]"|]/.test(line), `full, ${example.what}: “${line}”`);
+    assert.deepEqual((lines[0].match(emoji) ?? []).filter(mark => mark !== '😑'), shown[example.what], `full, ${example.what}`); assert.match(lines.at(-1), /^📁 The\./);
+  }
 });
-test('the stream label: Short unless chosen, the label hubs used to start with now means Short, and only the manager writes a custom one', async () => {
+test('the stream label: Standard unless chosen, the label hubs used to start with is kept as Full, earlier names still mean a label, and only the manager writes a custom one', async () => {
   const sent = players, as = text => ({id: 'custom', definitions: {custom: text}}), line = text => `set formatter = ${JSON.stringify(as(text))}`;
   const state = async () => (await owner('GET', '/api/state')).body.hub;
   const putHub = async formatter => {const hub = await state(); return (await owner('PUT', '/api/hub', {...hub, defaults: {...hub.defaults, formatter}})).status;};
   const putGroup = async settings => {const group = (await state()).groups[0]; return (await owner('PUT', `/api/groups/${group.id}`, {name: group.name, rows: group.rows, settings, v: group.v})).status;};
   const sync = async () => assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
-  // A new hub starts on Short, and that is what its setup holds.
+  // A new hub starts on Standard, and that is what its setup holds.
   const start = await state(), group = start.groups[0];
-  assert.equal(start.defaults.formatter, 'short'); await sync(); assert.deepEqual(sent().formatter, as(labels.short));
+  assert.equal(start.defaults.formatter, 'standard'); await sync(); assert.deepEqual(sent().formatter, as(labels.standard));
   // Only a ready-made label by its name, or two pieces of text.
   for (const wrong of ['long', '', null, 7, [], {name: 'x'}, {name: 1, description: 'y'}, {name: 'x', description: 'y'.repeat(20_001)}]) assert.equal(await putHub(wrong), 400, JSON.stringify(wrong)?.slice(0, 40));
-  assert.equal(await putHub('detailed'), 200); await sync(); assert.deepEqual(sent().formatter, as(labels.detailed));
+  for (const id of ['compact', 'full', 'standard']) {assert.equal(await putHub(id), 200); assert.equal((await state()).defaults.formatter, id); await sync(); assert.deepEqual(sent().formatter, as(labels[id]), id);}
+  // The names the ready-made labels had for a day: 'short' is Compact and 'detailed' is Standard, saved under today's names.
+  assert.equal(await putHub('short'), 200); assert.equal((await state()).defaults.formatter, 'compact'); await sync(); assert.deepEqual(sent().formatter, as(labels.compact));
+  assert.equal(await putHub('detailed'), 200); assert.equal((await state()).defaults.formatter, 'standard'); await sync(); assert.deepEqual(sent().formatter, as(labels.standard));
   // The manager writes one of their own.
   const own = {name: '{stream.resolution}', description: '{stream.filename}', custom: true};
   assert.equal(await putHub(own), 200); assert.deepEqual((await state()).defaults.formatter, own); await sync(); assert.deepEqual(sent().formatter, as({name: own.name, description: own.description}));
-  // A hub saved before the ready-made labels holds bare text. Exactly the old starting label: Short from now on, and its setup,
-  // which held the long label, gets the short one on the next sync. What the hub has stored is left as it was.
-  assert.equal(await putHub({...labels.old, custom: true}), 200); await sync(); assert.deepEqual(sent().formatter, as(labels.old), 'pasted back as custom, the old long label is kept');
-  assert.equal(await putHub(labels.old), 200); assert.deepEqual((await state()).defaults.formatter, labels.old); await sync(); assert.deepEqual(sent().formatter, as(labels.short));
+  // A hub saved before the ready-made labels holds bare text. Exactly the old starting label: that is Full, so its setup is sent
+  // that very text, even one that was given a shorter label in between. What the hub has stored is left as it was.
+  const old = {name: labels.full.name, description: labels.full.description};
+  assert.equal(await putHub('compact'), 200); await sync(); assert.deepEqual(sent().formatter, as(labels.compact));
+  assert.equal(await putHub(old), 200); assert.deepEqual((await state()).defaults.formatter, old); await sync(); assert.deepEqual(sent().formatter, as(old), 'the old starting label, to the letter');
+  assert.equal(sent().formatter.definitions.custom.name, labels.full.name); assert.equal(sent().formatter.definitions.custom.description, labels.full.description);
   // Any other bare text is a custom label, as it was.
-  assert.equal(await putHub({name: labels.old.name + ' ', description: labels.old.description}), 200); await sync(); assert.deepEqual(sent().formatter, as({name: labels.old.name + ' ', description: labels.old.description}));
-  assert.equal(await putHub(labels.old), 200);
-  // A group: holding the old starting label is no change from a hub on Short; Detailed, or text of its own, travels as a change
-  // for each person in it (Ada here, who changes nothing herself).
+  assert.equal(await putHub({name: old.name + ' ', description: old.description}), 200); await sync(); assert.deepEqual(sent().formatter, as({name: old.name + ' ', description: old.description}));
+  assert.equal(await putHub(old), 200);
+  // A group: holding the old starting label, or Full, is no change from a hub on it; another label, or text of its own, travels
+  // as a change for each person in it (Ada here, who changes nothing herself).
   assert.ok(start.people.find(person => person.id === 'ada').groupId === group.id);
   const of = () => sent().variants.find(item => item.id === 'hub-c-ada')?.script.split('\n') ?? [];
-  assert.equal(await putGroup({formatter: labels.old}), 200); await sync(); assert.ok(!of().some(text => text.startsWith('set formatter')));
-  assert.equal(await putGroup({formatter: 'detailed'}), 200); await sync(); assert.ok(of().includes(line(labels.detailed)));
+  assert.equal(await putGroup({formatter: old}), 200); await sync(); assert.ok(!of().some(text => text.startsWith('set formatter')));
+  assert.equal(await putGroup({formatter: 'full'}), 200); await sync(); assert.ok(!of().some(text => text.startsWith('set formatter')));
+  assert.equal(await putGroup({formatter: 'standard'}), 200); await sync(); assert.ok(of().includes(line(labels.standard)));
+  assert.equal(await putGroup({formatter: 'detailed'}), 200); assert.equal((await state()).groups[0].settings.formatter, 'standard');
   assert.equal(await putGroup({formatter: own}), 200); await sync(); assert.ok(of().includes(line({name: own.name, description: own.description})));
-  assert.equal(await putGroup({}), 200); assert.equal(await putHub('short'), 200);
+  assert.equal(await putGroup({}), 200); assert.equal(await putHub('standard'), 200);
   // A person picks a ready-made label for themselves, never text of their own; one their manager gave them is left alone.
   const ada = async () => (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
   const manage = async (can, settings) => {const p = await ada(); return (await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: settings ?? p.settings, can: {...p.can, ...can}, v: p.v})).status;};
   const mine = async settings => {const p = (await guest('GET', '/api/state')).body.hub.people[0]; return guest('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: {...p.settings, ...settings}, can: p.can, trakt: p.trakt, lists: p.lists, v: p.v});};
-  const before = await ada();
+  const before = await ada(), hers = () => sent().variants.find(item => item.id === 'hub-c-ada').script.split('\n');
   assert.equal(await manage({playback: true}), 200);
-  assert.equal((await mine({formatter: 'detailed'})).status, 200); await sync(); assert.ok(sent().variants.find(item => item.id === 'hub-c-ada').script.split('\n').includes(line(labels.detailed)));
-  const refused = await mine({formatter: own}); assert.equal(refused.status, 403); assert.match(refused.body.message, /Pick Short or Detailed/);
-  assert.equal((await mine({formatter: {name: 'x', description: 'y'}})).status, 403); assert.equal((await ada()).settings.formatter, 'detailed');
+  for (const id of ['full', 'compact']) {assert.equal((await mine({formatter: id})).status, 200); await sync(); assert.ok(hers().includes(line(labels[id])), id);}
+  const refused = await mine({formatter: own}); assert.equal(refused.status, 403); assert.match(refused.body.message, /Pick Standard, Full or Compact/);
+  assert.equal((await mine({formatter: {name: 'x', description: 'y'}})).status, 403); assert.equal((await ada()).settings.formatter, 'compact');
   assert.equal(await manage({}, {...(await ada()).settings, formatter: own}), 200); assert.equal((await mine({quality: 'balanced'})).status, 200, 'the custom label she was given rides along unchanged');
-  assert.deepEqual((await ada()).settings.formatter, own); assert.equal((await mine({formatter: {...own, name: 'hers'}})).status, 403); assert.equal((await mine({formatter: 'short'})).status, 200);
+  assert.deepEqual((await ada()).settings.formatter, own); assert.equal((await mine({formatter: {...own, name: 'hers'}})).status, 403); assert.equal((await mine({formatter: 'short'})).status, 200); assert.equal((await ada()).settings.formatter, 'compact');
   // As it was, for the tests that follow.
   assert.equal(await manage(before.can, before.settings), 200); await sync();
-  assert.deepEqual(sent().formatter, as(labels.short)); assert.deepEqual(sent().variants.map(item => item.id).sort(), ['hub-c-ben']);
+  assert.deepEqual(sent().formatter, as(labels.standard)); assert.deepEqual(sent().variants.map(item => item.id).sort(), ['hub-c-ben']);
 });
 test('the hub’s servers: only the manager, only public https addresses, and a page save cannot change them', async () => {
   assert.equal((await guest('PUT', '/api/host', {aiostreams: '', aiometadata: ''})).status, 403);

@@ -146,7 +146,7 @@ function patch(stored: Stored, data: HubData, key: string, people: {id: string; 
   stored.jellyfin = {...(stored.jellyfin ?? {}), segments: data.defaults.skip, primary: stored.jellyfin?.primary ?? {name: 'Hub', trackers: []}, personas: users.filter(user => keep.has(user.id))};
 }
 // The stream label as AIOStreams holds it: always its "custom" formatter, with the text of the label chosen (a ready-made one, or
-// the manager's own). A hub still holding the label hubs used to start with gets the short one (labelText, src/data.ts).
+// the manager's own). A hub still holding the label hubs used to start with is sent exactly that, as Full (labelText, src/data.ts).
 const label = (settings: Settings) => ({id: 'custom', definitions: {custom: labelText(settings.formatter)}});
 /* What one level changes compared with the level above it, as variant lines. Only real differences are written. */
 function differences(above: Settings, own: Settings, keys: Map<string, string>, extras: Addon[], runtime = false): string[] {
