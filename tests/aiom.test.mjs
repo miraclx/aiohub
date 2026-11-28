@@ -1,4 +1,4 @@
-// Runs against `wrangler dev --var FRONT:aiometadata` with a throwaway local database. No real accounts or upstream calls.
+// Runs against `wrangler dev` with a throwaway local database. No real accounts or upstream calls.
 // Each person is served by their own AIOMetadata setup, which the hub makes, keeps in step and removes.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -2007,7 +2007,7 @@ const KINDS = ['because', 'series', 'pickup', 'crew', 'genres', 'different', 'se
 // The order of the kinds nobody changed (FOR_YOU_ORDER in data.ts).
 const KINDS_IN_ORDER = ['series', 'pickup', 'because', 'crew', 'genres', 'seasonal', 'top10', 'different'];
 test('For you: three places through each person’s Home, on their own setups only, each switched off like a Trakt row', async () => {
-  assert.equal((await owner('GET', '/api/state')).body.hub.front, true);
+  assert.ok(!('front' in (await owner('GET', '/api/state')).body.hub), 'no setting decides it: every hub runs this way');
   // Before anything is picked each place holds something popular, the same for anyone, so any sync writes the same.
   const ids = catalogsOf('Ada').map(item => item.id), at = id => ids.indexOf(id);
   assert.deepEqual(fyOf('Ada').map(item => [item.id, item.name]), [['tmdb.discover.movie.fy-popular-movie.aiohub', 'Popular movies lately'], ['tmdb.discover.series.fy-popular-series.aiohub', 'Popular shows lately'], ['tmdb.discover.movie.fy-acclaimed-movie.aiohub', 'Well-liked movies of recent years']]);

@@ -145,15 +145,13 @@ export interface HomeProps {
   /* The content limit this Home is seen under, whether MDBList lists can be read for it, and (a person's own Home, in their own
      view only) which suggestions their watching points to. `keyHint`: what to say when picks wait for an MDBList key. */
   limit?: Limit; listsOk?: boolean; because?: Record<string, string>; keyHint?: React.ReactNode;
-  /* Each person's apps sign in to their own AIOMetadata setup: For you places can be added. */
-  front?: boolean;
   /* On a person's own Home: stop a kind of For you pick (the For you setting), or move it down their order of kinds (`order`), from
      the place it filled. On a real hub also: when their rows that change on their own last did, their For you today (`forYou`),
      a place asked to change (onPlace: an option, kept or not, a title left out), and their My lists checked now. */
   onMute?: (kind: string) => void; onLess?: (kind: string) => void; order?: string[];
   times?: Times; forYou?: ForYouDetail; onPlace?: (place: string, asked: {use?: string; keep?: boolean; never?: boolean}, note: string) => void; onCheckLists?: () => void;
 }
-export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, canAdd = true, canArrange = true, mine = false, addHint, person, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, front = false, onMute, onLess, order = [], times, forYou, onPlace, onCheckLists}: HomeProps) {
+export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, canAdd = true, canArrange = true, mine = false, addHint, person, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, forYou, onPlace, onCheckLists}: HomeProps) {
   const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null);
   // A For you row switched off is listed under Not on Home only for someone without Add row, who could not bring one back otherwise;
   // with Add row, "Another For you row" does that, and the For you rows already on Home say there are some.
@@ -229,10 +227,10 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
         return section.id === 'children' ? <details key={section.id} className="pick-section" open={limit !== 'all'}><summary>{section.title} <span className="count">{section.items.length}</span></summary>{items}</details>
           : <div key={section.id} className="pick-section"><h4>{section.title}</h4>{items}</div>;
       })}
-      {front && <><h3 className="sheet-sub">For you</h3>
-        {/* Never "On Home" like the rest: each tap adds one more, or brings back one that was removed. */}
-        <ul className="picks compact"><li><button type="button" onClick={() => {const asleep = rows.find(row => isPlace(row.id) && !row.on); if (asleep) set(asleep.id, {on: true}, `“${asleep.title}” is on Home`); else {const place = nextPlace(rows); onChange([{...place, origin: level}, ...rows], 'Added a For you row');} setAdding(false);}}>
-          <span><strong>{placesOn ? 'Another For you row' : 'A For you row'}</strong><small>{mine ? 'Picked for you every day, from what you watch' : 'Picked for each person every day, from what they watch'}{placesOn ? ` · ${placesOn} on Home` : ''}</small></span></button></li></ul></>}
+      <h3 className="sheet-sub">For you</h3>
+      {/* Never "On Home" like the rest: each tap adds one more, or brings back one that was removed. */}
+      <ul className="picks compact"><li><button type="button" onClick={() => {const asleep = rows.find(row => isPlace(row.id) && !row.on); if (asleep) set(asleep.id, {on: true}, `“${asleep.title}” is on Home`); else {const place = nextPlace(rows); onChange([{...place, origin: level}, ...rows], 'Added a For you row');} setAdding(false);}}>
+        <span><strong>{placesOn ? 'Another For you row' : 'A For you row'}</strong><small>{mine ? 'Picked for you every day, from what you watch' : 'Picked for each person every day, from what they watch'}{placesOn ? ` · ${placesOn} on Home` : ''}</small></span></button></li></ul>
       <div className="muted small foot">
         {!!picked.locked && <p>{picked.locked} more ready-made {picked.locked === 1 ? 'row reads' : 'rows read'} MDBList lists, so {picked.locked === 1 ? 'it shows' : 'they show'} once there’s an MDBList key. {keyHint}</p>}
         {limit !== 'all' && <p>Rows that do not suit this content limit are left out.</p>}

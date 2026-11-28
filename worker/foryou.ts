@@ -278,7 +278,7 @@ interface PersonData {rows: Row[] | null; picks?: Record<string, boolean>; setti
 /* A person's For you places that are on, in Home order, and what their picks depend on. The order of the kinds and where
    because-you-watched looks count only once changed, so a sig kept from before they could be still matches. */
 export function placesOf(own: PersonData, shared: Row[], settings: Settings) {
-  const places = rowsOf(own.rows, shared, {trakt: false, lists: false, watched: false, kids: settings.limit === 'kids', front: true}, own.picks).filter(row => row.on && isPlace(row.id)).map(row => row.id);
+  const places = rowsOf(own.rows, shared, {trakt: false, lists: false, watched: false, kids: settings.limit === 'kids'}, own.picks).filter(row => row.on && isPlace(row.id)).map(row => row.id);
   const order = orderOf(settings.forYouOrder), changed = order.join() !== FOR_YOU_ORDER.join() || settings.forYouBecause === 'any';
   return {places, sig: JSON.stringify([settings.limit, [...(settings.forYouOff ?? [])].sort(), places, ...(changed ? [order, settings.forYouBecause ?? 'lately'] : [])])};
 }
@@ -290,7 +290,6 @@ interface Due {hub: string; person: string; places: string[]; sig: string; setti
 /* One step, from the cron. `time` is when the run was due. True when it did something (it then had the run to itself). */
 export async function forYou(env: Env, time: number): Promise<boolean> {
   const date = new Date(time), day = date.toISOString().slice(0, 10);
-  if (env.FRONT !== 'aiometadata') return false;
   // Picking starts at HOUR (UTC); someone never picked for (just added), someone whose places, kinds of pick or limit changed, and a
   // hub's setups still waiting to be brought in step are seen to at any hour. A change before HOUR is picked for as of the day it
   // was last picked, so the day's own picking still comes at HOUR.
@@ -349,7 +348,6 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
    True when it did (it then had the run to itself). */
 const WAITS = 420;
 export async function resend(env: Env, time: number, early: boolean): Promise<boolean> {
-  if (env.FRONT !== 'aiometadata') return false;
   const waiting = (await env.DB.prepare(`SELECT s.hub, s.tries, s.at, h.data FROM foryou_sync s LEFT JOIN hubs h ON h.id = s.hub${early ? ' WHERE s.tries = 0' : ''} ORDER BY s.at`).all<{hub: string; tries: number; at: number; data: string | null}>()).results;
   if (!waiting.length) return false;
   const lately = waiting.filter(row => now() - row.at < WAITS), picking = lately.length ? await dueHubs(env, time) : new Set<string>();
@@ -410,7 +408,6 @@ const FRESH = 3, SEEN = 30;
    come up within minutes. Only for someone picked for already; a title finished again counts no more. Over what was read only, so
    a run or another report meanwhile is never undone. */
 export async function finished(env: Env, hub: string, person: string, title: string) {
-  if (env.FRONT !== 'aiometadata') return;
   const row = await env.DB.prepare('SELECT fresh FROM foryou WHERE hub = ? AND person = ?').bind(hub, person).first<{fresh: string}>();
   const was = read<Fresh>(row?.fresh, {});
   if (!row || was.seen?.includes(title)) return;
@@ -419,7 +416,6 @@ export async function finished(env: Env, hub: string, person: string, title: str
 /* A title marked unwatched in an app (front.ts, unmarked): it no longer counts as finished lately, so finishing it again counts
    again; and when it was the latest finish, the pick it had coming is let go. Over what was read only, as above. */
 export async function unfinished(env: Env, hub: string, person: string, title: string) {
-  if (env.FRONT !== 'aiometadata') return;
   const row = await env.DB.prepare('SELECT fresh FROM foryou WHERE hub = ? AND person = ?').bind(hub, person).first<{fresh: string}>();
   const was = read<Fresh>(row?.fresh, {});
   if (!row || !was.seen?.includes(title)) return;

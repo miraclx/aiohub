@@ -293,7 +293,7 @@ function Trakt({page, person, mine}: {page: PageProps; person: Person; mine: boo
   //   fill), which knows what was watched anywhere.
   // - Only their Trakt lists need Trakt. The Watchlist comes with MDBList alone too, Recommended is worked out from what was
   //   watched, and Recently Watched from MDBList or here.
-  const gains = [...(hub.front ? [`For you also learns from what ${mine ? 'you’ve' : 'they’ve'} watched on Trakt.`] : []),
+  const gains = [`For you also learns from what ${mine ? 'you’ve' : 'they’ve'} watched on Trakt.`,
     `Up Next and New for you follow ${their} Trakt, so they count what ${mine ? 'you' : 'they'} watch anywhere.`, `Adds ${their} Trakt lists to Home.`];
   // Once they have joined, their accounts are theirs alone: their manager sees who it is connected as, and no buttons.
   const on = !!link && !link.again, shown = !mine && person.joined;
@@ -566,8 +566,8 @@ function MdbList({page, person, mine, sync}: {page: PageProps; person: Person; m
   // rows (api.ts, ownLists); with apps on their own setup, also as tiles in My lists and Lists I liked (shelf.ts).
   // For you: what they watched on MDBList is read with their own key only while Trakt is not connected to the hub (rows.ts,
   // fill: Recently Watched is Trakt's then, and MDBList's history is not asked for), whether MDBList sync is on or off.
-  const gains = [`Adds ${their} MDBList watchlist to Watchlist, and ${their} MDBList lists to ${hub.front ? 'My lists and ' : ''}Add row.`,
-    ...(hub.front ? [`For you also learns from what ${mine ? 'you’ve' : 'they’ve'} watched on MDBList, while Trakt isn’t connected.`] : []), `Rows can hide what ${mine ? 'you’ve' : 'they’ve'} watched, once MDBList sync is on.`];
+  const gains = [`Adds ${their} MDBList watchlist to Watchlist, and ${their} MDBList lists to My lists and Add row.`,
+    `For you also learns from what ${mine ? 'you’ve' : 'they’ve'} watched on MDBList, while Trakt isn’t connected.`, `Rows can hide what ${mine ? 'you’ve' : 'they’ve'} watched, once MDBList sync is on.`];
   // Once they have joined, their accounts are theirs alone: their manager sees who it is connected as, and no buttons.
   if (!mine && person.joined) return <li className="stacked"><div className="account-row"><div><h3>MDBList <span className="free">Free</span></h3>{connected ? <Who name={person.listsName ?? ''}/> : <p className="who">Not connected</p>}</div></div></li>;
   const save = () => {
@@ -618,9 +618,9 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
   // What they would gain with an account: their own rows that wait for one (the Watchlist and the rows of their lists), for Add
   // row to list greyed. The rows of their lists are collections, which only apps on their own AIOMetadata setup show.
   const has = linkedOf(hub, person), needs = [...traktRows().map(row => ({id: row.id, title: row.title, needs: needOf(row.id, has)})),
-    ...(hub.front ? [{id: 'trakt-lists', title: SHELF_TITLES['trakt-lists'], needs: has.trakt || has.lists ? '' : 'Trakt or MDBList'}, {id: 'trakt-liked-lists', title: SHELF_TITLES['trakt-liked-lists'], needs: has.trakt || has.lists ? '' : 'Trakt or MDBList'}] : [])].filter(item => item.needs);
+    {id: 'trakt-lists', title: SHELF_TITLES['trakt-lists'], needs: has.trakt || has.lists ? '' : 'Trakt or MDBList'}, {id: 'trakt-liked-lists', title: SHELF_TITLES['trakt-liked-lists'], needs: has.trakt || has.lists ? '' : 'Trakt or MDBList'}].filter(item => item.needs);
   return <>
-    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} mine={mine} person={person.id} level="own" rows={rows} front={!!hub.front} canAdd={canAdd} canArrange={canArrange}
+    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} mine={mine} person={person.id} level="own" rows={rows} canAdd={canAdd} canArrange={canArrange}
       // Their own page, without the permission: said where the button would be, rather than nothing there.
       addHint={!mine || canAdd ? undefined : person.can.add ? 'Changing Home is turned off for you. Your manager can turn it on.' : 'Adding rows is turned off for you. Your manager can turn it on.'}
       // A row from their own account or watching says so in a pill (pillOf); "Yours" is for a row they added themselves, and
@@ -735,7 +735,7 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
     <a className="back" href="#/">← People</a>
     <div className="page-head"><h1>{group.name}</h1><p className="muted">Everyone in this group starts here. {members.length} {members.length === 1 ? 'person' : 'people'}{custom ? `, ${custom} with their own changes` : ''}.</p></div>
     <Tabs base={`/group/${id}`} tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['activity', 'Activity'], ['settings', 'Settings']]}/>
-    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/sources">Hub, Sources</a>.</>} front={!!hub.front} rows={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids'), !!hub.front)} person={key} tag={row => row.origin === 'group' ? 'This group' : undefined} onChange={(rows, note) => edit(target => {target.rows = rows;}, note)}
+    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/sources">Hub, Sources</a>.</>} rows={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids'))} person={key} tag={row => row.origin === 'group' ? 'This group' : undefined} onChange={(rows, note) => edit(target => {target.rows = rows;}, note)}
       onFollow={group.rows ? () => edit(target => {target.rows = null;}, `Following ${HUB} again`) : undefined} followLabel="Use the default Home again"/>}
     {tab === 'home' && <ForYouEditor {...props}/>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
@@ -762,7 +762,7 @@ export function HubPage(page: PageProps & {tab: string}) {
     <a className="back" href="#/">← People</a>
     <div className="page-head"><h1>Hub</h1><p className="muted">What every group starts with, where things play from, and the hub’s own setup. A group or a person can change anything for themselves.</p></div>
     <Tabs base="/hub" tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['general', 'General']]}/>
-    {tab === 'home' && <><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/sources">Hub, Sources</a>.</>} front={!!hub.front} rows={withForYou(placed(hub.rows), !!hub.front)} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}/>{!hub.mdblist && <p className="notice"><span>The collection rows (by Service, by Genre) reach the player apps once the hub has an MDBList key.</span><a className="link" href="#/hub/sources">Add it</a></p>}<p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props}/></>}
+    {tab === 'home' && <><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/sources">Hub, Sources</a>.</>} rows={withForYou(placed(hub.rows))} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}/>{!hub.mdblist && <p className="notice"><span>The collection rows (by Service, by Genre) reach the player apps once the hub has an MDBList key.</span><a className="link" href="#/hub/sources">Add it</a></p>}<p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props}/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
     {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><Servers hub={hub} live={page.live} toast={toast}/><Notice hub={hub} live={page.live} toast={toast}/><Advanced live={page.live} toast={toast}/><Background hub={hub}/></>}
@@ -772,7 +772,7 @@ export function HubPage(page: PageProps & {tab: string}) {
 /* Which AIOStreams and AIOMetadata servers the hub's setups live on. The site checks an address before keeping it. */
 /* The way into the hub's own setups on AIOStreams and AIOMetadata, behind the manager's password. */
 interface Door {open: string; id: string; password: string}
-interface Doors {aiostreams: Door | null; aiometadata: Door | null; own?: (Door & {name: string; group: boolean; player?: boolean})[]; front?: boolean}
+interface Doors {aiostreams: Door | null; aiometadata: Door | null; own?: (Door & {name: string; group: boolean; player?: boolean})[]}
 function Advanced({live, toast}: {live: Live; toast: (text: string) => void}) {
   const [asking, setAsking] = useState(false), [pass, setPass] = useState(''), [busy, setBusy] = useState(false), [doors, setDoors] = useState<Doors | null>(null);
   const copy = (text: string) => () => {void navigator.clipboard?.writeText(text).catch(() => {}); toast('Copied');};
@@ -795,15 +795,15 @@ function Advanced({live, toast}: {live: Live; toast: (text: string) => void}) {
     : <>
       <h3 className="sub first">Shared</h3>
       <div className="card settings">
-        {door('aiostreams', 'AIOStreams', doors.aiostreams, doors.front ? 'Finds the streams for everyone: sources, filters, sorting and the stream label.' : 'Sources, filters, sorting and the stream label.')}
-        {door('aiometadata', 'AIOMetadata', doors.aiometadata, doors.front ? 'The hub’s own setup: the Home everyone starts from, and its posters.' : 'Catalogs, collections and posters for the shared Home.')}
+        {door('aiostreams', 'AIOStreams', doors.aiostreams, 'Finds the streams for everyone: sources, filters, sorting and the stream label.')}
+        {door('aiometadata', 'AIOMetadata', doors.aiometadata, 'The hub’s own setup: the Home everyone starts from, and its posters.')}
       </div>
       {/* What a group's or a person's setup is, said once above them rather than on every line. */}
       {!!groupsOwn.length && <><h3 className="sub">Groups</h3><p className="muted small door-about">Made on AIOMetadata while a group’s Home or looks differ from the hub’s, and removed once they don’t.</p><div className="card settings">
         {groupsOwn.map(found => door(`g:${found.name}`, found.name, found, ''))}</div></>}
       {!!peopleOwn.length && <><h3 className="sub">People</h3><p className="muted small door-about">{peopleOwn.every(found => found.player) ? 'Each person’s own setup on AIOMetadata: their Home, looks, accounts and what they’ve watched. Their apps reach it through the hub.' : 'Made on AIOMetadata while someone’s Home or looks differ from their group’s, and removed once they don’t.'}</p><div className="card settings">
         {peopleOwn.map(found => door(`p:${found.name}`, found.name, found, ''))}</div></>}
-      <div className="card settings door-note"><Setting column title="What the hub keeps putting back" hint={`The hub rewrites the things it manages each time you change something here: debrid account, the sources it lists, quality and size, languages, the stream label, people, Home rows and collections. Anything else you add there is left alone. ${doors.front ? 'Each person’s Home lives on their own AIOMetadata setup, listed above.' : 'A group’s or a person’s own Home lives in its own AIOMetadata setup, listed above when there is one.'}`}><button type="button" className="ghost small" onClick={() => setDoors(null)}>Hide</button></Setting></div>
+      <div className="card settings door-note"><Setting column title="What the hub keeps putting back" hint={`The hub rewrites the things it manages each time you change something here: debrid account, the sources it lists, quality and size, languages, the stream label, people, Home rows and collections. Anything else you add there is left alone. Each person’s Home lives on their own AIOMetadata setup, listed above.`}><button type="button" className="ghost small" onClick={() => setDoors(null)}>Hide</button></Setting></div>
     </>}
   </section>;
 }
@@ -834,8 +834,8 @@ function Background({hub}: {hub: Hub}) {
     // for that one person.
     // A Home change with no page left open to send it (worker/foryou.ts, resend): the hub's setups are saved again by the next
     // run or the one after, ahead of everything else here. While one waits, since when.
-    ...(hub.front ? [{name: 'Home changes to the apps', every: 'When a Home changes with nobody on the site to send it, within 10 min', last: jobs.syncing && jobs.syncingSince ? `Home changes waiting to reach the apps, since ${time(jobs.syncingSince * 1000)}` : 'Nothing waiting',
-      next: jobs.syncing ? `next run in ${Math.max(1, Math.ceil((next - now) / 60_000))} min` : 'when a Home changes'}] : []),
+    {name: 'Home changes to the apps', every: 'When a Home changes with nobody on the site to send it, within 10 min', last: jobs.syncing && jobs.syncingSince ? `Home changes waiting to reach the apps, since ${time(jobs.syncingSince * 1000)}` : 'Nothing waiting',
+      next: jobs.syncing ? `next run in ${Math.max(1, Math.ceil((next - now) / 60_000))} min` : 'when a Home changes'},
     // The address the manager set to be called when Home changes (worker/notice.ts): when the last call went out and how it went.
     // At most one every five minutes; one that waits its turn is made by the first run after that.
     (notice => {
@@ -852,17 +852,17 @@ function Background({hub}: {hub: Hub}) {
       next: jobs.matching ? `next run in ${Math.max(1, Math.ceil((next - now) / 60_000))} min` : 'once someone turns it on'}] : []),
     // The Watchlist switch with Trakt connected (worker/hearts.ts): in the same five-minute run, one person each run, for whoever
     // has it on: a few titles saved or un-saved on their server to match their Trakt watchlist, and now and then their saves counted.
-    ...(hub.scrobble && hub.front ? [{name: 'Watchlist sync with Trakt', every: 'For everyone with Watchlist on and Trakt connected, one person each run: a few titles saved or un-saved in their apps to match their Trakt watchlist, and their saved titles counted a few times a day', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
+    ...(hub.scrobble ? [{name: 'Watchlist sync with Trakt', every: 'For everyone with Watchlist on and Trakt connected, one person each run: a few titles saved or un-saved in their apps to match their Trakt watchlist, and their saved titles counted a few times a day', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
       next: jobs.hearting ? `next run in ${Math.max(1, Math.ceil((next - now) / 60_000))} min` : 'once someone turns it on'}] : []),
     // What was watched here and a person's MDBList lacks (worker/sync.ts, leftovers): once a day each, for whoever has MDBList
     // sync on and played something since.
     {name: 'Plays missing from MDBList', every: `For everyone with MDBList sync on, every day from ${time(start)}`, last: jobs.listers ? ran(jobs.listed ?? null) : 'Nobody has MDBList sync on yet',
       next: jobs.listers ? `next run ${day(jobs.listed && new Date(jobs.listed * 1000).toISOString().slice(0, 10) === new Date(now).toISOString().slice(0, 10) ? start + DAY_MS : Math.max(start, next))}` : 'once someone does'},
-    ...(hub.front && jobs.forYouHour !== undefined ? [forYouJob(jobs, now, time, day, ran)] : []),
+    ...(jobs.forYouHour !== undefined ? [forYouJob(jobs, now, time, day, ran)] : []),
     // Each row of someone's own lists on Trakt or MDBList (the ones they made, the ones they liked): its lists and pictures looked at again a day after the last time (shelf.ts), one person a run, and
     // sooner when someone asks or their lists changed. One due now (asked for, at 0) is under way, not due in 1970.
-    ...(hub.front ? [{name: 'My lists rows', every: 'For everyone every day; for one person when their lists change or they press Check now', last: `${ran(jobs.shelved ?? null)}${jobs.shelves ? ` · ${jobs.shelves} ${jobs.shelves === 1 ? 'person' : 'people'}` : ''}`,
-      next: typeof jobs.shelfDue === 'number' ? (jobs.shelfDue + 86_400) * 1000 > now ? `next run ${day((jobs.shelfDue + 86_400) * 1000)}` : 'under way' : 'once someone adds one'}] : []),
+    {name: 'My lists rows', every: 'For everyone every day; for one person when their lists change or they press Check now', last: `${ran(jobs.shelved ?? null)}${jobs.shelves ? ` · ${jobs.shelves} ${jobs.shelves === 1 ? 'person' : 'people'}` : ''}`,
+      next: typeof jobs.shelfDue === 'number' ? (jobs.shelfDue + 86_400) * 1000 > now ? `next run ${day((jobs.shelfDue + 86_400) * 1000)}` : 'under way' : 'once someone adds one'},
     // Recommended Movies and Shows where Trakt does not fill them, or under a content limit (worker/recs.ts): worked out from what
     // each person watched, one person a run and once a day each, in a run with nothing else to do. It asks TMDB with the hub's key.
     {name: 'Recommended rows', every: `For everyone with a Recommended row on Home, every day from ${time(start)}`, last: `${ran(jobs.recsAt ?? null)}${jobs.recs ? ` · ${jobs.recs} ${jobs.recs === 1 ? 'person' : 'people'}` : ''}`,
@@ -905,9 +905,9 @@ const hostOf = (address: string | undefined) => {try {return new URL(address ?? 
 /* What moving to another server does, as the Worker does it (worker/native.ts: the old setup is removed first, and only once the
    old server confirms; the new one is made after; an app that asks in between is turned away with a 401, worker/front.ts, and
    carries on with the same sign-in once the new setup is there). Watched marks are kept by the server each person's apps sign in to: their
-   own AIOMetadata setup where the site runs that way (hub.front), else AIOStreams. With MDBList sync on, the new setup reads
+   own AIOMetadata setup. With MDBList sync on, the new setup reads
    what was watched from their MDBList. Nothing puts Trakt's back on a new server (worker/sync.ts only brings what is new). */
-const movingHint = (front: boolean) => `Moving removes the old setups, then makes new ones on the new server. Apps stay signed in, and everything set here carries over, Trakt and MDBList connections too. Watched marks are kept on the ${front ? 'AIOMetadata' : 'AIOStreams'} server and do not move.${front ? ' With MDBList sync on, they come back by themselves. With Trakt alone, your history stays on Trakt but the marks in the apps start again.' : ''}`;
+const MOVING_HINT = 'Moving removes the old setups, then makes new ones on the new server. Apps stay signed in, and everything set here carries over, Trakt and MDBList connections too. Watched marks are kept on the AIOMetadata server and do not move. With MDBList sync on, they come back by themselves. With Trakt alone, your history stays on Trakt but the marks in the apps start again.';
 function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: (text: string) => void}) {
   const [up, setUp] = useState(hub.hostUrl), [meta, setMeta] = useState(hub.metaUrl ?? ''), [busy, setBusy] = useState(false);
   const changed = up.trim() !== hub.hostUrl || meta.trim() !== (hub.metaUrl ?? '');
@@ -921,7 +921,7 @@ function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: (text: string
     }}>
       <Setting column title="AIOStreams" hint={SERVER_DOES.aiostreams}><input aria-label="AIOStreams address" placeholder={hub.usual?.aiostreams ?? ''} value={up} onChange={event => setUp(event.target.value)} autoComplete="off" inputMode="url"/></Setting>
       <Setting column title="AIOMetadata" hint={SERVER_DOES.aiometadata}><input aria-label="AIOMetadata address" placeholder={hub.usual?.aiometadata ?? ''} value={meta} onChange={event => setMeta(event.target.value)} autoComplete="off" inputMode="url"/></Setting>
-      <Setting column title="Moving" hint={movingHint(!!hub.front)}>
+      <Setting column title="Moving" hint={MOVING_HINT}>
         <button className="primary" disabled={busy || !changed}>{busy ? 'Checking…' : 'Check and save'}</button></Setting>
     </form>
   </section>;
@@ -1052,7 +1052,7 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
       const person = newPerson({...hub, people: []}, text, group.id);
       const finish = () => {
         update(next => {
-          next.defaults = {...defaultSettings(), quality, debrid: service}; next.rows = defaultRows(!!next.front); next.groups = [group]; next.people = [person];
+          next.defaults = {...defaultSettings(), quality, debrid: service}; next.rows = defaultRows(); next.groups = [group]; next.people = [person];
         });
         toast('You’re set up'); go(`/person/${person.id}/settings`);
       };

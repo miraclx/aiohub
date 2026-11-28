@@ -13,9 +13,19 @@ function client() {
 }
 import http from 'node:http';
 import {execFileSync} from 'node:child_process';
-// A stand-in for AIOStreams: holds setups, counts sign-ins, accepts only the token it last gave out, and can be told to refuse everything.
-const AIOM_CFG = '0c0f1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b', AIOM_ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
-const fake = {signIns: 0, creates: 0, valid: '', refuseAll: false, configs: new Map(), homes: new Map()};
+// Stand-ins. AIOStreams: holds the hub's one setup, and signs in only someone that setup still lists as a user (`upSignIns`).
+// AIOMetadata: setups by id, each also a Jellyfin server once it has an app password; it counts sign-ins (`signIns`), accepts only
+// the token it last gave out for a setup, and can be told to refuse everything (`refuseAll`) or to refuse making anyone a
+// setup of their own (`refusePlayers`).
+const UP = 'http://127.0.0.1:8798', uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, AIOM_ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
+const fake = {signIns: 0, upSignIns: 0, upValid: '', creates: 0, made: 0, refuseAll: false, refusePlayers: false, configs: new Map(), homes: new Map()};
+// What a player's server says of a title, by its id.
+const TITLES = {
+  'film-9': {Name: 'Paper Kites', Type: 'Movie', RunTimeTicks: 3000 * 1e7},
+  'ep-7': {Name: 'The One With The Test', Type: 'Episode', SeriesName: 'Harbor Lights', SeriesId: 'show-3', ParentIndexNumber: 2, IndexNumber: 4, RunTimeTicks: 3000 * 1e7},
+  // Listed at 11 minutes; its file holds more (two segments), as the reports for it below show.
+  'ep-short': {Name: 'Two Shorts', Type: 'Episode', SeriesName: 'Tiny Tales', SeriesId: 'show-4', ParentIndexNumber: 1, IndexNumber: 2, RunTimeTicks: 660 * 1e7},
+};
 http.createServer(async (request, answer) => {
   const send = (status, body) => {answer.writeHead(status, {'content-type': 'application/json'}); answer.end(JSON.stringify(body));};
   let raw = ''; for await (const chunk of request) raw += chunk; const body = raw ? JSON.parse(raw) : {};
@@ -24,8 +34,11 @@ http.createServer(async (request, answer) => {
   if (request.url.startsWith('/tmdb')) return send(request.url.includes('api_key=good-tmdb-key') ? 200 : 401, {});
   if (request.url.startsWith('/mdblist/lists/')) return request.url.includes('/someone/heist-nights?apikey=good-mdblist-key') ? send(200, [{id: 4242, name: 'Heist Nights', mediatype: 'movie'}]) : send(404, {});
   if (request.url.startsWith('/mdblist/user')) return request.url.includes('apikey=bens-own-mdblist-key') ? send(200, {username: 'benlists'}) : send(request.url.includes('apikey=good-mdblist-key') ? 200 : 403, {});
-  // The stand-in for AIOMetadata: a Home setup per hub, refused without a TMDB key, changed only against the version that was read.
-  if (request.url === '/api/config/save') {if (!body.config?.apiKeys?.tmdb) return send(400, {missingKeys: ['tmdb']}); const uuid = `home-${fake.homes.size + 1}`; fake.homes.set(uuid, {password: body.password, config: {...body.config, configVersion: 1}}); return send(200, {success: true, userUUID: uuid, configVersion: 1});}
+  // AIOMetadata's setups: refused without a TMDB key, changed only against the version that was read.
+  if (request.url === '/api/config/save') {
+    if (!body.config?.apiKeys?.tmdb || (fake.refusePlayers && body.config.jellyfinUserName)) return send(400, {missingKeys: ['tmdb']});
+    const uuid = uuidOf(++fake.made); fake.homes.set(uuid, {password: body.password, config: {...body.config, configVersion: 1}}); return send(200, {success: true, userUUID: uuid, configVersion: 1});
+  }
   if (request.url === '/api/oauth/token/info') return body.tokenId === 'trakt-token-id-0001' ? send(200, {provider: 'trakt', username: 'benwatches'}) : send(404, {error: 'Token not found'});
   if (request.url.startsWith('/api/config/')) {
     const home = fake.homes.get(request.url.split('/').pop()); if (!home || home.password !== body.password) return send(401, {});
@@ -37,35 +50,46 @@ http.createServer(async (request, answer) => {
   if (request.url.startsWith('/api/v1/user')) {
     if (request.method === 'POST') {if (!body.config?.sortCriteria?.global) return send(400, {}); fake.creates++; const uuid = `cfg-${fake.creates}`; fake.configs.set(uuid, {password: body.password, config: body.config}); return send(201, {success: true, data: {uuid}});}
     if (!mine()) return send(401, {});
-    if (request.method === 'GET') return send(200, {success: true, data: {userData: {...mine().config, keptByTheServer: true}}});
+    // The setup as it is kept, and the form of its password that AIOStreams puts in a stream address.
+    if (request.method === 'GET') return send(200, {success: true, data: {userData: {...mine().config, keptByTheServer: true}, encryptedPassword: 'enc+pw/1'}});
     if (request.method === 'PUT') {mine().config = body.config; return send(200, {success: true});}
     if (request.method === 'DELETE') {fake.configs.delete(id); return send(200, {success: true});}
   }
-  // A stand-in for AIOMetadata's Jellyfin server (staging path): the config id is the owner's user id and the server id.
   if (request.url === '/jellyfin/System/Info/Public') return send(200, {Id: 'aiosserverid', ServerName: 'AIOStreams'});
-  if (request.url.startsWith(`/aiom/jellyfin/${AIOM_CFG}/`)) {
-    const rest = request.url.slice(`/aiom/jellyfin/${AIOM_CFG}`.length);
-    if (rest === '/Users/AuthenticateByName') return body.Username === 'Owner' && body.Pw === 'client-pass' ? send(200, {AccessToken: 'aiom-token', ServerId: AIOM_CFG, User: {Id: AIOM_CFG, Name: 'Owner', ServerId: AIOM_CFG}, SessionInfo: {UserId: AIOM_CFG, Id: AIOM_CFG.replace(/-/g, '')}}) : send(401, {});
-    if (/Token="aiom-token"/.test(request.headers.authorization ?? '') === false) return send(401, {});
-    if (rest === '/System/Info') return send(200, {Id: AIOM_CFG, ServerName: 'AIOMetadata', LocalAddress: `http://127.0.0.1:8798/aiom/jellyfin/${AIOM_CFG}`});
-    if (rest.startsWith(`/Users/${AIOM_CFG}/Items/`)) return send(200, {Id: AIOM_ITEM, Name: 'Meta Movie', ServerId: AIOM_CFG, UserData: {Key: AIOM_CFG}, Poster: `http://127.0.0.1:8798/aiom/jellyfin/${AIOM_CFG}/Items/${AIOM_ITEM}/Images/Primary`});
-    return send(200, {Id: 'other', Seen: rest});
+  // A person's own setup as a Jellyfin server: the setup's id is the user's id and the server's.
+  const jf = /^\/jellyfin\/([0-9a-f-]{36})(\/.*)$/.exec(request.url);
+  if (jf) {
+    const [, uuid, rest] = jf, home = fake.homes.get(uuid); if (!home) return send(404, {});
+    if (rest === '/Users/AuthenticateByName') {
+      if (!home.config.jellyfinAppPassword || body.Username !== home.config.jellyfinUserName || body.Pw !== home.config.jellyfinAppPassword) return send(401, {});
+      fake.signIns++; home.token = `aiom-token-${fake.signIns}`;
+      return send(200, {AccessToken: home.token, ServerId: uuid, User: {Id: uuid, Name: home.config.jellyfinUserName, ServerId: uuid}, SessionInfo: {UserId: uuid, Id: uuid.replace(/-/g, '')}});
+    }
+    if (fake.refuseAll || /Token="([^"]+)"/.exec(request.headers.authorization ?? '')?.[1] !== home.token) return send(401, {});
+    if (rest === '/System/Info') return send(200, {Id: uuid, ServerName: 'AIOMetadata', LocalAddress: `${UP}/jellyfin/${uuid}`});
+    if (rest.startsWith('/Sessions/Playing')) return send(204, {});
+    const item = rest.startsWith(`/Users/${uuid}/Items/`) ? rest.split('/').pop().split('?')[0] : '';
+    if (TITLES[item]) return send(200, TITLES[item]);
+    if (item === AIOM_ITEM) return send(200, {Id: AIOM_ITEM, Name: 'Meta Movie', ServerId: uuid, UserData: {Key: uuid}, Poster: `${UP}/jellyfin/${uuid}/Items/${AIOM_ITEM}/Images/Primary`});
+    return send(200, {Id: uuid, Name: 'x', Via: `${UP}/jellyfin/${uuid}/thing`});
   }
+  // AIOStreams' own Jellyfin server, for someone with no setup of their own yet: only a user the hub's setup lists.
   if (request.url === '/jellyfin/Users/AuthenticateByName') {
     const [uuid, name] = String(body.Username).split('/'), config = fake.configs.get(uuid);
     if (!config || config.password !== body.Pw || !config.config.jellyfin.personas.some(user => user.name === name)) return send(401, {});
-    fake.signIns++; fake.valid = `up-token-${fake.signIns}`; return send(200, {AccessToken: fake.valid, User: {Id: 'upstream-user-id', Name: name}, SessionInfo: {}});
+    fake.upSignIns++; fake.upValid = `up-token-${fake.upSignIns}`; return send(200, {AccessToken: fake.upValid, User: {Id: 'upstream-user-id', Name: name}, SessionInfo: {}});
   }
-  const token = /Token="([^"]+)"/.exec(request.headers.authorization ?? '')?.[1];
-  if (fake.refuseAll || token !== fake.valid) return send(401, {});
-  if (request.url.includes('/Items/film-9')) return send(200, {Name: 'Paper Kites', Type: 'Movie', RunTimeTicks: 3000 * 1e7});
-  if (request.url.includes('/Items/ep-7')) return send(200, {Name: 'The One With The Test', Type: 'Episode', SeriesName: 'Harbor Lights', SeriesId: 'show-3', ParentIndexNumber: 2, IndexNumber: 4, RunTimeTicks: 3000 * 1e7});
-  // Listed at 11 minutes; its file holds more (two segments), as the reports for it below show.
-  if (request.url.includes('/Items/ep-short')) return send(200, {Name: 'Two Shorts', Type: 'Episode', SeriesName: 'Tiny Tales', SeriesId: 'show-4', ParentIndexNumber: 1, IndexNumber: 2, RunTimeTicks: 660 * 1e7});
+  if (fake.refuseAll || /Token="([^"]+)"/.exec(request.headers.authorization ?? '')?.[1] !== fake.upValid) return send(401, {});
   if (request.url.startsWith('/jellyfin/Sessions/Playing')) return send(204, {});
-  send(200, {Id: 'upstream-user-id', Name: 'x', Via: 'http://127.0.0.1:8798/jellyfin/thing'});
+  send(200, {Id: 'upstream-user-id', Name: 'x', Via: `${UP}/jellyfin/thing`});
 }).listen(8798, '127.0.0.1').unref();
 const owner = client(), stranger = client(), guest = client();
+// The hub's one AIOStreams setup; the hub's own Home setup on AIOMetadata (no app signs in to it, and it names no age rating);
+// a person's own setup there, by their name; a group's (it names an age rating, and nobody signs in to it either).
+const players = () => [...fake.configs.values()][0].config;
+const hubHome = () => [...fake.homes.values()].find(home => !home.config.jellyfinUserName && !('ageRating' in home.config));
+const playerOf = name => [...fake.homes.values()].find(home => home.config.jellyfinUserName === name);
+const groupHomes = () => [...fake.homes.values()].filter(home => !home.config.jellyfinUserName && 'ageRating' in home.config);
 // Reads the local test database directly.
 const sql = command => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--json', '--command', command], {cwd: new URL('..', import.meta.url), encoding: 'utf8', env: {...process.env, WRANGLER_WRITE_LOGS: 'false'}, stdio: ['ignore', 'pipe', 'ignore']}))[0].results;
 let hub, link, password, offer;
@@ -91,9 +115,9 @@ test('sign-up needs the setup code, then the site is full', async () => {
   assert.equal((await owner('POST', '/api/signup', {password: 'correct horse', code: 'local-claim', hub: 'vanity', proof: offer.proof})).status, 400);
   assert.equal((await owner('POST', '/api/signup', {password: 'correct horse', code: 'local-claim', hub: 'vanity'})).status, 400);
   assert.equal((await owner('POST', '/api/signup', {password: 'correct horse', code: 'local-claim', hub: offer.hub, proof: offer.proof})).status, 200);
-  // The Home a new hub starts with (no For you places here: nothing fills them without AIOMetadata in front).
-  assert.deepEqual((await owner('GET', '/api/state')).body.hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'movies-by-service', 'shows-by-service',
-    'movies-by-genre', 'shows-by-genre', 'mixed-genre', 'top-movies', 'top-series', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
+  // The Home a new hub starts with, its three For you places among the rows.
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service', 'shows-by-service',
+    'movies-by-genre', 'shows-by-genre', 'for-you-3', 'mixed-genre', 'top-movies', 'top-series', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
   assert.equal((await stranger('POST', '/api/signup', {password: 'correct horse', code: 'local-claim'})).status, 403);
   assert.deepEqual((await stranger('GET', '/api/open')).body, {signup: false, code: true});
 });
@@ -224,7 +248,7 @@ test('the player address refuses strangers', async () => {
   assert.equal((await stranger('GET', `${at}/Users/Me`, undefined, {'x-emby-token': 'hubforged'})).status, 401);
   assert.equal((await stranger('POST', `${at}/Sessions/Playing`, {})).status, 401);
   assert.equal((await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada', Pw: 'wrong'})).status, 401);
-  // Right password, but no AIOStreams user behind this person yet.
+  // Right password, but nothing behind this person yet: the players have not been brought in step.
   const ready = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player});
   assert.equal(ready.status, 401); assert.match(ready.body.Message, /not ready/);
   assert.deepEqual((await stranger('GET', `${at}/QuickConnect/Enabled`)).body, true);
@@ -235,86 +259,98 @@ test('a person called Hub does not share a drawer with the hub’s keys', async 
   assert.equal((await owner('PUT', '/api/services/TorBox', {key: 'tb-secret-key-456'})).status, 200); assert.equal((await owner('DELETE', '/api/people/hub')).status, 200);
   assert.deepEqual((await owner('GET', '/api/state')).body.hub.services, ['TorBox']);
 });
-test('the player address: one kept AIOStreams sign-in, renewed once when refused, never in a loop', async () => {
+test('the player address: each person on their own AIOMetadata setup, one kept sign-in there, renewed once when refused, never in a loop', async () => {
   const at = `/h/${hub.code}`, app = (token, device = 'd1') => ({authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"${token ? `, Token="${token}"` : ''}`});
-  // Bringing the players in step creates the hub's own setup once, with the people, debrid key, sources and label in it.
+  // Bringing the players in step creates the hub's own AIOStreams setup once, with the debrid key, sources and label in it, and a
+  // setup on AIOMetadata for the hub's Home and for each person.
   assert.equal((await stranger('POST', '/api/sync', {})).status, 401);
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(fake.creates, 1);
+  // Made with both people in it: each could sign in through AIOStreams until their own setup was there. The first write is the create itself.
+  const created = structuredClone(players());
+  assert.deepEqual(created.jellyfin.personas.map(user => [user.id, user.name]), [['ada', 'Ada L'], ['ben', 'Ben']]); assert.ok(created.keptByTheServer === undefined, 'first write is the create itself');
+  // Everyone has their own setup's sign-in now, and the AIOStreams one is gone; on the next sync AIOStreams keeps no user at all.
+  assert.deepEqual(sql("SELECT owner, kind FROM secrets WHERE kind LIKE 'upstream%' ORDER BY owner"), [{owner: 'ada', kind: 'upstream-aiom'}, {owner: 'ben', kind: 'upstream-aiom'}]);
   assert.deepEqual((await guest('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(fake.creates, 1, 'a second sync must not create a second setup');
-  const setup = [...fake.configs.values()][0].config;
-  assert.deepEqual(setup.jellyfin.personas.map(user => [user.id, user.name]), [['ada', 'Ada L'], ['ben', 'Ben']]);
+  const setup = players();
+  assert.deepEqual(setup.jellyfin.personas, []); assert.equal(setup.keptByTheServer, true, 'changed by read, patch, write: fields the hub does not own survive');
   assert.deepEqual(setup.services, [{id: 'torbox', enabled: true, credentials: {apiKey: 'tb-secret-key-456'}}]);
-  assert.deepEqual(setup.presets.filter(item => item.enabled).map(item => item.type), ['stremthruStore', 'torrentio', 'comet', 'meteor', 'custom', 'opensubtitles-v3-plus']);
+  // AIOStreams only finds streams: no Home is kept there, and nothing of it is shown as rows.
+  assert.deepEqual(setup.presets.filter(item => item.enabled).map(item => item.type), ['stremthruStore', 'torrentio', 'comet', 'meteor', 'opensubtitles-v3-plus']);
+  assert.equal(setup.presets.find(item => item.type === 'custom'), undefined); assert.deepEqual(setup.catalogModifications, []);
   assert.deepEqual(setup.presets.find(item => item.type === 'opensubtitles-v3-plus').options.language, ['en']);
-  // Home rows: the hub made its own AIOMetadata setup with the TMDB key and the plain rows in the saved order, and pointed AIOStreams at it.
-  const home = [...fake.homes.values()][0].config; assert.equal(home.apiKeys.tmdb, 'good-tmdb-key'); assert.equal(home.language, 'en-US'); assert.equal(home.search.providers.series, 'tmdb.search'); assert.equal(home.blurThumbs, false); assert.equal(home.hideUnreleasedDigital, true); assert.equal(home.posterRatingProvider, 'custom'); assert.equal(home.customPosterUrlPattern, 'https://btttr.cc/poster/imdb/poster-default/{imdb_id}.jpg');
-  // Ada put her rows in her own order earlier, so she alone has a second Home setup, and a short list of changes that points her at it.
-  assert.equal(fake.homes.size, 2); assert.deepEqual(fake.homes.get('home-2').config.catalogs.slice(0, 2).map(row => row.name), ['Top Rated Shows', 'Top Rated Movies']); // Popular, off, is not sent
-  assert.deepEqual(setup.variants.map(item => item.id), ['hub-p-ada']); assert.match(setup.variants[0].script, /^set presets\[instanceId="h01"\]\.options\.manifestUrl = ".*\/stremio\/home-2\/manifest\.json\?v=\d+"$/);
-  assert.deepEqual(setup.jellyfin.personas.map(user => user.variants ?? []), [['hub-p-ada'], []]);
+  // Home rows: the hub made its own AIOMetadata setup with the TMDB key and the plain rows in the saved order.
+  const home = hubHome().config; assert.equal(home.apiKeys.tmdb, 'good-tmdb-key'); assert.equal(home.language, 'en-US'); assert.equal(home.search.providers.series, 'tmdb.search'); assert.equal(home.blurThumbs, false); assert.equal(home.hideUnreleasedDigital, true); assert.equal(home.posterRatingProvider, 'custom'); assert.equal(home.customPosterUrlPattern, 'https://btttr.cc/poster/imdb/poster-default/{imdb_id}.jpg');
+  // Three setups: the hub's Home, and one each for Ada and Ben, which their apps sign in to. Ada put her rows in her own order
+  // earlier, so hers holds them that way; Ben's follows the hub's. Each finds its streams through the hub's one AIOStreams setup,
+  // with no list of changes of their own (neither changed a playback setting).
+  assert.equal(fake.homes.size, 3); assert.deepEqual(playerOf('Ada L').config.catalogs.filter(row => row.source === 'tmdb' && row.id.startsWith('tmdb.top_rated')).map(row => row.name), ['Top Rated Shows', 'Top Rated Movies']); // Popular, off, is not sent
+  assert.deepEqual(playerOf('Ben').config.catalogs.filter(row => row.id.startsWith('tmdb.top_rated')).map(row => row.name), ['Top Rated Movies', 'Top Rated Shows']);
+  assert.deepEqual(setup.variants, []);
+  for (const name of ['Ada L', 'Ben']) assert.equal(playerOf(name).config.jellyfinStreamUrl, `${UP}/stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/manifest.json`);
   assert.deepEqual(home.catalogs.map(row => [row.id, row.type, row.name, row.enabled]).slice(0, 2), [['trakt.trending.movies', 'movie', 'Trending Movies', true], ['trakt.trending.shows', 'series', 'Trending Shows', true]]);
   // Popular is off: a TMDB search that is off is not sent at all.
   assert.deepEqual(home.catalogs.filter(row => !row.enabled).map(row => row.name), []); assert.ok(!home.catalogs.some(row => row.name.startsWith('Popular')));
   // The site's row previews are the real contents of each row that is on, and are there for an invited person too.
   const real = (await owner('GET', '/api/previews')).body.rows; assert.deepEqual(real['trending-movies'], ['https://img.example/1.jpg', 'https://img.example/2.jpg']); assert.equal(real['popular-movies'], undefined);
   assert.equal((await stranger('GET', '/api/previews')).status, 401);
-  const pointer = setup.presets.find(item => item.type === 'custom').options.manifestUrl; assert.match(pointer, /\/stremio\/home-1\/manifest\.json\?v=\d+$/);
-  assert.ok(setup.keptByTheServer === undefined, 'first write is the create itself');
   // Playback defaults travel too: best quality was chosen earlier, with the default 25 GB cap and cached-first order.
   assert.deepEqual(setup.excludedResolutions, []); assert.equal(setup.preferredResolutions[0], '2160p'); assert.deepEqual(setup.size.global.movies, [0, 25e9]);
   assert.deepEqual(setup.sortCriteria.global.slice(0, 2).map(item => item.key), ['library', 'cached']); assert.equal(setup.dynamicAddonFetching.enabled, true); assert.equal(setup.jellyfin.segments, true);
   assert.deepEqual(setup.preferredLanguages, ['English', 'Dual Audio', 'Multi']);
-  // A rename reaches the players by read, patch, write: fields the hub does not own survive, and no sign-in detail leaks into page data.
+  // A rename reaches his own setup by read, patch, write: fields the hub does not own survive, and no sign-in detail leaks into page data.
   const ben = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
   assert.equal((await owner('PUT', '/api/people/ben', {name: 'Benjamin', groupId: ben.groupId, rows: ben.rows, settings: ben.settings, can: ben.can, trakt: false, lists: false, v: ben.v})).status, 200);
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
-  const after = [...fake.configs.values()][0].config;
-  assert.deepEqual(after.jellyfin.personas.map(user => user.name), ['Ada L', 'Benjamin']); assert.equal(after.keptByTheServer, true);
+  assert.equal(playerOf('Ben'), undefined); assert.equal(playerOf('Benjamin').config.keptByTheServer, true); assert.equal(fake.homes.size, 3);
   assert.ok(!JSON.stringify((await owner('GET', '/api/state')).body).includes('cfg-1'));
-  // Switching a row off reaches AIOMetadata by read, patch, write, and AIOStreams is told to look again (the address number changes).
+  // Switching a row off reaches AIOMetadata by read, patch, write: the hub's own Home setup, and the setup of whoever follows it.
   const now = (await owner('GET', '/api/state')).body.hub;
   assert.equal((await owner('PUT', '/api/hub', {...now, rows: now.rows.map(row => row.id === 'trending-series' ? {...row, on: false, title: 'Hot Shows'} : row)})).status, 200);
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
-  const changed = [...fake.homes.values()][0].config; assert.equal(changed.keptByTheServer, true);
+  const changed = hubHome().config; assert.equal(changed.keptByTheServer, true);
   // Trending is Trakt's chart: switched off, it leaves the setup.
   assert.ok(!changed.catalogs.some(row => row.id === 'trakt.trending.shows' || row.name === 'Hot Shows'));
-  assert.notEqual([...fake.configs.values()][0].config.presets.find(item => item.type === 'custom').options.manifestUrl, pointer);
+  // Ben follows the hub's Home, so the row leaves his setup too; Ada has a Home of her own, which keeps it.
+  assert.ok(!playerOf('Benjamin').config.catalogs.some(row => row.id === 'trakt.trending.shows')); assert.ok(playerOf('Ada L').config.catalogs.some(row => row.id === 'trakt.trending.shows' && row.name === 'Trending Shows'));
   // The collection rows need an MDBList key. Without one they stay out; with one they travel as folders over lists, each placed
-  // after the plain row above it, and AIOStreams is told to show them as rows and to keep the lists behind them out of sight.
-  assert.deepEqual(changed.collections, []); assert.equal((await owner('GET', '/api/state')).body.hub.mdblist, false);
+  // after the plain row above it, to the hub's Home and to each person's own setup.
+  assert.deepEqual(changed.collections, []); assert.deepEqual(playerOf('Benjamin').config.collections, []); assert.equal((await owner('GET', '/api/state')).body.hub.mdblist, false);
   assert.equal((await owner('PUT', '/api/keys/mdblist', {key: 'a-wrong-key'})).status, 400);
   assert.equal((await owner('PUT', '/api/keys/mdblist', {key: 'good-mdblist-key'})).status, 200);
   const keyed = (await owner('GET', '/api/state')).body; assert.equal(keyed.hub.mdblist, true); assert.ok(!JSON.stringify(keyed).includes('good-mdblist-key'));
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
-  const listed = [...fake.homes.values()][0].config; assert.equal(listed.apiKeys.mdblist, 'good-mdblist-key'); assert.equal(listed.apiKeys.tmdb, 'good-tmdb-key');
+  const listed = hubHome().config; assert.equal(listed.apiKeys.mdblist, 'good-mdblist-key'); assert.equal(listed.apiKeys.tmdb, 'good-tmdb-key');
   assert.deepEqual(listed.collections.map(item => item.title), ['Movies by Service', 'Shows by Service', 'Movies by Genre', 'Shows by Genre', 'Mixed Genre Collections']);
   assert.deepEqual(listed.collections.map(item => item.folders.length), [8, 9, 50, 18, 5]);
   assert.deepEqual(listed.collections[0].after, {id: 'trakt.trending.movies', type: 'movie'}); // Trending Shows is off above, so not sent assert.deepEqual(listed.collections[2].after, {id: 'tmdb.top_rated', type: 'series'});
   const folder = listed.collections[0].folders[0]; assert.equal(folder.title, 'Apple TV'); assert.match(folder.coverImageUrl, /^https:\/\//);
   assert.equal(listed.catalogs.find(item => item.id === folder.sources[0].catalogId && item.type === folder.sources[0].type).showInHome, false);
-  const shown = [...fake.configs.values()][0].config.catalogModifications;
-  assert.ok(shown.some(item => item.id === `h01e3b0.aiom.collection.${listed.collections[0].id}` && item.showOnHome)); assert.ok(shown.some(item => item.id === `h01e3b0.${folder.sources[0].catalogId}` && item.enabled === false));
+  assert.deepEqual(playerOf('Benjamin').config.collections.map(item => item.title), ['Movies by Service', 'Shows by Service', 'Movies by Genre', 'Shows by Genre', 'Mixed Genre Collections']);
+  assert.deepEqual(players().catalogModifications, [], 'AIOStreams shows no rows');
   // Folders can be put in another order and renamed; the ones the site does not mention keep their place after.
   const withLists = (await owner('GET', '/api/state')).body.hub, service = withLists.rows.find(row => row.id === 'movies-by-service');
   assert.equal(service.covers.length, 8);
   assert.equal((await owner('PUT', '/api/hub', {...withLists, rows: withLists.rows.map(row => row.id === 'movies-by-service' ? {...row, covers: [{...row.covers[1], title: 'Red N'}, row.covers[0]]} : row.id === 'mixed-genre' ? {...row, on: false} : row)})).status, 200);
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
-  const moved = [...fake.homes.values()][0].config.collections; assert.deepEqual(moved[0].folders.slice(0, 3).map(item => item.title), ['Red N', 'Apple TV', 'Disney+']); assert.equal(moved.length, 4);
+  const moved = hubHome().config.collections; assert.deepEqual(moved[0].folders.slice(0, 3).map(item => item.title), ['Red N', 'Apple TV', 'Disney+']); assert.equal(moved.length, 4);
   // A pasted MDBList link is looked up with the hub's key and becomes a plain row of its own.
   assert.equal((await owner('POST', '/api/lists', {link: 'https://example.com/nothing'})).status, 400); assert.equal((await owner('POST', '/api/lists', {link: 'https://mdblist.com/lists/someone/not-there'})).status, 404);
   const pick = (await owner('POST', '/api/lists', {link: 'https://mdblist.com/lists/someone/heist-nights'})).body; assert.deepEqual(pick, {id: 'mdblist.4242.movie', title: 'Heist Nights', kind: 'Movies', source: 'MDBList'});
   const listing = (await owner('GET', '/api/state')).body.hub;
   assert.equal((await owner('PUT', '/api/hub', {...listing, rows: [{...pick, origin: 'hub', on: true}, ...listing.rows]})).status, 200); assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
-  assert.deepEqual([...fake.homes.values()][0].config.catalogs[0], {id: 'mdblist.4242', type: 'movie', name: 'Heist Nights', source: 'mdblist', sort: 'default', enabled: true, showInHome: true});
+  assert.deepEqual(hubHome().config.catalogs[0], {id: 'mdblist.4242', type: 'movie', name: 'Heist Nights', source: 'mdblist', sort: 'default', enabled: true, showInHome: true});
   // Taking the key away takes the collection rows out again.
   assert.equal((await owner('DELETE', '/api/keys/mdblist')).status, 200); assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
-  assert.deepEqual([...fake.homes.values()][0].config.collections, []); assert.equal([...fake.homes.values()][0].config.apiKeys.mdblist, undefined);
-  assert.ok(![...fake.homes.values()][0].config.catalogs.some(item => item.source === 'mdblist'));
+  assert.deepEqual(hubHome().config.collections, []); assert.equal(hubHome().config.apiKeys.mdblist, undefined);
+  assert.ok(!hubHome().config.catalogs.some(item => item.source === 'mdblist'));
   assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').ready, true);
   const first = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {...app(), 'x-test-city': 'Abuja', 'x-test-country': 'NG', 'x-test-net': 'Example Fibre, Inc.'});
-  assert.equal(first.status, 200); assert.equal(first.body.User.Name, 'Ada L'); assert.match(first.body.AccessToken, /^hub/); assert.notEqual(first.body.User.Id, 'upstream-user-id'); assert.equal(fake.signIns, 1);
+  assert.equal(first.status, 200); assert.equal(first.body.User.Name, 'Ada L'); assert.match(first.body.AccessToken, /^hub/); assert.equal(fake.signIns, 1);
+  // Her own setup's id and token never reach the app, and AIOStreams signed nobody in.
+  const hers = [...fake.homes.entries()].find(([, made]) => made === playerOf('Ada L'))[0];
+  assert.ok(!JSON.stringify(first.body).includes(hers) && !JSON.stringify(first.body).includes('aiom-token')); assert.equal(fake.upSignIns, 0);
   const second = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: '  ada-l ', Pw: player}, app('', 'd2'));
-  assert.equal(second.status, 200); assert.equal(fake.signIns, 1, 'a second app must not sign in to AIOStreams again');
+  assert.equal(second.status, 200); assert.equal(fake.signIns, 1, 'a second app must not sign in to her setup again');
   const me = await stranger('GET', `${at}/Users/Me`, undefined, app(first.body.AccessToken));
   assert.equal(me.status, 200); assert.equal(me.body.Id, first.body.User.Id); assert.equal(me.body.Via, `${BASE}${at}/thing`);
   assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').devices.length, 2);
@@ -508,19 +544,58 @@ test('the player address: one kept AIOStreams sign-in, renewed once when refused
   for (let i = 0; i < 30 && (await downs()).length < 2; i++) await new Promise(done => setTimeout(done, 100));
   assert.deepEqual((await downs()).map(row => [row.item, row.title, row.detail]), [['ep7', 'Harbor Lights', 'Season 2 · Episode 4'], ['saved1', 'x', 'Movie']]);
   assert.equal((await guest('GET', '/api/activity')).body.downloads.length, 2, 'their own');
-  // AIOStreams stops accepting the kept sign-in: the hub renews it once and the app never notices.
-  fake.valid = 'rotated-away';
+  // Her setup stops accepting the kept sign-in: the hub renews it once and the app never notices.
+  playerOf('Ada L').token = 'rotated-away';
   assert.equal((await stranger('GET', `${at}/Users/Me`, undefined, app(first.body.AccessToken))).status, 200); assert.equal(fake.signIns, 2);
   // The other app, still holding the old one in memory, picks up the renewed sign-in without making another.
   assert.equal((await stranger('GET', `${at}/Users/Me`, undefined, app(second.body.AccessToken, 'd2'))).status, 200); assert.equal(fake.signIns, 2);
-  // AIOStreams refuses everything: the hub passes the refusal on and stops after its allowance instead of signing in on every request.
+  // Her setup refuses everything: the hub passes the refusal on and stops after its allowance (six sign-ins a person in ten
+  // minutes on their own setup: mint, worker/front.ts) instead of signing in on every request.
   fake.refuseAll = true;
   for (let i = 0; i < 8; i++) assert.equal((await stranger('GET', `${at}/Users/Me`, undefined, app(first.body.AccessToken))).status, 401);
-  assert.ok(fake.signIns <= 3, `signed in to AIOStreams ${fake.signIns} times`); fake.refuseAll = false;
+  assert.ok(fake.signIns <= 6, `signed in to her setup ${fake.signIns} times`); fake.refuseAll = false; assert.equal(fake.upSignIns, 0);
   // AIOStreams' own user-switching routes: the token route is never passed on, and the user list shows only the caller.
   const mineOnly = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, app('', 'd7'));
   assert.equal((await stranger('POST', `${at}/AIOStreams/Token`, {UserId: 'anyone'}, app(mineOnly.body.AccessToken, 'd7'))).status, 403);
   assert.equal((await stranger('GET', `${at}/AIOStreams/Token`, undefined, app(mineOnly.body.AccessToken, 'd7'))).status, 403);
+});
+test('someone whose own setup AIOMetadata will not make signs in through AIOStreams until it does: one kept sign-in, renewed once when refused, never in a loop', async () => {
+  const at = `/h/${hub.code}`, app = (token, device = 'c1') => ({authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"${token ? `, Token="${token}"` : ''}`});
+  const kinds = () => sql("SELECT kind FROM secrets WHERE owner = 'cy' AND kind LIKE 'upstream%'").map(row => row.kind);
+  // Cy is added while AIOMetadata refuses to make anyone a setup. The sync says so, and nothing else is held up.
+  fake.refusePlayers = true;
+  assert.equal((await owner('PUT', '/api/people/cy', {name: 'Cy', groupId: 'family', rows: null, settings: {}, can: {arrange: true, add: false, playback: false}, trakt: false, lists: false})).status, 200);
+  assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'partial', message: 'AIOMetadata refused the Home setup. Check the TMDB and MDBList keys under Hub, Sources.'});
+  // So the hub's AIOStreams setup keeps a user for him, and only for him: nobody is left unable to sign in. Nothing he plays is recorded there.
+  assert.equal(playerOf('Cy'), undefined); assert.deepEqual(kinds(), ['upstream']);
+  assert.deepEqual(players().jellyfin.personas.map(user => [user.id, user.name, user.trackers]), [['cy', 'Cy', []]]);
+  assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'cy').ready, true);
+  const pass = (await owner('GET', '/api/people/cy/signin')).body.password, before = fake.signIns;
+  const first = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Cy', Pw: pass}, app());
+  assert.equal(first.status, 200); assert.equal(first.body.User.Name, 'Cy'); assert.match(first.body.AccessToken, /^hub/); assert.notEqual(first.body.User.Id, 'upstream-user-id'); assert.equal(fake.upSignIns, 1);
+  const second = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: ' cy ', Pw: pass}, app('', 'c2'));
+  assert.equal(second.status, 200); assert.equal(fake.upSignIns, 1, 'a second app must not sign in to AIOStreams again');
+  const me = await stranger('GET', `${at}/Users/Me`, undefined, app(first.body.AccessToken));
+  assert.equal(me.status, 200); assert.equal(me.body.Id, first.body.User.Id); assert.equal(me.body.Via, `${BASE}${at}/thing`);
+  // AIOStreams stops accepting the kept sign-in: the hub renews it once and the app never notices.
+  fake.upValid = 'rotated-away';
+  assert.equal((await stranger('GET', `${at}/Users/Me`, undefined, app(first.body.AccessToken))).status, 200); assert.equal(fake.upSignIns, 2);
+  // The other app, still holding the old one in memory, picks up the renewed sign-in without making another.
+  assert.equal((await stranger('GET', `${at}/Users/Me`, undefined, app(second.body.AccessToken, 'c2'))).status, 200); assert.equal(fake.upSignIns, 2);
+  // AIOStreams refuses everything: the hub passes the refusal on and stops after its allowance instead of signing in on every request.
+  fake.refuseAll = true;
+  for (let i = 0; i < 8; i++) assert.equal((await stranger('GET', `${at}/Users/Me`, undefined, app(first.body.AccessToken))).status, 401);
+  assert.ok(fake.upSignIns <= 3, `signed in to AIOStreams ${fake.upSignIns} times`); fake.refuseAll = false; assert.equal(fake.signIns, before, 'nobody’s own setup was asked');
+  // AIOMetadata makes setups again: the next sync gives him his own, its sign-in replaces the AIOStreams one, and the sync after
+  // takes his user out of AIOStreams. His app, signed in before, carries on with the token it has.
+  fake.refusePlayers = false;
+  assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(playerOf('Cy').config.jellyfinUserName, 'Cy'); assert.deepEqual(kinds(), ['upstream-aiom']);
+  assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.deepEqual(players().jellyfin.personas, []);
+  // (The hub remembers which server an app is on for twenty seconds, so the app is asked after once that has passed.)
+  let moved; for (let i = 0; i < 60 && fake.signIns === before; i++) {moved = await stranger('GET', `${at}/Users/Me`, undefined, app(first.body.AccessToken)); if (fake.signIns === before) await new Promise(done => setTimeout(done, 500));}
+  assert.equal(moved.status, 200); assert.equal(moved.body.Id, first.body.User.Id); assert.equal(fake.signIns, before + 1, 'one sign-in to his own setup'); assert.equal(fake.upSignIns, 2);
+  // Removed again, his setup goes with him.
+  assert.equal((await owner('DELETE', '/api/people/cy')).status, 200); assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(playerOf('Cy'), undefined); assert.equal(fake.homes.size, 3);
 });
 test('what a group or a person changes for themselves reaches the players as their own short list of changes', async () => {
   const hub = (await owner('GET', '/api/state')).body.hub, group = hub.groups[0], ben = hub.people.find(person => person.id === 'ben');
@@ -528,45 +603,62 @@ test('what a group or a person changes for themselves reaches the players as the
   assert.equal((await owner('PUT', `/api/groups/${group.id}`, {name: group.name, rows: group.rows, settings: {quality: 'saver', maxSizeGb: 8, sources: ['library', 'comet', 'meteor']}, v: group.v})).status, 200);
   assert.equal((await owner('PUT', '/api/people/ben', {name: ben.name, groupId: ben.groupId, rows: ben.rows, settings: {quality: 'best', sources: ['library', 'comet', 'meteor', 'torz']}, can: ben.can, trakt: false, lists: false, v: ben.v})).status, 200);
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
-  const setup = [...fake.configs.values()][0].config, of = id => setup.variants.find(item => item.id === id).script.split('\n');
-  assert.deepEqual(setup.variants.map(item => item.id).sort(), [`hub-g-${group.id}`, 'hub-p-ada', 'hub-p-ben']);
-  assert.ok(!of(`hub-g-${group.id}`).some(line => line.startsWith('set excludedResolutions = ["'))); // Data saver lets any resolution through when the file is small.
-  assert.ok(of(`hub-g-${group.id}`).some(line => line.startsWith('set bitrate = ') && line.includes('"2160p":{"movies":[800000,4000000]'))); assert.ok(of(`hub-g-${group.id}`).includes('set size.global = {"movies":[0,3000000000],"series":[0,1500000000],"anime":[0,1500000000]}'));
-  assert.ok(of(`hub-g-${group.id}`).includes('disable presets[type="torrentio"]')); assert.ok(!of(`hub-g-${group.id}`).some(line => line.includes('manifestUrl')));
-  assert.ok(!of('hub-p-ben').some(line => line.startsWith('set excludedResolutions'))); assert.ok(of('hub-p-ben').includes('enable presets[type="stremthruTorz"]')); // Best lifts the data saver's size cap back to the group's own limit.
-  assert.ok(of('hub-p-ben').includes('set size.global = {"movies":[0,8000000000],"series":[0,8000000000],"anime":[0,8000000000]}'));
-  // Data saver keeps files in a small bitrate band and prefers HEVC and AV1; Best widens the band again.
-  assert.ok(of(`hub-g-${group.id}`).includes('set preferredEncodes = ["HEVC","AV1"]')); assert.ok(of(`hub-g-${group.id}`).some(line => line.startsWith('set bitrate = {"useMetadataRuntime":true')));
-  assert.ok(of('hub-p-ben').includes('set preferredEncodes = []')); assert.ok(of('hub-p-ben').some(line => line.includes('"2160p":{"movies":[1000000,40000000]')));
-  assert.deepEqual(setup.jellyfin.personas.find(user => user.id === 'ben').variants, [`hub-g-${group.id}`, 'hub-p-ben']);
+  // A person's streams come from one address, and an address names one list of changes: so each person has one, holding everything
+  // that differs from the hub for them, their group's changes and their own together. Ada's is the group's; Ben's is the group's
+  // with his own on top.
+  const setup = players(), of = id => setup.variants.find(item => item.id === id).script.split('\n');
+  assert.deepEqual(setup.variants.map(item => item.id).sort(), ['hub-c-ada', 'hub-c-ben']);
+  assert.ok(!of('hub-c-ada').some(line => line.startsWith('set excludedResolutions = ["'))); // Data saver lets any resolution through when the file is small.
+  assert.ok(of('hub-c-ada').some(line => line.startsWith('set bitrate = ') && line.includes('"2160p":{"movies":[800000,4000000]'))); assert.ok(of('hub-c-ada').includes('set size.global = {"movies":[0,3000000000],"series":[0,1500000000],"anime":[0,1500000000]}'));
+  assert.ok(of('hub-c-ada').includes('disable presets[type="torrentio"]')); assert.ok(!of('hub-c-ada').some(line => line.includes('manifestUrl')));
+  assert.ok(!of('hub-c-ben').some(line => line.startsWith('set excludedResolutions'))); assert.ok(of('hub-c-ben').includes('enable presets[type="stremthruTorz"]')); assert.ok(of('hub-c-ben').includes('disable presets[type="torrentio"]'), 'the group’s change, in his own list');
+  // Best has no size cap of its own, so his files go up to the group's own limit.
+  assert.ok(of('hub-c-ben').includes('set size.global = {"movies":[0,8000000000],"series":[0,8000000000],"anime":[0,8000000000]}'));
+  // Data saver keeps files in a small bitrate band and prefers HEVC and AV1. Ben is on Best, as the hub is, so for him neither
+  // is changed at all: his list is worked out against the hub, never against the group.
+  assert.ok(of('hub-c-ada').includes('set preferredEncodes = ["HEVC","AV1"]')); assert.ok(of('hub-c-ada').some(line => line.startsWith('set bitrate = {"useMetadataRuntime":true')));
+  assert.ok(!of('hub-c-ben').some(line => line.startsWith('set preferredEncodes') || line.startsWith('set bitrate')));
+  // Each person's own setup finds its streams at the address that names their list; AIOStreams keeps no user to hang one on.
+  for (const [name, id] of [['Ada L', 'ada'], ['Benjamin', 'ben']]) assert.equal(playerOf(name).config.jellyfinStreamUrl, `${UP}/stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/v/hub-c-${id}/manifest.json`);
+  assert.deepEqual(setup.jellyfin.personas, []);
   // The spare source is in the setup, switched off for everyone else; the hub's own defaults are untouched.
   assert.equal(setup.presets.find(item => item.type === 'stremthruTorz').enabled, false); assert.deepEqual(setup.excludedResolutions, []);
-  // A content limit, subtitles in another language and a source added by its link also travel. The limit rides on the Home address;
-  // the Kids limit also brings the rows for children, so whoever has a Home of their own in the group gets them there (one more setup).
+  // A content limit, subtitles in another language and a source added by its link also travel. The limit is set on each person's
+  // own setup, with the rows for children; the group gets a setup too, used by no app, which is the Home someone in it starts with
+  // (one more setup).
   const mid = (await owner('GET', '/api/state')).body.hub, family = mid.groups[0], before = fake.homes.size;
+  assert.equal(groupHomes().length, 0);
   assert.equal((await owner('PUT', '/api/hub', {...mid, addons: [...mid.addons, {id: 'custom-9x', name: 'example.org', note: 'Added by link.', custom: true, url: 'http://example.org/manifest.json'}]})).status, 400);
   assert.equal((await owner('PUT', '/api/hub', {...mid, addons: [...mid.addons, {id: 'custom-9x', name: 'example.org', note: 'Added by link.', custom: true, url: 'https://example.org/manifest.json'}], defaults: {...mid.defaults, sources: [...mid.defaults.sources, 'custom-9x']}})).status, 200);
   assert.equal((await owner('PUT', `/api/groups/${family.id}`, {name: family.name, rows: family.rows, settings: {...family.settings, limit: 'kids', subtitles: ['French', 'Portuguese']}, v: family.v})).status, 200);
-  assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(fake.homes.size, before + 1);
-  const wider = [...fake.configs.values()][0].config, extra = wider.presets.find(item => item.options.manifestUrl === 'https://example.org/manifest.json');
+  assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(fake.homes.size, before + 1); assert.equal(groupHomes().length, 1);
+  const wider = players(), extra = wider.presets.find(item => item.options.manifestUrl === 'https://example.org/manifest.json');
   assert.equal(extra.enabled, true); assert.deepEqual(extra.options.resources, ['stream']); assert.match(extra.instanceId, /^x[a-z0-9]+$/);
-  const lines = wider.variants.find(item => item.id === `hub-g-${family.id}`).script.split('\n');
-  assert.ok(lines.some(line => /^set presets\[instanceId="h01"\]\.options\.manifestUrl = ".*\/home-1\/manifest\.json\?v=\d+&contentrating=PG"$/.test(line)), lines.join(' | '));
+  const lines = wider.variants.find(item => item.id === 'hub-c-ada').script.split('\n');
+  for (const name of ['Ada L', 'Benjamin']) {assert.equal(playerOf(name).config.ageRating, 'PG', name); assert.equal(playerOf(name).config.allowUnratedContent, false, name);}
+  assert.equal(groupHomes()[0].config.ageRating, 'PG'); assert.ok(!lines.some(line => line.includes('contentrating') || line.includes('manifestUrl')));
   assert.ok(lines.includes('set presets[type="opensubtitles-v3-plus"].options.language = ["fr","pt-pt","pt-br"]'));
-  assert.ok(!wider.presets.find(item => item.instanceId === 'h01').options.manifestUrl.includes('contentrating'));
+  // The hub's own Home is under no limit.
+  assert.equal(hubHome().config.ageRating, undefined); assert.equal(hubHome().config.allowUnratedContent, undefined);
   // Taking the source away again takes its entry out of the setup.
   const later = (await owner('GET', '/api/state')).body.hub;
   assert.equal((await owner('PUT', '/api/hub', {...later, addons: later.addons.filter(item => item.id !== 'custom-9x'), defaults: {...later.defaults, sources: later.defaults.sources.filter(item => item !== 'custom-9x')}})).status, 200);
-  assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.ok(![...fake.configs.values()][0].config.presets.some(item => item.options.manifestUrl === 'https://example.org/manifest.json'));
-  // The group gets a Home of its own: one more setup, named in the group's changes. Following the defaults again removes it.
+  assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.ok(!players().presets.some(item => item.options.manifestUrl === 'https://example.org/manifest.json'));
+  // The group gets a Home of its own: it reaches the group's setup and whoever in the group follows it (Ben; Ada keeps her own
+  // Home), with no setup more. Following the defaults again removes the group's setup.
   const rows = hub.rows.map(row => row.id === 'top-movies' ? {...row, on: false} : row), saved = (await owner('GET', '/api/state')).body.hub.groups[0];
+  const top = home => home.config.catalogs.find(row => row.id === 'tmdb.top_rated' && row.type === 'movie').enabled;
+  assert.deepEqual([top(groupHomes()[0]), top(playerOf('Benjamin')), top(playerOf('Ada L')), top(hubHome())], [true, true, true, true]);
   assert.equal((await owner('PUT', `/api/groups/${group.id}`, {name: group.name, rows, settings: saved.settings, v: saved.v})).status, 200);
-  const homes = fake.homes.size; assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(fake.homes.size, homes + 1);
-  assert.ok([...fake.configs.values()][0].config.variants.find(item => item.id === `hub-g-${group.id}`).script.includes('manifestUrl'));
+  const homes = fake.homes.size; assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(fake.homes.size, homes);
+  assert.deepEqual([top(groupHomes()[0]), top(playerOf('Benjamin')), top(playerOf('Ada L')), top(hubHome())], [false, false, true, true]);
+  assert.ok(!players().variants.some(item => item.script.includes('manifestUrl')));
   const again = (await owner('GET', '/api/state')).body.hub.groups[0];
   assert.equal((await owner('PUT', `/api/groups/${group.id}`, {name: group.name, rows: null, settings: {}, v: again.v})).status, 200);
-  assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(fake.homes.size, homes - 1, 'the group’s, and (no Kids limit now) the one for the rows for children');
-  assert.deepEqual([...fake.configs.values()][0].config.variants.map(item => item.id).sort(), ['hub-p-ada', 'hub-p-ben']);
+  assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(fake.homes.size, homes - 1, 'the group’s'); assert.equal(groupHomes().length, 0);
+  // Ada changes nothing now, so she has no list; Ben's holds his own two sources.
+  assert.deepEqual(players().variants.map(item => item.id).sort(), ['hub-c-ben']);
+  assert.equal(playerOf('Ada L').config.jellyfinStreamUrl, `${UP}/stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/manifest.json`); assert.equal(playerOf('Ada L').config.ageRating, 'None');
 });
 
 /* The stream label (src/labels.json): the two ready-made ones and three streams as each shows them. The examples were rendered
@@ -596,7 +688,7 @@ test('the ready-made stream labels are well formed, and their examples are what 
   assert.ok(labels.old.name.startsWith('{stream.size::>1073741824["😑 "||""]}')); assert.equal(labels.old.description.split('\n').length, 8);
 });
 test('the stream label: Short unless chosen, the label hubs used to start with now means Short, and only the manager writes a custom one', async () => {
-  const sent = () => [...fake.configs.values()][0].config, as = text => ({id: 'custom', definitions: {custom: text}}), line = text => `set formatter = ${JSON.stringify(as(text))}`;
+  const sent = players, as = text => ({id: 'custom', definitions: {custom: text}}), line = text => `set formatter = ${JSON.stringify(as(text))}`;
   const state = async () => (await owner('GET', '/api/state')).body.hub;
   const putHub = async formatter => {const hub = await state(); return (await owner('PUT', '/api/hub', {...hub, defaults: {...hub.defaults, formatter}})).status;};
   const putGroup = async settings => {const group = (await state()).groups[0]; return (await owner('PUT', `/api/groups/${group.id}`, {name: group.name, rows: group.rows, settings, v: group.v})).status;};
@@ -617,8 +709,10 @@ test('the stream label: Short unless chosen, the label hubs used to start with n
   // Any other bare text is a custom label, as it was.
   assert.equal(await putHub({name: labels.old.name + ' ', description: labels.old.description}), 200); await sync(); assert.deepEqual(sent().formatter, as({name: labels.old.name + ' ', description: labels.old.description}));
   assert.equal(await putHub(labels.old), 200);
-  // A group: holding the old starting label is no change from a hub on Short; Detailed, or text of its own, travels as its change.
-  const of = () => sent().variants.find(item => item.id === `hub-g-${group.id}`)?.script.split('\n') ?? [];
+  // A group: holding the old starting label is no change from a hub on Short; Detailed, or text of its own, travels as a change
+  // for each person in it (Ada here, who changes nothing herself).
+  assert.ok(start.people.find(person => person.id === 'ada').groupId === group.id);
+  const of = () => sent().variants.find(item => item.id === 'hub-c-ada')?.script.split('\n') ?? [];
   assert.equal(await putGroup({formatter: labels.old}), 200); await sync(); assert.ok(!of().some(text => text.startsWith('set formatter')));
   assert.equal(await putGroup({formatter: 'detailed'}), 200); await sync(); assert.ok(of().includes(line(labels.detailed)));
   assert.equal(await putGroup({formatter: own}), 200); await sync(); assert.ok(of().includes(line({name: own.name, description: own.description})));
@@ -629,14 +723,14 @@ test('the stream label: Short unless chosen, the label hubs used to start with n
   const mine = async settings => {const p = (await guest('GET', '/api/state')).body.hub.people[0]; return guest('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: {...p.settings, ...settings}, can: p.can, trakt: p.trakt, lists: p.lists, v: p.v});};
   const before = await ada();
   assert.equal(await manage({playback: true}), 200);
-  assert.equal((await mine({formatter: 'detailed'})).status, 200); await sync(); assert.ok(sent().variants.find(item => item.id === 'hub-p-ada').script.split('\n').includes(line(labels.detailed)));
+  assert.equal((await mine({formatter: 'detailed'})).status, 200); await sync(); assert.ok(sent().variants.find(item => item.id === 'hub-c-ada').script.split('\n').includes(line(labels.detailed)));
   const refused = await mine({formatter: own}); assert.equal(refused.status, 403); assert.match(refused.body.message, /Pick Short or Detailed/);
   assert.equal((await mine({formatter: {name: 'x', description: 'y'}})).status, 403); assert.equal((await ada()).settings.formatter, 'detailed');
   assert.equal(await manage({}, {...(await ada()).settings, formatter: own}), 200); assert.equal((await mine({quality: 'balanced'})).status, 200, 'the custom label she was given rides along unchanged');
   assert.deepEqual((await ada()).settings.formatter, own); assert.equal((await mine({formatter: {...own, name: 'hers'}})).status, 403); assert.equal((await mine({formatter: 'short'})).status, 200);
   // As it was, for the tests that follow.
   assert.equal(await manage(before.can, before.settings), 200); await sync();
-  assert.deepEqual(sent().formatter, as(labels.short)); assert.deepEqual(sent().variants.map(item => item.id).sort(), ['hub-p-ada', 'hub-p-ben']);
+  assert.deepEqual(sent().formatter, as(labels.short)); assert.deepEqual(sent().variants.map(item => item.id).sort(), ['hub-c-ben']);
 });
 test('the hub’s servers: only the manager, only public https addresses, and a page save cannot change them', async () => {
   assert.equal((await guest('PUT', '/api/host', {aiostreams: '', aiometadata: ''})).status, 403);
@@ -657,8 +751,9 @@ test('Trakt: a checked connection gives that person their own rows, and only a d
   assert.deepEqual((await owner('POST', '/api/people/ben/trakt', {tokenId: 'trakt-token-id-0001'})).body, {username: 'benwatches'});
   const state = (await owner('GET', '/api/state')).body; assert.equal(state.hub.people.find(person => person.id === 'ben').trakt, true); assert.ok(!JSON.stringify(state).includes('trakt-token-id-0001'));
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
-  const home = mine().config; assert.equal(home.apiKeys.traktTokenId, 'trakt-token-id-0001'); assert.equal(home.hideWatchedTrakt, false);
-  assert.deepEqual(home.catalogs.slice(0, 4).map(row => [row.id, row.type, row.source, row.enabled]), [['trakt.unwatched', 'series', 'trakt', true], ['trakt.watchlist', 'all', 'trakt', true], ['trakt.recommendations.movies', 'movie', 'trakt', true], ['trakt.recommendations.shows', 'series', 'trakt', true]]);
+  const home = mine().config; assert.equal(mine(), playerOf('Benjamin'), 'in his own setup'); assert.equal(home.apiKeys.traktTokenId, 'trakt-token-id-0001'); assert.equal(home.hideWatchedTrakt, false);
+  // (The first For you place sits after his Watchlist; before anything is picked for him it holds something popular.)
+  assert.deepEqual(home.catalogs.slice(0, 5).map(row => [row.id, row.type, row.source, row.enabled]), [['trakt.unwatched', 'series', 'trakt', true], ['trakt.watchlist', 'all', 'trakt', true], ['tmdb.discover.movie.fy-popular-movie.aiohub', 'movie', 'tmdb', true], ['trakt.recommendations.movies', 'movie', 'trakt', true], ['trakt.recommendations.shows', 'series', 'trakt', true]]);
   assert.equal([...fake.homes.values()].filter(item => item.config.apiKeys.traktTokenId).length, 1, 'nobody else gets the connection');
   // His own rows get real posters on the site as well; a row he does not have is not there for someone else.
   assert.deepEqual((await owner('GET', '/api/previews?person=ben')).body.rows.watchlist, ['https://img.example/1.jpg', 'https://img.example/2.jpg']); assert.equal((await owner('GET', '/api/previews')).body.rows.watchlist, undefined);
@@ -671,8 +766,8 @@ test('Trakt: a checked connection gives that person their own rows, and only a d
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(mine(), undefined);
 });
 
-test('MDBList: a person’s own key records only their plays, in their own Home setup', async () => {
-  const mine = () => [...fake.homes.values()].find(home => home.config.apiKeys.mdblist === 'bens-own-mdblist-key'), users = () => [...fake.configs.values()][0].config.jellyfin.personas;
+test('MDBList: a person’s own key records only their plays, in their own setup', async () => {
+  const mine = () => [...fake.homes.values()].find(home => home.config.apiKeys.mdblist === 'bens-own-mdblist-key');
   assert.equal((await owner('POST', '/api/people/ben/mdblist', {key: 'someone-elses-wrong-key'})).status, 400);
   assert.deepEqual((await owner('POST', '/api/people/ben/mdblist', {key: 'bens-own-mdblist-key'})).body, {username: 'benlists'});
   const state = (await owner('GET', '/api/state')).body; assert.equal(state.hub.people.find(person => person.id === 'ben').lists, true); assert.ok(!JSON.stringify(state).includes('bens-own-mdblist-key'));
@@ -683,12 +778,18 @@ test('MDBList: a person’s own key records only their plays, in their own Home 
   for (const [method, path] of [['POST', ''], ['GET', ''], ['GET', '/synced'], ['POST', '/pass']]) assert.equal((await owner(method, `/api/people/ben/matching${path}`, method === 'GET' ? undefined : {on: true, earlier: true})).status, 403, `${method} ${path}`);
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
   assert.equal(mine().config.playbackReporting, true); assert.equal(mine().config.mdblistWatchTracking, true);
-  // Everyone else's setups record nothing, and only Ben is left free to have his plays recorded.
+  // It is his own setup, the one his apps sign in to. Everyone else's setups record nothing, and AIOStreams records for nobody:
+  // it keeps no user, and no Home to record through.
+  assert.equal(mine(), playerOf('Benjamin')); assert.equal(fake.homes.size, 3);
   for (const home of fake.homes.values()) if (home !== mine()) {assert.equal(home.config.playbackReporting, false); assert.equal(home.config.mdblistWatchTracking, false);}
-  assert.equal(users().find(user => user.id === 'ben').trackers, undefined); assert.deepEqual(users().find(user => user.id === 'ada').trackers, []);
-  assert.ok([...fake.configs.values()][0].config.presets.find(item => item.instanceId === 'h01').options.resources.includes('watch_state'));
+  assert.deepEqual(players().jellyfin.personas, []); assert.equal(players().presets.find(item => item.instanceId === 'h01'), undefined);
   assert.equal((await owner('DELETE', '/api/people/ben/mdblist')).status, 200); assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
-  assert.equal(mine(), undefined); assert.deepEqual(users().find(user => user.id === 'ben').trackers, []);
+  // Sync switched off, the key stays on his own setup only to read his lists: it records and hides nothing.
+  assert.equal(mine(), playerOf('Benjamin')); assert.deepEqual([mine().config.playbackReporting, mine().config.mdblistWatchTracking, mine().config.hideWatchedMdblist], [false, false, false]);
+  const kept = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben'); assert.deepEqual([kept.lists, kept.listsKept], [false, true]);
+  // The key itself removed: nothing of MDBList is left in his setup.
+  assert.equal((await owner('DELETE', '/api/people/ben/mdblist/key')).status, 200); assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
+  assert.equal(mine(), undefined); assert.equal(playerOf('Benjamin').config.apiKeys.mdblist, undefined);
 });
 
 test('advanced: the way into the hub’s own setups is for the manager, behind the password, and never in page data', async () => {
@@ -829,31 +930,21 @@ test('account: password, recovery codes, sign out', async () => {
   assert.equal((await owner('PUT', '/api/account', {name: 'Sam O', theme: 'light'})).status, 200);
   assert.equal((await owner('GET', '/api/state')).body.hub.me.theme, 'light');
 });
-test('staging: a person served by their own AIOMetadata config never sees its id, its address or its private routes', async () => {
-  // Nothing in the site makes this record yet; it is written straight into the test database, sealed the way the hub seals.
-  const {execFileSync} = await import('node:child_process'), {readFileSync} = await import('node:fs');
-  const db = /"database_name":\s*"([^"]+)"/.exec(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8'))[1];
-  const d1 = sql => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', db, '--local', '--json', '--command', sql], {encoding: 'utf8', env: {...process.env, WRANGLER_WRITE_LOGS: 'false'}, stdio: ['ignore', 'pipe', 'ignore']}))[0].results;
-  const vault = /^VAULT_KEY=(.*)$/m.exec(readFileSync(new URL('../.dev.vars', import.meta.url), 'utf8'))[1].trim();
-  const {id: hubId} = d1('SELECT id FROM hubs LIMIT 1')[0], {jf} = d1("SELECT jf FROM people WHERE id = 'ben'")[0];
-  const key = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', new TextEncoder().encode(vault)), 'AES-GCM', false, ['encrypt']);
-  const iv = crypto.getRandomValues(new Uint8Array(12)), sealed = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(`${hubId}/ben/upstream-aiom`)}, key, new TextEncoder().encode(JSON.stringify({user: 'Owner', pass: 'client-pass', base: `http://127.0.0.1:8798/aiom/jellyfin/${AIOM_CFG}`}))));
-  const value = 'v1.' + Buffer.from([...iv, ...sealed]).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  d1(`INSERT INTO secrets (hub, owner, kind, value) VALUES ('${hubId}', 'ben', 'upstream-aiom', '${value}')`);
+test('a person served by their own AIOMetadata setup never sees its id, its address or its private routes', async () => {
+  const cfg = [...fake.homes.entries()].find(([, made]) => made === playerOf('Benjamin'))[0], {jf} = sql("SELECT jf FROM people WHERE id = 'ben'")[0], before = fake.upSignIns;
   const at = `/h/${hub.code}`, app = token => ({authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="aiom-1"${token ? `, Token="${token}"` : ''}`});
   const pass = (await owner('GET', '/api/people/ben/signin')).body.password, {name} = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
   const raw = async (path, token) => {const answer = await fetch(BASE + at + path, {headers: app(token), redirect: 'manual'}); return {status: answer.status, text: await answer.text(), location: answer.headers.get('location')};};
   const signed = await fetch(BASE + at + '/Users/AuthenticateByName', {method: 'POST', headers: {'content-type': 'application/json', ...app()}, body: JSON.stringify({Username: name, Pw: pass})});
   const text = await signed.text(), answer = signed.status === 200 ? JSON.parse(text) : {};
   assert.equal(signed.status, 200, text); assert.equal(answer.User.Id, jf); assert.equal(answer.ServerId, 'aiosserverid'); assert.equal(answer.User.ServerId, 'aiosserverid'); assert.equal(answer.User.Name, name);
-  assert.ok(!text.includes(AIOM_CFG) && !text.includes(AIOM_CFG.replace(/-/g, '')) && !text.includes('aiom-token') && !text.includes('/aiom/'));
+  assert.ok(!text.includes(cfg) && !text.includes(cfg.replace(/-/g, '')) && !text.includes('aiom-token') && !text.includes('/jellyfin/'));
   const token = answer.AccessToken, info = await raw('/System/Info', token), item = await raw(`/Users/${jf}/Items/${AIOM_ITEM}`, token);
-  assert.equal(JSON.parse(info.text).Id, 'aiosserverid'); assert.ok(!info.text.includes(AIOM_CFG) && !info.text.includes('/aiom/'));
+  assert.equal(JSON.parse(info.text).Id, 'aiosserverid'); assert.ok(!info.text.includes(cfg) && !info.text.includes('/jellyfin/') && !info.text.includes('127.0.0.1:8798'));
   const shown = JSON.parse(item.text); assert.equal(item.status, 200); assert.equal(shown.ServerId, 'aiosserverid'); assert.equal(shown.UserData.Key, jf); assert.equal(shown.Poster, `${BASE}${at}/Items/${AIOM_ITEM}/Images/Primary`);
   for (const path of ['/AIOStreams/Users', '/AIOStreams/Activity', '/AIOStreams/History/Export', '/AIOStreams/Token']) assert.equal((await raw(path, token)).status, 403, path);
-  // Other people are still served by AIOStreams, exactly as before.
-  assert.equal((await raw('/System/Info/Public')).text.includes('aiosserverid'), true);
-  d1(`DELETE FROM secrets WHERE hub = '${hubId}' AND owner = 'ben' AND kind = 'upstream-aiom'`);
+  // Before anyone signs in the app asks the hub's AIOStreams server, which is whose id every server answer carries. It signed nobody in.
+  assert.equal((await raw('/System/Info/Public')).text.includes('aiosserverid'), true); assert.equal(fake.upSignIns, before);
 });
 test('removing a person removes their sign-in', async () => {
   const theirs = () => sql("SELECT (SELECT count(*) FROM sittings WHERE person = 'ada') + (SELECT count(*) FROM fetches WHERE person = 'ada') AS n")[0].n;
@@ -863,9 +954,9 @@ test('removing a person removes their sign-in', async () => {
   // Their passkeys went with them: none is kept, and the one that worked a moment ago signs nobody in.
   assert.equal(sql('SELECT count(*) AS n FROM person_passkeys')[0].n, 0); assert.equal((await adaKey.use()).status, 403);
 });
-test('deleting the hub also removes its setup on the streaming server', async () => {
+test('deleting the hub also removes its setups: the one on AIOStreams, and every one on AIOMetadata', async () => {
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
-  assert.deepEqual([...fake.configs.values()][0].config.jellyfin.personas.map(user => user.name), ['Benjamin'], 'a removed person must leave the players too');
+  assert.equal(playerOf('Ada L'), undefined, 'a removed person’s own setup must go too'); assert.equal(playerOf('Benjamin').config.jellyfinUserName, 'Benjamin'); assert.deepEqual(players().jellyfin.personas, []);
   assert.equal((await guest('POST', '/api/hub/delete', {password: 'x'})).status, 401);
   assert.equal((await owner('POST', '/api/hub/delete', {password: 'not it'})).status, 403); assert.equal(fake.configs.size, 1);
   assert.equal((await owner('POST', '/api/hub/delete', {password: 'recovered password'})).status, 200); assert.equal(sql('SELECT count(*) AS n FROM sittings')[0].n, 0); assert.equal(fake.configs.size, 0); assert.equal(fake.homes.size, 0);

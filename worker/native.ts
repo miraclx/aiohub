@@ -22,7 +22,8 @@ const SOURCE: Record<string, {type: string; name: string; options: Record<string
   meteor: {type: 'meteor', name: 'Meteor', options: {includeP2P: false, removeTrash: false, useMultipleInstances: false}},
   torz: {type: 'stremthruTorz', name: 'StremThru Torz', options: {includeP2P: false, useMultipleInstances: false}},
 };
-const HOME = 'h01';
+// The Home entry a hub once kept in its AIOStreams setup, and the start of the ids of the rows shown from it (see patch).
+const HOME = 'h01', ADDON = `${HOME}e3b0`;
 interface Home {uuid: string; password: string; at?: string; enc?: string}
 interface HubData {hostUrl?: string; metaUrl?: string; missing?: string[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]}
 interface Persona {id: string; name: string; [key: string]: unknown}
@@ -100,7 +101,7 @@ const extrasOf = (data: HubData) => data.addons.filter(addon => addon.custom && 
 /* Changes only what the hub owns, in place. Everything else in the stored setup, and every user's other fields, is left exactly as found. */
 interface Variant {id: string; name: string; enabled: boolean; script: string}
 const OURS = 'hub-';
-function patch(stored: Stored, data: HubData, key: string, people: {id: string; name: string; variants?: string[]; tracks?: boolean}[], home: string | null, variants: Variant[] = [], tmdb: string | null = null, front = false) {
+function patch(stored: Stored, data: HubData, key: string, people: {id: string; name: string; tracks?: boolean}[], variants: Variant[] = [], tmdb: string | null = null) {
   if (tmdb) stored[tmdb.length > 40 ? 'tmdbAccessToken' : 'tmdbApiKey'] = tmdb;
   stored.services = [{id: SERVICE[data.defaults.debrid], enabled: true, credentials: {apiKey: key}}];
   // Every source the hub knows is kept in the setup, on or off, so a group or a person can switch one on for themselves.
@@ -111,21 +112,11 @@ function patch(stored: Stored, data: HubData, key: string, people: {id: string; 
     if (found) found.enabled = wanted.has(id);
     else presets.push({type: source.type, instanceId: short(), enabled: wanted.has(id), options: {name: source.name, timeout: 30000, resources: ['stream'], mediaTypes: [], ...source.options}});
   }
-  // Home rows come from the hub's own AIOMetadata setup. The address carries a number that changes with every catalog change,
-  // which is what makes AIOStreams look again instead of showing what it remembered.
-  if (home) {
-    const found = presets.find(item => item.type === 'custom' && item.instanceId === HOME);
-    // `watch_state` lets a person's plays be recorded through their own Home setup, when that setup has tracking switched on.
-    if (found) {found.enabled = true; found.options.manifestUrl = home; found.options.resources = ['catalog', 'meta', 'watch_state'];}
-    else presets.push({type: 'custom', instanceId: HOME, enabled: true, options: {name: 'Home', manifestUrl: home, timeout: 30000, resources: ['catalog', 'meta', 'watch_state'], mediaTypes: [], libraryAddon: false, resultPassthrough: false, forceToTop: false}});
-    stored.upstreamCatalogOrder = [ADDON];
-    stored.catalogModifications = [...MODIFICATIONS, ...((stored.catalogModifications as {id?: string}[] | undefined) ?? []).filter(item => !item.id?.startsWith(`${ADDON}.`))];
-  } else if (front) {
-    // With AIOMetadata in front, nobody browses through AIOStreams: it only finds streams, so the hub's Home there is switched off.
-    const found = presets.find(item => item.type === 'custom' && item.instanceId === HOME);
-    if (found) found.enabled = false;
-    stored.catalogModifications = ((stored.catalogModifications as {id?: string}[] | undefined) ?? []).filter(item => !item.id?.startsWith(`${ADDON}.`));
-  }
+  // Nobody browses through AIOStreams: it only finds streams. A Home entry the hub once kept there (its id is HOME), and the
+  // rows it showed from it, are switched off wherever they are still found.
+  const browsed = presets.find(item => item.type === 'custom' && item.instanceId === HOME);
+  if (browsed) browsed.enabled = false;
+  stored.catalogModifications = ((stored.catalogModifications as {id?: string}[] | undefined) ?? []).filter(item => !item.id?.startsWith(`${ADDON}.`));
   const subs = codes(data.defaults.subtitles), captions = presets.find(item => item.type === SUBTITLES);
   if (captions) {captions.enabled = !!subs.length; if (subs.length) captions.options.language = subs;}
   else presets.push({type: SUBTITLES, instanceId: 'os1', enabled: !!subs.length, options: {name: 'OpenSubtitles', timeout: 30000, resources: ['subtitles'], language: subs.length ? subs : ['en'], sources: 'all', includeAiTranslated: true, movieHashPlusAutoAdjustment: false}});
@@ -140,15 +131,16 @@ function patch(stored: Stored, data: HubData, key: string, people: {id: string; 
   stored.formatter = label(data.defaults);
   // What a group or a person has changed for themselves travels as a variant: a short list of changes applied only for them.
   stored.variants = [...variants, ...((stored.variants as Variant[] | undefined) ?? []).filter(item => !item.id?.startsWith(OURS))];
-  // With AIOMetadata in front, people sign in to their own AIOMetadata setup, so AIOStreams keeps a user only for someone whose
-  // own setup is not there yet (the caller passes just them): they keep signing in as before until it is.
+  // People sign in to their own AIOMetadata setup, so AIOStreams keeps a user only for someone whose own setup is not there yet
+  // (the caller passes just them): they sign in there until it is.
   const users = stored.jellyfin?.personas ?? [], keep = new Set(people.map(person => person.id));
   for (const person of people) {
     let found = users.find(user => user.id === person.id);
     if (found) found.name = person.name; else users.push(found = {id: person.id, name: person.name, history: 'own', trackers: []});
     // AIOStreams records plays for a person with no tracker list of their own (it finds their Home setup); an empty list means never.
     if (person.tracks) delete found.trackers; else found.trackers = [];
-    const theirs = [...((found.variants as string[] | undefined) ?? []).filter(item => !item.startsWith(OURS)), ...(person.variants ?? [])];
+    // A list of changes the hub once gave them by name is taken off; any made elsewhere stays.
+    const theirs = ((found.variants as string[] | undefined) ?? []).filter(item => !item.startsWith(OURS));
     if (theirs.length || found.variants) found.variants = theirs;
   }
   stored.jellyfin = {...(stored.jellyfin ?? {}), segments: data.defaults.skip, primary: stored.jellyfin?.primary ?? {name: 'Hub', trackers: []}, personas: users.filter(user => keep.has(user.id))};
@@ -157,7 +149,7 @@ function patch(stored: Stored, data: HubData, key: string, people: {id: string; 
 // the manager's own). A hub still holding the label hubs used to start with gets the short one (labelText, src/data.ts).
 const label = (settings: Settings) => ({id: 'custom', definitions: {custom: labelText(settings.formatter)}});
 /* What one level changes compared with the level above it, as variant lines. Only real differences are written. */
-function differences(above: Settings, own: Settings, keys: Map<string, string>, home: string | null, extras: Addon[], runtime = false): string[] {
+function differences(above: Settings, own: Settings, keys: Map<string, string>, extras: Addon[], runtime = false): string[] {
   const a: Stored = {}, b: Stored = {}, lines: string[] = []; playback(a, above, runtime); playback(b, own, runtime);
   const say = (path: string, from: unknown, to: unknown) => {if (JSON.stringify(from) !== JSON.stringify(to)) lines.push(`set ${path} = ${JSON.stringify(to)}`);};
   say('excludedResolutions', a.excludedResolutions, b.excludedResolutions); say('preferredResolutions', a.preferredResolutions, b.preferredResolutions);
@@ -177,7 +169,6 @@ function differences(above: Settings, own: Settings, keys: Map<string, string>, 
     const was = above.sources.includes(addon.id), is = own.sources.includes(addon.id);
     if (was !== is) lines.push(`${is ? 'enable' : 'disable'} presets[instanceId="${extraId(addon)}"]`);
   }
-  if (home) lines.push(`set presets[instanceId="${HOME}"].options.manifestUrl = ${JSON.stringify(home)}`);
   return lines;
 }
 const fresh = (): Stored => ({addonName: 'AIOHub', excludedStreamTypes: ['p2p'], presets: []});
@@ -232,18 +223,13 @@ const TRAKT_ROW: Record<string, Record<string, unknown> & {id: string; type: str
 // `shape`: for each catalog sent, a short fingerprint of it and of the settings that change what it holds (see shapeOf).
 // `charts`: the FlixPatrol charts (a For you Top 10) the hub put in this setup, as type/id, so it can take them out again.
 interface Catalogs {uuid: string; password: string; v: number; sent: string; at?: string; client?: string; shape?: Record<string, string>; charts?: string[]}
-/* With FRONT=aiometadata each person has one more AIOMetadata setup: their own Jellyfin server, which their player apps reach
+/* Each person has an AIOMetadata setup of their own: their own Jellyfin server, which their player apps reach
    through the hub. It holds their Home, their Trakt and MDBList, and points at their own stream setup on AIOStreams. */
 export const PLAYER = 'aiom', VIA = 'upstream-aiom';
 interface Catalog {id: string; type: string; [key: string]: unknown}
 interface Folder {id: string; title: string; image: string; cover: string; hideTitle: boolean; shape: string; source: Record<string, string>; catalog: Catalog}
 interface Shipped {row: string; id: string; title: string; viewMode: string; folders: Folder[]}
 const COLLECTIONS = new Map((shipped as Shipped[]).map(item => [item.row, item]));
-const SOURCES = new Map([...COLLECTIONS.values()].flatMap(item => item.folders.map(folder => [`${folder.catalog.id}/${folder.catalog.type}`, folder.catalog] as const)));
-// On the AIOStreams side every collection is shown as a row of folders, and the lists behind the folders are kept from showing up as
-// rows of their own. The ids are the same in every hub, so this list never changes.
-const ADDON = `${HOME}e3b0`;
-const MODIFICATIONS = [...[...COLLECTIONS.values()].map(item => ({id: `${ADDON}.aiom.collection.${item.id}`, type: 'collection', showOnHome: true})), ...[...SOURCES.values()].map(item => ({id: `${ADDON}.${item.id}`, type: item.type, enabled: false}))];
 const JSON_HEADERS = {'content-type': 'application/json', accept: 'application/json', 'user-agent': 'AIOHub/1.0'};
 /* A collection's folders in the order and under the names the site holds; any the site does not name keep their usual place after. */
 function foldersOf(item: Shipped, covers: Row['covers']) {
@@ -393,9 +379,8 @@ const groupOwner = (id: string) => `#g:${id}`;
 const looks = (settings: Settings): Record<string, unknown> => ({blurThumbs: settings.spoilers, hideUnreleasedDigital: settings.unreleased, hideUnreleasedDigitalSearch: settings.unreleased, hideUnreleasedShows: settings.unreleased, hideUnreleasedShowsSearch: settings.unreleased});
 // Search answers nothing unless the setup names a language and TMDB as the engine for shows too (seen on staging).
 const SEARCH_SETUP = {language: 'en-US', search: {enabled: true, providers: {movie: 'tmdb.search', series: 'tmdb.search'}, engineEnabled: {'tmdb.search': true}}};
-// The content limit rides on the address, so a group or a person with only a different limit needs no setup of their own.
+// A content limit, as the age rating AIOMetadata keeps a setup to.
 const RATING: Record<string, string> = {kids: 'PG', teen: 'PG-13'};
-const limited = (home: string | null, settings: Settings) => home && RATING[settings.limit] ? `${home}&contentrating=${RATING[settings.limit]}` : home;
 // Better Posters (btttr.cc) draws the rating onto the poster. This is its standard style, the same address for everyone; Plain is the opt-out.
 const BETTER = 'https://btttr.cc/poster/imdb/poster-default/{imdb_id}.jpg';
 // With the age badge on, Better Posters' /poster-a/ adds the age rating (PG-13, TV-MA) to the corner. The rating stays Average (no rs).
@@ -526,22 +511,22 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
     if (!row) return {};
     const mine = JSON.parse(row.mine) as {rows: Row[] | null; trakt?: boolean; picks?: Record<string, boolean>; settings?: Partial<Settings>}, theirs = JSON.parse(row.theirs) as {rows: Row[] | null; settings?: Partial<Settings>}, shared = theirs.rows ?? data.rows;
     // Their own setup is made under their content limit (see plainOf): the rows are looked up as it holds them.
-    if (env.FRONT === 'aiometadata') limit = {...data.defaults, ...theirs.settings, ...mine.settings}.limit ?? 'all';
+    limit = {...data.defaults, ...theirs.settings, ...mine.settings}.limit ?? 'all';
     off = {...data.defaults, ...theirs.settings, ...mine.settings}.forYouOff ?? [];
     const viaHub = !!env.TRAKT_CLIENT_ID && !((await held<{again?: boolean}>(env, vault, hub.id, person, LINK)) ?? {again: true}).again;
     // Only where the row is (its catalog id) matters here, never the address itself.
     served = vault.has(`${person}/${ROWS}`) ? {at: 'https://hub.invalid', trakt: viaHub, lists: vault.has(`${person}/mdblist`)} : null; trakt = !!mine.trakt;
-    rows = rowsOf(mine.rows, shared, {trakt: trakt || viaHub, lists: vault.has(`${person}/mdblist`), watched: viaHub || vault.has(`${person}/mdblist`) || plays.results.length > 0, kids: {...data.defaults, ...theirs.settings, ...mine.settings}.limit === 'kids', front: env.FRONT === 'aiometadata'}, mine.picks); owners = [person, groupOwner(row.grp), HUB_OWNER];
+    rows = rowsOf(mine.rows, shared, {trakt: trakt || viaHub, lists: vault.has(`${person}/mdblist`), watched: viaHub || vault.has(`${person}/mdblist`) || plays.results.length > 0, kids: {...data.defaults, ...theirs.settings, ...mine.settings}.limit === 'kids'}, mine.picks); owners = [person, groupOwner(row.grp), HUB_OWNER];
   }
   // A group's Home as someone in it starts with: from the group's own setup while it differs from the hub's (see homes in syncPlayers).
   const theirs = grouped.results[0] as {data: string} | undefined;
   if (!person && theirs) {
     const own = JSON.parse(theirs.data) as {rows: Row[] | null; settings?: Partial<Settings>};
-    if (env.FRONT === 'aiometadata') limit = {...data.defaults, ...own.settings}.limit ?? 'all';
+    limit = {...data.defaults, ...own.settings}.limit ?? 'all';
     rows = withKids(own.rows ?? data.rows, {...data.defaults, ...own.settings}.limit === 'kids'); owners = [groupOwner(group!), HUB_OWNER];
   }
-  // With AIOMetadata in front, a person's rows are on their own setup there.
-  let made: Catalogs | null = person && env.FRONT === 'aiometadata' ? await held<Catalogs>(env, vault, hub.id, person, PLAYER) : null;
+  // A person's rows are on their own setup.
+  let made: Catalogs | null = person ? await held<Catalogs>(env, vault, hub.id, person, PLAYER) : null;
   if (!made) for (const owner of owners) if ((made = await held<Catalogs>(env, vault, hub.id, owner, 'catalogs'))) break;
   if (!made) return {};
   const at = made.at ?? env.AIOM_ORIGIN, setup = made, out: Record<string, string[]> = {}, fresh: {row: string; sig: string; posters: string[]}[] = [];
@@ -612,8 +597,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   for (const name of vault.keys()) if (name.endsWith('/trakt')) {const owner = name.slice(0, -6), held_ = await held<{tokenId: string}>(env, vault, hub.id, owner, 'trakt'); if (held_?.tokenId) linked.set(owner, held_.tokenId);}
   // Each person gets their own rows from the hub (rows.ts), at an address of their own made once: Recently Watched and Recommended once there is
   // something watched, the Watchlist with their MDBList key or Trakt, and their other Trakt rows once Trakt is connected to the hub. If their Trakt is also
-  // connected on AIOMetadata, the hub's wins and AIOMetadata's is no longer used. Without AIOMetadata in front a row of one's own
-  // would give everyone a Home setup of their own, so there only those with Trakt or MDBList in use get the address.
+  // connected on AIOMetadata, the hub's wins and AIOMetadata's is no longer used.
   const viaHub = new Set<string>(), keyed = new Set<string>(), served = new Map<string, string>(), minted = [], rowsAt = (env.SITE_ORIGIN || origin).replace(/\/$/, '');
   for (const name of env.TRAKT_CLIENT_ID ? vault.keys() : []) if (name.endsWith(`/${LINK}`)) {
     const owner = name.slice(0, -LINK.length - 1), link = await held<{again?: boolean}>(env, vault, hub.id, owner, LINK);
@@ -622,55 +606,44 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   for (const name of vault.keys()) if (name.endsWith('/mdblist') && (await held<{key?: string}>(env, vault, hub.id, name.slice(0, -8), 'mdblist'))?.key) keyed.add(name.slice(0, -8));
   // Each person's own rows are read from this site's address. Without one (a sync started by no visit, and no SITE_ORIGIN) everyone's
   // own rows would be dropped from their Home, so nothing is changed.
-  if (env.FRONT === 'aiometadata' && !rowsAt) return {state: 'error', message: 'The site’s own address is not known, so the apps were left as they are.'};
-  for (const row of rowsAt ? personRows.results as {id: string; data: string}[] : []) {
-    if (env.FRONT !== 'aiometadata' && !viaHub.has(row.id) && !((JSON.parse(row.data) as {lists?: boolean}).lists && watching.has(row.id))) continue;
+  if (!rowsAt) return {state: 'error', message: 'The site’s own address is not known, so the apps were left as they are.'};
+  for (const row of personRows.results as {id: string; data: string}[]) {
     const got = await addressOf(env, hub.id, row.id, rowsAt, await held<string>(env, vault, hub.id, row.id, ROWS));
     served.set(row.id, got.address); minted.push(...got.writes);
   }
   if (minted.length) await env.DB.batch(minted);
-  const groups = (groupRows.results as {id: string; name: string; data: string}[]).map(row => {const own = JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>}; return {id: row.id, name: row.name, want: {rows: own.rows ?? top.rows, settings: {...top.settings, ...own.settings}} as Want, home: null as string | null, reach: null as string | null, sig: ''};});
+  const groups = (groupRows.results as {id: string; name: string; data: string}[]).map(row => {const own = JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>}; return {id: row.id, name: row.name, want: {rows: own.rows ?? top.rows, settings: {...top.settings, ...own.settings}} as Want};});
   const people = (personRows.results as {id: string; grp: string; name: string; data: string}[]).map(row => {
     const own = JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>; trakt?: boolean; picks?: Record<string, boolean>; lists?: boolean}, group = groups.find(item => item.id === row.grp), above = group?.want ?? top;
     // Their key records and hides only while progress is kept in MDBList; with progress Here it is kept just to read their lists, on
-    // their own setup (AIOMetadata in front). Without that, a kept key would only make them a setup of their own for nothing.
-    const at = served.get(row.id), hubTrakt = viaHub.has(row.id) && !!at, trakt = !hubTrakt && own.trakt ? linked.get(row.id) ?? null : null, lists = own.lists ? watching.get(row.id) ?? null : null, reads = own.lists || env.FRONT !== 'aiometadata' ? null : watching.get(row.id) ?? null;
+    // their own setup.
+    const at = served.get(row.id), hubTrakt = viaHub.has(row.id) && !!at, trakt = !hubTrakt && own.trakt ? linked.get(row.id) ?? null : null, lists = own.lists ? watching.get(row.id) ?? null : null, reads = own.lists ? null : watching.get(row.id) ?? null;
     // Someone with Trakt or MDBList connected and no Home of their own gets those rows above the shared ones.
-    return {id: row.id, name: row.name, group, above, want: {rows: rowsOf(own.rows, above.rows, {trakt: !!(trakt || hubTrakt), lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids', front: env.FRONT === 'aiometadata'}, own.picks), settings: {...above.settings, ...own.settings}, saves: saving.has(row.id), trakt, lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads)} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id)} as Want, tracks: !!lists, home: null as string | null, variants: [] as string[]};
+    return {id: row.id, name: row.name, want: {rows: rowsOf(own.rows, above.rows, {trakt: !!(trakt || hubTrakt), lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks), settings: {...above.settings, ...own.settings}, saves: saving.has(row.id), trakt, lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads)} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id)} as Want, tracks: !!lists};
   });
 
-  // Home. The hub has one setup on AIOMetadata; a group or a person gets their own only while theirs differs from the one above.
+  // Home. The hub has one setup on AIOMetadata, the Home everyone starts from; each person's own is made further down (syncFronts).
   const known = await held<string>(env, vault, hub.id, HUB_OWNER, 'key:tmdb'), tmdb = env.AIOM_ORIGIN ? known : null;
-  let note = !env.AIOM_ORIGIN ? 'Home rows are not set up on this site.' : !tmdb ? 'Add a TMDB key under Hub, Sources, so Home has rows in the player apps.' : '', more = false, base: string | null = null;
-  const keys: Keys | null = tmdb ? {tmdb, mdblist: await held<string>(env, vault, hub.id, HUB_OWNER, 'key:mdblist')} : null, front = env.FRONT === 'aiometadata';
-  // The hub's own Home setup (and, without AIOMetadata in front, each group's and person's that differ) is brought in step. With
-  // AIOMetadata in front nothing below waits for it, so it runs beside the AIOStreams step; otherwise the variants need it first.
+  let note = !env.AIOM_ORIGIN ? 'Home rows are not set up on this site.' : !tmdb ? 'Add a TMDB key under Hub, Sources, so Home has rows in the player apps.' : '', more = false;
+  const keys: Keys | null = tmdb ? {tmdb, mdblist: await held<string>(env, vault, hub.id, HUB_OWNER, 'key:mdblist')} : null;
+  // The hub's own Home setup is brought in step. Nothing below waits for it, so it runs beside the AIOStreams step.
   const aiom = gate(AIOM_AT_ONCE);
   const homes = async () => {
     if (!keys) return;
     const needed = new Set([HUB_OWNER]), fold = (got: Awaited<ReturnType<typeof syncHome>>) => {if ('address' in got) return got.address; note ||= got.message; more ||= !!got.more; return null;};
-    const wanted = wantedOf(top, keys), sig = JSON.stringify(wanted);
-    if (!(base = fold(await aiom(() => syncHome(env, vault, hub.id, HUB_OWNER, wanted, keys, budget))))) return;
-    const jobs: {owner: string; wanted: Wanted; done: (address: string | null) => void}[] = [];
+    const wanted = wantedOf(top, keys);
+    if (!fold(await aiom(() => syncHome(env, vault, hub.id, HUB_OWNER, wanted, keys, budget)))) return;
+    const jobs: {owner: string; wanted: Wanted}[] = [];
     for (const group of groups) {
-      const theirs = wantedOf(group.want, keys); group.sig = JSON.stringify(theirs);
-      // With each person on their own player setup, AIOStreams' Home is not what apps show, so only the hub's is kept.
-      if (!front && group.sig !== sig && people.some(person => person.group === group)) {needed.add(groupOwner(group.id)); jobs.push({owner: groupOwner(group.id), wanted: theirs, done: address => {group.home = address;}});}
-      // With AIOMetadata in front a group that differs from the hub gets a setup of its own all the same, used by no app: it is the
-      // Home someone in the group starts with (their limit, the rows for children), so the site can show it exactly, even with
-      // nobody in the group yet. People's setups are still made from the settings, never copied from it.
-      if (front) {
-        const limit = group.want.settings.limit, shown: Wanted = {...wantedOf({...group.want, rows: withKids(group.want.rows, limit === 'kids')}, keys, limit), ageRating: RATING[limit] ?? 'None', ...(limit === 'kids' ? {allowUnratedContent: false} : {})};
-        if (JSON.stringify(shown) !== JSON.stringify({...wanted, ageRating: 'None'})) {needed.add(groupOwner(group.id)); jobs.push({owner: groupOwner(group.id), wanted: shown, done: () => {}});}
-      }
-    }
-    for (const person of people) {
-      const theirs = wantedOf(person.want, keys);
-      if (!front && JSON.stringify(theirs) !== (person.group?.sig ?? sig)) {needed.add(person.id); jobs.push({owner: person.id, wanted: theirs, done: address => {person.home = address;}});}
+      // A group that differs from the hub gets a setup of its own, used by no app: it is the Home someone in the group starts
+      // with (their limit, the rows for children), so the site can show it exactly, even with nobody in the group yet. People's
+      // setups are still made from the settings, never copied from it.
+      const limit = group.want.settings.limit, shown: Wanted = {...wantedOf({...group.want, rows: withKids(group.want.rows, limit === 'kids')}, keys, limit), ageRating: RATING[limit] ?? 'None', ...(limit === 'kids' ? {allowUnratedContent: false} : {})};
+      if (JSON.stringify(shown) !== JSON.stringify({...wanted, ageRating: 'None'})) {needed.add(groupOwner(group.id)); jobs.push({owner: groupOwner(group.id), wanted: shown});}
     }
     // A few at a time; what each says is taken in the same order as before, so the note shown never depends on which answered first.
     const got = await inTurn(jobs.map(job => () => aiom(() => syncHome(env, vault, hub.id, job.owner, job.wanted, keys, budget))), AIOM_AT_ONCE);
-    got.forEach((answer, at) => jobs[at].done(fold(answer)));
+    got.forEach(answer => fold(answer));
     // A setup nobody needs any more (its owner follows the level above again, or is gone) is removed.
     for (const name of vault.keys()) {
       const owner = name.endsWith('/catalogs') ? name.slice(0, -9) : ''; if (!owner || needed.has(owner) || (budget.left -= 1) < 0) continue;
@@ -678,32 +651,17 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     }
   };
   const homesDone = homes();
-  if (!front) await homesDone;
-  const variants: Variant[] = [], hubReach = limited(base, top.settings), extras = extrasOf(data);
-  for (const group of front ? [] : groups) {
-    // A group with nobody in it has nobody to apply its changes to.
-    const reach = limited(group.home ?? base, group.want.settings);
-    group.reach = reach;
-    const lines = people.some(person => person.group === group) ? differences(top.settings, group.want.settings, accounts, reach !== hubReach ? reach : null, extras, !!known) : [];
-    if (lines.length) variants.push({id: `${OURS}g-${group.id}`, name: `Group: ${group.name}`, enabled: true, script: lines.join('\n')});
-  }
+  // A person's streams come from one address, and an address names one variant: so each person has at most one, everything they
+  // change compared with the hub (their group's changes and their own), and none if nothing differs.
+  const variants: Variant[] = [], extras = extrasOf(data);
   for (const person of people) {
-    // With AIOMetadata in front, a person's streams come from one address, and an address names one variant: so each person has
-    // at most one, everything they change compared with the hub (their group's changes and their own), and none if nothing differs.
-    if (front) {
-      const lines = differences(top.settings, person.want.settings, accounts, null, extras, !!known);
-      if (lines.length) variants.push({id: `${OURS}c-${person.id}`, name: `Streams: ${person.name}`, enabled: true, script: lines.join('\n')});
-      continue;
-    }
-    const over = person.group?.reach ?? hubReach, reach = limited(person.home ?? person.group?.home ?? base, person.want.settings);
-    const lines = differences(person.above.settings, person.want.settings, accounts, reach !== over ? reach : null, extras, !!known);
-    if (lines.length) variants.push({id: `${OURS}p-${person.id}`, name: `Person: ${person.name}`, enabled: true, script: lines.join('\n')});
-    person.variants = [`${OURS}g-${person.group?.id}`, `${OURS}p-${person.id}`].filter(id => variants.some(item => item.id === id));
+    const lines = differences(top.settings, person.want.settings, accounts, extras, !!known);
+    if (lines.length) variants.push({id: `${OURS}c-${person.id}`, name: `Streams: ${person.name}`, enabled: true, script: lines.join('\n')});
   }
 
-  // Moving to AIOMetadata in front happens person by person: whoever has their own setup's sign-in is over; everyone else stays
-  // on AIOStreams as before, so a setup AIOMetadata refused never leaves someone unable to sign in.
-  const moved = new Set(front ? [...vault.keys()].filter(name => name.endsWith(`/${VIA}`)).map(name => name.slice(0, -VIA.length - 1)) : []);
+  // Whoever has their own setup's sign-in signs in there. Everyone else (someone just added, or whose setup AIOMetadata has not
+  // made: no TMDB key yet, or it refused) signs in through AIOStreams until they do, so nobody is ever left unable to sign in.
+  const moved = new Set([...vault.keys()].filter(name => name.endsWith(`/${VIA}`)).map(name => name.slice(0, -VIA.length - 1)));
   const staying = people.filter(person => !moved.has(person.id));
   const signedUp = new Set<string>();
   const streams = async (): Promise<Home | Synced> => {
@@ -716,7 +674,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
       players = null;
     }
     if (!players) {
-      const first = fresh(); patch(first, data, key, staying, front ? null : hubReach, variants, known, front);
+      const first = fresh(); patch(first, data, key, staying, variants, known);
       const made = await create(env, hub.id, first, service);
       if ('state' in made) return made;
       players = made; budget.wrote++;
@@ -724,7 +682,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
       const read = await fetch(`${env.UP_ORIGIN}/api/v1/user?raw=true`, {headers: basic(players)}).catch(() => null);
       const stored = read?.status === 200 ? ((await read.json().catch(() => null)) as {data?: {userData?: Stored}} | null)?.data?.userData : null;
       if (!stored) return {state: 'error', message: 'AIOStreams did not answer. Your changes are saved here and will be sent on the next try.'};
-      const before = JSON.stringify(stored); patch(stored, data, key, staying, front ? null : hubReach, variants, known, front);
+      const before = JSON.stringify(stored); patch(stored, data, key, staying, variants, known);
       if (JSON.stringify(stored) !== before) {
         const write = await fetch(`${env.UP_ORIGIN}/api/v1/user`, {method: 'PUT', headers: {...basic(players), 'content-type': 'application/json'}, body: JSON.stringify({config: stored})}).catch(() => null);
         if (write?.status !== 200) {
@@ -735,7 +693,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
       }
     }
     // Each person signs in upstream under this setup with their own name. The kept sign-in answer, if any, is left in place.
-    // With AIOMetadata in front, only those not moved yet keep one; the rest sign in to their own AIOMetadata setup.
+    // Only those without a setup of their own yet keep one; the rest sign in to their own AIOMetadata setup.
     const writes = [];
     for (const person of staying) {
       const user = `${players.uuid}/${person.name}`, had = await held<{user: string; pass: string; auth?: string}>(env, vault, hub.id, person.id, 'upstream');
@@ -748,7 +706,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   // Home. Both are waited for before anything is answered, so nothing is left half-done when the request ends.
   const fronted = (async () => {
     const up = await streams();
-    return {up, got: 'state' in up || !front || !keys ? null : await syncFronts(env, vault, hub.id, people, up, variants, keys, budget, aiom)};
+    return {up, got: 'state' in up || !keys ? null : await syncFronts(env, vault, hub.id, people, up, variants, keys, budget, aiom)};
   })();
   const [step, home] = await Promise.allSettled([fronted, homesDone]);
   if (step.status === 'rejected') throw step.reason;
