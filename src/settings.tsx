@@ -191,7 +191,6 @@ const after = (name: string, title: string) => name.startsWith(title) ? name.sli
    shows what their rows would hold if picked now (`preview`), and the titles they left out for good, each of which can count again. */
 export function ForYouEditor({hub, resolved: {values, from}, scope, set, reset, mine, never = [], onForget, preview}: EditorProps & {never?: {seed: string; title: string}[]; onForget?: (item: {seed: string; title: string}) => void; preview?: {detail: ForYouDetail; places: string[]}}) {
   const [open, setOpen] = useState(false);
-  if (!hub.front) return null;
   const order = orderOf(values.forYouOrder), off = values.forYouOff ?? [], on = order.filter(id => !off.includes(id));
   // Three settings shown as one: it says the nearest level any of them was changed at, and Reset puts all three back.
   const keys = ['forYouOrder', 'forYouOff', 'forYouBecause'] as const, rank: Record<Level, number> = {hub: 0, group: 1, own: 2};

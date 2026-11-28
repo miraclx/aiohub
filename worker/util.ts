@@ -21,9 +21,6 @@ export interface Env {
   FLIXPATROL_API?: string;
   // Where MDBList is read. Unset: https://api.mdblist.com. Only the local test run sets it.
   MDBLIST_API?: string;
-  // 'aiometadata': every person's player apps are served by their own AIOMetadata config (streams still come from AIOStreams).
-  // Unset or anything else: the apps talk to AIOStreams alone. Set in wrangler.jsonc.
-  FRONT?: string;
   // The client id of the site's own Trakt app, for Trakt history (see trakt.ts). Unset: it stays off, nothing offered, nothing
   // sent. Set by whoever runs the site, as a secret or a var.
   TRAKT_CLIENT_ID?: string;

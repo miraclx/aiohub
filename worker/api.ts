@@ -256,7 +256,7 @@ async function state(env: Env, who: Who) {
   return {
     role: mine ? 'person' : 'owner', personId: mine ?? null,
     hub: {
-      name: '', serverName: data.serverName ?? '', code: hub.code, host: mine ? '' : data.host, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [], traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: data.addons, defaults: data.defaults, rows: data.rows, v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'), scrobble: !!env.TRAKT_CLIENT_ID, traktClient: env.TRAKT_CLIENT_ID ?? '', front: env.FRONT === 'aiometadata',
+      name: '', serverName: data.serverName ?? '', code: hub.code, host: mine ? '' : data.host, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [], traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: data.addons, defaults: data.defaults, rows: data.rows, v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'), scrobble: !!env.TRAKT_CLIENT_ID, traktClient: env.TRAKT_CLIENT_ID ?? '',
       // The web player the Devices page links to (WEB_PLAYER, util.ts), '' for none.
       webPlayer: webPlayer(env),
       // The two servers a hub uses unless it names its own (the site's settings), for the manager only, as the hub's own choice
@@ -601,7 +601,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     if (on && !(link ? !link.again && await mayHeart(env, hub, id) : await hasSecret(env, hub, id, 'upstream-aiom') && !!(await getSecret<{key?: string}>(env, hub, id, 'mdblist'))?.key)) bad(409, link?.again ? 'Sign in to Trakt again first.' : 'Connect Trakt or MDBList first.');
     // Their setup says where saves go (native.ts), so it is saved again: by the page at once (POST /api/sync), and by the cron
     // (the hub's setups flagged here, foryou.ts) if the page was closed first.
-    await env.DB.batch([turnHearts(env, hub, id, on), ...(env.FRONT === 'aiometadata' ? [setupsDue(env, hub)] : [])]);
+    await env.DB.batch([turnHearts(env, hub, id, on), setupsDue(env, hub)]);
     return {};
   }
   // Only the tests ask this (no page does), so it is open only in the local test run (TEST_WHERE, util.ts).
@@ -625,18 +625,18 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     // Their My lists row is worked out once a day (shelf.ts). A list added, removed or renamed since, seen here at no extra
     // cost, has it worked out again on the next run; only from a whole answer with an account connected, so Trakt or MDBList
     // not answering (or Trakt wanting connecting again) never looks like a change.
-    if (whole && env.FRONT === 'aiometadata' && wantsShelf((JSON.parse(row.data) as PersonData).rows) && (await tracked(env, hub, id) || !!(await getSecret<{key?: string}>(env, hub, id, 'mdblist'))?.key)) {
+    if (whole && wantsShelf((JSON.parse(row.data) as PersonData).rows) && (await tracked(env, hub, id) || !!(await getSecret<{key?: string}>(env, hub, id, 'mdblist'))?.key)) {
       const kept = await env.DB.prepare('SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, id, SHELF).first<{at: number; items: string}>();
       const listed = JSON.stringify(shelved(tiles).map(item => [item.id, item.title]));
       if (!kept || (kept.at && JSON.stringify(shelfFrom(kept.items).map(item => [item.id, item.title])) !== listed)) await shelfAgain(env, hub, id);
     }
-    // The lists they made as one row and the ones they liked as another, a tile each (shelf.ts): collections, which only
-    // AIOMetadata in front can show. Each says which of their accounts its lists are on.
+    // The lists they made as one row and the ones they liked as another, a tile each (shelf.ts): collections, which their
+    // own AIOMetadata setup shows. Each says which of their accounts its lists are on.
     const shelf = (id: string, title: string, liked: boolean, what: string) => {
       const those = tiles.filter(item => likedList(item.id) === liked), from = ['Trakt', 'MDBList'].filter(name => those.some(item => item.id.startsWith(name.toLowerCase()))).join(' and ');
       return those.length ? [{id, title, kind: `Collection · ${those.length} ${those.length === 1 ? 'list' : 'lists'}`, source: `${from} · ${what}`}] : [];
     };
-    return {lists: env.FRONT === 'aiometadata' ? [...shelf(SHELF_ROW, SHELF_TITLES[SHELF_ROW], false, 'your lists'), ...shelf(LIKED_ROW, SHELF_TITLES[LIKED_ROW], true, 'lists you liked'), ...lists] : lists};
+    return {lists: [...shelf(SHELF_ROW, SHELF_TITLES[SHELF_ROW], false, 'your lists'), ...shelf(LIKED_ROW, SHELF_TITLES[LIKED_ROW], true, 'lists you liked'), ...lists]};
   }
   if (action === 'shelf' && request.method === 'POST') {
     // "Check my lists now", from the My lists row: worked out again on the next run. Once a minute at most, by hub and person.
@@ -824,7 +824,7 @@ async function signUp(request: Request, env: Env, body: Body) {
   // Only a code the site itself issued is accepted back; nobody gets to choose theirs.
   if (body.hub !== undefined && !await same(String(body.proof ?? ''), await stamp(env, `hub:${String(body.hub)}`))) bad(400, 'That did not work. Refresh the page and try again.');
   const password = cleanPassword(body.password), id = newId(), hub = newId(), code = body.hub === undefined ? newCode() : String(body.hub);
-  const data: HubData = {host: 'ForTheWeak', hostUrl: '', services: [], addons: defaultAddons(), defaults: defaultSettings(), rows: defaultRows(env.FRONT === 'aiometadata')};
+  const data: HubData = {host: 'ForTheWeak', hostUrl: '', services: [], addons: defaultAddons(), defaults: defaultSettings(), rows: defaultRows()};
   const pass = await hashPassword(password);
   await env.DB.batch([
     env.DB.prepare('INSERT INTO accounts (id, username, name, pass, created) VALUES (?, ?, ?, ?, ?)').bind(id, code, '', pass, now()),
@@ -1071,7 +1071,6 @@ async function advanced(request: Request, site: Env, who: Who, body: Body) {
     aiometadata: home ? {open: `${home.at ?? env.AIOM_ORIGIN}/stremio/${home.uuid}/configure`, id: home.uuid, password: home.password} : null,
     // The separate AIOMetadata setups a group or a person has while their Home, looks or accounts differ from the shared one.
     own: await ownDoors(env, who.hub.id),
-    front: env.FRONT === 'aiometadata',
   };
 }
 async function ownDoors(env: Env, hub: string) {
@@ -1174,7 +1173,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     // (One piece of work on a hub's setups at a time; done, nothing is left for the hub to send by itself: pushed, above.)
     if (first === 'sync' && method === 'POST') {
       const at = now(), {changed, ...got} = (await syncInTurn(env, who.hub, url.origin, 30, true))!;
-      if (got.state === 'ok' && !got.more && env.FRONT === 'aiometadata') await env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(who.hub.id, at).run();
+      if (got.state === 'ok' && !got.more) await env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(who.hub.id, at).run();
       // A change that reached the apps is told to the address the hub's manager set, if any (notice.ts), once the page has its
       // answer. Whether anything was written is the hub's own business, and no part of the answer.
       const told = homeChanged(env, who.hub.id, {...got, changed});
@@ -1207,7 +1206,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     if (first === 'state' && method === 'GET') return reply(await state(env, who) ?? bad(401, 'Sign in first'));
     if (first === 'people' && second && third) {
       const done = await personAction(request, env, who, second, third, fourth, body, url.origin);
-      if (ctx && env.FRONT === 'aiometadata' && method !== 'GET' && PUSHED.test([third, fourth].filter(Boolean).join('/'))) {
+      if (ctx && method !== 'GET' && PUSHED.test([third, fourth].filter(Boolean).join('/'))) {
         const at = now(); await setupsDue(env, who.hub.id).run();
         ctx.waitUntil(pushed(env, who.hub.id, url.origin, at).catch(error => console.error('push', (error as Error).message)));
       }

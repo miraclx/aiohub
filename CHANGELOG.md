@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-11-28
 
+- The old way of answering the player apps is gone, and the `FRONT` setting with it. Every copy already ran with each
+  person's apps answered by their own AIOMetadata setup, with streams from AIOStreams. That is now the only way, with
+  nothing to switch on. A copy that still sets `FRONT` is unaffected: the setting is no longer read, so it can be
+  removed whenever convenient. Nothing in the database changes.
 - The licence is now MIT or Apache 2.0, your choice. It was AGPL only because of the AIOStreams formatter code, which is
   no longer here. Earlier versions stay under the licence they were published with.
 - Stream labels are ready-made now. Under Sources, "Stream label" offers Short (two lines: resolution, HDR, source and

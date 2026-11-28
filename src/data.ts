@@ -105,9 +105,8 @@ export interface Hub {
     listed?: number | null; listers?: number};
   // In a person's view: their manager's own sign-in is set aside in this browser, to go back to.
   manager?: boolean;
-  // front: each person's apps sign in to their own AIOMetadata setup; only then are there For you places. forYouHour: the UTC hour
-  // the day's For you picking starts.
-  front?: boolean; forYouHour?: number; v?: number; serverName?: string; tmdb?: boolean; mdblist?: boolean; scrobble?: boolean; webPlayer?: string; traktClient?: string; metaUrl?: string; missing?: string[]; traktLink?: string; name: string; code: string; host: string; hostUrl: string; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; groups: Group[]; people: Person[];
+  // forYouHour: the UTC hour the day's For you picking starts.
+  forYouHour?: number; v?: number; serverName?: string; tmdb?: boolean; mdblist?: boolean; scrobble?: boolean; webPlayer?: string; traktClient?: string; metaUrl?: string; missing?: string[]; traktLink?: string; name: string; code: string; host: string; hostUrl: string; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; groups: Group[]; people: Person[];
   me: {name: string; theme: 'dark' | 'light' | 'auto'; passkeys: {id: string; name: string; added: string}[]};
 }
 
@@ -123,23 +122,23 @@ const collections = shipped as {row: string; title: string; folders: Cover[]}[];
    - look back: Recently Watched.
    Off, at the end: Up Next (the player's own Continue watching and Next Up cover most of it) and the two Popular rows.
    The person's own rows are in it like any other, each in its place; only someone they can be filled for gets them (rowsOf).
-   The For you places are in it only where the hub fills them (`front`: AIOMetadata in front). The two rows of a person's own
+   The For you places are in it too, filled for each person on their own setup. The two rows of a person's own
    lists (My lists, Lists I liked) are not: they are rows a person adds to a Home of their own (Add row), and a hub's Home has
    no row that waits on an account that way; on their own Home they belong after Recommended.
    Only a new hub: a Home saved before keeps its rows as they are, and a row it does not hold still takes its place and its
    start from traktRows and withForYou, below, as it did. */
 const mine = (id: string, on?: boolean): Row => {const from = traktRows().find(item => item.id === id)!; return {...from, origin: 'hub', ...(on === undefined ? {} : {on})};};
-export const defaultRows = (front = false): Row[] => [
+export const defaultRows = (): Row[] => [
   mine('new-for-you', true), mine('watchlist'),
-  ...(front ? [placeRow(1)] : []), mine('recommended-movies'), mine('recommended-series'),
+  placeRow(1), mine('recommended-movies'), mine('recommended-series'),
   row('trending-movies', 'Trending Movies', 'Movies', 'TMDB'),
   row('trending-series', 'Trending Shows', 'Series', 'TMDB'),
-  ...(front ? [placeRow(2)] : []),
+  placeRow(2),
   row('movies-by-service', 'Movies by Service', 'Collection', '8 folders', true, collections[0].folders),
   row('shows-by-service', 'Shows by Service', 'Collection', '9 folders', true, collections[1].folders),
   row('movies-by-genre', 'Movies by Genre', 'Collection', '50 folders', true, collections[2].folders),
   row('shows-by-genre', 'Shows by Genre', 'Collection', '18 folders', true, collections[3].folders),
-  ...(front ? [placeRow(3)] : []),
+  placeRow(3),
   row('mixed-genre', 'Mixed Genre Collections', 'Collection', '5 folders', true, collections[4].folders),
   row('top-movies', 'Top Rated Movies', 'Movies', 'TMDB'),
   row('top-series', 'Top Rated Shows', 'Series', 'TMDB'),
@@ -202,7 +201,7 @@ export function aboutRow(row: {id: string; source: string}, mine = true, limit: 
 }
 /* Which accounts a person has connected: Trakt (to the hub, or the older way through AIOMetadata), and an MDBList key; and whether
    the hub can show something they watched (Trakt connected to the hub, an MDBList key, or a play here). */
-export interface Linked {trakt: boolean; lists: boolean; watched: boolean; kids?: boolean; front?: boolean}
+export interface Linked {trakt: boolean; lists: boolean; watched: boolean; kids?: boolean}
 /* Whether a person's own row can be filled for them: the Watchlist with Trakt or MDBList, Recently Watched once there is something
    to put in it (from Trakt, else MDBList, else what they played here), and Recommended, Up Next and New for you with Trakt or
    once they watched something. None of them needs Trakt. */
@@ -271,13 +270,13 @@ export function rowsOf(own: Row[] | null, shared: Row[], has: Linked, picks?: Re
   const fits = (row: Row) => !TRAKT_IDS.has(row.id) || reaches(row.id, has), chosen = currentPicks(picks, has);
   // Under the Kids limit the rows for children come too (see KIDS_IDS), unless this Home has them already.
   if (own) {
-    const out = withForYou(current(own).filter(fits), !!has.front);
+    const out = withForYou(current(own).filter(fits));
     if (has.kids) for (const row of kidsRows()) if (!out.some(item => item.id === row.id)) out.push({...row, on: false});
     // The Watchlist, gained with a first account, comes first and on, as a watchlist always did.
     for (const row of traktRows()) if (reaches(row.id, has) && !out.some(item => item.id === row.id)) {if (row.id === 'watchlist') out.unshift(row); else out.push({...row, on: false});}
     return named(out);
   }
-  return named(withForYou(withKids(placed(shared), !!has.kids), !!has.front).filter(fits).map(row => pickable(row.id) && chosen[row.id] !== undefined ? {...row, on: chosen[row.id]} : row));
+  return named(withForYou(withKids(placed(shared), !!has.kids)).filter(fits).map(row => pickable(row.id) && chosen[row.id] !== undefined ? {...row, on: chosen[row.id]} : row));
 }
 /* Collection folders under a content limit, known by their row and cover. Kids get only the folders made for children: the others
    are filtered title by title after fetching, so they come thin, and shows with a rating read loosely slip through. Teen loses Adult
@@ -320,8 +319,8 @@ export const placeRow = (n: number, on = true): Row => ({id: `for-you-${n}`, tit
 export const nextPlace = (rows: Row[]) => {let n = 1; while (rows.some(row => row.id === `for-you-${n}`)) n++; return placeRow(n);};
 /* A Home's rows with the three For you places added where it has none: after the second, fifth and eighth of its shared rows that
    are on (a person's own rows, at the top, are not counted), or at the end of a short Home. */
-export function withForYou(rows: Row[], front: boolean): Row[] {
-  if (!front || rows.some(row => isPlace(row.id))) return rows;
+export function withForYou(rows: Row[]): Row[] {
+  if (rows.some(row => isPlace(row.id))) return rows;
   const out = [...rows];
   for (const [n, after] of [[1, 2], [2, 5], [3, 8]]) {
     let seen = 0, at = out.length;
@@ -499,7 +498,7 @@ export const feedOf = (person: Person) => {
 export const fedBy = (source: string) => ({trakt: /^Trakt\b/.test(source), lists: /\bMDBList\b/.test(source), here: /layed here$/.test(source)});
 /* What can be filled for a person, from their accounts and their watching. */
 export const linkedOf = (hub: Hub, person: Person): Linked => ({trakt: hasTrakt(person), lists: hasLists(person), watched: hasLists(person) || !!person.history && !person.history.again || !!person.played,
-  kids: resolve(hub, hub.groups.find(item => item.id === person.groupId), person).values.limit === 'kids', front: !!hub.front});
+  kids: resolve(hub, hub.groups.find(item => item.id === person.groupId), person).values.limit === 'kids'});
 /* Where each of a person's own rows comes from, as their Home says it: the one Watchlist from whichever of Trakt and MDBList they
    have, Recommended from Trakt or else from what they watched, Recently Watched, Up Next and New for you from what feeds them
    (feedOf; with only the older Trakt link, AIOMetadata fills the last two from Trakt itself), and the rows of their lists from

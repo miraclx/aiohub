@@ -12,7 +12,7 @@ npm test -- <path to a Chromium binary>
 `npm test` builds the site, starts the Worker on your machine with a fresh database and stand-in servers, and runs the
 API tests, a browser walk-through and the AIOMetadata tests. With the shipped test values (`tests/local.vars`) every
 outside address points at a stand-in on your own machine. If you keep a `.dev.vars` of your own, the run uses that
-instead. It needs a Chromium binary because the walk-through drives one. A full run takes about 45 minutes.
+instead. It needs a Chromium binary because the walk-through drives one. A full run takes about half an hour.
 
 ## Layout
 
@@ -36,7 +36,6 @@ None of these belong on a real site. Each is described where it is declared, in 
 | `NOTICE_VIA` | Sends the Home change call to a stand-in. Read only while `TEST_WHERE` is on. |
 | `TMDB_API`, `TMDB_CHECK`, `MDBLIST_API`, `TRAKT_API`, `TRAKT_AUTH`, `FLIXPATROL_API` | Where the Worker reaches each service. The tests point them at stand-ins on your own machine. |
 | `FORYOU_HOUR`, `RECS_HOUR` | The UTC hour from which the day's For you picks and Recommended rows are worked out (5 and 4). The tests move them. |
-| `FRONT` | `aiometadata` in every real copy. The other value is an older path, kept only until its tests are moved over. |
 
 If you keep a `.dev.vars` from before the server settings were renamed, delete it before running the tests, so the
 run copies the current `tests/local.vars`.

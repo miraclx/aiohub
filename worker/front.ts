@@ -1,6 +1,7 @@
 // The sign-in front. People point any Jellyfin app at  https://<site>/h/<code>  and type their hub username and password.
-// The hub keeps one AIOStreams sign-in per person, and gives each app its own token that it can look up and take away.
-// An app never sees the AIOStreams sign-in, token, user id or player address. Video links and poster links pass through
+// Each person's apps are answered by their own AIOMetadata setup (worker/native.ts), or by the hub's AIOStreams setup until
+// theirs is made. The hub keeps one sign-in per person there, and gives each app its own token that it can look up and take away.
+// An app never sees that sign-in, its token, user id or address. Video links and poster links pass through
 // untouched, so video and artwork go straight from the device to where they are kept and never through here. (Some
 // poster links point at the AIOStreams host's public image cache; they carry no sign-in.)
 // Taking a token away (sign-out, pause) reaches every running copy of the Worker within about twenty seconds.
@@ -67,8 +68,8 @@ async function librariesOf(seat: Seat): Promise<Set<string>> {
   return ids;
 }
 
-/* With FRONT=aiometadata the hub keeps one AIOMetadata setup per person (see native.ts), and a person with one ('upstream-aiom')
-   is served by it; anyone without one yet is served by AIOStreams as before. Its base is that setup's Jellyfin address. In
+/* The hub keeps one AIOMetadata setup per person (see native.ts), and a person with one ('upstream-aiom')
+   is served by it; anyone without one yet is served by AIOStreams. Its base is that setup's Jellyfin address. In
    AIOMetadata the setup's id is the owner's user id, the ServerId and the server's Id, so the app gets the person's usual id for the
    user and AIOStreams' server id for the server, and never sees the setup's id. AIOMetadata sends picture bytes itself, so the hub
    sends the app there instead of carrying them: always to the hub's own Home setup, which holds nothing personal, never to a
@@ -100,7 +101,7 @@ async function hubOf(env: Env, code: string) {
   const row = await env.DB.prepare('SELECT id, data FROM hubs WHERE code = ?').bind(code).first<{id: string; data: string}>();
   if (!row) return null;
   // Each hub can use its own AIOStreams server; everything below talks to that one.
-  const data = JSON.parse(row.data) as {hostUrl?: string; metaUrl?: string; serverName?: string}, home = env.FRONT === 'aiometadata' ? await getSecret<{uuid: string; at?: string}>(env, row.id, '#hub', 'catalogs') : null;
+  const data = JSON.parse(row.data) as {hostUrl?: string; metaUrl?: string; serverName?: string}, home = await getSecret<{uuid: string; at?: string}>(env, row.id, '#hub', 'catalogs');
   const pictures = home ? `${home.at ?? data.metaUrl ?? env.AIOM_ORIGIN}/jellyfin/${home.uuid}` : '';
   const found = {id: row.id, up: data.hostUrl || env.UP_ORIGIN, at: Date.now(), pictures, name: data.serverName || DEFAULT_NAME};
   hubs.set(code, found); return found;
