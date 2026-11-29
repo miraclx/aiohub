@@ -107,7 +107,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   if (first === 'signout') {if (!as) s.out = true; return {};}
   if (first === 'back') return {};
   if (first === 'state') return as ? mine(as) : {role: 'owner', personId: null, hub};
-  if (first === 'activity') {const all = s.answers.owner['GET /api/activity']; return as ? {...all, sittings: all.sittings.filter((row: Any) => row.person === as), downloads: all.downloads.filter((row: Any) => row.person === as)} : all;}
+  if (first === 'activity') {const all = s.answers.owner['GET /api/activity']; return as ? {...all, sittings: all.sittings.filter((row: Any) => row.person === as), downloads: all.downloads.filter((row: Any) => row.person === as), last: Object.fromEntries(Object.entries(all.last ?? {}).filter(([person]) => person === as))} : all;}
   if (first === 'previews') {
     const ask = new URLSearchParams(query), id = as || ask.get('person'), group = ask.get('group'), who = hub.people.find((item: Any) => item.id === id), set = hub.groups.find((item: Any) => item.id === (group ?? who?.groupId));
     const kept = s.answers.owner[id ? `GET /api/previews?person=${id}` : group ? `GET /api/previews?group=${group}` : 'GET /api/previews'] ?? s.answers.owner['GET /api/previews'];

@@ -39,7 +39,10 @@ function ran(row: Noted, days: number, heard: boolean, quiet: boolean, now: numb
   return {text: `${days > 1 ? `${weekday(at)}, ` : ''}${moment ? to : `${from} to ${to}`}`};
 }
 /* How many days before today (in this device's zone) a moment was. */
-const daysAgo = (at: Date, now: number) => {const today = new Date(now * 1000); return Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / 86400000);};
+export const daysAgo = (at: Date, now: number) => {const today = new Date(now * 1000); return Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / 86400000);};
+/* Whether a player is still on, as "Watching now" counts it: it is playing and still reporting. A paused player is noted once in
+   ten minutes (front.ts), so it counts as heard for fifteen. The People page's green dot is this too. */
+export const heardNow = (row: {playing: number; paused?: number; updated: number; undone?: number}, now: number) => !row.undone && !!row.playing && now - row.updated < (row.paused ? 900 : 180);
 function told(row: Noted, now: number, code: string): Play | null {
   const days = daysAgo(new Date(row.updated * 1000), now);
   if (days > 6) return null;
@@ -50,8 +53,7 @@ function told(row: Noted, now: number, code: string): Play | null {
   // without saying it stopped is shown with when it was last heard, and, if it sat paused, when that pause began. Where it was
   // paused is said only when there is no bar of parts played to show it (its mark, and the times on hover); since when, only
   // when that was a while before it was last heard (otherwise "last heard" says it).
-  // A paused player is noted once in ten minutes (front.ts), so it counts as heard for fifteen.
-  const heard = !!row.playing && now - row.updated < (row.paused ? 900 : 180), live = heard && !row.paused, whole = row.over || row.duration, share = whole ? Math.min(100, Math.round(row.position / whole * 100)) : 0;
+  const heard = heardNow(row, now), live = heard && !row.paused, whole = row.over || row.duration, share = whole ? Math.min(100, Math.round(row.position / whole * 100)) : 0;
   const quiet = !!row.playing && !heard;
   const end = live ? '' : row.paused && row.playing ? ` · paused${partsOf(row).length && !row.over ? '' : ` at ${clock(row.position)}`}${row.since ? heard ? ` for ${span(now - row.since)}` : row.updated - row.since < 300 ? '' : ` since ${hm(row.since)}` : ''}` : row.over ? (ticked(row) && !partsOf(row).length ? ' · marked as watched' : finishedLong(row) ? ' · finished' : row.position ? ` · stopped at ${clock(row.position)}` : '')
     : ticked(row) && Math.max(0, ...partsOf(row).map(([, b]) => b)) < row.duration * 0.9 ? ' · marked as watched' : share >= 90 ? ' · finished' : share ? ` · stopped at ${share}%` : '';

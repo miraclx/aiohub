@@ -107,7 +107,7 @@ await owner.goto(BASE + '/#/person/ada/devices'); await owner.getByRole('button'
 await owner.getByLabel('Password', {exact: true}).filter({hasText: /^[a-z]+-[a-z]+-[a-z]+-\d\d$/}).waitFor(); const password = await owner.getByLabel('Password', {exact: true}).textContent(); await shot(owner, '4-devices');
 await owner.goto(BASE + '/#/hub/playback'); await owner.getByRole('radio', {name: 'Best'}).click().catch(() => owner.getByText('Best', {exact: true}).first().click()); await owner.waitForTimeout(900);
 await owner.goto(BASE + '/#/hub/sources'); await owner.getByText('TorBox').first().waitFor(); await shot(owner, '5-sources');
-// The stream label, under Sources: three ready-made labels, each with three streams as an app lists them, and picking one saves it.
+// The stream label, under Sources: three ready-made labels, each with four streams as an app lists them, and picking one saves it.
 // The manager can also write one, with a way to AIOStreams' own editor and to what such a label can hold. On a person's page
 // only the ready-made ones can be picked, and a custom label that reaches them is said, not shown for editing.
 {
@@ -120,12 +120,12 @@ await owner.goto(BASE + '/#/hub/sources'); await owner.getByText('TorBox').first
   assert.deepEqual(await pick.getByRole('radio').locator('strong').allInnerTexts(), ['Standard', 'Full', 'Compact', 'Custom']);
   assert.deepEqual(await Promise.all(['Standard', 'Full', 'Compact'].map(name => choice(name).getAttribute('aria-checked'))), ['true', 'false', 'false']);
   assert.deepEqual(await pick.getByRole('radio').locator('strong + span').allInnerTexts(), ['Four lines: the picture, the title, the size and length, the sound.', 'Everything known about the stream, one kind of fact a line.', 'Two lines, for small screens: the picture and the size, then the sound.', 'A label in your own wording.']);
-  assert.deepEqual(await examples('Standard'), [['⚡ 🚀 1080p · WEB-DL · AVC', '🎬 The Show (2023) · S01 E02', '📦 645 MB · 1.63 Mbps · ⏱️ 52m', '🎧 DD+ 5.1 · 🇬🇧'], ['⚡ 🔥 4K · BluRay REMUX · HEVC · DV · HDR10 · 10bit', '🎬 The Film (2024)', '📦 58 GB · 62.4 Mbps · ⏱️ 2h 4m', '🎧 Atmos 7.1 · 🇬🇧 🇫🇷'], ['⏳ 🚀 1080p · BluRay · HEVC · 10bit', '🎬 The Film (2024)', '📦 2.1 GB · 2.26 Mbps · ⏱️ 2h 4m', '🎧 AAC 5.1 · 🇬🇧']]);
-  assert.deepEqual(await examples('Compact'), [['⚡ 🚀 1080p · WEB-DL · 📦 645 MB', '🎧 DD+ 5.1 · 🇬🇧'], ['⚡ 🔥 4K · Dolby Vision · REMUX · 📦 58 GB', '🎧 Atmos 7.1 · 🇬🇧 🇫🇷'], ['⏳ 🚀 1080p · BluRay · 📦 2.1 GB', '🎧 AAC 5.1 · 🇬🇧']]);
+  assert.deepEqual(await examples('Standard'), [['⚡ 🚀 1080p · WEB-DL · AVC', '🎬 The Show (2023) · S01 E02', '📦 645 MB · 1.63 Mbps · ⏱️ 52m', '🎧 DD+ 5.1 · 🇬🇧'], ['⚡ 🔥 4K · BluRay REMUX · HEVC · DV · HDR10 · 10bit', '🎬 The Film (2024)', '📦 58 GB · 62.4 Mbps · ⏱️ 2h 4m', '🎧 Atmos 7.1 · 🇬🇧 🇫🇷'], ['⏳ 🚀 1080p · BluRay · HEVC · 10bit', '🎬 The Film (2024)', '📦 2.1 GB · 2.26 Mbps · ⏱️ 2h 4m', '🎧 AAC 5.1 · 🇬🇧'], ['☁️ 🚀 1080p · BluRay · AVC', '🎬 The Film (2024)', '📦 8.4 GB · 9.03 Mbps · ⏱️ 2h 4m', '🎧 DTS-HD MA 5.1 · 🇬🇧']]);
+  assert.deepEqual(await examples('Compact'), [['⚡ 🚀 1080p · WEB-DL · 📦 645 MB', '🎧 DD+ 5.1 · 🇬🇧'], ['⚡ 🔥 4K · Dolby Vision · REMUX · 📦 58 GB', '🎧 Atmos 7.1 · 🇬🇧 🇫🇷'], ['⏳ 🚀 1080p · BluRay · 📦 2.1 GB', '🎧 AAC 5.1 · 🇬🇧'], ['☁️ 🚀 1080p · BluRay · 📦 8.4 GB', '🎧 DTS-HD MA 5.1 · 🇬🇧']]);
   const full = await examples('Full');
-  assert.deepEqual(full.map(lines => lines.length), [9, 9, 9]); assert.deepEqual(full[0], ['⚡ 🚀 1080p FHD', '🎬 The Show (2023) 🍂 S01 • E02', '🎥 WEB-DL 🎞️ AVC', '🎧 DD+ 🔊 5.1', '👥 148 📡 EZTV 🔍Torrentio', '📦 615.12 MiB • 1.63 Mbps', '⏱️ 52m:41s', '🌐 🇬🇧', '📁 The.Show.S01E02.1080p.WEB-DL.DDP5.1.H.264-GROUP.mkv']);
+  assert.deepEqual(full.map(lines => lines.length), [9, 9, 9, 9]); assert.deepEqual(full[0], ['⚡ 🚀 1080p FHD', '🎬 The Show (2023) 🍂 S01 • E02', '🎥 WEB-DL 🎞️ AVC', '🎧 DD+ 🔊 5.1', '👥 148 📡 EZTV 🔍Torrentio', '📦 615.12 MiB • 1.63 Mbps', '⏱️ 52m:41s', '🌐 🇬🇧', '📁 The.Show.S01E02.1080p.WEB-DL.DDP5.1.H.264-GROUP.mkv']);
   assert.equal(await choice('Standard').locator('.label-example').first().getAttribute('aria-label'), 'Standard: an episode');
-  await owner.getByText('The examples are an episode, a 4K film, and a stream that is not ready yet. ⚡ plays at once. ⏳ has to be fetched first, which can take minutes. ☁️ is already in the debrid account’s library.', {exact: true}).waitFor();
+  await owner.getByText('The examples are an episode, a 4K film, a stream that is not ready yet, and one already in the library. ⚡ plays at once. ⏳ has to be fetched first, which can take minutes. ☁️ is already in the debrid account’s library.', {exact: true}).waitFor();
   assert.equal(await owner.locator('.labels textarea').count(), 0, 'no boxes until Custom is picked');
   await wide('label-hub', 'start'); await wide('label-hub-2');
   await choice('Compact').click(); await toast(owner).filter({hasText: 'Label saved'}).waitFor(); assert.equal(await choice('Compact').getAttribute('aria-checked'), 'true'); await owner.waitForTimeout(900); assert.equal((await label()).hub, 'compact');
@@ -1265,9 +1265,14 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // asks for the page's password as on a real hub; the preview takes any, and none, so Continue alone opens it.
   const ANY = 'Preview: any password works. You can leave it empty.', throughGate = async name => {await sample.getByRole('heading', {name: `Hi ${name}`}).waitFor(); await sample.getByText(ANY, {exact: true}).waitFor(); await sample.getByRole('button', {name: 'Continue'}).click(); await sample.getByText('Shared with you by Sam').waitFor();};
   const into = async (id, name) => {await at(`/person/${id}/settings`); await sample.getByRole('link', {name: 'Open link'}).click(); await throughGate(name);};
-  // Two groups, five people, one of them yet to join; whoever is watching is said beside their name, from the same Activity the real page asks for.
+  // Two groups, five people, one of them yet to join. Under each name, when they last watched, from the same Activity the real
+  // page asks for: Ada and Dev (paused a few minutes ago, so still on, as Activity counts it) are watching now, and only they
+  // have the green dot; Ben and Eve watched earlier (today, or yesterday when the run is near midnight).
   assert.deepEqual(await sample.locator('.group-head h2').allTextContents(), ['Family', 'Friends']); assert.deepEqual(await sample.locator('.people .person-text strong').allTextContents(), ['Ada', 'Ben', 'Chi', 'Add someone to Family', 'Dev', 'Eve', 'Add someone to Friends']);
-  await sample.locator('.people li', {hasText: 'Ada'}).getByText('Watching Harbor Lights').waitFor(); await sample.locator('.people li', {hasText: 'Chi'}).getByText('Link not opened yet').waitFor(); await snap('people');
+  const lineOf = name => sample.locator('.people li', {hasText: name}).locator('.person-text small');
+  await lineOf('Ada').filter({hasText: /^Watching now( · personalized)?$/}).waitFor(); await lineOf('Chi').filter({hasText: /^Link not opened yet$/}).waitFor(); await lineOf('Dev').filter({hasText: /^Watching now( · personalized)?$/}).waitFor();
+  for (const name of ['Ben', 'Eve']) assert.match(await lineOf(name).innerText(), /^Watched (today|yesterday)( · personalized)?$/, name);
+  assert.deepEqual(await sample.locator('.people li').evaluateAll(items => items.filter(item => item.querySelector('.dot')).map(item => item.querySelector('strong').textContent)), ['Ada', 'Dev']); await snap('people');
   // (a) Activity draws the parts played, and pointing at one names its times; (f) a downloaded entry and a title marked unwatched are there too.
   await at('/activity'); await sample.getByRole('heading', {name: 'Watching now'}).waitFor();
   const part = sample.locator('.now .bar .part[data-time]').first(); assert.ok(await sample.locator('.bar .part[data-time]').count() > 5); assert.equal(await sample.locator('.now .bar .part[data-time]').count() >= 2, true, 'the title playing now was skipped through once, so it has two parts');
@@ -1318,6 +1323,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.goto(`${BASE}/?sample#/join/sample-chi`); await sample.getByText('Nobody has used this link yet. Choose a password for Chi’s page.', {exact: false}).waitFor(); await throughGate('Chi');
   await sample.goto(`${BASE}/?sample#/me/you`); await sample.getByRole('heading', {name: 'Passkeys'}).waitFor(); await sample.locator('li', {hasText: 'Add a passkey'}).getByRole('button', {name: 'Add'}).click(); await said('Passkey added'); assert.equal(await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 1);
   await sample.waitForTimeout(400); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor(); assert.equal(await sample.locator('.people li', {hasText: 'Chi'}).getByText('Link not opened yet').count(), 0);
+  await sample.locator('.people li', {hasText: 'Chi'}).locator('.person-text small').filter({hasText: /^Hasn’t watched anything yet/}).waitFor();
   // People and groups added, moved and removed.
   await at('/'); await sample.getByText('Add someone to Friends').click(); await sample.getByLabel('Their name').fill('Femi'); await sample.getByRole('button', {name: 'Add and get link'}).click(); await sample.getByRole('heading', {name: 'Femi', exact: true}).waitFor(); await sample.locator('.share-text code').filter({hasText: '#/join/sample-femi'}).waitFor();
   await sample.getByLabel('Group', {exact: true}).selectOption('family'); await said('Moved'); await sample.waitForTimeout(700); await at('/'); assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Ada', 'Benji', 'Chi', 'Femi', 'Add someone to Family']);

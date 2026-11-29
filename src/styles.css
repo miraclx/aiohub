@@ -291,7 +291,6 @@ textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset:
 .row-between > div { display: grid; gap: 8px; }
 .as-link { display: inline-grid; place-items: center; }
 .group-links { display: flex; gap: 16px; font-size: 14px; }
-.dot.paused { background: var(--danger); }
 .settings.gap { margin-top: 10px; }
 .setting > div:first-child { min-width: 0; }
 .setting input:not([type=range]), .setting select { width: auto; max-width: 220px; min-height: var(--tap); }

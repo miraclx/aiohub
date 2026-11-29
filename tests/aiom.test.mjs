@@ -429,8 +429,8 @@ test('the stream label reaches AIOStreams: Standard to start with, another for w
   // Ada picks Compact: it travels as her one change, at her own stream address. Following the hub again takes it away.
   assert.equal(await putAda({formatter: 'compact'}), 200); assert.deepEqual(await syncAll(), {state: 'ok'});
   assert.deepEqual(adas(), [line(labels.compact)]); assert.ok(playerOf('Ada')[1].config.jellyfinStreamUrl.endsWith('/v/hub-c-ada/manifest.json')); assert.deepEqual(players().formatter, as(labels.standard));
-  // The name Standard had for a day still means it: no change of hers from a hub on Standard.
-  assert.equal(await putAda({formatter: 'detailed'}), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(adas(), []);
+  // The names the ready-made labels had for a day both mean Standard now: no change of hers from a hub on Standard.
+  for (const was of ['detailed', 'short']) {assert.equal(await putAda({formatter: 'compact'}), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(adas(), [line(labels.compact)]); assert.equal(await putAda({formatter: was}), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(adas(), [], was);}
   assert.equal(await putAda({formatter: undefined}), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(adas(), []); assert.ok(!playerOf('Ada')[1].config.jellyfinStreamUrl.includes('/v/'));
   // The manager's own text goes as written.
   const own = {name: '{stream.resolution}', description: '{stream.filename}', custom: true};
@@ -439,7 +439,7 @@ test('the stream label reaches AIOStreams: Standard to start with, another for w
   // given a shorter label for a day (here Compact). Nobody chose that old label, so it means Standard now: its next sync
   // sends Standard, with nothing saved by anyone. Full, picked, sends the old label to the letter.
   const old = {name: labels.full.name, description: labels.full.description};
-  assert.equal(await putHub('short'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.compact));
+  assert.equal(await putHub('compact'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.compact));
   assert.equal(await putHub(old), 200); assert.deepEqual((await owner('GET', '/api/state')).body.hub.defaults.formatter, old);
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.standard)); assert.deepEqual(adas(), []);
   assert.equal(await putHub('full'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(old));
@@ -461,6 +461,16 @@ test('an app signs in through the hub and never sees the setup, its address or i
   assert.deepEqual(JSON.parse((await raw('/Users', token)).text).map(user => user.Id), [jf]);
   for (const path of ['/AIOStreams/Users', '/AIOStreams/Activity', '/AIOStreams/History/Export', '/AIOStreams/Token']) assert.equal((await raw(path, token)).status, 403, path);
   assert.equal((await raw('/Sessions/Playing', token, {method: 'POST', body: JSON.stringify({ItemId: ITEM, PositionTicks: 0})})).status, 204);
+});
+// Cloudflare blanks sign-ins and ids in a copy's request log, so each app request from a signed-in person writes one line of its
+// own saying who: their id within the hub, and nothing else (front.ts). The Worker's output is kept where tests/run.sh says.
+test('each app request from a signed-in person notes who it was in the log, by their id within the hub and nothing else', async () => {
+  const log = process.env.AIOHUB_LOG; assert.ok(log && existsSync(log), 'the Worker’s output is kept (tests/run.sh, AIOHUB_LOG)');
+  const from = readFileSync(log, 'utf8').length, noted = () => readFileSync(log, 'utf8').slice(from).split('\n').map(line => line.trim()).filter(line => line.includes('"person"'));
+  assert.equal((await raw('/System/Info', token)).status, 200);
+  let lines = noted(); for (let i = 0; i < 50 && !lines.length; i++) {await new Promise(done => setTimeout(done, 100)); lines = noted();}
+  assert.ok(lines.length >= 1 && lines.every(line => line === '{"person":"ada"}'), JSON.stringify(lines));
+  const all = readFileSync(log, 'utf8'); assert.ok(!all.includes(token), 'never the sign-in');
 });
 test('an app signed in before its person’s sign-in changed carries on without signing in again', async () => {
   const rename = async name => {const ada = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name, groupId: ada.groupId, rows: ada.rows, settings: ada.settings, can: ada.can, trakt: ada.trakt, lists: ada.lists, v: ada.v})).status, 200); await syncAll();};
