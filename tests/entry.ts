@@ -1,0 +1,55 @@
+// The Worker as the tests run it: the real one (worker/index.ts), with two routes more for the tests (tests/local.mjs):
+// /api/__test/sql reads and changes the local database directly, and /api/__test/idle answers once the work the Worker carries on
+// with after its answers (waitUntil) is over. Only tests/run.sh starts this file (`wrangler dev tests/entry.ts`). A deploy never
+// carries the routes: wrangler.jsonc's main is worker/index.ts, and nothing else names this file. Even run by mistake, they answer
+// only with TEST_WHERE on (the local test run's switch, worker/util.ts) and only on this machine's own address. (They sit under
+// /api/ because only /api/* and /h/* reach the Worker before the site's files: wrangler.jsonc, run_worker_first.)
+import worker from '../worker/index';
+import type {Env} from '../worker/util';
+
+/* SQL split into its statements at each semicolon outside quotes, brackets and comments, as `wrangler d1 execute` splits it. */
+function statements(sql: string) {
+  const out: string[] = [];
+  let start = 0;
+  const skipTo = (end: number, from: number) => end < 0 ? sql.length : end + from;
+  for (let at = 0; at < sql.length; at++) {
+    const char = sql[at];
+    if (char === "'" || char === '"' || char === '`') at = skipTo(sql.indexOf(char, at + 1), 0);
+    else if (char === '[') at = skipTo(sql.indexOf(']', at + 1), 0);
+    else if (char === '-' && sql[at + 1] === '-') at = skipTo(sql.indexOf('\n', at + 2), 0);
+    else if (char === '/' && sql[at + 1] === '*') at = skipTo(sql.indexOf('*/', at + 2), 1);
+    else if (char === ';') {out.push(sql.slice(start, at)); start = at + 1;}
+  }
+  out.push(sql.slice(start));
+  return out.map(text => text.trim()).filter(Boolean);
+}
+
+// The work under way after an answer or a cron run, counted: the Worker's own, passed through as it is.
+let busy = 0;
+const counted = (ctx: ExecutionContext): ExecutionContext => ({
+  waitUntil: (work: Promise<unknown>) => {busy++; ctx.waitUntil(Promise.resolve(work).finally(() => {busy--;}));},
+  passThroughOnException: () => ctx.passThroughOnException(),
+} as ExecutionContext);
+const sleep = (ms: number) => new Promise(done => setTimeout(done, ms));
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    if (!url.pathname.startsWith('/api/__test/')) return worker.fetch(request, env, counted(ctx));
+    if (env.TEST_WHERE !== '1' || !['127.0.0.1', 'localhost'].includes(url.hostname)) return new Response('Not found', {status: 404});
+    // Waits for the work under way to be over, up to `most` milliseconds (30 s), and says how long it waited; 503 if it was not.
+    if (url.pathname === '/api/__test/idle' && request.method === 'GET') {
+      const began = Date.now(), most = Number(url.searchParams.get('most')) || 30_000;
+      while (busy > 0 && Date.now() - began < most) await sleep(20);
+      return Response.json({waited: Date.now() - began, busy}, {status: busy > 0 ? 503 : 200});
+    }
+    if (url.pathname !== '/api/__test/sql' || request.method !== 'POST') return new Response('Not found', {status: 404});
+    // All the statements in one batch, and each one's rows back, as `wrangler d1 execute --json` gives them.
+    try {
+      const done = await env.DB.batch(statements(await request.text()).map(text => env.DB.prepare(text)));
+      return Response.json(done.map(result => ({success: result.success, results: (result.results ?? []).map(row => Object.fromEntries(Object.entries(row as Record<string, unknown>)
+        .map(([key, value]) => [key, Array.isArray(value) ? `[${value.join(', ')}]` : value])))})));
+    } catch (error) {return new Response((error as Error).message, {status: 500});}
+  },
+  scheduled: (event: ScheduledController, env: Env, ctx: ExecutionContext) => worker.scheduled(event, env, counted(ctx)),
+} satisfies ExportedHandler<Env>;

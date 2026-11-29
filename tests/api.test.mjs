@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import labels from '../src/labels.json' with {type: 'json'};
-const BASE = process.env.BASE ?? 'http://127.0.0.1:8799';
+const BASE = process.env.BASE ?? `http://127.0.0.1:${PORT}`;
 function client() {
   let cookie = '';
   return async (method, path, body, headers = {}) => {
@@ -13,11 +13,12 @@ function client() {
 }
 import http from 'node:http';
 import {execFileSync} from 'node:child_process';
+import {PORT, STANDIN, UP, query} from './local.mjs';
 // Stand-ins. AIOStreams: holds the hub's one setup, and signs in only someone that setup still lists as a user (`upSignIns`).
 // AIOMetadata: setups by id, each also a Jellyfin server once it has an app password; it counts sign-ins (`signIns`), accepts only
 // the token it last gave out for a setup, and can be told to refuse everything (`refuseAll`) or to refuse making anyone a
 // setup of their own (`refusePlayers`).
-const UP = 'http://127.0.0.1:8798', uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, AIOM_ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
+const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, AIOM_ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
 const fake = {signIns: 0, upSignIns: 0, upValid: '', creates: 0, made: 0, refuseAll: false, refusePlayers: false, configs: new Map(), homes: new Map()};
 // What a player's server says of a title, by its id.
 const TITLES = {
@@ -82,7 +83,7 @@ http.createServer(async (request, answer) => {
   if (fake.refuseAll || /Token="([^"]+)"/.exec(request.headers.authorization ?? '')?.[1] !== fake.upValid) return send(401, {});
   if (request.url.startsWith('/jellyfin/Sessions/Playing')) return send(204, {});
   send(200, {Id: 'upstream-user-id', Name: 'x', Via: `${UP}/jellyfin/thing`});
-}).listen(8798, '127.0.0.1').unref();
+}).listen(STANDIN, '127.0.0.1').unref();
 const owner = client(), stranger = client(), guest = client();
 // The hub's one AIOStreams setup; the hub's own Home setup on AIOMetadata (no app signs in to it, and it names no age rating);
 // a person's own setup there, by their name; a group's (it names an age rating, and nobody signs in to it either).
@@ -91,7 +92,7 @@ const hubHome = () => [...fake.homes.values()].find(home => !home.config.jellyfi
 const playerOf = name => [...fake.homes.values()].find(home => home.config.jellyfinUserName === name);
 const groupHomes = () => [...fake.homes.values()].filter(home => !home.config.jellyfinUserName && 'ageRating' in home.config);
 // Reads the local test database directly.
-const sql = command => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--json', '--command', command], {cwd: new URL('..', import.meta.url), encoding: 'utf8', env: {...process.env, WRANGLER_WRITE_LOGS: 'false'}, stdio: ['ignore', 'pipe', 'ignore']}))[0].results;
+const sql = command => query(command)[0].results;
 let hub, link, password, offer;
 
 // The settings as the Worker reads them (worker/util.ts), loaded straight from the source where this Node can (22.18 and later).
@@ -777,7 +778,7 @@ test('the hub’s servers: only the manager, only public https addresses, and a 
   assert.equal((await owner('PUT', '/api/host', {aiostreams: '', aiometadata: ''})).status, 200);
   const hub = (await owner('GET', '/api/state')).body.hub; assert.equal(hub.hostUrl, ''); assert.deepEqual(hub.missing, []);
   // The site's own two servers (its settings) are sent to the manager, for the Servers card and first-time setup; never to a person.
-  assert.deepEqual(hub.usual, {aiostreams: 'http://127.0.0.1:8798', aiometadata: 'http://127.0.0.1:8798'}); assert.equal('usual' in (await guest('GET', '/api/state')).body.hub, false);
+  assert.deepEqual(hub.usual, {aiostreams: UP, aiometadata: UP}); assert.equal('usual' in (await guest('GET', '/api/state')).body.hub, false);
   assert.equal((await owner('PUT', '/api/hub', {...hub, hostUrl: 'https://elsewhere.example', metaUrl: 'https://elsewhere.example'})).status, 200);
   assert.equal((await owner('GET', '/api/state')).body.hub.hostUrl, '');
 });
@@ -1040,7 +1041,7 @@ test('a person served by their own AIOMetadata setup never sees its id, its addr
   assert.equal(signed.status, 200, text); assert.equal(answer.User.Id, jf); assert.equal(answer.ServerId, 'aiosserverid'); assert.equal(answer.User.ServerId, 'aiosserverid'); assert.equal(answer.User.Name, name);
   assert.ok(!text.includes(cfg) && !text.includes(cfg.replace(/-/g, '')) && !text.includes('aiom-token') && !text.includes('/jellyfin/'));
   const token = answer.AccessToken, info = await raw('/System/Info', token), item = await raw(`/Users/${jf}/Items/${AIOM_ITEM}`, token);
-  assert.equal(JSON.parse(info.text).Id, 'aiosserverid'); assert.ok(!info.text.includes(cfg) && !info.text.includes('/jellyfin/') && !info.text.includes('127.0.0.1:8798'));
+  assert.equal(JSON.parse(info.text).Id, 'aiosserverid'); assert.ok(!info.text.includes(cfg) && !info.text.includes('/jellyfin/') && !info.text.includes(`127.0.0.1:${STANDIN}`));
   const shown = JSON.parse(item.text); assert.equal(item.status, 200); assert.equal(shown.ServerId, 'aiosserverid'); assert.equal(shown.UserData.Key, jf); assert.equal(shown.Poster, `${BASE}${at}/Items/${AIOM_ITEM}/Images/Primary`);
   for (const path of ['/AIOStreams/Users', '/AIOStreams/Activity', '/AIOStreams/History/Export', '/AIOStreams/Token']) assert.equal((await raw(path, token)).status, 403, path);
   // Before anyone signs in the app asks the hub's AIOStreams server, which is whose id every server answer carries. It signed nobody in.

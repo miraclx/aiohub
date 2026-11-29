@@ -1,38 +1,115 @@
 #!/bin/sh
-# Starts the Worker on a fresh local database, runs the API tests and the browser flow, then stops it.
-# Usage: tests/run.sh <chromium path> [screenshot dir]
+# Builds the site, then runs the four test parts side by side: the API tests, the browser flow, the AIOMetadata tests and the check of
+# the preview's recorded answers. Each part has a Worker of its own on a fresh local database, its own stand-in servers and its own
+# ports, so none can disturb another. Each part's summary is printed as it finishes; its whole output is kept (LOGS, below).
+# Usage: tests/run.sh <chromium path> [screenshot dir] [--only <part>[,<part>…] [test name pattern…]]
+#   --only: only those parts (api, browser, aiom, sample). With patterns, the api and aiom parts run only the tests whose names
+#   match one of them (node --test-name-pattern), and the few at the start that the others rest on. The browser path is needed
+#   only when the browser part runs. The whole run, with no --only, is the one that goes before a deploy.
 cd "$(dirname "$0")/.." || exit 1
 # Local stand-in values for the test run; a real .dev.vars of your own is left alone.
 [ -f .dev.vars ] || cp tests/local.vars .dev.vars
 export WRANGLER_WRITE_LOGS=false
-# Stops the local dev server by its process ids: on this macOS listing processes by name can fail (sysmond).
+# Each part's whole output (NAME.log) and its Worker's (NAME-dev.log), kept until that part runs again.
+LOGS=/tmp/aiohub-test; mkdir -p "$LOGS"
+# Each part's ports: its Worker, its stand-ins, its Worker's inspector.
+ports() {
+  case $1 in api) echo 8799 8798 9231;; browser) echo 8801 8800 9232;; aiom) echo 8803 8802 9233;; sample) echo 8805 8804 9234;; esac
+}
+# Stops the local dev server on a port, by its process ids: on this macOS listing processes by name can fail (sysmond).
 stop() {
-  for p in $(ps -axo pid=,command= | grep "wrangler dev --local --port 8799" | grep -v grep | awk '{print $1}') $(lsof -ti tcp:8799 2>/dev/null); do kill "$p" 2>/dev/null; done
+  for p in $(ps -axo pid=,command= | grep "wrangler dev tests/entry.ts --local --port $1 " | grep -v grep | awk '{print $1}') $(lsof -ti "tcp:$1" -sTCP:LISTEN 2>/dev/null); do kill "$p" 2>/dev/null; done
   sleep 1
 }
-fresh() {
-  stop; rm -rf .wrangler/state
-  npx wrangler d1 migrations apply aiohub --local >/dev/null 2>&1
+# The Worker's outside addresses that point at the stand-ins (in .dev.vars, at 127.0.0.1:8798), moved to this part's stand-ins.
+standins() {
+  sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=\(.*127\.0\.0\.1:\)8798\(.*\)$/--var \1:\2$1\3/p" .dev.vars
+}
+# start NAME [wrangler dev options…]: a fresh local database for the part (under .wrangler/test), and its Worker on it.
+start() {
+  name=$1; shift; set -- $(ports "$name") "$@"; port=$1 up=$2 inspector=$3; shift 3
+  state=.wrangler/test/$name
+  stop "$port"; rm -rf "$state"
+  npx wrangler d1 migrations apply aiohub --local --persist-to "$state" >/dev/null 2>&1
+  # tests/entry.ts: the Worker with the one route the tests use to reach this database (only there, never in a deploy).
   # TEST_WHERE: where a request came from is read from made-up test headers, never this machine's real location.
   # It also opens the routes only these tests ask (worker/api.ts) and lets NOTICE_VIA be read; a real site never sets it.
   # NOTICE_VIA: the address a hub calls when Home changes is never called; the call goes to the tests' stand-in instead.
   # FLIXPATROL_API: the streaming charts For you reads are a stand-in's too, never the public ones.
-  (npx wrangler dev --local --port 8799 --var TEST_WHERE:1 --var SITE_ORIGIN:http://127.0.0.1:8799 --var NOTICE_VIA:http://127.0.0.1:8798/notice --var FLIXPATROL_API:http://127.0.0.1:8798/flix "$@" > /tmp/aiohub-dev.log 2>&1 &)
-  for i in $(seq 1 60); do curl -s -o /dev/null http://localhost:8799/api/open && return; sleep 0.5; done
+  # shellcheck disable=SC2046
+  (npx wrangler dev tests/entry.ts --local --port "$port" --inspector-port "$inspector" --persist-to "$state" --var TEST_WHERE:1 --var "SITE_ORIGIN:http://127.0.0.1:$port" \
+    --var "NOTICE_VIA:http://127.0.0.1:$up/notice" --var "FLIXPATROL_API:http://127.0.0.1:$up/flix" $(standins "$up") "$@" > "$LOGS/$name-dev.log" 2>&1 &)
+  # Where the part's tests find its Worker and put its stand-ins (tests/local.mjs).
+  export AIOHUB_PORT="$port" AIOHUB_STANDIN="$up"
+  for i in $(seq 1 120); do curl -s -o /dev/null "http://localhost:$port/api/open" && return; sleep 0.5; done
+  echo "$name: its Worker did not start (see $LOGS/$name-dev.log)"; return 1
 }
-# The made-up hub behind the preview (/?sample): `tests/run.sh sample` records it again into src/sample/recorded.json, and
-# `tests/run.sh sample --check` only says whether the checked-in one still matches what the Worker answers (scripts/record-sample.mjs).
-sample() {
-  fresh
-  node scripts/record-sample.mjs "$@" 2>&1 | grep -E "^(sample:|✖)|Error"
+# With --only and patterns: the tests at the start of the api and aiom parts that the rest rest on, always run too.
+# (The hub, its people and their sign-ins. A test that leans on a later one too, say Trakt connected for Ada in aiom, needs that one
+# named as well.)
+SETUP_api='^(the servers are read|nothing is readable|sign-up needs|a write from another site|the manager builds a hub|sign-in details load|a debrid key goes in|the hub has a name|the TMDB key is checked|an invited person (joins|is held)|two passwords)'
+SETUP_aiom='^(a hub with two people|each person gets their own AIOMetadata setup|a change at the hub reaches everyone|the stream label reaches AIOStreams|an app signs in through the hub|an app signed in before|a person copies what they watched here)'
+nodetest() {
+  if [ -z "$PATTERN" ]; then node --test "tests/$1.test.mjs"; return; fi
+  eval "setup=\$SETUP_$1"; node --test --test-name-pattern="$setup|$PATTERN" "tests/$1.test.mjs"
 }
-if [ "$1" = "sample" ]; then shift; sample "$@"; stop; exit; fi
-npx vite build >/dev/null 2>&1
-fresh; node --test tests/api.test.mjs 2>&1 | grep -E "^ℹ (tests|pass|fail)|✖"
-fresh; node tests/browser.mjs "$@" 2>&1 | tail -14
+# Each part: its Worker, then its tests. The whole output goes to its log.
+part_api() {
+  start api && nodetest api
+}
+part_browser() {
+  # shellcheck disable=SC2086
+  start browser && node tests/browser.mjs "$CHROMIUM" $SHOTS
+}
 # Each person's own AIOMetadata setup, and everything that rests on it: their rows, For you, Trakt and MDBList sync.
 # RECS_HOUR: the Recommended rows are worked out only in runs the tests date late in the day, so the other runs stay as they were.
-fresh --var RECS_HOUR:23; node --test tests/aiom.test.mjs 2>&1 | grep -E "^ℹ (tests|pass|fail)|✖" | sed "s/^/aiom: /"
-# The preview's recorded answers still have the shape the Worker gives today.
-sample --check
-stop
+part_aiom() {
+  start aiom --var RECS_HOUR:23 && nodetest aiom
+}
+# The made-up hub behind the preview (/?sample): `tests/run.sh sample` records it again into src/sample/recorded.json, and
+# `tests/run.sh sample --check` (the sample part of a run) only says whether the checked-in one still matches what the Worker
+# answers (scripts/record-sample.mjs).
+part_sample() {
+  start sample && node scripts/record-sample.mjs "$@"
+}
+# What a part says when it is done: its counts and failures, or the end of what it printed.
+summary() {
+  case $1 in
+    api|aiom) grep -E "^ℹ (tests|pass|fail|skipped)|✖" "$LOGS/$1.log" | grep -v "^ℹ skipped 0$";;
+    browser) if [ "$2" = 0 ]; then tail -1 "$LOGS/$1.log"; else tail -14 "$LOGS/$1.log"; fi;;
+    sample) grep -E "^(sample:|✖)|Error|did not start" "$LOGS/$1.log" | sed 's/^sample: //';;
+  esac
+}
+# run NAME [options…]: one part, its Worker stopped, then its summary in one piece, each line under the part's name, and its time.
+run() {
+  name=$1; shift; began=$(date +%s)
+  "part_$name" "$@" > "$LOGS/$name.log" 2>&1; status=$?
+  stop "$(ports "$name" | cut -d' ' -f1)"
+  echo "$status" > "$LOGS/$name.status"
+  took=$(( $(date +%s) - began ))
+  if [ "$status" = 0 ]; then end="done in $took s"; else end="FAILED in $took s (exit $status; whole output in $LOGS/$name.log)"; fi
+  printf '%s\n' "$(summary "$name" "$status" | sed "s/^/$name: /"; echo "$name: $end")"
+}
+if [ "$1" = "sample" ]; then shift; run sample "$@"; exit "$(cat "$LOGS/sample.status")"; fi
+# The arguments: the browser, a screenshot folder, then --only with its parts and patterns.
+CHROMIUM='' SHOTS='' PARTS='api browser aiom sample' PATTERN=''
+case $1 in --only) ;; *) CHROMIUM=$1; shift;; esac
+case $1 in --only|'') ;; *) SHOTS=$1; shift;; esac
+if [ "$1" = "--only" ]; then
+  PARTS=$(echo "$2" | tr ',' ' '); shift 2
+  for pattern in "$@"; do PATTERN="${PATTERN:+$PATTERN|}$pattern"; done
+fi
+for name in $PARTS; do
+  case $name in api|browser|aiom|sample) ;; *) echo "No part called $name: the parts are api, browser, aiom and sample."; exit 2;; esac
+  if [ "$name" = browser ] && [ -z "$CHROMIUM" ]; then echo "The browser part needs a Chromium binary: tests/run.sh <chromium path> …"; exit 2; fi
+done
+began=$(date +%s)
+npx vite build >/dev/null 2>&1 || { echo "The site did not build (npx vite build)."; exit 1; }
+for name in $PARTS; do
+  rm -f "$LOGS/$name.status"
+  if [ "$name" = sample ]; then run sample --check & else run "$name" & fi
+done
+wait
+failed=''
+for name in $PARTS; do [ "$(cat "$LOGS/$name.status" 2>/dev/null)" = 0 ] || failed="$failed $name"; done
+if [ -z "$failed" ]; then echo "all done in $(( $(date +%s) - began )) s"; else echo "failed:$failed (after $(( $(date +%s) - began )) s)"; exit 1; fi

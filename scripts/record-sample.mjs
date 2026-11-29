@@ -6,10 +6,10 @@
 // Everything here is invented: the people, the titles, the keys, the places. Nothing is read from any real hub.
 import http from 'node:http';
 import {createHash, generateKeyPairSync} from 'node:crypto';
-import {execFileSync} from 'node:child_process';
+import {PORT, STANDIN, UP, query} from '../tests/local.mjs';
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 
-const BASE = process.env.BASE ?? 'http://127.0.0.1:8799', UP = 'http://127.0.0.1:8798', CHECK = process.argv.includes('--check');
+const BASE = process.env.BASE ?? `http://127.0.0.1:${PORT}`, CHECK = process.argv.includes('--check');
 const FILE = new URL('../src/sample/recorded.json', import.meta.url);
 const say = text => console.log(`sample: ${text}`), pause = ms => new Promise(done => setTimeout(done, ms));
 const hash = text => {let h = 7; for (const c of String(text)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h;};
@@ -152,7 +152,7 @@ const standIn = http.createServer(async (request, answer) => {
   }
   fake.missed.add(`${request.method} ${url.split('?')[0]}`);
   send(404, {});
-}).listen(8798, '127.0.0.1');
+}).listen(STANDIN, '127.0.0.1');
 
 /* ---------- the hub's own API, as the site calls it ---------- */
 function client() {
@@ -168,7 +168,7 @@ const ok = async (who, method, path, body, headers) => {const got = await who(me
 const stateOf = async () => (await ok(owner, 'GET', '/api/state')).hub;
 const syncAll = async () => {for (let i = 0; i < 12; i++) {const got = await ok(owner, 'POST', '/api/sync', {}); if (!got.more) return got;} throw new Error('the apps never caught up');};
 const cron = (time = Date.now()) => fetch(`${BASE}/cdn-cgi/handler/scheduled?cron=${encodeURIComponent('*/5 * * * *')}&time=${time}`).then(answer => answer.text());
-const sql = command => execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--command', command], {cwd: new URL('..', import.meta.url), env: {...process.env, WRANGLER_WRITE_LOGS: 'false'}, stdio: 'ignore'});
+const sql = command => query(command);
 
 /* ---------- the made-up hub ---------- */
 const PEOPLE = [
