@@ -1205,7 +1205,7 @@ await owner.waitForURL(/#\/person\/ada-two/); await owner.getByRole('heading', {
 }
 // A TV's Quick Connect link, as a player app shows it: Jellyfin's web page, with the TV's code after the #. It opens the site, which
 // asks who the TV is for, names them on the button and approves nothing without a tap.
-const tvAsks = async () => (await fetch(`${BASE}/h/${hubCode}/QuickConnect/Initiate`, {method: 'POST', headers: {authorization: 'MediaBrowser Client="Wholphin", Device="Living room TV", DeviceId="tv-quick"'}})).json();
+const tvAsks = async () => (await fetch(`${BASE}/h/${hubCode}/QuickConnect/Initiate`, {method: 'POST', headers: {authorization: 'MediaBrowser Client="Strand", Device="Living room TV", DeviceId="tv-quick"'}})).json();
 const tvIn = async tv => (await (await fetch(`${BASE}/h/${hubCode}/QuickConnect/Connect?secret=${tv.Secret}`)).json()).Authenticated;
 const tvLink = tv => `${BASE}/h/${hubCode}/web/#/quickconnect?code=${tv.Code}`;
 const tvShots = async (page, name) => {if (!shots) return; for (const [width, height] of [[390, 844], [1280, 900]]) {await page.setViewportSize({width, height}); await page.waitForTimeout(250); await page.screenshot({path: `${shots}/real-20${name}-${width < 600 ? 'phone' : 'wide'}.png`, fullPage: true});} await page.setViewportSize({width: 390, height: 844});};
@@ -1272,7 +1272,11 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const lineOf = name => sample.locator('.people li', {hasText: name}).locator('.person-text small');
   await lineOf('Ada').filter({hasText: /^Watching now( · personalized)?$/}).waitFor(); await lineOf('Chi').filter({hasText: /^Link not opened yet$/}).waitFor(); await lineOf('Dev').filter({hasText: /^Watching now( · personalized)?$/}).waitFor();
   for (const name of ['Ben', 'Eve']) assert.match(await lineOf(name).innerText(), /^Watched (today|yesterday)( · personalized)?$/, name);
-  assert.deepEqual(await sample.locator('.people li').evaluateAll(items => items.filter(item => item.querySelector('.dot')).map(item => item.querySelector('strong').textContent)), ['Ada', 'Dev']); await snap('people');
+  // The dot says the same at a glance: green while watching, grey for anyone who watched today, none before that.
+  const dotted = kind => sample.locator('.people li').evaluateAll((items, kind) => items.filter(item => item.querySelector(`.dot.${kind}`)).map(item => item.querySelector('strong').textContent), kind);
+  assert.deepEqual(await dotted('ok'), ['Ada', 'Dev']);
+  const today = []; for (const name of ['Ben', 'Eve']) if (/^Watched today/.test(await lineOf(name).innerText())) today.push(name);
+  assert.deepEqual(await dotted('today'), today); await snap('people');
   // (a) Activity draws the parts played, and pointing at one names its times; (f) a downloaded entry and a title marked unwatched are there too.
   await at('/activity'); await sample.getByRole('heading', {name: 'Watching now'}).waitFor();
   const part = sample.locator('.now .bar .part[data-time]').first(); assert.ok(await sample.locator('.bar .part[data-time]').count() > 5); assert.equal(await sample.locator('.now .bar .part[data-time]').count() >= 2, true, 'the title playing now was skipped through once, so it has two parts');
@@ -1291,7 +1295,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await at('/person/ada/settings'); await sample.getByRole('heading', {name: 'Profile'}).waitFor(); assert.equal(await sample.getByRole('heading', {name: 'Advanced'}).count(), 0); assert.equal(await sample.getByText('Open in AIOMetadata').count(), 0);
   await sample.locator('.share-text code').filter({hasText: '/?sample#/join/'}).waitFor();
   await at('/person/ada/devices'); await sample.locator('.feed li').first().waitFor(); const apps = await sample.locator('.feed li small').evaluateAll(lines => lines.map(line => line.textContent.split(' · ')[0]));
-  assert.deepEqual(apps, ['Wholphin', 'Streamyfin']); await sample.getByRole('button', {name: 'Show'}).click(); await sample.getByLabel('Password', {exact: true}).filter({hasText: /^[a-z]+-[a-z]+-[a-z]+-\d\d$/}).waitFor(); await snap('person-devices');
+  assert.deepEqual(apps, ['Strand', 'Streamyfin']); await sample.getByRole('button', {name: 'Show'}).click(); await sample.getByLabel('Password', {exact: true}).filter({hasText: /^[a-z]+-[a-z]+-[a-z]+-\d\d$/}).waitFor(); await snap('person-devices');
   await at('/person/ben/devices'); await sample.getByText('This app only shows new rows after its libraries are refreshed.').waitFor();
   // A TV approved by its code, a device renamed and one signed out: each shows after the page's own reload.
   await at('/person/dev/devices'); await sample.getByLabel('Code from the TV').fill('123456'); await sample.getByRole('button', {name: 'Approve'}).click(); await said('TV approved'); assert.equal(await sample.locator('.feed li').count(), 3);

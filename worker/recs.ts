@@ -19,7 +19,7 @@ import type {Env} from './util';
 import {getSecret, now} from './util';
 import {listedOf, watchedOf} from './rows';
 import type {Item} from './rows';
-import {TMDB_OWNER, recommended, seenSet, tagOf, unseen} from './foryou';
+import {TMDB_OWNER, recommended, seenSet, tagOf, unseen, withTmdb} from './foryou';
 import {RECS, certOf} from './limit';
 import {LINK} from './trakt';
 import type {Ask} from './foryou';
@@ -95,7 +95,9 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
   const ask: Ask = {env, hub, key: key ?? '', held: new Map((cache.results as {kind: string; at: number; body: string}[]).map(row => [row.kind, row])), calls: {left: key ? CALLS : 0}, writes: []};
   // What they watched (rows.ts, watchedOf). An account of theirs that has never answered: what is here is not all of it, so
   // nothing is worked out from it (what was kept stays) and it is tried again sooner.
-  const theirs = await watchedOf(env, hub, person).catch(() => null), watched: Item[] = theirs?.known ? theirs.items : [], seeds = watched.filter(item => item.tmdb).slice(0, SEEDS);
+  const theirs = await watchedOf(env, hub, person).catch(() => null), watched: Item[] = theirs?.known ? theirs.items : [];
+  // A title known only by its IMDb id has its TMDB id looked up (foryou.ts, withTmdb); one left for want of calls, on the next run.
+  const looked = await withTmdb(ask, watched.slice(0, SEEDS * 3), SEEDS), seeds = looked.items.slice(0, SEEDS), short = looked.short;
   // Left out: what they watched, and what is on their watchlist already.
   const seen = seenSet([...watched, ...(seeds.length ? await listedOf(env, hub, person).catch(() => [] as Item[]) : [])]);
   const lists: Record<'movie' | 'series', Item[][]> = {movie: [], series: []};
@@ -107,7 +109,7 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
     return out;
   };
   const built: Built = theirs?.known === false ? {...before, limit, ran: time} : {limit, movie: blend(lists.movie), series: blend(lists.series), certs: before.certs, ran: time};
-  let more = false;
+  let more = short;
   if (limit !== 'all') {
     // Ratings, for Trakt's own first and then these, a movie and a show in turn so neither row waits for the other.
     const trakt = (kind: string, type: 'movie' | 'series') => {try {return (JSON.parse(of(kind) ?? '[]') as Item[]).filter(item => item.tmdb).map(item => ({...item, type}));} catch {return [] as Item[];}};

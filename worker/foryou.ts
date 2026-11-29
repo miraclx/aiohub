@@ -21,7 +21,8 @@ import {refreshShelf} from './shelf';
 import type {Synced} from './native';
 
 export const TMDB_OWNER = '#tmdb';
-const DAY = 86400, HOUR = 5, CALLS = 22, DEEP = 60, HUB = '#hub', SYNC_TRIES = 12, SYNC_BUDGET = 16;
+// SEED_LOOKUPS: how many titles known only by an IMDb id have their TMDB id looked up for one person's picks (withTmdb).
+const DAY = 86400, HOUR = 5, CALLS = 22, SEED_LOOKUPS = 12, DEEP = 60, HUB = '#hub', SYNC_TRIES = 12, SYNC_BUDGET = 16;
 const TODAY = '__tmdb_date__:today:to';
 export interface Pick {
   kind: string; key: string; name: string; type: 'movie' | 'series';
@@ -99,6 +100,27 @@ async function cached<T>(ask: Ask, kind: string, url: () => string, trim: (body:
   return JSON.parse(kept) as T;
 }
 export const tmdb = <T>(ask: Ask, path: string, trim: (body: unknown) => T) => cached(ask, `tmdb:${path}`, () => `${tmdbBase(ask.env)}/${path}${path.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(ask.key)}`, trim);
+/* The film or show TMDB has under an IMDb id. */
+export const found = (ask: Ask, imdb: string) => tmdb(ask, `find/${imdb}?external_source=imdb_id`, body => {
+  const b = body as {movie_results?: {id?: number}[]; tv_results?: {id?: number}[]};
+  return {m: Number(b.movie_results?.[0]?.id) || 0, s: Number(b.tv_results?.[0]?.id) || 0};
+});
+/* The titles that have a TMDB id, in their order. One known only by its IMDb id (what someone played in an app that names titles
+   that way, with no Trakt or MDBList to say more) has its TMDB id looked up, `most` of them at most, each kept a day per hub with
+   TMDB's other answers. `short`: a look-up was left for want of calls, so there may be more next time. */
+export async function withTmdb<T extends Item>(ask: Ask, items: T[], most: number): Promise<{items: T[]; short: boolean}> {
+  const out: T[] = [];
+  let short = false, asked = 0;
+  for (const item of items) {
+    if (item.tmdb) {out.push(item); continue;}
+    if (!/^tt\d+$/.test(item.id) || !ask.key || asked >= most) continue;
+    asked++;
+    const left = ask.calls.left, got = await found(ask, item.id), id = got ? (item.type === 'movie' ? got.m : got.s) : 0;
+    if (!got && left <= 0) short = true;
+    if (id) out.push({...item, tmdb: id});
+  }
+  return {items: out, short};
+}
 export interface Title {id: number; t: string; v: number; d: string}
 const listed = (body: unknown): Title[] => ((body as {results?: {id?: number; adult?: boolean; title?: string; name?: string; vote_average?: number; release_date?: string; first_air_date?: string}[]}).results ?? [])
   .filter(item => Number(item.id) > 0 && !item.adult).slice(0, 20).map(item => ({id: Number(item.id), t: String(item.title ?? item.name ?? '').slice(0, 120), v: Number(item.vote_average) || 0, d: String(item.release_date ?? item.first_air_date ?? '')}));
@@ -192,7 +214,8 @@ export const tagOf = (item: {type: 'movie' | 'series'; tmdb?: number}) => `${ite
 async function candidates(ask: Ask, watched: Item[], plays: {item: string; detail: string; at: number}[], next: Set<number>, country: string, limit: Limit, off: string[], time: number, never: string[] = [], any = false): Promise<{found: Candidate[]; none: Record<string, string>}> {
   const out: Candidate[] = [], seen = seenSet(watched), day = new Date(time).toISOString().slice(0, 10), mmdd = day.slice(5), at = Math.floor(time / 1000), nth = Math.floor(at / DAY);
   const open = (kind: string) => !off.includes(kind) && (limit === 'all' || !!FOR_YOU_KINDS.find(item => item.id === kind)?.discover);
-  const seeds = watched.filter(item => item.tmdb && item.at && !never.includes(tagOf(item))), films = seeds.filter(item => item.type === 'movie');
+  // A title known only by its IMDb id has its TMDB id looked up first (withTmdb), the newest SEED_LOOKUPS at most.
+  const seeds = (await withTmdb(ask, watched.filter(item => item.at), SEED_LOOKUPS)).items.filter(item => !never.includes(tagOf(item))), films = seeds.filter(item => item.type === 'movie');
   const rated = (params: Record<string, string>) => limit === 'all' ? params : {...params, certification_country: 'US', certification: limit === 'kids' ? 'G|PG' : 'G|PG|PG-13'};
   const search = async (kind: string, key: string, name: string, type: 'movie' | 'series', params: Record<string, string>, extra: Partial<Candidate> = {}, about: Partial<Pick> = {}) => {
     // Asked as AIOMetadata will ask it (rated, under a limit): a search that leaves too little to show is not a pick.

@@ -2702,6 +2702,15 @@ test('Up Next and New for you for someone with no account at all: from what he f
   const adaAt = playerOf('Ada')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.all.history').sourceUrl.split('/catalog/')[0];
   assert.ok(!(await metas(`${adaAt}/catalog/series/up_next.json`)).some(item => /8103|8100001/.test(item.id)));
 
+  // Recommended from the same plays: Harbor, known only by its IMDb id, has its TMDB id looked up (the look-up above is kept), so
+  // TMDB's recommendations for it fill Recommended Shows. Before, a title with no TMDB id seeded nothing.
+  TMDB['tv/8101/recommendations'] = {results: [{id: 8111, name: 'Like Harbor', vote_average: 8}]};
+  await setPerson('dee', me => ({picks: {...me.picks, 'recommended-series': true}})); assert.deepEqual(await syncAll(), {state: 'ok'});
+  const recsFor = () => sql("SELECT items FROM rows_cache WHERE kind = 'recs' AND person = 'dee'")[0];
+  for (let n = 0; n < 30 && !JSON.parse(recsFor()?.items ?? '{}').series?.length; n++) await cron(late(n + 20));
+  assert.ok((await metas(urlOf('custom.aiohub_rows.series.recommended'))).some(item => item.id === 'tmdb:8111'), JSON.stringify(recsFor()));
+  await setPerson('dee', me => ({picks: {...me.picks, 'recommended-series': false}})); assert.deepEqual(await syncAll(), {state: 'ok'});
+
   // With an MDBList key of his own (and still no Trakt): the titles on his watchlist count too. A film out to watch at home lately
   // is listed by that day (the US one), one only in cinemas is not, and a show on the list with a new episode is.
   assert.equal((await owner('POST', '/api/people/dee/mdblist', {key: 'ada-mdblist-key', keep: true})).status, 200);
@@ -3431,7 +3440,8 @@ test('marking something unwatched never makes a For you row forget what she watc
   await traktAlone(async () => {
     assert.equal(sql("SELECT matching FROM sync WHERE person = 'ada'")[0]?.matching, 1);
     const asked = fake.tmdb.length; for (let n = 0; n < 10; n++) await cron(Date.UTC(2027, 1, 6, 23, n));
-    assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind = 'ahead'"), []); assert.deepEqual(fake.tmdb.slice(asked).filter(path => /^(find\/tt\d+|tv\/\d+|movie\/\d+)$/.test(path)), []);
+    // (A show or a film looked up by its id is the day's look's own; an IMDb id looked up may be For you's, seeding her picks.)
+    assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind = 'ahead'"), []); assert.deepEqual(fake.tmdb.slice(asked).filter(path => /^(tv\/\d+|movie\/\d+)$/.test(path)), []);
     sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'next'"); trakt.reads = []; waited();
     const theirs = (trakt.upNext ?? [{show: BB}]).map(entry => entry.show.ids.imdb); assert.deepEqual(await ids(`${address}/catalog/series/up_next.json`), theirs); assert.ok(trakt.reads.some(read => read.where === '/sync/progress/up_next'));
   });

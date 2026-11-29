@@ -612,11 +612,21 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
   if (Math.abs(stamp - (fetchedAt.get(key) ?? 0)) < 600) return;
   if (fetchedAt.size > 5000) fetchedAt.clear(); fetchedAt.set(key, stamp);
   const row = await env.DB.prepare(`INSERT INTO fetches (hub, person, item, device, at, last, asked) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6) ON CONFLICT (hub, person, item, device) DO UPDATE SET
-    at = CASE WHEN excluded.at - fetches.last > ${SAME_FETCH} THEN excluded.at ELSE fetches.at END, asked = CASE WHEN excluded.at - fetches.last > ${SAME_FETCH} THEN excluded.asked ELSE max(fetches.asked, excluded.asked) END, last = max(fetches.last, excluded.last) RETURNING title`)
+    at = CASE WHEN excluded.at - fetches.last > ${SAME_FETCH} OR fetches.at = 0 THEN excluded.at ELSE fetches.at END, asked = CASE WHEN excluded.at - fetches.last > ${SAME_FETCH} OR fetches.at = 0 THEN excluded.asked ELSE max(fetches.asked, excluded.asked) END, last = max(fetches.last, excluded.last) RETURNING title`)
     .bind(hub, seat.person, item, seat.on, stamp, asked ? 1 : 0).first<{title: string | null}>();
   if (row?.title) return;
   const called = await calledBy(seat, id);
   if (called) await env.DB.prepare('UPDATE fetches SET title = ?, detail = ?, art = ? WHERE hub = ? AND person = ? AND item = ? AND device = ?').bind(called.title.slice(0, 200), called.detail.slice(0, 120), called.art, hub, seat.person, item, seat.on).run();
+}
+/* A title's intro and credits times asked for by an app (migration 0038): only a player asks for those, as it opens the title, so
+   a file fetched by that device around then was a play, however soon it was closed, and never a download (api.ts). Kept on the
+   title's own fetch row (`opened`; `at` 0 until its file is asked for). Matched by device and time rather than title, as an app
+   asks for the times under the title's id and may fetch another version's file. */
+const SEGMENTS = /^\/mediasegments\/([\w-]{1,80})$/;
+async function opened(env: Env, hub: string, seat: Seat, id: string, when: number) {
+  const item = id.toLowerCase().replace(/-/g, ''), stamp = Math.floor(when / 1000);
+  await env.DB.prepare('INSERT INTO fetches (hub, person, item, device, at, last, opened) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?5) ON CONFLICT (hub, person, item, device) DO UPDATE SET opened = excluded.opened, last = max(fetches.last, excluded.last)')
+    .bind(hub, seat.person, item, seat.on, stamp).run();
 }
 /* Paused: browsing works, playing does not. */
 const PLAYS = /\/playbackinfo|\/mediasources|\/download|^\/(videos|audio)\//;
@@ -869,6 +879,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // A title's file handed over: noted, for the download lines on Activity (see fetched).
   const file = live && request.method === 'GET' && upstream.status < 400 ? FETCH.exec(lower) : null;
   if (live && file && (file[2] || [...url.searchParams].some(([name, value]) => name.toLowerCase() === 'static' && value.toLowerCase() === 'true'))) ctx.waitUntil(fetched(env, hub, live, path.split('/')[2], !!file[2], whenOf(request, env)).catch(() => {}));
+  const segments = live && request.method === 'GET' ? SEGMENTS.exec(lower) : null;
+  if (live && segments) ctx.waitUntil(opened(env, hub, live, segments[1], whenOf(request, env)).catch(() => {}));
   const out = new Headers(CORS), type = upstream.headers.get('content-type') ?? '';
   if (type) out.set('content-type', type);
   for (const name of ['cache-control', 'etag', 'last-modified', 'content-range', 'accept-ranges']) {const value = upstream.headers.get(name); if (value) out.set(name, value);}

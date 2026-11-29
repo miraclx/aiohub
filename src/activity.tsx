@@ -70,6 +70,14 @@ function downloaded(row: Fetched, now: number, code: string): Play | null {
   return {art: row.art ? picture(code, row.art) : undefined, id: `down/${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · downloaded`, on: row.device || 'A player app', down: true, stamp: row.at,
     when: days > 1 ? at.toLocaleDateString(undefined, {weekday: 'long'}) : at.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
+/* An app signed in (api.ts: a device made in the last week): a line of its own, with the app and the device it is on. */
+interface SignedIn {person: string; app: string; name: string; place?: string | null; at: number}
+function signedIn(row: SignedIn, now: number): Play | null {
+  const at = new Date(row.at * 1000), today = new Date(now * 1000), days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / 86400000);
+  if (days > 6) return null;
+  return {id: `in/${row.person}/${row.at}/${row.app}/${row.name}`, personId: row.person, title: 'Signed in', detail: [row.app || 'A player app', row.name].filter(Boolean).join(' · '), on: '', where: row.place || undefined, signin: true, stamp: row.at,
+    when: days > 1 ? at.toLocaleDateString(undefined, {weekday: 'long'}) : at.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
+}
 /* Parts are kept in the order they were first played since this deploy (front.ts); earlier sittings kept them in the order they
    sit in the title, so they are not numbered. A part played on from later keeps its first number. */
 const ORDERED = Date.UTC(2026, 10, 24, 16, 32) / 1000;
@@ -165,7 +173,7 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
   const [filter, setFilter] = useState('all'), [title, setTitle] = useState<string | null>(null), [real, setReal] = useState<Play[]>([]), [turn, setTurn] = useState(0), [noted, setNoted] = useState<{now: number; sittings: Noted[]}>({now: 0, sittings: []});
   useEffect(() => {
     let on = true;
-    void live.call<{now: number; sittings: Noted[]; downloads?: Fetched[]}>('GET', '/api/activity').then(found => {if (on) {setNoted(found); setReal([...found.sittings.map(row => told(row, found.now, hub.code)), ...(found.downloads ?? []).map(row => downloaded(row, found.now, hub.code))].filter((play): play is Play => !!play).sort((a, b) => (b.stamp ?? 0) - (a.stamp ?? 0))); if (turn) toast('Up to date');}}, (error: Error) => toast(error.message));
+    void live.call<{now: number; sittings: Noted[]; downloads?: Fetched[]; signins?: SignedIn[]}>('GET', '/api/activity').then(found => {if (on) {setNoted(found); setReal([...found.sittings.map(row => told(row, found.now, hub.code)), ...(found.downloads ?? []).map(row => downloaded(row, found.now, hub.code)), ...(found.signins ?? []).map(row => signedIn(row, found.now))].filter((play): play is Play => !!play).sort((a, b) => (b.stamp ?? 0) - (a.stamp ?? 0))); if (turn) toast('Up to date');}}, (error: Error) => toast(error.message));
     return () => {on = false;};
   }, [live, turn]);
   const scope = groupId ?? (filter === 'all' ? undefined : filter);
@@ -178,7 +186,9 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
   const atOnce = (id: string) => new Set(now.filter(play => play.personId === id).map(play => play.on)).size;
   const text = (play: typeof plays[number]) => personId ? play.detail : `${name(play.personId)} · ${play.detail}`;
   const head = <div className="activity-bar">
-    {pick && hub.groups.length > 1 ? <Segments label="Show" value={filter} onChange={setFilter} options={[{value: 'all', label: 'Everyone'}, ...hub.groups.map(group => ({value: group.id, label: group.name}))]}/> : <span/>}
+    {/* Up to three groups fit as buttons; more go in a list, so Refresh always stays in view. */}
+    {pick && hub.groups.length > 3 ? <select aria-label="Show" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">Everyone</option>{hub.groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select>
+      : pick && hub.groups.length > 1 ? <Segments label="Show" value={filter} onChange={setFilter} options={[{value: 'all', label: 'Everyone'}, ...hub.groups.map(group => ({value: group.id, label: group.name}))]}/> : <span/>}
     <button type="button" className="ghost small" onClick={() => setTurn(turn + 1)}>Refresh</button>
   </div>;
   if (!plays.length) return <section>{head}<p className="empty">Nothing watched yet. It shows up here once someone presses play.</p></section>;
@@ -195,8 +205,8 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
     {days.map(day => {
       const items = plays.filter(play => play.day === day && !play.live);
       return items.length ? <div key={day}><h2 className="sub">{day}</h2><ul className="feed plays">{items.map(play => <li key={play.id}>
-        {/* The title's picture everywhere; whose it is is in the line (text, above). */}<span className="thumb">{play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}</span>
-        <div><button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button><small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<small className="on-device">{play.on}<Where where={play.where}/></small></div><time>{play.when}</time>{play.parts && <Bar play={play}/>}</li>)}</ul></div> : null;
+        {/* The title's picture everywhere; whose it is is in the line (text, above). */}<span className="thumb">{play.signin ? <Avatar name={name(play.personId)} size={36}/> : play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}</span>
+        <div>{play.signin ? <strong className="title">{play.title}</strong> : <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button>}<small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<small className="on-device">{play.on}<Where where={play.where}/></small></div><time>{play.when}</time>{play.parts && <Bar play={play}/>}</li>)}</ul></div> : null;
     })}
     <p className="muted small foot">Each time a title is watched, it gets its own entry, with the parts played. Carrying on after half an hour away counts as another time.{plays.some(play => play.down) ? ' A title saved to a device to watch later shows as downloaded.' : ''}</p>
     {title && <Sheet title={title} onClose={() => setTitle(null)}>

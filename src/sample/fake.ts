@@ -144,7 +144,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       // Work the hub does on its next run (their lists looked at again): taken, with nothing to show for it here.
       case 'POST people/:id/shelf': return {};
       // A TV approved by its code: it shows under Signed in, as a TV app would.
-      case 'POST people/:id/quick': who.devices.unshift({id: `tv${s.n++}`, app: 'Wholphin', name: 'TV', seen: 'Now', place: who.devices[0]?.place ?? null, net: who.devices[0]?.net ?? null}); return {};
+      case 'POST people/:id/quick': who.devices.unshift({id: `tv${s.n++}`, app: 'Strand', name: 'TV', seen: 'Now', place: who.devices[0]?.place ?? null, net: who.devices[0]?.net ?? null}); return {};
       case 'POST people/:id/rotate': who.devices = []; signin(who.id, who.name).password = password(`${who.id}${s.n++}`); return {};
       // Their manager lets them choose a new password: until they do, they count as not joined, as on the hub.
       case 'POST people/:id/reset': who.joined = false; who.passkeys = 0; who.keys = []; return {};

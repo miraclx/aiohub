@@ -35,7 +35,7 @@ The [preview](https://aiohub.miraclx.workers.dev/?sample) is the whole site on m
 - See who is watching what, pause someone, or sign a device out.
 - Keep several debrid accounts and choose who uses which. Nobody else sees the keys.
 
-Any Jellyfin player app works: Strand, Streamyfin, Wholphin and others. AIOHub is not a player and holds no video.
+Any Jellyfin player app works: Strand, Streamyfin, Nuvio and others. AIOHub is not a player and holds no video.
 
 The full list is in [Features](docs/features.md).
 

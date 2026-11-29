@@ -19,7 +19,8 @@ import {CERTS} from '../src/data';
 import type {Limit} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now} from './util';
-import {TMDB_OWNER, limitOf, tagOf, tmdb} from './foryou';
+import {TMDB_OWNER, found, limitOf, tagOf, tmdb} from './foryou';
+export {found};
 import type {Ask} from './foryou';
 
 // RECS: what the Recommended rows keep (recs.ts), whose ratings count here too.
@@ -49,11 +50,6 @@ export const passes = (type: 'movie' | 'series', cert: string | undefined, limit
 export const certOf = (ask: Ask, type: 'movie' | 'series', id: number) => type === 'movie'
   ? tmdb(ask, `movie/${id}/release_dates`, body => [...new Set(((body as {results?: {iso_3166_1?: string; release_dates?: {certification?: string}[]}[]}).results ?? []).filter(item => item.iso_3166_1 === 'US').flatMap(item => item.release_dates ?? []).map(item => String(item.certification ?? '').trim()).filter(Boolean))].join('|'))
   : tmdb(ask, `tv/${id}/content_ratings`, body => String(((body as {results?: {iso_3166_1?: string; rating?: string}[]}).results ?? []).find(item => item.iso_3166_1 === 'US')?.rating ?? '').trim());
-/* The film or show TMDB has under an IMDb id. */
-export const found = (ask: Ask, imdb: string) => tmdb(ask, `find/${imdb}?external_source=imdb_id`, body => {
-  const b = body as {movie_results?: {id?: number}[]; tv_results?: {id?: number}[]};
-  return {m: Number(b.movie_results?.[0]?.id) || 0, s: Number(b.tv_results?.[0]?.id) || 0};
-});
 const keptOf = async (env: Env, hub: string, person: string) => {
   const rows = (await env.DB.prepare('SELECT kind, items FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (?, ?)').bind(hub, person, RATINGS, RECS).all<{kind: string; items: string}>()).results;
   const kept = read(rows.find(row => row.kind === RATINGS)?.items);

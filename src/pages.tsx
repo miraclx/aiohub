@@ -81,23 +81,25 @@ function PasskeyOffer({page: {hub, live, toast}, person}: {page: PageProps; pers
 }
 
 /* ---------- people ---------- */
-/* When someone last watched, in a few words: now, today, yesterday, a number of days up to 30, or longer ago. Days are this
-   device's own (as on Activity). */
-function lastWatched(seen: {now: number; watching: Set<string>; last: Record<string, number>}, id: string) {
-  if (seen.watching.has(id)) return 'Watching now';
-  const at = seen.last[id];
-  if (!at) return 'Hasn’t watched anything yet';
+/* Under each name, how lately they used the hub, and a dot that says the same at a glance: green while they watch, grey when they
+   watched or downloaded something today, none before that. The words say what: watching now, watched or downloaded (whichever was
+   later) today, yesterday, a number of days up to 30, or longer ago. Days are this device's own (as on Activity). */
+type Seen = {now: number; watching: Set<string>; last: Record<string, number>; down: Record<string, number>};
+function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'} {
+  if (seen.watching.has(id)) return {text: 'Watching now', dot: 'ok'};
+  const played = seen.last[id] ?? 0, got = seen.down[id] ?? 0, at = Math.max(played, got), did = got > played ? 'Downloaded' : 'Watched', last = got > played ? 'Last downloaded' : 'Last watched';
+  if (!at) return {text: 'Hasn’t watched anything yet', dot: ''};
   const days = daysAgo(new Date(at * 1000), seen.now);
-  return days <= 0 ? 'Watched today' : days === 1 ? 'Watched yesterday' : days <= 30 ? `Last watched ${days} days ago` : 'Last watched over a month ago';
+  return {text: days <= 0 ? `${did} today` : days === 1 ? `${did} yesterday` : days <= 30 ? `${last} ${days} days ago` : `${last} over a month ago`, dot: days <= 0 ? 'today' : ''};
 }
 export function PeoplePage(page: PageProps) {
   const {hub, go, update, toast} = page;
   const [adding, setAdding] = useState<string | null>(null), [name, setName] = useState(''), [from, setFrom] = useState(''), [grouping, setGrouping] = useState(false), [ordering, setOrdering] = useState(false);
-  // When each person last watched, said under their name, from the same answer Activity reads: watching now (as Activity's
-  // "Watching now" counts it, with a green dot), or how long ago their last play was (`last`, worker/api.ts). Until it comes,
-  // the line is left blank rather than saying they never watched.
-  const [seen, setSeen] = useState<{now: number; watching: Set<string>; last: Record<string, number>} | null>(null);
-  useEffect(() => {void page.live.call<{now: number; sittings: {person: string; playing: number; paused?: number; updated: number; undone?: number}[]; last?: Record<string, number>}>('GET', '/api/activity').then(found => setSeen({now: found.now, watching: new Set(found.sittings.filter(play => heardNow(play, found.now)).map(play => play.person)), last: found.last ?? {}}), () => {});}, [hub.v]);
+  // How lately each person used the hub (lately, above), from the same answer Activity reads: watching now (as Activity's
+  // "Watching now" counts it), or when they last played or downloaded (`last` and `down`, worker/api.ts). Until it comes, the line
+  // is left blank rather than saying they never watched.
+  const [seen, setSeen] = useState<Seen | null>(null);
+  useEffect(() => {void page.live.call<{now: number; sittings: {person: string; playing: number; paused?: number; updated: number; undone?: number}[]; last?: Record<string, number>; down?: Record<string, number>}>('GET', '/api/activity').then(found => setSeen({now: found.now, watching: new Set(found.sittings.filter(play => heardNow(play, found.now)).map(play => play.person)), last: found.last ?? {}, down: found.down ?? {}}), () => {});}, [hub.v]);
   return <>
     <PasskeyOffer page={page}/>
     <div className="page-head"><div className="title-row"><h1>People</h1>{hub.groups.length > 1 && <button type="button" className="link" onClick={() => setOrdering(true)}>Reorder groups</button>}</div><p className="muted">Everyone you share streaming with. Each person gets their own Home.</p></div>
@@ -107,8 +109,9 @@ export function PeoplePage(page: PageProps) {
         <div className="group-head"><h2>{group.name}{group.paused && <em className="tag">Paused</em>}</h2><span className="group-links"><a className="link" href={`#/group/${group.id}`}>Group settings</a></span></div>
         <ul className="people">{people.map(person => <li key={person.id}><a href={`#/person/${person.id}`}>
           <Avatar name={person.name}/>
-          <span className="person-text"><strong>{person.name}</strong><small>{person.paused || group.paused ? 'Paused' : !person.joined ? 'Link not opened yet' : !seen ? '\u00a0' : `${lastWatched(seen, person.id)}${person.rows || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
-          {!person.paused && !group.paused && person.joined && seen?.watching.has(person.id) && <span className="dot ok" aria-hidden="true"/>}
+          {(() => {const now = !person.paused && !group.paused && person.joined && seen ? lately(seen, person.id) : null; return <>
+            <span className="person-text"><strong>{person.name}</strong><small>{person.paused || group.paused ? 'Paused' : !person.joined ? 'Link not opened yet' : !now ? '\u00a0' : `${now.text}${person.rows || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
+            {now?.dot && <span className={`dot ${now.dot}`} aria-hidden="true"/>}</>;})()}
         </a></li>)}
           <li><button type="button" className="add-person" onClick={() => {setAdding(group.id); setName(''); setFrom('');}}><span className="avatar plus" aria-hidden="true">+</span><span className="person-text"><strong>Add someone to {group.name}</strong></span></button></li>
         </ul>
