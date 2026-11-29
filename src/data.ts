@@ -18,21 +18,23 @@ export interface Template {name: string; description: string}
      hubs used to start with means Full, so those hubs keep the label they had, to the letter; any other is custom, its text as
      it was.
    - A label saved as custom from now on carries `custom: true` and is always custom, whatever its text.
-   - For one day (2026-11-28) the ready-made labels were 'short' and 'detailed'. Where one of those is still stored, 'short' means
-     Compact and 'detailed' means Standard (LABEL_WAS); the Worker saves them under today's names (worker/api.ts). */
+   - For one day (2026-11-28) the ready-made labels were 'short' and 'detailed'. Where one of those is still stored, both mean
+     Standard (LABEL_WAS); the Worker saves them under today's names (worker/api.ts). 'short' was the unasked default of a design
+     that was dropped, never anyone's choice, so it follows the default too (until 2026-11-29 it meant Compact). */
 export type Label = 'standard' | 'full' | 'compact' | (Template & {custom?: true});
 export type LabelKind = 'standard' | 'full' | 'compact';
-/* The three ready-made labels, as AIOStreams formatter text, and three streams as each shows them (`examples`: the first line,
+/* The three ready-made labels, as AIOStreams formatter text, and four streams as each shows them (`examples`: the first line,
    then the rest, as an app lists a version). The examples are not worked out here: all of them, Full's too, were rendered with
-   AIOStreams v2.37.0's own formatter on 2026-11-28 and copied in, so they are what a server really sends. Every field and
-   modifier used is also in AIOStreams main (v2.38.1). tests/api.test.mjs checks the shape of them.
+   AIOStreams v2.37.0's own formatter (on 2026-11-28; the fourth, already in the library, on 2026-11-29) and copied in, so they
+   are what a server really sends. Every field and modifier used is also in AIOStreams main (v2.38.1). tests/api.test.mjs checks
+   the shape of them.
    MARKS are the first mark of a first line: ready to play at once, has to be fetched first, already in the debrid library.
    A stream with no debrid service carries none. In Standard and Compact the mark after it is the picture: 🔥 4K, ✨ 1440p,
    🚀 1080p, 💿 720p, 💩 lower or not known. A line with nothing to show is left out by AIOStreams itself. */
 // (Changing a template in src/labels.json changes what every setup is sent: bump SETUPS_VERSION in worker/native.ts with it.)
 export const LABELS: Record<LabelKind, Template> = {standard: labels.standard, full: labels.full, compact: labels.compact};
 export const LABEL_EXAMPLES: ({what: string} & Record<LabelKind, string>)[] = labels.examples, MARKS: {ready: string; waiting: string; library: string} = labels.marks;
-export const LABEL_WAS: Record<string, LabelKind> = {short: 'compact', detailed: 'standard'};
+export const LABEL_WAS: Record<string, LabelKind> = {short: 'standard', detailed: 'standard'};
 const isKind = (value: unknown): value is LabelKind => value === 'standard' || value === 'full' || value === 'compact';
 /* A ready-made label by the name it is saved under today, from that or an earlier name; undefined for anything else. */
 export const labelNamed = (value: unknown): LabelKind | undefined => isKind(value) ? value : typeof value === 'string' && Object.hasOwn(LABEL_WAS, value) ? LABEL_WAS[value] : undefined;

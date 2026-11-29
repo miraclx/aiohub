@@ -3,7 +3,7 @@ import type {ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import {SAMPLE, FOR_YOU_KINDS, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, pickable, TRAKT_IDS, withKids, withForYou, personRows, currentPicks, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
 import type {Device, Group, Hub, Person, Row, Settings} from './data';
-import {Activity} from './activity';
+import {Activity, daysAgo, heardNow} from './activity';
 import {GroupOrder, HomeEditor, moved} from './home';
 import {ForYouEditor, PlaybackEditor, SourcesEditor} from './settings';
 import type {EditorProps} from './settings';
@@ -81,12 +81,23 @@ function PasskeyOffer({page: {hub, live, toast}, person}: {page: PageProps; pers
 }
 
 /* ---------- people ---------- */
+/* When someone last watched, in a few words: now, today, yesterday, a number of days up to 30, or longer ago. Days are this
+   device's own (as on Activity). */
+function lastWatched(seen: {now: number; watching: Set<string>; last: Record<string, number>}, id: string) {
+  if (seen.watching.has(id)) return 'Watching now';
+  const at = seen.last[id];
+  if (!at) return 'Hasn’t watched anything yet';
+  const days = daysAgo(new Date(at * 1000), seen.now);
+  return days <= 0 ? 'Watched today' : days === 1 ? 'Watched yesterday' : days <= 30 ? `Last watched ${days} days ago` : 'Last watched over a month ago';
+}
 export function PeoplePage(page: PageProps) {
   const {hub, go, update, toast} = page;
   const [adding, setAdding] = useState<string | null>(null), [name, setName] = useState(''), [from, setFrom] = useState(''), [grouping, setGrouping] = useState(false), [ordering, setOrdering] = useState(false);
-  // Who is watching something right now, said beside their name. The rest of it is under Activity.
-  const [playing, setPlaying] = useState<Record<string, string>>({});
-  useEffect(() => {void page.live.call<{now: number; sittings: {person: string; title: string; playing: number; paused?: number; updated: number}[]}>('GET', '/api/activity').then(found => setPlaying(Object.fromEntries(found.sittings.filter(play => play.playing && !play.paused && found.now - play.updated < 600).reverse().map(play => [play.person, play.title]))), () => {});}, [hub.v]);
+  // When each person last watched, said under their name, from the same answer Activity reads: watching now (as Activity's
+  // "Watching now" counts it, with a green dot), or how long ago their last play was (`last`, worker/api.ts). Until it comes,
+  // the line is left blank rather than saying they never watched.
+  const [seen, setSeen] = useState<{now: number; watching: Set<string>; last: Record<string, number>} | null>(null);
+  useEffect(() => {void page.live.call<{now: number; sittings: {person: string; playing: number; paused?: number; updated: number; undone?: number}[]; last?: Record<string, number>}>('GET', '/api/activity').then(found => setSeen({now: found.now, watching: new Set(found.sittings.filter(play => heardNow(play, found.now)).map(play => play.person)), last: found.last ?? {}}), () => {});}, [hub.v]);
   return <>
     <PasskeyOffer page={page}/>
     <div className="page-head"><div className="title-row"><h1>People</h1>{hub.groups.length > 1 && <button type="button" className="link" onClick={() => setOrdering(true)}>Reorder groups</button>}</div><p className="muted">Everyone you share streaming with. Each person gets their own Home.</p></div>
@@ -96,8 +107,8 @@ export function PeoplePage(page: PageProps) {
         <div className="group-head"><h2>{group.name}{group.paused && <em className="tag">Paused</em>}</h2><span className="group-links"><a className="link" href={`#/group/${group.id}`}>Group settings</a></span></div>
         <ul className="people">{people.map(person => <li key={person.id}><a href={`#/person/${person.id}`}>
           <Avatar name={person.name}/>
-          <span className="person-text"><strong>{person.name}</strong><small>{person.paused || group.paused ? 'Paused' : playing[person.id] ? `Watching ${playing[person.id]}` : person.joined ? `${personRows(hub, person).filter(row => row.on).length} rows on Home${person.rows || Object.keys(person.settings).length ? ' · personalized' : ''}` : 'Link not opened yet'}</small></span>
-          <span className={`dot${person.paused || group.paused ? ' paused' : person.joined ? ' ok' : ''}`} aria-label={person.paused || group.paused ? 'Paused' : person.joined ? 'Joined' : 'Waiting'}/>
+          <span className="person-text"><strong>{person.name}</strong><small>{person.paused || group.paused ? 'Paused' : !person.joined ? 'Link not opened yet' : !seen ? '\u00a0' : `${lastWatched(seen, person.id)}${person.rows || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
+          {!person.paused && !group.paused && person.joined && seen?.watching.has(person.id) && <span className="dot ok" aria-hidden="true"/>}
         </a></li>)}
           <li><button type="button" className="add-person" onClick={() => {setAdding(group.id); setName(''); setFrom('');}}><span className="avatar plus" aria-hidden="true">+</span><span className="person-text"><strong>Add someone to {group.name}</strong></span></button></li>
         </ul>

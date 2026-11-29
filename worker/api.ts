@@ -1235,7 +1235,10 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
         return !(b > a) ? [part] : a >= length ? [] : [`${a}-${Math.min(b, length)}`];
       }).join(' ') || `${length}-${length}`;
       const sittings = kept.map(row => {const {over, reached, undone, ...rest} = row as typeof row & {over: number; reached: number}; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
-      return reply({now: time, sittings, downloads: downs.results});
+      // When each person last played or ticked anything (plays keeps one row per person and title, for good; sittings go after
+      // half a year): the People page says how long ago that was. Scoped like the rest.
+      const last = await env.DB.prepare(`SELECT person, max(updated) AS at FROM plays WHERE hub = ?1 ${who.person ? 'AND person = ?2' : ''} GROUP BY person`).bind(...(who.person ? [who.hub.id, who.person] : [who.hub.id])).all<{person: string; at: number}>();
+      return reply({now: time, sittings, downloads: downs.results, last: Object.fromEntries(last.results.map(row => [row.person, row.at]))});
     }
     if (first === 'state' && method === 'GET') return reply(await state(env, who) ?? bad(401, 'Sign in first'));
     if (first === 'people' && second && third) {

@@ -566,8 +566,10 @@ export const SETUPS_OWNER = NOBODY;
    whose setups are from before the change: the cron saves them again by itself, once (foryou.ts, catchUp), so an update
    reaches a hub nobody is touching.
    1: a stored label equal to the earlier default now means Standard (2026-11-28). No hub has a number before this deploys, so
-   each is resent once after it. */
-export const SETUPS_VERSION = 1, SETUPS = 'setups';
+   each is resent once after it.
+   2: a stored 'short' (a ready-made label's name for one day) now means Standard, not Compact (2026-11-29). It was the unasked
+   default of a dropped design, never anyone's choice, so a hub still holding it is resent once with Standard. */
+export const SETUPS_VERSION = 2, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {

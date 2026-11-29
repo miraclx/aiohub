@@ -666,7 +666,7 @@ test('what a group or a person changes for themselves reaches the players as the
   assert.equal(playerOf('Ada L').config.jellyfinStreamUrl, `${UP}/stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/manifest.json`); assert.equal(playerOf('Ada L').config.ageRating, 'None');
 });
 
-/* The stream label (src/labels.json): the three ready-made ones and three streams as each shows them. The examples were rendered
+/* The stream label (src/labels.json): the three ready-made ones and four streams as each shows them. The examples were rendered
    with AIOStreams' own formatter and copied in; the site has no formatter of its own, so this checks only their shape. (Every
    mix of what a stream has and lacks was run through that formatter too, when the labels were written: no stray separator, no
    blank line, never an empty first line.)
@@ -678,9 +678,9 @@ test('the ready-made stream labels are well formed, and their examples are what 
   assert.deepEqual([ready, waiting, library], ['⚡', '⏳', '☁️']);
   const state = `{service.cached::istrue::and::stream.library::isfalse["${ready} "||""]}{service.cached::isfalse["${waiting} "||""]}{stream.library::istrue["${library} "||""]}`;
   const sound = ['🎧', '🎧'], marks = {standard: {first: [ready, waiting, library, ...tiers], rest: ['🎬', '📁', '🎬', '📦', '⏱️', ...sound]}, compact: {first: [ready, waiting, library, ...tiers, '📦'], rest: sound}};
-  const shown = {'An episode': [ready, '🚀'], 'A 4K film': [ready, '🔥'], 'Not ready yet': [waiting, '🚀']};
+  const shown = {'An episode': [ready, '🚀'], 'A 4K film': [ready, '🔥'], 'Not ready yet': [waiting, '🚀'], 'Already in the library': [library, '🚀']};
   const spaced = line => !/\S◆|◆\S/.test(line.replace(emoji, '◆'));
-  assert.deepEqual(Object.keys(labels), ['marks', 'standard', 'full', 'compact', 'examples']); assert.equal(labels.examples.length, 3);
+  assert.deepEqual(Object.keys(labels), ['marks', 'standard', 'full', 'compact', 'examples']); assert.equal(labels.examples.length, 4);
   for (const [id, most] of [['standard', 4], ['compact', 2]]) {
     const label = labels[id];
     for (const part of [label.name, label.description]) {
@@ -727,9 +727,15 @@ test('the stream label: Standard unless chosen, the label hubs used to start wit
   // Only a ready-made label by its name, or two pieces of text.
   for (const wrong of ['long', '', null, 7, [], {name: 'x'}, {name: 1, description: 'y'}, {name: 'x', description: 'y'.repeat(20_001)}]) assert.equal(await putHub(wrong), 400, JSON.stringify(wrong)?.slice(0, 40));
   for (const id of ['compact', 'full', 'standard']) {assert.equal(await putHub(id), 200); assert.equal((await state()).defaults.formatter, id); await sync(); assert.deepEqual(sent().formatter, as(labels[id]), id);}
-  // The names the ready-made labels had for a day: 'short' is Compact and 'detailed' is Standard, saved under today's names.
-  assert.equal(await putHub('short'), 200); assert.equal((await state()).defaults.formatter, 'compact'); await sync(); assert.deepEqual(sent().formatter, as(labels.compact));
-  assert.equal(await putHub('detailed'), 200); assert.equal((await state()).defaults.formatter, 'standard'); await sync(); assert.deepEqual(sent().formatter, as(labels.standard));
+  // The names the ready-made labels had for a day, 'short' and 'detailed': both mean Standard, and are saved under its name.
+  for (const was of ['short', 'detailed']) {
+    assert.equal(await putHub('compact'), 200); await sync(); assert.deepEqual(sent().formatter, as(labels.compact));
+    assert.equal(await putHub(was), 200); assert.equal((await state()).defaults.formatter, 'standard', was); await sync(); assert.deepEqual(sent().formatter, as(labels.standard), was);
+  }
+  // A hub still holding 'short' as it was stored that day (never saved since) is sent Standard's text too.
+  assert.equal(await putHub('compact'), 200); await sync(); assert.deepEqual(sent().formatter, as(labels.compact));
+  sql("UPDATE hubs SET data = json_set(data, '$.defaults.formatter', 'short')"); assert.equal((await state()).defaults.formatter, 'short', 'left as stored');
+  await sync(); assert.deepEqual(sent().formatter, as(labels.standard), 'a stored short sends Standard');
   // The manager writes one of their own.
   const own = {name: '{stream.resolution}', description: '{stream.filename}', custom: true};
   assert.equal(await putHub(own), 200); assert.deepEqual((await state()).defaults.formatter, own); await sync(); assert.deepEqual(sent().formatter, as({name: own.name, description: own.description}));
@@ -767,7 +773,7 @@ test('the stream label: Standard unless chosen, the label hubs used to start wit
   const refused = await mine({formatter: own}); assert.equal(refused.status, 403); assert.match(refused.body.message, /Pick Standard, Full or Compact/);
   assert.equal((await mine({formatter: {name: 'x', description: 'y'}})).status, 403); assert.equal((await ada()).settings.formatter, 'compact');
   assert.equal(await manage({}, {...(await ada()).settings, formatter: own}), 200); assert.equal((await mine({quality: 'balanced'})).status, 200, 'the custom label she was given rides along unchanged');
-  assert.deepEqual((await ada()).settings.formatter, own); assert.equal((await mine({formatter: {...own, name: 'hers'}})).status, 403); assert.equal((await mine({formatter: 'short'})).status, 200); assert.equal((await ada()).settings.formatter, 'compact');
+  assert.deepEqual((await ada()).settings.formatter, own); assert.equal((await mine({formatter: {...own, name: 'hers'}})).status, 403); assert.equal((await mine({formatter: 'short'})).status, 200); assert.equal((await ada()).settings.formatter, 'standard');
   // As it was, for the tests that follow.
   assert.equal(await manage(before.can, before.settings), 200); await sync();
   assert.deepEqual(sent().formatter, as(labels.standard)); assert.deepEqual(sent().variants.map(item => item.id).sort(), ['hub-c-ben']);

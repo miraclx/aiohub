@@ -700,6 +700,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const token = tokenOf(request, url), id = token ? await sha(token) : '', seat = token ? await seatOf(env, hub, id) : null;
   if (token && !seat) return json(401, {Message: 'Unauthorized'});
   if (!seat && !reading) return json(401, {Message: 'Unauthorized'});
+  // Who asked, for the copy owner's own request log at Cloudflare, which blanks sign-ins and ids itself: the person's id within
+  // the hub (people.id) and nothing else, never a sign-in, key, hub code, device or address. One line a request, from what is
+  // already known. (PRIVACY.md, Where it lives.)
+  if (seat) console.log(JSON.stringify({person: seat.person}));
   if (seat) {
     if (lower === '/sessions/logout') {seats.delete(id); await env.DB.prepare('DELETE FROM devices WHERE id = ?').bind(id).run(); return new Response(null, {status: 204, headers: CORS});}
     // Deliberately unbothered: no reason, no blame, nobody to chase. It just isn't on right now.

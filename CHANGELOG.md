@@ -2,6 +2,22 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-11-29
+
+- A stream label stored as 'short', one of the names the ready-made labels had for a day, now means Standard, not
+  Compact. It was the unasked default of a design that was dropped, never anyone's choice. Each hub's setups are saved
+  again once after the update, so a hub still holding it is sent Standard.
+- The stream label examples show a fourth stream, one already in the debrid account's library, so the ☁️ mark is shown
+  in all three labels. Like the others, it was rendered with AIOStreams' own formatter.
+- People: the line under each name says when they last watched: "Watching now", "Watched today", "Watched yesterday",
+  "Last watched 3 days ago" (up to 30 days), "Last watched over a month ago" or "Hasn’t watched anything yet", after
+  "Paused" and "Link not opened yet" as before. It replaces the count of rows on Home. The dot beside a name shows only
+  while that person is watching something, in green, as Activity's "Watching now" counts it. Activity's answer carries
+  each person's last play time for it.
+- Each app request from a signed-in person writes one line to the copy's Cloudflare request log naming the person by
+  their id within the hub, and nothing else. The privacy page says what that log holds, for how long, who can read it,
+  and how to keep less of it or none.
+
 ## 2026-11-28
 
 - A person's page always needs that person's password or passkey. Opening someone's invite link asks for it, whoever is
