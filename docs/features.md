@@ -49,6 +49,11 @@ site does not reach the hub. [Privacy](../PRIVACY.md) has every detail of what i
 Quality (Data saver, Balanced or Best), a size limit, audio languages, subtitles, skipping intros and credits where a
 title has them marked, and hiding what they have already watched.
 
+The first version an app offers is meant to be the right file, so auto-play can stay on. Versions that are probably
+another title go below the rest, never out of the list: a length far from the title's running time, a year in the name
+from another time, another episode's title in the name, two episodes in one file, or a sample. A file that holds two
+episodes says so at the end of its first line ("Episodes 7 and 8") in every ready-made label.
+
 ### Devices
 
 Every signed-in app is listed with its name, when it was last seen and roughly where. Any of them can be renamed or

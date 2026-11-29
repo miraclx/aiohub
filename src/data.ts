@@ -12,21 +12,21 @@ export interface Row {id: string; title: string; kind: string; source: string; o
 export interface Template {name: string; description: string}
 /* How each stream is named in a player app's list of versions: one of the three ready-made labels, or text the manager wrote
    (`custom`, in AIOStreams' formatter syntax: the first line, and the rest).
-   - Standard is what a new hub starts with. Full is the label every hub started with until 2026-11-28, character for character.
-     Compact is two lines.
+   - Standard is what a new hub starts with. Full is the label every hub started with until 2026-11-28 (kept as it was in
+     `fullWas`), with one addition since 2026-11-29: like the other two, its first line says when a file holds two episodes or
+     more ("Episodes 7 and 8", "3 episodes"). Compact is two lines.
    - A hub saved before the ready-made labels holds a bare {name, description} with no `custom` mark. One that is exactly the label
-     hubs used to start with means Full, so those hubs keep the label they had, to the letter; any other is custom, its text as
-     it was.
+     hubs used to start with (`fullWas`) means Standard (labelKind, below); any other is custom, its text as it was.
    - A label saved as custom from now on carries `custom: true` and is always custom, whatever its text.
    - For one day (2026-11-28) the ready-made labels were 'short' and 'detailed'. Where one of those is still stored, both mean
      Standard (LABEL_WAS); the Worker saves them under today's names (worker/api.ts). 'short' was the unasked default of a design
      that was dropped, never anyone's choice, so it follows the default too (until 2026-11-29 it meant Compact). */
 export type Label = 'standard' | 'full' | 'compact' | (Template & {custom?: true});
 export type LabelKind = 'standard' | 'full' | 'compact';
-/* The three ready-made labels, as AIOStreams formatter text, and four streams as each shows them (`examples`: the first line,
+/* The three ready-made labels, as AIOStreams formatter text, and five streams as each shows them (`examples`: the first line,
    then the rest, as an app lists a version). The examples are not worked out here: all of them, Full's too, were rendered with
-   AIOStreams v2.37.0's own formatter (on 2026-11-28; the fourth, already in the library, on 2026-11-29) and copied in, so they
-   are what a server really sends. Every field and modifier used is also in AIOStreams main (v2.38.1). tests/api.test.mjs checks
+   AIOStreams v2.37.0's own formatter (on 2026-11-28; the fourth, already in the library, and the fifth, two episodes in one
+   file, on 2026-11-29) and copied in, so they are what a server really sends. Every field and modifier used is also in AIOStreams main (v2.38.1). tests/api.test.mjs checks
    the shape of them.
    MARKS are the first mark of a first line: ready to play at once, has to be fetched first, already in the debrid library.
    A stream with no debrid service carries none. In Standard and Compact the mark after it is the picture: 🔥 4K, ✨ 1440p,
@@ -38,11 +38,11 @@ export const LABEL_WAS: Record<string, LabelKind> = {short: 'standard', detailed
 const isKind = (value: unknown): value is LabelKind => value === 'standard' || value === 'full' || value === 'compact';
 /* A ready-made label by the name it is saved under today, from that or an earlier name; undefined for anything else. */
 export const labelNamed = (value: unknown): LabelKind | undefined => isKind(value) ? value : typeof value === 'string' && Object.hasOwn(LABEL_WAS, value) ? LABEL_WAS[value] : undefined;
-/* Which label a stored value means. Bare text equal to the label hubs started with until 2026-11-28 (today's Full, never marked
+/* Which label a stored value means. Bare text equal to the label hubs started with until 2026-11-28 (`fullWas`, never marked
    custom: nobody chose it) means Standard, so every hub that never picked a label follows the default; what is stored is left
    as it is. Full is the id 'full'. Text saved through the Custom box is marked custom and stays custom, whatever it says. */
 export const labelKind = (value: Label | undefined): LabelKind | 'custom' => !value ? 'standard' : typeof value === 'string' ? labelNamed(value) ?? 'standard'
-  : !value.custom && value.name === LABELS.full.name && value.description === LABELS.full.description ? 'standard' : 'custom';
+  : !value.custom && value.name === labels.fullWas.name && value.description === labels.fullWas.description ? 'standard' : 'custom';
 /* The text AIOStreams is given for a label. */
 export const labelText = (value: Label | undefined): Template => {const kind = labelKind(value); return kind === 'custom' ? {name: (value as Template).name, description: (value as Template).description} : LABELS[kind];};
 export interface Settings {

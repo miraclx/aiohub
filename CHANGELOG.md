@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-11-29
 
+- The right file first: in the versions an app is offered for a film or an episode, the hub puts the ones that are
+  probably another title below the rest, files already in the library included. AIOStreams now also leaves out files
+  dated another year and episode files named for another episode. A file that holds two episodes says so in every
+  ready-made label. Each hub's setups are saved again once after the update.
 - A stream label stored as 'short', one of the names the ready-made labels had for a day, now means Standard, not
   Compact. It was the unasked default of a design that was dropped, never anyone's choice. Each hub's setups are saved
   again once after the update, so a hub still holding it is sent Standard.

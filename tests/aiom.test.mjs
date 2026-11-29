@@ -74,6 +74,70 @@ const HELD = {
   // A film whose id on her server says TMDB 603 (see unpacked in here.ts), and another she finishes after it.
   [MATRIX]: {Id: MATRIX, Type: 'Movie', Name: 'The Matrix', ProviderIds: {Tmdb: '603'}}, [OTHER]: {Id: OTHER, Type: 'Movie', Name: 'Another Film', ProviderIds: {}},
 };
+/* The right file first (worker/versions.ts, front.ts): stand-ins for the version lists recorded on 2026-11-29 through a test hub,
+   as an app was offered them for an episode, with the file names, measured lengths and running times seen then. The ids, links
+   and keys are made up. Each show's episodes are listed as her server lists them (GET /Shows/{show}/Episodes), with made-up air
+   dates inside the years the show ran. Each version: its file, its measured length in minutes (0: none), whether it is the right
+   file (true), the wrong one (false) or cannot be told (null), and `by` 'name' for a link that carries the file in its
+   torrent_name value with the show's name in `name`, as many sources' links do. `first`: the version that should come first. */
+const packedId = (kind, tmdb, season = 0xffff, episode = 0xffff) => {
+  const bytes = new Uint8Array(16); bytes[0] = 0xa1; bytes[1] = (kind << 4) | 2; bytes[2] = kind === 1 ? 1 : 2;
+  for (let at = 8, rest = tmdb; at >= 3; at--, rest = Math.floor(rest / 256)) bytes[at] = rest % 256;
+  bytes[9] = season >> 8; bytes[10] = season & 255; bytes[11] = episode >> 8; bytes[12] = episode & 255; bytes[13] = 1;
+  const hex = [...bytes].map(n => n.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+};
+const SHOWS = {
+  'Dark Matter (2024)': {tmdb: 990101, name: 'Dark Matter', runtime: 55, years: [2024, 2026], seasons: [['Are You Happy in Your Life?', 'Trip of a Lifetime', 'The Box', 'The Corridor', 'Worldless', 'Superposition', 'In the Fires of Dead Stars', 'Jupiter', 'Entanglement'], ['A Quiet Life', 'A Perfect World', 'Doors Left Open', 'The Other Road', 'Love and Be Loved']]},
+  'Dark Matter (2015)': {tmdb: 990102, name: 'Dark Matter', runtime: 45, years: [2015, 2017], seasons: [['Episode One', 'Episode Two', 'Episode Three', 'Episode Four', 'Episode Five'], ['Welcome to Your New Home', 'Kill Them All']]},
+  'Phineas and Ferb': {tmdb: 990103, name: 'Phineas and Ferb', runtime: 11, years: [2007, 2025], seasons: [['Rollercoaster', 'Lawn Gnome Beach Party of Terror!', 'Flop Starz', 'The Fast and the Phineas', 'Lights, Candace, Action!', 'Raging Bully', 'Candace Loses Her Head', 'I, Brobot', 'Run Away Runway', 'The Magnificent Few', "S'Winter", 'Jerk de Soleil', 'Are You My Mummy?', 'Ready for the Bettys', 'Toy to the World', 'Greece Lightning', 'Leave the Busting to Us!', 'Crack That Whip', 'The Best Lazy Day Ever', 'Got Game?', "It's About Time!"]]},
+  'One Piece (1999)': {tmdb: 990104, name: 'One Piece', runtime: 25, years: [1999, 2026], seasons: [["I'm Luffy! The Man Who's Gonna Be King of the Pirates!", 'Enter the Great Swordsman! Pirate Hunter Roronoa Zoro!', "Morgan versus Luffy! Who's This Beautiful Young Girl?"]]},
+  'Shōgun (2024)': {tmdb: 990106, name: 'Shōgun', runtime: 70, years: [2024, 2026], seasons: [['Anjin', 'Servants of Two Masters', 'Tomorrow Is Tomorrow']]},
+  'Frieren': {tmdb: 990107, name: "Frieren: Beyond Journey's End", runtime: 24, years: [2023, 2026], seasons: [['The Journey’s End', 'It Didn’t Have to Be Magic...'], ['A Real Hero', 'The Second Test']]},
+};
+const VERSION_CASES = [
+  {what: 'Dark Matter (2024) S2E5: the other show’s 43-minute library file was first', show: 'Dark Matter (2024)', season: 2, episode: 5, first: 2, versions: [
+    ['Dark Matter S02E05 1080p WEBRip 10Bit DDP5 1 HEVC-d3g.mkv', 43, false], ['Dark.Matter.2015.S02E05.720p.HDTV.x264-KILLERS.mkv', 0, false],
+    ['Dark.Matter.2024.S02E05.1080p.10bit.WEBRip.6CH.x265.HEVC-PSA.mkv', 55, true], ['Dark.Matter.S02E05.Love.and.Be.Loved.2160p.ATVP.WEB-DL.DDP5.1.mkv', 0, true], ['Dark.Matter.S02E05.1080p.WEB.h264-ETHEL.mkv', 54, true]]},
+  {what: 'Dark Matter (2015) S1E2: the newer show’s library file was first', show: 'Dark Matter (2015)', season: 1, episode: 2, first: 1, versions: [
+    ['Dark.Matter.S01E02.Trip.of.a.Lifetime.1080p.ATVP.WEB-DL.ITA.ENG.DDP5.1.Atmos.DV.HDR.H.265-G66.mkv', 54, false], ['Dark.Matter.S01E02.1080p.WEB-DL.DD5.1.mkv', 0, null, 'name'],
+    ['Dark.Matter.2015.S01E02.720p.HDTV.x264.mkv', 44, true]]},
+  // Not caught, and so left as it came: no year, a length inside the margin, and only the newer show's episode title in its name
+  // (the other show's titles would be a second look-up).
+  {what: 'Dark Matter (2015) S1E1: the newer show’s library file, with nothing in it that says so, stays first', show: 'Dark Matter (2015)', season: 1, episode: 1, first: 0, versions: [
+    ['Dark.Matter.S01E01.Are.You.Happy.in.Your.Life.1080p.ATVP.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-G66.mkv', 46, false], ['Dark.Matter.2015.S01E01.Episode.One.1080p.WEB-DL.mkv', 44, true]]},
+  {what: 'Phineas and Ferb S1E7: a two-story library file of other stories was first', show: 'Phineas and Ferb', season: 1, episode: 7, first: 1, versions: [
+    ['Phineas and Ferb - S01E07-08 - Are You My Mummy + Flop Starz - [WEBRip-1080p x265] [AAC 2.0].mkv', 23, false], ['Phineas and Ferb (2007) S01E07 - Candace Loses Her Head.1080p.H265.AAC.2CH-MNKYDDL.mkv', 9, true],
+    ['Phineas.and.Ferb.S01E07.Its.About.Time.WEB-DL.1080p.Ukr.Eng.mkv', 23, false, 'name'], ['Phineas.and.Ferb.S01E07.It_s.About.Time.720p.WEB-DL.RUS.ENG.mkv', 0, false, 'name'],
+    ['Phineas.And.Ferb.S01E07E08.WEBRip.x264-ION10.mp4', 0, false], ['Phineas.and.Ferb.S01E07.Candace.Loses.Her.Head.480p.mkv', 11, true]]},
+  {what: 'Phineas and Ferb S1E3: two stories in one file were first', show: 'Phineas and Ferb', season: 1, episode: 3, first: 1, versions: [
+    ['Phineas and Ferb - S01E03-04 - The Fast and the Phineas + Lawn Gnome Beach Party of Terror - [WEBRip-1080p x265] [AAC 2.0].mkv', 23, false], ['Phineas and Ferb (2007) S01E03 - Flop Starz.1080p.H265.AAC.2CH-MNKYDDL.mkv', 11, true]]},
+  {what: 'One Piece (1999) S1E1: the live-action show’s 64-minute file was first', show: 'One Piece (1999)', season: 1, episode: 1, first: 2, versions: [
+    ['ONE.PIECE.S01E01.1080p.NF.WEB-DL.DD+5.1.Atmos.H.264-No1.mkv', 64, false], ['One.Piece.2023.S01E01.Romance.Dawn.720p.mkv', 61, false], ['One Piece - 001 - I am Luffy [1080p].mkv', 24, true], ['One.Piece.S01E01.DVDRip.480p.x265.mkv', 0, null, 'name']]},
+  {what: 'Shōgun (2024) S1E1: nothing wrong, nothing moves', show: 'Shōgun (2024)', season: 1, episode: 1, first: 0, versions: [
+    ['Shogun.2024.S01E01.Anjin.2160p.DSNP.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX.mkv', 70, true], ['Shogun.2024.S01E01.1080p.WEB.H264-SuccessfulCrab.mkv', 69, true], ['Shogun.S01E01.720p.HEVC.x265-MeGusta.mkv', 0, true]]},
+  {what: 'Frieren S2E1 named “S2 - 01”: not two episodes, nothing moves', show: 'Frieren', season: 2, episode: 1, first: 0, versions: [
+    ['[SubsPlease] Sousou no Frieren S2 - 01 (1080p) [ABCD1234].mkv', 24, true], ['Frieren S02E01-1080p WEB x264.mkv', 24, true]]},
+];
+// A film (none were in the recorded lists): the same film's 1998 namesake, a sample with no length, one in a Sample folder, and
+// a 90-minute file with nothing to explain it. Its extended cut and its IMAX cut run longer by design, and keep their places.
+const FILM_CASE = {what: 'a film: its 1998 namesake, two samples and a file far too short go below the film; its other cuts keep their places', id: packedId(1, 990105), name: 'The Film', year: 2024, runtime: 124, first: 1, versions: [
+  ['The.Film.1998.1080p.BluRay.x264-OLD.mkv', 0, false], ['The.Film.2024.Extended.Cut.2160p.UHD.BluRay.mkv', 151, true], ['The.Film.2024.1080p.BluRay.x264-GROUP.sample.mkv', 0, false], ['The.Film.2024.1080p.WEB-DL.DDP5.1.H.264-GROUP.mkv', 124, true],
+  ['Sample/The.Film.2024.2160p.UHD.BluRay.mkv', 0, false], ['The.Film.2024.720p.WEBRip.x264.mkv', 90, false], ["The Film (2024) Director's Cut IMAX 1080p.mp4", 140, true], ['The Film (2024) 720p.mp4', 123, true]]};
+const linkOf = ([file, , , by]) => by === 'name' ? `https://addon.test/play/k1/stream?name=${encodeURIComponent('The Show')}&torrent_name=${encodeURIComponent(file)}` : `https://addon.test/play/k1/${file.split('/').map(encodeURIComponent).join('/')}`;
+const fileOf = path => {const at = new URL(path); return at.searchParams.get('torrent_name') ?? at.pathname.split('/').slice(3).map(decodeURIComponent).join('/');};
+// Her server's side, kept by title id: the versions in its own order (the first carries the title's own id, the rest an id of their
+// own, as AIOStreams gives them), the title's details, and her show lists. `asked`: each show list asked for, by show id.
+const VERSIONS = new Map(), SHOW_LISTS = new Map(), versionsSeen = {shows: [], streams: [], playbackBodies: []};
+for (const [title, show] of Object.entries(SHOWS)) {
+  const id = packedId(2, show.tmdb), all = show.seasons.flatMap((names, at) => names.map((name, n) => ({season: at + 1, episode: n + 1, name}))), span = show.years[1] - show.years[0];
+  SHOW_LISTS.set(id, all.map(({season, episode, name}, n) => ({Id: packedId(4, show.tmdb, season, episode), Type: 'Episode', Name: name, SeriesName: show.name, SeriesId: id, ParentIndexNumber: season, IndexNumber: episode, RunTimeTicks: show.runtime * 6e8, PremiereDate: `${show.years[0] + Math.round(span * n / Math.max(1, all.length - 1))}-03-01T00:00:00.0000000Z`})));
+  show.id = id; show.title = title;
+}
+for (const one of VERSION_CASES) one.id = packedId(4, SHOWS[one.show].tmdb, one.season, one.episode);
+for (const item of [...VERSION_CASES, FILM_CASE]) {
+  VERSIONS.set(item.id, {item, sources: item.versions.map((version, n) => ({Id: n === 0 ? item.id : `ms${String(n).padStart(3, '0')}${item.id.slice(-6)}`, Name: `Version ${n + 1}`, Path: linkOf(version), Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', ...(version[1] ? {RunTimeTicks: version[1] * 6e8} : {})}))});
+}
 // Trakt: single-use refresh tokens, and every call as Ada logged. Each title above runs 6000 seconds. `refuse` turns that many
 // writes away with a 429, as Trakt's Cloudflare does to the shared addresses Workers call from; `refuseReads` does it to reads.
 // `retryAfter`: the seconds a refused write is told to wait (Trakt's own limit says so; Cloudflare's refusal does not).
@@ -303,6 +367,27 @@ http.createServer(async (request, answer) => {
     if (rest === '/Users') return send(200, [{Id: uuid, Name: home.config.jellyfinUserName}]);
     if (rest.startsWith('/Sessions/Playing')) return send(204, {});
     if (rest.startsWith('/UserViews')) return send(200, {Items: [{Id: VIEW, Name: 'Trending Movies', CollectionType: 'movies'}]});
+    // The right file first: a title's versions (PlaybackInfo, MediaSources) and its details with them, as AIOStreams answers them:
+    // one asked for by its own id comes alone; otherwise all of them, the first under the title's own id. A play from the stream
+    // address goes to the version named (the first for the title's own id or none). And her show lists, each one asked noted.
+    const offered = /^\/Items\/([^/?]+)\/(PlaybackInfo|MediaSources)(?:\?|$)/.exec(rest) ?? /^\/Users\/[^/]+\/Items\/([^/?]+)(?:\?|$)/.exec(rest), versioned = offered && VERSIONS.get(decodeURIComponent(offered[1]));
+    if (versioned) {
+      const query = new URLSearchParams(rest.split('?')[1] ?? ''), named = query.get('MediaSourceId') ?? (typeof body.MediaSourceId === 'string' ? body.MediaSourceId : '');
+      if (offered[2]) versionsSeen.playbackBodies.push(named);
+      const one = named && named !== versioned.item.id ? versioned.sources.find(source => source.Id === named) : null, MediaSources = one ? [one] : versioned.sources, {item} = versioned;
+      if (offered[2]) return send(200, {MediaSources, PlaySessionId: 'ps1'});
+      const show = item.show && SHOWS[item.show];
+      return send(200, show ? {Id: item.id, Type: 'Episode', Name: show.seasons[item.season - 1][item.episode - 1], SeriesName: show.name, SeriesId: show.id, ParentIndexNumber: item.season, IndexNumber: item.episode, RunTimeTicks: show.runtime * 6e8, MediaSources}
+        : {Id: item.id, Type: 'Movie', Name: item.name, ProductionYear: item.year, RunTimeTicks: item.runtime * 6e8, MediaSources});
+    }
+    const streamed = /^\/Videos\/([^/?]+)\/stream(?:\.\w+)?(?:\?|$)/.exec(rest), playing = streamed && VERSIONS.get(decodeURIComponent(streamed[1]));
+    if (playing) {
+      const named = [...new URLSearchParams(rest.split('?')[1] ?? '')].find(([key]) => key.toLowerCase() === 'mediasourceid')?.[1] ?? '';
+      versionsSeen.streams.push(named); const source = playing.sources.find(item => item.Id === named) ?? playing.sources[0];
+      answer.writeHead(302, {location: source.Path}); return answer.end();
+    }
+    const showList = /^\/Shows\/([^/?]+)\/Episodes/.exec(rest), listed = showList && SHOW_LISTS.get(decodeURIComponent(showList[1]));
+    if (listed) {versionsSeen.shows.push(decodeURIComponent(showList[1])); return send(200, {Items: listed, TotalRecordCount: listed.length});}
     // A heart made or taken away (a favourite), by either address apps use, as the live probes of AIOMetadata 4.1.0 found them:
     // only for a title the server has; kept by setup, and read back as UserData.IsFavorite on the title (below).
     const fav = /^\/(?:Users\/[^/]+\/FavoriteItems|UserFavoriteItems)\/([^/?]+)/.exec(rest), favs = fake.favs.get(uuid) ?? fake.favs.set(uuid, new Set()).get(uuid);
@@ -437,12 +522,14 @@ test('the stream label reaches AIOStreams: Standard to start with, another for w
   assert.equal(await putHub(own), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as({name: own.name, description: own.description}));
   // A hub from before the ready-made labels: what it has stored is the label it started with, as bare text, and its setup was
   // given a shorter label for a day (here Compact). Nobody chose that old label, so it means Standard now: its next sync
-  // sends Standard, with nothing saved by anyone. Full, picked, sends the old label to the letter.
-  const old = {name: labels.full.name, description: labels.full.description};
+  // sends Standard, with nothing saved by anyone. Full, picked, sends the old label to the letter, with the note on files that
+  // hold more than one episode at the end of its first line.
+  const old = {name: labels.fullWas.name, description: labels.fullWas.description};
   assert.equal(await putHub('compact'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.compact));
   assert.equal(await putHub(old), 200); assert.deepEqual((await owner('GET', '/api/state')).body.hub.defaults.formatter, old);
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.standard)); assert.deepEqual(adas(), []);
-  assert.equal(await putHub('full'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(old));
+  assert.equal(await putHub('full'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.full));
+  assert.ok(labels.full.name.startsWith(old.name)); assert.equal(labels.full.description, old.description);
   assert.equal(await putHub('standard'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.standard));
 });
 let token, jf, uuid;
@@ -471,6 +558,43 @@ test('each app request from a signed-in person notes who it was in the log, by t
   let lines = noted(); for (let i = 0; i < 50 && !lines.length; i++) {await new Promise(done => setTimeout(done, 100)); lines = noted();}
   assert.ok(lines.length >= 1 && lines.every(line => line === '{"person":"ada"}'), JSON.stringify(lines));
   const all = readFileSync(log, 'utf8'); assert.ok(!all.includes(token), 'never the sign-in');
+});
+// The right file first (worker/versions.ts, front.ts): the recorded cases, through the hub's player address as an app asks.
+test('the right file first: the versions likely to be another title go below the rest, nothing is removed, no right file moves down, the first keeps the title’s id, one look-up per show, and a version named later is the one played', async () => {
+  const offered = async (path, body) => {const got = await raw(path, token, body === undefined ? {} : {method: 'POST', body: JSON.stringify(body)}); assert.equal(got.status, 200, got.text); return JSON.parse(got.text).MediaSources;};
+  for (const one of [...VERSION_CASES, FILM_CASE]) {
+    const sources = await offered(`/Items/${one.id}/PlaybackInfo?UserId=${jf}&StartTimeTicks=0&IsPlayback=true`, {UserId: jf, MaxStreamingBitrate: 120000000}), files = sources.map(source => fileOf(source.Path)), was = one.versions.map(([file]) => file);
+    assert.equal(files[0], was[one.first], one.what);
+    assert.deepEqual([...files].sort(), [...was].sort(), `${one.what}: every version is still offered`);
+    for (const [file, , good] of one.versions) if (good) assert.ok(files.indexOf(file) <= was.indexOf(file), `${one.what}: a right file is never moved down (${file})`);
+    const right = one.versions.filter(([, , good]) => good).map(([file]) => files.indexOf(file)), wrong = one.versions.filter(([, , good]) => good === false).map(([file]) => files.indexOf(file));
+    if (one.first) assert.ok(Math.max(...right) < Math.min(...wrong), `${one.what}: every wrong file below every right one`);
+    assert.equal(sources[0].Id, one.id, `${one.what}: the first version carries the title’s own id`); assert.equal(new Set(sources.map(source => source.Id)).size, sources.length);
+  }
+  // One look-up of each show's episode list, however many of its episodes were asked for.
+  for (const title of new Set(VERSION_CASES.map(one => one.show))) assert.equal(versionsSeen.shows.filter(id => id === SHOWS[title].id).length, 1, title);
+  // The title's own details carry its versions too: the same order, with no second look-up.
+  const dm = VERSION_CASES[0], server = VERSIONS.get(dm.id).sources, detail = JSON.parse((await raw(`/Users/${jf}/Items/${dm.id}`, token)).text);
+  assert.equal(fileOf(detail.MediaSources[0].Path), dm.versions[dm.first][0]); assert.equal(detail.MediaSources[0].Id, dm.id); assert.equal(versionsSeen.shows.filter(id => id === SHOWS[dm.show].id).length, 1);
+  // The version moved first has the title's id, and the one that had it has the moved one's own: an app that plays the version
+  // with the title's id (jellyfin-web) plays the right file.
+  const [first, ...rest] = await offered(`/Items/${dm.id}/PlaybackInfo?UserId=${jf}`, {UserId: jf}), right = server.find(source => source.Path === first.Path), demoted = rest.find(source => source.Path === server[0].Path);
+  assert.equal(demoted.Id, right.Id); assert.notEqual(right.Id, dm.id);
+  // Played from the server's stream address by the id it was shown, as jellyfin-web does when it cannot play a file itself: her
+  // server is asked for the right one by its own id.
+  const streamed = await raw(`/Videos/${dm.id}/stream.mkv?mediaSourceId=${first.Id}`, token);
+  assert.equal(streamed.status, 302); assert.equal(streamed.location, first.Path); assert.equal(versionsSeen.streams.at(-1), right.Id);
+  // The exchange is kept for any other running copy of the Worker, by hub and person (rows_cache, 'first:' and the title).
+  assert.deepEqual(sql(`SELECT person, items FROM rows_cache WHERE kind = 'first:${dm.id.replace(/-/g, '')}'`).map(row => [row.person, JSON.parse(row.items)]), [['ada', {held: dm.id, other: right.Id}]]);
+  // Picked by hand from the list, the moved-down file by the id it was shown is answered alone, and it is that file; the right
+  // one named by the title's id comes alone too, under that id.
+  const chosen = await offered(`/Items/${dm.id}/PlaybackInfo?UserId=${jf}&MediaSourceId=${demoted.Id}`, {UserId: jf, MediaSourceId: demoted.Id});
+  assert.deepEqual(chosen.map(source => source.Path), [server[0].Path]); assert.equal(versionsSeen.playbackBodies.at(-1), dm.id);
+  const again = await offered(`/Items/${dm.id}/PlaybackInfo?UserId=${jf}&MediaSourceId=${dm.id}`, {UserId: jf, MediaSourceId: dm.id});
+  assert.deepEqual(again.map(source => [source.Path, source.Id]), [[right.Path, dm.id]]); assert.equal(versionsSeen.playbackBodies.at(-1), right.Id);
+  // A title where nothing moves keeps no exchange, and its versions come exactly as her server sent them.
+  const calm = VERSION_CASES.find(one => one.show === 'Shōgun (2024)'), as = await offered(`/Items/${calm.id}/PlaybackInfo?UserId=${jf}`, {UserId: jf});
+  assert.deepEqual(as, VERSIONS.get(calm.id).sources); assert.deepEqual(sql(`SELECT 1 FROM rows_cache WHERE kind = 'first:${calm.id.replace(/-/g, '')}'`), []);
 });
 test('an app signed in before its person’s sign-in changed carries on without signing in again', async () => {
   const rename = async name => {const ada = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name, groupId: ada.groupId, rows: ada.rows, settings: ada.settings, can: ada.can, trakt: ada.trakt, lists: ada.lists, v: ada.v})).status, 200); await syncAll();};
