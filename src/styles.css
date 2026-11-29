@@ -365,7 +365,7 @@ button.from.own:hover { text-decoration: underline; }
 /* activity */
 .activity-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; }
 .activity-bar > .segments { overflow-x: auto; min-width: 0; }
-.activity-bar > select { min-width: 0; }
+.activity-bar > select { min-width: 0; min-height: 34px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--raised); font-size: 14px; font-weight: 550; }
 .activity-bar > button { flex-shrink: 0; }
 .title { font-weight: 650; text-align: left; }
 .title:hover { text-decoration: underline; }
