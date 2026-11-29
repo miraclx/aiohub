@@ -303,11 +303,12 @@ async function record(site) {
   await keep(owner, 'owner', 'POST', '/api/hub/advanced', {password: 'sample password'});
   await keep(owner, 'owner', 'POST', '/api/account/recovery', {});
   await keep(owner, 'owner', 'POST', '/api/lists', {link: 'https://mdblist.com/lists/someone/cosy-mysteries'});
-  // A person's own view, opened the way their manager opens it: their link, in the manager's browser.
+  // A person's own view, reached as on the site: their link, in the manager's browser, which asks for their password.
   for (const person of hub.people) {
     const token = answers.owner[`GET /api/people/${person.id}/signin`].link.split('/join/')[1];
     await keep(owner, 'owner', 'POST', '/api/join', {token}); answers.owner[`POST /api/join ${person.id}`] = answers.owner['POST /api/join']; delete answers.owner['POST /api/join'];
     if (!person.joined) continue;
+    await ok(owner, 'POST', '/api/join', {token, password: `sample ${person.id} password`});
     for (const path of ['/api/state', '/api/activity', '/api/previews', `/api/people/${person.id}/signin`, `/api/people/${person.id}/because`]) await keep(owner, person.id, 'GET', path);
     if ((person.history && !person.history.again) || person.lists) await keep(owner, person.id, 'GET', `/api/people/${person.id}/lists`);
     if (person.matching?.on) {await keep(owner, person.id, 'GET', `/api/people/${person.id}/matching`); await keep(owner, person.id, 'GET', `/api/people/${person.id}/matching/synced`); await keep(owner, person.id, 'POST', `/api/people/${person.id}/matching/pass`, {});}

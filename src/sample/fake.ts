@@ -56,12 +56,15 @@ class Bad extends Error {constructor(public status: number, message: string) {su
 const bad = (status: number, message: string): never => {throw new Bad(status, message);};
 const WORDS = ['maple', 'river', 'copper', 'lantern', 'meadow', 'harbor', 'ember', 'willow', 'pebble', 'comet'];
 const password = (seed: string) => {const h = hash(seed); return `${WORDS[h % 10]}-${WORDS[(h >>> 4) % 10]}-${WORDS[(h >>> 8) % 10]}-${10 + (h >>> 12) % 90}`;};
+const linked = (hub: Any, token: unknown) => hub.people.find((item: Any) => signin(item.id, item.name).link.endsWith(`/join/${String(token)}`));
 const signin = (id: string, name: string) => now().answers.owner[`GET /api/people/${id}/signin`] ??= {username: name, password: password(`${id}${now().n++}`), pin: String(100000 + hash(id) % 900000), link: `{site}#/join/sample-${id}`};
 /* What a person's own view of the hub is: their manager's, less what only a manager is given (worked out from the recording). */
 function mine(id: string) {
   const {hub, answers} = now(), person = hub.people.find((item: Any) => item.id === id) ?? bad(401, 'Sign in first');
   const view = (answers[id] ?? answers[people()[0]])['GET /api/state'], shown = Object.fromEntries(Object.entries(hub).filter(([key]) => !view.absent.includes(key)));
-  return {role: 'person', personId: id, hub: {...shown, ...view.differs, ...('me' in view.differs ? {me: {...view.differs.me, name: hub.me.name}} : {}), groups: hub.groups.filter((group: Any) => group.id === person.groupId), people: [{...person, ...(answers[id] ? view.self : {})}]}};
+  // (Their own passkeys, added in the preview, are kept with them: `keys`.)
+  const me = {...('me' in view.differs ? view.differs.me : hub.me), name: hub.me.name, passkeys: person.keys ?? []};
+  return {role: 'person', personId: id, hub: {...shown, ...view.differs, me, groups: hub.groups.filter((group: Any) => group.id === person.groupId), people: [{...person, ...(answers[id] ? view.self : {})}]}};
 }
 const pretty = (text: string) => {const words = decodeURIComponent(text).replace(/[-_.]+/g, ' ').trim(); return words ? words[0].toUpperCase() + words.slice(1) : 'A list';};
 /* A list found by its link: the same answer the hub gives, named after the link. */
@@ -78,20 +81,28 @@ function address(body: Any) {
   try {const url = new URL(typed); if (url.protocol !== 'https:') throw new Error(); return {address: url.href, host: url.hostname};} catch {return bad(400, 'That must be an https address.');}
 }
 
-/* One request, answered from the hub kept here. `as`: the person whose view asked (their manager opened their link), or ''. */
+/* One request, answered from the hub kept here. `as`: the person whose view asked (someone signed in on their link), or ''. */
 function reply(method: string, path: string, body: Any, as: string): Any {
   const s = now(), hub = s.hub, [route, query = ''] = path.split('?'), parts = route.slice(5).split('/').map(decodeURIComponent), [first, second, third, fourth] = parts, at = `${method} ${[first, third && ':id', third, fourth].filter(Boolean).join('/')}`;
   const person = () => hub.people.find((item: Any) => item.id === second) ?? bad(404, 'This person is gone');
   // Signed out (Sign out, or the hub deleted): only signing in again or making a hub is answered.
   if (first === 'open') return {...s.answers.owner['GET /api/open'], signup: true, code: false};
+  // A passkey on someone's link: the pretend hub takes it as theirs, as it takes any password (join, below).
+  if (first === 'passkey' && method === 'POST' && body.token !== undefined && !s.out) {const who = linked(hub, body.token); if (who?.joined) return {ok: true, who: who.id, as: who.id};}
   if (first === 'signin' || first === 'passkey') {if (method === 'POST') s.out = false; return s.answers.owner['GET /api/passkey'] ?? {challenge: 'sample', proof: 'sample'};}
   if (first === 'signup') {s.out = false; s.hub = copy(fixture.answers.fresh['GET /api/state'].hub); return {};}
   if (first === 'quick') return {name: String(body.name ?? '')};
   if (s.out) bad(401, 'Sign in first');
   if (as && !hub.people.some((item: Any) => item.id === as && item.joined)) bad(401, 'Sign in first');
+  // Someone's link asks for their page's password, as on a real hub, with the manager signed in beside it. The pretend hub takes
+  // any password, an empty one too (as its sign-in does), so one click opens anyone's page; on a link nobody has used, that
+  // click is what joins them.
   if (first === 'join') {
-    const who = hub.people.find((item: Any) => signin(item.id, item.name).link.endsWith(`/join/${body.token}`));
-    return !who ? {gone: true} : who.joined ? {ok: true, as: who.id} : {waiting: {name: who.name, username: who.name, owner: hub.me.name, joined: false}};
+    const who = linked(hub, body.token);
+    if (!who) return {gone: true};
+    if (as === who.id) return {ok: true};
+    if (body.password === undefined) return {ask: {name: who.name, username: who.name, owner: hub.me.name, joined: !!who.joined}, beside: true};
+    who.joined = true; return {ok: true, who: who.id, as: who.id};
   }
   if (first === 'signout') {if (!as) s.out = true; return {};}
   if (first === 'back') return {};
@@ -136,11 +147,16 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       case 'POST people/:id/quick': who.devices.unshift({id: `tv${s.n++}`, app: 'Wholphin', name: 'TV', seen: 'Now', place: who.devices[0]?.place ?? null, net: who.devices[0]?.net ?? null}); return {};
       case 'POST people/:id/rotate': who.devices = []; signin(who.id, who.name).password = password(`${who.id}${s.n++}`); return {};
       // Their manager lets them choose a new password: until they do, they count as not joined, as on the hub.
-      case 'POST people/:id/reset': who.joined = false; who.passkeys = 0; return {};
+      case 'POST people/:id/reset': who.joined = false; who.passkeys = 0; who.keys = []; return {};
       case 'POST people/:id/password': return {};
-      // A person's passkeys are theirs to change from a session of their own. Every person's page here is their manager's view of it,
-      // which the hub refuses the same way (worker/api.ts), and where the page offers neither.
-      case 'POST people/:id/passkeys': case 'POST people/:id/passkeys/options': case 'DELETE people/:id/passkeys': return bad(403, `Only ${who.name} can change their passkeys.`);
+    }
+    // A person's passkeys are theirs to change, signed in as themselves (worker/api.ts): listed as if this device had made one.
+    if (third === 'passkeys') {
+      if (as !== who.id) return bad(403, `Only ${who.name} can change their passkeys.`);
+      if (method === 'POST' && fourth === 'options') return {challenge: 'sample', proof: 'sample', user: 'sample', name: who.name, exclude: []};
+      if (method === 'POST') who.keys = [...(who.keys ?? []), {id: `sample${s.n++}`, name: String(body.name ?? 'This device'), added: new Date(then() * 1000).toISOString().slice(0, 10)}];
+      else if (method === 'DELETE') who.keys = (who.keys ?? []).filter((key: Any) => key.id !== fourth);
+      who.passkeys = who.keys.length; return {};
     }
     if (third === 'foryou' && method === 'POST' && fourth) {
       const detail = who.forYouDetail ?? bad(409, 'Nothing is picked for this row yet.'), held = detail.places[fourth] ?? bad(400, 'That row is not valid');
@@ -228,5 +244,4 @@ export async function outside(url: string, init?: RequestInit): Promise<Response
   if (url.endsWith('/users/settings')) return json({user: {username: `${trakt}_watches`, ids: {slug: `${trakt}-watches`}}});
   return new Response('{}', {status: 404});
 }
-/* The links the preview's bar offers: each joined person's own link, which opens their view the way it does for their manager. */
-export const links = () => now().out ? [] : (now().hub.people as Any[]).filter(person => person.joined).map(person => ({id: person.id as string, name: person.name as string, link: moved(signin(person.id, person.name).link) as string}));
+

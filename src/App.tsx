@@ -20,8 +20,9 @@ function useToast(apps: AppsState = null, onClear?: () => void) {
   return [toast, <div className="toast" popover="manual" ref={box} role="status" aria-live="polite">{note && <span key={note.key}>{note.text}</span>}
     {apps && <button type="button" className={`apps ${apps.phase}`} data-apps={apps.phase} title={apps.phase === 'note' ? 'Hide' : undefined} onClick={apps.phase === 'note' ? onClear : undefined}>{line}</button>}</div>] as const;
 }
-/* The frame around every page: the top bar, the page, the toast. `mine` is an invited person's own view. */
-function Frame({page, parts, mine, bar, toastView, children}: {page?: PageProps; parts: string[]; mine?: string; bar?: ReactNode; toastView: ReactNode; children?: ReactNode}) {
+/* The frame around every page: the top bar, the page, the toast. `mine` is an invited person's own view. `sponsor`: the signed-in
+   manager's own view, the only one offered the Sponsor link (never a person's, nor a signed-out page). */
+function Frame({page, parts, mine, bar, toastView, sponsor, children}: {page?: PageProps; parts: string[]; mine?: string; bar?: ReactNode; toastView: ReactNode; sponsor?: boolean; children?: ReactNode}) {
   const [at, id, tab] = parts, people = !at || at === 'person' || at === 'group', hub = page?.hub;
   return <div className="app">
     <header className="top"><a className="brand" href={mine ?? '#/'}><span className="logo" aria-hidden="true"/>AIOHub</a>
@@ -41,7 +42,7 @@ function Frame({page, parts, mine, bar, toastView, children}: {page?: PageProps;
         {!!at && !['person', 'group', 'hub', 'activity', 'account'].includes(at) && <div className="empty"><p>There’s no page at this address.</p><p><a className="link" href="#/">Go to People</a></p></div>}
       </>)}
     </main>
-    <footer className="credit">Built with <span className="heart" role="img" aria-label="love">♥︎</span> by <a href="https://github.com/miraclx/aiohub" target="_blank" rel="noreferrer">miraclx</a></footer>
+    <footer className="credit">Built with <span className="heart" role="img" aria-label="love">♥︎</span> by <a href="https://github.com/miraclx/aiohub" target="_blank" rel="noreferrer">miraclx</a>{sponsor && <> · <a className="sponsor" href="https://github.com/sponsors/miraclx" target="_blank" rel="noreferrer">Sponsor</a></>}</footer>
     {toastView}
   </div>;
 }
@@ -71,8 +72,8 @@ function Hubbed() {
         if (!anyway && (edits.current !== mark || pending())) return;
         // Someone else in this tab now (another hub, or a person instead of the manager): no posters from before.
         const viewer = `${state.hub.code}/${state.role}/${state.personId ?? ''}`; if (viewer !== seenAs.current) {forgetReal(); seenAs.current = viewer;}
-        // How this browser just signed in decides whether a passkey is offered (pages.tsx, PasskeyOffer). Never in a manager's view of a person's page.
-        if (!state.hub.manager) passkeyOffer.settle(state.hub.code, state.personId ?? '');
+        // How this browser just signed in decides whether a passkey is offered (pages.tsx, PasskeyOffer).
+        passkeyOffer.settle(state.hub.code, state.personId ?? '');
         loaded.current = Date.now(); saved.current = structuredClone(state.hub); role.current = state.role; show(state.hub); setWho({role: state.role, personId: state.personId ?? ''}); setPhase('in'); look();
         if (state.role === 'owner') hubCode.set(state.hub.code);
       } catch (error) {
@@ -146,16 +147,17 @@ function Hubbed() {
   const page = useMemo<PageProps | undefined>(() => hub ? {hub, go, toast, update: live.update, live} : undefined, [hub]);
   const [at, id, tab] = parts, inside = phase === 'in' && !!page;
   // The preview's bar, on every screen. Reset puts the sample hub back as it was, in the manager's view.
-  const bar = PreviewBar && <Suspense fallback={null}><PreviewBar manager={inside && who.role === 'owner'} toast={toast} onReset={() => {leaveAs(); go('/'); void live.reload();}}/></Suspense>;
-  const frame = {parts, toastView, bar};
+  const bar = PreviewBar && <Suspense fallback={null}><PreviewBar toast={toast} onReset={() => {leaveAs(); go('/'); void live.reload();}}/></Suspense>;
+  // (Not on someone's link either: that page is for whoever is about to sign in on it.)
+  const frame = {parts, toastView, bar, sponsor: inside && who.role === 'owner' && at !== 'join'};
   if (phase === 'loading') return <Frame {...frame}><p className="empty">Loading…</p></Frame>;
   // A TV's Quick Connect link (front.ts): the TV's code after the #, as Jellyfin's own web page has it, and the hub's in ?tv. A link
   // with nothing after the # asks for the code.
   const tv = /^#!?\/quickconnect(?:\?(.*))?$/.exec(location.hash) ?? (!location.hash && new URLSearchParams(location.search).has('tv') ? [] : null);
   if (tv) return <Frame {...frame}><TvGate live={live} toast={toast} hub={inside ? hub : null} person={inside && who.role === 'person' ? hub?.people.find(person => person.id === who.personId) : undefined}
     tv={new URLSearchParams(location.search).get('tv') ?? ''} given={new URLSearchParams(tv[1] ?? '').get('code') ?? ''}/></Frame>;
-  // Someone's link always goes through its gate: their own opens straight away; another person's asks for that person's password
-  // (saying who is signed in now), so a shared browser never shows the wrong page.
+  // Someone's link always goes through its gate: a tab already signed in as them opens straight away; anyone else, their manager
+  // included, is asked for that person's password or passkey (the gate says who is signed in now).
   if (at === 'join' && id) return <Frame {...frame}><JoinGate token={id} live={live} toast={toast} manager={inside && who.role !== 'person'} signedAs={inside && who.role === 'person' ? hub?.people.find(person => person.id === who.personId)?.name : undefined} onIn={() => {void live.reload().then(() => go('/me'));}}/></Frame>;
   // One place for first-time setup, so it keeps its step while the account is being created underneath it.
   const creating = phase === 'out' && at === 'setup' && !!open?.signup, unfinished = inside && who.role === 'owner' && !hub!.groups.length;

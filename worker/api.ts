@@ -6,7 +6,7 @@ import {skip, skippedOf} from './drift';
 import {FOR_YOU_KINDS, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, labelNamed, pickable, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, signed} from './passkeys';
-import {HUB_OWNER, MOST_PEOPLE, previews, removePlayers, syncInTurn} from './native';
+import {HUB_OWNER, MOST_PEOPLE, SETUPS, SETUPS_OWNER, SETUPS_VERSION, previews, removePlayers, syncInTurn} from './native';
 import {NOTICE, NOTICE_PAGE, cleanAddress, changed as homeChanged} from './notice';
 import {forgetHub, forgetSeats} from './front';
 import {EARLIER, LINK, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, read, stopSending, syncOn, traktWait} from './trakt';
@@ -29,10 +29,16 @@ const refuse = async (env: Env, hub: string, person: string, got: {error: string
 };
 const bad = (status: number, message: string): never => {throw new Bad(status, message);};
 const reply = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json', 'cache-control': 'no-store', ...headers}});
-// AS + person id: a person's session that their manager opened from that person's link, held beside the manager's own (COOKIE), so
-// the manager's view and the person's view can be open side by side. A tab in the person's view says so with the x-as header.
+// AS + person id: a person's session made by signing in on that person's link (their password or passkey, as anyone's) in a
+// browser where their hub's manager is signed in: held beside the manager's own (COOKIE), so the manager's view and the person's
+// view can be open side by side. A tab in the person's view says so with the x-as header.
 // KEPT: older browsers that swapped the manager's session aside instead, to go back to.
 const COOKIE = 'hub_s', KEPT = 'hub_m', AS = 'hub_p_', MONTH = 30 * 86400;
+/* Until 2026-11-28 a manager's browser was let into a joined person's page from their link with no password. A sign-in as a
+   person that sits with a manager's in one browser (AS, or the older KEPT) and was made before this moment may be one of those,
+   so it no longer counts (whoIs): the link asks for the password, as it now always does. A session lasts MONTH from when it is
+   made, which is how its age is read. Nothing made after this moment is touched, and this can go a month after it. */
+const ASKED_SINCE = Date.UTC(2026, 10, 28, 22) / 1000;
 const cookieOf = (request: Request, name: string) => new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(request.headers.get('cookie') ?? '')?.[1];
 const asOf = (request: Request) => {const id = request.headers.get('x-as') ?? ''; return /^[a-z0-9][a-z0-9-]{0,63}$/.test(id) ? id : '';};
 const heldOf = (request: Request) => [...(request.headers.get('cookie') ?? '').matchAll(/(?:^|;\s*)hub_p_([a-z0-9-]+)=([^;]+)/g)].map(m => ({person: m[1], token: m[2]}));
@@ -139,26 +145,29 @@ const personDto = (row: PersonRow, devices: DeviceRow[], ready: boolean, history
 // manager: in a person's view, the manager's own session set aside in this browser (and its cookie value, to go back with).
 // beside: the person's session is held next to the manager's (AS), rather than having swapped it aside (KEPT).
 interface Who {session: string; account?: {id: string; username: string; name: string; theme: string}; hub: HubRow; person?: string; manager?: {session: string; token: string; beside?: boolean}}
-async function whoIs(request: Request, env: Env): Promise<Who | null> {
+// `own`: who the browser itself is signed in as, whatever person the tab that asked is acting as.
+async function whoIs(request: Request, env: Env, own = false): Promise<Who | null> {
   // A tab in a person's view asks as that person, and only with the session held for them; without it, it is not signed in.
-  const as = asOf(request), held = as ? cookieOf(request, AS + as) : undefined;
+  const as = own ? '' : asOf(request), held = as ? cookieOf(request, AS + as) : undefined;
   if (as && !held) return null;
   const token = held ?? cookieOf(request, COOKIE);
   if (!token) return null;
   // The session, its account and its hub in one trip to the database: every request starts here, and each trip is slow from afar.
   const session = await sha(token), at = now(), [rows, accounts, hubs] = await env.DB.batch([
-    env.DB.prepare('SELECT account, hub, person FROM sessions WHERE id = ?1 AND expires > ?2').bind(session, at),
+    env.DB.prepare('SELECT account, hub, person, expires FROM sessions WHERE id = ?1 AND expires > ?2').bind(session, at),
     env.DB.prepare('SELECT a.id, a.username, a.name, a.theme FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.id = ?1 AND s.expires > ?2').bind(session, at),
     env.DB.prepare(`SELECT h.id, h.code, h.owner, h.data, h.version FROM sessions s JOIN hubs h ON h.owner = s.account WHERE s.id = ?1 AND s.expires > ?2
       UNION ALL SELECT h.id, h.code, h.owner, h.data, h.version FROM sessions s JOIN hubs h ON h.id = s.hub WHERE s.id = ?1 AND s.expires > ?2 AND s.account IS NULL`).bind(session, at),
   ]);
-  const row = rows.results[0] as {account: string | null; hub: string | null; person: string | null} | undefined;
+  const row = rows.results[0] as {account: string | null; hub: string | null; person: string | null; expires: number} | undefined;
   if (!row) return null;
   if (row.account) return accounts.results[0] && hubs.results[0] ? {session, account: accounts.results[0] as Who['account'], hub: hubs.results[0] as HubRow} : null;
   const hub = hubs.results[0] as HubRow | undefined;
   if (!hub || !row.person || (as && row.person !== as)) return null;
   // Only this hub's own manager's session counts as one to go back to.
   const kept = held ? cookieOf(request, COOKIE) : cookieOf(request, KEPT), manager = kept ? await env.DB.prepare('SELECT id FROM sessions WHERE id = ? AND account = ? AND expires > ?').bind(await sha(kept), hub.owner, now()).first<{id: string}>() : null;
+  // (From before every such sign-in took the person's password: over. See ASKED_SINCE.)
+  if (manager && row.expires - MONTH < ASKED_SINCE) return null;
   return {session, hub, person: row.person, ...(manager ? {manager: {session: manager.id, token: kept!, ...(held ? {beside: true} : {})}} : {})};
 }
 async function startSession(env: Env, subject: {account: string} | {hub: string; person: string}) {
@@ -176,7 +185,8 @@ async function newSession(env: Env, subject: {account: string} | {hub: string; p
 // `notice`: the address called when Home changes (notice.ts), as a manager is shown it: the address itself (theirs to read and
 // change; only a manager's own session gets this at all), its host name, when it was last called and how that went, and whether
 // a call is waiting its turn (`again`: the one second try after a call that failed).
-const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, ...rest}: Record<string, unknown>, forYouHour: number, address: string) => ({...rest, syncEvery: turnEvery(Number(syncAll) || 0), forYouHour,
+// `updating`: the hub's setups are from before an update, and the cron is yet to save them again (foryou.ts, catchUp).
+const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, ...rest}: Record<string, unknown>, forYouHour: number, address: string) => ({...rest, syncEvery: turnEvery(Number(syncAll) || 0), forYouHour, updating: Number(setups ?? -1) !== SETUPS_VERSION,
   notice: typeof noticeHost === 'string' ? {address, host: noticeHost, at: Number(noticeAt) || 0, result: noticeResult ?? null, waiting: noticeWanted === 2, again: noticeWanted === 2 && noticeRetry === 1} : null}) as unknown as Hub['jobs'];
 async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
@@ -187,10 +197,10 @@ async function state(env: Env, who: Who) {
     env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(hub.owner),
     env.DB.prepare("SELECT owner, kind FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
     env.DB.prepare("SELECT kind FROM secrets WHERE hub = ? AND owner = ? AND kind IN ('key:tmdb', 'key:mdblist', 'key:posters', ?)").bind(hub.id, HUB_OWNER, NOTICE_PAGE),
-    // The passkeys of whoever is signed in: the manager's own, or a person's own. Never a person's in their manager's view of
-    // their page (who.manager): a manager is given how many each person has (below), nothing more.
+    // The passkeys of whoever is signed in: the manager's own, or a person's own (theirs however that tab signed in as them: it
+    // took their password or passkey). A manager's own view is given how many each person has (below), nothing more.
     who.account ? env.DB.prepare('SELECT substr(id, 1, 16) AS id, name, created FROM passkeys WHERE account = ? ORDER BY created').bind(who.account.id)
-      : env.DB.prepare('SELECT substr(id, 1, 16) AS id, name, created FROM person_passkeys WHERE hub = ? AND person = ? ORDER BY created').bind(hub.id, who.manager ? '' : mine ?? ''),
+      : env.DB.prepare('SELECT substr(id, 1, 16) AS id, name, created FROM person_passkeys WHERE hub = ? AND person = ? ORDER BY created').bind(hub.id, mine ?? ''),
     env.DB.prepare('SELECT owner, value FROM secrets WHERE hub = ? AND kind = ? AND owner = coalesce(?, owner)').bind(hub.id, LINK, mine ?? null),
     env.DB.prepare("SELECT owner FROM secrets WHERE hub = ? AND kind = 'trakt'").bind(hub.id),
     env.DB.prepare("SELECT owner, value FROM secrets WHERE hub = ? AND kind = 'mdblist' AND owner = coalesce(?, owner)").bind(hub.id, mine ?? null),
@@ -199,8 +209,8 @@ async function state(env: Env, who: Who) {
     env.DB.prepare(`SELECT (SELECT at FROM runs WHERE job = 'cron') AS last, (SELECT count FROM runs WHERE job = 'cron') AS runs, (SELECT since FROM runs WHERE job = 'cron') AS since,
       (SELECT max(at) FROM drift WHERE hub = ?1 AND work IS NULL AND result IS NOT NULL) AS ran, (SELECT count(*) FROM trakt_outbox WHERE hub = ?1) AS waiting,
       (SELECT max(day) FROM drift WHERE hub = ?1 AND work IS NULL) AS checked, (SELECT count(*) FROM drift WHERE hub = ?1 AND day = (SELECT max(day) FROM drift WHERE hub = ?1) AND work IS NULL) AS people, (SELECT count(*) FROM drift WHERE hub = ?1 AND work IS NOT NULL) AS checking,
-      (SELECT count(*) FROM foryou WHERE hub = ?1 AND day = ?2) AS picked, (SELECT max(at) FROM foryou WHERE hub = ?1) AS pickedAt, (SELECT count(*) FROM people WHERE hub = ?1) AS everyone, (SELECT count(*) FROM foryou_sync WHERE hub = ?1) AS syncing, (SELECT min(at) FROM foryou_sync WHERE hub = ?1) AS syncingSince, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recsAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recs, (SELECT min(at) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recsDue, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheadAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheads, (SELECT min(at) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheadDue, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'certs') AS ratedAt, (SELECT coalesce(sum(json_array_length(items, '$.want')), 0) FROM rows_cache WHERE hub = ?1 AND kind = 'certs') AS rating, (SELECT max(at) FROM rows_cache WHERE hub = ?1 AND kind = 'shelf') AS shelved, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'shelf') AS shelves, (SELECT max(good) FROM sync WHERE hub = ?1 AND matching = 1) AS matched, (SELECT count(*) FROM sync WHERE hub = ?1 AND matching = 1) AS matching, (SELECT max(good) FROM favs WHERE hub = ?1) AS hearted, (SELECT count(*) FROM favs f WHERE f.hub = ?1 AND EXISTS (SELECT 1 FROM secrets s WHERE s.hub = f.hub AND s.owner = f.person AND s.kind = ?3)) AS hearting, (SELECT count(*) FROM sync y JOIN secrets s ON s.hub = y.hub AND s.owner = y.person AND s.kind = ?3 WHERE y.matching = 1) AS syncAll, (SELECT max(lists_at) FROM drift WHERE hub = ?1) AS listed, (SELECT count(*) FROM people p JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'mdblist' WHERE p.hub = ?1 AND json_extract(p.data, '$.lists') = 1) AS listers, (SELECT min(c.at) FROM rows_cache c JOIN people p ON p.hub = c.hub AND p.id = c.person WHERE c.hub = ?1 AND c.kind = 'shelf' AND EXISTS (SELECT 1 FROM json_each(p.data, '$.rows') r WHERE json_extract(r.value, '$.id') IN ('trakt-lists', 'trakt-liked-lists') AND json_extract(r.value, '$.on') = 1)) AS shelfDue,
-      (SELECT host FROM notices WHERE hub = ?1) AS noticeHost, (SELECT called FROM notices WHERE hub = ?1) AS noticeAt, (SELECT result FROM notices WHERE hub = ?1) AS noticeResult, (SELECT wanted FROM notices WHERE hub = ?1) AS noticeWanted, (SELECT retry FROM notices WHERE hub = ?1) AS noticeRetry`).bind(hub.id, new Date().toISOString().slice(0, 10), LINK),
+      (SELECT count(*) FROM foryou WHERE hub = ?1 AND day = ?2) AS picked, (SELECT max(at) FROM foryou WHERE hub = ?1) AS pickedAt, (SELECT count(*) FROM people WHERE hub = ?1) AS everyone, (SELECT count(*) FROM foryou_sync WHERE hub = ?1) AS syncing, (SELECT min(at) FROM foryou_sync WHERE hub = ?1) AS syncingSince, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = ?4 AND kind = ?5) AS setups, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recsAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recs, (SELECT min(at) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recsDue, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheadAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheads, (SELECT min(at) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheadDue, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'certs') AS ratedAt, (SELECT coalesce(sum(json_array_length(items, '$.want')), 0) FROM rows_cache WHERE hub = ?1 AND kind = 'certs') AS rating, (SELECT max(at) FROM rows_cache WHERE hub = ?1 AND kind = 'shelf') AS shelved, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'shelf') AS shelves, (SELECT max(good) FROM sync WHERE hub = ?1 AND matching = 1) AS matched, (SELECT count(*) FROM sync WHERE hub = ?1 AND matching = 1) AS matching, (SELECT max(good) FROM favs WHERE hub = ?1) AS hearted, (SELECT count(*) FROM favs f WHERE f.hub = ?1 AND EXISTS (SELECT 1 FROM secrets s WHERE s.hub = f.hub AND s.owner = f.person AND s.kind = ?3)) AS hearting, (SELECT count(*) FROM sync y JOIN secrets s ON s.hub = y.hub AND s.owner = y.person AND s.kind = ?3 WHERE y.matching = 1) AS syncAll, (SELECT max(lists_at) FROM drift WHERE hub = ?1) AS listed, (SELECT count(*) FROM people p JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'mdblist' WHERE p.hub = ?1 AND json_extract(p.data, '$.lists') = 1) AS listers, (SELECT min(c.at) FROM rows_cache c JOIN people p ON p.hub = c.hub AND p.id = c.person WHERE c.hub = ?1 AND c.kind = 'shelf' AND EXISTS (SELECT 1 FROM json_each(p.data, '$.rows') r WHERE json_extract(r.value, '$.id') IN ('trakt-lists', 'trakt-liked-lists') AND json_extract(r.value, '$.on') = 1)) AS shelfDue,
+      (SELECT host FROM notices WHERE hub = ?1) AS noticeHost, (SELECT called FROM notices WHERE hub = ?1) AS noticeAt, (SELECT result FROM notices WHERE hub = ?1) AS noticeResult, (SELECT wanted FROM notices WHERE hub = ?1) AS noticeWanted, (SELECT retry FROM notices WHERE hub = ?1) AS noticeRetry`).bind(hub.id, new Date().toISOString().slice(0, 10), LINK, SETUPS_OWNER, SETUPS),
     // Who has played something here: their Recently Watched has something in it even without Trakt or MDBList. One look per
     // person (the first of their plays by the table's own key), not a read of every play the hub ever had.
     env.DB.prepare('SELECT p.id AS person FROM people p WHERE p.hub = ? AND p.id = coalesce(?, p.id) AND EXISTS (SELECT 1 FROM plays y WHERE y.hub = p.hub AND y.person = p.id)').bind(hub.id, mine ?? null),
@@ -401,9 +411,10 @@ async function person(env: Env, who: Who, id: string) {
 async function personAction(request: Request, env: Env, who: Who, id: string, action: string, rest: string | undefined, body: Body, origin: string) {
   const hub = who.hub.id, row = await person(env, who, id);
   // Their own passkeys, for their page on the site: added, listed (in what their page loads) and removed by them alone, from a
-  // session of their own. Never from their manager's view of their page, so a manager cannot put a passkey of their own on it.
+  // session of their own (every one of those took their password or passkey, one held beside their manager's too). Never from
+  // the manager's own view.
   if (action === 'passkeys') {
-    if (who.person !== id || who.manager) bad(403, `Only ${row.name} can change their passkeys.`);
+    if (who.person !== id) bad(403, `Only ${row.name} can change their passkeys.`);
     if (request.method === 'POST' && rest === 'options') {
       const held = await env.DB.prepare('SELECT id FROM person_passkeys WHERE hub = ? AND person = ?').bind(hub, id).all<{id: string}>();
       // What the device files the passkey under is a stamp of the site's own: it says nothing of the hub or the person.
@@ -849,29 +860,41 @@ async function signIn(request: Request, env: Env, body: Body) {
   if (!await checkPassword(String(body.password ?? ''), account?.pass ?? NOBODY) || !account) {await failed(env, key); bad(403, 'That hub code or password is not right');}
   return reply({}, 200, await startSession(env, {account: account!.id}));
 }
-/* An invite link. Opening it shows who it is for; choosing a password joins; after that the link asks for the password. */
+/* Whether this hub's manager is signed in in the browser that asked: in the manager's own view, or in a tab acting as one of the
+   hub's people beside it. Someone who then signs in on a person's link is held beside the manager (AS), who stays signed in. */
+const managerHere = (who: Who | null, hub: string) => !!who && who.hub.id === hub && (!!who.account || !!who.manager?.beside);
+// (A tab acting as someone whose sign-in has ended since is nobody; the browser's own sign-in is then what counts: hereOf.)
+/* A person signed in, by their password or their passkey. Beside the manager when the manager is signed in in this browser (the
+   tab that asked then acts as the person: `as`); otherwise as the browser's one sign-in. */
+const hereOf = async (request: Request, env: Env, who: Who | null) => who ?? (asOf(request) ? await whoIs(request, env, true) : null);
+async function signedIn(request: Request, env: Env, who: Who | null, hub: string, person: string) {
+  // (`who`: the person now signed in, so the page knows whose sign-in this was, whatever else it was loading meanwhile.)
+  if (!managerHere(who, hub)) return reply({ok: true, who: person}, 200, await startSession(env, {hub, person}));
+  // (A sign-in as them this browser held before is ended: the new one takes its place.)
+  const before = cookieOf(request, AS + person);
+  if (before) await env.DB.prepare('DELETE FROM sessions WHERE id = ? AND hub = ? AND person = ?').bind(await sha(before), hub, person).run();
+  return reply({ok: true, who: person, as: person}, 200, cookie(await newSession(env, {hub, person}), MONTH, AS + person));
+}
+/* An invite link. Opening it shows who it is for; choosing a password joins; after that the link asks for the password (or their
+   passkey), whoever is signed in in that browser, their manager included: nobody opens a person's page without one. Only a tab
+   already signed in as that person goes straight in. On a link nobody has used yet, whoever holds it chooses the password, the
+   manager too (that is how a manager adds themselves, or sets a page up for a child or a shared TV).
+   `beside`: the hub's manager is signed in here, and stays so (signedIn, above). */
 async function join(request: Request, env: Env, body: Body, who: Who | null) {
   const token = String(body.token ?? ''), key = guesses(request, `join:${(await sha(token)).slice(0, 24)}`);
   const row = await env.DB.prepare('SELECT p.hub, p.id, p.name, p.joined, p.pass, a.name AS owner FROM people p JOIN hubs h ON h.id = p.hub JOIN accounts a ON a.id = h.owner WHERE p.invite = ?').bind(await sha(token)).first<{hub: string; id: string; name: string; joined: number; pass: string; owner: string}>();
   if (!row) return reply({gone: true});
   const about = {name: row.name, username: row.name, owner: row.owner, joined: !!row.joined};
   if (who?.person === row.id && who.hub.id === row.hub) return reply({ok: true});
-  // Their manager, in the same browser: once they have joined, the link opens their own view as if they had signed in (the
-  // manager could set their password anyway). Their session is held beside the manager's, so the manager's own view stays signed
-  // in, in other tabs too; the tab that opened the link asks as them (as). Before they join it waits for them, so their password
-  // stays theirs to choose.
-  if (who?.account && who.hub.id === row.hub) {
-    if (!row.joined) return reply({waiting: about});
-    return reply({ok: true, as: row.id}, 200, cookie(await newSession(env, {hub: row.hub, person: row.id}), MONTH, AS + row.id));
-  }
-  if (body.password === undefined) return reply({ask: about});
+  const here = await hereOf(request, env, who);
+  if (body.password === undefined) return reply({ask: about, ...(managerHere(here, row.hub) ? {beside: true} : {})});
   if (await blocked(env, key)) bad(429, 'Too many tries. Wait ten minutes.');
   const signin = await getSecret<SignIn>(env, row.hub, row.id, 'signin') ?? bad(500, 'Sign-in details are missing');
   if (row.joined) {
     if (!await ownPassword(String(body.password), row.pass, signin)) {await failed(env, key); bad(403, 'That password is not right');}
     if (!row.pass) await env.DB.prepare('UPDATE people SET pass = ? WHERE hub = ? AND id = ?').bind(await hashPassword(String(body.password)), row.hub, row.id).run();
   } else await env.DB.prepare('UPDATE people SET joined = 1, pass = ? WHERE hub = ? AND id = ?').bind(await hashPassword(cleanPassword(body.password)), row.hub, row.id).run();
-  return reply({ok: true}, 200, await startSession(env, {hub: row.hub, person: row.id}));
+  return await signedIn(request, env, here, row.hub, row.id);
 }
 /* A passkey as the browser hands it over, checked: made for the site's own challenge, on this site, of a kind the site can read. */
 const TAKEN_KEY = 'That passkey is already in use here.';
@@ -1140,7 +1163,9 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       // On someone's invite link (the page sends its token), only that person's passkey opens it. Said only to whoever just
       // proved they hold the passkey, so it tells nobody else anything.
       if (body.token !== undefined && (!held!.person || held!.invite !== await sha(String(body.token)))) bad(403, 'That passkey belongs to someone else. Pick your own, or type your password.');
-      return reply({}, 200, await startSession(env, held!.account ? {account: held!.account} : {hub: held!.hub!, person: held!.person!}));
+      // On their link with their manager signed in in this browser: held beside the manager's, as a password there is (signedIn).
+      if (body.token !== undefined) return await signedIn(request, env, await hereOf(request, env, await whoIs(request, env)), held!.hub!, held!.person!);
+      return reply({who: held!.account ? '' : held!.person!}, 200, await startSession(env, held!.account ? {account: held!.account} : {hub: held!.hub!, person: held!.person!}));
     }
     // Back from Trakt's sign-in: straight on to the page, which finishes it (see Trakt in pages.tsx). The code is single-use and
     // worthless without the proof the page kept, and it travels in the fragment, which browsers never send anywhere.
@@ -1154,7 +1179,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     if (first === 'join' && method === 'POST') return await join(request, env, body, who);
     if (first === 'quick' && method === 'POST') return reply(await tvAs(request, env, body));
     if (first === 'signout' && method === 'POST') {
-      // From a person's view held beside the manager's: only that person's session ends; the manager stays signed in.
+      // From a person's sign-in held beside the manager's: only that person's session ends; the manager stays signed in.
       if (who?.manager?.beside) {await env.DB.prepare('DELETE FROM sessions WHERE id = ?').bind(who.session).run(); return reply({}, 200, cookie('', 0, AS + who.person));}
       // Otherwise this browser signs out altogether, with any person's view it was holding.
       const held = heldOf(request), ends = [who?.session ?? '', who?.manager?.session ?? '', ...await Promise.all(held.map(h => sha(h.token)))];
@@ -1202,7 +1227,14 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
         .bind(...(who.person ? [who.hub.id, time - 7 * 86400, time - 300, who.person] : [who.hub.id, time - 7 * 86400, time - 300])).all();
       // `over` and `reached` go only with a title known to run longer than listed (front.ts, note): how far any report of it got,
       // and how far it had been reached before this sitting began. The page draws and words such a sitting by those.
-      const sittings = kept.map(row => {const {over, reached, undone, ...rest} = row as typeof row & {over: number; reached: number}; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : rest;});
+      // The parts played are kept as the reports went (front.ts, watched). For a title not known to run longer than listed they are
+      // shown up to the listed length and no further; one known to (`over`) is shown whole, its first long sitting too.
+      // (One with nothing left inside the listed length keeps an empty part there, so the page still knows parts are kept for it.)
+      const shown = (parts: string | null, length: number) => !parts || !(length > 0) ? parts : parts.split(' ').flatMap(part => {
+        const [a, b] = part.split('-').map(Number);
+        return !(b > a) ? [part] : a >= length ? [] : [`${a}-${Math.min(b, length)}`];
+      }).join(' ') || `${length}-${length}`;
+      const sittings = kept.map(row => {const {over, reached, undone, ...rest} = row as typeof row & {over: number; reached: number}; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
       return reply({now: time, sittings, downloads: downs.results});
     }
     if (first === 'state' && method === 'GET') return reply(await state(env, who) ?? bad(401, 'Sign in first'));

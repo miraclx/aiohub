@@ -15,7 +15,7 @@ import type {Env} from './util';
 import {getSecret, now} from './util';
 import {upNextOf, watchedOf} from './rows';
 import type {Item} from './rows';
-import {syncInTurn} from './native';
+import {SETUPS_OWNER, SETUPS, SETUPS_VERSION, inStep, syncInTurn} from './native';
 import {changed as homeChanged} from './notice';
 import {refreshShelf} from './shelf';
 import type {Synced} from './native';
@@ -345,14 +345,15 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
      to pick for, is left for the run after their pick (the day's picking, a person a run, flags it again as each is picked), so
      a day's picks reach the apps in one go; any other is seen to now. So a flagged hub is in step by the next run or the one
      after, whoever is still to be picked for.
+   - With no flagged hub to see to, the early step takes a hub whose setups are from before an update instead (catchUp, below).
    True when it did (it then had the run to itself). */
 const WAITS = 420;
 export async function resend(env: Env, time: number, early: boolean): Promise<boolean> {
   const waiting = (await env.DB.prepare(`SELECT s.hub, s.tries, s.at, h.data FROM foryou_sync s LEFT JOIN hubs h ON h.id = s.hub${early ? ' WHERE s.tries = 0' : ''} ORDER BY s.at`).all<{hub: string; tries: number; at: number; data: string | null}>()).results;
-  if (!waiting.length) return false;
+  if (!waiting.length) return early && await catchUp(env);
   const lately = waiting.filter(row => now() - row.at < WAITS), picking = lately.length ? await dueHubs(env, time) : new Set<string>();
   const pending = waiting.find(row => !(now() - row.at < WAITS && picking.has(row.hub)));
-  if (!pending) return false;
+  if (!pending) return early && await catchUp(env);
   // (Other work on its setups under way, a page's or the hub's own: left for the next run.)
   const got: Synced | null = pending.data ? await syncInTurn(env, {id: pending.hub, data: pending.data}, '', SYNC_BUDGET).catch(error => ({state: 'error', message: (error as Error).message})) : {state: 'ok'};
   if (!got) return true;
@@ -363,6 +364,37 @@ export async function resend(env: Env, time: number, early: boolean): Promise<bo
   // made again meanwhile (`at` moved on) stays for the next run.
   if (got.state === 'ok' || (!got.more && pending.tries + 1 >= SYNC_TRIES)) await env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at = ?').bind(pending.hub, pending.at).run();
   else await env.DB.prepare('UPDATE foryou_sync SET tries = tries + ? WHERE hub = ? AND at = ?').bind(got.more ? 0 : 1, pending.hub, pending.at).run();
+  return true;
+}
+/* Setups catch up by themselves after an update. A new version can change what the hub writes to people's setups with nobody's
+   stored settings changing (native.ts, SETUPS_VERSION); a hub nobody touches would keep the old setups until something else
+   synced it. So: one hub whose noted number differs from this version has its setups saved again, with the budget a flagged
+   resend has, in a run of its own.
+   - Behind every hub flagged for a real change: only a run with none of those to see to takes one, and never a hub that is
+     flagged itself (its own resend brings it in step, and notes the number).
+   - Never two runs in a row (PACE): each such resend takes a run from the steps after it (index.ts), and the first run after
+     an update finds every hub differing. Every other run at most, so that work goes on between them: N hubs are all in step
+     about N x 10 minutes after the update, the oldest hub first.
+   - A hub that needs several goes (`more`) carries on at its next turn. One that cannot be brought in step (no debrid key
+     yet, or stuck) is let go at once: its next sync from the site notes the number. One whose servers did not answer is tried
+     again an hour later, CATCH_TRIES times in all, then let go the same way.
+   True when it took the run. */
+const PACE = 540, CATCH_TRIES = 6, CATCH_AGAIN = 3600;
+async function catchUp(env: Env): Promise<boolean> {
+  const at = now(), hub = await env.DB.prepare(`SELECT h.id, h.data, c.items FROM hubs h LEFT JOIN rows_cache c ON c.hub = h.id AND c.person = ?1 AND c.kind = ?2
+    WHERE coalesce(c.at, -1) != ?3 AND coalesce(json_extract(nullif(c.items, ''), '$.next'), 0) <= ?4 AND NOT EXISTS (SELECT 1 FROM foryou_sync s WHERE s.hub = h.id)
+      AND coalesce((SELECT at FROM runs WHERE job = 'setups'), 0) <= ?4 - ?5 ORDER BY h.created, h.id LIMIT 1`).bind(SETUPS_OWNER, SETUPS, SETUPS_VERSION, at, PACE).first<{id: string; data: string; items: string | null}>();
+  if (!hub) return false;
+  await env.DB.prepare("INSERT INTO runs (job, at, count) VALUES ('setups', ?1, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1").bind(at).run();
+  // (Other work on its setups under way: left for its next turn. A sync that finishes notes the number itself: syncInTurn.)
+  const got: Synced | null = await syncInTurn(env, hub, '', SYNC_BUDGET).catch(error => ({state: 'error', message: (error as Error).message}));
+  if (!got) return true;
+  await homeChanged(env, hub.id, got);
+  if (got.state === 'ok' || got.more) return true;
+  const tries = (read<{tries?: number}>(hub.items || '{}', {}).tries ?? 0) + 1, over = got.state === 'needs-key' || got.state === 'stuck' || tries >= CATCH_TRIES;
+  console.error('setups catch-up', got.state, over ? 'let go' : tries);
+  if (over) await inStep(env, hub.id).run();
+  else await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, -1, ?4) ON CONFLICT (hub, person, kind) DO UPDATE SET items = excluded.items').bind(hub.id, SETUPS_OWNER, SETUPS, JSON.stringify({tries, next: at + CATCH_AGAIN})).run();
   return true;
 }
 /* The hubs with someone the day's step (forYou) has yet to pick for, as it sees them. */

@@ -61,7 +61,13 @@ async function traktIn(context) {
 const owner = await open();
 await owner.goto(BASE + '/'); await owner.getByRole('heading', {name: 'Sign in'}).waitFor(); await shot(owner, '1-signin');
 // A quiet credit under every page, signed in or not.
-const credit = async page => {const link = page.locator('footer.credit a'); assert.equal(await link.textContent(), 'miraclx'); assert.equal(await link.getAttribute('href'), 'https://github.com/miraclx/aiohub'); assert.equal(await link.getAttribute('target'), '_blank'); assert.equal(await link.getAttribute('rel'), 'noreferrer');};
+// `sponsor`: the signed-in manager's own view also has one quiet Sponsor link there; nobody else's page does.
+const credit = async (page, sponsor = false) => {
+  const links = page.locator('footer.credit a'), link = links.first(); assert.equal(await link.textContent(), 'miraclx'); assert.equal(await link.getAttribute('href'), 'https://github.com/miraclx/aiohub'); assert.equal(await link.getAttribute('target'), '_blank'); assert.equal(await link.getAttribute('rel'), 'noreferrer');
+  assert.deepEqual(await links.evaluateAll(all => all.slice(1).map(a => [a.textContent, a.getAttribute('href'), a.getAttribute('target'), a.getAttribute('rel')])), sponsor ? [['Sponsor', 'https://github.com/sponsors/miraclx', '_blank', 'noreferrer']] : []);
+};
+// A picture for the record at one size (1280x820), whatever size the page is being walked through at.
+const wide = async (page, name) => {if (!shots) return; const was = page.viewportSize(); await page.setViewportSize({width: 1280, height: 820}); await page.waitForTimeout(300); await page.screenshot({path: `${shots}/${name}.png`}); await page.setViewportSize(was);};
 await credit(owner);
 await owner.getByRole('link', {name: 'Create a hub'}).click(); await owner.getByRole('heading', {name: 'Create your hub'}).waitFor();
 const shownCode = await owner.getByLabel('Hub code').inputValue(); assert.match(shownCode, /^[a-z0-9]{6}$/);
@@ -210,8 +216,14 @@ for (const width of [390, 1280]) {
 }
 await owner.setViewportSize({width: 390, height: 844}); await shot(owner, '5c-hub-home');
 await owner.goto(BASE + '/#/'); await owner.getByText('Add someone to Family').waitFor(); await shot(owner, '6-people');
-// The manager opening the invite link before Ada has joined is told to send it on, and stays signed in.
-await owner.goto(link); await owner.getByText('Ada hasn’t joined yet. Send them this link', {exact: false}).waitFor();
+await credit(owner, true);
+if (shots) {await owner.setViewportSize({width: 1280, height: 820}); await owner.locator('footer.credit').scrollIntoViewIfNeeded(); await owner.waitForTimeout(200); await owner.screenshot({path: `${shots}/batch8-footer-sponsor.png`}); await owner.setViewportSize({width: 390, height: 844});}
+// The manager opening the invite link before Ada has joined is asked to choose the page's password, like anyone holding the link
+// (no dead end), and is told they stay signed in. Left unanswered here: Ada chooses hers below.
+await owner.goto(link); await owner.getByRole('heading', {name: 'Hi Ada'}).waitFor(); await owner.getByText('Nobody has used this link yet. Choose a password for Ada’s page. It is asked for each time the page is opened.', {exact: true}).waitFor();
+await owner.getByText('You stay signed in as the manager in your other tabs. This tab opens Ada’s page.', {exact: true}).waitFor(); assert.equal(await owner.getByText('hasn’t joined yet', {exact: false}).count(), 0); assert.ok(await owner.getByRole('button', {name: 'Continue'}).isDisabled());
+await credit(owner); await wide(owner, 'batch8-join-unused-link-as-manager');
+await owner.goto(BASE + '/#/'); await owner.getByText('Add someone to Family').waitFor();
 
 const guest = await open();
 await guest.goto(link); await guest.getByRole('heading', {name: 'Hi Ada'}).waitFor(); await shot(guest, '7-join');
@@ -623,7 +635,7 @@ assert.deepEqual(await owner.evaluate(async () => {const send = (method, path, b
   return [(await send('PUT', '/api/people/chi', {name: 'Chi', groupId: hub.groups[0].id, rows: null, settings: {}, can: {arrange: true, add: true, playback: true}, trakt: false, lists: false})).status, (await send('POST', '/api/people/chi/mdblist', {key: 'ada-mdblist-key', keep: true})).status];}), [200, 200]);
 const forChi = syncOffered('chi'), chiAsked = [], chiTurning = route => {chiAsked.push(route.request().postDataJSON()); chiOn = chiAsked.at(-1).on; return route.fulfill({status: 200, contentType: 'application/json', body: '{}'});};
 await owner.route('**/api/state', forChi); await owner.route('**/api/people/chi/favorites', chiTurning); await owner.goto(BASE + '/#/person/chi/accounts'); await owner.reload(); await switchOf(LIST_SYNC).waitFor();
-const WAITS = 'Only Chi can turn this on, after they join.';
+const WAITS = 'Only Chi can turn this on, from their own page.';
 assert.deepEqual(await saidOn(owner), ['Sync', 'Trakt', they.trakt, WAITS, 'MDBList', they.mdblist, 'Watchlist', they.list, they.heart]); assert.equal(await owner.getByText('manages their own', {exact: false}).count(), 0);
 await owner.getByText('Chi can connect their own accounts, or you can do it here with them. Connecting only reads from them. Sync, below, is what writes.', {exact: true}).waitFor();
 await owner.getByText('Up Next and New for you follow their Trakt, so they count what they watch anywhere.', {exact: true}).waitFor(); await owner.getByText('Adds their Trakt lists to Home.', {exact: true}).waitFor(); await owner.getByText('For you also learns from what they’ve watched on Trakt.', {exact: true}).waitFor();
@@ -664,9 +676,15 @@ await guest.locator('dialog.sheet').getByRole('button', {name: 'Disconnect'}).cl
 await guest.locator('dialog.sheet').getByRole('button', {name: 'Disconnect anyway'}).click(); await toast(guest).filter({hasText: 'MDBList disconnected'}).waitFor(); mdblistDown = false;
 await mdb.getByRole('button', {name: 'Connect', exact: true}).waitFor(); assert.equal(await guest.getByRole('switch', {name: MDB_SYNC}).count(), 0);
 sqlLocal('DELETE FROM drift');
-// The manager who is Ada too opens her link once she has joined: straight into her own view, as if she had signed in, with her
-// own things there. "Back to manager" returns to the manager's view, which was kept aside meanwhile.
-await owner.goto(link); await owner.waitForURL(/#\/me/); await owner.getByText('Shared with you').waitFor(); await owner.getByRole('button', {name: 'Back to manager'}).waitFor();
+// The manager who is Ada too opens her link once she has joined: asked for her page's password like anyone, and told the manager
+// stays signed in. A wrong one is refused. With hers, that tab is her own view, as if she had signed in anywhere, with her own
+// things there and the passkey offer anyone gets after a password. "Back to manager" returns to the manager's view.
+const asAda = async page => {await page.goto(link); await page.getByLabel('Password').fill('my own password'); await page.getByRole('button', {name: 'Continue'}).click(); await page.waitForURL(/#\/me/); await page.getByText('Shared with you').waitFor();};
+await owner.goto(link); await owner.getByText('Type your password to open your page', {exact: false}).waitFor(); await owner.getByText('You stay signed in as the manager in your other tabs. This tab opens Ada’s page.', {exact: true}).waitFor();
+assert.equal(await owner.getByText('Shared with you').count(), 0, 'nothing of hers is shown before the password'); await credit(owner); await wide(owner, 'batch8-join-joined-link-as-manager');
+await owner.getByLabel('Password').fill('not her password'); await owner.getByRole('button', {name: 'Continue'}).click(); await toast(owner).filter({hasText: 'That password is not right'}).waitFor(); await owner.getByRole('heading', {name: 'Hi Ada'}).waitFor();
+await asAda(owner); await owner.getByRole('button', {name: 'Back to manager'}).waitFor(); await credit(owner);
+await passkeyLine(owner).getByText('Skip the password next time.', {exact: false}).waitFor(); await passkeyLine(owner).getByRole('button', {name: 'Not now'}).click();
 await owner.goto(BASE + '/#/me/accounts'); await owner.getByText('Connect your own accounts.', {exact: false}).waitFor(); assert.equal(await owner.getByText('can connect their own accounts, or you can do it here', {exact: false}).count(), 0); await shot(owner, '14b-accounts-as-ada');
 // Side by side: another tab in the same browser is still the manager's, and stays so while Ada's tab is used and reloaded.
 const beside = await owner.context().newPage(); await beside.goto(BASE + '/#/'); await beside.getByText('Add someone to Family').waitFor();
@@ -675,8 +693,22 @@ await beside.goto(BASE + '/#/person/ada/accounts'); await beside.getByText('Ada 
 // Signing out of Ada's view ends only hers; the manager's tab stays signed in.
 await owner.goto(BASE + '/#/me/you'); await owner.getByRole('button', {name: 'Sign out'}).click(); await owner.getByText('Add someone to Family').waitFor();
 await beside.reload(); await beside.getByText('Ada manages their own accounts and sync.', {exact: true}).waitFor(); await beside.close();
-await owner.goto(link); await owner.waitForURL(/#\/me/); await owner.getByText('Shared with you').waitFor();
+await owner.goto(link); await owner.getByText('Type your password to open your page', {exact: false}).waitFor(); await asAda(owner);
 await owner.getByRole('button', {name: 'Back to manager'}).click(); await owner.getByText('Add someone to Family').waitFor();
+// A page the manager sets up themselves (their own, a child's, a shared TV's): "Open link" on the Invite card of someone whose link
+// nobody has used asks the manager to choose its password, eight characters at least, and lands that tab as them, with the way
+// back. Their page then shows as joined. (Kit is made here through the API, and removed after.)
+assert.equal(await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return (await fetch('/api/people/kit', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({name: 'Kit', groupId: hub.groups[0].id, rows: null, settings: {}, can: {arrange: true, add: true, playback: true}, trakt: false, lists: false})})).status;}), 200);
+await owner.goto(BASE + '/#/person/kit/settings'); await owner.reload(); await owner.getByText('Setting it up for them? Open the link here and choose the password yourself.', {exact: false}).waitFor(); await owner.getByText('Family · link not opened yet').waitFor();
+await owner.getByRole('link', {name: 'Open link'}).click(); await owner.getByRole('heading', {name: 'Hi Kit'}).waitFor(); await owner.getByText('Nobody has used this link yet. Choose a password for Kit’s page.', {exact: false}).waitFor();
+await owner.getByLabel('Password').fill('short'); assert.ok(await owner.getByRole('button', {name: 'Continue'}).isDisabled()); await owner.getByLabel('Password').fill('kits own password'); await owner.getByRole('button', {name: 'Continue'}).click();
+await owner.waitForURL(/#\/me/); await owner.getByRole('heading', {name: 'Kit', exact: true}).waitFor(); await owner.getByText('Shared with you').waitFor(); await owner.getByRole('button', {name: 'Back to manager'}).waitFor(); await credit(owner);
+await passkeyLine(owner).getByText('Skip the password next time.', {exact: false}).waitFor();
+await owner.getByRole('button', {name: 'Back to manager'}).click(); await owner.getByText('Add someone to Family').waitFor(); await credit(owner, true);
+await owner.goto(BASE + '/#/person/kit/settings'); await owner.getByText('Family · joined').waitFor(); await owner.getByText('Kit has joined. The link still opens their page on a new device.', {exact: false}).waitFor();
+// The link asks again now, for the password just chosen.
+await owner.getByRole('link', {name: 'Open link'}).click(); await owner.getByText('Type your password to open your page', {exact: false}).waitFor(); await owner.goto(BASE + '/#/person/kit/settings'); await owner.getByText('Family · joined').waitFor();
+assert.equal(await owner.evaluate(async () => (await fetch('/api/people/kit', {method: 'DELETE'})).status), 200); await owner.goto(BASE + '/#/'); await owner.reload(); await owner.getByText('Add someone to Family').waitFor();
 // Her rows' posters stay on her page: the hub's Home shows only blanks where her Trakt rows would go.
 await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row.later').first().waitFor(); assert.equal(await owner.locator('.rows .row.later .posters span:not(.blank)').count(), 0);
 await owner.goto(BASE + '/#/hub/playback'); await owner.getByText('for anyone with MDBList sync on', {exact: false}).waitFor();
@@ -747,8 +779,8 @@ if (shots) {
 }
 // When each play ran is said as a span, from when it started to when its player was last heard, in this device's own time zone
 // (plays made in the local database as above): on now, ended, gone quiet without saying it stopped, a tick in an app (a moment: one
-// time, though its row has a start), and one from three days ago, which leads with its weekday. A start and end on different days,
-// or in the same minute, say the end alone.
+// time, though its row has a start), and one from three days ago, which leads with its weekday. A start and end in the same
+// minute say the end alone. One that ran past midnight says which day it began ("Yesterday", or the weekday), whenever this runs.
 {
   const t0 = Math.floor(Date.now() / 1000), made = [
     // item, title, position, duration, playing, started, updated, parts
@@ -759,14 +791,16 @@ if (shots) {
   // The same times as the page says them, worked out in the page (its own locale and time zone).
   const said = Object.fromEntries(await owner.evaluate(rows => rows.map(([item, started, updated]) => {
     const clock = at => at.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), a = new Date(started * 1000), b = new Date(updated * 1000), from = clock(a), to = clock(b);
-    return [item, {from, to, span: a.toDateString() !== b.toDateString() || from === to ? to : `${from} to ${to}`, apart: a.toDateString() === b.toDateString() && from !== to, today: b.toDateString() === new Date().toDateString(), weekday: b.toLocaleDateString(undefined, {weekday: 'long'})}];
+    const weekday = at => at.toLocaleDateString(undefined, {weekday: 'long'}), midnight = at => new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime(), daysAgo = at => Math.round((midnight(new Date()) - midnight(at)) / 86400000);
+    const crossed = a.toDateString() !== b.toDateString(), start = crossed ? `${daysAgo(b) === 0 && daysAgo(a) === 1 ? 'Yesterday' : weekday(a)} ${from}` : from;
+    return [item, {from, to, start, crossed, span: crossed ? `${start} to ${daysAgo(b) === 0 ? to : `${weekday(b)} ${to}`}` : from === to ? to : `${from} to ${to}`, apart: !crossed && from !== to, today: b.toDateString() === new Date().toDateString(), weekday: weekday(b)}];
   }), made.map(row => [row[0], row[5], row[6]])));
   const entry = title => owner.locator('ul.now li, ul.plays li', {hasText: title}), when = title => entry(title).locator('time').textContent();
   assert.equal(await owner.locator('ul.now li', {hasText: 'Night Ferry'}).locator('time').textContent(), `Since ${said['w-live'].from}`, 'on now: since when');
   assert.equal(await when('Copper Coast'), said['w-ended'].span, 'ended: from when to when'); assert.match(await entry('Copper Coast').locator('small').first().textContent(), /Movie · finished$/, 'the detail line says no time');
-  assert.equal(await when('The Quiet Orbit'), !said['w-quiet'].today ? said['w-quiet'].span : said['w-quiet'].apart ? `${said['w-quiet'].from}, last heard ${said['w-quiet'].to}` : `Last heard ${said['w-quiet'].to}`, 'gone quiet: its start, and when it was last heard');
+  assert.equal(await when('The Quiet Orbit'), !said['w-quiet'].today ? said['w-quiet'].span : said['w-quiet'].apart || said['w-quiet'].crossed ? `${said['w-quiet'].start}, last heard ${said['w-quiet'].to}` : `Last heard ${said['w-quiet'].to}`, 'gone quiet: its start, and when it was last heard');
   assert.equal(await when('North of Nowhere'), said['w-tick'].to, 'a tick is a moment: one time'); assert.match(await entry('North of Nowhere').locator('small').first().textContent(), /Movie · marked as watched$/);
-  assert.equal(await when('Letters from the Northern Sea'), `${said['w-old'].weekday}, ${said['w-old'].span}`, 'before yesterday: the weekday, then the span');
+  assert.equal(await when('Letters from the Northern Sea'), said['w-old'].crossed ? said['w-old'].span : `${said['w-old'].weekday}, ${said['w-old'].span}`, 'before yesterday: the weekday, then the span');
   if (said['w-ended'].apart) assert.match(await when('Copper Coast'), /^\d{1,2}:\d\d(\s?[AP]M)? to \d{1,2}:\d\d(\s?[AP]M)?$/i);
   for (const title of ['Night Ferry', 'Copper Coast', 'The Quiet Orbit', 'North of Nowhere', 'Letters from the Northern Sea']) assert.doesNotMatch(await when(title), /[–—]/, 'no dashes');
   // Where it sits: at the right of the title on a wide screen; on a phone under the device line (above the bar), so the title
@@ -780,15 +814,38 @@ if (shots) {
   await shot(owner, '16e-activity-when-wide');
   // The sheet of who watched a title says the day too, in the same words.
   const who = owner.locator('dialog.sheet'), asked = async () => {await entry('Copper Coast').getByRole('button', {name: 'Copper Coast'}).click(); const text = await who.locator('time').textContent(); if (shots) await owner.screenshot({path: `${shots}/real-16e-activity-when-sheet-${owner.viewportSize().width < 600 ? 'phone' : 'wide'}.png`}); await who.getByRole('button', {name: 'Close'}).click(); return text;};
-  assert.match(await asked(), /^(Today|Yesterday), /); assert.ok((await asked()).endsWith(said['w-ended'].span));
+  if (!said['w-ended'].crossed) assert.match(await asked(), /^(Today|Yesterday), /); assert.ok((await asked()).endsWith(said['w-ended'].span));
   await owner.setViewportSize({width: 390, height: 844}); await owner.waitForTimeout(300);
   for (const title of titles) {const got = await placed(title); assert.ok(got.under && !got.beside && got.whole && got.oneLine && got.inside, `phone, ${title}: ${JSON.stringify(got)}`);}
   assert.ok((await asked()).endsWith(said['w-ended'].span)); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'nothing runs off the side of a phone');
   await shot(owner, '16e-activity-when-phone'); await owner.setViewportSize({width: 1280, height: 800});
   execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--command', "DELETE FROM sittings WHERE item LIKE 'w-%'; DELETE FROM plays WHERE item LIKE 'w-%'"], {cwd: new URL('..', import.meta.url), env: {...process.env, WRANGLER_WRITE_LOGS: 'false'}, stdio: 'ignore'});
   await owner.reload(); await owner.mouse.move(0, 0); await owner.getByText('Tiny Tales').first().waitFor();
+  // Just after midnight (forty minutes past, by the hub's own time in its answer, which is what the page goes by; the answer is
+  // made up here). A play that began before midnight and went quiet after it says when it began, as "Yesterday" and the time:
+  // it used to read "Last heard" and nothing else. So does one that ended after midnight. Under Yesterday, one that began the
+  // night before names both weekdays, and so does one from earlier in the week. One wholly before midnight reads as ever.
+  {
+    const zero = new Date(); zero.setHours(0, 0, 0, 0); const m = Math.floor(zero.getTime() / 1000), MIN = 60, DAY = 86400;
+    const row = (item, title, started, updated, playing) => ({person: 'ada', item, started, title, detail: 'Movie', position: 1200, duration: 6000, device: 'Strand · iPad', playing, paused: 0, since: started, updated, art: '', place: '', net: '', parts: '0-1200', pauses: 0, idle: 0});
+    const rows = [row('m-quiet', 'Midnight Quiet', m - 20 * MIN, m + 10 * MIN, 1), row('m-ended', 'Midnight Ended', m - 50 * MIN, m + 5 * MIN, 0), row('m-before', 'Before Midnight', m - 60 * MIN, m - 30 * MIN, 1),
+      row('m-older', 'Night Before', m - DAY - 20 * MIN, m - DAY + 10 * MIN, 0), row('m-week', 'Nights Ago', m - 3 * DAY - 20 * MIN, m - 3 * DAY + 10 * MIN, 0)];
+    const late = route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({now: m + 40 * MIN, sittings: rows, downloads: []})});
+    await owner.route('**/api/activity', late); await owner.reload(); await owner.getByText('Midnight Quiet').waitFor();
+    const t = await owner.evaluate(list => Object.fromEntries(list.map(([item, started, updated]) => {const clock = at => new Date(at * 1000).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), day = at => new Date(at * 1000).toLocaleDateString(undefined, {weekday: 'long'});
+      return [item, {from: clock(started), to: clock(updated), fromDay: day(started), toDay: day(updated)}];})), rows.map(made => [made.item, made.started, made.updated]));
+    assert.equal(await when('Midnight Quiet'), `Yesterday ${t['m-quiet'].from}, last heard ${t['m-quiet'].to}`, 'gone quiet after midnight: its start too');
+    assert.equal(await when('Midnight Ended'), `Yesterday ${t['m-ended'].from} to ${t['m-ended'].to}`); assert.equal(await when('Before Midnight'), `${t['m-before'].from} to ${t['m-before'].to}`);
+    assert.equal(await when('Night Before'), `${t['m-older'].fromDay} ${t['m-older'].from} to ${t['m-older'].toDay} ${t['m-older'].to}`); assert.equal(await when('Nights Ago'), `${t['m-week'].fromDay} ${t['m-week'].from} to ${t['m-week'].toDay} ${t['m-week'].to}`);
+    const under = async title => owner.locator('main h2.sub', {hasText: /^(Today|Yesterday|Earlier this week)$/}).evaluateAll((heads, name) => heads.find(head => [...(head.nextElementSibling?.querySelectorAll('.title') ?? [])].some(node => node.textContent === name))?.textContent, title);
+    assert.deepEqual([await under('Midnight Quiet'), await under('Midnight Ended'), await under('Before Midnight'), await under('Night Before'), await under('Nights Ago')], ['Today', 'Today', 'Yesterday', 'Yesterday', 'Earlier this week']);
+    // The sheet of who watched it says the same, with no second day word in front.
+    await entry('Midnight Ended').getByRole('button', {name: 'Midnight Ended'}).click(); assert.equal(await owner.locator('dialog.sheet time').textContent(), `Yesterday ${t['m-ended'].from} to ${t['m-ended'].to}`); await owner.locator('dialog.sheet').getByRole('button', {name: 'Close'}).click();
+    if (shots) await owner.screenshot({path: `${shots}/batch8-activity-after-midnight.png`});
+    await owner.unroute('**/api/activity', late); await owner.reload(); await owner.mouse.move(0, 0); await owner.getByText('Tiny Tales').first().waitFor();
+  }
 }
-await credit(owner); assert.equal(await owner.getByText('Test build').count(), 0, 'no test-build banner');
+await credit(owner, true); assert.equal(await owner.getByText('Test build').count(), 0, 'no test-build banner');
 await owner.goto(BASE + '/#/hub/general'); await owner.getByRole('heading', {name: 'Background work'}).waitFor(); await shot(owner, '16c-general-wide');
 // The Servers card names this site's own servers as it is set up (the local stand-in here), and says what moving does.
 {
@@ -912,6 +969,9 @@ await offered.getByRole('button', {name: /^Another For you row\s*Picked for you 
 await toggle('Add their own rows'); for (let i = 0; i < 40 && (await can()).add; i++) await owner.waitForTimeout(150);
 await guest.reload(); await places.first().waitFor(); assert.equal(await guest.getByRole('button', {name: '+ Add row'}).count(), 0);
 const before = await adaV(); await places.first().getByRole('button', {name: 'Remove'}).click(); await toast(guest).filter({hasText: 'Removed a For you row'}).waitFor(); assert.equal(await places.count(), 2);
+// (The removal is saved before it is shown again: the page sends a change a moment after it is made, and one undone within that
+// moment is no change at all, with nothing to save.)
+for (let i = 0; i < 40 && (await adaV()) <= before; i++) await guest.waitForTimeout(150); assert.ok((await adaV()) > before, 'the removal is saved');
 await guest.locator('.off').evaluate(list => {list.open = true;});
 // (Off Home it is listed by what it holds today, as the hub has picked for her by now; its line says it is a For you row.)
 const asleep = guest.locator('.off li', {has: guest.locator('p', {hasText: /^For you · /})}), holding = await asleep.locator('h3').textContent(); assert.ok(holding);
@@ -1114,10 +1174,21 @@ await owner.waitForURL(/#\/person\/ada-two/); await owner.getByRole('heading', {
   // Her own passkeys, on her You tab, with the one line about the site's address.
   await two.goto(BASE + '/#/me/you'); await two.getByRole('heading', {name: 'Passkeys'}).waitFor(); assert.equal(await two.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 1);
   await two.getByText('A passkey works only at this site’s address.', {exact: false}).waitFor(); await two.locator('.toast span').waitFor({state: 'detached', timeout: 8000}).catch(() => {}); await snap('2-own-passkeys');
-  // Her manager is told how many, where the reset is; in a view of her page, nothing of them is shown and none is offered.
+  // Her manager is told how many, where the reset is, and no more. Her link in the manager's browser asks for her password (or
+  // her passkey); signed in there with the password, that tab is hers like any other: her passkeys show on You by name, and she
+  // adds one for that device and removes it again. No offer, as she has a passkey. Sign out there ends only her sign-in.
   await owner.reload(); await owner.locator('.setting', {hasText: 'Forgotten password'}).getByText('Their passkey is removed too.', {exact: false}).waitFor();
-  const peek = await owner.context().newPage(); await peek.goto(twoLink); await peek.getByRole('heading', {name: 'Ada Two', exact: true}).waitFor(); await peek.goto(BASE + '/#/me/you'); await peek.getByRole('button', {name: 'Sign out'}).waitFor();
-  assert.equal(await peek.getByRole('heading', {name: 'Passkeys'}).count(), 0); assert.equal(await passkeyLine(peek).count(), 0); await peek.close();
+  const peek = await owner.context().newPage(); peek.on('pageerror', error => errors.push(error.message)); await peek.setViewportSize({width: 1280, height: 820});
+  const peekKeys = await owner.context().newCDPSession(peek); await peekKeys.send('WebAuthn.enable');
+  await peekKeys.send('WebAuthn.addVirtualAuthenticator', {options: {protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true}});
+  await peek.goto(twoLink); await peek.getByText('Type your password to open your page, or use a passkey.').waitFor(); await peek.getByText('You stay signed in as the manager in your other tabs. This tab opens Ada Two’s page.', {exact: true}).waitFor();
+  await peek.getByLabel('Password').fill('ada twos password'); await peek.getByRole('button', {name: 'Continue'}).click(); await peek.getByRole('heading', {name: 'Ada Two', exact: true}).waitFor(); await peek.getByRole('button', {name: 'Back to manager'}).waitFor();
+  assert.equal(await passkeyLine(peek).count(), 0);
+  await peek.goto(BASE + '/#/me/you'); await peek.getByRole('heading', {name: 'Passkeys'}).waitFor(); const held = peek.locator('.accounts li', {hasText: /Added \d{4}-/}); assert.equal(await held.count(), 1);
+  await peek.locator('.accounts li', {hasText: 'Add a passkey'}).getByRole('button', {name: 'Add'}).click(); await toast(peek).filter({hasText: 'Passkey added'}).waitFor(); assert.equal(await held.count(), 2);
+  await peek.locator('.toast span').waitFor({state: 'detached', timeout: 8000}).catch(() => {}); await credit(peek); if (shots) await peek.screenshot({path: `${shots}/batch8-you-passkeys-beside-manager.png`});
+  await held.last().getByRole('button', {name: 'Remove'}).click(); await peek.locator('dialog.sheet').getByRole('button', {name: 'Remove'}).click(); await toast(peek).filter({hasText: 'Passkey removed'}).waitFor(); assert.equal(await held.count(), 1);
+  await peek.getByRole('button', {name: 'Sign out'}).click(); await peek.getByText('Add someone to Family').waitFor(); await owner.reload(); await owner.locator('.setting', {hasText: 'Forgotten password'}).waitFor(); await peek.close();
   // Signed out, the front page's one passkey button opens her own page, with nothing typed.
   await two.getByRole('button', {name: 'Sign out'}).click(); await two.getByRole('heading', {name: 'Sign in'}).waitFor(); await two.getByText('or use your passkey below', {exact: false}).waitFor(); await snap('4-sign-in');
   await usePasskey.click(); await mine.waitFor(); await two.getByText('Shared with you').waitFor(); assert.equal(await passkeyLine(two).count(), 0, 'the offer does not come back');
@@ -1185,7 +1256,14 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const at = async hash => {await sample.goto(`${BASE}/?sample#${hash}`); await sample.locator('.preview-bar').waitFor();}, snap = async name => {if (shots) await sample.screenshot({path: `${shots}/preview-${name}.png`});};
   const said = text => toast(sample).filter({hasText: text}).waitFor(), rowSwitch = name => sample.getByRole('switch', {name: `Show ${name} on Home`});
   await at('/'); await sample.getByText('Add someone to Family').waitFor();
-  assert.match(await sample.locator('.preview-bar').innerText(), /^Preview with sample data\. Nothing here is saved or sent anywhere\. Reset/);
+  // The bar says what this is and offers Reset, and nothing else: the people are on the page to open.
+  assert.equal((await sample.locator('.preview-bar').innerText()).replace(/\s+/g, ' ').trim(), 'Preview with sample data. Nothing here is saved or sent anywhere. Reset'); assert.equal(await sample.locator('.preview-bar a').count(), 0);
+  // The preview shows the manager's view, so the Sponsor link is there as a manager sees it.
+  await credit(sample, true);
+  // A person's own page, reached the way a visitor finds it: the person, their Settings, "Open link" on the Invite card. The link
+  // asks for the page's password as on a real hub; the preview takes any, and none, so Continue alone opens it.
+  const ANY = 'Preview: any password works. You can leave it empty.', throughGate = async name => {await sample.getByRole('heading', {name: `Hi ${name}`}).waitFor(); await sample.getByText(ANY, {exact: true}).waitFor(); await sample.getByRole('button', {name: 'Continue'}).click(); await sample.getByText('Shared with you by Sam').waitFor();};
+  const into = async (id, name) => {await at(`/person/${id}/settings`); await sample.getByRole('link', {name: 'Open link'}).click(); await throughGate(name);};
   // Two groups, five people, one of them yet to join; whoever is watching is said beside their name, from the same Activity the real page asks for.
   assert.deepEqual(await sample.locator('.group-head h2').allTextContents(), ['Family', 'Friends']); assert.deepEqual(await sample.locator('.people .person-text strong').allTextContents(), ['Ada', 'Ben', 'Chi', 'Add someone to Family', 'Dev', 'Eve', 'Add someone to Friends']);
   await sample.locator('.people li', {hasText: 'Ada'}).getByText('Watching Harbor Lights').waitFor(); await sample.locator('.people li', {hasText: 'Chi'}).getByText('Link not opened yet').waitFor(); await snap('people');
@@ -1217,10 +1295,10 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await at('/person/ada/accounts'); await sample.getByText('Ada manages their own accounts and sync.').waitFor(); await sample.locator('.who', {hasText: 'ada_watches'}).waitFor(); assert.equal(await sample.getByRole('switch', {name: 'Trakt sync'}).getAttribute('aria-checked'), 'true');
   await at('/person/dev/accounts'); await sample.locator('.who', {hasText: 'dev_lists'}).waitFor(); assert.equal(await sample.getByRole('switch', {name: 'MDBList sync'}).getAttribute('aria-checked'), 'true'); assert.equal(await sample.getByRole('switch', {name: 'Trakt sync'}).count(), 0);
   await at('/person/eve/accounts'); assert.equal(await sample.locator('.who', {hasText: 'Not connected'}).count(), 2); assert.equal(await sample.locator('.sync-card').count(), 0);
-  // (d) A person's own view, opened the way their manager opens it: their link. A row Ben turns off there is off on his manager's
+  // (d) A person's own view, opened through their link (into, above). A row Ben turns off there is off on his manager's
   // view of him, still off after the page is loaded again, and back on after Reset.
   await at('/person/ben'); await rowSwitch('Trending Movies').waitFor(); assert.equal(await rowSwitch('Trending Movies').getAttribute('aria-checked'), 'true');
-  await sample.locator('.preview-bar').getByRole('link', {name: 'Ben'}).click(); await sample.getByText('Shared with you by Sam').waitFor(); await sample.getByRole('button', {name: 'Back to manager'}).waitFor(); await snap('person-home');
+  await into('ben', 'Ben'); await sample.getByRole('button', {name: 'Back to manager'}).waitFor(); await credit(sample); await snap('person-home');
   // For you picks say why they were picked, and the title playing shows on their own Activity only.
   await sample.getByText(/^Today: /).first().waitFor(); assert.equal(await sample.locator('.preview-bar a').count(), 0, await sample.locator('.preview-bar').innerHTML());
   await rowSwitch('Trending Movies').click(); await said('Trending Movies'); await sample.locator('.off li', {hasText: 'Trending Movies'}).waitFor(); await sample.waitForTimeout(700);
@@ -1233,9 +1311,12 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.reload(); await sample.locator('.off li', {hasText: 'Trending Movies'}).waitFor(); await at('/person/ben/accounts'); await sample.locator('.who', {hasText: 'ben_watches'}).waitFor();
   // The other way round: what the manager changes shows on the person's own page. Ben's name, and Eve allowed to change playback.
   await at('/person/ben/settings'); await sample.getByLabel('Name', {exact: true}).fill('Benji'); await sample.getByLabel('Name', {exact: true}).press('Enter'); await said('Renamed'); await sample.waitForTimeout(700);
-  await sample.goto(`${BASE}/?sample#/join/sample-ben`); await sample.getByRole('heading', {name: 'Benji', exact: true}).waitFor(); await sample.getByText('Shared with you by Sam').waitFor(); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();
-  // Someone who has not joined: their link waits for them, as on a real hub.
-  await sample.goto(`${BASE}/?sample#/join/sample-chi`); await sample.getByText('Chi hasn’t joined yet.').waitFor();
+  await sample.goto(`${BASE}/?sample#/join/sample-ben`); await throughGate('Benji'); await sample.getByRole('heading', {name: 'Benji', exact: true}).waitFor(); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();
+  // Someone who has not joined: their link asks whoever opens it to choose the password, as on a real hub. Here any will do: they
+  // are in, as joined as anyone, with their own Passkeys to add to (listed as if this device had made one).
+  await sample.goto(`${BASE}/?sample#/join/sample-chi`); await sample.getByText('Nobody has used this link yet. Choose a password for Chi’s page.', {exact: false}).waitFor(); await throughGate('Chi');
+  await sample.goto(`${BASE}/?sample#/me/you`); await sample.getByRole('heading', {name: 'Passkeys'}).waitFor(); await sample.locator('li', {hasText: 'Add a passkey'}).getByRole('button', {name: 'Add'}).click(); await said('Passkey added'); assert.equal(await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 1);
+  await sample.waitForTimeout(400); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor(); assert.equal(await sample.locator('.people li', {hasText: 'Chi'}).getByText('Link not opened yet').count(), 0);
   // People and groups added, moved and removed.
   await at('/'); await sample.getByText('Add someone to Friends').click(); await sample.getByLabel('Their name').fill('Femi'); await sample.getByRole('button', {name: 'Add and get link'}).click(); await sample.getByRole('heading', {name: 'Femi', exact: true}).waitFor(); await sample.locator('.share-text code').filter({hasText: '#/join/sample-femi'}).waitFor();
   await sample.getByLabel('Group', {exact: true}).selectOption('family'); await said('Moved'); await sample.waitForTimeout(700); await at('/'); assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Ada', 'Benji', 'Chi', 'Femi', 'Add someone to Family']);
@@ -1264,7 +1345,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await again('passkey'); assert.equal(await sample.locator('.notice.offer').count(), 0); await sample.waitForTimeout(2700);
   // As Eve, who has nothing connected: MDBList with any key, its sync and the Watchlist switch, a list added to Home by its link,
   // and a For you pick kept. Each is the real page saving to the pretend hub.
-  await sample.goto(`${BASE}/?sample#/join/sample-eve`); await sample.getByText('Shared with you by Sam').waitFor(); await sample.goto(`${BASE}/?sample#/me/accounts`);
+  await into('eve', 'Eve'); await sample.goto(`${BASE}/?sample#/me/accounts`);
   await sample.locator('li', {has: sample.getByRole('heading', {name: 'MDBList Free'})}).getByRole('button', {name: 'Connect'}).click(); await sample.getByLabel('MDBList API key').fill('any key'); await sample.getByRole('button', {name: 'Save'}).click(); await said('MDBList connected as eve_lists');
   await sample.getByRole('switch', {name: 'MDBList sync'}).click(); await said('MDBList sync is on'); assert.equal(await sample.getByRole('switch', {name: 'MDBList sync'}).getAttribute('aria-checked'), 'true');
   await sample.getByRole('switch', {name: 'Watchlist sync'}).click(); await said('Watchlist is on');
@@ -1289,7 +1370,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await at('/person/ben'); assert.equal(await rowSwitch('Trending Movies').getAttribute('aria-checked'), 'true'); await at('/person/ben/accounts'); await sample.locator('.who', {hasText: 'Not connected'}).first().waitFor();
   // Every page a visitor can reach opens, as the manager and as a person, with nothing left unanswered.
   for (const hash of ['/hub', '/hub/playback', '/group/family', '/group/friends/playback', '/group/friends/sources', '/group/friends/activity', '/group/friends/settings', ...['ada', 'ben', 'chi', 'dev', 'eve'].flatMap(id => ['', '/playback', '/sources', '/activity', '/devices', '/accounts', '/settings'].map(tab => `/person/${id}${tab}`))]) {await at(hash); await sample.locator('main h1').first().waitFor(); await sample.waitForTimeout(120);}
-  for (const id of ['ada', 'dev', 'eve']) {await sample.goto(`${BASE}/?sample#/join/sample-${id}`); await sample.getByText('Shared with you by Sam').waitFor(); for (const tab of ['playback', 'devices', 'accounts', 'activity', 'you', 'home']) {await sample.goto(`${BASE}/?sample#/me/${tab}`); await sample.locator('.tabs').waitFor(); await sample.waitForTimeout(250);}
+  for (const [id, name] of [['ada', 'Ada'], ['dev', 'Dev'], ['eve', 'Eve']]) {await sample.goto(`${BASE}/?sample#/join/sample-${id}`); await throughGate(name); for (const tab of ['playback', 'devices', 'accounts', 'activity', 'you', 'home']) {await sample.goto(`${BASE}/?sample#/me/${tab}`); await sample.locator('.tabs').waitFor(); await sample.waitForTimeout(250);}
     await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();}
   assert.equal((await sample.locator('.toast span').allTextContents()).join(''), '', 'no page says something went wrong just for being opened');
   assert.deepEqual(unanswered, [], 'the preview answers everything the pages ask'); assert.deepEqual(asked, [], 'the preview asks the network for nothing but the site’s own files and public cover art');
