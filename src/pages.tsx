@@ -1140,7 +1140,7 @@ export function JoinGate({token, live, toast, manager, signedAs, onIn}: {token: 
     {info.joined && canPasskey() && <button type="button" className="ghost big" disabled={busy} onClick={() => {setBusy(true); void usePasskey(token).then(who => {passkeyOffer.signed('passkey', who); onIn();}, (error: Error) => toast(error.name === 'NotAllowedError' ? 'No passkey was used' : error.message)).finally(() => setBusy(false));}}>Use a passkey</button>}
     <p className="muted small center-text">{info.joined ? 'Forgot it? Whoever invited you can let you choose a new one.' : 'Player apps get their own password, which you’ll find inside.'}</p>
     {/* The hub's manager is signed in on this browser: back to their own view, as from any person's page. */}
-    {beside && <a className="link center-text" href="#/">Back to manager</a>}
+    {beside && <a className="link center-text" href="#/">Back to People</a>}
   </form>;
 }
 /* ---------- a TV's Quick Connect link ---------- */
