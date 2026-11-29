@@ -61,7 +61,7 @@ export const now = () => Math.floor(Date.now() / 1000);
 /* A title whose file runs longer than its listing (a cartoon episode listed at 11 minutes whose file holds two segments). The
    listed length comes from the server once (front.ts, note); a report whose position passes it by more than 30 seconds, or 5% of
    it for anything longer than ten minutes, says the listing is wrong for this title: plays.over then keeps the furthest second
-   any report reached (per hub, person and title), and parts are no longer cut off at the listed length.
+   any report reached (per hub, person and title), and Activity no longer cuts its parts off at the listed length (api.ts, shown).
    Such a title is finished by where earlier sittings got to, never by its share of the listed length: a sitting counts as
    finished from 95% of the furthest point reached before it began (sittings.reached), or when an app ticked it as watched.
    The limits, plainly: the hub only learns a file is longer once someone plays past the listed end, so before that a stop between

@@ -32,7 +32,8 @@ export interface Live {
   settled: () => Promise<void>;
 }
 export class Refused extends Error {constructor(public status: number, message: string, public until = 0) {super(message);}}
-/* A tab its manager opened a person's link in shows that person's view; other tabs stay the manager's. Kept per tab. */
+/* A tab where someone signed in on a person's link while the hub's manager was signed in in this browser shows that person's
+   view; other tabs stay the manager's. Kept per tab. */
 const AS_TAB = kept('aiohub-as');
 export const asWho = () => {try {return sessionStorage.getItem(AS_TAB) ?? '';} catch {return '';}};
 export const beAs = (person: string) => {try {sessionStorage.setItem(AS_TAB, person);} catch { /* private mode: the tab stays the manager's */ }};
@@ -113,22 +114,31 @@ export async function addPasskey(person = '') {
 /* Signing in with one. Nothing is typed first: the browser offers the passkeys it holds for this site, a manager's or a person's,
    and the hub answers as whoever the chosen one belongs to. `token`: on someone's invite link, where only theirs is taken. */
 export async function usePasskey(token?: string) {
-  if (SAMPLE) return void await call('POST', '/api/passkey', {});
+  if (SAMPLE) {const got = await call<{as?: string; who?: string}>('POST', '/api/passkey', token === undefined ? {} : {token}); if (got.as) beAs(got.as); return got.who;}
   const start = await call<{challenge: string; proof: string}>('GET', '/api/passkey');
   const got = await navigator.credentials.get({publicKey: {challenge: bytesOf(start.challenge), rpId: location.hostname, userVerification: 'preferred'}}) as PublicKeyCredential | null;
   if (!got) throw new Error('No passkey was chosen');
   const answer = got.response as AuthenticatorAssertionResponse;
-  await call('POST', '/api/passkey', {id: got.id, clientData: packed(answer.clientDataJSON), authData: packed(answer.authenticatorData), signature: packed(answer.signature), challenge: start.challenge, proof: start.proof, ...(token === undefined ? {} : {token})});
+  // (`as`: their manager is signed in in this browser, and stays so: this tab acts as them.)
+  const into = await call<{as?: string; who?: string}>('POST', '/api/passkey', {id: got.id, clientData: packed(answer.clientDataJSON), authData: packed(answer.authenticatorData), signature: packed(answer.signature), challenge: start.challenge, proof: start.proof, ...(token === undefined ? {} : {token})});
+  if (into.as) beAs(into.as);
+  // Whose passkey it was: a person's id, or '' for the manager.
+  return into.who;
 }
 /* The offer to add a passkey, made once on a device to each person or manager, after they sign in with a password. How this
    browser just signed in is noted when it does (`signed`), and filed under the hub and person once the hub says who that was
    (`settle`): a password asks, unless it was answered before; a passkey answers it. "Not now" and adding one answer it for good
-   (`done`). `who`: the person's id, or '' for the manager. */
+   (`done`). `who`: the person's id, or '' for the manager.
+   A sign-in notes whose it was when the hub said (`signed`, its `who`), and only a page load as that same person or manager
+   settles it: a load begun as someone else just before (the manager's own, in the tab a person then signs in on beside them)
+   leaves the note for the load that follows. */
 const SIGNED = kept('aiohub-signed'), offerKey = (hub: string, who: string) => kept(`passkey-offer:${hub}:${who}`);
 export const passkeyOffer = {
-  signed: (how: 'password' | 'passkey') => {try {sessionStorage.setItem(SIGNED, how);} catch { /* nothing kept: no offer */ }},
+  signed: (how: 'password' | 'passkey', who?: string) => {try {sessionStorage.setItem(SIGNED, who === undefined ? how : `${how}:${who}`);} catch { /* nothing kept: no offer */ }},
   settle: (hub: string, who: string) => {try {
-    const how = sessionStorage.getItem(SIGNED); if (!how) return; sessionStorage.removeItem(SIGNED);
+    const [how, ...rest] = (sessionStorage.getItem(SIGNED) ?? '').split(':'); if (!how) return;
+    if (rest.length && rest.join(':') !== who) return;
+    sessionStorage.removeItem(SIGNED);
     if (how === 'passkey') localStorage.setItem(offerKey(hub, who), 'done'); else if (localStorage.getItem(offerKey(hub, who)) !== 'done') localStorage.setItem(offerKey(hub, who), 'ask');
   } catch { /* nothing kept: no offer */ }},
   asked: (hub: string, who: string) => {try {return localStorage.getItem(offerKey(hub, who)) === 'ask';} catch {return false;}},

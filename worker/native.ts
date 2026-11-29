@@ -101,6 +101,7 @@ const extrasOf = (data: HubData) => data.addons.filter(addon => addon.custom && 
 /* Changes only what the hub owns, in place. Everything else in the stored setup, and every user's other fields, is left exactly as found. */
 interface Variant {id: string; name: string; enabled: boolean; script: string}
 const OURS = 'hub-';
+// (What this writes is part of every setup: a change to it with no stored setting changing needs SETUPS_VERSION bumped, below.)
 function patch(stored: Stored, data: HubData, key: string, people: {id: string; name: string; tracks?: boolean}[], variants: Variant[] = [], tmdb: string | null = null) {
   if (tmdb) stored[tmdb.length > 40 ? 'tmdbAccessToken' : 'tmdbApiKey'] = tmdb;
   stored.services = [{id: SERVICE[data.defaults.debrid], enabled: true, credentials: {apiKey: key}}];
@@ -146,7 +147,8 @@ function patch(stored: Stored, data: HubData, key: string, people: {id: string; 
   stored.jellyfin = {...(stored.jellyfin ?? {}), segments: data.defaults.skip, primary: stored.jellyfin?.primary ?? {name: 'Hub', trackers: []}, personas: users.filter(user => keep.has(user.id))};
 }
 // The stream label as AIOStreams holds it: always its "custom" formatter, with the text of the label chosen (a ready-made one, or
-// the manager's own). A hub still holding the label hubs used to start with is sent exactly that, as Full (labelText, src/data.ts).
+// the manager's own). A hub still holding the label hubs used to start with, which nobody chose, is sent Standard (labelKind, src/data.ts).
+// (What this sends is part of every setup: bump SETUPS_VERSION, below, when a shipped template changes.)
 const label = (settings: Settings) => ({id: 'custom', definitions: {custom: labelText(settings.formatter)}});
 /* What one level changes compared with the level above it, as variant lines. Only real differences are written. */
 function differences(above: Settings, own: Settings, keys: Map<string, string>, extras: Addon[], runtime = false): string[] {
@@ -556,13 +558,30 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
    goes ahead as it always did; the hub's own work (after an account change, or from the cron) leaves it for later instead:
    null. The claim is kept by hub (rows_cache) and counts for a minute, should whoever made it never come back. */
 const AT_IT = 'syncing', NOBODY = '#sync', HELD_FOR = 60, PATIENCE = 12;
+export const SETUPS_OWNER = NOBODY;
+/* What the hub writes to people's setups, as a number. BUMP IT BY HAND whenever a new version changes what a setup is sent with
+   nobody's stored settings changing: a shipped stream label template (src/labels.json) or what a stored label means (labelKind,
+   src/data.ts), what `patch` writes (above), a row's catalog, a default. Each hub keeps the number its setups were last brought
+   in step under (rows_cache, by hub: SETUPS, written below whenever a sync finishes). A hub holding another number is one
+   whose setups are from before the change: the cron saves them again by itself, once (foryou.ts, catchUp), so an update
+   reaches a hub nobody is touching.
+   1: a stored label equal to the earlier default now means Standard (2026-11-28). No hub has a number before this deploys, so
+   each is resent once after it. */
+export const SETUPS_VERSION = 1, SETUPS = 'setups';
+/* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
+export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {
   const claim = () => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at WHERE rows_cache.at <= ?4 - ?5").bind(hub.id, NOBODY, AT_IT, now(), HELD_FOR).run();
   let mine = !!(await claim()).meta.changes;
   for (let n = 0; !mine && patient && n < PATIENCE; n++) {await new Promise(done => setTimeout(done, 300)); mine = !!(await claim()).meta.changes;}
   if (!mine && !patient) return null;
-  try {return await syncPlayers(env, hub, origin, most);}
-  finally {if (mine) await env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub.id, NOBODY, AT_IT).run().catch(() => null);}
+  let got: Synced | undefined;
+  try {return got = await syncPlayers(env, hub, origin, most);}
+  finally {
+    // The claim is let go, and a sync that finished notes the version it brought the setups in step under, in the same trip.
+    const after = [...(mine ? [env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub.id, NOBODY, AT_IT)] : []), ...(got?.state === 'ok' && !got.more ? [inStep(env, hub.id)] : [])];
+    if (after.length) await env.DB.batch(after).catch(() => null);
+  }
 }
 /* Brings the hub's setups in step with the site: the debrid account, sources, stream label, who can sign in, everyone's Home, and
    what each group and person has changed for themselves. */

@@ -4,6 +4,37 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-11-28
 
+- A person's page always needs that person's password or passkey. Opening someone's invite link asks for it, whoever is
+  signed in on that browser, the manager included: the manager no longer gets into a joined person's page without it.
+  Signed in that way next to the manager, the tab is the person's and the manager stays signed in in other tabs, with
+  "Back to manager" as before; Sign out there ends only the person's sign-in. A manager's browser that was already inside
+  someone's page from before this update is asked for the password too.
+- A link nobody has used yet lets whoever opens it choose the password, the signed-in manager too. That is how a manager
+  adds themselves, or sets up a page for a child or a shared TV: "Open link" on the person's Invite card. The "hasn't
+  joined yet, send them this link" dead end is gone.
+- Signed in as a person next to the manager, their page is complete: the Passkeys section shows on You, passkeys can be
+  added and removed there, and the "Skip the password next time" offer follows its usual rules.
+- Activity: a play that began before midnight and was last heard after it now says when it began ("Yesterday 11:40 PM,
+  last heard 12:20 AM", or "Yesterday 11:40 PM to 12:20 AM" once it ended). It used to show the later time alone. Under
+  an earlier day, both weekdays are named.
+- Activity: a title whose file runs longer than its listing no longer shows a false "skipped N min" on the first sitting
+  that runs past the listed length. Sittings noted before this update keep the gap they were stored with.
+- Marking a whole show or season unwatched in an app now works at any size. Every episode is noted as unwatched at once,
+  so none is brought back. With Trakt sync on, the plays are removed from Trakt 60 episodes a call: the first two calls
+  go out at once and the rest follow in the background, a few every five minutes, tried again like any other write for
+  up to a week. Until now, over 60 episodes nothing was sent or noted. With Trakt sync off nothing is sent, as before.
+  A tick on a whole show or season is unchanged, 60 episodes at most.
+- The preview's banner no longer lists the people to "see it as": they are on the page. A person's own page opens from
+  "Open link" on their Invite card, which asks for a password as a real hub does; the preview takes any password, or
+  none.
+- The footer has a small "Sponsor" link for the signed-in manager. People who were invited never see it, nor do the
+  signed-out pages or anyone's invite link. `docs/development.md` says where to change or remove it in your own copy.
+- Setups catch up by themselves after an update. When a new version changes what the hub writes to people's setups
+  with no setting changing, each hub's setups are saved again once in the background, one hub every other five-minute
+  run, behind any hub with real Home changes waiting. Until then "Home changes to the apps" under Background work says
+  an update is waiting. Nothing new in the database: the version a hub was last sent under is kept with its other
+  kept answers (`rows_cache`).
+- The privacy page says who can read a copy's request log at Cloudflare, and for how long.
 - The old way of answering the player apps is gone, and the `FRONT` setting with it. Every copy already ran with each
   person's apps answered by their own AIOMetadata setup, with streams from AIOStreams. That is now the only way, with
   nothing to switch on. A copy that still sets `FRONT` is unaffected: the setting is no longer read, so it can be
@@ -15,8 +46,10 @@ Newest first. Dates are the commit dates on `main`.
     episode, the size with bitrate and length, then the sound and a flag for each language.
   - Full: the label every hub has had until now, unchanged, with everything known about the stream.
   - Compact, two lines: the picture and the size, then the sound and the languages.
-- A hub on the earlier default label keeps it, as Full. Nothing about its streams changes unless somebody picks another
-  label. New hubs start on Standard. A person can pick any of the three for themselves.
+- Standard is the label for everyone who never picked one. A hub on the earlier default label now shows Standard, by
+  itself, a few minutes after updating (see "Setups catch up by themselves", above). Full, the earlier label unchanged,
+  is one click away under Hub, Sources. A label written in the Custom box is left as it is. New hubs start on Standard.
+  A person can pick any of the three for themselves.
 - In Standard and Compact every stream starts with two marks. The first says how soon it plays: ⚡ at once, ⏳ after the
   file is fetched, ☁️ already in the debrid account's library. The second is the picture: 🔥 4K, ✨ 1440p, 🚀 1080p,
   💿 720p, 💩 anything lower. A line with nothing to show is left out.
@@ -31,7 +64,7 @@ Newest first. Dates are the commit dates on `main`.
 - After signing in with a password, a person or a manager with no passkey is offered one in a single line on their page,
   once on each device. "Not now" ends it there for good.
 - A person's passkeys are theirs alone. Their manager sees how many they have and nothing else, and cannot add or remove
-  one, not even from a view of their page. "Reset" under a person's Forgotten password now removes their passkeys with
+  one. "Reset" under a person's Forgotten password now removes their passkeys with
   their password, for a lost or stolen device. Removing a person or the hub removes them too.
 - A passkey works only at the address it was made on. A site that moves to a new address keeps its passwords; passkeys
   are added again there. The Passkeys list says so.
@@ -51,7 +84,7 @@ Newest first. Dates are the commit dates on `main`.
 - The Hub page finds who has played something with one look per person, not a read of every play.
 - The preview (`/?sample`) is the real site now, not a second copy of it: the same pages, asking a pretend hub kept in the
   browser instead of the network. Its data is recorded from the local test Worker (`npm run sample:record`), changes made
-  in it are kept in that browser until Reset, and a person's own page opens from their link as it does for a manager. The
+  in it are kept in that browser until Reset, and a person's own page opens from their link. The
   test run fails when the recording no longer matches what the Worker answers.
 - The README is one page, and the rest moved to `docs/`: Setting up, Updating, Settings, Features, How it works, Cost and
   limits, Working on it. What's new lives in this file.

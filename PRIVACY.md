@@ -83,6 +83,8 @@ Beside it the manager can enter a second address: a page people can open to set 
 
 Everything is stored with Cloudflare (Workers and D1), which hosts the site. Title details and artwork come from TMDB and the hub's AIOMetadata, which are asked about titles, never about people.
 
+Cloudflare also keeps a log of the requests a copy receives, for three days. Whoever runs that copy can read it in their Cloudflare account, and nobody else can. Some player apps put their sign-in in the address they call, so it appears in that log.
+
 No ads, no analytics, nothing sold or shared.
 
 ## Removing your data

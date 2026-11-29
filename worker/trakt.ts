@@ -253,7 +253,7 @@ export const progressOf = (position: number, duration: number) => Math.min(100, 
 // like a tick. Their `item` is the title's ledger key, never a play's id, so nothing here mistakes one for a start or pause.
 // 'unwatch': a title's plays taken off their Trakt history, for a title they marked unwatched in an app (front.ts, unmarked, the
 // only place one is made). It tells of their watching, so it goes only for someone whose sync is on, like a tick. Its `item` is a
-// key of its own too.
+// key of its own too. A whole show or season of more than UNWATCH_EACH episodes is several of them, kept together (queue).
 // 'untick': the one play a tick made here added, taken off their Trakt history when that tick is taken back in an app (front.ts,
 // unmarked, the only place one is made, with the path it goes to). Trakt has to be read to find that play, so its `body` is not
 // what is sent but what finds it (Undo, below): delivering it is that read and then the removal of the one play found (undo).
@@ -302,6 +302,18 @@ export async function deliver(env: Env, hub: string, person: string, item: strin
   if (taken(got.status)) return 'sent';
   await keep(1, now() + wait(0, got.after), got.status === 429 ? 0 : 1).run();
   return 'kept';
+}
+/* Several calls of one kind kept at once, to go out over the runs that follow: a whole show marked unwatched is one removal for
+   every UNWATCH_EACH of its episodes (front.ts, unmarked), too many to send while the app waits. One question (their sync,
+   as deliver asks it, so nothing is kept for someone whose sync is off: 'off'), one write for all of them, then the first
+   QUEUE_NOW are tried at once; the rest go with the cron, a few each run (flush), in order, each tried again and let go like
+   any other call here. `items`: a key of its own for each. */
+const QUEUE_NOW = 2;
+export async function queue(env: Env, hub: string, person: string, kind: Call['kind'], path: string, calls: {item: string; body: Record<string, unknown>}[]): Promise<'kept' | 'sent' | 'off'> {
+  if (watching(kind) && !(await env.DB.prepare('SELECT matching FROM sync WHERE hub = ? AND person = ?').bind(hub, person).first<{matching: number}>())?.matching) return 'off';
+  await env.DB.prepare(`INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt)
+    SELECT ?1, ?2, json_extract(e.value, '$.item'), ?3, ?4, json_extract(e.value, '$.body'), ?5, 0, 0, 0 FROM json_each(?6) e`).bind(hub, person, kind, path, now(), JSON.stringify(calls.map(call => ({item: call.item, body: JSON.stringify(call.body)})))).run();
+  return await flush(env, {hub, person}, QUEUE_NOW) ? 'kept' : 'sent';
 }
 /* One try of a call: sent as it is, or for an 'untick' found and then removed (undo). */
 const once = (env: Env, hub: string, person: string, kind: Call['kind'], path: string, body: Record<string, unknown>) =>
@@ -356,8 +368,9 @@ export async function soon(env: Env, hub: string, person: string) {
   if (until) {if (until - now() <= NEAR) {await sleep(Math.max(0, until - now()) + 1); await flush(env, {hub, person});} return;}
   for (const seconds of SOON) {await sleep(seconds + 1); if (!await flush(env, {hub, person})) return;}
 }
-/* Tries what is waiting and due, oldest first: one person's, or everyone's (the cron). Whether anything is left waiting. */
-export async function flush(env: Env, only?: {hub: string; person: string}) {
+/* Tries what is waiting and due, oldest first: one person's, or everyone's (the cron). Whether anything is left waiting.
+   `most`: how many calls this try may send. */
+export async function flush(env: Env, only?: {hub: string; person: string}, most = BATCH) {
   // A call waits while one before it for the same person is not due yet, or is being sent: their calls stay in order.
   // Not behind a tick being taken back, though, when it is a start, pause or stop: that one reads Trakt first, so it can wait
   // as long as Trakt holds reads off (undo), and what is being watched now is told apart from it.
@@ -365,8 +378,8 @@ export async function flush(env: Env, only?: {hub: string; person: string}) {
   const first = `next <= ?1 AND NOT EXISTS (SELECT 1 FROM trakt_outbox o WHERE o.hub = t.hub AND o.person = t.person AND o.id < t.id AND o.next > ?1 AND NOT (o.kind = 'untick' AND t.kind IN ${LIVE}))`;
   const synced = '(SELECT matching FROM sync y WHERE y.hub = t.hub AND y.person = t.person) AS synced';
   // What is being watched now goes first, whoever's it is: it is what shows on Trakt this minute. The rest in the order it came.
-  const due = only ? env.DB.prepare(`SELECT t.*, ${synced} FROM trakt_outbox t WHERE hub = ?2 AND person = ?3 AND ${first} ORDER BY kind IN ${LIVE} DESC, id LIMIT ?4`).bind(now(), only.hub, only.person, BATCH)
-    : env.DB.prepare(`SELECT t.*, ${synced} FROM trakt_outbox t WHERE ${first} ORDER BY kind IN ${LIVE} DESC, id LIMIT ?2`).bind(now(), BATCH);
+  const due = only ? env.DB.prepare(`SELECT t.*, ${synced} FROM trakt_outbox t WHERE hub = ?2 AND person = ?3 AND ${first} ORDER BY kind IN ${LIVE} DESC, id LIMIT ?4`).bind(now(), only.hub, only.person, most)
+    : env.DB.prepare(`SELECT t.*, ${synced} FROM trakt_outbox t WHERE ${first} ORDER BY kind IN ${LIVE} DESC, id LIMIT ?2`).bind(now(), most);
   const stuck = new Set<string>(), last = new Map<string, number>();
   let undos = 0;
   for (const row of (await due.all<Waiting>()).results) {

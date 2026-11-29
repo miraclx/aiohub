@@ -484,7 +484,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.deepEqual([elsewhere.length, elsewhere[0].device, elsewhere[0].parts], [4, 'TV App · Living room', '0-0']);
   // A file that runs longer than its listing: an episode listed at 660 seconds. A report past the listed length by more than the
   // margin (30 seconds, or 5% of it if that is more: 33 here) says so. From then on the furthest second any report reached is
-  // kept with the title (`over`), parts are no longer cut off at the listed length, and each new sitting keeps how far the title
+  // kept with the title (`over`), Activity no longer cuts its parts off at the listed length, and each new sitting keeps how far the title
   // had been reached before it began (`reached`). The listed length stays as it was.
   const short = () => sql("SELECT * FROM sittings WHERE item = 'ep-short' ORDER BY updated DESC"), title = () => sql("SELECT position, duration, parts, over FROM plays WHERE item = 'ep-short'")[0];
   const longOnes = async () => (await owner('GET', '/api/activity')).body.sittings.filter(row => row.item === 'ep-short');
@@ -496,16 +496,20 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   // What the page goes by for such a title (src/activity.tsx): finished only from 95% of where earlier sittings got to.
   const finished = row => row.reached > 0 && row.position >= row.reached * 0.95;
   await runs('/Sessions/Playing', {PositionTicks: 0}, 9000); await runs('/Sessions/Playing/Progress', {PositionTicks: 600e7}, 8400);
-  // Half a minute past the listed end is within the margin: the listing still stands, and the part ends where it does.
-  assert.equal((await runs('/Sessions/Playing/Progress', {PositionTicks: 690e7}, 8310)).parts, '0-660'); assert.deepEqual(title(), {position: 690, duration: 660, parts: '0-660', over: 0});
-  assert.ok((await longOnes()).every(row => !('over' in row) && !('reached' in row)), 'nothing more is sent for it until then');
-  // Past the margin: flagged, and what is played from here on is kept whole. (What was cut off before it was known stays so.)
-  assert.equal((await runs('/Sessions/Playing/Progress', {PositionTicks: 755e7}, 8245)).parts, '0-660 690-755'); assert.deepEqual(title(), {position: 755, duration: 660, parts: '0-660 690-755', over: 755});
+  // Half a minute past the listed end is within the margin: the listing still stands. What was played is kept as the reports
+  // went, and Activity is given it up to the listed end and no further.
+  assert.equal((await runs('/Sessions/Playing/Progress', {PositionTicks: 690e7}, 8310)).parts, '0-690'); assert.deepEqual(title(), {position: 690, duration: 660, parts: '0-690', over: 0});
+  assert.ok((await longOnes()).every(row => !('over' in row) && !('reached' in row)), 'nothing more is sent for it until then'); assert.deepEqual((await longOnes()).map(row => row.parts), ['0-660'], 'shown up to the listed end');
+  // Past the margin: flagged, and this very sitting is now given whole, by the real length: one part with no hole in it, so
+  // Activity has nothing to call skipped (it used to lose 660 to 690, played before the hub knew the file was longer).
+  assert.equal((await runs('/Sessions/Playing/Progress', {PositionTicks: 755e7}, 8245)).parts, '0-755'); assert.deepEqual(title(), {position: 755, duration: 660, parts: '0-755', over: 755});
+  assert.deepEqual((await longOnes()).map(row => row.parts), ['0-755'], 'the first sitting past the listed length has no gap');
+  // (A jump is still a jump: nothing is made up. Told below, where a later sitting starts from 400.)
   // Paused there. Activity gets what it needs to draw it against the furthest point reached and say where it is as a time; the
   // first sitting to pass the listed length cannot know where the end is, so it never reads as finished, paused or stopped.
   await runs('/Sessions/Playing/Progress', {PositionTicks: 755e7, IsPaused: true}, 8240);
   const [paused] = await longOnes();
-  assert.deepEqual({...paused, started: 0, updated: 0, since: 0}, {person: 'ada', item: 'ep-short', started: 0, title: 'Tiny Tales', detail: 'Season 1 · Episode 2', position: 755, duration: 660, device: 'Test · Living room', playing: 1, paused: 1, since: 0, updated: 0, art: 'show-4', place: '', net: '', parts: '0-660 690-755', pauses: 0, idle: 0, over: 755, reached: 0});
+  assert.deepEqual({...paused, started: 0, updated: 0, since: 0}, {person: 'ada', item: 'ep-short', started: 0, title: 'Tiny Tales', detail: 'Season 1 · Episode 2', position: 755, duration: 660, device: 'Test · Living room', playing: 1, paused: 1, since: 0, updated: 0, art: 'show-4', place: '', net: '', parts: '0-755', pauses: 0, idle: 0, over: 755, reached: 0});
   const opened = await runs('/Sessions/Playing/Stopped', {PositionTicks: 755e7}, 8200);
   assert.deepEqual([opened.position, opened.reached, finished(opened)], [755, 0, false]);
   // Watched again later and left halfway: not finished (against the listed length, 400 of 660 was not either; 600 would have been).
@@ -700,7 +704,7 @@ test('the ready-made stream labels are well formed, and their examples are what 
     }
   }
   assert.equal(labels.standard.description.split('\n')[2], labels.compact.description, 'the sound line is the same in both');
-  // Full is the label every hub started with until 2026-11-28, character for character: nobody's label changes under them.
+  // Full is the label every hub started with until 2026-11-28, character for character: picking Full gives exactly that.
   const {createHash} = await import('node:crypto');
   assert.equal(createHash('sha256').update(labels.full.name + '\n\n' + labels.full.description).digest('hex'), 'c19e0b864ac5c8fb8ea77eeeea7a6e890fccdee8a237aa74101d127eca3f3bfa');
   assert.ok(labels.full.name.startsWith('{stream.size::>1073741824["😑 "||""]}')); assert.equal(labels.full.description.split('\n').length, 8);
@@ -710,7 +714,7 @@ test('the ready-made stream labels are well formed, and their examples are what 
     assert.deepEqual((lines[0].match(emoji) ?? []).filter(mark => mark !== '😑'), shown[example.what], `full, ${example.what}`); assert.match(lines.at(-1), /^📁 The\./);
   }
 });
-test('the stream label: Standard unless chosen, the label hubs used to start with is kept as Full, earlier names still mean a label, and only the manager writes a custom one', async () => {
+test('the stream label: Standard unless chosen, the label hubs used to start with now means Standard too, Full is sent when picked, earlier names still mean a label, and only the manager writes a custom one', async () => {
   const sent = players, as = text => ({id: 'custom', definitions: {custom: text}}), line = text => `set formatter = ${JSON.stringify(as(text))}`;
   const state = async () => (await owner('GET', '/api/state')).body.hub;
   const putHub = async formatter => {const hub = await state(); return (await owner('PUT', '/api/hub', {...hub, defaults: {...hub.defaults, formatter}})).status;};
@@ -728,22 +732,27 @@ test('the stream label: Standard unless chosen, the label hubs used to start wit
   // The manager writes one of their own.
   const own = {name: '{stream.resolution}', description: '{stream.filename}', custom: true};
   assert.equal(await putHub(own), 200); assert.deepEqual((await state()).defaults.formatter, own); await sync(); assert.deepEqual(sent().formatter, as({name: own.name, description: own.description}));
-  // A hub saved before the ready-made labels holds bare text. Exactly the old starting label: that is Full, so its setup is sent
-  // that very text, even one that was given a shorter label in between. What the hub has stored is left as it was.
+  // A hub saved before the ready-made labels holds bare text. Exactly the old starting label, which nobody chose: that means
+  // Standard now, so its setup is sent Standard. What the hub has stored is left as it was.
   const old = {name: labels.full.name, description: labels.full.description};
   assert.equal(await putHub('compact'), 200); await sync(); assert.deepEqual(sent().formatter, as(labels.compact));
-  assert.equal(await putHub(old), 200); assert.deepEqual((await state()).defaults.formatter, old); await sync(); assert.deepEqual(sent().formatter, as(old), 'the old starting label, to the letter');
+  assert.equal(await putHub(old), 200); assert.deepEqual((await state()).defaults.formatter, old); await sync(); assert.deepEqual(sent().formatter, as(labels.standard), 'the old starting label means Standard');
+  // Full, picked: the old label itself, to the letter.
+  assert.equal(await putHub('full'), 200); await sync(); assert.deepEqual(sent().formatter, as(old));
   assert.equal(sent().formatter.definitions.custom.name, labels.full.name); assert.equal(sent().formatter.definitions.custom.description, labels.full.description);
+  // The same text saved through the Custom box (marked custom) is the manager's own, and goes as written.
+  assert.equal(await putHub({...old, custom: true}), 200); assert.deepEqual((await state()).defaults.formatter, {...old, custom: true}); await sync(); assert.deepEqual(sent().formatter, as(old));
   // Any other bare text is a custom label, as it was.
   assert.equal(await putHub({name: old.name + ' ', description: old.description}), 200); await sync(); assert.deepEqual(sent().formatter, as({name: old.name + ' ', description: old.description}));
   assert.equal(await putHub(old), 200);
-  // A group: holding the old starting label, or Full, is no change from a hub on it; another label, or text of its own, travels
-  // as a change for each person in it (Ada here, who changes nothing herself).
+  // A group: holding the old starting label, or Standard, is no change from a hub on it (the hub holds the old one here, so it
+  // is on Standard); another label, or text of its own, travels as a change for each person in it (Ada here, who changes
+  // nothing herself).
   assert.ok(start.people.find(person => person.id === 'ada').groupId === group.id);
   const of = () => sent().variants.find(item => item.id === 'hub-c-ada')?.script.split('\n') ?? [];
   assert.equal(await putGroup({formatter: old}), 200); await sync(); assert.ok(!of().some(text => text.startsWith('set formatter')));
-  assert.equal(await putGroup({formatter: 'full'}), 200); await sync(); assert.ok(!of().some(text => text.startsWith('set formatter')));
-  assert.equal(await putGroup({formatter: 'standard'}), 200); await sync(); assert.ok(of().includes(line(labels.standard)));
+  assert.equal(await putGroup({formatter: 'standard'}), 200); await sync(); assert.ok(!of().some(text => text.startsWith('set formatter')));
+  assert.equal(await putGroup({formatter: 'full'}), 200); await sync(); assert.ok(of().includes(line(labels.full)));
   assert.equal(await putGroup({formatter: 'detailed'}), 200); assert.equal((await state()).groups[0].settings.formatter, 'standard');
   assert.equal(await putGroup({formatter: own}), 200); await sync(); assert.ok(of().includes(line({name: own.name, description: own.description})));
   assert.equal(await putGroup({}), 200); assert.equal(await putHub('standard'), 200);
@@ -862,20 +871,19 @@ async function passkey(id) {
   return {id, key,
     // Added from a signed-in session `as`, at the manager's address or a person's.
     add: async (as, at, name = 'Phone · Chrome', change = {}) => {const start = (await as('POST', `${at}/options`, {})).body; return as('POST', at, {id: change.id ?? id, key, alg: -7, clientData: b(said('webauthn.create', start.challenge)), challenge: start.challenge, proof: start.proof, name});},
-    // Used from a browser nobody is signed in on. `token`: on someone's invite link.
+    // Used from a browser nobody is signed in on (or the one given as `change.on`). `token`: on someone's invite link.
     use: async (token, change = {}) => {
-      const fresh = client(), go = (await fresh('GET', '/api/passkey')).body, clientData = said('webauthn.get', go.challenge);
+      const fresh = change.on ?? client(), go = (await fresh('GET', '/api/passkey')).body, clientData = said('webauthn.get', go.challenge);
       const auth = Buffer.concat([createHash('sha256').update(new URL(BASE).hostname).digest(), Buffer.from([5, 0, 0, 0, 1])]);
       const signature = sign('sha256', Buffer.concat([auth, createHash('sha256').update(clientData).digest()]), {key: KeyObject.from(pair.privateKey), dsaEncoding: 'der'});
       const answer = await fresh('POST', '/api/passkey', {id: change.id ?? id, clientData: b(clientData), authData: b(auth), signature: b(signature), challenge: go.challenge, proof: go.proof, ...(token === undefined ? {} : {token})});
-      return {status: answer.status, message: answer.body?.message, state: answer.status === 200 ? (await fresh('GET', '/api/state')).body : null, fresh};
+      return {status: answer.status, message: answer.body?.message, body: answer.body, state: answer.status === 200 ? (await fresh('GET', '/api/state')).body : null, fresh};
     }};
 }
 let adaKey;
 test('a person’s own passkeys: added, used and removed by them alone, and never anyone else’s way in', async () => {
   const mine = '/api/people/ada/passkeys', one = adaKey = await passkey('ada-passkey-one-0123456789'), managers = await passkey('manager-passkey-two-0123456789');
-  // Only they add one, from a session of their own: not a stranger, not their manager, not another person, and not their manager
-  // looking at their page (the link opened in the manager's browser).
+  // Only they add one, signed in as themselves: not a stranger, not their manager, not another person.
   assert.equal((await stranger('POST', `${mine}/options`, {})).status, 401); assert.equal((await owner('POST', `${mine}/options`, {})).status, 403); assert.equal((await one.add(owner, mine)).status, 403);
   assert.equal((await guest('POST', '/api/people/ben/passkeys/options', {})).status, 403);
   // (A browser that keeps every cookie it is given, as a real one does: the manager's own and the one for the view.)
@@ -885,19 +893,33 @@ test('a person’s own passkeys: added, used and removed by them alone, and neve
     return {status: answer.status, body: await answer.json().catch(() => null)};
   };
   assert.equal((await browser('POST', '/api/signin', {username: hub.code, password: 'correct horse'})).status, 200);
-  const viewing = await browser('POST', '/api/join', {token: link}); assert.equal(viewing.body.as, 'ada');
+  // Her link there asks for her password like anywhere else. Given it, she is signed in beside the manager (`as`), and that is a
+  // sign-in of her own like any other: her passkeys are hers to see, add and remove from it.
+  const asked = (await browser('POST', '/api/join', {token: link})).body; assert.equal(asked.ask.joined, true); assert.equal(asked.beside, true); assert.equal(asked.as, undefined); assert.equal(asked.ok, undefined);
+  assert.equal((await browser('GET', '/api/state', undefined, {'x-as': 'ada'})).status, 401, 'nothing is held for her until the password is given');
+  const viewing = await browser('POST', '/api/join', {token: link, password: 'chosen again'}); assert.deepEqual(viewing.body, {ok: true, who: 'ada', as: 'ada'});
   const view = (method, path, body) => browser(method, path, body, {'x-as': 'ada'});
-  assert.equal((await view('GET', '/api/state')).body.role, 'person'); assert.equal((await view('POST', `${mine}/options`, {})).status, 403);
+  assert.equal((await view('GET', '/api/state')).body.role, 'person'); assert.equal((await view('GET', '/api/state')).body.hub.manager, true); assert.equal((await view('POST', `${mine}/options`, {})).status, 200);
+  assert.equal((await browser('GET', '/api/state')).body.role, 'owner', 'the manager is still signed in');
   // What the device files it under says nothing of the hub or of them.
   const start = (await guest('POST', `${mine}/options`, {})).body; assert.match(start.user, /^[\w-]{40,64}$/); assert.ok(!start.user.includes(hub.code) && !start.user.toLowerCase().includes('ada')); assert.deepEqual(start.exclude, []);
   assert.equal((await guest('POST', mine, {id: one.id, key: one.key, alg: -7, clientData: Buffer.from(JSON.stringify({type: 'webauthn.create', challenge: Buffer.from(start.challenge).toString('base64url'), origin: 'https://elsewhere.example'})).toString('base64url'), challenge: start.challenge, proof: start.proof})).status, 400);
   assert.equal((await one.add(guest, mine, 'Phone · Chrome')).status, 200);
-  // Theirs to see, by name. Their manager gets how many, and nothing else: not on the hub's page, not in a view of theirs.
+  // Theirs to see, by name, wherever they are signed in. Their manager's own view gets how many, and nothing else.
   const own = (await guest('GET', '/api/state')).body.hub; assert.deepEqual(own.me.passkeys.map(key => key.name), ['Phone · Chrome']); assert.equal(own.people[0].passkeys, 1);
   const all = (await owner('GET', '/api/state')).body.hub; assert.equal(all.people.find(person => person.id === 'ada').passkeys, 1); assert.equal(all.people.find(person => person.id === 'ben').passkeys, 0); assert.deepEqual(all.me.passkeys, []);
-  for (const seen of [JSON.stringify(all), JSON.stringify((await view('GET', '/api/state')).body)]) assert.ok(!seen.includes(one.key) && !seen.includes('ada-passkey') && !seen.includes('Phone · Chrome'));
+  for (const seen of [JSON.stringify(all), JSON.stringify((await browser('GET', '/api/state')).body)]) assert.ok(!seen.includes(one.key) && !seen.includes('ada-passkey') && !seen.includes('Phone · Chrome'));
   assert.ok(!JSON.stringify(own).includes(one.key) && !JSON.stringify(own).includes(one.id));
-  assert.deepEqual((await view('GET', '/api/state')).body.hub.me.passkeys, []); assert.equal((await view('DELETE', `${mine}/${own.me.passkeys[0].id}`)).status, 403); assert.equal((await owner('DELETE', `${mine}/${own.me.passkeys[0].id}`)).status, 403);
+  assert.equal((await owner('DELETE', `${mine}/${own.me.passkeys[0].id}`)).status, 403);
+  // Signed in beside the manager she sees the same list, adds another and removes it again.
+  const besideKey = await passkey('ada-beside-passkey-0123456789'), listed2 = async () => (await view('GET', '/api/state')).body.hub.me.passkeys;
+  assert.deepEqual((await listed2()).map(key => key.name), ['Phone · Chrome']); assert.equal((await besideKey.add(view, mine, 'Shared Mac · Chrome')).status, 200);
+  assert.deepEqual((await listed2()).map(key => key.name), ['Phone · Chrome', 'Shared Mac · Chrome']); assert.ok(!JSON.stringify((await view('GET', '/api/state')).body).includes(one.key));
+  assert.equal((await view('DELETE', `${mine}/${(await listed2())[1].id}`)).status, 200); assert.deepEqual((await listed2()).map(key => key.name), ['Phone · Chrome']); assert.equal((await besideKey.use()).status, 403);
+  // Her passkey on her link in that browser does the same as her password there: beside the manager, who stays signed in.
+  const keyed = await one.use(link, {on: browser}); assert.equal(keyed.status, 200); assert.deepEqual(keyed.body, {ok: true, who: 'ada', as: 'ada'}); assert.equal(keyed.state.role, 'owner'); assert.equal((await view('GET', '/api/state')).body.personId, 'ada');
+  // Sign out from there ends only her sign-in in that browser.
+  assert.equal((await view('POST', '/api/signout', {})).status, 200); assert.equal((await view('GET', '/api/state')).status, 401); assert.equal((await browser('GET', '/api/state')).body.role, 'owner');
   // It signs them in, as themselves, with nothing typed: from the site's front page and from their own link.
   const into = await one.use(); assert.equal(into.status, 200); assert.equal(into.state.role, 'person'); assert.equal(into.state.personId, 'ada'); assert.deepEqual(into.state.hub.people.map(person => person.id), ['ada']); assert.equal(into.state.hub.host, '');
   assert.equal((await into.fresh('PUT', '/api/hub', {})).status, 403); assert.equal((await into.fresh('GET', '/api/people/ben/signin')).status, 403);
@@ -948,6 +970,54 @@ test('a person’s own passkeys: added, used and removed by them alone, and neve
   assert.equal((await owner('DELETE', `/api/account/passkeys/${(await owner('GET', '/api/state')).body.hub.me.passkeys[0].id}`)).status, 200);
 });
 
+test('a person’s link always asks for that page’s password, their manager included; on a link nobody has used, whoever opens it chooses the password', async () => {
+  // The manager's browser, keeping every cookie it is given.
+  const kept = new Map(), browser = async (method, path, body, headers = {}) => {
+    const answer = await fetch(BASE + path, {method, headers: {origin: BASE, 'content-type': 'application/json', cookie: [...kept].map(pair => pair.join('=')).join('; '), ...headers}, body: body === undefined ? undefined : JSON.stringify(body)});
+    for (const set of answer.headers.getSetCookie()) {const [name, value] = set.split(';')[0].split('='); kept.set(name, value);}
+    return {status: answer.status, body: await answer.json().catch(() => null)};
+  };
+  assert.equal((await browser('POST', '/api/signin', {username: hub.code, password: 'correct horse'})).status, 200);
+  // Someone new, whose link nobody has used (made here, and removed at the end).
+  const ben = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
+  assert.equal((await owner('PUT', '/api/people/cy', {name: 'Cy', groupId: ben.groupId, rows: null, settings: {}, can: ben.can, trakt: false, lists: false})).status, 200);
+  const cys = (await owner('GET', '/api/people/cy/signin')).body.link.split('/join/')[1], as = id => (method, path, body) => browser(method, path, body, {'x-as': id});
+  // The manager opens it: asked to choose a password like anyone holding the link, with no dead end and nothing opened yet.
+  assert.deepEqual((await browser('POST', '/api/join', {token: cys})).body, {ask: {name: 'Cy', username: 'Cy', owner: '', joined: false}, beside: true});
+  assert.equal((await as('cy')('GET', '/api/state')).status, 401); assert.equal((await browser('POST', '/api/join', {token: cys, password: 'short'})).status, 400);
+  assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'cy').joined, false);
+  // Choosing one lands that tab as Cy, with the manager to go back to; the manager's own view is still signed in.
+  assert.deepEqual((await browser('POST', '/api/join', {token: cys, password: 'cy first password'})).body, {ok: true, who: 'cy', as: 'cy'});
+  const cy = (await as('cy')('GET', '/api/state')).body; assert.equal(cy.role, 'person'); assert.equal(cy.personId, 'cy'); assert.equal(cy.hub.manager, true); assert.deepEqual(cy.hub.people.map(person => person.id), ['cy']);
+  assert.equal((await browser('GET', '/api/state')).body.role, 'owner'); assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'cy').joined, true);
+  // A tab already signed in as Cy opens the link straight away. The manager's own tab is asked again, every time, though this
+  // browser holds a sign-in of Cy's: only the password or a passkey opens the page there.
+  assert.deepEqual((await as('cy')('POST', '/api/join', {token: cys})).body, {ok: true});
+  const again = (await browser('POST', '/api/join', {token: cys})).body; assert.equal(again.ask.joined, true); assert.equal(again.beside, true); assert.equal(again.ok, undefined); assert.equal(again.as, undefined);
+  // From Cy's tab, Ada's link asks too, and says the manager is here.
+  const adas = (await as('cy')('POST', '/api/join', {token: link})).body; assert.equal(adas.ask.joined, true); assert.equal(adas.beside, true); assert.equal(adas.ok, undefined);
+  // A sign-in beside the manager from before links asked for the password (the manager's browser was once let in without it) no
+  // longer counts: that tab is not signed in, the link asks, and the manager's own view is as it was. One made since is fine.
+  const MONTH = 30 * 86400, since = Date.UTC(2026, 10, 28, 22) / 1000, was = sql("SELECT id, expires FROM sessions WHERE person = 'cy'");
+  assert.equal(was.length, 1); sql(`UPDATE sessions SET expires = ${since + MONTH - 60} WHERE person = 'cy'`);
+  assert.equal((await as('cy')('GET', '/api/state')).status, 401); assert.equal((await as('cy')('POST', '/api/people/cy/passkeys/options', {})).status, 401); assert.equal((await browser('GET', '/api/state')).body.role, 'owner');
+  const asked = (await as('cy')('POST', '/api/join', {token: cys})).body; assert.equal(asked.ok, undefined); assert.equal(asked.ask.joined, true); assert.equal(asked.beside, true);
+  sql(`UPDATE sessions SET expires = ${was[0].expires} WHERE person = 'cy'`); assert.equal((await as('cy')('GET', '/api/state')).body.personId, 'cy');
+  // Sign out in Cy's tab ends Cy's sign-in alone.
+  assert.equal((await as('cy')('POST', '/api/signout', {})).status, 200); assert.equal((await as('cy')('GET', '/api/state')).status, 401); assert.equal((await browser('GET', '/api/state')).body.role, 'owner');
+  // A wrong password is refused for the manager as for anyone, and counted the same way: the link is cut off after a few, for
+  // the right password too, and nothing was opened.
+  const tries = []; for (let n = 0; n < 9; n++) tries.push((await browser('POST', '/api/join', {token: cys, password: `guess ${n}`})).status);
+  const cut = tries.indexOf(429); assert.ok(cut > 0 && cut <= 8, String(tries)); assert.ok(tries.slice(0, cut).every(status => status === 403) && tries.slice(cut).every(status => status === 429), String(tries));
+  assert.equal((await browser('POST', '/api/join', {token: cys, password: 'cy first password'})).status, 429); assert.equal((await as('cy')('GET', '/api/state')).status, 401);
+  // Without the manager signed in there, the same link signs Cy in as the browser's one sign-in (after the wait, here cleared).
+  // (The tries above are also taken back off the count kept for where they came from, which later tests lean on.)
+  sql(`DELETE FROM attempts WHERE key LIKE 'join:%'; UPDATE attempts SET count = max(0, count - ${tries.filter(status => status === 403).length}) WHERE key = 'ip:local'`);
+  const alone = client(); assert.deepEqual((await alone('POST', '/api/join', {token: cys, password: 'cy first password'})).body, {ok: true, who: 'cy'}); assert.equal((await alone('GET', '/api/state')).body.hub.manager, false);
+  // Cy is removed again, and with them every sign-in of theirs.
+  assert.equal((await owner('DELETE', '/api/people/cy')).status, 200); assert.equal((await alone('GET', '/api/state')).status, 401);
+  assert.equal((await owner('POST', '/api/sync', {})).body.state, 'ok');
+});
 test('account: password, recovery codes, sign out', async () => {
   assert.equal((await owner('POST', '/api/account/password', {old: 'wrong', password: 'a new password'})).status, 403);
   assert.equal((await owner('POST', '/api/account/password', {old: 'correct horse', password: 'a new password'})).status, 200);

@@ -9,7 +9,7 @@ import {slug} from '../src/data';
 import type {Env} from './util';
 import {FINISHED, NEAR_END, blocked, failed, getSecret, guesses, newId, newToken, now, pastListed, putSecret, same, sha, unseal} from './util';
 import type {Call, Target, Undo} from './trakt';
-import {LINK, brief, briefEnd, deliver, history, progressOf, soon} from './trakt';
+import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
 import {heartKey, heartsOn, noteHeart} from './hearts';
 import {forgetWatchlist} from './rows';
@@ -232,9 +232,13 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
    On the title's own row (plays), a rewatch starts over: a start near the beginning of a title last left at 90% or more, or of one
    not heard from in a week. A sitting (`own`) never does: watching again is a sitting of its own. A start sent again mid-play, as
    some apps do, keeps what is there.
-   A part ends at the listed length at the latest, except for a title known to run longer than listed (`over`, see note): its
-   parts go as far as the reports did, and its rewatch is one started near the beginning after it was left within 5% of the
-   furthest point reached. */
+   Parts are kept as far as the reports went, past the listed length too. Activity cuts them off at the listed length for a title
+   not known to run longer than listed (api.ts, shown), so a file a few seconds longer than its listing never overruns its bar.
+   They used to be cut off here instead, as they were noted: the first sitting to play past the listed length then lost what it
+   played between the listed end and the point where the hub learns the file is longer (util.ts, pastListed), and Activity showed
+   that hole as a few minutes skipped. Kept whole, that sitting is drawn by the real length as soon as it is known.
+   A title known to run longer than listed (`over`, see note) is rewatched when started near the beginning after it was left
+   within 5% of the furthest point reached. */
 interface Noted {art: string; duration: number; position: number; playing: number; paused: number; since: number; updated: number; parts: string; pauses: number; idle: number; over?: number}
 const MOST_PARTS = 24, WEEK = 7 * 86400;
 function watched(row: Noted | null, kind: string, position: number, pausedNow: number, at: number, before?: {pos: number; at: number; paused: boolean}, own = false) {
@@ -242,7 +246,7 @@ function watched(row: Noted | null, kind: string, position: number, pausedNow: n
   // first one is played; anything played replaces it.
   const begun = `${Math.round(position)}-${Math.round(position)}`;
   if (!row) return {parts: begun, pauses: pausedNow, idle: 0};
-  const length = row.over ? 0 : row.duration, whole = row.over || row.duration;
+  const whole = row.over || row.duration;
   if (!own && kind === 'start' && ((whole > 0 && row.position >= whole * (row.over ? NEAR_END : 0.9) && position < whole * 0.1) || at - row.updated > WEEK)) return {parts: begun, pauses: 0, idle: 0};
   // A title noted before parts were kept gets its start mark the next time it is started.
   if (kind === 'start' && !row.parts) return {parts: begun, pauses: row.pauses, idle: row.idle};
@@ -257,7 +261,7 @@ function watched(row: Noted | null, kind: string, position: number, pausedNow: n
     steps.push({pos: position, at, paused: !!pausedNow});
     for (let i = 1; i < steps.length; i++) {
       const from = steps[i - 1], to = steps[i], moved = to.pos - from.pos, took = to.at - from.at;
-      if (moved > 0 && took < 900 && moved <= took * 2 + 20 && !(from.paused && to.paused)) parts = merge([...parts, [from.pos, length ? Math.min(to.pos, length) : to.pos]]);
+      if (moved > 0 && took < 900 && moved <= took * 2 + 20 && !(from.paused && to.paused)) parts = merge([...parts, [from.pos, to.pos]]);
     }
   }
   const text = parts.map(([a, b]) => `${a}-${b}`).join(' ');
@@ -424,10 +428,12 @@ async function hearted(env: Env, hub: string, seat: Seat, item: string, off: boo
    is new, and Trakt has both. Each episode noted keeps what Trakt knows it by and that Trakt was told (`ids`, `scrobbled`), as a
    single tick does, so a look at Trakt later never brings it back as something watched elsewhere. An episode un-ticked here
    afterwards stays un-ticked, and is un-watched on Trakt too (unmarked, below). */
-const MARK_MOST = 60;
+// UNMARK_MOST: an un-mark has no such limit in practice (it is noted in a handful of writes whatever its size, and its Trakt
+// removals are queued: unmarked, below); this only stops a listing no real show has from being worked through.
+const MARK_MOST = 60, UNMARK_MOST = 3000;
 /* The episodes a tick (or an un-mark) on a Season or a Series stands for, asked of their server in one read: by season and number,
-   each once; a season's takes only that season, whatever the server sent back. null for more than MARK_MOST, or for a show or
-   season the server lists none for. */
+   each once; a season's takes only that season, whatever the server sent back. null for a tick on more than MARK_MOST (an
+   un-mark: UNMARK_MOST), or for a show or season the server lists none for. */
 async function episodesOf(seat: Seat, item: string, about: About, what: 'mark' | 'unmark') {
   const type = about.Type, series = type === 'Series' ? item : String(about.SeriesId ?? ''), season = type === 'Season' ? about.IndexNumber : undefined;
   if (!/^[\w-]{1,80}$/.test(series) || (type === 'Season' && season == null)) return null;
@@ -436,7 +442,7 @@ async function episodesOf(seat: Seat, item: string, about: About, what: 'mark' |
   const taken = new Set<string>(), episodes = (listed?.Items ?? []).filter(episode => /^[\w-]{1,80}$/.test(episode.Id ?? '') && (episode.Type ?? 'Episode') === 'Episode' && Number.isInteger(episode.ParentIndexNumber) && Number.isInteger(episode.IndexNumber)
     && (season == null || episode.ParentIndexNumber === season) && !taken.has(`${episode.ParentIndexNumber}:${episode.IndexNumber}`) && !!taken.add(`${episode.ParentIndexNumber}:${episode.IndexNumber}`));
   // Only how many is noted, never whose or what.
-  if (!episodes.length || episodes.length > MARK_MOST) {if (episodes.length) console.error(what, 'too many episodes', episodes.length); return null;}
+  if (!episodes.length || episodes.length > (what === 'mark' ? MARK_MOST : UNMARK_MOST)) {if (episodes.length) console.error(what, 'too many episodes', episodes.length); return null;}
   return {series, season, episodes};
 }
 async function marked(env: Env, hub: string, seat: Seat, item: string, where: {place: string; net: string}, origin: string, when: number) {
@@ -502,9 +508,15 @@ async function marked(env: Env, hub: string, seat: Seat, item: string, where: {p
    anything on anyone's server. With sync off nothing is sent or kept (deliver asks the database), and one still waiting when
    sync goes off is dropped (trakt.ts, stopSending). Un-watching on Trakt's side is not looked for: it would take comparing
    whole histories.
-   A Season or a Series un-marked is each of its episodes, as a tick is (episodesOf: MARK_MOST at most, in one removal; more, and
-   nothing is noted or sent). A burst of single un-marks is a removal each, sent one at a time by the outbox, a second apart.
+   A Season or a Series un-marked is each of its episodes, as a tick is (episodesOf), however many there are. Here, every
+   episode is noted as un-marked at once, in the same few writes whatever the count, so all of them stay unwatched and none is
+   brought back while Trakt still lists it. On Trakt, one removal carries up to UNWATCH_EACH episodes (Trakt's
+   /sync/history/remove takes many in a call): a show or season of that many or fewer is one removal, sent as it happens; a
+   bigger one is several, all kept in the outbox at once (trakt.ts, queue: the first couple tried there and then, the rest by
+   the cron, a few each run), each tried again and let go after a week like any other call. With sync off none is kept.
+   A burst of single un-marks is a removal each, sent one at a time by the outbox, a second apart.
    A title Trakt's ids cannot be had for (no TMDB or IMDb id on their server) only stops counting here. */
+const UNWATCH_EACH = 60;
 const PLAYED = /^\/(?:users\/[^/]+\/playeditems|userplayeditems)\/([\w-]{1,80})$/i;
 /* Titles and episodes as Trakt takes a removal: films by their ids, episodes under their show by season and number, each once. */
 function removal(targets: Target[]) {
@@ -564,7 +576,9 @@ async function unmarked(env: Env, hub: string, seat: Seat, item: string) {
   // 'untick': the play is found on Trakt and removed alone as the call is delivered, and tried again if Trakt does not answer;
   // what their page says of it is written there, once it is known (trakt.ts, undo). 'unwatch': every play of each title.
   const to = '/sync/history/remove', call: Call = single ? {kind: 'untick', path: to, body: {find: targets[0], tick, note: {key, title: title || 'Untitled', detail}} satisfies Undo} : {kind: 'unwatch', path: to, body: removal(targets)};
-  const got = await deliver(env, hub, seat.person, `${call.kind}:${item}`, call);
+  // More episodes than one removal carries: a removal for each UNWATCH_EACH of them, kept together and sent over the next runs.
+  const many = targets.length > UNWATCH_EACH, lots = many ? Array.from({length: Math.ceil(targets.length / UNWATCH_EACH)}, (_, n) => targets.slice(n * UNWATCH_EACH, (n + 1) * UNWATCH_EACH)) : [];
+  const got = many ? await queue(env, hub, seat.person, 'unwatch', to, lots.map((lot, n) => ({item: `unwatch:${item}:${n + 1}`, body: removal(lot)}))) : await deliver(env, hub, seat.person, `${call.kind}:${item}`, call);
   if (got === 'off') return;
   if (single) {if (got === 'kept') await soon(env, hub, seat.person); return;}
   // Listed under What was synced, and Recently Watched (Trakt's history, kept a few minutes) is read again.
@@ -572,7 +586,8 @@ async function unmarked(env: Env, hub: string, seat: Seat, item: string) {
   // and a reader that finds none kept must not take it for nothing watched.
   const again = env.DB.prepare("UPDATE rows_cache SET at = 0 WHERE hub = ? AND person = ? AND (kind = 'history' OR kind LIKE 'history.%') AND items != '[]'").bind(hub, seat.person);
   await env.DB.batch([...remember(env, hub, seat.person, 'trakt', [{key: `r:${key}`, title: title || 'Untitled', detail}]), again]);
-  if (got === 'kept') {await soon(env, hub, seat.person); await again.run();}
+  // (Queued removals are the cron's from here: trying them all now would be more than one run may do.)
+  if (got === 'kept') {if (!many) await soon(env, hub, seat.person); await again.run();}
 }
 interface About {Id?: string; Name?: string; Type?: string; SeriesName?: string; ParentIndexNumber?: number; IndexNumber?: number; RunTimeTicks?: number; SeriesId?: string}
 type Called = NonNullable<Awaited<ReturnType<typeof calledBy>>>;

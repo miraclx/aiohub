@@ -21,21 +21,31 @@ const finishedLong = (row: Noted) => (ticked(row) && partsOf(row).length > 0) ||
 const hm = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
 /* When a play ran, as a span from when it started to when its player was last heard: "3:12 PM to 3:50 PM"; "Since 3:12 PM"
    while it is on; "3:12 PM, last heard 3:50 PM" for one that went quiet today without saying it stopped; and, before yesterday,
-   the weekday first. One time only (the end) for a moment: a tick in an app (nothing played), a start and end within the same
-   minute, or a sitting that ran past midnight (its start was on another day, and no dates are said). */
-function ran(row: Noted, days: number, heard: boolean, quiet: boolean) {
-  const from = hm(row.started), to = hm(row.updated), at = new Date(row.updated * 1000);
-  if (heard) return `Since ${from}`;
-  const moment = !!row.undone || (ticked(row) && !partsOf(row).length) || new Date(row.started * 1000).toDateString() !== at.toDateString() || from === to;
-  if (quiet && days === 0) return moment ? `Last heard ${to}` : `${from}, last heard ${to}`;
-  return `${days > 1 ? `${at.toLocaleDateString(undefined, {weekday: 'long'})}, ` : ''}${moment ? to : `${from} to ${to}`}`;
+   the weekday first. One time only (the end) for a moment: a tick in an app (nothing played), or a start and end within the same
+   minute.
+   A sitting that ran past midnight began on an earlier day than the one it is listed under, so its start says which:
+   "Yesterday 11:40 PM to 12:20 AM" or "Yesterday 11:40 PM, last heard 12:20 AM" under Today, and both weekdays under an earlier
+   day ("Thursday 11:40 PM to Friday 12:20 AM"). `dated`: it names its days itself. `days`: how many days ago it was last heard;
+   `now`: the hub's own time. */
+function ran(row: Noted, days: number, heard: boolean, quiet: boolean, now: number): {text: string; dated?: boolean} {
+  const from = hm(row.started), to = hm(row.updated), at = new Date(row.updated * 1000), began = new Date(row.started * 1000), weekday = (date: Date) => date.toLocaleDateString(undefined, {weekday: 'long'});
+  if (heard) return {text: `Since ${from}`};
+  const apart = began.toDateString() !== at.toDateString(), moment = !!row.undone || (ticked(row) && !partsOf(row).length) || (!apart && from === to);
+  if (apart && !moment) {
+    const start = `${days === 0 && daysAgo(began, now) === 1 ? 'Yesterday' : weekday(began)} ${from}`;
+    return {text: quiet && days === 0 ? `${start}, last heard ${to}` : `${start} to ${days === 0 ? to : `${weekday(at)} ${to}`}`, dated: true};
+  }
+  if (quiet && days === 0) return {text: moment ? `Last heard ${to}` : `${from}, last heard ${to}`};
+  return {text: `${days > 1 ? `${weekday(at)}, ` : ''}${moment ? to : `${from} to ${to}`}`};
 }
+/* How many days before today (in this device's zone) a moment was. */
+const daysAgo = (at: Date, now: number) => {const today = new Date(now * 1000); return Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / 86400000);};
 function told(row: Noted, now: number, code: string): Play | null {
-  const at = new Date(row.updated * 1000), today = new Date(now * 1000), days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / 86400000);
+  const days = daysAgo(new Date(row.updated * 1000), now);
   if (days > 6) return null;
   // Marked unwatched in an app, after it was played here: said quietly, with the device and time, like a tick as watched.
   if (row.undone) return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: `${row.detail} · marked unwatched`, on: row.device || 'A player app',
-    when: ran(row, days, false, false), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
+    when: ran(row, days, false, false, now).text, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
   // `updated` is when the player was last heard from: a player left open keeps reporting, paused or not. One that went quiet
   // without saying it stopped is shown with when it was last heard, and, if it sat paused, when that pause began. Where it was
   // paused is said only when there is no bar of parts played to show it (its mark, and the times on hover); since when, only
@@ -45,9 +55,10 @@ function told(row: Noted, now: number, code: string): Play | null {
   const quiet = !!row.playing && !heard;
   const end = live ? '' : row.paused && row.playing ? ` · paused${partsOf(row).length && !row.over ? '' : ` at ${clock(row.position)}`}${row.since ? heard ? ` for ${span(now - row.since)}` : row.updated - row.since < 300 ? '' : ` since ${hm(row.since)}` : ''}` : row.over ? (ticked(row) && !partsOf(row).length ? ' · marked as watched' : finishedLong(row) ? ' · finished' : row.position ? ` · stopped at ${clock(row.position)}` : '')
     : ticked(row) && Math.max(0, ...partsOf(row).map(([, b]) => b)) < row.duration * 0.9 ? ' · marked as watched' : share >= 90 ? ' · finished' : share ? ` · stopped at ${share}%` : '';
+  const when = ran(row, days, heard, quiet, now);
   const parts = joined(partsOf(row)), seen = whole && row.parts ? parts.map(([a, b]) => [a / whole * 100, (b - a) / whole * 100] as [number, number]) : undefined;
   return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${minutes(row.duration)} min)` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && (row.over ? !finishedLong(row) : share < 90)) ? share : undefined, on: row.device || 'A player app', where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
-    live: heard, quiet: quiet && days === 0, when: ran(row, days, heard, quiet), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
+    live: heard, quiet: quiet && days === 0, when: when.text, dated: when.dated, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
 /* A title's file fetched by an app with no play to go with it (api.ts): shown as its own entry, as a download. */
 interface Fetched {person: string; item: string; at: number; title: string; detail: string; art?: string | null; device: string}
@@ -188,7 +199,7 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
     <p className="muted small foot">Each time a title is watched, it gets its own entry, with the parts played. Carrying on after half an hour away counts as another time.{plays.some(play => play.down) ? ' A title saved to a device to watch later shows as downloaded.' : ''}</p>
     {title && <Sheet title={title} onClose={() => setTitle(null)}>
       <p className="muted sheet-lead">Who watched it</p>
-      <ul className="feed who">{all.filter(play => play.title === title).map(play => <li key={play.id}><Avatar name={name(play.personId)} size={36}/><div><strong>{name(play.personId)}</strong><small>{play.live ? `${play.detail} · watching now, ${play.clock ? `at ${play.clock}` : `${play.progress}% in`}` : play.detail}</small><small className="on-device">{play.on}</small></div><time>{play.live || play.quiet || play.day === 'Earlier this week' ? play.when : `${play.day}, ${play.when}`}</time></li>)}</ul>
+      <ul className="feed who">{all.filter(play => play.title === title).map(play => <li key={play.id}><Avatar name={name(play.personId)} size={36}/><div><strong>{name(play.personId)}</strong><small>{play.live ? `${play.detail} · watching now, ${play.clock ? `at ${play.clock}` : `${play.progress}% in`}` : play.detail}</small><small className="on-device">{play.on}</small></div><time>{play.live || play.quiet || play.dated || play.day === 'Earlier this week' ? play.when : `${play.day}, ${play.when}`}</time></li>)}</ul>
     </Sheet>}
   </section>;
 }

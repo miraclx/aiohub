@@ -29,14 +29,18 @@ export type LabelKind = 'standard' | 'full' | 'compact';
    MARKS are the first mark of a first line: ready to play at once, has to be fetched first, already in the debrid library.
    A stream with no debrid service carries none. In Standard and Compact the mark after it is the picture: 🔥 4K, ✨ 1440p,
    🚀 1080p, 💿 720p, 💩 lower or not known. A line with nothing to show is left out by AIOStreams itself. */
+// (Changing a template in src/labels.json changes what every setup is sent: bump SETUPS_VERSION in worker/native.ts with it.)
 export const LABELS: Record<LabelKind, Template> = {standard: labels.standard, full: labels.full, compact: labels.compact};
 export const LABEL_EXAMPLES: ({what: string} & Record<LabelKind, string>)[] = labels.examples, MARKS: {ready: string; waiting: string; library: string} = labels.marks;
 export const LABEL_WAS: Record<string, LabelKind> = {short: 'compact', detailed: 'standard'};
 const isKind = (value: unknown): value is LabelKind => value === 'standard' || value === 'full' || value === 'compact';
 /* A ready-made label by the name it is saved under today, from that or an earlier name; undefined for anything else. */
 export const labelNamed = (value: unknown): LabelKind | undefined => isKind(value) ? value : typeof value === 'string' && Object.hasOwn(LABEL_WAS, value) ? LABEL_WAS[value] : undefined;
+/* Which label a stored value means. Bare text equal to the label hubs started with until 2026-11-28 (today's Full, never marked
+   custom: nobody chose it) means Standard, so every hub that never picked a label follows the default; what is stored is left
+   as it is. Full is the id 'full'. Text saved through the Custom box is marked custom and stays custom, whatever it says. */
 export const labelKind = (value: Label | undefined): LabelKind | 'custom' => !value ? 'standard' : typeof value === 'string' ? labelNamed(value) ?? 'standard'
-  : !value.custom && value.name === LABELS.full.name && value.description === LABELS.full.description ? 'full' : 'custom';
+  : !value.custom && value.name === LABELS.full.name && value.description === LABELS.full.description ? 'standard' : 'custom';
 /* The text AIOStreams is given for a label. */
 export const labelText = (value: Label | undefined): Template => {const kind = labelKind(value); return kind === 'custom' ? {name: (value as Template).name, description: (value as Template).description} : LABELS[kind];};
 export interface Settings {
@@ -88,6 +92,8 @@ export interface Hub {
   // The five-minute background work (manager only): last run (unix seconds), runs counted, calls waiting for Trakt, the last day the
   // Trakt/MDBList check finished, for how many people, and how many are part way through.
   jobs?: {shelved?: number | null; shelves?: number; shelfDue?: number | null;
+    /* The hub's setups are from before an update, and the hub is yet to save them again by itself (worker/foryou.ts, catchUp). */
+    updating?: boolean;
     /* The address called when Home changes (worker/notice.ts), as a manager is shown it: its host name, when it was last called
        (unix seconds, 0 for never) and how that went ('ok', 'none' for no answer, or '3xx', '4xx', '5xx'), and whether a call is
        waiting its turn (`again`: the one second try after a call that failed). null: none set. The address itself is sent to the
@@ -528,4 +534,4 @@ export function newPerson(hub: Hub, name: string, groupId: string): Person {
 export const emptyHub = (): Hub => ({name: '', code: '', host: 'ForTheWeak', hostUrl: '', services: [], addons: defaultAddons(), defaults: defaultSettings(), rows: defaultRows(), groups: [], people: [], me: {name: '', theme: 'dark', passkeys: []}});
 
 /* One entry on Activity, in the words the screen uses (src/activity.tsx). What a player last reported, not a full play-by-play log. */
-export interface Play {art?: string; id: string; personId: string; title: string; detail: string; when: string; live?: boolean; quiet?: boolean; day: 'Today' | 'Yesterday' | 'Earlier this week'; progress?: number; on: string; where?: string; parts?: [number, number][]; ranges?: string[]; mark?: number; line?: string; longer?: string; clock?: string; down?: boolean; stamp?: number}
+export interface Play {art?: string; id: string; personId: string; title: string; detail: string; when: string; dated?: boolean; live?: boolean; quiet?: boolean; day: 'Today' | 'Yesterday' | 'Earlier this week'; progress?: number; on: string; where?: string; parts?: [number, number][]; ranges?: string[]; mark?: number; line?: string; longer?: string; clock?: string; down?: boolean; stamp?: number}

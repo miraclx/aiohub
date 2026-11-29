@@ -413,7 +413,7 @@ test('a change at the hub reaches everyone who has not changed it for themselves
   // What is saved in an app stays on the server for everyone until their Watchlist switch is on: MDBList sync alone sends it nowhere.
   assert.deepEqual([ada.config.jellyfinWatchlistServices, ben.config.jellyfinWatchlistServices], [['server'], ['server']]);
 });
-test('the stream label reaches AIOStreams: Standard to start with, another for whoever picks it, the manager’s own text, and the old starting label itself, as Full, for a hub still on it', async () => {
+test('the stream label reaches AIOStreams: Standard to start with, another for whoever picks it, the manager’s own text, Standard for a hub still holding the old starting label, and that label itself for one that picks Full', async () => {
   const as = text => ({id: 'custom', definitions: {custom: text}}), line = text => `set formatter = ${JSON.stringify(as(text))}`;
   const putHub = async formatter => {const state = (await owner('GET', '/api/state')).body.hub; return (await owner('PUT', '/api/hub', {...state, defaults: {...state.defaults, formatter}})).status;};
   const putAda = async change => {const me = (await owner('GET', '/api/state')).body.hub.people.find(item => item.id === 'ada'), settings = {...me.settings, ...change}; if (change.formatter === undefined) delete settings.formatter;
@@ -431,12 +431,12 @@ test('the stream label reaches AIOStreams: Standard to start with, another for w
   const own = {name: '{stream.resolution}', description: '{stream.filename}', custom: true};
   assert.equal(await putHub(own), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as({name: own.name, description: own.description}));
   // A hub from before the ready-made labels: what it has stored is the label it started with, as bare text, and its setup was
-  // given a shorter label for a day (here Compact). Its next sync sends the old label back, to the letter, with nothing saved
-  // by anyone: it is Full.
+  // given a shorter label for a day (here Compact). Nobody chose that old label, so it means Standard now: its next sync
+  // sends Standard, with nothing saved by anyone. Full, picked, sends the old label to the letter.
   const old = {name: labels.full.name, description: labels.full.description};
   assert.equal(await putHub('short'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.compact));
   assert.equal(await putHub(old), 200); assert.deepEqual((await owner('GET', '/api/state')).body.hub.defaults.formatter, old);
-  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(old)); assert.deepEqual(adas(), []);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.standard)); assert.deepEqual(adas(), []);
   assert.equal(await putHub('full'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(old));
   assert.equal(await putHub('standard'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.standard));
 });
@@ -2912,6 +2912,13 @@ test('a tick on a whole season or show is each of its episodes ticked, never one
   assert.equal((await tick(seasonOf(LONG, 1), 'DELETE')).status, 200); for (let n = 0; n < 40 && gone() < 20; n++) await pause(100); await pause(400);
   assert.equal(playsOf('Long Show').length, 23); assert.equal(gone(), 20); assert.deepEqual(fake.unticks.slice(-1), [seasonOf(LONG, 1)]);
   assert.deepEqual(trakt.calls, []); assert.deepEqual(waiting(), []); assert.deepEqual(trakt.removals, []);
+  // A season of more than sixty episodes un-marked, with her sync still off: each of its sixty-one is noted as un-marked here,
+  // and nothing is sent to Trakt or kept to send, now or by the runs after.
+  const hugeNoted = () => sql("SELECT count(*) AS n FROM sent WHERE person = 'ada' AND place = 'here' AND play LIKE 'u:show/7400:%'")[0].n;
+  assert.equal((await tick(seasonOf(HUGE, 1), 'DELETE')).status, 200); for (let n = 0; n < 40 && hugeNoted() < 61; n++) await pause(100); await pause(600);
+  assert.equal(hugeNoted(), 61); assert.deepEqual(waiting(), []); await cron(); await cron();
+  assert.deepEqual(trakt.calls, []); assert.deepEqual(waiting(), []); assert.deepEqual(trakt.removals, []);
+  sql("DELETE FROM sent WHERE person = 'ada' AND play LIKE 'u:show/7400:%'");
   // Ticked again whole, they are watched again, as they were for what follows.
   assert.equal((await tick(seasonOf(LONG, 1))).status, 200); for (let n = 0; n < 40 && gone() > 0; n++) await pause(100); await pause(400);
   assert.equal(gone(), 0); assert.equal(playsOf('Long Show').length, 23); assert.ok(playsOf('Long Show').every(row => row.position === 3000));
@@ -3073,6 +3080,35 @@ test('an un-mark sticks: Trakt’s older history never ticks the title here agai
   // None of those passes took anything off Trakt.
   assert.equal(trakt.removals.length, removalsMade); trakt.calls.length = 0;
 });
+test('a show of 150 episodes un-marked: every episode is noted at once, its removals go to Trakt sixty episodes a call over the runs that follow, each once, and nothing is brought back or added again', async () => {
+  const VAST = {id: pack('series', 'tt7740000'), imdb: 'tt7740000', tmdb: 7740}, BESIDE = {id: pack('movie', 'tt7740001'), imdb: 'tt7740001', tmdb: 7741};
+  hold(VAST, 'Vast Show', {1: 50, 2: 50, 3: 50}); holdFilm(BESIDE, 'Beside Vast');
+  assert.equal((await matchingOf()).on, true); trakt.calls.length = 0; trakt.history = [];
+  const noted = () => unmarksOf().filter(key => key.startsWith('u:show/7740:')).length, named = bodies => bodies.flatMap(body => body.shows.flatMap(show => show.seasons.flatMap(season => season.episodes.map(episode => `${season.number}:${episode.number}`))));
+  // The whole show marked unwatched in an app, as one request. All 150 are noted as un-marked straight away, before any run.
+  assert.equal((await tick(VAST.id, 'DELETE')).status, 200); for (let n = 0; n < 60 && noted() < 150; n++) await pause(100);
+  assert.equal(noted(), 150, 'every episode is noted at once');
+  // Two removals go out there and then; the third waits in the outbox, and Background work counts it as waiting.
+  await removedTo(2); await pause(800); assert.equal(removalsOf().length, 2); assert.deepEqual(waiting(), [{kind: 'unwatch', path: '/sync/history/remove'}]);
+  assert.equal((await owner('GET', '/api/state')).body.hub.jobs.waiting, 1);
+  // Say Trakt still lists three of the episodes whose removal is waiting, watched three days ago, beside a film she watched
+  // elsewhere then. The next runs send the last removal and look at her Trakt: the film is ticked here, the episodes are not.
+  const old = ago(3), show = {title: 'Vast Show', ids: {trakt: 7740, imdb: VAST.imdb, tmdb: VAST.tmdb}}, from = fake.ticks.length;
+  trakt.history = [{watched_at: old, type: 'movie', movie: filmOn(BESIDE)}, ...[30, 40, 50].map(number => ({watched_at: old, type: 'episode', episode: {season: 3, number}, show}))];
+  trakt.activity = {movies: {...trakt.activity.movies, watched_at: new Date().toISOString()}, episodes: {...trakt.activity.episodes, watched_at: new Date().toISOString()}};
+  for (let n = 0; n < 2; n++) {sql("UPDATE sync SET checked = 0, stamps = NULL WHERE person = 'ada'"); await cron();}
+  const all = await removedTo(3); assert.deepEqual(waiting(), []);
+  assert.deepEqual(fake.ticks.slice(from).map(made => HELD[made.id].Name), ['Beside Vast'], 'no episode is ticked back from Trakt’s older history');
+  assert.ok([30, 40, 50].every(number => !HELD[episodeOf(VAST, 3, number)].UserData?.Played));
+  // Three removals in all: at most sixty episodes each, every one under the show, and each of the 150 named exactly once.
+  assert.equal(all.length, 3); assert.ok(all.every(body => !body.movies && !body.ids && body.shows.length === 1 && body.shows[0].ids.tmdb === 7740 && named([body]).length <= 60), JSON.stringify(all.map(body => named([body]).length)));
+  assert.equal(named(all).length, 150); assert.equal(new Set(named(all)).size, 150);
+  assert.deepEqual([1, 2, 3].map(season => named(all).filter(key => key.startsWith(`${season}:`)).length), [50, 50, 50]);
+  // Later runs send none of them again, and nothing was added to her Trakt history.
+  await cron(); await cron(); await pause(400); assert.equal(removalsOf().length, 3); assert.deepEqual(historyCalls(), []); assert.equal(noted(), 150);
+  removalsMade += 3; assert.equal(trakt.removals.length, removalsMade);
+  trakt.history = []; sql("UPDATE sync SET checked = 9000000000 WHERE person = 'ada'"); trakt.calls.length = 0;
+});
 test('watched again after an un-mark, it syncs as anything new: a tick straight after is one add to Trakt, a season ticked again is one add for its episodes, and a play of it is started and stopped on Trakt as any play is', async () => {
   trakt.calls.length = 0; trakt.history = [];
   // The film, ticked again minutes after it was un-marked: sent (Trakt no longer counts as told), and watched here again.
@@ -3097,7 +3133,7 @@ test('watched again after an un-mark, it syncs as anything new: a tick straight 
   assert.deepEqual(await heard(2), [{path: '/scrobble/start', body: {...film, progress: 0}}, {path: '/scrobble/stop', body: {...film, progress: 95}}]);
   assert.equal(playOf(UNW.id).unwatched, 0); assert.equal(playOf(UNW.id).scrobbled, 'watched'); assert.equal(trakt.removals.length, removalsMade); assert.deepEqual(waiting(), []);
 });
-test('a season or a show un-marked is each of its episodes in one removal, never the show or the season alone; over sixty episodes nothing is sent or noted; a burst of single un-marks is a removal each, sent one at a time', async () => {
+test('a season or a show un-marked is each of its episodes in one removal, never the show or the season alone; a season her server lists nothing for sends nothing; a burst of single un-marks is a removal each, sent one at a time', async () => {
   const WHOLE = {id: pack('series', 'tt7730000'), imdb: 'tt7730000', tmdb: 7730}; hold(WHOLE, 'Whole Show', {1: 20, 2: 3}); trakt.calls.length = 0;
   const unwatched = () => sql(`SELECT count(*) AS n FROM plays WHERE person = 'ada' AND title = 'Whole Show' AND unwatched > 0`)[0].n;
   // A show ticked whole in an app (twenty-three episodes, one add). Then its season 1 un-marked: one removal naming all twenty
@@ -3111,9 +3147,9 @@ test('a season or a show un-marked is each of its episodes in one removal, never
   assert.equal((await tick(WHOLE.id, 'DELETE')).status, 200);
   const whole = (await removedTo(2))[1]; assert.deepEqual(whole.shows[0].seasons.map(item => [item.number, item.episodes.length]), [[1, 20], [2, 3]]); assert.ok(whole.shows[0].seasons.every(item => item.episodes.length > 0));
   removalsMade += 2; assert.equal(trakt.removals.length, removalsMade); assert.equal(unwatched(), 23);
-  // More than sixty episodes, as a season or as a show, or a season her server lists none for: nothing is sent, kept or noted.
+  // A season her server lists no episodes for: nothing is sent, kept or noted. (More than sixty episodes: the test after next.)
   const marks = unmarksOf().length;
-  for (const id of [seasonOf(HUGE, 1), HUGE.id, 'season-none']) assert.equal((await tick(id, 'DELETE')).status, 200);
+  assert.equal((await tick('season-none', 'DELETE')).status, 200);
   await pause(1500); assert.equal(removalsOf().length, 2); assert.deepEqual(waiting(), []); assert.equal(unmarksOf().length, marks); assert.equal(trakt.removals.length, removalsMade);
   // Ten episodes un-marked one by one at once, as an app marking a season unwatched might: Trakt takes one write a second and turns
   // the rest away, and the outbox sends what waits one at a time until all ten are gone, each once.
@@ -3644,6 +3680,37 @@ test('Home changes reach the apps without a page open: a hub flagged for it is s
   await connect(); assert.equal(await settled(true), true, 'and came back the same way'); for (let n = 0; n < 60 && flagged().length; n++) await pause(100); assert.deepEqual(flagged(), [], 'nothing left for the cron');
   if (linked) await syncOn(); else assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200);
   await setPerson('ada', () => ({rows: mine.rows, picks: mine.picks})); assert.deepEqual(await syncAll(), {state: 'ok'});
+});
+test('setups catch up by themselves after an update: a hub last synced under an earlier version is resent by the cron once, with no setting changed, never in two runs running, and not again', async () => {
+  // (Asked once more when the connection it went out on was closed while a `sql` ran, as for `cron`, above.)
+  const jobs = async () => {for (let n = 0; ; n++) try {return (await owner('GET', '/api/state')).body.hub.jobs;} catch (error) {if (n) throw error;}};
+  const noted = () => sql("SELECT at, items FROM rows_cache WHERE person = '#sync' AND kind = 'setups'")[0];
+  const stale = {id: 'custom', definitions: {custom: {name: 'from before', description: 'the update'}}}, caughtUp = () => sql("SELECT count FROM runs WHERE job = 'setups'")[0]?.count ?? 0;
+  const state = () => JSON.stringify({flagged: sql('SELECT hub, tries FROM foryou_sync'), runs: sql("SELECT at, count FROM runs WHERE job = 'setups'"), noted: noted()});
+  // One run with nothing else for it to resend: a hub flagged for a real Home change (by this run's own later steps, for one) is
+  // resent for that, ahead of any catch-up, and would hide what is looked at here. `paced`: a catch-up was made a moment ago;
+  // otherwise the last one is forgotten (one is made every other run at most, and the tests' runs come seconds apart).
+  const run = async (paced = false) => {
+    sql(`DELETE FROM foryou_sync; ${paced ? "INSERT INTO runs (job, at, count) VALUES ('setups', unixepoch(), 0) ON CONFLICT (job) DO UPDATE SET at = excluded.at" : "UPDATE runs SET at = 0 WHERE job = 'setups'"}`); await cron();
+  };
+  // (What the test before left for the hub to send by itself, a few seconds after an account change, is let finish first.)
+  await pause(6000);
+  // In step: a sync that finished noted the version it ran under. Nothing waits, and a run leaves the setups alone.
+  assert.deepEqual(await syncAll(), {state: 'ok'}); const version = noted().at; assert.ok(Number.isInteger(version) && version >= 1, state()); assert.equal((await jobs()).updating, false);
+  const label = JSON.stringify(players().formatter), stored = () => JSON.stringify(sql('SELECT h.data, (SELECT group_concat(p.data) FROM people p) AS people, (SELECT group_concat(g.data) FROM groups g) AS groups FROM hubs h'));
+  const settings = stored(), before = caughtUp(); players().formatter = structuredClone(stale); await run(); assert.deepEqual(players().formatter, stale, `a hub in step is not resent: ${state()}`); assert.equal(caughtUp(), before, state());
+  // The same hub as an update finds it: last synced under the version before, its setup holding what that version sent.
+  sql(`UPDATE rows_cache SET at = ${version - 1} WHERE person = '#sync' AND kind = 'setups'`); assert.equal((await jobs()).updating, true, 'Background work counts it as waiting');
+  // A catch-up was made a moment ago (say): this run leaves it, so the work after it in a run is never held up twice running.
+  await run(true); assert.deepEqual(players().formatter, stale, `not in two runs running: ${state()}`); assert.equal(noted().at, version - 1, state()); assert.equal(caughtUp(), before, state());
+  // The next one resends it (over a couple of runs where there is more to save than one may): the setup is as this version
+  // writes it, the version is noted, nothing waits, and nobody's stored settings changed. It was the catch-up that did it.
+  for (let n = 0; n < 6 && noted().at !== version; n++) await run();
+  assert.equal(JSON.stringify(players().formatter), label, `the setup was saved again by the cron: ${state()}`); assert.equal(noted().at, version, state()); assert.ok(caughtUp() > before, state());
+  assert.equal((await jobs()).updating, false); assert.equal(stored(), settings);
+  // Once: a later run leaves it alone.
+  const made = caughtUp(); players().formatter = structuredClone(stale); await run(); assert.deepEqual(players().formatter, stale, `not resent again: ${state()}`); assert.equal(caughtUp(), made, state());
+  await jobs(); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(JSON.stringify(players().formatter), label);
 });
 // The address a hub calls when Home changes (worker/notice.ts). Hosts under .example exist nowhere, and the test run sends every
 // call to the stand-in above instead, so nothing real is ever called.

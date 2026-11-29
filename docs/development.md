@@ -26,6 +26,17 @@ instead. It needs a Chromium binary because the walk-through drives one. A full 
 | `setup.mjs` | The terminal setup script. |
 | `scripts/default-home.mjs` | Prints the rows a new hub's Home starts with. |
 
+## When a change alters what setups are sent
+
+If a change alters what the hub writes to people's AIOStreams or AIOMetadata setups without anyone's saved settings
+changing (a stream label template in `src/labels.json`, what `patch` writes in `worker/native.ts`), add one to
+`SETUPS_VERSION` in `worker/native.ts`. Each hub then has its setups saved again once, by itself, after the update.
+
+## Links to the author
+
+The footer's Sponsor link (`src/App.tsx`, shown to a signed-in manager only) and the two debrid "Get an account" referral
+links (`signUp` in `src/data.ts`) are the author's. In your own copy you can change or remove them.
+
 ## Settings only the tests use
 
 None of these belong on a real site. Each is described where it is declared, in `worker/util.ts`.

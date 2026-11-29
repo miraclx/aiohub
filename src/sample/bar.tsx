@@ -1,9 +1,9 @@
 // The one thing the preview shows that a real hub does not: a bar saying what this is, with a way back to the start.
 import {useEffect} from 'react';
-import {links, reset} from './fake';
+import {reset} from './fake';
 
-/* `manager`: the manager's view is on screen (not someone's own page, and not signed out). `onReset`: reads the hub again. */
-export default function Bar({manager, toast, onReset}: {manager: boolean; toast: (text: string) => void; onReset: () => void}) {
+/* `onReset`: reads the hub again. (A person's own page is reached as on a real hub: their link, on their Invite card.) */
+export default function Bar({toast, onReset}: {toast: (text: string) => void; onReset: () => void}) {
   // A link to a made-up address (a setup on its own server, the web player with this hub's address) has nowhere to go: it says so instead.
   useEffect(() => {
     const stop = (event: MouseEvent) => {
@@ -14,8 +14,5 @@ export default function Bar({manager, toast, onReset}: {manager: boolean; toast:
     document.addEventListener('click', stop, true);
     return () => document.removeEventListener('click', stop, true);
   }, [toast]);
-  const others = manager ? links() : [];
-  return <p className="preview-bar">Preview with sample data. Nothing here is saved or sent anywhere. <button type="button" className="link" onClick={() => {reset(); onReset();}}>Reset</button>
-    {/* Each person's own page, opened the way their manager opens it on a real hub: through their link. */}
-    {!!others.length && <span className="preview-as"> See it as {others.map((person, n) => <span key={person.id}>{n ? ', ' : ''}<a className="link" href={person.link}>{person.name}</a></span>)}.</span>}</p>;
+  return <p className="preview-bar">Preview with sample data. Nothing here is saved or sent anywhere. <button type="button" className="link" onClick={() => {reset(); onReset();}}>Reset</button></p>;
 }

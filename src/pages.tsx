@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {FOR_YOU_KINDS, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, pickable, TRAKT_IDS, withKids, withForYou, personRows, currentPicks, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
+import {SAMPLE, FOR_YOU_KINDS, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, pickable, TRAKT_IDS, withKids, withForYou, personRows, currentPicks, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
 import type {Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity} from './activity';
 import {GroupOrder, HomeEditor, moved} from './home';
@@ -71,11 +71,10 @@ function Passkeys({page: {hub, live, toast}, person}: {page: PageProps; person?:
     <p className="muted small under">A passkey works only at this site’s address. If the site ever moves to a new one, sign in with your password and add a passkey again.</p></>;
 }
 /* The offer to add one: a line on their page after they sign in with a password, once on a device for each person or manager
-   (src/live.ts, passkeyOffer). Never where the browser cannot make one, for someone who has one, or in a manager's view of a
-   person's page. */
+   (src/live.ts, passkeyOffer). Never where the browser cannot make one, or for someone who has one. */
 function PasskeyOffer({page: {hub, live, toast}, person}: {page: PageProps; person?: string}) {
   const who = person ?? '', [gone, setGone] = useState(false), [busy, setBusy] = useState(false);
-  if (gone || hub.manager || !canPasskey() || hub.me.passkeys.length || !passkeyOffer.asked(hub.code, who)) return null;
+  if (gone || !canPasskey() || hub.me.passkeys.length || !passkeyOffer.asked(hub.code, who)) return null;
   return <div className="notice offer"><span>Skip the password next time. Add a passkey to sign in with your fingerprint, face or screen lock.</span>
     <span className="offer-actions"><button type="button" className="ghost small" disabled={busy} onClick={() => {setBusy(true); void addPasskey(person).then(() => {passkeyOffer.done(hub.code, who); return live.reload();}).then(() => toast('Passkey added'), (error: Error) => toast(notAdded(error))).finally(() => setBusy(false));}}>Add a passkey</button>
       <button type="button" className="link" onClick={() => {passkeyOffer.done(hub.code, who); setGone(true);}}>Not now</button></span></div>;
@@ -513,7 +512,7 @@ function SyncCard({page, person, mine, trakt, lists}: {page: PageProps; person: 
       <p>Keep what {I} watch the same here and on Trakt.</p>
       {odd ? <p className="status-line" role="status"><span className={`dot ${odd.dot}`} aria-hidden="true"/><span>{odd.text}</span></p>
         : checked ? <p className="quiet">{checked}</p>
-        : !mine && sets ? <p className="quiet">Only {person.name} can turn this on, after they join.</p> : null}
+        : !mine && sets ? <p className="quiet">Only {person.name} can turn this on, from their own page.</p> : null}
       {/* Once, with sync on: what they watched here before turning it on. Never part of turning sync on itself. */}
       {earlier && !catching && <div className="offer">
         <p>{things(earlier.n)} you watched here earlier {earlier.n === 1 ? 'isn’t' : 'aren’t'} on Trakt.</p>
@@ -654,8 +653,8 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
 function Invite({page, person}: {page: PageProps; person: Person}) {
   const [creds] = useCreds(page, person), link = creds?.link ?? '';
   return <div className="card share"><div className={`qr${link ? '' : ' wait'}`}>{link && <QRCodeSVG value={link} size={112} bgColor="#ffffff" fgColor="#111111" marginSize={2}/>}</div>
-    <div className="share-text"><p>{person.joined ? `${person.name} has joined. The link still opens their page on a new device.` : `Send ${person.name} this link, or let them scan the code. They choose a password and set up their own side.`}</p><code className={link ? '' : 'wait'} aria-busy={!link}>{link}</code>
-      <div className="share-actions"><button type="button" className="primary" disabled={!link} onClick={() => {void navigator.clipboard?.writeText(link).catch(() => {}); page.toast('Link copied');}}>Copy link</button></div></div></div>;
+    <div className="share-text"><p>{person.joined ? `${person.name} has joined. The link still opens their page on a new device.` : `Send ${person.name} this link, or let them scan the code. They choose a password and set up their own side. Setting it up for them? Open the link here and choose the password yourself.`}</p><code className={link ? '' : 'wait'} aria-busy={!link}>{link}</code>
+      <div className="share-actions"><button type="button" className="primary" disabled={!link} onClick={() => {void navigator.clipboard?.writeText(link).catch(() => {}); page.toast('Link copied');}}>Copy link</button>{/* Opened here, it asks for the page's password like anywhere else (JoinGate). */}{link && <a className="ghost" href={link}>Open link</a>}</div></div></div>;
 }
 export function PersonPage(page: PageProps & {id: string; tab: string}) {
   const {hub, go, update, toast, id, tab, live} = page;
@@ -833,9 +832,10 @@ function Background({hub}: {hub: Hub}) {
     // Each job says what starts it: its times run for everyone in the hub, one person at a time; a play, a change or a press runs
     // for that one person.
     // A Home change with no page left open to send it (worker/foryou.ts, resend): the hub's setups are saved again by the next
-    // run or the one after, ahead of everything else here. While one waits, since when.
-    {name: 'Home changes to the apps', every: 'When a Home changes with nobody on the site to send it, within 10 min', last: jobs.syncing && jobs.syncingSince ? `Home changes waiting to reach the apps, since ${time(jobs.syncingSince * 1000)}` : 'Nothing waiting',
-      next: jobs.syncing ? `next run in ${Math.max(1, Math.ceil((next - now) / 60_000))} min` : 'when a Home changes'},
+    // run or the one after, ahead of everything else here. While one waits, since when. After an update that changes what the
+    // apps are sent, the hub sends it by itself the same way, once (catchUp, there): it counts as waiting until then.
+    {name: 'Home changes to the apps', every: 'When a Home changes with nobody on the site to send it, within 10 min. Also once after the hub is updated', last: jobs.syncing && jobs.syncingSince ? `Home changes waiting to reach the apps, since ${time(jobs.syncingSince * 1000)}` : jobs.updating ? 'An update is waiting to reach the apps' : 'Nothing waiting',
+      next: jobs.syncing || jobs.updating ? `next run in ${Math.max(1, Math.ceil((next - now) / 60_000))} min` : 'when a Home changes'},
     // The address the manager set to be called when Home changes (worker/notice.ts): when the last call went out and how it went.
     // At most one every five minutes; one that waits its turn is made by the first run after that.
     (notice => {
@@ -1089,8 +1089,8 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
         <Setting title="Name"><NameField label="Your name" value={person.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
         <Setting title="Password" hint="For this page. Player apps use their own password, under Devices."><button type="button" className="ghost small" onClick={() => setChanging(true)}>Change</button></Setting>
       </div>
-      {/* Their own to add and remove: never shown in their manager's view of this page, where the hub refuses both. */}
-      {!hub.manager && <Passkeys page={page} person={id}/>}
+      {/* Their own to add and remove, wherever they are signed in as themselves (every such sign-in took their password or passkey). */}
+      <Passkeys page={page} person={id}/>
       <button type="button" className="danger" onClick={() => void live.call('POST', '/api/signout', {}).then(() => {leaveAs(); go('/'); return live.reload();}, fail(toast))}>Sign out</button>
     </section>}
     {changing && <PasswordSheet toast={toast} onClose={() => setChanging(false)} onSave={(old, password) => live.call('POST', `/api/people/${id}/password`, {old, password}).then(() => live.reload())}/>}
@@ -1099,27 +1099,31 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
 
 /* ---------- the real hub: opening an invite link, and signing in ---------- */
 interface Asked {name: string; username: string; owner: string; joined: boolean}
-/* An invite link. Opened by their manager in the same browser, it goes straight to their own view once they have joined. */
+/* An invite link. It always asks for that page's password or passkey, whoever is signed in in this browser, the hub's manager
+   too; on a link nobody has used yet, whoever opens it chooses the password. `beside`: the hub's manager is signed in here and
+   stays so: this tab becomes the person's (beAs), other tabs stay the manager's. `manager` without it: another hub's manager is
+   signed in here, and this sign-in takes that one's place. (The preview takes any password, an empty one too: SAMPLE.) */
 export function JoinGate({token, live, toast, manager, signedAs, onIn}: {token: string; live: Live; toast: (text: string) => void; manager: boolean; signedAs?: string; onIn: () => void}) {
-  const [info, setInfo] = useState<Asked | 'gone' | null>(null), [waiting, setWaiting] = useState(false), [pass, setPass] = useState(''), [busy, setBusy] = useState(false);
-  useEffect(() => {void live.call<{gone?: boolean; ok?: boolean; as?: string; ask?: Asked; waiting?: Asked}>('POST', '/api/join', {token}).then(found => {
-    if (found.as) beAs(found.as);
+  const [info, setInfo] = useState<Asked | 'gone' | null>(null), [beside, setBeside] = useState(false), [pass, setPass] = useState(''), [busy, setBusy] = useState(false);
+  useEffect(() => {void live.call<{gone?: boolean; ok?: boolean; ask?: Asked; beside?: boolean}>('POST', '/api/join', {token}).then(found => {
     if (found.ok) return onIn();
-    setWaiting(!!found.waiting); setInfo(found.waiting ?? found.ask ?? 'gone');
+    setBeside(!!found.beside); setInfo(found.ask ?? 'gone');
   }, fail(toast));}, [token]);
+  const least = SAMPLE ? 0 : info && info !== 'gone' && info.joined ? 1 : 8;
   if (!info) return <p className="empty">Opening…</p>;
   if (info === 'gone') return <p className="empty">This link is no longer valid. Ask for a new one.</p>;
-  if (waiting) return <p className="empty">{info.name} hasn’t joined yet. Send them this link, so they can choose their own password. <a className="link" href="#/">Back to people</a></p>;
-  if (manager) return <p className="empty">This is {info.name}’s link, for another hub. Send it to them instead of opening it here. <a className="link" href="#/">Back to people</a></p>;
-  return <form className="setup stack gate" onSubmit={event => {event.preventDefault(); setBusy(true); void live.call('POST', '/api/join', {token, password: pass}).then(() => {passkeyOffer.signed('password'); onIn();}, fail(toast)).finally(() => setBusy(false));}}>
-    <div className="stack center"><Avatar name={info.name} size={84}/><h1>Hi {info.name}</h1><p className="muted">{info.joined ? canPasskey() ? 'Type your password to open your page, or use a passkey.' : 'Type your password to open your page.' : 'You’ve been invited. Choose a password for your page here. Only you know it.'}</p>{signedAs && <p className="muted small">{signedAs} is signed in on this browser. Continuing signs {info.name} in instead.</p>}</div>
+  // What is true of whoever is signed in here already: the hub's manager stays signed in; anyone else is replaced.
+  const here = beside ? `You stay signed in as the manager in your other tabs. This tab opens ${info.name}’s page.` : manager ? `Another hub is signed in on this browser. Continuing signs ${info.name} in instead.` : signedAs ? `${signedAs} is signed in on this browser. Continuing signs ${info.name} in instead.` : '';
+  return <form className="setup stack gate" onSubmit={event => {event.preventDefault(); setBusy(true); void live.call<{as?: string; who?: string}>('POST', '/api/join', {token, password: pass}).then(found => {if (found.as) beAs(found.as); passkeyOffer.signed('password', found.who); onIn();}, fail(toast)).finally(() => setBusy(false));}}>
+    <div className="stack center"><Avatar name={info.name} size={84}/><h1>Hi {info.name}</h1><p className="muted">{info.joined ? canPasskey() ? 'Type your password to open your page, or use a passkey.' : 'Type your password to open your page.' : beside ? `Nobody has used this link yet. Choose a password for ${info.name}’s page. It is asked for each time the page is opened.` : 'You’ve been invited. Choose a password for your page here. Only you know it.'}</p>{here && <p className="muted small">{here}</p>}</div>
     {/* Their name is their username. It only matters on the Devices tab, so it is not mentioned here; the hidden field lets a password manager file the password under it. */}
     <input type="text" value={info.username} readOnly autoComplete="username" hidden/>
-    <label htmlFor="join-pass">Password</label><input id="join-pass" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete={info.joined ? 'current-password' : 'new-password'} autoFocus placeholder={info.joined ? '' : 'At least 8 characters'}/>
-    {!info.joined && !!pass && pass.length < 8 && <p className="warn small">At least 8 characters: {8 - pass.length} more to go.</p>}
-    <button className="primary big" disabled={busy || pass.length < (info.joined ? 1 : 8)}>Continue</button>
+    <label htmlFor="join-pass">Password</label><input id="join-pass" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete={info.joined ? 'current-password' : 'new-password'} autoFocus placeholder={info.joined || SAMPLE ? '' : 'At least 8 characters'}/>
+    {!info.joined && !SAMPLE && !!pass && pass.length < 8 && <p className="warn small">At least 8 characters: {8 - pass.length} more to go.</p>}
+    {SAMPLE && <p className="muted small">Preview: any password works. You can leave it empty.</p>}
+    <button className="primary big" disabled={busy || pass.length < least}>Continue</button>
     {/* Only once they have joined: a passkey is added from their own page, after a password. Only their own opens this link. */}
-    {info.joined && canPasskey() && <button type="button" className="ghost big" disabled={busy} onClick={() => {setBusy(true); void usePasskey(token).then(() => {passkeyOffer.signed('passkey'); onIn();}, (error: Error) => toast(error.name === 'NotAllowedError' ? 'No passkey was used' : error.message)).finally(() => setBusy(false));}}>Use a passkey</button>}
+    {info.joined && canPasskey() && <button type="button" className="ghost big" disabled={busy} onClick={() => {setBusy(true); void usePasskey(token).then(who => {passkeyOffer.signed('passkey', who); onIn();}, (error: Error) => toast(error.name === 'NotAllowedError' ? 'No passkey was used' : error.message)).finally(() => setBusy(false));}}>Use a passkey</button>}
     <p className="muted small center-text">{info.joined ? 'Forgot it? Whoever invited you can let you choose a new one.' : 'Player apps get their own password, which you’ll find inside.'}</p>
   </form>;
 }
@@ -1172,14 +1176,14 @@ export function TvGate({live, toast, hub, person, tv, given}: {live: Live; toast
 export function SignInPage({live, toast, canCreate}: {live: Live; toast: (text: string) => void; canCreate: boolean}) {
   // This browser remembers the last hub code used on it, so signing out never loses it.
   const [user, setUser] = useState(() => hubCode.get()), [pass, setPass] = useState(''), [code, setCode] = useState(''), [lost, setLost] = useState(false), [busy, setBusy] = useState(false);
-  return <form className="setup stack gate" onSubmit={event => {event.preventDefault(); setBusy(true); void live.call('POST', '/api/signin', lost ? {username: user, recovery: code, password: pass} : {username: user, password: pass}).then(() => {passkeyOffer.signed('password'); hubCode.set(user.trim().toLowerCase()); return live.reload();}, fail(toast)).finally(() => setBusy(false));}}>
+  return <form className="setup stack gate" onSubmit={event => {event.preventDefault(); setBusy(true); void live.call('POST', '/api/signin', lost ? {username: user, recovery: code, password: pass} : {username: user, password: pass}).then(() => {passkeyOffer.signed('password', ''); hubCode.set(user.trim().toLowerCase()); return live.reload();}, fail(toast)).finally(() => setBusy(false));}}>
     <h1>{lost ? 'Use a recovery code' : 'Sign in'}</h1><p className="muted">{lost ? 'A recovery code works once. Choose a new password with it.' : canPasskey() ? 'For the person who runs the hub. Invited? Open the link you were sent, or use your passkey below.' : 'For the person who runs the hub. Invited? Open the link you were sent.'}</p>
     <label htmlFor="in-user">Hub code</label><input id="in-user" value={user} onChange={event => setUser(event.target.value)} autoComplete="username" autoCapitalize="none" autoFocus/>
     <p className="muted small">The short code you got when you created the hub.</p>
     {lost && <><label htmlFor="in-code">Recovery code</label><input id="in-code" value={code} onChange={event => setCode(event.target.value)} autoComplete="off"/></>}
     <label htmlFor="in-pass">{lost ? 'New password' : 'Password'}</label><input id="in-pass" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete={lost ? 'new-password' : 'current-password'} placeholder={lost ? 'At least 8 characters' : ''}/>
     <button className="primary big" disabled={busy || !user.trim() || !pass || (lost && (!code.trim() || pass.length < 8))}>{lost ? 'Set password and sign in' : 'Sign in'}</button>
-    {!lost && canPasskey() && <button type="button" className="ghost big" disabled={busy} onClick={() => {setBusy(true); void usePasskey().then(() => {passkeyOffer.signed('passkey'); return live.reload();}, (error: Error) => toast(error.name === 'NotAllowedError' ? 'No passkey was used' : error.message)).finally(() => setBusy(false));}}>Use a passkey</button>}
+    {!lost && canPasskey() && <button type="button" className="ghost big" disabled={busy} onClick={() => {setBusy(true); void usePasskey().then(who => {passkeyOffer.signed('passkey', who); return live.reload();}, (error: Error) => toast(error.name === 'NotAllowedError' ? 'No passkey was used' : error.message)).finally(() => setBusy(false));}}>Use a passkey</button>}
     <button type="button" className="link center-text" onClick={() => setLost(!lost)}>{lost ? 'Back to sign in' : 'Forgot your password?'}</button>
     {canCreate ? <a className="link center-text" href="#/setup">Create a hub</a> : <p className="muted small center-text">This site isn’t taking new hubs right now.</p>}
   </form>;
