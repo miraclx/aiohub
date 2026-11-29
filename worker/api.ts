@@ -1220,14 +1220,14 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       // A title marked unwatched after it was played is a line of its own (front.ts, unmarked: `undone`), always shown.
       const time = now(), kept = (rows.results as {playing: number; updated: number; parts: string | null; started: number; duration: number; undone: number}[]).filter(row => row.undone || (row.playing && time - row.updated < 900) || !brief(row, row.duration));
       // A title's file fetched with no sitting to go with it was a download (front.ts, fetched): no sitting of theirs with that title,
-      // however short, from ten minutes before the fetch to ten after. One just made waits five minutes, as a play's first report
+      // however short, from ten minutes before the fetch to ten after. One just made waits two minutes (the first report came a median 6 s after the file, measured 29 Nov), as a play's first report
       // can come after its file was asked for. Asked for at the download address itself, it always was one.
       // Nor was one the same device's player opened (it asked for the title's intro and credits times, front.ts, opened) within a
       // minute of it: a play closed before it began.
       const downs = await env.DB.prepare(`SELECT f.person, f.item, f.at, f.title, f.detail, f.art, f.device FROM fetches f WHERE f.hub = ?1 AND f.at > ?2 AND f.title IS NOT NULL ${who.person ? 'AND f.person = ?4' : ''}
         AND (f.asked = 1 OR (f.at < ?3 AND NOT EXISTS (SELECT 1 FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND replace(lower(s.item), '-', '') = f.item AND s.undone = 0 AND s.started <= f.last + 600 AND s.updated >= f.at - 600)
           AND NOT EXISTS (SELECT 1 FROM fetches o WHERE o.hub = f.hub AND o.person = f.person AND o.device = f.device AND o.opened BETWEEN f.at - 60 AND f.last + 60))) ORDER BY f.at DESC LIMIT 200`)
-        .bind(...(who.person ? [who.hub.id, time - 7 * 86400, time - 300, who.person] : [who.hub.id, time - 7 * 86400, time - 300])).all();
+        .bind(...(who.person ? [who.hub.id, time - 7 * 86400, time - 120, who.person] : [who.hub.id, time - 7 * 86400, time - 120])).all();
       // `over` and `reached` go only with a title known to run longer than listed (front.ts, note): how far any report of it got,
       // and how far it had been reached before this sitting began. The page draws and words such a sitting by those.
       // The parts played are kept as the reports went (front.ts, watched). For a title not known to run longer than listed they are
