@@ -9,10 +9,37 @@ npm test -- <path to a Chromium binary>
 
 `npm run dev` needs no account or keys: the preview runs on made-up data and saves nothing.
 
-`npm test` builds the site, starts the Worker on your machine with a fresh database and stand-in servers, and runs the
-API tests, a browser walk-through and the AIOMetadata tests. With the shipped test values (`tests/local.vars`) every
-outside address points at a stand-in on your own machine. If you keep a `.dev.vars` of your own, the run uses that
-instead. It needs a Chromium binary because the walk-through drives one. A full run takes about half an hour.
+`npm test` builds the site and runs the four test parts side by side: the API tests (`api`), a browser walk-through
+(`browser`), the AIOMetadata tests (`aiom`) and a check that the preview's recorded answers still match the Worker
+(`sample`). Each part gets its own Worker on your machine, with a fresh database, its own stand-in servers and its own
+ports, so the parts cannot disturb each other. With the shipped test values (`tests/local.vars`) every outside address
+points at a stand-in on your own machine. If you keep a `.dev.vars` of your own, the run uses that instead (any address
+in it at `127.0.0.1:8798` is moved to each part's own stand-ins). It needs a Chromium binary because the walk-through
+drives one.
+
+A full run takes about 7 minutes. That is how long `aiom` takes; `api` takes about 30 seconds, `browser` about 2.5
+minutes and `sample` under 2. Each part prints its counts and any failures as it finishes. Its whole output is kept in
+`/tmp/aiohub-test/<part>.log`, and its Worker's in `<part>-dev.log` beside it. The full run is the one to pass before a
+deploy.
+
+While working on something, run only some of it:
+
+```sh
+sh tests/run.sh <chromium> [shots] --only aiom                      # one part
+sh tests/run.sh --only api,aiom                                     # a few parts (no Chromium needed without browser)
+sh tests/run.sh --only aiom "For you" "a finished watch"            # only the aiom tests whose names match
+```
+
+The patterns are `node --test-name-pattern` patterns, and a test runs if its name matches any of them. They apply to
+`api` and `aiom`; `browser` and `sample` always run whole. Tests lean on the ones before them, so the few at the start
+that set the hub up always run too (`SETUP_api` and `SETUP_aiom` in `tests/run.sh`). If a test also needs a later one,
+name that one as well. Ada's Trakt, for example, is connected in "back from Trakt".
+
+The tests read and change each part's database through `/api/__test/sql`. They wait for the Worker's background work to
+finish through `/api/__test/idle`. Both routes exist only in `tests/entry.ts`, the Worker the test run starts
+(`wrangler dev tests/entry.ts`). `wrangler.jsonc` still points at `worker/index.ts`, so a deploy never carries them, and
+they refuse to answer unless `TEST_WHERE` is on. They sit under `/api/` because only `/api/*` and `/h/*` reach the Worker
+before the site's files.
 
 ## Layout
 

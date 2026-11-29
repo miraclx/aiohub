@@ -1,15 +1,20 @@
 // Runs against `wrangler dev` with a throwaway local database. No real accounts or upstream calls.
 // Each person is served by their own AIOMetadata setup, which the hub makes, keeps in step and removes.
 import assert from 'node:assert/strict';
-import {test} from 'node:test';
+import {beforeEach, test} from 'node:test';
 import labels from '../src/labels.json' with {type: 'json'};
 import http from 'node:http';
-import {execFileSync} from 'node:child_process';
+import {PORT, STANDIN, UP, idle, query} from './local.mjs';
 import {existsSync, readFileSync} from 'node:fs';
-const BASE = process.env.BASE ?? 'http://127.0.0.1:8799', UP = 'http://127.0.0.1:8798';
+const BASE = process.env.BASE ?? `http://127.0.0.1:${PORT}`;
+// When a change to someone's accounts was last made: the hub saves the setups again by itself a few seconds after one, if no page
+// has (worker/api.ts, pushed). A test begun meanwhile waits for that to be over first (below, beforeEach).
+let pushedAt = 0;
+const PUSHES = /^\/api\/people\/[^/]+\/(scrobble(\/link)?|mdblist(\/key)?|favorites)$/;
 function client() {
   let cookie = '';
   return async (method, path, body, headers = {}) => {
+    if (method !== 'GET' && PUSHES.test(path)) pushedAt = Date.now();
     const answer = await fetch(BASE + path, {method, headers: {origin: BASE, 'content-type': 'application/json', ...(cookie ? {cookie} : {}), ...headers}, body: body === undefined ? undefined : JSON.stringify(body)});
     const set = answer.headers.get('set-cookie'); if (set) cookie = set.split(';')[0];
     return {status: answer.status, body: await answer.json().catch(() => null)};
@@ -329,7 +334,7 @@ http.createServer(async (request, answer) => {
     return send(200, {Seen: rest});
   }
   send(404, {});
-}).listen(8798, '127.0.0.1').unref();
+}).listen(STANDIN, '127.0.0.1').unref();
 
 const owner = client(), at = () => `/h/${hub.code}`;
 let adaSite;
@@ -514,13 +519,19 @@ const waited = () => sql("DELETE FROM rows_cache WHERE kind = 'trakt-wait'");
 // Ada with her Trakt and nothing else, for as long as `check` runs: her plays here set aside, and her MDBList key too (`keyed`
 // false) or her MDBList empty. What was kept of her MDBList and of the day's look goes, as when a key is removed.
 const traktAlone = async (check, keyed = false) => {
+  // (What the Worker was still doing, such as keeping her Recently Watched, is over first: it would keep what is set aside here.)
+  await idle();
   const was = lists.recent; lists.recent = {movies: [], shows: [], episodes: []};
   sql(`UPDATE plays SET person = 'ada#away' WHERE person = 'ada'; DELETE FROM rows_cache WHERE person = 'ada' AND (kind = 'mdb_history' OR kind = 'ahead')${keyed ? '' : "; UPDATE secrets SET kind = 'mdblist#away' WHERE owner = 'ada' AND kind = 'mdblist'"}`);
   try {return await check();} finally {sql("DELETE FROM plays WHERE person = 'ada'; UPDATE plays SET person = 'ada' WHERE person = 'ada#away'; UPDATE secrets SET kind = 'mdblist' WHERE owner = 'ada' AND kind = 'mdblist#away'; DELETE FROM rows_cache WHERE person = 'ada' AND (kind = 'mdb_history' OR kind = 'ahead')"); lists.recent = was;}
 };
 // The same for writes (kept apart: Trakt limits them apart). What was kept meanwhile is due, as if the time had passed.
 const resumed = () => sql("DELETE FROM rows_cache WHERE kind = 'trakt-wait-send'; UPDATE trakt_outbox SET next = 0");
-const sql = command => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--json', '--command', command], {cwd: new URL('..', import.meta.url), encoding: 'utf8', env: {...process.env, WRANGLER_WRITE_LOGS: 'false'}, stdio: ['ignore', 'pipe', 'ignore']}))[0].results;
+const sql = command => query(command)[0].results;
+// A test begun within seconds of a change to someone's accounts starts once the hub's own save after it is over (pushedAt, above),
+// so that save never lands in the middle of the test. (It took place during the test before's last steps when each `sql` took a
+// second; with `sql` quick it would come a few seconds into the next test.)
+beforeEach(async () => {if (Date.now() - pushedAt < 8000) await idle();});
 const waiting = () => sql('SELECT kind, path FROM trakt_outbox ORDER BY id');
 // At 03:00 UTC unless told otherwise: before the day's Trakt and MDBList look, which the drift tests run on purpose.
 // (Asked once more when the connection it went out on had just been closed by the dev server: Node keeps connections open between
@@ -858,7 +869,7 @@ test('while Trakt keeps refusing, calls wait in order: a stop ends a waiting pau
   await say('/Sessions/Playing/Stopped', {ItemId: FILM, PositionTicks: 5400e7}); await pause(400);
   await say(`/Users/${jf}/PlayedItems/${EP}`, {}); await pause(400);
   await say('/Sessions/Playing', {ItemId: LEFT, PositionTicks: 0});
-  await pause(12_000); // the tries soon after, in the background, are over
+  await idle(); // the tries soon after, in the background, are over
   assert.deepEqual(waiting().map(row => row.kind), ['stop', 'mark', 'start']); assert.equal(trakt.calls.length, 0);
   assert.ok(trakt.refused.every(call => ['/scrobble/pause', '/scrobble/stop'].includes(call.path)), 'only the first in line is tried');
   // Trakt takes calls again an hour on. The finished film goes to history at the time it was stopped; the tick keeps its own
@@ -945,7 +956,7 @@ test('told how long to wait on a write (429 with Retry-After), new calls are kep
   trakt.refuse = 0;
   await say('/Sessions/Playing/Progress', {ItemId: FILM, PositionTicks: 600e7, IsPaused: true}); await pause(400);
   await say('/Sessions/Playing', {ItemId: LEFT, PositionTicks: 0});
-  await pause(9000); // the tries soon after, in the background, are over
+  await idle(); // the tries soon after, in the background, are over
   await cron(); await pause(500);
   assert.deepEqual(waiting().map(row => row.kind), ['pause', 'start']); assert.deepEqual(trakt.calls, [], 'nothing reaches Trakt during the wait'); assert.equal(trakt.refused.length, 1, 'and nothing more is turned away');
   assert.ok(sql('SELECT next FROM trakt_outbox').every(row => row.next > time + 150), 'each is due when the wait is over');
@@ -1787,10 +1798,11 @@ test('Next Up: the latest episode of each show she watched on Trakt in the last 
 test('with progress in MDBList and sync on, what the daily look finds goes across by itself, through the outbox, once', async () => {
   trakt.refuse = 0;
   // Her progress in MDBList again (the key she saved, at once), and a day's look that found a play MDBList has and Trakt lacks.
-  assert.deepEqual((await adaSite('POST', '/api/people/ada/mdblist', {key: 'ada-mdblist-key'})).body, {username: 'adalists'});
+  assert.deepEqual((await adaSite('POST', '/api/people/ada/mdblist', {key: 'ada-mdblist-key'})).body, {username: 'adalists'}); await idle(); // (what saving the key sets going is over)
   // Pulp Fiction just now; Forrest Gump a day ago, before she connected Trakt. She agreed to send earlier plays, then took it back.
+  // (Now to the second: the test before turned her sync on again moments ago, and a play from before that is held back.)
   sql("UPDATE sync SET earlier = 0 WHERE person = 'ada'");
-  const day = Date.UTC(2026, 6, 1, 5), at = Math.floor(Date.now() / 1000) - 5, found = JSON.stringify({since: 0, trakt: 1, mdblist: 2, toMdblist: [], toTrakt: [{kind: 'movie', tmdb: 680, imdb: 'tt0110912', name: 'Pulp Fiction', at}, {kind: 'movie', tmdb: 13, imdb: 'tt0109830', name: 'Forrest Gump', at: at - 86400}]});
+  const day = Date.UTC(2026, 6, 1, 5), at = Math.floor(Date.now() / 1000), found = JSON.stringify({since: 0, trakt: 1, mdblist: 2, toMdblist: [], toTrakt: [{kind: 'movie', tmdb: 680, imdb: 'tt0110912', name: 'Pulp Fiction', at}, {kind: 'movie', tmdb: 13, imdb: 'tt0109830', name: 'Forrest Gump', at: at - 86400}]});
   const looked = () => sql(`INSERT INTO drift (hub, person, day, result, at) SELECT id, 'ada', '2026-07-01', '${found}', unixepoch() FROM hubs WHERE true ON CONFLICT (hub, person) DO UPDATE SET day = excluded.day, result = excluded.result, work = NULL, fixed = NULL`);
   // Her sync turn is not due, so the run goes to the daily look.
   looked(); sql("UPDATE sync SET checked = 9000000000 WHERE person = 'ada'"); trakt.history = []; trakt.calls = [];
@@ -1831,7 +1843,7 @@ test('sync turned off is off both ways at once: what was waiting to be sent is d
   trakt.history = []; trakt.playback = []; sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'playback'");
   await syncOn(); trakt.calls = []; trakt.refused = []; trakt.refuse = 1000;
   await played(GODFATHER);
-  await pause(12_000); // the tries soon after, in the background, are over
+  await idle(); // the tries soon after, in the background, are over
   assert.deepEqual(waiting().map(call => call.kind), ['stop'], JSON.stringify(waiting())); assert.ok(trakt.refused.length > 0); assert.equal(state(), 'watched'); assert.ok((await matchingOf()).waiting > 0);
   // A heart of hers waits too, for Favorites: her other, separate switch.
   sql(`INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) SELECT id, 'ada', 'heart:movie:tt0068646', 'heart', '/sync/watchlist', '{"movies":[{"ids":{"tmdb":238}}]}', unixepoch(), 1, unixepoch() + 9000, 0 FROM hubs`);
@@ -2354,7 +2366,8 @@ test('“Not from this title again”: the row changes at once, and nothing is p
 // A run of the cron may go to other work first (Trakt sync, the day's Trakt and MDBList look, a few steps a run): runs until
 // hers is picked for again.
 const atOf = () => sql("SELECT at FROM foryou WHERE person = 'ada'")[0].at;
-const repick = async time => {const was = atOf(); for (let n = 0; n < 12 && atOf() === was; n++) await cron(time + n * MIN);};
+// (A pick is told from the one before by when it was made, to the second: so not within the second the one before was made in.)
+const repick = async time => {const was = atOf(); await pause(1000 - Date.now() % 1000); for (let n = 0; n < 12 && atOf() === was; n++) await cron(time + n * MIN);};
 test('rows fill from the top of the order of the kinds, round again when there are more rows than kinds; the setting is checked', async () => {
   const day = DEC + 17 * 86400e3; await pickDay(day);
   // Each row from the next kind in her order that has something today, one of each.
@@ -3052,7 +3065,9 @@ test('an un-mark sticks: Trakt’s older history never ticks the title here agai
   assert.equal((await tick(CTRL.id, 'DELETE')).status, 200); assert.deepEqual(await removedTo(1), [{movies: [{ids: {tmdb: 7712, imdb: 'tt7710002'}}]}]); removalsMade += 1;
   assert.deepEqual(sql("SELECT play FROM sent WHERE person = 'ada' AND place = 'here' AND play LIKE '%movie/7712' ORDER BY play").map(row => row.play), ['u:movie/7712', 'x:i:movie/7712']);
   clear(); from = fake.ticks.length; due(); await cron(); assert.deepEqual(names(from), [], 'its play from three days ago stays out'); assert.ok(!HELD[CTRL.id].UserData.Played);
-  await pause(1500); trakt.history = [{watched_at: new Date().toISOString(), type: 'movie', movie: filmOn(CTRL)}, ...still];
+  // (Watched a second or more after the un-mark, and stamped to the second as Trakt stamps it: the hub reads Trakt up to the second
+  // it is in, so a play stamped later within that second would not be read until the next.)
+  await pause(1500); trakt.history = [{watched_at: new Date(Math.floor(Date.now() / 1000) * 1000).toISOString(), type: 'movie', movie: filmOn(CTRL)}, ...still];
   trakt.activity = {...trakt.activity, movies: {...trakt.activity.movies, watched_at: new Date().toISOString()}}; due(); await cron();
   assert.deepEqual(names(from), ['Control Film'], 'watched again on Trakt, it comes back'); assert.ok(HELD[CTRL.id].UserData.Played); assert.ok(!HELD[UNW.id].UserData.Played);
   // Next Up: the latest episode she watched of each show on Trakt is ticked here once. The one she un-marked is not; another show's is.
@@ -3202,7 +3217,7 @@ test('undoing a tick made here takes only that tick’s play off Trakt: a play T
   // Trakt never answering: nothing is removed and nothing is said until the outbox lets the call go a week on. Then her page
   // says so, once.
   trakt.calls.length = 0; assert.equal((await tick(TWICE.id)).status, 200); await ticked(1); assert.equal(theirs().length, 2); trakt.failReads = 1000;
-  assert.equal((await tick(TWICE.id, 'DELETE')).status, 200); for (let n = 0; n < 40 && !waiting().length; n++) await pause(100); await pause(11000);
+  assert.equal((await tick(TWICE.id, 'DELETE')).status, 200); for (let n = 0; n < 40 && !waiting().length; n++) await pause(100); await idle(); // (its tries soon after are over)
   assert.deepEqual(waiting(), [{kind: 'untick', path: '/sync/history/remove'}]); assert.equal(await unasked(), 0);
   sql(`UPDATE trakt_outbox SET made = made - ${8 * 86400}, next = 0 WHERE person = 'ada' AND kind = 'untick'`); await cron(); await pause(300); trakt.failReads = 0;
   assert.deepEqual(waiting(), []); await cron(); assert.deepEqual(removalsOf(), []); assert.equal(theirs().length, 2); assert.equal(trakt.removals.length, removalsMade);
@@ -3302,7 +3317,7 @@ test('strictly off: with her Trakt sync off an un-mark queues nothing, and one s
   const row = async () => {const out = []; for (let skip = 0; skip < 200; skip += 20) {const page = (await (await fetch(skip ? watched.replace(/\.json$/, `/skip=${skip}.json`) : watched)).json()).metas; out.push(...page); if (page.length < 20) break;} return out.map(meta => meta.name);};
   const earlier = async () => (await adaSite('GET', '/api/people/ada/matching')).body.plays.map(play => play.title);
   // Before: it is in Recently Watched (Trakt's history and what she finished here, while sync is off) and among the earlier plays.
-  fresh(); assert.ok((await row()).includes('Off Film')); assert.ok((await earlier()).includes('Off Film'));
+  await idle(); fresh(); assert.ok((await row()).includes('Off Film')); assert.ok((await earlier()).includes('Off Film'));
   assert.equal((await tick(OFF.id, 'DELETE')).status, 200); for (let n = 0; n < 40 && !playOf(OFF.id).unwatched; n++) await pause(100); await pause(400);
   assert.ok(playOf(OFF.id).unwatched > 0); assert.ok(unmarksOf().includes('u:movie/7715'));
   fresh(); assert.ok(!(await row()).includes('Off Film'), 'Recently Watched drops it'); assert.ok(!(await earlier()).includes('Off Film'), 'and so does the offer of earlier plays');
@@ -3694,7 +3709,7 @@ test('setups catch up by themselves after an update: a hub last synced under an 
     sql(`DELETE FROM foryou_sync; ${paced ? "INSERT INTO runs (job, at, count) VALUES ('setups', unixepoch(), 0) ON CONFLICT (job) DO UPDATE SET at = excluded.at" : "UPDATE runs SET at = 0 WHERE job = 'setups'"}`); await cron();
   };
   // (What the test before left for the hub to send by itself, a few seconds after an account change, is let finish first.)
-  await pause(6000);
+  await idle();
   // In step: a sync that finished noted the version it ran under. Nothing waits, and a run leaves the setups alone.
   assert.deepEqual(await syncAll(), {state: 'ok'}); const version = noted().at; assert.ok(Number.isInteger(version) && version >= 1, state()); assert.equal((await jobs()).updating, false);
   const label = JSON.stringify(players().formatter), stored = () => JSON.stringify(sql('SELECT h.data, (SELECT group_concat(p.data) FROM people p) AS people, (SELECT group_concat(g.data) FROM groups g) AS groups FROM hubs h'));
@@ -3727,7 +3742,7 @@ test('the address to call when Home changes: the manager sets, replaces and remo
   const refused = {
     [`http://hooks.one.example/in/${TOKEN}`]: /must start with https/, [`ftp://hooks.one.example/in/${TOKEN}`]: /must start with https/,
     [`https://someone:${TOKEN}@hooks.one.example/in`]: /username or password/, [`https://${TOKEN}@hooks.one.example/in`]: /username or password/,
-    [`https://127.0.0.1/in/${TOKEN}`]: /this site’s own address/, [`https://127.0.0.1:8799/in/${TOKEN}`]: /this site’s own address/,
+    [`https://127.0.0.1/in/${TOKEN}`]: /this site’s own address/, [`https://127.0.0.1:${PORT}/in/${TOKEN}`]: /this site’s own address/,
     [`https://localhost/in/${TOKEN}`]: /public website name/, [`https://10.0.0.5/in/${TOKEN}`]: /public website name/, [`https://192.168.1.4/in/${TOKEN}`]: /public website name/, [`https://172.16.0.9/in/${TOKEN}`]: /public website name/,
     [`https://169.254.169.254/in/${TOKEN}`]: /public website name/, [`https://127.0.0.2/in/${TOKEN}`]: /public website name/, [`https://[::1]/in/${TOKEN}`]: /public website name/, [`https://[fd00::1]/in/${TOKEN}`]: /public website name/, [`https://[fe80::1]/in/${TOKEN}`]: /public website name/,
     [`https://2130706434/in/${TOKEN}`]: /public website name/, [`https://0x7f.2/in/${TOKEN}`]: /public website name/, [`https://8.8.8.8/in/${TOKEN}`]: /public website name/,
@@ -3808,7 +3823,7 @@ test('it is called once after a resend that changed a setup, from a page, from t
   // (Cloudflare itself adds `cf-worker`, the domain the site runs on, to every request a Worker makes; the local run does too.
   // The hub cannot leave it off, and PRIVACY.md says so. Nothing else goes that the hub did not choose.)
   assert.deepEqual(Object.keys(first.headers).filter(name => !['host', 'content-length', 'user-agent', 'cf-worker', 'accept-encoding', 'connection'].includes(name)), []);
-  const {'cf-worker': _, ...chosen} = first.headers, sent = JSON.stringify(chosen).toLowerCase(); for (const word of [hub.code, hubId, 'ada', 'aiohub', '8799']) assert.ok(!sent.includes(String(word).toLowerCase()), `nothing of the hub goes with it (${word}): ${sent}`);
+  const {'cf-worker': _, ...chosen} = first.headers, sent = JSON.stringify(chosen).toLowerCase(); for (const word of [hub.code, hubId, 'ada', 'aiohub', String(PORT)]) assert.ok(!sent.includes(String(word).toLowerCase()), `nothing of the hub goes with it (${word}): ${sent}`);
   let shown = await noticeOf(); assert.equal(shown.result, 'ok'); assert.ok(shown.at >= before); assert.equal(shown.waiting, false);
   // A burst inside the five minutes: three more changes, each resent, call nothing; the mark waits, and so does the cron while
   // the time is not up. Once it is, the cron makes the one call, and no more after it.

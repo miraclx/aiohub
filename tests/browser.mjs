@@ -3,16 +3,16 @@
 import {chromium} from 'playwright-core';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {execFileSync} from 'node:child_process';
+import {PORT, STANDIN, UP, query} from './local.mjs';
 import {createHash} from 'node:crypto';
 // A stand-in answer for a request the page gave up on (a reload, or the stand-in taken away mid-request) has nowhere to go: not a failure.
 process.on('unhandledRejection', error => {if (!/Route is already handled/.test(String(error?.message))) throw error;});
-const BASE = process.env.BASE ?? 'http://localhost:8799', shots = process.argv[3];
+const BASE = process.env.BASE ?? `http://localhost:${PORT}`, shots = process.argv[3];
 const browser = await chromium.launch({executablePath: process.argv[2]}), errors = [];
 const open = async () => {const context = await browser.newContext({viewport: {width: 390, height: 844}}), page = await context.newPage(); page.on('pageerror', error => errors.push(error.message)); return page;};
 const shot = async (page, name) => {if (shots) await page.screenshot({path: `${shots}/real-${name}.png`, fullPage: true});};
 const toast = page => page.locator('.toast span');
-const sqlLocal = command => execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--command', command], {cwd: new URL('..', import.meta.url), env: {...process.env, WRANGLER_WRITE_LOGS: 'false'}, stdio: 'ignore'});
+const sqlLocal = command => query(command);
 // Stand-ins for the accounts a person connects: AIOMetadata's description of its own Trakt Token ID, and MDBList's check of a key.
 // Nothing else answers, so the players never get set up here; that is not tested here. Trakt itself is answered inside the browser
 // (traktIn, below), where the page calls it.
@@ -31,7 +31,7 @@ http.createServer(async (request, answer) => {
   // What her MDBList holds when progress moves back here: nothing, unless it is made not to answer (`mdblistDown`).
   if (!mdblistDown && /^\/mdblist\/sync\/(watched|playback)/.test(request.url)) return send(200, request.url.includes('playback') ? [] : {movies: [], episodes: []});
   request.socket.destroy(); // as if nothing were there
-}).listen(8798, '127.0.0.1').unref();
+}).listen(STANDIN, '127.0.0.1').unref();
 
 // Trakt's two hosts, as the page meets them: its sign-in page (signs in at once and goes back with a code), its token exchange
 // (busy once, then the login, only for the proof that matches), and the API's account details. The real sign-in host refuses a
@@ -78,7 +78,7 @@ await owner.goto(BASE + '/#/setup/local-claim'); assert.equal(await owner.getByL
 // addresses this site is set up with (the local stand-ins here), never a name written into the page.
 await owner.getByRole('heading', {name: 'Which servers should your hub use?'}).waitFor(); const hubCode = await owner.locator('.notice strong').textContent(); assert.equal(hubCode, shownCode, 'the code shown before creating must be the one the hub gets');
 {
-  const up = owner.getByLabel('AIOStreams address'), meta = owner.getByLabel('AIOMetadata address'), usual = 'http://127.0.0.1:8798';
+  const up = owner.getByLabel('AIOStreams address'), meta = owner.getByLabel('AIOMetadata address'), usual = UP;
   assert.equal(await up.inputValue(), usual); assert.equal(await meta.inputValue(), usual); assert.equal(await owner.locator('label .muted', {hasText: '(recommended)'}).count(), 2);
   assert.ok(!(await owner.locator('.setup').textContent()).includes('ForTheWeak'), 'no server is named by hand');
   for (const [name, href] of [['Other public AIOStreams servers', 'https://aiostreams.org/getting-started/public-instances'], ['Are they up?', 'https://uptime.ibbylabs.dev']]) {const link = owner.getByRole('link', {name}); assert.equal(await link.getAttribute('href'), href); assert.equal(await link.getAttribute('target'), '_blank');}
@@ -91,7 +91,7 @@ await owner.getByRole('heading', {name: 'Which servers should your hub use?'}).w
   await up.fill(usual); await owner.getByRole('button', {name: 'Use these'}).click();
 }
 await owner.getByRole('heading', {name: /Which account/}).waitFor(); await shot(owner, '2-setup');
-{const kept = (await (await owner.request.get(BASE + '/api/state')).json()).hub; assert.equal(kept.hostUrl, ''); assert.equal(kept.metaUrl, ''); assert.deepEqual(kept.usual, {aiostreams: 'http://127.0.0.1:8798', aiometadata: 'http://127.0.0.1:8798'});}
+{const kept = (await (await owner.request.get(BASE + '/api/state')).json()).hub; assert.equal(kept.hostUrl, ''); assert.equal(kept.metaUrl, ''); assert.deepEqual(kept.usual, {aiostreams: UP, aiometadata: UP});}
 await owner.getByLabel('TorBox API key').fill('tb-key-for-test'); await owner.getByRole('button', {name: 'Continue'}).click(); await owner.getByRole('heading', {name: 'What fills Home?'}).waitFor();
 await owner.getByLabel('TMDB API key').fill('tmdb-key-for-test'); if (shots) await owner.screenshot({path: `${shots}/real-2b-home-keys.png`}); await owner.getByRole('button', {name: 'Continue'}).click(); await owner.getByRole('heading', {name: /How should it pick/}).waitFor();
 await owner.getByRole('button', {name: 'Continue'}).click();
@@ -438,7 +438,7 @@ await part.getByRole('button', {name: 'Not now'}).click(); await toast(guest).fi
 await favs.click(); await toast(guest).filter({hasText: 'Watchlist is off. Nothing was removed.'}).waitFor(); assert.deepEqual(favAsked.at(-1), {on: false});
 await guest.unroute('**/api/state', favOffered); await guest.unroute('**/api/people/ada/favorites', favTurning); await guest.unroute('**/api/people/ada/favorites/*', favTurning); await guest.reload(); await isOff(); assert.equal(await favs.count(), 0);
 // An older Trakt link made through AIOMetadata shows as a quiet note she can remove (made here directly in the local database).
-execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--command', "INSERT INTO secrets (hub, owner, kind, value) SELECT id, 'ada', 'trakt', 'x' FROM hubs"], {cwd: new URL('..', import.meta.url), env: {...process.env, WRANGLER_WRITE_LOGS: 'false'}, stdio: 'ignore'});
+sqlLocal("INSERT INTO secrets (hub, owner, kind, value) SELECT id, 'ada', 'trakt', 'x' FROM hubs");
 await guest.reload(); await trakt.getByText('Nothing uses it any more').waitFor(); await shot(guest, '13-accounts-connected');
 await trakt.getByRole('button', {name: 'Disconnect it'}).click(); await toast(guest).filter({hasText: 'Older Trakt link removed'}).waitFor();
 // Said as soon as the hub answers; the card follows a moment later.
@@ -590,7 +590,8 @@ await guest.route(moveBack, copyingBack);
 mdblistDown = false; await mdbRow.getByRole('button', {name: 'Try again'}).click();
 await mdbRow.locator('.status-line').getByText('Catching up. You can keep watching.', {exact: true}).waitFor(); await both(guest, '13r-mdblist-copying-back', sync); goBack();
 await toast(guest).filter({hasText: 'MDBList sync is off. Nothing was lost.'}).waitFor(); await guest.unroute(moveBack, copyingBack); assert.equal(await keepIn.getAttribute('aria-checked'), 'false');
-await mdbOff(); assert.deepEqual(await mdbRow.locator('p').allTextContents(), [SENTENCE.mdblist]); assert.equal((await guest.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people[0])).lists, false, 'switched back underneath, as before');
+// (The page says it is done, with the toast, while it reads the hub again; its "Catching up" line goes once that is read.)
+await mdbOff(); await mdbRow.locator('.status-line').waitFor({state: 'detached'}); assert.deepEqual(await mdbRow.locator('p').allTextContents(), [SENTENCE.mdblist]); assert.equal((await guest.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people[0])).lists, false, 'switched back underneath, as before');
 // The manager's view of someone who has joined (Ada): her accounts and her sync are hers alone. One line at the top says so; each
 // account card says only who it is connected as, with no button; every sync switch of hers is shown as it stands and cannot be
 // used (Watchlist as the hub offers it: the answer is changed on its way to the page); no comparison and nothing of what she
@@ -716,7 +717,7 @@ await owner.goto(BASE + '/#/hub/playback'); await owner.getByText('for anyone wi
 // Activity keeps where each play was reported from behind a small pin: folded until pressed, and absent when unknown.
 // (Plays made here directly in the local database, one sitting each: one with a made-up place, one without, one playing now with a
 // skip after a jump back, and three episodes one after another, the first also watched halfway earlier: two sittings, two entries.)
-execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--command', "INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, place, net) SELECT id, 'ada', 'm-1', 'Paper Kites', 'Movie', 600, 6000, 'Strand · Mac', 0, CAST(strftime('%s', 'now') AS INTEGER), '', 'Lagos, NG', 'SpaceX Services, Inc.' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'm-2', 'Small Engines', 'Movie', 300, 6000, 'Odin · Apple TV', 0, CAST(strftime('%s', 'now') AS INTEGER) - 60, '' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, parts, pauses) SELECT id, 'ada', 'm-3', 'Glass Garden', 'Movie', 2700, 3000, 'Strand · iPad', 1, CAST(strftime('%s', 'now') AS INTEGER), '', '1500-2700 1210-1215 0-1200', 2 FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'e-1', 'Harbor Lights', 'Season 1 · Episode 1', 1790, 1800, 'Strand · iPad', 0, CAST(strftime('%s', 'now') AS INTEGER) - 7200, '' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'e-2', 'Harbor Lights', 'Season 1 · Episode 2', 1790, 1800, 'Strand · iPad', 0, CAST(strftime('%s', 'now') AS INTEGER) - 5400, '' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'e-3', 'Harbor Lights', 'Season 1 · Episode 3', 1790, 1800, 'Strand · iPad', 0, CAST(strftime('%s', 'now') AS INTEGER) - 3600, '' FROM hubs; INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, pauses, idle) SELECT hub, person, item, updated, device, position, playing, paused, since, updated, place, net, parts, pauses, idle FROM plays WHERE person = 'ada' AND item IN ('m-1', 'm-2', 'm-3', 'e-1', 'e-2', 'e-3'); INSERT INTO sittings (hub, person, item, started, device, position, playing, updated) SELECT id, 'ada', 'e-1', CAST(strftime('%s', 'now') AS INTEGER) - 30000, 'Strand · iPad', 900, 0, CAST(strftime('%s', 'now') AS INTEGER) - 29000 FROM hubs"], {cwd: new URL('..', import.meta.url), env: {...process.env, WRANGLER_WRITE_LOGS: 'false'}, stdio: 'ignore'});
+sqlLocal("INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, place, net) SELECT id, 'ada', 'm-1', 'Paper Kites', 'Movie', 600, 6000, 'Strand · Mac', 0, CAST(strftime('%s', 'now') AS INTEGER), '', 'Lagos, NG', 'SpaceX Services, Inc.' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'm-2', 'Small Engines', 'Movie', 300, 6000, 'Odin · Apple TV', 0, CAST(strftime('%s', 'now') AS INTEGER) - 60, '' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, parts, pauses) SELECT id, 'ada', 'm-3', 'Glass Garden', 'Movie', 2700, 3000, 'Strand · iPad', 1, CAST(strftime('%s', 'now') AS INTEGER), '', '1500-2700 1210-1215 0-1200', 2 FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'e-1', 'Harbor Lights', 'Season 1 · Episode 1', 1790, 1800, 'Strand · iPad', 0, CAST(strftime('%s', 'now') AS INTEGER) - 7200, '' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'e-2', 'Harbor Lights', 'Season 1 · Episode 2', 1790, 1800, 'Strand · iPad', 0, CAST(strftime('%s', 'now') AS INTEGER) - 5400, '' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'e-3', 'Harbor Lights', 'Season 1 · Episode 3', 1790, 1800, 'Strand · iPad', 0, CAST(strftime('%s', 'now') AS INTEGER) - 3600, '' FROM hubs; INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, pauses, idle) SELECT hub, person, item, updated, device, position, playing, paused, since, updated, place, net, parts, pauses, idle FROM plays WHERE person = 'ada' AND item IN ('m-1', 'm-2', 'm-3', 'e-1', 'e-2', 'e-3'); INSERT INTO sittings (hub, person, item, started, device, position, playing, updated) SELECT id, 'ada', 'e-1', CAST(strftime('%s', 'now') AS INTEGER) - 30000, 'Strand · iPad', 900, 0, CAST(strftime('%s', 'now') AS INTEGER) - 29000 FROM hubs");
 /* The pin's centre against the device text's x-height centre, and the place's baseline against the device's (in px). A place too
    long for the rest of the line goes whole onto the next one, on its baseline: one line height lower. */
 const lineUp = page => page.evaluate(() => {
@@ -756,11 +757,11 @@ assert.equal((await lineUp(owner)).wrapped, false, 'on a wide screen the place s
 // drawn against the furthest point reached, where it is is a time, and one quiet line says the listing is short.
 const weekOf = async page => {const line = await page.locator('.feed li', {hasText: 'Ada'}).first().textContent(); return {titles: Number(/(\d+) titles?/.exec(line)?.[1] ?? 0), finished: Number(/(\d+) finished/.exec(line)?.[1] ?? 0)};};
 const weekBefore = await weekOf(owner), T = "CAST(strftime('%s', 'now') AS INTEGER)";
-execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--command', `INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, paused, since, updated, art, parts, over) SELECT id, 'ada', 'long-1', 'Tiny Tales', 'Season 1 · Episode 2', 755, 660, 'Strand · iPad', 1, 1, ${T} - 120, ${T}, '', '0-1041', 1041 FROM hubs;
+sqlLocal(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, paused, since, updated, art, parts, over) SELECT id, 'ada', 'long-1', 'Tiny Tales', 'Season 1 · Episode 2', 755, 660, 'Strand · iPad', 1, 1, ${T} - 120, ${T}, '', '0-1041', 1041 FROM hubs;
   INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts, reached) SELECT id, 'ada', 'long-1', ${T} - 13000, 'Strand · iPad', 1041, 0, 0, ${T} - 11900, ${T} - 11900, '0-1041', 0 FROM hubs;
   INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts, reached) SELECT id, 'ada', 'long-1', ${T} - 9000, 'Strand · iPad', 1030, 0, 0, ${T} - 8200, ${T} - 8200, '300-1030', 1041 FROM hubs;
   INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts, reached) SELECT id, 'ada', 'long-1', ${T} - 5000, 'Strand · iPad', 520, 0, 0, ${T} - 4400, ${T} - 4400, '0-520', 1041 FROM hubs;
-  INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts, reached) SELECT id, 'ada', 'long-1', ${T} - 900, 'Strand · iPad', 755, 1, 1, ${T} - 120, ${T}, '0-755', 1041 FROM hubs`], {cwd: new URL('..', import.meta.url), env: {...process.env, WRANGLER_WRITE_LOGS: 'false'}, stdio: 'ignore'});
+  INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts, reached) SELECT id, 'ada', 'long-1', ${T} - 900, 'Strand · iPad', 755, 1, 1, ${T} - 120, ${T}, '0-755', 1041 FROM hubs`);
 await owner.reload(); await owner.mouse.move(0, 0); await owner.getByText('Tiny Tales').first().waitFor();
 const long = owner.locator('li', {hasText: 'Tiny Tales'}), pausedLong = owner.locator('ul.now li', {hasText: 'Tiny Tales'});
 assert.equal(await long.count(), 4, 'each sitting is its own entry'); assert.equal(await long.getByText('Runs longer than listed (11 min)').count(), 4);
@@ -786,7 +787,7 @@ if (shots) {
     // item, title, position, duration, playing, started, updated, parts
     ['w-live', 'Night Ferry', 600, 6000, 1, t0 - 600, t0, '0-600'], ['w-ended', 'Copper Coast', 1250, 1300, 0, t0 - 6000, t0 - 4800, '0-1250'], ['w-quiet', 'The Quiet Orbit', 1200, 6000, 1, t0 - 2400, t0 - 1200, '0-1200'],
     ['w-tick', 'North of Nowhere', 3000, 3000, 0, t0 - 3300, t0 - 3000, 'marked'], ['w-old', 'Letters from the Northern Sea', 3000, 6000, 0, t0 - 3 * 86400 - 3000, t0 - 3 * 86400, '0-3000']];
-  execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--command', made.map(([item, title, position, duration, playing, started, updated, parts]) => `INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, parts) SELECT id, 'ada', '${item}', '${title}', 'Movie', ${position}, ${duration}, 'Strand · iPad', ${playing}, ${updated}, '', '${parts}' FROM hubs; INSERT INTO sittings (hub, person, item, started, device, position, playing, updated, parts) SELECT id, 'ada', '${item}', ${started}, 'Strand · iPad', ${position}, ${playing}, ${updated}, '${parts}' FROM hubs`).join('; ')], {cwd: new URL('..', import.meta.url), env: {...process.env, WRANGLER_WRITE_LOGS: 'false'}, stdio: 'ignore'});
+  sqlLocal(made.map(([item, title, position, duration, playing, started, updated, parts]) => `INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, parts) SELECT id, 'ada', '${item}', '${title}', 'Movie', ${position}, ${duration}, 'Strand · iPad', ${playing}, ${updated}, '', '${parts}' FROM hubs; INSERT INTO sittings (hub, person, item, started, device, position, playing, updated, parts) SELECT id, 'ada', '${item}', ${started}, 'Strand · iPad', ${position}, ${playing}, ${updated}, '${parts}' FROM hubs`).join('; '));
   await owner.reload(); await owner.mouse.move(0, 0); await owner.getByText('Letters from the Northern Sea').waitFor();
   // The same times as the page says them, worked out in the page (its own locale and time zone).
   const said = Object.fromEntries(await owner.evaluate(rows => rows.map(([item, started, updated]) => {
@@ -819,7 +820,7 @@ if (shots) {
   for (const title of titles) {const got = await placed(title); assert.ok(got.under && !got.beside && got.whole && got.oneLine && got.inside, `phone, ${title}: ${JSON.stringify(got)}`);}
   assert.ok((await asked()).endsWith(said['w-ended'].span)); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'nothing runs off the side of a phone');
   await shot(owner, '16e-activity-when-phone'); await owner.setViewportSize({width: 1280, height: 800});
-  execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--command', "DELETE FROM sittings WHERE item LIKE 'w-%'; DELETE FROM plays WHERE item LIKE 'w-%'"], {cwd: new URL('..', import.meta.url), env: {...process.env, WRANGLER_WRITE_LOGS: 'false'}, stdio: 'ignore'});
+  sqlLocal("DELETE FROM sittings WHERE item LIKE 'w-%'; DELETE FROM plays WHERE item LIKE 'w-%'");
   await owner.reload(); await owner.mouse.move(0, 0); await owner.getByText('Tiny Tales').first().waitFor();
   // Just after midnight (forty minutes past, by the hub's own time in its answer, which is what the page goes by; the answer is
   // made up here). A play that began before midnight and went quiet after it says when it began, as "Yesterday" and the time:
@@ -851,7 +852,7 @@ await owner.goto(BASE + '/#/hub/general'); await owner.getByRole('heading', {nam
 {
   const card = owner.locator('section', {has: owner.getByRole('heading', {name: 'Servers', exact: true})}); if (shots) {await owner.locator('.toast').first().waitFor({state: 'detached', timeout: 8000}).catch(() => {}); await card.screenshot({path: `${shots}/real-16d-servers-card.png`});}
   const text = await card.textContent(); assert.ok(text.includes('this site’s usual server (127.0.0.1)') && !text.includes('ForTheWeak'), text);
-  assert.equal(await card.getByLabel('AIOStreams address').getAttribute('placeholder'), 'http://127.0.0.1:8798'); assert.equal(await card.getByLabel('AIOMetadata address').getAttribute('placeholder'), 'http://127.0.0.1:8798');
+  assert.equal(await card.getByLabel('AIOStreams address').getAttribute('placeholder'), UP); assert.equal(await card.getByLabel('AIOMetadata address').getAttribute('placeholder'), UP);
   assert.ok(text.includes('removes the old setups, then makes new ones') && text.includes('Apps stay signed in') && !text.includes('stays behind'), text);
 }
 await owner.setViewportSize({width: 390, height: 844});
