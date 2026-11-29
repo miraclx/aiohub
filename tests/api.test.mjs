@@ -49,6 +49,8 @@ http.createServer(async (request, answer) => {
   }
   if (request.url.startsWith('/stremio/')) return send(200, {metas: [{name: 'One', poster: 'https://img.example/1.jpg'}, {name: 'Two', poster: 'https://img.example/2.jpg'}, {name: 'No art'}]});
   if (request.url.startsWith('/api/v1/user')) {
+    // As AIOStreams does: year matching without a TMDB key in the setup refuses the whole save.
+    if ((request.method === 'POST' || request.method === 'PUT') && body.config?.yearMatching?.enabled && !body.config.tmdbApiKey && !body.config.tmdbAccessToken) {fake.refusedYear = (fake.refusedYear ?? 0) + 1; return send(400, {success: false, error: {message: 'A TMDB API key or access token is required for the following features: year matching'}});}
     if (request.method === 'POST') {if (!body.config?.sortCriteria?.global) return send(400, {}); fake.creates++; const uuid = `cfg-${fake.creates}`; fake.configs.set(uuid, {password: body.password, config: body.config}); return send(201, {success: true, data: {uuid}});}
     if (!mine()) return send(401, {});
     // The setup as it is kept, and the form of its password that AIOStreams puts in a stream address.
@@ -298,6 +300,17 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.deepEqual(setup.excludedResolutions, []); assert.equal(setup.preferredResolutions[0], '2160p'); assert.deepEqual(setup.size.global.movies, [0, 25e9]);
   assert.deepEqual(setup.sortCriteria.global.slice(0, 2).map(item => item.key), ['library', 'cached']); assert.equal(setup.dynamicAddonFetching.enabled, true); assert.equal(setup.jellyfin.segments, true);
   assert.deepEqual(setup.preferredLanguages, ['English', 'Dual Audio', 'Multi']);
+  // The right file first: AIOStreams leaves out a file dated another year (not a film with no year in its name) and an episode
+  // file named for another episode. Never title matching that drops doubtful files.
+  assert.deepEqual(setup.yearMatching, {enabled: true, tolerance: 1, strict: false, requestTypes: [], addons: []}); assert.equal(setup.tmdbApiKey, 'good-tmdb-key');
+  assert.deepEqual(setup.episodeTitleMatching, {enabled: true, similarityThreshold: 0.8, requestTypes: [], addons: []}); assert.equal(setup.titleMatching, undefined);
+  assert.equal(fake.refusedYear ?? 0, 0, 'no save was refused for year matching');
+  // A setup with no TMDB key (the hub's taken away here, and none left in the setup) is saved with year matching off, never refused.
+  const key = sql("SELECT hub, owner, kind, value FROM secrets WHERE kind = 'key:tmdb'")[0]; sql("DELETE FROM secrets WHERE kind = 'key:tmdb'"); delete players().tmdbApiKey;
+  const without = (await owner('POST', '/api/sync', {})).body; assert.equal(fake.refusedYear ?? 0, 0, JSON.stringify(without));
+  assert.equal(players().yearMatching.enabled, false); assert.equal(players().episodeTitleMatching.enabled, true);
+  sql(`INSERT INTO secrets (hub, owner, kind, value) VALUES ('${key.hub}', '${key.owner}', '${key.kind}', '${key.value}')`); assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
+  assert.equal(players().yearMatching.enabled, true); assert.equal(players().tmdbApiKey, 'good-tmdb-key');
   // A rename reaches his own setup by read, patch, write: fields the hub does not own survive, and no sign-in detail leaks into page data.
   const ben = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
   assert.equal((await owner('PUT', '/api/people/ben', {name: 'Benjamin', groupId: ben.groupId, rows: ben.rows, settings: ben.settings, can: ben.can, trakt: false, lists: false, v: ben.v})).status, 200);
@@ -666,21 +679,26 @@ test('what a group or a person changes for themselves reaches the players as the
   assert.equal(playerOf('Ada L').config.jellyfinStreamUrl, `${UP}/stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/manifest.json`); assert.equal(playerOf('Ada L').config.ageRating, 'None');
 });
 
-/* The stream label (src/labels.json): the three ready-made ones and four streams as each shows them. The examples were rendered
+/* The stream label (src/labels.json): the three ready-made ones and five streams as each shows them. The examples were rendered
    with AIOStreams' own formatter and copied in; the site has no formatter of its own, so this checks only their shape. (Every
    mix of what a stream has and lacks was run through that formatter too, when the labels were written: no stray separator, no
    blank line, never an empty first line.)
    The symbols Standard and Compact may carry: the three state marks, the five picture marks, 🎬 title, 📁 file name, 📦 size,
-   ⏱️ length, 🎧 sound, and, in what an app shows, a flag for each language. Full is the label hubs started with, to the letter. */
+   ⏱️ length, 🎧 sound, and, in what an app shows, a flag for each language. Full is the label hubs started with (`fullWas`, to
+   the letter), and all three end their first line with the same note on a file that holds two episodes or more. */
 test('the ready-made stream labels are well formed, and their examples are what an app would show', async () => {
   const emoji = /\p{Extended_Pictographic}️?|\p{Regional_Indicator}{2}/gu, flag = /^\p{Regional_Indicator}{2}$/u;
   const {ready, waiting, library} = labels.marks, tiers = ['🔥', '✨', '🚀', '💿', '💩'];
   assert.deepEqual([ready, waiting, library], ['⚡', '⏳', '☁️']);
   const state = `{service.cached::istrue::and::stream.library::isfalse["${ready} "||""]}{service.cached::isfalse["${waiting} "||""]}{stream.library::istrue["${library} "||""]}`;
   const sound = ['🎧', '🎧'], marks = {standard: {first: [ready, waiting, library, ...tiers], rest: ['🎬', '📁', '🎬', '📦', '⏱️', ...sound]}, compact: {first: [ready, waiting, library, ...tiers, '📦'], rest: sound}};
-  const shown = {'An episode': [ready, '🚀'], 'A 4K film': [ready, '🔥'], 'Not ready yet': [waiting, '🚀'], 'Already in the library': [library, '🚀']};
+  const shown = {'An episode': [ready, '🚀'], 'A 4K film': [ready, '🔥'], 'Not ready yet': [waiting, '🚀'], 'Already in the library': [library, '🚀'], 'Two episodes in one file': [library, '🚀']};
   const spaced = line => !/\S◆|◆\S/.test(line.replace(emoji, '◆'));
-  assert.deepEqual(Object.keys(labels), ['marks', 'standard', 'full', 'compact', 'examples']); assert.equal(labels.examples.length, 4);
+  assert.deepEqual(Object.keys(labels), ['marks', 'standard', 'full', 'compact', 'fullWas', 'examples']); assert.equal(labels.examples.length, 5);
+  // A file that holds more than one episode says so at the end of its first line, in plain words, in every ready-made label.
+  const NOTE = '{stream.episodes::exists["{stream.episodes::length::=2[" · Episodes {stream.episodes::first} and {stream.episodes::last}"||""]}{stream.episodes::length::>2[" · {stream.episodes::length} episodes"||""]}"||""]}';
+  for (const id of ['standard', 'full', 'compact']) assert.ok(labels[id].name.endsWith(NOTE), id);
+  for (const example of labels.examples) for (const id of ['standard', 'full', 'compact']) assert.equal(example[id].split('\n')[0].endsWith(' · Episodes 7 and 8'), example.what === 'Two episodes in one file', `${id}, ${example.what}`);
   for (const [id, most] of [['standard', 4], ['compact', 2]]) {
     const label = labels[id];
     for (const part of [label.name, label.description]) {
@@ -701,13 +719,14 @@ test('the ready-made stream labels are well formed, and their examples are what 
       for (const line of lines) {assert.ok(line && line === line.trim() && !/^·|·$|·\s*·|\s\s/.test(line) && spaced(line), `${id}, ${example.what}: no stray separator in “${line}”`); assert.ok(!/[{}\[\]"|]/.test(line), `${id}, ${example.what}: nothing left unfilled`);}
       assert.deepEqual(found[0], [...shown[example.what], ...(id === 'compact' ? ['📦'] : [])], `${id}, ${example.what}: state, then picture`);
       const last = found.at(-1); assert.equal(last[0], '🎧'); assert.ok(last.length > 1 && last.length <= 4 && last.slice(1).every(mark => flag.test(mark)), `${id}, ${example.what}: sound, then up to three flags`);
-      if (id === 'standard') {assert.deepEqual(found[1], ['🎬']); assert.deepEqual(found[2], ['📦', '⏱️']); assert.match(lines[1], /^🎬 The (Show \(2023\) · S01 E02|Film \(2024\))$/); assert.match(lines[2], /^📦 [\d.]+ [MG]B · [\d.]+ Mbps · ⏱️ (\dh )?\d+m$/);}
+      if (id === 'standard') {assert.deepEqual(found[1], ['🎬']); assert.deepEqual(found[2], ['📦', '⏱️']); assert.match(lines[1], /^🎬 The (Show \(2023\) · S01 E0(2|7-08)|Film \(2024\))$/); assert.match(lines[2], /^📦 [\d.]+ [MG]B · [\d.]+ Mbps · ⏱️ (\dh )?\d+m$/);}
     }
   }
   assert.equal(labels.standard.description.split('\n')[2], labels.compact.description, 'the sound line is the same in both');
-  // Full is the label every hub started with until 2026-11-28, character for character: picking Full gives exactly that.
+  // The label every hub started with until 2026-11-28 is kept character for character (`fullWas`); Full is that, with the note.
   const {createHash} = await import('node:crypto');
-  assert.equal(createHash('sha256').update(labels.full.name + '\n\n' + labels.full.description).digest('hex'), 'c19e0b864ac5c8fb8ea77eeeea7a6e890fccdee8a237aa74101d127eca3f3bfa');
+  assert.equal(createHash('sha256').update(labels.fullWas.name + '\n\n' + labels.fullWas.description).digest('hex'), 'c19e0b864ac5c8fb8ea77eeeea7a6e890fccdee8a237aa74101d127eca3f3bfa');
+  assert.equal(labels.full.name, labels.fullWas.name + NOTE); assert.equal(labels.full.description, labels.fullWas.description);
   assert.ok(labels.full.name.startsWith('{stream.size::>1073741824["😑 "||""]}')); assert.equal(labels.full.description.split('\n').length, 8);
   for (const example of labels.examples) {
     const lines = example.full.split('\n'); assert.equal(lines.length, 9, `full, ${example.what}`);
@@ -741,11 +760,11 @@ test('the stream label: Standard unless chosen, the label hubs used to start wit
   assert.equal(await putHub(own), 200); assert.deepEqual((await state()).defaults.formatter, own); await sync(); assert.deepEqual(sent().formatter, as({name: own.name, description: own.description}));
   // A hub saved before the ready-made labels holds bare text. Exactly the old starting label, which nobody chose: that means
   // Standard now, so its setup is sent Standard. What the hub has stored is left as it was.
-  const old = {name: labels.full.name, description: labels.full.description};
+  const old = {name: labels.fullWas.name, description: labels.fullWas.description};
   assert.equal(await putHub('compact'), 200); await sync(); assert.deepEqual(sent().formatter, as(labels.compact));
   assert.equal(await putHub(old), 200); assert.deepEqual((await state()).defaults.formatter, old); await sync(); assert.deepEqual(sent().formatter, as(labels.standard), 'the old starting label means Standard');
-  // Full, picked: the old label itself, to the letter.
-  assert.equal(await putHub('full'), 200); await sync(); assert.deepEqual(sent().formatter, as(old));
+  // Full, picked: the old label itself, to the letter, with the note on files that hold more than one episode.
+  assert.equal(await putHub('full'), 200); await sync(); assert.deepEqual(sent().formatter, as(labels.full)); assert.deepEqual(sent().formatter.definitions.custom.description, old.description);
   assert.equal(sent().formatter.definitions.custom.name, labels.full.name); assert.equal(sent().formatter.definitions.custom.description, labels.full.description);
   // The same text saved through the Custom box (marked custom) is the manager's own, and goes as written.
   assert.equal(await putHub({...old, custom: true}), 200); assert.deepEqual((await state()).defaults.formatter, {...old, custom: true}); await sync(); assert.deepEqual(sent().formatter, as(old));

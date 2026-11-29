@@ -129,6 +129,14 @@ function patch(stored: Stored, data: HubData, key: string, people: {id: string; 
   }
   stored.presets = presets.filter(item => !(item.type === 'custom' && /^x[a-z0-9]{1,6}$/.test(item.instanceId) && !ids.has(item.instanceId)));
   playback(stored, data.defaults, !!tmdb);
+  // The right file first (with front.ts, which moves suspect versions down): AIOStreams leaves out a file whose year in its name
+  // is more than a year off the title's, and an episode file named for another episode. Year matching needs a TMDB key in the
+  // setup, or AIOStreams refuses the whole save, so it is on only with one. Not strict: a film file with no year in its name stays.
+  // Title matching with doubtful files left out is not used: for the newer of two same-name shows it drops a quarter to half of
+  // the right files (the 2026-11-29 study).
+  const keyed = !!(tmdb || stored.tmdbApiKey || stored.tmdbAccessToken);
+  stored.yearMatching = {...(stored.yearMatching as object ?? {}), enabled: keyed, tolerance: 1, strict: false, requestTypes: [], addons: []};
+  stored.episodeTitleMatching = {...(stored.episodeTitleMatching as object ?? {}), enabled: true, similarityThreshold: 0.8, requestTypes: [], addons: []};
   stored.formatter = label(data.defaults);
   // What a group or a person has changed for themselves travels as a variant: a short list of changes applied only for them.
   stored.variants = [...variants, ...((stored.variants as Variant[] | undefined) ?? []).filter(item => !item.id?.startsWith(OURS))];
@@ -568,8 +576,10 @@ export const SETUPS_OWNER = NOBODY;
    1: a stored label equal to the earlier default now means Standard (2026-11-28). No hub has a number before this deploys, so
    each is resent once after it.
    2: a stored 'short' (a ready-made label's name for one day) now means Standard, not Compact (2026-11-29). It was the unasked
-   default of a dropped design, never anyone's choice, so a hub still holding it is resent once with Standard. */
-export const SETUPS_VERSION = 2, SETUPS = 'setups';
+   default of a dropped design, never anyone's choice, so a hub still holding it is resent once with Standard.
+   3: every AIOStreams setup gets year matching (with a TMDB key) and episode-title matching, and each ready-made label says when
+   a file holds two episodes or more (2026-11-29). */
+export const SETUPS_VERSION = 3, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {

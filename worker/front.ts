@@ -19,6 +19,8 @@ import {changed as homeChanged} from './notice';
 import {finished, unfinished} from './foryou';
 import {watchedMore} from './ahead';
 import {where as whereKey} from './places';
+import type {Facts, Listed, Pair, Source} from './versions';
+import {arranged, episodeFacts, exchanged, itemFacts, sameId} from './versions';
 
 const MOUNT = '/jellyfin', SEEN_EVERY = 600, REMEMBER = 20_000, MOST_DEVICES = 30;
 // The headers are named one by one: in a browser, `*` does not cover Authorization.
@@ -621,6 +623,93 @@ const PLAYS = /\/playbackinfo|\/mediasources|\/download|^\/(videos|audio)\//;
 const noSources = (value: unknown): unknown => Array.isArray(value) ? value.map(noSources) : value && typeof value === 'object'
   ? Object.fromEntries(Object.entries(value).filter(([name]) => name !== 'MediaSources' && name !== 'MediaStreams').map(([name, item]) => [name, noSources(item)])) : value;
 
+/* The right file first (versions.ts): in the versions an app is offered for a film or an episode (PlaybackInfo, MediaSources and
+   the title's own details), the ones that are probably another title go below the rest. What decides it comes from one look-up
+   per title, asked of the person's own server beside the app's own request and kept an hour in each running copy: an episode's
+   show's episode list (the show's id is worked out from the episode's, here.ts), or a film's details. A title's details answer
+   holds a film's facts itself. When the look-up fails, or takes more than LATE_FACTS beyond the server's answer, the versions go
+   on as they came (the look-up still finishes, for next time). Never for a paused person: they get no versions at all. */
+const VERSIONS = /^\/(?:users\/[^/]+\/)?items\/([\w-]{1,80})(\/playbackinfo|\/mediasources)?$/i, LATE_FACTS = 1500, KEEP_FACTS = 3_600_000;
+const kept = new Map<string, {at: number; got: Promise<unknown>}>();
+/* What a packed id is (here.ts): 1 a film, 2 a show, 4 an episode; 0 for any other id. An episode's show has the same id with its
+   kind and its season and episode taken off. */
+function packedKind(id: string): {kind: number; show: string} {
+  const hex = id.toLowerCase().replace(/-/g, '');
+  if (!/^a1[0-9a-f]{30}$/.test(hex)) return {kind: 0, show: ''};
+  const kind = parseInt(hex[2], 16), show = `a1${(2 << 4 | parseInt(hex[3], 16)).toString(16)}${hex.slice(4, 18)}ffffffff${hex.slice(26)}`;
+  return {kind, show: kind === 4 ? `${show.slice(0, 8)}-${show.slice(8, 12)}-${show.slice(12, 16)}-${show.slice(16, 20)}-${show.slice(20)}` : ''};
+}
+/* One look-up per person and title, shared by requests that arrive together. One that failed is asked again after five minutes. */
+function lookUp<T>(seat: Seat, key: string, ask: () => Promise<T | null>): Promise<T | null> {
+  const at = `${seat.hub}/${seat.person}/${key}`, known = kept.get(at);
+  if (known && Date.now() - known.at < KEEP_FACTS) return known.got as Promise<T | null>;
+  if (kept.size > 500) kept.clear();
+  const got = ask().catch(() => null);
+  kept.set(at, {at: Date.now(), got});
+  got.then(value => {if (!value) kept.set(at, {at: Date.now() - KEEP_FACTS + 300_000, got});});
+  return got;
+}
+/* The facts for a title an app asks for. undefined: none are looked up here (a details answer holds a film's facts itself). */
+function factsFor(seat: Seat, item: string, playback: boolean): Promise<Facts | null> | undefined {
+  const {kind, show} = packedKind(item), ask = (path: string) => fetch(`${seat.base}${path}`, {headers: {accept: 'application/json', authorization: asPerson(seat)}}).then(answer => answer.ok ? answer.json() : null);
+  // The show's list is kept, and so is what it says of each episode asked for (working that out takes a couple of milliseconds
+  // on a show of a thousand episodes).
+  if (kind === 4) return lookUp(seat, `e:${item.toLowerCase()}`, () => lookUp(seat, show, async () => ((await ask(`/Shows/${encodeURIComponent(show)}/Episodes?UserId=${encodeURIComponent(seat.upId)}`)) as {Items?: Listed[]} | null)?.Items
+    ?.map(({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate}) => ({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate})) ?? null)
+    .then(list => list ? episodeFacts(list, item) : null));
+  if (!playback || kind === 2) return undefined;
+  // A film's details usually pass through here just before a play, and leave its facts behind (rightFirst), so this call is made
+  // only when they did not.
+  return lookUp(seat, `f:${item.toLowerCase()}`, async () => itemFacts((await ask(`/Users/${encodeURIComponent(seat.upId)}/Items/${encodeURIComponent(item)}`) ?? {}) as Listed));
+}
+/* Two versions' Ids exchanged for this person and title (versions.ts, arranged), so an app that later names a version by the Id it
+   was shown (playing it from /Videos/{id}/stream?MediaSourceId=, or choosing it) reaches that version on their server. Kept in
+   rows_cache ('first:' and the title's id), by hub and person, for a day: another copy may serve the next request. Written
+   before the answer goes, whenever it changes, so the app never holds an exchange the row does not; each running copy trusts
+   what it last read for twenty seconds only (as with seats), then reads the row again. Ones not written for a week go now and then. */
+const pairs = new Map<string, {pair: Pair | null; at: number; read: number}>(), PAIR_KEEP = 86400, PAIR_TRUST = 20, FIRST = (item: string) => `first:${item.toLowerCase().replace(/-/g, '')}`;
+const pairAt = (seat: Seat, item: string) => `${seat.hub}/${seat.person}/${FIRST(item)}`;
+async function pairOf(env: Env, seat: Seat, item: string): Promise<Pair | null> {
+  const known = pairs.get(pairAt(seat, item));
+  if (known && now() - known.read < PAIR_TRUST) return known.pair;
+  const row = await env.DB.prepare('SELECT items, at FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(seat.hub, seat.person, FIRST(item)).first<{items: string; at: number}>().catch(() => null);
+  let pair: Pair | null = null;
+  try {if (row && now() - row.at < PAIR_KEEP) pair = JSON.parse(row.items) as Pair;} catch {pair = null;}
+  if (pairs.size > 5000) pairs.clear();
+  pairs.set(pairAt(seat, item), {pair, at: row?.at ?? 0, read: now()});
+  return pair;
+}
+async function keepPair(env: Env, seat: Seat, item: string, pair: Pair | null) {
+  const known = pairs.get(pairAt(seat, item)), same = !!known && JSON.stringify(known.pair) === JSON.stringify(pair) && now() - known.read < PAIR_TRUST && (!pair || now() - known.at < PAIR_KEEP / 2);
+  if (same) return;
+  if (pairs.size > 5000) pairs.clear();
+  pairs.set(pairAt(seat, item), {pair, at: now(), read: now()});
+  const write = pair ? env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(seat.hub, seat.person, FIRST(item), now(), JSON.stringify(pair))
+    : env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(seat.hub, seat.person, FIRST(item));
+  const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND kind LIKE 'first:%' AND at < ?").bind(seat.hub, now() - 7 * 86400)] : [];
+  await env.DB.batch([write, ...tidy]).catch(() => null);
+}
+/* The versions in an answer, as the app is to see them. `named`: the app asked for one version by the Id it was shown (not the
+   title's own), so that one alone is answered, as Jellyfin does, and nothing is moved. Otherwise the suspect ones go below the
+   rest. `pair`: an exchange in force for this title, applied to an answer that is not arranged afresh. */
+async function rightFirst(env: Env, seat: Seat, item: string, text: string, named: string, pair: Pair | null, facts: Promise<Facts | null> | undefined) {
+  let answer: {MediaSources?: Source[]} & Listed;
+  try {answer = JSON.parse(text);} catch {return text;}
+  const sources = answer?.MediaSources;
+  if (!Array.isArray(sources) || !sources.length) return text;
+  const shown = pair ? sources.map(source => typeof source.Id === 'string' ? {...source, Id: exchanged(pair, source.Id)} : source) : sources;
+  const one = named && sources.length > 1 ? shown.find(source => source.Id === named) : undefined;
+  if (one) return JSON.stringify({...answer, MediaSources: [one]});
+  if (sources.length < 2) return pair ? JSON.stringify({...answer, MediaSources: shown}) : text;
+  const late = new Promise<undefined>(done => setTimeout(() => done(undefined), LATE_FACTS));
+  const known = (facts ? await Promise.race([facts, late]) : undefined) ?? itemFacts(answer);
+  if (!known) return text;
+  if (!facts && answer.Type === 'Movie') {if (kept.size > 500) kept.clear(); kept.set(`${seat.hub}/${seat.person}/f:${item.toLowerCase()}`, {at: Date.now(), got: Promise.resolve(known)});}
+  const got = arranged(sources, known, item);
+  await keepPair(env, seat, item, got.pair);
+  return got.sources === sources ? text : JSON.stringify({...answer, MediaSources: got.sources});
+}
+
 async function signIn(request: Request, env: Env, hub: string, base: string): Promise<Response> {
   const sent = await request.json().catch(() => ({})) as {Username?: string; Pw?: string};
   // People type their own name. Capitals, spaces and punctuation do not matter.
@@ -711,7 +800,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (seat.kind === VIA && AIOM_PRIVATE.test(lower)) return json(403, {Message: 'Not available here'});
     if (now() - seat.seen > SEEN_EVERY) {const where = whereOf(request, env); seat.seen = now(); ctx.waitUntil(env.DB.prepare('UPDATE devices SET seen = ?, place = ?, net = ? WHERE id = ?').bind(seat.seen, where.place, where.net, id).run());}
   }
-  const body = reading ? undefined : await request.text();
+  let body = reading ? undefined : await request.text();
   if (seat && body && REPORTS[lower]) ctx.waitUntil(listen(env, hub, seat, REPORTS[lower], body).catch(() => {}));
   if (seat && body && REPORTS[lower]) ctx.waitUntil(note(env, hub, seat, REPORTS[lower], body, whereOf(request, env), url.origin, whenOf(request, env)).catch(() => {}));
   // Ticked as watched in an app without playing it: kept like a finished play, so it can be copied to MDBList later too.
@@ -728,6 +817,28 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     const params = new URLSearchParams(url.search), named = (name: string) => [...params.keys()].filter(key => key.toLowerCase() === name);
     const parent = named('parentid').map(key => params.get(key))[0], played = named('isplayed').map(key => params.get(key)?.toLowerCase())[0];
     if (parent && played === 'true' && (await librariesOf(seat)).has(parent)) {for (const key of named('parentid')) params.delete(key); search = `?${params}`;}
+  }
+  // The right file first (see rightFirst): the facts are looked up beside the app's own request. A version the app names by the Id
+  // it was shown is turned back into the server's Id (an exchange made earlier, see keepPair), in the address and in a
+  // PlaybackInfo body.
+  const asked = seat && !seat.paused ? VERSIONS.exec(path) : null, streamed = seat && !asked ? FETCH.exec(lower) : null, title = asked?.[1] ?? streamed?.[1] ?? streamed?.[2] ?? '';
+  const facts = asked && seat ? factsFor(seat, asked[1], !!asked[2]) : undefined;
+  if (facts) ctx.waitUntil(facts.catch(() => null));
+  let pair: Pair | null = null, named = '';
+  if (seat && title) {
+    const params = new URLSearchParams(search), keys = [...new Set([...params.keys()].filter(key => key.toLowerCase() === 'mediasourceid'))];
+    let sent: Record<string, unknown> | null = null;
+    if (asked?.[2] && body) {try {const parsed = JSON.parse(body); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) sent = parsed;} catch {sent = null;}}
+    const given = keys.map(key => params.get(key)).find(Boolean) ?? (typeof sent?.MediaSourceId === 'string' ? sent.MediaSourceId : '');
+    if (given) {
+      pair = await pairOf(env, seat, title);
+      if (pair) {
+        for (const key of keys) params.set(key, exchanged(pair, params.get(key) ?? ''));
+        if (keys.length) search = `?${params}`;
+        if (sent && typeof sent.MediaSourceId === 'string') {sent.MediaSourceId = exchanged(pair, sent.MediaSourceId); body = JSON.stringify(sent);}
+      }
+      named = sameId(given, title) ? '' : given;
+    }
   }
   const send = (live: Seat | null) => {
     const headers = new Headers(), inbound: [string, string][] = live ? [[token, live.up], [live.jf, live.upId]] : [];
@@ -790,6 +901,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     const strip = (value: unknown): unknown => typeof value === 'string' ? (hosts.some(host => value.includes(host)) ? undefined : value) : Array.isArray(value) ? value.map(strip) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([name, item]) => [name, strip(item)])) : value;
     try {text = JSON.stringify(strip(JSON.parse(text)));} catch {/* leave as is */}
   }
+  if (asked && live && !live.paused && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts);
   out.set('x-hub-total-ms', String(Date.now() - started));
   return new Response(text, {status: upstream.status, headers: out});
 }
