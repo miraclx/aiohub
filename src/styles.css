@@ -74,6 +74,7 @@ main { display: block; }
 .add-person strong { color: var(--muted); font-weight: 550; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
 .dot.ok { background: var(--ok); }
+.dot.today { background: var(--muted); }
 
 /* tabs */
 .tabs { display: flex; gap: 4px; background: var(--surface); padding: 4px; border-radius: 14px; margin-bottom: 28px; overflow-x: auto; }
@@ -362,7 +363,10 @@ button.from.own:hover { text-decoration: underline; }
 .label-edit label { margin-bottom: -8px; }
 
 /* activity */
-.activity-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; overflow-x: auto; }
+.activity-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; }
+.activity-bar > .segments { overflow-x: auto; min-width: 0; }
+.activity-bar > select { min-width: 0; }
+.activity-bar > button { flex-shrink: 0; }
 .title { font-weight: 650; text-align: left; }
 .title:hover { text-decoration: underline; }
 .on-device { opacity: .75; font-size: 13px !important; }

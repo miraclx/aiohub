@@ -553,10 +553,13 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   await pull('/Videos/saved-3/stream.mkv?static=true', 900); await say('/Sessions/Playing', {ItemId: 'saved-3', PositionTicks: 0}, 'Ibadan', 895); await say('/Sessions/Playing/Stopped', {ItemId: 'saved-3', PositionTicks: 10e7}, 'Ibadan', 880); // opened and closed
   await pull('/Videos/saved-4/master.m3u8?static=true', 900); await pull('/Videos/saved-4/stream.mkv', 900); // not a file handed over whole
   await pull('/Videos/ep-7/stream.mkv?static=true', 700); // played
-  rows(4);
+  // The Peaky Blinders case: the player asked for the title's intro times and its file, and was closed before it said it played.
+  await pull('/Videos/saved-5/stream.mkv?static=true', 950); await pull('/MediaSegments/saved-5', 950);
+  rows(5);
   for (let i = 0; i < 30 && !sql("SELECT count(*) AS n FROM sittings WHERE item = 'saved-3'")[0].n; i++) await new Promise(done => setTimeout(done, 100));
   assert.deepEqual((await downs()).map(row => [row.item, row.title, row.detail, row.device, row.person]), [['saved1', 'x', 'Movie', 'Test · Living room', 'ada']]);
-  assert.equal(sql("SELECT last - at AS gap FROM fetches WHERE item = 'saved1'")[0].gap, 0, 'a later fetch is a new one'); assert.equal(sql('SELECT count(*) AS n FROM fetches')[0].n, 4);
+  assert.equal(sql("SELECT last - at AS gap FROM fetches WHERE item = 'saved1'")[0].gap, 0, 'a later fetch is a new one'); assert.equal(sql('SELECT count(*) AS n FROM fetches')[0].n, 5);
+  assert.ok(sql("SELECT opened FROM fetches WHERE item = 'saved5'")[0].opened > 0, 'its player opening is noted');
   // The download address itself always counts, played or not.
   await pull('/Items/ep-7/Download', 690);
   for (let i = 0; i < 30 && (await downs()).length < 2; i++) await new Promise(done => setTimeout(done, 100));

@@ -181,7 +181,7 @@ const PEOPLE = [
 const JOINED = ['ada', 'ben', 'dev', 'eve'], HOME = {city: 'Lagos', country: 'NG', net: 'SpaceX Services, Inc.'}, AWAY = {city: 'Nairobi', country: 'KE', net: 'Safaricom Limited'}, ABROAD = {city: 'London', country: 'GB', net: 'British Telecommunications PLC'};
 // Player apps as they name themselves (the Client and Device of their sign-in, worker/front.ts).
 const DEVICES = {
-  ada: [{key: 'tv', app: 'Wholphin', name: 'Living room TV', where: HOME}, {key: 'phone', app: 'Streamyfin', name: 'Ada’s iPhone', where: HOME}],
+  ada: [{key: 'tv', app: 'Strand', name: 'Living room TV', where: HOME}, {key: 'phone', app: 'Streamyfin', name: 'Ada’s iPhone', where: HOME}],
   ben: [{key: 'tablet', app: 'Nuvio', name: 'Ben’s tablet', where: HOME}],
   dev: [{key: 'tv', app: 'Odin', name: 'Apple TV', where: AWAY}, {key: 'laptop', app: 'Jellyfin Web', name: 'Chrome', where: AWAY}],
   eve: [{key: 'phone', app: 'Strand', name: 'Eve’s iPhone', where: ABROAD}],
