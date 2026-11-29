@@ -62,9 +62,13 @@ const QUALITY: Record<Settings['quality'], {excluded: string[]; first: string[];
     bitrate: {global: band([0.6e6, 40e6], [0.5e6, 30e6]), '2160p': band([1e6, 40e6], [1e6, 30e6]), '1440p': band([1e6, 25e6], [1e6, 20e6]), '1080p': band([1e6, 20e6], [0.8e6, 15e6]), '720p': band([0.6e6, 8e6], [0.5e6, 6e6])}},
 };
 const SEARCH: Record<Settings['search'], {enabled: boolean; condition: string}> = {
-  // Each waits for the library first: what is already in the debrid account must always be in the list, and it is listed first.
-  fast: {enabled: true, condition: `"${SOURCE.library.name}" in queriedAddons and (count(cached(totalStreams)) >= 3 or totalTimeTaken > 3000)`},
-  balanced: {enabled: true, condition: `"${SOURCE.library.name}" in queriedAddons and (count(cached(resolution(totalStreams,'2160p','1080p'))) >= 5 or (count(cached(totalStreams)) >= 1 and totalTimeTaken > 6000) or totalTimeTaken > 10000)`},
+  // Each waits for the library (what is already in the debrid account is listed first), but never past a cap: a library that is
+  // slow, or times out, is not waited for beyond it, as an app gets no versions at all past 15 s (AIOMetadata's limit). Measured
+  // on the public server 29 Nov (24 fresh titles): Balanced stops at a median 7.7 s and at 10.1 s at worst, where waiting on the
+  // library alone ran to 31 s; Fast at 8 s at worst, and with something instant on 8 more titles than the 3 s rule it replaces.
+  // The brackets are explicit, so nothing rests on how AIOStreams orders `and` and `or`.
+  fast: {enabled: true, condition: `("${SOURCE.library.name}" in queriedAddons and (count(cached(totalStreams)) >= 3 or (count(cached(totalStreams)) >= 1 and totalTimeTaken > 3000))) or totalTimeTaken > 8000`},
+  balanced: {enabled: true, condition: `("${SOURCE.library.name}" in queriedAddons and (count(cached(resolution(totalStreams,'2160p','1440p','1080p'))) >= 5 or (count(cached(totalStreams)) >= 1 and totalTimeTaken > 6000))) or totalTimeTaken > 10000`},
   thorough: {enabled: false, condition: 'false'},
 };
 // AIOStreams refuses a whole save over one language name it does not know, so only names it listed on staging are ever sent.
@@ -578,8 +582,9 @@ export const SETUPS_OWNER = NOBODY;
    2: a stored 'short' (a ready-made label's name for one day) now means Standard, not Compact (2026-11-29). It was the unasked
    default of a dropped design, never anyone's choice, so a hub still holding it is resent once with Standard.
    3: every AIOStreams setup gets year matching (with a TMDB key) and episode-title matching, and each ready-made label says when
-   a file holds two episodes or more (2026-11-29). */
-export const SETUPS_VERSION = 3, SETUPS = 'setups';
+   a file holds two episodes or more (2026-11-29).
+   4: how long to look stops at its cap even while the library has not answered (SEARCH, 2026-11-29). */
+export const SETUPS_VERSION = 4, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {
