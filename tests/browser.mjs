@@ -25,8 +25,6 @@ http.createServer(async (request, answer) => {
   if (request.url.startsWith('/trakt/users/me/lists')) return send(200, [{name: 'Heist nights', privacy: 'private', item_count: 12, ids: {trakt: 501}},
     ...['Rainy days', 'Space operas', 'Courtroom', 'Road trips', 'Slow cinema'].map((name, n) => ({name, privacy: 'public', item_count: 20 + n, ids: {trakt: 502 + n}}))]);
   if (request.url.startsWith('/trakt/users/likes/lists')) return send(200, [{type: 'list', list: {name: 'Sunday westerns', item_count: 8, ids: {trakt: 777}}}]);
-  // What her Trakt has of the plays she finished here earlier, asked once before they are offered (worker/carry.ts): none of them.
-  if (/^\/trakt\/sync\/history\?start_at=[^&]+&page=1&limit=300$/.test(request.url)) return send(200, []);
   if (request.url.startsWith('/mdblist/user')) return send(request.url.includes('apikey=ada-mdblist-key') ? 200 : 403, {username: 'adalists'});
   // What her MDBList holds when progress moves back here: nothing, unless it is made not to answer (`mdblistDown`).
   if (!mdblistDown && /^\/mdblist\/sync\/(watched|playback)/.test(request.url)) return send(200, request.url.includes('playback') ? [] : {movies: [], episodes: []});
@@ -386,6 +384,9 @@ await guest.reload(); await tag.waitFor();
 sqlLocal(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'old-1', 'Old Film', 'Movie', 6000, 6000, 'Strand · Mac', 0, unixepoch() - 40 * 86400, '' FROM hubs;
   INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'old-2', 'Old Show', 'Season 1 · Episode 2', 2400, 2400, 'Strand · Mac', 0, unixepoch() - 30 * 86400, '' FROM hubs;
   INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'old-3', 'Barely Begun', 'Movie', 10, 6000, 'Strand · Mac', 0, unixepoch() - 20 * 86400, '' FROM hubs`);
+// The offer as bringing her history in keeps it: a film and an episode Trakt lacks, by their TMDB ids, each with its date.
+const offerFound = () => sqlLocal(`INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, 'ada', 'earlier', unixepoch(), json_object('keys', json_array(json_array('show/9001:1:2', unixepoch() - 30 * 86400), json_array('movie/9002', unixepoch() - 40 * 86400)),
+  'names', json_object('show/9001', 'Old Show', 'movie/9002', 'Old Film')) FROM hubs WHERE true ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`);
 const asks = []; guest.on('request', request => {const path = new URL(request.url()).pathname; if (/\/api\/people\/ada\/matching(\/|$)/.test(path)) asks.push(`${request.method()} ${path.split('/ada/')[1]}`);});
 await guest.reload(); await tag.waitFor(); assert.equal(await sync.locator('.offer').count(), 0);
 const isOff = () => sync.getByRole('switch', {name: TRAKT_SYNC, checked: false}).waitFor(), isOn = () => sync.getByRole('switch', {name: TRAKT_SYNC, checked: true}).waitFor(), dot = kind => traktRow.locator(`.status-line .dot.${kind}`).count(), under = () => traktRow.locator('.status-line, .quiet').allTextContents();
@@ -416,12 +417,14 @@ await traktRow.locator('.status-line').waitFor({state: 'detached'}); await isOn(
   await levelling.getByText('1,200 of 3,000 done', {exact: true}).waitFor(); assert.equal(await levelling.getByRole('progressbar').getAttribute('aria-valuenow'), '40');
   await levelling.getByText(/^Connecting MDBList above would finish this sooner\. It also keeps your watched marks if the hub ever moves to another server\.$/).waitFor();
   assert.ok(!BANNED.test(await levelling.innerText())); await both(guest, 'simple-09c-bringing-in-history', sync);
-  sqlLocal('DELETE FROM level'); await guest.reload(); await levelling.waitFor({state: 'detached'}); await traktRow.locator('.status-line').waitFor({state: 'detached'}); await isOn();
+  // What bringing it in found that Trakt lacks from before, as it keeps it for the offer (worker/level.ts, offered): put in place
+  // here, as no background run comes round in this test.
+  offerFound(); sqlLocal('DELETE FROM level'); await guest.reload(); await levelling.waitFor({state: 'detached'}); await traktRow.locator('.status-line').waitFor({state: 'detached'}); await isOn();
 }
-// Under the switch, once: what she watched here before turning sync on. How many, then Show them (each with its date, newest
-// first; one barely started is not among them: it would not be sent), Add them and Not now. What adding means is said only when asked.
+// Under the switch, once: what she watched before turning sync on that Trakt lacks. How many, then Show them (each with its date,
+// newest first), Add them and Not now. What adding means is said only when asked.
 const offer = traktRow.locator('.offer');
-const EARLIER = '2 things you watched here earlier aren’t on Trakt.'; await offer.getByText(EARLIER, {exact: true}).waitFor(); assert.equal(await guest.getByText('Trakt can’t undo this in one go.').count(), 0, 'only in the confirm');
+const EARLIER = '2 things you’ve watched aren’t on Trakt.'; await offer.getByText(EARLIER, {exact: true}).waitFor(); assert.equal(await guest.getByText('Trakt can’t undo this in one go.').count(), 0, 'only in the confirm');
 assert.deepEqual(await offer.locator('.offer-actions button').allTextContents(), ['Show them', 'Add them', 'Not now']); assert.equal(await offer.locator('.listed').count(), 0);
 await offer.getByRole('button', {name: 'Show them'}).click(); const listed = await offer.locator('.listed p').allTextContents();
 assert.equal(listed.length, 2, 'as many as the line says'); assert.match(listed[0], /^Old Show · Season 1 · Episode 2 · \S/); assert.match(listed[1], /^Old Film · Movie · \S/);
@@ -437,6 +440,8 @@ await traktSwitch.click(); await toast(guest).filter({hasText: 'Trakt sync is of
 assert.deepEqual(await under(), []); assert.equal((await guest.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people[0])).matching.on, false); assert.equal(await offer.count(), 0);
 assert.equal(await sync.getByText('still reaches', {exact: false}).count(), 0);
 await guest.waitForTimeout(1100); passed.n = 1; await traktSwitch.click(); await toast(guest).filter({hasText: 'Trakt sync is on'}).waitFor();
+// Brought in again as it turns on, and counted again.
+await sync.locator('.levelling').waitFor(); assert.equal(await offer.count(), 0, 'not while it is being brought in'); offerFound(); sqlLocal('DELETE FROM level'); await guest.reload(); await isOn();
 await offer.getByText(EARLIER, {exact: true}).waitFor(); const rounds = passed.n;
 // Add them asks first, in a small confirm that says the one thing worth knowing; Cancel sends nothing.
 const sure = guest.locator('dialog.sheet'); await offer.getByRole('button', {name: 'Add them'}).click(); await sure.getByRole('heading', {name: 'Add 2 things to Trakt?'}).waitFor();
