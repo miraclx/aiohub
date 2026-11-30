@@ -631,7 +631,7 @@ test('paused, a person or their whole group is offered one version that says it 
   // What a paused person's app is offered, wherever it looks: the one version, named with the message, playing the clip.
   const offered = sources => {
     assert.equal(sources.length, 1); const [gate] = sources;
-    assert.deepEqual([gate.Id, gate.Name, gate.Path, gate.DirectStreamUrl, gate.Protocol, gate.IsRemote, gate.Container, gate.SupportsDirectPlay, gate.RunTimeTicks], [GATE, SAYS, CLIP, CLIP, 'Http', true, 'mp4', true, 8e7]);
+    assert.deepEqual([gate.Id, gate.Name, gate.Path, gate.DirectStreamUrl, gate.Protocol, gate.IsRemote, gate.Container, gate.SupportsDirectPlay, gate.RunTimeTicks], [GATE, SAYS.replace('. ', '.\n'), CLIP, CLIP, 'Http', true, 'mp4', true, 8e7]);
     assert.deepEqual(gate.MediaStreams.map(stream => [stream.Type, stream.Codec, stream.Index]), [['Video', 'h264', 0], ['Audio', 'aac', 1]]);
     assert.deepEqual([gate.MediaStreams[0].Width, gate.MediaStreams[0].Height], [1280, 720]);
   };

@@ -676,12 +676,14 @@ export async function gateClip(request: Request, env: Env): Promise<Response> {
 const GATE_ID = '6a7e0000000000000000000000000000', GATE_PLAY = '6a7e00006a7e0000';
 const GATE_ANSWER = /^\/(?:users\/[^/]+\/)?items\/[\w-]{1,80}\/(?:playbackinfo|mediasources)$/;
 const flags = {IsForced: false, IsHearingImpaired: false, IsOriginal: false, IsExternal: false, IsInterlaced: false, IsTextSubtitleStream: false, SupportsExternalStream: false};
+// Apps that list versions build a line from the name when it is a label of several lines, else from the video and audio tracks'
+// names (Strand, Nuvio, seen 30 Nov): so the message is in all three.
 const GATE_STREAMS = [
-  {Type: 'Video', Index: 0, Codec: 'h264', Profile: 'Main', Level: 31, Width: 1280, Height: 720, AspectRatio: '16:9', PixelFormat: 'yuv420p', AverageFrameRate: 25, RealFrameRate: 25, BitRate: 36943, BitDepth: 8, IsAVC: true, VideoRange: 'SDR', VideoRangeType: 'SDR', IsDefault: true, ...flags, DisplayTitle: '720p H264 SDR'},
-  {Type: 'Audio', Index: 1, Codec: 'aac', Profile: 'LC', Channels: 2, ChannelLayout: 'stereo', SampleRate: 48000, BitRate: 2279, Language: 'und', IsDefault: true, ...flags, DisplayTitle: 'AAC - Stereo'},
+  {Type: 'Video', Index: 0, Codec: 'h264', Profile: 'Main', Level: 31, Width: 1280, Height: 720, AspectRatio: '16:9', PixelFormat: 'yuv420p', AverageFrameRate: 25, RealFrameRate: 25, BitRate: 36943, BitDepth: 8, IsAVC: true, VideoRange: 'SDR', VideoRangeType: 'SDR', IsDefault: true, ...flags, Title: 'Not playing right now', DisplayTitle: 'Not playing right now'},
+  {Type: 'Audio', Index: 1, Codec: 'aac', Profile: 'LC', Channels: 2, ChannelLayout: 'stereo', SampleRate: 48000, BitRate: 2279, Language: 'und', IsDefault: true, ...flags, Title: 'Try again later', DisplayTitle: 'Try again later'},
 ];
 // Shaped as their server shapes a version (AIOStreams, through AIOMetadata), with the address of the clip on this site.
-const gateSource = (origin: string) => ({Protocol: 'Http', Id: GATE_ID, Path: origin + GATE_CLIP, DirectStreamUrl: origin + GATE_CLIP, Type: 'Default', Container: 'mp4', Name: GATE_SAYS, IsRemote: true,
+const gateSource = (origin: string) => ({Protocol: 'Http', Id: GATE_ID, Path: origin + GATE_CLIP, DirectStreamUrl: origin + GATE_CLIP, Type: 'Default', Container: 'mp4', Name: GATE_SAYS.replace('. ', '.\n'), IsRemote: true,
   RunTimeTicks: 8 * 1e7, Bitrate: 45954, ReadAtNativeFramerate: false, IgnoreDts: false, IgnoreIndex: false, GenPtsInput: false, HasSegments: false, IsInfiniteStream: false, SupportsTranscoding: false,
   SupportsDirectStream: true, SupportsDirectPlay: true, SupportsProbing: false, RequiresOpening: false, RequiresClosing: false, RequiresLooping: false, VideoType: 'VideoFile', MediaAttachments: [],
   Formats: [], RequiredHttpHeaders: {}, MediaStreams: GATE_STREAMS, DefaultAudioStreamIndex: 1});
