@@ -1224,7 +1224,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       // can come after its file was asked for. Asked for at the download address itself, it always was one.
       // Nor was one the same device's player opened (it asked for the title's intro and credits times, front.ts, opened) within a
       // minute of it: a play closed before it began.
-      const downs = await env.DB.prepare(`SELECT f.person, f.item, f.at, f.title, f.detail, f.art, f.device FROM fetches f WHERE f.hub = ?1 AND f.at > ?2 AND f.title IS NOT NULL ${who.person ? 'AND f.person = ?4' : ''}
+      const downs = await env.DB.prepare(`SELECT f.person, f.item, f.at, f.title, f.detail, f.art, f.device, f.place, f.net FROM fetches f WHERE f.hub = ?1 AND f.at > ?2 AND f.title IS NOT NULL ${who.person ? 'AND f.person = ?4' : ''}
         AND (f.asked = 1 OR (f.at < ?3 AND NOT EXISTS (SELECT 1 FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND replace(lower(s.item), '-', '') = f.item AND s.undone = 0 AND s.started <= f.last + 600 AND s.updated >= f.at - 600)
           AND NOT EXISTS (SELECT 1 FROM fetches o WHERE o.hub = f.hub AND o.person = f.person AND o.device = f.device AND o.opened BETWEEN f.at - 60 AND f.last + 60))) ORDER BY f.at DESC LIMIT 200`)
         .bind(...(who.person ? [who.hub.id, time - 7 * 86400, time - 120, who.person] : [who.hub.id, time - 7 * 86400, time - 120])).all();
@@ -1245,7 +1245,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       const down: Record<string, number> = {};
       for (const row of downs.results as {person: string; at: number}[]) down[row.person] = Math.max(down[row.person] ?? 0, row.at);
       // Each app signed in during the week (a device of theirs, devices: made when the app signs in), for a line of its own.
-      const signins = await env.DB.prepare(`SELECT person, app, name, place, created AS at FROM devices WHERE hub = ?1 AND created > ?2 ${who.person ? 'AND person = ?3' : ''} ORDER BY created DESC LIMIT 100`)
+      const signins = await env.DB.prepare(`SELECT person, app, name, place, net, created AS at FROM devices WHERE hub = ?1 AND created > ?2 ${who.person ? 'AND person = ?3' : ''} ORDER BY created DESC LIMIT 100`)
         .bind(...(who.person ? [who.hub.id, time - 7 * 86400, who.person] : [who.hub.id, time - 7 * 86400])).all();
       return reply({now: time, sittings, downloads: downs.results, signins: signins.results, last: Object.fromEntries(last.results.map(row => [row.person, row.at])), down});
     }
