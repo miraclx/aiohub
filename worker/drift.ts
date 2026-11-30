@@ -11,7 +11,8 @@
 import type {Env} from './util';
 import {getSecret, now} from './util';
 import {LINK, deliver, read} from './trakt';
-import {NO_ANSWER, before, ledger, mdblist, remember, sendingSince, unmarks} from './carry';
+import {NO_ANSWER, before, ledger, mdblist, remember, rememberAll, sendingSince, unmarks} from './carry';
+import {levelling} from './level';
 import type {Link} from './trakt';
 
 const DAY = 86400, SPAN = 14 * DAY;
@@ -93,11 +94,11 @@ export async function drift(env: Env, time: number): Promise<boolean> {
   // One person a run: whoever is part way through, else whoever has not had today's look, else someone whose look found plays
   // to copy across (not tried again within half an hour).
   // Only someone with Trakt sync on (the join: with it off they are never picked, so nothing of theirs is read or copied), and
-  // with MDBList sync on: a key kept while it is off is not compared.
+  // with MDBList sync on: a key kept while it is off is not compared. Not while their places are being brought level (level.ts).
   const who = await env.DB.prepare(`SELECT s.hub, s.owner AS person, d.day, d.work, y.stamps, y.daily FROM secrets s JOIN secrets m ON m.hub = s.hub AND m.owner = s.owner AND m.kind = 'mdblist'
     JOIN people p ON p.hub = s.hub AND p.id = s.owner AND json_extract(p.data, '$.lists') = 1
     JOIN sync y ON y.hub = s.hub AND y.person = s.owner AND y.matching = 1 LEFT JOIN drift d ON d.hub = s.hub AND d.person = s.owner
-    WHERE s.kind = ?1 AND (d.day IS NULL OR d.day < ?2 OR d.work IS NOT NULL OR (d.result IS NOT NULL AND json_array_length(d.result, '$.toTrakt') + json_array_length(d.result, '$.toMdblist') > 0 AND coalesce(d.fixed, 0) < ?3))
+    WHERE s.kind = ?1 AND NOT ${levelling('s.hub', 's.owner')} AND (d.day IS NULL OR d.day < ?2 OR d.work IS NOT NULL OR (d.result IS NOT NULL AND json_array_length(d.result, '$.toTrakt') + json_array_length(d.result, '$.toMdblist') > 0 AND coalesce(d.fixed, 0) < ?3))
     ORDER BY d.work IS NULL, d.day = ?2 LIMIT 1`)
     .bind(LINK, day, now() - AGAIN).first<{hub: string; person: string; day: string | null; work: string | null; stamps: string | null; daily: string | null}>();
   if (!who) return false;
@@ -204,6 +205,16 @@ function rounds(list: Miss[]) {
   }
   return out;
 }
+/* When each title or episode was last sent to a place by the passes that note it by title or episode alone: w: (carry.ts, level.ts,
+   and this) and i: (sync.ts, match; level.ts). A play from before such a send went with it, or is that play: it is not sent
+   again, so one they deleted there stays deleted. A play from after it (watched again since) is new. */
+async function sentAt(env: Env, hub: string, person: string, place: 'trakt' | 'mdblist') {
+  const rows = (await env.DB.prepare("SELECT play, at FROM sent WHERE hub = ? AND person = ? AND place = ? AND (play LIKE 'w:%' OR play LIKE 'i:%')").bind(hub, person, place).all<{play: string; at: number}>()).results;
+  const out = new Map<string, number>();
+  for (const row of rows) out.set(row.play.slice(2), Math.max(out.get(row.play.slice(2)) ?? 0, row.at));
+  return out;
+}
+const sentBefore = (sent: Map<string, number>, miss: Miss) => (sent.get(missKey(miss)) ?? -Infinity) >= miss.at;
 const near = (plays: Play[], miss: Miss) => plays.some(play => keyOf(play) === missKey(miss) && Math.abs(play.at - miss.at) <= SAME);
 
 /* Copies across the plays the day's look found missing, by itself (the cron, above), and only while their Trakt sync is on. First
@@ -217,13 +228,15 @@ async function fix(env: Env, hub: string, person: string): Promise<{trakt: numbe
   if (!listed || !lists?.key || !link) return {trakt: 0, mdblist: 0};
   const sync = await env.DB.prepare('SELECT matching, earlier FROM sync WHERE hub = ? AND person = ?').bind(hub, person).first<{matching: number; earlier: number}>();
   if (!sync?.matching) return {trakt: 0, mdblist: 0};
-  // Sent once before: never again, so a play deleted on either side since stays deleted. A play from before sync was turned on
+  // Sent once before: never again, so a play deleted on either side since stays deleted. That is this look's own (by the play and
+  // its time) and what the other passes sent there by title or episode (sentAt). A play from before sync was turned on
   // goes to Trakt only if they said so (sync.ts, `earlier`); it is taken off the list either way.
   // Nor a play from before they marked the title unwatched in an app (carry.ts, unmarks): after that Trakt lacks it on purpose,
   // and MDBList may still list it, or the other way about. Neither side gets it back from the other.
-  const [onTrakt, onLists, gone] = [await ledger(env, hub, person, 'trakt'), await ledger(env, hub, person, 'mdblist'), await unmarks(env, hub, person)];
+  const [onTrakt, onLists, gone, byTrakt, byLists] = [await ledger(env, hub, person, 'trakt'), await ledger(env, hub, person, 'mdblist'), await unmarks(env, hub, person), await sentAt(env, hub, person, 'trakt'), await sentAt(env, hub, person, 'mdblist')];
   const from = sync.earlier ? 0 : sendingSince(link), kept = (miss: Miss) => !before(gone, missKey(miss), miss.at);
-  const found = {...listed, toTrakt: listed.toTrakt.filter(miss => !onTrakt.has(playKey(miss)) && miss.at >= from && kept(miss)), toMdblist: listed.toMdblist.filter(miss => !onLists.has(playKey(miss)) && kept(miss))};
+  const found = {...listed, toTrakt: listed.toTrakt.filter(miss => !onTrakt.has(playKey(miss)) && !sentBefore(byTrakt, miss) && miss.at >= from && kept(miss)),
+    toMdblist: listed.toMdblist.filter(miss => !onLists.has(playKey(miss)) && !sentBefore(byLists, miss) && kept(miss))};
   const titles: Record<string, Title> = {}, ask = mdblist(env, lists.key);
   let toTrakt = found.toTrakt;
   if (toTrakt.length) {
@@ -257,7 +270,11 @@ async function fix(env: Env, hub: string, person: string): Promise<{trakt: numbe
     if ((await ask('/sync/watched', body(round))).status === 200) {sent += round.length; done.push(...round);} else back[1].push(...round);
   }
   const said = (miss: Miss) => ({key: playKey(miss), title: miss.name || 'Untitled', detail: miss.season != null ? `Season ${miss.season} · Episode ${miss.episode}` : 'Movie'});
-  const noted = [...remember(env, hub, person, 'trakt', back[0].length ? [] : toTrakt.map(said)), ...remember(env, hub, person, 'mdblist', done.map(said))];
+  // Noted by the play (listed on their page) and by title or episode alone, under the keys the other passes read: w: for each
+  // place (carry.ts, level.ts), and i: for MDBList (sync.ts, match). None of them sends it there again.
+  const toTraktDone = back[0].length ? [] : toTrakt, alone = (list: Miss[], as: string[]) => [...new Set(list.flatMap(miss => as.map(prefix => `${prefix}:${missKey(miss)}`)))];
+  const noted = [...remember(env, hub, person, 'trakt', toTraktDone.map(said)), ...remember(env, hub, person, 'mdblist', done.map(said)),
+    ...(toTraktDone.length ? [rememberAll(env, hub, person, 'trakt', alone(toTraktDone, ['w']))] : []), ...(done.length ? [rememberAll(env, hub, person, 'mdblist', alone(done, ['w', 'i']))] : [])];
   if (noted.length) await env.DB.batch(noted);
   // What did not go through goes back on the list, for another try.
   if (back[0].length || back[1].length) await env.DB.prepare('UPDATE drift SET result = ? WHERE hub = ? AND person = ?').bind(JSON.stringify({...left, toTrakt: back[0], toMdblist: [...back[1], ...later]}), hub, person).run();

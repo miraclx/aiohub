@@ -31,6 +31,7 @@ import {SAME, mdblistPlays, skippedOf, traktPlays} from './drift';
 import {BUDGET, NEAR, SPAN, detail, fromPoint, lacking, listsPause, quiet, sentKey, tickHere, where} from './places';
 import type {Incoming} from './places';
 import {server} from './here';
+import {levelling} from './level';
 import type {Via} from './here';
 
 // EVERY: how often each person is looked at at most (one person a run, so with more than four syncing it is longer: SLOT each). WAIT: after Trakt did not answer, how long before they are asked again. HOUR: the
@@ -221,13 +222,15 @@ export async function match(env: Env, time: number): Promise<boolean> {
    sync on or not: MDBList's switch is its own say-so, and turning it on copied the rest the same way). One person a run, from
    HOUR (UTC), and only when they played something since the last look; a run of its own (the last step, after For you had
    nothing to do: index.ts), since a look asks MDBList about each
-   title (a few, `few` in carry.ts). The first look takes everything played here; later ones what was played since. What they
-   left out stays out, and each play goes once (the `sent` ledger). True when it asked anything of their server or MDBList. */
+   title (a few, `few` in carry.ts). The first look takes everything played here; later ones what was played since. Not while
+   their places are being brought level (level.ts, levelling), which sends their MDBList everything watched here up to when it
+   began and notes that moment as looked at. What they left out stays out, and each play goes once (the `sent` ledger). True
+   when it asked anything of their server or MDBList. */
 export async function leftovers(env: Env, time: number): Promise<boolean> {
   const date = new Date(time), day = date.toISOString().slice(0, 10);
   if (date.getUTCHours() < HOUR) return false;
   const who = await env.DB.prepare(`SELECT m.hub, m.owner AS person, d.lists_at AS at FROM secrets m JOIN people p ON p.hub = m.hub AND p.id = m.owner AND json_extract(p.data, '$.lists') = 1
-    LEFT JOIN drift d ON d.hub = m.hub AND d.person = m.owner WHERE m.kind = 'mdblist' AND (d.lists_day IS NULL OR d.lists_day < ?1) LIMIT 1`).bind(day).first<{hub: string; person: string; at: number | null}>();
+    LEFT JOIN drift d ON d.hub = m.hub AND d.person = m.owner WHERE m.kind = 'mdblist' AND NOT ${levelling('m.hub', 'm.owner')} AND (d.lists_day IS NULL OR d.lists_day < ?1) LIMIT 1`).bind(day).first<{hub: string; person: string; at: number | null}>();
   if (!who) return false;
   const {hub, person} = who, since = who.at ? who.at - 2 * 86400 : 0;
   // The day counts as looked at (`finished`: a whole look, so the next takes only what was played since).
