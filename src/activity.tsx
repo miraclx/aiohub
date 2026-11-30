@@ -47,7 +47,7 @@ function told(row: Noted, now: number, code: string): Play | null {
   const days = daysAgo(new Date(row.updated * 1000), now);
   if (days > 6) return null;
   // Marked unwatched in an app, after it was played here: said quietly, with the device and time, like a tick as watched.
-  if (row.undone) return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: `${row.detail} · marked unwatched`, on: row.device || 'A player app',
+  if (row.undone) return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: `${row.detail} · marked unwatched`, on: row.device || 'A player app', where: placeOf(row),
     when: ran(row, days, false, false, now).text, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
   // `updated` is when the player was last heard from: a player left open keeps reporting, paused or not. One that went quiet
   // without saying it stopped is shown with when it was last heard, and, if it sat paused, when that pause began. Where it was
@@ -63,19 +63,19 @@ function told(row: Noted, now: number, code: string): Play | null {
     live: heard, quiet: quiet && days === 0, when: when.text, dated: when.dated, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
 /* A title's file fetched by an app with no play to go with it (api.ts): shown as its own entry, as a download. */
-interface Fetched {person: string; item: string; at: number; title: string; detail: string; art?: string | null; device: string}
+interface Fetched {person: string; item: string; at: number; title: string; detail: string; art?: string | null; device: string; place?: string | null; net?: string | null}
 function downloaded(row: Fetched, now: number, code: string): Play | null {
   const at = new Date(row.at * 1000), today = new Date(now * 1000), days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / 86400000);
   if (days > 6) return null;
-  return {art: row.art ? picture(code, row.art) : undefined, id: `down/${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · downloaded`, on: row.device || 'A player app', down: true, stamp: row.at,
+  return {art: row.art ? picture(code, row.art) : undefined, id: `down/${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · downloaded`, on: row.device || 'A player app', where: placeOf(row), down: true, stamp: row.at,
     when: days > 1 ? at.toLocaleDateString(undefined, {weekday: 'long'}) : at.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
 /* An app signed in (api.ts: a device made in the last week): a line of its own, with the app and the device it is on. */
-interface SignedIn {person: string; app: string; name: string; place?: string | null; at: number}
+interface SignedIn {person: string; app: string; name: string; place?: string | null; net?: string | null; at: number}
 function signedIn(row: SignedIn, now: number): Play | null {
   const at = new Date(row.at * 1000), today = new Date(now * 1000), days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / 86400000);
   if (days > 6) return null;
-  return {id: `in/${row.person}/${row.at}/${row.app}/${row.name}`, personId: row.person, title: 'Signed in', detail: [row.app || 'A player app', row.name].filter(Boolean).join(' · '), on: '', where: row.place || undefined, signin: true, stamp: row.at,
+  return {id: `in/${row.person}/${row.at}/${row.app}/${row.name}`, personId: row.person, title: 'Signed in', detail: [row.app || 'A player app', row.name].filter(Boolean).join(' · '), on: '', where: placeOf(row), signin: true, stamp: row.at,
     when: days > 1 ? at.toLocaleDateString(undefined, {weekday: 'long'}) : at.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
 /* Parts are kept in the order they were first played since this deploy (front.ts); earlier sittings kept them in the order they
@@ -109,9 +109,11 @@ function lineOf(row: Noted, parts: [number, number][]) {
 }
 /* 33:28, or 1:02:05 for an hour or more in; and how long something has lasted, roughly. */
 const clock = (seconds: number) => {const s = Math.max(0, Math.round(seconds)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, rest = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${rest}` : `${m}:${rest}`;};
-const span = (seconds: number) => seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} min` : seconds < 86400 ? `${Math.round(seconds / 3600)}h` : `${Math.round(seconds / 86400)} days`;
+export const span = (seconds: number) => seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} min` : seconds < 86400 ? `${Math.round(seconds / 3600)}h` : `${Math.round(seconds / 86400)} days`;
 /* A network's everyday name: "SpaceX Services, Inc." is SpaceX. Company endings are dropped; a name that would go empty is kept. */
 const ENDINGS = /\s+(inc|llc|ltd|limited|plc|corp|corporation|gmbh|services|communications?|networks?)\.?$/i;
+/* Where a line happened, as every line says it: the place, then the network in brief. */
+const placeOf = (row: {place?: string | null; net?: string | null}) => row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined;
 function brief(net?: string | null) {
   let name = (net ?? '').split(',')[0].trim();
   for (let shorter = name.replace(ENDINGS, ''); shorter && shorter !== name; shorter = name.replace(ENDINGS, '')) name = shorter;

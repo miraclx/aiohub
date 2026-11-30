@@ -607,13 +607,15 @@ async function calledBy(seat: Seat, item: string) {
    it. `asked`: the app used the download address itself. Asked again within ten minutes by the same running copy is not noted
    twice; the title's name is asked for once. */
 const FETCH = /^\/(?:videos\/([\w-]{1,80})\/stream(?:\.\w{1,8})?|items\/([\w-]{1,80})\/(?:download|file))$/, fetchedAt = new Map<string, number>(), SAME_FETCH = 1800;
-async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boolean, when: number) {
+async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boolean, when: number, where: {place: string; net: string}) {
   const item = id.toLowerCase().replace(/-/g, ''), key = `${hub}/${seat.person}/${item}/${seat.on}/${asked ? 1 : 0}`, stamp = Math.floor(when / 1000);
   if (Math.abs(stamp - (fetchedAt.get(key) ?? 0)) < 600) return;
   if (fetchedAt.size > 5000) fetchedAt.clear(); fetchedAt.set(key, stamp);
-  const row = await env.DB.prepare(`INSERT INTO fetches (hub, person, item, device, at, last, asked) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6) ON CONFLICT (hub, person, item, device) DO UPDATE SET
+  // Where it was fetched from (migration 0039), as a play keeps it: the place and network of the fetch that began it.
+  const row = await env.DB.prepare(`INSERT INTO fetches (hub, person, item, device, at, last, asked, place, net) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8) ON CONFLICT (hub, person, item, device) DO UPDATE SET
+    place = CASE WHEN excluded.at - fetches.last > ${SAME_FETCH} OR fetches.at = 0 THEN excluded.place ELSE fetches.place END, net = CASE WHEN excluded.at - fetches.last > ${SAME_FETCH} OR fetches.at = 0 THEN excluded.net ELSE fetches.net END,
     at = CASE WHEN excluded.at - fetches.last > ${SAME_FETCH} OR fetches.at = 0 THEN excluded.at ELSE fetches.at END, asked = CASE WHEN excluded.at - fetches.last > ${SAME_FETCH} OR fetches.at = 0 THEN excluded.asked ELSE max(fetches.asked, excluded.asked) END, last = max(fetches.last, excluded.last) RETURNING title`)
-    .bind(hub, seat.person, item, seat.on, stamp, asked ? 1 : 0).first<{title: string | null}>();
+    .bind(hub, seat.person, item, seat.on, stamp, asked ? 1 : 0, where.place, where.net).first<{title: string | null}>();
   if (row?.title) return;
   const called = await calledBy(seat, id);
   if (called) await env.DB.prepare('UPDATE fetches SET title = ?, detail = ?, art = ? WHERE hub = ? AND person = ? AND item = ? AND device = ?').bind(called.title.slice(0, 200), called.detail.slice(0, 120), called.art, hub, seat.person, item, seat.on).run();
@@ -878,7 +880,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (live && unticked) ctx.waitUntil(unmarked(env, hub, live, unticked[1]).catch(() => {}));
   // A title's file handed over: noted, for the download lines on Activity (see fetched).
   const file = live && request.method === 'GET' && upstream.status < 400 ? FETCH.exec(lower) : null;
-  if (live && file && (file[2] || [...url.searchParams].some(([name, value]) => name.toLowerCase() === 'static' && value.toLowerCase() === 'true'))) ctx.waitUntil(fetched(env, hub, live, path.split('/')[2], !!file[2], whenOf(request, env)).catch(() => {}));
+  if (live && file && (file[2] || [...url.searchParams].some(([name, value]) => name.toLowerCase() === 'static' && value.toLowerCase() === 'true'))) ctx.waitUntil(fetched(env, hub, live, path.split('/')[2], !!file[2], whenOf(request, env), whereOf(request, env)).catch(() => {}));
   const segments = live && request.method === 'GET' ? SEGMENTS.exec(lower) : null;
   if (live && segments) ctx.waitUntil(opened(env, hub, live, segments[1], whenOf(request, env)).catch(() => {}));
   const out = new Headers(CORS), type = upstream.headers.get('content-type') ?? '';

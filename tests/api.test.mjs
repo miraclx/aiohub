@@ -560,6 +560,11 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.deepEqual((await downs()).map(row => [row.item, row.title, row.detail, row.device, row.person]), [['saved1', 'x', 'Movie', 'Test · Living room', 'ada']]);
   assert.equal(sql("SELECT last - at AS gap FROM fetches WHERE item = 'saved1'")[0].gap, 0, 'a later fetch is a new one'); assert.equal(sql('SELECT count(*) AS n FROM fetches')[0].n, 5);
   assert.ok(sql("SELECT opened FROM fetches WHERE item = 'saved5'")[0].opened > 0, 'its player opening is noted');
+  // A download keeps where it was fetched from, as a play does, and Activity says it.
+  await stranger('GET', `${at}/Videos/saved-6/stream.mkv?static=true`, undefined, {...app(first.body.AccessToken), 'x-test-ago': '2000', 'x-test-city': 'Lagos', 'x-test-country': 'NG', 'x-test-net': 'Spectranet'});
+  for (let i = 0; i < 30 && !(await downs()).some(row => row.item === 'saved6'); i++) await new Promise(done => setTimeout(done, 100));
+  assert.deepEqual((await downs()).filter(row => row.item === 'saved6').map(row => [row.place, row.net]), [['Lagos, NG', 'Spectranet']]);
+  sql("DELETE FROM fetches WHERE item = 'saved6'");
   // The download address itself always counts, played or not.
   await pull('/Items/ep-7/Download', 690);
   for (let i = 0; i < 30 && (await downs()).length < 2; i++) await new Promise(done => setTimeout(done, 100));

@@ -3,7 +3,7 @@ import type {ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import {SAMPLE, FOR_YOU_KINDS, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, pickable, TRAKT_IDS, withKids, withForYou, personRows, currentPicks, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
 import type {Device, Group, Hub, Person, Row, Settings} from './data';
-import {Activity, daysAgo, heardNow} from './activity';
+import {Activity, daysAgo, heardNow, span} from './activity';
 import {GroupOrder, HomeEditor, moved} from './home';
 import {ForYouEditor, PlaybackEditor, SourcesEditor} from './settings';
 import type {EditorProps} from './settings';
@@ -84,9 +84,12 @@ function PasskeyOffer({page: {hub, live, toast}, person}: {page: PageProps; pers
 /* Under each name, how lately they used the hub, and a dot that says the same at a glance: green while they watch, grey when they
    watched or downloaded something today, none before that. The words say what: watching now, watched or downloaded (whichever was
    later) today, yesterday, a number of days up to 30, or longer ago. Days are this device's own (as on Activity). */
-type Seen = {now: number; watching: Set<string>; last: Record<string, number>; down: Record<string, number>};
+type Seen = {now: number; watching: Set<string>; paused: Map<string, number>; last: Record<string, number>; down: Record<string, number>};
 function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'} {
   if (seen.watching.has(id)) return {text: 'Watching now', dot: 'ok'};
+  // A player left paused, still on (as Activity says it: paused for so long), is not someone watching.
+  const since = seen.paused.get(id);
+  if (since !== undefined) return {text: since ? `Paused for ${span(seen.now - since)}` : 'Paused', dot: 'today'};
   const played = seen.last[id] ?? 0, got = seen.down[id] ?? 0, at = Math.max(played, got), did = got > played ? 'Downloaded' : 'Watched', last = got > played ? 'Last downloaded' : 'Last watched';
   if (!at) return {text: 'Hasn’t watched anything yet', dot: ''};
   const days = daysAgo(new Date(at * 1000), seen.now);
@@ -95,11 +98,15 @@ function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'
 export function PeoplePage(page: PageProps) {
   const {hub, go, update, toast} = page;
   const [adding, setAdding] = useState<string | null>(null), [name, setName] = useState(''), [from, setFrom] = useState(''), [grouping, setGrouping] = useState(false), [ordering, setOrdering] = useState(false);
-  // How lately each person used the hub (lately, above), from the same answer Activity reads: watching now (as Activity's
-  // "Watching now" counts it), or when they last played or downloaded (`last` and `down`, worker/api.ts). Until it comes, the line
-  // is left blank rather than saying they never watched.
+  // How lately each person used the hub (lately, above), from the same answer Activity reads: watching now (playing, and still
+  // on as Activity counts it), paused with the player still on, or when they last played or downloaded (`last` and `down`,
+  // worker/api.ts). Until it comes, the line is left blank rather than saying they never watched.
   const [seen, setSeen] = useState<Seen | null>(null);
-  useEffect(() => {void page.live.call<{now: number; sittings: {person: string; playing: number; paused?: number; updated: number; undone?: number}[]; last?: Record<string, number>; down?: Record<string, number>}>('GET', '/api/activity').then(found => setSeen({now: found.now, watching: new Set(found.sittings.filter(play => heardNow(play, found.now)).map(play => play.person)), last: found.last ?? {}, down: found.down ?? {}}), () => {});}, [hub.v]);
+  useEffect(() => {void page.live.call<{now: number; sittings: {person: string; playing: number; paused?: number; since?: number; updated: number; undone?: number}[]; last?: Record<string, number>; down?: Record<string, number>}>('GET', '/api/activity').then(found => {
+    // A pause under ten minutes is a short break: still watching.
+    const on = found.sittings.filter(play => heardNow(play, found.now)), held = (play: typeof on[number]) => !!play.paused && found.now - (play.since ?? found.now) >= 600, watching = new Set(on.filter(play => !held(play)).map(play => play.person));
+    setSeen({now: found.now, watching, paused: new Map(on.filter(play => held(play) && !watching.has(play.person)).map(play => [play.person, play.since ?? 0])), last: found.last ?? {}, down: found.down ?? {}});
+  }, () => {});}, [hub.v]);
   return <>
     <PasskeyOffer page={page}/>
     <div className="page-head"><div className="title-row"><h1>People</h1>{hub.groups.length > 1 && <button type="button" className="link" onClick={() => setOrdering(true)}>Reorder groups</button>}</div><p className="muted">Everyone you share streaming with. Each person gets their own Home.</p></div>
