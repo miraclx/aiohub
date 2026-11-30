@@ -50,12 +50,33 @@ export const passes = (type: 'movie' | 'series', cert: string | undefined, limit
 export const certOf = (ask: Ask, type: 'movie' | 'series', id: number) => type === 'movie'
   ? tmdb(ask, `movie/${id}/release_dates`, body => [...new Set(((body as {results?: {iso_3166_1?: string; release_dates?: {certification?: string}[]}[]}).results ?? []).filter(item => item.iso_3166_1 === 'US').flatMap(item => item.release_dates ?? []).map(item => String(item.certification ?? '').trim()).filter(Boolean))].join('|'))
   : tmdb(ask, `tv/${id}/content_ratings`, body => String(((body as {results?: {iso_3166_1?: string; rating?: string}[]}).results ?? []).find(item => item.iso_3166_1 === 'US')?.rating ?? '').trim());
-const keptOf = async (env: Env, hub: string, person: string) => {
-  const rows = (await env.DB.prepare('SELECT kind, items FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (?, ?)').bind(hub, person, RATINGS, RECS).all<{kind: string; items: string}>()).results;
+/* What is kept of someone's ratings, as one statement (so a reader can put it in a batch it makes anyway): read with `ratedBy`. */
+export const ratingsOf = (env: Env, hub: string, person: string) => env.DB.prepare('SELECT kind, items FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (?, ?)').bind(hub, person, RATINGS, RECS);
+const keptFrom = (rows: {kind: string; items: string}[]) => {
   const kept = read(rows.find(row => row.kind === RATINGS)?.items);
   // What the Recommended rows looked up counts too; a rating kept here wins.
   return {kept, certs: {...read(rows.find(row => row.kind === RECS)?.items).certs, ...kept.certs}};
 };
+const keptOf = async (env: Env, hub: string, person: string) => keptFrom((await ratingsOf(env, hub, person).all<{kind: string; items: string}>()).results);
+/* Whether a limit lets a title through, from what is kept (ratingsOf): true or false once its rating is known, undefined while it
+   is not. `want` gathers the titles not known yet that may be looked up (not waiting already, not missed in the last day), for
+   `wanting`. */
+export function ratedBy(rows: {kind: string; items: string}[], limit: Limit, time = now()) {
+  const {kept, certs} = keptFrom(rows), waiting = new Set(kept.want.map(keyOf)), want: Rated[] = [];
+  const pass = (item: Rated): boolean | undefined => {
+    const id = idOf(kept, item), cert = id ? certs[tagOf({type: item.type, tmdb: id})] : id === 0 ? '' : undefined;
+    if (cert !== undefined) return passes(item.type, cert, limit);
+    const key = keyOf(item);
+    if (!waiting.has(key) && !((kept.miss[key] ?? 0) > time - DAY)) {waiting.add(key); want.push({id: item.id, type: item.type, ...(id ? {tmdb: id} : {})});}
+    return undefined;
+  };
+  return {pass, want};
+}
+/* The titles to look up added to what waits for the cron step (`rate`), in one statement, so rows read at the same moment (a Home
+   opening) never lose each other's, and a title two of them list waits once. null when there are none. */
+export const wanting = (env: Env, hub: string, person: string, want: Rated[]) => !want.length ? null : env.DB.prepare(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, 0, json_object('certs', json('{}'), 'ids', json('{}'), 'miss', json('{}'), 'want', json(?4)))
+    ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(rows_cache.items, '$.want', (SELECT json_group_array(json(value)) FROM (SELECT value FROM json_each(?4) UNION ALL SELECT value FROM json_each(rows_cache.items, '$.want') WHERE value NOT IN (SELECT value FROM json_each(?4)) LIMIT ?5)))`)
+  .bind(hub, person, RATINGS, JSON.stringify(want.slice(0, WANT)), WANT);
 
 /* ---------- the one filter ---------- */
 /* The titles of a list that a person's limit lets through, in the list's own order. No limit: the list as it is, and nothing is
@@ -63,20 +84,9 @@ const keptOf = async (env: Env, hub: string, person: string) => {
    how many were left out only because their rating is not known yet. */
 export async function fitting<T extends Rated>(env: Env, hub: string, person: string, limit: Limit, items: T[], told?: {unknown: number}): Promise<T[]> {
   if (!CERTS[limit] || !items.length) return items;
-  const {kept, certs} = await keptOf(env, hub, person), time = now(), waiting = new Set(kept.want.map(keyOf)), want: Rated[] = [];
-  const out = items.filter(item => {
-    const id = idOf(kept, item), cert = id ? certs[tagOf({type: item.type, tmdb: id})] : id === 0 ? '' : undefined;
-    if (cert !== undefined) return passes(item.type, cert, limit);
-    const key = keyOf(item);
-    if (told) told.unknown++;
-    if (!waiting.has(key) && !((kept.miss[key] ?? 0) > time - DAY)) {waiting.add(key); want.push({id: item.id, type: item.type, ...(id ? {tmdb: id} : {})});}
-    return false;
-  });
-  // Added to what waits in one statement, so rows read at the same moment (a Home opening) never lose each other's, and a
-  // title two of them list waits once.
-  if (want.length) await env.DB.prepare(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, 0, json_object('certs', json('{}'), 'ids', json('{}'), 'miss', json('{}'), 'want', json(?4)))
-    ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(rows_cache.items, '$.want', (SELECT json_group_array(json(value)) FROM (SELECT value FROM json_each(?4) UNION ALL SELECT value FROM json_each(rows_cache.items, '$.want') WHERE value NOT IN (SELECT value FROM json_each(?4)) LIMIT ?5)))`)
-    .bind(hub, person, RATINGS, JSON.stringify(want.slice(0, WANT)), WANT).run();
+  const {pass, want} = ratedBy((await ratingsOf(env, hub, person).all<{kind: string; items: string}>()).results, limit);
+  const out = items.filter(item => {const fits = pass(item); if (fits === undefined && told) told.unknown++; return !!fits;});
+  await wanting(env, hub, person, want)?.run();
   return out;
 }
 

@@ -497,7 +497,7 @@ assert.equal(await aboutOf('Recently Watched'), 'What you watched lately, newest
 // The rows that start off (Up Next, New for you) have no Edit until they are on Home: under Not on Home each says the same line.
 // With her Trakt sync off, each also says what her watching here adds to Trakt's own.
 await guest.locator('.off').evaluate(list => {list.open = true;});
-assert.equal(await guest.locator('.off li', {hasText: 'New for you'}).locator('.about-row').textContent(), 'From your Trakt: new episodes of shows you watch and watchlist movies now out to stream, newest first. A title leaves once you start it. What only your watching here knows of is added, checked once a day.');
+assert.equal(await guest.locator('.off li', {hasText: 'New for you'}).locator('.about-row').textContent(), 'From your Trakt: new episodes of shows you watch and watchlist movies now out to stream, newest first. A title leaves once you start it. What only your watching here knows of is added, and shows you downloaded here, checked once a day.');
 assert.equal(await guest.locator('.off li', {hasText: 'Up Next'}).locator('.about-row').textContent(), 'From your Trakt: shows with an episode you haven’t watched yet, the ones you watched most lately first. Shows only your watching here knows of come after.');
 if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await guest.setViewportSize({width, height}); await guest.locator('.off').scrollIntoViewIfNeeded(); await guest.waitForTimeout(300); await guest.locator('.off').screenshot({path: `${shots}/real-sync-7b-not-on-home-about-${width < 600 ? 'phone' : 'wide'}.png`});} await guest.setViewportSize({width: 390, height: 844});
 await guest.getByRole('switch', {name: 'Show Recently Watched on Home'}).click(); await toast(guest).filter({hasText: '“Recently Watched” is off Home'}).waitFor();
@@ -743,7 +743,7 @@ await owner.getByRole('link', {name: 'Open link'}).click(); await owner.getByTex
 assert.equal(await owner.evaluate(async () => (await fetch('/api/people/kit', {method: 'DELETE'})).status), 200); await owner.goto(BASE + '/#/'); await owner.reload(); await owner.getByText('Add someone to Family').waitFor();
 // Her rows' posters stay on her page: the hub's Home shows only blanks where her Trakt rows would go.
 await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row.later').first().waitFor(); assert.equal(await owner.locator('.rows .row.later .posters span:not(.blank)').count(), 0);
-await owner.goto(BASE + '/#/hub/playback'); await owner.getByText('for anyone with MDBList sync on', {exact: false}).waitFor();
+await owner.goto(BASE + '/#/hub/playback'); await owner.getByText('Needs MDBList sync. Each person’s own rows always leave out what they’ve watched.', {exact: true}).waitFor();
 
 // Activity keeps where each play was reported from behind a small pin: folded until pressed, and absent when unknown.
 // (Plays made here directly in the local database, one sitting each: one with a made-up place, one without, one playing now with a
@@ -1026,7 +1026,7 @@ const offRow = name => guest.locator('.off li', {hasText: name}), saidOff = asyn
 const saidIn = async name => {await guest.locator('.rows li', {hasText: name}).first().getByRole('button', {name: 'Edit'}).click(); const text = await guest.locator('dialog.sheet .about-row').textContent(); await closeSheet(); return text;};
 await guest.route('**/api/state', plainly()); await guest.goto(BASE + '/#/me/home'); await guest.reload(); await guest.locator('.rows li').first().waitFor(); await guest.locator('.off').evaluate(list => {list.open = true;});
 assert.deepEqual(await saidOff('Up Next'), ['What you’ve watched here', 'Shows you watch here that have a next episode out, the ones you watched most lately first.']);
-assert.deepEqual(await saidOff('New for you'), ['What you’ve watched here', 'New episodes of shows you watch here, newest first, checked once a day. A show leaves once you start the new episode.']);
+assert.deepEqual(await saidOff('New for you'), ['What you’ve watched here', 'New episodes of shows you watch or download here, newest first, checked once a day. A show leaves once you start the new episode.']);
 if (shots) {await guest.locator('.off').scrollIntoViewIfNeeded(); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-21-no-account-rows-phone.png`});}
 assert.equal(await saidIn('Movies by Service'), 'A tile for each streaming service. Each opens what’s popular on that service now, most popular first.');
 assert.equal(await saidIn('Shows by Service'), 'A tile for each streaming service. Each opens what’s popular on that service now, most popular first.');
@@ -1035,7 +1035,7 @@ assert.equal(await saidIn('Shows by Genre'), 'A tile for each genre. Each opens 
 assert.equal(await saidIn('Mixed Genre Collections'), 'A tile for each theme, each opening a public list of movies and shows on that theme, in that list’s own order.');
 if (shots) {await guest.locator('.rows li', {hasText: 'Movies by Service'}).first().getByRole('button', {name: 'Edit'}).click(); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-21b-by-service-about-phone.png`}); await closeSheet();}
 await guest.unroute('**/api/state'); await guest.route('**/api/state', plainly({listsKept: true, settings: {limit: 'teen'}})); await guest.reload(); await guest.locator('.rows li').first().waitFor(); await guest.locator('.off').evaluate(list => {list.open = true;});
-assert.deepEqual(await saidOff('New for you'), ['Your MDBList and watched here', 'New episodes of shows you watch here or have on your MDBList, and watchlist movies now out to stream. Newest first, checked once a day. A title leaves once you start it.']);
+assert.deepEqual(await saidOff('New for you'), ['Your MDBList and watched here', 'New episodes of shows you watch or download here or have on your MDBList, and watchlist movies now out to stream. Newest first, checked once a day. A title leaves once you start it.']);
 assert.deepEqual(await saidOff('Up Next'), ['Your MDBList and watched here', 'Shows you watch here or on your MDBList that have a next episode out, the ones you watched most lately first.']);
 assert.equal(await saidIn('Movies by Service'), 'A tile for each streaming service. Each opens the movies on that service that fit the content limit, the most popular on TMDB first.');
 assert.equal(await saidIn('Movies by Genre'), 'A tile for each genre. Each opens popular movies in that genre, most popular first. A few themed tiles keep their own order.');
@@ -1116,25 +1116,28 @@ assert.equal(await guest.locator('dialog.sheet .about-row').textContent(), 'Your
 await guest.getByRole('button', {name: 'Check my lists now'}).click(); await toast(guest).filter({hasText: 'Checking your lists. Your apps have them in a few minutes.'}).waitFor();
 assert.deepEqual(askedNow, [['/api/people/ada/foryou/for-you-1', {use: 'genres:18'}], ['/api/people/ada/foryou/for-you-1', {keep: true}], ['/api/people/ada/foryou/for-you-2', {never: true}], ['/api/people/ada/shelf', {}]]);
 await guest.unrouteAll({behavior: 'wait'}); await guest.reload(); await guest.locator('.rows li').first().waitFor(); assert.equal(await rowOf('My lists').count(), 0);
-// Less of a kind moves it one step down her own order of kinds; under For you she drags the kinds into order, switches them, says
-// how far back Because you watched looks, lets a title left out count again, and resets all of it to her group's.
+// Less of a kind moves it one step down her own order of kinds; under For you she drags the kinds into order, switches them,
+// lets a title left out count again, and resets all of it to her group's.
 await guest.route('**/api/state', forYouState(false)); askedNow.length = 0;
 await guest.route('**/api/people/ada/foryou/*', route => {askedNow.push([new URL(route.request().url()).pathname, route.request().postDataJSON()]); return route.fulfill({status: 200, contentType: 'application/json', body: '{}'});});
 const adaSettings = () => owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people.find(person => person.id === 'ada').settings);
 const saved = async (check, what) => {let got; for (let i = 0; i < 40 && !check(got = await adaSettings()); i++) await owner.waitForTimeout(150); assert.ok(check(got), `${what}: ${JSON.stringify(got)}`);};
 await guest.reload(); await rowOf('Because you watched Inception').getByRole('button', {name: 'Edit'}).click(); await placeSheet.getByRole('button', {name: 'Less “Because you watched”'}).click();
 await toast(guest).filter({hasText: 'Because you watched moves down. Picks change in a few minutes.'}).waitFor();
-await saved(got => got.forYouOrder?.join() === 'series,pickup,crew,because,genres,seasonal,top10,different', 'one step down');
+await saved(got => got.forYouOrder?.join() === 'series,pickup,crew,because,genres,seasonal,top10,new,different', 'one step down');
 const kinds = guest.locator('ol.kinds'), kindNames = () => kinds.locator('li strong').allTextContents(), kindsCard = guest.locator('.setting', {hasText: 'Kinds of pick'});
 // Folded to a line until opened: which kind comes first, and how many are on.
-await kindsCard.getByText('More from a movie series first · 8 of 8 on', {exact: true}).waitFor(); assert.equal(await kinds.count(), 0);
+await kindsCard.getByText('More from a movie series first · 9 of 9 on', {exact: true}).waitFor(); assert.equal(await kinds.count(), 0);
 if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await guest.setViewportSize({width, height}); await kindsCard.scrollIntoViewIfNeeded(); await guest.waitForTimeout(300); await kindsCard.screenshot({path: `${shots}/real-19a-kinds-folded-${width < 600 ? 'phone' : 'wide'}.png`});}
 await guest.setViewportSize({width: 390, height: 844}); await kindsCard.getByRole('button', {name: 'Change'}).click();
-await kinds.scrollIntoViewIfNeeded(); assert.deepEqual(await kindNames(), ['More from a movie series', 'Pick back up', 'More from a director', 'Because you watched', 'Your genres', 'Seasonal', 'Top 10', 'Something different']);
+await kinds.scrollIntoViewIfNeeded(); assert.deepEqual(await kindNames(), ['More from a movie series', 'Pick back up', 'More from a director', 'Because you watched', 'Your genres', 'Seasonal', 'Top 10', 'New to stream', 'Something different']);
 await guest.locator('.setting', {hasText: 'Not picked from'}).getByText('Pulp Fiction').waitFor();
 // Each kind says what it picks, in her words.
 await kinds.locator('li', {hasText: 'Pick back up'}).getByText('Shows you left partway, last watched between three weeks and a year ago.', {exact: true}).waitFor();
-await kinds.locator('li', {hasText: 'Top 10'}).getByText('What’s most watched on Netflix where you last played, or worldwide. Not from your own watching.', {exact: true}).waitFor();
+await kinds.locator('li', {hasText: 'Top 10'}).getByText('What’s most watched on a streaming service where you last played or downloaded something, or worldwide. A different service leads each day. Not from your own watching.', {exact: true}).waitFor();
+await kinds.locator('li', {hasText: 'New to stream'}).getByText('Films out to stream or buy in the last month, where you last played or downloaded something.', {exact: true}).waitFor();
+// Downloads are interest, never watched, and the page says so.
+await guest.getByText('Downloads count as interest, not as watched. Nothing you download is marked watched or sent to Trakt or MDBList.', {exact: true}).waitFor();
 // If picked now, from today's options: each row from the next kind in her order with something (the kept row stays), redone at
 // once as she drags or switches.
 const ifNow = () => kindsCard.locator('.if-now li').evaluateAll(lines => lines.map(line => [line.querySelector('strong').textContent, line.querySelector('small').textContent]));
@@ -1152,7 +1155,8 @@ assert.deepEqual(await ifNow(), [['Something different', 'Western movies'], ['Mo
 await kinds.getByRole('switch', {name: 'More from a director'}).click(); await saved(got => got.forYouOff?.includes('crew'), 'crew off');
 assert.deepEqual((await ifNow())[2], ['Because you watched', 'Inception']); await kinds.getByRole('switch', {name: 'More from a director'}).click(); await saved(got => !got.forYouOff?.includes('crew'), 'crew on');
 await kinds.getByRole('switch', {name: 'Top 10'}).click(); await saved(got => got.forYouOff?.includes('top10'), 'Top 10 off');
-await kinds.getByRole('radio', {name: 'From any time'}).click(); await saved(got => got.forYouBecause === 'any', 'from any time');
+// Where Because you watched looks is no longer a choice: the day's rotation gives older watching its turn.
+assert.equal(await kinds.getByRole('radio', {name: 'From any time'}).count(), 0);
 if (shots) {const hidden = await guest.addStyleTag({content: '.toast { visibility: hidden !important; }'}); for (const [width, height] of [[390, 844], [1280, 900]]) {await guest.setViewportSize({width, height}); await kindsCard.scrollIntoViewIfNeeded(); await guest.waitForTimeout(300); await kindsCard.screenshot({path: `${shots}/real-19-kinds-of-pick-${width < 600 ? 'phone' : 'wide'}.png`});
   await guest.locator('.setting', {hasText: 'Not picked from'}).screenshot({path: `${shots}/real-19b-not-picked-from-${width < 600 ? 'phone' : 'wide'}.png`});} await hidden.evaluate(element => element.remove()); await guest.setViewportSize({width: 390, height: 844});}
 await guest.locator('.setting', {hasText: 'Not picked from'}).getByRole('button', {name: 'Count again'}).click(); await toast(guest).filter({hasText: '“Pulp Fiction” counts again from the next pick'}).waitFor();

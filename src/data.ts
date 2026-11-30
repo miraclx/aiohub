@@ -54,15 +54,17 @@ export interface Settings {
   forYouOff?: string[];
   // The kinds of pick in the order they count for (orderOf). Missing or empty: FOR_YOU_ORDER.
   forYouOrder?: string[];
-  // Because you watched: from what was watched lately (the four newest titles and two older), or from any time (two and four).
+  // Retired: where Because you watched looked ('lately' or 'any'). Still accepted where it was saved; it changes nothing now (the
+  // daily rotation gives older watching its turn).
   forYouBecause?: 'lately' | 'any';
 }
 export type Overrides = Partial<Settings>;
 export interface Device {id: string; app: string; name: string; seen: string; place?: string; net?: string}
 /* What a For you pick says of itself on the site: its key, kind and name, and what it came from (`why`, worded on the site, so a
    time reads in the viewer's own days). `seed`: the title it was worked out from, which can be left out for good; `keep`: the place
-   keeps it at the daily pick. */
-export interface Why {title?: string; seen?: number; who?: string; more?: number}
+   keeps it at the daily pick. `how`: the title it came from was downloaded or saved to a watchlist, not watched; `who`, for a
+   Top 10, the service. */
+export interface Why {title?: string; seen?: number; who?: string; more?: number; how?: 'downloaded' | 'saved'}
 export interface Shown {key: string; kind: string; name: string; why?: Why; seed?: string; keep?: boolean}
 /* A person's For you today (foryou.ts): each place's pick, the other options from the day's pick, the kinds with nothing today and
    why ('off', 'limit', 'watching', 'none'), and the titles they never want picked from again. */
@@ -84,7 +86,7 @@ export interface Matching {on: boolean; earlier: boolean; passed?: boolean; ask:
    are done, how many are still to go to their own server (`suggest`: enough that MDBList would be quicker), and since when it
    has not been able to go on, and why. */
 export interface Levelling {total: number; done: number; home: number; suggest: boolean; failing: number | null; why: string | null}
-export interface Person {passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {title: string; image: string; liked?: boolean}[]; played?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; aiomTrakt?: boolean; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
+export interface Person {passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; aiomTrakt?: boolean; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
 export interface Group {v?: number; id: string; name: string; rows: Row[] | null; settings: Overrides; paused?: boolean}
 export interface Addon {id: string; name: string; note: string; locked?: boolean; custom?: boolean; url?: string}
 /* Player apps known to keep their own copy of the Home rows, by the app name a device shows under Devices (matched whatever
@@ -197,11 +199,12 @@ export function aboutRow(row: {id: string; source: string}, mine = true, limit: 
   // What feeds a row that follows their watching (fedBy, below), and what it has beyond their Trakt.
   const from = fedBy(row.source), beyond = [...(from.lists ? [`${your} MDBList`] : []), ...(from.here ? [`${your} watching here`] : [])].join(' or ');
   switch (row.id) {
-    case 'new-for-you': return !from.trakt ? (from.lists ? `New episodes of shows ${you} ${from.here ? 'watch here or ' : ''}have on ${your} MDBList, and watchlist movies now out to stream. Newest first, checked once a day. A title leaves once ${you} start it.`
-        : `New episodes of shows ${you} watch here, newest first, checked once a day. A show leaves once ${you} start the new episode.`)
-      : `From ${your} Trakt: new episodes of shows ${you} watch and watchlist movies now out to stream, newest first. A title leaves once ${you} start it.${beyond ? ` What only ${beyond} knows of is added, checked once a day.` : ''}`;
+    // Shows they downloaded here count as followed too (ahead.ts), as interest: never as watched.
+    case 'new-for-you': return !from.trakt ? (from.lists ? `New episodes of shows ${you} ${from.here ? 'watch or download here' : 'download here'} or have on ${your} MDBList, and watchlist movies now out to stream. Newest first, checked once a day. A title leaves once ${you} start it.`
+        : `New episodes of shows ${you} watch or download here, newest first, checked once a day. A show leaves once ${you} start the new episode.`)
+      : `From ${your} Trakt: new episodes of shows ${you} watch and watchlist movies now out to stream, newest first. A title leaves once ${you} start it.${beyond ? ` What only ${beyond} knows of is added, and shows ${you} downloaded here, checked once a day.` : ` Shows ${you} downloaded here are added, checked once a day.`}`;
     case 'recommended-movies': case 'recommended-series': return row.source !== 'Trakt'
-      ? `${kind} like the ones ${you} watched lately, a few from each in turn, worked out once a day. What ${you} watched or have on a watchlist is left out.`
+      ? `${kind} like the ones ${you} watched or downloaded lately, a few from each in turn, worked out once a day. What ${you} watched, downloaded or have on a watchlist is left out.`
       : `${kind} Trakt recommends for ${mine ? 'you' : 'them'}, from ${your} whole Trakt history. What is on ${your} watchlist is left out.`;
     case 'up-next': return !from.trakt ? `Shows ${you} watch ${[...(from.here ? ['here'] : []), ...(from.lists ? [`on ${your} MDBList`] : [])].join(' or ') || 'here'} that have a next episode out, the ones ${you} watched most lately first.`
       : `From ${your} Trakt: shows with an episode ${you} haven’t watched yet, the ones ${you} watched most lately first.${beyond ? ` Shows only ${beyond} knows of come after.` : ''}`;
@@ -220,13 +223,16 @@ export function aboutRow(row: {id: string; source: string}, mine = true, limit: 
   }
   return undefined;
 }
-/* Which accounts a person has connected: Trakt (to the hub, or the older way through AIOMetadata), and an MDBList key; and whether
-   the hub can show something they watched (Trakt connected to the hub, an MDBList key, or a play here). */
-export interface Linked {trakt: boolean; lists: boolean; watched: boolean; kids?: boolean}
+/* Which accounts a person has connected: Trakt (to the hub, or the older way through AIOMetadata), and an MDBList key; whether
+   the hub can show something they watched (Trakt connected to the hub, an MDBList key, or a play here); and `interest`, whether a
+   title's file was fetched here (played or downloaded), which Recommended and New for you go on too. */
+export interface Linked {trakt: boolean; lists: boolean; watched: boolean; kids?: boolean; interest?: boolean}
 /* Whether a person's own row can be filled for them: the Watchlist with Trakt or MDBList, Recently Watched once there is something
-   to put in it (from Trakt, else MDBList, else what they played here), and Recommended, Up Next and New for you with Trakt or
-   once they watched something. None of them needs Trakt. */
-export const reaches = (id: string, has: Linked) => id === 'recently-watched' ? has.watched : id === 'watchlist' ? has.trakt || has.lists : has.trakt || has.watched;
+   to put in it (from Trakt, else MDBList, else what they played here), Up Next with Trakt or once they watched something, and
+   Recommended and New for you also once they downloaded something (a download is interest, never watched). None of them needs
+   Trakt. */
+export const reaches = (id: string, has: Linked) => id === 'recently-watched' ? has.watched : id === 'watchlist' ? has.trakt || has.lists
+  : id === 'up-next' ? has.trakt || has.watched : has.trakt || has.watched || !!has.interest;
 /* The account a row waits for, for Add row to say ("Needs Trakt or MDBList."): '' when it is filled already, or waits for
    watching rather than an account. Only the Watchlist waits for an account. */
 export const needOf = (id: string, has: Linked) => id === 'watchlist' && !reaches(id, has) ? 'Trakt or MDBList' : '';
@@ -350,16 +356,17 @@ export function withForYou(rows: Row[]): Row[] {
   }
   return out;
 }
-/* The kinds of For you pick, in the order they are offered. `discover`: AIOMetadata fills it from a TMDB search, so it suits a content
-   limit; the others are filled by the hub and are left out under one. */
+/* The kinds of For you pick, in the order they are offered. `discover`: AIOMetadata fills it from a TMDB search, which asks TMDB for
+   rated titles under a content limit; the others are filled by the hub (Top 10 under a limit too), which lists only titles rated
+   for the limit (worker/limit.ts). Every kind may be picked under a limit. */
 export const FOR_YOU_KINDS: {id: string; title: string; discover: boolean}[] = [
   {id: 'because', title: 'Because you watched', discover: false}, {id: 'series', title: 'More from a movie series', discover: false},
   {id: 'pickup', title: 'Pick back up', discover: false}, {id: 'crew', title: 'More from a director', discover: true},
   {id: 'genres', title: 'Your genres', discover: true}, {id: 'different', title: 'Something different', discover: true}, {id: 'seasonal', title: 'Seasonal', discover: true},
-  {id: 'top10', title: 'Top 10', discover: false},
+  {id: 'top10', title: 'Top 10', discover: false}, {id: 'new', title: 'New to stream', discover: true},
 ];
 /* The order of the kinds when nobody has changed it: following a series and the person's own watching first. */
-export const FOR_YOU_ORDER = ['series', 'pickup', 'because', 'crew', 'genres', 'seasonal', 'top10', 'different'];
+export const FOR_YOU_ORDER = ['series', 'pickup', 'because', 'crew', 'genres', 'seasonal', 'top10', 'new', 'different'];
 /* A saved order made whole: unknown kinds dropped, each kind once, any kind it lacks in its default place among the rest. */
 export function orderOf(saved: string[] = []): string[] {
   const out = [...new Set(saved.filter(id => FOR_YOU_ORDER.includes(id)))];
@@ -400,7 +407,7 @@ export function pillOf(row: {id: string; source: string}, mine = true): string |
   const Your = mine ? 'Your' : 'Their', you = mine ? 'you' : 'they';
   // A row of their lists says its accounts ahead of anything else ("Trakt and MDBList · your lists" in Add row; on Home, fromOf).
   const from = FOLLOWS.has(row.id) ? row.source : SHELF_TITLES[row.id] ? (['MDBList', 'Trakt and MDBList'].find(name => name === row.source.split(' · ')[0]) ?? 'Trakt') : /^trakt-(mine|liked)\./.test(row.id) ? 'Trakt' : / · your list$/.test(row.source) ? row.source.split(' · ')[0] : '';
-  if (from === 'What was watched') return `What ${you}’ve watched`;
+  if (from === 'What was watched') return `What ${you}’ve watched or downloaded here`;
   if (!FEEDS.has(from)) return undefined;
   const fed = fedBy(from), accounts = [...(fed.trakt ? ['Trakt'] : []), ...(fed.lists ? ['MDBList'] : [])];
   return accounts.length ? `${Your} ${said([...accounts, ...(fed.here ? ['watched here'] : [])])}` : fed.here ? `What ${you}’ve watched here` : undefined;
@@ -489,7 +496,7 @@ export const defaultSettings = (): Settings => ({
   quality: 'balanced', maxSizeGb: 25, languages: ['English'], cachedFirst: true, search: 'balanced',
   subtitles: ['English'], skip: true,
   limit: 'all', hideWatched: false, spoilers: false, unreleased: true, posters: 'better', ageBadge: false,
-  debrid: 'TorBox', sources: ['library', 'torrentio', 'comet', 'meteor'], formatter: 'standard', forYouOff: [], forYouOrder: [], forYouBecause: 'lately',
+  debrid: 'TorBox', sources: ['library', 'torrentio', 'comet', 'meteor'], formatter: 'standard', forYouOff: [], forYouOrder: [],
 });
 export interface Resolved {values: Settings; from: Record<keyof Settings, Level>}
 export function resolve(hub: Hub, group?: Group, person?: Person): Resolved {
@@ -518,7 +525,7 @@ export const feedOf = (person: Person) => {
 };
 export const fedBy = (source: string) => ({trakt: /^Trakt\b/.test(source), lists: /\bMDBList\b/.test(source), here: /layed here$/.test(source)});
 /* What can be filled for a person, from their accounts and their watching. */
-export const linkedOf = (hub: Hub, person: Person): Linked => ({trakt: hasTrakt(person), lists: hasLists(person), watched: hasLists(person) || !!person.history && !person.history.again || !!person.played,
+export const linkedOf = (hub: Hub, person: Person): Linked => ({trakt: hasTrakt(person), lists: hasLists(person), watched: hasLists(person) || !!person.history && !person.history.again || !!person.played, interest: !!person.fetched,
   kids: resolve(hub, hub.groups.find(item => item.id === person.groupId), person).values.limit === 'kids'});
 /* Where each of a person's own rows comes from, as their Home says it: the one Watchlist from whichever of Trakt and MDBList they
    have, Recommended from Trakt or else from what they watched, Recently Watched, Up Next and New for you from what feeds them

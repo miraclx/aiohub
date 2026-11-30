@@ -4,6 +4,17 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-11-30
 
+- For you: downloads count as interest. A film or show someone downloaded and has not watched seeds their picks
+  ("Because you downloaded …"), their Recommended rows and the shows New for you follows, and is left out of those rows.
+  It is never counted as watched: not in Recently Watched, Up Next, Pick back up, hiding what's been watched, or Trakt and
+  MDBList. With fewer than four titles to go on, titles on their watchlist seed "Because you saved …".
+- For you: Top 10 comes from every streaming service charted in the person's country (where they last played, else last
+  downloaded, else the world; every country the charts have), a different service leading each day. A new kind, New to
+  stream: films out to stream or buy there in the last month. At most three of a kind in a day's pick.
+- For you under a Kids or Teens limit: every kind can be picked. Rows the hub fills, and the Top 10 (from the kids chart
+  where the country has one), count and show only titles rated for the limit; ratings not known yet are looked up for a
+  later pick. "Because you watched, from" is gone (the daily rotation covers older watching); the "Hide what's been
+  watched" line now says it needs MDBList sync.
 - Turning on Trakt or MDBList sync brings everything level once: every place a person has connected (their own setup,
   their MDBList, their Trakt) ends up with every film and episode they watched in any of them, a little each background
   run, one person at a time. It also runs after a move to another AIOMetadata server, and when MDBList sync goes off

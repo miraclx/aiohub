@@ -286,6 +286,43 @@ function stream(lists: [Source, Item[]][]): Seen[] {
   return out.map(({rank: _, ...item}) => item);
 }
 
+/* ---------- what they downloaded: interest, never watched ---------- */
+/* A title's file fetched with no sitting to go with it was a download (front.ts, fetched), in SQL over `fetches f`: Activity's
+   rule (api.ts) and the one below are this one. No sitting of theirs with that title, however short, from ten minutes before the
+   fetch to ten after; nor the same device's player opened (it asked for the title's intro and credits times, front.ts, opened)
+   within a minute of it, which was a play closed before it began. One just made waits until `fresh` (two minutes ago: a play's
+   first report can come after its file was asked for). Asked for at the download address itself, it always was one. */
+export const downloadRule = (fresh: string) => `(f.asked = 1 OR (f.at < ${fresh} AND NOT EXISTS (SELECT 1 FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND replace(lower(s.item), '-', '') = f.item AND s.undone = 0 AND s.started <= f.last + 600 AND s.updated >= f.at - 600)
+  AND NOT EXISTS (SELECT 1 FROM fetches o WHERE o.hub = f.hub AND o.person = f.person AND o.device = f.device AND o.opened BETWEEN f.at - 60 AND f.last + 60)))`;
+/* How far back a download counts as interest (fetches go after half a year too: front.ts). */
+export const INTEREST = 180 * 86400;
+export interface Download {item: string; title: string; detail: string; at: number; place: string}
+/* Someone's downloads of the last INTEREST seconds, newest first: one statement, to go in the batch a reader makes anyway. */
+export const downloadsOf = (env: Env, hub: string, person: string, time = now()) => env.DB.prepare(`SELECT f.item, f.title, f.detail, f.at, f.place FROM fetches f WHERE f.hub = ?1 AND f.person = ?2 AND f.at > ?3 AND f.title IS NOT NULL
+  AND ${downloadRule('?4')} ORDER BY f.at DESC LIMIT 200`).bind(hub, person, time - INTEREST, time - 120);
+/* A title they showed interest in: one they watched, or one they downloaded and have not watched (`how`), or for For you alone one
+   on their watchlist ('saved'). `ep`, for a show downloaded, is the latest episode downloaded (nth). */
+export interface Interest extends Item {at: number; how?: 'downloaded' | 'saved'}
+/* What they watched (watchedOf) and what they downloaded, as one list, newest first, each title once: a title both watched and
+   downloaded counts as watched. A download's id on their own server carries its IMDb or TMDB id (here.ts, unpacked); an episode
+   stands for its show. Downloads only ever add interest: nothing here is watched, so none of it reaches Recently Watched, the
+   hiding of watched titles, Up Next, Pick back up, or Trakt or MDBList. */
+export function interestOf(watched: Item[], downloads: Download[]): Interest[] {
+  const out: Interest[] = watched.map(item => ({...item, at: item.at ?? 0})), where = new Map<string, number>();
+  out.forEach((item, n) => {for (const key of keysOf(item)) where.set(key, n);});
+  for (const down of downloads) {
+    const known = unpacked(down.item), tmdb = /^tmdb:(\d+)$/.exec(known?.id ?? ''), said = /Season (\d+) · Episode (\d+)/.exec(down.detail ?? '');
+    if (!known) continue;
+    const item: Interest = {...known, name: String(down.title ?? '').slice(0, 200), at: down.at, how: 'downloaded', ...(tmdb ? {tmdb: Number(tmdb[1])} : {}), ...(said ? {ep: nth(Number(said[1]), Number(said[2]))} : {})};
+    const n = keysOf(item).map(key => where.get(key)).find(found => found !== undefined);
+    // Downloaded again, or another episode of a show downloaded: once, with the latest episode.
+    if (n !== undefined) {const had = out[n]; if (had.how === 'downloaded' && item.ep !== undefined && item.ep > (had.ep ?? -1)) out[n] = {...had, ep: item.ep}; continue;}
+    for (const key of keysOf(item)) where.set(key, out.length);
+    out.push(item);
+  }
+  return out.sort((a, b) => b.at - a.at);
+}
+
 /* Shows with an episode still to watch, as Trakt has them (Up Next), when their Trakt is connected to the hub: Trakt's alone,
    never what the hub adds or works out itself (For you's Pick back up asks TMDB about those shows itself). */
 export const upNextOf = async (env: Env, hub: string, person: string) => await linkOf(env, hub, person) ? itemsOf(env, hub, person, SERVED['up-next'], 50) : [];
