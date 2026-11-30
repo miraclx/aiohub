@@ -2,7 +2,8 @@
    With Trakt connected and answering, and no content limit, the two rows are Trakt's own recommendations (rows.ts). Otherwise they
    are worked out here the way For you's "because you watched" is: TMDB's recommendations for the last SEEDS titles the person
    watched or downloaded (their Trakt, their MDBList, what they finished here and what they downloaded here, as one list:
-   interestOf in rows.ts), a title from each in turn, less anything they watched, downloaded or have on a watchlist. It blends them
+   interestOf in rows.ts) that may seed it (foryou.ts, seeding: a show once three of its episodes were finished, or all of a
+   shorter one), a title from each in turn, less anything they watched, downloaded or have on a watchlist. It blends them
    and names none. Nothing watched or downloaded: nothing listed. A download is interest only: it is never counted as watched.
    Under a content limit a title is listed only once TMDB says it carries a US rating the limit lets through (CERTS in data.ts);
    one with no rating, or one not looked up yet, is left out, and so is anything TMDB marks adult, whatever the limit. That goes
@@ -19,9 +20,9 @@ import type {Limit, Row, Settings} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now} from './util';
 import {INTEREST, downloadRule, downloadsOf, interestOf, listedOf, watchedOf} from './rows';
-import type {Download} from './rows';
+import type {Download, Interest} from './rows';
 import type {Item} from './rows';
-import {TMDB_OWNER, recommended, seenSet, tagOf, unseen, withTmdb} from './foryou';
+import {TMDB_OWNER, recommended, seeding, seenSet, tagOf, unseen, withTmdb} from './foryou';
 import {RECS, certOf} from './limit';
 import {LINK} from './trakt';
 import type {Ask} from './foryou';
@@ -102,9 +103,10 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
   // What they watched (rows.ts, watchedOf). An account of theirs that has never answered: what is here is not all of it, so
   // nothing is worked out from it (what was kept stays) and it is tried again sooner. With it, what they downloaded.
   const theirs = await watchedOf(env, hub, person).catch(() => null), watched: Item[] = theirs?.known ? theirs.items : [];
-  const interest: Item[] = theirs?.known ? interestOf(watched, downs.results as Download[]) : [];
+  const interest: Interest[] = theirs?.known ? interestOf(watched, downs.results as Download[]) : [];
   // A title known only by its IMDb id has its TMDB id looked up (foryou.ts, withTmdb); one left for want of calls, on the next run.
-  const looked = await withTmdb(ask, interest.slice(0, SEEDS * 3), SEEDS), seeds = looked.items.slice(0, SEEDS), short = looked.short;
+  // The seeds are those of them that may seed (foryou.ts, seeding), as For you's Because you watched has them.
+  const looked = await withTmdb(ask, interest.slice(0, SEEDS * 3), SEEDS), seeds = (await seeding(ask, looked.items)).slice(0, SEEDS), short = looked.short;
   // Left out: what they watched or downloaded, and what is on their watchlist already.
   // (A seed known here only by its IMDb id counts by the TMDB id just found for it too.)
   const seen = seenSet([...watched, ...interest, ...looked.items, ...(seeds.length ? await listedOf(env, hub, person).catch(() => [] as Item[]) : [])]);
