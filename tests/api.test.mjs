@@ -607,7 +607,7 @@ test('someone whose own setup AIOMetadata will not make signs in through AIOStre
   // Cy is added while AIOMetadata refuses to make anyone a setup. The sync says so, and nothing else is held up.
   fake.refusePlayers = true;
   assert.equal((await owner('PUT', '/api/people/cy', {name: 'Cy', groupId: 'family', rows: null, settings: {}, can: {arrange: true, add: false, playback: false}, trakt: false, lists: false})).status, 200);
-  assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'partial', message: 'AIOMetadata refused the Home setup. Check the TMDB and MDBList keys under Hub, Sources.'});
+  assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'partial', message: 'AIOMetadata refused the Home setup. Check the TMDB and MDBList keys under Hub, Home.'});
   // So the hub's AIOStreams setup keeps a user for him, and only for him: nobody is left unable to sign in. Nothing he plays is recorded there.
   assert.equal(playerOf('Cy'), undefined); assert.deepEqual(kinds(), ['upstream']);
   assert.deepEqual(players().jellyfin.personas.map(user => [user.id, user.name, user.trackers]), [['cy', 'Cy', []]]);

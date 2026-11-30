@@ -5,7 +5,7 @@ import {SAMPLE, FOR_YOU_KINDS, KEEPS_ROWS, isPlace, orderOf, allServices, signUp
 import type {Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span} from './activity';
 import {GroupOrder, HomeEditor, moved} from './home';
-import {ForYouEditor, PlaybackEditor, SourcesEditor} from './settings';
+import {Catalogs, ForYouEditor, PlaybackEditor, SourcesEditor} from './settings';
 import type {EditorProps} from './settings';
 import {addPasskey, beAs, canPasskey, hubCode, leave, leaveAs, outside, passkeyOffer, usePasskey} from './live';
 import type {Live} from './live';
@@ -14,6 +14,8 @@ import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Ta
 /* `live`: the hub behind the page (src/live.ts). */
 export interface PageProps {hub: Hub; go: (to: string) => void; update: (change: (hub: Hub) => void) => void; toast: (text: string) => void; live: Live}
 const HUB = 'Everyone';
+/* A content limit as Playback names it. */
+const LIMIT_NAMES: Record<Settings['limit'], string> = {kids: 'Kids', teen: 'Teens', all: 'Everything'};
 const fail = (toast: (text: string) => void) => (error: Error) => toast(error.message);
 
 /* A person's sign-in details, fetched for one person at a time, only when a page shows them. */
@@ -527,7 +529,7 @@ function SyncCard({page, person, mine, trakt, lists}: {page: PageProps; person: 
   return <div className="card settings sync-card">
     <div className="setting column"><h3>Sync</h3>
     </div>
-    {person.level && <Levelling level={person.level} mine={mine} person={person}/>}
+    {person.level && <Levelling level={person.level} mine={mine} person={person} page={page}/>}
     {hasTrakt && <div className="setting column sync-row">
       {/* Just connected and not yet turned on: the row itself says sync is the suggested choice, until they turn it on. */}
       <div className="switch-row"><h3>Trakt{asking && <em className="tag">Recommended</em>}</h3><Switch checked={watching} disabled={!mine || !on || trakt.busy} label="Trakt sync" onChange={value => void trakt.turn(value)}/></div>
@@ -572,11 +574,24 @@ function SyncCard({page, person, mine, trakt, lists}: {page: PageProps; person: 
     </div>}
   </div>;
 }
+/* While anyone's history is being brought in (`level` is there only while it runs, worker/api.ts), the hub is read again every
+   30 seconds, so the bars and counts move without a reload. Never while the page is hidden; it stops once none is running. Keyed
+   on whether any runs, not on the hub itself, which is a new object after every read. */
+const CATCHING_UP_EVERY = 30_000;
+function useCatchingUp(hub: Hub, live: Live) {
+  const running = hub.people.some(person => person.level);
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => {if (!document.hidden) void live.reload();}, CATCHING_UP_EVERY);
+    return () => window.clearInterval(timer);
+  }, [running, live]);
+}
 /* Bringing their places level (worker/level.ts), while it is under way: one line that says so, a bar, and how far it has got.
    With a long way still to go to their own server (`suggest`) and MDBList sync off, one more line says MDBList would be quicker
    (MDBList takes hundreds at a time, their server one by one) and keeps their watched marks through a move to another server.
    Turning MDBList sync on midway takes over the rest. When it cannot go on just now, why, in the hub's own words. */
-function Levelling({level, mine, person}: {level: NonNullable<Person['level']>; mine: boolean; person: Person}) {
+function Levelling({level, mine, person, page}: {level: NonNullable<Person['level']>; mine: boolean; person: Person; page: PageProps}) {
+  useCatchingUp(page.hub, page.live);
   const share = level.total ? Math.min(100, Math.round(level.done / level.total * 100)) : 0, count = (n: number) => n.toLocaleString();
   return <div className="setting column sync-row levelling" role="status">
     <h3>Bringing in {mine ? 'your' : 'their'} history</h3>
@@ -665,7 +680,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       tag={row => row.origin === 'own' && !row.core ? (mine ? 'Yours' : 'Personal') : undefined} pill={row => pillOf(row, mine)}
       needs={needs} accounts={`#${base}/accounts`}
       lists={own.lists}
-      because={own.because} limit={props.resolved.values.limit} listsOk={!!hub.mdblist || person.lists} keyHint={mine ? 'Your own MDBList key, under Accounts, works too.' : <>It goes under <a className="link" href="#/hub/sources">Hub, Sources</a>.</>}
+      because={own.because} limit={props.resolved.values.limit} listsOk={!!hub.mdblist || person.lists} keyHint={mine ? 'Your own MDBList key, under Accounts, works too.' : <>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>}
       onChange={(next: Row[], note) => edit(target => {
         // Only a Trakt row (or a row for children) switched on or off while following the Home above: kept as their choice, so they still follow it.
         const flipped = !target.rows && next.length === rows.length && next.every((row, at) => row.id === rows[at].id) ? next.filter((row, at) => row.on !== rows[at].on) : [];
@@ -679,7 +694,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       onPlace={(place, asked, note) => void page.live.call('POST', `/api/people/${person.id}/foryou/${place}`, asked).then(() => toast(note), fail(toast)).then(() => page.live.reload())}
       onCheckLists={() => ask('shelf', mine ? 'Checking your lists. Your apps have them in a few minutes.' : 'Checking their lists. Their apps have them in a few minutes.')}
       onFollow={person.rows && canArrange ? () => edit(target => {target.rows = null;}, `Following ${group.name} again`) : undefined} followLabel={`Follow ${group.name} again`}/>}
-    {tab === 'home' && <ForYouEditor {...props} never={person.forYouDetail?.never} preview={person.forYouDetail ? {detail: person.forYouDetail, places: rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)} : undefined}
+    {tab === 'home' && <ForYouEditor {...props} playback={!mine || person.can.playback ? `#${base}/playback` : undefined} never={person.forYouDetail?.never} preview={person.forYouDetail ? {detail: person.forYouDetail, places: rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)} : undefined}
       onForget={item => void page.live.call('POST', `/api/people/${person.id}/foryou/never`, {seed: item.seed}).then(() => toast(`“${item.title}” counts again from the next pick`), fail(toast)).then(() => page.live.reload())}/>}
     {tab === 'playback' && <PlaybackEditor {...props} kept={!!person.lists} limitSet={mine && !person.can.limit}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
@@ -724,8 +739,9 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
         <Setting title="Arrange their Home" hint="Reorder rows and turn them on or off."><Switch label="Arrange their Home" checked={person.can.arrange} onChange={value => edit(target => {target.can.arrange = value; if (!value) target.can.add = false;}, 'Saved')}/></Setting>
         {/* Adding a row changes Home, so it goes with arranging, as the hub holds it. */}
         <Setting title="Add their own rows" hint={person.can.arrange ? 'Paste list links and pick ready-made rows.' : 'Turn on Arrange their Home first.'}><Switch label="Add their own rows" checked={person.can.arrange && person.can.add} disabled={!person.can.arrange} onChange={value => edit(target => {target.can.add = value;}, 'Saved')}/></Setting>
-        <Setting title="Change playback" hint="Quality, languages, subtitles and the rest."><Switch label="Change playback" checked={person.can.playback} onChange={value => edit(target => {target.can.playback = value; if (!value) target.can.limit = false;}, 'Saved')}/></Setting>
-        {person.can.playback && <Setting title="Change their content limit" hint={person.can.limit ? 'They can raise or lower it themselves.' : 'Stays where you set it, while they change the rest.'}><Switch label="Change their content limit" checked={!!person.can.limit} onChange={value => edit(target => {target.can.limit = value;}, 'Saved')}/></Setting>}
+        <Setting title="Change playback" hint="Quality, languages, subtitles, and what shows up."><Switch label="Change playback" checked={person.can.playback} onChange={value => edit(target => {target.can.playback = value; if (!value) target.can.limit = false;}, 'Saved')}/></Setting>
+        {/* The limit itself is set under Playback (it may come from the group): named here, with the way there. */}
+        {person.can.playback && <Setting title="Change their content limit" hint={<>Now {LIMIT_NAMES[resolve(hub, group, person).values.limit]}. Set it under <a className="link" href={`#/person/${id}/playback`}>Playback</a>.</>}><Switch label="Change their content limit" checked={!!person.can.limit} onChange={value => edit(target => {target.can.limit = value;}, 'Saved')}/></Setting>}
       </div>
       <h3 className="sub">Profile</h3>
       <div className="card settings">
@@ -772,9 +788,9 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
     <a className="back" href="#/">← People</a>
     <div className="page-head"><h1>{group.name}</h1><p className="muted">Everyone in this group starts here. {members.length} {members.length === 1 ? 'person' : 'people'}{custom ? `, ${custom} with their own changes` : ''}.</p></div>
     <Tabs base={`/group/${id}`} tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['activity', 'Activity'], ['settings', 'Settings']]}/>
-    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/sources">Hub, Sources</a>.</>} rows={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids'))} person={key} tag={row => row.origin === 'group' ? 'This group' : undefined} onChange={(rows, note) => edit(target => {target.rows = rows;}, note)}
+    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>} rows={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids'))} person={key} tag={row => row.origin === 'group' ? 'This group' : undefined} onChange={(rows, note) => edit(target => {target.rows = rows;}, note)}
       onFollow={group.rows ? () => edit(target => {target.rows = null;}, `Following ${HUB} again`) : undefined} followLabel="Use the default Home again"/>}
-    {tab === 'home' && <ForYouEditor {...props}/>}
+    {tab === 'home' && <ForYouEditor {...props} playback={`#/group/${id}/playback`}/>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
     {tab === 'activity' && <Activity hub={hub} groupId={id} toast={toast} live={page.live}/>}
@@ -799,10 +815,12 @@ export function HubPage(page: PageProps & {tab: string}) {
     <a className="back" href="#/">← People</a>
     <div className="page-head"><h1>Hub</h1><p className="muted">What every group starts with, where things play from, and the hub’s own setup. A group or a person can change anything for themselves.</p></div>
     <Tabs base="/hub" tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['general', 'General']]}/>
-    {tab === 'home' && <><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/sources">Hub, Sources</a>.</>} rows={withForYou(placed(hub.rows))} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}/>{!hub.mdblist && <p className="notice"><span>The collection rows (by Service, by Genre) reach the player apps once the hub has an MDBList key.</span><a className="link" href="#/hub/sources">Add it</a></p>}<p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props}/></>}
+    {/* The two keys the rows are built from sit above them (Catalogs). What the MDBList one adds is said there, so nothing
+        below repeats it. */}
+    {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(hub.rows))} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props} playback="#/hub/playback"/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
-    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><Servers hub={hub} live={page.live} toast={toast}/><Notice hub={hub} live={page.live} toast={toast}/><Advanced live={page.live} toast={toast}/><Background hub={hub}/></>}
+    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><Servers hub={hub} live={page.live} toast={toast}/><Notice hub={hub} live={page.live} toast={toast}/><Advanced live={page.live} toast={toast}/><Background hub={hub} live={page.live}/></>}
   </>;
 }
 
@@ -872,8 +890,9 @@ function lookFor(person: Person, now: number, clock: (ms: number) => string): st
   if (person.level?.failing && person.level.why && !person.history?.again && time - person.level.failing > LOOK_AFTER) out.push('Bringing in their history has stopped for now. It tries again by itself.');
   return out;
 }
-function Background({hub}: {hub: Hub}) {
+function Background({hub, live}: {hub: Hub; live: Live}) {
   const jobs = hub.jobs, [now, setNow] = useState(Date.now()), [often, setOften] = useState(false);
+  useCatchingUp(hub, live);
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
   if (!jobs) return null;
   const time = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
@@ -885,13 +904,13 @@ function Background({hub}: {hub: Hub}) {
   // run or the one after, ahead of everything else here. While one waits, since when. After an update that changes what the
   // apps are sent, the hub sends it by itself the same way, once (catchUp, there): it counts as waiting until then.
   const apps = [
-    {name: 'Home changes to the apps', every: 'When a Home changes with nobody on the site to send it, within 10 min. Also once after the hub is updated', last: jobs.syncing && jobs.syncingSince ? `Home changes waiting to reach the apps, since ${time(jobs.syncingSince * 1000)}` : jobs.updating ? 'An update is waiting to reach the apps' : 'Nothing waiting',
+    {name: 'Sending Home changes to the apps', every: 'When the hub changes someone’s Home by itself (daily picks, a new account), it saves the change for their apps within 10 minutes. Also once after the hub is updated.', last: jobs.syncing && jobs.syncingSince ? `Home changes waiting to reach the apps, since ${time(jobs.syncingSince * 1000)}` : jobs.updating ? 'An update is waiting to reach the apps' : 'Nothing waiting',
       next: jobs.syncing || jobs.updating ? soon : 'when a Home changes'},
     // The address the manager set to be called when Home changes (worker/notice.ts): when the last call went out and how it went.
     // At most one every five minutes; one that waits its turn is made by the first run after that.
     (notice => {
       const when = (s: number) => day(s * 1000) === 'today' ? time(s * 1000) : `${day(s * 1000)} at ${time(s * 1000)}`, turn = notice ? Math.max(next, Math.ceil((notice.at + 300) * 1000 / FIVE) * FIVE) : next;
-      return {name: 'Home change notice', every: 'After a Home change has reached the apps, at most once every 5 min',
+      return {name: 'Telling apps to refresh', every: 'If an address is set under General, it is called after a Home change reaches the apps, at most once every 5 minutes. With no address set, nothing happens.',
         last: !notice ? 'Not set' : !notice.result || !notice.at ? 'Nothing sent yet' : notice.result === 'ok' ? `Sent ${when(notice.at)}` : notice.result === 'none' ? `No answer · ${when(notice.at)}` : `Refused (${notice.result}) · ${when(notice.at)}`,
         next: !notice ? 'once an address is set' : notice.waiting ? `${notice.again ? 'one more try' : 'next one'} in ${Math.max(1, Math.ceil((turn - now) / 60_000))} min` : 'when a Home changes'};
     })(jobs.notice ?? null),
@@ -902,10 +921,10 @@ function Background({hub}: {hub: Hub}) {
     // or longer once more than four people sync (the hub says how long; never how many).
     ...(hub.scrobble ? [{name: 'Trakt sync: Trakt to here', every: `For everyone with Trakt sync on, one person each run, so each person about every ${jobs.syncEvery ?? 20} min; for one person at once when they turn it on`, last: jobs.matching ? `${ran(jobs.matched ?? null)} · ${jobs.matching} ${jobs.matching === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
       next: jobs.matching ? soon : 'once someone turns it on'}] : []),
-    {name: 'Trakt and MDBList check', every: `For everyone with both Trakt and MDBList sync on, every day at ${time(start)}`, last: ran(jobs.ran), next: jobs.checking ? 'under way' : `next run ${day(daily)}`},
+    {name: 'Keeping Trakt and MDBList matched', every: `For everyone with both Trakt and MDBList sync on, every day at ${time(start)}`, last: ran(jobs.ran), next: jobs.checking ? 'under way' : `next run ${day(daily)}`},
     // What was watched here and a person's MDBList lacks (worker/sync.ts, leftovers): once a day each, for whoever has MDBList
     // sync on and played something since.
-    {name: 'Plays missing from MDBList', every: `For everyone with MDBList sync on, every day from ${time(start)}`, last: jobs.listers ? ran(jobs.listed ?? null) : 'Nobody has MDBList sync on yet',
+    {name: 'Filling gaps in MDBList', every: `For everyone with MDBList sync on, every day from ${time(start)}`, last: jobs.listers ? ran(jobs.listed ?? null) : 'Nobody has MDBList sync on yet',
       next: jobs.listers ? `next run ${day(jobs.listed && new Date(jobs.listed * 1000).toISOString().slice(0, 10) === new Date(now).toISOString().slice(0, 10) ? start + DAY_MS : Math.max(start, next))}` : 'once someone does'},
     // Bringing a person's places level (worker/level.ts): once, when a sync is turned on or their setup moves to another server,
     // a little each run that nothing else needs, one person at a time.
@@ -913,7 +932,7 @@ function Background({hub}: {hub: Hub}) {
       next: jobs.levelling ? soon : 'when someone turns a sync on'},
     // The Watchlist switch with Trakt connected (worker/hearts.ts): in the same five-minute run, one person each run, for whoever
     // has it on: a few titles saved or un-saved on their server to match their Trakt watchlist, and now and then their saves counted.
-    ...(hub.scrobble ? [{name: 'Watchlist sync with Trakt', every: 'For everyone with Watchlist on and Trakt connected, one person each run: a few titles saved or un-saved in their apps to match their Trakt watchlist, and their saved titles counted a few times a day', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
+    ...(hub.scrobble ? [{name: 'Saved titles and Trakt watchlist', every: 'For everyone with Watchlist on and Trakt connected, one person each run: a few titles saved or un-saved in their apps to match their Trakt watchlist, and their saved titles counted a few times a day', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
       next: jobs.hearting ? soon : 'once someone turns it on'}] : []),
   ];
   const picks = jobs.forYouHour !== undefined ? forYouJob(jobs, now, time, day, ran) : null;
@@ -1118,7 +1137,7 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
       <label htmlFor="setup-tmdb">TMDB API key</label><input id="setup-tmdb" type="password" value={tmdb} onChange={event => setTmdb(event.target.value)} autoComplete="off" placeholder="Paste it here" autoFocus/>
       <p className="muted small">Trending, top rated and popular rows, and search. <a className="link" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noreferrer">Get a key</a>, and copy the one labelled “API Key”.</p>
       <label htmlFor="setup-mdblist">MDBList API key <span className="muted">(optional)</span></label><input id="setup-mdblist" type="password" value={lists} onChange={event => setLists(event.target.value)} autoComplete="off" placeholder="Paste it here"/>
-      <p className="muted small">The collection rows: movies and shows by service and by genre. <a className="link" href="https://mdblist.com/preferences/" target="_blank" rel="noreferrer">Get a key</a>. It can be added later under Hub, Sources.</p>
+      <p className="muted small">The collection rows: movies and shows by service and by genre. <a className="link" href="https://mdblist.com/preferences/" target="_blank" rel="noreferrer">Get a key</a>. It can be added later under Hub, Home.</p>
       <div className="split">{back}<button className="primary big" disabled={busy || !tmdb.trim()}>Continue</button></div>
     </form>}
     {at === 'Quality' && <form className="stack" onSubmit={event => {event.preventDefault(); setStep(step + 1);}}>

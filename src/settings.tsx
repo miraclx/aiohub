@@ -98,7 +98,7 @@ function StreamLabel({value, canWrite, mine, editor, onSave}: {value: Label; can
 export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset, update, toast, live, mine}: EditorProps) {
   const service_ = (method: string, name: string, body: unknown, note: string) => void live.call(method, `/api/services/${encodeURIComponent(name)}`, body).then(() => {toast(note); live.apps(); return live.reload();}, (error: Error) => toast(error.message));
   const line = (key: keyof Settings) => ({from: from[key], scope, onReset: () => reset(key)});
-  const [service, setService] = useState(''), [key, setKey] = useState(''), [link, setLink] = useState(''), [tmdb, setTmdb] = useState(''), [lists, setLists] = useState(''), [replacing, setReplacing] = useState(''), [fresh, setFresh] = useState('');
+  const [service, setService] = useState(''), [key, setKey] = useState(''), [link, setLink] = useState(''), [replacing, setReplacing] = useState(''), [fresh, setFresh] = useState('');
   const free = allServices.filter(item => !hub.services.includes(item)), shipped = defaultAddons(); // the wording of a built-in source's note is the site's, not what a hub happened to save
   const [ask, setAsk] = useState<{title: string; body: string; action: string; yes: () => void} | null>(null);
   return <section>
@@ -121,18 +121,6 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
       <Setting title="Debrid account" hint={scope.level === 'hub' ? 'The one new groups use.' : 'Which connected account plays the streams.'} {...line('debrid')}>
         {hub.services.length > 1 ? <Segments label="Debrid account" value={values.debrid} onChange={value => set('debrid', value)} options={hub.services.map(item => ({value: item, label: item}))}/> : <span className="pill">{values.debrid}</span>}</Setting>
     </div>
-    {scope.level === 'hub' && <><h3 className="sub">Catalogs</h3>
-      {/* Laid out like the debrid accounts above: what it does, then Replace key once it is connected. */}
-      <ul className="accounts">{([
-        {id: 'tmdb', name: 'TMDB', on: hub.tmdb, does: 'Builds the Home rows.', missing: 'Missing. Home rows are built from TMDB; the key is free.', get: 'https://www.themoviedb.org/settings/api', value: tmdb, setValue: setTmdb},
-        {id: 'mdblist', name: 'MDBList', on: hub.mdblist, does: 'Builds the collection rows (by Service, by Genre) from MDBList lists.', missing: 'Optional. Without it the collection rows (by Service, by Genre) stay out of the player apps. The key is free.', get: 'https://mdblist.com/preferences/', value: lists, setValue: setLists},
-      ] as const).map(item => {
-        const save = () => void live.call('PUT', `/api/keys/${item.id}`, {key: item.value}).then(() => {item.setValue(''); setReplacing(''); toast(`${item.name} key ${item.on ? 'replaced' : 'saved'}`); live.apps(); return live.reload();}, (error: Error) => toast(error.message));
-        const field = (label: string) => <form className="field-row" onSubmit={event => {event.preventDefault(); save();}}><input type="password" aria-label={`${item.name} API key`} placeholder={item.on ? 'New API key' : 'API key'} autoComplete="off" autoFocus={item.on} value={item.value} onChange={event => item.setValue(event.target.value)}/><button className="ghost small" disabled={!item.value.trim()}>{label}</button></form>;
-        return <li key={item.id} className={!item.on || replacing === item.id ? 'stacked' : ''}><div><h3>{item.name}</h3><p>{item.on ? item.does : item.missing}</p>{!item.on && <a className="link small" href={item.get} target="_blank" rel="noreferrer">Get a key</a>}</div>
-          {!item.on ? field('Connect') : replacing === item.id ? field('Save') : <button type="button" className="ghost small" onClick={() => {setReplacing(item.id); item.setValue('');}}>Replace key</button>}
-          {item.on && item.id === 'mdblist' && replacing !== item.id && <button type="button" className="ghost small" onClick={() => setAsk({title: 'Remove the hub’s MDBList key?', body: 'The collections and lists that read MDBList leave everyone’s Home, except for people who connected their own MDBList.', action: 'Remove', yes: () => void live.call('DELETE', '/api/keys/mdblist').then(() => {toast('MDBList key removed'); live.apps(); return live.reload();}, (error: Error) => toast(error.message))})}>Remove</button>}</li>;
-      })}</ul></>}
     <h3 className="sub">Stream sources</h3>
     <div className="card settings">
       <Setting column title="Search these" hint="Results from all of them are combined, then sorted by the playback settings." {...line('sources')}>
@@ -151,6 +139,28 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
     <div className="card settings">
       <Setting column title="Stream label" hint="How each stream is named in an app’s list of versions." {...line('formatter')}><StreamLabel value={values.formatter} canWrite={scope.level !== 'own'} mine={mine} editor={(hub.hostUrl || hub.usual?.aiostreams || '').replace(/\/+$/, '')} onSave={value => set('formatter', value, 'Label saved')}/></Setting>
     </div>
+  </section>;
+}
+
+/* The hub's two catalog keys, on Hub, Home above the rows they build: laid out like the debrid accounts under Sources (what it
+   does, then Replace key once it is connected). */
+export function Catalogs({hub, live, toast}: {hub: Hub; live: Live; toast: (text: string) => void}) {
+  const [tmdb, setTmdb] = useState(''), [lists, setLists] = useState(''), [replacing, setReplacing] = useState('');
+  const [ask, setAsk] = useState(false);
+  const done = (note: string) => {toast(note); live.apps(); return live.reload();}, failed = (error: Error) => toast(error.message);
+  return <section>
+    {ask && <Confirm title="Remove the hub’s MDBList key?" body="The collections and lists that read MDBList leave everyone’s Home, except for people who connected their own MDBList." action="Remove" onYes={() => {setAsk(false); void live.call('DELETE', '/api/keys/mdblist').then(() => done('MDBList key removed'), failed);}} onClose={() => setAsk(false)}/>}
+    <div className="section-head"><div><h2>Catalogs</h2><p className="muted">Where the Home rows come from. Both keys are free.</p></div></div>
+    <ul className="accounts catalogs">{([
+      {id: 'tmdb', name: 'TMDB', on: hub.tmdb, does: 'Builds the Home rows.', missing: 'Missing. Home rows are built from TMDB; the key is free.', get: 'https://www.themoviedb.org/settings/api', value: tmdb, setValue: setTmdb},
+      {id: 'mdblist', name: 'MDBList', on: hub.mdblist, does: 'Builds the collection rows (by Service, by Genre) from MDBList lists.', missing: 'Optional. Without it the collection rows (by Service, by Genre) stay out of the player apps. The key is free.', get: 'https://mdblist.com/preferences/', value: lists, setValue: setLists},
+    ] as const).map(item => {
+      const save = () => void live.call('PUT', `/api/keys/${item.id}`, {key: item.value}).then(() => {item.setValue(''); setReplacing(''); return done(`${item.name} key ${item.on ? 'replaced' : 'saved'}`);}, failed);
+      const field = (label: string) => <form className="field-row" onSubmit={event => {event.preventDefault(); save();}}><input type="password" aria-label={`${item.name} API key`} placeholder={item.on ? 'New API key' : 'API key'} autoComplete="off" autoFocus={item.on} value={item.value} onChange={event => item.setValue(event.target.value)}/><button className="ghost small" disabled={!item.value.trim()}>{label}</button></form>;
+      return <li key={item.id} className={!item.on || replacing === item.id ? 'stacked' : ''}><div><h3>{item.name}</h3><p>{item.on ? item.does : item.missing}</p>{!item.on && <a className="link small" href={item.get} target="_blank" rel="noreferrer">Get a key</a>}</div>
+        {!item.on ? field('Connect') : replacing === item.id ? field('Save') : <button type="button" className="ghost small" onClick={() => {setReplacing(item.id); item.setValue('');}}>Replace key</button>}
+        {item.on && item.id === 'mdblist' && replacing !== item.id && <button type="button" className="ghost small" onClick={() => setAsk(true)}>Remove</button>}</li>;
+    })}</ul>
   </section>;
 }
 
@@ -194,8 +204,9 @@ const after = (name: string, title: string) => name.startsWith(title) ? name.sli
    come in order (dragged), and the rows fill from the top of it (fillOrder). Folded to a line until opened. On a person's page it
    shows what their rows would hold if picked now (`preview`), and the titles they left out for good, each of which can count again.
    (Where Because you watched looked, forYouBecause, is retired: a value saved before is kept and changes nothing.) A line says
-   what a download is to For you. */
-export function ForYouEditor({hub, resolved: {values, from}, scope, set, reset, mine, never = [], onForget, preview}: EditorProps & {never?: {seed: string; title: string}[]; onForget?: (item: {seed: string; title: string}) => void; preview?: {detail: ForYouDetail; places: string[]}}) {
+   what a download is to For you. `playback`: where the same page's Playback tab is, for one line above it saying what else
+   shapes Home is there (left out where they cannot see Playback). */
+export function ForYouEditor({hub, resolved: {values, from}, scope, set, reset, mine, never = [], onForget, preview, playback}: EditorProps & {never?: {seed: string; title: string}[]; onForget?: (item: {seed: string; title: string}) => void; preview?: {detail: ForYouDetail; places: string[]}; playback?: string}) {
   const [open, setOpen] = useState(false);
   const order = orderOf(values.forYouOrder), off = values.forYouOff ?? [], on = order.filter(id => !off.includes(id));
   // Two settings shown as one: it says the nearest level either was changed at, and Reset puts both back.
@@ -206,7 +217,8 @@ export function ForYouEditor({hub, resolved: {values, from}, scope, set, reset, 
   const hint = `Rows fill from the top: the first For you row gets the best of the first kind with something today, the next row the next kind, then round again. Drag to change the order. Switched off, a kind isn’t picked.${values.limit !== 'all' ? ' Under a content limit every row shows only titles rated for it.' : ''}`;
   const shown = preview && previewOf(preview.detail, preview.places, order, off);
   return <section>
-    <h3 className="sub">For you</h3>
+    {playback && <p className="muted small home-hint">Hiding watched titles, spoilers and posters: under <a className="link" href={playback}>Playback</a>.</p>}
+    <h3 className={`sub${playback ? ' after-hint' : ''}`}>For you</h3>
     <div className="card settings">
       <Setting column={open} title="Kinds of pick" hint={open ? hint : on.length ? `${kind(on[0]).title} first · ${on.length} of ${order.length} on` : 'All switched off'} from={at} scope={scope} onReset={() => keys.forEach(key => reset(key))}>
         {!open ? <button type="button" className="ghost small" aria-expanded={false} onClick={() => setOpen(true)}>Change</button> : <>

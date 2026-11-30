@@ -466,7 +466,7 @@ async function syncHome(env: Env, vault: Vault, hub: string, owner: string, want
       if (answer.status < 400 || answer.status >= 500) return {message: STUCK.message!};
       // Refused outright: nothing was created, so the claim is released and it can be tried again.
       await env.DB.batch([env.DB.prepare('DELETE FROM ops WHERE hub = ? AND kind = ? AND target = ?').bind(hub, `create-${kind}`, owner), env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(hub, owner, `${kind}-pending`)]);
-      return {message: 'AIOMetadata refused the Home setup. Check the TMDB and MDBList keys under Hub, Sources.'};
+      return {message: 'AIOMetadata refused the Home setup. Check the TMDB and MDBList keys under Hub, Home.'};
     }
     made = {uuid: body.userUUID, password, v: now(), sent, at: env.AIOM_ORIGIN, shape: await shapeOf(wanted), charts: (rest.catalogs as Catalog[]).filter(item => item.id.startsWith('flixpatrol.')).map(item => `${item.id}/${item.type}`), ...keep};
     budget.wrote++;
@@ -672,7 +672,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
 
   // Home. The hub has one setup on AIOMetadata, the Home everyone starts from; each person's own is made further down (syncFronts).
   const known = await held<string>(env, vault, hub.id, HUB_OWNER, 'key:tmdb'), tmdb = env.AIOM_ORIGIN ? known : null;
-  let note = !env.AIOM_ORIGIN ? 'Home rows are not set up on this site.' : !tmdb ? 'Add a TMDB key under Hub, Sources, so Home has rows in the player apps.' : '', more = false;
+  let note = !env.AIOM_ORIGIN ? 'Home rows are not set up on this site.' : !tmdb ? 'Add a TMDB key under Hub, Home, so Home has rows in the player apps.' : '', more = false;
   const keys: Keys | null = tmdb ? {tmdb, mdblist: await held<string>(env, vault, hub.id, HUB_OWNER, 'key:mdblist')} : null;
   // The hub's own Home setup is brought in step. Nothing below waits for it, so it runs beside the AIOStreams step.
   const aiom = gate(AIOM_AT_ONCE);
