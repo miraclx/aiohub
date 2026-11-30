@@ -14,7 +14,7 @@ export WRANGLER_WRITE_LOGS=false
 LOGS=/tmp/aiohub-test; mkdir -p "$LOGS"
 # Each part's ports: its Worker, its stand-ins, its Worker's inspector.
 ports() {
-  case $1 in api) echo 8799 8798 9231;; browser) echo 8801 8800 9232;; aiom) echo 8803 8802 9233;; sample) echo 8805 8804 9234;; esac
+  case $1 in api) echo 8799 8798 9231;; browser) echo 8801 8800 9232;; aiom) echo 8803 8802 9233;; sample) echo 8805 8804 9234;; aiom2) echo 8807 8806 9235;; esac
 }
 # Stops the local dev server on a port, by its process ids: on this macOS listing processes by name can fail (sysmond).
 stop() {
@@ -64,7 +64,17 @@ part_browser() {
 # Each person's own AIOMetadata setup, and everything that rests on it: their rows, For you, Trakt and MDBList sync.
 # RECS_HOUR: the Recommended rows are worked out only in runs the tests date late in the day, so the other runs stay as they were.
 part_aiom() {
-  start aiom --var RECS_HOUR:23 && nodetest aiom
+  start aiom --var RECS_HOUR:23 || return 1
+  if [ -n "$PATTERN" ] || [ -z "$SPLIT" ]; then nodetest aiom; return; fi
+  node --test --test-name-pattern="$(node tests/shard.mjs tests/aiom.test.mjs first "$AIOM_SPLIT")" tests/aiom.test.mjs
+}
+# A whole run splits the aiom tests in two (they run one after another, and take the longest): this second half runs beside the
+# first on a Worker of its own, after the setup tests and the few that put in place what it rests on (Trakt connected, sync on).
+# AIOM_SPLIT names the first test of the second half; a test that comes to rest on another earlier one goes in AIOM_NEEDS.
+AIOM_SPLIT='^the Watchlist switch is offered'
+AIOM_NEEDS='^(Trakt connected on AIOMetadata|back from Trakt|with Trakt connected to the hub)'
+part_aiom2() {
+  start aiom2 --var RECS_HOUR:23 && node --test --test-name-pattern="$SETUP_aiom|$AIOM_NEEDS|$(node tests/shard.mjs tests/aiom.test.mjs second "$AIOM_SPLIT")" tests/aiom.test.mjs
 }
 # The made-up hub behind the preview (/?sample): `tests/run.sh sample` records it again into src/sample/recorded.json, and
 # `tests/run.sh sample --check` (the sample part of a run) only says whether the checked-in one still matches what the Worker
@@ -75,7 +85,7 @@ part_sample() {
 # What a part says when it is done: its counts and failures, or the end of what it printed.
 summary() {
   case $1 in
-    api|aiom) grep -E "^ℹ (tests|pass|fail|skipped)|✖" "$LOGS/$1.log" | grep -v "^ℹ skipped 0$";;
+    api|aiom|aiom2) grep -E "^ℹ (tests|pass|fail|skipped)|✖" "$LOGS/$1.log" | grep -v "^ℹ skipped 0$";;
     browser) if [ "$2" = 0 ]; then tail -1 "$LOGS/$1.log"; else tail -14 "$LOGS/$1.log"; fi;;
     sample) grep -E "^(sample:|✖)|Error|did not start" "$LOGS/$1.log" | sed 's/^sample: //';;
   esac
@@ -99,8 +109,11 @@ if [ "$1" = "--only" ]; then
   PARTS=$(echo "$2" | tr ',' ' '); shift 2
   for pattern in "$@"; do PATTERN="${PATTERN:+$PATTERN|}$pattern"; done
 fi
+# Split the aiom part in two when it runs whole (no patterns); AIOHUB_SPLIT=0 keeps it in one piece.
+SPLIT=''
+case " $PARTS " in *" aiom "*) [ -z "$PATTERN" ] && [ "${AIOHUB_SPLIT:-1}" != 0 ] && SPLIT=1 && PARTS="$PARTS aiom2";; esac
 for name in $PARTS; do
-  case $name in api|browser|aiom|sample) ;; *) echo "No part called $name: the parts are api, browser, aiom and sample."; exit 2;; esac
+  case $name in api|browser|aiom|aiom2|sample) ;; *) echo "No part called $name: the parts are api, browser, aiom and sample."; exit 2;; esac
   if [ "$name" = browser ] && [ -z "$CHROMIUM" ]; then echo "The browser part needs a Chromium binary: tests/run.sh <chromium path> …"; exit 2; fi
 done
 began=$(date +%s)

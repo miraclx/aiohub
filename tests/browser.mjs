@@ -155,6 +155,25 @@ await fetch(`${BASE}/cdn-cgi/handler/scheduled?cron=${encodeURIComponent('*/5 * 
 await owner.goto(BASE + '/#/hub/general'); await owner.reload(); const work = owner.locator('section', {has: owner.getByRole('heading', {name: 'Background work'})});
 const job = name => work.locator('.job', {has: owner.getByRole('heading', {name, exact: true})});
 await work.getByText('The hub does these by itself for everyone, one person at a time. Buttons on a person’s own page act for that person only, right away.').waitFor();
+// On top, how it all stands; nothing needs a look; the jobs in three groups, each with one line. How often each runs only when asked.
+await work.locator('.background-state').getByText(/^All running\. Last ran at \d/).waitFor(); assert.equal(await work.locator('.needs').count(), 0); assert.equal(await work.locator('.levels').count(), 0);
+assert.deepEqual(await work.locator('.group-head h3').allTextContents(), ['Apps', 'Trakt and MDBList', 'Rows']);
+const states = await work.locator('.group-head p').allTextContents(); assert.equal(states.length, 3); assert.equal(states[1], 'Nobody has a sync on yet.'); assert.ok(states.every(line => /^[A-Z].*\.$/.test(line) && !/—|in step|ledger/.test(line)), JSON.stringify(states));
+assert.equal(await work.getByText('For everyone with Trakt sync on, every 5 min; for one person as they play', {exact: true}).count(), 0, 'not until asked');
+// Someone whose history has not been able to come in for a while: named under Needs a look, in plain words, with a link to their
+// page, and their bar under Bringing in history. (Made here directly in the local database; nothing runs it.)
+{
+  const who = sqlLocal('SELECT id, name FROM people ORDER BY created LIMIT 1')[0].results[0];
+  sqlLocal(`INSERT INTO level (hub, person, why, work, total, done, at, next, failing, fault) SELECT hub, id, 'trakt', '{}', 40, 10, 0, 9000000000, unixepoch() - 7200, 'Trakt didn’t answer just now.' FROM people WHERE id = '${who.id}'`);
+  await owner.reload(); const needs = work.locator('.needs');
+  await needs.getByText('Bringing in their history has stopped for now. It tries again by itself.', {exact: true}).waitFor();
+  assert.equal(await needs.getByRole('link', {name: who.name}).getAttribute('href'), `#/person/${who.id}/accounts`);
+  await work.locator('.background-state').getByText(/^Running\. 1 person needs a look\. Last ran at \d/).waitFor();
+  assert.equal(await work.locator('.levels').getByRole('progressbar').getAttribute('aria-valuenow'), '25'); await shot(owner, '5c-background-needs-a-look');
+  sqlLocal('DELETE FROM level'); await owner.reload(); await needs.waitFor({state: 'detached'});
+}
+await work.getByRole('button', {name: 'How often each runs'}).click();
+await job('Bringing in history').getByText('Not run yet').waitFor(); await job('Bringing in history').getByText('when someone turns a sync on').waitFor();
 // The section headings of Hub, General, kept to hold the preview's against (further down: the preview is this same page).
 const generalHeads = page => page.locator('main h2, main .accounts:not(.jobs) > li > div > h3').allTextContents(), realGeneral = await generalHeads(owner);
 // Trakt sync has two rows, one for each direction, and each says it is only for people with sync on.
@@ -276,7 +295,8 @@ const MDB_SYNC = 'MDBList sync', TRAKT_SYNC = 'Trakt sync', LIST_SYNC = 'Watchli
 // Never on it: the words the card used to need explaining, or a long dash.
 const BANNED = /favou?rites|hearts|lockstep|\bleads\b|in step|scrobbl|ledger|mirror|—/i;
 const sync = guest.locator('.sync-card'), syncRow = (page, name) => page.locator('.sync-card .sync-row', {has: page.getByRole('switch', {name})}), traktRow = syncRow(guest, TRAKT_SYNC), mdbRow = syncRow(guest, MDB_SYNC), listRow = syncRow(guest, LIST_SYNC);
-const saidOn = async page => {const text = await page.locator('.sync-card').innerText(); assert.ok(!BANNED.test(text), text); return text.split('\n').map(part => part.trim()).filter(Boolean);}, said = () => saidOn(guest), rows = (page = guest) => page.locator('.sync-card .switch-row h3').allTextContents();
+// (Bringing her history in, while it is under way, is checked on its own, below: what else the card says is the same with it.)
+const saidOn = async page => {const text = await page.locator('.sync-card').evaluate(card => [...card.children].filter(child => !child.classList.contains('levelling')).map(child => child.innerText).join('\n')); assert.ok(!BANNED.test(text), text); return text.split('\n').map(part => part.trim()).filter(Boolean);}, said = () => saidOn(guest), rows = (page = guest) => page.locator('.sync-card .switch-row h3').allTextContents();
 const SENTENCE = {trakt: 'Keep what I watch the same here and on Trakt.', mdblist: 'Keep what I watch the same here and on MDBList.', list: 'Saved titles and my watchlist are one list.', heart: 'Save a title in an app (the heart, in some apps) and it’s on my watchlist. Add one to my watchlist and it shows as saved in the apps.'};
 // The line at the foot, only while a sync is on: what unwatching does. Its second sentence only with Trakt sync on.
 const FOOT = {one: 'Unwatch something in an app and it’s unwatched everywhere.', trakt: 'Unwatch something in an app and it’s unwatched everywhere. If you only marked it watched here, just that one play leaves Trakt. Unwatching on Trakt’s own site or apps doesn’t reach here.', never: 'Sync never marks anything as unwatched.'};
@@ -329,6 +349,17 @@ await both(guest, 'simple-09a-status-catching-up', sync); passGo();
 // Just on: nothing under the switch repeats what sync does, and nothing is said of a check before one has run. The question does not come back.
 const syncIs = sets => {sqlLocal(`UPDATE sync SET ${sets}`); return guest.reload();}, time = () => Math.floor(Date.now() / 1000);
 await traktRow.locator('.status-line').waitFor({state: 'detached'}); await isOn(); assert.equal(await tag.count(), 0, 'turned on: the tag is gone'); assert.equal(await traktRow.locator('.quiet').count(), 0);
+// Turned on, her history is brought in by the hub (worker/level.ts): one line on top of the card, a bar and how far it has got, and
+// while a long way is left to go to her own server, that MDBList would be quicker. Gone once it is done.
+{
+  const levelling = sync.locator('.levelling');
+  await levelling.getByText('Bringing in your history', {exact: true}).waitFor(); await levelling.getByText('Getting started', {exact: true}).waitFor();
+  sqlLocal("UPDATE level SET total = 3000, done = 1200, home = 1800 WHERE person = 'ada'"); await guest.reload();
+  await levelling.getByText('1,200 of 3,000 done', {exact: true}).waitFor(); assert.equal(await levelling.getByRole('progressbar').getAttribute('aria-valuenow'), '40');
+  await levelling.getByText(/^Connecting MDBList above would finish this sooner\. It also keeps your watched marks if the hub ever moves to another server\.$/).waitFor();
+  assert.ok(!BANNED.test(await levelling.innerText())); await both(guest, 'simple-09c-bringing-in-history', sync);
+  sqlLocal('DELETE FROM level'); await guest.reload(); await levelling.waitFor({state: 'detached'}); await traktRow.locator('.status-line').waitFor({state: 'detached'}); await isOn();
+}
 // Under the switch, once: what she watched here before turning sync on. How many, then Show them (each with its date, newest
 // first; one barely started is not among them: it would not be sent), Add them and Not now. What adding means is said only when asked.
 const offer = traktRow.locator('.offer');
@@ -863,14 +894,17 @@ await owner.setViewportSize({width: 390, height: 844});
 {
   const item = owner.locator('.accounts li', {hasText: 'Call this address when Home changes'}), noticeJob = owner.locator('.jobs li', {hasText: 'Home change notice'}), field = owner.getByLabel('Address to call when Home changes'), save = item.getByRole('button', {name: 'Save'});
   await item.getByText('After a Home change has reached the apps, the hub sends an empty request here. Leave empty for nothing.', {exact: true}).waitFor();
-  await noticeJob.getByText('Not set', {exact: true}).waitFor(); await noticeJob.getByText('After a Home change has reached the apps, at most once every 5 min', {exact: true}).waitFor();
+  await noticeJob.getByText('Not set', {exact: true}).waitFor();
+  // (How often it runs is said once asked.)
+  const often = owner.getByRole('button', {name: 'How often each runs'}); if (await often.count()) await often.click();
+  await noticeJob.getByText('After a Home change has reached the apps, at most once every 5 min', {exact: true}).waitFor();
   assert.equal(await field.getAttribute('type'), 'text'); assert.equal(await field.inputValue(), ''); assert.equal(await save.count(), 0, 'nothing to save yet'); assert.equal(await item.getByRole('button').count(), 0, 'no Replace or Remove');
   await item.scrollIntoViewIfNeeded(); await shot(owner, '16e-notice-empty-phone'); if (shots) await item.screenshot({path: `${shots}/real-16e-notice-empty-item-phone.png`});
   await field.fill('http://hooks.one.example/in/browser-token'); await save.click(); await toast(owner).filter({hasText: 'The address must start with https://.'}).waitFor(); assert.equal(await field.inputValue(), 'http://hooks.one.example/in/browser-token', 'what was typed stays to be mended');
   await field.fill('https://hooks.one.example/in/browser-token'); await save.click(); await toast(owner).filter({hasText: 'Address saved'}).waitFor();
   // Saved: the field holds the address itself, Save is gone, and it is still there after a reload. The Background work row has none of it.
   await save.waitFor({state: 'detached'}); assert.equal(await field.inputValue(), 'https://hooks.one.example/in/browser-token'); await noticeJob.getByText('Nothing sent yet', {exact: true}).waitFor();
-  assert.equal(await item.getByText('is set', {exact: false}).count(), 0); assert.equal(await item.getByRole('button').count(), 0, 'no Replace or Remove'); assert.ok(!(await owner.locator('.jobs').textContent()).includes('browser-token'), 'Background work does not say the address');
+  assert.equal(await item.getByText('is set', {exact: false}).count(), 0); assert.equal(await item.getByRole('button').count(), 0, 'no Replace or Remove'); assert.ok(!(await owner.locator('section.background').textContent()).includes('browser-token'), 'Background work does not say the address');
   await owner.reload(); await item.waitFor(); assert.equal(await field.inputValue(), 'https://hooks.one.example/in/browser-token'); assert.equal(await save.count(), 0);
   if (shots) {await item.scrollIntoViewIfNeeded(); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/real-16e-notice-set-phone.png`}); await item.screenshot({path: `${shots}/real-16e-notice-set-item-phone.png`}); await noticeJob.screenshot({path: `${shots}/real-16e-notice-job-phone.png`});}
   // Changed in place: Save comes with the first difference and goes when the text is back as kept. A long address scrolls inside
@@ -1129,7 +1163,7 @@ await guest.unrouteAll({behavior: 'wait'}); await guest.reload(); await guest.lo
 // page and reloading cancels the first read, whose answer is then left unsent.)
 await owner.route('**/api/state', async route => {const response = await route.fetch(), body = await response.json(); Object.assign(body.hub.jobs, {shelfDue: 0, shelves: 1, shelved: hourAgo}); await route.fulfill({response, json: body}).catch(() => {});});
 await owner.goto(BASE + '/#/hub/general'); await owner.reload(); const listsJob = owner.locator('.jobs li', {hasText: 'My lists rows'});
-await listsJob.getByText('under way').waitFor(); await listsJob.getByText('For everyone every day; for one person when their lists change or they press Check now', {exact: true}).waitFor();
+await listsJob.getByText('under way').waitFor(); await owner.getByRole('button', {name: 'How often each runs'}).click(); await listsJob.getByText('For everyone every day; for one person when their lists change or they press Check now', {exact: true}).waitFor();
 await owner.locator('.jobs li', {hasText: 'For you picks'}).getByText(/^For everyone every day at .+; for one person when they change their rows or kinds, or finish something$/).waitFor(); await listsJob.scrollIntoViewIfNeeded(); await shot(owner, '16d-background-under-way');
 await owner.unroute('**/api/state');
 await owner.goto(BASE + '/#/account'); await owner.getByRole('button', {name: 'New codes'}).click(); await owner.locator('.codes li').nth(9).waitFor(); await shot(owner, '9-codes');

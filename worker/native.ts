@@ -2,6 +2,7 @@
 // The hub only ever talks to a setup it created itself, whose id and password it keeps in the vault. Nothing here names an id in an
 // error or a log line. Each request shape was proven by script against a live server first.
 import {CERTS, folderFits, isPlace, labelText, rowsOf, serviceOf, suggestionOf, withKids} from '../src/data';
+import {start as startLevel} from './level';
 import type {Addon, Limit, Part, Row, Settings} from '../src/data';
 import type {Env} from './util';
 import {gate, getSecret, hosted, inTurn, newToken, now, putSecret, sha, unseal} from './util';
@@ -437,7 +438,15 @@ async function syncHome(env: Env, vault: Vault, hub: string, owner: string, want
   const apiKeys = {tmdb: keys.tmdb, ...($lists || $reads || keys.mdblist ? {mdblist: ($lists || $reads || keys.mdblist) as string} : {}), ...($trakt ? {traktTokenId: $trakt} : {})}, sent = await sha(JSON.stringify([apiKeys, wanted]));
   let made = await held<Catalogs>(env, vault, hub, owner, kind);
   // The hub moved to another AIOMetadata server: the setup on the old one is removed, and a new one is made here.
-  if (made?.at && made.at !== env.AIOM_ORIGIN) {if ((budget.left -= 1) < 0 || !await dropHome({...env, AIOM_ORIGIN: made.at}, hub, owner, kind)) return {message: LATER, more: budget.left < 0}; made = null;}
+  if (made?.at && made.at !== env.AIOM_ORIGIN) {
+    if ((budget.left -= 1) < 0 || !await dropHome({...env, AIOM_ORIGIN: made.at}, hub, owner, kind)) return {message: LATER, more: budget.left < 0};
+    made = null;
+    // A person's own setup, gone from the old server: none of their watched marks will be on the new one. What the hub ticked on
+    // the old one is let go (kept only for their list of what was synced, as x:, as an un-mark lets it go: carry.ts), and their
+    // places are brought level again (level.ts), which puts what they watched on the new one once it is made. Noted now, so a
+    // try that stops before the new setup is made loses nothing.
+    if (kind === PLAYER) await env.DB.batch([env.DB.prepare("UPDATE OR REPLACE sent SET play = 'x:' || play, item = NULL WHERE hub = ? AND person = ? AND place = 'here' AND play NOT LIKE 'u:%' AND play NOT LIKE 'x:%'").bind(hub, owner), startLevel(env, hub, owner, 'move')]);
+  }
   if (made?.sent === sent) {
     // Kept from before previews were reused row by row: the fingerprints are added once, with no call to AIOMetadata.
     if (!made.shape) {made = {...made, shape: await shapeOf(wanted)}; await (await putSecret(env, hub, owner, kind, made)).run();}

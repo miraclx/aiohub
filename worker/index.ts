@@ -3,6 +3,7 @@ import {api} from './api';
 import {front} from './front';
 import {drift} from './drift';
 import {leftovers, match} from './sync';
+import {level} from './level';
 import {hearts} from './hearts';
 import {forYou, resend} from './foryou';
 import {due} from './notice';
@@ -27,13 +28,15 @@ export default {
   // Every five minutes: Trakt calls still waiting are tried again, and plays whose player went quiet without saying stop are
   // stopped on Trakt for it. Then a hub whose Home changes are waiting to reach the apps has its setups saved again (foryou.ts, resend):
   // first of the steps that take a run to themselves, so none of them can hold it up. Then a hub whose manager set an address to call when Home changes, with a call waiting its turn, has it made (notice.ts, due): one call. Then one person's Trakt is synced with their progress (sync.ts): one cheap look at what changed,
-  // and a few writes only when something did (on a turn with nothing to do, a few shows for Next Up, until each is done). A run that step left alone
+  // and a few writes only when something did. A run that step left alone
   // hearts a few titles from one person's Trakt watchlist on their own server, if they turned that on (hearts.ts). A run that left alone too takes a step of the day's look at whether Trakt and MDBList
   // agree (drift.ts), each on its own so it never holds those up. A run those left alone takes a step of the day's For you picks
   // (foryou.ts): each makes a few dozen calls, and a run may make only about fifty. A run with none of that to do sends one
   // person's MDBList what was watched here and it lacks (sync.ts, leftovers), once a day each: after those, so it never holds a pick
-  // up. Last of all, a run with nothing else to do works out one person's Recommended rows (recs.ts), once a day each, from 4:00 UTC,
+  // up. A run with none of that to do works out one person's Recommended rows (recs.ts), once a day each, from 4:00 UTC,
   // or with none of those to do looks up one person's Up Next and New for you (ahead.ts: for someone without Trakt), once a day each.
+  // Then a step of bringing one person's places level (level.ts: after a sync was turned on or their setup moved), a little each run
+  // until it is done, three runs in four.
   // A run with none of that either looks up the ratings a person's content limit is waiting for (limit.ts, rate), at any hour.
   async scheduled(event: ScheduledController, site: Env, ctx: ExecutionContext) {
     const env = named(site);
@@ -49,7 +52,10 @@ export default {
       .then(busy => busy || drift(env, event.scheduledTime)).catch(error => {console.error('drift', (error as Error).message); return true;})
       .then(busy => busy || forYou(env, event.scheduledTime)).catch(error => {console.error('foryou', (error as Error).message); return true;})
       .then(busy => busy || leftovers(env, event.scheduledTime)).catch(error => {console.error('leftovers', (error as Error).message); return true;})
+      // The day's rows come before bringing places level (a few runs a day), and that sits out one run in four, so a long one (a big
+      // history going to someone's own server can take most of a day) never holds up anyone's Recommended, Up Next or ratings.
       .then(busy => busy || nightly(env, event.scheduledTime)).catch(error => {console.error('nightly', (error as Error).message); return true;})
+      .then(busy => busy || (Math.floor(event.scheduledTime / 300_000) % 4 === 3 ? false : level(env))).catch(error => {console.error('level', (error as Error).message); return true;})
       .then(busy => busy ? null : rate(env)).catch(error => console.error('rate', (error as Error).message))
       // Last, with everything else done: a start, pause or stop Trakt asked the hub to wait a few minutes with goes when that wait ends.
       .then(() => waitOut(env)).catch(error => console.error('wait out', (error as Error).message)));

@@ -449,7 +449,7 @@ async function hiddenOf(env: Env, hub: string, person: string, had: {at: number;
   await store(env, hub, person, HIDDEN, got ? time : time - DAY + 3600, out).run();
   return {keys: out ?? [], known: !!out};
 }
-/* The same for sync.ts (Next Up leaves these shows alone), from the list New for you keeps: a show goes by its IMDb id, tmdb:<id>
+/* The same for ahead.ts (its Up Next leaves these shows alone), from the list New for you keeps: a show goes by its IMDb id, tmdb:<id>
    and series:<id>. null while it is not known which they are (Trakt never answered about them). */
 export async function hiddenShows(env: Env, hub: string, person: string): Promise<Set<string> | null> {
   const had = await env.DB.prepare('SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, HIDDEN).first<{at: number; items: string}>();

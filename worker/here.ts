@@ -6,7 +6,7 @@
    An episode is packed under its show's id. A tick is taken with the date it happened (PlayedItems?DatePlayed=), and always answered
    as taken, so each one is read back before it counts. */
 export interface Via {user: string; pass: string; base: string}
-export interface Item {Id: string; Type?: string; Name?: string; SeriesId?: string; SeriesName?: string; ParentIndexNumber?: number; IndexNumber?: number; RunTimeTicks?: number; ProviderIds?: Record<string, string>; UserData?: {Played?: boolean; PlayedPercentage?: number; LastPlayedDate?: string; PlaybackPositionTicks?: number; IsFavorite?: boolean}}
+export interface Item {Id: string; Type?: string; Name?: string; SeriesId?: string; SeasonId?: string; SeriesName?: string; ParentIndexNumber?: number; IndexNumber?: number; RunTimeTicks?: number; ProviderIds?: Record<string, string>; UserData?: {Played?: boolean; PlayedPercentage?: number; LastPlayedDate?: string; PlaybackPositionTicks?: number; IsFavorite?: boolean}}
 export interface Ids {tmdb?: number; imdb?: string}
 
 const KIND = {movie: 1, series: 2, episode: 4} as const;
@@ -60,6 +60,12 @@ export async function server(via: Via) {
       const got = await ask<{Items?: Item[]}>(`/Shows/${encodeURIComponent(series)}/Episodes?UserId=${user}`);
       return got ? new Map((got.Items ?? []).filter(item => item.ParentIndexNumber != null && item.IndexNumber != null).map(item => [`${item.ParentIndexNumber}:${item.IndexNumber}`, item.Id])) : null;
     },
+    /* A show's episodes as this server lists them for this person, with whether each is watched and the season it is under
+       (SeasonId); only one season's with `season` (its id). null when it did not answer. */
+    listing: async (series: string, season?: string) => (await ask<{Items?: Item[]}>(`/Shows/${encodeURIComponent(series)}/Episodes?UserId=${user}&Fields=ProviderIds${season ? `&SeasonId=${encodeURIComponent(season)}` : ''}`))?.Items ?? null,
+    /* A tick alone, not read back (the caller reads back what it ticked, a season's episodes at once): on a season's id it ticks
+       every episode of that season, all with this date (probed on AIOMetadata, 29 Nov). */
+    tick: async (id: string, at: string) => !!await ask(`/Users/${user}/PlayedItems/${encodeURIComponent(id)}?DatePlayed=${encodeURIComponent(at)}`, {method: 'POST'}),
     /* Ticks a title as watched at that moment, then reads it back: true only when the server says it now holds it. */
     mark: async (id: string, at: string) => {
       if (!await ask(`/Users/${user}/PlayedItems/${encodeURIComponent(id)}?DatePlayed=${encodeURIComponent(at)}`, {method: 'POST'})) return false;

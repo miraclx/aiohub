@@ -279,14 +279,21 @@ export function history(entries: Pick<Entry, 'kind' | 'ids' | 'season' | 'episod
 // busy: another pass for them was under way, so this one did nothing.
 type Carried = {watched: number; partway: number; trakt: number; missed: number; more: boolean; left?: number; busy?: boolean};
 export async function carry(env: Env, hub: string, person: string, skip: Set<string> = new Set(), want: Want = {trakt: true, lists: true}): Promise<Carried | Failed> {
-  // One pass at a time per person (two clicks at once would both send): claimed here, let go at the end. A claim left by a pass
-  // that never finished is taken over after two minutes.
-  const claim = await env.DB.prepare("INSERT INTO ops (hub, kind, target, state, created, updated) VALUES (?1, 'carry', ?2, 'requested', ?3, ?3) ON CONFLICT (hub, kind, target) DO UPDATE SET created = excluded.created, updated = excluded.updated WHERE ops.created < ?4")
-    .bind(hub, person, now(), now() - 120).run();
-  if (!claim.meta.changes) return {watched: 0, partway: 0, trakt: 0, missed: 0, more: false, busy: true};
+  if (!await claim(env, hub, person)) return {watched: 0, partway: 0, trakt: 0, missed: 0, more: false, busy: true};
   try {return await carryPass(env, hub, person, skip, want);}
-  finally {await env.DB.prepare("DELETE FROM ops WHERE hub = ? AND kind = 'carry' AND target = ?").bind(hub, person).run();}
+  finally {await letGo(env, hub, person);}
 }
+/* One pass at a time per person that copies between their places (two clicks at once would both send; a page's pass and the cron's
+   catching up, level.ts, likewise): claimed here, let go at the end. A claim left by a pass that never finished is taken over after
+   two minutes. */
+export const claim = async (env: Env, hub: string, person: string) => !!(await env.DB.prepare("INSERT INTO ops (hub, kind, target, state, created, updated) VALUES (?1, 'carry', ?2, 'requested', ?3, ?3) ON CONFLICT (hub, kind, target) DO UPDATE SET created = excluded.created, updated = excluded.updated WHERE ops.created < ?4")
+  .bind(hub, person, now(), now() - 120).run()).meta.changes;
+export const letGo = (env: Env, hub: string, person: string) => env.DB.prepare("DELETE FROM ops WHERE hub = ? AND kind = 'carry' AND target = ?").bind(hub, person).run();
+/* `remember` for any number of plays in one statement (remember keeps 200 a call, a statement each): the keys alone, or with
+   their names. */
+export const rememberAll = (env: Env, hub: string, person: string, place: Place, plays: Noted[]) => env.DB.prepare(`INSERT INTO sent (hub, person, place, play, at, title, detail, item)
+  SELECT ?1, ?2, ?3, substr(json_extract(e.value, '$.k'), 1, 200), ?4, substr(json_extract(e.value, '$.t'), 1, 200), substr(json_extract(e.value, '$.d'), 1, 120), NULL FROM json_each(?5) e WHERE true ON CONFLICT DO NOTHING`)
+  .bind(hub, person, place, now(), JSON.stringify(plays.map(play => typeof play === 'string' ? {k: play} : {k: play.key, t: play.title, d: play.detail})));
 async function carryPass(env: Env, hub: string, person: string, skip: Set<string>, want: Want): Promise<Carried | Failed> {
   const got = await plan(env, hub, person, skip, want);
   if ('error' in got) return got;

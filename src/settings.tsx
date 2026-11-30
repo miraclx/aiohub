@@ -37,7 +37,7 @@ export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset
         <input type="range" min={1} max={100} step={1} value={values.maxSizeGb} aria-label="Largest file in gigabytes" onChange={event => set('maxSizeGb', Number(event.target.value), 'Size limit saved')}/></Setting>
       <Setting column title="Audio languages" hint="Streams in these come first." {...line('languages')}><Chips all={languages} value={values.languages} onChange={value => set('languages', value)}/></Setting>
       <Setting title="Instant streams first" hint="Streams the debrid account already has play at once. The rest make it fetch the file first, which can take minutes." {...line('cachedFirst')}><Switch label="Instant streams first" checked={values.cachedFirst} onChange={value => set('cachedFirst', value)}/></Setting>
-      <Setting title="How long to look" hint={values.search === 'fast' ? 'Stop at the first good results. Quickest to start.' : values.search === 'thorough' ? 'Wait for every source to answer.' : 'Stop once the library and the main sources have answered.'} {...line('search')}>
+      <Setting title="How long to look" hint={values.search === 'fast' ? 'Starts quickest: stops once a few instant streams turn up, within 8 seconds.' : values.search === 'thorough' ? 'Waits for every source: the most choice, the slowest to start.' : 'Stops once there are enough good instant streams, within 10 seconds.'} {...line('search')}>
         <Segments label="How long to look" value={values.search} onChange={value => set('search', value)} options={[{value: 'fast', label: 'Fast'}, {value: 'balanced', label: 'Balanced'}, {value: 'thorough', label: 'Thorough'}]}/></Setting>
     </div>
     <h3 className="sub">In the player</h3>
