@@ -2370,8 +2370,10 @@ test('For you: three places through each person’s Home, on their own setups on
   assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, rows: hubNow.rows})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 test('once a day after five (UTC) each person is picked for, one a run, and then a run of its own brings their setups in step', async () => {
-  // What Ada watched (MDBList): Inception yesterday, The Dark Knight, an episode of Breaking Bad, Fight Club; and here, Fargo a month ago.
-  lists.recent = {movies: [{last_watched_at: ago(1), movie: MOVIE.inception}, {last_watched_at: ago(2), movie: MOVIE.knight}, {last_watched_at: ago(6), movie: MOVIE.fight}], shows: [], episodes: [{last_watched_at: ago(4), episode: {season: 1, number: 2, show: BB}}]};
+  // What Ada watched (MDBList): Inception yesterday, The Dark Knight, three episodes of Breaking Bad (enough for it to seed Because
+  // you watched: foryou.ts, seeding), Fight Club; and here, Fargo a month ago.
+  lists.recent = {movies: [{last_watched_at: ago(1), movie: MOVIE.inception}, {last_watched_at: ago(2), movie: MOVIE.knight}, {last_watched_at: ago(6), movie: MOVIE.fight}], shows: [],
+    episodes: [{last_watched_at: ago(4), episode: {season: 1, number: 2, show: BB}}, {last_watched_at: ago(4.1), episode: {season: 1, number: 1, show: BB}}, {last_watched_at: ago(4.2), episode: {season: 1, number: 3, show: BB}}]};
   sql("DELETE FROM rows_cache WHERE kind LIKE 'mdb_history%'"); sql("DELETE FROM plays WHERE person = 'ada'"); const hubId = sql('SELECT id FROM hubs')[0].id;
   sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ('${hubId}', 'ada', 'fargo-s1e3', 'Fargo', 'Season 1 · Episode 3', ${Math.floor(Date.now() / 1000) - 30 * DAY}, 3000, 3000, '{"show":{"ids":{"tmdb":60622}},"episode":{"season":1,"number":3}}')`);
   const versions = () => playerOf('Ada')[1].config.configVersion;
@@ -2831,7 +2833,7 @@ test('downloads are interest, never watched: someone who only downloads gets Bec
   for (const row of sql("SELECT person, kind FROM rows_cache WHERE kind IN ('recs', 'ahead')")) if (!had.has(`${row.person}/${row.kind}`)) sql(`DELETE FROM rows_cache WHERE person = '${row.person}' AND kind = '${row.kind}'`);
   assert.equal((await owner('DELETE', '/api/people/dee')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
-test('with fewer than four titles watched or downloaded, one saved to a watchlist seeds Because you saved; with four, none does', async () => {
+test('with fewer than four titles watched or downloaded, one on a watchlist seeds “Because it is on your watchlist”; with four, none does', async () => {
   const hubId = sql('SELECT id FROM hubs')[0].id, day = DEC + 21 * 86400e3, now_ = Math.floor(Date.now() / 1000), was = {recent: lists.recent, watchlist: lists.watchlist};
   // Gus keeps an MDBList key (the one the stand-in takes): nothing watched there, Inception on his watchlist.
   lists.recent = {movies: [], shows: [], episodes: []}; lists.watchlist = [{id: 27205, mediatype: 'movie', imdb_id: 'tt1375666', title: 'Inception', watchlist_at: ago(2)}];
@@ -2839,7 +2841,7 @@ test('with fewer than four titles watched or downloaded, one saved to a watchlis
   assert.equal((await owner('POST', '/api/people/gus/mdblist', {key: 'ada-mdblist-key'})).status, 200);
   await pickDay(day);
   const saved = [...Object.values(picksOf('gus')), ...poolOf('gus').options].filter(pick => pick.why?.how === 'saved');
-  assert.deepEqual(saved.map(pick => [pick.name, pick.seed]), [['Because you saved Inception', 'm27205']], JSON.stringify(picksOf('gus')));
+  assert.deepEqual(saved.map(pick => [pick.name, pick.seed]), [['Because Inception is on your watchlist', 'm27205']], JSON.stringify(picksOf('gus')));
   // Four films downloaded: enough to go on, so the watchlist seeds nothing.
   const down = (tmdb, title) => `('${hubId}', 'gus', '${packedId(1, tmdb).replace(/-/g, '')}', 'tv', ${now_ - DAY}, ${now_ - DAY}, '${title}', 'Movie', 1, '')`;
   sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, place) VALUES ${[down(155, 'The Dark Knight'), down(550, 'Fight Club'), down(603, 'The Matrix'), down(680, 'Pulp Fiction')].join(', ')}`);
@@ -2879,10 +2881,12 @@ test('Recommended rows without Trakt: worked out once a day from what was watche
   // Cy: no accounts at all, and nothing watched yet, so no rows of his own.
   assert.equal((await owner('PUT', '/api/people/cy', {rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, trakt: false, lists: false, name: 'Cy', groupId: 'mein'})).status, 200);
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(rowsOf(playerOf('Cy')[1].config), []);
-  // He watched two films and a show here: the two rows and Recently Watched come to his Home, the rows empty until worked out.
-  const play = (ids, title, detail, ago) => `('${hubId}', 'cy', '${title}', '${title}', '${detail}', '${JSON.stringify(ids)}', unixepoch() - ${ago}, 3000, 3000)`;
+  // He watched two films and a show here (three episodes of it: enough for it to seed, foryou.ts, seeding): the two rows and
+  // Recently Watched come to his Home, the rows empty until worked out.
+  const play = (ids, title, detail, ago, item = title) => `('${hubId}', 'cy', '${item}', '${title}', '${detail}', '${JSON.stringify(ids)}', unixepoch() - ${ago}, 3000, 3000)`;
+  const bb = number => play({show: {ids: {tmdb: 1396, imdb: 'tt0903747'}}, episode: {season: 1, number}}, 'Breaking Bad', `Season 1 · Episode ${number}`, 300 + number - 1, `Breaking Bad ${number}`);
   sql(`INSERT INTO plays (hub, person, item, title, detail, ids, updated, position, duration) VALUES ${[play({movie: {ids: {tmdb: 27205, imdb: 'tt1375666'}}}, 'Inception', 'Movie', 100), play({movie: {ids: {tmdb: 155, imdb: 'tt0468569'}}}, 'The Dark Knight', 'Movie', 200),
-    play({show: {ids: {tmdb: 1396, imdb: 'tt0903747'}}, episode: {season: 1, number: 1}}, 'Breaking Bad', 'Season 1 · Episode 1', 300)].join(', ')}`);
+    bb(1), bb(2), bb(3)].join(', ')}`);
   assert.deepEqual(await syncAll(), {state: 'ok'});
   assert.deepEqual(rowsOf(playerOf('Cy')[1].config), [['custom.aiohub_rows.movie.recommended', 'movie', 'Recommended Movies', true], ['custom.aiohub_rows.series.recommended', 'series', 'Recommended Shows', true], ['custom.aiohub_rows.all.history', 'all', 'Recently Watched', true]]);
   assert.deepEqual(await get(urlOf('Cy', 'movie')), []);
@@ -3032,11 +3036,12 @@ test('Up Next and New for you for someone with no account at all: from what he f
   // Dee is new: no Trakt, no MDBList.
   assert.equal((await owner('PUT', '/api/people/dee', {rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, trakt: false, lists: false, name: 'Dee', groupId: 'mein'})).status, 200);
   assert.deepEqual(sql("SELECT kind FROM secrets WHERE owner = 'dee' AND kind IN ('mdblist', 'trakt', 'trakt-scrobble')"), []);
-  // What he watched here. Harbor: episode 2 finished, known only by its IMDb id on his server. Caught Up: finished the newest
+  // What he watched here. Harbor: episode 2 finished (and episodes 1 and 3 before it, so it seeds Recommended below: foryou.ts,
+  // seeding), known only by its IMDb id on his server. Caught Up: finished the newest
   // episode out. Fresh Show: opened for ten seconds. Undone: finished, then marked unwatched in an app.
   const play = (item, ids, title, detail, position, since, unwatched = 0) => `('${hubId}', 'dee', '${item}', '${title}', '${detail}', ${ids ? `'${JSON.stringify(ids)}'` : 'NULL'}, ${position}, 3000, unixepoch() - ${since}, ${unwatched})`;
   const show = (tmdb, season, number) => ({show: {ids: {tmdb}}, episode: {season, number}});
-  sql(`INSERT INTO plays (hub, person, item, title, detail, ids, position, duration, updated, unwatched) VALUES ${[play(pack('episode', 'tt8100001', 1, 2), null, 'Harbor', 'Season 1 · Episode 2', 3000, 50),
+  sql(`INSERT INTO plays (hub, person, item, title, detail, ids, position, duration, updated, unwatched) VALUES ${[play(pack('episode', 'tt8100001', 1, 2), null, 'Harbor', 'Season 1 · Episode 2', 3000, 50), play(pack('episode', 'tt8100001', 1, 1), null, 'Harbor', 'Season 1 · Episode 1', 3000, 54), play(pack('episode', 'tt8100001', 1, 3), null, 'Harbor', 'Season 1 · Episode 3', 3000, 52),
     play('dee-caught', show(8102, 1, 5), 'Caught Up', 'Season 1 · Episode 5', 3000, 60), play('dee-fresh', show(8103, 2, 1), 'Fresh Show', 'Season 2 · Episode 1', 10, 70), play('dee-undone', show(8104, 1, 1), 'Undone', 'Season 1 · Episode 1', 3000, 80, 1)].join(', ')}`);
   // With something watched here his own rows come. The two start off, and while off his setup holds neither (nothing is sent for
   // a row nobody switched on). He turns both on (and Recommended off, to keep this to the two rows).
@@ -3127,6 +3132,71 @@ test('Up Next and New for you for someone with no account at all: from what he f
   lists.watchlist = []; await setPerson('dee', () => ({rows: null, picks: {'recommended-movies': false, 'recommended-series': false}}));
   for (let n = 0; n < 60 && keptFor().length; n++) await cron(late(n)); assert.deepEqual(keptFor(), []);
   assert.equal((await owner('DELETE', '/api/people/dee')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'dee'"), []);
+});
+test('a show seeds Because you watched and Recommended once three of its episodes are finished, or every episode of a shorter one; a film once watched; a show dropped or hidden on Trakt seeds neither Because you watched nor Pick back up', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, metas = async url => (await (await fetch(url)).json()).metas.map(item => item.id);
+  // Four shows and a film, each with recommendations of its own: one episode finished of ten, two of ten, three of ten, and both
+  // episodes of a show that has two.
+  const SHOWS = {one: [7811, 'One Episode', 10], two: [7812, 'Two Episodes', 10], three: [7813, 'Three Episodes', 10], short: [7814, 'Two Parter', 2]}, FILM = {title: 'Once Film', ids: {imdb: 'tt7815000', tmdb: 7815}};
+  const showOf = key => ({title: SHOWS[key][1], ids: {imdb: `tt${SHOWS[key][0]}000`, tmdb: SHOWS[key][0]}}), recsOf = id => films(id * 10, 6).map(item => `tmdb:${item.id}`);
+  for (const [id, name, episodes] of Object.values(SHOWS)) {
+    TMDB[`tv/${id}`] = {name, genres: [], last_episode_to_air: {season_number: 1, episode_number: episodes}, number_of_episodes: episodes};
+    TMDB[`tv/${id}/recommendations`] = {results: films(id * 10, 6).map(({title, ...item}) => ({...item, name: title}))};
+  }
+  TMDB['movie/7815/recommendations'] = {results: films(78150, 6)};
+  const finished = {one: 1, two: 2, three: 3, short: 2}, asked = id => fake.tmdb.some(where => new RegExp(`^(tv|movie)/${id}/recommendations$`).test(where));
+
+  // For you, from her Trakt history: the film, the show with three episodes and the two-parter seed it; one or two of ten do not.
+  // (Only how many it has is asked of TMDB, and only for a show with one or two finished.)
+  const before = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').settings.forYouOff;
+  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('because')}}));
+  trakt.expiresIn = 7 * 86400; await connect();
+  trakt.history = [{watched_at: ago(0.01), type: 'movie', movie: FILM}, ...Object.entries(finished).flatMap(([key, count], n) => Array.from({length: count}, (_, e) => ({watched_at: ago(0.02 + n * 0.01 + e * 0.001), type: 'episode', episode: {season: 1, number: e + 1}, show: showOf(key)})))];
+  sql("DELETE FROM rows_cache WHERE (person = 'ada' AND kind LIKE 'history%') OR person = '#tmdb'"); fake.tmdb = [];
+  await pickDay(Date.UTC(2027, 1, 4, 5, 5));
+  assert.ok(asked(7815) && asked(7813) && asked(7814), JSON.stringify(fake.tmdb)); assert.ok(!asked(7811) && !asked(7812), JSON.stringify(fake.tmdb));
+  assert.ok(fake.tmdb.includes('tv/7814') && !fake.tmdb.includes('tv/7813'), JSON.stringify(fake.tmdb));
+  const names = [...Object.values(picksOf('ada')), ...poolOf('ada').options].map(pick => pick.name);
+  assert.ok(!names.some(name => /One Episode|Two Episodes/.test(name)), names.join(' / '));
+  // A third episode of the second show, finished here: its episodes from her Trakt and from here count together, and it seeds.
+  sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ('${hubId}', 'ada', 'seed-two-3', 'Two Episodes', 'Season 1 · Episode 3', unixepoch(), 3000, 3000, '{"show":{"ids":{"tmdb":7812}},"episode":{"season":1,"number":3}}')`);
+  fake.tmdb = []; await pickDay(Date.UTC(2027, 1, 5, 5, 5));
+  assert.ok(asked(7812) && !asked(7811), JSON.stringify(fake.tmdb));
+  sql("DELETE FROM plays WHERE person = 'ada' AND item = 'seed-two-3'"); sql("DELETE FROM trakt_outbox WHERE person = 'ada' AND item = 'seed-two-3'");
+
+  // Shows she dropped or hid from her progress on Trakt seed neither Because you watched nor Pick back up, however far she got.
+  // Lately: one dropped and one not, three episodes each. Six weeks ago: one hidden and one not, both on Trakt's Up Next.
+  const extra = {dropped: [7816, 'Dropped Show'], kept: [7818, 'Kept Show'], hidden: [7817, 'Hidden Show'], left: [7819, 'Left Show']}, titleOf = ([id, title]) => ({title, ids: {imdb: `tt${id}000`, tmdb: id}});
+  for (const [id] of Object.values(extra)) TMDB[`tv/${id}/recommendations`] = {results: films(id * 10, 6).map(({title, ...item}) => ({...item, name: title}))};
+  const episodes = (key, days) => Array.from({length: 3}, (_, e) => ({watched_at: ago(days + e * 0.001), type: 'episode', episode: {season: 1, number: e + 1}, show: titleOf(extra[key])}));
+  trakt.history = [...episodes('dropped', 0.001), ...episodes('kept', 0.002), ...trakt.history, ...episodes('hidden', 40), ...episodes('left', 41)];
+  const hiddenWas = trakt.hidden; trakt.hidden = {progress_watched: [{type: 'show', show: titleOf(extra.hidden)}], dropped: [{type: 'show', show: titleOf(extra.dropped)}]};
+  trakt.upNext = ['hidden', 'left'].map(key => ({show: titleOf(extra[key]), progress: {aired: 10, completed: 3}}));
+  sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'history%' OR kind LIKE 'next%' OR kind = 'hidden')");
+  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('because', 'pickup')}}));
+  fake.tmdb = []; await pickDay(Date.UTC(2027, 1, 6, 5, 5));
+  assert.ok(asked(7818) && !asked(7816), JSON.stringify(fake.tmdb));
+  const day3 = [...Object.values(picksOf('ada')), ...poolOf('ada').options], pickup = day3.find(pick => pick.kind === 'pickup');
+  assert.ok(pickup && /[_-]7819(-|$)/.test(pickup.serve) && !/[_-]7817(-|$)/.test(pickup.serve), JSON.stringify(day3));
+  assert.ok(!day3.some(pick => /Dropped Show|Hidden Show/.test(`${pick.name} ${pick.why?.title ?? ''}`)), JSON.stringify(day3));
+  trakt.hidden = hiddenWas; trakt.upNext = null;
+  assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200); trakt.history = [];
+  sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'history%' OR kind LIKE 'next%' OR kind = 'hidden')");
+  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: before}}));
+
+  // Recommended, worked out from what Hal finished here: the same rule.
+  assert.equal((await owner('PUT', '/api/people/hal', {...DEE, name: 'Hal'})).status, 200);
+  const play = (item, ids, title, detail, since) => `('${hubId}', 'hal', '${item}', '${title}', '${detail}', '${JSON.stringify(ids)}', unixepoch() - ${since}, 3000, 3000)`;
+  sql(`INSERT INTO plays (hub, person, item, title, detail, ids, updated, position, duration) VALUES ${[play('hal-film', {movie: {ids: FILM.ids}}, FILM.title, 'Movie', 100),
+    ...Object.entries(finished).flatMap(([key, count], n) => Array.from({length: count}, (_, e) => play(`hal-${key}-${e + 1}`, {show: {ids: showOf(key).ids}, episode: {season: 1, number: e + 1}}, SHOWS[key][1], `Season 1 · Episode ${e + 1}`, 200 + n * 10 + e)))].join(', ')}`);
+  assert.deepEqual(await syncAll(), {state: 'ok'});
+  const recs = () => JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'recs' AND person = 'hal'")[0]?.items ?? '{}');
+  for (let n = 0; n < 40 && !recs().series?.length; n++) await cron(Date.UTC(2027, 1, 6, 23, n));
+  const shows = recs().series.map(item => item.id), url = playerOf('Hal')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.series.recommended').sourceUrl;
+  assert.ok([...recsOf(7813), ...recsOf(7814)].every(id => shows.includes(id)), shows.join(' ')); assert.ok(![...recsOf(7811), ...recsOf(7812)].some(id => shows.includes(id)), shows.join(' '));
+  assert.deepEqual((await metas(url)).sort(), [...shows].sort());
+  assert.deepEqual(recs().movie.map(item => item.id), recsOf(7815));
+  assert.equal((await owner('DELETE', '/api/people/hal')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 // Her hearts on her own server, the hearts the hub or an app made there since `from`, and what reached Trakt's watchlist calls.
 const hearted = () => [...(fake.favs.get(uuid) ?? [])].sort(), heartWrites = from => fake.hearts.slice(from).map(write => `${write.on ? '+' : '-'}${Object.entries(FAV).find(([, title]) => title.id === write.id)?.[0] ?? write.id}`);

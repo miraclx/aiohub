@@ -93,13 +93,30 @@ export async function addressOf(env: Env, hub: string, person: string, origin: s
 // `tmdb` and `at` (when it was watched, for what was watched) are kept for For you (foryou.ts); a row lists only id, type and name.
 // For a show someone watched outside Trakt: `ep`, the episode they finished most lately as one number (nth, below), and `epAt`,
 // when (else `at`). `told`: Trakt was told of that finish as it happened here.
-export interface Item {id: string; type: 'movie' | 'series'; name: string; tmdb?: number; at?: number; ep?: number; epAt?: number; told?: boolean}
+// `eps`, for a show in what they watched: the distinct episodes of it they finished (a special never counts), each as one number
+// (nth), SEED_EPISODES at most, which is as many as anything asks (foryou.ts, seeding).
+export interface Item {id: string; type: 'movie' | 'series'; name: string; tmdb?: number; at?: number; ep?: number; epAt?: number; told?: boolean; eps?: number[]}
 interface Media {title?: string; ids?: {imdb?: string | null; tmdb?: number | null}}
 const itemOf = (media: Media | undefined, type: Item['type'], when?: string): Item | null => {
   const ids = media?.ids ?? {}, id = /^tt\d+$/.test(ids.imdb ?? '') ? ids.imdb! : Number(ids.tmdb) > 0 ? `tmdb:${ids.tmdb}` : '', at = Math.floor(Date.parse(when ?? '') / 1000);
   return id ? {id, type, name: String(media?.title ?? '').slice(0, 200), ...(Number(ids.tmdb) > 0 ? {tmdb: Number(ids.tmdb)} : {}), ...(at > 0 ? {at} : {})} : null;
 };
-const once = (items: (Item | null)[]) => {const seen = new Set<string>(); return items.filter((item): item is Item => !!item && !seen.has(item.id) && !!seen.add(item.id));};
+/* Each title once, where it first comes; a show's finished episodes from every place it comes (eps). */
+const once = (items: (Item | null)[]) => {
+  const out: Item[] = [], where = new Map<string, number>();
+  for (const item of items) {
+    if (!item) continue;
+    const n = where.get(item.id);
+    if (n === undefined) {where.set(item.id, out.length); out.push(item);} else if (item.eps) out[n] = {...out[n], eps: episodes(out[n].eps, item.eps)};
+  }
+  return out;
+};
+/* A show seeds "because" once this many of its episodes were finished (foryou.ts, seeding). */
+export const SEED_EPISODES = 3;
+/* Two sets of finished episodes as one, SEED_EPISODES at most. */
+const episodes = (a: number[] = [], b: number[] = []) => [...new Set([...a, ...b])].slice(0, SEED_EPISODES);
+/* A show's episode, as one of its finished episodes (eps): none for a special or one not numbered. */
+const finishedEp = (item: Item | null, season?: number, episode?: number) => item && Number(season) > 0 && Number(episode) > 0 ? {...item, eps: [nth(Number(season), Number(episode))]} : item;
 // Long lists are read a hundred at a time, a further page only once someone scrolls that far, up to this many pages.
 const PAGES: Partial<Record<Kind, number>> = {watchlist: 10, history: 10, list: 10, mdb_watchlist: 10};
 const ASK: Record<Exclude<Kind, 'list' | 'fresh' | 'mdb_watchlist' | 'mdb_history'>, string> = {
@@ -114,10 +131,12 @@ const ASK: Record<Exclude<Kind, 'list' | 'fresh' | 'mdb_watchlist' | 'mdb_histor
   next: '/sync/progress/up_next?page=1&limit=50',
 };
 // `at`: when it was watched, or for a watchlist when it was added.
-type Answer = (Media & {type?: string; movie?: Media; show?: Media; watched_at?: string; listed_at?: string})[];
+type Answer = (Media & {type?: string; movie?: Media; show?: Media; episode?: {season?: number; number?: number}; watched_at?: string; listed_at?: string})[];
 const titles = (got: Answer) => once(got.map(entry => entry.type === 'movie' ? itemOf(entry.movie, 'movie', entry.watched_at ?? entry.listed_at) : itemOf(entry.show, 'series', entry.watched_at ?? entry.listed_at)));
+// What was watched: the same, each show with the distinct episodes of it on the page (eps).
+const watchedTitles = (got: Answer) => once(got.map(entry => entry.type === 'movie' ? itemOf(entry.movie, 'movie', entry.watched_at) : finishedEp(itemOf(entry.show, 'series', entry.watched_at), entry.episode?.season, entry.episode?.number)));
 const ITEMS: Record<Exclude<Kind, 'fresh' | 'mdb_watchlist' | 'mdb_history'>, (got: Answer) => Item[]> = {
-  watchlist: titles, history: titles, list: titles,
+  watchlist: titles, history: watchedTitles, list: titles,
   movies: got => once(got.map(media => itemOf(media, 'movie'))),
   shows: got => once(got.map(media => itemOf(media, 'series'))),
   next: got => once(got.map(entry => itemOf(entry.show, 'series'))),
@@ -200,7 +219,7 @@ async function fromMdblist(env: Env, key: string, kind: 'mdb_watchlist' | 'mdb_h
   const all = [...(body.movies ?? []).map(entry => ({at: entry.last_watched_at, item: itemOf(entry.movie, 'movie', entry.last_watched_at)})), ...(body.shows ?? []).map(entry => ({at: entry.last_watched_at, item: itemOf(entry.show, 'series', entry.last_watched_at)})),
     ...(body.episodes ?? []).map(entry => {
       const item = itemOf(entry.episode?.show, 'series', entry.last_watched_at), season = Number(entry.episode?.season) || 0;
-      return {at: entry.last_watched_at, item: item && season > 0 ? {...item, ep: nth(season, Number(entry.episode?.number) || 0)} : item};
+      return {at: entry.last_watched_at, item: finishedEp(item && season > 0 ? {...item, ep: nth(season, Number(entry.episode?.number) || 0)} : item, season, entry.episode?.number)};
     })];
   const when = (at?: string) => Date.parse(at ?? '') || 0;
   return {items: once(all.sort((a, b) => when(b.at) - when(a.at)).map(entry => entry.item)).slice(0, MDB_KEPT), end: true};
@@ -234,6 +253,7 @@ function hereOf(plays: Play[]): Here {
     const entry = shows.get(title.id) ?? {...title, at: play.updated, done: -1, doneAt: 0, told: false, seen: 0}, season = Number(target?.episode?.season ?? said?.[1] ?? 0), episode = Number(target?.episode?.number ?? said?.[2] ?? 0);
     if (play.done && !entry.seen) entry.seen = play.updated;
     if (play.done && season > 0 && entry.done < 0) {entry.done = nth(season, episode); entry.doneAt = play.updated; entry.told = play.scrobbled === 'watched' || play.scrobbled === 'held-watched';}
+    if (play.done && season > 0 && episode > 0) entry.eps = episodes(entry.eps, [nth(season, episode)]);
     shows.set(title.id, entry);
   }
   const all = [...shows.values()], watched = [...films, ...all.filter(show => show.seen).map(({seen, done, doneAt, told, ...show}) => ({...show, at: seen, ...(done >= 0 ? {ep: done, epAt: doneAt, told} : {})}))];
@@ -281,7 +301,9 @@ function stream(lists: [Source, Item[]][]): Seen[] {
     const keys = keysOf(item), n = keys.map(key => where.get(key)).find(found => found !== undefined);
     if (n === undefined) {for (const key of keys) where.set(key, out.length); out.push({...item, at, by: [by], rank}); continue;}
     const had = out[n], episode = had.ep !== undefined ? {ep: had.ep, epAt: had.epAt ?? had.at, told: had.told} : item.ep !== undefined ? {ep: item.ep, epAt: item.epAt ?? at, told: item.told} : {};
-    out[n] = {...(rank < had.rank ? item : had), at: had.at, by: had.by.includes(by) ? had.by : [...had.by, by], rank: Math.min(rank, had.rank), ...episode};
+    // Its finished episodes, from every list that has it: one in two lists counts once.
+    const eps = had.eps || item.eps ? {eps: episodes(had.eps, item.eps)} : {};
+    out[n] = {...(rank < had.rank ? item : had), at: had.at, by: had.by.includes(by) ? had.by : [...had.by, by], rank: Math.min(rank, had.rank), ...episode, ...eps};
     for (const key of keys) where.set(key, n);
   }
   return out.map(({rank: _, ...item}) => item);
@@ -302,8 +324,9 @@ export interface Download {item: string; title: string; detail: string; at: numb
 export const downloadsOf = (env: Env, hub: string, person: string, time = now()) => env.DB.prepare(`SELECT f.item, f.title, f.detail, f.at, f.place FROM fetches f WHERE f.hub = ?1 AND f.person = ?2 AND f.at > ?3 AND f.title IS NOT NULL
   AND ${downloadRule('?4')} ORDER BY f.at DESC LIMIT 200`).bind(hub, person, time - INTEREST, time - 120);
 /* A title they showed interest in: one they watched, or one they downloaded and have not watched (`how`), or for For you alone one
-   on their watchlist ('saved'). `ep`, for a show downloaded, is the latest episode downloaded (nth). */
-export interface Interest extends Item {at: number; how?: 'downloaded' | 'saved'}
+   on their watchlist ('saved'). `ep`, for a show downloaded, is the latest episode downloaded (nth). `fetched`: one they watched
+   and downloaded too (a show watched too little to seed "because" still seeds as a download: foryou.ts, seeding). */
+export interface Interest extends Item {at: number; how?: 'downloaded' | 'saved'; fetched?: boolean}
 /* What they watched (watchedOf) and what they downloaded, as one list, newest first, each title once: a title both watched and
    downloaded counts as watched. A download's id on their own server carries its IMDb or TMDB id (here.ts, unpacked); an episode
    stands for its show. Downloads only ever add interest: nothing here is watched, so none of it reaches Recently Watched, the
@@ -317,7 +340,7 @@ export function interestOf(watched: Item[], downloads: Download[]): Interest[] {
     const item: Interest = {...known, name: String(down.title ?? '').slice(0, 200), at: down.at, how: 'downloaded', ...(tmdb ? {tmdb: Number(tmdb[1])} : {}), ...(said ? {ep: nth(Number(said[1]), Number(said[2]))} : {})};
     const n = keysOf(item).map(key => where.get(key)).find(found => found !== undefined);
     // Downloaded again, or another episode of a show downloaded: once, with the latest episode.
-    if (n !== undefined) {const had = out[n]; if (had.how === 'downloaded' && item.ep !== undefined && item.ep > (had.ep ?? -1)) out[n] = {...had, ep: item.ep}; continue;}
+    if (n !== undefined) {const had = out[n]; if (had.how === 'downloaded' && item.ep !== undefined && item.ep > (had.ep ?? -1)) out[n] = {...had, ep: item.ep}; else if (!had.how && !had.fetched) out[n] = {...had, fetched: true}; continue;}
     for (const key of keysOf(item)) where.set(key, out.length);
     out.push(item);
   }

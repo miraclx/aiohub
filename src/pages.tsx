@@ -535,8 +535,8 @@ function SyncCard({page, person, mine, trakt, lists}: {page: PageProps; person: 
   const ask = (path: string, body: unknown, note: (got: {added?: number; more?: boolean}) => string, apps = false) => {setGoing(true); void live.call<{added?: number; more?: boolean}>('POST', `/api/people/${person.id}/favorites${path}`, body).then(got => {toast(note(got)); if (apps) live.apps(); return live.reload();}, fail(toast)).finally(() => setGoing(false));};
   const extra = mine && hearts?.on ? hearts.extra ?? 0 : 0;
   // Which watchlist is not a setting (Trakt's when Trakt is connected, else MDBList's), and no account is named here.
-  const saves = mine ? 'Save a title in an app (the heart, in some apps) and it’s on my watchlist. Add one to my watchlist and it shows as saved in the apps.'
-    : 'A title they save in an app (the heart, in some apps) goes on their watchlist. One added to their watchlist shows as saved in the apps.';
+  const saves = mine ? 'Add a title to my watchlist in an app (the heart, in some apps) and it’s on my account’s watchlist too. Add one there and it shows in the apps.'
+    : 'A title they add to their watchlist in an app (the heart, in some apps) goes on their account’s watchlist too. One added there shows in the apps.';
   // What unwatching does, said while a sync is on. In an app: their own setup takes it, MDBList hears through their setup while
   // MDBList sync is on, and Trakt through the hub while Trakt sync is on (front.ts, unmarked). On Trakt's side it is not looked
   // for. On MDBList's side nothing is said: what their setup does with it is its own.
@@ -572,13 +572,13 @@ function SyncCard({page, person, mine, trakt, lists}: {page: PageProps; person: 
     {/* Watchlist (worker/hearts.ts, worker/native.ts): only offered when it can be had (the hub says). */}
     {hearts && <div className="setting column sync-row">
       <div className="switch-row"><h3>Watchlist</h3><Switch checked={hearts.on} disabled={!sets || going} label="Watchlist sync" onChange={value => ask('', {on: value}, () => value ? 'Watchlist is on' : 'Watchlist is off. Nothing was removed.', true)}/></div>
-      <p>Saved titles and {my} watchlist are one list.</p>
+      <p>Keep {my} watchlist the same in the apps and on {my} account.</p>
       <p>{saves}</p>
       {/* With MDBList alone, saves reach it only through MDBList sync (native.ts): said while that is off. */}
       {!hasTrakt && !person.lists && <p className={hearts.on ? 'status-line' : 'quiet'} role={hearts.on ? 'status' : undefined}>{hearts.on && <span className="dot wait" aria-hidden="true"/>}<span>This works once MDBList sync is on.</span></p>}
-      {/* Once: titles they had already saved that their Trakt watchlist lacks. Never added by itself. */}
+      {/* Once: titles already on their watchlist in the apps that their Trakt watchlist lacks. Never added by itself. */}
       {extra > 0 && <div className="offer">
-        <p>{hearts.more ? 'More than ' : ''}{extra} {extra === 1 ? 'title' : 'titles'} you saved in the apps {extra === 1 ? 'isn’t' : 'aren’t'} on your watchlist.</p>
+        <p>{hearts.more ? 'More than ' : ''}{extra} {extra === 1 ? 'title' : 'titles'} on your watchlist in the apps {extra === 1 ? 'isn’t' : 'aren’t'} on your Trakt watchlist.</p>
         <div className="offer-actions"><button type="button" className="link small" disabled={going} onClick={() => setSure('saves')}>Add them</button>
           <button type="button" className="link small" disabled={going} onClick={() => ask('/later', {}, () => 'Left as they are')}>Not now</button></div>
       </div>}
@@ -949,7 +949,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
       next: jobs.levelling ? soon : 'when someone turns a sync on'},
     // The Watchlist switch with Trakt connected (worker/hearts.ts): in the same five-minute run, one person each run, for whoever
     // has it on: a few titles saved or un-saved on their server to match their Trakt watchlist, and now and then their saves counted.
-    ...(hub.scrobble ? [{name: 'Saved titles and Trakt watchlist', line: 'Keeps the titles you save in your apps the same as your Trakt watchlist.', every: 'Every 5 minutes, one person at a time.', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
+    ...(hub.scrobble ? [{name: 'Watchlist and Trakt', line: 'Keeps your watchlist in your apps the same as your Trakt watchlist.', every: 'Every 5 minutes, one person at a time.', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
       next: jobs.hearting ? soon : 'once someone turns it on'}] : []),
   ];
   const picks = jobs.forYouHour !== undefined ? forYouJob(jobs, now, time, day, ran) : null;

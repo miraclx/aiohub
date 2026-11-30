@@ -181,11 +181,11 @@ const states = await work.locator('.group-head p').allTextContents(); assert.equ
 assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When a Home changes, the apps show it within 10 minutes.', 'Calls your refresh address after Home changes. Off unless you set one under General.',
   'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', 'Every 20 minutes, brings in what you watched in other Trakt apps.',
   'Once a day, copies between Trakt and MDBList what one has and the other is missing.', 'Once a day, sends MDBList anything you watched here that it missed.',
-  'Once, when you turn a sync on, copies your whole history so every place starts the same.', 'Keeps the titles you save in your apps the same as your Trakt watchlist.',
+  'Once, when you turn a sync on, copies your whole history so every place starts the same.', 'Keeps your watchlist in your apps the same as your Trakt watchlist.',
   'Picks your For you rows each day.', 'Updates your lists rows once a day, or when your lists change.', 'Works out your Recommended rows once a day.',
   'Finds new episodes and films for these rows once a day.', 'Looks up ratings so Kids and Teens rows can show new titles.']);
 assert.deepEqual(await work.locator('.jobs .job h3').allTextContents(), ['Updating Home', 'Telling apps to refresh', 'Trakt sync: here to Trakt', 'Trakt sync: Trakt to here', 'Keeping Trakt and MDBList matched',
-  'Filling gaps in MDBList', 'Bringing in history', 'Saved titles and Trakt watchlist', 'For you picks', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits']);
+  'Filling gaps in MDBList', 'Bringing in history', 'Watchlist and Trakt', 'For you picks', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits']);
 assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).count(), 0, 'not until asked');
 // Someone whose history has not been able to come in for a while: named under Needs a look, in plain words, with a link to their
 // page, and their bar under Bringing in history. (Made here directly in the local database; nothing runs it.)
@@ -384,7 +384,7 @@ const BANNED = /favou?rites|hearts|lockstep|\bleads\b|in step|scrobbl|ledger|mir
 const sync = guest.locator('.sync-card'), syncRow = (page, name) => page.locator('.sync-card .sync-row', {has: page.getByRole('switch', {name})}), traktRow = syncRow(guest, TRAKT_SYNC), mdbRow = syncRow(guest, MDB_SYNC), listRow = syncRow(guest, LIST_SYNC);
 // (Bringing her history in, while it is under way, is checked on its own, below: what else the card says is the same with it.)
 const saidOn = async page => {const text = await page.locator('.sync-card').evaluate(card => [...card.children].filter(child => !child.classList.contains('levelling')).map(child => child.innerText).join('\n')); assert.ok(!BANNED.test(text), text); return text.split('\n').map(part => part.trim()).filter(Boolean);}, said = () => saidOn(guest), rows = (page = guest) => page.locator('.sync-card .switch-row h3').allTextContents();
-const SENTENCE = {trakt: 'Keep what I watch the same here and on Trakt.', mdblist: 'Keep what I watch the same here and on MDBList.', list: 'Saved titles and my watchlist are one list.', heart: 'Save a title in an app (the heart, in some apps) and it’s on my watchlist. Add one to my watchlist and it shows as saved in the apps.'};
+const SENTENCE = {trakt: 'Keep what I watch the same here and on Trakt.', mdblist: 'Keep what I watch the same here and on MDBList.', list: 'Keep my watchlist the same in the apps and on my account.', heart: 'Add a title to my watchlist in an app (the heart, in some apps) and it’s on my account’s watchlist too. Add one there and it shows in the apps.'};
 // The line at the foot, only while a sync is on: what unwatching does. Its second sentence only with Trakt sync on.
 const FOOT = {one: 'Unwatch something in an app and it’s unwatched everywhere.', trakt: 'Unwatch something in an app and it’s unwatched everywhere. If you only marked it watched here, just that one play leaves Trakt. Unwatching on Trakt’s own site or apps doesn’t reach here.', never: 'Sync never marks anything as unwatched.'};
 const traktSwitch = sync.getByRole('switch', {name: TRAKT_SYNC});
@@ -551,14 +551,14 @@ await both(guest, 'simple-03b-trakt-only-watchlist-off', sync);
 // On, with titles she had saved that Trakt lacks (as the cron counted them): offered once under the switch, in one line, to add or leave.
 favExtra = 3; const before_ = synced_.length; await favs.click(); await toast(guest).filter({hasText: 'Watchlist is on'}).waitFor(); assert.deepEqual(favAsked, [{on: true}]);
 await sync.getByRole('switch', {name: LIST_SYNC, checked: true}).waitFor(); for (let n = 0; n < 40 && synced_.length === before_; n++) await guest.waitForTimeout(100); assert.ok(synced_.length > before_, 'the apps are asked to follow at once');
-await part.locator('.offer').getByText('3 titles you saved in the apps aren’t on your watchlist.', {exact: true}).waitFor(); assert.deepEqual(await part.locator('.offer-actions button').allTextContents(), ['Add them', 'Not now']);
-assert.deepEqual(await said(), ['Sync', 'Trakt', SENTENCE.trakt, 'Watchlist', SENTENCE.list, SENTENCE.heart, '3 titles you saved in the apps aren’t on your watchlist.', 'Add them', 'Not now']);
+await part.locator('.offer').getByText('3 titles on your watchlist in the apps aren’t on your Trakt watchlist.', {exact: true}).waitFor(); assert.deepEqual(await part.locator('.offer-actions button').allTextContents(), ['Add them', 'Not now']);
+assert.deepEqual(await said(), ['Sync', 'Trakt', SENTENCE.trakt, 'Watchlist', SENTENCE.list, SENTENCE.heart, '3 titles on your watchlist in the apps aren’t on your Trakt watchlist.', 'Add them', 'Not now']);
 await both(guest, 'simple-06-offer-saved-titles', sync);
 // Add them asks first, in a small confirm; Cancel sends nothing.
 await part.getByRole('button', {name: 'Add them'}).click(); await sure.getByRole('heading', {name: 'Add 3 titles to your watchlist?'}).waitFor(); await sure.getByText('They go on your Trakt watchlist. You can take any of them off later.', {exact: true}).waitFor();
 await both(guest, 'simple-06b-offer-saved-titles-confirm', sure); await sure.getByRole('button', {name: 'Cancel'}).click(); await sure.waitFor({state: 'detached'}); assert.deepEqual(favAsked, [{on: true}], 'nothing sent');
 await part.getByRole('button', {name: 'Add them'}).click(); await sure.getByRole('button', {name: 'Add them'}).click(); await toast(guest).filter({hasText: 'Adding 3 to your watchlist'}).waitFor(); assert.equal(favAsked.at(-1), '/add'); await part.locator('.offer').waitFor({state: 'detached'});
-favExtra = 1; await guest.reload(); await part.locator('.offer').getByText('1 title you saved in the apps isn’t on your watchlist.', {exact: true}).waitFor();
+favExtra = 1; await guest.reload(); await part.locator('.offer').getByText('1 title on your watchlist in the apps isn’t on your Trakt watchlist.', {exact: true}).waitFor();
 await part.getByRole('button', {name: 'Not now'}).click(); await toast(guest).filter({hasText: 'Left as they are'}).waitFor(); assert.equal(favAsked.at(-1), '/later'); await part.locator('.offer').waitFor({state: 'detached'});
 await favs.click(); await toast(guest).filter({hasText: 'Watchlist is off. Nothing was removed.'}).waitFor(); assert.deepEqual(favAsked.at(-1), {on: false});
 await guest.unroute('**/api/state', favOffered); await guest.unroute('**/api/people/ada/favorites', favTurning); await guest.unroute('**/api/people/ada/favorites/*', favTurning); await guest.reload(); await isOff(); assert.equal(await favs.count(), 0);
@@ -680,7 +680,7 @@ await guest.route('**/api/state', hides); await guest.reload(); await guest.getB
 await both(guest, '13q-mdblist-kept-hiding-on', sync); await guest.unroute('**/api/state', hides); await guest.reload(); await mdbRow.locator('.quiet').getByText(HINT, {exact: true}).waitFor();
 // Trakt's row reads the same whichever account keeps her progress: it never says where. Both synced, and (as the hub offers
 // Watchlist to someone with a setup of their own: the answer is changed on its way to the page) Watchlist on: its sentence names
-// neither account: saved titles and her watchlist are one list, said in two short lines. The card, whole.
+// neither account: her watchlist is the same in the apps and on her account, said in two short lines. The card, whole.
 await isOff(); await syncIs(`matching = 1, good = ${time()}`); await traktRow.locator('.quiet').getByText(CHECKED).waitFor(); assert.ok(!/MDBList|this hub/.test((await under()).join(' ')));
 const NEEDS = 'This works once MDBList sync is on.';
 const as = change => async route => {const response = await route.fetch(), body = await response.json(); change(body.hub.people[0]); return route.fulfill({response, json: body});};
@@ -724,7 +724,7 @@ await mdbOff(); await mdbRow.locator('.status-line').waitFor({state: 'detached'}
 // account card says only who it is connected as, with no button; every sync switch of hers is shown as it stands and cannot be
 // used (Watchlist as the hub offers it: the answer is changed on its way to the page); no comparison and nothing of what she
 // watched; and the hub refuses the manager whatever they send.
-const they = {trakt: 'Keep what they watch the same here and on Trakt.', mdblist: 'Keep what they watch the same here and on MDBList.', list: 'Saved titles and their watchlist are one list.', heart: 'A title they save in an app (the heart, in some apps) goes on their watchlist. One added to their watchlist shows as saved in the apps.', foot: 'When they unwatch something in an app, it’s unwatched everywhere.', hint: 'Want watched titles left out of their rows? Turn it on under Playback.'};
+const they = {trakt: 'Keep what they watch the same here and on Trakt.', mdblist: 'Keep what they watch the same here and on MDBList.', list: 'Keep their watchlist the same in the apps and on their account.', heart: 'A title they add to their watchlist in an app (the heart, in some apps) goes on their account’s watchlist too. One added there shows in the apps.', foot: 'When they unwatch something in an app, it’s unwatched everywhere.', hint: 'Want watched titles left out of their rows? Turn it on under Playback.'};
 const syncOffered = id => async route => {const response = await route.fetch(), body = await response.json(), one = body.hub.people.find(person => person.id === id); if (id === 'ada') one.hearts = {on: true}; else Object.assign(one, {hearts: {on: chiOn}, history: {username: 'chitrakt', again: false}, matching: {on: false, earlier: false, passed: false, ask: false, good: 0, failing: null, why: null, waiting: null}}); return route.fulfill({response, json: body});};
 let chiOn = false; const forAda = syncOffered('ada'), theirs = owner.locator('.sync-card'), switchOf = name => theirs.getByRole('switch', {name});
 await owner.route('**/api/state', forAda); await owner.goto(BASE + '/#/person/ada/accounts'); await owner.reload();
