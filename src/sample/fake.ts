@@ -125,15 +125,15 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       case 'GET people/:id/matching/synced': return kept ?? {synced: []};
       // Trakt, connected through Trakt's own sign-in (pretended in `outside`, below): its rows come to Home, and sync waits to be turned on.
       case 'POST people/:id/scrobble/link': who.history = {username: String(body.username ?? ''), again: false}; who.trakt = true; who.matching = {on: false, earlier: false, passed: false, ask: as === who.id, good: 0, failing: null, why: null, waiting: null}; who.hearts ??= {on: false}; return {state: 'connected'};
-      case 'DELETE people/:id/scrobble': who.history = null; who.matching = null; who.trakt = false; if (!who.listsKept) who.hearts = null; return {};
+      case 'DELETE people/:id/scrobble': who.history = null; who.matching = null; who.trakt = false; who.hearts = null; return {};
       case 'DELETE people/:id/trakt': who.aiomTrakt = false; return {};
       case 'POST people/:id/matching': who.matching = {...who.matching, on: !!body.on, earlier: !!body.on && !!body.earlier, ask: false, good: body.on ? then() : who.matching?.good ?? 0}; if (body.earlier) s.answers[second] = {...s.answers[second], [`GET /api/people/${second}/matching`]: {earlier: 0, plays: []}}; return {};
       case 'POST people/:id/matching/later': who.matching = {...who.matching, passed: true}; return {};
       case 'POST people/:id/matching/pass': who.matching = {...who.matching, good: then()}; return {trakt: 0, home: 0, left: 0, more: false};
       // MDBList: a key saved (any text is taken), then sync as its own switch: the copying has nothing to copy here, so it switches at once.
-      case 'POST people/:id/mdblist': if (body.moving) who.moving = 'mdblist'; else {who.listsKept = true; who.listsName ||= `${who.id}_lists`; who.lists = !body.keep; who.hearts ??= {on: false};} return {username: who.listsName};
+      case 'POST people/:id/mdblist': if (body.moving) who.moving = 'mdblist'; else {who.listsKept = true; who.listsName ||= `${who.id}_lists`; who.lists = !body.keep;} return {username: who.listsName};
       case 'DELETE people/:id/mdblist': who.moving = null; who.lists = false; return {};
-      case 'DELETE people/:id/mdblist/key': who.moving = null; who.lists = false; who.listsKept = false; who.listsName = ''; if (!who.history) who.hearts = null; return {};
+      case 'DELETE people/:id/mdblist/key': who.moving = null; who.lists = false; who.listsKept = false; who.listsName = ''; return {};
       case 'POST people/:id/moving': who.moving = body.to ?? null; return {};
       // (The recorded answer of a switch that went through, whoever asks and whichever way.)
       case 'POST people/:id/compare/here-mdblist': case 'POST people/:id/compare/mdblist-here': who.lists = fourth === 'here-mdblist'; who.moving = null; return {...s.answers.dev?.['POST /api/people/dev/compare/here-mdblist'], added: 0, left: 0, more: false, switched: true};

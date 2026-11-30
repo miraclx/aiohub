@@ -78,13 +78,15 @@ function downloaded(row: Fetched, now: number, code: string): Play | null {
   return {art: row.art ? picture(code, row.art) : undefined, id: `down/${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · ${row.stopped !== undefined ? row.stopped ? `download stopped at about ${row.stopped}%` : 'download stopped near the start' : row.started ? 'started a download' : 'downloaded'}`, on: row.device || 'A player app', where: placeOf(row), down: true, stamp: row.at,
     when: momentOf(row.at, days), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
-/* A title added to or taken off someone's watchlist in an app (api.ts: the last week, an add and a remove within ten minutes
-   left out): a line of its own, said like a download, with the device and where. */
-interface Tapped {person: string; item: string; at: number; off: number; title: string; detail: string; art?: string | null; device: string; place?: string | null; net?: string | null}
+/* A title added to or taken off someone's watchlist in an app, a show dropped or un-dropped there, or a title cleared from Continue
+   Watching there (api.ts: the last week, an add and a remove within ten minutes left out; `what` says which): a line of its own,
+   said like a download, with the device and where. */
+interface Tapped {person: string; item: string; at: number; off: number; title: string; detail: string; art?: string | null; device: string; place?: string | null; net?: string | null; what?: string}
+const DID: Record<string, [string, string]> = {watchlist: ['added to watchlist', 'took off watchlist'], drop: ['dropped', 'un-dropped'], clear: ['cleared from Continue Watching', 'cleared from Continue Watching']};
 function tappedLine(row: Tapped, now: number, code: string): Play | null {
   const at = new Date(row.at * 1000), days = daysAgo(at, now);
   if (days > 6) return null;
-  return {art: row.art ? picture(code, row.art) : undefined, id: `list/${row.person}/${row.item}/${row.at}/${row.off}`, personId: row.person, title: row.title, detail: [row.detail, row.off ? 'took off watchlist' : 'added to watchlist'].filter(Boolean).join(' · '), on: row.device || 'A player app', where: placeOf(row), stamp: row.at,
+  return {art: row.art ? picture(code, row.art) : undefined, id: `list/${row.person}/${row.item}/${row.at}/${row.off}`, personId: row.person, title: row.title, detail: [row.detail, (DID[row.what ?? 'watchlist'] ?? DID.watchlist)[row.off ? 1 : 0]].filter(Boolean).join(' · '), on: row.device || 'A player app', where: placeOf(row), stamp: row.at,
     when: momentOf(row.at, days), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
 /* An app signed in (api.ts: a device made in the last week; several people on the same app and platform within five minutes are

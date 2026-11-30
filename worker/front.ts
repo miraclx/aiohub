@@ -8,10 +8,10 @@
 import {slug} from '../src/data';
 import type {Env} from './util';
 import {FINISHED, NEAR_END, blocked, failed, getSecret, guesses, newId, newToken, now, pastListed, putSecret, same, sha, unseal} from './util';
-import type {Call, Target, Undo} from './trakt';
-import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon} from './trakt';
+import type {Call, Clear, Target, Undo} from './trakt';
+import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon, syncOn} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
-import {heartKey, heartsOn, noteHeart} from './hearts';
+import {heartKey, noteHeart} from './hearts';
 import {DOWNLOAD_READS, forgetWatchlist} from './rows';
 import {syncInTurn} from './native';
 // (A resend made while an app waits only marks a Home change; the cron then makes the call: notice.ts.)
@@ -143,6 +143,19 @@ async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
    reports pass through: on start, on stop, and at most once a minute in between (once in ten minutes while it sits paused).
    Nothing is sent on a person's behalf unless their Trakt is connected and they turned its sync on (scrobble, below). */
 const REPORTS: Record<string, 'start' | 'progress' | 'stop'> = {'/sessions/playing': 'start', '/sessions/playing/progress': 'progress', '/sessions/playing/stopped': 'stop'};
+/* The older way of reporting the same (Jellyfin's PlayingItems, with or without /Users/{id} in front): POST to start, POST
+   /Progress, DELETE to stop, the title in the address and the rest in the body or the address's query. None was seen from any
+   app (30 Nov), but their server takes them, so they are noted as the Sessions reports are: made into one (legacyReport). The
+   /Users/{id} form goes on to their server without that part, which is the only form it answers. */
+const LEGACY = /^\/(?:users\/[^/]+\/)?playingitems\/([\w-]{1,80})(\/progress)?$/i;
+function legacyReport(method: string, found: RegExpExecArray, url: URL, body: string | undefined): {kind: 'start' | 'progress' | 'stop'; text: string} | null {
+  const kind = method === 'DELETE' ? (found[2] ? null : 'stop' as const) : method === 'POST' ? found[2] ? 'progress' as const : 'start' as const : null;
+  if (!kind) return null;
+  let sent: Record<string, unknown> = {};
+  try {const parsed = JSON.parse(body || '{}'); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) sent = parsed;} catch {sent = {};}
+  const asked = (name: string) => [...url.searchParams].find(([key]) => key.toLowerCase() === name)?.[1];
+  return {kind, text: JSON.stringify({...sent, ItemId: found[1], PositionTicks: Number(asked('positionticks') ?? sent.PositionTicks) || 0, IsPaused: asked('ispaused')?.toLowerCase() === 'true' || sent.IsPaused === true, ...(asked('mediasourceid') ? {MediaSourceId: asked('mediasourceid')} : {})})};
+}
 const noted = new Map<string, number>(), seen = new Map<string, {pos: number; at: number; paused: boolean}>(), ends = new Set<string>();
 // A paused player that keeps reporting is noted once in ten minutes: still heard on Activity (src/activity.tsx), and well inside the
 // half hour after which Trakt is told a quiet play stopped (QUIET in trakt.ts).
@@ -393,7 +406,7 @@ async function scrobble(env: Env, hub: string, seat: Seat, kind: 'start' | 'prog
 /* What Trakt knows a title by, asked of the person's own server once and kept with the play ('' when there is nothing usable).
    A film by its own ids; an episode by its show's, with its season and number (AIOMetadata episodes carry no ids of their own). */
 const aboutOf = async (seat: Seat, id: string) => (await fetch(`${seat.base}/Users/${seat.upId}/Items?Ids=${encodeURIComponent(id)}&Fields=ProviderIds`, {headers: {accept: 'application/json', authorization: asPerson(seat)}})
-  .then(answer => answer.ok ? answer.json() : null).catch(() => null) as {Items?: {Type?: string; SeriesId?: string; ParentIndexNumber?: number; IndexNumber?: number; ProviderIds?: Record<string, string>}[]} | null);
+  .then(answer => answer.ok ? answer.json() : null).catch(() => null) as {Items?: {Type?: string; Name?: string; SeriesId?: string; SeriesName?: string; ParentIndexNumber?: number; IndexNumber?: number; ProviderIds?: Record<string, string>}[]} | null);
 const traktIds = (provider: Record<string, string> = {}) => {const tmdb = Number(provider.Tmdb), imdb = /^tt\d+$/.test(provider.Imdb ?? '') ? provider.Imdb : ''; return {...(tmdb > 0 ? {tmdb} : {}), ...(imdb ? {imdb} : {})};};
 async function idsOf(env: Env, hub: string, seat: Seat, item: string): Promise<string | null> {
   const ask = (id: string) => aboutOf(seat, id);
@@ -407,22 +420,24 @@ async function idsOf(env: Env, hub: string, seat: Seat, item: string): Promise<s
   await env.DB.prepare('UPDATE plays SET ids = ? WHERE hub = ? AND person = ? AND item = ?').bind(kept, hub, seat.person, item).run();
   return kept;
 }
-/* Favorites, for a person who turned on "Show my Trakt watchlist as Favorites in the apps" (hearts.ts): a heart an app made on a
-   film or a show, once their own server took it, is passed on to Trakt as a watchlist add, and a heart an app took away as a
-   watchlist remove, through the outbox like any other call. THE ONLY PLACE the hub ever takes anything off someone's Trakt
-   watchlist (their history has its own one place, unmarked below): in
-   answer to their own app's DELETE of a favourite passing through here, with the switch on. Never from comparing lists, the cron,
-   the hub's own un-hearting (which goes straight to their server, never through here), the switch going off, a disconnect or a
-   removal (tests/aiom.test.mjs holds each of those to no remove).
-   Whether it is on is asked of the database for each heart, never remembered (a seat is kept twenty seconds, and the switch may
-   have gone off since). Their MDBList is never called from here: with their own key and MDBList sync on, their own server has
-   already passed the heart on to their MDBList watchlist by the time this runs (hearts.ts), and with it off nothing does. The title's ids are asked of their server as scrobbling asks
-   (idsOf); one with none Trakt can use, or anything but a film or a show, is left alone. What was sent is noted in the ledger:
-   'own' for an add, 'gone' for a remove, dated now and not yet seen on Trakt (the cron confirms an add once the list shows it,
-   and only then keeps it in step), so the cron neither takes their heart away nor puts one back that they removed. The kept Watchlist row goes, so it is read again with the change. */
+/* The watchlist, for a person whose Trakt sync is on: a title an app added to their watchlist (a favourite, the heart in some
+   apps) on a film or a show, once their own server took it, is passed on to Trakt as a watchlist add, and one an app took off as
+   a watchlist remove, through the outbox like any other call. A season or an episode is left alone, as their server leaves it.
+   Trakt sync is all it takes: "Show my Trakt watchlist in your apps" (hearts.ts) is the other way, and has no say here.
+   THE ONLY PLACE the hub ever takes anything off someone's Trakt watchlist (their history has its own one place, unmarked
+   below): in answer to their own app's DELETE of a favourite passing through here, with Trakt sync on. Never from comparing
+   lists, the cron, the hub's own un-hearting (which goes straight to their server, never through here), a switch going off, a
+   disconnect or a removal (tests/aiom.test.mjs holds each of those to no remove).
+   Whether sync is on is asked of the database for each one, never remembered (a seat is kept twenty seconds), and deliver asks
+   again. Their MDBList is never called from here: with MDBList sync on, their own server has already passed the change on to
+   their MDBList watchlist by the time this runs (native.ts), and with it off nothing does. The title's ids are asked of their
+   server as scrobbling asks (idsOf); one with none Trakt can use is left alone. What was sent is noted in the ledger: 'own' for
+   an add, 'gone' for a remove, dated now and not yet seen on Trakt (the cron confirms an add once the list shows it, and only
+   then keeps it in step), so the cron neither takes their heart away nor puts one back that they removed. The kept Watchlist
+   row goes, so it is read again with the change. */
 const FAVOURITE = /^\/(?:users\/[^/]+\/favoriteitems|userfavoriteitems)\/([\w-]{1,80})$/i;
 async function hearted(env: Env, hub: string, seat: Seat, item: string, off: boolean) {
-  if (!await heartsOn(env, hub, seat.person)) return;
+  if (!await syncOn(env, hub, seat.person)) return;
   const it = (await aboutOf(seat, item))?.Items?.[0], type = it?.Type === 'Movie' ? 'movie' as const : it?.Type === 'Series' ? 'series' as const : null;
   const ids = traktIds(it?.ProviderIds), key = type ? heartKey(type, ids) : '';
   if (!type || !key) return;
@@ -437,16 +452,80 @@ async function hearted(env: Env, hub: string, seat: Seat, item: string, off: boo
 /* A title added to or taken off the watchlist in an app (a favourite, as their server calls it), once their own server took it
    (2xx): noted for the watchlist lines on Activity (migration 0045, api.ts), for everyone, whatever their switches; hearted, above,
    is the separate step that passes it on to Trakt. Only ever from an app's request passing through here: the hub's own changes to
-   their server (hearts.ts) go straight there and are never noted. Named as their server names it: the show's name for an episode
-   or a season, with which one; NULL when it does not say, and such a tap is not listed. */
+   their server (hearts.ts) go straight there and are never noted. Only a film or a show: their server keeps no watchlist of
+   seasons or episodes, so a heart on one changes nothing and is not listed. Named as their server names it; NULL when it does
+   not say, and such a tap is not listed. */
 const KINDS: Record<string, string> = {Movie: 'Movie', Series: 'Show'};
 async function tapped(env: Env, hub: string, seat: Seat, id: string, off: boolean, when: number, where: {place: string; net: string}) {
-  const item = id.toLowerCase().replace(/-/g, ''), called = await calledBy(seat, id), about = called?.about, type = String(about?.Type ?? '');
-  const title = !called ? null : type === 'Season' ? String(about!.SeriesName || called.title) : called.title;
-  const detail = !called ? '' : type === 'Episode' ? called.detail : type === 'Season' ? (about!.IndexNumber != null ? `Season ${about!.IndexNumber}` : String(about!.Name ?? '')) : KINDS[type] ?? '';
-  const pictured = String((type === 'Season' && about?.SeriesId) || ''), art = /^[\w-]{1,80}$/.test(pictured) ? pictured : called?.art ?? '';
-  await env.DB.prepare('INSERT INTO watchlist_taps (hub, person, item, at, off, title, detail, art, kind, device, place, net) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(hub, seat.person, item, Math.floor(when / 1000), off ? 1 : 0, title?.slice(0, 200) ?? null, detail.slice(0, 120), art, type.slice(0, 40), seat.on, where.place, where.net).run();
+  const called = await calledBy(seat, id), type = String(called?.about.Type ?? '');
+  if (called && !KINDS[type]) return;
+  await noteLine(env, hub, seat, {item: idOf(id), what: 'watchlist', off, title: called?.title ?? null, detail: KINDS[type] ?? '', art: called?.art ?? '', kind: type}, when, where);
+}
+/* One line for Activity of something an app did (migration 0048, `what`): 'watchlist' (tapped, above), 'drop' (dropped, below) or
+   'clear' (cleared, below). */
+interface Line {item: string; what: 'watchlist' | 'drop' | 'clear'; off: boolean; title: string | null; detail: string; art: string; kind: string}
+const noteLine = (env: Env, hub: string, seat: Seat, line: Line, when: number, where: {place: string; net: string}) =>
+  env.DB.prepare('INSERT INTO watchlist_taps (hub, person, item, at, off, title, detail, art, kind, device, place, net, what) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(hub, seat.person, line.item, Math.floor(when / 1000), line.off ? 1 : 0, line.title?.slice(0, 200) ?? null, line.detail.slice(0, 120), line.art, line.kind.slice(0, 40), seat.on, where.place, where.net, line.what).run();
+/* A show dropped in an app (Strand's Drop: POST Rating?Likes=false), or un-dropped (Likes=true, or the rating taken away: DELETE
+   Rating), once their own server took it (2xx). Their server drops the show whichever of its episodes or seasons the app named,
+   and does nothing for a film; so here too it is the show, and a film is left alone (its id says so, here.ts: unpacked, with
+   nothing asked of anyone).
+   - Activity: a drop is a line of its own ("dropped"), for everyone, whatever their switches; an un-drop is one ("un-dropped")
+     only when the latest such line for that show is a drop. Some apps send Likes=true for a plain Like, which their server takes
+     as an un-drop only of a dropped show.
+   - Trakt, only with Trakt sync on (deliver asks): a drop goes as POST /users/hidden/dropped, an un-drop as
+     /users/hidden/dropped/remove, by the show's ids, through the outbox. Noted in the ledger (migration 0048, `drops`): 'own' for a
+     drop sent, 'gone' for an un-drop. An un-drop is sent only for a show whose ledger says 'own', so a show they dropped on
+     Trakt's own site is never un-dropped by an app. THE ONLY PLACE the hub takes a show off their dropped list on Trakt.
+   Watching a dropped show's episode is no un-drop here (their server's MDBList copy may un-drop it; Trakt keeps it dropped).
+   Their hidden shows, kept a day for their rows (rows.ts, hiddenShows), are read afresh once Trakt has the change. */
+const RATING = /^\/(?:users\/[^/]+\/items|useritems)\/([\w-]{1,80})\/rating$/i;
+async function dropped(env: Env, hub: string, seat: Seat, id: string, off: boolean, when: number, where: {place: string; net: string}) {
+  const packed = unpacked(id);
+  if (packed?.type === 'movie') return;
+  const about = (await aboutOf(seat, id))?.Items?.[0], type = about?.Type ?? '';
+  if (about && type !== 'Series' && type !== 'Season' && type !== 'Episode') return;
+  const showId = type === 'Series' ? id : String(about?.SeriesId ?? ''), show = type === 'Series' ? about : /^[\w-]{1,80}$/.test(showId) ? (await aboutOf(seat, showId))?.Items?.[0] : undefined;
+  if (!about && packed?.type !== 'series') return;
+  // What Trakt knows the show by: its ids on their server, else what its id packs (an episode's id packs its show's).
+  const fromId = packed ? (/^tt\d+$/.test(packed.id) ? {imdb: packed.id} : {tmdb: Number(packed.id.slice(5))}) : {}, ids = {...fromId, ...traktIds(show?.ProviderIds)};
+  const item = idOf(showId || id), title = String(show?.Name || about?.SeriesName || ''), key = heartKey('series', ids);
+  const last = off ? await env.DB.prepare("SELECT off FROM watchlist_taps WHERE hub = ? AND person = ? AND item = ? AND what = 'drop' ORDER BY at DESC LIMIT 1").bind(hub, seat.person, item).first<{off: number}>() : null;
+  if (title && (!off || (last && !last.off))) await noteLine(env, hub, seat, {item, what: 'drop', off, title, detail: 'Show', art: /^[\w-]{1,80}$/.test(showId) ? showId : '', kind: 'Series'}, when, where);
+  if (!key || !seat.trakt || seat.kind !== VIA || !await syncOn(env, hub, seat.person)) return;
+  if (off && (await env.DB.prepare('SELECT state FROM drops WHERE hub = ? AND person = ? AND key = ?').bind(hub, seat.person, key).first<{state: string}>())?.state !== 'own') return;
+  const body = {shows: [{ids}]}, due = env.DB.prepare("UPDATE rows_cache SET at = 0 WHERE hub = ? AND person = ? AND kind = 'hidden'").bind(hub, seat.person);
+  const got = await deliver(env, hub, seat.person, `drop:${key}`, off ? {kind: 'undrop', path: '/users/hidden/dropped/remove', body} : {kind: 'drop', path: '/users/hidden/dropped', body});
+  if (got === 'off') return;
+  await env.DB.batch([env.DB.prepare('INSERT INTO drops (hub, person, key, item, state, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person, key) DO UPDATE SET item = excluded.item, state = excluded.state, at = excluded.at').bind(hub, seat.person, key, item, off ? 'gone' : 'own', now()), due]);
+  if (got === 'kept') {await soon(env, hub, seat.person); await due.run();}
+}
+/* Something cleared from Continue Watching in an app (POST UserData with PlaybackPositionTicks 0 and no Played), once their own
+   server took it: their server forgets the spot (and, with MDBList sync on, clears it on MDBList). Here: a line on Activity
+   ("cleared from Continue Watching"), for everyone; and with Trakt sync on, the film's or episode's paused spot on Trakt is
+   removed through the outbox ('clear': trakt.ts, unpause, which finds it and removes it by its id), so the hub's own looks at
+   Trakt never bring it back. A show or a season is left alone. */
+const USERDATA = /^\/(?:users\/[^/]+\/items|useritems)\/([\w-]{1,80})\/userdata$/i;
+async function cleared(env: Env, hub: string, seat: Seat, id: string, when: number, where: {place: string; net: string}) {
+  const called = await calledBy(seat, id), type = called?.about.Type;
+  if (!called || (type !== 'Movie' && type !== 'Episode')) return;
+  await noteLine(env, hub, seat, {item: idOf(id), what: 'clear', off: false, title: called.title, detail: called.detail, art: called.art, kind: type}, when, where);
+  if (!seat.trakt || seat.kind !== VIA || !await syncOn(env, hub, seat.person)) return;
+  const kept = (await env.DB.prepare('SELECT ids FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, id).first<{ids: string | null}>())?.ids, ids = kept || await idsOf(env, hub, seat, id);
+  if (!ids) return;
+  const got = await deliver(env, hub, seat.person, `clear:${idOf(id)}`, {kind: 'clear', path: '/sync/playback', body: {find: JSON.parse(ids) as Target} satisfies Clear});
+  if (got === 'kept') await soon(env, hub, seat.person);
+}
+/* What an app's POST UserData says, of what is passed on: Played true or false (a tick, or one taken away: marked and unmarked,
+   as PlayedItems), else a position of 0 (cleared from Continue Watching). Only fields that are there count; anything else
+   (a rating, another position) is nothing here. Their server takes Played first, so this does too. */
+function userData(body: string | undefined): 'played' | 'unplayed' | 'clear' | null {
+  let sent: Record<string, unknown>;
+  try {sent = JSON.parse(body || '{}');} catch {return null;}
+  if (!sent || typeof sent !== 'object' || Array.isArray(sent)) return null;
+  const played = sent.Played ?? sent.played, ticks = sent.PlaybackPositionTicks ?? sent.playbackPositionTicks;
+  return played === true ? 'played' : played === false ? 'unplayed' : ticks != null && ticks !== '' && Number(ticks) === 0 ? 'clear' : null;
 }
 /* A tick as watched from an app (PlayedItems). Apps offer it on an episode or a film, and also on a whole season or show ("Season
    Watched", "Up to Here Watched"); how they send those is not known, so both shapes are taken:
@@ -465,22 +544,27 @@ async function tapped(env: Env, hub: string, seat: Seat, id: string, off: boolea
 const MARK_MOST = 60, UNMARK_MOST = 3000;
 /* The episodes a tick (or an un-mark) on a Season or a Series stands for, asked of their server in one read: by season and number,
    each once; a season's takes only that season, whatever the server sent back. null for a tick on more than MARK_MOST (an
-   un-mark: UNMARK_MOST), or for a show or season the server lists none for. */
-async function episodesOf(seat: Seat, item: string, about: About, what: 'mark' | 'unmark') {
+   un-mark: UNMARK_MOST), or for a show or season the server lists none for. `keep`: only the episodes it says yes to count (a
+   tick "up to here", below), before the limit is applied. */
+async function episodesOf(seat: Seat, item: string, about: About, what: 'mark' | 'unmark', keep: (episode: About) => boolean = () => true) {
   const type = about.Type, series = type === 'Series' ? item : String(about.SeriesId ?? ''), season = type === 'Season' ? about.IndexNumber : undefined;
   if (!/^[\w-]{1,80}$/.test(series) || (type === 'Season' && season == null)) return null;
   const listed = await fetch(`${seat.base}/Shows/${encodeURIComponent(series)}/Episodes?UserId=${encodeURIComponent(seat.upId)}${type === 'Season' ? `&SeasonId=${encodeURIComponent(item)}` : ''}`, {headers: {accept: 'application/json', authorization: asPerson(seat)}})
     .then(answer => answer.ok ? answer.json() : null).catch(() => null) as {Items?: About[]} | null;
   const taken = new Set<string>(), episodes = (listed?.Items ?? []).filter(episode => /^[\w-]{1,80}$/.test(episode.Id ?? '') && (episode.Type ?? 'Episode') === 'Episode' && Number.isInteger(episode.ParentIndexNumber) && Number.isInteger(episode.IndexNumber)
-    && (season == null || episode.ParentIndexNumber === season) && !taken.has(`${episode.ParentIndexNumber}:${episode.IndexNumber}`) && !!taken.add(`${episode.ParentIndexNumber}:${episode.IndexNumber}`));
+    && (season == null || episode.ParentIndexNumber === season) && keep(episode) && !taken.has(`${episode.ParentIndexNumber}:${episode.IndexNumber}`) && !!taken.add(`${episode.ParentIndexNumber}:${episode.IndexNumber}`));
   // Only how many is noted, never whose or what.
   if (!episodes.length || episodes.length > (what === 'mark' ? MARK_MOST : UNMARK_MOST)) {if (episodes.length) console.error(what, 'too many episodes', episodes.length); return null;}
   return {series, season, episodes};
 }
-async function marked(env: Env, hub: string, seat: Seat, item: string, where: {place: string; net: string}, origin: string, when: number) {
-  const called = await calledBy(seat, item), type = called?.about.Type;
-  if (type !== 'Series' && type !== 'Season') return note(env, hub, seat, 'mark', JSON.stringify({ItemId: item}), where, origin, when, called);
-  const about = called!.about, whole = await episodesOf(seat, item, about, 'mark');
+/* `upTo`: "Up to Here Watched" on an episode (AIOStreams' own /AIOStreams/PlayedUpTo, which their server answers): that episode and
+   every one before it in its show, specials left out, as their server marks them. Taken as a tick on the show limited to those
+   episodes: the same notes, the same limit, one history add. (On a special, only the special.) */
+async function marked(env: Env, hub: string, seat: Seat, item: string, where: {place: string; net: string}, origin: string, when: number, upTo = false) {
+  const called = await calledBy(seat, item), type = called?.about.Type, which = called?.about, reach = upTo && type === 'Episode' && (which!.ParentIndexNumber ?? 0) >= 1 && which!.IndexNumber != null ? which!.ParentIndexNumber! * 10000 + which!.IndexNumber : 0;
+  if (type !== 'Series' && type !== 'Season' && !reach) return note(env, hub, seat, 'mark', JSON.stringify({ItemId: item}), where, origin, when, called);
+  const about = called!.about, whole = reach ? await episodesOf(seat, String(about.SeriesId ?? ''), {Type: 'Series'}, 'mark', episode => episode.ParentIndexNumber! >= 1 && episode.ParentIndexNumber! * 10000 + episode.IndexNumber! <= reach)
+    : await episodesOf(seat, item, about, 'mark');
   if (!whole) return;
   const {series, season, episodes} = whole;
   const stamp = Math.floor(when / 1000), title = String((type === 'Series' ? about.Name : about.SeriesName) || episodes[0].SeriesName || about.Name || '').slice(0, 200), ids_ = JSON.stringify(episodes.map(episode => episode.Id));
@@ -494,7 +578,7 @@ async function marked(env: Env, hub: string, seat: Seat, item: string, where: {p
   if (!todo.length) return;
   // One history add for every episode Trakt was not told of before, dated now, as a single tick is.
   const fresh = usable ? todo.filter(episode => !['watched', 'held-watched'].includes(known.get(episode.Id!)?.scrobbled ?? '')) : [], at = new Date().toISOString();
-  const got = fresh.length ? await deliver(env, hub, seat.person, `marks:${series}:${season ?? 'all'}`, {kind: 'mark', path: '/sync/history', body: historyOf(fresh.map(episode => ({kind: 'show' as const, ids, season: episode.ParentIndexNumber, episode: episode.IndexNumber, at})))}) : 'off';
+  const got = fresh.length ? await deliver(env, hub, seat.person, `marks:${series}:${reach ? `to:${reach}` : season ?? 'all'}`, {kind: 'mark', path: '/sync/history', body: historyOf(fresh.map(episode => ({kind: 'show' as const, ids, season: episode.ParentIndexNumber, episode: episode.IndexNumber, at})))}) : 'off';
   const told = new Set(got === 'off' ? [] : fresh.map(episode => episode.Id!)), art = /^[\w-]{1,80}$/.test(series) ? series : '';
   const rows = JSON.stringify(todo.map(episode => ({item: episode.Id, detail: `Season ${episode.ParentIndexNumber} · Episode ${episode.IndexNumber}`, length: Math.round(Number(episode.RunTimeTicks ?? 0) / 1e7),
     ...(told.has(episode.Id!) ? {ids: JSON.stringify({show: {ids}, episode: {season: episode.ParentIndexNumber!, number: episode.IndexNumber!}} satisfies Target), told: 1} : {})})));
@@ -549,7 +633,7 @@ async function marked(env: Env, hub: string, seat: Seat, item: string, where: {p
    A burst of single un-marks is a removal each, sent one at a time by the outbox, a second apart.
    A title Trakt's ids cannot be had for (no TMDB or IMDb id on their server) only stops counting here. */
 const UNWATCH_EACH = 60;
-const PLAYED = /^\/(?:users\/[^/]+\/playeditems|userplayeditems)\/([\w-]{1,80})$/i;
+const PLAYED = /^\/(?:users\/[^/]+\/playeditems|userplayeditems)\/([\w-]{1,80})$/i, UP_TO = /^\/aiostreams\/playedupto\/([\w-]{1,80})$/i;
 /* Titles and episodes as Trakt takes a removal: films by their ids, episodes under their show by season and number, each once. */
 function removal(targets: Target[]) {
   const movies = targets.flatMap(target => 'movie' in target ? [{ids: target.movie.ids}] : []), shows = new Map<string, {ids: {tmdb?: number; imdb?: string}; seasons: Map<number, Set<number>>}>();
@@ -839,7 +923,7 @@ const MEDIASOURCEID = (url: URL) => [...url.searchParams].find(([name]) => name.
 /* What the hub answers itself for a paused (or spent) person, before their server is asked anything; null for what goes on as usual. */
 function gateFor(url: URL, lower: string, says: Says): Response | null {
   const file = FETCH.exec(lower), unchanging = {...CORS, 'cache-control': 'no-store'};
-  if (lower.startsWith('/sessions/playing')) return new Response(null, {status: 204, headers: CORS});
+  if (lower.startsWith('/sessions/playing') || LEGACY.test(lower)) return new Response(null, {status: 204, headers: CORS});
   if (GATE_ANSWER.test(lower)) return new Response(JSON.stringify({MediaSources: [gateSource(url.origin, says)], PlaySessionId: GATE_PLAY + [...crypto.getRandomValues(new Uint8Array(8))].map(byte => byte.toString(16).padStart(2, '0')).join('')}), {status: 200, headers: {'content-type': 'application/json', ...unchanging}});
   if (file?.[1]) return new Response(null, {status: 302, headers: {...unchanging, location: url.origin + GATE_CLIP}});
   if (file?.[2] || PLAYS.test(lower)) return new Response(JSON.stringify({Message: says.lines.join(' ')}), {status: 403, headers: {'content-type': 'application/json', ...unchanging}});
@@ -1046,11 +1130,11 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (seat && body && REPORTS[lower]) ctx.waitUntil(listen(env, hub, seat, REPORTS[lower], body).catch(() => {}));
   if (seat && request.method === 'POST' && /^\/items\/[^/]+\/playbackinfo$/.test(lower)) ctx.waitUntil(listen(env, hub, seat, 'playbackinfo', body ?? '', url.searchParams).catch(() => {}));
   if (seat && body && REPORTS[lower]) ctx.waitUntil(note(env, hub, seat, REPORTS[lower], body, whereOf(request, env), url.origin, whenOf(request, env)).catch(() => {}));
-  // Ticked as watched in an app without playing it: kept like a finished play, so it can be copied to MDBList later too.
-  const ticked = seat && request.method === 'POST' ? PLAYED.exec(path) : null;
-  // A tick on a whole show or season is each of its episodes ticked, never one play of the show or season itself (see marked).
-  // Taking a tick away (DELETE) is heard further down, once their server took it (see unmarked).
-  if (seat && ticked) ctx.waitUntil(marked(env, hub, seat, ticked[1], whereOf(request, env), url.origin, whenOf(request, env)).catch(() => {}));
+  // The older reports, as the Sessions ones (see legacyReport).
+  const legacy = seat && !reading ? LEGACY.exec(path) : null, older = legacy ? legacyReport(request.method, legacy, url, body) : null;
+  if (seat && older && (ofGate(older.text) || sameId(MEDIASOURCEID(url), GATE_ID))) return new Response(null, {status: 204, headers: CORS});
+  if (seat && older) ctx.waitUntil(note(env, hub, seat, older.kind, older.text, whereOf(request, env), url.origin, whenOf(request, env)).catch(() => {}));
+  const forward = legacy && seat?.kind === VIA ? path.replace(/^\/users\/[^/]+/i, '') : path;
   // AIOMetadata's libraries are its catalog rows, so "watched, in this library" only covers what the row shows today. In a real
   // Jellyfin server a library holds everything, which is what history readers (Trakt's own Jellyfin sync) rely on: they ask
   // library by library. So a watched list asked for under one of the person's own top-level libraries is answered from all of
@@ -1086,7 +1170,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const send = (live: Seat | null) => {
     const headers = new Headers(), inbound: [string, string][] = live ? [[token, live.up], [live.jf, live.upId]] : [];
     for (const name of [...AUTH_HEADERS, 'content-type', 'accept', 'user-agent', 'range', 'accept-language']) {const value = request.headers.get(name); if (value) headers.set(name, swap(value, AUTH_HEADERS.includes(name) ? inbound : []));}
-    const target = (live?.base ?? env.UP_ORIGIN + MOUNT) + swap(path, inbound) + swap(search, inbound);
+    const target = (live?.base ?? env.UP_ORIGIN + MOUNT) + swap(forward, inbound) + swap(search, inbound);
     if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') return fetch(target, {headers: {upgrade: 'websocket'}});
     return fetch(target, {method: request.method, headers, body: body === undefined ? undefined : swap(body, inbound), redirect: 'manual'});
   };
@@ -1110,8 +1194,19 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (live && favourite) ctx.waitUntil(tapped(env, hub, live, favourite[1], request.method === 'DELETE', whenOf(request, env), whereOf(request, env)).catch(() => {}));
   // A tick taken away in an app (marked unwatched), once their own server took it: the hub's own record follows, and with their
   // Trakt sync on the title's plays leave their Trakt history (see unmarked). Only ever from here, for a request an app sent.
-  const unticked = live && upstream.ok && request.method === 'DELETE' ? PLAYED.exec(path) : null;
+  // The same from an app's UserData (Played false), and ticks (Played true, or PlayedItems) and "Up to Here Watched": each once
+  // their own server took it (see marked; a tick refused sends nothing). A position of 0 there is something cleared from
+  // Continue Watching (see cleared).
+  const stated = live && upstream.ok && request.method === 'POST' ? USERDATA.exec(path) : null, says_ = stated ? userData(body) : null;
+  const unticked = live && upstream.ok && request.method === 'DELETE' ? PLAYED.exec(path) : says_ === 'unplayed' ? stated : null;
   if (live && unticked) ctx.waitUntil(unmarked(env, hub, live, unticked[1]).catch(() => {}));
+  const ticked = live && upstream.ok && request.method === 'POST' ? PLAYED.exec(path) ?? (says_ === 'played' ? stated : null) : null, upTo = live && upstream.ok && request.method === 'POST' ? UP_TO.exec(path) : null;
+  if (live && (ticked || upTo)) ctx.waitUntil(marked(env, hub, live, (ticked ?? upTo)![1], whereOf(request, env), url.origin, whenOf(request, env), !ticked).catch(() => {}));
+  if (live && stated && says_ === 'clear') ctx.waitUntil(cleared(env, hub, live, stated[1], whenOf(request, env), whereOf(request, env)).catch(() => {}));
+  // A show dropped or un-dropped in an app (see dropped).
+  const rated = live && upstream.ok ? RATING.exec(path) : null, likes = [...url.searchParams].find(([name]) => name.toLowerCase() === 'likes')?.[1]?.toLowerCase();
+  const drop = !rated ? null : request.method === 'DELETE' ? 'off' : request.method === 'POST' && likes === 'false' ? 'on' : request.method === 'POST' && likes === 'true' ? 'off' : null;
+  if (live && rated && drop) ctx.waitUntil(dropped(env, hub, live, rated[1], drop === 'off', whenOf(request, env), whereOf(request, env)).catch(() => {}));
   // A title's file handed over: noted, for the download lines on Activity (see fetched).
   const file = live && request.method === 'GET' && upstream.status < 400 ? FETCH.exec(lower) : null;
   if (live && file && (file[2] || [...url.searchParams].some(([name, value]) => name.toLowerCase() === 'static' && value.toLowerCase() === 'true'))) ctx.waitUntil(fetched(env, hub, live, path.split('/')[2], !!file[2], whenOf(request, env), whereOf(request, env), request.headers.get('range'), [...url.searchParams].find(([name]) => name.toLowerCase() === 'mediasourceid')?.[1] ?? '').catch(() => {}));

@@ -32,15 +32,26 @@ Why connect one: it knows what you watched everywhere, not only here, so rows an
 also keeps your history in a place of your own, whatever happens to the hub.
 
 - **Connect** only reads. It fills the person's rows and sends nothing.
-- **Sync** is a switch per account, off until the person turns it on. On, what they watch here goes there as it plays,
-  and what they watch elsewhere comes back. Turning one on also brings in their whole history once, in the background:
-  every place they have connected ends up with everything they watched in any of them. Their page shows how far it has
-  got. It only ever adds.
-- **Watchlist** is one more switch. On, the titles they save in the apps (the heart or Save button) and their
-  watchlist are one list.
+- **Sync** is three switches, each off until the person turns it on:
+  - **Trakt sync:** what you do in your apps reaches Trakt.
+  - **MDBList sync:** what you do in your apps reaches MDBList.
+  - **Show my Trakt watchlist in your apps:** the one extra, since it writes into the person's own setup. People who had
+    the older Watchlist switch on have this on.
 
-Marking something unwatched in an app, with Trakt sync on, takes its plays off Trakt too. Unwatching on Trakt's own
-site does not reach the hub. [Privacy](../PRIVACY.md) has every detail of what is read and sent.
+  Turning a sync on also brings in their whole history once, in the background: every place they have connected ends up
+  with everything they watched in any of them. Their page shows how far it has got. It only ever adds.
+
+What a person can rely on:
+
+- Watch, mark watched or unwatched, add to or take off your watchlist, drop or un-drop a show, or clear something from
+  Continue Watching in any app: Trakt and MDBList both get it (each while its sync is on).
+- What you watch elsewhere and record on Trakt shows as watched in your apps within about 20 minutes.
+- With the watchlist option on, what you add to your Trakt watchlist appears in your apps.
+
+Not synced, on purpose: changes made directly on Trakt's own site stay there, apart from new watches and, if you turned it
+on, your Trakt watchlist. Finding removals would mean reading whole histories again and again, which is costly, and one
+short read would look like a mass un-watching. (With MDBList sync on, the apps read MDBList directly, so what changes there
+shows in the apps.) [Privacy](../PRIVACY.md) has every detail of what is read and sent.
 
 ### Signing in
 
@@ -81,7 +92,7 @@ signed out.
 - **Activity.** Who is watching what right now, and what was watched before: how far in, which parts were played, on
   which device and from roughly where. Titles saved to a device show as downloaded, as stopped partway ("download
   stopped at about 40%"), or as started when the hub can't see the end. Titles added to or taken off a watchlist in an
-  app have a line of their own.
+  app have a line of their own, and so do shows dropped or un-dropped and titles cleared from Continue Watching there.
 - **Debrid accounts.** The hub can hold several, and each group or person uses the one you pick for them.
 - **Control.** Pause playing for a person or a whole group (they can still browse; a title offers one version, "Not
   playing right now. Try again later.", which plays a short clip saying so), give a person, a group or the hub a daily
