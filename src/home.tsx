@@ -55,27 +55,30 @@ function seenOf(seconds?: number) {
 /* What a pick came from, in plain words, for whoever is looking (`mine`: their own page). The pick says the facts (foryou.ts);
    a pick made before it did says nothing, rather than its kind again. */
 function whyOf(pick: Shown, mine: boolean) {
-  const you = mine ? 'you' : 'they', You = mine ? 'You' : 'They', {title = '', seen, who, more = 0} = pick.why ?? {};
+  const you = mine ? 'you' : 'they', You = mine ? 'You' : 'They', your = mine ? 'your' : 'their', {title = '', seen, who, more = 0, how} = pick.why ?? {};
   if (pick.kind === 'popular') return 'Popular titles, while there’s too little watched to pick from.';
   if (!pick.why && pick.kind !== 'seasonal') return '';
+  // How the title it came from counts: watched, downloaded (interest, never watched) or saved to a watchlist.
+  const did = how === 'downloaded' ? 'downloaded' : how === 'saved' ? `saved to ${your} watchlist` : 'watched';
   return {
-    because: `${You} watched it${seenOf(seen)}.`,
-    series: `${You} watched ${title}${seenOf(seen)}. ${more === 1 ? 'One more film in the series is out' : `${more} more films in the series are out`}.`,
+    because: how === 'saved' ? `${You} saved it to ${your} watchlist${seenOf(seen)}.` : `${You} ${did} it${seenOf(seen)}.`,
+    series: `${You} ${did} ${title}${seenOf(seen)}. ${more === 1 ? 'One more film in the series is out' : `${more} more films in the series are out`}.`,
     pickup: `${title}${more ? ` and ${more} more ${more === 1 ? 'show' : 'shows'}` : ''} ${more ? 'have' : 'has'} episodes ${you} haven’t watched yet.`,
-    crew: `${who} directed ${title}, which ${you} watched${seenOf(seen)}.`,
-    genres: `${title} comes up most in what ${you} watched lately.`,
+    crew: `${who} directed ${title}, which ${you} ${did}${seenOf(seen)}.`,
+    genres: `${title} comes up most in what ${you} watched or downloaded lately.`,
     different: `Well liked, and not a genre ${you}’ve been watching.`,
     seasonal: 'In season now.',
-    top10: `Most watched on Netflix in ${title} today.`,
+    top10: `Most watched on ${who ?? 'Netflix'} in ${title} today.`,
+    new: `Out to stream or buy in ${title} in the last month.`,
   }[pick.kind] ?? '';
 }
 /* Why a kind has nothing today (foryou.ts): switched off, not under the content limit, too little watched, or nothing left. */
 function noneOf(kind: string, code: string, limit: Limit, mine: boolean) {
   if (code === 'off') return 'Switched off';
   if (code === 'limit') return `Not under the ${limit === 'kids' ? 'Kids' : 'Teens'} limit`;
-  if (code === 'watching') return 'Not enough watched yet';
+  if (code === 'watching') return 'Not enough watched or downloaded yet';
   return {because: `Nothing new to suggest from ${mine ? 'your' : 'their'} latest watching`, series: 'No movie series with more to watch', pickup: 'Nothing left partway in the last year', crew: 'No director with enough left to watch',
-    genres: 'No genre stands out yet', different: 'Nothing left to suggest today', seasonal: 'No season right now', top10: 'Too little left to watch in the Top 10'}[kind] ?? 'Nothing today';
+    genres: 'No genre stands out yet', different: 'Nothing left to suggest today', seasonal: 'No season right now', top10: 'Too little left to watch in the Top 10', new: 'Too little new out to stream'}[kind] ?? 'Nothing today';
 }
 /* My lists and Lists I liked: worked out once a day, and again soon after it is asked for (at 0) or when a day has gone by. */
 const listsOf = (at = 0) => !at || Date.now() - at * 1000 >= DAY_MS ? 'Updating now' : `Lists checked ${atOf(at * 1000)} · next check ${dayOf(at * 1000 + DAY_MS)}`;
@@ -265,8 +268,8 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
       {onPlace && <><h3 className="sheet-sub">Today’s other options</h3>
         {/* Already worked out at the day's pick: one goes in at once, as often as wanted. */}
         {options.length ? <ul className="picks compact options">{options.map(option => {
-          // The kind, unless the name says it already ("Because you watched …", "Top 10 …"), then why, if known.
-          const line = [option.kind === 'popular' || option.name.startsWith(kindTitle(option.kind)) ? '' : kindTitle(option.kind), whyOf(option, mine)].filter(Boolean).join(' · ');
+          // The kind, unless the name says it already ("Because you watched …", "Because you downloaded …", "Top 10 …"), then why, if known.
+          const line = [option.kind === 'popular' || option.name.startsWith(kindTitle(option.kind)) || /^Because you /.test(option.name) ? '' : kindTitle(option.kind), whyOf(option, mine)].filter(Boolean).join(' · ');
           return <li key={option.key}><button type="button" onClick={() => closing(place.id, {use: option.key}, `“${option.name}” is on this row now. ${apps}`)}><span><strong>{option.name}</strong>{line && <small>{line}</small>}</span></button></li>;
         })}</ul> : <p className="muted small">Nothing else to choose from today.</p>}
         {!!none.length && <details className="none"><summary>Not available today <span className="count">{none.length}</span></summary>

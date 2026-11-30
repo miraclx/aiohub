@@ -50,7 +50,9 @@ export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset
     <div className="card settings">
       {limitSet ? <Setting title="Content limit" hint="Set for you by whoever runs the hub."><span className="muted">{values.limit === 'kids' ? 'Kids' : values.limit === 'teen' ? 'Teens' : 'Everything'}</span></Setting> : <Setting title="Content limit" hint={values.limit === 'kids' ? 'Only titles rated PG or lower, in rows and in search. Anything without a rating is left out as well, so some rows come up shorter.' : values.limit === 'teen' ? 'Nothing rated above PG-13, in rows or in search.' : 'No limit on ratings.'} {...line('limit')}>
         <Segments label="Content limit" value={values.limit} onChange={value => set('limit', value)} options={[{value: 'kids', label: 'Kids'}, {value: 'teen', label: 'Teens'}, {value: 'all', label: 'Everything'}]}/></Setting>}
- {<Setting title="Hide what’s been watched" hint={unkept ? 'Works once MDBList sync is on, under Accounts. Then rows leave out what’s been watched; watchlists and search still show everything.' : scope.level === 'own' ? 'Rows leave out what’s been watched. Watchlists and search still show everything.' : 'Rows leave out what’s been watched, for anyone with MDBList sync on. Watchlists and search still show everything.'} {...line('hideWatched')}><Switch label="Hide watched" checked={values.hideWatched && !unkept} disabled={unkept} onChange={value => set('hideWatched', value)}/></Setting>}
+ {/* AIOMetadata hides what its own server has as watched only with MDBList sync on (native.ts, hideWatchedMdblist). The rows the
+    hub fills for a person leave out what they watched either way (rows.ts, foryou.ts, recs.ts). */}
+ {<Setting title="Hide what’s been watched" hint={scope.level !== 'own' ? 'Needs MDBList sync. Each person’s own rows always leave out what they’ve watched.' : mine ? 'Needs MDBList sync. Your own rows always leave out what you’ve watched.' : 'Needs MDBList sync. Their own rows always leave out what they’ve watched.'} {...line('hideWatched')}><Switch label="Hide watched" checked={values.hideWatched && !unkept} disabled={unkept} onChange={value => set('hideWatched', value)}/></Setting>}
       <Setting title="Hide episode spoilers" hint="Blurs the pictures of episodes not watched yet." {...line('spoilers')}><Switch label="Hide episode spoilers" checked={values.spoilers} onChange={value => set('spoilers', value)}/></Setting>
       <Setting title="Hide unreleased titles" hint="Nothing that cannot be watched yet." {...line('unreleased')}><Switch label="Hide unreleased titles" checked={values.unreleased} onChange={value => set('unreleased', value)}/></Setting>
       {<Setting title="Posters" hint={values.posters === 'better' ? 'Better Posters: clean art with the rating on it.' : 'Standard art, nothing added.'} {...line('posters')}>
@@ -155,22 +157,22 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
 /* What each kind picks, in a line, for whoever is looking (foryou.ts, candidates, is what this says). */
 type Words = {you: string; your: string; youve: string};
 const ABOUT: Record<string, (w: Words) => string> = {
-  series: w => `The other films of a series ${w.youve} started, from ${w.your} four latest films.`,
+  series: w => `The other films of a series ${w.youve} started, from ${w.your} four latest films watched or downloaded.`,
   pickup: w => `Shows ${w.you} left partway, last watched between three weeks and a year ago.`,
-  because: w => `Titles like one ${w.you} watched. From lately: ${w.your} four latest and two older ones. From any time: ${w.your} two latest and four older.`,
-  crew: w => `Films by the directors of ${w.your} two latest films.`,
-  genres: w => `Top-rated films in the genre that comes up most in what ${w.you} watched lately.`,
+  because: w => `Titles like one ${w.you} watched or downloaded: ${w.your} four latest and two older ones, a different two each day. With little to go on, titles like one on ${w.your} watchlist.`,
+  crew: w => `Films by the directors of ${w.your} two latest films watched or downloaded.`,
+  genres: w => `Top-rated films in the genre that comes up most in what ${w.you} watched or downloaded lately.`,
   seasonal: () => 'Christmas or Halloween films, only in season.',
-  top10: w => `What’s most watched on Netflix where ${w.you} last played, or worldwide. Not from ${w.your} own watching.`,
+  top10: w => `What’s most watched on a streaming service where ${w.you} last played or downloaded something, or worldwide. A different service leads each day. Not from ${w.your} own watching.`,
+  new: w => `Films out to stream or buy in the last month, where ${w.you} last played or downloaded something.`,
   different: w => `Well-rated films in a genre ${w.you} haven’t been watching, a different one each day.`,
 };
-/* One kind of pick in Kinds of pick: dragged into place, switched on or off, with what it picks. Because you watched says how far
-   back it looks. */
-function KindLine({id, title, about, index, on, limited, children, onSwitch}: {id: string; title: string; about: string; index: number; on: boolean; limited: boolean; children?: ReactNode; onSwitch: (on: boolean) => void}) {
+/* One kind of pick in Kinds of pick: dragged into place, switched on or off, with what it picks. */
+function KindLine({id, title, about, index, on, children, onSwitch}: {id: string; title: string; about: string; index: number; on: boolean; children?: ReactNode; onSwitch: (on: boolean) => void}) {
   const sortable = useSortable({id, index});
-  return <li ref={sortable.ref} className={`${sortable.isDragging ? 'dragging' : ''}${!on || limited ? ' dim' : ''}`}>
+  return <li ref={sortable.ref} className={`${sortable.isDragging ? 'dragging' : ''}${!on ? ' dim' : ''}`}>
     <Grip handleRef={sortable.handleRef} label={`Move ${title}`}/>
-    <div><strong>{title}</strong><small>{about}</small>{limited && <small>Not under this content limit</small>}{on && !limited && children}</div>
+    <div><strong>{title}</strong><small>{about}</small>{on && children}</div>
     <Switch label={title} checked={on} onChange={onSwitch}/>
   </li>;
 }
@@ -184,21 +186,24 @@ function previewOf(detail: ForYouDetail, places: string[], order: string[], off:
   let next = 0;
   return places.map(place => kept(place) ? {pick: kept(place), kept: true} : {pick: all[next++]});
 }
-/* A pick's name after its kind's: "Inception" after "Because you watched", whole when it does not start so. */
+/* A pick's name after its kind's: "Inception" after "Because you watched", whole when it does not start so ("Because you
+   downloaded Inception"). */
 const after = (name: string, title: string) => name.startsWith(title) ? name.slice(title.length).replace(/^[\s:]+/, '').replace(/^./, letter => letter.toUpperCase()) : name;
 /* What the daily For you rows can pick from, on the Home tab (where those rows are): only where For you places exist, each
    person's apps on their own AIOMetadata setup. Set for the hub or a group, or changed for one person, like any setting. The kinds
    come in order (dragged), and the rows fill from the top of it (fillOrder). Folded to a line until opened. On a person's page it
-   shows what their rows would hold if picked now (`preview`), and the titles they left out for good, each of which can count again. */
+   shows what their rows would hold if picked now (`preview`), and the titles they left out for good, each of which can count again.
+   (Where Because you watched looked, forYouBecause, is retired: a value saved before is kept and changes nothing.) A line says
+   what a download is to For you. */
 export function ForYouEditor({hub, resolved: {values, from}, scope, set, reset, mine, never = [], onForget, preview}: EditorProps & {never?: {seed: string; title: string}[]; onForget?: (item: {seed: string; title: string}) => void; preview?: {detail: ForYouDetail; places: string[]}}) {
   const [open, setOpen] = useState(false);
   const order = orderOf(values.forYouOrder), off = values.forYouOff ?? [], on = order.filter(id => !off.includes(id));
-  // Three settings shown as one: it says the nearest level any of them was changed at, and Reset puts all three back.
-  const keys = ['forYouOrder', 'forYouOff', 'forYouBecause'] as const, rank: Record<Level, number> = {hub: 0, group: 1, own: 2};
+  // Two settings shown as one: it says the nearest level either was changed at, and Reset puts both back.
+  const keys = ['forYouOrder', 'forYouOff'] as const, rank: Record<Level, number> = {hub: 0, group: 1, own: 2};
   const at = keys.map(key => from[key]).reduce((a, b) => rank[b ?? 'hub'] > rank[a ?? 'hub'] ? b : a, 'hub' as Level);
   const kind = (id: string) => FOR_YOU_KINDS.find(item => item.id === id)!;
   const words: Words = mine ? {you: 'you', your: 'your', youve: 'you’ve'} : {you: 'they', your: 'their', youve: 'they’ve'};
-  const hint = `Rows fill from the top: the first For you row gets the best of the first kind with something today, the next row the next kind, then round again. Drag to change the order. Switched off, a kind isn’t picked.${values.limit !== 'all' ? ' Under a content limit only director, genre, something different and seasonal picks are made.' : ''}`;
+  const hint = `Rows fill from the top: the first For you row gets the best of the first kind with something today, the next row the next kind, then round again. Drag to change the order. Switched off, a kind isn’t picked.${values.limit !== 'all' ? ' Under a content limit every row shows only titles rated for it.' : ''}`;
   const shown = preview && previewOf(preview.detail, preview.places, order, off);
   return <section>
     <h3 className="sub">For you</h3>
@@ -209,20 +214,19 @@ export function ForYouEditor({hub, resolved: {values, from}, scope, set, reset, 
           if (event.canceled || !isSortableOperation(event.operation) || !event.operation.source) return;
           const was = order.indexOf(String(event.operation.source.id)), to = event.operation.source.index;
           if (was >= 0 && was !== to) set('forYouOrder', moved(order, was, to), 'Order saved');
-        }}><ol className="kinds">{order.map((id, index) => <KindLine key={id} id={id} title={kind(id).title} about={ABOUT[id](words)} index={index} on={!off.includes(id)} limited={values.limit !== 'all' && !kind(id).discover}
-          onSwitch={on => set('forYouOff', on ? off.filter(item => item !== id) : [...off, id], on ? `${kind(id).title} can be picked` : `${kind(id).title} won’t be picked`)}>
-          {id === 'because' && <Segments label="Because you watched, from" value={values.forYouBecause ?? 'lately'} onChange={value => set('forYouBecause', value)} options={[{value: 'lately', label: 'From lately'}, {value: 'any', label: 'From any time'}]}/>}
-        </KindLine>)}</ol></DragDropProvider>
+        }}><ol className="kinds">{order.map((id, index) => <KindLine key={id} id={id} title={kind(id).title} about={ABOUT[id](words)} index={index} on={!off.includes(id)}
+          onSwitch={on => set('forYouOff', on ? off.filter(item => item !== id) : [...off, id], on ? `${kind(id).title} can be picked` : `${kind(id).title} won’t be picked`)}/>)}</ol></DragDropProvider>
         {/* Worked out here as the order or a switch changes, from what the hub already has: nothing is asked of it. */}
         {shown && !!shown.length && <div className="if-now" aria-label="If picked now"><h4>If picked now</h4>
           <ol>{shown.map(({pick, kept}, n) => {const title = FOR_YOU_KINDS.find(item => item.id === pick?.kind)?.title ?? 'Popular';
             return <li key={n}><strong>{title}</strong><small>{pick ? after(pick.name, title) || pick.why?.title : 'Until there’s more to go on'}{kept ? ' · kept' : ''}</small></li>;})}</ol>
-          <p className="muted small">From today’s options. The daily pick looks again at what {words.you} watched.</p></div>}
+          <p className="muted small">From today’s options. The daily pick looks again at what {words.you} watched or downloaded.</p></div>}
         <button type="button" className="ghost small" aria-expanded onClick={() => setOpen(false)}>Done</button></>}
       </Setting>
       {scope.level === 'own' && !!never.length && <Setting column title="Not picked from" hint="Titles left out from a For you row. Nothing is picked from them until they count again.">
         <ul className="never">{never.map(item => <li key={item.seed}><span>{item.title}</span>{onForget && <button type="button" className="ghost small" onClick={() => onForget(item)}>Count again</button>}</li>)}</ul>
       </Setting>}
     </div>
+    <p className="muted small foot">Downloads count as interest, not as watched. Nothing {words.you} download is marked watched or sent to Trakt or MDBList.</p>
   </section>;
 }

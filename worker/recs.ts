@@ -1,8 +1,9 @@
 /* Recommended Movies and Recommended Shows without Trakt, and under a content limit.
    With Trakt connected and answering, and no content limit, the two rows are Trakt's own recommendations (rows.ts). Otherwise they
    are worked out here the way For you's "because you watched" is: TMDB's recommendations for the last SEEDS titles the person
-   watched (their Trakt, their MDBList and what they finished here, as one list: watchedOf in rows.ts), a title from each in turn,
-   less anything they watched or have on a watchlist. It blends them and names none. Nothing watched: nothing listed.
+   watched or downloaded (their Trakt, their MDBList, what they finished here and what they downloaded here, as one list:
+   interestOf in rows.ts), a title from each in turn, less anything they watched, downloaded or have on a watchlist. It blends them
+   and names none. Nothing watched or downloaded: nothing listed. A download is interest only: it is never counted as watched.
    Under a content limit a title is listed only once TMDB says it carries a US rating the limit lets through (CERTS in data.ts);
    one with no rating, or one not looked up yet, is left out, and so is anything TMDB marks adult, whatever the limit. That goes
    for Trakt's own recommendations too: under a limit they are listed only as far as they pass, ahead of what was worked out.
@@ -17,7 +18,8 @@ import {rowsOf} from '../src/data';
 import type {Limit, Row, Settings} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now} from './util';
-import {listedOf, watchedOf} from './rows';
+import {INTEREST, downloadRule, downloadsOf, interestOf, listedOf, watchedOf} from './rows';
+import type {Download} from './rows';
 import type {Item} from './rows';
 import {TMDB_OWNER, recommended, seenSet, tagOf, unseen, withTmdb} from './foryou';
 import {RECS, certOf} from './limit';
@@ -52,17 +54,19 @@ export async function recommendedOf(env: Env, hub: string, person: string, type:
 export interface Scan {
   tops: Map<string, {rows: Row[]; defaults: Settings}>; groups: {hub: string; id: string; data: string}[]; people: {hub: string; id: string; grp: string; data: string}[];
   kept: Map<string, {hub: string; person: string; kind: string; at: number; made: string | null}>; linked: Set<string>;
-  // By hub and person: who keeps an MDBList key of their own, and whose Trakt sync is on (ahead.ts).
-  keyed: Set<string>; synced: Set<string>;
+  // By hub and person: who keeps an MDBList key of their own, whose Trakt sync is on, and who downloaded something here in the
+  // last half year (rows.ts, downloadRule; ahead.ts: a show downloaded is followed in New for you).
+  keyed: Set<string>; synced: Set<string>; fetched: Set<string>;
 }
 export async function scan(env: Env): Promise<Scan> {
-  const [hubs, groups, people, had, links, syncs] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs'), env.DB.prepare('SELECT hub, id, data FROM groups'), env.DB.prepare('SELECT hub, id, grp, data FROM people ORDER BY hub, created, id'),
-    env.DB.prepare("SELECT hub, person, kind, at, json_extract(items, '$.limit') AS made FROM rows_cache WHERE kind IN (?, ?)").bind(RECS, AHEAD), env.DB.prepare("SELECT hub, owner, kind FROM secrets WHERE kind IN (?, 'mdblist')").bind(LINK), env.DB.prepare('SELECT hub, person FROM sync WHERE matching = 1')]);
+  const [hubs, groups, people, had, links, syncs, fetched] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs'), env.DB.prepare('SELECT hub, id, data FROM groups'), env.DB.prepare('SELECT hub, id, grp, data FROM people ORDER BY hub, created, id'),
+    env.DB.prepare("SELECT hub, person, kind, at, json_extract(items, '$.limit') AS made FROM rows_cache WHERE kind IN (?, ?)").bind(RECS, AHEAD), env.DB.prepare("SELECT hub, owner, kind FROM secrets WHERE kind IN (?, 'mdblist')").bind(LINK), env.DB.prepare('SELECT hub, person FROM sync WHERE matching = 1'),
+    env.DB.prepare(`SELECT DISTINCT f.hub, f.person FROM fetches f WHERE f.at > ?1 AND f.title IS NOT NULL AND ${downloadRule('?2')}`).bind(now() - INTEREST, now() - 120)]);
   const secrets = links.results as {hub: string; owner: string; kind: string}[];
   return {tops: new Map((hubs.results as {id: string; data: string}[]).map(row => [row.id, JSON.parse(row.data) as {rows: Row[]; defaults: Settings}])), groups: groups.results as Scan['groups'], people: people.results as Scan['people'],
     kept: new Map((had.results as {hub: string; person: string; kind: string; at: number; made: string | null}[]).map(row => [`${row.hub}/${row.person}/${row.kind}`, row])),
     linked: new Set(env.TRAKT_CLIENT_ID ? secrets.filter(row => row.kind === LINK).map(row => `${row.hub}/${row.owner}`) : []), keyed: new Set(secrets.filter(row => row.kind === 'mdblist').map(row => `${row.hub}/${row.owner}`)),
-    synced: new Set((syncs.results as {hub: string; person: string}[]).map(row => `${row.hub}/${row.person}`))};
+    synced: new Set((syncs.results as {hub: string; person: string}[]).map(row => `${row.hub}/${row.person}`)), fetched: new Set((fetched.results as {hub: string; person: string}[]).map(row => `${row.hub}/${row.person}`))};
 }
 /* The UTC hour from which the day's two steps run (RECS_HOUR, else 4). */
 export const dayHour = (env: Env) => Number(env.RECS_HOUR ?? HOUR);
@@ -88,21 +92,25 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
   if (off.length) await env.DB.batch(off.slice(0, 20));
   if (!next) return off.length > 0;
   const {hub, person, limit} = next, key = await getSecret<string>(env, hub, HUB, 'key:tmdb');
-  const [cache, mine] = await env.DB.batch([env.DB.prepare('SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND at > ?').bind(hub, TMDB_OWNER, time - 3 * DAY),
+  const [cache, mine, downs] = await env.DB.batch([env.DB.prepare('SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND at > ?').bind(hub, TMDB_OWNER, time - 3 * DAY),
     // What was kept for them before (its ratings stay), and Trakt's own recommendations as last read, to rate under a limit.
-    env.DB.prepare("SELECT kind, items FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (?, 'movies', 'shows')").bind(hub, person, RECS)]);
+    env.DB.prepare("SELECT kind, items FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (?, 'movies', 'shows')").bind(hub, person, RECS),
+    // What they downloaded (rows.ts, downloadsOf), in the same batch.
+    downloadsOf(env, hub, person, time)]);
   const of = (kind: string) => (mine.results as {kind: string; items: string}[]).find(row => row.kind === kind)?.items, before = read(of(RECS));
   const ask: Ask = {env, hub, key: key ?? '', held: new Map((cache.results as {kind: string; at: number; body: string}[]).map(row => [row.kind, row])), calls: {left: key ? CALLS : 0}, writes: []};
   // What they watched (rows.ts, watchedOf). An account of theirs that has never answered: what is here is not all of it, so
-  // nothing is worked out from it (what was kept stays) and it is tried again sooner.
+  // nothing is worked out from it (what was kept stays) and it is tried again sooner. With it, what they downloaded.
   const theirs = await watchedOf(env, hub, person).catch(() => null), watched: Item[] = theirs?.known ? theirs.items : [];
+  const interest: Item[] = theirs?.known ? interestOf(watched, downs.results as Download[]) : [];
   // A title known only by its IMDb id has its TMDB id looked up (foryou.ts, withTmdb); one left for want of calls, on the next run.
-  const looked = await withTmdb(ask, watched.slice(0, SEEDS * 3), SEEDS), seeds = looked.items.slice(0, SEEDS), short = looked.short;
-  // Left out: what they watched, and what is on their watchlist already.
-  const seen = seenSet([...watched, ...(seeds.length ? await listedOf(env, hub, person).catch(() => [] as Item[]) : [])]);
+  const looked = await withTmdb(ask, interest.slice(0, SEEDS * 3), SEEDS), seeds = looked.items.slice(0, SEEDS), short = looked.short;
+  // Left out: what they watched or downloaded, and what is on their watchlist already.
+  // (A seed known here only by its IMDb id counts by the TMDB id just found for it too.)
+  const seen = seenSet([...watched, ...interest, ...looked.items, ...(seeds.length ? await listedOf(env, hub, person).catch(() => [] as Item[]) : [])]);
   const lists: Record<'movie' | 'series', Item[][]> = {movie: [], series: []};
   for (const seed of seeds) lists[seed.type].push(unseen(await recommended(ask, seed.type, seed.tmdb!) ?? [], seed.type, seen).map(title => ({id: `tmdb:${title.id}`, type: seed.type, name: title.t, tmdb: title.id})));
-  // A title from each in turn (the newest watched first), each once.
+  // A title from each in turn (the newest watched or downloaded first), each once.
   const blend = (from: Item[][]) => {
     const out: Item[] = [], had = new Set<string>();
     for (let n = 0; n < 20 && out.length < MOST; n++) for (const list of from) if (list[n] && !had.has(list[n].id) && out.length < MOST) {had.add(list[n].id); out.push(list[n]);}

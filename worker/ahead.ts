@@ -3,7 +3,8 @@
    MDBList, what they finished here):
    - Without Trakt, all of both rows. Up Next: each show they finished an episode of (here, or as their MDBList has it; never one
      marked unwatched here since), when TMDB says an episode after the one they finished most lately has come out, the show
-     watched most lately first. New for you: those shows, the shows they played here and the titles on their watchlist, where
+     watched most lately first. New for you: those shows, the shows they played or downloaded here (rows.ts, interestOf: a
+     download is interest, never watched, so it is never in Up Next) and the titles on their watchlist, where
      TMDB says an episode, or the film to watch at home (a digital, disc or TV release, the US one where there is one), came out
      in the last RECENT days. Newest first, a show once by its newest episode out. A title leaves once they started it here, or
      have it as watched.
@@ -11,7 +12,8 @@
      Trakt does not know of: a show they finished an episode of here that Trakt was not told of (their Trakt sync was off), or
      that their MDBList has, and that is not in what is kept of their Trakt history, not in Trakt's own Up Next and not dropped
      or hidden there; for New for you also the titles only their MDBList watchlist has. Up Next lists those after Trakt's own.
-     Someone with Trakt sync on and no MDBList key has nothing to add: the step never looks at them, and their rows are Trakt's.
+     A show they downloaded here and Trakt does not know of is added to New for you too. Someone with Trakt sync on, no MDBList
+     key and nothing downloaded has nothing to add: the step never looks at them, and their rows are Trakt's.
    What has come out takes more calls than a row may make when it is asked for, so a cron step (the last of a run, after the
    Recommended rows: index.ts) looks it up ahead, one person a run and once a day each, from the same hour, and keeps it by hub
    and person (rows_cache, AHEAD): each show's newest and next episode with their days, each film's day, and the New for you
@@ -28,8 +30,8 @@ import {rowsOf} from '../src/data';
 import type {Row, Settings} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now} from './util';
-import {goneKey, hiddenShows, keysOf, listedApart, nth, startedIn, startedOf, upNextOf, watchedOf} from './rows';
-import type {Fresh, Item, Seen, Watching} from './rows';
+import {downloadsOf, goneKey, hiddenShows, interestOf, keysOf, listedApart, nth, startedIn, startedOf, upNextOf, watchedOf} from './rows';
+import type {Download, Fresh, Item, Seen, Watching} from './rows';
 import {TMDB_OWNER, show, tmdb} from './foryou';
 import type {Ask} from './foryou';
 import {AHEAD, dayHour, recommend, scan} from './recs';
@@ -111,15 +113,15 @@ export async function ahead(env: Env, all: Scan): Promise<boolean> {
     if (!top || !group) continue;
     const theirs = JSON.parse(group.data) as {rows: Row[] | null; settings: Partial<Settings>}, own = JSON.parse(row.data) as {rows: Row[] | null; picks?: Record<string, boolean>};
     // Is either on their Home, whatever they have watched so far; and, with Trakt connected, is there anything Trakt may not know of.
-    const on = (!all.linked.has(who) || all.keyed.has(who) || !all.synced.has(who)) && rowsOf(own.rows, theirs.rows ?? top.rows, {trakt: false, lists: true, watched: true}, own.picks).some(item => item.on && (item.id === 'up-next' || item.id === 'new-for-you'));
+    const on = (!all.linked.has(who) || all.keyed.has(who) || !all.synced.has(who) || all.fetched.has(who)) && rowsOf(own.rows, theirs.rows ?? top.rows, {trakt: false, lists: true, watched: true}, own.picks).some(item => item.on && (item.id === 'up-next' || item.id === 'new-for-you'));
     if (on && (!before || time - before.at >= DAY)) {next = {hub: row.hub, person: row.id}; break;}
     if (!on && before) off.push(env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(row.hub, row.id, AHEAD));
   }
   if (off.length) await env.DB.batch(off.slice(0, 20));
   if (!next) return off.length > 0;
   const {hub, person} = next, key = await getSecret<string>(env, hub, HUB, 'key:tmdb');
-  const [cache, mine] = await env.DB.batch([env.DB.prepare('SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND at > ?').bind(hub, TMDB_OWNER, time - 3 * DAY),
-    env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, AHEAD)]);
+  const [cache, mine, downs] = await env.DB.batch([env.DB.prepare('SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND at > ?').bind(hub, TMDB_OWNER, time - 3 * DAY),
+    env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, AHEAD), downloadsOf(env, hub, person, time)]);
   const ask: Ask = {env, hub, key: key ?? '', held: new Map((cache.results as {kind: string; at: number; body: string}[]).map(row => [row.kind, row])), calls: {left: key ? CALLS : 0}, writes: []};
   const built = read((mine.results[0] as {items: string} | undefined)?.items);
   // What they watched, wherever it is known from. With Trakt connected: what Trakt knows of already is Trakt's to list.
@@ -131,9 +133,11 @@ export async function ahead(env: Env, all: Scan): Promise<boolean> {
   const hidden = trakt ? await hiddenShows(env, hub, person).catch(() => null) ?? new Set<string>() : new Set<string>();
   const apart = (item: Item) => !keysOf(item).some(each => theirs.has(each) || hidden.has(each));
   // The shows they follow, the one watched most lately first: what they watched outside Trakt, and without Trakt every show
-  // they played here (with it, only one whose finish Trakt was not told of).
-  const shows: Item[] = [], had = new Set<string>();
-  for (const item of [...watched.here.shows.filter(show => !trakt || (show.done >= 0 && !show.told)), ...watched.items.filter(item => item.type === 'series' && item.by.includes('mdblist'))].sort((a, b) => b.at - a.at)) {
+  // they played here (with it, only one whose finish Trakt was not told of); and every show they downloaded here (Trakt never
+  // hears of a download). `down`: the latest episode of each downloaded, which New for you does not list as new.
+  const shows: Item[] = [], had = new Set<string>(), downloaded = interestOf([], downs.results as Download[]).filter(item => item.type === 'series'), down = new Map<string, number>();
+  for (const item of downloaded) if (item.ep !== undefined) for (const each of keysOf(item)) down.set(each, Math.max(down.get(each) ?? -1, item.ep));
+  for (const item of [...watched.here.shows.filter(show => !trakt || (show.done >= 0 && !show.told)), ...watched.items.filter(item => item.type === 'series' && item.by.includes('mdblist')), ...downloaded].sort((a, b) => (b.at ?? 0) - (a.at ?? 0))) {
     if (keysOf(item).some(each => had.has(each)) || !apart(item)) continue;
     for (const each of keysOf(item)) had.add(each);
     shows.push(item);
@@ -146,6 +150,8 @@ export async function ahead(env: Env, all: Scan): Promise<boolean> {
   // What they have as watched: a film in it, or a show as far as the new episode, has left New for you.
   const films = new Set(watched.items.filter(item => item.type === 'movie').flatMap(keysOf)), reached = new Map(watched.items.filter(item => item.ep !== undefined).flatMap(item => keysOf(item).map(each => [each, item.ep!] as const)));
   const seen = (item: Fresh) => item.type === 'movie' ? keysOf(item).some(each => films.has(each)) : keysOf(item).some(each => (reached.get(each) ?? -1) >= nth(item.season, item.episode));
+  // An episode they downloaded already (or a later one) is not new to them; it is not watched either, so it is not let go.
+  const got = (item: Fresh) => item.type === 'series' && keysOf(item).some(each => (down.get(each) ?? -1) >= nth(item.season, item.episode));
   // Whether an answer can be had now: kept today, or the run has a call left. What cannot is looked up on the next runs.
   const can = (path: string) => {const had = ask.held.get(`tmdb:${path}`); return (!!had && time - had.at < DAY) || ask.calls.left > 0;};
   let more = false;
@@ -189,7 +195,7 @@ export async function ahead(env: Env, all: Scan): Promise<boolean> {
   // What they started is remembered for as long as it could be listed again.
   const gone = Object.fromEntries(Object.entries(built.gone).filter(([, at]) => at > time - RECENT - 7 * DAY));
   const list = [...fresh.values()].filter(item => {
-    if (gone[goneKey(item)]) return false;
+    if (gone[goneKey(item)] || got(item)) return false;
     if (startedIn(here, item) || seen(item)) {gone[goneKey(item)] = item.at; return false;}
     return true;
   }).sort((a, b) => b.at - a.at).slice(0, NEW_MOST);

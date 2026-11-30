@@ -11,9 +11,12 @@
 - **Rows from their own watching.** A Watchlist, Recommended Movies and Recommended Shows, Recently Watched, Up Next
   (shows with a next episode out) and New for you (new episodes of shows they watch, and watchlist movies that are now
   out to stream). These work with whatever the person has. Without any account, the hub works them out from what they
-  watched here. Only the Watchlist needs an account, Trakt or MDBList.
-- **For you rows.** Places on Home the hub fills once a day for each person: because you watched, more films from a
-  series, a show to pick back up, more from a director, their genres, something different, a seasonal set, a Top 10.
+  watched or downloaded here. Only the Watchlist needs an account, Trakt or MDBList. A download counts as interest, never
+  as watched: nothing downloaded is marked watched or sent to Trakt or MDBList.
+- **For you rows.** Places on Home the hub fills once a day for each person: because you watched (or downloaded), more
+  films from a series, a show to pick back up, more from a director, their genres, something different, a seasonal set, a
+  Top 10 from any streaming service charted in their country, and films new to stream there. Under a content limit every
+  kind can be picked, showing only titles rated for it.
   Each pick says why it was made. A person can keep a pick, swap it for one of the day's other options, or ask never
   to be picked for from a title again.
 - **Their lists.** Their own lists and the lists they liked, from Trakt and MDBList together, as rows with a tile per

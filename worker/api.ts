@@ -14,7 +14,7 @@ import type {Link} from './trakt';
 import {pass, turnEvery} from './sync';
 import {SUGGEST, start as startLevel} from './level';
 import {clearFound, forgetHearts, foundOf, heartsOn, mayHeart, noteHearts, turnHearts} from './hearts';
-import {forgetWatchlist, rows} from './rows';
+import {downloadRule, forgetWatchlist, rows} from './rows';
 import {PAIRS, copy, forgetShown, moving, shown} from './places';
 import {because} from './suggest';
 import {STAND_INS, detailOf, flag as setupsDue, kindsOf, namesOf, pickFromAgain, pickHour, placeAsked} from './foryou';
@@ -133,8 +133,8 @@ type Matching = {on: boolean; earlier: boolean; passed: boolean; ask: boolean; g
 // MDBList key of theirs. null for anyone else. Their manager gets `on` too, to show it (and to set it, while they have not joined).
 // `extra`: titles saved on their server that their Trakt watchlist lacks, as the cron step last counted them (hearts.ts), for
 // the offer to add them (`more`: there are more than the offer holds). A count only, never which, and only on their own page.
-const personDto = (row: PersonRow, devices: DeviceRow[], ready: boolean, history: {username: string; again: boolean} | null, aiomTrakt: boolean, listsName = '', moving: string | null = null, listsKept = false, played = false, matching: Matching | null = null, hearts: {on: boolean; extra?: number; more?: boolean} | null = null) => ({
-  ready, history, listsName, moving, listsKept, played, matching, hearts,
+const personDto = (row: PersonRow, devices: DeviceRow[], ready: boolean, history: {username: string; again: boolean} | null, aiomTrakt: boolean, listsName = '', moving: string | null = null, listsKept = false, played = false, matching: Matching | null = null, hearts: {on: boolean; extra?: number; more?: boolean} | null = null, fetched = false) => ({
+  ready, history, listsName, moving, listsKept, played, matching, hearts, ...(fetched ? {fetched} : {}),
   id: row.id, name: row.name, groupId: row.grp, joined: !!row.joined, paused: !!row.paused, ...(JSON.parse(row.data) as PersonData), v: row.version,
   // AIOMetadata's own Trakt connection (a Token ID). Once Trakt is connected to the hub it is no longer used and can go.
   aiomTrakt,
@@ -214,7 +214,8 @@ async function state(env: Env, who: Who) {
       (SELECT host FROM notices WHERE hub = ?1) AS noticeHost, (SELECT called FROM notices WHERE hub = ?1) AS noticeAt, (SELECT result FROM notices WHERE hub = ?1) AS noticeResult, (SELECT wanted FROM notices WHERE hub = ?1) AS noticeWanted, (SELECT retry FROM notices WHERE hub = ?1) AS noticeRetry`).bind(hub.id, new Date().toISOString().slice(0, 10), LINK, SETUPS_OWNER, SETUPS),
     // Who has played something here: their Recently Watched has something in it even without Trakt or MDBList. One look per
     // person (the first of their plays by the table's own key), not a read of every play the hub ever had.
-    env.DB.prepare('SELECT p.id AS person FROM people p WHERE p.hub = ? AND p.id = coalesce(?, p.id) AND EXISTS (SELECT 1 FROM plays y WHERE y.hub = p.hub AND y.person = p.id)').bind(hub.id, mine ?? null),
+    // And who fetched a title's file here, played or downloaded (`fetched`: Recommended and New for you go on downloads too).
+    env.DB.prepare('SELECT p.id AS person, EXISTS (SELECT 1 FROM plays y WHERE y.hub = p.hub AND y.person = p.id) AS played FROM people p WHERE p.hub = ? AND p.id = coalesce(?, p.id) AND (EXISTS (SELECT 1 FROM plays y WHERE y.hub = p.hub AND y.person = p.id) OR EXISTS (SELECT 1 FROM fetches f WHERE f.hub = p.hub AND f.person = p.id AND f.title IS NOT NULL))').bind(hub.id, mine ?? null),
     // What each For you place holds today, by name and what it came from (the manager sees them on that person's Home tab), the
     // day's other options, and when it was picked.
     env.DB.prepare('SELECT person, picks, pool, never, at FROM foryou WHERE hub = ? AND person = coalesce(?, person)').bind(hub.id, mine ?? null),
@@ -261,7 +262,7 @@ async function state(env: Env, who: Who) {
     const found = mine === id ? heartsOn.get(id) : null;
     return {on: heartsOn.has(id), ...(found ? {extra: found.list.length, more: found.more} : {})};
   };
-  const linked = new Set((ready.results as {owner: string}[]).map(row => row.owner)), playedHere = new Set((plays.results as {person: string}[]).map(row => row.person));
+  const linked = new Set((ready.results as {owner: string}[]).map(row => row.owner)), playedHere = new Set((plays.results as {person: string; played: number}[]).filter(row => row.played).map(row => row.person)), fetchedHere = new Set((plays.results as {person: string}[]).map(row => row.person));
   const persons = people.results as unknown as PersonRow[];
   if (mine && !persons.length) return null;
   // An invited person gets themselves, their group and the defaults. Never the other people, the server choice or the manager's account.
@@ -284,7 +285,7 @@ async function state(env: Env, who: Who) {
       setupPage: keys.results.some(row => (row as {kind: string}).kind === NOTICE_PAGE) ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE_PAGE) ?? '' : '',
       // The UTC hour the day's For you picking starts, so a Home can say when the next picks come.
       forYouHour: pickHour(env),
-      groups: shown.map(groupDto), people: persons.map(row => personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, aiomTrakt.has(row.id), listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id))).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
+      groups: shown.map(groupDto), people: persons.map(row => personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, aiomTrakt.has(row.id), listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
         return {...person, passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(picked ? {forYou: {...STAND_INS, ...picked.names}, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {})};}),
       me: {...(who.account ? {name: who.account.name, theme: who.account.theme} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', theme: 'dark'}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
     },
@@ -1244,9 +1245,9 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       // can come after its file was asked for. Asked for at the download address itself, it always was one.
       // Nor was one the same device's player opened (it asked for the title's intro and credits times, front.ts, opened) within a
       // minute of it: a play closed before it began.
+      // (The rule is rows.ts's downloadRule, which For you and Recommended read downloads by too.)
       const downs = await env.DB.prepare(`SELECT f.person, f.item, f.at, f.title, f.detail, f.art, f.device, f.place, f.net FROM fetches f WHERE f.hub = ?1 AND f.at > ?2 AND f.title IS NOT NULL ${who.person ? 'AND f.person = ?4' : ''}
-        AND (f.asked = 1 OR (f.at < ?3 AND NOT EXISTS (SELECT 1 FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND replace(lower(s.item), '-', '') = f.item AND s.undone = 0 AND s.started <= f.last + 600 AND s.updated >= f.at - 600)
-          AND NOT EXISTS (SELECT 1 FROM fetches o WHERE o.hub = f.hub AND o.person = f.person AND o.device = f.device AND o.opened BETWEEN f.at - 60 AND f.last + 60))) ORDER BY f.at DESC LIMIT 200`)
+        AND ${downloadRule('?3')} ORDER BY f.at DESC LIMIT 200`)
         .bind(...(who.person ? [who.hub.id, time - 7 * 86400, time - 120, who.person] : [who.hub.id, time - 7 * 86400, time - 120])).all();
       // `over` and `reached` go only with a title known to run longer than listed (front.ts, note): how far any report of it got,
       // and how far it had been reached before this sitting began. The page draws and words such a sitting by those.
