@@ -69,11 +69,13 @@ function told(row: Noted, now: number, code: string): Play | null {
    the day heading says Today or Yesterday). */
 const momentOf = (at: number, days: number) => days > 1 ? `${new Date(at * 1000).toLocaleDateString(undefined, {weekday: 'long'})}, ${hm(at)}` : hm(at);
 /* A title's file fetched by an app with no play to go with it (api.ts): shown as its own entry, as a download. */
-interface Fetched {person: string; item: string; at: number; title: string; detail: string; art?: string | null; device: string; place?: string | null; net?: string | null}
+/* How far it got (api.ts): `stopped`, where it stopped, in tens of percent (0: near the start); `started`, its end could not be
+   seen (its size not known, read in one go, or still under way). Neither: downloaded, the whole file read. */
+interface Fetched {person: string; item: string; at: number; title: string; detail: string; art?: string | null; device: string; place?: string | null; net?: string | null; stopped?: number; started?: number}
 function downloaded(row: Fetched, now: number, code: string): Play | null {
   const days = daysAgo(new Date(row.at * 1000), now);
   if (days > 6) return null;
-  return {art: row.art ? picture(code, row.art) : undefined, id: `down/${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · downloaded`, on: row.device || 'A player app', where: placeOf(row), down: true, stamp: row.at,
+  return {art: row.art ? picture(code, row.art) : undefined, id: `down/${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · ${row.stopped !== undefined ? row.stopped ? `download stopped at about ${row.stopped}%` : 'download stopped near the start' : row.started ? 'started a download' : 'downloaded'}`, on: row.device || 'A player app', where: placeOf(row), down: true, stamp: row.at,
     when: momentOf(row.at, days), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
 /* A title added to or taken off someone's watchlist in an app (api.ts: the last week, an add and a remove within ten minutes
@@ -234,7 +236,7 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
         {/* The title's picture everywhere; whose it is is in the line (text, above). */}<span className="thumb">{play.signin ? <Avatar name={play.people && play.people.length > 1 ? '' : name(play.personId)} size={30} tile/> : play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}</span>
         <div>{play.signin ? <strong className="title">{play.title}</strong> : <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button>}<small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<small className="on-device">{play.on}<Where where={play.where}/></small></div><time>{play.when}</time>{play.parts && <Bar play={play}/>}</li>)}</ul></div> : null;
     })}
-    <p className="muted small foot">Each time a title is watched, it gets its own entry, with the parts played. Carrying on after half an hour away counts as another time.{plays.some(play => play.down) ? ' A title saved to a device to watch later shows as downloaded.' : ''}</p>
+    <p className="muted small foot">Each time a title is watched, it gets its own entry, with the parts played. Carrying on after half an hour away counts as another time.{plays.some(play => play.down) ? ' A title saved to a device to watch later shows as downloaded once the whole file was read, as a download started when the hub can’t see how far it got, and with where it stopped when it ended early.' : ''}</p>
     {title && <Sheet title={title} onClose={() => setTitle(null)}>
       <p className="muted sheet-lead">Who watched it</p>
       <ul className="feed who">{all.filter(play => play.title === title).map(play => <li key={play.id}><Avatar name={name(play.personId)} size={36}/><div><strong>{name(play.personId)}</strong><small>{play.live ? `${play.detail} · watching now, ${play.clock ? `at ${play.clock}` : `${play.progress}% in`}` : play.detail}</small><small className="on-device">{play.on}</small></div><time>{play.live || play.quiet || play.dated || play.day === 'Earlier this week' ? play.when : `${play.day}, ${play.when}`}</time></li>)}</ul>

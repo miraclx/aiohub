@@ -41,7 +41,9 @@ busy person only stops themselves. Past it, browsing still works, but each film 
 one version, "Today's limit is reached. Back at 1:00 AM." (the time where the app is, else "Back after midnight"), and
 nothing new plays or downloads until the count starts again at midnight UTC. A pause says its own words instead. A
 limit under 2,000 is counted to the request until it is reached; a larger one is estimated from one request in twenty.
-People shows who is past theirs.
+People shows who is past theirs. Next to the number, the setting says about how many hours of watching a day it buys,
+at the hub's own rate over the last week (requests per hour of watching, on days with both), or at 400 requests an hour
+until three hours have been watched.
 
 ### When to pay
 

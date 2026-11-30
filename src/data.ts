@@ -106,6 +106,9 @@ export interface Hub {
      estimate in whole percent, the app this hub's requests came from most ('site' for this site, '' when not known), and the copy's
      other hubs together, when there are any. */
   busy?: {share: number; top: string; others?: number};
+  /* Requests per hour of watching on this hub over its last seven days (worker/requests.ts, rateOf; 400 with too little watching
+     to go on), for what a daily limit buys. */
+  perHour?: number;
   // The five-minute background work (manager only): last run (unix seconds), runs counted, calls waiting for Trakt, the last day the
   // Trakt/MDBList check finished, for how many people, and how many are part way through.
   jobs?: {shelved?: number | null; shelves?: number; shelfDue?: number | null;

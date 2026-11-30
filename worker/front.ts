@@ -641,8 +641,15 @@ async function calledBy(seat: Seat, item: string) {
    starting a play, 1 KB; Nuvio, 256 or 512 KB, then a read from mid-file each time it seeked; a real download (Streamyfin), some
    80 reads. `asked`: the app used the download address itself. Once a fetch is known to be a download (asked, whole, or
    DOWNLOAD_READS reads), asked again within ten minutes by the same running copy is not noted again; until then each read is one
-   write. The title's name is asked for once. */
-const FETCH = /^\/(?:videos\/([\w-]{1,80})\/stream(?:\.\w{1,8})?|items\/([\w-]{1,80})\/(?:download|file))$/, fetchedAt = new Map<string, number>(), naming = new Set<string>(), SAME_FETCH = 1800;
+   write. The title's name is asked for once.
+   How far the file was read (migration 0047): the furthest byte any read asked for (`furthest`, see reachOf), and the file's size
+   as the app was told it (`size`, see sized), so Activity can tell a download that finished from one that stopped partway. Both
+   come from what passes through here; the hub never reads the file, nor asks anyone its size. Within those ten minutes a read
+   that gets further is still noted, though only once it passes another twentieth of the file or two minutes after the last one
+   this copy noted (FOLLOW), so a download that runs on is not taken for one that stopped. `source`: the version the app asked
+   for (MediaSourceId), when it said. */
+const FETCH = /^\/(?:videos\/([\w-]{1,80})\/stream(?:\.\w{1,8})?|items\/([\w-]{1,80})\/(?:download|file))$/, naming = new Set<string>(), SAME_FETCH = 1800, FOLLOW = 120;
+const fetchedAt = new Map<string, {at: number; furthest: number | null; size: number | null; wrote: number}>();
 /* A read from the start of the file that is no small peek: no Range at all, `bytes=0-` (to the end), or `bytes=0-N` of 8 MB or
    more. A peek (`bytes=0-65535`), a read from anywhere else, a suffix (`bytes=-N`) or several ranges at once is not. */
 const PEEK = 8 * 1024 * 1024;
@@ -651,20 +658,53 @@ function fromStart(range: string | null) {
   const part = /^bytes=0+-(\d*)$/i.exec(range.replace(/\s+/g, ''));
   return !!part && (part[1] === '' || Number(part[1]) + 1 >= PEEK);
 }
-async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boolean, when: number, where: {place: string; net: string}, range: string | null) {
-  const item = id.toLowerCase().replace(/-/g, ''), key = `${hub}/${seat.person}/${item}/${seat.on}/${asked ? 1 : 0}`, stamp = Math.floor(when / 1000), whole = fromStart(range);
-  if (Math.abs(stamp - (fetchedAt.get(key) ?? -Infinity)) < 600) return;
+/* How far one read reaches into the file: its range's end, or for an open-ended one (`bytes=N-`, or no Range at all) its start,
+   `open` as how far it really went is not known. Several ranges at once: the furthest of them. A suffix (`bytes=-N`, the last N
+   bytes) or anything unreadable says nothing (reach 0). */
+function reachOf(range: string | null): {reach: number; open: boolean} {
+  if (range == null) return {reach: 0, open: true};
+  const spec = /^bytes=(.+)$/i.exec(range.replace(/\s+/g, '')), best = {reach: 0, open: false};
+  for (const part of spec ? spec[1].split(',') : []) {
+    const got = /^(\d{1,15})-(\d{0,15})$/.exec(part); if (!got) continue;
+    const reach = Number(got[2] === '' ? got[1] : got[2]), open = got[2] === '';
+    if (reach > best.reach || (reach === best.reach && open)) Object.assign(best, {reach, open});
+  }
+  return best;
+}
+/* An id as fetches keep it: lower case, no dashes. A version's id goes in a JSON path (sized), so only letters, digits and _. */
+const idOf = (id: string) => id.toLowerCase().replace(/-/g, '');
+const sourceOf = (id: string) => /^\w{1,80}$/.test(idOf(id)) ? idOf(id) : '';
+async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boolean, when: number, where: {place: string; net: string}, range: string | null, source: string) {
+  const item = idOf(id), key = `${hub}/${seat.person}/${item}/${seat.on}/${asked ? 1 : 0}`, stamp = Math.floor(when / 1000), whole = fromStart(range), {reach, open} = reachOf(range);
+  const known = fetchedAt.get(key);
+  if (known && Math.abs(stamp - known.at) < 600) {
+    // Known to be a download: only a read that gets further is noted, and only while its size says how far that is.
+    if (known.furthest == null || !known.size || reach <= known.furthest) return;
+    const step = known.size / 20;
+    if (Math.floor(reach / step) === Math.floor(known.furthest / step) && stamp - known.wrote < FOLLOW) return;
+    Object.assign(known, {furthest: reach, wrote: stamp});
+    await env.DB.prepare('UPDATE fetches SET open = CASE WHEN ?1 > furthest THEN ?2 ELSE open END, furthest = max(furthest, ?1), last = max(last, ?3) WHERE hub = ?4 AND person = ?5 AND item = ?6 AND device = ?7 AND furthest IS NOT NULL')
+      .bind(reach, open ? 1 : 0, stamp, hub, seat.person, item, seat.on).run();
+    return;
+  }
   // Where it was fetched from (migration 0039), as a play keeps it: the place and network of the fetch that began it. A fetch from
-  // before reads were counted (`reads` 0) is left uncounted to its end, so it keeps the rule it began under.
+  // before reads were counted (`reads` 0) is left uncounted to its end, so it keeps the rule it began under; one from before how
+  // far it was read was noted (`furthest` NULL) likewise. The size is the version asked for, else the title's only version, as
+  // the app was last told them (sized); one not known as the fetch began is taken from the next read that finds it.
   const fresh = `(excluded.at - fetches.last > ${SAME_FETCH} OR fetches.at = 0)`;
-  const row = await env.DB.prepare(`INSERT INTO fetches (hub, person, item, device, at, last, asked, place, net, reads, whole) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, 1, ?9) ON CONFLICT (hub, person, item, device) DO UPDATE SET
+  const row = await env.DB.prepare(`INSERT INTO fetches (hub, person, item, device, at, last, asked, place, net, reads, whole, furthest, open, size) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, 1, ?9, ?10, ?11,
+    (SELECT coalesce(json_extract(c.items, '$.s."' || ?12 || '"'), json_extract(c.items, '$.one')) FROM rows_cache c WHERE c.hub = ?1 AND c.person = ?2 AND c.kind = 'size:' || ?3)) ON CONFLICT (hub, person, item, device) DO UPDATE SET
     place = CASE WHEN ${fresh} THEN excluded.place ELSE fetches.place END, net = CASE WHEN ${fresh} THEN excluded.net ELSE fetches.net END,
     at = CASE WHEN ${fresh} THEN excluded.at ELSE fetches.at END, asked = CASE WHEN ${fresh} THEN excluded.asked ELSE max(fetches.asked, excluded.asked) END,
     reads = CASE WHEN ${fresh} THEN 1 WHEN fetches.reads = 0 THEN 0 ELSE fetches.reads + 1 END, whole = CASE WHEN ${fresh} THEN excluded.whole ELSE max(fetches.whole, excluded.whole) END,
-    last = max(fetches.last, excluded.last) RETURNING title, asked, reads, whole`)
-    .bind(hub, seat.person, item, seat.on, stamp, asked ? 1 : 0, where.place, where.net, whole ? 1 : 0).first<{title: string | null; asked: number; reads: number; whole: number}>();
-  // Known to be a download now (or a fetch from before reads were counted): the next ten minutes of reads go unnoted.
-  if (row && (row.asked || row.whole || row.reads === 0 || row.reads >= DOWNLOAD_READS)) {if (fetchedAt.size > 5000) fetchedAt.clear(); fetchedAt.set(key, stamp);}
+    open = CASE WHEN ${fresh} THEN excluded.open WHEN fetches.furthest IS NULL THEN fetches.open WHEN excluded.furthest > fetches.furthest THEN excluded.open WHEN excluded.furthest = fetches.furthest THEN max(fetches.open, excluded.open) ELSE fetches.open END,
+    furthest = CASE WHEN ${fresh} THEN excluded.furthest WHEN fetches.furthest IS NULL THEN NULL ELSE max(fetches.furthest, excluded.furthest) END,
+    size = CASE WHEN ${fresh} THEN excluded.size WHEN fetches.furthest IS NULL THEN fetches.size ELSE coalesce(fetches.size, excluded.size) END,
+    last = max(fetches.last, excluded.last) RETURNING title, asked, reads, whole, furthest, size`)
+    .bind(hub, seat.person, item, seat.on, stamp, asked ? 1 : 0, where.place, where.net, whole ? 1 : 0, reach, open ? 1 : 0, sourceOf(source) || sourceOf(id) || 'none').first<{title: string | null; asked: number; reads: number; whole: number; furthest: number | null; size: number | null}>();
+  // Known to be a download now (or a fetch from before reads were counted): the next ten minutes of reads go unnoted, but for how
+  // far they get (above).
+  if (row && (row.asked || row.whole || row.reads === 0 || row.reads >= DOWNLOAD_READS)) {if (fetchedAt.size > 5000) fetchedAt.clear(); fetchedAt.set(key, {at: stamp, furthest: row.furthest, size: row.size, wrote: stamp});}
   const named = `${hub}/${seat.person}/${item}/${seat.on}`;
   if (!row || row.title || naming.has(named)) return;
   if (naming.size > 5000) naming.clear(); naming.add(named);
@@ -672,6 +712,32 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
     const called = await calledBy(seat, id);
     if (called) await env.DB.prepare('UPDATE fetches SET title = ?, detail = ?, art = ? WHERE hub = ? AND person = ? AND item = ? AND device = ?').bind(called.title.slice(0, 200), called.detail.slice(0, 120), called.art, hub, seat.person, item, seat.on).run();
   } finally {naming.delete(named);}
+}
+/* Each version's size in bytes (its Size), as an answer the app was given names it (PlaybackInfo, MediaSources or the title's
+   details), under the Id the app was shown (rightFirst may have exchanged two), for how far a download got (fetched). Kept in
+   rows_cache ('size:' and the title's id), by hub and person, added to what was there: `s`, each version's size by its id;
+   `one`, the size when the latest answer held a single version (an app that asks for the file without naming a version gets
+   that one; an answer with several takes it away).
+   A version with no Size, or none that makes sense, is not known. Written only when the answer says something this copy has not
+   written in the last hour; gone after a week. */
+const sizesAt = new Map<string, {items: string; at: number}>();
+async function sized(env: Env, seat: Seat, id: string, text: string) {
+  let sources: unknown;
+  try {sources = (JSON.parse(text) as {MediaSources?: unknown})?.MediaSources;} catch {return;}
+  if (!Array.isArray(sources) || !sources.length) return;
+  const s: Record<string, number> = {};
+  for (const source of sources as {Id?: unknown; Size?: unknown}[]) {
+    const at = typeof source?.Id === 'string' ? sourceOf(source.Id) : '', size = Number(source?.Size);
+    if (at && Number.isSafeInteger(size) && size > 0) s[at] = size;
+  }
+  if (!Object.keys(s).length) return;
+  const item = idOf(id), one = sources.length === 1 ? Object.values(s)[0] : null, items = JSON.stringify(one ? {s, one} : {s}), key = `${seat.hub}/${seat.person}/${item}`, known = sizesAt.get(key);
+  if (known && known.items === items && Date.now() - known.at < 3_600_000) return;
+  if (sizesAt.size > 5000) sizesAt.clear();
+  sizesAt.set(key, {items, at: Date.now()});
+  const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND kind LIKE 'size:%' AND at < ?").bind(seat.hub, now() - 7 * 86400)] : [];
+  await env.DB.batch([env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, 'size:' || ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = json_patch(rows_cache.items, ?6)")
+    .bind(seat.hub, seat.person, item, now(), items, JSON.stringify({s, one})), ...tidy]);
 }
 /* A title's intro and credits times asked for by an app (migration 0038): only a player asks for those, as it opens the title, so
    a file fetched by that device around then was a play, however soon it was closed, and never a download (api.ts). Kept on the
@@ -1048,7 +1114,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (live && unticked) ctx.waitUntil(unmarked(env, hub, live, unticked[1]).catch(() => {}));
   // A title's file handed over: noted, for the download lines on Activity (see fetched).
   const file = live && request.method === 'GET' && upstream.status < 400 ? FETCH.exec(lower) : null;
-  if (live && file && (file[2] || [...url.searchParams].some(([name, value]) => name.toLowerCase() === 'static' && value.toLowerCase() === 'true'))) ctx.waitUntil(fetched(env, hub, live, path.split('/')[2], !!file[2], whenOf(request, env), whereOf(request, env), request.headers.get('range')).catch(() => {}));
+  if (live && file && (file[2] || [...url.searchParams].some(([name, value]) => name.toLowerCase() === 'static' && value.toLowerCase() === 'true'))) ctx.waitUntil(fetched(env, hub, live, path.split('/')[2], !!file[2], whenOf(request, env), whereOf(request, env), request.headers.get('range'), [...url.searchParams].find(([name]) => name.toLowerCase() === 'mediasourceid')?.[1] ?? '').catch(() => {}));
   const segments = live && request.method === 'GET' ? SEGMENTS.exec(lower) : null;
   if (live && segments) ctx.waitUntil(opened(env, hub, live, segments[1], whenOf(request, env)).catch(() => {}));
   const out = new Headers(CORS), type = upstream.headers.get('content-type') ?? '';
@@ -1084,6 +1150,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     try {text = JSON.stringify(strip(JSON.parse(text)));} catch {/* leave as is */}
   }
   if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts);
+  // Each version's size, as the app was given it, for how far a download of it got (see sized).
+  if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"Size"')) {const given = text; ctx.waitUntil(sized(env, live, asked[1], given).catch(() => {}));}
   // A film's intro and credits times, when the server had none (see withSkips).
   if (segments && live && upstream.ok && type.includes('json')) {const filled = await withSkips(env, ctx, path.split('/')[2], url, text); if (filled !== text) {text = filled; out.delete('etag'); out.delete('last-modified');}}
   out.set('x-hub-total-ms', String(Date.now() - started));
