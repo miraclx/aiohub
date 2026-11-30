@@ -8,7 +8,7 @@ import {Avatar, Posters, Segments, Sheet} from './ui';
    title (a sitting, front.ts). Times are shown in this device's own time zone. */
 interface Noted {art?: string; person: string; item: string; started: number; title: string; detail: string; position: number; duration: number; device: string; playing: number; paused?: number; since?: number; updated: number; place?: string | null; net?: string | null; parts?: string; pauses?: number; idle?: number; over?: number; reached?: number;
   /* A line of its own for a title marked unwatched after it was played here (worker/front.ts, unmarked): nothing was played in it. */
-  undone?: number}
+  undone?: number; reopened?: number}
 /* A title whose file runs longer than its listing (`over`: the furthest second any report of it reached; worker/util.ts): its
    listed length says nothing about how far in a sitting is. Its bar is drawn against the furthest point reached, where it is is
    said as a time, never a share, and it is finished only when an app ticked it as watched during the sitting, or the sitting got
@@ -55,7 +55,7 @@ function told(row: Noted, now: number, code: string): Play | null {
   // when that was a while before it was last heard (otherwise "last heard" says it).
   const heard = heardNow(row, now), live = heard && !row.paused, whole = row.over || row.duration, share = whole ? Math.min(100, Math.round(row.position / whole * 100)) : 0;
   const quiet = !!row.playing && !heard;
-  const end = live ? '' : row.paused && row.playing ? ` · paused${partsOf(row).length && !row.over ? '' : ` at ${clock(row.position)}`}${row.since ? heard ? ` for ${span(now - row.since)}` : row.updated - row.since < 300 ? '' : ` since ${hm(row.since)}` : ''}` : row.over ? (ticked(row) && !partsOf(row).length ? ' · marked as watched' : finishedLong(row) ? ' · finished' : row.position ? ` · stopped at ${clock(row.position)}` : '')
+  const end = live ? '' : row.paused && row.playing ? ` · paused${partsOf(row).length && !row.over ? '' : ` at ${clock(row.position)}`}${row.since ? heard ? ` for ${span(now - row.since)}` : row.updated - row.since < 300 ? '' : ` since ${hm(row.since)}` : ''}${row.reopened ? ` · opened again ${hm(row.reopened)}` : ''}` : row.over ? (ticked(row) && !partsOf(row).length ? ' · marked as watched' : finishedLong(row) ? ' · finished' : row.position ? ` · stopped at ${clock(row.position)}` : '')
     : ticked(row) && Math.max(0, ...partsOf(row).map(([, b]) => b)) < row.duration * 0.9 ? ' · marked as watched' : share >= 90 ? ' · finished' : share ? ` · stopped at ${share}%` : '';
   const when = ran(row, days, heard, quiet, now);
   const parts = joined(partsOf(row)), seen = whole && row.parts ? parts.map(([a, b]) => [a / whole * 100, (b - a) / whole * 100] as [number, number]) : undefined;

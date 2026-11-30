@@ -294,14 +294,25 @@ function merge(parts: [number, number][]) {
 /* For one week only, to learn what player apps really send (Strand is closed source): the names of the fields in each kind of
    playback report, never their values, except EventName and PlayMethod. One row per hub, app and shape, written when a running
    copy of the Worker first sees that shape, so `count` is how many copies saw it, not how many reports came.
-   TEMPORARY: remove this, its call below and the heard_fields table (migration 0022) after HEARD_UNTIL. */
-const HEARD_UNTIL = Date.UTC(2026, 11, 2), heard = new Set<string>();
-async function listen(env: Env, hub: string, seat: Seat, kind: string, text: string) {
-  let report: unknown; try {report = JSON.parse(text);} catch {return;}
+   From 30 Nov also each app's PlaybackInfo, for choosing a version it can play (right pick): the names of its fields and of the
+   address's parameters, and of its DeviceProfile only what it says it plays without help (containers and codecs) and whether
+   it names a bitrate cap. That is what the device can play, nothing about the person.
+   TEMPORARY: remove this, its calls below and the heard_fields table (migration 0022) after HEARD_UNTIL. */
+const HEARD_UNTIL = Date.UTC(2026, 11, 9), heard = new Set<string>();
+type Profile = {DirectPlayProfiles?: {Type?: string; Container?: string; VideoCodec?: string; AudioCodec?: string}[]; TranscodingProfiles?: unknown[]; MaxStreamingBitrate?: unknown; MaxStaticBitrate?: unknown};
+const listOf = (values: (string | undefined)[]) => [...new Set(values.flatMap(value => String(value ?? '').toLowerCase().split(',')).map(value => value.trim()).filter(value => /^[a-z0-9.+-]{1,20}$/.test(value)))].sort().slice(0, 30).join('/') || '-';
+async function listen(env: Env, hub: string, seat: Seat, kind: string, text: string, query?: URLSearchParams) {
+  let report: unknown; try {report = JSON.parse(text || '{}');} catch {return;}
   if (Date.now() > HEARD_UNTIL || !report || typeof report !== 'object' || Array.isArray(report)) return;
   const body = report as Record<string, unknown>, word = (value: unknown) => value == null ? '' : typeof value === 'string' && /^[A-Za-z][\w-]{0,39}$/.test(value) ? value : '?';
   const names = Object.keys(body).filter(name => /^[A-Za-z][\w-]{0,59}$/.test(name)).sort().slice(0, 80);
-  const sig = `${names.join(',')} EventName=${word(body.EventName)} PlayMethod=${word(body.PlayMethod)}`, app = seat.app.slice(0, 60) || '?', key = `${hub}/${app}/${kind}/${sig}`;
+  let extra = '';
+  if (kind === 'playbackinfo') {
+    const asked = [...new Set([...(query?.keys() ?? [])].filter(name => /^[A-Za-z][\w-]{0,59}$/.test(name)))].sort().slice(0, 40), profile = (body.DeviceProfile ?? null) as Profile | null, direct = profile?.DirectPlayProfiles ?? [];
+    const cap = (name: string) => body[name] != null || [...(query?.keys() ?? [])].some(key => key.toLowerCase() === name.toLowerCase()) || (profile as Record<string, unknown> | null)?.[name] != null;
+    extra = ` query=${asked.join(',') || '-'} profile=${profile ? `yes containers=${listOf(direct.map(item => item.Container))} video=${listOf(direct.map(item => item.VideoCodec))} audio=${listOf(direct.map(item => item.AudioCodec))} transcoding=${Array.isArray(profile.TranscodingProfiles) ? profile.TranscodingProfiles.length : 0}` : 'no'} cap=${cap('MaxStreamingBitrate') || cap('MaxStaticBitrate') ? 'yes' : 'no'}`;
+  }
+  const sig = `${names.join(',')} EventName=${word(body.EventName)} PlayMethod=${word(body.PlayMethod)}${extra}`.slice(0, 1500), app = seat.app.slice(0, 60) || '?', key = `${hub}/${app}/${kind}/${sig}`;
   if (heard.has(key)) return;
   if (heard.size > 2000) heard.clear(); heard.add(key);
   const at = now();
@@ -814,6 +825,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   }
   let body = reading ? undefined : await request.text();
   if (seat && body && REPORTS[lower]) ctx.waitUntil(listen(env, hub, seat, REPORTS[lower], body).catch(() => {}));
+  if (seat && request.method === 'POST' && /^\/items\/[^/]+\/playbackinfo$/.test(lower)) ctx.waitUntil(listen(env, hub, seat, 'playbackinfo', body ?? '', url.searchParams).catch(() => {}));
   if (seat && body && REPORTS[lower]) ctx.waitUntil(note(env, hub, seat, REPORTS[lower], body, whereOf(request, env), url.origin, whenOf(request, env)).catch(() => {}));
   // Ticked as watched in an app without playing it: kept like a finished play, so it can be copied to MDBList later too.
   const ticked = seat && request.method === 'POST' ? PLAYED.exec(path) : null;
