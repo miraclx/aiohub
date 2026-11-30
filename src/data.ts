@@ -50,6 +50,10 @@ export interface Settings {
   subtitles: string[]; skip: boolean;
   limit: 'all' | 'teen' | 'kids'; hideWatched: boolean; spoilers: boolean; unreleased: boolean; posters: 'better' | 'plain'; ageBadge?: boolean;
   debrid: string; sources: string[]; formatter: Label;
+  // Requests a day across the apps of whoever it covers (worker/requests.ts): a person's own, a group's people together, or the
+  // whole hub's; the nearest level that sets one applies. Past it, nothing new plays until the count starts again at 00:00 UTC.
+  // 0: no limit, set on purpose. Missing: as the level above (the hub's missing or 0: none). Set by the manager only.
+  dailyLimit?: number;
   // Kinds of For you pick left out (FOR_YOU_KINDS). Missing or empty: every kind may be picked.
   forYouOff?: string[];
   // The kinds of pick in the order they count for (orderOf). Missing or empty: FOR_YOU_ORDER.
@@ -86,7 +90,8 @@ export interface Matching {on: boolean; earlier: boolean; passed?: boolean; ask:
    are done, how many are still to go to their own server (`suggest`: enough that MDBList would be quicker), and since when it
    has not been able to go on, and why. */
 export interface Levelling {total: number; done: number; home: number; suggest: boolean; failing: number | null; why: string | null}
-export interface Person {passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; aiomTrakt?: boolean; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
+/* over: past the daily limit that applies to them today (worker/requests.ts; manager only). */
+export interface Person {over?: boolean; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; aiomTrakt?: boolean; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
 export interface Group {v?: number; id: string; name: string; rows: Row[] | null; settings: Overrides; paused?: boolean}
 export interface Addon {id: string; name: string; note: string; locked?: boolean; custom?: boolean; url?: string}
 /* Player apps known to keep their own copy of the Home rows, by the app name a device shows under Devices (matched whatever
@@ -97,10 +102,11 @@ export interface Hub {
   setupPage?: string;
   /* The two servers this site uses unless the hub names its own (the site's settings; manager only). '' where it has none. */
   usual?: {aiostreams: string; aiometadata: string};
-  /* A busy day (worker/requests.ts; manager only, and only past 60% of the copy's daily allowance): today's estimate in whole
-     percent, the app this hub's requests came from most ('site' for this site, '' when not known), and the copy's other hubs
-     together, when there are any. */
-  busy?: {share: number; top: string; others?: number};
+  /* A busy day (worker/requests.ts; manager only, and only past 60% of the site's daily allowance, DAILY_REQUESTS, or of the hub's
+     own daily limit, `of: 'hub'`, whichever is further along): today's estimate in whole percent, the app this hub's requests came
+     from most ('site' for this site, '' when not known), and, against the site's allowance, the copy's other hubs together, when
+     there are any. */
+  busy?: {share: number; top: string; others?: number; of?: 'hub'};
   // The five-minute background work (manager only): last run (unix seconds), runs counted, calls waiting for Trakt, the last day the
   // Trakt/MDBList check finished, for how many people, and how many are part way through.
   jobs?: {shelved?: number | null; shelves?: number; shelfDue?: number | null;
@@ -499,7 +505,7 @@ export const defaultAddons = (): Addon[] => [
 export const defaultSettings = (): Settings => ({
   quality: 'balanced', maxSizeGb: 25, languages: ['English'], cachedFirst: true, search: 'balanced',
   subtitles: ['English'], skip: true,
-  limit: 'all', hideWatched: false, spoilers: false, unreleased: true, posters: 'better', ageBadge: false,
+  limit: 'all', hideWatched: false, spoilers: false, unreleased: true, posters: 'better', ageBadge: false, dailyLimit: 0,
   debrid: 'TorBox', sources: ['library', 'torrentio', 'comet', 'meteor'], formatter: 'standard', forYouOff: [], forYouOrder: [],
 });
 export interface Resolved {values: Settings; from: Record<keyof Settings, Level>}

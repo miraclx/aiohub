@@ -82,7 +82,7 @@ function PasskeyOffer({page: {hub, live, toast}, person}: {page: PageProps; pers
       <button type="button" className="link" onClick={() => {passkeyOffer.done(hub.code, who); setGone(true);}}>Not now</button></span></div>;
 }
 
-/* A busy day (Hub's `busy`: the manager's only, past 60% of the day's allowance), as a thin bar on top of People. Dismiss puts it
+/* A busy day (Hub's `busy`: the manager's only, past 60% of the site's allowance or the hub's own daily limit), as a thin bar on top of People. Dismiss puts it
    away on this browser until the next day starts (00:00 UTC), when the count starts again. Hub, General, Background work says it
    too, and cannot be put away. */
 function BusyBar({hub}: {hub: Hub}) {
@@ -130,7 +130,7 @@ export function PeoplePage(page: PageProps) {
         <ul className="people">{people.map(person => <li key={person.id}><a href={`#/person/${person.id}`}>
           <Avatar name={person.name}/>
           {(() => {const now = !person.paused && !group.paused && person.joined && seen ? lately(seen, person.id) : null; return <>
-            <span className="person-text"><strong>{person.name}</strong><small>{person.paused || group.paused ? 'Paused' : !person.joined ? 'Link not opened yet' : !now ? '\u00a0' : `${now.text}${person.rows || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
+            <span className="person-text"><strong>{person.name}</strong><small>{person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !person.joined ? 'Link not opened yet' : !now ? '\u00a0' : `${now.text}${person.rows || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
             {now?.dot && <span className={`dot ${now.dot}`} aria-hidden="true"/>}</>;})()}
         </a></li>)}
           <li><button type="button" className="add-person" onClick={() => {setAdding(group.id); setName(''); setFrom('');}}><span className="avatar plus" aria-hidden="true">+</span><span className="person-text"><strong>Add someone to {group.name}</strong></span></button></li>

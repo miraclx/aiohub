@@ -38,6 +38,11 @@ export interface Env {
   // The web player the Devices page links to. Unset: https://web.aiostreams.org. Empty or 'off': no link. Set by whoever runs
   // the site, if they host a player of their own.
   WEB_PLAYER?: string;
+  // How many requests a day the site's plan answers, every hub on this copy together (Cloudflare's Free plan: 100000, starting
+  // again at 00:00 UTC). Set: a hub's manager is warned once a day passes 60% of it (requests.ts). Unset, or anything but a whole
+  // number above 0: unlimited, and nothing about requests is shown. Set by whoever runs the site (setup.mjs asks), as a var or a
+  // secret. A hub's own daily limit, and each group's and person's, are set on the site under Playback, not here.
+  DAILY_REQUESTS?: string;
   // '1': where a request came from, and when a playback report was made, are read from x-test-* headers (whereOf and whenOf in
   // front.ts), and the routes and stand-ins only the tests use are open (TESTING, below). Unset: none of that. Only the local
   // test run sets it (tests/run.sh); never set it on a real site.
@@ -51,6 +56,8 @@ export interface Env {
 export const named = (env: Env): Env => ({...env, UP_ORIGIN: env.AIOSTREAMS_ORIGIN || env.UP_ORIGIN, AIOM_ORIGIN: env.AIOMETADATA_ORIGIN || env.AIOM_ORIGIN});
 /* Whether this is the local test run. What only the tests use (routes in api.ts, the notice stand-in) is closed without it. */
 export const TESTING = (env: Env) => env.TEST_WHERE === '1';
+/* The site's daily allowance (DAILY_REQUESTS), 0 for unlimited. */
+export const allowance = (env: Env) => {const value = Number((env.DAILY_REQUESTS ?? '').trim()); return Number.isInteger(value) && value > 0 ? value : 0;};
 /* The web player's address, '' for none: only an http(s) address is ever handed to a page. */
 export const WEB_PLAYER = 'https://web.aiostreams.org';
 export const webPlayer = (env: Env) => {const at = (env.WEB_PLAYER ?? WEB_PLAYER).trim().replace(/\/+$/, ''); return /^https?:\/\/\S+$/i.test(at) ? at : '';};
