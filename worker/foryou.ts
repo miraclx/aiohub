@@ -489,7 +489,7 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
     env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(next.hub, TMDB_OWNER, now() - 3 * DAY)]);
   return true;
 }
-/* A hub whose setups are to be saved again (flag, below: its picks changed, a Watchlist switch was turned, an account was
+/* A hub whose setups are to be saved again (flag, below: its picks changed, an account was
    connected or removed with no page left open to send it): they are brought in step, in a run of its own. One hub a run, the one
    waiting longest.
    - Its first try comes ahead of every cron step that works a person or a hub at a time (index.ts, `early`), so none of them can
@@ -645,7 +645,7 @@ function lately(before: {day: string; picks: string; before: string} | undefined
   return before.day === day ? kept : [...new Set([...keysOf(before.picks), ...kept])].slice(0, REMEMBER);
 }
 /* A hub's setups are to be saved again by the cron (forYou, above), in the first run with nothing else to do. Also asked by
-   api.ts when someone's Watchlist switch is turned, so their setup follows even if the page was closed before it synced. */
+   api.ts when someone's accounts change, so their setup follows even if the page was closed before it synced. */
 export const flag = (env: Env, hub: string) => env.DB.prepare('INSERT INTO foryou_sync (hub, at, tries) VALUES (?, ?, 0) ON CONFLICT (hub) DO UPDATE SET at = excluded.at, tries = 0').bind(hub, now());
 
 /* ---------- from a Home ---------- */

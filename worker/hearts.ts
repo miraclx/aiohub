@@ -1,8 +1,9 @@
-/* The Watchlist switch on the Sync card, for someone whose Trakt is connected to the hub: off until it is turned on (api.ts,
-   'favorites': by them, or by their manager only while they have not joined). For anyone with a setup of their own, with or
-   without an MDBList key of theirs. `favs` holds the switch, `hearts` the ledger (migrations 0029 and 0030), both by hub and
-   person. Trakt leads: its watchlist decides what is hearted. (The same switch, for someone with MDBList alone, is only their
-   setup's jellyfinWatchlistServices: native.ts. Nothing in this file runs for them: MAY, below, needs Trakt.)
+/* "Show my Trakt watchlist in your apps" on the Sync card, for someone whose Trakt is connected to the hub: off until it is turned
+   on (api.ts, 'favorites': by them, or by their manager only while they have not joined). For anyone with a setup of their own,
+   with or without an MDBList key of theirs. `favs` holds the switch, `hearts` the ledger (migrations 0029 and 0030), both by hub
+   and person. Trakt leads: its watchlist decides what is hearted. It is the only part of syncing that writes into their own
+   server. (What an app saves or un-saves goes the other way, to Trakt with Trakt sync on, front.ts, and to MDBList with MDBList
+   sync on, native.ts, whatever this switch says. People who had the older Watchlist switch on keep this on: the same row.)
    - Trakt to the apps, here: a cron step, one person a run, each about every twenty minutes. The titles on their Trakt watchlist
      (the list the Watchlist row keeps, rows.ts) are hearted on their own server, newest first, a few a run; the next run takes
      the rest. Each heart the hub made is in the ledger with Trakt's listed_at. A title is hearted again only when Trakt lists it
@@ -13,14 +14,13 @@
      leaves the watchlist. Only when the whole list is known (every page of it, not empty): a list Trakt did not give is never
      read as everything having left. A heart never seen on Trakt is never touched: one sent on by the hook counts only once the
      list really shows it, since Trakt may have refused the add.
-   - MDBList follows, through their own server: with their own MDBList key and MDBList sync on, their setup passes every heart
-     made or taken away on to their MDBList watchlist by itself (native.ts, jellyfinWatchlistServices ['mdblist'] with
-     mdblistWatchTracking). The hub never calls MDBList for a heart. With MDBList sync off their setup keeps hearts on the server
+   - MDBList follows, through their own server: with MDBList sync on, their setup passes every heart made or taken away on to
+     their MDBList watchlist by itself (native.ts, jellyfinWatchlistServices ['mdblist'] with mdblistWatchTracking). The hub never calls MDBList for a heart. With MDBList sync off their setup keeps hearts on the server
      (['server']), and nothing reaches MDBList. A setup that says anything else right now (the switch just turned, and the
      setup not saved yet) is left alone until its next save.
    - Every write goes straight to their own server, signed in as them (here.ts), so the hook below never sees it.
-   - The apps to Trakt: front.ts (hearted), as an app's own heart passes through. That is the one place a title is ever taken off
-     someone's Trakt watchlist: in answer to their app taking a heart away, while the switch is on. Nothing in this file writes to
+   - The apps to Trakt: front.ts (hearted), as an app's own heart passes through, with Trakt sync on. That is the one place a
+     title is ever taken off someone's Trakt watchlist: in answer to their app taking a heart away. Nothing in this file writes to
      Trakt at all: it has no way to (it imports no send).
    - Hearts they already had that Trakt lacks are only counted here, now and then (`found`), for their page to offer once: adding
      them is theirs to ask for (api.ts), never done by itself. One they said "Not now" to is kept as 'pass' and not offered again.
