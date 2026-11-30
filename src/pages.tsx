@@ -363,8 +363,10 @@ function Trakt({page, person, mine}: {page: PageProps; person: Person; mine: boo
    runs twice.
    - `turn`: the switch, and the answer to the one question asked right after their own sign-in. `early`: with sync on, also
      send what they watched here before it was turned on (the one bulk write Trakt cannot undo in one go).
-   - `earlier`: those plays, for the one-off line under the switch: asked for only with sync on, while they have neither agreed
-     to send them nor said "Not now" (`later`, kept by the hub for that set).
+   - `earlier`: what their history has that Trakt lacks and that goes only once they say yes, for the one-off line under the
+     switch (worker/level.ts, offered: their MDBList's history too while MDBList sync is on). Asked for only with sync on, once
+     their history has been brought in, while they have neither agreed to send them nor said "Not now" (`later`, kept by the hub
+     for that set).
    - `catching`: a round of catching up under way from this page: how many went to Trakt of about how many. */
 type Early = {n: number; plays: {title: string; detail: string; at: number}[]};
 function useTraktSync(page: PageProps, person: Person, mine: boolean) {
@@ -372,7 +374,8 @@ function useTraktSync(page: PageProps, person: Person, mine: boolean) {
   const [catching, setCatching] = useState<{sent: number; total: number} | null>(null), running = useRef(false), planned = useRef(0), [busy, setBusy] = useState(false);
   // Kept with whose they are: another person's page never shows the last person's.
   const [early, setEarly] = useState<{who: string; found: Early} | null>(null);
-  const offered = mine && on && !!matching?.on && !matching.earlier && !matching.passed;
+  // Not while their history is being brought in: that is what counts it, so it is asked for again once that is done.
+  const offered = mine && on && !!matching?.on && !matching.earlier && !matching.passed && !person.level;
   useEffect(() => {
     if (!offered) return;
     let gone = false;
@@ -489,7 +492,8 @@ function Synced({page, person}: {page: PageProps; person: Person}) {
      (catching up, told to wait, not answering, sign in again, stopped), one short sentence each.
    - The one question, right after their own Trakt sign-in: answering it sets the Trakt switch, and it is never asked again.
    - Two one-off offers, each one line with what can be done, and a small confirm before anything is added: what they watched
-     here before turning Trakt sync on, and titles they had saved that their Trakt watchlist lacks (counted by the cron).
+     before turning Trakt sync on that Trakt lacks (counted as their history is brought in), and titles they had saved that their
+     Trakt watchlist lacks (counted by the cron).
    - Who sets what (the API holds the same rule: api.ts, `theirs`): they set all three from their own page. Their manager sets
      none of them once they have joined (each shows as it is; the line at the top of the tab says so); for someone who has not joined, the
      manager sets MDBList sync and Watchlist, and Trakt sync waits for them (only they can turn it on, from their own page).
@@ -548,13 +552,13 @@ function SyncCard({page, person, mine, trakt, lists}: {page: PageProps; person: 
       {odd ? <p className="status-line" role="status"><span className={`dot ${odd.dot}`} aria-hidden="true"/><span>{odd.text}</span></p>
         : checked ? <p className="quiet">{checked}</p>
         : !mine && sets ? <p className="quiet">Only {person.name} can turn this on, from their own page.</p> : null}
-      {/* Once, with sync on: what they watched here before turning it on. Never part of turning sync on itself. */}
+      {/* Once, with sync on: what they watched before turning it on that Trakt lacks. Never part of turning sync on itself. */}
       {earlier && !catching && <div className="offer">
-        <p>{things(earlier.n)} you watched here earlier {earlier.n === 1 ? 'isn’t' : 'aren’t'} on Trakt.</p>
+        <p>{things(earlier.n)} you’ve watched {earlier.n === 1 ? 'isn’t' : 'aren’t'} on Trakt.</p>
         <div className="offer-actions"><button type="button" className="link small" aria-expanded={listing} onClick={() => setListing(!listing)}>{listing ? 'Hide them' : 'Show them'}</button>
           <button type="button" className="link small" disabled={trakt.busy} onClick={() => setSure('plays')}>Add them</button>
           <button type="button" className="link small" disabled={trakt.busy} onClick={() => {setListing(false); trakt.later();}}>Not now</button></div>
-        {listing && <div className="listed">{earlier.plays.map((play, n) => <p key={n}><strong>{play.title}</strong> · {play.detail} · {dateOf(play.at * 1000)}</p>)}{earlier.n > earlier.plays.length && <p>and {earlier.n - earlier.plays.length} more</p>}</div>}
+        {listing && <div className="listed">{earlier.plays.map((play, n) => <p key={n}><strong>{play.title}</strong> · {play.detail}{play.at ? ` · ${dateOf(play.at * 1000)}` : ''}</p>)}{earlier.n > earlier.plays.length && <p>and {earlier.n - earlier.plays.length} more</p>}</div>}
       </div>}
       {sure === 'plays' && earlier && <Confirm plain title={`Add ${things(earlier.n)} to Trakt?`} body="Trakt can’t undo this in one go." action="Add them" onYes={() => {setSure(''); setListing(false); void trakt.turn(true, true);}} onClose={() => setSure('')}/>}
     </div>}

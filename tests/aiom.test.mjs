@@ -1763,10 +1763,8 @@ test('Trakt sync: hers to turn on, asked after her own sign-in with what she wat
   const got = issue();
   assert.equal((await adaSite('POST', '/api/people/ada/scrobble/link', {access: got.access_token, refresh: got.refresh_token, lasts: got.expires_in, created: got.created_at, username: 'adatrakt', redirect: `${BASE}/api/trakt/callback`})).status, 200);
   assert.equal((await me()).matching.ask, true);
-  const asked = (await adaSite('GET', '/api/people/ada/matching')).body, before = asked.earlier; assert.ok(before > 0, 'all her plays came before this connection');
-  // Each one is listed for her (what it is called and when, from the plays kept here), as many as the count says.
-  assert.equal(asked.plays.length, before); assert.deepEqual(Object.keys(asked.plays[0]).sort(), ['at', 'detail', 'title']);
-  assert.ok(asked.plays.some(play => play.title === 'Memento' && play.detail === 'Movie' && Math.abs(play.at - (Date.now() / 1000 - 30 * 86400)) < 600), JSON.stringify(asked.plays));
+  // With sync off nothing of hers is compared with Trakt, so nothing is offered yet.
+  assert.deepEqual((await adaSite('GET', '/api/people/ada/matching')).body, {earlier: 0, plays: []});
   // A film she watched on Trakt yesterday, which her server has unticked; and a spot Trakt holds that is later than hers.
   const HEAT = pack('movie', 'tt0113277'), KNIGHT = pack('movie', 'tt0468569'), GUMP = pack('movie', 'tt0109830');
   HELD[HEAT] = {Id: HEAT, Type: 'Movie', Name: 'Heat', RunTimeTicks: 6000e7, UserData: {}}; HELD[KNIGHT] = {Id: KNIGHT, Type: 'Movie', Name: 'The Dark Knight', RunTimeTicks: 6000e7, UserData: {}};
@@ -1781,6 +1779,12 @@ test('Trakt sync: hers to turn on, asked after her own sign-in with what she wat
   assert.equal(caught.trakt, 0, JSON.stringify(caught)); assert.equal(caught.home, 2, JSON.stringify(caught));
   assert.deepEqual(fake.ticks.slice(ticks).map(tick => HELD[tick.id].Name), ['Heat']); assert.deepEqual(fake.positions.slice(spots).map(spot => [HELD[spot.id].Name, spot.ticks]), [['Forrest Gump', 3000e7]]);
   await pause(300); assert.deepEqual(trakt.calls, [], 'nothing from before connecting');
+  // Her history is brought in as sync turns on, and that counts what Trakt lacks from before: offered on her page, each with what
+  // it is called and when, as many as the count says. Still nothing of it is sent.
+  const asked = await counted(), before = asked.earlier; assert.ok(before > 0, 'all her plays came before this connection');
+  assert.equal(asked.plays.length, before); assert.deepEqual(Object.keys(asked.plays[0]).sort(), ['at', 'detail', 'title']);
+  assert.ok(asked.plays.some(play => play.title === 'Memento' && play.detail === 'Movie' && Math.abs(play.at - (Date.now() / 1000 - 30 * 86400)) < 600), JSON.stringify(asked.plays));
+  await pause(300); assert.ok(!trakt.calls.some(call => call.path === '/sync/history'), 'nor by bringing her history in');
   // What was synced, on her own page: each with its name, where it went, and whether it was a paused spot.
   const did = (await adaSite('GET', '/api/people/ada/matching/synced')).body.synced;
   // The spot took the place of an earlier one of hers, so it reads as updated; the film was added.
@@ -1790,13 +1794,9 @@ test('Trakt sync: hers to turn on, asked after her own sign-in with what she wat
   trakt.refuse = 1;
   assert.equal((await adaSite('POST', '/api/people/ada/matching', {on: true, earlier: true})).status, 200);
   const earlier = (await adaSite('POST', '/api/people/ada/matching/pass', {})).body; assert.ok(earlier.trakt >= 1, JSON.stringify(earlier));
-  // As many went as her page had listed, less the ones her server does not hold as watched (this test's stand-in server never
-  // noted those plays; a real one notes what is played through it), and what went is no longer offered.
-  const rows = sql("SELECT item, title, detail, ids FROM plays WHERE person = 'ada'"), state = play => HELD[rows.find(row => row.title === play.title && row.detail === play.detail)?.item]?.UserData ?? {};
-  const holds = asked.plays.filter(play => state(play).Played || (state(play).PlayedPercentage >= 1 && state(play).PlayedPercentage < 80));
-  assert.equal(earlier.trakt + earlier.left, holds.length, JSON.stringify({earlier, listed: asked.plays, holds, rows, sent: sql("SELECT place, play, item FROM sent WHERE person = 'ada'")}));
   assert.ok((await adaSite('GET', '/api/people/ada/matching/synced')).body.synced.some(item => item.title === 'Memento' && item.to === 'trakt' && !item.spot));
-  const after = (await adaSite('GET', '/api/people/ada/matching')).body; assert.equal(after.earlier, before - earlier.trakt, 'what was sent is not offered again'); assert.ok(!after.plays.some(play => play.title === 'Memento'));
+  // Agreed to: nothing is offered any more.
+  assert.deepEqual((await adaSite('GET', '/api/people/ada/matching')).body, {earlier: 0, plays: []});
   assert.ok(waiting().some(call => call.path === '/sync/history'), 'kept in the outbox'); assert.equal(trakt.refused.at(-1).path, '/sync/history');
   // The five-minute run sends it once it is due (a couple of seconds on).
   await pause(2500); await cron(); assert.deepEqual(waiting(), []);
@@ -1882,6 +1882,10 @@ test('the cron keeps her in sync: one cheap look a turn, real work only when Tra
 /* Bringing her places level (worker/level.ts): her row, and the runs it takes until it is done. */
 const levelRow = () => sql("SELECT why, work, total, done, home, failing, fault, finished FROM level WHERE person = 'ada'")[0];
 const levelled = async (most = 6) => {for (let n = 0; n < most && levelRow()?.work; n++) await cron(); return levelRow();};
+// Her history brought in once a sync is turned on (level.ts), which is what counts the offer on her page; then the offer, as her
+// page asks for it.
+const offerOf = async () => (await adaSite('GET', '/api/people/ada/matching')).body;
+const counted = async () => {const was = levelling; levelling = true; try {await levelled();} finally {levelling = was;} return offerOf();};
 const LEVEL = {show: {id: pack('series', 'tt8800100'), imdb: 'tt8800100', tmdb: 88001}, film: {id: pack('movie', 'tt8800200'), imdb: 'tt8800200', tmdb: 88002}, had: {id: pack('movie', 'tt8800300'), imdb: 'tt8800300', tmdb: 88003}};
 const levelShow = {title: 'Level Show', ids: {trakt: 88001, imdb: LEVEL.show.imdb, tmdb: LEVEL.show.tmdb}};
 test('her places brought level as Trakt sync is turned on: what Trakt has that her server lacks is ticked there with Trakt’s dates (a whole season in one tick, the rest one at a time), what she watched here goes to Trakt in one batch, nothing twice, counted on her page; with Trakt sync off nothing of Trakt’s is read', async () => {
@@ -1969,6 +1973,60 @@ test('her places brought level as MDBList sync is turned on: what Trakt has goes
     await levelled(); assert.equal(levelRow().work, null); assert.equal(fake.watched.length, posted + 1, 'nothing more to MDBList');
     lists.recent = was;
   } finally {levelling = false;}
+});
+test('the offer is what her home has that Trakt lacks: her server’s, or with MDBList sync on her MDBList’s too; it goes to Trakt only after Add them, never twice, Not now sends nothing, and with Trakt sync off nothing is offered or read', async () => {
+  levelling = true;
+  const was = {recent: lists.recent, movies: trakt.watchedMovies, shows: trakt.watched}, me = async () => (await adaSite('GET', '/api/state')).body.hub.people[0].matching;
+  const titles = async () => (await counted()).plays.map(play => play.title), sent = () => trakt.calls.filter(call => call.path === '/sync/history').flatMap(call => [...(call.body.movies ?? []), ...(call.body.shows ?? [])]).map(item => item.ids.tmdb);
+  const turn = async (on, earlier = false) => {assert.equal((await adaSite('POST', '/api/people/ada/matching', {on, earlier})).status, 200); sql("UPDATE sync SET checked = 9000000000 WHERE person = 'ada'");};
+  const lists_ = async on => {if (on) assert.deepEqual((await adaSite('POST', '/api/people/ada/mdblist', {key: 'ada-mdblist-key'})).body, {username: 'adalists'}); else assert.equal((await adaSite('DELETE', '/api/people/ada/mdblist')).status, 200); await idle();};
+  try {
+    // Two films she finished here long before Trakt sync was turned on: Trakt has one of them. Her MDBList has a film from long
+    // ago, one with no date and an episode, none of them on Trakt or her server.
+    const film = (n, name) => ({title: name, ids: {imdb: `tt88400${n}0`, tmdb: 88400 + n}});
+    sql(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, ids) SELECT id, 'ada', '${pack('movie', 'tt8840010')}', 'Home Film', 'Movie', 6000, 6000, 'Strand · Mac', 0, unixepoch() - 50 * 86400, '', '{"movie":{"ids":{"tmdb":88401,"imdb":"tt8840010"}}}' FROM hubs;
+      INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, ids) SELECT id, 'ada', '${pack('movie', 'tt8840020')}', 'Both Film', 'Movie', 6000, 6000, 'Strand · Mac', 0, unixepoch() - 45 * 86400, '', '{"movie":{"ids":{"tmdb":88402,"imdb":"tt8840020"}}}' FROM hubs`);
+    trakt.watchedMovies = [{plays: 1, last_watched_at: ago(45), movie: film(2, 'Both Film')}]; trakt.watched = [];
+    lists.recent = {movies: [{last_watched_at: ago(450), movie: film(6, 'Only There')}, {movie: film(7, 'Undated There')}], shows: [], episodes: [{last_watched_at: ago(420), episode: {season: 1, number: 1, show: film(8, 'There Show')}}]};
+    sql("DELETE FROM trakt_outbox WHERE person = 'ada'; DELETE FROM level"); trakt.calls = [];
+    // Her server as home (MDBList sync off): Trakt sync off and on again without what she watched before. What she watched here
+    // that Trakt lacks is offered; what Trakt has is not; her MDBList is not looked at. None of it is sent.
+    await turn(false); await pause(1100); await turn(true);
+    const home = await titles(); assert.ok(home.includes('Home Film'), JSON.stringify(home)); assert.ok(!home.some(name => ['Both Film', 'Only There', 'Undated There', 'There Show'].includes(name)), JSON.stringify(home));
+    await pause(300); assert.ok(!sent().includes(88401), 'never without Add them');
+    // Not now: kept, nothing sent, and bringing her history in again sends none of it either.
+    assert.equal((await adaSite('POST', '/api/people/ada/matching/later', {})).status, 200); assert.equal((await me()).passed, true);
+    sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await counted(); await pause(300); assert.ok(!sent().includes(88401)); assert.equal((await me()).passed, true);
+    // Strictly off: with Trakt sync off and MDBList sync turned on, her places are brought level without Trakt: nothing of Trakt's
+    // is read, nothing goes there, and nothing is offered.
+    await turn(false); trakt.reads = []; trakt.calls = []; await lists_(true); assert.equal(levelRow().why, 'mdblist');
+    assert.deepEqual(await counted(), {earlier: 0, plays: []}); await pause(300);
+    assert.deepEqual(trakt.reads.filter(read => read.where.startsWith('/sync/')), []); assert.deepEqual(trakt.calls, []);
+    // MDBList as home, then Trakt sync on: everything her MDBList has that Trakt lacks is offered (what she watched here is on her
+    // MDBList now), dated or not. Still none of it is sent.
+    await pause(1100); await turn(true); const both = await counted(), names = both.plays.map(play => play.title);
+    assert.deepEqual(['Home Film', 'Only There', 'Undated There', 'There Show'].filter(name => !names.includes(name)), [], JSON.stringify(names)); assert.ok(!names.includes('Both Film'));
+    await pause(300); assert.deepEqual(sent(), [], 'never without Add them');
+    // The other way round, as most people will meet it: MDBList sync off (her server is home again: offered as before), then on
+    // again with Trakt sync on. Its history is offered once more.
+    await lists_(false); assert.equal(levelRow().why, 'mdblist-off'); assert.ok(!(await titles()).includes('Only There'));
+    await lists_(true); assert.equal(levelRow().why, 'mdblist'); const again = await counted();
+    assert.deepEqual(['Home Film', 'Only There', 'Undated There', 'There Show'].filter(name => !again.plays.some(play => play.title === name)), [], JSON.stringify(again)); assert.equal(again.earlier, both.earlier);
+    await pause(300); assert.deepEqual(sent(), []);
+    // Add them: her history is brought in again with them, and each goes to Trakt once (the one with no date a little over two
+    // weeks back). Not the film Trakt has. Nothing is offered any more.
+    await turn(true, true); assert.deepEqual(await counted(), {earlier: 0, plays: []}); await heard(1);
+    assert.deepEqual([88401, 88406, 88407, 88408].filter(tmdb => !sent().includes(tmdb)), [], JSON.stringify(trakt.calls)); assert.ok(!sent().includes(88402), 'not what Trakt has');
+    const undated = trakt.calls.flatMap(call => call.body.movies ?? []).find(movie => movie.ids.tmdb === 88407); assert.ok(Date.parse(undated.watched_at) < Date.now() - 14 * 86400e3, undated.watched_at);
+    assert.equal(sent().filter(tmdb => tmdb === 88406).length, 1);
+    // Nothing twice: brought in again, nothing more goes.
+    trakt.calls = []; sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await counted(); await pause(300); assert.deepEqual(sent(), []);
+  } finally {
+    // As it was: MDBList sync off, Trakt sync on without what she watched before.
+    lists.recent = was.recent; trakt.watchedMovies = was.movies; trakt.watched = was.shows;
+    if (sql("SELECT json_extract(data, '$.lists') AS on_ FROM people WHERE id = 'ada'")[0].on_) await lists_(false);
+    await turn(false); await pause(1100); await turn(true); sql("DELETE FROM level; DELETE FROM trakt_outbox WHERE person = 'ada'"); levelling = false;
+  }
 });
 test('after a move to another server her watching is put back on the new one: what she finished here, and what Trakt has', async () => {
   levelling = true;
@@ -2132,10 +2190,11 @@ test('sync turned off is off both ways at once: what was waiting to be sent is d
   await pause(300); assert.deepEqual(trakt.calls, []); assert.deepEqual(trakt.reads, []);
   // (The heart has gone to Trakt meanwhile, as far as this test goes: calls of hers go one at a time, in order, behind it.)
   sql("DELETE FROM trakt_outbox WHERE person = 'ada' AND kind = 'heart'");
-  // Turned on again: what she watched while it was off is among her earlier plays, listed for her, and stays off Trakt until she
-  // ticks them. (Her server holds the film as watched: her app's tick went there.)
-  const asked = (await adaSite('GET', '/api/people/ada/matching')).body; assert.ok(asked.plays.some(play => play.title === 'The Godfather'), JSON.stringify(asked.plays));
-  trakt.history = []; await syncOn(); const first = (await adaSite('POST', '/api/people/ada/matching/pass', {})).body; assert.equal(first.trakt, 0, JSON.stringify(first));
+  // Turned on again: what she watched while it was off is among her earlier plays, listed for her once her history is brought in,
+  // and stays off Trakt until she ticks them. (Her server holds the film as watched: her app's tick went there.)
+  assert.deepEqual(await offerOf(), {earlier: 0, plays: []}, 'nothing offered while it is off');
+  trakt.history = []; await syncOn(); const asked = await counted(); assert.ok(asked.plays.some(play => play.title === 'The Godfather'), JSON.stringify(asked.plays));
+  const first = (await adaSite('POST', '/api/people/ada/matching/pass', {})).body; assert.equal(first.trakt, 0, JSON.stringify(first));
   await pause(500); assert.deepEqual(trakt.calls, [], 'not without her tick');
   await syncOn(true); const second = (await adaSite('POST', '/api/people/ada/matching/pass', {})).body; assert.ok(second.trakt >= 1, JSON.stringify(second)); await heard(1);
   assert.ok(trakt.calls.some(call => call.path === '/sync/history' && call.body.movies?.some(movie => movie.ids.tmdb === film.tmdb)), JSON.stringify(trakt.calls));
@@ -3774,7 +3833,7 @@ test('marking something unwatched never makes a For you row forget what she watc
   });
   await setPerson('ada', () => ({rows: was.rows, picks: was.picks})); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
-test('strictly off: with her Trakt sync off an un-mark queues nothing, and one still waiting when sync is turned off is dropped, not sent when it comes back on; her own record follows either way, and Recently Watched and the earlier plays offered drop the title', async () => {
+test('strictly off: with her Trakt sync off an un-mark queues nothing, and one still waiting when sync is turned off is dropped, not sent when it comes back on; her own record follows either way, and Recently Watched and the earlier plays offered (once it is on again) drop the title', async () => {
   holdFilm(OFF, 'Off Film'); holdFilm(KEPT, 'Kept Film'); trakt.calls.length = 0; trakt.history = [];
   // A film ticked with sync on, whose removal Trakt keeps turning away: it waits in the outbox.
   assert.equal((await tick(KEPT.id)).status, 200); await landed('Kept Film', 1); for (let n = 0; n < 50 && historyCalls().length < 1; n++) await pause(100); await pause(300);
@@ -3786,19 +3845,20 @@ test('strictly off: with her Trakt sync off an un-mark queues nothing, and one s
   trakt.calls.length = 0; assert.equal((await tick(OFF.id)).status, 200); await landed('Off Film', 1);
   const watched = playerOf('Ada')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.all.history').sourceUrl, fresh = () => sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind LIKE 'history%'");
   const row = async () => {const out = []; for (let skip = 0; skip < 200; skip += 20) {const page = (await (await fetch(skip ? watched.replace(/\.json$/, `/skip=${skip}.json`) : watched)).json()).metas; out.push(...page); if (page.length < 20) break;} return out.map(meta => meta.name);};
-  const earlier = async () => (await adaSite('GET', '/api/people/ada/matching')).body.plays.map(play => play.title);
-  // Before: it is in Recently Watched (Trakt's history and what she finished here, while sync is off) and among the earlier plays.
-  await idle(); fresh(); assert.ok((await row()).includes('Off Film')); assert.ok((await earlier()).includes('Off Film'));
+  // Before: it is in Recently Watched (Trakt's history and what she finished here, while sync is off). Nothing is offered for Trakt
+  // while sync is off (nothing of hers is compared with it).
+  await idle(); fresh(); assert.ok((await row()).includes('Off Film')); assert.deepEqual(await offerOf(), {earlier: 0, plays: []});
   assert.equal((await tick(OFF.id, 'DELETE')).status, 200); for (let n = 0; n < 40 && !playOf(OFF.id).unwatched; n++) await pause(100); await pause(400);
   assert.ok(playOf(OFF.id).unwatched > 0); assert.ok(unmarksOf().includes('u:movie/7715'));
-  fresh(); assert.ok(!(await row()).includes('Off Film'), 'Recently Watched drops it'); assert.ok(!(await earlier()).includes('Off Film'), 'and so does the offer of earlier plays');
-  assert.ok(!(await earlier()).includes('Kept Film')); assert.ok(!(await row()).includes('Kept Film'));
+  fresh(); assert.ok(!(await row()).includes('Off Film'), 'Recently Watched drops it'); assert.ok(!(await row()).includes('Kept Film'));
   await cron(); await cron(); await pause(600); assert.deepEqual(trakt.calls, []); assert.deepEqual(waiting(), []); assert.equal(trakt.removals.length, removalsMade);
   // Sync on again: neither removal is sent late, by the switch, her page's pass or the cron. And Trakt, which still lists both
   // films (it never heard), does not tick either back here.
   const old = ago(1); trakt.history = [{watched_at: old, type: 'movie', movie: filmOn(OFF)}, {watched_at: old, type: 'movie', movie: filmOn(KEPT)}]; HELD[OFF.id].UserData = {}; HELD[KEPT.id].UserData = {};
   trakt.activity = {...trakt.activity, movies: {...trakt.activity.movies, watched_at: new Date().toISOString()}}; const ticks = fake.ticks.length;
   await pause(1100); await syncOn();
+  // Her history brought in as it turns on: neither is among the earlier plays offered.
+  const offer = (await counted()).plays.map(play => play.title); assert.ok(!offer.includes('Off Film') && !offer.includes('Kept Film'), JSON.stringify(offer));
   const passed = await adaSite('POST', '/api/people/ada/matching/pass', {}); assert.equal(passed.status, 200, JSON.stringify(passed.body)); sql("UPDATE sync SET checked = 0, stamps = NULL WHERE person = 'ada'"); await cron(); await cron(); await pause(600);
   assert.deepEqual(removalsOf(), []); assert.equal(trakt.removals.length, removalsMade); assert.deepEqual(waiting(), []);
   assert.deepEqual(fake.ticks.slice(ticks).filter(tick => [OFF.id, KEPT.id].includes(tick.id)), [], 'neither is ticked again');
@@ -3977,7 +4037,7 @@ test('a play is only ever taken off Trakt from the hook that hears an app’s ow
   assert.ok(!/PlayedItems[^`'"]*[`'"],\s*\{method: 'DELETE'/.test(text('here.ts'))); assert.equal(files.filter(name => name !== 'front.ts' && /playeditems/i.test(text(name))).join(), 'here.ts');
 });
 test('earlier plays are offered once, with sync on: Not now is kept for the plays from before this turning on, and a later turning on offers its own', async () => {
-  const me = async () => (await adaSite('GET', '/api/state')).body.hub.people[0].matching, earlier = async () => (await adaSite('GET', '/api/people/ada/matching')).body.earlier;
+  const me = async () => (await adaSite('GET', '/api/state')).body.hub.people[0].matching, earlier = async () => (await counted()).earlier;
   // The switch drives what it always did: off, then on, with nothing else asked.
   assert.equal((await adaSite('POST', '/api/people/ada/matching', {on: false})).status, 200); assert.deepEqual([(await me()).on, (await me()).earlier, (await me()).passed], [false, false, false]);
   assert.deepEqual(sql("SELECT matching, earlier FROM sync WHERE person = 'ada'"), [{matching: 0, earlier: 0}]);
@@ -3990,8 +4050,9 @@ test('earlier plays are offered once, with sync on: Not now is kept for the play
   assert.equal((await owner('POST', '/api/people/ada/matching/later', {})).status, 403);
   assert.equal((await adaSite('POST', '/api/people/ada/matching/later', {})).status, 200); assert.equal((await me()).passed, true); assert.equal((await me()).earlier, false);
   await pause(400); assert.deepEqual(trakt.calls, []); assert.deepEqual(waiting(), []);
-  // Still kept after a look at the page, and while sync stays on.
+  // Still kept after a look at the page, and while sync stays on, and her history brought in again sends none of them.
   assert.equal((await me()).passed, true);
+  sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await counted(); await pause(400); assert.deepEqual(trakt.calls, []); assert.deepEqual(waiting(), []); assert.equal((await me()).passed, true);
   // Off and on again later: a new turning on, so its earlier plays are offered once more.
   assert.equal((await adaSite('POST', '/api/people/ada/matching', {on: false})).status, 200); await pause(1100); await syncOn();
   assert.equal((await me()).passed, false); assert.ok(await earlier() > 0);
@@ -4106,43 +4167,49 @@ test('one rule for whose accounts and sync they are: once she has joined her man
   if (!keptInLists) assert.equal((await adaSite('DELETE', '/api/people/ada/mdblist')).status, 200);
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal((await one('ada')).lists, keptInLists); assert.deepEqual(sql('SELECT person FROM favs'), []);
 });
-test('the offer of earlier plays is checked first: only what she finished, never what Trakt already has or was told of under the same account, and nothing while Trakt does not answer', async () => {
-  const hubId = sql('SELECT id FROM hubs')[0].id, now_ = Math.floor(Date.now() / 1000), history = trakt.history, offered = async () => (await adaSite('GET', '/api/people/ada/matching')).body;
-  const forget = () => sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'earlier'"), asks = () => trakt.reads.filter(read => read.where === '/sync/history').length;
+test('the offer of earlier plays is what Trakt lacks: only what she finished, never what Trakt already has or was told of under the same account, and nothing while Trakt does not answer', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, now_ = Math.floor(Date.now() / 1000), was = {watched: trakt.watched, movies: trakt.watchedMovies};
+  const watchedReads = () => trakt.reads.filter(read => read.where.startsWith('/sync/watched')).map(read => read.where), titles = async () => (await counted()).plays.map(item => item.title);
   // (Her Trakt is connected for this, and left as it was after.)
   const linked = sql("SELECT 1 AS n FROM secrets WHERE owner = 'ada' AND kind = 'trakt-scrobble'").length > 0; if (!linked) await connect();
   await traktAlone(async () => {
-    // Four things here from before sync is turned on: a film she finished that Trakt has a play of from elsewhere, an episode
-    // she finished that Trakt has too, a film she only began, and a film she finished that Trakt has never heard of.
-    const play = (item, title, detail, ids, position, days, scrobbled = 'NULL') => `('${hubId}', 'ada', '${item}', '${title}', '${detail}', '${JSON.stringify(ids)}', ${position}, 3720, ${now_ - days * DAY}, ${scrobbled})`;
-    sql(`INSERT INTO plays (hub, person, item, title, detail, ids, position, duration, updated, scrobbled) VALUES ${[play('had-film', 'Had Film', 'Movie', {movie: {ids: {tmdb: 8801, imdb: 'tt8800001'}}}, 3720, 10),
-      play('had-ep', 'Had Show', 'Season 2 · Episode 3', {show: {ids: {tmdb: 8802}}, episode: {season: 2, number: 3}}, 3720, 9), play('begun', 'Only Begun', 'Movie', {movie: {ids: {tmdb: 8803}}}, 124, 8),
-      play('lacking', 'Lacking Film', 'Movie', {movie: {ids: {tmdb: 8804}}}, 3720, 7)].join(', ')}`);
-    trakt.history = [{watched_at: ago(9.5), type: 'movie', movie: {title: 'Had Film', ids: {imdb: 'tt8800001', tmdb: 8801}}}, {watched_at: ago(8.9), type: 'episode', episode: {season: 2, number: 3}, show: {title: 'Had Show', ids: {tmdb: 8802}}},
-      {watched_at: ago(3), type: 'episode', episode: {season: 2, number: 4}, show: {title: 'Had Show', ids: {tmdb: 8802}}}];
-    assert.equal((await adaSite('POST', '/api/people/ada/matching', {on: false})).status, 200); await pause(1100); await syncOn(); forget(); trakt.reads = [];
-    // Only the one Trakt lacks, said in the singular by her page. Trakt was asked once, from the day before the oldest of them.
-    const first = await offered(); assert.deepEqual(first.plays.map(item => item.title), ['Lacking Film']); assert.equal(first.earlier, 1);
-    assert.equal(asks(), 1); assert.match(trakt.reads.find(read => read.where === '/sync/history').query, /^start_at=[^&]+&page=1&limit=300$/);
-    // Kept for a while: her page opening again does not ask Trakt again.
-    assert.deepEqual((await offered()).plays.map(item => item.title), ['Lacking Film']); assert.equal(asks(), 1);
-    // Trakt not answering: no offer, rather than one that was not checked; and nothing is kept, so it is checked when Trakt is back.
-    forget(); trakt.refuseReads = true; assert.deepEqual(await offered(), {earlier: 0, plays: []}); assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind = 'earlier'"), []);
-    trakt.refuseReads = false; waited(); assert.equal((await offered()).earlier, 1);
-    // An episode Trakt was told of as it played, under this connection. She disconnects and connects the same Trakt account again
-    // and turns sync on: it still counts as told, and is not offered. Under another account it would be: Trakt there never heard.
-    sql(`INSERT INTO plays (hub, person, item, title, detail, ids, position, duration, updated, scrobbled) VALUES ('${hubId}', 'ada', 'told-ep', 'Told Show', 'Season 1 · Episode 1', '${JSON.stringify({show: {ids: {tmdb: 8805}}, episode: {season: 1, number: 1}})}', 3720, 3720, unixepoch(), 'watched')`);
-    const again = async (...who) => {assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200); await pause(1100); await connect(...who); await pause(1100); await syncOn(); trakt.reads = []; return (await offered()).plays.map(item => item.title);};
-    assert.deepEqual(await again(), ['Lacking Film']); assert.deepEqual(await again('AdaTrakt'), ['Lacking Film'], 'the same account, however it is written');
-    // Trakt's own name for the account (its slug) is kept from the first sign-in that gives one, and from then it is what counts:
-    // the same slug under a changed username is still her account.
-    assert.deepEqual(await again('adatrakt', 'ada-trakt'), ['Lacking Film']); assert.deepEqual(await again('ada-renamed', 'ada-trakt'), ['Lacking Film'], 'the same slug');
-    assert.deepEqual(await again('adatrakt', 'another-slug'), ['Told Show', 'Lacking Film'], 'the same username under another slug is another account');
-    await again('adatrakt'); sql("UPDATE plays SET updated = unixepoch() WHERE person = 'ada' AND item = 'told-ep'"); assert.deepEqual(await again(), ['Lacking Film']);
-    assert.deepEqual(await again('someone-else'), ['Told Show', 'Lacking Film']);
-    assert.deepEqual(await again(), ['Told Show', 'Lacking Film'], 'and her own account after another starts afresh');
-  }, true);
-  trakt.history = history; forget();
+    // (What the hub ticked on her server for the tests before is set aside too, so only these plays are hers.)
+    sql("UPDATE sent SET person = 'ada#away' WHERE person = 'ada' AND place = 'here' AND play LIKE 'i:%'");
+    try {
+      // Four things here from before sync is turned on: a film she finished that Trakt has from elsewhere, an episode she finished
+      // that Trakt has too, a film she only began, and a film she finished that Trakt has never heard of.
+      const play = (item, title, detail, ids, position, days, scrobbled = 'NULL') => `('${hubId}', 'ada', '${item}', '${title}', '${detail}', '${JSON.stringify(ids)}', ${position}, 3720, ${now_ - days * DAY}, ${scrobbled})`;
+      sql(`INSERT INTO plays (hub, person, item, title, detail, ids, position, duration, updated, scrobbled) VALUES ${[play('had-film', 'Had Film', 'Movie', {movie: {ids: {tmdb: 8801, imdb: 'tt8800001'}}}, 3720, 10),
+        play('had-ep', 'Had Show', 'Season 2 · Episode 3', {show: {ids: {tmdb: 8802}}, episode: {season: 2, number: 3}}, 3720, 9), play('begun', 'Only Begun', 'Movie', {movie: {ids: {tmdb: 8803}}}, 124, 8),
+        play('lacking', 'Lacking Film', 'Movie', {movie: {ids: {tmdb: 8804}}}, 3720, 7)].join(', ')}`);
+      trakt.watchedMovies = [{plays: 1, last_watched_at: ago(9.5), movie: {title: 'Had Film', ids: {imdb: 'tt8800001', tmdb: 8801}}}];
+      trakt.watched = [{plays: 2, last_watched_at: ago(3), show: {title: 'Had Show', ids: {trakt: 8802, tmdb: 8802}}, seasons: [{number: 2, episodes: [{number: 3, plays: 1, last_watched_at: ago(8.9)}, {number: 4, plays: 1, last_watched_at: ago(3)}]}]}];
+      assert.equal((await adaSite('POST', '/api/people/ada/matching', {on: false})).status, 200); await pause(1100); await syncOn(); trakt.reads = []; trakt.calls = [];
+      // Only the one Trakt lacks, said in the singular by her page. Trakt was read once as her history was brought in, whole.
+      const first = await counted(); assert.deepEqual(first.plays.map(item => item.title), ['Lacking Film']); assert.equal(first.earlier, 1);
+      assert.deepEqual(watchedReads(), ['/sync/watched/movies', '/sync/watched/shows']);
+      // Kept: her page opening again does not ask Trakt again.
+      assert.deepEqual((await offerOf()).plays.map(item => item.title), ['Lacking Film']); assert.equal(watchedReads().length, 2);
+      // Trakt not answering: no offer, rather than one that was not checked; it is counted once Trakt is back.
+      sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'earlier'; UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); trakt.refuseReads = true;
+      assert.deepEqual(await counted(), {earlier: 0, plays: []}); assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind = 'earlier'"), []);
+      trakt.refuseReads = false; waited(); sql("UPDATE level SET next = 0 WHERE person = 'ada'"); assert.equal((await counted()).earlier, 1);
+      // An episode Trakt was told of as it played, under this connection. She disconnects and connects the same Trakt account again
+      // and turns sync on: it still counts as told, and is not offered. Under another account it would be: Trakt there never heard.
+      sql(`INSERT INTO plays (hub, person, item, title, detail, ids, position, duration, updated, scrobbled) VALUES ('${hubId}', 'ada', 'told-ep', 'Told Show', 'Season 1 · Episode 1', '${JSON.stringify({show: {ids: {tmdb: 8805}}, episode: {season: 1, number: 1}})}', 3720, 3720, unixepoch(), 'watched')`);
+      const again = async (...who) => {assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200); await pause(1100); await connect(...who); await pause(1100); await syncOn(); return titles();};
+      assert.deepEqual(await again(), ['Lacking Film']); assert.deepEqual(await again('AdaTrakt'), ['Lacking Film'], 'the same account, however it is written');
+      // Trakt's own name for the account (its slug) is kept from the first sign-in that gives one, and from then it is what counts:
+      // the same slug under a changed username is still her account.
+      assert.deepEqual(await again('adatrakt', 'ada-trakt'), ['Lacking Film']); assert.deepEqual(await again('ada-renamed', 'ada-trakt'), ['Lacking Film'], 'the same slug');
+      assert.deepEqual(await again('adatrakt', 'another-slug'), ['Told Show', 'Lacking Film'], 'the same username under another slug is another account');
+      await again('adatrakt'); sql("UPDATE plays SET updated = unixepoch() WHERE person = 'ada' AND item = 'told-ep'"); assert.deepEqual(await again(), ['Lacking Film']);
+      assert.deepEqual(await again('someone-else'), ['Told Show', 'Lacking Film']);
+      assert.deepEqual(await again(), ['Told Show', 'Lacking Film'], 'and her own account after another starts afresh');
+      await pause(300); assert.ok(!trakt.calls.some(call => call.path === '/sync/history'), 'none of it was sent');
+    } finally {sql("DELETE FROM level WHERE person = 'ada'; UPDATE OR REPLACE sent SET person = 'ada' WHERE person = 'ada#away'");}
+  });
+  trakt.watched = was.watched; trakt.watchedMovies = was.movies; sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'earlier'");
   if (!linked) {assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});}
 });
 test('Home changes reach the apps without a page open: a hub flagged for it is seen to by the next run even with someone never picked for, and connecting Trakt sends her setup at once', async () => {
