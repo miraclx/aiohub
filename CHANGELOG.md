@@ -15,6 +15,12 @@ Newest first. Dates are the commit dates on `main`.
 - If the allowance does run out, the site says so plainly, in place of an error: apps work again at the time it starts
   again, and nothing is lost.
 
+- Trakt sync's one-off offer counts everything a person has watched that Trakt lacks: "N things you've watched aren't
+  on Trakt." Their history lives in one home, their own server or, with MDBList sync on, their MDBList, and the offer
+  is what that home has from before sync was turned on that Trakt doesn't: what they played or ticked here, what the hub
+  ticked on their server, and with MDBList sync on everything their MDBList has. It is counted as their history is
+  brought in, and nothing goes to Trakt until they press Add them (Not now is kept). A mark with no date is offered
+  rather than sent. Everyone with Trakt sync on is brought in once more after this update so theirs is counted.
 - Home looks fresher. Recommended Movies, Recommended Shows and For you's "Because you watched" rows (and downloaded,
   saved) show a different part of their first page four times a day, and not the same part for everyone. Nothing is
   added or removed: the same twenty titles, with a different part first, each part in its ranked order. Page two and
