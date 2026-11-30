@@ -36,7 +36,8 @@ that set the hub up always run too (`SETUP_api` and `SETUP_aiom` in `tests/run.s
 name that one as well. Ada's Trakt, for example, is connected in "back from Trakt".
 
 The tests read and change each part's database through `/api/__test/sql`. They wait for the Worker's background work to
-finish through `/api/__test/idle`. Both routes exist only in `tests/entry.ts`, the Worker the test run starts
+finish through `/api/__test/idle`, and set `DAILY_REQUESTS` for the tests that follow through `/api/__test/vars`. The
+routes exist only in `tests/entry.ts`, the Worker the test run starts
 (`wrangler dev tests/entry.ts`). `wrangler.jsonc` still points at `worker/index.ts`, so a deploy never carries them, and
 they refuse to answer unless `TEST_WHERE` is on. They sit under `/api/` because only `/api/*` and `/h/*` reach the Worker
 before the site's files.

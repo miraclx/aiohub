@@ -18,7 +18,8 @@ import {PAIRS, copy, forgetShown, moving, shown} from './places';
 import {because} from './suggest';
 import {STAND_INS, detailOf, flag as setupsDue, kindsOf, namesOf, pickFromAgain, pickHour, placeAsked} from './foryou';
 import {LIKED_ROW, SHELF, SHELF_ROW, likedList, mdbLists, shelfFrom, shelfId, shelved, wantsShelf} from './shelf';
-import {busyOf, busyQuery, countAs} from './requests';
+import {busyOf, busyQuery, countAs, limitOf, pastOf} from './requests';
+import type {CountRow} from './requests';
 import type {Env} from './util';
 import {TESTING, blocked, checkPassword, failed, getSecret, guesses, hashPassword, hosted, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
 
@@ -75,6 +76,8 @@ const CHECK: {[K in keyof Settings]-?: (value: unknown) => Settings[K]} = {
   hideWatched: flag, spoilers: flag, unreleased: flag,
   posters: value => oneOf(value, ['better', 'plain'] as const, 'Posters'),
   ageBadge: flag,
+  // Requests a day (requests.ts); 0 for no limit, set on purpose.
+  dailyLimit: value => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100_000_000 ? value : bad(400, 'Daily limit is a whole number of requests'),
   debrid: value => text(value, 40, 'Account'), sources: value => list(value, 60, 80, 'Sources'),
   forYouOff: value => list(value, 20, 20, 'For you').filter(id => FOR_YOU_KINDS.some(kind => kind.id === id)),
   forYouOrder: value => [...new Set(list(value, 20, 20, 'For you').filter(id => FOR_YOU_KINDS.some(kind => kind.id === id)))],
@@ -84,7 +87,7 @@ const CHECK: {[K in keyof Settings]-?: (value: unknown) => Settings[K]} = {
   formatter: value => labelNamed(value) ?? (!value || typeof value !== 'object' || Array.isArray(value) ? bad(400, 'Stream label is not valid')
     : {name: text((value as Record<string, unknown>).name, 20_000, 'Stream label'), description: text((value as Record<string, unknown>).description, 20_000, 'Stream label'), ...((value as Record<string, unknown>).custom === true ? {custom: true as const} : {})}),
 };
-const LATER = new Set<keyof Settings>(['ageBadge', 'forYouOff', 'forYouOrder', 'forYouBecause']);
+const LATER = new Set<keyof Settings>(['ageBadge', 'dailyLimit', 'forYouOff', 'forYouOrder', 'forYouBecause']);
 function cleanSettings(value: unknown, whole: boolean): Overrides {
   if (!value || typeof value !== 'object' || Array.isArray(value)) bad(400, 'Settings are not valid');
   const out: Record<string, unknown> = {};
@@ -234,8 +237,9 @@ async function state(env: Env, who: Who) {
     env.DB.prepare('SELECT person, count(*) AS n FROM person_passkeys WHERE hub = ? AND person = coalesce(?, person) GROUP BY person').bind(hub.id, mine ?? null),
     // Bringing their places level (level.ts), while it is under way: counts only, never what.
     env.DB.prepare('SELECT person, total, done, home, failing, fault FROM level WHERE hub = ? AND work IS NOT NULL AND person = coalesce(?, person)').bind(hub.id, mine ?? null),
-    // Today's requests on this whole copy, for the busy-day warning (requests.ts): the manager's own view only.
-    mine ? env.DB.prepare('SELECT 1 WHERE 0') : busyQuery(env),
+    // Today's requests on this whole copy and this hub's people, for the busy-day warning and who is past their daily limit
+    // (requests.ts): the manager's own view only.
+    mine ? env.DB.prepare('SELECT 1 WHERE 0') : busyQuery(env, hub.id),
   ]);
   const levelOf = new Map((levels.results as {person: string; total: number; done: number; home: number; failing: number | null; fault: string | null}[]).map(row => [row.person, {total: row.total, done: row.done, home: row.home, suggest: row.home > SUGGEST, failing: row.failing, why: row.fault}]));
   const passkeyCount = new Map((passkeyCounts.results as {person: string; n: number}[]).map(row => [row.person, row.n]));
@@ -269,6 +273,9 @@ async function state(env: Env, who: Who) {
   if (mine && !persons.length) return null;
   // An invited person gets themselves, their group and the defaults. Never the other people, the server choice or the manager's account.
   const rank = (id: string) => {const at = data.order?.indexOf(id) ?? -1; return at < 0 ? Infinity : at;};
+  // Who is past the daily limit that applies to them today (requests.ts), for the manager's People page only.
+  const groupLimits = new Map((groups.results as unknown as GroupRow[]).map(group => [group.id, (JSON.parse(group.data) as GroupData).settings?.dailyLimit]));
+  const spent = mine ? new Set<string>() : pastOf(counts.results as CountRow[], persons.map(row => ({id: row.id, group: row.grp, limit: limitOf((JSON.parse(row.data) as PersonData).settings?.dailyLimit, groupLimits.get(row.grp), data.defaults.dailyLimit)})));
   const shown = (groups.results as unknown as GroupRow[]).filter(group => !mine || group.id === persons[0].grp).map((group, at) => ({group, at})).sort((a, b) => rank(a.group.id) - rank(b.group.id) || a.at - b.at).map(item => item.group);
   return {
     role: mine ? 'person' : 'owner', personId: mine ?? null,
@@ -279,8 +286,8 @@ async function state(env: Env, who: Who) {
       // The two servers a hub uses unless it names its own (the site's settings), for the manager only, as the hub's own choice
       // is: the Servers card and the first-time setup show them. '' where the site has none.
       ...(mine ? {} : {usual: {aiostreams: env.UP_ORIGIN ?? '', aiometadata: env.AIOM_ORIGIN ?? ''}}),
-      // A busy day, past 60% of the copy's daily allowance (requests.ts): for the manager only, and only then.
-      ...(mine ? {} : (busy => busy ? {busy} : {})(busyOf(counts.results as Parameters<typeof busyOf>[0], hub.id))),
+      // A busy day, past 60% of the site's allowance or the hub's own daily limit (requests.ts): for the manager only, and only then.
+      ...(mine ? {} : (busy => busy ? {busy} : {})(busyOf(env, counts.results as CountRow[], hub.id, Number(data.defaults.dailyLimit) || 0))),
       // The address called when Home changes is read from the vault for the manager's own session only: never for a person's,
       // the manager's view of a person's page included.
       ...(mine ? {manager: !!who.manager} : {jobs: jobsOf(jobs.results[0] as Record<string, unknown>, pickHour(env), typeof (jobs.results[0] as {noticeHost?: unknown}).noticeHost === 'string' ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE) ?? '' : '')}),
@@ -290,7 +297,7 @@ async function state(env: Env, who: Who) {
       // The UTC hour the day's For you picking starts, so a Home can say when the next picks come.
       forYouHour: pickHour(env),
       groups: shown.map(groupDto), people: persons.map(row => personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, aiomTrakt.has(row.id), listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
-        return {...person, passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(picked ? {forYou: {...STAND_INS, ...picked.names}, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {})};}),
+        return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(picked ? {forYou: {...STAND_INS, ...picked.names}, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {})};}),
       me: {...(who.account ? {name: who.account.name, theme: who.account.theme} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', theme: 'dark'}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
     },
   };
@@ -357,6 +364,8 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
       if (!before.can.playback) bad(403, 'Changing playback is turned off for you');
       // The content limit is theirs to change only when the manager said so as well.
       if ((settings as Overrides).limit !== (before.settings as Overrides).limit && !before.can.limit) bad(403, 'Your content limit is set for you');
+      // The daily limit is the manager's alone, whatever else they may change.
+      if ((settings as Overrides).dailyLimit !== (before.settings as Overrides).dailyLimit) bad(403, 'Your daily limit is set for you');
       // A label of one's own wording is the manager's to write. One they already hold is left as it is.
       if (typeof settings.formatter === 'object' && JSON.stringify(settings.formatter) !== JSON.stringify(before.settings.formatter)) bad(403, 'Pick Standard, Full or Compact. A custom label is set by whoever runs the hub');
       next.settings = settings;
@@ -394,7 +403,7 @@ const forget = (env: Env, hub: string, id: string) => [
 ];
 async function removePerson(env: Env, who: Who, id: string) {
   forgetSeats(who.hub.id, id);
-  await env.DB.batch([...forget(env, who.hub.id, id), env.DB.prepare('DELETE FROM plays WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_keys WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM foryou WHERE hub = ? AND person = ?').bind(who.hub.id, id), ...forgetTrakt(env, who.hub.id, id), env.DB.prepare("DELETE FROM ops WHERE hub = ? AND target = ? AND kind = 'carry'").bind(who.hub.id, id), env.DB.prepare('DELETE FROM sent WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM level WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind NOT IN ('catalogs', 'catalogs-pending', 'aiom', 'aiom-pending')").bind(who.hub.id, id), env.DB.prepare('DELETE FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, id)]);
+  await env.DB.batch([...forget(env, who.hub.id, id), env.DB.prepare('DELETE FROM plays WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_keys WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM foryou WHERE hub = ? AND person = ?').bind(who.hub.id, id), ...forgetTrakt(env, who.hub.id, id), env.DB.prepare("DELETE FROM ops WHERE hub = ? AND target = ? AND kind = 'carry'").bind(who.hub.id, id), env.DB.prepare('DELETE FROM sent WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM level WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM requests_people WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind NOT IN ('catalogs', 'catalogs-pending', 'aiom', 'aiom-pending')").bind(who.hub.id, id), env.DB.prepare('DELETE FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, id)]);
   return {};
 }
 /* A person's stored choices, read fresh, and written back as a new version. */
@@ -1119,7 +1128,7 @@ async function removeHub(request: Request, env: Env, who: Who, body: Body) {
   if (!await checkPassword(String(body.password ?? ''), stored!.pass)) {await failed(env, key); bad(403, 'That is not your password');}
   if (!await removePlayers(env, who.hub)) bad(502, 'The streaming server did not confirm the removal, so nothing was deleted. Try again in a moment.');
   const hub = who.hub.id;
-  await env.DB.batch([...['devices', 'plays', 'sittings', 'starts', 'fetches', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'sent', 'level', 'foryou', 'foryou_sync', 'notices', 'person_passkeys', 'people', 'groups', 'ops'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
+  await env.DB.batch([...['devices', 'plays', 'sittings', 'starts', 'fetches', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'sent', 'level', 'foryou', 'foryou_sync', 'notices', 'person_passkeys', 'requests_people', 'people', 'groups', 'ops'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
     env.DB.prepare('DELETE FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('DELETE FROM passkeys WHERE account = ?').bind(who.account!.id), env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(who.account!.id)]);
   // Player apps stop reaching it at once, not when this copy of the Worker next looks the hub up.
   forgetHub(who.hub.code);

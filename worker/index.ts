@@ -20,8 +20,8 @@ export default {
     // AIOSTREAMS_ORIGIN and AIOMETADATA_ORIGIN, or their earlier names: read once here (util.ts, named).
     const env = named(site);
     const url = new URL(request.url), found = /^\/h\/([^/]+)(\/.*)?$/.exec(url.pathname);
-    // One request in twenty is counted for the busy-day warning (requests.ts), after it is answered: never slowing or failing it.
-    const counted = pick(env, request, found ? 'other' : 'site');
+    // Counted for the busy-day warning and the daily limits (requests.ts), after it is answered: never slowing or failing it.
+    pick(env, request, found ? 'other' : 'site');
     try {
       if (found) {
         try {return await front(request, env, ctx, url, found[1], found[2] ?? '/');}
@@ -33,7 +33,7 @@ export default {
       if (url.pathname.startsWith('/api/')) return await api(request, env, url, ctx);
       return await env.ASSETS.fetch(request);
     } finally {
-      if (counted) ctx.waitUntil(count(env, request).catch(error => console.error('count', (error as Error).message)));
+      ctx.waitUntil(count(env, request).catch(error => console.error('count', (error as Error).message)));
     }
   },
   // Every five minutes: Trakt calls still waiting are tried again, and plays whose player went quiet without saying stop are

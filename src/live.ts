@@ -32,17 +32,19 @@ export interface Live {
   settled: () => Promise<void>;
 }
 export class Refused extends Error {constructor(public status: number, message: string, public until = 0, public spent = false) {super(message);}}
-/* The daily allowance. Every count the hub's host keeps starts again at 00:00 UTC; said in this device's own time. */
+/* The daily allowance, and every daily limit. Every count starts again at 00:00 UTC; said in this device's own time. */
 export const resetTime = (now = Date.now()) => {const at = new Date(now); return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1)).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});};
 /* Once the day's allowance is used up the hub's own code cannot run, so its answers come from the host instead: a 429 that is not
    the hub's own (the hub's always says why, in JSON), or the host's error page that names error 1027. Worked out here, in the site's
    own files, which still load then. */
 export const usedUp = () => `Your hub has used today’s allowance. Apps work again at ${resetTime()}. Nothing is lost.`;
 const spentAnswer = (status: number, text: string, ours: boolean) => !ours && (status === 429 || (status >= 500 && /\b1027\b/.test(text)));
-/* A busy day, for the manager (Hub's `busy`, from worker/requests.ts): one plain line, in this device's time. */
+/* A busy day, for the manager (Hub's `busy`, from worker/requests.ts): one plain line, in this device's time. Against the hub's own
+   daily limit (`of: 'hub'`), or the site's allowance. */
 export function busyLine(busy: NonNullable<Hub['busy']>) {
-  const by = busy.top === 'site' ? 'this site' : busy.top;
-  return `Busy day: about ${Math.round(busy.share / 10) * 10}% of today’s allowance is used${by ? `, mostly by ${by}` : ''}. If it runs out, apps stop until ${resetTime()}.`;
+  const by = busy.top === 'site' ? 'this site' : busy.top, about = `about ${Math.round(busy.share / 10) * 10}%`, most = by ? `, mostly by ${by}` : '';
+  return busy.of === 'hub' ? `Busy day: ${about} of this hub’s daily limit is used${most}. Past it, nothing new plays until ${resetTime()}; browsing still works.`
+    : `Busy day: ${about} of today’s allowance is used${most}. If it runs out, apps stop until ${resetTime()}.`;
 }
 /* The bar on People can be put away until the next UTC day, on this browser, for each hub. */
 const busyKey = (hub: string) => kept(`busy-hidden:${hub}`), utcDay = () => new Date().toISOString().slice(0, 10);

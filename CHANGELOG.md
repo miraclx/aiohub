@@ -4,6 +4,15 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-11-30
 
+- Daily limits. Under Playback, a manager can give a person, a group or the whole hub a number of requests a day
+  (a group's and the hub's are shared by everyone in them; the nearest one set applies, and a person can't change
+  their own). Past it, browsing still works, but each film or episode offers one version, "Today's limit is reached.
+  Back at 1:00 AM." (the time where the app is; "Back after midnight" when that isn't known), until the count starts
+  again at midnight UTC. Downloads are refused and nothing of it is recorded, as for a pause; a pause says its own
+  words. People shows "Past today's limit" under the person's name. A limit under 2,000 is counted request by request.
+- The site's daily allowance is now a setting, `DAILY_REQUESTS` (`setup.mjs` asks; 100000 on the Free plan). Unset, the
+  hub assumes no limit and shows nothing about requests. The busy-day line measures against it, or against the hub's
+  own daily limit, whichever is further along. The automatic "bigger plan" check is gone: the setting says it.
 - A paused person (or group) now sees why a title won't play, in every app. Each film or episode offers one version
   called "Not playing right now. Try again later.", and playing it shows a short clip saying the same. Nothing of it
   is recorded: no play, no Activity line, no Trakt or MDBList, no resume point moved. Downloads stay refused.
@@ -11,7 +20,7 @@ Newest first. Dates are the commit dates on `main`.
   manager sees one line on top of People (Dismiss puts it away until the next day) and on Hub, General, Background work:
   how much is used, which app used most, and when it starts again, in their own time. On a site with several hubs it also
   gives the other hubs' share as one total. The hub counts one request in twenty, as totals per app and day, nothing
-  about who asked or what. A site that goes well past the allowance is on a bigger plan, and is not warned again.
+  about who asked or what.
 - If the allowance does run out, the site says so plainly, in place of an error: apps work again at the time it starts
   again, and nothing is lost.
 
