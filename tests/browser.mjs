@@ -13,6 +13,8 @@ const open = async () => {const context = await browser.newContext({viewport: {w
 const shot = async (page, name) => {if (shots) await page.screenshot({path: `${shots}/real-${name}.png`, fullPage: true});};
 const toast = page => page.locator('.toast span');
 const sqlLocal = command => query(command);
+// The Worker's DAILY_REQUESTS for what follows ({} for unset), through the test Worker's own route (tests/entry.ts).
+const vars = async set => assert.equal((await fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)})).status, 200);
 // Stand-ins for the accounts a person connects: AIOMetadata's description of its own Trakt Token ID, and MDBList's check of a key.
 // Nothing else answers, so the players never get set up here; that is not tested here. Trakt itself is answered inside the browser
 // (traktIn, below), where the page calls it.
@@ -217,11 +219,15 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   }
   sqlLocal('DELETE FROM level'); await owner.reload(); await needs.waitFor({state: 'detached'});
 }
-// A busy day: past 60% of the day's requests (made here in the local database), the manager is told in one line on top of
-// Background work, which stays, and in a thin bar on top of People, which Dismiss puts away on this browser until the next UTC day.
-// It says when the day starts again (00:00 UTC) in this browser's own time.
+// A busy day: past 60% of the day's requests (made here in the local database) on a site that says its allowance (DAILY_REQUESTS),
+// the manager is told in one line on top of Background work, which stays, and in a thin bar on top of People, which Dismiss puts
+// away on this browser until the next UTC day. It says when the day starts again (00:00 UTC) in this browser's own time.
 {
   const {id} = sqlLocal('SELECT id FROM hubs LIMIT 1')[0].results[0], day = new Date().toISOString().slice(0, 10);
+  // With no allowance set, nothing is said, however busy the day.
+  sqlLocal(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 90000) ON CONFLICT (day, hub, app) DO UPDATE SET count = 90000`);
+  await owner.reload(); await work.locator('.background-state').waitFor(); await owner.waitForLoadState('networkidle'); assert.equal(await work.locator('.background-busy').count(), 0);
+  await vars({DAILY_REQUESTS: '100000'});
   sqlLocal(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 63000) ON CONFLICT (day, hub, app) DO UPDATE SET count = 63000`);
   const reset = await owner.evaluate(() => {const at = new Date(); return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1)).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});});
   const line = `Busy day: about 60% of today’s allowance is used, mostly by Odin. If it runs out, apps stop until ${reset}.`, busy = work.locator('.background-busy');
@@ -246,6 +252,40 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   await out.goto(BASE + '/#/activity'); await out.reload(); await toast(out).filter({hasText: used}).waitFor();
   await out.unroute('**/api/activity'); await out.route('**/api/activity', route => route.fulfill({status: 429, contentType: 'application/json', body: JSON.stringify({message: 'Too many tries. Wait ten minutes.'})}));
   await out.reload(); await toast(out).filter({hasText: 'Too many tries. Wait ten minutes.'}).waitFor(); await out.close();
+  await vars({});
+  await owner.goto(BASE + '/#/hub/general'); await owner.reload(); await work.locator('.background-state').waitFor();
+}
+// The daily limit, under Playback with the other settings that pass from the hub to a group to a person: a number of requests a
+// day, blank for none, saved when the box is left (never on each key, which would make 5 a limit on the way to 5000). Its words
+// follow where the number comes from, and say when it starts again (00:00 UTC) in this browser's own time.
+{
+  const {id} = sqlLocal('SELECT id FROM hubs LIMIT 1')[0].results[0], day = new Date().toISOString().slice(0, 10);
+  const reset = await owner.evaluate(() => {const at = new Date(); return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1)).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});});
+  const after = `Past it, nothing new plays until ${reset}; browsing still works. Blank for no limit.`;
+  const row = owner.locator('.setting', {has: owner.getByRole('heading', {name: /^Daily limit/})}), box = owner.getByLabel('Daily limit in requests'), hint = () => row.locator('p').innerText();
+  const saved = () => owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return [hub.defaults.dailyLimit, hub.groups.find(group => group.id === 'family').settings.dailyLimit, hub.people.find(person => person.id === 'ada').settings.dailyLimit];});
+  await owner.goto(BASE + '/#/hub/playback'); await box.waitFor();
+  assert.equal(await hint(), `Requests a day for each person on this hub. ${after}`); assert.deepEqual([await box.inputValue(), await box.getAttribute('placeholder')], ['', 'No limit']);
+  await box.fill('5000'); await owner.waitForTimeout(1500); assert.deepEqual(await saved(), [0, undefined, undefined], 'nothing saved while typing');
+  await box.press('Enter'); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor(); await owner.waitForTimeout(1200);
+  assert.deepEqual(await saved(), [5000, undefined, undefined]); await owner.reload(); await box.waitFor(); assert.equal(await box.inputValue(), '5000');
+  // A group follows the hub's, said as the hub's.
+  await owner.goto(BASE + '/#/group/family/playback'); await box.waitFor(); assert.equal(await box.inputValue(), '5000');
+  assert.equal(await hint(), `Requests a day for each person on the hub. ${after}`); await row.locator('.from').getByText('Everyone', {exact: true}).waitFor();
+  // A person's own: theirs alone. Blank is none, on purpose, and reset follows the group again.
+  await owner.goto(BASE + '/#/person/ada/playback'); await box.waitFor(); await box.fill('300'); await box.blur(); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor();
+  assert.equal(await hint(), `Requests a day across this person’s apps. ${after}`); await row.getByRole('button', {name: 'Reset Daily limit to Family'}).waitFor(); await shot(owner, '5f-daily-limit');
+  await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [5000, undefined, 300]);
+  // Past it: People says so under their name. A daily limit is each person's own, so it makes no busy line, however far past.
+  sqlLocal(`INSERT INTO requests_people (day, hub, person, count) VALUES ('${day}', '${id}', 'ada', 300)`);
+  await owner.goto(BASE + '/#/'); await owner.reload(); const ada = owner.locator('ul.people li', {hasText: 'Ada'}); await ada.getByText('Past today’s limit', {exact: true}).waitFor(); assert.equal(await owner.locator('.notice.busy').count(), 0);
+  sqlLocal(`UPDATE requests_people SET count = 4000 WHERE person = 'ada'`); await owner.reload(); await ada.getByText('Past today’s limit', {exact: true}).waitFor();
+  await owner.waitForLoadState('networkidle'); assert.equal(await owner.locator('.notice.busy').count(), 0);
+  await owner.goto(BASE + '/#/person/ada/playback'); await box.waitFor(); await box.fill(''); await box.press('Enter'); await toast(owner).filter({hasText: 'No daily limit'}).waitFor();
+  assert.equal(await hint(), `Requests a day across this person’s apps. ${after}`); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [5000, undefined, 0]);
+  await row.getByRole('button', {name: 'Reset Daily limit to Family'}).click(); await owner.waitForTimeout(1200); assert.equal(await box.inputValue(), '5000'); assert.deepEqual(await saved(), [5000, undefined, undefined]);
+  await owner.goto(BASE + '/#/hub/playback'); await box.waitFor(); await box.fill(''); await box.blur(); await toast(owner).filter({hasText: 'No daily limit'}).waitFor(); await owner.waitForTimeout(1200);
+  assert.deepEqual(await saved(), [0, undefined, undefined]); sqlLocal('DELETE FROM requests_people');
   await owner.goto(BASE + '/#/hub/general'); await owner.reload(); await work.locator('.background-state').waitFor();
 }
 await work.getByRole('button', {name: 'How often each runs'}).click();

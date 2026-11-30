@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Sets up your own copy of AIOHub on your Cloudflare account (the Free plan is enough): makes the database, applies its tables,
 // makes the site's own keys, and deploys. Run it once from this folder, after `npx wrangler login`:
-//   node setup.mjs [--aiostreams https://your.aiostreams.host] [--aiometadata https://your.aiometadata.host]
+//   node setup.mjs [--aiostreams https://your.aiostreams.host] [--aiometadata https://your.aiometadata.host] [--daily-requests 100000]
+// It asks how many requests a day your plan allows (DAILY_REQUESTS; Enter for no limit) unless that is already set or given.
 // It prints the one-time link that creates the first (your) hub. Run it again any time: it keeps what already exists.
 // It stops, changing nothing, if the Worker already has a VAULT_KEY and this folder has no .instance.json to match it.
 import {execFileSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {existsSync, readFileSync, writeFileSync, chmodSync, rmSync} from 'node:fs';
+import {createInterface} from 'node:readline/promises';
 
 const arg = name => {const at = process.argv.indexOf(`--${name}`); return at > 0 ? process.argv[at + 1] : undefined;};
 const stop = message => {console.error(`\n${message}`); process.exit(1);};
@@ -49,6 +51,16 @@ config = /"database_id"/.test(config) ? config.replace(/"database_id":\s*"[^"]*"
 // (A config still under the earlier names, UP_ORIGIN and AIOM_ORIGIN, is moved to the new ones.)
 if (arg('aiostreams')) config = config.replace(/"(?:AIOSTREAMS_ORIGIN|UP_ORIGIN)":\s*"[^"]*"/, `"AIOSTREAMS_ORIGIN": "${arg('aiostreams').replace(/\/+$/, '')}"`);
 if (arg('aiometadata')) config = config.replace(/"(?:AIOMETADATA_ORIGIN|AIOM_ORIGIN)":\s*"[^"]*"/, `"AIOMETADATA_ORIGIN": "${arg('aiometadata').replace(/\/+$/, '')}"`);
+// The site's daily allowance (DAILY_REQUESTS, worker/util.ts): the hub's manager is warned once a day passes 60% of it. Asked
+// once, kept in wrangler.jsonc's vars. Enter, or no terminal to ask in, leaves it unlimited, and nothing about requests is shown.
+const daily = arg('daily-requests') ?? (/"DAILY_REQUESTS"/.test(config) || !process.stdin.isTTY ? undefined : await (async () => {
+  const prompt = createInterface({input: process.stdin, output: process.stdout});
+  console.log('\nHow many requests a day does your Cloudflare plan allow? The hub warns its manager before they run out.');
+  try {return await prompt.question('Enter 100000 for the Free plan, or press Enter for no limit: ');} finally {prompt.close();}
+})());
+const allowance = String(daily ?? '').replace(/[\s,_]/g, '');
+if (/^[1-9]\d*$/.test(allowance)) config = /"DAILY_REQUESTS"/.test(config) ? config.replace(/"DAILY_REQUESTS":\s*"[^"]*"/, `"DAILY_REQUESTS": "${allowance}"`) : config.replace(/("vars":\s*\{)/, `$1"DAILY_REQUESTS": "${allowance}", `);
+else if (allowance) console.log(`${allowance} is not a whole number of requests, so none was set: no limit. Run this again with --daily-requests to set one.`);
 writeFileSync(file, config);
 console.log(found ? `Using the existing database ${name}.` : `Made the database ${name}.`);
 run(['d1', 'migrations', 'apply', name, '--remote'], true); console.log('Tables are in place.');

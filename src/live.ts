@@ -32,7 +32,7 @@ export interface Live {
   settled: () => Promise<void>;
 }
 export class Refused extends Error {constructor(public status: number, message: string, public until = 0, public spent = false) {super(message);}}
-/* The daily allowance. Every count the hub's host keeps starts again at 00:00 UTC; said in this device's own time. */
+/* The daily allowance, and every daily limit. Every count starts again at 00:00 UTC; said in this device's own time. */
 export const resetTime = (now = Date.now()) => {const at = new Date(now); return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1)).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});};
 /* Once the day's allowance is used up the hub's own code cannot run, so its answers come from the host instead: a 429 that is not
    the hub's own (the hub's always says why, in JSON), or the host's error page that names error 1027. Worked out here, in the site's

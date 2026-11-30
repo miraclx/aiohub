@@ -3,6 +3,7 @@ import type {ReactNode} from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
+import {resetTime} from './live';
 import {FOR_YOU_KINDS, LABEL_EXAMPLES, MARKS, allServices, defaultAddons, fillOrder, labelKind, labelText, orderOf, signUp} from './data';
 import type {ForYouDetail, Hub, Label, Level, Resolved, Settings, Shown} from './data';
 import {Chips, Confirm, Segments, Setting, Switch, hash} from './ui';
@@ -45,6 +46,7 @@ export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset
       <Setting column title="Subtitles" hint="Offered in the player, from OpenSubtitles and from tracks inside the file." {...line('subtitles')}><Chips all={languages} value={values.subtitles} onChange={value => set('subtitles', value)}/></Setting>
       {/* AIOStreams holds this once for the whole setup, so it is a Defaults-only switch. */}
       {scope.level === 'hub' && <Setting title="Skip buttons" hint="Skip intro, recap and credits, where the title has them marked." {...line('skip')}><Switch label="Skip buttons" checked={values.skip} onChange={value => set('skip', value)}/></Setting>}
+      <DailyLimit values={values} from={from.dailyLimit} scope={scope} mine={mine} line={line('dailyLimit')} onSave={value => set('dailyLimit', value, value ? 'Daily limit saved' : 'No daily limit')}/>
     </div>
     <h3 className="sub">What shows up</h3>
     <div className="card settings">
@@ -60,6 +62,28 @@ export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset
       {values.posters === 'better' && <Setting title="Age rating on posters" hint="Adds the age rating, such as PG-13 or TV-MA, to a corner of each poster." {...line('ageBadge')}><Switch label="Age rating on posters" checked={!!values.ageBadge} onChange={value => set('ageBadge', value)}/></Setting>}
     </div>
   </section>;
+}
+
+/* The daily limit (worker/requests.ts): requests a day across a person's own apps; set on a group or the hub, each person in it gets
+   that much. The manager sets it at any level; a person sees the one that applies to them, if any, and never changes it. Words
+   follow where the number comes from; a blank box speaks for this level. The time is when the count starts again (00:00 UTC), in this device's own time. */
+function DailyLimit({values, from, scope, mine, line, onSave}: {values: Settings; from: Level; scope: Scope; mine?: boolean; line: {from: Level; scope: Scope; onReset: () => void}; onSave: (value: number) => void}) {
+  const limit = values.dailyLimit ?? 0, at = limit ? from : scope.level, after = `Past it, nothing new plays until ${resetTime()}; browsing still works.`;
+  if (mine) return limit ? <Setting title="Daily limit" hint={`Requests a day across your apps, set by whoever runs the hub. ${after}`}><span className="muted">{limit.toLocaleString()} a day</span></Setting> : null;
+  const who = at === 'own' ? 'across this person’s apps' : at === 'group' ? `for each person in ${scope.level === 'group' ? 'this group' : scope.names.group}` : `for each person on ${scope.level === 'hub' ? 'this hub' : 'the hub'}`;
+  return <Setting title="Daily limit" hint={`Requests a day ${who}. ${after} Blank for no limit.`} {...line}><LimitField value={limit} onSave={onSave}/></Setting>;
+}
+/* A number of requests that saves when the box is left or Enter is pressed, never on each key (a limit of 5 on the way to 5000).
+   Blank (or 0) is no limit. */
+function LimitField({value, onSave}: {value: number; onSave: (value: number) => void}) {
+  const shown = value ? String(value) : '', [text, setText] = useState(shown);
+  useEffect(() => setText(shown), [shown]);
+  const commit = () => {
+    const typed = text.replace(/[\s,.]/g, ''), next = typed === '' ? 0 : Number(typed);
+    if (!Number.isInteger(next) || next < 0 || next > 100_000_000) return setText(shown);
+    if (next !== value) onSave(next); else setText(shown);
+  };
+  return <input aria-label="Daily limit in requests" inputMode="numeric" placeholder="No limit" value={text} onChange={event => setText(event.target.value)} onBlur={commit} onKeyDown={event => {if (event.key === 'Enter') event.currentTarget.blur();}} autoComplete="off"/>;
 }
 
 /* The stream label: three ready-made ones, each with four streams as an app lists them (fixed text: src/data.ts, LABEL_EXAMPLES),

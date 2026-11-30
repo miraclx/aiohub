@@ -4,7 +4,8 @@ Most things are set on the site itself. This page lists what the Worker reads fr
 and the `vars` in `wrangler.jsonc`. The few extra names the tests use are in [Working on it](development.md#settings-only-the-tests-use).
 
 Set a secret with `npx wrangler secret put NAME`, or in the Cloudflare dashboard under your Worker, Settings, Variables
-and Secrets. Change a var in `wrangler.jsonc` and deploy.
+and Secrets. Change a var in `wrangler.jsonc` and deploy. A var added in the dashboard is replaced by the ones in
+`wrangler.jsonc` at the next deploy, so a value you set there goes in as a secret: any of the vars below can be.
 
 ## Secrets
 
@@ -22,6 +23,7 @@ and Secrets. Change a var in `wrangler.jsonc` and deploy.
 | `AIOMETADATA_ORIGIN` | `https://aiometadata.fortheweak.cloud` | The same, for AIOMetadata. |
 | `MAX_HUBS` | `1` | How many hubs this copy carries. At the limit, the sign-up page says the site is full. Raise it only if you mean to host hubs for other people; see [Cost and limits](limits.md#hosting-for-others). |
 | `WEB_PLAYER` | `https://web.aiostreams.org` | Where the "Watch in a browser" link on a person's Devices page goes. Any Jellyfin web player works. Set it to `off` to hide the link. |
+| `DAILY_REQUESTS` | unset: no limit | How many requests a day your plan answers, every hub on this copy together. Cloudflare's Free plan allows `100000` a day, starting again at midnight UTC. Set, a hub's manager sees a line on People and under Background work once a day passes 60% of it. Unset, nothing about requests is shown anywhere. `setup.mjs` asks for it. A hub's own daily limit, and each group's and person's, are set on the site under Playback. |
 | `SITE_ORIGIN` | the address the site is opened on | The site's public address. Set it only if the site is reached at more than one address and the apps should always be given one of them. |
 
 `UP_ORIGIN` and `AIOM_ORIGIN` are the old names of the first two. A copy that still sets them keeps working.
