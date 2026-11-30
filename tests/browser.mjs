@@ -1452,12 +1452,12 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // asks for the page's password as on a real hub; the preview takes any, and none, so Continue alone opens it.
   const ANY = 'Preview: any password works. You can leave it empty.', throughGate = async name => {await sample.getByRole('heading', {name: `Hi ${name}`}).waitFor(); await sample.getByText(ANY, {exact: true}).waitFor(); await sample.getByRole('button', {name: 'Continue'}).click(); await sample.getByText('Shared with you by Sam').waitFor();};
   const into = async (id, name) => {await at(`/person/${id}/settings`); await sample.getByRole('link', {name: 'Open link'}).click(); await throughGate(name);};
-  // Two groups, five people, one of them yet to join. Under each name, when they last watched, from the same Activity the real
+  // Two groups, five people, one of them yet to join (Chi: signed in on the shared laptop, so the line is about watching, not the unopened link). Under each name, when they last watched, from the same Activity the real
   // page asks for: Ada and Dev (paused a few minutes ago, so still on, as Activity counts it) are watching now, and only they
   // have the green dot; Ben and Eve watched earlier (today, or yesterday when the run is near midnight).
   assert.deepEqual(await sample.locator('.group-head h2').allTextContents(), ['Family', 'Friends']); assert.deepEqual(await sample.locator('.people .person-text strong').allTextContents(), ['Ada', 'Ben', 'Chi', 'Add someone to Family', 'Dev', 'Eve', 'Add someone to Friends']);
   const lineOf = name => sample.locator('.people li', {hasText: name}).locator('.person-text small');
-  await lineOf('Ada').filter({hasText: /^Watching now( · personalized)?$/}).waitFor(); await lineOf('Chi').filter({hasText: /^Link not opened yet$/}).waitFor(); await lineOf('Dev').filter({hasText: /^Watching now( · personalized)?$/}).waitFor();
+  await lineOf('Ada').filter({hasText: /^Watching now( · personalized)?$/}).waitFor(); await sample.locator('.people li').filter({hasText: 'Chi'}).filter({hasNotText: 'Ada'}).locator('.person-text small').filter({hasText: /^Hasn’t watched anything yet$/}).waitFor(); await lineOf('Dev').filter({hasText: /^Watching now( · personalized)?$/}).waitFor();
   for (const name of ['Ben', 'Eve']) assert.match(await lineOf(name).innerText(), /^Watched (today|yesterday)( · personalized)?$/, name);
   // The dot says the same at a glance: green while watching, grey for anyone who watched today, none before that.
   const dotted = kind => sample.locator('.people li').evaluateAll((items, kind) => items.filter(item => item.querySelector(`.dot.${kind}`)).map(item => item.querySelector('strong').textContent), kind);
