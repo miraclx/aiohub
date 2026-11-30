@@ -876,6 +876,23 @@ test('an episode goes by its show’s ids with its season and number, and a repe
   assert.deepEqual(await heard(2), [{path: '/scrobble/start', body: {...episode, progress: 0}}, {path: '/scrobble/stop', body: {...episode, progress: 95}}]);
   trakt.stop = 201;
 });
+test('with sync on, nothing of the paused gate reaches Trakt or her plays: from a paused app, or from one still on its version after', async () => {
+  trakt.calls = []; const GATE = '6a7e0000000000000000000000000000';
+  const kept = () => sql(`SELECT (SELECT count(*) FROM plays WHERE item = '${FILM}') AS plays, (SELECT max(updated) FROM plays WHERE item = '${FILM}') AS updated, (SELECT count(*) FROM sittings WHERE item = '${FILM}') AS sittings, (SELECT count(*) FROM trakt_outbox) AS waiting`)[0], before = kept();
+  const paused = async on => {const ada = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: ada.name, groupId: ada.groupId, rows: ada.rows, settings: ada.settings, can: ada.can, paused: on, trakt: ada.trakt, lists: ada.lists, v: ada.v})).status, 200);};
+  // Paused, on an app signed in afresh: the film's reports, gate or not, are answered and dropped.
+  await paused(true);
+  const details = (await owner('GET', '/api/people/ada/signin')).body, signed = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: 'Ada', Pw: details.password}), headers: {authorization: 'MediaBrowser Client="Test", Device="TV", DeviceId="gate-aiom"'}})).text);
+  const gated = (path, body) => raw(path, signed.AccessToken, {method: 'POST', body: JSON.stringify(body), headers: {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="gate-aiom", Token="${signed.AccessToken}"`}});
+  for (const [path, ticks] of [['/Sessions/Playing', 0], ['/Sessions/Playing/Progress', 4e7], ['/Sessions/Playing/Stopped', 8e7]]) assert.equal((await gated(path, {ItemId: FILM, MediaSourceId: GATE, PositionTicks: ticks})).status, 204, path);
+  assert.equal((await gated('/Sessions/Playing', {ItemId: FILM, PositionTicks: 0})).status, 204);
+  // Not paused any more, an app still on the gate's version: its reports are dropped too.
+  await paused(false);
+  for (const path of ['/Sessions/Playing', '/Sessions/Playing/Stopped']) assert.equal((await say(path, {ItemId: FILM, MediaSourceId: GATE, PositionTicks: 8e7})).status, 204, path);
+  await pause(1500);
+  assert.deepEqual(trakt.calls, []); assert.deepEqual(kept(), before);
+  sql("DELETE FROM devices WHERE device = 'gate-aiom'");
+});
 test('an episode opened, run to the end and left within two minutes (seen it already) is no watch: Trakt hears it start and then pause, never a stop or a tick, and it is not on Activity', async () => {
   // A sitting of its own (the one above was over an hour ago), and Trakt not yet told this one was watched.
   const data = HELD[EP3].UserData, ticks = fake.ticks.length, was = sql(`SELECT position, playing, updated, scrobbled, scrobbled_at, parts FROM plays WHERE item = '${EP3}'`)[0], value = v => v == null ? 'NULL' : typeof v === 'number' ? v : `'${v}'`;

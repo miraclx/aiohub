@@ -4,3 +4,6 @@
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Cache-Control: public, max-age=0, must-revalidate
+# The clip a paused person's apps play (worker/front.ts, gateFor): any player may fetch it.
+/gate.mp4
+  Access-Control-Allow-Origin: *

@@ -13,23 +13,28 @@ function client() {
 }
 import http from 'node:http';
 import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import {PORT, STANDIN, UP, query} from './local.mjs';
 // Stand-ins. AIOStreams: holds the hub's one setup, and signs in only someone that setup still lists as a user (`upSignIns`).
 // AIOMetadata: setups by id, each also a Jellyfin server once it has an app password; it counts sign-ins (`signIns`), accepts only
 // the token it last gave out for a setup, and can be told to refuse everything (`refuseAll`) or to refuse making anyone a
 // setup of their own (`refusePlayers`).
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, AIOM_ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
-const fake = {signIns: 0, upSignIns: 0, upValid: '', creates: 0, made: 0, refuseAll: false, refusePlayers: false, configs: new Map(), homes: new Map()};
+// Every request the stand-ins are sent is logged (`asked`, method and path), so a test can say nothing was asked of them.
+const fake = {signIns: 0, upSignIns: 0, upValid: '', creates: 0, made: 0, refuseAll: false, refusePlayers: false, configs: new Map(), homes: new Map(), asked: []};
 // What a player's server says of a title, by its id.
 const TITLES = {
   'film-9': {Name: 'Paper Kites', Type: 'Movie', RunTimeTicks: 3000 * 1e7},
   'ep-7': {Name: 'The One With The Test', Type: 'Episode', SeriesName: 'Harbor Lights', SeriesId: 'show-3', ParentIndexNumber: 2, IndexNumber: 4, RunTimeTicks: 3000 * 1e7},
   // Listed at 11 minutes; its file holds more (two segments), as the reports for it below show.
   'ep-short': {Name: 'Two Shorts', Type: 'Episode', SeriesName: 'Tiny Tales', SeriesId: 'show-4', ParentIndexNumber: 1, IndexNumber: 2, RunTimeTicks: 660 * 1e7},
+  // A film with two versions, in its details and in its PlaybackInfo and MediaSources (the paused gate, below).
+  'film-gate': {Name: 'Lantern Road', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: ['1080p', '2160p'].map((name, n) => ({Id: `src${n}0000000000000000000000000000`, Name: name, Path: `https://streams.example/${n}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}))},
 };
 http.createServer(async (request, answer) => {
   const send = (status, body) => {answer.writeHead(status, {'content-type': 'application/json'}); answer.end(JSON.stringify(body));};
   let raw = ''; for await (const chunk of request) raw += chunk; const body = raw ? JSON.parse(raw) : {};
+  fake.asked.push(`${request.method} ${request.url.split('?')[0]}`);
   const [id, pass] = request.headers.authorization?.startsWith('Basic ') ? atob(request.headers.authorization.slice(6)).split(':') : [];
   const mine = () => fake.configs.get(id)?.password === pass ? fake.configs.get(id) : null;
   if (request.url.startsWith('/tmdb')) return send(request.url.includes('api_key=good-tmdb-key') ? 200 : 401, {});
@@ -71,6 +76,8 @@ http.createServer(async (request, answer) => {
     if (fake.refuseAll || /Token="([^"]+)"/.exec(request.headers.authorization ?? '')?.[1] !== home.token) return send(401, {});
     if (rest === '/System/Info') return send(200, {Id: uuid, ServerName: 'AIOMetadata', LocalAddress: `${UP}/jellyfin/${uuid}`});
     if (rest.startsWith('/Sessions/Playing')) return send(204, {});
+    const offered = /^\/Items\/([^/?]+)\/(?:PlaybackInfo|MediaSources)(?:\?|$)/.exec(rest);
+    if (offered && TITLES[offered[1]]?.MediaSources) return send(200, {MediaSources: TITLES[offered[1]].MediaSources, PlaySessionId: 'ps1'});
     const item = rest.startsWith(`/Users/${uuid}/Items/`) ? rest.split('/').pop().split('?')[0] : '';
     if (TITLES[item]) return send(200, TITLES[item]);
     if (item === AIOM_ITEM) return send(200, {Id: AIOM_ITEM, Name: 'Meta Movie', ServerId: uuid, UserData: {Key: uuid}, Poster: `${UP}/jellyfin/${uuid}/Items/${AIOM_ITEM}/Images/Primary`});
@@ -600,6 +607,80 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   const mineOnly = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, app('', 'd7'));
   assert.equal((await stranger('POST', `${at}/AIOStreams/Token`, {UserId: 'anyone'}, app(mineOnly.body.AccessToken, 'd7'))).status, 403);
   assert.equal((await stranger('GET', `${at}/AIOStreams/Token`, undefined, app(mineOnly.body.AccessToken, 'd7'))).status, 403);
+});
+test('paused, a person or their whole group is offered one version that says it is not playing right now, plays a short clip saying the same, and nothing of it is noted or asked of their server', async () => {
+  const at = `/h/${hub.code}`, SAYS = 'Not playing right now. Try again later.', CLIP = `${BASE}/gate.mp4`, GATE = '6a7e0000000000000000000000000000';
+  // The clip is one of the site's own files, served before the Worker is reached (never under /h/ or /api/). (A part of it asked
+  // for, Range, is answered with the whole file, 200: the site's file server does not serve parts. It is 46 KB.)
+  const file = readFileSync(new URL('../public/gate.mp4', import.meta.url));
+  assert.ok(file.length > 10_000 && file.length < 300_000, `${file.length} bytes`); assert.equal(file.subarray(4, 8).toString(), 'ftyp');
+  const clip = await fetch(CLIP); assert.equal(clip.status, 200); assert.equal(clip.headers.get('content-type'), 'video/mp4');
+  assert.ok(Buffer.from(await clip.arrayBuffer()).equals(file), 'the file itself, not the page');
+  // Ada's apps, each signed in afresh (a token's person is kept twenty seconds in each running copy, so a new one reads the pause).
+  let devices = 0;
+  const signIn = async () => {const device = `gate-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
+  const ask = async (app, method, path, body, headers = {}) => {const got = await fetch(`${BASE}${at}${path}`, {method, redirect: 'manual', headers: {'content-type': 'application/json', authorization: app.auth, ...headers}, body: body === undefined ? undefined : JSON.stringify(body)}); const text = await got.text(); let json = null; try {json = JSON.parse(text);} catch {/* not json */} return {status: got.status, body: json, location: got.headers.get('location'), cache: got.headers.get('cache-control')};};
+  const person = async paused => {const p = (await owner('GET', '/api/state')).body.hub.people.find(one => one.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: p.settings, can: p.can, trakt: p.trakt, lists: p.lists, paused, v: p.v})).status, 200);};
+  const group = async paused => {const g = (await owner('GET', '/api/state')).body.hub.groups.find(one => one.id === 'family'); assert.equal((await owner('PUT', '/api/groups/family', {name: g.name, rows: g.rows, settings: g.settings, paused, v: g.v})).status, 200);};
+  const noted = () => sql("SELECT (SELECT count(*) FROM plays WHERE item LIKE 'film%gate') + (SELECT count(*) FROM sittings WHERE item LIKE 'film%gate') + (SELECT count(*) FROM fetches WHERE item LIKE 'film%gate') + (SELECT count(*) FROM trakt_outbox) + (SELECT count(*) FROM heard_fields) AS n")[0].n;
+  // What their server is asked (a person's setup, or AIOStreams, as a Jellyfin server), since a given point.
+  const served = since => fake.asked.slice(since).filter(call => call.includes(' /jellyfin/'));
+  // What a paused person's app is offered, wherever it looks: the one version, named with the message, playing the clip.
+  const offered = sources => {
+    assert.equal(sources.length, 1); const [gate] = sources;
+    assert.deepEqual([gate.Id, gate.Name, gate.Path, gate.DirectStreamUrl, gate.Protocol, gate.IsRemote, gate.Container, gate.SupportsDirectPlay, gate.RunTimeTicks], [GATE, SAYS, CLIP, CLIP, 'Http', true, 'mp4', true, 8e7]);
+    assert.deepEqual(gate.MediaStreams.map(stream => [stream.Type, stream.Codec, stream.Index]), [['Video', 'h264', 0], ['Audio', 'aac', 1]]);
+    assert.deepEqual([gate.MediaStreams[0].Width, gate.MediaStreams[0].Height], [1280, 720]);
+  };
+  const gated = async app => {
+    await new Promise(done => setTimeout(done, 500)); const asked = fake.asked.length, before = noted();
+    for (const path of ['/Items/film-gate/PlaybackInfo?UserId=x', '/Items/film-gate/MediaSources']) {const got = await ask(app, 'GET', path); assert.equal(got.status, 200, path); offered(got.body.MediaSources); assert.equal(got.cache, 'no-store');}
+    const info = await ask(app, 'POST', `/Items/film-gate/PlaybackInfo?UserId=${app.me}`, {DeviceProfile: {}, MediaSourceId: 'src10000000000000000000000000000'}); offered(info.body.MediaSources);
+    // Playing it, however the app asks (a whole-file play cannot be told from a download as it is asked for): the clip.
+    for (const path of [`/Videos/film-gate/stream?static=true&MediaSourceId=${GATE}&PlaySessionId=${info.body.PlaySessionId}`, '/Videos/film-gate/stream.mp4?Static=true', '/Videos/film-gate/stream']) {const got = await ask(app, 'GET', path); assert.deepEqual([got.status, got.location], [302, CLIP], path);}
+    // A download stays a plain refusal, so nobody keeps the clip as the film; so does any other way of playing it.
+    for (const path of ['/Items/film-gate/Download', '/Items/film-gate/File', '/Videos/film-gate/master.m3u8', '/Audio/film-gate/stream']) {const got = await ask(app, 'GET', path); assert.deepEqual([got.status, got.body?.Message], [403, SAYS], path);}
+    // Its intro times: none. Its reports: answered, and dropped.
+    assert.deepEqual((await ask(app, 'GET', '/MediaSegments/film-gate')).body.Items, []);
+    for (const [path, ticks] of [['/Sessions/Playing', 0], ['/Sessions/Playing/Progress', 4e7], ['/Sessions/Playing/Stopped', 8e7]]) assert.equal((await ask(app, 'POST', path, {ItemId: 'film-gate', MediaSourceId: GATE, PlaySessionId: info.body.PlaySessionId, PositionTicks: ticks, PlayMethod: 'DirectPlay'})).status, 204, path);
+    assert.equal((await ask(app, 'POST', '/Sessions/Playing/Ping?playSessionId=x')).status, 204);
+    // A report of something else from a paused app is dropped the same way.
+    assert.equal((await ask(app, 'POST', '/Sessions/Playing', {ItemId: 'film-9', PositionTicks: 0})).status, 204);
+    await new Promise(done => setTimeout(done, 1500));
+    assert.deepEqual(served(asked), [], 'nothing asked of their server'); assert.equal(noted(), before, 'nothing noted');
+    // The title's own details come from their server (its name, its art), with the gate as its only version; a show has none.
+    const details = await ask(app, 'GET', `/Users/${app.me}/Items/film-gate`); assert.equal(details.body.Name, 'Lantern Road'); offered(details.body.MediaSources);
+    assert.deepEqual(details.body.MediaStreams.map(stream => stream.Codec), ['h264', 'aac']);
+    assert.equal((await ask(app, 'GET', `/Users/${app.me}/Items/film-9`)).body.MediaSources.length, 1, 'a film whose details list no versions is offered the gate too');
+    assert.equal((await ask(app, 'GET', `/Users/${app.me}/Items/elsewhere`)).body.MediaSources, undefined, 'something that does not play is offered nothing');
+    return info.body.PlaySessionId;
+  };
+  // The person paused.
+  await person(true);
+  const play = await gated(await signIn()); assert.match(play, /^6a7e00006a7e0000[0-9a-f]{16}$/);
+  // Not paused: the versions their server has, played from there.
+  await person(false);
+  const back = await signIn(), asked = fake.asked.length;
+  const versions = await ask(back, 'POST', `/Items/film-gate/PlaybackInfo?UserId=${back.me}`, {DeviceProfile: {}});
+  assert.deepEqual(versions.body.MediaSources.map(source => source.Name).sort(), ['1080p', '2160p']);
+  assert.deepEqual((await ask(back, 'GET', `/Users/${back.me}/Items/film-gate`)).body.MediaSources.map(source => source.Name).sort(), ['1080p', '2160p']);
+  const played = await ask(back, 'GET', '/Videos/film-gate/stream?MediaSourceId=src00000000000000000000000000000'); assert.deepEqual([played.status, played.location], [200, null]);
+  assert.ok(served(asked).some(call => call.endsWith('/Items/film-gate/PlaybackInfo')) && served(asked).some(call => call.endsWith('/Videos/film-gate/stream')));
+  // An app still on the gate's version after the pause ended: the clip again, and its reports dropped; never their server.
+  const still = fake.asked.length;
+  const again = await ask(back, 'GET', `/Videos/film-gate/stream?MediaSourceId=${GATE}`); assert.deepEqual([again.status, again.location], [302, CLIP]);
+  assert.equal((await ask(back, 'POST', '/Sessions/Playing/Stopped', {ItemId: 'film-gate', MediaSourceId: GATE, PositionTicks: 8e7})).status, 204);
+  assert.equal((await ask(back, 'POST', '/Sessions/Playing/Progress', {ItemId: 'film-gate', PlaySessionId: play, PositionTicks: 4e7})).status, 204);
+  await new Promise(done => setTimeout(done, 1000));
+  assert.deepEqual(served(still), []); assert.equal(sql("SELECT count(*) AS n FROM fetches WHERE item LIKE 'film%gate'")[0].n, 0);
+  // The whole group paused behaves the same.
+  await group(true);
+  await gated(await signIn());
+  await group(false);
+  assert.equal((await ask(await signIn(), 'POST', '/Items/film-gate/PlaybackInfo', {})).body.MediaSources.length, 2);
+  // The apps signed in here leave again, so the tests after see Ada's devices as they were.
+  for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE person = 'ada' AND device = 'gate-${n}'`);
+  sql("DELETE FROM plays WHERE item = 'film-gate'"); sql("DELETE FROM fetches WHERE item = 'filmgate'"); sql("DELETE FROM sittings WHERE item = 'film-gate'");
 });
 test('someone whose own setup AIOMetadata will not make signs in through AIOStreams until it does: one kept sign-in, renewed once when refused, never in a loop', async () => {
   const at = `/h/${hub.code}`, app = (token, device = 'c1') => ({authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"${token ? `, Token="${token}"` : ''}`});

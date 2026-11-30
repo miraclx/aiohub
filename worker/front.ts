@@ -641,17 +641,69 @@ async function opened(env: Env, hub: string, seat: Seat, id: string, when: numbe
   await env.DB.prepare('INSERT INTO fetches (hub, person, item, device, at, last, opened) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?5) ON CONFLICT (hub, person, item, device) DO UPDATE SET opened = excluded.opened, last = max(fetches.last, excluded.last)')
     .bind(hub, seat.person, item, seat.on, stamp).run();
 }
-/* Paused: browsing works, playing does not. */
+/* Paused (a person, or their whole group): browsing works, playing does not. No player app shows a refusal (one shows a title
+   with no versions, one says no streams were found, one crashes), so a paused person is offered one version whose name is the
+   message, and playing it plays a short clip saying the same: public/gate.mp4, a static file, served before the Worker is ever
+   reached (wrangler.jsonc runs the Worker first only under /h/ and /api/). Deliberately unbothered: no reason, no blame, nobody to
+   chase; it just isn't on right now. Nothing of it is asked of their server, and nothing is noted from it: a playback report from
+   a paused person, or one naming the gate's version or play, is answered and dropped (no play, sitting, fetch, Trakt or MDBList,
+   and their server never hears it, so no resume point moves). A download is still refused outright, so nobody keeps the clip as
+   the title. A whole-file play (`static=true`) cannot be told from a download as it is asked for (see fetched), so it gets the
+   clip like any play.
+   The clip: one 1280x720 frame of the message, white on near-black in Helvetica Neue, drawn by headless Chrome (the ffmpeg at
+   hand has no drawtext), then 8 s of it at 25 fps, H.264 Main 3.1 with a silent stereo AAC track, about 46 KB:
+   ffmpeg -loop 1 -framerate 25 -i gate.png -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=48000 -t 8 -map 0:v -map 1:a
+     -c:v libx264 -preset veryslow -tune stillimage -profile:v main -level 3.1 -pix_fmt yuv420p -r 25 -g 50 -keyint_min 50
+     -sc_threshold 0 -crf 26 -maxrate 400k -bufsize 800k -c:a aac -b:a 48k -ac 2 -ar 48000 -movflags +faststart -map_metadata -1 gate.mp4
+   The streams below are what ffprobe says of it; made again, they are read again. */
 const PLAYS = /\/playbackinfo|\/mediasources|\/download|^\/(videos|audio)\//;
-const noSources = (value: unknown): unknown => Array.isArray(value) ? value.map(noSources) : value && typeof value === 'object'
-  ? Object.fromEntries(Object.entries(value).filter(([name]) => name !== 'MediaSources' && name !== 'MediaStreams').map(([name, item]) => [name, noSources(item)])) : value;
+const GATE_SAYS = 'Not playing right now. Try again later.', GATE_CLIP = '/gate.mp4';
+// The gate's version, in the form of the server's own (32 hex digits), and the start of every play of it the hub hands out.
+const GATE_ID = '6a7e0000000000000000000000000000', GATE_PLAY = '6a7e00006a7e0000';
+const GATE_ANSWER = /^\/(?:users\/[^/]+\/)?items\/[\w-]{1,80}\/(?:playbackinfo|mediasources)$/;
+const flags = {IsForced: false, IsHearingImpaired: false, IsOriginal: false, IsExternal: false, IsInterlaced: false, IsTextSubtitleStream: false, SupportsExternalStream: false};
+const GATE_STREAMS = [
+  {Type: 'Video', Index: 0, Codec: 'h264', Profile: 'Main', Level: 31, Width: 1280, Height: 720, AspectRatio: '16:9', PixelFormat: 'yuv420p', AverageFrameRate: 25, RealFrameRate: 25, BitRate: 36943, BitDepth: 8, IsAVC: true, VideoRange: 'SDR', VideoRangeType: 'SDR', IsDefault: true, ...flags, DisplayTitle: '720p H264 SDR'},
+  {Type: 'Audio', Index: 1, Codec: 'aac', Profile: 'LC', Channels: 2, ChannelLayout: 'stereo', SampleRate: 48000, BitRate: 2279, Language: 'und', IsDefault: true, ...flags, DisplayTitle: 'AAC - Stereo'},
+];
+// Shaped as their server shapes a version (AIOStreams, through AIOMetadata), with the address of the clip on this site.
+const gateSource = (origin: string) => ({Protocol: 'Http', Id: GATE_ID, Path: origin + GATE_CLIP, DirectStreamUrl: origin + GATE_CLIP, Type: 'Default', Container: 'mp4', Name: GATE_SAYS, IsRemote: true,
+  RunTimeTicks: 8 * 1e7, Bitrate: 45954, ReadAtNativeFramerate: false, IgnoreDts: false, IgnoreIndex: false, GenPtsInput: false, HasSegments: false, IsInfiniteStream: false, SupportsTranscoding: false,
+  SupportsDirectStream: true, SupportsDirectPlay: true, SupportsProbing: false, RequiresOpening: false, RequiresClosing: false, RequiresLooping: false, VideoType: 'VideoFile', MediaAttachments: [],
+  Formats: [], RequiredHttpHeaders: {}, MediaStreams: GATE_STREAMS, DefaultAudioStreamIndex: 1});
+const GATE_PLAYS = new Set(['Movie', 'Episode', 'Video', 'MusicVideo']);
+/* A paused person's answer from their server: a title's own details (`details`), if it is something that plays, offers the gate's
+   version alone; versions anywhere else (a list) are taken out. A show, a season or a folder is left with none. */
+function gated(value: unknown, origin: string, details = false): unknown {
+  if (Array.isArray(value)) return value.map(item => gated(item, origin));
+  if (!value || typeof value !== 'object') return value;
+  const item = value as Record<string, unknown>, out = Object.fromEntries(Object.entries(item).filter(([name]) => name !== 'MediaSources' && name !== 'MediaStreams').map(([name, inner]) => [name, gated(inner, origin)]));
+  if (details && (Array.isArray(item.MediaSources) || GATE_PLAYS.has(String(item.Type)))) Object.assign(out, {MediaSources: [gateSource(origin)], MediaStreams: GATE_STREAMS});
+  return out;
+}
+const MEDIASOURCEID = (url: URL) => [...url.searchParams].find(([name]) => name.toLowerCase() === 'mediasourceid')?.[1] ?? '';
+/* What the hub answers itself for a paused person, before their server is asked anything; null for what goes on as usual. */
+function gateFor(url: URL, lower: string): Response | null {
+  const file = FETCH.exec(lower), unchanging = {...CORS, 'cache-control': 'no-store'};
+  if (lower.startsWith('/sessions/playing')) return new Response(null, {status: 204, headers: CORS});
+  if (GATE_ANSWER.test(lower)) return new Response(JSON.stringify({MediaSources: [gateSource(url.origin)], PlaySessionId: GATE_PLAY + [...crypto.getRandomValues(new Uint8Array(8))].map(byte => byte.toString(16).padStart(2, '0')).join('')}), {status: 200, headers: {'content-type': 'application/json', ...unchanging}});
+  if (file?.[1]) return new Response(null, {status: 302, headers: {...unchanging, location: url.origin + GATE_CLIP}});
+  if (file?.[2] || PLAYS.test(lower)) return new Response(JSON.stringify({Message: GATE_SAYS}), {status: 403, headers: {'content-type': 'application/json', ...unchanging}});
+  // A player asks a title's intro and credits times as it opens it: there are none, and nothing is noted (see opened).
+  if (SEGMENTS.test(lower)) return new Response(JSON.stringify({Items: [], TotalRecordCount: 0, StartIndex: 0}), {status: 200, headers: {'content-type': 'application/json', ...unchanging}});
+  return null;
+}
+/* A report of a play of the gate's version, from someone no longer paused (the app may still be on it): dropped all the same. */
+function ofGate(body: string) {
+  try {const report = JSON.parse(body) as {MediaSourceId?: unknown; PlaySessionId?: unknown}; return sameId(report?.MediaSourceId, GATE_ID) || (typeof report?.PlaySessionId === 'string' && report.PlaySessionId.startsWith(GATE_PLAY));} catch {return false;}
+}
 
 /* The right file first (versions.ts): in the versions an app is offered for a film or an episode (PlaybackInfo, MediaSources and
    the title's own details), the ones that are probably another title go below the rest. What decides it comes from one look-up
    per title, asked of the person's own server beside the app's own request and kept an hour in each running copy: an episode's
    show's episode list (the show's id is worked out from the episode's, here.ts), or a film's details. A title's details answer
    holds a film's facts itself. When the look-up fails, or takes more than LATE_FACTS beyond the server's answer, the versions go
-   on as they came (the look-up still finishes, for next time). Never for a paused person: they get no versions at all. */
+   on as they came (the look-up still finishes, for next time). Never for a paused person: they are offered the gate alone (gateFor). */
 const VERSIONS = /^\/(?:users\/[^/]+\/)?items\/([\w-]{1,80})(\/playbackinfo|\/mediasources)?$/i, LATE_FACTS = 1500, KEEP_FACTS = 3_600_000;
 const kept = new Map<string, {at: number; got: Promise<unknown>}>();
 /* What a packed id is (here.ts): 1 a film, 2 a show, 4 an episode; 0 for any other id. An episode's show has the same id with its
@@ -818,12 +870,15 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (seat) console.log(JSON.stringify({person: seat.person}));
   if (seat) {
     if (lower === '/sessions/logout') {seats.delete(id); await env.DB.prepare('DELETE FROM devices WHERE id = ?').bind(id).run(); return new Response(null, {status: 204, headers: CORS});}
-    // Deliberately unbothered: no reason, no blame, nobody to chase. It just isn't on right now.
-    if (seat.paused && PLAYS.test(lower)) return json(403, {Message: 'Not playing right now. Try again later.'});
+    // Paused: the gate (see gateFor), answered here, before anything is noted or asked of their server.
+    if (seat.paused) {const gate = gateFor(url, lower); if (gate) return gate;}
+    // The gate's version played from an app still holding it after the pause ended: the clip again, never their server.
+    if (sameId(MEDIASOURCEID(url), GATE_ID) && FETCH.exec(lower)?.[1]) return new Response(null, {status: 302, headers: {...CORS, 'cache-control': 'no-store', location: url.origin + GATE_CLIP}});
     if (seat.kind === VIA && AIOM_PRIVATE.test(lower)) return json(403, {Message: 'Not available here'});
     if (now() - seat.seen > SEEN_EVERY) {const where = whereOf(request, env); seat.seen = now(); ctx.waitUntil(env.DB.prepare('UPDATE devices SET seen = ?, place = ?, net = ? WHERE id = ?').bind(seat.seen, where.place, where.net, id).run());}
   }
   let body = reading ? undefined : await request.text();
+  if (seat && body && lower.startsWith('/sessions/playing') && ofGate(body)) return new Response(null, {status: 204, headers: CORS});
   if (seat && body && REPORTS[lower]) ctx.waitUntil(listen(env, hub, seat, REPORTS[lower], body).catch(() => {}));
   if (seat && request.method === 'POST' && /^\/items\/[^/]+\/playbackinfo$/.test(lower)) ctx.waitUntil(listen(env, hub, seat, 'playbackinfo', body ?? '', url.searchParams).catch(() => {}));
   if (seat && body && REPORTS[lower]) ctx.waitUntil(note(env, hub, seat, REPORTS[lower], body, whereOf(request, env), url.origin, whenOf(request, env)).catch(() => {}));
@@ -914,7 +969,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     text = swap(text, [[live.upId, live.jf], [live.up, token]]);
     // Only ever show a person themselves, never the rest of the household.
     if (lower === '/users' || lower === '/aiostreams/users') {try {const users = JSON.parse(text) as {Id: string}[]; text = JSON.stringify(users.filter(user => user.Id === live!.jf));} catch {/* leave as is */}}
-    if (live.paused && type.includes('json')) {try {text = JSON.stringify(noSources(JSON.parse(text)));} catch {/* leave as is */}}
+    if (live.paused && type.includes('json')) {try {text = JSON.stringify(gated(JSON.parse(text), url.origin, VERSIONS.test(path)));} catch {/* leave as is */}}
   }
   text = swap(text, [[from, base], [env.UP_ORIGIN + MOUNT, base]]);
   // Server info also names the AIOStreams host in a couple of extra fields. Drop any that still do.
