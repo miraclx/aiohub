@@ -17,6 +17,10 @@ creates your hub.
 3. Leave the build command (`npm run build`) and the deploy command (`npm run deploy`) as they are. The deploy command
    is what creates and updates the database tables.
 4. Press Deploy. When it finishes, open `https://<your site>/#/setup/<your claim code>`.
+5. Optional: to be warned before a day's requests run out, add one more secret, the same way as the two above, under
+   your Worker's Settings, Variables and Secrets: `DAILY_REQUESTS` with the requests a day your plan allows, `100000`
+   on the Free plan. Leave it out for no limit and no warning. Add it as a secret: a plain variable added there is
+   replaced at the next deploy.
 
 ### From a terminal
 
@@ -36,8 +40,10 @@ To use your own servers from the start:
 node setup.mjs --aiostreams https://your.aiostreams.host --aiometadata https://your.aiometadata.host
 ```
 
-The script makes the database, creates its tables, makes the two secrets, builds and deploys the site, and prints the
-one-time link that creates your hub.
+The script asks how many requests a day your plan allows: enter `100000` for the Free plan, so the hub warns you before
+they run out, or press Enter for no limit. (`--daily-requests 100000` answers it up front.) It makes the database,
+creates its tables, makes the two secrets, builds and deploys the site, and prints the one-time link that creates your
+hub.
 
 It keeps the two secrets in `.instance.json` in this folder. **Back that file up.** Running the script again from the
 same folder is safe: it keeps what already exists.

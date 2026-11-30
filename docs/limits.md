@@ -29,7 +29,19 @@ measured after a later fix made each read lighter; on the day itself it was 1.2 
 All daily counts start again at midnight UTC. If a copy ever passed one, the apps and the site would get errors until
 then, and nothing would be lost.
 
-Cloudflare does not warn you before the daily limit. The hub warns its manager once a day passes about 60% of the requests.
+Cloudflare does not warn you before the daily limit. Set `DAILY_REQUESTS` to `100000` (`setup.mjs` asks) and the hub warns
+its manager once a day passes about 60% of the requests. Without it the hub assumes no limit and says nothing.
+
+### Daily limits for people
+
+Under Playback, a manager can give a person, a group or the whole hub a daily limit: a number of requests a day across
+their own apps. It passes down like any other setting: set on a group or the hub, each person in it gets that much,
+and a person's own beats their group's, which beats the hub's. Each person is measured against their own count, so one
+busy person only stops themselves. Past it, browsing still works, but each film or episode offers
+one version, "Today's limit is reached. Back at 1:00 AM." (the time where the app is, else "Back after midnight"), and
+nothing new plays or downloads until the count starts again at midnight UTC. A pause says its own words instead. A
+limit under 2,000 is counted to the request until it is reached; a larger one is estimated from one request in twenty.
+People shows who is past theirs.
 
 ### When to pay
 
