@@ -22,6 +22,7 @@ import {limitOf} from './foryou';
 import {fitting} from './limit';
 import type {Limit} from '../src/data';
 import {freshExtra, freshHere, nextHere} from './ahead';
+import {turnKey, turnTime, turned} from './turn';
 
 export const ROWS = 'rows';
 const MANIFEST = 'aiohub.rows', PAGE = 20;
@@ -496,8 +497,12 @@ export async function hiddenShows(env: Env, hub: string, person: string): Promis
 
 /* ---------- the addon ---------- */
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*'}});
-/* /api/rows/<token>/manifest.json and /api/rows/<token>/catalog/<type>/<id>[/skip=N].json. Whose rows they are comes only from the token. */
-export async function rows(env: Env, path: string[]): Promise<Response> {
+/* The rows whose first page turns four times a day (turn.ts): Recommended Movies and Shows, and For you's "Because you watched,
+   downloaded or saved" rows. Every For you row is of kind history, so those go by their id. */
+const turns = (row: Served, mine: boolean) => row.kind === 'movies' || row.kind === 'shows' || (mine && row.id.startsWith('foryou_because_'));
+/* /api/rows/<token>/manifest.json and /api/rows/<token>/catalog/<type>/<id>[/skip=N].json. Whose rows they are comes only from the token.
+   `ago`: the request's x-test-ago, read only in the local test run (turn.ts, turnTime). */
+export async function rows(env: Env, path: string[], ago: string | null = null): Promise<Response> {
   const [token, what, type, id, extra] = path;
   if (!token) return answer(404, {err: 'Not found'});
   const owner = await env.DB.prepare('SELECT hub, person FROM rows_keys WHERE id = ?').bind(await sha(token)).first<{hub: string; person: string}>();
@@ -528,7 +533,9 @@ export async function rows(env: Env, path: string[]): Promise<Response> {
   for (let deeper = 0; deeper < 2 && limit !== 'all' && !mine && PAGES[row.kind] && !told.unknown && items.length < skip + PAGE && all.length >= want; deeper++) {
     want = all.length + 200; all = await listed(want); items = await fitting(env, owner.hub, owner.person, limit, all, told);
   }
-  return answer(200, {metas: items.slice(skip, skip + PAGE).map(item => ({id: item.id, type: item.type, name: item.name}))});
+  // The first page of a row that turns, after the limit (turn.ts): the same titles, a different block of them first.
+  const page = items.slice(skip, skip + PAGE), shown = !skip && turns(row, !!mine) ? turned(page, turnKey(owner.hub, owner.person, row.type, row.id), turnTime(env, ago)) : page;
+  return answer(200, {metas: shown.map(item => ({id: item.id, type: item.type, name: item.name}))});
 }
 /* A row's titles, whole (their content limit is applied where the row is handed over: rows, above), from this person's own accounts and watching only. Trakt disconnected from the hub, or MDBList's key removed: nothing of
    that account's, even if it was read a moment ago. Never an error, which AIOMetadata would keep. */

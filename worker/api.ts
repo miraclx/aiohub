@@ -1185,7 +1185,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       return new Response(null, {status: 302, headers: {location: `/#/trakt?${back}`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer'}});
     }
     // A person's Trakt rows, read by their AIOMetadata setup. The token in the address is the only key (see rows.ts).
-    if (first === 'rows' && method === 'GET') return await rows(env, path.slice(1));
+    if (first === 'rows' && method === 'GET') return await rows(env, path.slice(1), request.headers.get('x-test-ago'));
     const who = await whoIs(request, env);
     if (first === 'join' && method === 'POST') return await join(request, env, body, who);
     if (first === 'quick' && method === 'POST') return reply(await tvAs(request, env, body));

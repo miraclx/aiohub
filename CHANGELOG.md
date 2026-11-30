@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-11-30
 
+- Home looks fresher. Recommended Movies, Recommended Shows and For you's "Because you watched" rows (and downloaded,
+  saved) show a different part of their first page four times a day, and not the same part for everyone. Nothing is
+  added or removed: the same twenty titles, with a different part first, each part in its ranked order. Page two and
+  later stay as they were, and rows with an order of their own (Up Next, New for you, Recently Watched, Watchlist,
+  lists, Top 10, More from a series, Pick back up) never change. Under a content limit only titles that pass are shown.
 - Settings are easier to find. A person's Settings tab names their content limit ("Now Kids") and links to Playback,
   where it is set; Change playback says it covers what shows up too. Each Home tab (hub, group, person, and a person's
   own page when they can see Playback) has one line above For you pointing to Playback for hiding watched titles,
