@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-11-30
 
+- Activity shows whose line it is at a glance. Each title's poster has the person's initial on its corner, in their
+  own colour, and their name leads the line in white. This covers Watching now, plays, downloads and watchlist lines.
+  Sign-ins already show the person. A person's own Activity, or a group of one, leaves both out, since every line there
+  is theirs.
 - Activity says how far a download got. When the app was told the file's size (as it is when it looks at a title's
   versions), a download read to the end shows as downloaded, and one that stopped partway shows as "download stopped at
   about 40%" once nothing has been read of it for ten minutes. A download whose end the hub can't see shows as "started a

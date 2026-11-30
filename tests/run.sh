@@ -24,15 +24,56 @@ stop() {
   for p in $(ps -axo pid=,command= | grep "wrangler dev tests/entry.ts --local --port $1 " | grep -v grep | awk '{print $1}') $(lsof -ti "tcp:$1" -sTCP:LISTEN 2>/dev/null); do kill "$p" 2>/dev/null; done
   sleep 1
 }
+# Before a part starts, free makes its ports free. This checkout's own suite runs one at a time (lock, below), so a process of
+# the suite from this checkout holding one is left from an earlier run: it is stopped, with the suite's processes that started it
+# (npm exec, wrangler, workerd). Anything else holding one (another program, or another checkout's run) is left alone and the part
+# moves its ports up by tens until all three are free: each part's ports differ from the others' in their last digit, so moved ports
+# never meet another part's. What was done is said in the part's summary (NAME.note).
+HERE=$(pwd -P)
+held() { lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null | sort -u; }
+# A process's command line, whole (cmd), and in brief for a message (what).
+cmd() { ps -o command= -p "$1" 2>/dev/null; }
+what() { cmd "$1" | sed -E 's#^[^ ]*/##' | cut -c1-100; }
+# Whether a process is this suite's, from this checkout: its Worker (wrangler dev tests/entry.ts, and the workerd it runs) or a
+# part's own node (tests/*.mjs, scripts/record-sample.mjs), at work in this folder.
+ours() {
+  cmd "$1" | grep -qE 'workerd serve|wrangler(-dist/cli\.js)? dev tests/entry\.ts|node .*(tests/[a-z0-9]+(\.test)?\.mjs|scripts/record-sample\.mjs)' &&
+    [ "$(lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')" = "$HERE" ]
+}
+# stale PID [signal]: that process and the suite's processes above it that started it.
+stale() {
+  _all='' _at=$1
+  while [ -n "$_at" ] && [ "$_at" != 1 ] && ours "$_at"; do _all="$_at $_all"; _at=$(ps -o ppid= -p "$_at" | tr -d ' '); done
+  # shellcheck disable=SC2086
+  kill ${2:+"-$2"} $_all 2>/dev/null
+}
+free() {
+  _note="$LOGS/$1.note" _round=0 _moves=0
+  while :; do
+    _foreign='' _stale=''
+    for _port in $(ports "$1"); do for _pid in $(held "$_port"); do
+      if ours "$_pid"; then case " $_stale " in *" $_pid "*) continue;; esac; _stale="$_stale $_pid"; [ "$_round" = 0 ] && echo "stopped a process left from an earlier run on port $_port (pid $_pid: $(what "$_pid"))" >> "$_note"
+      else _foreign="port $_port is held by pid $_pid ($(what "$_pid"))"; fi
+    done; done
+    if [ -n "$_foreign" ]; then
+      _moves=$((_moves + 1)); [ "$_moves" -gt 9 ] && { echo "$_foreign, and no free ports were found above it" | tee -a "$_note"; return 1; }
+      OFF=$((OFF + 10)); echo "$_foreign: moved to ports $(ports "$1" | sed 's/ /, /g')" >> "$_note"; _round=0; continue
+    fi
+    [ -z "$_stale" ] && return 0
+    _round=$((_round + 1)); [ "$_round" -gt 10 ] && { echo "could not stop what holds its ports:$_stale" | tee -a "$_note"; return 1; }
+    for _pid in $_stale; do stale "$_pid" "$([ "$_round" -gt 5 ] && echo KILL)"; done; sleep 1
+  done
+}
 # The Worker's outside addresses that point at the stand-ins (in .dev.vars, at 127.0.0.1:8798), moved to this part's stand-ins.
 standins() {
   sed -n "s/^\([A-Za-z_][A-Za-z0-9_]*\)=\(.*127\.0\.0\.1:\)8798\(.*\)$/--var \1:\2$1\3/p" .dev.vars
 }
 # start NAME [wrangler dev options…]: a fresh local database for the part (under .wrangler/test), and its Worker on it.
 start() {
-  name=$1; shift; set -- $(ports "$name") "$@"; port=$1 up=$2 inspector=$3; shift 3
+  name=$1; shift; free "$name" || return 1
+  set -- $(ports "$name") "$@"; port=$1 up=$2 inspector=$3; shift 3
   state=.wrangler/test/$name
-  stop "$port"; rm -rf "$state"
+  rm -rf "$state"
   npx wrangler d1 migrations apply aiohub --local --persist-to "$state" >/dev/null 2>&1
   # tests/entry.ts: the Worker with the one route the tests use to reach this database (only there, never in a deploy).
   # TEST_WHERE: where a request came from is read from made-up test headers, never this machine's real location.
@@ -94,17 +135,53 @@ summary() {
     sample) grep -E "^(sample:|✖)|Error|did not start" "$LOGS/$1.log" | sed 's/^sample: //';;
   esac
 }
+# Why a part that failed failed through no fault of its own, if it did: a port was in use, or its Worker went away (its own port
+# refuses a connection now, though the Worker had started). That is asked of the port itself: a dead Worker reads in a part's
+# output as a refused connection (curl, node) or only as a timeout (the browser). Nothing when any assertion failed: that is a
+# real failure, never run again. flaky NAME PORT, before its Worker is stopped.
+flaky() {
+  grep -qE 'AssertionError|ERR_ASSERTION' "$LOGS/$1.log" && return
+  if grep -qiE 'EADDRINUSE|address already in use' "$LOGS/$1.log" "$LOGS/$1-dev.log" 2>/dev/null; then echo "a port was in use"; return; fi
+  grep -q 'its Worker did not start' "$LOGS/$1.log" && return
+  curl -s -o /dev/null --max-time 5 "http://localhost:$2/api/open" || echo "its Worker went away (connection refused on port $2)"
+}
 # run NAME [options…]: one part, its Worker stopped, then its summary in one piece, each line under the part's name, and its time.
+# A part that failed only because its Worker went away or a port was in use runs once more, and says so; its first output is kept
+# as NAME.first.log (and NAME-dev.first.log).
 run() {
-  name=$1; shift; began=$(date +%s)
-  "part_$name" "$@" > "$LOGS/$name.log" 2>&1; status=$?
-  stop "$(ports "$name" | cut -d' ' -f1)"
+  name=$1; shift; began=$(date +%s); again=''; rm -f "$LOGS/$name.note" "$LOGS/$name.first.log" "$LOGS/$name-dev.first.log"
+  while :; do
+    "part_$name" "$@" > "$LOGS/$name.log" 2>&1; status=$?
+    port=$(ports "$name" | cut -d' ' -f1); why=''
+    [ "$status" = 0 ] || [ -n "$again" ] || why=$(flaky "$name" "$port")
+    stop "$port"
+    [ -n "$why" ] || break
+    again=1; echo "failed because $why: running it again (first output in $LOGS/$name.first.log)" >> "$LOGS/$name.note"
+    mv "$LOGS/$name.log" "$LOGS/$name.first.log"; mv "$LOGS/$name-dev.log" "$LOGS/$name-dev.first.log" 2>/dev/null
+  done
   echo "$status" > "$LOGS/$name.status"
   took=$(( $(date +%s) - began ))
   if [ "$status" = 0 ]; then end="done in $took s"; else end="FAILED in $took s (exit $status; whole output in $LOGS/$name.log)"; fi
-  printf '%s\n' "$(summary "$name" "$status" | sed "s/^/$name: /"; echo "$name: $end")"
+  printf '%s\n' "$({ cat "$LOGS/$name.note" 2>/dev/null; summary "$name" "$status"; } | sed "s/^/$name: /"; echo "$name: $end")"
 }
-if [ "$1" = "sample" ]; then shift; run sample "$@"; exit "$(cat "$LOGS/sample.status")"; fi
+# One run of the suite at a time in this checkout: the parts' databases are under .wrangler/test whatever the ports, and a second
+# run would take the first's ports for stale ones. A run that finds another going waits for it (up to 20 minutes); a lock left by
+# one that was killed is taken over. (Two checkouts side by side each have their own.)
+LOCK=.wrangler/test/run.lock
+lock() {
+  mkdir -p .wrangler/test; _said='' _empty=0
+  for _i in $(seq 1 240); do
+    if mkdir "$LOCK" 2>/dev/null; then echo $$ > "$LOCK/pid"; trap 'rm -rf "$LOCK"' EXIT; trap 'exit 130' INT TERM HUP; return 0; fi
+    _pid=$(cat "$LOCK/pid" 2>/dev/null)
+    if [ -z "$_pid" ]; then _empty=$((_empty + 1)); [ "$_empty" -gt 3 ] && rm -rf "$LOCK"; sleep 1; continue; fi
+    if cmd "$_pid" | grep -q 'tests/run\.sh'; then
+      [ -n "$_said" ] || { echo "Another run of the tests is going in this checkout (pid $_pid): waiting for it to finish."; _said=1; }
+      sleep 5
+    else rm -rf "$LOCK"; fi
+  done
+  echo "Another run of the tests (pid $_pid) is still going in this checkout after 20 minutes. Stop it, or wait."; exit 1
+}
+if [ "$1" = "sample" ]; then shift; lock; run sample "$@"; exit "$(cat "$LOGS/sample.status")"; fi
 # The arguments: the browser, a screenshot folder, then --only with its parts and patterns.
 CHROMIUM='' SHOTS='' PARTS='api browser aiom sample' PATTERN=''
 case $1 in --only) ;; *) CHROMIUM=$1; shift;; esac
@@ -120,7 +197,7 @@ for name in $PARTS; do
   case $name in api|browser|aiom|aiom2|sample) ;; *) echo "No part called $name: the parts are api, browser, aiom and sample."; exit 2;; esac
   if [ "$name" = browser ] && [ -z "$CHROMIUM" ]; then echo "The browser part needs a Chromium binary: tests/run.sh <chromium path> …"; exit 2; fi
 done
-began=$(date +%s)
+lock; began=$(date +%s)
 npx vite build >/dev/null 2>&1 || { echo "The site did not build (npx vite build)."; exit 1; }
 for name in $PARTS; do
   rm -f "$LOGS/$name.status"
