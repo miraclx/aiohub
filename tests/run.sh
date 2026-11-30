@@ -11,10 +11,13 @@ cd "$(dirname "$0")/.." || exit 1
 [ -f .dev.vars ] || cp tests/local.vars .dev.vars
 export WRANGLER_WRITE_LOGS=false
 # Each part's whole output (NAME.log) and its Worker's (NAME-dev.log), kept until that part runs again.
-LOGS=/tmp/aiohub-test; mkdir -p "$LOGS"
+# AIOHUB_TEST_LOGS and AIOHUB_PORT_OFFSET let two runs go at once (two checkouts side by side): each its own logs and ports.
+LOGS=${AIOHUB_TEST_LOGS:-/tmp/aiohub-test}; mkdir -p "$LOGS"
+OFF=${AIOHUB_PORT_OFFSET:-0}
 # Each part's ports: its Worker, its stand-ins, its Worker's inspector.
 ports() {
-  case $1 in api) echo 8799 8798 9231;; browser) echo 8801 8800 9232;; aiom) echo 8803 8802 9233;; sample) echo 8805 8804 9234;; aiom2) echo 8807 8806 9235;; esac
+  case $1 in api) set -- 8799 8798 9231;; browser) set -- 8801 8800 9232;; aiom) set -- 8803 8802 9233;; sample) set -- 8805 8804 9234;; aiom2) set -- 8807 8806 9235;; esac
+  echo $(( $1 + OFF )) $(( $2 + OFF )) $(( $3 + OFF ))
 }
 # Stops the local dev server on a port, by its process ids: on this macOS listing processes by name can fail (sysmond).
 stop() {
