@@ -1,7 +1,6 @@
 // The site's own API: managers' accounts, the hub they run, and what an invited person may change about themselves.
 // What reaches the streaming server goes through ./native.
-import {NO_ANSWER, carry, earlierPlays, mdblist, plan, sendingSince, synced} from './carry';
-import type {Earlier} from './carry';
+import {NO_ANSWER, carry, mdblist, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import {FOR_YOU_KINDS, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, labelNamed, pickable, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
@@ -12,7 +11,7 @@ import {forgetHub, forgetSeats} from './front';
 import {EARLIER, LINK, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, read, stopSending, syncOn, traktWait} from './trakt';
 import type {Link} from './trakt';
 import {pass, turnEvery} from './sync';
-import {SUGGEST, start as startLevel} from './level';
+import {SUGGEST, offered, start as startLevel} from './level';
 import {clearFound, forgetHearts, foundOf, heartsOn, mayHeart, noteHearts, turnHearts} from './hearts';
 import {downloadRule, forgetWatchlist, rows} from './rows';
 import {PAIRS, copy, forgetShown, moving, shown} from './places';
@@ -547,28 +546,17 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     if (!link) bad(409, 'Connect Trakt first.');
     // What the hub synced for them lately, for What was synced on the Trakt card.
     if (request.method === 'GET' && rest === 'synced') return {synced: await synced(env, hub, id)};
-    // What they finished here before sync was turned on, for the line that offers to send it too: how many, and each one (the
-    // newest hundred). With sync on (the only time their page asks, and shows it) every one Trakt already has is left out: Trakt
-    // is asked once, and what was found is kept an hour by hub and person (let go when sync is turned, Trakt is connected again,
-    // or some are sent or passed over). Trakt not answering: nothing is offered, and nothing is kept. With sync off (nothing
-    // of theirs is read from Trakt then) it is everything up to now, from the plays kept here alone.
-    if (request.method === 'GET' && !rest) {
-      const on = await syncOn(env, hub, id), since = on ? sendingSince(link!) : now(), time = now();
-      const kept = on ? await env.DB.prepare('SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, id, EARLIER).first<{at: number; items: string}>() : null;
-      let had: {since: number; plays: Earlier[]} | null = null;
-      try {had = kept && time - kept.at < 3600 ? JSON.parse(kept.items) as {since: number; plays: Earlier[]} : null;} catch {had = null;}
-      const plays = had?.since === since ? had.plays : await earlierPlays(env, hub, id, link!, since, await skippedOf(env, hub, id), on);
-      if (!plays) return {earlier: 0, plays: []};
-      if (on && had?.since !== since) await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub, id, EARLIER, time, JSON.stringify({since, plays})).run();
-      return {earlier: plays.length, plays: plays.slice(0, 100)};
-    }
-    // "Not now" to adding what they watched here before sync was turned on: kept against this turning on, so the same plays
-    // are not offered again (a later turning on offers its own). Nothing is sent and nothing else changes.
+    // What their home has that Trakt lacks and that goes only once they say yes, for the line that offers it (level.ts, offered):
+    // how many, and each one (the newest hundred). Worked out by bringing their places level, so nothing until that has run, and
+    // nothing at all with sync off (nothing of theirs is compared with Trakt then).
+    if (request.method === 'GET' && !rest) return await syncOn(env, hub, id) ? offered(env, hub, id) : {earlier: 0, plays: []};
+    // "Not now" to adding what they watched before sync was turned on: kept against this turning on, so the same plays are not
+    // offered again (a later turning on offers its own). Nothing is sent and nothing else changes.
     if (request.method === 'POST' && rest === 'later') {await env.DB.batch([env.DB.prepare('UPDATE sync SET passed = ? WHERE hub = ? AND person = ?').bind(sendingSince(link!), hub, id), forgetEarlier(env, hub, id)]); return {};}
     if (request.method === 'POST' && rest === 'pass') {
       const got = await pass(env, hub, id, (JSON.parse(row.data) as PersonData).lists);
-      // Looked at again next time: what was just sent is on the other side now.
-      await env.DB.batch([forgetShown(env, hub, id), forgetEarlier(env, hub, id)]);
+      // Looked at again next time: what was just sent is on the other side now. (The offer leaves out what went: level.ts, offered.)
+      await env.DB.batch([forgetShown(env, hub, id)]);
       return 'error' in got ? refuse(env, hub, id, got) : got;
     }
     if (request.method === 'POST' && !rest) {
@@ -578,7 +566,9 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
       await answered(env, hub, id, on && !was);
       // Turned on, or what they watched before now agreed to: their places are brought level, from the next runs (level.ts). What
       // was sent before is never sent twice.
-      await env.DB.batch([forgetEarlier(env, hub, id), ...(on && (!was || (earlier && !had?.earlier)) ? [startLevel(env, hub, id, 'trakt')] : []),
+      // The offer goes with sync off, and is worked out again when it starts again.
+      const again = on && (!was || (earlier && !had?.earlier));
+      await env.DB.batch([...(!on || again ? [forgetEarlier(env, hub, id)] : []), ...(again ? [startLevel(env, hub, id, 'trakt')] : []),
         env.DB.prepare(`INSERT INTO sync (hub, person, matching, earlier) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (hub, person) DO UPDATE SET matching = excluded.matching, earlier = excluded.earlier,
         stamps = CASE WHEN sync.matching = 0 THEN NULL ELSE sync.stamps END, checked = 0, failing = NULL, why = NULL`).bind(hub, id, on ? 1 : 0, earlier ? 1 : 0),
         // Off: what was still waiting to reach Trakt is dropped with it (trakt.ts, stopSending), in the same write.

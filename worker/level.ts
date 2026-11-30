@@ -20,7 +20,8 @@
    to that place before (the `sent` ledger, under the keys every pass writes, watchedIn: so one they deleted there stays deleted;
    read again just before each batch goes, since the plan is made on an earlier run and the other passes go on meanwhile), and,
    for Trakt, what was told to Trakt as it played and, unless they agreed to send what they watched before turning sync on
-   (`earlier`), anything from before that. Each goes with the date its place has for it.
+   (`earlier`), anything from before that (or with no date): that is offered to them instead (the offer, below), and goes only once
+   they say yes. Each goes with the date its place has for it.
    - Trakt: a batch a run through the outbox (TRAKT_BATCH), so a refusal only delays it.
    - MDBList: a few batches a run (LISTS_BATCH).
    - Their own server: one tick and a read-back each. A season whose every episode their server lists still unwatched is one tick
@@ -31,7 +32,7 @@
    most, one person a run, round in turn. One pass at a time per person (carry.ts, claim): never beside a page's own pass. */
 import type {Env} from './util';
 import {FINISHED, getSecret, now} from './util';
-import {LINK, deliver, read, traktWait} from './trakt';
+import {EARLIER, LINK, deliver, read, traktWait} from './trakt';
 import type {Link} from './trakt';
 import {NO_ANSWER, before, claim, ledger, letGo, mdblist, rememberAll, sendingSince, unmarks} from './carry';
 import type {Noted} from './carry';
@@ -173,9 +174,11 @@ async function readOne(env: Env, hub: string, person: string, work: Work, what: 
   const page = Number(what.slice(6)), got = await mdblist(env, key)(`/sync/watched?limit=${LISTS_PAGE}${page > 1 ? `&offset=${(page - 1) * LISTS_PAGE}&page=${page}` : ''}`);
   const body = got.body as {movies?: {last_watched_at?: string; movie?: Media}[]; episodes?: {last_watched_at?: string; episode?: {season?: number; number?: number; show?: Media}}[]} | null;
   if (got.status !== 200 || !body || Array.isArray(body)) return {fault: NO_ANSWER.mdblist.error};
-  const count = (body.movies?.length ?? 0) + (body.episodes?.length ?? 0), undated = work.began! - 15 * DAY, held = () => Object.values(work.seen!).filter(([, mask]) => mask & LISTS).length, was = held();
-  for (const item of body.movies ?? []) {const t = titleOf(w, 'movie', item.movie?.ids, item.movie?.title); if (t) saw(work, t, secs(item.last_watched_at) || undated, LISTS);}
-  for (const item of body.episodes ?? []) {const t = titleOf(w, 'show', item.episode?.show?.ids, item.episode?.show?.title), k = t && episodeKey(t, item.episode?.season, item.episode?.number); if (k) saw(work, k, secs(item.last_watched_at) || undated, LISTS);}
+  // A mark with no date is kept with none (0): it is never taken for one from after Trakt sync was turned on, so it goes to Trakt only
+  // once they said yes to what they watched before, and wherever it goes it is dated a little over two weeks back (entryOf).
+  const count = (body.movies?.length ?? 0) + (body.episodes?.length ?? 0), held = () => Object.values(work.seen!).filter(([, mask]) => mask & LISTS).length, was = held();
+  for (const item of body.movies ?? []) {const t = titleOf(w, 'movie', item.movie?.ids, item.movie?.title); if (t) saw(work, t, secs(item.last_watched_at), LISTS);}
+  for (const item of body.episodes ?? []) {const t = titleOf(w, 'show', item.episode?.show?.ids, item.episode?.show?.title), k = t && episodeKey(t, item.episode?.season, item.episode?.number); if (k) saw(work, k, secs(item.last_watched_at), LISTS);}
   if (count >= LISTS_PAGE && held() > was && page < LISTS_PAGES) work.reads!.unshift(`lists:${page + 1}`);
   return {};
 }
@@ -199,11 +202,17 @@ async function plan(env: Env, hub: string, person: string, work: Work, places: P
   const [skip, gone, toTrakt, toLists, toHere] = [watchedIn(await skippedOf(env, hub, person)), await unmarks(env, hub, person), places.trakt || places.traktHeld ? watchedIn(await ledger(env, hub, person, 'trakt')) : new Set<string>(),
     places.lists ? watchedIn(await ledger(env, hub, person, 'mdblist')) : new Set<string>(), places.here ? await ledger(env, hub, person, 'here') : new Set<string>()];
   const from = places.earlier || !places.link ? 0 : sendingSince(places.link);
-  const todo = {trakt: [] as string[], lists: [] as string[], here: [] as string[]};
+  const todo = {trakt: [] as string[], lists: [] as string[], here: [] as string[]}, offer: string[] = [];
   // Newest first, so a long history brings the most recent across first.
   for (const [key, [at, mask]] of Object.entries(work.seen!).sort((a, b) => b[1][0] - a[1][0])) {
-    if (before(gone, key, at) || skip.has(key)) continue;
-    if ((places.trakt || places.traktHeld) && !(mask & TRAKT) && (places.earlier || (at >= from && mask & (PLAYED | LISTS))) && !toTrakt.has(key)) todo.trakt.push(key);
+    // (One with no date (0) is left out only when it was marked unwatched at all.)
+    if ((gone.has(key) && before(gone, key, at)) || skip.has(key)) continue;
+    // Trakt lacks it. It goes now if they said yes to what they watched before, or it is from after sync was turned on; otherwise
+    // it is offered (`offer`: "Add them" on their page says yes, and this sends it).
+    if ((places.trakt || places.traktHeld) && !(mask & TRAKT) && !toTrakt.has(key)) {
+      if (places.earlier || (at >= from && mask & (PLAYED | LISTS))) todo.trakt.push(key);
+      else offer.push(key);
+    }
     if (places.lists && !(mask & LISTS) && !toLists.has(key)) todo.lists.push(key);
     // Their own server has what was finished or ticked here, unless it is a new one after a move.
     if (places.here && (!(mask & HERE) || work.moved) && !toHere.has(`i:${key}`)) todo.here.push(key);
@@ -212,7 +221,32 @@ async function plan(env: Env, hub: string, person: string, work: Work, places: P
   const order = new Map<string, number>();
   for (const key of todo.here) {const t = parts(key)!.t; if (!order.has(t)) order.set(t, order.size);}
   todo.here.sort((a, b) => order.get(parts(a)!.t)! - order.get(parts(b)!.t)!);
-  return todo;
+  return {todo, offer};
+}
+
+/* ---------- the offer ---------- */
+/* What their home has that Trakt lacks and that goes there only once they say yes ("N things you've watched aren't on Trakt", with
+   Add them and Not now on their page): worked out by `plan` on each pass, kept by hub and person (rows_cache, EARLIER) with each
+   one's date and its title's name, and only while their Trakt sync is on and they have not said yes. Their home is their MDBList
+   while MDBList sync is on (everything played here reaches it), else what was played, ticked or ticked for them here. Add them sets
+   `earlier` and starts this again (api.ts, 'matching'), so what it sends is worked out the same way, and only by this. */
+interface Offer {keys: [string, number][]; names: Record<string, string>}
+const offerOf = (work: Work, keys: string[]): Offer => {
+  const names: Record<string, string> = {};
+  for (const key of keys) {const t = parts(key)!.t; names[t] ??= work.titles![t]?.name ?? '';}
+  return {keys: keys.map(key => [key, work.seen![key]?.[0] ?? 0]), names};
+};
+/* The offer as their page asks for it: how many, and the newest hundred (what each is called, its line, and when, if known). What
+   happened since it was worked out counts: one sent to Trakt by another pass, marked unwatched in an app, or left out on their page
+   is no longer offered. Nothing with Trakt sync off, or before this has worked it out. */
+export async function offered(env: Env, hub: string, person: string): Promise<{earlier: number; plays: {title: string; detail: string; at: number}[]}> {
+  const kept = await env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, EARLIER).first<{items: string}>();
+  let offer: Offer | null = null;
+  try {offer = kept ? JSON.parse(kept.items) as Offer : null;} catch {offer = null;}
+  if (!offer?.keys?.length) return {earlier: 0, plays: []};
+  const [skip, gone, sent] = [watchedIn(await skippedOf(env, hub, person)), await unmarks(env, hub, person), watchedIn(await ledger(env, hub, person, 'trakt'))];
+  const left = offer.keys.filter(([key, at]) => !skip.has(key) && !(gone.has(key) && before(gone, key, at)) && !sent.has(key));
+  return {earlier: left.length, plays: left.slice(0, 100).map(([key, at]) => {const got = parts(key)!; return {title: offer!.names[got.t] || 'Untitled', detail: detail(got.season, got.episode), at};})};
 }
 
 /* ---------- writing ---------- */
@@ -347,8 +381,13 @@ async function step(env: Env, hub: string, person: string, work: Work, row: {tot
     }
     // Worked out, and kept: the writing starts on their next turn, so no run both reads it all and writes.
     if (!fault && !work.reads!.length) {
-      work.todo = await plan(env, hub, person, work, places); work.step = 'write'; planned = true;
+      const got = await plan(env, hub, person, work, places); work.todo = got.todo; work.step = 'write'; planned = true;
       total = work.todo.trakt.length + work.todo.lists.length + work.todo.here.length; done = 0;
+      // The offer, kept only while their Trakt sync is on and they have not said yes (read again in the same write); gone once they
+      // have, or with sync off. Left as it was while Trakt waits for them to sign in again.
+      if (places.trakt && !places.earlier) await env.DB.prepare(`INSERT INTO rows_cache (hub, person, kind, at, items) SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM sync WHERE hub = ?1 AND person = ?2 AND matching = 1 AND earlier = 0)
+        ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`).bind(hub, person, EARLIER, at, JSON.stringify(offerOf(work, got.offer))).run();
+      else if (!places.traktHeld) await env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, EARLIER).run();
     }
   }
   if (work.step === 'write' && !fault && !planned) {
