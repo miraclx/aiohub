@@ -281,6 +281,11 @@ async function build() {
   await player(strand, 'POST', `/Users/${strand.user}/PlayedItems/${ENGINES}`, {}); await pause(400);         // Eve ticks one as watched
   // Titles saved to a device to watch later.
   await player(phone, 'GET', `/Items/${KITES}/Download`, undefined, 6 * HOUR); await player(strand, 'GET', `/Items/${ORBIT}/Download`, undefined, DAY + 4 * HOUR); await pause(600);
+  // A shared laptop signed everyone in to Jellyfin Web at once, two days ago (one line on Activity: api.ts folds them).
+  const hubId = sql('SELECT id FROM hubs')[0].results[0].id, family = Math.floor(Date.now() / 1000) - 2 * DAY - 5 * HOUR;
+  sql(`INSERT INTO devices (id, ref, hub, person, device, app, name, seen, created, place, net) VALUES ${PEOPLE.map((person, n) => `('shared-${person.id}', 'shared-ref-${person.id}', '${hubId}', '${person.id}', 'shared-laptop-${person.id}', 'Jellyfin Web', 'Firefox', ${family + n * 20}, ${family + n * 20}, 'Lagos, NG', 'SpaceX Services, Inc.')`).join(', ')}`);
+  // Titles added to and taken off a watchlist in an app.
+  await player(phone, 'POST', `/Users/${phone.user}/FavoriteItems/${ENGINES}`, undefined, 3 * HOUR); await player(tablet, 'DELETE', `/UserFavoriteItems/${GLASS}`, undefined, DAY + 6 * HOUR); await pause(600);
   // The background work runs a few times: Trakt sync, then one person's For you picks a run.
   await ok(site.ada, 'POST', '/api/people/ada/matching/pass', {});
   // (Dated after the hours the daily work starts at and well before midnight UTC, so every run is on the same day.)

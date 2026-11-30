@@ -314,8 +314,14 @@ function stream(lists: [Source, Item[]][]): Seen[] {
    rule (api.ts) and the one below are this one. No sitting of theirs with that title, however short, from ten minutes before the
    fetch to ten after; nor the same device's player opened (it asked for the title's intro and credits times, front.ts, opened)
    within a minute of it, which was a play closed before it began. One just made waits until `fresh` (two minutes ago: a play's
-   first report can come after its file was asked for). Asked for at the download address itself, it always was one. */
-export const downloadRule = (fresh: string) => `(f.asked = 1 OR (f.at < ${fresh} AND NOT EXISTS (SELECT 1 FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND replace(lower(s.item), '-', '') = f.item AND s.undone = 0 AND s.started <= f.last + 600 AND s.updated >= f.at - 600)
+   first report can come after its file was asked for). Asked for at the download address itself, it always was one.
+   And only a file read as a download reads (migration 0045, counted by fetched): read from the start with no small peek (`whole`),
+   or read DOWNLOAD_READS times or more. Anything less, with no play, was a player getting a title ready (the next episode, as
+   the one before it ends) or carrying on from the middle, never a download, and is not listed at all. Which version was asked
+   for (PlaybackInfo) decides nothing: a downloader asks that too. A fetch from before reads were counted (`reads` 0) keeps the
+   rule it was made under. */
+export const DOWNLOAD_READS = 10;
+export const downloadRule = (fresh: string) => `(f.asked = 1 OR (f.at < ${fresh} AND (f.reads = 0 OR f.whole = 1 OR f.reads >= ${DOWNLOAD_READS}) AND NOT EXISTS (SELECT 1 FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND replace(lower(s.item), '-', '') = f.item AND s.undone = 0 AND s.started <= f.last + 600 AND s.updated >= f.at - 600)
   AND NOT EXISTS (SELECT 1 FROM fetches o WHERE o.hub = f.hub AND o.person = f.person AND o.device = f.device AND o.opened BETWEEN f.at - 60 AND f.last + 60)))`;
 /* How far back a download counts as interest (fetches go after half a year too: front.ts). */
 export const INTEREST = 180 * 86400;

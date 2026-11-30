@@ -1469,8 +1469,21 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const part = sample.locator('.now .bar .part[data-time]').first(); assert.ok(await sample.locator('.bar .part[data-time]').count() > 5); assert.equal(await sample.locator('.now .bar .part[data-time]').count() >= 2, true, 'the title playing now was skipped through once, so it has two parts');
   await part.hover(); assert.match(await part.evaluate(node => getComputedStyle(node, '::after').content), /\d:\d\d–\d+:\d\d/, 'pointing at a part played shows its times'); await snap('activity');
   await sample.locator('.plays li', {hasText: 'downloaded'}).first().waitFor(); await sample.locator('.plays li', {hasText: 'marked unwatched'}).waitFor();
+  // (g) A title added to a watchlist in an app, and one taken off, are lines of their own, with the device.
+  await sample.locator('.plays li', {hasText: 'added to watchlist'}).filter({hasText: 'Ada’s iPhone'}).waitFor(); await sample.locator('.plays li', {hasText: 'took off watchlist'}).waitFor();
+  // (h) Five people signed in to one app within two minutes are one line: "Signed in", who (two names and how many more), then
+  // the app and platform and where, as a play's lines go, at a day and time; each other app is a line of its own. Its picture slot
+  // is a title's, so the words line up, and no line has a dot on its own.
+  const shared = sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Ada, Ben and 3 others'});
+  await shared.waitFor(); assert.equal(await shared.locator('small').first().textContent(), 'Ada, Ben and 3 others'); assert.match(await shared.locator('.on-device').textContent(), /^Jellyfin Web · Firefox/);
+  assert.match(await shared.locator('time').textContent(), /^[A-Z][a-z]+day, \d{1,2}:\d\d/); assert.ok(await sample.locator('.plays li', {hasText: 'Signed in'}).count() > 1, 'other apps keep lines of their own');
+  const slots = await sample.locator('.plays .thumb').evaluateAll(thumbs => thumbs.map(thumb => {const box = (thumb.querySelector('.avatar, .posters span') ?? thumb).getBoundingClientRect(); return `${Math.round(box.width)}x${Math.round(box.height)}`;}));
+  assert.equal(new Set(slots).size, 1, slots.join(' ')); if (shots) {await shared.scrollIntoViewIfNeeded(); await sample.screenshot({path: `${shots}/preview-activity-signins.png`});}
+  assert.deepEqual(await sample.locator('.plays .on-device').evaluateAll(lines => lines.filter(line => !line.firstChild || line.firstChild.nodeType !== 3 || !line.firstChild.textContent.trim()).length), 0, 'no dot on its own');
   for (const words of [/· paused for \d+ min/, /, last heard \d/, /· marked as watched/, /Runs longer than listed \(88 min\)/, /Watched \d+ of \d+ min · skipped \d+ min/, /· stopped at \d+%/, /\d{1,2}:\d\d [AP]M to \d{1,2}:\d\d [AP]M/]) await sample.locator('main').getByText(words).first().waitFor();
   await sample.getByText('A title saved to a device to watch later shows as downloaded.').waitFor(); assert.ok(await sample.locator('.plays .posters span[style*="/posters/"]').count() > 5, 'each title has a picture');
+  // Filtered to a group, the shared sign-in names only its people.
+  await at('/group/friends/activity'); await sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Dev and Eve'}).waitFor(); assert.equal(await sample.getByText(/and 3 others/).count(), 0);
   // (c) Hub, General has the sections the real page has, in the same order.
   await at('/hub/general'); await sample.getByRole('heading', {name: 'Background work'}).waitFor(); assert.deepEqual(await generalHeads(sample), realGeneral); await snap('hub-general');
   await sample.locator('.job', {hasText: 'For you picks'}).getByText(/5 of 5 picked today/).waitFor(); assert.equal(await sample.getByLabel('Address to call when Home changes').inputValue(), 'https://example.com/hooks/home-changed');
@@ -1482,12 +1495,13 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await at('/person/ada/settings'); await sample.getByRole('heading', {name: 'Profile'}).waitFor(); assert.equal(await sample.getByRole('heading', {name: 'Advanced'}).count(), 0); assert.equal(await sample.getByText('Open in AIOMetadata').count(), 0);
   await sample.locator('.share-text code').filter({hasText: '/?sample#/join/'}).waitFor();
   await at('/person/ada/devices'); await sample.locator('.feed li').first().waitFor(); const apps = await sample.locator('.feed li small').evaluateAll(lines => lines.map(line => line.textContent.split(' · ')[0]));
-  assert.deepEqual(apps, ['Strand', 'Streamyfin']); await sample.getByRole('button', {name: 'Show'}).click(); await sample.getByLabel('Password', {exact: true}).filter({hasText: /^[a-z]+-[a-z]+-[a-z]+-\d\d$/}).waitFor(); await snap('person-devices');
+  // (And the shared laptop everyone signed in on.)
+  assert.deepEqual(apps, ['Strand', 'Streamyfin', 'Jellyfin Web']); await sample.getByRole('button', {name: 'Show'}).click(); await sample.getByLabel('Password', {exact: true}).filter({hasText: /^[a-z]+-[a-z]+-[a-z]+-\d\d$/}).waitFor(); await snap('person-devices');
   await at('/person/ben/devices'); await sample.getByText('This app only shows new rows after its libraries are refreshed.').waitFor();
   // A TV approved by its code, a device renamed and one signed out: each shows after the page's own reload.
-  await at('/person/dev/devices'); await sample.getByLabel('Code from the TV').fill('123456'); await sample.getByRole('button', {name: 'Approve'}).click(); await said('TV approved'); assert.equal(await sample.locator('.feed li').count(), 3);
+  await at('/person/dev/devices'); await sample.getByLabel('Code from the TV').fill('123456'); await sample.getByRole('button', {name: 'Approve'}).click(); await said('TV approved'); assert.equal(await sample.locator('.feed li').count(), 4); // (the shared laptop's too)
   await sample.getByLabel('Name of Apple TV').fill('Den TV'); await sample.getByLabel('Name of Apple TV').press('Enter'); await said('Renamed'); await sample.getByLabel('Name of Den TV').waitFor();
-  await sample.locator('.feed li', {has: sample.getByLabel('Name of Dev’s laptop')}).getByRole('button', {name: 'Sign out'}).click(); await sample.getByRole('dialog').getByRole('button', {name: 'Sign out'}).click(); await said('Dev’s laptop signed out'); assert.equal(await sample.locator('.feed li').count(), 2);
+  await sample.locator('.feed li', {has: sample.getByLabel('Name of Dev’s laptop')}).getByRole('button', {name: 'Sign out'}).click(); await sample.getByRole('dialog').getByRole('button', {name: 'Sign out'}).click(); await said('Dev’s laptop signed out'); assert.equal(await sample.locator('.feed li').count(), 3);
   // The accounts each person has, as their manager sees them; someone who has not joined can have theirs connected with them.
   await at('/person/ada/accounts'); await sample.getByText('Ada manages their own accounts and sync.').waitFor(); await sample.locator('.who', {hasText: 'ada_watches'}).waitFor(); assert.equal(await sample.getByRole('switch', {name: 'Trakt sync'}).getAttribute('aria-checked'), 'true');
   await at('/person/dev/accounts'); await sample.locator('.who', {hasText: 'dev_lists'}).waitFor(); assert.equal(await sample.getByRole('switch', {name: 'MDBList sync'}).getAttribute('aria-checked'), 'true'); assert.equal(await sample.getByRole('switch', {name: 'Trakt sync'}).count(), 0);

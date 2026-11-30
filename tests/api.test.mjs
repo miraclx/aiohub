@@ -27,6 +27,7 @@ const TITLES = {
   'film-9': {Name: 'Paper Kites', Type: 'Movie', RunTimeTicks: 3000 * 1e7},
   'ep-7': {Name: 'The One With The Test', Type: 'Episode', SeriesName: 'Harbor Lights', SeriesId: 'show-3', ParentIndexNumber: 2, IndexNumber: 4, RunTimeTicks: 3000 * 1e7},
   // Listed at 11 minutes; its file holds more (two segments), as the reports for it below show.
+  'show-9': {Name: 'Salt Roads', Type: 'Series'},
   'ep-short': {Name: 'Two Shorts', Type: 'Episode', SeriesName: 'Tiny Tales', SeriesId: 'show-4', ParentIndexNumber: 1, IndexNumber: 2, RunTimeTicks: 660 * 1e7},
   // A film with two versions, in its details and in its PlaybackInfo and MediaSources (the paused gate, below).
   'film-gate': {Name: 'Lantern Road', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: ['1080p', '2160p'].map((name, n) => ({Id: `src${n}0000000000000000000000000000`, Name: name, Path: `https://streams.example/${n}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}))},
@@ -583,6 +584,57 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   for (let i = 0; i < 30 && (await downs()).length < 2; i++) await new Promise(done => setTimeout(done, 100));
   assert.deepEqual((await downs()).map(row => [row.item, row.title, row.detail]), [['ep7', 'Harbor Lights', 'Season 2 · Episode 4'], ['saved1', 'x', 'Movie']]);
   assert.equal((await guest('GET', '/api/activity')).body.downloads.length, 2, 'their own');
+  // How the file was read decides it too (rows.ts, downloadRule): a player getting a title ready, or carrying on from the middle,
+  // reads a little and is no download, so it is not listed at all. Which version was asked for decides nothing.
+  const read = (path, range, ago, agent) => stranger('GET', `${at}${path}`, undefined, {...app(first.body.AccessToken), 'x-test-ago': String(ago), ...(range ? {range} : {}), ...(agent ? {'user-agent': agent} : {})});
+  const settled = async n => {for (let i = 0; i < 50 && sql("SELECT count(*) AS n FROM fetches WHERE item LIKE 'r%' AND title IS NOT NULL")[0].n < n; i++) await new Promise(done => setTimeout(done, 100)); await new Promise(done => setTimeout(done, 300));};
+  // Strand getting the next episode ready, twice two minutes apart: its version, 64 KB from the start, once more near the end.
+  for (const ago of [1600, 1480]) {
+    await stranger('POST', `${at}/Items/r-peek/PlaybackInfo`, {}, {...app(first.body.AccessToken), 'x-test-ago': String(ago)});
+    await read('/Videos/r-peek/stream.mkv?static=true', 'bytes=0-65535', ago); await read('/Videos/r-peek/stream.mkv?static=true', 'bytes=599018432-', ago - 60);
+  }
+  await read('/Videos/r-odin/stream?static=true', 'bytes=0-1023', 1600, 'OdinApp/1.0'); // Odin starting a play, never got to report it
+  await read('/Videos/r-resume/stream.mkv?static=true', 'bytes=876574791-', 1600); // Nuvio Web carrying on from the middle
+  // A download: many bounded reads one after another (each under 8 MB, so the count is what tells), or one read of the whole file.
+  for (let n = 0; n < 12; n++) await read('/Videos/r-chunks/stream.mkv?static=true', `bytes=${n * 4194304}-${(n + 1) * 4194304 - 1}`, 1600 - n);
+  await read('/Videos/r-open/stream.mkv?static=true', 'bytes=0-', 1600); await read('/Items/r-asked/Download', 'bytes=0-1023', 1600);
+  await settled(6);
+  const reads = Object.fromEntries(sql("SELECT item, reads, whole FROM fetches WHERE item LIKE 'r%'").map(row => [row.item, [row.reads, row.whole]]));
+  assert.deepEqual({...reads, rchunks: undefined}, {rpeek: [4, 0], rodin: [1, 0], rresume: [1, 0], ropen: [1, 1], rasked: [1, 0], rchunks: undefined});
+  assert.ok(reads.rchunks[0] >= 10 && reads.rchunks[1] === 0, String(reads.rchunks));
+  const downItems = async () => (await downs()).map(row => row.item).filter(item => item.startsWith('r')).sort();
+  assert.deepEqual(await downItems(), ['rasked', 'rchunks', 'ropen']);
+  // A fetch from before reads were counted keeps the rule it was made under.
+  sql("UPDATE fetches SET reads = 0 WHERE item = 'rpeek'"); assert.deepEqual(await downItems(), ['rasked', 'rchunks', 'ropen', 'rpeek']);
+  sql("DELETE FROM fetches WHERE item LIKE 'r%'");
+  // A title added to or taken off the watchlist in an app is a line of its own, for everyone, whatever their switches.
+  const tap = (id, method, ago, other = false) => stranger(method, `${at}${other ? `/UserFavoriteItems/${id}` : `/Users/${first.body.User.Id}/FavoriteItems/${id}`}`, undefined, {...app(first.body.AccessToken), 'x-test-ago': String(ago), 'x-test-city': 'Lagos', 'x-test-country': 'NG', 'x-test-net': 'Spectranet'});
+  const listLines = async (who = owner) => (await who('GET', '/api/activity')).body.watchlist.map(row => [row.person, row.item, row.off, row.title, row.detail, row.device, row.place]);
+  const taps = async n => {for (let i = 0; i < 50 && sql('SELECT count(*) AS n FROM watchlist_taps')[0].n < n; i++) await new Promise(done => setTimeout(done, 100));};
+  assert.equal((await tap('film-9', 'POST', 3000)).status, 200); await taps(1);
+  assert.deepEqual(await listLines(), [['ada', 'film9', 0, 'Paper Kites', 'Movie', 'Test · Living room', 'Lagos, NG']]);
+  // Added and taken off again within ten minutes (either address): neither shows. Taken off an hour after it was added: both do.
+  await tap('ep-7', 'POST', 2000); await tap('ep-7', 'DELETE', 1700, true);
+  await tap('show-9', 'POST', 7000, true); await tap('show-9', 'DELETE', 3400);
+  await taps(5);
+  assert.deepEqual(await listLines(), [['ada', 'film9', 0, 'Paper Kites', 'Movie', 'Test · Living room', 'Lagos, NG'], ['ada', 'show9', 1, 'Salt Roads', 'Show', 'Test · Living room', 'Lagos, NG'], ['ada', 'show9', 0, 'Salt Roads', 'Show', 'Test · Living room', 'Lagos, NG']]);
+  assert.equal(sql("SELECT count(*) AS n FROM watchlist_taps WHERE item = 'ep7'")[0].n, 2, 'both are noted; Activity leaves them out');
+  // Scoped by hub and person: Ben's shows to the manager and not to Ada; another hub's Ada shows to nobody here.
+  const t1 = Math.floor(Date.now() / 1000) - 600, hubNow = sql('SELECT id FROM hubs')[0].id;
+  sql(`INSERT INTO watchlist_taps (hub, person, item, at, off, title, detail, device) VALUES ('${hubNow}', 'ben', 'film9', ${t1}, 0, 'Paper Kites', 'Movie', 'Ben phone'), ('hub-elsewhere', 'ada', 'film1', ${t1}, 0, 'Not Here', 'Movie', 'Elsewhere')`);
+  assert.deepEqual((await listLines()).map(row => `${row[0]}/${row[1]}/${row[2]}`), ['ben/film9/0', 'ada/film9/0', 'ada/show9/1', 'ada/show9/0']);
+  assert.deepEqual((await listLines(guest)).map(row => `${row[0]}/${row[1]}/${row[2]}`), ['ada/film9/0', 'ada/show9/1', 'ada/show9/0']);
+  sql("DELETE FROM watchlist_taps WHERE person = 'ben' OR hub = 'hub-elsewhere'");
+  // Sign-ins on the same app and platform within five minutes are one line (Nuvio Web signing five profiles in at once), in the
+  // order they signed in; another app at the same moment is a line of its own, and so is the same app a while later.
+  const t2 = Math.floor(Date.now() / 1000) - 3 * 86400, device = (id, person, app, name, at) => `('fold-${id}', 'fold-ref-${id}', '${hubNow}', '${person}', 'fold-${id}', '${app}', '${name}', ${at}, ${at}, '${id === 1 ? '' : 'Lagos, NG'}', '')`;
+  sql(`INSERT INTO devices (id, ref, hub, person, device, app, name, seen, created, place, net) VALUES ${[device(1, 'ada', 'Nuvio Web', 'Chrome', t2), device(2, 'ben', 'Nuvio Web', 'Chrome', t2 + 30), device(3, 'p3', 'Nuvio Web', 'Chrome', t2 + 60),
+    device(4, 'p4', 'Nuvio Web', 'Chrome', t2 + 90), device(5, 'p5', 'Nuvio Web', 'Chrome', t2 + 120), device(6, 'ben', 'Odin', 'Apple TV', t2 + 60), device(7, 'p3', 'Nuvio Web', 'Chrome', t2 + 900)].join(', ')}`);
+  const signins = async who => (await who('GET', '/api/activity')).body.signins.filter(row => row.at <= t2 + 900).map(row => [row.people.join(' '), row.app, row.name, row.at, row.place]);
+  assert.deepEqual(await signins(owner), [['p3', 'Nuvio Web', 'Chrome', t2 + 900, 'Lagos, NG'], ['ben', 'Odin', 'Apple TV', t2 + 60, 'Lagos, NG'], ['ada ben p3 p4 p5', 'Nuvio Web', 'Chrome', t2 + 120, 'Lagos, NG']]);
+  // Ada, seeing her own: only her sign-in, on its own.
+  assert.deepEqual(await signins(guest), [['ada', 'Nuvio Web', 'Chrome', t2, '']]);
+  sql("DELETE FROM devices WHERE id LIKE 'fold-%'");
   // A player opened again where it was left, paused, playing nothing (an app back from sleep) is no new viewing: Activity folds
   // it into the line before it on that title and device, which says when it was opened again and when it was last heard.
   const hubId = sql('SELECT id FROM hubs')[0].id, t0 = Math.floor(Date.now() / 1000) - 9000;
@@ -1333,7 +1385,7 @@ test('a daily limit: set by the manager for a person, a group or the hub, the ne
   sql('DELETE FROM requests; DELETE FROM requests_people');
 });
 test('removing a person removes their sign-in', async () => {
-  const theirs = () => sql("SELECT (SELECT count(*) FROM sittings WHERE person = 'ada') + (SELECT count(*) FROM fetches WHERE person = 'ada') AS n")[0].n;
+  const theirs = () => sql("SELECT (SELECT count(*) FROM sittings WHERE person = 'ada') + (SELECT count(*) FROM fetches WHERE person = 'ada') + (SELECT count(*) FROM watchlist_taps WHERE person = 'ada') AS n")[0].n;
   assert.ok(theirs() > 0); assert.equal((await owner('DELETE', '/api/people/ada')).status, 200); assert.equal(theirs(), 0, 'and what they watched');
   assert.equal((await guest('GET', '/api/state')).status, 401);
   assert.deepEqual((await client()('POST', '/api/join', {token: link})).body, {gone: true});

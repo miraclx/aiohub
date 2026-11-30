@@ -65,22 +65,38 @@ function told(row: Noted, now: number, code: string): Play | null {
   return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${minutes(row.duration)} min)` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && (row.over ? !finishedLong(row) : share < 90)) ? share : undefined, on: row.device || 'A player app', where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
     live: heard, quiet: quiet && days === 0, when: when.text, dated: when.dated, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
+/* When a line that is a moment happened, as a play says it: the time, with the weekday first before yesterday ("Tuesday, 2:01 PM";
+   the day heading says Today or Yesterday). */
+const momentOf = (at: number, days: number) => days > 1 ? `${new Date(at * 1000).toLocaleDateString(undefined, {weekday: 'long'})}, ${hm(at)}` : hm(at);
 /* A title's file fetched by an app with no play to go with it (api.ts): shown as its own entry, as a download. */
 interface Fetched {person: string; item: string; at: number; title: string; detail: string; art?: string | null; device: string; place?: string | null; net?: string | null}
 function downloaded(row: Fetched, now: number, code: string): Play | null {
-  const at = new Date(row.at * 1000), today = new Date(now * 1000), days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / 86400000);
+  const days = daysAgo(new Date(row.at * 1000), now);
   if (days > 6) return null;
   return {art: row.art ? picture(code, row.art) : undefined, id: `down/${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · downloaded`, on: row.device || 'A player app', where: placeOf(row), down: true, stamp: row.at,
-    when: days > 1 ? at.toLocaleDateString(undefined, {weekday: 'long'}) : at.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
+    when: momentOf(row.at, days), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
-/* An app signed in (api.ts: a device made in the last week): a line of its own, with the app and the device it is on. */
-interface SignedIn {person: string; app: string; name: string; place?: string | null; net?: string | null; at: number}
-function signedIn(row: SignedIn, now: number): Play | null {
-  const at = new Date(row.at * 1000), today = new Date(now * 1000), days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / 86400000);
+/* A title added to or taken off someone's watchlist in an app (api.ts: the last week, an add and a remove within ten minutes
+   left out): a line of its own, said like a download, with the device and where. */
+interface Tapped {person: string; item: string; at: number; off: number; title: string; detail: string; art?: string | null; device: string; place?: string | null; net?: string | null}
+function tappedLine(row: Tapped, now: number, code: string): Play | null {
+  const at = new Date(row.at * 1000), days = daysAgo(at, now);
   if (days > 6) return null;
-  return {id: `in/${row.person}/${row.at}/${row.app}/${row.name}`, personId: row.person, title: 'Signed in', detail: [row.app || 'A player app', row.name].filter(Boolean).join(' · '), on: '', where: placeOf(row), signin: true, stamp: row.at,
-    when: days > 1 ? at.toLocaleDateString(undefined, {weekday: 'long'}) : at.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
+  return {art: row.art ? picture(code, row.art) : undefined, id: `list/${row.person}/${row.item}/${row.at}/${row.off}`, personId: row.person, title: row.title, detail: [row.detail, row.off ? 'took off watchlist' : 'added to watchlist'].filter(Boolean).join(' · '), on: row.device || 'A player app', where: placeOf(row), stamp: row.at,
+    when: momentOf(row.at, days), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
+/* An app signed in (api.ts: a device made in the last week; several people on the same app and platform within five minutes are
+   one line, `people`): "Signed in", who, then the app and platform and where, as a play's lines go. */
+interface SignedIn {person: string; people?: string[]; app: string; name: string; place?: string | null; net?: string | null; at: number}
+function signedIn(row: SignedIn, now: number): Play | null {
+  const days = daysAgo(new Date(row.at * 1000), now);
+  if (days > 6) return null;
+  const people = row.people?.length ? row.people : [row.person];
+  return {id: `in/${people.join(',')}/${row.at}/${row.app}/${row.name}`, personId: people[0], people, title: 'Signed in', detail: '', on: [row.app || 'A player app', row.name].filter(Boolean).join(' · '), where: placeOf(row), signin: true, stamp: row.at,
+    when: momentOf(row.at, days), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
+}
+/* Who, in a few words: "Ada", "Ada and Ben", "Ada, Ben, Cy and Dev"; more than four, the first two and how many more. */
+const together = (names: string[]) => names.length > 4 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} others` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
 /* Parts are kept in the order they were first played since this deploy (front.ts); earlier sittings kept them in the order they
    sit in the title, so they are not numbered. A part played on from later keeps its first number. */
 const ORDERED = Date.UTC(2026, 10, 24, 16, 32) / 1000;
@@ -178,18 +194,23 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
   const [filter, setFilter] = useState('all'), [title, setTitle] = useState<string | null>(null), [real, setReal] = useState<Play[]>([]), [turn, setTurn] = useState(0), [noted, setNoted] = useState<{now: number; sittings: Noted[]}>({now: 0, sittings: []});
   useEffect(() => {
     let on = true;
-    void live.call<{now: number; sittings: Noted[]; downloads?: Fetched[]; signins?: SignedIn[]}>('GET', '/api/activity').then(found => {if (on) {setNoted(found); setReal([...found.sittings.map(row => told(row, found.now, hub.code)), ...(found.downloads ?? []).map(row => downloaded(row, found.now, hub.code)), ...(found.signins ?? []).map(row => signedIn(row, found.now))].filter((play): play is Play => !!play).sort((a, b) => (b.stamp ?? 0) - (a.stamp ?? 0))); if (turn) toast('Up to date');}}, (error: Error) => toast(error.message));
+    void live.call<{now: number; sittings: Noted[]; downloads?: Fetched[]; watchlist?: Tapped[]; signins?: SignedIn[]}>('GET', '/api/activity').then(found => {if (on) {setNoted(found); setReal([...found.sittings.map(row => told(row, found.now, hub.code)), ...(found.downloads ?? []).map(row => downloaded(row, found.now, hub.code)), ...(found.watchlist ?? []).map(row => tappedLine(row, found.now, hub.code)), ...(found.signins ?? []).map(row => signedIn(row, found.now))].filter((play): play is Play => !!play).sort((a, b) => (b.stamp ?? 0) - (a.stamp ?? 0))); if (turn) toast('Up to date');}}, (error: Error) => toast(error.message));
     return () => {on = false;};
   }, [live, turn]);
   const scope = groupId ?? (filter === 'all' ? undefined : filter);
   const person = (id: string) => hub.people.find(item => item.id === id);
-  const all = real.filter(play => person(play.personId));
-  const plays = all.filter(play => (!personId || play.personId === personId) && (!scope || person(play.personId)!.groupId === scope));
+  // A sign-in of several people keeps only those shown: filtered to one person, only their own sign-ins are left.
+  const only = (play: Play, keep: (id: string) => boolean): Play[] => {
+    if (!play.people) return keep(play.personId) ? [play] : [];
+    const people = play.people.filter(keep); return people.length ? [{...play, people, personId: people[0]}] : [];
+  };
+  const all = real.flatMap(play => only(play, id => !!person(id)));
+  const plays = all.flatMap(play => only(play, id => (!personId || id === personId) && (!scope || person(id)!.groupId === scope)));
   const name = (id: string) => person(id)?.name ?? '';
   const now = plays.filter(play => play.live), days = ['Today', 'Yesterday', 'Earlier this week'] as const;
   // How many devices one profile is playing on right now. Shown plainly; the manager decides what it means.
   const atOnce = (id: string) => new Set(now.filter(play => play.personId === id).map(play => play.on)).size;
-  const text = (play: typeof plays[number]) => personId ? play.detail : `${name(play.personId)} · ${play.detail}`;
+  const text = (play: typeof plays[number]) => play.people ? together(play.people.map(name)) : personId ? play.detail : `${name(play.personId)} · ${play.detail}`;
   const head = <div className="activity-bar">
     {/* Up to three groups fit as buttons; more go in a list, so Refresh always stays in view. */}
     {pick && hub.groups.length > 3 ? <select aria-label="Show" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">Everyone</option>{hub.groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select>
@@ -210,7 +231,7 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
     {days.map(day => {
       const items = plays.filter(play => play.day === day && !play.live);
       return items.length ? <div key={day}><h2 className="sub">{day}</h2><ul className="feed plays">{items.map(play => <li key={play.id}>
-        {/* The title's picture everywhere; whose it is is in the line (text, above). */}<span className="thumb">{play.signin ? <Avatar name={name(play.personId)} size={36}/> : play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}</span>
+        {/* The title's picture everywhere; whose it is is in the line (text, above). */}<span className="thumb">{play.signin ? <Avatar name={play.people && play.people.length > 1 ? '' : name(play.personId)} size={30} tile/> : play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}</span>
         <div>{play.signin ? <strong className="title">{play.title}</strong> : <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button>}<small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<small className="on-device">{play.on}<Where where={play.where}/></small></div><time>{play.when}</time>{play.parts && <Bar play={play}/>}</li>)}</ul></div> : null;
     })}
     <p className="muted small foot">Each time a title is watched, it gets its own entry, with the parts played. Carrying on after half an hour away counts as another time.{plays.some(play => play.down) ? ' A title saved to a device to watch later shows as downloaded.' : ''}</p>
