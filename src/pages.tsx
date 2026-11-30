@@ -527,6 +527,7 @@ function SyncCard({page, person, mine, trakt, lists}: {page: PageProps; person: 
   return <div className="card settings sync-card">
     <div className="setting column"><h3>Sync</h3>
     </div>
+    {person.level && <Levelling level={person.level} mine={mine} person={person}/>}
     {hasTrakt && <div className="setting column sync-row">
       {/* Just connected and not yet turned on: the row itself says sync is the suggested choice, until they turn it on. */}
       <div className="switch-row"><h3>Trakt{asking && <em className="tag">Recommended</em>}</h3><Switch checked={watching} disabled={!mine || !on || trakt.busy} label="Trakt sync" onChange={value => void trakt.turn(value)}/></div>
@@ -569,6 +570,22 @@ function SyncCard({page, person, mine, trakt, lists}: {page: PageProps; person: 
     {anySync && <div className="setting column sync-foot"><p>{mine ? 'Unwatch something in an app and it’s unwatched everywhere.' : 'When they unwatch something in an app, it’s unwatched everywhere.'}{watching && (mine ? ' If you only marked it watched here, just that one play leaves Trakt.' : ' If they only marked it watched here, just that one play leaves Trakt.')}{watching && ' Unwatching on Trakt’s own site or apps doesn’t reach here.'}</p>
       {mine && on && matching?.on && <Synced page={page} person={person}/>}
     </div>}
+  </div>;
+}
+/* Bringing their places level (worker/level.ts), while it is under way: one line that says so, a bar, and how far it has got.
+   With a long way still to go to their own server (`suggest`) and MDBList sync off, one more line says MDBList would be quicker
+   (MDBList takes hundreds at a time, their server one by one) and keeps their watched marks through a move to another server.
+   Turning MDBList sync on midway takes over the rest. When it cannot go on just now, why, in the hub's own words. */
+function Levelling({level, mine, person}: {level: NonNullable<Person['level']>; mine: boolean; person: Person}) {
+  const share = level.total ? Math.min(100, Math.round(level.done / level.total * 100)) : 0, count = (n: number) => n.toLocaleString();
+  return <div className="setting column sync-row levelling" role="status">
+    <h3>Bringing in {mine ? 'your' : 'their'} history</h3>
+    <p>{mine ? 'What you’ve watched anywhere is being added to each place, so they all match.' : 'What they’ve watched anywhere is being added to each place, so they all match.'} {mine ? 'You' : 'They'} can keep watching.</p>
+    <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${share}% done`}><i style={{width: `${share}%`}}/></span>
+    <p className="quiet">{level.total ? `${count(level.done)} of ${count(level.total)} done` : 'Getting started'}</p>
+    {level.failing && level.why ? <p className="status-line"><span className="dot wait" aria-hidden="true"/><span>{level.why}</span></p> : null}
+    {level.suggest && !person.lists && <p className="quiet">{person.listsKept ? `Turning on MDBList sync below would finish this sooner. MDBList also keeps ${mine ? 'your' : 'their'} watched marks if the hub ever moves to another server.`
+      : `Connecting MDBList above would finish this sooner. It also keeps ${mine ? 'your' : 'their'} watched marks if the hub ever moves to another server.`}</p>}
   </div>;
 }
 /* The MDBList card: Connect gives its rows, and that is all it holds. Optional and free. Connecting saves their own key (checked
@@ -827,10 +844,13 @@ function Advanced({live, toast}: {live: Live; toast: (text: string) => void}) {
     </>}
   </section>;
 }
-/* What the hub does on its own, one compact row per job, with how often it runs: Trakt sync's two halves (sending what is watched
-   here: the five-minute run for calls that waited and players that went quiet; and bringing back what was watched in other
-   Trakt apps), the daily Trakt/MDBList check and the daily send of what MDBList lacks, which start with the first run after
-   04:00 UTC. Each says whose it runs for: only people with that sync on. Times are the viewer's own. */
+/* What the hub does on its own. On top, one line with how it stands. Then, only when something is wrong, Needs a look: each person
+   it is wrong for, in plain words, with a link to their page (their Trakt sync failing, their MDBList key refused, Trakt wanting
+   them to sign in again, or Trakt asking the hub to wait). Then a bar for each person whose history is being brought in
+   (worker/level.ts). Then the jobs in three groups (the apps; Trakt and MDBList; the rows), each with one line for how the group
+   stands and a compact row for every job: when it last ran and when it runs next. How often each runs is behind one button.
+   Every cron job has a row here (worker/index.ts). Each runs for everyone in the hub, one person at a time; a play, a change or a
+   press runs it for one person. Times are the viewer's own. The manager gets counts and states only, never what anyone watched. */
 const FIVE = 300_000, DAY_MS = 86_400_000;
 /* For you: one person a five-minute run from its hour (UTC), then the hub's apps are brought in step. Someone just added, or
    whose places, kinds of pick or limit changed, is picked for at any hour, and one row of someone who just finished something. */
@@ -838,25 +858,35 @@ function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: numbe
   const start = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(jobs.forYouHour).padStart(2, '0')}:00:00Z`), picked = jobs.picked ?? 0, everyone = jobs.everyone ?? 0;
   const done = picked >= everyone, waiting = !done && now >= start;
   return {name: 'For you picks', every: `For everyone every day at ${time(start)}; for one person when they change their rows or kinds, or finish something`, last: `${ran(jobs.pickedAt ?? null)}${everyone ? ` · ${Math.min(picked, everyone)} of ${everyone} picked today` : ''}`,
-    next: waiting ? 'under way' : jobs.syncing ? 'updating apps' : `next run ${day(done || now >= start ? start + DAY_MS : start)}`};
+    next: waiting ? 'under way' : jobs.syncing ? 'updating apps' : `next run ${day(done || now >= start ? start + DAY_MS : start)}`, busy: waiting};
+}
+/* Why a person's sync needs a look, in plain words, or '' when nothing is wrong. `stuck`: how long a failing sync is let be before
+   it is said (their own page waits as long). */
+const LOOK_AFTER = 3600;
+function lookFor(person: Person, now: number, clock: (ms: number) => string): string[] {
+  const out: string[] = [], matching = person.matching, time = now / 1000;
+  if (person.history?.again) out.push('Trakt needs them to sign in again.');
+  else if (matching?.on && (matching.until ?? 0) > time) out.push(`Trakt asked us to wait until ${clock(matching.until! * 1000)}.`);
+  else if (matching?.on && matching.failing && (matching.why ?? '').startsWith('MDBList')) out.push('MDBList isn’t accepting their key.');
+  else if (matching?.on && matching.failing && time - matching.failing > LOOK_AFTER) out.push('Their Trakt sync isn’t going through.');
+  if (person.level?.failing && person.level.why && !person.history?.again && time - person.level.failing > LOOK_AFTER) out.push('Bringing in their history has stopped for now. It tries again by itself.');
+  return out;
 }
 function Background({hub}: {hub: Hub}) {
-  const jobs = hub.jobs, [now, setNow] = useState(Date.now());
+  const jobs = hub.jobs, [now, setNow] = useState(Date.now()), [often, setOften] = useState(false);
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
   if (!jobs) return null;
   const time = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
   const day = (ms: number) => {const days = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / DAY_MS); return days === 0 ? 'today' : days === 1 ? 'tomorrow' : days === -1 ? 'yesterday' : new Date(ms).toLocaleDateString(undefined, {day: 'numeric', month: 'short'});};
   const ran = (s: number | null) => s ? `Ran ${day(s * 1000)} at ${time(s * 1000)}` : 'Not run yet';
-  const next = Math.ceil((now + 1) / FIVE) * FIVE, start = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T04:00:00Z`);
+  const next = Math.ceil((now + 1) / FIVE) * FIVE, start = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T04:00:00Z`), soon = `next run in ${Math.max(1, Math.ceil((next - now) / 60_000))} min`;
   const daily = jobs.checked === new Date(now).toISOString().slice(0, 10) ? start + DAY_MS : Math.max(start, next);
-  const rows = [
-    // Each job says what starts it: its times run for everyone in the hub, one person at a time; a play, a change or a press runs
-    // for that one person.
-    // A Home change with no page left open to send it (worker/foryou.ts, resend): the hub's setups are saved again by the next
-    // run or the one after, ahead of everything else here. While one waits, since when. After an update that changes what the
-    // apps are sent, the hub sends it by itself the same way, once (catchUp, there): it counts as waiting until then.
+  // A Home change with no page left open to send it (worker/foryou.ts, resend): the hub's setups are saved again by the next
+  // run or the one after, ahead of everything else here. While one waits, since when. After an update that changes what the
+  // apps are sent, the hub sends it by itself the same way, once (catchUp, there): it counts as waiting until then.
+  const apps = [
     {name: 'Home changes to the apps', every: 'When a Home changes with nobody on the site to send it, within 10 min. Also once after the hub is updated', last: jobs.syncing && jobs.syncingSince ? `Home changes waiting to reach the apps, since ${time(jobs.syncingSince * 1000)}` : jobs.updating ? 'An update is waiting to reach the apps' : 'Nothing waiting',
-      next: jobs.syncing || jobs.updating ? `next run in ${Math.max(1, Math.ceil((next - now) / 60_000))} min` : 'when a Home changes'},
+      next: jobs.syncing || jobs.updating ? soon : 'when a Home changes'},
     // The address the manager set to be called when Home changes (worker/notice.ts): when the last call went out and how it went.
     // At most one every five minutes; one that waits its turn is made by the first run after that.
     (notice => {
@@ -865,21 +895,30 @@ function Background({hub}: {hub: Hub}) {
         last: !notice ? 'Not set' : !notice.result || !notice.at ? 'Nothing sent yet' : notice.result === 'ok' ? `Sent ${when(notice.at)}` : notice.result === 'none' ? `No answer · ${when(notice.at)}` : `Refused (${notice.result}) · ${when(notice.at)}`,
         next: !notice ? 'once an address is set' : notice.waiting ? `${notice.again ? 'one more try' : 'next one'} in ${Math.max(1, Math.ceil((turn - now) / 60_000))} min` : 'when a Home changes'};
     })(jobs.notice ?? null),
-    {name: 'Trakt sync: here to Trakt', every: 'For everyone with Trakt sync on, every 5 min; for one person as they play', last: `${ran(jobs.last)}${jobs.waiting ? ` · ${jobs.waiting} waiting to send` : ''}`, next: `next run in ${Math.max(1, Math.ceil((next - now) / 60_000))} min`},
-    {name: 'Trakt and MDBList check', every: `For everyone with both Trakt and MDBList sync on, every day at ${time(start)}`, last: ran(jobs.ran), next: jobs.checking ? 'under way' : `next run ${day(daily)}`},
+  ];
+  const syncing = [
+    {name: 'Trakt sync: here to Trakt', every: 'For everyone with Trakt sync on, every 5 min; for one person as they play', last: `${ran(jobs.last)}${jobs.waiting ? ` · ${jobs.waiting} waiting to send` : ''}`, next: soon},
     // Trakt sync (worker/sync.ts): in the same five-minute run, one person each run, so each is looked at about every 20 minutes,
     // or longer once more than four people sync (the hub says how long; never how many).
     ...(hub.scrobble ? [{name: 'Trakt sync: Trakt to here', every: `For everyone with Trakt sync on, one person each run, so each person about every ${jobs.syncEvery ?? 20} min; for one person at once when they turn it on`, last: jobs.matching ? `${ran(jobs.matched ?? null)} · ${jobs.matching} ${jobs.matching === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
-      next: jobs.matching ? `next run in ${Math.max(1, Math.ceil((next - now) / 60_000))} min` : 'once someone turns it on'}] : []),
-    // The Watchlist switch with Trakt connected (worker/hearts.ts): in the same five-minute run, one person each run, for whoever
-    // has it on: a few titles saved or un-saved on their server to match their Trakt watchlist, and now and then their saves counted.
-    ...(hub.scrobble ? [{name: 'Watchlist sync with Trakt', every: 'For everyone with Watchlist on and Trakt connected, one person each run: a few titles saved or un-saved in their apps to match their Trakt watchlist, and their saved titles counted a few times a day', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
-      next: jobs.hearting ? `next run in ${Math.max(1, Math.ceil((next - now) / 60_000))} min` : 'once someone turns it on'}] : []),
+      next: jobs.matching ? soon : 'once someone turns it on'}] : []),
+    {name: 'Trakt and MDBList check', every: `For everyone with both Trakt and MDBList sync on, every day at ${time(start)}`, last: ran(jobs.ran), next: jobs.checking ? 'under way' : `next run ${day(daily)}`},
     // What was watched here and a person's MDBList lacks (worker/sync.ts, leftovers): once a day each, for whoever has MDBList
     // sync on and played something since.
     {name: 'Plays missing from MDBList', every: `For everyone with MDBList sync on, every day from ${time(start)}`, last: jobs.listers ? ran(jobs.listed ?? null) : 'Nobody has MDBList sync on yet',
       next: jobs.listers ? `next run ${day(jobs.listed && new Date(jobs.listed * 1000).toISOString().slice(0, 10) === new Date(now).toISOString().slice(0, 10) ? start + DAY_MS : Math.max(start, next))}` : 'once someone does'},
-    ...(jobs.forYouHour !== undefined ? [forYouJob(jobs, now, time, day, ran)] : []),
+    // Bringing a person's places level (worker/level.ts): once, when a sync is turned on or their setup moves to another server,
+    // a little each run that nothing else needs, one person at a time.
+    {name: 'Bringing in history', every: 'When someone turns on Trakt or MDBList sync, or the hub moves to another AIOMetadata server: one person at a time, a little each run the others leave free', last: `${ran(jobs.levelAt ?? null)}${jobs.levelling ? ` · ${jobs.levelling} ${jobs.levelling === 1 ? 'person' : 'people'} under way` : ''}`,
+      next: jobs.levelling ? soon : 'when someone turns a sync on'},
+    // The Watchlist switch with Trakt connected (worker/hearts.ts): in the same five-minute run, one person each run, for whoever
+    // has it on: a few titles saved or un-saved on their server to match their Trakt watchlist, and now and then their saves counted.
+    ...(hub.scrobble ? [{name: 'Watchlist sync with Trakt', every: 'For everyone with Watchlist on and Trakt connected, one person each run: a few titles saved or un-saved in their apps to match their Trakt watchlist, and their saved titles counted a few times a day', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
+      next: jobs.hearting ? soon : 'once someone turns it on'}] : []),
+  ];
+  const picks = jobs.forYouHour !== undefined ? forYouJob(jobs, now, time, day, ran) : null;
+  const rows = [
+    ...(picks ? [picks] : []),
     // Each row of someone's own lists on Trakt or MDBList (the ones they made, the ones they liked): its lists and pictures looked at again a day after the last time (shelf.ts), one person a run, and
     // sooner when someone asks or their lists changed. One due now (asked for, at 0) is under way, not due in 1970.
     {name: 'My lists rows', every: 'For everyone every day; for one person when their lists change or they press Check now', last: `${ran(jobs.shelved ?? null)}${jobs.shelves ? ` · ${jobs.shelves} ${jobs.shelves === 1 ? 'person' : 'people'}` : ''}`,
@@ -887,7 +926,7 @@ function Background({hub}: {hub: Hub}) {
     // Recommended Movies and Shows where Trakt does not fill them, or under a content limit (worker/recs.ts): worked out from what
     // each person watched, one person a run and once a day each, in a run with nothing else to do. It asks TMDB with the hub's key.
     {name: 'Recommended rows', every: `For everyone with a Recommended row on Home, every day from ${time(start)}`, last: `${ran(jobs.recsAt ?? null)}${jobs.recs ? ` · ${jobs.recs} ${jobs.recs === 1 ? 'person' : 'people'}` : ''}`,
-      next: !hub.tmdb ? 'once the hub has a TMDB key' : typeof jobs.recsDue === 'number' ? (jobs.recsDue + 86_400) * 1000 > now ? `next run ${day((jobs.recsDue + 86_400) * 1000)}` : 'under way' : hub.people.length ? `next run in ${Math.max(1, Math.ceil((next - now) / 60_000))} min` : 'once someone is added'},
+      next: !hub.tmdb ? 'once the hub has a TMDB key' : typeof jobs.recsDue === 'number' ? (jobs.recsDue + 86_400) * 1000 > now ? `next run ${day((jobs.recsDue + 86_400) * 1000)}` : 'under way' : hub.people.length ? soon : 'once someone is added'},
     // Up Next and New for you as far as the hub works them out (worker/ahead.ts): which episodes and watchlist films have come
     // out, looked up one person a run and once a day each, in a run with nothing else to do, and again after they finish
     // something. It asks TMDB with the hub's key. For people without Trakt it is all of both rows; for people with Trakt, only
@@ -898,14 +937,33 @@ function Background({hub}: {hub: Hub}) {
     // Teens notes the titles it has no rating for, and a run with nothing else to do looks a few of them up on TMDB with the
     // hub's key, one person a run. Until then such a title is left out of their rows.
     {name: 'Ratings for content limits', every: 'For everyone on Kids or Teens, when one of their rows has a title whose rating is not known yet: a few titles each run, one person at a time', last: ran(jobs.ratedAt ?? null),
-      next: !hub.tmdb ? 'once the hub has a TMDB key' : jobs.rating ? `${jobs.rating} ${jobs.rating === 1 ? 'title' : 'titles'} to look up · next run in ${Math.max(1, Math.ceil((next - now) / 60_000))} min` : 'when a new title turns up'},
+      next: !hub.tmdb ? 'once the hub has a TMDB key' : jobs.rating ? `${jobs.rating} ${jobs.rating === 1 ? 'title' : 'titles'} to look up · ${soon}` : 'when a new title turns up'},
   ];
-  return <section>
+  const needs = hub.people.flatMap(person => {const why = lookFor(person, now, time); return why.length ? [{person, why}] : [];}), levels = hub.people.filter(person => person.level);
+  const groups = [
+    {name: 'Apps', state: jobs.syncing || jobs.updating ? 'Changes are on their way to the apps.' : 'The apps are up to date.', rows: apps},
+    {name: 'Trakt and MDBList', state: levels.length ? `Bringing in history for ${levels.length} ${levels.length === 1 ? 'person' : 'people'}.` : jobs.waiting ? `${jobs.waiting} waiting to send to Trakt.` : jobs.matching || jobs.listers ? 'Everything is up to date.' : 'Nobody has a sync on yet.', rows: syncing},
+    {name: 'Rows', state: picks?.busy ? 'Picking today’s For you rows.' : 'Everyone’s rows are up to date.', rows},
+  ];
+  const top = !jobs.last ? 'The hub hasn’t run yet. It runs every 5 minutes once it’s live.' : needs.length ? `Running. ${needs.length} ${needs.length === 1 ? 'person needs' : 'people need'} a look. Last ran at ${time(jobs.last * 1000)}.` : `All running. Last ran at ${time(jobs.last * 1000)}.`;
+  const count = (n: number) => n.toLocaleString();
+  return <section className="background">
     <div className="section-head"><div><h2>Background work</h2><p className="muted">The hub does these by itself for everyone, one person at a time. Buttons on a person’s own page act for that person only, right away.</p></div></div>
-    <ul className="accounts jobs">{rows.map(row => <li key={row.name}><div className="job">
-      <div><h3>{row.name}</h3><span>{row.every}</span></div>
-      <div className="muted small"><span>{row.last}</span><span>{row.next}</span></div>
-    </div></li>)}</ul>
+    <p className="background-state" role="status">{top}</p>
+    {needs.length > 0 && <div className="card needs"><h3>Needs a look</h3>
+      <ul>{needs.map(({person, why}) => <li key={person.id}><a className="link" href={`#/person/${person.id}/accounts`}>{person.name}</a> <span>{why.join(' ')}</span></li>)}</ul></div>}
+    {levels.length > 0 && <div className="card levels"><h3>Bringing in history</h3>
+      <ul>{levels.map(person => {const level = person.level!, share = level.total ? Math.min(100, Math.round(level.done / level.total * 100)) : 0;
+        return <li key={person.id}><div className="level-head"><span>{person.name}</span><span className="muted small">{level.total ? `${count(level.done)} of ${count(level.total)}` : 'Getting started'}</span></div>
+          <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${person.name}: ${share}% done`}><i style={{width: `${share}%`}}/></span></li>;})}</ul></div>}
+    {groups.map(group => <div key={group.name} className="job-group">
+      <div className="group-head"><h3>{group.name}</h3><p className="muted small">{group.state}</p></div>
+      <ul className="accounts jobs">{group.rows.map(row => <li key={row.name}><div className="job">
+        <div><h3>{row.name}</h3>{often && <span>{row.every}</span>}</div>
+        <div className="muted small"><span>{row.last}</span><span>{row.next}</span></div>
+      </div></li>)}</ul>
+    </div>)}
+    <button type="button" className="link small" aria-expanded={often} onClick={() => setOften(!often)}>{often ? 'Hide how often each runs' : 'How often each runs'}</button>
   </section>;
 }
 /* The name player apps and Trakt show for this hub. */
@@ -927,8 +985,9 @@ const hostOf = (address: string | undefined) => {try {return new URL(address ?? 
    old server confirms; the new one is made after; an app that asks in between is turned away with a 401, worker/front.ts, and
    carries on with the same sign-in once the new setup is there). Watched marks are kept by the server each person's apps sign in to: their
    own AIOMetadata setup. With MDBList sync on, the new setup reads
-   what was watched from their MDBList. Nothing puts Trakt's back on a new server (worker/sync.ts only brings what is new). */
-const MOVING_HINT = 'Moving removes the old setups, then makes new ones on the new server. Apps stay signed in, and everything set here carries over, Trakt and MDBList connections too. Watched marks are kept on the AIOMetadata server and do not move. With MDBList sync on, they come back by themselves. With Trakt alone, your history stays on Trakt but the marks in the apps start again.';
+   what was watched from their MDBList. Otherwise the hub puts them back itself, a little each run (worker/level.ts): what was
+   watched here, and with Trakt sync on what Trakt has. */
+const MOVING_HINT = 'Moving removes the old setups, then makes new ones on the new server. Apps stay signed in, and everything set here carries over, Trakt and MDBList connections too. Watched marks are kept on the AIOMetadata server. With MDBList sync on, they come back at once. Otherwise the hub puts them back by itself, a little at a time, from what was watched here and, with Trakt sync on, from Trakt.';
 function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: (text: string) => void}) {
   const [up, setUp] = useState(hub.hostUrl), [meta, setMeta] = useState(hub.metaUrl ?? ''), [busy, setBusy] = useState(false);
   const changed = up.trim() !== hub.hostUrl || meta.trim() !== (hub.metaUrl ?? '');

@@ -80,7 +80,11 @@ export interface Matching {on: boolean; earlier: boolean; passed?: boolean; ask:
 // titles they saved that their Trakt watchlist lacks, as last counted, for the offer to add them (`more`: more than the offer
 // holds), on their own page only.
 /* passkeys: how many passkeys they have for their page on the site. A count only; which, and where, is theirs alone to see. */
-export interface Person {passkeys?: number; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {title: string; image: string; liked?: boolean}[]; played?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; aiomTrakt?: boolean; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
+/* Bringing their places level (worker/level.ts), while it is under way: how many titles and episodes to add in all, how many
+   are done, how many are still to go to their own server (`suggest`: enough that MDBList would be quicker), and since when it
+   has not been able to go on, and why. */
+export interface Levelling {total: number; done: number; home: number; suggest: boolean; failing: number | null; why: string | null}
+export interface Person {passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {title: string; image: string; liked?: boolean}[]; played?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; aiomTrakt?: boolean; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
 export interface Group {v?: number; id: string; name: string; rows: Row[] | null; settings: Overrides; paused?: boolean}
 export interface Addon {id: string; name: string; note: string; locked?: boolean; custom?: boolean; url?: string}
 /* Player apps known to keep their own copy of the Home rows, by the app name a device shows under Devices (matched whatever
@@ -113,6 +117,8 @@ export interface Hub {
     /* Trakt sync (worker/sync.ts): the last good pass for anyone here, how many have it on, and about how many minutes pass
        between one person's turns (one person each run across the site). */
     matched?: number | null; matching?: number; syncEvery?: number;
+    /* Bringing places level (worker/level.ts): the last step for anyone here, and for how many people it is under way. */
+    levelAt?: number | null; levelling?: number;
     /* The Watchlist switch with Trakt connected (worker/hearts.ts): the last look that went well for anyone here, and how many have it on. */
     hearted?: number | null; hearting?: number;
     /* What was watched here and MDBList lacks (worker/sync.ts, leftovers): the last finished look for anyone here, and how many

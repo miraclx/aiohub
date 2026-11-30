@@ -2,6 +2,21 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-11-30
+
+- Turning on Trakt or MDBList sync brings everything level once: every place a person has connected (their own setup,
+  their MDBList, their Trakt) ends up with every film and episode they watched in any of them, a little each background
+  run, one person at a time. It also runs after a move to another AIOMetadata server, and when MDBList sync goes off
+  while Trakt sync stays on. It only adds, compares by whether something was watched at all (so nothing is doubled on
+  Trakt), and keeps to the same rules as the rest of sync: what was marked unwatched in an app, left out, or sent before
+  stays as it is, and with Trakt sync off nothing goes to Trakt. A season their server still has wholly unwatched is one
+  tick. Their Sync card shows "Bringing in your history" with a bar, and suggests MDBList while a long way is left to go
+  to their own server. Replaces the one-off tick of the latest episode of each show watched on Trakt in the last 120 days.
+- Background work under Hub, General: one line on top saying how it all stands, "Needs a look" for anyone whose sync is
+  failing, whose MDBList key is refused, who needs to sign in to Trakt again or whom Trakt asked to wait, a bar for each
+  person whose history is being brought in, and the jobs in three groups (Apps, Trakt and MDBList, Rows) with one line
+  each. How often each runs is behind a button.
+
 ## 2026-11-29
 
 - The right file first: in the versions an app is offered for a film or an episode, the hub puts the ones that are

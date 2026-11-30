@@ -29,7 +29,9 @@ also keeps your history in a place of your own, whatever happens to the hub.
 
 - **Connect** only reads. It fills the person's rows and sends nothing.
 - **Sync** is a switch per account, off until the person turns it on. On, what they watch here goes there as it plays,
-  and what they watch elsewhere comes back.
+  and what they watch elsewhere comes back. Turning one on also brings in their whole history once, in the background:
+  every place they have connected ends up with everything they watched in any of them. Their page shows how far it has
+  got. It only ever adds.
 - **Watchlist** is one more switch. On, the titles they save in the apps (the heart or Save button) and their
   watchlist are one list.
 
@@ -74,7 +76,8 @@ signed out.
 - **Debrid accounts.** The hub can hold several, and each group or person uses the one you pick for them.
 - **Control.** Pause playing for a person or a whole group (they can still browse), sign a device out, reset a
   forgotten password, and choose how stream names are labelled in the apps.
-- **Background work.** Under Hub, General: every job the hub runs by itself, when each last ran and when it runs next.
+- **Background work.** Under Hub, General: how it all stands, anyone whose sync needs a look, whose history is being
+  brought in, and every job the hub runs by itself in three groups, when each last ran and when it runs next.
 - **A safe account.** Passkeys (sign in with a fingerprint or face) and one-time recovery codes for the manager.
 
 ### A call when Home changes
