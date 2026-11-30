@@ -643,7 +643,7 @@ async function opened(env: Env, hub: string, seat: Seat, id: string, when: numbe
 }
 /* Paused (a person, or their whole group): browsing works, playing does not. No player app shows a refusal (one shows a title
    with no versions, one says no streams were found, one crashes), so a paused person is offered one version whose name is the
-   message, and playing it plays a short clip saying the same: public/gate.mp4, a static file, served before the Worker is ever
+   message, and playing it plays a short clip saying the same: public/gate.mp4, handed out by the Worker at /api/gate.mp4 (gateClip, parts included), is ever
    reached (wrangler.jsonc runs the Worker first only under /h/ and /api/). Deliberately unbothered: no reason, no blame, nobody to
    chase; it just isn't on right now. Nothing of it is asked of their server, and nothing is noted from it: a playback report from
    a paused person, or one naming the gate's version or play, is answered and dropped (no play, sitting, fetch, Trakt or MDBList,
@@ -657,7 +657,21 @@ async function opened(env: Env, hub: string, seat: Seat, id: string, when: numbe
      -sc_threshold 0 -crf 26 -maxrate 400k -bufsize 800k -c:a aac -b:a 48k -ac 2 -ar 48000 -movflags +faststart -map_metadata -1 gate.mp4
    The streams below are what ffprobe says of it; made again, they are read again. */
 const PLAYS = /\/playbackinfo|\/mediasources|\/download|^\/(videos|audio)\//;
-const GATE_SAYS = 'Not playing right now. Try again later.', GATE_CLIP = '/gate.mp4';
+const GATE_SAYS = 'Not playing right now. Try again later.';
+export const GATE_CLIP = '/api/gate.mp4';
+/* The clip, with a part of it when a part is asked for (Range: bytes=a-b, a-, -n), as players that stream mp4 expect. */
+export async function gateClip(request: Request, env: Env): Promise<Response> {
+  const file = await env.ASSETS.fetch(new Request(new URL('/gate.mp4', request.url)));
+  if (!file.ok || !(file.headers.get('content-type') ?? '').startsWith('video/')) return new Response(null, {status: 404});
+  const bytes = new Uint8Array(await file.arrayBuffer()), size = bytes.length, head = request.method === 'HEAD';
+  const plain = {'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*'};
+  const asked = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') ?? '');
+  if (!asked || (asked[1] === '' && asked[2] === '')) return new Response(head ? null : bytes, {headers: {...plain, 'content-length': String(size)}});
+  const start = asked[1] === '' ? Math.max(0, size - Number(asked[2])) : Number(asked[1]), end = asked[1] !== '' && asked[2] !== '' ? Math.min(Number(asked[2]), size - 1) : size - 1;
+  if (start >= size || start > end) return new Response(null, {status: 416, headers: {...plain, 'content-range': `bytes */${size}`}});
+  const part = bytes.subarray(start, end + 1);
+  return new Response(head ? null : part, {status: 206, headers: {...plain, 'content-length': String(part.length), 'content-range': `bytes ${start}-${end}/${size}`}});
+}
 // The gate's version, in the form of the server's own (32 hex digits), and the start of every play of it the hub hands out.
 const GATE_ID = '6a7e0000000000000000000000000000', GATE_PLAY = '6a7e00006a7e0000';
 const GATE_ANSWER = /^\/(?:users\/[^/]+\/)?items\/[\w-]{1,80}\/(?:playbackinfo|mediasources)$/;
