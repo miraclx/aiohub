@@ -485,8 +485,12 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.equal(sql("SELECT position FROM plays WHERE item = 'film-9'")[0].position, 100, 'the title itself took the stop');
   assert.deepEqual([(await sittings()).length, (await film()).position], [3, 1800]);
   // For one week only (front.ts, HEARD_UNTIL): the shape of each kind of report, per app. Names, and only two values.
-  if (Date.now() < Date.UTC(2026, 11, 2)) {
-    const shapes = sql('SELECT app, kind, sig FROM heard_fields ORDER BY kind, sig');
+  if (Date.now() < Date.UTC(2026, 11, 9)) {
+    // And what an app's PlaybackInfo says it plays without help, and whether it names a bitrate cap (right pick).
+    await stranger('POST', `${at}/Items/film-9/PlaybackInfo?UserId=someone&MaxStreamingBitrate=8000000`, {DeviceProfile: {DirectPlayProfiles: [{Type: 'Video', Container: 'mkv,mp4', VideoCodec: 'h264,hevc', AudioCodec: 'aac,ac3'}], TranscodingProfiles: [{}]}, StartTimeTicks: 0, UserId: 'someone'}, app(first.body.AccessToken));
+    for (let i = 0; i < 30 && !sql("SELECT 1 FROM heard_fields WHERE kind = 'playbackinfo'").length; i++) await new Promise(done => setTimeout(done, 100));
+    assert.deepEqual(sql("SELECT sig FROM heard_fields WHERE kind = 'playbackinfo'").map(row => row.sig), ['DeviceProfile,StartTimeTicks,UserId EventName= PlayMethod= query=MaxStreamingBitrate,UserId profile=yes containers=mkv/mp4 video=h264/hevc audio=aac/ac3 transcoding=1 cap=yes']);
+    const shapes = sql("SELECT app, kind, sig FROM heard_fields WHERE kind != 'playbackinfo' ORDER BY kind, sig");
     assert.ok(shapes.length >= 3 && shapes.every(shape => shape.app === 'Test'));
     assert.ok(shapes.some(shape => shape.kind === 'progress' && shape.sig === 'EventName,ItemId,MediaSourceId,PlayMethod,PositionTicks EventName=TimeUpdate PlayMethod=DirectPlay'));
     assert.ok(shapes.some(shape => shape.kind === 'stop' && shape.sig === 'ItemId,PositionTicks EventName= PlayMethod='));
@@ -570,6 +574,18 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   for (let i = 0; i < 30 && (await downs()).length < 2; i++) await new Promise(done => setTimeout(done, 100));
   assert.deepEqual((await downs()).map(row => [row.item, row.title, row.detail]), [['ep7', 'Harbor Lights', 'Season 2 · Episode 4'], ['saved1', 'x', 'Movie']]);
   assert.equal((await guest('GET', '/api/activity')).body.downloads.length, 2, 'their own');
+  // A player opened again where it was left, paused, playing nothing (an app back from sleep) is no new viewing: Activity folds
+  // it into the line before it on that title and device, which says when it was opened again and when it was last heard.
+  const hubId = sql('SELECT id FROM hubs')[0].id, t0 = Math.floor(Date.now() / 1000) - 9000;
+  sql(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated) VALUES ('${hubId}', 'ada', 'fold-1', 'Fold Film', 'Movie', 1486, 3000, 'Test · Living room', 1, ${t0 + 8000})`);
+  sql(`INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts) VALUES ('${hubId}', 'ada', 'fold-1', ${t0}, 'Test · Living room', 1486, 1, 1, ${t0 + 1500}, ${t0 + 6000}, '0-1486'),
+    ('${hubId}', 'ada', 'fold-1', ${t0 + 7000}, 'Test · Living room', 1487, 1, 1, ${t0 + 7000}, ${t0 + 8000}, '1486-1486')`);
+  const folded = (await owner('GET', '/api/activity')).body.sittings.filter(row => row.item === 'fold-1');
+  assert.deepEqual(folded.map(row => [row.started, row.updated, row.reopened, row.parts]), [[t0, t0 + 8000, t0 + 7000, '0-1486']]);
+  // Played on from there, it is a viewing of its own again.
+  sql(`UPDATE sittings SET parts = '1486-2400', position = 2400 WHERE item = 'fold-1' AND started = ${t0 + 7000}`);
+  assert.equal((await owner('GET', '/api/activity')).body.sittings.filter(row => row.item === 'fold-1').length, 2);
+  sql("DELETE FROM sittings WHERE item = 'fold-1'"); sql("DELETE FROM plays WHERE item = 'fold-1'");
   // Her setup stops accepting the kept sign-in: the hub renews it once and the app never notices.
   playerOf('Ada L').token = 'rotated-away';
   assert.equal((await stranger('GET', `${at}/Users/Me`, undefined, app(first.body.AccessToken))).status, 200); assert.equal(fake.signIns, 2);

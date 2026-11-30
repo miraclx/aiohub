@@ -1218,7 +1218,17 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item WHERE s.hub = ?1 AND s.updated > ?2 ${who.person ? 'AND s.person = ?3' : ''} ORDER BY s.updated DESC LIMIT 1000`).bind(...(who.person ? [who.hub.id, now() - 7 * 86400, who.person] : [who.hub.id, now() - 7 * 86400])).all();
       // One with too little played is left out once it is over (see brief); while it may still be playing, it shows.
       // A title marked unwatched after it was played is a line of its own (front.ts, unmarked: `undone`), always shown.
-      const time = now(), kept = (rows.results as {playing: number; updated: number; parts: string | null; started: number; duration: number; undone: number}[]).filter(row => row.undone || (row.playing && time - row.updated < 900) || !brief(row, row.duration));
+      // A stretch in which nothing was played, the player only opened again where it was left (the app back from sleep, paused on
+      // the same spot), is no new viewing: it is folded into the one before it on that title and device, which keeps when it was
+      // last heard and says when it was opened again (`reopened`, the latest such).
+      type Row = {person: string; item: string; device: string; position: number; playing: number; paused: number; updated: number; parts: string | null; started: number; duration: number; undone: number; reopened?: number};
+      const idle = (row: Row) => !row.undone && !!row.parts && row.parts.split(' ').every(part => {const [a, b] = part.split('-').map(Number); return !(b - a >= 2);}), folded: Row[] = [], prior = new Map<string, Row>();
+      for (const row of [...rows.results as Row[]].sort((a, b) => a.started - b.started)) {
+        const key = `${row.person}/${row.item}/${row.device}`, before = prior.get(key);
+        if (before && !before.undone && idle(row) && Math.abs(row.position - before.position) <= 5) {Object.assign(before, {updated: Math.max(before.updated, row.updated), playing: row.playing, paused: row.paused, reopened: row.started}); continue;}
+        prior.set(key, row); folded.push(row);
+      }
+      const time = now(), kept = folded.sort((a, b) => b.updated - a.updated).filter(row => row.undone || (row.playing && time - row.updated < 900) || !brief(row, row.duration));
       // A title's file fetched with no sitting to go with it was a download (front.ts, fetched): no sitting of theirs with that title,
       // however short, from ten minutes before the fetch to ten after. One just made waits two minutes (the first report came a median 6 s after the file, measured 29 Nov), as a play's first report
       // can come after its file was asked for. Asked for at the download address itself, it always was one.
