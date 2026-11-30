@@ -35,12 +35,13 @@ its manager once a day passes about 60% of the requests. Without it the hub assu
 ### Daily limits for people
 
 Under Playback, a manager can give a person, a group or the whole hub a daily limit: a number of requests a day across
-their apps (a group's and the hub's are shared by everyone in them). The nearest one set applies, so a person's own
-beats their group's, and their group's beats the hub's. Past it, browsing still works, but each film or episode offers
+their own apps. It passes down like any other setting: set on a group or the hub, each person in it gets that much,
+and a person's own beats their group's, which beats the hub's. Each person is measured against their own count, so one
+busy person only stops themselves. Past it, browsing still works, but each film or episode offers
 one version, "Today's limit is reached. Back at 1:00 AM." (the time where the app is, else "Back after midnight"), and
 nothing new plays or downloads until the count starts again at midnight UTC. A pause says its own words instead. A
 limit under 2,000 is counted to the request until it is reached; a larger one is estimated from one request in twenty.
-With a hub limit set, the busy-day warning measures against it too, whichever is further along.
+People shows who is past theirs.
 
 ### When to pay
 

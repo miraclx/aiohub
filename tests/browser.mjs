@@ -265,24 +265,22 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   const row = owner.locator('.setting', {has: owner.getByRole('heading', {name: /^Daily limit/})}), box = owner.getByLabel('Daily limit in requests'), hint = () => row.locator('p').innerText();
   const saved = () => owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return [hub.defaults.dailyLimit, hub.groups.find(group => group.id === 'family').settings.dailyLimit, hub.people.find(person => person.id === 'ada').settings.dailyLimit];});
   await owner.goto(BASE + '/#/hub/playback'); await box.waitFor();
-  assert.equal(await hint(), `Requests a day across everyone’s apps in this hub. ${after}`); assert.deepEqual([await box.inputValue(), await box.getAttribute('placeholder')], ['', 'No limit']);
+  assert.equal(await hint(), `Requests a day for each person on this hub. ${after}`); assert.deepEqual([await box.inputValue(), await box.getAttribute('placeholder')], ['', 'No limit']);
   await box.fill('5000'); await owner.waitForTimeout(1500); assert.deepEqual(await saved(), [0, undefined, undefined], 'nothing saved while typing');
   await box.press('Enter'); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor(); await owner.waitForTimeout(1200);
   assert.deepEqual(await saved(), [5000, undefined, undefined]); await owner.reload(); await box.waitFor(); assert.equal(await box.inputValue(), '5000');
   // A group follows the hub's, said as the hub's.
   await owner.goto(BASE + '/#/group/family/playback'); await box.waitFor(); assert.equal(await box.inputValue(), '5000');
-  assert.equal(await hint(), `Requests a day across everyone’s apps in the hub. ${after}`); await row.locator('.from').getByText('Everyone', {exact: true}).waitFor();
+  assert.equal(await hint(), `Requests a day for each person on the hub. ${after}`); await row.locator('.from').getByText('Everyone', {exact: true}).waitFor();
   // A person's own: theirs alone. Blank is none, on purpose, and reset follows the group again.
   await owner.goto(BASE + '/#/person/ada/playback'); await box.waitFor(); await box.fill('300'); await box.blur(); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor();
   assert.equal(await hint(), `Requests a day across this person’s apps. ${after}`); await row.getByRole('button', {name: 'Reset Daily limit to Family'}).waitFor(); await shot(owner, '5f-daily-limit');
   await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [5000, undefined, 300]);
-  // Past it: People says so under their name. The hub's own limit is a long way off, so no busy line.
+  // Past it: People says so under their name. A daily limit is each person's own, so it makes no busy line, however far past.
   sqlLocal(`INSERT INTO requests_people (day, hub, person, count) VALUES ('${day}', '${id}', 'ada', 300)`);
   await owner.goto(BASE + '/#/'); await owner.reload(); const ada = owner.locator('ul.people li', {hasText: 'Ada'}); await ada.getByText('Past today’s limit', {exact: true}).waitFor(); assert.equal(await owner.locator('.notice.busy').count(), 0);
-  // Near the hub's own limit: the busy line measures against it, in its own words.
-  sqlLocal(`UPDATE requests_people SET count = 3600 WHERE person = 'ada'`); await owner.reload();
-  await owner.locator('.notice.busy').getByText(new RegExp(`^Busy day: about 70% of this hub’s daily limit is used(, mostly by [^.]+)?\\. Past it, nothing new plays until ${reset}; browsing still works\\.$`)).waitFor();
-  assert.ok(!/cloudflare/i.test(await owner.locator('.notice.busy').textContent()));
+  sqlLocal(`UPDATE requests_people SET count = 4000 WHERE person = 'ada'`); await owner.reload(); await ada.getByText('Past today’s limit', {exact: true}).waitFor();
+  await owner.waitForLoadState('networkidle'); assert.equal(await owner.locator('.notice.busy').count(), 0);
   await owner.goto(BASE + '/#/person/ada/playback'); await box.waitFor(); await box.fill(''); await box.press('Enter'); await toast(owner).filter({hasText: 'No daily limit'}).waitFor();
   assert.equal(await hint(), `Requests a day across this person’s apps. ${after}`); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [5000, undefined, 0]);
   await row.getByRole('button', {name: 'Reset Daily limit to Family'}).click(); await owner.waitForTimeout(1200); assert.equal(await box.inputValue(), '5000'); assert.deepEqual(await saved(), [5000, undefined, undefined]);

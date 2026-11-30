@@ -39,12 +39,10 @@ export const resetTime = (now = Date.now()) => {const at = new Date(now); return
    own files, which still load then. */
 export const usedUp = () => `Your hub has used today’s allowance. Apps work again at ${resetTime()}. Nothing is lost.`;
 const spentAnswer = (status: number, text: string, ours: boolean) => !ours && (status === 429 || (status >= 500 && /\b1027\b/.test(text)));
-/* A busy day, for the manager (Hub's `busy`, from worker/requests.ts): one plain line, in this device's time. Against the hub's own
-   daily limit (`of: 'hub'`), or the site's allowance. */
+/* A busy day, for the manager (Hub's `busy`, from worker/requests.ts): one plain line, in this device's time. */
 export function busyLine(busy: NonNullable<Hub['busy']>) {
-  const by = busy.top === 'site' ? 'this site' : busy.top, about = `about ${Math.round(busy.share / 10) * 10}%`, most = by ? `, mostly by ${by}` : '';
-  return busy.of === 'hub' ? `Busy day: ${about} of this hub’s daily limit is used${most}. Past it, nothing new plays until ${resetTime()}; browsing still works.`
-    : `Busy day: ${about} of today’s allowance is used${most}. If it runs out, apps stop until ${resetTime()}.`;
+  const by = busy.top === 'site' ? 'this site' : busy.top;
+  return `Busy day: about ${Math.round(busy.share / 10) * 10}% of today’s allowance is used${by ? `, mostly by ${by}` : ''}. If it runs out, apps stop until ${resetTime()}.`;
 }
 /* The bar on People can be put away until the next UTC day, on this browser, for each hub. */
 const busyKey = (hub: string) => kept(`busy-hidden:${hub}`), utcDay = () => new Date().toISOString().slice(0, 10);
