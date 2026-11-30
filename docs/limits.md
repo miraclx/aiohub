@@ -29,6 +29,8 @@ measured after a later fix made each read lighter; on the day itself it was 1.2 
 All daily counts start again at midnight UTC. If a copy ever passed one, the apps and the site would get errors until
 then, and nothing would be lost.
 
+Cloudflare does not warn you before the daily limit. The hub warns its manager once a day passes about 60% of the requests.
+
 ### When to pay
 
 Cloudflare's paid plan is $5 a month and lifts every number above far past what a hub needs. A household does not

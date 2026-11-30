@@ -19,6 +19,7 @@ import {changed as homeChanged} from './notice';
 import {finished, unfinished} from './foryou';
 import {watchedMore} from './ahead';
 import {where as whereKey} from './places';
+import {countAs, counting} from './requests';
 import type {Facts, Listed, Pair, Source} from './versions';
 import {arranged, episodeFacts, exchanged, itemFacts, sameId} from './versions';
 
@@ -860,6 +861,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (request.method === 'OPTIONS') return new Response(null, {status: 204, headers: CORS});
   const found = await hubOf(site, code); if (!found) return json(404, {Message: 'Not found'});
   const hub = found.id, env: Env = {...site, UP_ORIGIN: found.up};
+  // A request counted for the busy-day warning (requests.ts) is this hub's; its app is the signed-in device's, once known (below).
+  // A poster answered before the sign-in is looked up takes the app of a sign-in this copy of the Worker remembers, if it does.
+  if (counting(request)) {const token = tokenOf(request, url), known = token ? seats.get(await sha(token)) : undefined; countAs(request, hub, known?.hub === hub ? known.app : undefined);}
   const lower = path.toLowerCase(), base = `${url.origin}/h/${code}`, started = Date.now(), reading = request.method === 'GET' || request.method === 'HEAD';
   // Things the hub answers itself.
   // Player apps link Quick Connect to Jellyfin's web page (/web/#/quickconnect?code=…). Here the site asks who the TV is for: the
@@ -880,6 +884,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const token = tokenOf(request, url), id = token ? await sha(token) : '', seat = token ? await seatOf(env, hub, id) : null;
   if (token && !seat) return json(401, {Message: 'Unauthorized'});
   if (!seat && !reading) return json(401, {Message: 'Unauthorized'});
+  if (seat) countAs(request, hub, seat.app);
   // Who asked, for the copy owner's own request log at Cloudflare, which blanks sign-ins and ids itself: the person's id within
   // the hub (people.id) and nothing else, never a sign-in, key, hub code, device or address. One line a request, from what is
   // already known. (PRIVACY.md, Where it lives.)

@@ -14,7 +14,7 @@ function client() {
 import http from 'node:http';
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
-import {PORT, STANDIN, UP, query} from './local.mjs';
+import {PORT, STANDIN, UP, idle, query} from './local.mjs';
 // Stand-ins. AIOStreams: holds the hub's one setup, and signs in only someone that setup still lists as a user (`upSignIns`).
 // AIOMetadata: setups by id, each also a Jellyfin server once it has an app password; it counts sign-ins (`signIns`), accepts only
 // the token it last gave out for a setup, and can be told to refuse everything (`refuseAll`) or to refuse making anyone a
@@ -1179,6 +1179,55 @@ test('a person served by their own AIOMetadata setup never sees its id, its addr
   for (const path of ['/AIOStreams/Users', '/AIOStreams/Activity', '/AIOStreams/History/Export', '/AIOStreams/Token']) assert.equal((await raw(path, token)).status, 403, path);
   // Before anyone signs in the app asks the hub's AIOStreams server, which is whose id every server answer carries. It signed nobody in.
   assert.equal((await raw('/System/Info/Public')).text.includes('aiosserverid'), true); assert.equal(fake.upSignIns, before);
+});
+test('requests are counted for the busy-day warning: totals per day, hub and app, never who or what; the manager hears past 60%, until the copy proves a bigger plan', async () => {
+  // The test run counts every request, as one (worker/requests.ts); a real site counts one in twenty, as twenty.
+  sql('DELETE FROM requests; DELETE FROM requests_plan');
+  const day = new Date().toISOString().slice(0, 10), daysAgo = n => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+  const counts = () => Object.fromEntries(sql(`SELECT hub, app, count FROM requests WHERE day = '${day}'`).map(row => [`${row.hub}/${row.app}`, row.count]));
+  const at = `/h/${hub.code}`, odin = token => ({authorization: `MediaBrowser Client="Odin", Device="Phone", DeviceId="odin-1"${token ? `, Token="${token}"` : ''}`});
+  assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
+  const ben = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben'), pass = (await owner('GET', '/api/people/ben/signin')).body.password;
+  const signed = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: ben.name, Pw: pass}, odin()); assert.equal(signed.status, 200);
+  for (let i = 0; i < 3; i++) assert.equal((await stranger('GET', `${at}/System/Info`, undefined, odin(signed.body.AccessToken))).status, 200);
+  await stranger('GET', '/api/open'); await stranger('GET', '/h/zzzzzz/System/Info/Public');
+  await idle();
+  // The site's own pages as 'site', the app by the signed-in device's own app (Odin), a sign-in not yet anyone's as 'other', and
+  // what no hub was known for under no hub. Four columns and nothing else: no person, title, address or device.
+  const got = counts(), {id} = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0];
+  assert.equal(got[`${id}/Odin`], 3); assert.equal(got[`${id}/other`], 1); assert.ok(got[`${id}/site`] >= 3, JSON.stringify(got));
+  assert.ok(got['/site'] >= 1 && got['/other'] >= 1, JSON.stringify(got));
+  assert.deepEqual(Object.keys(sql('SELECT * FROM requests LIMIT 1')[0]).sort(), ['app', 'count', 'day', 'hub']);
+  // Days older than eight go with the next count; the last eight stay.
+  sql(`INSERT INTO requests (day, hub, app, count) VALUES ('${daysAgo(8)}', '${id}', 'Odin', 5), ('${daysAgo(7)}', '${id}', 'Odin', 5)`);
+  await owner('GET', '/api/state'); await idle();
+  assert.deepEqual(sql(`SELECT day FROM requests WHERE day < '${day}' ORDER BY day`).map(row => row.day), [daysAgo(7)]);
+  // A count that cannot be written never fails or holds up the request it is for.
+  sql('ALTER TABLE requests RENAME TO requests_away');
+  try {assert.equal((await owner('GET', '/api/activity')).status, 200); assert.equal((await stranger('GET', `${at}/System/Info`, undefined, odin(signed.body.AccessToken))).status, 200); await idle();} finally {sql('ALTER TABLE requests_away RENAME TO requests');}
+  // Up to 60% of the day's 100,000: nothing said. Past it: the manager's state says how much (in whole percent) and the app this hub's
+  // requests came from most; never a person's, the manager looking at a person's page included.
+  assert.equal((await owner('GET', '/api/state')).body.hub.busy, undefined);
+  sql(`UPDATE requests SET count = 59000 WHERE day = '${day}' AND hub = '${id}' AND app = 'Odin'`);
+  assert.equal((await owner('GET', '/api/state')).body.hub.busy, undefined);
+  sql(`UPDATE requests SET count = 70000 WHERE day = '${day}' AND hub = '${id}' AND app = 'Odin'`);
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.busy, {share: 70, top: 'Odin'});
+  const theirs = await guest('GET', '/api/state'); assert.equal(theirs.status, 200); assert.equal(theirs.body.role, 'person'); assert.equal(theirs.body.hub.busy, undefined);
+  // Other hubs on the same copy: their share as one total, never named; requests no hub was known for are in the day's total only.
+  sql(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', 'another-hub', 'Infuse', 12000), ('${day}', 'another-hub', 'Odin', 400)`);
+  const busy = (await owner('GET', '/api/state')).body.hub.busy;
+  assert.equal(busy.top, 'Odin'); assert.equal(busy.others, 12); assert.ok(busy.share >= 82 && busy.share <= 83, JSON.stringify(busy));
+  assert.ok(!JSON.stringify(busy).includes('another-hub') && !JSON.stringify(busy).includes('Infuse'));
+  // Past 105,000 with requests still answered: the copy is on a bigger plan. Marked once, by the next count, and the warning stops for good.
+  sql(`UPDATE requests SET count = 40000 WHERE day = '${day}' AND hub = 'another-hub' AND app = 'Infuse'`);
+  assert.ok((await owner('GET', '/api/state')).body.hub.busy.share > 100);
+  await idle();
+  assert.equal(sql('SELECT count(*) AS n FROM requests_plan')[0].n, 1);
+  assert.equal((await owner('GET', '/api/state')).body.hub.busy, undefined);
+  sql(`DELETE FROM requests WHERE day = '${day}'`);
+  sql(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 90000)`);
+  assert.equal((await owner('GET', '/api/state')).body.hub.busy, undefined, 'not on a later busy day either');
+  sql('DELETE FROM requests; DELETE FROM requests_plan');
 });
 test('removing a person removes their sign-in', async () => {
   const theirs = () => sql("SELECT (SELECT count(*) FROM sittings WHERE person = 'ada') + (SELECT count(*) FROM fetches WHERE person = 'ada') AS n")[0].n;

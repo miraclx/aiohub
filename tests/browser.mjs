@@ -219,6 +219,37 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   }
   sqlLocal('DELETE FROM level'); await owner.reload(); await needs.waitFor({state: 'detached'});
 }
+// A busy day: past 60% of the day's requests (made here in the local database), the manager is told in one line on top of
+// Background work, which stays, and in a thin bar on top of People, which Dismiss puts away on this browser until the next UTC day.
+// It says when the day starts again (00:00 UTC) in this browser's own time.
+{
+  const {id} = sqlLocal('SELECT id FROM hubs LIMIT 1')[0].results[0], day = new Date().toISOString().slice(0, 10);
+  sqlLocal(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 63000) ON CONFLICT (day, hub, app) DO UPDATE SET count = 63000`);
+  const reset = await owner.evaluate(() => {const at = new Date(); return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1)).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});});
+  const line = `Busy day: about 60% of today’s allowance is used, mostly by Odin. If it runs out, apps stop until ${reset}.`, busy = work.locator('.background-busy');
+  await owner.reload(); await busy.getByText(line, {exact: true}).waitFor(); assert.equal(await busy.getByRole('button').count(), 0, 'not put away here');
+  assert.ok(await busy.evaluate(el => !!(el.compareDocumentPosition(document.querySelector('.background-state')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'on top of Background work');
+  await owner.goto(BASE + '/#/'); const bar = owner.locator('.notice.busy'); await bar.getByText(line, {exact: true}).waitFor();
+  assert.ok(await bar.evaluate(el => !!(el.compareDocumentPosition(document.querySelector('main h1')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'on top of People');
+  assert.ok(!/cloudflare/i.test(await bar.textContent())); await shot(owner, '5d-busy-day');
+  await bar.getByRole('button', {name: 'Dismiss'}).click(); await bar.waitFor({state: 'detached'});
+  await owner.reload(); await owner.getByRole('heading', {name: 'People'}).waitFor(); await owner.waitForLoadState('networkidle'); assert.equal(await bar.count(), 0, 'put away on this browser for the day');
+  await owner.goto(BASE + '/#/hub/general'); await busy.getByText(line, {exact: true}).waitFor();
+  // Put away on an earlier day: back.
+  await owner.evaluate(code => localStorage.setItem(`busy-hidden:${code}`, '2000-01-01'), shownCode); await owner.goto(BASE + '/#/'); await owner.reload(); await bar.getByText(line, {exact: true}).waitFor();
+  // A person never sees it (worker/requests.ts: the manager's own state only, tests/api.test.mjs). Below 60%: gone.
+  sqlLocal(`DELETE FROM requests WHERE app = 'Odin'`); await owner.reload(); await owner.getByRole('heading', {name: 'People'}).waitFor(); await owner.waitForLoadState('networkidle'); assert.equal(await bar.count(), 0);
+  // The day's allowance used up: the hub's own code cannot answer, so its host does, with a 429 or its error page naming 1027. The
+  // site says so in place of Loading, or of the usual error; a 429 that is the hub's own (it always says why) is shown as before.
+  const used = `Your hub has used today’s allowance. Apps work again at ${reset}. Nothing is lost.`, out = await owner.context().newPage(); out.on('pageerror', error => errors.push(error.message));
+  await out.route('**/api/state', route => route.fulfill({status: 429, contentType: 'text/plain', body: 'error code: 1027'}));
+  await out.goto(BASE + '/#/'); await out.getByRole('alert').getByText(used, {exact: true}).waitFor(); await shot(out, '5e-used-up');
+  await out.unroute('**/api/state'); await out.route('**/api/activity', route => route.fulfill({status: 503, contentType: 'text/html', body: '<html><body><h1>Error 1027</h1></body></html>'}));
+  await out.goto(BASE + '/#/activity'); await out.reload(); await toast(out).filter({hasText: used}).waitFor();
+  await out.unroute('**/api/activity'); await out.route('**/api/activity', route => route.fulfill({status: 429, contentType: 'application/json', body: JSON.stringify({message: 'Too many tries. Wait ten minutes.'})}));
+  await out.reload(); await toast(out).filter({hasText: 'Too many tries. Wait ten minutes.'}).waitFor(); await out.close();
+  await owner.goto(BASE + '/#/hub/general'); await owner.reload(); await work.locator('.background-state').waitFor();
+}
 await work.getByRole('button', {name: 'How often each runs'}).click();
 await job('Bringing in history').getByText('Not run yet').waitFor(); await job('Bringing in history').getByText('when someone turns a sync on').waitFor();
 // The section headings of Hub, General, kept to hold the preview's against (further down: the preview is this same page).
