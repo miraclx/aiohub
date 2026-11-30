@@ -85,6 +85,8 @@ Beside it the manager can enter a second address: a page people can open to set 
 
 Everything is stored with Cloudflare (Workers and D1), which hosts the site. Title details and artwork come from TMDB and the hub's AIOMetadata, which are asked about titles, never about people.
 
+When a film has no skip markers from your AIOMetadata, the hub asks IntroDB for them by the film's id. Nothing about who is watching is sent.
+
 Cloudflare also keeps a log of the requests a copy receives. It holds the address each player app called, which includes what people search for in their apps. Some player apps put their sign-in in that address too, so it appears in the log. For each request from a signed-in person's app, the hub adds one line saying which person it came from, by their id within the hub (such as `ada`) and nothing else: never a password, sign-in, key or device. The log is kept for three days (seven on Cloudflare's paid Workers plan). Whoever runs that copy can read it in their Cloudflare account, and nobody else can.
 
 Whoever runs a copy can keep less of it, or none. In `wrangler.jsonc`, set `"observability": {"enabled": false}` to keep no log at all, or add `"head_sampling_rate": 0.1` inside `observability` to keep one request in ten (any number from 0 to 1), then deploy again. Cloudflare explains these settings at https://developers.cloudflare.com/workers/observability/logs/workers-logs/.
