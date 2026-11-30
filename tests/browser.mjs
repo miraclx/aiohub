@@ -1472,6 +1472,24 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const part = sample.locator('.now .bar .part[data-time]').first(); assert.ok(await sample.locator('.bar .part[data-time]').count() > 5); assert.equal(await sample.locator('.now .bar .part[data-time]').count() >= 2, true, 'the title playing now was skipped through once, so it has two parts');
   await part.hover(); assert.match(await part.evaluate(node => getComputedStyle(node, '::after').content), /\d:\d\d–\d+:\d\d/, 'pointing at a part played shows its times'); await snap('activity');
   await sample.locator('.plays li', {hasText: 'started a download'}).first().waitFor(); await sample.locator('.plays li', {hasText: 'marked unwatched'}).waitFor();
+  // (i) Whose line it is, at a glance: the person's initial on the poster's corner, in their own colour (the same as their avatar
+  // under This week), and their name leading the line in the text colour. Plays, downloads, watchlist lines and Watching now have
+  // it; sign-ins (their picture is the person already) do not. Anchored on who did what in the recorded hub, then every line.
+  const badgeOf = line => line.locator('.whose-badge .avatar').textContent();
+  for (const [line, who] of [[sample.locator('ul.now li', {hasText: 'Harbor Lights'}), 'A'], [sample.locator('ul.now li', {hasText: 'The Quiet Orbit'}), 'D'], [sample.locator('.plays li', {hasText: 'Paper Kites'}).filter({hasText: 'finished'}), 'B'],
+    [sample.locator('.plays li', {hasText: 'Paper Kites'}).filter({hasText: 'download'}), 'A'], [sample.locator('.plays li', {hasText: 'Small Engines'}).filter({hasText: 'added to watchlist'}), 'A'], [sample.locator('.plays li', {hasText: 'Glass Garden'}).filter({hasText: 'took off watchlist'}), 'B']]) assert.equal(await badgeOf(line), who);
+  const badges = await sample.locator('ul.now li, .plays li').evaluateAll(items => items.map(item => {
+    const badge = item.querySelector('.whose-badge .avatar'), whose = item.querySelector('small .whose'), mine = [...document.querySelectorAll('.feed:not(.plays) li')].find(row => row.querySelector('strong')?.textContent === whose?.textContent)?.querySelector('.avatar');
+    const box = badge && item.querySelector('.thumb, .now-thumb').querySelector('.posters span').getBoundingClientRect(), at = badge?.getBoundingClientRect();
+    return {signin: /^Signed in/.test(item.querySelector('.title').textContent), badge: badge?.textContent, whose: whose?.textContent, colour: badge && badge.style.background === mine?.style.background, white: whose && getComputedStyle(whose).color === getComputedStyle(item.querySelector('.title')).color,
+      size: at && Math.round(at.width), corner: !!at && at.right > box.right && at.bottom > box.bottom && at.left < box.right && at.top < box.bottom};
+  }));
+  for (const line of badges) if (line.signin) assert.deepEqual([line.badge, line.whose], [undefined, undefined], 'no badge on a sign-in'); else assert.ok(line.badge === line.whose?.[0] && line.colour && line.white && line.size === 16 && line.corner, JSON.stringify(line));
+  assert.ok(new Set(badges.map(line => line.badge).filter(Boolean)).size >= 4, 'each person their own initial'); assert.ok(badges.some(line => line.signin));
+  if (shots) {await sample.setViewportSize({width: 390, height: 844}); await sample.waitForTimeout(300); await sample.screenshot({path: `${shots}/preview-activity-badges-phone.png`, fullPage: true}); await sample.setViewportSize({width: 1280, height: 820}); await sample.waitForTimeout(300); await sample.screenshot({path: `${shots}/preview-activity-badges-wide.png`, fullPage: true});}
+  // Filtered to one person, every line is theirs: neither the badge nor the name.
+  await at('/person/ada/activity'); await sample.locator('.plays li').first().waitFor(); assert.equal(await sample.locator('.whose-badge, .whose').count(), 0);
+  await at('/activity');
   // (g) A title added to a watchlist in an app, and one taken off, are lines of their own, with the device.
   await sample.locator('.plays li', {hasText: 'added to watchlist'}).filter({hasText: 'Ada’s iPhone'}).waitFor(); await sample.locator('.plays li', {hasText: 'took off watchlist'}).waitFor();
   // (h) Five people signed in to one app within two minutes are one line: "Signed in", who (two names and how many more), then
@@ -1487,6 +1505,8 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.getByText('A title saved to a device to watch later shows as downloaded once the whole file was read', {exact: false}).waitFor(); assert.ok(await sample.locator('.plays .posters span[style*="/posters/"]').count() > 5, 'each title has a picture');
   // Filtered to a group, the shared sign-in names only its people.
   await at('/group/friends/activity'); await sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Dev and Eve'}).waitFor(); assert.equal(await sample.getByText(/and 3 others/).count(), 0);
+  // A group of two still says whose each line is.
+  assert.ok(await sample.locator('.plays .whose-badge').count() > 0 && await sample.locator('.plays .whose').count() > 0);
   // (c) Hub, General has the sections the real page has, in the same order.
   await at('/hub/general'); await sample.getByRole('heading', {name: 'Background work'}).waitFor(); assert.deepEqual(await generalHeads(sample), realGeneral); await snap('hub-general');
   await sample.locator('.job', {hasText: 'For you picks'}).getByText(/5 of 5 picked today/).waitFor(); assert.equal(await sample.getByLabel('Address to call when Home changes').inputValue(), 'https://example.com/hooks/home-changed');

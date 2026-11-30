@@ -22,6 +22,11 @@ minutes and `sample` under 2. Each part prints its counts and any failures as it
 `/tmp/aiohub-test/<part>.log`, and its Worker's in `<part>-dev.log` beside it. The full run is the one to pass before a
 deploy.
 
+One run goes at a time in a checkout; a second waits for the first. Before a part starts, anything left on its ports
+from an earlier run is stopped. If another program holds one, the part moves to free ports and says so. A part that
+failed only because its Worker went away or a port was in use runs once more, and says so. A failed assertion never
+reruns. Two checkouts can run at once, each with its own `AIOHUB_PORT_OFFSET` and `AIOHUB_TEST_LOGS`.
+
 While working on something, run only some of it:
 
 ```sh

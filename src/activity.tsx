@@ -212,7 +212,12 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
   const now = plays.filter(play => play.live), days = ['Today', 'Yesterday', 'Earlier this week'] as const;
   // How many devices one profile is playing on right now. Shown plainly; the manager decides what it means.
   const atOnce = (id: string) => new Set(now.filter(play => play.personId === id).map(play => play.on)).size;
-  const text = (play: typeof plays[number]) => play.people ? together(play.people.map(name)) : personId ? play.detail : `${name(play.personId)} · ${play.detail}`;
+  /* Whose line it is: their name leads the line, in the text colour, and their initial sits on the poster's corner in their own
+     colour (sign-ins aside: their picture slot is the person already). Filtered to one person (their own view, or a group of
+     one), both are left out: every line is theirs. */
+  const alone = !!personId || (!!scope && hub.people.filter(item => item.groupId === scope).length === 1);
+  const text = (play: typeof plays[number]) => play.people ? together(play.people.map(name)) : alone ? play.detail : <><strong className="whose">{name(play.personId)}</strong> · {play.detail}</>;
+  const badge = (play: typeof plays[number]) => !alone && !play.signin && <span className="whose-badge"><Avatar name={name(play.personId)} size={16}/></span>;
   const head = <div className="activity-bar">
     {/* Up to three groups fit as buttons; more go in a list, so Refresh always stays in view. */}
     {pick && hub.groups.length > 3 ? <select aria-label="Show" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">Everyone</option>{hub.groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select>
@@ -227,13 +232,13 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
       return shown.length > 0 && <><h2 className="sub first">This week</h2><ul className="feed">{shown.map(week => <li key={week.person}><Avatar name={name(week.person)} size={36}/>
         <div><strong>{name(week.person)}</strong><small>{week.titles} {week.titles === 1 ? 'title' : 'titles'} · {hours(week.seconds)}{week.finished ? ` · ${week.finished} finished` : ''}{week.plays > 1 ? ` · pressed play ${week.plays} times` : ''}{week.when ? `, mostly ${week.when}` : ''}</small>{week.streak && <small>{week.streak}</small>}<small className="on-device">Mostly on {week.mostly}{week.devices > 1 ? ` · ${week.devices} devices` : ''}</small></div></li>)}</ul></>;
     })()}
-    {!!now.length && <><h2 className="sub">Watching now</h2><ul className="now">{now.map(play => <li key={play.id}>{play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}<div className="now-text">
+    {!!now.length && <><h2 className="sub">Watching now</h2><ul className="now">{now.map(play => <li key={play.id}><span className="now-thumb">{play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}{badge(play)}</span><div className="now-text">
       <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button><small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<small className="on-device">{play.on}<Where where={play.where}/>{atOnce(play.personId) > 1 ? ` · watching on ${atOnce(play.personId)} devices` : ''}</small><time>{play.when}</time>
       <Bar play={play}/></div></li>)}</ul></>}
     {days.map(day => {
       const items = plays.filter(play => play.day === day && !play.live);
       return items.length ? <div key={day}><h2 className="sub">{day}</h2><ul className="feed plays">{items.map(play => <li key={play.id}>
-        {/* The title's picture everywhere; whose it is is in the line (text, above). */}<span className="thumb">{play.signin ? <Avatar name={play.people && play.people.length > 1 ? '' : name(play.personId)} size={30} tile/> : play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}</span>
+        {/* The title's picture everywhere, with whose it is on its corner (badge, above). */}<span className="thumb">{play.signin ? <Avatar name={play.people && play.people.length > 1 ? '' : name(play.personId)} size={30} tile/> : play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}{badge(play)}</span>
         <div>{play.signin ? <strong className="title">{play.title}</strong> : <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button>}<small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<small className="on-device">{play.on}<Where where={play.where}/></small></div><time>{play.when}</time>{play.parts && <Bar play={play}/>}</li>)}</ul></div> : null;
     })}
     <p className="muted small foot">Each time a title is watched, it gets its own entry, with the parts played. Carrying on after half an hour away counts as another time.{plays.some(play => play.down) ? ' A title saved to a device to watch later shows as downloaded once the whole file was read, as a download started when the hub can’t see how far it got, and with where it stopped when it ended early.' : ''}</p>
