@@ -6,5 +6,4 @@
 -- person's rows with them and a removed hub's with it.
 CREATE TABLE requests_people (day TEXT NOT NULL, hub TEXT NOT NULL, person TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, hub, person));
 -- The bigger-plan mark is gone: the site's allowance is now said by whoever runs it (DAILY_REQUESTS, worker/util.ts), and a site
--- without one is never warned.
-DROP TABLE requests_plan;
+-- without one is never warned. Its table (0042, requests_plan) is left in place, unused: migrations only ever add.
