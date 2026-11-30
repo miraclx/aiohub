@@ -4,6 +4,14 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-11-30
 
+- A busy day is said before it runs out. Once the requests on a day pass about 60% of the daily allowance, the hub's
+  manager sees one line on top of People (Dismiss puts it away until the next day) and on Hub, General, Background work:
+  how much is used, which app used most, and when it starts again, in their own time. On a site with several hubs it also
+  gives the other hubs' share as one total. The hub counts one request in twenty, as totals per app and day, nothing
+  about who asked or what. A site that goes well past the allowance is on a bigger plan, and is not warned again.
+- If the allowance does run out, the site says so plainly, in place of an error: apps work again at the time it starts
+  again, and nothing is lost.
+
 - Home looks fresher. Recommended Movies, Recommended Shows and For you's "Because you watched" rows (and downloaded,
   saved) show a different part of their first page four times a day, and not the same part for everyone. Nothing is
   added or removed: the same twenty titles, with a different part first, each part in its ranked order. Page two and

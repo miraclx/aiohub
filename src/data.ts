@@ -97,6 +97,10 @@ export interface Hub {
   setupPage?: string;
   /* The two servers this site uses unless the hub names its own (the site's settings; manager only). '' where it has none. */
   usual?: {aiostreams: string; aiometadata: string};
+  /* A busy day (worker/requests.ts; manager only, and only past 60% of the copy's daily allowance): today's estimate in whole
+     percent, the app this hub's requests came from most ('site' for this site, '' when not known), and the copy's other hubs
+     together, when there are any. */
+  busy?: {share: number; top: string; others?: number};
   // The five-minute background work (manager only): last run (unix seconds), runs counted, calls waiting for Trakt, the last day the
   // Trakt/MDBList check finished, for how many people, and how many are part way through.
   jobs?: {shelved?: number | null; shelves?: number; shelfDue?: number | null;
