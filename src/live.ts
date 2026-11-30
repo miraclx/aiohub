@@ -31,7 +31,25 @@ export interface Live {
   /** Waits until everything on screen has been saved. */
   settled: () => Promise<void>;
 }
-export class Refused extends Error {constructor(public status: number, message: string, public until = 0) {super(message);}}
+export class Refused extends Error {constructor(public status: number, message: string, public until = 0, public spent = false) {super(message);}}
+/* The daily allowance. Every count the hub's host keeps starts again at 00:00 UTC; said in this device's own time. */
+export const resetTime = (now = Date.now()) => {const at = new Date(now); return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1)).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});};
+/* Once the day's allowance is used up the hub's own code cannot run, so its answers come from the host instead: a 429 that is not
+   the hub's own (the hub's always says why, in JSON), or the host's error page that names error 1027. Worked out here, in the site's
+   own files, which still load then. */
+export const usedUp = () => `Your hub has used today’s allowance. Apps work again at ${resetTime()}. Nothing is lost.`;
+const spentAnswer = (status: number, text: string, ours: boolean) => !ours && (status === 429 || (status >= 500 && /\b1027\b/.test(text)));
+/* A busy day, for the manager (Hub's `busy`, from worker/requests.ts): one plain line, in this device's time. */
+export function busyLine(busy: NonNullable<Hub['busy']>) {
+  const by = busy.top === 'site' ? 'this site' : busy.top;
+  return `Busy day: about ${Math.round(busy.share / 10) * 10}% of today’s allowance is used${by ? `, mostly by ${by}` : ''}. If it runs out, apps stop until ${resetTime()}.`;
+}
+/* The bar on People can be put away until the next UTC day, on this browser, for each hub. */
+const busyKey = (hub: string) => kept(`busy-hidden:${hub}`), utcDay = () => new Date().toISOString().slice(0, 10);
+export const busyBar = {
+  hidden: (hub: string) => {try {return localStorage.getItem(busyKey(hub)) === utcDay();} catch {return false;}},
+  hide: (hub: string) => {try {localStorage.setItem(busyKey(hub), utcDay());} catch { /* nothing kept: it shows again next time */ }},
+};
 /* A tab where someone signed in on a person's link while the hub's manager was signed in in this browser shows that person's
    view; other tabs stay the manager's. Kept per tab. */
 const AS_TAB = kept('aiohub-as');
@@ -41,11 +59,12 @@ export const leaveAs = () => {try {sessionStorage.removeItem(AS_TAB);} catch { /
 export async function call<T = Record<string, unknown>>(method: string, path: string, body?: unknown): Promise<T> {
   const as = asWho(), headers: Record<string, string> = {...(body === undefined ? {} : {'content-type': 'application/json'}), ...(as ? {'x-as': as} : {})};
   const answer = await send(path, {method, credentials: 'same-origin', headers, body: body === undefined ? undefined : JSON.stringify(body)}).catch(() => {throw new Refused(0, 'Could not reach the hub. Check your connection.');});
-  const data = await answer.json().catch(() => ({})) as T & {message?: string; until?: number};
+  const text = await answer.text().catch(() => ''), data = (() => {try {return JSON.parse(text);} catch {return null;}})() as (T & {message?: string; until?: number}) | null;
   // Their view was signed out (here or in another tab): this tab goes back to the manager's own.
   if (as && answer.status === 401) {leaveAs(); location.hash = '#/'; location.reload();}
-  if (!answer.ok) throw new Refused(answer.status, data.message ?? 'That did not work', Number(data.until) || 0);
-  return data;
+  if (!answer.ok && spentAnswer(answer.status, text, typeof data?.message === 'string')) throw new Refused(answer.status, usedUp(), 0, true);
+  if (!answer.ok) throw new Refused(answer.status, data?.message ?? 'That did not work', Number(data?.until) || 0);
+  return (data ?? {}) as T;
 }
 
 const hubBody = (hub: Hub) => ({host: hub.host, hostUrl: hub.hostUrl, serverName: hub.serverName ?? "", addons: hub.addons, defaults: hub.defaults, rows: hub.rows, order: hub.groups.map(group => group.id)});

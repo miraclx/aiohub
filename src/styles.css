@@ -45,6 +45,7 @@ main { display: block; }
 .jobs .job p { margin: 0; }
 /* Background work: how it stands on top, then what needs a look, the history being brought in, and the jobs in three groups. */
 .background-state { margin: 0 0 14px; font-weight: 600; }
+.background-busy { margin: 0 0 8px; color: var(--accent); font-size: 14px; }
 .background .needs, .background .levels { padding: 14px 16px; margin-bottom: 14px; }
 .background .needs h3, .background .levels h3 { margin: 0 0 8px; font-size: 15px; }
 .background .needs ul, .background .levels ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -106,6 +107,8 @@ section + section { margin-top: 44px; }
 .section-head .add-hint { flex: 0 1 220px; margin: 0; font-size: 13px; text-align: right; }
 .notice { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center; background: color-mix(in srgb, var(--accent) 10%, var(--surface)); border-radius: 12px; padding: 10px 14px; font-size: 14px; margin-bottom: 14px; }
 .notice.offer .offer-actions { display: flex; align-items: center; gap: 14px; }
+/* A busy day (pages.tsx, BusyBar): thin, on top of People, the accent's own colour along its edge. */
+.notice.busy { padding: 6px 12px; font-size: 13px; line-height: 18px; flex-wrap: nowrap; border-left: 3px solid var(--accent); }
 .accounts + .under { margin-top: 8px; }
 .sub { margin: 30px 0 10px; color: var(--muted); font-size: 14px; font-weight: 600; text-transform: none; }
 .empty { color: var(--muted); padding: 28px 0; text-align: center; }

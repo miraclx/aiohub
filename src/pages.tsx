@@ -7,7 +7,7 @@ import {Activity, daysAgo, heardNow, span} from './activity';
 import {GroupOrder, HomeEditor, moved} from './home';
 import {Catalogs, ForYouEditor, PlaybackEditor, SourcesEditor} from './settings';
 import type {EditorProps} from './settings';
-import {addPasskey, beAs, canPasskey, hubCode, leave, leaveAs, outside, passkeyOffer, usePasskey} from './live';
+import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs, outside, passkeyOffer, usePasskey} from './live';
 import type {Live} from './live';
 import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal} from './ui';
 
@@ -82,6 +82,16 @@ function PasskeyOffer({page: {hub, live, toast}, person}: {page: PageProps; pers
       <button type="button" className="link" onClick={() => {passkeyOffer.done(hub.code, who); setGone(true);}}>Not now</button></span></div>;
 }
 
+/* A busy day (Hub's `busy`: the manager's only, past 60% of the day's allowance), as a thin bar on top of People. Dismiss puts it
+   away on this browser until the next day starts (00:00 UTC), when the count starts again. Hub, General, Background work says it
+   too, and cannot be put away. */
+function BusyBar({hub}: {hub: Hub}) {
+  const [gone, setGone] = useState(false);
+  if (!hub.busy || gone || busyBar.hidden(hub.code)) return null;
+  return <div className="notice busy" role="status"><span>{busyLine(hub.busy)}{hub.busy.others !== undefined && <> Other hubs on this site: {hub.busy.others}%.</>}</span>
+    <button type="button" className="link" onClick={() => {busyBar.hide(hub.code); setGone(true);}}>Dismiss</button></div>;
+}
+
 /* ---------- people ---------- */
 /* Under each name, how lately they used the hub, and a dot that says the same at a glance: green while they watch, grey when they
    watched or downloaded something today, none before that. The words say what: watching now, watched or downloaded (whichever was
@@ -110,6 +120,7 @@ export function PeoplePage(page: PageProps) {
     setSeen({now: found.now, watching, paused: new Map(on.filter(play => held(play) && !watching.has(play.person)).map(play => [play.person, play.since ?? 0])), last: found.last ?? {}, down: found.down ?? {}});
   }, () => {});}, [hub.v]);
   return <>
+    <BusyBar hub={hub}/>
     <PasskeyOffer page={page}/>
     <div className="page-head"><div className="title-row"><h1>People</h1>{hub.groups.length > 1 && <button type="button" className="link" onClick={() => setOrdering(true)}>Reorder groups</button>}</div><p className="muted">Everyone you share streaming with. Each person gets their own Home.</p></div>
     {hub.groups.map(group => {
@@ -970,6 +981,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
   const count = (n: number) => n.toLocaleString();
   return <section className="background">
     <div className="section-head"><div><h2>Background work</h2><p className="muted">The hub does these by itself for everyone, one person at a time. Buttons on a person’s own page act for that person only, right away.</p></div></div>
+    {hub.busy && <p className="background-busy">{busyLine(hub.busy)}{hub.busy.others !== undefined && <> Other hubs on this site: {hub.busy.others}%.</>}</p>}
     <p className="background-state" role="status">{top}</p>
     {needs.length > 0 && <div className="card needs"><h3>Needs a look</h3>
       <ul>{needs.map(({person, why}) => <li key={person.id}><a className="link" href={`#/person/${person.id}/accounts`}>{person.name}</a> <span>{why.join(' ')}</span></li>)}</ul></div>}

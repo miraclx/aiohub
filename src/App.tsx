@@ -59,7 +59,7 @@ function Hubbed() {
   const [hub, setHub] = useState<Hub | null>(null), [phase, setPhase] = useState<'loading' | 'out' | 'in'>('loading');
   const [who, setWho] = useState<{role: 'owner' | 'person'; personId: string}>({role: 'owner', personId: ''}), [open, setOpen] = useState<{signup: boolean; code: boolean; hub?: string; proof?: string} | null>(null);
   const shown = useRef<Hub | null>(null), saved = useRef<Hub | null>(null), role = useRef<'owner' | 'person'>('owner'), queue = useRef<Promise<void>>(Promise.resolve()), timer = useRef<number | undefined>(undefined);
-  const loaded = useRef(0), seenAs = useRef(''), edits = useRef(0);
+  const loaded = useRef(0), seenAs = useRef(''), edits = useRef(0), [spent, setSpent] = useState('');
   const show = (next: Hub | null) => {shown.current = next; setHub(next);};
   const live = useMemo<Live & {update: PageProps['update']}>(() => {
     const pending = () => !!saved.current && !!shown.current && changes(saved.current, shown.current, role.current).length > 0;
@@ -77,6 +77,8 @@ function Hubbed() {
         loaded.current = Date.now(); saved.current = structuredClone(state.hub); role.current = state.role; show(state.hub); setWho({role: state.role, personId: state.personId ?? ''}); setPhase('in'); look();
         if (state.role === 'owner') hubCode.set(state.hub.code);
       } catch (error) {
+        // Today's allowance used up before anything was shown: said on the page itself, in place of Loading.
+        if ((error as Refused).spent && !shown.current) {setSpent((error as Error).message); return;}
         if ((error as Refused).status !== 401) {toast((error as Error).message); return;}
         saved.current = null; forgetReal(); seenAs.current = ''; show(null); setPhase('out'); setOpen(await call<{signup: boolean; code: boolean; hub?: string; proof?: string}>('GET', '/api/open').catch(() => null));
       }
@@ -89,9 +91,11 @@ function Hubbed() {
     let asked = 0, ran = 0, running: Promise<void> | null = null, loud = false, said = '', fade: number | undefined;
     type Answer = {state: string; message?: string; more?: boolean};
     const pass = async () => {
-      let result = await call<Answer>('POST', '/api/sync', {}).catch(() => null);
+      // (Today's allowance used up: said as it is, never as the hub out of reach.)
+      const asked = () => call<Answer>('POST', '/api/sync', {}).catch((error: Refused): Answer | null => error.spent ? {state: 'error', message: error.message} : null);
+      let result = await asked();
       // A big change (a new key, many people with their own Home) is brought in step over a few passes.
-      for (let more = 0; result?.more && more < 8; more++) result = await call<Answer>('POST', '/api/sync', {}).catch(() => null);
+      for (let more = 0; result?.more && more < 8; more++) result = await asked();
       return result;
     };
     const apps = (quiet = false) => {
@@ -150,7 +154,7 @@ function Hubbed() {
   const bar = PreviewBar && <Suspense fallback={null}><PreviewBar toast={toast} onReset={() => {leaveAs(); go('/'); void live.reload();}}/></Suspense>;
   // (Not on someone's link either: that page is for whoever is about to sign in on it.)
   const frame = {parts, toastView, bar, sponsor: inside && who.role === 'owner' && at !== 'join'};
-  if (phase === 'loading') return <Frame {...frame}><p className="empty">Loading…</p></Frame>;
+  if (phase === 'loading') return <Frame {...frame}><p className="empty" role={spent ? 'alert' : undefined}>{spent || 'Loading…'}</p></Frame>;
   // A TV's Quick Connect link (front.ts): the TV's code after the #, as Jellyfin's own web page has it, and the hub's in ?tv. A link
   // with nothing after the # asks for the code.
   const tv = /^#!?\/quickconnect(?:\?(.*))?$/.exec(location.hash) ?? (!location.hash && new URLSearchParams(location.search).has('tv') ? [] : null);
