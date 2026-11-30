@@ -131,9 +131,9 @@ const groupDto = (row: GroupRow) => ({id: row.id, name: row.name, ...(JSON.parse
 // `passed`: they said "Not now" to adding what they watched here before sync was turned on, for the plays from before this turning
 // on (a later turning on offers its own).
 type Matching = {on: boolean; earlier: boolean; passed: boolean; ask: boolean; good: number; failing: number | null; why: string | null; waiting: number | null; until?: number};
-// hearts: their Watchlist switch on the Sync card, and whether it is on (a row in `favs`). For anyone it can do something for:
-// a setup of their own, and Trakt connected to the hub (not while it waits to be signed in to again) or, without Trakt, an
-// MDBList key of theirs. null for anyone else. Their manager gets `on` too, to show it (and to set it, while they have not joined).
+// hearts: "Show my Trakt watchlist in your apps" on the Sync card, and whether it is on (a row in `favs`). For anyone it can do
+// something for: a setup of their own, and Trakt connected to the hub (not while it waits to be signed in to again). null for
+// anyone else. Their manager gets `on` too, to show it (and to set it, while they have not joined).
 // `extra`: titles saved on their server that their Trakt watchlist lacks, as the cron step last counted them (hearts.ts), for
 // the offer to add them (`more`: there are more than the offer holds). A count only, never which, and only on their own page.
 const personDto = (row: PersonRow, devices: DeviceRow[], ready: boolean, history: {username: string; again: boolean} | null, aiomTrakt: boolean, listsName = '', moving: string | null = null, listsKept = false, played = false, matching: Matching | null = null, hearts: {on: boolean; extra?: number; more?: boolean} | null = null, fetched = false) => ({
@@ -231,7 +231,7 @@ async function state(env: Env, who: Who) {
     env.DB.prepare('SELECT person, min(made) AS since FROM trakt_outbox WHERE hub = ? AND person = coalesce(?, person) GROUP BY person').bind(hub.id, mine ?? null),
     // Until when Trakt asked the hub to wait before reading or sending more of theirs (trakt.ts), so the page can say the time.
     env.DB.prepare("SELECT person, max(at) AS at FROM rows_cache WHERE hub = ? AND kind IN ('trakt-wait', 'trakt-wait-send') AND at > ? AND person = coalesce(?, person) GROUP BY person").bind(hub.id, now(), mine ?? null),
-    // Whose Watchlist switch is on, and what the cron counted for the offer under it (given to their own page only, below).
+    // Whose "Show my Trakt watchlist in your apps" is on, and what the cron counted for the offer under it (their own page only, below).
     env.DB.prepare('SELECT person, found FROM favs WHERE hub = ? AND person = coalesce(?, person)').bind(hub.id, mine ?? null),
     // How many passkeys each person has. A count only: which devices, and the keys, are theirs alone.
     env.DB.prepare('SELECT person, count(*) AS n FROM person_passkeys WHERE hub = ? AND person = coalesce(?, person) GROUP BY person').bind(hub.id, mine ?? null),
@@ -267,7 +267,7 @@ async function state(env: Env, who: Who) {
   };
   const own = new Set((ready.results as {owner: string; kind: string}[]).filter(row => row.kind === 'upstream-aiom').map(row => row.owner)), heartsOn = new Map((favs.results as {person: string; found: string | null}[]).map(row => [row.person, foundOf(row.found)]));
   const heartsOf = (id: string) => {
-    if (!own.has(id) || !(traktOf[id] ? !traktOf[id].again : keyed.has(id))) return null;
+    if (!own.has(id) || !traktOf[id] || traktOf[id].again) return null;
     const found = mine === id ? heartsOn.get(id) : null;
     return {on: heartsOn.has(id), ...(found ? {extra: found.list.length, more: found.more} : {})};
   };
@@ -455,7 +455,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   const signin = await getSecret<SignIn>(env, hub, id, 'signin') ?? bad(500, 'Sign-in details are missing');
   // One rule for who sets a sync switch of this person's (the Sync card's three). They do, from their own page. Their manager
   // does only while they have not joined (`joined`: they chose a password of their own through their invite link, so they have
-  // a page of their own to do it from), and then only MDBList sync and the Watchlist switch: Trakt sync is theirs alone
+  // a page of their own to do it from), and then only MDBList sync and "Show my Trakt watchlist in your apps": Trakt sync is theirs alone
   // ('matching', below). Asked by every route that moves one of the two, whatever the page shows.
   // The same rule for their accounts (`what` 'accounts'): once they have joined, only they connect, disconnect or reconnect their
   // Trakt (either way of connecting it), and only they save or remove their MDBList key. Their manager still sees whether each is
@@ -515,8 +515,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
       return {username};
     }
     // Removing the key itself: nothing of MDBList is kept or read for them any more.
-    // Their Watchlist switch
-    // goes off with the key when it was MDBList's (no Trakt connected to the hub): connecting again later starts with it off.
+    // A Watchlist switch left from before (a row in `favs`) goes with the key when no Trakt is connected to the hub.
     // MDBList sync going off with it while Trakt sync stays on: their own server is brought level with Trakt (level.ts), since
     // their apps no longer read MDBList. Nothing more is read from MDBList: the key goes now.
     const off = async () => data.lists && await syncOn(env, hub, id) ? [startLevel(env, hub, id, 'mdblist-off')] : [];
@@ -598,16 +597,17 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     }
   }
   if (action === 'favorites' && request.method === 'POST') {
-    // The Watchlist switch on the Sync card (a row in `favs`, by hub and person): on, the titles they save in the apps and their
-    // watchlist are one list. Which watchlist is not a setting: Trakt's when Trakt is connected to the hub (hearts.ts, and
-    // front.ts for what an app saves or un-saves: with it on, an un-save in an app takes the title off their Trakt watchlist),
-    // else their own MDBList's, which is only their setup passing saves on (native.ts, and only while MDBList sync is on). Off
-    // only takes the switch away: no save moves and nothing leaves an account.
-    // The offer for hearts they already had that Trakt lacks (counted by the cron step, never here): theirs to take or leave, once.
+    // "Show my Trakt watchlist in your apps" on the Sync card (a row in `favs`, by hub and person): on, what is on their Trakt
+    // watchlist shows on their own server (hearts.ts). That is all it does now: what an app saves or un-saves reaches Trakt with
+    // Trakt sync on (front.ts, hearted) and MDBList with MDBList sync on (native.ts), whatever this says. Off only takes the switch
+    // away: no save moves and nothing leaves an account. Their setup does not change with it.
+    // The offer for hearts they already had that Trakt lacks (counted by the cron step, never here): theirs to take or leave,
+    // once, and only with Trakt sync on, since it writes to Trakt.
     if (rest === 'add' || rest === 'later') {
       // Theirs alone, from their own page: it writes to their Trakt, and its count is shown to nobody else.
       if (who.person !== id) bad(403, 'Only they can do this, from their own page');
-      if (!await heartsOn(env, hub, id)) bad(409, 'Turn Watchlist on first.');
+      if (!await heartsOn(env, hub, id)) bad(409, 'Turn on Show my Trakt watchlist in your apps first.');
+      if (rest === 'add' && !await syncOn(env, hub, id)) bad(409, 'Turn on Trakt sync first.');
       const found = foundOf((await env.DB.prepare('SELECT found FROM favs WHERE hub = ? AND person = ?').bind(hub, id).first<{found: string | null}>())?.found);
       if (!found) return {added: 0};
       // The count may be hours old: a heart the ledger has heard of since (one she took off in an app, above all) is no longer
@@ -627,12 +627,10 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     // Set by them, or by their manager only while they have not joined (`theirs`, above).
     theirs();
     // On only for someone it can do something for: a setup of their own, and Trakt connected to the hub (signed in, not waiting
-    // to be signed in to again) or, without Trakt, an MDBList key of their own.
+    // to be signed in to again).
     const on = flag(body.on), link = env.TRAKT_CLIENT_ID ? await getSecret<Link>(env, hub, id, LINK) : null;
-    if (on && !(link ? !link.again && await mayHeart(env, hub, id) : await hasSecret(env, hub, id, 'upstream-aiom') && !!(await getSecret<{key?: string}>(env, hub, id, 'mdblist'))?.key)) bad(409, link?.again ? 'Sign in to Trakt again first.' : 'Connect Trakt or MDBList first.');
-    // Their setup says where saves go (native.ts), so it is saved again: by the page at once (POST /api/sync), and by the cron
-    // (the hub's setups flagged here, foryou.ts) if the page was closed first.
-    await env.DB.batch([turnHearts(env, hub, id, on), setupsDue(env, hub)]);
+    if (on && !(link && !link.again && await mayHeart(env, hub, id))) bad(409, link?.again ? 'Sign in to Trakt again first.' : 'Connect Trakt first.');
+    await turnHearts(env, hub, id, on).run();
     return {};
   }
   // Only the tests ask this (no page does), so it is open only in the local test run (TEST_WHERE, util.ts).
@@ -1133,20 +1131,19 @@ async function removeHub(request: Request, env: Env, who: Who, body: Body) {
   if (!await checkPassword(String(body.password ?? ''), stored!.pass)) {await failed(env, key); bad(403, 'That is not your password');}
   if (!await removePlayers(env, who.hub)) bad(502, 'The streaming server did not confirm the removal, so nothing was deleted. Try again in a moment.');
   const hub = who.hub.id;
-  await env.DB.batch([...['devices', 'plays', 'sittings', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'sent', 'level', 'foryou', 'foryou_sync', 'notices', 'person_passkeys', 'requests_people', 'people', 'groups', 'ops'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
+  await env.DB.batch([...['devices', 'plays', 'sittings', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'notices', 'person_passkeys', 'requests_people', 'people', 'groups', 'ops'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
     env.DB.prepare('DELETE FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('DELETE FROM passkeys WHERE account = ?').bind(who.account!.id), env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(who.account!.id)]);
   // Player apps stop reaching it at once, not when this copy of the Worker next looks the hub up.
   forgetHub(who.hub.code);
   return {};
 }
 
-/* A change to one person's accounts that changes their rows (Trakt connected or removed, an MDBList key saved or removed, their
-   Watchlist switch turned): the hub's setups are flagged to be saved again (foryou.ts, flag) before it is answered. A page that is
+/* A change to one person's accounts that changes their rows (Trakt connected or removed, an MDBList key saved or removed): the hub's setups are flagged to be saved again (foryou.ts, flag) before it is answered. A page that is
    open saves them at once, as ever (POST /api/sync), and lets the flag go. With no page, the hub does it itself a few seconds
    on (PUSH_AFTER, within the same request's time), if the flag is still there: no cron run needed. The setups are saved as one
    piece of work for the hub (native.ts), which writes only a setup that changed, so this is that person's alone; within a few
    calls (PUSH), the rest left to the cron (foryou.ts, resend), as is everything when other work on the setups is under way. */
-const PUSHED = /^(scrobble(\/link)?|mdblist(\/key)?|favorites)$/, PUSH = 16, PUSH_AFTER = 4000;
+const PUSHED = /^(scrobble(\/link)?|mdblist(\/key)?)$/, PUSH = 16, PUSH_AFTER = 4000;
 async function pushed(env: Env, hub: string, origin: string, at: number) {
   await new Promise(done => setTimeout(done, PUSH_AFTER));
   const row = await env.DB.prepare('SELECT h.id, h.data FROM foryou_sync s JOIN hubs h ON h.id = s.hub WHERE s.hub = ?').bind(hub).first<{id: string; data: string}>();
@@ -1302,14 +1299,16 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
         line.at = row.at; if (!line.place) Object.assign(line, {place: row.place, net: row.net});
       }
       signins.reverse();
-      // Each title added to or taken off a watchlist in an app during the week (front.ts, tapped), for a line of its own. An add and
-      // a remove of the same title by the same person within ten minutes undo each other, and neither shows (a tap taken back);
-      // the same tap again within ten minutes is one. Read from ten minutes before the week, so a pair across its start still meets.
-      const taps = await env.DB.prepare(`SELECT person, item, at, off, title, detail, art, kind, device, place, net FROM watchlist_taps WHERE hub = ?1 AND at > ?2 ${who.person ? 'AND person = ?3' : ''} ORDER BY at DESC LIMIT 400`)
-        .bind(...(who.person ? [who.hub.id, time - 7 * 86400 - 600, who.person] : [who.hub.id, time - 7 * 86400 - 600])).all<{person: string; item: string; at: number; off: number; title: string | null}>();
+      // Each title added to or taken off a watchlist in an app during the week (front.ts, tapped), and each show dropped or
+      // un-dropped and each title cleared from Continue Watching there (`what`: front.ts, dropped and cleared), for a line of its
+      // own. An add and a remove (a drop and an un-drop) of the same title by the same person within ten minutes undo each other,
+      // and neither shows (a tap taken back); the same tap again within ten minutes is one. Read from ten minutes before the week,
+      // so a pair across its start still meets.
+      const taps = await env.DB.prepare(`SELECT person, item, at, off, title, detail, art, kind, device, place, net, what FROM watchlist_taps WHERE hub = ?1 AND at > ?2 ${who.person ? 'AND person = ?3' : ''} ORDER BY at DESC LIMIT 400`)
+        .bind(...(who.person ? [who.hub.id, time - 7 * 86400 - 600, who.person] : [who.hub.id, time - 7 * 86400 - 600])).all<{person: string; item: string; at: number; off: number; title: string | null; what: string}>();
       const standing = new Map<string, {at: number; off: number; title: string | null} | null>(), dropped = new Set<object>();
       for (const tap of [...taps.results].sort((a, b) => a.at - b.at)) {
-        const key = `${tap.person}/${tap.item}`, before = standing.get(key);
+        const key = `${tap.person}/${tap.item}/${tap.what}`, before = standing.get(key);
         if (before && tap.at - before.at <= 600) {dropped.add(tap); if (before.off !== tap.off) {dropped.add(before); standing.set(key, null);} continue;}
         standing.set(key, tap);
       }

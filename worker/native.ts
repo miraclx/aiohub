@@ -385,8 +385,7 @@ export function homeOf(rows: Row[], lists: boolean, trakt = false, served: Serve
   return {catalogs: [...catalogs, ...[...sources.values()].filter(item => !catalogs.some(made => made.id === item.id && made.type === item.type))], collections};
 }
 const address = (env: Env, made: Catalogs) => `${env.AIOM_ORIGIN}/stremio/${made.uuid}/manifest.json?v=${made.v}`;
-// `saves`: their Watchlist switch is on (a row in `favs`, by hub and person: api.ts, 'favorites').
-interface Want {rows: Row[]; settings: Settings; saves?: boolean; trakt?: string | null; lists?: string | null; reads?: string | null; served?: Served | null; picks?: Record<string, Pick>; shelf?: Shelf[]}
+interface Want {rows: Row[]; settings: Settings; trakt?: string | null; lists?: string | null; reads?: string | null; served?: Served | null; picks?: Record<string, Pick>; shelf?: Shelf[]}
 interface Keys {tmdb: string; mdblist: string | null}
 type Wanted = ReturnType<typeof homeOf> & Record<string, unknown>;
 const groupOwner = (id: string) => `#g:${id}`;
@@ -407,14 +406,12 @@ const art = (settings: Settings, pattern: string = settings.ageBadge ? BETTER.re
 // `$reads` is their MDBList key kept while progress is Here: it only reads their lists, and records and hides nothing.
 const wantedOf = (want: Want, keys: Keys, limit: Limit = 'all'): Wanted => ({...homeOf(want.rows, !!(keys.mdblist || want.lists || want.reads), !!want.trakt, want.served ?? null, limit, want.picks, want.settings.forYouOff, want.shelf), ...looks(want.settings), ...art(want.settings), hideWatchedTrakt: !!want.trakt && want.settings.hideWatched, $trakt: want.trakt ?? null,
   // A save (a favourite, the heart in some apps) is, to AIOMetadata, a watchlist add on every account its setup holds a key for,
-  // and its saved list is read from there. One rule for everyone, set by their Watchlist switch (`saves`):
-  // - Off, the default: saves stay on their own server (['server']) and reach no account, whatever is connected.
-  // - On: ['mdblist'] only with a key of their own and MDBList sync on (`lists`), so their server passes each save on to their
-  //   own MDBList watchlist. That is the whole of it for someone with MDBList alone, and how MDBList follows for someone whose
-  //   Trakt is connected to the hub (hearts.ts keeps their Trakt watchlist and their saves the same, on their server). On with
-  //   MDBList sync off (`reads`), or with no key of theirs: ['server'], so nothing saved is written to an account that is not
-  //   synced, and never to the hub's shared MDBList key.
-  jellyfinWatchlistServices: want.saves && want.lists ? ['mdblist'] : ['server'],
+  // and its saved list is read from there. One rule for everyone, MDBList sync: on (`lists`, a key of their own), ['mdblist'], so
+  // their server passes each save and un-save on to their own MDBList watchlist and reads their saves from it ("What you do in
+  // your apps reaches MDBList"). Off, ['server']: saves stay on their own server and reach no account, never the hub's shared
+  // MDBList key. Trakt is the hub's to tell (front.ts, hearted), with Trakt sync on; "Show my Trakt watchlist in your apps"
+  // (hearts.ts) writes the other way, onto their server, and with MDBList sync on their server passes those on too.
+  jellyfinWatchlistServices: want.lists ? ['mdblist'] : ['server'],
   playbackReporting: !!want.lists, mdblistWatchTracking: !!want.lists, hideWatchedMdblist: !!want.lists && want.settings.hideWatched, $lists: want.lists ?? null, ...(want.reads ? {$reads: want.reads} : {})});
 const LATER = 'AIOMetadata did not answer, so Home rows in the player apps were not updated. It will be tried again on your next change.';
 
@@ -622,13 +619,10 @@ interface Budget {left: number; wrote: number}
 async function setups(site: Env, hub: {id: string; data: string}, origin: string, budget: Budget): Promise<Synced> {
   const data = JSON.parse(hub.data) as HubData, service = data.defaults.debrid, env = hosted(site, data);
   // The vault, the groups and the people in one trip to the database: each trip costs as much as a call to AIOStreams.
-  const [secretRows, groupRows, personRows, playRows, pickRows, shelfRows, saveRows] = await env.DB.batch([env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, name, data FROM groups WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, grp, name, data FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
+  const [secretRows, groupRows, personRows, playRows, pickRows, shelfRows] = await env.DB.batch([env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, name, data FROM groups WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, grp, name, data FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     // Who played anything here (1), and who fetched a title's file here, played or downloaded (0).
     env.DB.prepare('SELECT DISTINCT person, 1 AS played FROM plays WHERE hub = ?1 UNION SELECT DISTINCT person, 0 FROM fetches WHERE hub = ?1 AND title IS NOT NULL').bind(hub.id), env.DB.prepare('SELECT person, picks FROM foryou WHERE hub = ?').bind(hub.id),
-    env.DB.prepare('SELECT person, items FROM rows_cache WHERE hub = ? AND kind = ?').bind(hub.id, SHELF),
-    // Whose Watchlist switch is on (wantedOf, jellyfinWatchlistServices).
-    env.DB.prepare('SELECT person FROM favs WHERE hub = ?').bind(hub.id)]);
-  const saving = new Set((saveRows.results as {person: string}[]).map(row => row.person));
+    env.DB.prepare('SELECT person, items FROM rows_cache WHERE hub = ? AND kind = ?').bind(hub.id, SHELF)]);
   // Each person's Trakt lists as the cron last worked them out (shelf.ts), for their My lists row.
   const shelves = new Map((shelfRows.results as {person: string; items: string}[]).map(row => [row.person, shelfFrom(row.items)]));
   // What fills each person's For you places today (foryou.ts): only what was picked and kept, so every sync writes the same.
@@ -667,7 +661,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     // their own setup.
     const at = served.get(row.id), hubTrakt = viaHub.has(row.id) && !!at, trakt = !hubTrakt && own.trakt ? linked.get(row.id) ?? null : null, lists = own.lists ? watching.get(row.id) ?? null : null, reads = own.lists ? null : watching.get(row.id) ?? null;
     // Someone with Trakt or MDBList connected and no Home of their own gets those rows above the shared ones.
-    return {id: row.id, name: row.name, want: {rows: rowsOf(own.rows, above.rows, {trakt: !!(trakt || hubTrakt), lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks), settings: {...above.settings, ...own.settings}, saves: saving.has(row.id), trakt, lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads)} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id)} as Want, tracks: !!lists};
+    return {id: row.id, name: row.name, want: {rows: rowsOf(own.rows, above.rows, {trakt: !!(trakt || hubTrakt), lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks), settings: {...above.settings, ...own.settings}, trakt, lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads)} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id)} as Want, tracks: !!lists};
   });
 
   // Home. The hub has one setup on AIOMetadata, the Home everyone starts from; each person's own is made further down (syncFronts).

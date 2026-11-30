@@ -216,15 +216,16 @@ const Who = ({name}: {name: string}) => <p className="who" title={name || undefi
 /* What the Accounts tab says, and the Worker does (trakt.ts, sync.ts, hearts.ts, native.ts):
    - Connect means the hub reads from an account, for its rows on Home. It never writes to it. The Trakt and MDBList cards hold
      only that: connect or disconnect, who it is connected as, and what connecting gives.
-   - Sync is what writes, and is the Sync card's alone: a switch per connected account for what they watch (finished plays and
-     paused spots; sync itself only adds), and one Watchlist switch for the titles they save in the apps.
-   - Two things remove, each only in answer to what they did in an app: a title marked unwatched there leaves their Trakt history
-     while Trakt sync is on, and a title un-saved there leaves their Trakt watchlist while Watchlist is on (front.ts).
-   - Which watchlist is not a setting: Trakt's when Trakt is connected, with MDBList following; else MDBList's.
+   - Sync is what writes, and is the Sync card's alone: three switches. Trakt sync and MDBList sync, each "what you do in your apps
+     reaches" that account (watching, ticks and un-ticks, the watchlist, drops, clearing Continue Watching: front.ts for Trakt,
+     their own setup for MDBList, native.ts), and the one extra, "Show my Trakt watchlist in your apps" (hearts.ts), the only one
+     that writes into their own server.
+   - What is removed is only ever in answer to what they did in an app (front.ts): an un-tick, a title taken off the watchlist, an
+     un-drop, something cleared from Continue Watching.
    - Whose they are (api.ts, `theirs`): once a person has joined, their accounts and their sync are theirs alone. Their manager
      sees whether each account is connected and how each switch stands, and can change none of it: the cards have no buttons,
      and one line at the top says so. For someone who has not joined, the manager connects accounts with them and sets MDBList
-     sync and Watchlist; Trakt sync waits for them.
+     sync and the Trakt watchlist in their apps; Trakt sync waits for them.
    What each switch drives has one owner, made here once (useTraktSync, useListsSync) and read by the cards: the page's rounds of
    catching up must never run twice. */
 function Accounts({page, person, mine}: {page: PageProps; person: Person; mine: boolean}) {
@@ -483,25 +484,28 @@ function Synced({page, person}: {page: PageProps; person: Person}) {
   </div>;
 }
 /* The Sync card, shown once any account is connected: every switch that writes to an account, and nothing else. Stupid simple
-   on purpose: a row a switch, each with its name, the switch, one sentence of what it does, and under that at most one quiet
-   line. Nothing on it explains sync twice.
-   - A row only for an account that is connected: Trakt, MDBList, then Watchlist for whatever is connected (the hub says when
-     it can be had: `hearts`). Then, while either sync is on, what unwatching does (in an app it reaches everywhere; on
-     Trakt's own site or apps it does not reach here, said only with Trakt sync on), and What was synced.
+   on purpose: a row a switch, each with its name, the switch, one sentence of what it does, a short promise under it where
+   there is one, and at most one quiet line. Nothing on it explains sync twice.
+   - A row only for an account that is connected: Trakt, MDBList, then "Trakt watchlist in your apps" when the hub says it can be
+     had (`hearts`: Trakt connected and a setup of their own). Then, while either sync is on, the one promise of what reaches
+     the accounts that are on, the one line of what is not synced on purpose (with Trakt sync on: changes on Trakt's own site
+     stay there, apart from new watches and the watchlist option; MDBList's site is read by their apps directly, so it is not
+     named), and What was synced.
    - Under a switch: normally "Last checked 6:20 PM" (Trakt) or nothing. A status line speaks only when something is unusual
      (catching up, told to wait, not answering, sign in again, stopped), one short sentence each.
    - The one question, right after their own Trakt sign-in: answering it sets the Trakt switch, and it is never asked again.
    - Two one-off offers, each one line with what can be done, and a small confirm before anything is added: what they watched
-     before turning Trakt sync on that Trakt lacks (counted as their history is brought in), and titles they had saved that their
-     Trakt watchlist lacks (counted by the cron).
+     before turning Trakt sync on that Trakt lacks (counted as their history is brought in), and, with Trakt sync on too, titles
+     they had saved that their Trakt watchlist lacks (counted by the cron).
    - Who sets what (the API holds the same rule: api.ts, `theirs`): they set all three from their own page. Their manager sets
      none of them once they have joined (each shows as it is; the line at the top of the tab says so); for someone who has not joined, the
-     manager sets MDBList sync and Watchlist, and Trakt sync waits for them (only they can turn it on, from their own page).
+     manager sets MDBList sync and the Trakt watchlist in their apps, and Trakt sync waits for them (only they can turn it on,
+     from their own page).
    Where their progress is kept is not said here. */
 function SyncCard({page, person, mine, trakt, lists}: {page: PageProps; person: Person; mine: boolean; trakt: ReturnType<typeof useTraktSync>; lists: ReturnType<typeof useListsSync>}) {
   const {hub, toast, live} = page, link = person.history, matching = person.matching ?? null;
   const [listing, setListing] = useState(false), [going, setGoing] = useState(false), [sure, setSure] = useState<'' | 'plays' | 'saves'>('');
-  const I = mine ? 'I' : 'they', my = mine ? 'my' : 'their', your = mine ? 'your' : 'their', keep = `${mine ? 'You' : 'They'} can keep watching.`;
+  const you = mine ? 'you' : 'they', your = mine ? 'your' : 'their', keep = `${mine ? 'You' : 'They'} can keep watching.`;
   // Theirs to set, or their manager's while they have not joined. Trakt sync is theirs alone.
   const sets = mine || !person.joined;
   const hasTrakt = !!link, on = !!link && !link.again;
@@ -531,16 +535,15 @@ function SyncCard({page, person, mine, trakt, lists}: {page: PageProps; person: 
   // Leaving watched titles out of rows takes two switches: MDBList sync (here), and Hide what's been watched (under Playback).
   const hiding = resolve(hub, hub.groups.find(item => item.id === person.groupId), person).values.hideWatched, playback = mine ? '#/me/playback' : `#/person/${person.id}/playback`;
   // (Why catching up stopped is the hub's own words: only their first sentence is said here, to keep the line short.)
-  // The Watchlist switch and its offer: saved once the hub answers. The switch changes their setup, so the apps follow (`apps`).
-  const ask = (path: string, body: unknown, note: (got: {added?: number; more?: boolean}) => string, apps = false) => {setGoing(true); void live.call<{added?: number; more?: boolean}>('POST', `/api/people/${person.id}/favorites${path}`, body).then(got => {toast(note(got)); if (apps) live.apps(); return live.reload();}, fail(toast)).finally(() => setGoing(false));};
-  const extra = mine && hearts?.on ? hearts.extra ?? 0 : 0;
-  // Which watchlist is not a setting (Trakt's when Trakt is connected, else MDBList's), and no account is named here.
-  const saves = mine ? 'Add a title to my watchlist in an app (the heart, in some apps) and it’s on my account’s watchlist too. Add one there and it shows in the apps.'
-    : 'A title they add to their watchlist in an app (the heart, in some apps) goes on their account’s watchlist too. One added there shows in the apps.';
-  // What unwatching does, said while a sync is on. In an app: their own setup takes it, MDBList hears through their setup while
-  // MDBList sync is on, and Trakt through the hub while Trakt sync is on (front.ts, unmarked). On Trakt's side it is not looked
-  // for. On MDBList's side nothing is said: what their setup does with it is its own.
-  const anySync = watching || person.lists;
+  // "Trakt watchlist in your apps" and its offer: saved once the hub answers. Their setup does not change with it.
+  const ask = (path: string, body: unknown, note: (got: {added?: number; more?: boolean}) => string) => {setGoing(true); void live.call<{added?: number; more?: boolean}>('POST', `/api/people/${person.id}/favorites${path}`, body).then(got => {toast(note(got)); return live.reload();}, fail(toast)).finally(() => setGoing(false));};
+  // The offer writes to Trakt, so only with Trakt sync on.
+  const extra = mine && hearts?.on && watching ? hearts.extra ?? 0 : 0;
+  const shown = `Trakt watchlist in ${your} apps`;
+  // What reaches the accounts whose sync is on, said once at the foot while either is on (front.ts for Trakt; their own setup for
+  // MDBList). With Trakt sync on, what is not synced on purpose: changes on Trakt's own site, apart from new watches and the
+  // watchlist option. MDBList is not named there: their apps read it directly while MDBList sync is on.
+  const anySync = watching || person.lists, reaches = watching && person.lists ? 'Trakt and MDBList both get it' : watching ? 'Trakt gets it' : 'MDBList gets it';
   return <div className="card settings sync-card">
     <div className="setting column"><h3>Sync</h3>
     </div>
@@ -548,7 +551,8 @@ function SyncCard({page, person, mine, trakt, lists}: {page: PageProps; person: 
     {hasTrakt && <div className="setting column sync-row">
       {/* Just connected and not yet turned on: the row itself says sync is the suggested choice, until they turn it on. */}
       <div className="switch-row"><h3>Trakt{asking && <em className="tag">Recommended</em>}</h3><Switch checked={watching} disabled={!mine || !on || trakt.busy} label="Trakt sync" onChange={value => void trakt.turn(value)}/></div>
-      <p>Keep what {I} watch the same here and on Trakt.</p>
+      <p>What {you} do in {your} apps reaches Trakt.</p>
+      <p className="muted small">What {you} watch elsewhere and record on Trakt shows as watched in {your} apps within about 20 minutes.</p>
       {odd ? <p className="status-line" role="status"><span className={`dot ${odd.dot}`} aria-hidden="true"/><span>{odd.text}</span></p>
         : checked ? <p className="quiet">{checked}</p>
         : !mine && sets ? <p className="quiet">Only {person.name} can turn this on, from their own page.</p> : null}
@@ -564,18 +568,15 @@ function SyncCard({page, person, mine, trakt, lists}: {page: PageProps; person: 
     </div>}
     {hasLists && <div className="setting column sync-row">
       <div className="switch-row"><h3>MDBList</h3><Switch checked={copying ? copying.to === 'mdblist' : lists.target} disabled={!sets || lists.busy} onChange={lists.flip} label="MDBList sync"/></div>
-      <p>Keep what {I} watch the same here and on MDBList.</p>
+      <p>What {you} do in {your} apps reaches MDBList.</p>
       {copying ? <p className="status-line" role="status"><span className="dot wait" aria-hidden="true"/><span>Catching up. {keep}</span></p>
         : stopped ? <p className="status-line" role="status"><span className="dot off" aria-hidden="true"/><span>Catching up stopped. {/^[^.]*\./.exec(stopped)?.[0] ?? stopped} {sets && <button type="button" className="link small" onClick={() => void lists.move(person.moving === 'here' ? 'here' : 'mdblist')}>Try again</button>}</span></p>
         : person.lists && !hiding ? <p className="quiet">Want watched titles left out of {your} rows? Turn it on under <a className="link" href={playback}>Playback</a>.</p> : null}
     </div>}
-    {/* Watchlist (worker/hearts.ts, worker/native.ts): only offered when it can be had (the hub says). */}
+    {/* The Trakt watchlist in their apps (worker/hearts.ts): only offered when it can be had (the hub says). */}
     {hearts && <div className="setting column sync-row">
-      <div className="switch-row"><h3>Watchlist</h3><Switch checked={hearts.on} disabled={!sets || going} label="Watchlist sync" onChange={value => ask('', {on: value}, () => value ? 'Watchlist is on' : 'Watchlist is off. Nothing was removed.', true)}/></div>
-      <p>Keep {my} watchlist the same in the apps and on {my} account.</p>
-      <p>{saves}</p>
-      {/* With MDBList alone, saves reach it only through MDBList sync (native.ts): said while that is off. */}
-      {!hasTrakt && !person.lists && <p className={hearts.on ? 'status-line' : 'quiet'} role={hearts.on ? 'status' : undefined}>{hearts.on && <span className="dot wait" aria-hidden="true"/>}<span>This works once MDBList sync is on.</span></p>}
+      <div className="switch-row"><h3>{shown}</h3><Switch checked={hearts.on} disabled={!sets || going} label={mine ? 'Show my Trakt watchlist in your apps' : 'Show their Trakt watchlist in their apps'} onChange={value => ask('', {on: value}, () => value ? `${shown} is on` : `${shown} is off. Nothing was removed.`)}/></div>
+      <p>What {you} add to {your} Trakt watchlist appears in {your} apps.</p>
       {/* Once: titles already on their watchlist in the apps that their Trakt watchlist lacks. Never added by itself. */}
       {extra > 0 && <div className="offer">
         <p>{hearts.more ? 'More than ' : ''}{extra} {extra === 1 ? 'title' : 'titles'} on your watchlist in the apps {extra === 1 ? 'isn’t' : 'aren’t'} on your Trakt watchlist.</p>
@@ -584,7 +585,8 @@ function SyncCard({page, person, mine, trakt, lists}: {page: PageProps; person: 
       </div>}
       {sure === 'saves' && <Confirm plain title={`Add ${extra} ${extra === 1 ? 'title' : 'titles'} to your watchlist?`} body="They go on your Trakt watchlist. You can take any of them off later." action="Add them" onYes={() => {setSure(''); ask('/add', {}, got => got.more ? `Adding ${got.added} to your watchlist. The rest are offered after the next check.` : `Adding ${got.added} to your watchlist`);}} onClose={() => setSure('')}/>}
     </div>}
-    {anySync && <div className="setting column sync-foot"><p>{mine ? 'Unwatch something in an app and it’s unwatched everywhere.' : 'When they unwatch something in an app, it’s unwatched everywhere.'}{watching && (mine ? ' If you only marked it watched here, just that one play leaves Trakt.' : ' If they only marked it watched here, just that one play leaves Trakt.')}{watching && ' Unwatching on Trakt’s own site or apps doesn’t reach here.'}</p>
+    {anySync && <div className="setting column sync-foot"><p>Watch, mark watched or unwatched, add to or take off {your} watchlist, drop or un-drop a show, or clear something from Continue Watching in any app: {reaches}.</p>
+      {watching && <p className="muted small">Changes made directly on Trakt’s own site stay there, apart from new watches{hearts ? ` and, if ${you} turned it on, ${your} Trakt watchlist` : ''}.</p>}
       {mine && on && matching?.on && <Synced page={page} person={person}/>}
     </div>}
   </div>;
@@ -947,9 +949,9 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // a little each run that nothing else needs, one person at a time.
     {name: 'Bringing in history', line: 'Once, when you turn a sync on, copies your whole history so every place starts the same.', every: 'Also after a move to another AIOMetadata server. One person at a time, a little each run.', last: `${ran(jobs.levelAt ?? null)}${jobs.levelling ? ` · ${jobs.levelling} ${jobs.levelling === 1 ? 'person' : 'people'} under way` : ''}`,
       next: jobs.levelling ? soon : 'when someone turns a sync on'},
-    // The Watchlist switch with Trakt connected (worker/hearts.ts): in the same five-minute run, one person each run, for whoever
-    // has it on: a few titles saved or un-saved on their server to match their Trakt watchlist, and now and then their saves counted.
-    ...(hub.scrobble ? [{name: 'Watchlist and Trakt', line: 'Keeps your watchlist in your apps the same as your Trakt watchlist.', every: 'Every 5 minutes, one person at a time.', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
+    // "Show my Trakt watchlist in your apps" (worker/hearts.ts): in the same five-minute run, one person each run, for whoever has
+    // it on: a few titles saved or un-saved on their server to match their Trakt watchlist, and now and then their saves counted.
+    ...(hub.scrobble ? [{name: 'Trakt watchlist in your apps', line: 'Shows what is on your Trakt watchlist in your apps.', every: 'Every 5 minutes, one person at a time.', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
       next: jobs.hearting ? soon : 'once someone turns it on'}] : []),
   ];
   const picks = jobs.forYouHour !== undefined ? forYouJob(jobs, now, time, day, ran) : null;
