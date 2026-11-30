@@ -55,6 +55,9 @@ site does not reach the hub. [Privacy](../PRIVACY.md) has every detail of what i
 Quality (Data saver, Balanced or Best), a size limit, audio languages, subtitles, skipping intros and credits where a
 title has them marked, and hiding what they have already watched.
 
+Films get a skip-credits button from IntroDB when their AIOMetadata has no markers for them. Their own server's markers
+always win, and shows are left to it.
+
 The first version an app offers is meant to be the right file, so auto-play can stay on. Versions that are probably
 another title go below the rest, never out of the list: a length far from the title's running time, a year in the name
 from another time, another episode's title in the name, two episodes in one file, or a sample. A file that holds two

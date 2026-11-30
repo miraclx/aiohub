@@ -129,8 +129,8 @@ export function PeoplePage(page: PageProps) {
         <div className="group-head"><h2>{group.name}{group.paused && <em className="tag">Paused</em>}</h2><span className="group-links"><a className="link" href={`#/group/${group.id}`}>Group settings</a></span></div>
         <ul className="people">{people.map(person => <li key={person.id}><a href={`#/person/${person.id}`}>
           <Avatar name={person.name}/>
-          {(() => {const now = !person.paused && !group.paused && person.joined && seen ? lately(seen, person.id) : null; return <>
-            <span className="person-text"><strong>{person.name}</strong><small>{person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !person.joined ? 'Link not opened yet' : !now ? '\u00a0' : `${now.text}${person.rows || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
+          {(() => {const using = person.joined || person.devices.length > 0, now = !person.paused && !group.paused && using && seen ? lately(seen, person.id) : null; return <>
+            <span className="person-text"><strong>{person.name}</strong><small>{person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !using ? 'Link not opened yet' : !now ? '\u00a0' : `${now.text}${person.rows || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
             {now?.dot && <span className={`dot ${now.dot}`} aria-hidden="true"/>}</>;})()}
         </a></li>)}
           <li><button type="button" className="add-person" onClick={() => {setAdding(group.id); setName(''); setFrom('');}}><span className="avatar plus" aria-hidden="true">+</span><span className="person-text"><strong>Add someone to {group.name}</strong></span></button></li>
@@ -743,7 +743,7 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
   const edit = (change: (person: Person) => void, note: string) => {update(next => change(next.people.find(item => item.id === id)!)); toast(note);};
   return <>
     <a className="back" href="#/">← People</a>
-    <div className="person-head"><Avatar name={person.name} size={64}/><div><h1>{person.name}</h1><p className="muted">{group.name} · {person.paused ? 'playing paused' : person.joined ? 'joined' : 'link not opened yet'}</p></div></div>
+    <div className="person-head"><Avatar name={person.name} size={64}/><div><h1>{person.name}</h1><p className="muted">{group.name} · {person.paused ? 'playing paused' : person.joined ? 'joined' : person.devices.length ? 'uses the apps, link not opened yet' : 'link not opened yet'}</p></div></div>
     <Tabs base={`/person/${id}`} tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['activity', 'Activity'], ['devices', 'Devices'], ['accounts', 'Accounts'], ['settings', 'Settings']]}/>
     <PersonSections page={page} person={person} tab={tab} mine={false}/>
     {tab === 'settings' && <section>
