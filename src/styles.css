@@ -92,6 +92,10 @@ main { display: block; }
 .tabs { display: flex; gap: 4px; background: var(--surface); padding: 4px; border-radius: 14px; margin-bottom: 28px; overflow-x: auto; }
 .tabs a, .tabs button { flex: 1; text-align: center; padding: 10px 12px; border-radius: 10px; color: var(--muted); font-weight: 600; font-size: 15px; white-space: nowrap; min-height: 40px; }
 .tabs .on { background: var(--raised); color: var(--text); }
+/* More tabs hidden off an edge (ui.tsx, Tabs): that edge fades out, so the bar reads as one that scrolls. */
+.tabs.more-start, .tabs.more-end { --fade-start: 0px; --fade-end: 0px; -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent); mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent); }
+.tabs.more-start { --fade-start: 36px; }
+.tabs.more-end { --fade-end: 36px; }
 
 .section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 /* Room between one section and the next: clearly more than from a heading to its own card. */
@@ -268,6 +272,9 @@ input:not([type=range]):focus { outline: 2px solid var(--accent); outline-offset
 .thumb .posters span { flex-basis: 30px; border-radius: 5px; }
 .thumb .posters span:nth-child(n+2) { display: none; }
 .foot { margin-top: 18px; }
+/* One quiet line on a Home tab, just above For you, saying what else shapes Home is under Playback. */
+.home-hint { margin: 26px 0 0; }
+.sub.after-hint { margin-top: 10px; }
 .tabs a { flex: 1 0 auto; }
 
 /* toast */
@@ -377,7 +384,13 @@ button.from.own:hover { text-decoration: underline; }
 /* activity */
 .activity-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; }
 .activity-bar > .segments { overflow-x: auto; min-width: 0; }
-.activity-bar > select { min-width: 0; min-height: 34px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--raised); font-size: 14px; font-weight: 550; }
+/* The group list and Refresh share one height on every platform: iOS Safari draws its own select and ignores min-height, so the
+   list is drawn here, with a chevron made of two gradients in the text color (it follows the theme). */
+.activity-bar > select { min-width: 0; padding: 0 32px 0 12px; border: 0; border-radius: 10px; font-size: 14px; font-weight: 550; line-height: 1; color: var(--text);
+  appearance: none; -webkit-appearance: none; background-color: var(--raised);
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+.activity-bar > select, .activity-bar > button { height: 34px; min-height: 34px; box-sizing: border-box; }
 .activity-bar > button { flex-shrink: 0; }
 .title { font-weight: 650; text-align: left; }
 .title:hover { text-decoration: underline; }

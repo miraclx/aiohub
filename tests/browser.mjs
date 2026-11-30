@@ -103,6 +103,26 @@ const link = await code.textContent(); await shot(owner, '3-person-settings');
 await owner.reload(); await owner.getByRole('heading', {name: 'Ada', exact: true}).waitFor(); assert.equal(await owner.locator('.share-text code').filter({hasText: '/#/join/i'}).textContent(), link);
 // Playback is theirs to change from the start; the content limit stays the manager's until that is opened up too.
 assert.equal(await owner.getByRole('switch', {name: 'Change playback'}).getAttribute('aria-checked'), 'true'); assert.equal(await owner.getByRole('switch', {name: 'Change their content limit'}).getAttribute('aria-checked'), 'false');
+// What Change playback covers, and the content limit named as Playback names it, with the way there (the limit is set there).
+{
+  const row = title => owner.locator('.setting', {has: owner.getByRole('heading', {name: title, exact: true})});
+  await row('Change playback').getByText('Quality, languages, subtitles, and what shows up.', {exact: true}).waitFor();
+  assert.equal(await row('Change their content limit').locator('p').innerText(), 'Now Everything. Set it under Playback.');
+  assert.equal(await row('Change their content limit').getByRole('link', {name: 'Playback'}).getAttribute('href'), '#/person/ada/playback');
+}
+// On a phone the person page's tabs do not all fit: the bar fades at the edge where more are hidden, and only there. The hub's
+// four fit, with no fade.
+{
+  const bar = owner.locator('nav.tabs'), edges = () => bar.evaluate(nav => [nav.classList.contains('more-start'), nav.classList.contains('more-end'), getComputedStyle(nav).maskImage !== 'none' || getComputedStyle(nav).webkitMaskImage !== 'none']);
+  assert.deepEqual(await edges(), [false, true, true], 'scrolled to the start: more at the end');
+  await bar.evaluate(nav => {nav.scrollLeft = nav.scrollWidth;}); await owner.waitForFunction(() => document.querySelector('nav.tabs').classList.contains('more-start'));
+  assert.deepEqual(await edges(), [true, false, true], 'scrolled to the end: more at the start');
+  await bar.evaluate(nav => {nav.scrollLeft = 40;}); await owner.waitForFunction(() => document.querySelector('nav.tabs').classList.contains('more-end'));
+  assert.deepEqual(await edges(), [true, true, true], 'in the middle: both');
+  await owner.goto(BASE + '/#/hub/playback'); await owner.getByRole('heading', {name: 'Playback', exact: true}).waitFor(); assert.deepEqual(await edges(), [false, false, false], 'everything fits: no fade');
+  await owner.setViewportSize({width: 1280, height: 820}); await owner.goto(BASE + '/#/person/ada/settings'); await owner.getByRole('heading', {name: 'Profile'}).waitFor(); assert.deepEqual(await edges(), [false, false, false], 'a wide screen fits them all');
+  await owner.setViewportSize({width: 390, height: 844});
+}
 await owner.goto(BASE + '/#/person/ada/devices'); await owner.getByRole('button', {name: 'Show'}).click();
 await owner.getByLabel('Password', {exact: true}).filter({hasText: /^[a-z]+-[a-z]+-[a-z]+-\d\d$/}).waitFor(); const password = await owner.getByLabel('Password', {exact: true}).textContent(); await shot(owner, '4-devices');
 await owner.goto(BASE + '/#/hub/playback'); await owner.getByRole('radio', {name: 'Best'}).click().catch(() => owner.getByText('Best', {exact: true}).first().click()); await owner.waitForTimeout(900);
@@ -170,6 +190,24 @@ assert.equal(await work.getByText('For everyone with Trakt sync on, every 5 min;
   assert.equal(await needs.getByRole('link', {name: who.name}).getAttribute('href'), `#/person/${who.id}/accounts`);
   await work.locator('.background-state').getByText(/^Running\. 1 person needs a look\. Last ran at \d/).waitFor();
   assert.equal(await work.locator('.levels').getByRole('progressbar').getAttribute('aria-valuenow'), '25'); await shot(owner, '5c-background-needs-a-look');
+  // While it runs, the page reads the hub again every 30 seconds, so the bar moves without a reload; never while the page is
+  // hidden, and no more once nothing runs. (A page of its own, on a clock the test moves on.)
+  {
+    const watch = await owner.context().newPage(), reads = []; watch.on('pageerror', error => errors.push(error.message));
+    await watch.clock.install(); await watch.goto(BASE + '/#/hub/general');
+    const bar = watch.locator('.levels').getByRole('progressbar'), at = share => watch.waitForFunction(share => document.querySelector('.levels [role=progressbar]')?.getAttribute('aria-valuenow') === share, share);
+    // (Opening the site also brings the apps in step once, which reads the hub again when done: let that finish first.)
+    await bar.waitFor(); assert.equal(await bar.getAttribute('aria-valuenow'), '25'); await watch.waitForLoadState('networkidle');
+    watch.on('request', request => {if (new URL(request.url()).pathname === '/api/state') reads.push(1);});
+    sqlLocal(`UPDATE level SET done = 30 WHERE person = '${who.id}'`); await watch.clock.fastForward(31_000); await at('75');
+    await watch.evaluate(() => Object.defineProperty(document, 'hidden', {configurable: true, get: () => true}));
+    sqlLocal(`UPDATE level SET done = 35 WHERE person = '${who.id}'`); let was = reads.length; await watch.clock.fastForward(31_000); await watch.waitForTimeout(800);
+    assert.equal(reads.length, was, 'nothing read while the page is hidden'); assert.equal(await bar.getAttribute('aria-valuenow'), '75');
+    await watch.evaluate(() => {delete document.hidden;}); await watch.clock.fastForward(31_000); await at('88');
+    sqlLocal('DELETE FROM level'); await watch.clock.fastForward(31_000); await watch.locator('.levels').waitFor({state: 'detached'});
+    was = reads.length; await watch.clock.fastForward(31_000); await watch.clock.fastForward(31_000); await watch.waitForTimeout(800);
+    assert.equal(reads.length, was, 'nothing read once nothing runs'); await watch.close();
+  }
   sqlLocal('DELETE FROM level'); await owner.reload(); await needs.waitFor({state: 'detached'});
 }
 await work.getByRole('button', {name: 'How often each runs'}).click();
@@ -182,9 +220,9 @@ await job(SENDING).getByText('For everyone with Trakt sync on, every 5 min; for 
 await job(SENDING).getByText(/^Ran today at \d/).waitFor(); await job(SENDING).getByText(/^next run in \d min$/).waitFor();
 // Trakt sync takes one person each run: about every 20 minutes each, and longer once more than four people sync (tests/aiom.test.mjs).
 await job(BRINGING).getByText('For everyone with Trakt sync on, one person each run, so each person about every 20 min; for one person at once when they turn it on', {exact: true}).waitFor(); await job(BRINGING).getByText('Nobody has it on yet').waitFor(); await job(BRINGING).getByText('once someone turns it on').waitFor();
-await job('Plays missing from MDBList').getByText(/^For everyone with MDBList sync on, every day from \d[^;]+$/).waitFor(); await job('Plays missing from MDBList').getByText('Nobody has MDBList sync on yet').waitFor(); await job('Plays missing from MDBList').getByText('once someone does').waitFor();
+await job('Filling gaps in MDBList').getByText(/^For everyone with MDBList sync on, every day from \d[^;]+$/).waitFor(); await job('Filling gaps in MDBList').getByText('Nobody has MDBList sync on yet').waitFor(); await job('Filling gaps in MDBList').getByText('once someone does').waitFor();
 assert.equal(await work.getByText(/matching|scrobbl|progress/i).count(), 0);
-await job('Trakt and MDBList check').getByText(/^For everyone with both Trakt and MDBList sync on, every day at \d[^;]+$/).waitFor(); await job('Trakt and MDBList check').getByText('Not run yet').waitFor(); await job('Trakt and MDBList check').getByText(/^next run (today|tomorrow)$/).waitFor();
+await job('Keeping Trakt and MDBList matched').getByText(/^For everyone with both Trakt and MDBList sync on, every day at \d[^;]+$/).waitFor(); await job('Keeping Trakt and MDBList matched').getByText('Not run yet').waitFor(); await job('Keeping Trakt and MDBList matched').getByText(/^next run (today|tomorrow)$/).waitFor();
 // Recommended rows the hub works out itself: from four (UTC), so this run before then left it be.
 await job('Recommended rows').getByText(/^For everyone with a Recommended row on Home, every day from \d[^;]+$/).waitFor(); await job('Recommended rows').getByText('Not run yet').waitFor(); await job('Recommended rows').getByText(/^next run in \d min$/).waitFor();
 await work.scrollIntoViewIfNeeded(); await shot(owner, '5b-background');
@@ -197,6 +235,17 @@ await advanced.scrollIntoViewIfNeeded(); await shot(owner, '5e-advanced');
 // The Home a new hub starts with, top to bottom: act on it tonight (New for you, on, then the Watchlist), chosen for you, what's
 // popular, browse, evergreen, look back, with the three For you places among them; Up Next and the Popular rows off at the end.
 await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().waitFor();
+// The two keys the rows are built from sit on Hub, Home above the rows (Catalogs); Sources keeps the debrid accounts, the stream
+// sources and how a stream is listed.
+{
+  const keys = owner.locator('.accounts.catalogs'); assert.deepEqual(await keys.locator('li > div > h3').allTextContents(), ['TMDB', 'MDBList']);
+  assert.ok(await keys.evaluate(list => !!(list.compareDocumentPosition(document.querySelector('.rows')) & Node.DOCUMENT_POSITION_FOLLOWING)), 'above the rows');
+  await keys.locator('li', {hasText: 'TMDB'}).getByText('Builds the Home rows.', {exact: true}).waitFor();
+  await owner.goto(BASE + '/#/hub/sources'); await owner.getByRole('heading', {name: 'Stream sources'}).waitFor();
+  assert.equal(await owner.getByRole('heading', {name: 'Catalogs'}).count(), 0); assert.equal(await owner.getByRole('heading', {name: 'TMDB', exact: true}).count(), 0);
+  assert.deepEqual(await owner.locator('main h3.sub').allTextContents(), ['Debrid accounts', 'Stream sources', 'How a stream is listed']);
+  await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().waitFor();
+}
 assert.deepEqual(await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`)), ['new-for-you', 'watchlist', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series',
   'for-you-2', 'movies-by-service', 'shows-by-service', 'movies-by-genre', 'shows-by-genre', 'for-you-3', 'mixed-genre', 'top-movies', 'top-series', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
 assert.deepEqual((await owner.locator('.rows .row h3').evaluateAll(items => items.map(item => item.firstChild?.textContent ?? ''))).slice(0, 7), ['New for you', 'Watchlist', 'For you', 'Recommended Movies', 'Recommended Shows', 'Trending Movies', 'Trending Shows']);
@@ -536,6 +585,9 @@ await sheet.getByRole('button', {name: 'Close'}).click();
 // Hers alone: the hub's Home, her group's and the manager's view of her own Home never list her lists.
 for (const where of ['/#/hub', '/#/group/family', '/#/person/ada/home']) {
   await owner.goto(BASE + where); await owner.reload();
+  // Just above For you, one line on what else shapes Home, with the way to the same page's Playback tab.
+  {const hint = owner.locator('.home-hint'); assert.equal(await hint.innerText(), 'Hiding watched titles, spoilers and posters: under Playback.'); assert.equal(await hint.getByRole('link').getAttribute('href'), `${where.slice(1).replace(/\/home$/, '')}/playback`);
+    assert.equal(await hint.evaluate(line => line.nextElementSibling?.textContent), 'For you');}
   const theirs = await adding(owner, where === '/#/hub' ? '6b-add-row-hub' : where === '/#/group/family' ? '6c-add-row-group' : '6d-add-row-manager-view');
   assert.equal(await theirs.getByText('Heist nights').count(), 0, where); assert.equal(await theirs.getByText('Sunday westerns').count(), 0, where);
   // The manager's view of her Home says why her lists are not there: only she can add them.
@@ -779,6 +831,18 @@ const where = async page => {
 };
 await guest.goto(BASE + '/#/me/activity'); await where(guest); await credit(guest); await shot(guest, '15-activity-own');
 await owner.goto(BASE + '/#/activity'); await where(owner); await owner.getByRole('button', {name: 'Where'}).click(); await shot(owner, '16-activity-where');
+// With more than three groups the bar holds a list of them beside Refresh (activity.tsx). On a phone the two are one height, the
+// list drawn by the site (iOS Safari ignores a select's min-height), with the same look as Refresh. This hub has fewer groups, so
+// the list is put in for the measure and taken out again.
+{
+  const got = await owner.locator('.activity-bar').evaluate(bar => {
+    const list = document.createElement('select'); list.innerHTML = '<option>Everyone</option>'; bar.prepend(list);
+    const refresh = bar.querySelector('button.ghost.small'), a = getComputedStyle(list), b = getComputedStyle(refresh);
+    const said = {list: list.getBoundingClientRect().height, refresh: refresh.getBoundingClientRect().height, appearance: a.appearance, same: ['backgroundColor', 'borderRadius', 'fontSize', 'fontWeight', 'borderTopWidth'].filter(key => a[key] !== b[key])};
+    list.remove(); return said;
+  });
+  assert.deepEqual(got, {list: 34, refresh: 34, appearance: 'none', same: []});
+}
 // The same on a wide screen, folded and unfolded.
 await owner.setViewportSize({width: 1280, height: 800}); await owner.reload(); await owner.mouse.move(0, 0); await where(owner);
 assert.equal((await lineUp(owner)).wrapped, false, 'on a wide screen the place stays on the device line'); await owner.getByRole('button', {name: 'Where'}).click(); await owner.mouse.move(0, 0); await shot(owner, '16b-activity-where-wide');
@@ -892,12 +956,12 @@ await owner.setViewportSize({width: 390, height: 844});
 // removed, after asking. Background work says how the last call went, never the address. (.example names exist nowhere; nothing
 // is called.)
 {
-  const item = owner.locator('.accounts li', {hasText: 'Call this address when Home changes'}), noticeJob = owner.locator('.jobs li', {hasText: 'Home change notice'}), field = owner.getByLabel('Address to call when Home changes'), save = item.getByRole('button', {name: 'Save'});
+  const item = owner.locator('.accounts li', {hasText: 'Call this address when Home changes'}), noticeJob = owner.locator('.jobs li', {hasText: 'Telling apps to refresh'}), field = owner.getByLabel('Address to call when Home changes'), save = item.getByRole('button', {name: 'Save'});
   await item.getByText('After a Home change has reached the apps, the hub sends an empty request here. Leave empty for nothing.', {exact: true}).waitFor();
   await noticeJob.getByText('Not set', {exact: true}).waitFor();
   // (How often it runs is said once asked.)
   const often = owner.getByRole('button', {name: 'How often each runs'}); if (await often.count()) await often.click();
-  await noticeJob.getByText('After a Home change has reached the apps, at most once every 5 min', {exact: true}).waitFor();
+  await noticeJob.getByText('If an address is set under General, it is called after a Home change reaches the apps, at most once every 5 minutes. With no address set, nothing happens.', {exact: true}).waitFor();
   assert.equal(await field.getAttribute('type'), 'text'); assert.equal(await field.inputValue(), ''); assert.equal(await save.count(), 0, 'nothing to save yet'); assert.equal(await item.getByRole('button').count(), 0, 'no Replace or Remove');
   await item.scrollIntoViewIfNeeded(); await shot(owner, '16e-notice-empty-phone'); if (shots) await item.screenshot({path: `${shots}/real-16e-notice-empty-item-phone.png`});
   await field.fill('http://hooks.one.example/in/browser-token'); await save.click(); await toast(owner).filter({hasText: 'The address must start with https://.'}).waitFor(); assert.equal(await field.inputValue(), 'http://hooks.one.example/in/browser-token', 'what was typed stays to be mended');
@@ -943,7 +1007,7 @@ await owner.setViewportSize({width: 390, height: 844});
   await owner.goto(BASE + '/#/hub/general'); await item.waitFor();
   await field.fill('http://pages.three.example/set-up'); await save.click(); await toast(owner).filter({hasText: 'The address must start with https://.'}).waitFor();
   await field.fill(PAGE); await save.click(); await toast(owner).filter({hasText: 'Page saved'}).waitFor(); await save.waitFor({state: 'detached'}); assert.equal(await field.inputValue(), PAGE);
-  assert.equal(await owner.getByLabel('Address to call when Home changes').inputValue(), '', 'the address is its own'); await owner.locator('.jobs li', {hasText: 'Home change notice'}).getByText('Not set', {exact: true}).waitFor();
+  assert.equal(await owner.getByLabel('Address to call when Home changes').inputValue(), '', 'the address is its own'); await owner.locator('.jobs li', {hasText: 'Telling apps to refresh'}).getByText('Not set', {exact: true}).waitFor();
   if (shots) {await item.scrollIntoViewIfNeeded(); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/real-16f-notice-page-phone.png`}); await owner.setViewportSize({width: 1280, height: 900}); await item.scrollIntoViewIfNeeded(); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/real-16f-notice-page-wide.png`}); await owner.setViewportSize({width: 390, height: 844});}
   await seen(guest, '/#/me/devices', true); if (shots) {await line(guest, 'NUVIO').scrollIntoViewIfNeeded(); await guest.screenshot({path: `${shots}/real-16f-devices-link-phone.png`}); await guest.setViewportSize({width: 1280, height: 900}); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-16f-devices-link-wide.png`}); await guest.setViewportSize({width: 390, height: 844});}
   await seen(owner, '/#/person/ada/devices', true);
@@ -1373,7 +1437,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // The manager's account: a passkey added as if this device had made one, recovery codes, the hub's address to call changed.
   await at('/account'); await sample.locator('li', {hasText: 'Add a passkey'}).getByRole('button', {name: 'Add'}).click(); await said('Passkey added'); assert.equal(await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 2);
   await sample.getByRole('button', {name: 'New codes'}).click(); await sample.locator('.codes li').first().waitFor(); assert.equal(await sample.locator('.codes li').count(), 10); await sample.keyboard.press('Escape');
-  await at('/hub/general'); const address = sample.getByLabel('Address to call when Home changes'); await address.fill('https://example.com/hooks/other'); await address.press('Enter'); await said('Address replaced'); await sample.locator('.job', {hasText: 'Home change notice'}).getByText('Nothing sent yet').waitFor();
+  await at('/hub/general'); const address = sample.getByLabel('Address to call when Home changes'); await address.fill('https://example.com/hooks/other'); await address.press('Enter'); await said('Address replaced'); await sample.locator('.job', {hasText: 'Telling apps to refresh'}).getByText('Nothing sent yet').waitFor();
   // Signing out really signs out, here; any password signs back in to the same hub.
   await at('/account'); await sample.getByRole('button', {name: 'Sign out'}).click(); await sample.getByRole('heading', {name: 'Sign in'}).waitFor(); await sample.locator('.preview-bar').waitFor();
   await sample.getByLabel('Hub code').fill('k7m2x9'); await sample.getByLabel('Password').fill('anything'); await sample.getByRole('button', {name: 'Sign in', exact: true}).click(); await sample.getByText('Add someone to Family').waitFor();
@@ -1420,6 +1484,8 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // Every page a visitor can reach opens, as the manager and as a person, with nothing left unanswered.
   for (const hash of ['/hub', '/hub/playback', '/group/family', '/group/friends/playback', '/group/friends/sources', '/group/friends/activity', '/group/friends/settings', ...['ada', 'ben', 'chi', 'dev', 'eve'].flatMap(id => ['', '/playback', '/sources', '/activity', '/devices', '/accounts', '/settings'].map(tab => `/person/${id}${tab}`))]) {await at(hash); await sample.locator('main h1').first().waitFor(); await sample.waitForTimeout(120);}
   for (const [id, name] of [['ada', 'Ada'], ['dev', 'Dev'], ['eve', 'Eve']]) {await sample.goto(`${BASE}/?sample#/join/sample-${id}`); await throughGate(name); for (const tab of ['playback', 'devices', 'accounts', 'activity', 'you', 'home']) {await sample.goto(`${BASE}/?sample#/me/${tab}`); await sample.locator('.tabs').waitFor(); await sample.waitForTimeout(250);}
+    // Their own Home points to Playback only if they can see it (Eve cannot).
+    await sample.locator('h3.sub', {hasText: /^For you$/}).waitFor(); assert.deepEqual(await sample.locator('.home-hint a').evaluateAll(links => links.map(link => link.getAttribute('href'))), id === 'eve' ? [] : ['#/me/playback'], id);
     await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();}
   assert.equal((await sample.locator('.toast span').allTextContents()).join(''), '', 'no page says something went wrong just for being opened');
   assert.deepEqual(unanswered, [], 'the preview answers everything the pages ask'); assert.deepEqual(asked, [], 'the preview asks the network for nothing but the site’s own files and public cover art');

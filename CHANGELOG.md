@@ -4,6 +4,17 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-11-30
 
+- Settings are easier to find. A person's Settings tab names their content limit ("Now Kids") and links to Playback,
+  where it is set; Change playback says it covers what shows up too. Each Home tab (hub, group, person, and a person's
+  own page when they can see Playback) has one line above For you pointing to Playback for hiding watched titles,
+  spoilers and posters. The TMDB and MDBList keys moved from Hub, Sources to Hub, Home, above the rows they build.
+- On a phone, a tab bar with more tabs than fit fades at the edge where more are hidden.
+- While anyone's history is being brought in, their Sync card and Hub, General, Background work update by themselves
+  every 30 seconds, and stop once it is done or the page is out of sight.
+- Background work names its rows plainly: Sending Home changes to the apps, Telling apps to refresh, Keeping Trakt and
+  MDBList matched, Filling gaps in MDBList, Saved titles and Trakt watchlist.
+- Activity: the group list beside Refresh is the same height on every phone, iPhones included.
+
 - For you: downloads count as interest. A film or show someone downloaded and has not watched seeds their picks
   ("Because you downloaded …"), their Recommended rows and the shows New for you follows, and is left out of those rows.
   It is never counted as watched: not in Recently Watched, Up Next, Pick back up, hiding what's been watched, or Trakt and

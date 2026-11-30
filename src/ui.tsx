@@ -57,8 +57,19 @@ export function Sheet({title, onClose, children}: {title: string; onClose: () =>
     <div className="sheet-body"><header><h2>{title}</h2><button type="button" className="ghost" onClick={onClose} aria-label="Close">✕</button></header>{children}</div>
   </dialog>;
 }
+/* The section tabs. When they do not all fit (a phone), the bar scrolls sideways, and a soft fade at an edge says more tabs are
+   hidden that way (`more-start`, `more-end`, styles.css). Nothing fades while everything fits. */
 export function Tabs({base, tabs, tab}: {base: string; tabs: readonly (readonly [string, string])[]; tab: string}) {
-  return <nav className="tabs" aria-label="Sections">{tabs.map(([key, label]) => <a key={key} href={`#${base}/${key}`} className={tab === key ? 'on' : ''} aria-current={tab === key ? 'page' : undefined}>{label}</a>)}</nav>;
+  const bar = useRef<HTMLElement>(null), [more, setMore] = useState({start: false, end: false});
+  useEffect(() => {
+    const el = bar.current; if (!el) return;
+    // A pixel of slack: rounding can leave a sliver when it all fits.
+    const look = () => {const start = el.scrollLeft > 1, end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1; setMore(was => was.start === start && was.end === end ? was : {start, end});};
+    look(); el.addEventListener('scroll', look, {passive: true});
+    const sized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(look); sized?.observe(el);
+    return () => {el.removeEventListener('scroll', look); sized?.disconnect();};
+  }, [tabs.length]);
+  return <nav ref={bar} className={`tabs${more.start ? ' more-start' : ''}${more.end ? ' more-end' : ''}`} aria-label="Sections">{tabs.map(([key, label]) => <a key={key} href={`#${base}/${key}`} className={tab === key ? 'on' : ''} aria-current={tab === key ? 'page' : undefined}>{label}</a>)}</nav>;
 }
 
 /* A setting line. Below the hub level it says quietly where the value comes from, and offers a way back. */

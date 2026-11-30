@@ -991,7 +991,7 @@ async function findList(env: Env, who: Who, body: Body) {
   const ask = async (url: string, init: RequestInit = {}) => {const answer = await fetch(url, {...init, headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0', ...(init.headers ?? {})}}).catch(() => null); return {status: answer?.status ?? 0, body: answer?.ok ? await answer.json().catch(() => null) as Record<string, any> | Record<string, any>[] | null : null};};
   const mdb = /mdblist\.com\/lists\/([\w.-]+)\/([\w.-]+)/.exec(link);
   if (mdb) {
-    const key = await getSecret<string>(env, who.hub.id, HUB_OWNER, 'key:mdblist') ?? (who.person ? (await getSecret<{key: string}>(env, who.hub.id, who.person, 'mdblist'))?.key : null) ?? bad(400, 'MDBList lists need the hub’s MDBList key first. It goes under Hub, Sources.');
+    const key = await getSecret<string>(env, who.hub.id, HUB_OWNER, 'key:mdblist') ?? (who.person ? (await getSecret<{key: string}>(env, who.hub.id, who.person, 'mdblist'))?.key : null) ?? bad(400, 'MDBList lists need the hub’s MDBList key first. It goes under Hub, Home.');
     const got = await ask(`${env.MDBLIST_API ?? 'https://api.mdblist.com'}/lists/${mdb[1]}/${mdb[2]}?apikey=${encodeURIComponent(key)}`), list = Array.isArray(got.body) ? got.body[0] : got.body;
     if (got.status >= 500 || !got.status) bad(502, 'MDBList isn’t answering just now. Try again in a moment.');
     if (!list || !Number.isInteger(list.id)) bad(404, 'MDBList has no public list at that link.');
@@ -1021,7 +1021,7 @@ async function findList(env: Env, who: Who, body: Body) {
   }
   const tmdb = /themoviedb\.org\/list\/(\d{1,12})/.exec(link);
   if (tmdb) {
-    const key = await getSecret<string>(env, who.hub.id, HUB_OWNER, 'key:tmdb') ?? bad(400, 'TMDB lists need the hub’s TMDB key first. It goes under Hub, Sources.');
+    const key = await getSecret<string>(env, who.hub.id, HUB_OWNER, 'key:tmdb') ?? bad(400, 'TMDB lists need the hub’s TMDB key first. It goes under Hub, Home.');
     const got = await ask(`${env.TMDB_API ?? 'https://api.themoviedb.org/3'}/list/${tmdb[1]}?api_key=${encodeURIComponent(key)}`), list = got.body as {name?: string; item_count?: number} | null;
     if (got.status >= 500 || !got.status) bad(502, 'TMDB isn’t answering just now. Try again in a moment.');
     if (!list) bad(404, 'TMDB has no public list at that link.');
