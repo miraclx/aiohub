@@ -10,6 +10,7 @@ import {due} from './notice';
 import {nightly} from './ahead';
 import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
+import {count, pick} from './requests';
 import type {Env} from './util';
 import {named, now} from './util';
 
@@ -18,12 +19,18 @@ export default {
     // AIOSTREAMS_ORIGIN and AIOMETADATA_ORIGIN, or their earlier names: read once here (util.ts, named).
     const env = named(site);
     const url = new URL(request.url), found = /^\/h\/([^/]+)(\/.*)?$/.exec(url.pathname);
-    if (found) {
-      try {return await front(request, env, ctx, url, found[1], found[2] ?? '/');}
-      catch (error) {console.error('front', (error as Error).message); return new Response(JSON.stringify({Message: 'The server behind this hub did not answer'}), {status: 502, headers: {'content-type': 'application/json', 'access-control-allow-origin': '*'}});}
+    // One request in twenty is counted for the busy-day warning (requests.ts), after it is answered: never slowing or failing it.
+    const counted = pick(env, request, found ? 'other' : 'site');
+    try {
+      if (found) {
+        try {return await front(request, env, ctx, url, found[1], found[2] ?? '/');}
+        catch (error) {console.error('front', (error as Error).message); return new Response(JSON.stringify({Message: 'The server behind this hub did not answer'}), {status: 502, headers: {'content-type': 'application/json', 'access-control-allow-origin': '*'}});}
+      }
+      if (url.pathname.startsWith('/api/')) return await api(request, env, url, ctx);
+      return await env.ASSETS.fetch(request);
+    } finally {
+      if (counted) ctx.waitUntil(count(env, request).catch(error => console.error('count', (error as Error).message)));
     }
-    if (url.pathname.startsWith('/api/')) return api(request, env, url, ctx);
-    return env.ASSETS.fetch(request);
   },
   // Every five minutes: Trakt calls still waiting are tried again, and plays whose player went quiet without saying stop are
   // stopped on Trakt for it. Then a hub whose Home changes are waiting to reach the apps has its setups saved again (foryou.ts, resend):
