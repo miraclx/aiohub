@@ -175,11 +175,20 @@ await fetch(`${BASE}/cdn-cgi/handler/scheduled?cron=${encodeURIComponent('*/5 * 
 await owner.goto(BASE + '/#/hub/general'); await owner.reload(); const work = owner.locator('section', {has: owner.getByRole('heading', {name: 'Background work'})});
 const job = name => work.locator('.job', {has: owner.getByRole('heading', {name, exact: true})});
 await work.getByText('The hub does these by itself for everyone, one person at a time. Buttons on a person’s own page act for that person only, right away.').waitFor();
-// On top, how it all stands; nothing needs a look; the jobs in three groups, each with one line. How often each runs only when asked.
+// On top, how it all stands; nothing needs a look; the jobs in three groups, each with one plain line of what it does. How often
+// each runs only when asked.
 await work.locator('.background-state').getByText(/^All running\. Last ran at \d/).waitFor(); assert.equal(await work.locator('.needs').count(), 0); assert.equal(await work.locator('.levels').count(), 0);
 assert.deepEqual(await work.locator('.group-head h3').allTextContents(), ['Apps', 'Trakt and MDBList', 'Rows']);
 const states = await work.locator('.group-head p').allTextContents(); assert.equal(states.length, 3); assert.equal(states[1], 'Nobody has a sync on yet.'); assert.ok(states.every(line => /^[A-Z].*\.$/.test(line) && !/—|in step|ledger/.test(line)), JSON.stringify(states));
-assert.equal(await work.getByText('For everyone with Trakt sync on, every 5 min; for one person as they play', {exact: true}).count(), 0, 'not until asked');
+assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When a Home changes, the apps show it within 10 minutes.', 'Calls your refresh address after Home changes. Off unless you set one under General.',
+  'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', 'Every 20 minutes, brings in what you watched in other Trakt apps.',
+  'Once a day, copies between Trakt and MDBList what one has and the other is missing.', 'Once a day, sends MDBList anything you watched here that it missed.',
+  'Once, when you turn a sync on, copies your whole history so every place starts the same.', 'Keeps the titles you save in your apps the same as your Trakt watchlist.',
+  'Picks your For you rows each day.', 'Updates your lists rows once a day, or when your lists change.', 'Works out your Recommended rows once a day.',
+  'Finds new episodes and films for these rows once a day.', 'Looks up ratings so Kids and Teens rows can show new titles.']);
+assert.deepEqual(await work.locator('.jobs .job h3').allTextContents(), ['Updating Home', 'Telling apps to refresh', 'Trakt sync: here to Trakt', 'Trakt sync: Trakt to here', 'Keeping Trakt and MDBList matched',
+  'Filling gaps in MDBList', 'Bringing in history', 'Saved titles and Trakt watchlist', 'For you picks', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits']);
+assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).count(), 0, 'not until asked');
 // Someone whose history has not been able to come in for a while: named under Needs a look, in plain words, with a link to their
 // page, and their bar under Bringing in history. (Made here directly in the local database; nothing runs it.)
 {
@@ -216,15 +225,15 @@ await job('Bringing in history').getByText('Not run yet').waitFor(); await job('
 const generalHeads = page => page.locator('main h2, main .accounts:not(.jobs) > li > div > h3').allTextContents(), realGeneral = await generalHeads(owner);
 // Trakt sync has two rows, one for each direction, and each says it is only for people with sync on.
 const SENDING = 'Trakt sync: here to Trakt', BRINGING = 'Trakt sync: Trakt to here';
-await job(SENDING).getByText('For everyone with Trakt sync on, every 5 min; for one person as they play', {exact: true}).waitFor();
+await job(SENDING).getByText(/^As each person plays, every 5 minutes, and the daily send from \d[^;]+\.$/).waitFor();
 await job(SENDING).getByText(/^Ran today at \d/).waitFor(); await job(SENDING).getByText(/^next run in \d min$/).waitFor();
 // Trakt sync takes one person each run: about every 20 minutes each, and longer once more than four people sync (tests/aiom.test.mjs).
-await job(BRINGING).getByText('For everyone with Trakt sync on, one person each run, so each person about every 20 min; for one person at once when they turn it on', {exact: true}).waitFor(); await job(BRINGING).getByText('Nobody has it on yet').waitFor(); await job(BRINGING).getByText('once someone turns it on').waitFor();
-await job('Filling gaps in MDBList').getByText(/^For everyone with MDBList sync on, every day from \d[^;]+$/).waitFor(); await job('Filling gaps in MDBList').getByText('Nobody has MDBList sync on yet').waitFor(); await job('Filling gaps in MDBList').getByText('once someone does').waitFor();
+await job(BRINGING).getByText('One person at a time, so it takes longer once more than four people sync.', {exact: true}).waitFor(); await job(BRINGING).getByText('Nobody has it on yet').waitFor(); await job(BRINGING).getByText('once someone turns it on').waitFor();
+await job('Filling gaps in MDBList').getByText(/^Every day from \d[^;]+\.$/).waitFor(); await job('Filling gaps in MDBList').getByText('Nobody has MDBList sync on yet').waitFor(); await job('Filling gaps in MDBList').getByText('once someone does').waitFor();
 assert.equal(await work.getByText(/matching|scrobbl|progress/i).count(), 0);
-await job('Keeping Trakt and MDBList matched').getByText(/^For everyone with both Trakt and MDBList sync on, every day at \d[^;]+$/).waitFor(); await job('Keeping Trakt and MDBList matched').getByText('Not run yet').waitFor(); await job('Keeping Trakt and MDBList matched').getByText(/^next run (today|tomorrow)$/).waitFor();
+await job('Keeping Trakt and MDBList matched').getByText(/^Every day at \d[^;]+\.$/).waitFor(); await job('Keeping Trakt and MDBList matched').getByText('Not run yet').waitFor(); await job('Keeping Trakt and MDBList matched').getByText(/^next run (today|tomorrow)$/).waitFor();
 // Recommended rows the hub works out itself: from four (UTC), so this run before then left it be.
-await job('Recommended rows').getByText(/^For everyone with a Recommended row on Home, every day from \d[^;]+$/).waitFor(); await job('Recommended rows').getByText('Not run yet').waitFor(); await job('Recommended rows').getByText(/^next run in \d min$/).waitFor();
+await job('Recommended rows').getByText(/^Every day from \d[^;]+\.$/).waitFor(); await job('Recommended rows').getByText('Not run yet').waitFor(); await job('Recommended rows').getByText(/^next run in \d min$/).waitFor();
 await work.scrollIntoViewIfNeeded(); await shot(owner, '5b-background');
 // Advanced: behind the password again, then one line a setup, grouped, its keys folded away until asked for.
 const advanced = owner.locator('section', {has: owner.getByRole('heading', {name: 'Advanced'})});
@@ -961,7 +970,7 @@ await owner.setViewportSize({width: 390, height: 844});
   await noticeJob.getByText('Not set', {exact: true}).waitFor();
   // (How often it runs is said once asked.)
   const often = owner.getByRole('button', {name: 'How often each runs'}); if (await often.count()) await often.click();
-  await noticeJob.getByText('If an address is set under General, it is called after a Home change reaches the apps, at most once every 5 minutes. With no address set, nothing happens.', {exact: true}).waitFor();
+  await noticeJob.getByText('At most once every 5 minutes.', {exact: true}).waitFor();
   assert.equal(await field.getAttribute('type'), 'text'); assert.equal(await field.inputValue(), ''); assert.equal(await save.count(), 0, 'nothing to save yet'); assert.equal(await item.getByRole('button').count(), 0, 'no Replace or Remove');
   await item.scrollIntoViewIfNeeded(); await shot(owner, '16e-notice-empty-phone'); if (shots) await item.screenshot({path: `${shots}/real-16e-notice-empty-item-phone.png`});
   await field.fill('http://hooks.one.example/in/browser-token'); await save.click(); await toast(owner).filter({hasText: 'The address must start with https://.'}).waitFor(); assert.equal(await field.inputValue(), 'http://hooks.one.example/in/browser-token', 'what was typed stays to be mended');
@@ -1231,8 +1240,8 @@ await guest.unrouteAll({behavior: 'wait'}); await guest.reload(); await guest.lo
 // page and reloading cancels the first read, whose answer is then left unsent.)
 await owner.route('**/api/state', async route => {const response = await route.fetch(), body = await response.json(); Object.assign(body.hub.jobs, {shelfDue: 0, shelves: 1, shelved: hourAgo}); await route.fulfill({response, json: body}).catch(() => {});});
 await owner.goto(BASE + '/#/hub/general'); await owner.reload(); const listsJob = owner.locator('.jobs li', {hasText: 'My lists rows'});
-await listsJob.getByText('under way').waitFor(); await owner.getByRole('button', {name: 'How often each runs'}).click(); await listsJob.getByText('For everyone every day; for one person when their lists change or they press Check now', {exact: true}).waitFor();
-await owner.locator('.jobs li', {hasText: 'For you picks'}).getByText(/^For everyone every day at .+; for one person when they change their rows or kinds, or finish something$/).waitFor(); await listsJob.scrollIntoViewIfNeeded(); await shot(owner, '16d-background-under-way');
+await listsJob.getByText('under way').waitFor(); await owner.getByRole('button', {name: 'How often each runs'}).click(); await listsJob.getByText('Also when someone presses Check now.', {exact: true}).waitFor();
+await owner.locator('.jobs li', {hasText: 'For you picks'}).getByText(/^Every day at .+, and for one person when they change their rows or finish something\.$/).waitFor(); await listsJob.scrollIntoViewIfNeeded(); await shot(owner, '16d-background-under-way');
 await owner.unroute('**/api/state');
 await owner.goto(BASE + '/#/account'); await owner.getByRole('button', {name: 'New codes'}).click(); await owner.locator('.codes li').nth(9).waitFor(); await shot(owner, '9-codes');
 const state = await owner.evaluate(() => fetch('/api/state').then(answer => answer.text()));

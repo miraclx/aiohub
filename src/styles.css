@@ -38,10 +38,11 @@ main { display: block; }
 .rows .row.later h3 { font-size: 15px; }
 .rows .row.later p { font-size: 13px; color: var(--muted); }
 .off li.later { opacity: .75; }
-/* Hub, General: one compact two-line row per background job. */
+/* Hub, General: a row per background job: its name, one plain line of what it does, and when it ran and runs next. */
 .jobs .job { flex: 1; display: grid; gap: 4px; }
 .jobs .job > div { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: baseline; }
 .jobs .job h3 { margin: 0; }
+.jobs .job p { margin: 0; }
 /* Background work: how it stands on top, then what needs a look, the history being brought in, and the jobs in three groups. */
 .background-state { margin: 0 0 14px; font-weight: 600; }
 .background .needs, .background .levels { padding: 14px 16px; margin-bottom: 14px; }

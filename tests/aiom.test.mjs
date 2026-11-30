@@ -1966,6 +1966,80 @@ test('after a move to another server her watching is put back on the new one: wh
     assert.ok(back.includes('Memento'), JSON.stringify(back)); assert.ok(back.includes('Level Film')); assert.ok([1, 2, 3].every(e => HELD[episodeOf(LEVEL.show, 1, e)].UserData.Played));
   } finally {levelling = false; trakt.watched = []; trakt.watchedMovies = [];}
 });
+test('a play another pass sends between bringing her places level working it out and sending it is not sent again, to Trakt or to MDBList, whichever pass sent it', async () => {
+  levelling = true;
+  try {
+    // Her MDBList sync on, with her Trakt sync on: her places are brought level with both.
+    assert.deepEqual((await adaSite('POST', '/api/people/ada/mdblist', {key: 'ada-mdblist-key'})).body, {username: 'adalists'}); await idle();
+    sql("DELETE FROM trakt_outbox WHERE person = 'ada'; UPDATE sync SET checked = 9000000000 WHERE person = 'ada'");
+    // Worked out on an earlier run: four films she watched here that neither Trakt nor her MDBList had then.
+    const at = Math.floor(Date.now() / 1000) - 30 * DAY, film = n => `movie/8810${n}`, titles = {}, seen = {};
+    for (const n of [1, 2, 3, 4]) {titles[film(n)] = {tmdb: 88100 + n, name: `Plan Film ${n}`}; seen[film(n)] = [at + n, 9];}
+    const work = {step: 'write', began: Math.floor(Date.now() / 1000) - 600, titles, alias: {}, seen, todo: {trakt: [1, 2, 3, 4].map(film), lists: [1, 2, 3, 4].map(film), here: []}};
+    sql(`INSERT INTO level (hub, person, why, work, total, done, at, next, started) SELECT id, 'ada', 'mdblist', '${JSON.stringify(work)}', 8, 0, 0, 0, 0 FROM hubs WHERE true
+      ON CONFLICT (hub, person) DO UPDATE SET work = excluded.work, total = 8, done = 0, next = 0`);
+    // Then, before its next run, the other passes sent some of them, each under the keys it notes: the daily send of what never
+    // got there the first to Trakt and the third to MDBList (w:), the look at Trakt the first to MDBList (i:), and the daily look at
+    // Trakt and MDBList the second to both (by the play and its time).
+    sql(`INSERT INTO sent (hub, person, place, play, at) SELECT h.id, 'ada', k.place, k.play, unixepoch() FROM hubs h, (SELECT 'trakt' AS place, 'w:movie/88101' AS play UNION ALL SELECT 'mdblist', 'i:movie/88101'
+      UNION ALL SELECT 'trakt', 'movie/88102@${at + 2}' UNION ALL SELECT 'mdblist', 'movie/88102@${at + 2}' UNION ALL SELECT 'mdblist', 'w:movie/88103') k`);
+    trakt.calls = []; const posted = fake.watched.length;
+    const done = await levelled(); assert.equal(done.work, null, JSON.stringify(done)); assert.equal(done.done, done.total);
+    // Only what is still missing goes: the third and fourth to Trakt, the fourth to MDBList.
+    await heard(1);
+    assert.deepEqual(trakt.calls.filter(call => call.path === '/sync/history').flatMap(call => call.body.movies ?? []).map(movie => movie.ids.tmdb).sort(), [88103, 88104]);
+    assert.deepEqual(fake.watched.slice(posted).flatMap(body => body.movies ?? []).map(movie => movie.ids.tmdb), [88104]);
+  } finally {levelling = false; sql("DELETE FROM sent WHERE person = 'ada' AND play LIKE '%movie/881%'; DELETE FROM trakt_outbox WHERE person = 'ada'; DELETE FROM level");}
+});
+test('a play another pass sent to MDBList or Trakt, which she then deleted there, is not put back by the daily look at the two; one she watched again since goes as ever', async () => {
+  // MDBList sync on (the test before) and Trakt sync on, with what she watched before it agreed to, so no date holds a play back.
+  sql("UPDATE sync SET earlier = 1, checked = 9000000000 WHERE person = 'ada'; DELETE FROM trakt_outbox WHERE person = 'ada'");
+  const now = Math.floor(Date.now() / 1000), at = now - 5 * DAY, again = now - 2 * 3600, film = (tmdb, name, when = at) => ({kind: 'movie', tmdb, name, at: when});
+  // Sent a day after she watched them: one to her MDBList by the daily send of what it missed (w:), one to her MDBList by the look
+  // at Trakt (i:), one to Trakt by the daily send of what never got there (w:). She deleted each there since.
+  sql(`INSERT INTO sent (hub, person, place, play, at) SELECT h.id, 'ada', k.place, k.play, ${at + DAY} FROM hubs h, (SELECT 'mdblist' AS place, 'w:movie/88201' AS play UNION ALL SELECT 'mdblist', 'i:movie/88202' UNION ALL SELECT 'trakt', 'w:movie/88203') k`);
+  // So the day's look finds each missing where she deleted it. Beside them: the first film watched again on Trakt since it was
+  // sent, and a film no pass ever sent, both missing on MDBList.
+  const found = JSON.stringify({since: 0, trakt: 4, mdblist: 1, toMdblist: [film(88201, 'Sent Film'), film(88202, 'Matched Film'), film(88201, 'Sent Film', again), film(88204, 'New Film')], toTrakt: [film(88203, 'Carried Film')]});
+  sql(`INSERT INTO drift (hub, person, day, result, at) SELECT id, 'ada', '2026-06-20', '${found}', unixepoch() FROM hubs WHERE true ON CONFLICT (hub, person) DO UPDATE SET day = excluded.day, result = excluded.result, work = NULL, fixed = NULL`);
+  trakt.calls = []; const posted = fake.watched.length;
+  try {
+    await cron(Date.UTC(2026, 5, 20, 4, 5)); await pause(500);
+    // Only the play watched again and the film never sent go to MDBList; nothing goes back to Trakt.
+    assert.deepEqual(fake.watched.slice(posted).flatMap(body => body.movies ?? []).map(movie => [movie.ids.tmdb, movie.watched_at]).sort(), [[88201, new Date(again * 1000).toISOString()], [88204, new Date(at * 1000).toISOString()]]);
+    assert.deepEqual(trakt.calls, []);
+    assert.deepEqual(sql("SELECT json_array_length(result, '$.toTrakt') + json_array_length(result, '$.toMdblist') AS n FROM drift WHERE person = 'ada'"), [{n: 0}], 'taken off the list');
+    // What it sent is noted by the play (for her page) and by the film alone, under the keys the other passes read.
+    assert.deepEqual(sql("SELECT place, play, title FROM sent WHERE person = 'ada' AND play LIKE '%movie/88204%' ORDER BY play"),
+      [{place: 'mdblist', play: 'i:movie/88204', title: null}, {place: 'mdblist', play: `movie/88204@${at}`, title: 'New Film'}, {place: 'mdblist', play: 'w:movie/88204', title: null}]);
+  } finally {sql("UPDATE sync SET earlier = 0 WHERE person = 'ada'; DELETE FROM sent WHERE person = 'ada' AND play LIKE '%movie/882%'; DELETE FROM drift WHERE person = 'ada'");}
+});
+test('the daily look at Trakt and MDBList and the daily send of what MDBList missed wait while her places are brought level, which notes when it began so that send never starts again from the beginning', async () => {
+  levelling = true;
+  const lookOn = () => sql("SELECT day, lists_day, lists_at FROM drift WHERE person = 'ada'")[0];
+  try {
+    sql("DELETE FROM drift WHERE person = 'ada'; DELETE FROM trakt_outbox WHERE person = 'ada'; UPDATE sync SET checked = 9000000000 WHERE person = 'ada'");
+    // Brought level with her MDBList sync on (the tests before): its first run notes the moment for the daily send to MDBList.
+    const began = Math.floor(Date.now() / 1000);
+    sql("INSERT INTO level (hub, person, why, work, at, started) SELECT id, 'ada', 'mdblist', '{}', 0, 0 FROM hubs WHERE true ON CONFLICT (hub, person) DO UPDATE SET work = '{}', next = 0");
+    for (let n = 0; n < 6 && !lookOn()?.lists_at; n++) await cron();
+    assert.ok(lookOn().lists_at >= began, JSON.stringify(lookOn())); assert.equal(lookOn().lists_day, null);
+    // While it is under way (held here between runs), neither daily step looks at her: nothing of hers is read, and her day is not counted.
+    sql("UPDATE level SET next = 9000000000, work = coalesce(work, '{}') WHERE person = 'ada'"); trakt.reads = []; lists.reads = [];
+    const day = Date.UTC(2026, 5, 21, 4, 5);
+    for (let run = 0; run < 3; run++) await cron(day + run * 60e3);
+    assert.deepEqual(lookOn(), {day: '', lists_day: null, lists_at: lookOn().lists_at});
+    assert.deepEqual(trakt.reads.filter(read => read.where === '/sync/history'), []); assert.deepEqual(lists.reads, []);
+    // Once it has kept failing for over a day it holds them no longer: both look at her that day, the daily send from when it began.
+    sql("UPDATE level SET failing = unixepoch() - 2 * 86400 WHERE person = 'ada'");
+    for (let run = 3; run < 15 && lookOn().lists_day == null; run++) await cron(day + run * 60e3);
+    assert.equal(lookOn().day, '2026-06-21'); assert.equal(lookOn().lists_day, '2026-06-21'); assert.ok(lookOn().lists_at >= began);
+  } finally {
+    levelling = false; sql("DELETE FROM level; DELETE FROM drift WHERE person = 'ada'; DELETE FROM trakt_outbox WHERE person = 'ada'");
+    // MDBList sync off again, as the tests before these left it.
+    assert.equal((await adaSite('DELETE', '/api/people/ada/mdblist')).status, 200); await idle(); sql('DELETE FROM level');
+  }
+});
 test('with progress in MDBList and sync on, what the daily look finds goes across by itself, through the outbox, once', async () => {
   trakt.refuse = 0;
   // Her progress in MDBList again (the key she saved, at once), and a day's look that found a play MDBList has and Trakt lacks.

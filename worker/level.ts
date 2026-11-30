@@ -17,7 +17,8 @@
    move under it), and their MDBList (/sync/watched, while MDBList sync is on).
    Each place then gets what it lacks, and only that: add-only, never anything removed or unwatched. Left out as everywhere else:
    what they marked unwatched in an app since (carry.ts, unmarks), what they left out on their page (drift.ts, skip), what was sent
-   to that place before (the `sent` ledger, under the keys the other passes read: so one they deleted there stays deleted), and,
+   to that place before (the `sent` ledger, under the keys every pass writes, watchedIn: so one they deleted there stays deleted;
+   read again just before each batch goes, since the plan is made on an earlier run and the other passes go on meanwhile), and,
    for Trakt, what was told to Trakt as it played and, unless they agreed to send what they watched before turning sync on
    (`earlier`), anything from before that. Each goes with the date its place has for it.
    - Trakt: a batch a run through the outbox (TRAKT_BATCH), so a refusal only delays it.
@@ -76,6 +77,11 @@ export const start = (env: Env, hub: string, person: string, why: Why) => env.DB
   total = 0, done = 0, home = 0, at = excluded.at, next = 0, started = excluded.started, finished = NULL, failing = NULL, fault = NULL`)
   .bind(hub, person, why, JSON.stringify(why === 'move' ? {moved: true} : {}), now());
 
+/* While this is under way for someone, the daily steps that copy between their places wait (drift.ts; sync.ts, leftovers): this
+   copies everything, and those would only go over the same ground first. One that has kept failing for over a day holds them no
+   longer. For their pickers' SQL, by the columns that hold the hub and the person. */
+export const levelling = (hub: string, person: string) => `EXISTS (SELECT 1 FROM level l WHERE l.hub = ${hub} AND l.person = ${person} AND l.work IS NOT NULL AND (l.failing IS NULL OR l.failing > unixepoch() - 86400))`;
+
 const iso = (at: number) => new Date(at * 1000).toISOString();
 const secs = (text?: string | null) => Math.floor(Date.parse(text ?? '') / 1000) || 0;
 const KEY = /^(movie|show)\/(\d+|tt\d+)(?::(\d+):(\d+))?$/;
@@ -96,6 +102,17 @@ function titleOf(work: Required<Pick<Work, 'titles' | 'alias'>>, kind: 'movie' |
 function saw(work: Work, key: string, at: number, mask: number) {
   const had = work.seen![key];
   work.seen![key] = had ? [Math.max(had[0], at), had[1] | mask] : [at, mask];
+}
+/* The titles and episodes a ledger (or the plays left out on their page) holds as watched, under the keys every pass writes: w:
+   (carry.ts, and this), i: (sync.ts, match; and this) and the title or episode with the time of the play (drift.ts). A paused spot
+   (p:, ip:, pt:, and the like) is not a watch. */
+export function watchedIn(keys: Set<string>) {
+  const out = new Set<string>();
+  for (const key of keys) {
+    if (key.startsWith('w:') || key.startsWith('i:')) out.add(key.slice(2));
+    else {const at = /^((?:movie|show)\/[^@]+)@\d+$/.exec(key); if (at) out.add(at[1]);}
+  }
+  return out;
 }
 const episodeKey = (t: string, season?: number | null, episode?: number | null) => Number.isInteger(season) && Number.isInteger(episode) && season! >= 0 && episode! >= 0 ? `${t}:${season}:${episode}` : '';
 
@@ -179,15 +196,15 @@ async function plan(env: Env, hub: string, person: string, work: Work, places: P
     const moved = got.season != null ? `${to}:${got.season}:${got.episode}` : to, [at, mask] = work.seen![key];
     delete work.seen![key]; saw(work, moved, at, mask);
   }
-  const [skip, gone, toTrakt, toLists, toHere] = [await skippedOf(env, hub, person), await unmarks(env, hub, person), places.trakt || places.traktHeld ? await ledger(env, hub, person, 'trakt') : new Set<string>(),
-    places.lists ? await ledger(env, hub, person, 'mdblist') : new Set<string>(), places.here ? await ledger(env, hub, person, 'here') : new Set<string>()];
-  const from = places.earlier || !places.link ? 0 : sendingSince(places.link), had = (set: Set<string>, key: string) => set.has(`w:${key}`) || set.has(`i:${key}`);
+  const [skip, gone, toTrakt, toLists, toHere] = [watchedIn(await skippedOf(env, hub, person)), await unmarks(env, hub, person), places.trakt || places.traktHeld ? watchedIn(await ledger(env, hub, person, 'trakt')) : new Set<string>(),
+    places.lists ? watchedIn(await ledger(env, hub, person, 'mdblist')) : new Set<string>(), places.here ? await ledger(env, hub, person, 'here') : new Set<string>()];
+  const from = places.earlier || !places.link ? 0 : sendingSince(places.link);
   const todo = {trakt: [] as string[], lists: [] as string[], here: [] as string[]};
   // Newest first, so a long history brings the most recent across first.
   for (const [key, [at, mask]] of Object.entries(work.seen!).sort((a, b) => b[1][0] - a[1][0])) {
-    if (before(gone, key, at) || skip.has(`i:${key}`) || skip.has(`w:${key}`)) continue;
-    if ((places.trakt || places.traktHeld) && !(mask & TRAKT) && (places.earlier || (at >= from && mask & (PLAYED | LISTS))) && !had(toTrakt, key)) todo.trakt.push(key);
-    if (places.lists && !(mask & LISTS) && !had(toLists, key)) todo.lists.push(key);
+    if (before(gone, key, at) || skip.has(key)) continue;
+    if ((places.trakt || places.traktHeld) && !(mask & TRAKT) && (places.earlier || (at >= from && mask & (PLAYED | LISTS))) && !toTrakt.has(key)) todo.trakt.push(key);
+    if (places.lists && !(mask & LISTS) && !toLists.has(key)) todo.lists.push(key);
     // Their own server has what was finished or ticked here, unless it is a new one after a move.
     if (places.here && (!(mask & HERE) || work.moved) && !toHere.has(`i:${key}`)) todo.here.push(key);
   }
@@ -307,6 +324,9 @@ async function step(env: Env, hub: string, person: string, work: Work, row: {tot
   if (!work.step) {
     work.step = 'read';
     work.reads = ['here', ...(places.trakt ? ['trakt:movies', 'trakt:shows'] : []), ...(places.lists ? ['lists:1'] : [])];
+    // Everything watched here up to now goes to their MDBList from this, so the daily send of what MDBList missed (sync.ts,
+    // leftovers, which waits while this is under way) takes only what is played from now on, never their whole history again.
+    if (places.lists) await env.DB.prepare("INSERT INTO drift (hub, person, day, lists_at) VALUES (?1, ?2, '', ?3) ON CONFLICT (hub, person) DO UPDATE SET lists_at = excluded.lists_at").bind(hub, person, at).run();
   }
   if (work.step === 'read') {
     while (work.reads!.length && calls < READS && !fault) {
@@ -341,6 +361,14 @@ async function step(env: Env, hub: string, person: string, work: Work, row: {tot
     if (!places.trakt && !places.traktHeld) {total -= todo.trakt.length; todo.trakt = [];}
     if (!places.lists) {total -= todo.lists.length; todo.lists = [];}
     if (!places.here) {total -= todo.here.length; todo.here = [];}
+    // The plan was made on an earlier run. What another pass sent to Trakt or MDBList since (the look at Trakt, the daily look at
+    // Trakt and MDBList, the daily sends of what never got there) is in the ledger now: counted as done, never sent again.
+    const meanwhile = async (place: 'trakt' | 'mdblist', keys: string[]) => {
+      const sent = watchedIn(await ledger(env, hub, person, place)), left = keys.filter(key => !sent.has(key));
+      done += keys.length - left.length; return left;
+    };
+    if (todo.trakt.length && places.trakt) todo.trakt = await meanwhile('trakt', todo.trakt);
+    if (todo.lists.length) todo.lists = await meanwhile('mdblist', todo.lists);
     if (todo.trakt.length && places.trakt) {
       const batch = todo.trakt.slice(0, TRAKT_BATCH), how = await deliver(env, hub, person, 'level', {kind: 'mark', path: '/sync/history', body: bodyOf(work, batch)}); calls += 2;
       if (how === 'off') {total -= todo.trakt.length; todo.trakt = [];}
