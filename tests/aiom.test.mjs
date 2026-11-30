@@ -2860,6 +2860,91 @@ test('Recommended rows without Trakt: worked out once a day from what was watche
   await setPerson('ada', me => {const {limit: _, ...settings} = me.settings; return {settings};}); assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200);
   assert.equal((await owner('DELETE', '/api/people/cy')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'cy'"), []);
 });
+/* Home freshness (worker/turn.ts): the first page of Recommended and of a Because you watched row turns four times a day. The
+   tests' requests say the time with x-test-ago; without it nothing turns in the test run (turn.ts, turnTime), which is why every
+   other test reads these rows in their own order. */
+test('Recommended and Because you watched show a different block of their first page in each six hours, by hub, person and row; nothing is added or taken out, page two stays, ordered rows never turn, and under a limit only what fits is turned', {skip: !process.features.typescript}, async () => {
+  const {hashOf, startOf, turnKey, turnTime} = await import('../worker/turn.ts'), hubId = sql('SELECT id FROM hubs')[0].id, PART = 6 * 3600, B = Math.floor(Date.now() / 1000 / PART);
+  // The middle of the kth six hours from now's, as seconds ago; and a page as it is at that time.
+  const agoOf = k => String(Math.floor(Date.now() / 1000) - ((B + k) * PART + PART / 2)), timeOf = k => (B + k) * PART + PART / 2;
+  const ids = async (url, k) => (await (await fetch(url, {headers: k === undefined ? {} : {'x-test-ago': agoOf(k)}})).json()).metas.map(item => item.id);
+  const turn = (page, start) => [...page.slice(start), ...page.slice(0, start)], startFor = (person, type, id, length, k) => startOf(length, turnKey(hubId, person, type, id), timeOf(k));
+  // The time a page turns by: now on a real site, whatever a request says; in the test run only what the request says.
+  const now_ = Math.floor(Date.now() / 1000);
+  assert.ok(Math.abs(turnTime({}, null) - now_) <= 2); assert.ok(Math.abs(turnTime({}, '86400') - now_) <= 2, 'a real site never reads the header');
+  assert.equal(turnTime({TEST_WHERE: '1'}, null), null); assert.equal(turnTime({TEST_WHERE: '1'}, 'soon'), null); assert.ok(Math.abs(turnTime({TEST_WHERE: '1'}, '0') - now_) <= 2); assert.ok(Math.abs(turnTime({TEST_WHERE: '1'}, '600') - (now_ - 600)) <= 2);
+  // Blocks of seven on a full page, a third of a shorter one, none under six titles; the same row for two people leads differently
+  // where their hash differs (these two literal ones do).
+  assert.deepEqual([0, 1, 2].map(k => startOf(20, 'k', k * PART)).sort((a, b) => a - b), [0, 7, 14]); assert.deepEqual([0, 1, 2].map(k => startOf(12, 'k', k * PART)).sort((a, b) => a - b), [0, 4, 8]); assert.equal(startOf(5, 'k', PART), 0);
+  assert.notEqual(hashOf(turnKey('hub', 'tia', 'movie', 'recommended')) % 3, hashOf(turnKey('hub', 'vic', 'movie', 'recommended')) % 3);
+  // Two people with nothing connected. The second is the first pal-<n> whose Recommended Movies lead differently from Tia's in
+  // this hub (its id is new each run), so the two always differ.
+  const hOf = person => hashOf(turnKey(hubId, person, 'movie', 'recommended')) % 3, n = Array.from({length: 60}, (_, i) => i).find(i => hOf(`pal-${i}`) !== hOf('tia')), other = `pal-${n}`;
+  const people = [['tia', 'Tia'], [other, `Pal ${n}`]];
+  for (const [id, name] of people) assert.equal((await owner('PUT', `/api/people/${id}`, {...DEE, name})).status, 200);
+  // Tia finished eight films here, the newest first; the other one.
+  const play = (person, n) => `('${hubId}', '${person}', 'Seen ${n}', 'Seen ${n}', 'Movie', '${JSON.stringify({movie: {ids: {tmdb: 4800 + n, imdb: `tt48000${n}`}}})}', unixepoch() - ${100 * (n + 1)}, 3000, 3000)`;
+  sql(`INSERT INTO plays (hub, person, item, title, detail, ids, updated, position, duration) VALUES ${[...Array.from({length: 8}, (_, n) => play('tia', n)), play(other, 0)].join(', ')}`);
+  // Their Recommended, as the day's run keeps it (recs.ts): 45 films each, twenty shows for Tia and ten for the other. The other's ratings
+  // say the first twelve films are for children, the rest not, and so are the UK's Netflix kids films.
+  const titles = (from, count, type) => Array.from({length: count}, (_, n) => ({id: `tmdb:${from + n}`, type, name: `Rec ${from + n}`, tmdb: from + n}));
+  const certs = Object.fromEntries([...Array.from({length: 45}, (_, n) => [`m${5000 + n}`, n < 12 ? 'G' : 'R']), ...Array.from({length: 10}, (_, n) => [`m${7650 + n}`, 'G'])]);
+  const recs = (person, shows, rated) => `('${hubId}', '${person}', 'recs', unixepoch(), '${JSON.stringify({limit: 'all', movie: titles(5000, 45, 'movie'), series: titles(5100, shows, 'series'), certs: rated ? certs : {}})}')`;
+  sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ${recs('tia', 20, false)}, ${recs(other, 10, true)}`);
+  assert.deepEqual(await syncAll(), {state: 'ok'});
+  const addressOf = name => playerOf(name)[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.all.history').sourceUrl.split('/catalog/')[0], tia = addressOf('Tia'), them = addressOf(people[1][1]);
+  // Recommended Movies: with no time said, the ranked order; page two, the next twenty.
+  const movies = `${tia}/catalog/movie/recommended.json`, second = movies.replace(/\.json$/, '/skip=20.json'), page = await ids(movies), next = await ids(second);
+  assert.deepEqual(page, titles(5000, 20).map(item => item.id)); assert.deepEqual(next, titles(5020, 20).map(item => item.id));
+  const leads = [];
+  for (const k of [0, 1, 2]) {
+    const got = await ids(movies, k), start = startFor('tia', 'movie', 'recommended', 20, k); leads.push(start);
+    // The same six hours, the same order; its titles in their ranked order from the start, then the ones before it.
+    assert.deepEqual(got, turn(page, start)); assert.deepEqual(await ids(movies, k), got);
+    // Nothing comes in from page two or goes to it, and page two is as it was.
+    assert.deepEqual([...got].sort(), [...page].sort()); assert.deepEqual(await ids(second, k), next);
+  }
+  // Over a day each of the three blocks leads once.
+  assert.deepEqual([...leads].sort((a, b) => a - b), [0, 7, 14]);
+  // Recommended Shows is a row of its own, by its type.
+  for (const k of [0, 1, 2]) assert.deepEqual(await ids(`${tia}/catalog/series/recommended.json`, k), turn(titles(5100, 20).map(item => item.id), startFor('tia', 'series', 'recommended', 20, k)));
+  // The other's Recommended Movies, the same titles: another block leads at every moment. Her ten shows go round in blocks of three.
+  for (const k of [0, 1, 2]) {
+    const hers = await ids(`${them}/catalog/movie/recommended.json`, k), start = startFor(other, 'movie', 'recommended', 20, k);
+    assert.deepEqual(hers, turn(page, start)); assert.notEqual(start, startFor('tia', 'movie', 'recommended', 20, k)); assert.notEqual(hers[0], (await ids(movies, k))[0]);
+    const shows = titles(5100, 10).map(item => item.id); assert.deepEqual(await ids(`${them}/catalog/series/recommended.json`, k), turn(shows, startFor(other, 'series', 'recommended', 10, k)));
+  }
+  // Because you watched: twenty of TMDB's recommendations, turned like Recommended.
+  TMDB['movie/4300/recommendations'] = {results: films(4310, 20)};
+  const because = `${tia}/catalog/movie/foryou_because_m4300.json`, theirs = await ids(because); assert.equal(theirs.length, 20); leads.length = 0;
+  for (const k of [0, 1, 2]) {const start = startFor('tia', 'movie', 'foryou_because_m4300', 20, k); leads.push(start); assert.deepEqual(await ids(because, k), turn(theirs, start));}
+  assert.deepEqual([...leads].sort((a, b) => a - b), [0, 7, 14]);
+  // Rows in an order of their own never turn: Recently Watched, Pick back up, More from a series (release order), a Top 10, New
+  // for you (eight shows, as the day's run keeps them for someone with no account: ahead.ts), and the Watchlist (eight titles on
+  // an MDBList watchlist, with her own key).
+  sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'tia', 'ahead', unixepoch(), '${JSON.stringify({fresh: Array.from({length: 8}, (_, n) => ({id: `tmdb:${6200 + n}`, type: 'series', name: `New ${n}`, tmdb: 6200 + n, at: now_ - 3600 * (n + 1), season: 1, episode: 2}))})}')`);
+  const listed = lists.watchlist; lists.watchlist = Array.from({length: 8}, (_, n) => ({id: 6300 + n, mediatype: 'movie', imdb_id: `tt63000${n}`, title: `Saved ${n}`, watchlist_at: ago(n + 1)}));
+  assert.equal((await owner('POST', '/api/people/tia/mdblist', {key: 'ada-mdblist-key'})).status, 200);
+  TMDB['collection/4900'] = {name: 'Eight Films', parts: films(4900, 8).map((item, n) => ({...item, release_date: `${2010 + n}-01-01`}))};
+  const ordered = [`${tia}/catalog/all/history.json`, `${tia}/catalog/series/foryou_upnext_${Array.from({length: 20}, (_, n) => 6100 + n).join('-')}.json`, `${tia}/catalog/movie/foryou_series_4900.json`, `${tia}/catalog/movie/foryou_top10_united-kingdom_netflix_movies.json`, `${tia}/catalog/all/upnext_new.json`, `${tia}/catalog/all/watchlist.json`];
+  for (const url of ordered) {
+    const own = await ids(url); assert.ok(own.length >= 6, `${url}: ${own.join()}`);
+    for (const k of [0, 1, 2]) assert.deepEqual(await ids(url, k), own, url);
+  }
+  // Under the Kids limit: twelve films fit, and only they are turned (blocks of four), never one the limit left out. A Top 10 the
+  // hub serves under a limit keeps its order.
+  await setPerson(other, me => ({settings: {...me.settings, limit: 'kids'}}));
+  const kids = `${them}/catalog/movie/recommended.json`, fit = await ids(kids); assert.deepEqual(fit, titles(5000, 12).map(item => item.id)); leads.length = 0;
+  for (const k of [0, 1, 2]) {
+    const got = await ids(kids, k), start = startFor(other, 'movie', 'recommended', 12, k); leads.push(start);
+    assert.deepEqual(got, turn(fit, start)); assert.ok(got.every(id => certs[`m${id.slice(5)}`] === 'G'), got.join());
+  }
+  assert.deepEqual([...leads].sort((a, b) => a - b), [0, 4, 8]);
+  const top = `${them}/catalog/movie/foryou_top10_united-kingdom_netflix_kids-movies.json`, chart = await ids(top); assert.equal(chart.length, 10);
+  for (const k of [0, 1, 2]) assert.deepEqual(await ids(top, k), chart);
+  for (const [id] of people) assert.equal((await owner('DELETE', `/api/people/${id}`)).status, 200);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); delete TMDB['movie/4300/recommendations']; delete TMDB['collection/4900']; lists.watchlist = listed;
+});
 /* Favorites from the Trakt watchlist (worker/hearts.ts, and the hook in worker/front.ts). Six titles her server has, one it does not. */
 const FAV = Object.fromEntries([['one', 'tt7000001', 71], ['two', 'tt7000002', 72], ['three', 'tt7000003', 73], ['four', 'tt7000004', 74], ['five', 'tt7000005', 75], ['mine', 'tt7000006', 76]].map(([name, imdb, tmdb]) => [name, {id: pack('movie', imdb), imdb, tmdb}]));
 const FAV_SHOW = {id: pack('series', 'tt7000010'), imdb: 'tt7000010', tmdb: 80}, FAV_EP = pack('episode', 'tt7000010', 1, 1);

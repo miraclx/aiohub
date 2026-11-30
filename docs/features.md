@@ -19,6 +19,7 @@
   kind can be picked, showing only titles rated for it.
   Each pick says why it was made. A person can keep a pick, swap it for one of the day's other options, or ask never
   to be picked for from a title again.
+  Recommended and Because-you-watched rows show a different part of their first page four times a day; nothing is removed.
 - **Their lists.** Their own lists and the lists they liked, from Trakt and MDBList together, as rows with a tile per
   list.
 
