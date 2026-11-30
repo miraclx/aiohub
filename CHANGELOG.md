@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-11-30
 
+- Films get a skip-credits button. AIOMetadata only has skip markers for episodes, so when a film comes back with none,
+  the hub asks IntroDB by the film's IMDb id and offers its end credits. The skip stops where a scene inside the credits
+  starts. A film whose server has markers keeps its own, shows are untouched, and nothing about who is watching is sent. Answers are kept for everyone: 30 days when found, 7 when IntroDB has none, 3
+  when it fails; a slow IntroDB (over two seconds) never holds up the player.
 - Daily limits. Under Playback, a manager can give a person, a group or the whole hub a number of requests a day
   across their own apps. It passes down like any other setting: set on a group or the hub, each person in it gets
   that much, and one busy person only stops themselves. A person can't change their own. Past it, browsing still works, but each film or episode offers one version, "Today's limit is reached.

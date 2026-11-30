@@ -13,6 +13,7 @@ function client() {
 }
 import http from 'node:http';
 import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {PORT, STANDIN, UP, idle, query} from './local.mjs';
 // Stand-ins. AIOStreams: holds the hub's one setup, and signs in only someone that setup still lists as a user (`upSignIns`).
@@ -21,7 +22,20 @@ import {PORT, STANDIN, UP, idle, query} from './local.mjs';
 // setup of their own (`refusePlayers`).
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, AIOM_ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
 // Every request the stand-ins are sent is logged (`asked`, method and path), so a test can say nothing was asked of them.
-const fake = {signIns: 0, upSignIns: 0, upValid: '', creates: 0, made: 0, refuseAll: false, refusePlayers: false, configs: new Map(), homes: new Map(), asked: []};
+const fake = {signIns: 0, upSignIns: 0, upValid: '', creates: 0, made: 0, refuseAll: false, refusePlayers: false, configs: new Map(), homes: new Map(), asked: [], introdb: [], introdbMode: 'ok'};
+// IntroDB's answers by IMDb id (two as it gave them on 30 Nov 2026, one made up with a scene inside the credits); any other film
+// has nothing. `introdbMode`: 'fail' answers 500, 'slow' answers after 3.5 s. Every request it is sent is kept whole (`introdb`).
+/* AIOMetadata's id for a film, a show or an episode (under its show), by its IMDb id or, given a number, its TMDB id (worker/here.ts). */
+const pack = (kind, id, season, episode) => {
+  const b = Buffer.alloc(16), imdb = typeof id === 'string'; b[0] = 0xa1; b[1] = ({movie: 1, series: 2, episode: 4}[kind] << 4) | (imdb ? 1 : 2); b[2] = kind === 'movie' ? 1 : 2; b.writeUIntBE(imdb ? Number(id.slice(2)) : id, 3, 6);
+  b.writeUInt16BE(kind === 'episode' ? season : 0xffff, 9); b.writeUInt16BE(kind === 'episode' ? episode : 0xffff, 11); b[13] = 1; const h = b.toString('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+};
+const INTRODB = {
+  tt0371746: {imdb_id: 'tt0371746', media_type: 'movie', is_movie: true, season: 0, episode: 0, intro: {start_sec: 7512, end_sec: 7545, start_ms: 7512000, end_ms: 7545000, confidence: 1, submission_count: 1}, recap: null, outro: {start_sec: 7038, end_sec: 7540, start_ms: 7038000, end_ms: 7540000, confidence: 1, submission_count: 1}, post_credits: {start_sec: 7540, end_sec: 7580, start_ms: 7540000, end_ms: 7580000, confidence: 1, submission_count: 1}, no_intro: false, no_recap: false, no_outro: false},
+  tt33764258: {imdb_id: 'tt33764258', media_type: 'movie', is_movie: true, season: 0, episode: 0, intro: {start_sec: 0, end_sec: 33.367, start_ms: 0, end_ms: 33367, confidence: 1, submission_count: 1}, recap: null, outro: {start_sec: 9941.182, end_sec: 10355.679, start_ms: 9941182, end_ms: 10355679, confidence: 0.9166667, submission_count: 2}, post_credits: null, no_intro: false, no_recap: false, no_outro: false},
+  tt0000010: {imdb_id: 'tt0000010', media_type: 'movie', is_movie: true, intro: null, recap: {start_ms: 0, end_ms: 60000}, outro: {start_ms: 6000000, end_ms: 6500000}, post_credits: {start_ms: 6200000, end_ms: 6260000}},
+};
 // What a player's server says of a title, by its id.
 const TITLES = {
   'film-9': {Name: 'Paper Kites', Type: 'Movie', RunTimeTicks: 3000 * 1e7},
@@ -29,6 +43,8 @@ const TITLES = {
   // Listed at 11 minutes; its file holds more (two segments), as the reports for it below show.
   'ep-short': {Name: 'Two Shorts', Type: 'Episode', SeriesName: 'Tiny Tales', SeriesId: 'show-4', ParentIndexNumber: 1, IndexNumber: 2, RunTimeTicks: 660 * 1e7},
   // A film with two versions, in its details and in its PlaybackInfo and MediaSources (the paused gate, below).
+  // A film with a skip marker of its own (worker/skips.ts).
+  [pack('movie', 'tt0000004')]: {Name: 'Marked Already', Type: 'Movie', Segments: [{Id: 'own-intro', ItemId: pack('movie', 'tt0000004'), Type: 'Intro', StartTicks: 0, EndTicks: 300e7}]},
   'film-gate': {Name: 'Lantern Road', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: ['1080p', '2160p'].map((name, n) => ({Id: `src${n}0000000000000000000000000000`, Name: name, Path: `https://streams.example/${n}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}))},
 };
 http.createServer(async (request, answer) => {
@@ -37,6 +53,13 @@ http.createServer(async (request, answer) => {
   fake.asked.push(`${request.method} ${request.url.split('?')[0]}`);
   const [id, pass] = request.headers.authorization?.startsWith('Basic ') ? atob(request.headers.authorization.slice(6)).split(':') : [];
   const mine = () => fake.configs.get(id)?.password === pass ? fake.configs.get(id) : null;
+  if (request.url.startsWith('/introdb/')) {
+    fake.introdb.push({method: request.method, url: request.url, headers: {...request.headers}});
+    if (fake.introdbMode === 'fail') return send(500, {});
+    if (fake.introdbMode === 'slow') await new Promise(done => setTimeout(done, 3500));
+    const imdb = new URL(request.url, UP).searchParams.get('imdb_id');
+    return send(200, INTRODB[imdb] ?? {imdb_id: imdb, media_type: 'movie', is_movie: true, season: 0, episode: 0, intro: null, recap: null, outro: null, post_credits: null, no_intro: false, no_recap: false, no_outro: false});
+  }
   if (request.url.startsWith('/tmdb')) return send(request.url.includes('api_key=good-tmdb-key') ? 200 : 401, {});
   if (request.url.startsWith('/mdblist/lists/')) return request.url.includes('/someone/heist-nights?apikey=good-mdblist-key') ? send(200, [{id: 4242, name: 'Heist Nights', mediatype: 'movie'}]) : send(404, {});
   if (request.url.startsWith('/mdblist/user')) return request.url.includes('apikey=bens-own-mdblist-key') ? send(200, {username: 'benlists'}) : send(request.url.includes('apikey=good-mdblist-key') ? 200 : 403, {});
@@ -76,6 +99,8 @@ http.createServer(async (request, answer) => {
     if (fake.refuseAll || /Token="([^"]+)"/.exec(request.headers.authorization ?? '')?.[1] !== home.token) return send(401, {});
     if (rest === '/System/Info') return send(200, {Id: uuid, ServerName: 'AIOMetadata', LocalAddress: `${UP}/jellyfin/${uuid}`});
     if (rest.startsWith('/Sessions/Playing')) return send(204, {});
+    // A title's skip markers, as AIOMetadata answers them: its own where it has them (none for a film), else none.
+    if (rest.startsWith('/MediaSegments/')) {const items = TITLES[rest.split('/')[2].split('?')[0]]?.Segments ?? []; return send(200, {Items: items, TotalRecordCount: items.length, StartIndex: 0});}
     const offered = /^\/Items\/([^/?]+)\/(?:PlaybackInfo|MediaSources)(?:\?|$)/.exec(rest);
     if (offered && TITLES[offered[1]]?.MediaSources) return send(200, {MediaSources: TITLES[offered[1]].MediaSources, PlaySessionId: 'ps1'});
     const item = rest.startsWith(`/Users/${uuid}/Items/`) ? rest.split('/').pop().split('?')[0] : '';
@@ -686,6 +711,73 @@ test('paused, a person or their whole group is offered one version that says it 
   // The apps signed in here leave again, so the tests after see Ada's devices as they were.
   for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE person = 'ada' AND device = 'gate-${n}'`);
   sql("DELETE FROM plays WHERE item = 'film-gate'"); sql("DELETE FROM fetches WHERE item = 'filmgate'"); sql("DELETE FROM sittings WHERE item = 'film-gate'");
+});
+test('a film whose server has no skip markers gets IntroDB’s, asked by its IMDb id alone (read from its own id, nothing else asked) and kept for everyone; a film with its own, an episode, a film known only by TMDB, any other id and a failed or slow ask keep the server’s answer', async () => {
+  const at = `/h/${hub.code}`, device = 'skips-1';
+  const got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200);
+  const token = got.body.AccessToken, auth = `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${token}"`, uuid = [...fake.homes].find(([, home]) => home === playerOf('Ada L'))[0], seen = new Set();
+  // Each ask: the answer, how long it took, and what her server (or AIOStreams') was asked: the app's own request and nothing
+  // more, as the film is known by its id alone.
+  const segments = async (id, query = '') => {
+    seen.add(id.toLowerCase().replace(/-/g, '')); await idle(); const asked = fake.asked.length, began = Date.now(), answer = await fetch(`${BASE}${at}/MediaSegments/${id}${query}`, {headers: {authorization: auth}});
+    const out = {status: answer.status, body: await answer.json(), took: Date.now() - began}; await idle();
+    assert.deepEqual(fake.asked.slice(asked).filter(call => call.includes(' /jellyfin/')), [`GET /jellyfin/${uuid}/MediaSegments/${id}`], 'no other upstream call');
+    return out;
+  };
+  const kept = film => sql(`SELECT marks, result, until - unixepoch() AS left FROM film_skips WHERE film = '${film}'`)[0];
+  const days = n => [n * 86400 - 60, n * 86400 + 5];
+  const md5 = text => createHash('md5').update(text).digest('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+  fake.introdb.length = 0; fake.introdbMode = 'ok'; sql('DELETE FROM film_skips');
+  // Iron Man: its server has none; IntroDB's credits become the Outro, shaped as AIOMetadata shapes an episode's (its id the MD5
+  // of the title's bare id and the kind, both ids dashed, ticks). IntroDB's stray intro row (inside the credits) is left out.
+  const IRON = pack('movie', 'tt0371746'), first = await segments(IRON);
+  assert.equal(first.status, 200);
+  assert.deepEqual(first.body, {Items: [{Id: md5(`${IRON.replace(/-/g, '')}|Outro`), ItemId: IRON, Type: 'Outro', StartTicks: 7038000 * 1e4, EndTicks: 7540000 * 1e4}], TotalRecordCount: 1, StartIndex: 0});
+  assert.equal(fake.introdb.length, 1);
+  // What IntroDB was sent: the film's IMDb id and that it is a film, nothing else. No sign-in, cookie, hub, person or device.
+  for (const call of fake.introdb) {
+    const sent = new URL(call.url, UP);
+    assert.equal(call.method, 'GET'); assert.equal(sent.pathname, '/introdb/segments'); assert.deepEqual([...sent.searchParams], [['imdb_id', 'tt0371746'], ['is_movie', 'true']]);
+    assert.equal(call.headers['user-agent'], 'AIOHub/1.0');
+    // (Cloudflare adds `cf-worker`, the site's domain, to every request a Worker makes; PRIVACY.md says so.)
+    assert.deepEqual(Object.keys(call.headers).filter(name => !['host', 'accept', 'user-agent', 'cf-worker', 'accept-encoding', 'connection'].includes(name)), []);
+    const {'cf-worker': _, ...chosen} = call.headers, text = JSON.stringify(chosen).toLowerCase();
+    for (const word of [hub.code, 'ada', device, token, IRON, uuid, 'aiom-token', String(PORT)]) assert.ok(!text.includes(String(word).toLowerCase()), `nothing of who asked goes with it (${word})`);
+  }
+  let row = kept('tt0371746');
+  assert.deepEqual([row.result, JSON.parse(row.marks)], ['found', [{type: 'Outro', startMs: 7038000, endMs: 7540000}]]); assert.ok(row.left > days(30)[0] && row.left < days(30)[1], `kept 30 days (${row.left} s)`);
+  assert.equal(sql("SELECT count(*) AS n FROM film_skips WHERE film LIKE '%ada%' OR marks LIKE '%ada%'")[0].n, 0);
+  // Asked again (by anyone): the kept markers, with no call to IntroDB. Strand's ids come without dashes: the same film.
+  assert.deepEqual((await segments(IRON)).body, first.body); assert.equal(fake.introdb.length, 1, 'the second ask is answered from what was kept');
+  assert.deepEqual((await segments(IRON.replace(/-/g, ''))).body.Items.map(item => [item.Id, item.ItemId]), [[first.body.Items[0].Id, IRON]]); assert.equal(fake.introdb.length, 1);
+  // The Odyssey: an intro row at the start and a credits row give the Outro alone (IntroDB documents only credits for films, and
+  // film intro rows are stray). Only the kinds the app asked for when it names them: none, asking for intros.
+  const ODYSSEY = pack('movie', 'tt33764258'), odyssey = await segments(ODYSSEY);
+  assert.deepEqual(odyssey.body.Items.map(item => [item.Type, item.StartTicks, item.EndTicks, item.ItemId]), [['Outro', 9941182e4, 10355679e4, ODYSSEY]]);
+  assert.deepEqual((await segments(ODYSSEY, '?includeSegmentTypes=Outro')).body.Items.map(item => item.Type), ['Outro']);
+  assert.deepEqual((await segments(ODYSSEY, '?includeSegmentTypes=Intro,Recap')).body.Items, []);
+  // A scene inside the credits: the Outro ends where it starts, so skipping the credits never skips it. Its recap row is left out too.
+  assert.deepEqual((await segments(pack('movie', 'tt0000010'))).body.Items.map(item => [item.Type, item.StartTicks, item.EndTicks]), [['Outro', 6000000e4, 6200000e4]]);
+  // IntroDB has nothing for a film: the server's empty answer, and "none" kept for 7 days, so the next ask calls nobody.
+  let calls = fake.introdb.length;
+  assert.deepEqual((await segments(pack('movie', 'tt0000001'))).body, {Items: [], TotalRecordCount: 0, StartIndex: 0}); assert.equal(fake.introdb.length, calls + 1);
+  row = kept('tt0000001'); assert.deepEqual([row.result, row.marks], ['none', '[]']); assert.ok(row.left > days(7)[0] && row.left < days(7)[1], `kept 7 days (${row.left} s)`);
+  assert.deepEqual((await segments(pack('movie', 'tt0000001'))).body.Items, []); assert.equal(fake.introdb.length, calls + 1, 'none is kept');
+  // Left as the server answered, with nothing asked of IntroDB: a film whose server has markers of its own, an episode, a show,
+  // a film known only by its TMDB id (IntroDB takes IMDb ids), and an id that is not AIOMetadata's.
+  calls = fake.introdb.length;
+  assert.deepEqual((await segments(pack('movie', 'tt0000004'))).body, {Items: TITLES[pack('movie', 'tt0000004')].Segments, TotalRecordCount: 1, StartIndex: 0});
+  for (const id of [pack('episode', 'tt0000005', 1, 1), pack('series', 'tt0000005'), pack('movie', 424242), 'plain-film']) assert.deepEqual((await segments(id)).body.Items, [], id);
+  assert.equal(fake.introdb.length, calls); assert.equal(sql('SELECT count(*) AS n FROM film_skips')[0].n, 4);
+  // IntroDB failing, or slower than two seconds: the server's empty answer straight away, and the failure kept for 3 days.
+  fake.introdbMode = 'fail';
+  const failed = await segments(pack('movie', 'tt0000002')); assert.deepEqual([failed.status, failed.body.Items], [200, []]); assert.equal(fake.introdb.length, calls + 1);
+  fake.introdbMode = 'slow';
+  const slow = await segments(pack('movie', 'tt0000003')); assert.deepEqual([slow.status, slow.body.Items], [200, []]); assert.ok(slow.took < 3000, `answered in ${slow.took} ms`);
+  fake.introdbMode = 'ok';
+  for (const film of ['tt0000002', 'tt0000003']) {row = kept(film); assert.deepEqual([row.result, row.marks], ['failed', '[]'], film); assert.ok(row.left > days(3)[0] && row.left < days(3)[1], `kept 3 days (${row.left} s)`);}
+  calls = fake.introdb.length; assert.deepEqual((await segments(pack('movie', 'tt0000002'))).body.Items, []); assert.equal(fake.introdb.length, calls, 'a failure is not asked again at once');
+  sql(`DELETE FROM devices WHERE person = 'ada' AND device = '${device}'`); sql(`DELETE FROM fetches WHERE item IN (${[...seen].map(item => `'${item}'`).join(', ')})`);
 });
 test('someone whose own setup AIOMetadata will not make signs in through AIOStreams until it does: one kept sign-in, renewed once when refused, never in a loop', async () => {
   const at = `/h/${hub.code}`, app = (token, device = 'c1') => ({authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"${token ? `, Token="${token}"` : ''}`});
