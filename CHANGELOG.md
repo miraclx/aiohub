@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-11-30
 
+- A paused person (or group) now sees why a title won't play, in every app. Each film or episode offers one version
+  called "Not playing right now. Try again later.", and playing it shows a short clip saying the same. Nothing of it
+  is recorded: no play, no Activity line, no Trakt or MDBList, no resume point moved. Downloads stay refused.
 - Home looks fresher. Recommended Movies, Recommended Shows and For you's "Because you watched" rows (and downloaded,
   saved) show a different part of their first page four times a day, and not the same part for everyone. Nothing is
   added or removed: the same twenty titles, with a different part first, each part in its ranked order. Page two and

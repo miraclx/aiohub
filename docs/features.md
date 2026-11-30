@@ -78,8 +78,9 @@ signed out.
 - **Activity.** Who is watching what right now, and what was watched before: how far in, which parts were played, on
   which device and from roughly where. Titles saved to a device show as downloaded.
 - **Debrid accounts.** The hub can hold several, and each group or person uses the one you pick for them.
-- **Control.** Pause playing for a person or a whole group (they can still browse), sign a device out, reset a
-  forgotten password, and choose how stream names are labelled in the apps.
+- **Control.** Pause playing for a person or a whole group (they can still browse; a title offers one version, "Not
+  playing right now. Try again later.", which plays a short clip saying so), sign a device out, reset a forgotten
+  password, and choose how stream names are labelled in the apps.
 - **Background work.** Under Hub, General: how it all stands, anyone whose sync needs a look, whose history is being
   brought in, and every job the hub runs by itself in three groups, when each last ran and when it runs next.
 - **A safe account.** Passkeys (sign in with a fingerprint or face) and one-time recovery codes for the manager.
