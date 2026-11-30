@@ -58,7 +58,7 @@ const TMDB = {
   'movie/7656/release_dates': {results: [{iso_3166_1: 'US', release_dates: [{certification: 'R'}]}]},
   'collection/2344': {name: 'The Matrix Collection', parts: [{id: 603, title: 'The Matrix', release_date: '1999-03-30', vote_average: 8.2}, {id: 604, title: 'The Matrix Reloaded', release_date: '2003-05-15', vote_average: 7.0}]},
 };
-const fake = {favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: []};
+const fake = {refuseTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: []};
 const notice = {calls: [], status: 204};
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
 // What Ada's own server holds: a film she watched, an episode she is partway through, one MDBList already has, and their show.
@@ -236,6 +236,10 @@ function traktAnswer(request, path, body, send, answer) {
     const ask = new URLSearchParams(query ?? ''), from = Date.parse(ask.get('start_at') ?? '') || 0, to = Date.parse(ask.get('end_at') ?? '') || Infinity;
     return send(200, trakt.added.filter(play => play.type === (kind[1] === 'movies' ? 'movie' : 'episode') && Date.parse(play.watched_at) >= from && Date.parse(play.watched_at) <= to).sort((a, b) => Date.parse(b.watched_at) - Date.parse(a.watched_at)));
   }
+  // Her paused spots of one kind (films or episodes), each with its playback id, as Trakt lists them: read to find the one an app
+  // cleared from Continue Watching (trakt.ts, unpause).
+  const spots = request.method === 'GET' && /^\/sync\/playback\/(movies|episodes)$/.exec(where);
+  if (spots) {trakt.reads.push({where, query, auth}); if (trakt.refuseReads) return send(429, {}); return send(200, (trakt.playback ?? []).filter(spot => spot.type === (spots[1] === 'movies' ? 'movie' : 'episode')));}
   if (request.method === 'GET' && READS[where]) {
     trakt.reads.push({where, query, auth}); if (trakt.refuseReads) return send(429, {});
     // Paged as Trakt pages, by `page` and `limit` with its page count; history between `start_at` and `end_at`.
@@ -247,7 +251,19 @@ function traktAnswer(request, path, body, send, answer) {
   }
   if (trakt.refuse > 0) {trakt.refuse--; trakt.refused.push({path, body}); if (!trakt.retryAfter) return send(429, {}); answer.writeHead(429, {'content-type': 'application/json', 'retry-after': String(trakt.retryAfter)}); return answer.end('{}');}
   if (trakt.pace && Date.now() - trakt.lastWrite < trakt.pace) {trakt.refused.push({path, body}); return send(429, {});}
-  trakt.lastWrite = Date.now(); trakt.calls.push({path, body, auth});
+  // (A removal by DELETE is kept with its method, as no other call here is one.)
+  trakt.lastWrite = Date.now(); trakt.calls.push({path: request.method === 'DELETE' ? `DELETE ${path}` : path, body, auth});
+  // A paused spot removed by its id (DELETE /sync/playback/{id}): 204, or 404 for one she does not have.
+  const unpaused = request.method === 'DELETE' && /^\/sync\/playback\/(\d+)$/.exec(path);
+  if (unpaused) {const id = Number(unpaused[1]), had = (trakt.playback ?? []).some(spot => spot.id === id); trakt.playback = (trakt.playback ?? []).filter(spot => spot.id !== id); answer.writeHead(had ? 204 : 404); return answer.end();}
+  // A show dropped, or taken off her dropped shows, as Trakt's docs give the calls (POST /users/hidden/dropped and its /remove:
+  // shows by their ids): kept in her hidden list, which the hub reads for her rows.
+  if (path === '/users/hidden/dropped' || path === '/users/hidden/dropped/remove') {
+    const same = (a, b) => (!!a.imdb && a.imdb === b.imdb) || (!!a.tmdb && a.tmdb === b.tmdb), shows = body.shows ?? [];
+    if (path.endsWith('/remove')) {const before = trakt.hidden.dropped.length; trakt.hidden.dropped = trakt.hidden.dropped.filter(entry => !shows.some(show => same(show.ids, entry.show.ids))); return send(200, {deleted: {shows: before - trakt.hidden.dropped.length}, not_found: {shows: []}});}
+    for (const show of shows) if (!trakt.hidden.dropped.some(entry => same(show.ids, entry.show.ids))) trakt.hidden.dropped.push({hidden_at: new Date().toISOString(), type: 'show', show: {title: 'Dropped', ids: show.ids}});
+    return send(201, {added: {shows: shows.length}, not_found: {shows: []}});
+  }
   // Her watchlist, added to and removed from as Trakt's docs give the two calls: movies and shows by their ids; 201 with what was
   // added (listed now) or was there already, 200 with what was deleted. Only once a test has given her a watchlist of its own.
   if (path === '/sync/watchlist' || path === '/sync/watchlist/remove') {
@@ -417,6 +433,8 @@ http.createServer(async (request, answer) => {
     // A tick keeps the date it came with (DatePlayed) exactly, as AIOMetadata does; now when none came.
     // A tick on a season's id ticks every episode under it, all with the date it came with (probed on AIOMetadata, 29 Nov).
     if (own && own[1] === 'PlayedItems' && request.method === 'POST' && held?.Type === 'Season') {const at = new URLSearchParams(rest.split('?')[1]).get('DatePlayed'); fake.seasonTicks.push({id: held.Id, at}); for (const item of Object.values(HELD).filter(item => item.SeasonId === held.Id)) item.UserData = {...item.UserData, Played: true, LastPlayedDate: at ?? new Date().toISOString()}; return send(200, {Played: true});}
+    // `refuseTicks`: titles whose tick it turns away (a 400), as a server that cannot take one would.
+    if (own && own[1] === 'PlayedItems' && request.method === 'POST' && fake.refuseTicks.has(decodeURIComponent(own[2]))) return send(400, {});
     if (own && own[1] === 'PlayedItems' && request.method === 'POST') {if (held) {const at = new URLSearchParams(rest.split('?')[1]).get('DatePlayed'); held.UserData = {...held.UserData, Played: true, LastPlayedDate: at ?? new Date().toISOString()}; fake.ticks.push({id: held.Id, at});} return send(200, {Played: true});}
     // A spot replaces the one held, with the date last played it came with (never later than now; now when none came), and
     // leaves watched alone.
@@ -516,8 +534,8 @@ test('a change at the hub reaches everyone who has not changed it for themselves
   const [, ada] = playerOf('Ada'), [, ben] = playerOf('Ben');
   assert.equal(ada.config.apiKeys.mdblist, 'ada-mdblist-key'); assert.equal(ada.config.mdblistWatchTracking, true); assert.equal(ada.config.playbackReporting, true);
   assert.equal(ben.config.apiKeys.mdblist, undefined); assert.equal(ben.config.mdblistWatchTracking, false);
-  // What is saved in an app stays on the server for everyone until their Watchlist switch is on: MDBList sync alone sends it nowhere.
-  assert.deepEqual([ada.config.jellyfinWatchlistServices, ben.config.jellyfinWatchlistServices], [['server'], ['server']]);
+  // What is saved in an app goes on to her MDBList with her MDBList sync on, and stays on the server for anyone without it.
+  assert.deepEqual([ada.config.jellyfinWatchlistServices, ben.config.jellyfinWatchlistServices], [['mdblist'], ['server']]);
 });
 test('the stream label reaches AIOStreams: Standard to start with, another for whoever picks it, the manager’s own text, Standard for a hub still holding the old starting label, and that label itself for one that picks Full', async () => {
   const as = text => ({id: 'custom', definitions: {custom: text}}), line = text => `set formatter = ${JSON.stringify(as(text))}`;
@@ -2166,12 +2184,12 @@ test('sync turned off is off both ways at once: what was waiting to be sent is d
   await played(GODFATHER);
   await idle(); // the tries soon after, in the background, are over
   assert.deepEqual(waiting().map(call => call.kind), ['stop'], JSON.stringify(waiting())); assert.ok(trakt.refused.length > 0); assert.equal(state(), 'watched'); assert.ok((await matchingOf()).waiting > 0);
-  // A heart of hers waits too, for Favorites: her other, separate switch.
+  // A watchlist add of hers waits too (an app's heart, while sync was on).
   sql(`INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) SELECT id, 'ada', 'heart:movie:tt0068646', 'heart', '/sync/watchlist', '{"movies":[{"ids":{"tmdb":238}}]}', unixepoch(), 1, unixepoch() + 9000, 0 FROM hubs`);
-  // She turns sync off. What waited to tell Trakt of her watching is dropped at once, not left; the heart stays. The film counts
+  // She turns sync off. Everything that waited for Trakt is dropped at once, not left, the watchlist add too. The film counts
   // as never sent, which it was not.
   assert.equal((await adaSite('POST', '/api/people/ada/matching', {on: false})).status, 200);
-  assert.deepEqual(waiting().map(call => call.kind), ['heart']); assert.equal(state(), null); assert.equal((await matchingOf()).on, false);
+  assert.deepEqual(waiting().map(call => call.kind), []); assert.equal(state(), null); assert.equal((await matchingOf()).on, false);
   // Trakt takes calls again, and has something new of hers from another app: the cron sends nothing and brings nothing back,
   // and does not even ask Trakt what changed.
   trakt.refuse = 0; trakt.calls = []; trakt.refused = []; trakt.reads = [];
@@ -2182,14 +2200,12 @@ test('sync turned off is off both ways at once: what was waiting to be sent is d
   // She watches the film again, pauses, finishes, ticks it: nothing goes, nothing is kept to go, and nothing is noted as told.
   await played(GODFATHER); await say(`/Users/${jf}/PlayedItems/${GODFATHER}`, {}); await pause(800);
   sql(`UPDATE plays SET updated = updated - 3600 WHERE item = '${GODFATHER}'`); await cron(); await pause(500);
-  assert.deepEqual(trakt.calls, []); assert.deepEqual(trakt.refused, []); assert.deepEqual(waiting().map(call => call.kind), ['heart']); assert.equal(state(), null);
+  assert.deepEqual(trakt.calls, []); assert.deepEqual(trakt.refused, []); assert.deepEqual(waiting().map(call => call.kind), []); assert.equal(state(), null);
   sql(`UPDATE plays SET updated = unixepoch() - 60 WHERE item = '${GODFATHER}'`);
   // Her page's own passes do nothing either, and her manager cannot turn it on for her.
   assert.equal((await adaSite('POST', '/api/people/ada/matching/pass', {})).status, 409); assert.equal((await adaSite('POST', '/api/people/ada/compare/here-trakt', {})).status, 409);
   assert.equal((await owner('POST', '/api/people/ada/matching', {on: true, earlier: true})).status, 403); assert.equal((await matchingOf()).on, false);
   await pause(300); assert.deepEqual(trakt.calls, []); assert.deepEqual(trakt.reads, []);
-  // (The heart has gone to Trakt meanwhile, as far as this test goes: calls of hers go one at a time, in order, behind it.)
-  sql("DELETE FROM trakt_outbox WHERE person = 'ada' AND kind = 'heart'");
   // Turned on again: what she watched while it was off is among her earlier plays, listed for her once her history is brought in,
   // and stays off Trakt until she ticks them. (Her server holds the film as watched: her app's tick went there.)
   assert.deepEqual(await offerOf(), {earlier: 0, plays: []}, 'nothing offered while it is off');
@@ -3213,14 +3229,17 @@ const favorites = (who, on) => who('POST', '/api/people/ada/favorites', {on});
 const heartsOf = async who => (await who('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').hearts;
 let keptInLists = false;
 const tap = (id, method, other = false) => raw(other ? `/UserFavoriteItems/${id}?userId=${jf}` : `/Users/${jf}/FavoriteItems/${id}`, token, {method});
-test('the Watchlist switch is offered to anyone with an account connected and a setup of their own, off to start with: with it off, what she saves stays on her server whatever is connected', async () => {
+test('the Watchlist switch is offered as “Show my Trakt watchlist in your apps” to anyone with Trakt connected and a setup of their own, off to start with; with MDBList alone it is not offered, and what she saves goes to her MDBList while MDBList sync is on and stays on her server while it is off', async () => {
   for (const title of [...Object.values(FAV), FAV_SHOW]) HELD[title.id] = {Id: title.id, Type: title === FAV_SHOW ? 'Series' : 'Movie', Name: title.imdb, ProviderIds: {Tmdb: String(title.tmdb), Imdb: title.imdb}};
   HELD[FAV_EP] = {Id: FAV_EP, Type: 'Episode', Name: 'One', SeriesId: FAV_SHOW.id, ParentIndexNumber: 1, IndexNumber: 1, ProviderIds: {}};
-  // Her MDBList key is kept and Trakt is not connected: offered, to her and (to see) to her manager, and off. Her setup keeps
-  // what she saves on her server, MDBList sync on or not (the MDBList-only switch has its own test, further down).
+  // Her MDBList key is kept: offered, and off, only while her Trakt is connected to the hub (whether it is here depends on how
+  // the run was split); without it nothing is offered (it is Trakt's watchlist), to her or to her manager. Her setup passes
+  // what she saves on to her MDBList while MDBList sync is on, and keeps it on her server while it is off (MDBList alone has its
+  // own test, further down).
   keptInLists = (await adaSite('GET', '/api/state')).body.hub.people[0].lists;
-  assert.equal(sql("SELECT count(*) AS n FROM secrets WHERE owner = 'ada' AND kind = 'mdblist'")[0].n, 1); assert.deepEqual(await heartsOf(adaSite), {on: false}); assert.deepEqual(await heartsOf(owner), {on: false});
-  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(setupOf(), [['server'], keptInLists]);
+  const linked = sql("SELECT 1 AS n FROM secrets WHERE owner = 'ada' AND kind = 'trakt-scrobble'").length > 0, offered = linked ? {on: false} : null;
+  assert.equal(sql("SELECT count(*) AS n FROM secrets WHERE owner = 'ada' AND kind = 'mdblist'")[0].n, 1); assert.deepEqual(await heartsOf(adaSite), offered); assert.deepEqual(await heartsOf(owner), offered);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(setupOf(), [[keptInLists ? 'mdblist' : 'server'], keptInLists]);
   trakt.calls.length = 0; fake.hearts.length = 0; trakt.watchlist = [listedFilm(FAV.one, 1), listedFilm(FAV.two, 2)]; await connect();
   // Trakt connected too, her key kept and her MDBList sync off: offered, and off to start with (her manager sees that much,
   // never the count for the offer). Her setup keeps hearts on the server, so nothing hearted reaches MDBList.
@@ -3238,7 +3257,7 @@ test('a manager cannot turn the Watchlist switch on or off for someone who has j
   // Nor answer the offer for hearts she already had.
   assert.equal((await owner('POST', '/api/people/ada/favorites/add', {})).status, 403); assert.equal((await owner('POST', '/api/people/ada/favorites/later', {})).status, 403);
 });
-test('with the switch off (as it starts) the hook does nothing and the cron step does nothing', async () => {
+test('with Trakt sync off and the switch off (as they start) the hook sends nothing and the cron step does nothing', async () => {
   const before = fake.hearts.length, reads = trakt.reads.length;
   assert.equal((await tap(FAV.mine.id, 'POST')).status, 200); assert.equal((await tap(FAV_SHOW.id, 'POST', true)).status, 200); assert.equal((await tap(FAV_SHOW.id, 'DELETE', true)).status, 200);
   // (Counted from here: the taps pass through to her server, which may sign in afresh when the tests before this one did not run.)
@@ -3248,7 +3267,7 @@ test('with the switch off (as it starts) the hook does nothing and the cron step
   assert.deepEqual(listCalls(), []); assert.deepEqual(heartWrites(before), ['+mine', `+${FAV_SHOW.id}`, `-${FAV_SHOW.id}`]); assert.deepEqual(hearted(), [FAV.mine.id]);
   // (Another cron step may read her Trakt meanwhile, for her For you rows: Up Next and her history. Never her watchlist.)
   assert.equal(fake.signIns, signIns); assert.deepEqual(trakt.reads.slice(reads).map(read => read.where).filter(where => where.startsWith('/sync/watchlist')), [], JSON.stringify(trakt.reads.slice(reads).map(read => read.where))); assert.deepEqual(ledgerOf(), {});
-  // Her taps are noted for Activity all the same (front.ts, tapped), switch or no switch: the show's add and remove, a moment
+  // Her taps are noted for Activity all the same (front.ts, tapped), sync or no sync: the show's add and remove, a moment
   // apart, undo each other there.
   const flat = id => id.toLowerCase().replace(/-/g, '');
   assert.deepEqual(sql("SELECT item, off FROM watchlist_taps WHERE person = 'ada' ORDER BY rowid").map(row => `${row.off ? '-' : '+'}${row.item}`), [`+${flat(FAV.mine.id)}`, `+${flat(FAV_SHOW.id)}`, `-${flat(FAV_SHOW.id)}`]);
@@ -3346,7 +3365,8 @@ test('in step with Trakt: a title that left the watchlist loses its heart when t
   fake.favs.get(uuid).delete(FAV_SHOW.id); fake.favs.get(uuid).delete(FAV_NEVER.id); sql(`DELETE FROM hearts WHERE key = 'movie:${FAV_NEVER.imdb}'`); sql('UPDATE favs SET found = NULL');
 });
 test('a heart made in an app adds the title to her Trakt watchlist, and one taken away in an app removes it: films and shows only, by their ids, once the server took it', async () => {
-  const from = fake.hearts.length;
+  // Trakt sync on is what passes them on (kept on through the next tests, and off again after the one with her MDBList key).
+  await syncOn(); const from = fake.hearts.length;
   // Kept, so its going shows.
   await heartsTurn(); assert.ok(sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind = 'watchlist'").length);
   // A film she takes the heart off (one the hub made), by one address; a show she hearts, by the other.
@@ -3479,8 +3499,10 @@ test('with her own MDBList key too, Trakt still leads: MDBList sync on, her setu
   await turns(2); assert.deepEqual(heartWrites(off), ['-one']); await pause(300); assert.deepEqual(mdbHearts(), []); assert.equal(removes(), gone + 1);
   // Switched off and on with the key kept: no heart moves, nothing is removed from Trakt.
   assert.equal((await favorites(adaSite, false)).status, 200); await cron(); await pause(300); assert.equal(removes(), gone + 1); assert.equal((await favorites(adaSite, true)).status, 200);
-  // The key gone again, as it was: Trakt alone.
+  // The key gone again, as it was: Trakt alone, with Trakt sync off again.
   assert.equal((await adaSite('DELETE', '/api/people/ada/mdblist/key')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(setupOf(), [['server'], false]);
+  for (let n = 0; n < 50 && waiting().length; n++) await pause(100);
+  assert.equal((await adaSite('POST', '/api/people/ada/matching', {on: false})).status, 200); assert.deepEqual(waiting(), []);
 });
 /* Shows to tick whole: each with a Season title per season and its episodes, as her server would list them. */
 const LONG = {id: pack('series', 'tt7300000'), imdb: 'tt7300000', tmdb: 7300}, HUGE = {id: pack('series', 'tt7400000'), imdb: 'tt7400000', tmdb: 7400}, BURST = {id: pack('series', 'tt7600000'), imdb: 'tt7600000', tmdb: 7600};
@@ -3909,6 +3931,109 @@ test('marking something unwatched never makes a For you row forget what she watc
   });
   await setPerson('ada', () => ({rows: was.rows, picks: was.picks})); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
+/* What an app does beside watching and ticking, passed on to Trakt with Trakt sync on (front.ts): a show dropped or un-dropped,
+   a tick or an un-tick sent as UserData, something cleared from Continue Watching, "Up to Here Watched", a heart with Trakt sync
+   alone, and the older way of reporting a play. */
+const DROPPED = {id: pack('series', 'tt7810000'), imdb: 'tt7810000', tmdb: 7810}, ON_TRAKT = {id: pack('series', 'tt7810002'), imdb: 'tt7810002', tmdb: 7812}, DROP_FILM = {id: pack('movie', 'tt7810001'), imdb: 'tt7810001', tmdb: 7811};
+const rate = (id, method, likes, ago = 0) => raw(`/Users/${jf}/Items/${id}/Rating${likes == null ? '' : `?Likes=${likes}`}`, token, {method, headers: ago ? {'x-test-ago': String(ago)} : {}});
+const dropCalls = () => trakt.calls.filter(call => call.path.startsWith('/users/hidden/dropped')).map(({path, body}) => ({path, body}));
+const appLines = async what => (await owner('GET', '/api/activity')).body.watchlist.filter(row => row.person === 'ada' && row.what === what).map(row => [row.title, row.detail, row.off]);
+const until = async (check, tries = 60) => {for (let n = 0; n < tries && !check(); n++) await pause(100); await pause(300);};
+test('a show dropped in an app goes on her Trakt dropped list by the show’s ids (from an episode too), an un-drop takes it off, a film dropped sends nothing, a Like on a show dropped only on Trakt changes nothing there; Activity says dropped and un-dropped; with Trakt sync off nothing goes', async () => {
+  hold(DROPPED, 'Drop Show', {1: 3}); hold(ON_TRAKT, 'Dropped On Trakt', {1: 1}); holdFilm(DROP_FILM, 'Drop Film');
+  assert.equal((await matchingOf()).on, true); trakt.calls.length = 0; trakt.hidden.dropped = [{hidden_at: ago(3), type: 'show', show: {title: 'Dropped On Trakt', ids: {imdb: ON_TRAKT.imdb, tmdb: ON_TRAKT.tmdb}}}];
+  sql("UPDATE rows_cache SET at = 1 WHERE person = 'ada' AND kind = 'hidden'");
+  // Dropped from one of its episodes (as Strand does it, Likes=false), an hour ago: the show goes on her dropped list.
+  assert.equal((await rate(episodeOf(DROPPED, 1, 2), 'POST', false, 3600)).status, 200); await until(() => dropCalls().length >= 1);
+  assert.deepEqual(dropCalls(), [{path: '/users/hidden/dropped', body: {shows: [{ids: {imdb: DROPPED.imdb, tmdb: DROPPED.tmdb}}]}}]);
+  assert.ok(trakt.hidden.dropped.some(entry => entry.show.ids.imdb === DROPPED.imdb)); assert.deepEqual(sql("SELECT key, state FROM drops WHERE person = 'ada'"), [{key: `series:${DROPPED.imdb}`, state: 'own'}]);
+  assert.equal(sql("SELECT at FROM rows_cache WHERE person = 'ada' AND kind = 'hidden'")[0]?.at ?? 0, 0, 'her hidden shows are read afresh');
+  // A film dropped: nothing anywhere, as her server does nothing with it. A show dropped on Trakt's own site and then Liked in
+  // an app: not taken off her dropped list there (the hub never dropped it).
+  assert.equal((await rate(DROP_FILM.id, 'POST', false)).status, 200); assert.equal((await rate(ON_TRAKT.id, 'POST', true)).status, 200);
+  await pause(800); assert.equal(dropCalls().length, 1); assert.ok(trakt.hidden.dropped.some(entry => entry.show.ids.imdb === ON_TRAKT.imdb));
+  // Un-dropped by taking the rating away (DELETE Rating, on the show itself): off her dropped list.
+  assert.equal((await rate(DROPPED.id, 'DELETE')).status, 200); await until(() => dropCalls().length >= 2);
+  assert.deepEqual(dropCalls()[1], {path: '/users/hidden/dropped/remove', body: {shows: [{ids: {imdb: DROPPED.imdb, tmdb: DROPPED.tmdb}}]}});
+  assert.ok(!trakt.hidden.dropped.some(entry => entry.show.ids.imdb === DROPPED.imdb)); assert.equal(sql("SELECT state FROM drops WHERE person = 'ada'")[0].state, 'gone');
+  // Un-dropped again (Likes=true): it is not dropped through the hub any more, so nothing goes.
+  assert.equal((await rate(DROPPED.id, 'POST', true)).status, 200); await pause(700); assert.equal(dropCalls().length, 2);
+  // Activity: dropped, then un-dropped, each a line of its own naming the show; nothing for the film, for the show only Liked,
+  // or for the second un-drop.
+  assert.deepEqual(await appLines('drop'), [['Drop Show', 'Show', 1], ['Drop Show', 'Show', 0]]);
+  // With Trakt sync off: still on Activity, and nothing goes to Trakt.
+  assert.equal((await adaSite('POST', '/api/people/ada/matching', {on: false})).status, 200);
+  assert.equal((await rate(DROPPED.id, 'POST', false, 1200)).status, 200); await pause(800); assert.equal(dropCalls().length, 2); assert.deepEqual(waiting(), []);
+  assert.equal((await appLines('drop')).length, 3); await pause(1100); await syncOn();
+  // The drop made while sync was off never reached Trakt, so its un-drop sends nothing either.
+  assert.equal((await rate(DROPPED.id, 'DELETE')).status, 200); await pause(700); assert.equal(dropCalls().length, 2);
+});
+const DATA_FILM = {id: pack('movie', 'tt7820000'), imdb: 'tt7820000', tmdb: 7820}, REFUSED = {id: pack('movie', 'tt7820001'), imdb: 'tt7820001', tmdb: 7821};
+const userData = (id, body, other = false) => raw(other ? `/UserItems/${id}/UserData?userId=${jf}` : `/Users/${jf}/Items/${id}/UserData`, token, {method: 'POST', body: JSON.stringify(body)});
+test('UserData from an app: Played true is a tick on her Trakt history, Played false takes it off, and a position of 0 takes the title’s paused spot off Trakt (clearing it from Continue Watching), each once her server took it; anything else is nothing; a tick her server refuses sends nothing', async () => {
+  holdFilm(DATA_FILM, 'Data Film'); holdFilm(REFUSED, 'Refused Film'); trakt.calls.length = 0; removalsMade = trakt.removals.length;
+  const historyOf = () => historyCalls().map(call => call.body.movies?.[0]?.ids.tmdb ?? call.body.shows?.[0]?.ids.tmdb);
+  // Played true, by Odin's address: one add to her history, and a tick on Activity like any tick.
+  assert.equal((await userData(DATA_FILM.id, {Played: true}, true)).status, 200); await landed('Data Film', 1); await until(() => historyCalls().length >= 1);
+  assert.deepEqual(historyOf(), [DATA_FILM.tmdb]); assert.equal(marksOf('Data Film'), 1);
+  // Played false: the play that tick added leaves her history, alone, and the tick leaves Activity.
+  assert.equal((await userData(DATA_FILM.id, {Played: false, PlaybackPositionTicks: 0})).status, 200); assert.ok(onePlay((await removedTo(1))[0])); removalsMade += 1;
+  assert.ok(playOf(DATA_FILM.id).unwatched > 0); assert.equal(marksOf('Data Film'), 0);
+  // A position of 0 alone: cleared from Continue Watching. Her paused spot of that film goes from Trakt, by its id; another
+  // film's, and an episode's, stay. Then an episode's: only that episode's.
+  trakt.playback = [{id: 901, type: 'movie', progress: 40, paused_at: ago(1), movie: {title: 'Data Film', ids: {tmdb: DATA_FILM.tmdb, imdb: DATA_FILM.imdb}}}, {id: 902, type: 'movie', progress: 30, paused_at: ago(1), movie: {title: 'Other', ids: {tmdb: 1, imdb: 'tt0000001'}}},
+    {id: 903, type: 'episode', progress: 20, paused_at: ago(1), show: {title: 'Burst Show', ids: {tmdb: BURST.tmdb, imdb: BURST.imdb}}, episode: {season: 1, number: 5}}, {id: 904, type: 'episode', progress: 20, paused_at: ago(1), show: {title: 'Burst Show', ids: {tmdb: BURST.tmdb, imdb: BURST.imdb}}, episode: {season: 1, number: 6}}];
+  const cleared = () => trakt.calls.filter(call => call.path.startsWith('DELETE ')).map(call => call.path);
+  assert.equal((await userData(DATA_FILM.id, {PlaybackPositionTicks: 0})).status, 200); await until(() => cleared().length >= 1);
+  assert.deepEqual(cleared(), ['DELETE /sync/playback/901']); assert.deepEqual(trakt.playback.map(spot => spot.id), [902, 903, 904]);
+  assert.equal((await userData(episodeOf(BURST, 1, 5), {PlaybackPositionTicks: 0}, true)).status, 200); await until(() => cleared().length >= 2);
+  assert.deepEqual(cleared(), ['DELETE /sync/playback/901', 'DELETE /sync/playback/903']); assert.deepEqual(trakt.playback.map(spot => spot.id), [902, 904]);
+  assert.deepEqual((await appLines('clear')).map(line => line.slice(0, 2)).sort(), [['Burst Show', 'Season 1 · Episode 5'], ['Data Film', 'Movie']]);
+  // A spot already gone: nothing more is sent. A position other than 0, or a rating alone: nothing at all.
+  const calls = trakt.calls.length;
+  assert.equal((await userData(DATA_FILM.id, {PlaybackPositionTicks: 0})).status, 200); assert.equal((await userData(DATA_FILM.id, {PlaybackPositionTicks: 1200e7})).status, 200); assert.equal((await userData(DATA_FILM.id, {Rating: 7})).status, 200);
+  await pause(900); assert.equal(trakt.calls.length, calls); assert.deepEqual(waiting(), []);
+  // A tick her server turns away: nothing goes to Trakt, and nothing is noted here (PlayedItems and UserData alike).
+  fake.refuseTicks.add(REFUSED.id);
+  assert.equal((await tick(REFUSED.id)).status, 400); assert.equal((await userData(pack('movie', 'tt7829999'), {Played: true})).status, 400);
+  await pause(900); assert.equal(trakt.calls.length, calls); assert.deepEqual(playsOf('Refused Film'), []); fake.refuseTicks.delete(REFUSED.id);
+  // Her server took it: then, and only then, the add goes.
+  assert.equal((await tick(REFUSED.id)).status, 200); await until(() => historyCalls().length >= 2); assert.deepEqual(historyOf(), [DATA_FILM.tmdb, REFUSED.tmdb]);
+  trakt.playback = null; assert.equal(trakt.removals.length, removalsMade);
+});
+const UP_TO = {id: pack('series', 'tt7830000'), imdb: 'tt7830000', tmdb: 7830};
+test('“Up to Here Watched” on an episode ticks it and every one before it, specials left out, as one history add; and the older PlayingItems reports are heard as the Sessions ones are', async () => {
+  hold(UP_TO, 'Up To Show', {0: 1, 1: 3, 2: 3}); trakt.calls.length = 0;
+  assert.equal((await raw(`/AIOStreams/PlayedUpTo/${episodeOf(UP_TO, 2, 1)}`, token, {method: 'POST'})).status, 200);
+  await until(() => historyCalls().length >= 1);
+  const sent = historyCalls()[0].body.shows[0];
+  assert.deepEqual(sent.ids, {tmdb: UP_TO.tmdb, imdb: UP_TO.imdb}); assert.deepEqual(sent.seasons.map(season => [season.number, season.episodes.map(episode => episode.number)]), [[1, [1, 2, 3]], [2, [1]]]);
+  assert.deepEqual((await landed('Up To Show', 4)).map(play => play.detail).sort(), ['Season 1 · Episode 1', 'Season 1 · Episode 2', 'Season 1 · Episode 3', 'Season 2 · Episode 1']);
+  // The older reports: a start, by /PlayingItems with the position in the query, its progress, and a stop by
+  // /Users/{id}/PlayingItems, which goes on to her server as /PlayingItems (the only form it answers). Played from 5500 s to the
+  // credits at 5700 s, so the stop counts.
+  const OLD = {id: pack('movie', 'tt7830001'), imdb: 'tt7830001', tmdb: 7831}; holdFilm(OLD, 'Old Report Film'); trakt.calls.length = 0;
+  assert.equal((await raw(`/PlayingItems/${OLD.id}?PositionTicks=55000000000`, token, {method: 'POST', headers: {'x-test-ago': '200'}})).status, 200); await until(() => trakt.calls.length >= 1);
+  assert.deepEqual(trakt.calls.map(call => call.path), ['/scrobble/start']); assert.deepEqual(trakt.calls[0].body.movie.ids, {tmdb: OLD.tmdb, imdb: OLD.imdb});
+  assert.equal((await raw(`/PlayingItems/${OLD.id}/Progress?PositionTicks=56000000000&IsPaused=false`, token, {method: 'POST', headers: {'x-test-ago': '100'}})).status, 200); await pause(500);
+  const stopped = await raw(`/Users/${jf}/PlayingItems/${OLD.id}?PositionTicks=57000000000`, token, {method: 'DELETE'});
+  assert.equal(stopped.status, 200); assert.match(JSON.parse(stopped.text).Seen, /^\/PlayingItems\//);
+  await until(() => trakt.calls.length >= 2); assert.equal(trakt.calls[1].path, '/scrobble/stop'); assert.equal(playsOf('Old Report Film')[0].playing, 0);
+});
+test('a heart in an app reaches her Trakt watchlist with Trakt sync alone, the in-apps switch off; a heart on a season or an episode is nothing anywhere, Activity included; someone who had the old Watchlist switch on keeps the Trakt watchlist in their apps', async () => {
+  const film = {id: pack('movie', 'tt7840000'), imdb: 'tt7840000', tmdb: 7840}; holdFilm(film, 'Heart Film');
+  assert.equal((await favorites(adaSite, false)).status, 200); assert.deepEqual(sql("SELECT person FROM favs WHERE person = 'ada'"), []);
+  const sent = listCalls().length, taps = () => sql("SELECT item FROM watchlist_taps WHERE person = 'ada'").length, before = taps();
+  assert.equal((await tap(film.id, 'POST')).status, 200); await until(() => listCalls().length > sent);
+  assert.deepEqual(listCalls().slice(sent), [{path: '/sync/watchlist', body: {movies: [{ids: {tmdb: film.tmdb, imdb: film.imdb}}]}}]);
+  // A season and an episode: their server keeps no watchlist of those, so nothing goes, and Activity has no line.
+  assert.equal((await tap(seasonOf(BURST, 1), 'POST')).status, 200); assert.equal((await tap(episodeOf(BURST, 1, 2), 'POST', true)).status, 200);
+  await pause(900); assert.equal(listCalls().length, sent + 1); assert.equal(taps(), before + 1);
+  // The old Watchlist switch's row, as someone who had it on has it: the same row is the in-apps option, on.
+  sql("INSERT INTO favs (hub, person) SELECT id, 'ada' FROM hubs"); assert.deepEqual(await heartsOf(adaSite), {on: true});
+  assert.equal((await tap(film.id, 'DELETE')).status, 200); await until(() => listCalls().length > sent + 1);
+  assert.equal(listCalls().at(-1).path, '/sync/watchlist/remove');
+});
 test('strictly off: with her Trakt sync off an un-mark queues nothing, and one still waiting when sync is turned off is dropped, not sent when it comes back on; her own record follows either way, and Recently Watched and the earlier plays offered (once it is on again) drop the title', async () => {
   holdFilm(OFF, 'Off Film'); holdFilm(KEPT, 'Kept Film'); trakt.calls.length = 0; trakt.history = [];
   // A film ticked with sync on, whose removal Trakt keeps turning away: it waits in the outbox.
@@ -4107,8 +4232,8 @@ test('a play is only ever taken off Trakt from the hook that hears an app’s ow
   assert.equal(files.filter(name => text(name).includes("kind: 'unwatch'")).join(), 'front.ts'); assert.equal(files.filter(name => text(name).includes("kind: 'untick'")).join(), 'front.ts');
   // A tick taken back is found on Trakt and removed as the outbox delivers it (trakt.ts), to the path the hook gave it and no other.
   assert.ok(!text('trakt.ts').includes('/remove'));
-  // That one place is the answer to a DELETE an app sent, once her own server took it.
-  assert.match(source, /const unticked = live && upstream\.ok && request\.method === 'DELETE' \? PLAYED\.exec\(path\) : null;\n\s*if \(live && unticked\) ctx\.waitUntil\(unmarked\(env, hub, live, unticked\[1\]\)/);
+  // That one place is the answer to a DELETE an app sent (or its UserData saying Played false), once her own server took it.
+  assert.match(source, /const stated = live && upstream\.ok && request\.method === 'POST' \? USERDATA\.exec\(path\) : null, says_ = stated \? userData\(body\) : null;\n\s*const unticked = live && upstream\.ok && request\.method === 'DELETE' \? PLAYED\.exec\(path\) : says_ === 'unplayed' \? stated : null;\n\s*if \(live && unticked\) ctx\.waitUntil\(unmarked\(env, hub, live, unticked\[1\]\)/);
   // Nothing the hub does on a person's server un-marks anything, so nothing of its own could set this off.
   assert.ok(!/PlayedItems[^`'"]*[`'"],\s*\{method: 'DELETE'/.test(text('here.ts'))); assert.equal(files.filter(name => name !== 'front.ts' && /playeditems/i.test(text(name))).join(), 'here.ts');
 });
@@ -4153,45 +4278,36 @@ test('turned off, nothing more is sent and no heart moves; disconnecting Trakt t
   assert.equal(calls(), sent); assert.equal(removes(), gone, 'none but the ones her own app asked for, earlier'); assert.equal(trakt.watchlist.length, listed);
   assert.equal(trakt.removals.length, removalsMade, 'and no play was taken off her Trakt history by the switch going off, the disconnect or the cron');
   assert.deepEqual(heartWrites(before), ['-two', '+two'], 'only her own app’s'); assert.deepEqual(hearted(), had);
-  // The switch went off with Trakt. (With her MDBList key it is still offered, as MDBList's: the next test.)
-  assert.deepEqual(await heartsOf(adaSite), {on: false});
+  // The switch went off with Trakt, and without Trakt it is not offered at all (the next test).
+  assert.equal(await heartsOf(adaSite), null);
   // As it was before these tests: her MDBList key kept, Trakt not connected.
   assert.deepEqual((await adaSite('POST', '/api/people/ada/mdblist', {key: 'ada-mdblist-key', ...(keptInLists ? {} : {keep: true})})).body, {username: 'adalists'}); assert.deepEqual(await syncAll(), {state: 'ok'}); trakt.watchlist = null;
 });
-test('with MDBList alone, the Watchlist switch is only her setup: off, what she saves stays on her server; on with MDBList sync on, her setup passes it on to her MDBList; on with MDBList sync off it stays on her server; the hub itself sends nothing anywhere', async () => {
+test('with MDBList alone there is no watchlist switch: her setup passes what she saves on to her MDBList whenever MDBList sync is on, and keeps it on her server while it is off; someone who had the old switch on changes nothing; the hub itself sends nothing anywhere', async () => {
   const syncOn = async () => {assert.deepEqual((await adaSite('POST', '/api/people/ada/mdblist', {key: 'ada-mdblist-key'})).body, {username: 'adalists'}); assert.deepEqual(await syncAll(), {state: 'ok'});};
   const syncOff = async () => {assert.equal((await adaSite('DELETE', '/api/people/ada/mdblist')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});};
   const sent = listCalls().length, reads = trakt.reads.length;
-  // Off, the default, with MDBList sync on: ['server'].
-  await syncOn(); assert.deepEqual(sql('SELECT person FROM favs'), []); assert.deepEqual(await heartsOf(adaSite), {on: false}); assert.deepEqual(setupOf(), [['server'], true]);
-  // On, with MDBList sync on: ['mdblist'], once her setup is saved again. The hub's setups are flagged for the cron as well, in
-  // case her page was closed before it asked. Her manager sees it on.
-  sql('DELETE FROM foryou_sync'); assert.equal((await favorites(adaSite, true)).status, 200); assert.equal(sql('SELECT hub FROM foryou_sync').length, 1);
-  assert.deepEqual(setupOf(), [['server'], true], 'not before her setup is saved'); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(setupOf(), [['mdblist'], true]);
-  assert.deepEqual(await heartsOf(adaSite), {on: true}); assert.deepEqual(await heartsOf(owner), {on: true});
-  // It is not the Trakt job's: the Background work row counts nobody, and the cron step and the hook leave her alone.
+  // MDBList sync on: ['mdblist'], with nothing else to turn, and nothing offered.
+  await syncOn(); assert.deepEqual(sql('SELECT person FROM favs'), []); assert.equal(await heartsOf(adaSite), null); assert.equal(await heartsOf(owner), null); assert.deepEqual(setupOf(), [['mdblist'], true]);
+  const refused = await favorites(adaSite, true); assert.equal(refused.status, 409); assert.equal(refused.body.message, 'Connect Trakt first.');
+  // The Watchlist switch from before, left on (a row in favs): her setup is the same, and the cron step and the hook leave her
+  // alone. The Background work row counts nobody.
+  sql("INSERT INTO favs (hub, person) SELECT id, 'ada' FROM hubs"); sql('DELETE FROM foryou_sync');
+  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(setupOf(), [['mdblist'], true]); assert.equal(await heartsOf(adaSite), null);
   assert.equal((await owner('GET', '/api/state')).body.hub.jobs.hearting, 0);
   const writes = fake.hearts.length; assert.equal((await tap(FAV.two.id, 'DELETE')).status, 200); assert.equal((await tap(FAV.two.id, 'POST')).status, 200); await heartsTurn(); await pause(500);
   assert.deepEqual(heartWrites(writes), ['-two', '+two'], 'only her own app’s'); assert.equal(listCalls().length, sent); assert.deepEqual(ledgerOf(), {});
   assert.deepEqual(trakt.reads.slice(reads).map(read => read.where).filter(where => where.startsWith('/sync/watchlist')), []);
-  // On, with MDBList sync off: ['server'], and the switch stays on (her page says it needs MDBList sync).
-  await syncOff(); assert.deepEqual(setupOf(), [['server'], false]); assert.deepEqual(await heartsOf(adaSite), {on: true});
-  // MDBList sync on again: ['mdblist'] again, with nothing more to turn.
-  await syncOn(); assert.deepEqual(setupOf(), [['mdblist'], true]);
-  // Off again: ['server']. This time by the cron alone (no page asks): the flag set by the switch brings her setup round.
-  sql('DELETE FROM foryou_sync'); assert.equal((await favorites(adaSite, false)).status, 200); assert.deepEqual(setupOf(), [['mdblist'], true]);
-  for (let n = 0; n < 8 && setupOf()[0][0] !== 'server'; n++) await cron();
-  assert.deepEqual(setupOf(), [['server'], true]); assert.deepEqual(await heartsOf(adaSite), {on: false});
-  // On, then her key removed: the switch goes off with it, so connecting again later starts with it off.
-  assert.equal((await favorites(adaSite, true)).status, 200); assert.equal((await adaSite('DELETE', '/api/people/ada/mdblist/key')).status, 200);
+  // MDBList sync off: ['server']. On again: ['mdblist'] again.
+  await syncOff(); assert.deepEqual(setupOf(), [['server'], false]); await syncOn(); assert.deepEqual(setupOf(), [['mdblist'], true]);
+  // Her key removed: the old switch goes with it, and her setup keeps saves on her server.
+  assert.equal((await adaSite('DELETE', '/api/people/ada/mdblist/key')).status, 200);
   assert.deepEqual(sql('SELECT person FROM favs'), []); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(setupOf(), [['server'], false]); assert.equal(await heartsOf(adaSite), null);
-  // Nothing connected: there is nothing to turn on.
-  const refused = await favorites(adaSite, true); assert.equal(refused.status, 409); assert.equal(refused.body.message, 'Connect Trakt or MDBList first.');
   assert.equal(listCalls().length, sent, 'Trakt heard nothing through any of it');
   // As it was: her MDBList key kept, Trakt not connected.
   assert.deepEqual((await adaSite('POST', '/api/people/ada/mdblist', {key: 'ada-mdblist-key', ...(keptInLists ? {} : {keep: true})})).body, {username: 'adalists'}); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
-test('one rule for whose accounts and sync they are: once she has joined her manager connects, disconnects and sets nothing of hers, by any route, and still sees how each stands; for someone who has not joined the manager connects accounts and sets MDBList sync and Watchlist, and Trakt sync stays theirs alone', async () => {
+test('one rule for whose accounts and sync they are: once she has joined her manager connects, disconnects and sets nothing of hers, by any route, and still sees how each stands; for someone who has not joined the manager connects accounts and sets MDBList sync and the Trakt watchlist in their apps, and Trakt sync stays theirs alone', async () => {
   const people = async () => (await owner('GET', '/api/state')).body.hub.people, one = async id => (await people()).find(person => person.id === id);
   const refused = async (path, method = 'POST', body = {}, what = 'sync') => {const got = await owner(method, `/api/people/ada/${path}`, body); assert.equal(got.status, 403, `${method} ${path}`); assert.equal(got.body.message, `Ada manages their own ${what}.`, `${method} ${path}`);};
   const kept = () => sql("SELECT kind FROM secrets WHERE owner = 'ada' AND kind IN ('trakt', 'trakt-scrobble', 'mdblist') ORDER BY kind"), login = () => {const got = issue(); return {access: got.access_token, refresh: got.refresh_token, lasts: got.expires_in, created: got.created_at, username: 'adatrakt', redirect: `${BASE}/api/trakt/callback`};};
@@ -4215,28 +4331,32 @@ test('one rule for whose accounts and sync they are: once she has joined her man
   await refused('favorites', 'POST', {on: true}); assert.deepEqual(sql('SELECT person FROM favs'), []);
   // Trakt sync was never a manager's, joined or not.
   const trakt_ = await owner('POST', '/api/people/ada/matching', {on: true}); assert.equal(trakt_.status, 403); assert.equal(trakt_.body.message, 'Only they can do this, from their own page');
-  // With her MDBList sync and her Watchlist switch on: the manager turns neither off, by the switch's routes or by removing her key.
-  assert.deepEqual((await adaSite('POST', '/api/people/ada/mdblist', {key: 'ada-mdblist-key'})).body, {username: 'adalists'}); assert.equal((await favorites(adaSite, true)).status, 200);
+  // With her MDBList sync and her Trakt watchlist in her apps on (Trakt connected for it): the manager turns neither off, by the
+  // switch's routes or by removing her key.
+  await connect(); assert.deepEqual((await adaSite('POST', '/api/people/ada/mdblist', {key: 'ada-mdblist-key'})).body, {username: 'adalists'}); assert.equal((await favorites(adaSite, true)).status, 200);
   await refused('mdblist', 'DELETE'); await refused('mdblist/key', 'DELETE', {}, 'accounts'); await refused('moving', 'POST', {to: 'here'}); await refused('moving', 'POST', {to: null}); await refused('compare/mdblist-here', 'POST', {switch: true});
   await refused('favorites', 'POST', {on: false});
   // Shown to the manager as they stand, and nothing changed.
   const ada = await one('ada'); assert.equal(ada.lists, true); assert.equal(ada.moving, null); assert.deepEqual(ada.hearts, {on: true}); assert.deepEqual(sql('SELECT person FROM favs'), [{person: 'ada'}]);
-  assert.equal((await favorites(adaSite, false)).status, 200);
+  assert.equal((await favorites(adaSite, false)).status, 200); assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200);
   // Ben has not joined: the manager connects and disconnects his accounts with him (Trakt both ways, and his MDBList key below),
   // which only reads; his Trakt sync still waits for him.
   assert.equal((await owner('POST', '/api/people/ben/scrobble/link', login())).status, 200); assert.equal((await one('ben')).history.username, 'adatrakt'); assert.equal((await one('ben')).matching.on, false);
   assert.equal((await owner('DELETE', '/api/people/ben/scrobble')).status, 200); assert.equal((await one('ben')).history, null);
   assert.deepEqual((await owner('POST', '/api/people/ben/trakt', {tokenId: 'aiom-trakt-token-id-1'})).body, {username: 'adatrakt'}); assert.equal((await owner('DELETE', '/api/people/ben/trakt')).status, 200);
   assert.deepEqual(sql("SELECT kind FROM secrets WHERE owner = 'ben' AND kind IN ('trakt', 'trakt-scrobble')"), []); assert.deepEqual(await syncAll(), {state: 'ok'});
-  // The manager sets MDBList sync and Watchlist for him, and his setup follows the same rule. Nobody else can.
+  // The manager sets MDBList sync for him, and his saves follow it to his MDBList; with his Trakt connected, the Trakt watchlist in
+  // his apps too, which leaves his setup as it is. Nobody else can.
   const ben = (path, method = 'POST', body = {}) => owner(method, `/api/people/ben/${path}`, body), bensSetup = () => {const config = playerOf('Ben')[1].config; return [config.jellyfinWatchlistServices, config.mdblistWatchTracking];};
   assert.deepEqual((await ben('mdblist', 'POST', {key: 'ada-mdblist-key'})).body, {username: 'adalists'}); assert.deepEqual(await syncAll(), {state: 'ok'});
-  assert.equal((await one('ben')).lists, true); assert.deepEqual((await one('ben')).hearts, {on: false}); assert.deepEqual(bensSetup(), [['server'], true]);
+  assert.equal((await one('ben')).lists, true); assert.equal((await one('ben')).hearts, null); assert.deepEqual(bensSetup(), [['mdblist'], true]);
+  assert.equal((await ben('scrobble/link', 'POST', login())).status, 200); assert.deepEqual((await one('ben')).hearts, {on: false});
   assert.equal((await ben('favorites', 'POST', {on: true})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual((await one('ben')).hearts, {on: true}); assert.deepEqual(bensSetup(), [['mdblist'], true]);
   assert.equal((await adaSite('POST', '/api/people/ben/favorites', {on: false})).status, 403); assert.deepEqual(sql('SELECT person FROM favs'), [{person: 'ben'}]);
   // The offer under the switch is never a manager's to answer, and Trakt sync is never a manager's to turn.
   assert.equal((await ben('favorites/add')).status, 403); assert.equal((await ben('matching', 'POST', {on: true})).status, 403);
-  assert.equal((await ben('favorites', 'POST', {on: false})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(bensSetup(), [['server'], true]);
+  assert.equal((await ben('favorites', 'POST', {on: false})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(bensSetup(), [['mdblist'], true]);
+  assert.equal((await ben('scrobble', 'DELETE')).status, 200); assert.equal((await one('ben')).hearts, null);
   assert.equal((await ben('mdblist', 'DELETE')).status, 200); assert.equal((await one('ben')).lists, false);
   // As it was: Ben without a key, Ada's kept.
   assert.equal((await ben('mdblist/key', 'DELETE')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(bensSetup(), [['server'], false]);

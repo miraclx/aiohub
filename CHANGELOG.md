@@ -4,6 +4,28 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-11-30
 
+- Sync is three switches now, with one promise. **Trakt sync:** what you do in your apps reaches Trakt. **MDBList sync:**
+  what you do in your apps reaches MDBList. **Show my Trakt watchlist in your apps** is the one extra. Watch, mark watched
+  or unwatched, add to or take off your watchlist, drop or un-drop a show, or clear something from Continue Watching in
+  any app, and each account whose sync is on gets it. What's new for Trakt:
+  - A show dropped in an app (Strand's Drop) goes on Trakt's dropped shows, and un-dropping it takes it off. Only a show
+    the hub dropped is ever un-dropped there, so a drop made on Trakt's own site stays. A film dropped sends nothing.
+  - Odin's way of ticking (UserData with Played) adds to or removes from Trakt history like any tick, and clearing
+    something from Continue Watching removes its paused spot on Trakt.
+  - "Up to Here Watched" and the older PlayingItems playback reports are handled like the rest.
+  - A watchlist change in an app needs only Trakt sync now, not the old Watchlist switch. Hearts on a season or an
+    episode, which the apps' server ignores, are ignored here too, and no longer show on Activity.
+  - A tick reaches Trakt only once the person's server has taken it; a refused one sends nothing.
+  - Turning Trakt sync off drops everything still waiting for Trakt, watchlist changes included.
+- MDBList gets watchlist changes whenever MDBList sync is on: the person's setup passes them on and shows their MDBList
+  watchlist as their saved titles. Without Trakt there is no watchlist switch any more.
+- The old Watchlist switch is now "Show my Trakt watchlist in your apps": people who had it on keep it on. It no longer
+  changes anyone's setup, and its offer to add saved titles to Trakt shows only while Trakt sync is on. The Background
+  work row is renamed "Trakt watchlist in your apps".
+- Activity has lines for shows dropped and un-dropped and for titles cleared from Continue Watching, like the watchlist
+  lines. Changes made directly on Trakt's own site still stay there, apart from new watches and the Trakt watchlist,
+  and the Sync card says so once.
+
 - Activity says how far a download got. When the app was told the file's size (as it is when it looks at a title's
   versions), a download read to the end shows as downloaded, and one that stopped partway shows as "download stopped at
   about 40%" once nothing has been read of it for ten minutes. A download whose end the hub can't see shows as "started a

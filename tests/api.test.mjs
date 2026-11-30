@@ -670,11 +670,14 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.equal((await tap('film-9', 'POST', 3000)).status, 200); await taps(1);
   assert.deepEqual(await listLines(), [['ada', 'film9', 0, 'Paper Kites', 'Movie', 'Test · Living room', 'Lagos, NG']]);
   // Added and taken off again within ten minutes (either address): neither shows. Taken off an hour after it was added: both do.
-  await tap('ep-7', 'POST', 2000); await tap('ep-7', 'DELETE', 1700, true);
+  // A heart on an episode is nothing: their server keeps no watchlist of episodes, so it is not noted at all.
+  const kept = pack('movie', 'tt0000004'), keptItem = kept.replace(/-/g, '');
+  await tap('ep-7', 'POST', 2500); await tap(kept, 'POST', 2000); await tap(kept, 'DELETE', 1700, true);
   await tap('show-9', 'POST', 7000, true); await tap('show-9', 'DELETE', 3400);
   await taps(5);
   assert.deepEqual(await listLines(), [['ada', 'film9', 0, 'Paper Kites', 'Movie', 'Test · Living room', 'Lagos, NG'], ['ada', 'show9', 1, 'Salt Roads', 'Show', 'Test · Living room', 'Lagos, NG'], ['ada', 'show9', 0, 'Salt Roads', 'Show', 'Test · Living room', 'Lagos, NG']]);
-  assert.equal(sql("SELECT count(*) AS n FROM watchlist_taps WHERE item = 'ep7'")[0].n, 2, 'both are noted; Activity leaves them out');
+  assert.equal(sql(`SELECT count(*) AS n FROM watchlist_taps WHERE item = '${keptItem}'`)[0].n, 2, 'both are noted; Activity leaves them out');
+  assert.equal(sql("SELECT count(*) AS n FROM watchlist_taps WHERE item = 'ep7'")[0].n, 0, 'an episode’s heart is not noted');
   // Scoped by hub and person: Ben's shows to the manager and not to Ada; another hub's Ada shows to nobody here.
   const t1 = Math.floor(Date.now() / 1000) - 600, hubNow = sql('SELECT id FROM hubs')[0].id;
   sql(`INSERT INTO watchlist_taps (hub, person, item, at, off, title, detail, device) VALUES ('${hubNow}', 'ben', 'film9', ${t1}, 0, 'Paper Kites', 'Movie', 'Ben phone'), ('hub-elsewhere', 'ada', 'film1', ${t1}, 0, 'Not Here', 'Movie', 'Elsewhere')`);

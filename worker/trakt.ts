@@ -4,10 +4,10 @@
    Connecting only reads: it fills their Trakt rows (rows.ts) and writes nothing. What they watch here goes to Trakt as it plays
    only while their sync is on (the `sync` row, `matching`: sync.ts), which is theirs alone to turn on. A call Trakt does not
    take then waits in an outbox and is tried again (below).
-   STRICTLY OFF: for someone whose sync is off, no start, pause, stop, tick or un-mark is sent, kept or tried, whoever asks. The gate is
-   here, where every such call passes (deliver, flush, sweep), asked of the database each time and never remembered; front.ts
-   and the passes that end here have their own on top. A heart for Favorites (hearts.ts) is the person's other, separate switch
-   (their watchlist, not their watching) and is not held by this one.
+   STRICTLY OFF: for someone whose sync is off, nothing is sent, kept or tried, whoever asks: no start, pause, stop, tick, un-mark,
+   watchlist add or remove, drop or un-drop, or cleared spot. The gate is here, where every call passes (deliver, queue, flush,
+   sweep), asked of the database each time and never remembered; front.ts and the passes that end here have their own on top.
+   ("Show my Trakt watchlist in your apps", hearts.ts, only ever writes to their own server, never here.)
    Nothing at all while TRAKT_CLIENT_ID is unset. */
 import type {Env} from './util';
 import {getSecret, now, putSecret, seal, unseal} from './util';
@@ -27,7 +27,7 @@ const api = (env: Env) => env.TRAKT_API ?? 'https://api.trakt.tv';
 // Signing in, renewing and revoking are on Trakt's sign-in host.
 const auth = (env: Env) => env.TRAKT_AUTH ?? env.TRAKT_API ?? 'https://auth.trakt.tv';
 const head = (env: Env, access = '') => ({'content-type': 'application/json', accept: 'application/json', 'user-agent': 'AIOHub/1.0', 'trakt-api-version': '2', 'trakt-api-key': env.TRAKT_CLIENT_ID ?? '', ...(access ? {authorization: `Bearer ${access}`} : {})});
-const post = (env: Env, path: string, body: unknown, access = '') => fetch(api(env) + path, {method: 'POST', headers: head(env, access), body: JSON.stringify(body)}).catch(() => null);
+const post = (env: Env, path: string, body: unknown, access = '', method = 'POST') => fetch(api(env) + path, {method, headers: head(env, access), ...(method === 'DELETE' ? {} : {body: JSON.stringify(body)})}).catch(() => null);
 const signin = (env: Env, path: string, body: unknown) => fetch(auth(env) + path, {method: 'POST', headers: {'content-type': 'application/json', accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, body: JSON.stringify(body)}).catch(() => null);
 const drop = (env: Env, hub: string, person: string, kind: string) => env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(hub, person, kind);
 const sleep = (seconds: number) => new Promise(resolve => setTimeout(resolve, seconds * 1000));
@@ -86,8 +86,9 @@ export const syncOn = async (env: Env, hub: string, person: string) => !!(await 
    up (hearts.ts looks at nobody with a call waiting). A play Trakt was mid-way through hearing of, or whose call was dropped
    here, counts as never sent (as on a disconnect), so it is among the earlier plays they can tick if they turn sync on again.
    So is a removal still waiting, for a title they marked unwatched in an app ('unwatch' and 'untick': front.ts, unmarked): Trakt
-   keeps those plays. A heart waiting for Favorites stays. Rows here only: nothing on Trakt changes. */
-const WATCHING = "('start', 'pause', 'stop', 'mark', 'unwatch', 'untick')";
+   keeps those plays. A watchlist change, a drop and a cleared spot still waiting go the same way: everything of theirs is
+   dropped. Rows here only: nothing on Trakt changes. */
+const WATCHING = "('start', 'pause', 'stop', 'mark', 'unwatch', 'untick', 'heart', 'unheart', 'drop', 'undrop', 'clear')";
 export const stopSending = (env: Env, hub: string, person: string) => [
   env.DB.prepare(`UPDATE plays SET scrobbled = CASE WHEN scrobbled = 'held-watched' THEN 'watched' ELSE NULL END WHERE hub = ?1 AND person = ?2 AND (scrobbled IN ('playing', 'paused', 'held', 'held-watched')
     OR item IN (SELECT item FROM trakt_outbox WHERE hub = ?1 AND person = ?2 AND kind IN ${WATCHING}))`).bind(hub, person),
@@ -101,9 +102,9 @@ export async function disconnect(env: Env, hub: string, person: string) {
 }
 /* What waits for or came from a person's Trakt, and whether it is synced: gone with the connection, the person, or the hub.
    What was sent where (`sent`) stays while the person does, so connecting again sends nothing twice. Favorites from the
-   watchlist go off and its ledger goes too (`favs`, `hearts`: hearts.ts): only rows here, never a heart on their server or a
-   title on Trakt. */
-export const forgetTrakt = (env: Env, hub: string, person: string) => ['trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ? AND person = ?`).bind(hub, person));
+   watchlist go off and its ledger goes too (`favs`, `hearts`: hearts.ts), and so does the ledger of drops passed on (`drops`:
+   front.ts, dropped): only rows here, never a heart on their server or anything on Trakt. */
+export const forgetTrakt = (env: Env, hub: string, person: string) => ['trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ? AND person = ?`).bind(hub, person));
 /* What the page shows: connected as whom, or that Trakt wants connecting again. `since`: since when what is watched here goes to
    Trakt by itself (when sync was last turned on, else when it was connected), which is what tells one set of earlier plays
    from another (api.ts). */
@@ -147,12 +148,12 @@ async function access(env: Env, hub: string, person: string, failed = ''): Promi
 }
 /* One call as this person: Trakt's answer, and how long it asked to wait. status null when nothing was sent (not connected, or
    Trakt wants it connected again); 0 when Trakt did not answer or the login could not be renewed just now. */
-async function attempt(env: Env, hub: string, person: string, path: string, body: unknown): Promise<{status: number | null; after: number}> {
+async function attempt(env: Env, hub: string, person: string, path: string, body: unknown, method = 'POST'): Promise<{status: number | null; after: number}> {
   let token = await access(env, hub, person);
   if (!token) return {status: token === null ? null : 0, after: 0};
-  counted(hub); let answer = await post(env, path, body, token);
-  if (answer?.status === 401) {token = await access(env, hub, person, token); if (!token) return {status: token === null ? null : 0, after: 0}; counted(hub); answer = await post(env, path, body, token);}
-  if (answer?.status === 429) refused('POST', path, answer, hub);
+  counted(hub); let answer = await post(env, path, body, token, method);
+  if (answer?.status === 401) {token = await access(env, hub, person, token); if (!token) return {status: token === null ? null : 0, after: 0}; counted(hub); answer = await post(env, path, body, token, method);}
+  if (answer?.status === 429) refused(method, path, answer, hub);
   // Only the path and Trakt's answer are noted, never who or what.
   if (!taken(answer?.status ?? 0)) console.error('trakt send', path, answer?.status ?? 0, answer?.headers.get('retry-after') ?? '');
   const after = Math.min(3600, Number(answer?.headers.get('retry-after')) || 0);
@@ -251,6 +252,9 @@ export const progressOf = (position: number, duration: number) => Math.min(100, 
    a time, in order. */
 // 'heart' and 'unheart': a watchlist add or remove for a heart made or taken away in an app (front.ts, hearted), kept and tried
 // like a tick. Their `item` is the title's ledger key, never a play's id, so nothing here mistakes one for a start or pause.
+// 'drop' and 'undrop': a show dropped or un-dropped in an app (front.ts, dropped), its `item` a key of its own likewise.
+// 'clear': something cleared from Continue Watching in an app (front.ts, cleared). Trakt has to be read to find its paused spot,
+// so its `body` is what finds it (Clear, below): delivering it is that read and the removal of the spot found (unpause).
 // 'unwatch': a title's plays taken off their Trakt history, for a title they marked unwatched in an app (front.ts, unmarked, the
 // only place one is made). It tells of their watching, so it goes only for someone whose sync is on, like a tick. Its `item` is a
 // key of its own too. A whole show or season of more than UNWATCH_EACH episodes is several of them, kept together (queue).
@@ -258,14 +262,14 @@ export const progressOf = (position: number, duration: number) => Math.min(100, 
 // unmarked, the only place one is made, with the path it goes to). Trakt has to be read to find that play, so its `body` is not
 // what is sent but what finds it (Undo, below): delivering it is that read and then the removal of the one play found (undo).
 // Kept, tried again and let go like any other call here, and held by the same switch as a tick.
-export interface Call {kind: 'start' | 'pause' | 'stop' | 'mark' | 'unwatch' | 'untick' | 'heart' | 'unheart'; path: string; body: Record<string, unknown>}
+export interface Call {kind: 'start' | 'pause' | 'stop' | 'mark' | 'unwatch' | 'untick' | 'heart' | 'unheart' | 'drop' | 'undrop' | 'clear'; path: string; body: Record<string, unknown>}
+/* What a 'clear' keeps: the film or episode whose paused spot is to go. */
+export interface Clear {find: Target}
 /* What an 'untick' keeps: the film or episode (`find`), when the hub sent its tick (`tick`), and what their list of what was
    synced calls it (`note`: a key of its own, the title and which episode). `play`: the history id of the play, once found. */
 export interface Undo {find: Target; tick: number; note: {key: string; title: string; detail: string}; play?: number}
 interface Waiting {id: number; hub: string; person: string; item: string; kind: Call['kind']; path: string; body: string; made: number; tries: number; next: number; doubt: number; synced: number | null}
-/* A call that tells Trakt of watching (anything but a heart): only ever for someone whose sync is on. */
-const watching = (kind: Call['kind']) => kind !== 'heart' && kind !== 'unheart';
-// UNDOS: how many 'untick' calls one run tries. Each is a read and a write with their own queries, about twice any other call.
+// UNDOS: how many 'untick' and 'clear' calls one run tries. Each is a read and a write with their own queries, about twice any other call.
 // NEAR: the longest wait Trakt asks for that is sat out within the request (soon). FRESH: a start or pause that has waited longer
 // is sent as the title is by then (flush). HEARD: how lately a title must have been heard from to still count as being watched.
 const STALE = 300, WEEK = 7 * DAY, SOON = [2, 5], LATER = 240, BATCH = 8, UNDOS = 3, NEAR = 20, FRESH = 60, HEARD = 900;
@@ -288,7 +292,7 @@ export async function deliver(env: Env, hub: string, person: string, item: strin
   // Whether anything of theirs is waiting already, and whether Trakt asked the hub to wait before sending more: one question.
   const line = await env.DB.prepare('SELECT (SELECT 1 FROM trakt_outbox WHERE hub = ?1 AND person = ?2 LIMIT 1) AS queued, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = ?2 AND kind = ?3 AND at > ?4) AS until, (SELECT matching FROM sync WHERE hub = ?1 AND person = ?2) AS synced')
     .bind(hub, person, HELD, now()).first<{queued: number | null; until: number | null; synced: number | null}>();
-  if (watching(call.kind) && !line?.synced) return 'off';
+  if (!line?.synced) return 'off';
   // Trakt asked for a wait: kept without being tried, due when the wait is over, in the order they came.
   if (line?.until) {await env.DB.batch([ended, keep(0, line.until, 0)]); return 'kept';}
   // Something already waiting for them: this one goes behind it, and the line is tried now.
@@ -310,14 +314,35 @@ export async function deliver(env: Env, hub: string, person: string, item: strin
    any other call here. `items`: a key of its own for each. */
 const QUEUE_NOW = 2;
 export async function queue(env: Env, hub: string, person: string, kind: Call['kind'], path: string, calls: {item: string; body: Record<string, unknown>}[]): Promise<'kept' | 'sent' | 'off'> {
-  if (watching(kind) && !(await env.DB.prepare('SELECT matching FROM sync WHERE hub = ? AND person = ?').bind(hub, person).first<{matching: number}>())?.matching) return 'off';
+  if (!(await env.DB.prepare('SELECT matching FROM sync WHERE hub = ? AND person = ?').bind(hub, person).first<{matching: number}>())?.matching) return 'off';
   await env.DB.prepare(`INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt)
     SELECT ?1, ?2, json_extract(e.value, '$.item'), ?3, ?4, json_extract(e.value, '$.body'), ?5, 0, 0, 0 FROM json_each(?6) e`).bind(hub, person, kind, path, now(), JSON.stringify(calls.map(call => ({item: call.item, body: JSON.stringify(call.body)})))).run();
   return await flush(env, {hub, person}, QUEUE_NOW) ? 'kept' : 'sent';
 }
-/* One try of a call: sent as it is, or for an 'untick' found and then removed (undo). */
+/* One try of a call: sent as it is, or for an 'untick' found and then removed (undo), or for a 'clear' found and then removed
+   (unpause). */
 const once = (env: Env, hub: string, person: string, kind: Call['kind'], path: string, body: Record<string, unknown>) =>
-  kind === 'untick' ? undo(env, hub, person, path, body as unknown as Undo) : attempt(env, hub, person, path, body);
+  kind === 'untick' ? undo(env, hub, person, path, body as unknown as Undo) : kind === 'clear' ? unpause(env, hub, person, path, body as unknown as Clear) : attempt(env, hub, person, path, body);
+/* One try of a 'clear', for someone whose sync is on (asked by whoever calls: deliver, flush): their paused spots of that kind are
+   read (GET /sync/playback/movies or /episodes), and each one for this film or episode is removed by its id (DELETE
+   /sync/playback/{id}, `path` and the id). None there: done, nothing removed. Trakt did not answer the read: not done, tried again
+   like any call. A spot already gone (404) counts as removed. Once done, the hub's own copy of their spots (carry.ts, traktPoints)
+   is read afresh next time, so nothing puts the spot back. */
+async function unpause(env: Env, hub: string, person: string, path: string, body: Clear): Promise<{status: number | null; after: number}> {
+  const film = 'movie' in body.find, ids = film ? (body.find as {movie: {ids: Ids}}).movie.ids : (body.find as {show: {ids: Ids}}).show.ids;
+  const got = await read<Played[]>(env, hub, person, `/sync/playback/${film ? 'movies' : 'episodes'}`);
+  if (!Array.isArray(got)) return await access(env, hub, person) === null ? {status: null, after: 0} : {status: 0, after: Math.max(0, await traktWait(env, hub, person) - now())};
+  const same = (theirs?: {tmdb?: number | null; imdb?: string | null}) => (!!ids.tmdb && theirs?.tmdb === ids.tmdb) || (!!ids.imdb && theirs?.imdb === ids.imdb);
+  const spots = got.filter(spot => Number.isSafeInteger(spot.id) && (film ? spot.type === 'movie' && same(spot.movie?.ids) : 'episode' in body.find && spot.type === 'episode' && same(spot.show?.ids) && spot.episode?.season === body.find.episode.season && spot.episode?.number === body.find.episode.number));
+  let last: {status: number | null; after: number} = {status: 204, after: 0};
+  for (const spot of spots) {
+    last = await attempt(env, hub, person, `${path}/${spot.id}`, null, 'DELETE');
+    if (last.status === 404) last = {status: 204, after: 0};
+    if (!taken(last.status)) return last;
+  }
+  await env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = 'playback'").bind(hub, person).run();
+  return last;
+}
 /* The play a tick made here added to their Trakt history, as its history id: the one of this film or episode watched within
    TICK_NEAR seconds of when the hub sent the tick (the nearest, of that kind of history a minute and a half either side; GET
    /sync/history/movies or /episodes with start_at and end_at, as Trakt's API reference gives it).
@@ -375,7 +400,7 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
   // Not behind a tick being taken back, though, when it is a start, pause or stop: that one reads Trakt first, so it can wait
   // as long as Trakt holds reads off (undo), and what is being watched now is told apart from it.
   const LIVE = "('start', 'pause', 'stop')";
-  const first = `next <= ?1 AND NOT EXISTS (SELECT 1 FROM trakt_outbox o WHERE o.hub = t.hub AND o.person = t.person AND o.id < t.id AND o.next > ?1 AND NOT (o.kind = 'untick' AND t.kind IN ${LIVE}))`;
+  const first = `next <= ?1 AND NOT EXISTS (SELECT 1 FROM trakt_outbox o WHERE o.hub = t.hub AND o.person = t.person AND o.id < t.id AND o.next > ?1 AND NOT (o.kind IN ('untick', 'clear') AND t.kind IN ${LIVE}))`;
   const synced = '(SELECT matching FROM sync y WHERE y.hub = t.hub AND y.person = t.person) AS synced';
   // What is being watched now goes first, whoever's it is: it is what shows on Trakt this minute. The rest in the order it came.
   const due = only ? env.DB.prepare(`SELECT t.*, ${synced} FROM trakt_outbox t WHERE hub = ?2 AND person = ?3 AND ${first} ORDER BY kind IN ${LIVE} DESC, id LIMIT ?4`).bind(now(), only.hub, only.person, most)
@@ -384,14 +409,14 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
   let undos = 0;
   for (const row of (await due.all<Waiting>()).results) {
     const who = `${row.hub}/${row.person}`;
-    // Their sync is off: a call telling of watching is dropped untried (see stopSending), whenever it was kept.
-    if (watching(row.kind) && !row.synced) {await env.DB.prepare('DELETE FROM trakt_outbox WHERE id = ?').bind(row.id).run(); continue;}
+    // Their sync is off: the call is dropped untried (see stopSending), whenever it was kept.
+    if (!row.synced) {await env.DB.prepare('DELETE FROM trakt_outbox WHERE id = ?').bind(row.id).run(); continue;}
     if (stuck.has(who)) continue;
     // Trakt asked for a wait before more of theirs is sent: their line stays as it is until then (asked once per person a run).
     const until = await sendWait(env, row.hub, row.person);
     if (until) {stuck.add(who); await env.DB.prepare('UPDATE trakt_outbox SET next = ? WHERE id = ? AND next = ?').bind(until, row.id, row.next).run(); continue;}
-    // Only so many ticks taken back a run (UNDOS): the rest of theirs wait for the next, in order.
-    if (row.kind === 'untick' && ++undos > UNDOS) {stuck.add(who); continue;}
+    // Only so many ticks taken back and spots cleared a run (UNDOS): the rest of theirs wait for the next, in order.
+    if ((row.kind === 'untick' || row.kind === 'clear') && ++undos > UNDOS) {stuck.add(who); continue;}
     // Claimed first, so the cron and a request at the same moment never both send it.
     if (!(await env.DB.prepare('UPDATE trakt_outbox SET next = ? WHERE id = ? AND next = ?').bind(now() + CLAIM, row.id, row.next).run()).meta.changes) {stuck.add(who); continue;}
     const done = env.DB.prepare('DELETE FROM trakt_outbox WHERE id = ?').bind(row.id), age = now() - row.made;
