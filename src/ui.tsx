@@ -32,9 +32,10 @@ export function Covers({items, dim, tall}: {items: {title: string; image: string
   return <div className={`covers${dim ? ' dim' : ''}${tall ? ' tall' : ''}`} aria-hidden="true">{items.slice(0, 9).map(item => <span key={item.image} style={{backgroundImage: `url(${item.image})`}}/>)}</div>;
 }
 export function Art({row, dim, person, blank}: {row: Row; dim?: boolean; person?: string; blank?: boolean}) {return row.covers?.length ? <Covers items={row.covers} dim={dim}/> : <Posters seed={row.id} dim={dim} person={person} blank={blank}/>;}
-export function Avatar({name, size = 44}: {name: string; size?: number}) {
+/* `tile`: the shape and size of a title's small picture (2:3, as in Activity's lines), so a person's line sits as a title's does. */
+export function Avatar({name, size = 44, tile = false}: {name: string; size?: number; tile?: boolean}) {
   const a = hash(name || 'manager') % 360;
-  return <span className="avatar" style={{width: size, height: size, fontSize: size * 0.4, background: `linear-gradient(135deg, hsl(${a} 60% 48%), hsl(${(a + 50) % 360} 60% 32%))`}} aria-hidden="true">{name ? name.slice(0, 1).toUpperCase() : <svg viewBox="0 0 24 24" width="58%" height="58%" fill="currentColor"><circle cx="12" cy="8.5" r="4"/><path d="M4 20.5c0-4.2 3.6-6.5 8-6.5s8 2.300 8 6.500z"/></svg>}</span>;
+  return <span className={`avatar${tile ? ' tile' : ''}`} style={{width: size, height: tile ? size * 1.5 : size, fontSize: size * 0.4, background: `linear-gradient(135deg, hsl(${a} 60% 48%), hsl(${(a + 50) % 360} 60% 32%))`}} aria-hidden="true">{name ? name.slice(0, 1).toUpperCase() : <svg viewBox="0 0 24 24" width="58%" height="58%" fill="currentColor"><circle cx="12" cy="8.5" r="4"/><path d="M4 20.5c0-4.2 3.6-6.5 8-6.5s8 2.300 8 6.500z"/></svg>}</span>;
 }
 
 export function Switch({checked, onChange, label, disabled}: {checked: boolean; onChange: (value: boolean) => void; label: string; disabled?: boolean}) {

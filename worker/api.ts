@@ -403,7 +403,7 @@ const forget = (env: Env, hub: string, id: string) => [
 ];
 async function removePerson(env: Env, who: Who, id: string) {
   forgetSeats(who.hub.id, id);
-  await env.DB.batch([...forget(env, who.hub.id, id), env.DB.prepare('DELETE FROM plays WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_keys WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM foryou WHERE hub = ? AND person = ?').bind(who.hub.id, id), ...forgetTrakt(env, who.hub.id, id), env.DB.prepare("DELETE FROM ops WHERE hub = ? AND target = ? AND kind = 'carry'").bind(who.hub.id, id), env.DB.prepare('DELETE FROM sent WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM level WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM requests_people WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind NOT IN ('catalogs', 'catalogs-pending', 'aiom', 'aiom-pending')").bind(who.hub.id, id), env.DB.prepare('DELETE FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, id)]);
+  await env.DB.batch([...forget(env, who.hub.id, id), env.DB.prepare('DELETE FROM plays WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM watchlist_taps WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_keys WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM foryou WHERE hub = ? AND person = ?').bind(who.hub.id, id), ...forgetTrakt(env, who.hub.id, id), env.DB.prepare("DELETE FROM ops WHERE hub = ? AND target = ? AND kind = 'carry'").bind(who.hub.id, id), env.DB.prepare('DELETE FROM sent WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM level WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM requests_people WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind NOT IN ('catalogs', 'catalogs-pending', 'aiom', 'aiom-pending')").bind(who.hub.id, id), env.DB.prepare('DELETE FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, id)]);
   return {};
 }
 /* A person's stored choices, read fresh, and written back as a new version. */
@@ -1128,7 +1128,7 @@ async function removeHub(request: Request, env: Env, who: Who, body: Body) {
   if (!await checkPassword(String(body.password ?? ''), stored!.pass)) {await failed(env, key); bad(403, 'That is not your password');}
   if (!await removePlayers(env, who.hub)) bad(502, 'The streaming server did not confirm the removal, so nothing was deleted. Try again in a moment.');
   const hub = who.hub.id;
-  await env.DB.batch([...['devices', 'plays', 'sittings', 'starts', 'fetches', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'sent', 'level', 'foryou', 'foryou_sync', 'notices', 'person_passkeys', 'requests_people', 'people', 'groups', 'ops'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
+  await env.DB.batch([...['devices', 'plays', 'sittings', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'sent', 'level', 'foryou', 'foryou_sync', 'notices', 'person_passkeys', 'requests_people', 'people', 'groups', 'ops'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
     env.DB.prepare('DELETE FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('DELETE FROM passkeys WHERE account = ?').bind(who.account!.id), env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(who.account!.id)]);
   // Player apps stop reaching it at once, not when this copy of the Worker next looks the hub up.
   forgetHub(who.hub.code);
@@ -1272,9 +1272,31 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       const down: Record<string, number> = {};
       for (const row of downs.results as {person: string; at: number}[]) down[row.person] = Math.max(down[row.person] ?? 0, row.at);
       // Each app signed in during the week (a device of theirs, devices: made when the app signs in), for a line of its own.
-      const signins = await env.DB.prepare(`SELECT person, app, name, place, net, created AS at FROM devices WHERE hub = ?1 AND created > ?2 ${who.person ? 'AND person = ?3' : ''} ORDER BY created DESC LIMIT 100`)
-        .bind(...(who.person ? [who.hub.id, time - 7 * 86400, who.person] : [who.hub.id, time - 7 * 86400])).all();
-      return reply({now: time, sittings, downloads: downs.results, signins: signins.results, last: Object.fromEntries(last.results.map(row => [row.person, row.at])), down});
+      // Sign-ins on the same app and platform within five minutes of the first are one line (an app that signs several profiles
+      // in at once, as Nuvio Web does): `people` in the order they signed in, `person` the first, `at` the latest, the place the first one known.
+      const signedIn = await env.DB.prepare(`SELECT person, app, name, place, net, created AS at FROM devices WHERE hub = ?1 AND created > ?2 ${who.person ? 'AND person = ?3' : ''} ORDER BY created DESC LIMIT 100`)
+        .bind(...(who.person ? [who.hub.id, time - 7 * 86400, who.person] : [who.hub.id, time - 7 * 86400])).all<{person: string; app: string; name: string; place: string; net: string; at: number}>();
+      const signins: {person: string; people: string[]; app: string; name: string; place: string; net: string; at: number; from: number}[] = [];
+      for (const row of [...signedIn.results].sort((a, b) => a.at - b.at)) {
+        const line = [...signins].reverse().find(line => line.app === row.app && line.name === row.name && row.at - line.from <= 300);
+        if (!line) {signins.push({...row, people: [row.person], from: row.at}); continue;}
+        if (!line.people.includes(row.person)) line.people.push(row.person);
+        line.at = row.at; if (!line.place) Object.assign(line, {place: row.place, net: row.net});
+      }
+      signins.reverse();
+      // Each title added to or taken off a watchlist in an app during the week (front.ts, tapped), for a line of its own. An add and
+      // a remove of the same title by the same person within ten minutes undo each other, and neither shows (a tap taken back);
+      // the same tap again within ten minutes is one. Read from ten minutes before the week, so a pair across its start still meets.
+      const taps = await env.DB.prepare(`SELECT person, item, at, off, title, detail, art, kind, device, place, net FROM watchlist_taps WHERE hub = ?1 AND at > ?2 ${who.person ? 'AND person = ?3' : ''} ORDER BY at DESC LIMIT 400`)
+        .bind(...(who.person ? [who.hub.id, time - 7 * 86400 - 600, who.person] : [who.hub.id, time - 7 * 86400 - 600])).all<{person: string; item: string; at: number; off: number; title: string | null}>();
+      const standing = new Map<string, {at: number; off: number; title: string | null} | null>(), dropped = new Set<object>();
+      for (const tap of [...taps.results].sort((a, b) => a.at - b.at)) {
+        const key = `${tap.person}/${tap.item}`, before = standing.get(key);
+        if (before && tap.at - before.at <= 600) {dropped.add(tap); if (before.off !== tap.off) {dropped.add(before); standing.set(key, null);} continue;}
+        standing.set(key, tap);
+      }
+      const watchlist = taps.results.filter(tap => !dropped.has(tap) && tap.title && tap.at > time - 7 * 86400).slice(0, 200);
+      return reply({now: time, sittings, downloads: downs.results, watchlist, signins, last: Object.fromEntries(last.results.map(row => [row.person, row.at])), down});
     }
     if (first === 'state' && method === 'GET') return reply(await state(env, who) ?? bad(401, 'Sign in first'));
     if (first === 'people' && second && third) {

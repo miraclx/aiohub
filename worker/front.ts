@@ -12,7 +12,7 @@ import type {Call, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
 import {heartKey, heartsOn, noteHeart} from './hearts';
-import {forgetWatchlist} from './rows';
+import {DOWNLOAD_READS, forgetWatchlist} from './rows';
 import {syncInTurn} from './native';
 // (A resend made while an app waits only marks a Home change; the cron then makes the call: notice.ts.)
 import {changed as homeChanged} from './notice';
@@ -205,7 +205,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
       .bind(hub, seat.person, item, stamp, seat.on, at, playing, pausedNow, where.place, where.net, kind === 'mark' ? 'marked' : `${at}-${at}`, latest?.started ?? -1, had)];
   };
   // Sittings not heard from in 180 days go, now and then (and what is left of the starts once kept, migration 0010).
-  const tidy = Math.random() < 0.02 ? [env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND updated < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND at < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND last < ?').bind(hub, stamp - 180 * 86400)] : [];
+  const tidy = Math.random() < 0.02 ? [env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND updated < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND at < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND last < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM watchlist_taps WHERE hub = ? AND at < ?').bind(hub, stamp - 180 * 86400)] : [];
   // Played or ticked here again, a title marked unwatched before (unmarked, below) is watched again: `unwatched` goes back to 0.
   // Rows from before pictures were kept are looked up once more, on their next start.
   // (`over` only ever grows, whichever of two reports that arrive at once is written last.)
@@ -432,6 +432,20 @@ async function hearted(env: Env, hub: string, seat: Seat, item: string, off: boo
   // Kept to try again: once it has gone (or has been tried twice more), the Watchlist row is read afresh once more.
   if (got === 'kept') {await soon(env, hub, seat.person); await forgetWatchlist(env, hub, seat.person).run();}
 }
+/* A title added to or taken off the watchlist in an app (a favourite, as their server calls it), once their own server took it
+   (2xx): noted for the watchlist lines on Activity (migration 0045, api.ts), for everyone, whatever their switches; hearted, above,
+   is the separate step that passes it on to Trakt. Only ever from an app's request passing through here: the hub's own changes to
+   their server (hearts.ts) go straight there and are never noted. Named as their server names it: the show's name for an episode
+   or a season, with which one; NULL when it does not say, and such a tap is not listed. */
+const KINDS: Record<string, string> = {Movie: 'Movie', Series: 'Show'};
+async function tapped(env: Env, hub: string, seat: Seat, id: string, off: boolean, when: number, where: {place: string; net: string}) {
+  const item = id.toLowerCase().replace(/-/g, ''), called = await calledBy(seat, id), about = called?.about, type = String(about?.Type ?? '');
+  const title = !called ? null : type === 'Season' ? String(about!.SeriesName || called.title) : called.title;
+  const detail = !called ? '' : type === 'Episode' ? called.detail : type === 'Season' ? (about!.IndexNumber != null ? `Season ${about!.IndexNumber}` : String(about!.Name ?? '')) : KINDS[type] ?? '';
+  const pictured = String((type === 'Season' && about?.SeriesId) || ''), art = /^[\w-]{1,80}$/.test(pictured) ? pictured : called?.art ?? '';
+  await env.DB.prepare('INSERT INTO watchlist_taps (hub, person, item, at, off, title, detail, art, kind, device, place, net) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(hub, seat.person, item, Math.floor(when / 1000), off ? 1 : 0, title?.slice(0, 200) ?? null, detail.slice(0, 120), art, type.slice(0, 40), seat.on, where.place, where.net).run();
+}
 /* A tick as watched from an app (PlayedItems). Apps offer it on an episode or a film, and also on a whole season or show ("Season
    Watched", "Up to Here Watched"); how they send those is not known, so both shapes are taken:
    - one tick per episode, in a burst: each is its own request, noted as any tick is (note, 'mark'), and with Trakt sync on each
@@ -617,22 +631,45 @@ async function calledBy(seat: Seat, item: string) {
   return {about, title, detail, art};
 }
 /* A title's file asked for by an app (migration 0028): noted per person, title and device, in the background. Every play asks for
-   the file as well; which fetches were downloads is worked out when Activity is read (api.ts), from whether a sitting goes with
-   it. `asked`: the app used the download address itself. Asked again within ten minutes by the same running copy is not noted
-   twice; the title's name is asked for once. */
-const FETCH = /^\/(?:videos\/([\w-]{1,80})\/stream(?:\.\w{1,8})?|items\/([\w-]{1,80})\/(?:download|file))$/, fetchedAt = new Map<string, number>(), SAME_FETCH = 1800;
-async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boolean, when: number, where: {place: string; net: string}) {
-  const item = id.toLowerCase().replace(/-/g, ''), key = `${hub}/${seat.person}/${item}/${seat.on}/${asked ? 1 : 0}`, stamp = Math.floor(when / 1000);
-  if (Math.abs(stamp - (fetchedAt.get(key) ?? 0)) < 600) return;
-  if (fetchedAt.size > 5000) fetchedAt.clear(); fetchedAt.set(key, stamp);
-  // Where it was fetched from (migration 0039), as a play keeps it: the place and network of the fetch that began it.
-  const row = await env.DB.prepare(`INSERT INTO fetches (hub, person, item, device, at, last, asked, place, net) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8) ON CONFLICT (hub, person, item, device) DO UPDATE SET
-    place = CASE WHEN excluded.at - fetches.last > ${SAME_FETCH} OR fetches.at = 0 THEN excluded.place ELSE fetches.place END, net = CASE WHEN excluded.at - fetches.last > ${SAME_FETCH} OR fetches.at = 0 THEN excluded.net ELSE fetches.net END,
-    at = CASE WHEN excluded.at - fetches.last > ${SAME_FETCH} OR fetches.at = 0 THEN excluded.at ELSE fetches.at END, asked = CASE WHEN excluded.at - fetches.last > ${SAME_FETCH} OR fetches.at = 0 THEN excluded.asked ELSE max(fetches.asked, excluded.asked) END, last = max(fetches.last, excluded.last) RETURNING title`)
-    .bind(hub, seat.person, item, seat.on, stamp, asked ? 1 : 0, where.place, where.net).first<{title: string | null}>();
-  if (row?.title) return;
-  const called = await calledBy(seat, id);
-  if (called) await env.DB.prepare('UPDATE fetches SET title = ?, detail = ?, art = ? WHERE hub = ? AND person = ? AND item = ? AND device = ?').bind(called.title.slice(0, 200), called.detail.slice(0, 120), called.art, hub, seat.person, item, seat.on).run();
+   the file as well, and so does a player getting a title ready to play (Strand, as the episode before it ends) or carrying on
+   from the middle; which fetches were downloads is worked out when Activity is read (rows.ts, downloadRule), from whether a
+   sitting goes with it and from how the file was read (migration 0045). Each read is a request here (answered with a 302 to the
+   file), so the reads are counted (`reads`), and a read from the start of the file that is no small peek is noted (`whole`: see
+   fromStart). Seen 30 Nov: Strand getting the next episode ready read 64 KB from the start and once more near the end; Odin
+   starting a play, 1 KB; Nuvio, 256 or 512 KB, then a read from mid-file each time it seeked; a real download (Streamyfin), some
+   80 reads. `asked`: the app used the download address itself. Once a fetch is known to be a download (asked, whole, or
+   DOWNLOAD_READS reads), asked again within ten minutes by the same running copy is not noted again; until then each read is one
+   write. The title's name is asked for once. */
+const FETCH = /^\/(?:videos\/([\w-]{1,80})\/stream(?:\.\w{1,8})?|items\/([\w-]{1,80})\/(?:download|file))$/, fetchedAt = new Map<string, number>(), naming = new Set<string>(), SAME_FETCH = 1800;
+/* A read from the start of the file that is no small peek: no Range at all, `bytes=0-` (to the end), or `bytes=0-N` of 8 MB or
+   more. A peek (`bytes=0-65535`), a read from anywhere else, a suffix (`bytes=-N`) or several ranges at once is not. */
+const PEEK = 8 * 1024 * 1024;
+function fromStart(range: string | null) {
+  if (range == null) return true;
+  const part = /^bytes=0+-(\d*)$/i.exec(range.replace(/\s+/g, ''));
+  return !!part && (part[1] === '' || Number(part[1]) + 1 >= PEEK);
+}
+async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boolean, when: number, where: {place: string; net: string}, range: string | null) {
+  const item = id.toLowerCase().replace(/-/g, ''), key = `${hub}/${seat.person}/${item}/${seat.on}/${asked ? 1 : 0}`, stamp = Math.floor(when / 1000), whole = fromStart(range);
+  if (Math.abs(stamp - (fetchedAt.get(key) ?? -Infinity)) < 600) return;
+  // Where it was fetched from (migration 0039), as a play keeps it: the place and network of the fetch that began it. A fetch from
+  // before reads were counted (`reads` 0) is left uncounted to its end, so it keeps the rule it began under.
+  const fresh = `(excluded.at - fetches.last > ${SAME_FETCH} OR fetches.at = 0)`;
+  const row = await env.DB.prepare(`INSERT INTO fetches (hub, person, item, device, at, last, asked, place, net, reads, whole) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, 1, ?9) ON CONFLICT (hub, person, item, device) DO UPDATE SET
+    place = CASE WHEN ${fresh} THEN excluded.place ELSE fetches.place END, net = CASE WHEN ${fresh} THEN excluded.net ELSE fetches.net END,
+    at = CASE WHEN ${fresh} THEN excluded.at ELSE fetches.at END, asked = CASE WHEN ${fresh} THEN excluded.asked ELSE max(fetches.asked, excluded.asked) END,
+    reads = CASE WHEN ${fresh} THEN 1 WHEN fetches.reads = 0 THEN 0 ELSE fetches.reads + 1 END, whole = CASE WHEN ${fresh} THEN excluded.whole ELSE max(fetches.whole, excluded.whole) END,
+    last = max(fetches.last, excluded.last) RETURNING title, asked, reads, whole`)
+    .bind(hub, seat.person, item, seat.on, stamp, asked ? 1 : 0, where.place, where.net, whole ? 1 : 0).first<{title: string | null; asked: number; reads: number; whole: number}>();
+  // Known to be a download now (or a fetch from before reads were counted): the next ten minutes of reads go unnoted.
+  if (row && (row.asked || row.whole || row.reads === 0 || row.reads >= DOWNLOAD_READS)) {if (fetchedAt.size > 5000) fetchedAt.clear(); fetchedAt.set(key, stamp);}
+  const named = `${hub}/${seat.person}/${item}/${seat.on}`;
+  if (!row || row.title || naming.has(named)) return;
+  if (naming.size > 5000) naming.clear(); naming.add(named);
+  try {
+    const called = await calledBy(seat, id);
+    if (called) await env.DB.prepare('UPDATE fetches SET title = ?, detail = ?, art = ? WHERE hub = ? AND person = ? AND item = ? AND device = ?').bind(called.title.slice(0, 200), called.detail.slice(0, 120), called.art, hub, seat.person, item, seat.on).run();
+  } finally {naming.delete(named);}
 }
 /* A title's intro and credits times asked for by an app (migration 0038): only a player asks for those, as it opens the title, so
    a file fetched by that device around then was a play, however soon it was closed, and never a download (api.ts). Kept on the
@@ -981,15 +1018,18 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   }
   // A heart made or taken away in an app, once their own server took it (2xx): passed on to their Trakt watchlist if they
   // turned that on (see hearted). Only ever from here, after the answer, for a request an app sent.
-  const heart = live && live.kind === VIA && live.trakt && upstream.ok && (request.method === 'POST' || request.method === 'DELETE') ? FAVOURITE.exec(path) : null;
+  // Every such tap, for everyone, is also noted for Activity (see tapped).
+  const favourite = live && upstream.ok && (request.method === 'POST' || request.method === 'DELETE') ? FAVOURITE.exec(path) : null;
+  const heart = live && live.kind === VIA && live.trakt ? favourite : null;
   if (live && heart) ctx.waitUntil(hearted(env, hub, live, heart[1], request.method === 'DELETE').catch(() => {}));
+  if (live && favourite) ctx.waitUntil(tapped(env, hub, live, favourite[1], request.method === 'DELETE', whenOf(request, env), whereOf(request, env)).catch(() => {}));
   // A tick taken away in an app (marked unwatched), once their own server took it: the hub's own record follows, and with their
   // Trakt sync on the title's plays leave their Trakt history (see unmarked). Only ever from here, for a request an app sent.
   const unticked = live && upstream.ok && request.method === 'DELETE' ? PLAYED.exec(path) : null;
   if (live && unticked) ctx.waitUntil(unmarked(env, hub, live, unticked[1]).catch(() => {}));
   // A title's file handed over: noted, for the download lines on Activity (see fetched).
   const file = live && request.method === 'GET' && upstream.status < 400 ? FETCH.exec(lower) : null;
-  if (live && file && (file[2] || [...url.searchParams].some(([name, value]) => name.toLowerCase() === 'static' && value.toLowerCase() === 'true'))) ctx.waitUntil(fetched(env, hub, live, path.split('/')[2], !!file[2], whenOf(request, env), whereOf(request, env)).catch(() => {}));
+  if (live && file && (file[2] || [...url.searchParams].some(([name, value]) => name.toLowerCase() === 'static' && value.toLowerCase() === 'true'))) ctx.waitUntil(fetched(env, hub, live, path.split('/')[2], !!file[2], whenOf(request, env), whereOf(request, env), request.headers.get('range')).catch(() => {}));
   const segments = live && request.method === 'GET' ? SEGMENTS.exec(lower) : null;
   if (live && segments) ctx.waitUntil(opened(env, hub, live, segments[1], whenOf(request, env)).catch(() => {}));
   const out = new Headers(CORS), type = upstream.headers.get('content-type') ?? '';

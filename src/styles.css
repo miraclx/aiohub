@@ -65,6 +65,7 @@ main { display: block; }
 .back:hover { color: var(--text); }
 .person-head { display: flex; align-items: center; gap: 16px; margin-bottom: 22px; }
 .avatar { display: inline-grid; place-items: center; border-radius: 50%; font-weight: 700; color: #fff; flex-shrink: 0; }
+.avatar.tile { border-radius: 5px; }
 .avatar.plus { width: 44px; height: 44px; background: var(--raised); color: var(--muted); font-size: 22px; font-weight: 400; }
 
 .primary { background: var(--accent); color: var(--accent-ink); font-weight: 650; padding: 0 18px; min-height: var(--tap); border-radius: 12px; white-space: nowrap; }

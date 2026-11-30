@@ -4,6 +4,21 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-11-30
 
+- Activity no longer lists a player getting ready to play as a download. Some apps read the start of the next
+  episode's file during the credits, or a little of a film's file as they start it or carry on from the middle, and
+  then nobody pressed play; those were shown as downloaded. Now a file read with no play around it counts as a download
+  only when it came through the download address, was read from the start in full (not a small peek), or was read ten
+  times or more. Anything less isn't listed at all. Downloads from before this update are judged as they were.
+- Activity shows watchlist changes made in the apps: "added to watchlist" and "took off watchlist", with the title, the
+  device and app, and where, for everyone whatever their sync switches. An add and a remove of the same title within
+  ten minutes cancel out, and neither shows. Changes the hub itself makes on someone's server (Watchlist sync) aren't
+  listed. They are kept half a year, like the other Activity notes.
+- Sign-in lines on Activity look like the rest: a picture-sized slot for the person, "Signed in", who, then the app,
+  platform and place on the line below, and a day and time like a play's ("Tuesday, 2:01 PM"). Several people signed in
+  on the same app and platform within five minutes are one line ("Ada, Ben and Chi", or "Ada, Ben and 3 others" for more
+  than four). Filtered to a person or a group, the line names only them. Downloads and watchlist lines also give the
+  time with the weekday now.
+
 - Daily limits. Under Playback, a manager can give a person, a group or the whole hub a number of requests a day
   across their own apps. It passes down like any other setting: set on a group or the hub, each person in it gets
   that much, and one busy person only stops themselves. A person can't change their own. Past it, browsing still works, but each film or episode offers one version, "Today's limit is reached.

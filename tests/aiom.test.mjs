@@ -3248,6 +3248,11 @@ test('with the switch off (as it starts) the hook does nothing and the cron step
   assert.deepEqual(listCalls(), []); assert.deepEqual(heartWrites(before), ['+mine', `+${FAV_SHOW.id}`, `-${FAV_SHOW.id}`]); assert.deepEqual(hearted(), [FAV.mine.id]);
   // (Another cron step may read her Trakt meanwhile, for her For you rows: Up Next and her history. Never her watchlist.)
   assert.equal(fake.signIns, signIns); assert.deepEqual(trakt.reads.slice(reads).map(read => read.where).filter(where => where.startsWith('/sync/watchlist')), [], JSON.stringify(trakt.reads.slice(reads).map(read => read.where))); assert.deepEqual(ledgerOf(), {});
+  // Her taps are noted for Activity all the same (front.ts, tapped), switch or no switch: the show's add and remove, a moment
+  // apart, undo each other there.
+  const flat = id => id.toLowerCase().replace(/-/g, '');
+  assert.deepEqual(sql("SELECT item, off FROM watchlist_taps WHERE person = 'ada' ORDER BY rowid").map(row => `${row.off ? '-' : '+'}${row.item}`), [`+${flat(FAV.mine.id)}`, `+${flat(FAV_SHOW.id)}`, `-${flat(FAV_SHOW.id)}`]);
+  assert.deepEqual((await owner('GET', '/api/activity')).body.watchlist.filter(row => row.person === 'ada').map(row => row.item), [flat(FAV.mine.id)]);
   // The offer cannot be answered either while it is off.
   assert.equal((await adaSite('POST', '/api/people/ada/favorites/add', {})).status, 409); assert.deepEqual(listCalls(), []);
 });
@@ -3272,8 +3277,9 @@ test('switched on, her Trakt watchlist is hearted on her own server, newest firs
   assert.deepEqual(seenOf(), {'movie:tt7000001': 1, 'movie:tt7000002': 1, 'movie:tt7000003': 1, 'movie:tt7000004': 1, 'movie:tt7000005': 1, 'movie:tt7000006': 1, 'movie:tt7999999': 0});
   assert.equal(sql("SELECT listed FROM hearts WHERE key = 'movie:tt7000001'")[0].listed, Math.floor(Date.parse(trakt.watchlist[0].listed_at) / 1000));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.hearted > 0);
-  // The hub's own hearts went straight to her server, never through the hook: Trakt heard of no watchlist change.
-  assert.deepEqual(listCalls(), []);
+  // The hub's own hearts went straight to her server, never through the hook: Trakt heard of no watchlist change, and Activity
+  // has no line for any of them (only the three taps her app made, in the test before).
+  assert.deepEqual(listCalls(), []); assert.equal(sql("SELECT count(*) AS n FROM watchlist_taps WHERE person = 'ada'")[0].n, 3);
   // Her server takes a heart away by itself (as it may once the title is watched): not put back, run after run, until Trakt
   // lists the title anew, and then once.
   fake.favs.get(uuid).delete(FAV.two.id); await heartsTurn(); await heartsTurn(); assert.deepEqual(heartWrites(from).length, 5); assert.ok(!hearted().includes(FAV.two.id));
