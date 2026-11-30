@@ -50,8 +50,8 @@ export interface Settings {
   subtitles: string[]; skip: boolean;
   limit: 'all' | 'teen' | 'kids'; hideWatched: boolean; spoilers: boolean; unreleased: boolean; posters: 'better' | 'plain'; ageBadge?: boolean;
   debrid: string; sources: string[]; formatter: Label;
-  // Requests a day across the apps of whoever it covers (worker/requests.ts): a person's own, a group's people together, or the
-  // whole hub's; the nearest level that sets one applies. Past it, nothing new plays until the count starts again at 00:00 UTC.
+  // Requests a day across a person's own apps (worker/requests.ts), inherited like the rest: set on a group or the hub, each person
+  // in it gets that much. Past it, nothing new plays for them until the count starts again at 00:00 UTC.
   // 0: no limit, set on purpose. Missing: as the level above (the hub's missing or 0: none). Set by the manager only.
   dailyLimit?: number;
   // Kinds of For you pick left out (FOR_YOU_KINDS). Missing or empty: every kind may be picked.
@@ -102,11 +102,10 @@ export interface Hub {
   setupPage?: string;
   /* The two servers this site uses unless the hub names its own (the site's settings; manager only). '' where it has none. */
   usual?: {aiostreams: string; aiometadata: string};
-  /* A busy day (worker/requests.ts; manager only, and only past 60% of the site's daily allowance, DAILY_REQUESTS, or of the hub's
-     own daily limit, `of: 'hub'`, whichever is further along): today's estimate in whole percent, the app this hub's requests came
-     from most ('site' for this site, '' when not known), and, against the site's allowance, the copy's other hubs together, when
-     there are any. */
-  busy?: {share: number; top: string; others?: number; of?: 'hub'};
+  /* A busy day (worker/requests.ts; manager only, and only past 60% of the site's daily allowance, DAILY_REQUESTS): today's
+     estimate in whole percent, the app this hub's requests came from most ('site' for this site, '' when not known), and the copy's
+     other hubs together, when there are any. */
+  busy?: {share: number; top: string; others?: number};
   // The five-minute background work (manager only): last run (unix seconds), runs counted, calls waiting for Trakt, the last day the
   // Trakt/MDBList check finished, for how many people, and how many are part way through.
   jobs?: {shelved?: number | null; shelves?: number; shelfDue?: number | null;

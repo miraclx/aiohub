@@ -275,7 +275,7 @@ async function state(env: Env, who: Who) {
   const rank = (id: string) => {const at = data.order?.indexOf(id) ?? -1; return at < 0 ? Infinity : at;};
   // Who is past the daily limit that applies to them today (requests.ts), for the manager's People page only.
   const groupLimits = new Map((groups.results as unknown as GroupRow[]).map(group => [group.id, (JSON.parse(group.data) as GroupData).settings?.dailyLimit]));
-  const spent = mine ? new Set<string>() : pastOf(counts.results as CountRow[], persons.map(row => ({id: row.id, group: row.grp, limit: limitOf((JSON.parse(row.data) as PersonData).settings?.dailyLimit, groupLimits.get(row.grp), data.defaults.dailyLimit)})));
+  const spent = mine ? new Set<string>() : pastOf(counts.results as CountRow[], persons.map(row => ({id: row.id, limit: limitOf((JSON.parse(row.data) as PersonData).settings?.dailyLimit, groupLimits.get(row.grp), data.defaults.dailyLimit)})));
   const shown = (groups.results as unknown as GroupRow[]).filter(group => !mine || group.id === persons[0].grp).map((group, at) => ({group, at})).sort((a, b) => rank(a.group.id) - rank(b.group.id) || a.at - b.at).map(item => item.group);
   return {
     role: mine ? 'person' : 'owner', personId: mine ?? null,
@@ -286,8 +286,8 @@ async function state(env: Env, who: Who) {
       // The two servers a hub uses unless it names its own (the site's settings), for the manager only, as the hub's own choice
       // is: the Servers card and the first-time setup show them. '' where the site has none.
       ...(mine ? {} : {usual: {aiostreams: env.UP_ORIGIN ?? '', aiometadata: env.AIOM_ORIGIN ?? ''}}),
-      // A busy day, past 60% of the site's allowance or the hub's own daily limit (requests.ts): for the manager only, and only then.
-      ...(mine ? {} : (busy => busy ? {busy} : {})(busyOf(env, counts.results as CountRow[], hub.id, Number(data.defaults.dailyLimit) || 0))),
+      // A busy day, past 60% of the site's allowance (DAILY_REQUESTS, requests.ts): for the manager only, and only then.
+      ...(mine ? {} : (busy => busy ? {busy} : {})(busyOf(env, counts.results as CountRow[], hub.id))),
       // The address called when Home changes is read from the vault for the manager's own session only: never for a person's,
       // the manager's view of a person's page included.
       ...(mine ? {manager: !!who.manager} : {jobs: jobsOf(jobs.results[0] as Record<string, unknown>, pickHour(env), typeof (jobs.results[0] as {noticeHost?: unknown}).noticeHost === 'string' ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE) ?? '' : '')}),

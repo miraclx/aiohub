@@ -20,7 +20,6 @@ import {finished, unfinished} from './foryou';
 import {watchedMore} from './ahead';
 import {where as whereKey} from './places';
 import {charge, countAs, counting, exact, known as knownCount, limitOf, past} from './requests';
-import type {Limit} from './requests';
 import type {Facts, Listed, Pair, Source} from './versions';
 import {arranged, episodeFacts, exchanged, itemFacts, sameId} from './versions';
 
@@ -56,9 +55,9 @@ interface Answer {AccessToken: string; User: {Id: string; Name?: string}; Sessio
 // hub: which hub the sign-in belongs to; a remembered seat answers only for that hub.
 // trakt: their Trakt is connected to the hub (its rows, and Favorites if they turned that on). scrobble: their Trakt sync is on
 // too, so what they play is passed on to Trakt (see scrobble, below, which asks again each time).
-// group and limit: their group, and the daily limit that applies to them (requests.ts, limitOf; read with the seat, so a change
-// reaches their apps within twenty seconds, as a pause does).
-interface Seat {group: string; limit: Limit; hub: string; person: string; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean}
+// limit: the daily limit that applies to them, 0 for none (requests.ts, limitOf; read with the seat, so a change reaches their apps
+// within twenty seconds, as a pause does).
+interface Seat {limit: number; hub: string; person: string; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean}
 // Kept for a few seconds per running copy of the Worker, so a page of posters is one lookup, not fifty.
 const hubs = new Map<string, {id: string; up: string; at: number; pictures: string; name: string}>(), seats = new Map<string, Seat>();
 /* A person's top-level libraries on their own server, asked for once and kept ten minutes per running copy. */
@@ -127,15 +126,15 @@ async function mint(env: Env, hub: string, person: string, jf: string, upstream:
 }
 async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
   const known = seats.get(id); if (known && known.hub === hub && Date.now() - known.at < REMEMBER) return known;
-  const row = await env.DB.prepare("SELECT d.person, d.seen, d.app, d.name, p.grp, json_extract(p.data, '$.settings.dailyLimit') AS own, json_extract(g.data, '$.settings.dailyLimit') AS shared, (SELECT json_extract(h.data, '$.defaults.dailyLimit') FROM hubs h WHERE h.id = d.hub) AS whole, p.paused OR coalesce(json_extract(g.data, '$.paused'), 0) AS paused, p.jf, s.value, m.value AS via, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ?")
-    .bind(LINK, VIA, id, hub).first<{person: string; seen: number; app: string; name: string; grp: string; own: number | null; shared: number | null; whole: number | null; paused: number; jf: string; value: string | null; via: string | null; trakt: number; synced: number}>();
+  const row = await env.DB.prepare("SELECT d.person, d.seen, d.app, d.name, json_extract(p.data, '$.settings.dailyLimit') AS own, json_extract(g.data, '$.settings.dailyLimit') AS shared, (SELECT json_extract(h.data, '$.defaults.dailyLimit') FROM hubs h WHERE h.id = d.hub) AS whole, p.paused OR coalesce(json_extract(g.data, '$.paused'), 0) AS paused, p.jf, s.value, m.value AS via, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ?")
+    .bind(LINK, VIA, id, hub).first<{person: string; seen: number; app: string; name: string; own: number | null; shared: number | null; whole: number | null; paused: number; jf: string; value: string | null; via: string | null; trakt: number; synced: number}>();
   seats.delete(id); if (!row) return null;
   // A device signed in before its person's sign-in changed (moved to their own AIOMetadata setup, renamed) has no session there
   // yet: one is made now, so the app carries on without being signed out.
   const kind = row.via ? VIA : 'upstream', upstream = await unseal<Upstream>(env, `${hub}/${row.person}/${kind}`, row.via ?? row.value);
   const answer = upstream?.auth ? JSON.parse(upstream.auth) as Answer : upstream ? await mint(env, hub, row.person, row.jf, upstream, kind) : null;
   if (!answer) return null;
-  const seat = {group: row.grp, limit: limitOf(row.own, row.shared, row.whole), hub, person: row.person, jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
+  const seat = {limit: limitOf(row.own, row.shared, row.whole), hub, person: row.person, jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
   if (seats.size > 2000) seats.clear(); seats.set(id, seat); return seat;
 }
 /* Activity: players report what they are playing and how far in. The hub notes the latest state per person and title as those
@@ -882,7 +881,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // goes on that person's count for their daily limit as this copy last knew it (below, once the sign-in is looked up).
   const token = tokenOf(request, url), id = token ? await sha(token) : '', remembered = id ? seats.get(id) : undefined, held = remembered?.hub === hub ? remembered : undefined;
   if (counting(request)) countAs(request, hub, held?.app);
-  if (held) charge(request, hub, held.person, held.group, exact(held.limit, knownCount(hub, held.person, held.group, held.limit.scope) >= held.limit.limit));
+  if (held) charge(request, hub, held.person, exact(held.limit, knownCount(hub, held.person) >= held.limit));
   const lower = path.toLowerCase(), base = `${url.origin}/h/${code}`, started = Date.now(), reading = request.method === 'GET' || request.method === 'HEAD';
   // Things the hub answers itself.
   // Player apps link Quick Connect to Jellyfin's web page (/web/#/quickconnect?code=…). Here the site asks who the TV is for: the
@@ -904,8 +903,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (token && !seat) return json(401, {Message: 'Unauthorized'});
   if (!seat && !reading) return json(401, {Message: 'Unauthorized'});
   // Past today's limit (requests.ts): browsing goes on, playing meets the gate (below) in words of its own. A pause comes first.
-  const over = !!seat && !seat.paused && await past(env, hub, seat.person, seat.group, seat.limit);
-  if (seat) {countAs(request, hub, seat.app); charge(request, hub, seat.person, seat.group, exact(seat.limit, over));}
+  const over = !!seat && !seat.paused && await past(env, hub, seat.person, seat.limit);
+  if (seat) {countAs(request, hub, seat.app); charge(request, hub, seat.person, exact(seat.limit, over));}
   const says = seat?.paused ? PAUSED : over ? spent(zoneOf(request, env)) : null;
   // Who asked, for the copy owner's own request log at Cloudflare, which blanks sign-ins and ids itself: the person's id within
   // the hub (people.id) and nothing else, never a sign-in, key, hub code, device or address. One line a request, from what is

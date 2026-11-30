@@ -82,7 +82,7 @@ function PasskeyOffer({page: {hub, live, toast}, person}: {page: PageProps; pers
       <button type="button" className="link" onClick={() => {passkeyOffer.done(hub.code, who); setGone(true);}}>Not now</button></span></div>;
 }
 
-/* A busy day (Hub's `busy`: the manager's only, past 60% of the site's allowance or the hub's own daily limit), as a thin bar on top of People. Dismiss puts it
+/* A busy day (Hub's `busy`: the manager's only, past 60% of the site's allowance), as a thin bar on top of People. Dismiss puts it
    away on this browser until the next day starts (00:00 UTC), when the count starts again. Hub, General, Background work says it
    too, and cannot be put away. */
 function BusyBar({hub}: {hub: Hub}) {
