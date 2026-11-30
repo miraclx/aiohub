@@ -19,6 +19,8 @@ const NEAR_END = 0.95, ticked = (row: Noted) => !!row.parts?.split(' ').includes
 const finishedLong = (row: Noted) => (ticked(row) && partsOf(row).length > 0) || (!!row.reached && row.position >= row.reached * NEAR_END);
 /* A time of day, in this device's own zone. */
 const hm = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
+/* A moment said with its day when it was not today (in this device's zone): "7:21 AM", "yesterday 7:21 AM", "Monday 7:21 AM". */
+const dayHm = (seconds: number, now: number) => {const days = daysAgo(new Date(seconds * 1000), now); return days <= 0 ? hm(seconds) : `${days === 1 ? 'yesterday' : new Date(seconds * 1000).toLocaleDateString(undefined, {weekday: 'long'})} ${hm(seconds)}`;};
 /* When a play ran, as a span from when it started to when its player was last heard: "3:12 PM to 3:50 PM"; "Since 3:12 PM"
    while it is on; "3:12 PM, last heard 3:50 PM" for one that went quiet today without saying it stopped; and, before yesterday,
    the weekday first. One time only (the end) for a moment: a tick in an app (nothing played), or a start and end within the same
@@ -29,7 +31,8 @@ const hm = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString(unde
    `now`: the hub's own time. */
 function ran(row: Noted, days: number, heard: boolean, quiet: boolean, now: number): {text: string; dated?: boolean} {
   const from = hm(row.started), to = hm(row.updated), at = new Date(row.updated * 1000), began = new Date(row.started * 1000), weekday = (date: Date) => date.toLocaleDateString(undefined, {weekday: 'long'});
-  if (heard) return {text: `Since ${from}`};
+  // Still on since an earlier day: that day is said ("Since Sunday 11:19 PM").
+  if (heard) {const back = daysAgo(new Date(row.started * 1000), now); return back > 0 ? {text: `Since ${back === 1 ? 'yesterday' : weekday(new Date(row.started * 1000))} ${from}`, dated: true} : {text: `Since ${from}`};}
   const apart = began.toDateString() !== at.toDateString(), moment = !!row.undone || (ticked(row) && !partsOf(row).length) || (!apart && from === to);
   if (apart && !moment) {
     const start = `${days === 0 && daysAgo(began, now) === 1 ? 'Yesterday' : weekday(began)} ${from}`;
@@ -55,7 +58,7 @@ function told(row: Noted, now: number, code: string): Play | null {
   // when that was a while before it was last heard (otherwise "last heard" says it).
   const heard = heardNow(row, now), live = heard && !row.paused, whole = row.over || row.duration, share = whole ? Math.min(100, Math.round(row.position / whole * 100)) : 0;
   const quiet = !!row.playing && !heard;
-  const end = live ? '' : row.paused && row.playing ? ` · paused${partsOf(row).length && !row.over ? '' : ` at ${clock(row.position)}`}${row.since ? heard ? ` for ${span(now - row.since)}` : row.updated - row.since < 300 ? '' : ` since ${hm(row.since)}` : ''}${row.reopened ? ` · opened again ${hm(row.reopened)}` : ''}` : row.over ? (ticked(row) && !partsOf(row).length ? ' · marked as watched' : finishedLong(row) ? ' · finished' : row.position ? ` · stopped at ${clock(row.position)}` : '')
+  const end = live ? '' : row.paused && row.playing ? ` · paused${partsOf(row).length && !row.over ? '' : ` at ${clock(row.position)}`}${row.since ? heard ? ` for ${span(now - row.since)}` : row.updated - row.since < 300 ? '' : ` since ${dayHm(row.since, now)}` : ''}${row.reopened ? ` · opened again ${dayHm(row.reopened, now)}` : ''}` : row.over ? (ticked(row) && !partsOf(row).length ? ' · marked as watched' : finishedLong(row) ? ' · finished' : row.position ? ` · stopped at ${clock(row.position)}` : '')
     : ticked(row) && Math.max(0, ...partsOf(row).map(([, b]) => b)) < row.duration * 0.9 ? ' · marked as watched' : share >= 90 ? ' · finished' : share ? ` · stopped at ${share}%` : '';
   const when = ran(row, days, heard, quiet, now);
   const parts = joined(partsOf(row)), seen = whole && row.parts ? parts.map(([a, b]) => [a / whole * 100, (b - a) / whole * 100] as [number, number]) : undefined;
