@@ -609,12 +609,15 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.equal((await stranger('GET', `${at}/AIOStreams/Token`, undefined, app(mineOnly.body.AccessToken, 'd7'))).status, 403);
 });
 test('paused, a person or their whole group is offered one version that says it is not playing right now, plays a short clip saying the same, and nothing of it is noted or asked of their server', async () => {
-  const at = `/h/${hub.code}`, SAYS = 'Not playing right now. Try again later.', CLIP = `${BASE}/gate.mp4`, GATE = '6a7e0000000000000000000000000000';
-  // The clip is one of the site's own files, served before the Worker is reached (never under /h/ or /api/). (A part of it asked
-  // for, Range, is answered with the whole file, 200: the site's file server does not serve parts. It is 46 KB.)
+  const at = `/h/${hub.code}`, SAYS = 'Not playing right now. Try again later.', CLIP = `${BASE}/api/gate.mp4`, GATE = '6a7e0000000000000000000000000000';
+  // The clip is one of the site's files, handed out by the Worker (/api/gate.mp4), which serves a part of it when a part is
+  // asked for (Range), as iPhone players expect; the site's file server would send the whole file. It is 46 KB.
   const file = readFileSync(new URL('../public/gate.mp4', import.meta.url));
   assert.ok(file.length > 10_000 && file.length < 300_000, `${file.length} bytes`); assert.equal(file.subarray(4, 8).toString(), 'ftyp');
   const clip = await fetch(CLIP); assert.equal(clip.status, 200); assert.equal(clip.headers.get('content-type'), 'video/mp4');
+  const part = await fetch(CLIP, {headers: {range: 'bytes=0-1023'}}); assert.equal(part.status, 206); assert.equal(part.headers.get('content-range'), `bytes 0-1023/${file.length}`); assert.equal((await part.arrayBuffer()).byteLength, 1024);
+  const tail = await fetch(CLIP, {headers: {range: 'bytes=-100'}}); assert.equal(tail.status, 206); assert.equal(Buffer.from(await tail.arrayBuffer()).equals(file.subarray(file.length - 100)), true);
+  assert.equal((await fetch(CLIP, {headers: {range: `bytes=${file.length}-`}})).status, 416);
   assert.ok(Buffer.from(await clip.arrayBuffer()).equals(file), 'the file itself, not the page');
   // Ada's apps, each signed in afresh (a token's person is kept twenty seconds in each running copy, so a new one reads the pause).
   let devices = 0;
