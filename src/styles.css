@@ -239,7 +239,8 @@ input:not([type=range]):focus { outline: 2px solid var(--accent); outline-offset
 .now { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .now li { background: var(--surface); border-radius: var(--radius); padding: 14px 16px; display: flex; gap: 14px; align-items: center; }
 .now .posters { flex: 0 0 auto; mask-image: none; -webkit-mask-image: none; }
-.now .posters span { flex-basis: 56px; }
+.now .posters span { flex-basis: 56px; width: 56px; }
+.now .posters { width: 56px; }
 .now .posters span:nth-child(n+2) { display: none; }
 .now-text { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; }
 /* Since when it has been on: beside the title on a wide screen, under the device line on a narrow one (below). */
@@ -263,7 +264,9 @@ input:not([type=range]):focus { outline: 2px solid var(--accent); outline-offset
 /* A play's bar runs under its text and its time alike, so every bar ends at the same edge whatever the time says. */
 .feed.plays li, .feed.who li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; }
 .feed.plays li > .bar { grid-column: 2 / -1; }
-.thumb { flex: 0 0 30px; }
+/* Fixed widths, not only a flex basis: Safari sizes an auto grid column holding a box of empty, clipped spans to nothing. */
+.thumb { flex: 0 0 30px; width: 30px; }
+.thumb .posters, .thumb .posters span { width: 30px; }
 .feed time, .now time { color: var(--muted); font-size: 13px; white-space: nowrap; }
 /* When a play ran is a span of two times, too wide to sit beside a title on a narrow screen: there it goes under the device
    line, above the bar, and the title keeps the whole width. */

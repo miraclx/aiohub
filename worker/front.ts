@@ -22,6 +22,8 @@ import {where as whereKey} from './places';
 import {charge, countAs, counting, exact, known as knownCount, limitOf, past} from './requests';
 import type {Facts, Listed, Pair, Source} from './versions';
 import {arranged, episodeFacts, exchanged, itemFacts, sameId} from './versions';
+import {filmMarks, segmentsOf} from './skips';
+import {unpacked} from './here';
 
 const MOUNT = '/jellyfin', SEEN_EVERY = 600, REMEMBER = 20_000, MOST_DEVICES = 30;
 // The headers are named one by one: in a browser, `*` does not cover Authorization.
@@ -681,6 +683,23 @@ async function opened(env: Env, hub: string, seat: Seat, id: string, when: numbe
   await env.DB.prepare('INSERT INTO fetches (hub, person, item, device, at, last, opened) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?5) ON CONFLICT (hub, person, item, device) DO UPDATE SET opened = excluded.opened, last = max(fetches.last, excluded.last)')
     .bind(hub, seat.person, item, seat.on, stamp).run();
 }
+/* A film's intro and credits times, from IntroDB (skips.ts), when the person's server answered with none (2xx, Items empty). The
+   title's id says what it is, with nothing asked of anyone: AIOMetadata's ids are packed (here.ts, unpacked), and only one that
+   unpacks as a film by its IMDb id is filled. A show, an episode, a film known only by its TMDB id (IntroDB takes IMDb ids) and any
+   id that does not unpack are left as the server answered, and so is anything the server gave. The app's IncludeSegmentTypes is
+   kept to, as AIOMetadata does. Anything that fails or takes too long leaves the server's answer as it was. */
+async function withSkips(env: Env, ctx: ExecutionContext, id: string, url: URL, text: string): Promise<string> {
+  const film = unpacked(id);
+  if (film?.type !== 'movie' || !/^tt\d+$/.test(film.id)) return text;
+  let answer: {Items?: unknown[]};
+  try {answer = JSON.parse(text);} catch {return text;}
+  if (!Array.isArray(answer?.Items) || answer.Items.length) return text;
+  const wanted = ([...url.searchParams].find(([name]) => name.toLowerCase() === 'includesegmenttypes')?.[1] ?? '').split(',').map(type => type.trim()).filter(Boolean);
+  const marks = (await filmMarks(env, ctx, film.id)).filter(mark => !wanted.length || wanted.includes(mark.type));
+  if (!marks.length) return text;
+  const items = await segmentsOf(id, marks);
+  return JSON.stringify({...answer, Items: items, TotalRecordCount: items.length, StartIndex: 0});
+}
 /* Paused (a person, or their whole group): browsing works, playing does not. No player app shows a refusal (one shows a title
    with no versions, one says no streams were found, one crashes), so a paused person is offered one version whose name is the
    message, and playing it plays a short clip saying the same: public/gate.mp4, handed out by the Worker at /api/gate.mp4 (gateClip, parts included), is ever
@@ -1065,6 +1084,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     try {text = JSON.stringify(strip(JSON.parse(text)));} catch {/* leave as is */}
   }
   if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts);
+  // A film's intro and credits times, when the server had none (see withSkips).
+  if (segments && live && upstream.ok && type.includes('json')) {const filled = await withSkips(env, ctx, path.split('/')[2], url, text); if (filled !== text) {text = filled; out.delete('etag'); out.delete('last-modified');}}
   out.set('x-hub-total-ms', String(Date.now() - started));
   return new Response(text, {status: upstream.status, headers: out});
 }
