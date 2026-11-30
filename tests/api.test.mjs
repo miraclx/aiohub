@@ -46,6 +46,9 @@ const TITLES = {
   // A film with two versions, in its details and in its PlaybackInfo and MediaSources (the paused gate, below).
   // A film with a skip marker of its own (worker/skips.ts).
   [pack('movie', 'tt0000004')]: {Name: 'Marked Already', Type: 'Movie', Segments: [{Id: 'own-intro', ItemId: pack('movie', 'tt0000004'), Type: 'Intro', StartTicks: 0, EndTicks: 300e7}]},
+  // Films whose versions say their size (Size, in bytes), for how far a download of one got (worker/front.ts, sized): 100 MiB each.
+  ...Object.fromEntries([['r-full', ['src-full-1', 'src-full-2']], ['r-part', ['r-part']], ['r-live', ['other-version']], ['r-whole', ['r-whole']]].map(([id, versions]) =>
+    [id, {Name: `Sized ${id}`, Type: 'Movie', RunTimeTicks: 3000 * 1e7, MediaSources: versions.map((version, n) => ({Id: version, Name: `v${n}`, Path: `https://streams.example/${version}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', Size: n ? 99 : 100 * 1048576}))}])),
   'film-gate': {Name: 'Lantern Road', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: ['1080p', '2160p'].map((name, n) => ({Id: `src${n}0000000000000000000000000000`, Name: name, Path: `https://streams.example/${n}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}))},
 };
 http.createServer(async (request, answer) => {
@@ -631,6 +634,34 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.deepEqual(await downItems(), ['rasked', 'rchunks', 'ropen']);
   // A fetch from before reads were counted keeps the rule it was made under.
   sql("UPDATE fetches SET reads = 0 WHERE item = 'rpeek'"); assert.deepEqual(await downItems(), ['rasked', 'rchunks', 'ropen', 'rpeek']);
+  // How far a download got (migration 0047), from the reads' ranges and the size of the version the app was told of (its
+  // PlaybackInfo): read to the end, it was downloaded; stopped at 40% and quiet for ten minutes since, it says so; still being
+  // read, or with no end to be seen (no size known, or one read to the end of the file), a download was started.
+  const MB4 = 4 * 1048576, offer = async (id, ago) => {
+    await stranger('POST', `${at}/Items/${id}/PlaybackInfo`, {}, {...app(first.body.AccessToken), 'x-test-ago': String(ago)});
+    for (let i = 0; i < 50 && !sql(`SELECT count(*) AS n FROM rows_cache WHERE kind = 'size:${id.replace(/-/g, '')}'`)[0].n; i++) await new Promise(done => setTimeout(done, 100));
+  };
+  const chunks = async (path, count, ago) => {for (let n = 0; n < count; n++) await read(path, `bytes=${n * MB4}-${(n + 1) * MB4 - 1}`, ago - n);};
+  // Each version's size is kept by the id the app was shown; a title with one version gives that one to a read that names none.
+  await offer('r-full', 1700); await offer('r-part', 1700); await offer('r-live', 500); await offer('r-whole', 1700);
+  assert.deepEqual(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'size:rfull'")[0].items), {s: {srcfull1: 100 * 1048576, srcfull2: 99}});
+  await chunks('/Videos/r-full/stream.mkv?static=true&MediaSourceId=src-full-1', 25, 1600); // to the end, 25 reads
+  await chunks('/Videos/r-part/stream.mkv?static=true', 10, 1600); // 40 of its 100 MiB, half an hour ago
+  await chunks('/Videos/r-live/stream.mkv?static=true', 10, 400); // 40%, still going a few minutes ago
+  await read('/Videos/r-whole/stream.mkv?static=true', 'bytes=0-', 1600); // one read to the end of the file
+  const reached = () => Object.fromEntries(sql("SELECT item, furthest, open, size FROM fetches WHERE item IN ('rfull', 'rpart', 'rlive', 'rwhole')").map(row => [row.item, [row.furthest, row.open, row.size]]));
+  for (let i = 0; i < 50 && !(reached().rfull?.[0] >= 95 * 1048576 && reached().rwhole); i++) await new Promise(done => setTimeout(done, 100));
+  await settled(10);
+  const ends = async () => Object.fromEntries((await downs()).filter(row => row.item.startsWith('r')).map(row => [row.item, row.stopped !== undefined ? `stopped ${row.stopped}` : row.started ? 'started' : 'downloaded']));
+  const size = 100 * 1048576, got = reached();
+  assert.ok(got.rfull[0] >= size * 0.95 && got.rfull[0] < size && !got.rfull[1] && got.rfull[2] === size, `the reads past the tenth are followed too: ${got.rfull}`);
+  assert.deepEqual([got.rpart, got.rlive, got.rwhole], [[10 * MB4 - 1, 0, size], [10 * MB4 - 1, 0, size], [0, 1, size]]);
+  assert.deepEqual(await ends(), {rfull: 'downloaded', rpart: 'stopped 40', rlive: 'started', rwhole: 'started', rchunks: 'started', ropen: 'started', rasked: 'started', rpeek: 'downloaded'});
+  // A fetch from before how far was noted (`furthest` NULL) still says downloaded, its size known or not, as one from before reads
+  // were counted does (rpeek, above).
+  sql("UPDATE fetches SET furthest = NULL WHERE item IN ('rpart', 'rasked')");
+  assert.deepEqual(await ends(), {rfull: 'downloaded', rpart: 'downloaded', rlive: 'started', rwhole: 'started', rchunks: 'started', ropen: 'started', rasked: 'downloaded', rpeek: 'downloaded'});
+  sql("DELETE FROM rows_cache WHERE kind LIKE 'size:%'");
   sql("DELETE FROM fetches WHERE item LIKE 'r%'");
   // A title added to or taken off the watchlist in an app is a line of its own, for everyone, whatever their switches.
   const tap = (id, method, ago, other = false) => stranger(method, `${at}${other ? `/UserFavoriteItems/${id}` : `/Users/${first.body.User.Id}/FavoriteItems/${id}`}`, undefined, {...app(first.body.AccessToken), 'x-test-ago': String(ago), 'x-test-city': 'Lagos', 'x-test-country': 'NG', 'x-test-net': 'Spectranet'});
@@ -1475,6 +1506,27 @@ test('a daily limit: set by the manager for a person, a group or the hub, the ne
 
   for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE device = 'limit-${n}'`);
   sql('DELETE FROM requests; DELETE FROM requests_people');
+});
+test('what a daily limit buys is said in hours of watching: the hub’s own requests per hour of watching over its last week, on the days with both, or 400 an hour with under three hours watched', async () => {
+  sql('DELETE FROM requests_people');
+  const {id} = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0], dayOf = n => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+  const at = (n, hours) => Date.parse(`${dayOf(n)}T00:00:00Z`) / 1000 + hours * 3600, rate = async (who = owner) => (await who('GET', '/api/state')).body.hub.perHour;
+  const sitting = (n, item, from, to, idle = 0, undone = 0) => `('${id}', 'ada', '${item}', ${at(n, from)}, ${at(n, to)}, ${idle}, ${undone})`;
+  assert.equal(await rate(), 400, 'nothing to go on');
+  // Three days ago: 2,000 requests (Ada's and Ben's together) and two hours watched. Under three hours on record: still 400.
+  sql(`INSERT INTO requests_people (day, hub, person, count) VALUES ('${dayOf(3)}', '${id}', 'ada', 1500), ('${dayOf(3)}', '${id}', 'ben', 500)`);
+  sql(`INSERT INTO sittings (hub, person, item, started, updated, idle, undone) VALUES ${sitting(3, 'rate-1', 1, 3)}`);
+  assert.equal(await rate(), 400);
+  // Four days ago: 1,000 requests, and a sitting two hours long that sat paused for half an hour of it. 3,000 over 3.5 hours.
+  sql(`INSERT INTO requests_people (day, hub, person, count) VALUES ('${dayOf(4)}', '${id}', 'ada', 1000)`);
+  sql(`INSERT INTO sittings (hub, person, item, started, updated, idle, undone) VALUES ${sitting(4, 'rate-2', 20, 22, 1800)}`);
+  assert.equal(await rate(), Math.round(3000 / 3.5));
+  // A day with watching and no requests, one with requests and no watching, a tick taken back and anything older than the week
+  // change nothing. The same number for a person on the hub.
+  sql(`INSERT INTO requests_people (day, hub, person, count) VALUES ('${dayOf(6)}', '${id}', 'ada', 9999), ('${dayOf(7)}', '${id}', 'ada', 500)`);
+  sql(`INSERT INTO sittings (hub, person, item, started, updated, idle, undone) VALUES ${[sitting(5, 'rate-3', 1, 6), sitting(3, 'rate-4', 10, 15, 0, 1), sitting(7, 'rate-5', 1, 9)].join(', ')}`);
+  assert.equal(await rate(), 857); assert.equal(await rate(guest), 857);
+  sql("DELETE FROM requests_people; DELETE FROM sittings WHERE item LIKE 'rate-%'");
 });
 test('removing a person removes their sign-in', async () => {
   const theirs = () => sql("SELECT (SELECT count(*) FROM sittings WHERE person = 'ada') + (SELECT count(*) FROM fetches WHERE person = 'ada') + (SELECT count(*) FROM watchlist_taps WHERE person = 'ada') AS n")[0].n;

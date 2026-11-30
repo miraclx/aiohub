@@ -4,6 +4,16 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-11-30
 
+- Activity says how far a download got. When the app was told the file's size (as it is when it looks at a title's
+  versions), a download read to the end shows as downloaded, and one that stopped partway shows as "download stopped at
+  about 40%" once nothing has been read of it for ten minutes. A download whose end the hub can't see shows as "started a
+  download": the size wasn't given, the app asked for the whole file in one go (as Streamyfin does), or it is still
+  going. The hub only notes how far each read asked to go and the size the app was told; it never reads the file or asks
+  anyone its size. Downloads from before this update read as they did, and every download still counts toward For you and
+  Recommended.
+- The daily limit says what it buys in hours of watching: "About 3 hours of watching a day at this hub's usual rate." The
+  rate is the hub's own requests per hour of watching over the last week, or 400 an hour until three hours have been
+  watched.
 - Activity no longer lists a player getting ready to play as a download. Some apps read the start of the next
   episode's file during the credits, or a little of a film's file as they start it or carry on from the middle, and
   then nobody pressed play; those were shown as downloaded. Now a file read with no play around it counts as a download

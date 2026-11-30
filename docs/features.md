@@ -79,8 +79,9 @@ signed out.
   fits, and Kids get rows and folders made for children. The manager decides whether a person may change their own
   limit.
 - **Activity.** Who is watching what right now, and what was watched before: how far in, which parts were played, on
-  which device and from roughly where. Titles saved to a device show as downloaded, and titles added to or taken off a
-  watchlist in an app have a line of their own.
+  which device and from roughly where. Titles saved to a device show as downloaded, as stopped partway ("download
+  stopped at about 40%"), or as started when the hub can't see the end. Titles added to or taken off a watchlist in an
+  app have a line of their own.
 - **Debrid accounts.** The hub can hold several, and each group or person uses the one you pick for them.
 - **Control.** Pause playing for a person or a whole group (they can still browse; a title offers one version, "Not
   playing right now. Try again later.", which plays a short clip saying so), give a person, a group or the hub a daily

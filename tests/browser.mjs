@@ -260,6 +260,8 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
 // follow where the number comes from, and say when it starts again (00:00 UTC) in this browser's own time.
 {
   const {id} = sqlLocal('SELECT id FROM hubs LIMIT 1')[0].results[0], day = new Date().toISOString().slice(0, 10);
+  // What a limit buys, in hours of watching: with no requests on record, at 400 an hour (worker/requests.ts, rateOf).
+  sqlLocal('DELETE FROM requests_people');
   const reset = await owner.evaluate(() => {const at = new Date(); return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1)).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});});
   const after = `Past it, nothing new plays until ${reset}; browsing still works. Blank for no limit.`;
   const row = owner.locator('.setting', {has: owner.getByRole('heading', {name: /^Daily limit/})}), box = owner.getByLabel('Daily limit in requests'), hint = () => row.locator('p').innerText();
@@ -269,12 +271,13 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   await box.fill('5000'); await owner.waitForTimeout(1500); assert.deepEqual(await saved(), [0, undefined, undefined], 'nothing saved while typing');
   await box.press('Enter'); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor(); await owner.waitForTimeout(1200);
   assert.deepEqual(await saved(), [5000, undefined, undefined]); await owner.reload(); await box.waitFor(); assert.equal(await box.inputValue(), '5000');
+  assert.equal(await hint(), `Requests a day for each person on this hub. About 13 hours of watching a day at this hub’s usual rate. ${after}`);
   // A group follows the hub's, said as the hub's.
   await owner.goto(BASE + '/#/group/family/playback'); await box.waitFor(); assert.equal(await box.inputValue(), '5000');
-  assert.equal(await hint(), `Requests a day for each person on the hub. ${after}`); await row.locator('.from').getByText('Everyone', {exact: true}).waitFor();
+  assert.equal(await hint(), `Requests a day for each person on the hub. About 13 hours of watching a day at this hub’s usual rate. ${after}`); await row.locator('.from').getByText('Everyone', {exact: true}).waitFor();
   // A person's own: theirs alone. Blank is none, on purpose, and reset follows the group again.
   await owner.goto(BASE + '/#/person/ada/playback'); await box.waitFor(); await box.fill('300'); await box.blur(); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor();
-  assert.equal(await hint(), `Requests a day across this person’s apps. ${after}`); await row.getByRole('button', {name: 'Reset Daily limit to Family'}).waitFor(); await shot(owner, '5f-daily-limit');
+  assert.equal(await hint(), `Requests a day across this person’s apps. About 1 hour of watching a day at this hub’s usual rate. ${after}`); await row.getByRole('button', {name: 'Reset Daily limit to Family'}).waitFor(); await shot(owner, '5f-daily-limit');
   await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [5000, undefined, 300]);
   // Past it: People says so under their name. A daily limit is each person's own, so it makes no busy line, however far past.
   sqlLocal(`INSERT INTO requests_people (day, hub, person, count) VALUES ('${day}', '${id}', 'ada', 300)`);
@@ -1468,7 +1471,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await at('/activity'); await sample.getByRole('heading', {name: 'Watching now'}).waitFor();
   const part = sample.locator('.now .bar .part[data-time]').first(); assert.ok(await sample.locator('.bar .part[data-time]').count() > 5); assert.equal(await sample.locator('.now .bar .part[data-time]').count() >= 2, true, 'the title playing now was skipped through once, so it has two parts');
   await part.hover(); assert.match(await part.evaluate(node => getComputedStyle(node, '::after').content), /\d:\d\d–\d+:\d\d/, 'pointing at a part played shows its times'); await snap('activity');
-  await sample.locator('.plays li', {hasText: 'downloaded'}).first().waitFor(); await sample.locator('.plays li', {hasText: 'marked unwatched'}).waitFor();
+  await sample.locator('.plays li', {hasText: 'started a download'}).first().waitFor(); await sample.locator('.plays li', {hasText: 'marked unwatched'}).waitFor();
   // (g) A title added to a watchlist in an app, and one taken off, are lines of their own, with the device.
   await sample.locator('.plays li', {hasText: 'added to watchlist'}).filter({hasText: 'Ada’s iPhone'}).waitFor(); await sample.locator('.plays li', {hasText: 'took off watchlist'}).waitFor();
   // (h) Five people signed in to one app within two minutes are one line: "Signed in", who (two names and how many more), then
@@ -1481,7 +1484,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.equal(new Set(slots).size, 1, slots.join(' ')); if (shots) {await shared.scrollIntoViewIfNeeded(); await sample.screenshot({path: `${shots}/preview-activity-signins.png`});}
   assert.deepEqual(await sample.locator('.plays .on-device').evaluateAll(lines => lines.filter(line => !line.firstChild || line.firstChild.nodeType !== 3 || !line.firstChild.textContent.trim()).length), 0, 'no dot on its own');
   for (const words of [/· paused for \d+ min/, /, last heard \d/, /· marked as watched/, /Runs longer than listed \(88 min\)/, /Watched \d+ of \d+ min · skipped \d+ min/, /· stopped at \d+%/, /\d{1,2}:\d\d [AP]M to \d{1,2}:\d\d [AP]M/]) await sample.locator('main').getByText(words).first().waitFor();
-  await sample.getByText('A title saved to a device to watch later shows as downloaded.').waitFor(); assert.ok(await sample.locator('.plays .posters span[style*="/posters/"]').count() > 5, 'each title has a picture');
+  await sample.getByText('A title saved to a device to watch later shows as downloaded once the whole file was read', {exact: false}).waitFor(); assert.ok(await sample.locator('.plays .posters span[style*="/posters/"]').count() > 5, 'each title has a picture');
   // Filtered to a group, the shared sign-in names only its people.
   await at('/group/friends/activity'); await sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Dev and Eve'}).waitFor(); assert.equal(await sample.getByText(/and 3 others/).count(), 0);
   // (c) Hub, General has the sections the real page has, in the same order.

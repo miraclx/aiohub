@@ -115,3 +115,21 @@ export function pastOf(rows: CountRow[], people: {id: string; limit: number}[]) 
   const counts = new Map(rows.filter(row => row.person).map(row => [row.person, row.count]));
   return new Set(people.filter(person => person.limit > 0 && (counts.get(person.id) ?? 0) >= person.limit).map(person => person.id));
 }
+
+/* What a daily limit buys, in hours of watching (the Daily limit setting says it): the hub's own requests per hour of watching
+   over its last seven UTC days, today's so far among them. Requests are every person's (requests_people, summed over the hub);
+   watching is each sitting's time from its start to when it was last heard, less the time it sat paused (sittings: `idle`),
+   counted on the UTC day it started. Only days with both count. With under three hours of watching to go on, FALLBACK_RATE. One
+   statement, in the batch a page's state is read with; the same number for everyone on the hub, nothing of anyone's own. */
+// A rough measurement on 30 Nov: a few hundred requests an hour of watching, all apps together (an app's reports while playing,
+// and the browsing around a play). 400 is the round number from that.
+export const FALLBACK_RATE = 400, ENOUGH_WATCHING = 3 * 3600;
+export const rateQuery = (env: Env, hub: string, ms = Date.now()) => {
+  const first = today(ms - 6 * 86_400_000), since = Date.parse(`${first}T00:00:00Z`) / 1000;
+  return env.DB.prepare(`SELECT coalesce(sum(r.n), 0) AS requests, coalesce(sum(w.s), 0) AS seconds FROM (SELECT day, sum(count) AS n FROM requests_people WHERE hub = ?1 AND day >= ?2 GROUP BY day) r
+    JOIN (SELECT date(started, 'unixepoch') AS day, sum(max(0, updated - started - idle)) AS s FROM sittings WHERE hub = ?1 AND updated >= ?3 AND started >= ?3 AND undone = 0 GROUP BY 1) w ON w.day = r.day`).bind(hub, first, since);
+};
+export const rateOf = (row: {requests?: number; seconds?: number} | undefined) => {
+  const seconds = Number(row?.seconds) || 0, requests = Number(row?.requests) || 0;
+  return seconds < ENOUGH_WATCHING || requests <= 0 ? FALLBACK_RATE : Math.max(1, Math.round(requests / (seconds / 3600)));
+};
