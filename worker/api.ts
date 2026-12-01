@@ -229,8 +229,9 @@ async function state(env: Env, who: Who) {
     // The daily look's own failing counts too (drift.ts): whichever has failed longer is said.
     env.DB.prepare('SELECT y.person, y.matching, y.earlier, y.passed, y.good, y.failing, y.why, d.failing AS stale, d.why AS staleWhy FROM sync y LEFT JOIN drift d ON d.hub = y.hub AND d.person = y.person WHERE y.hub = ? AND y.person = coalesce(?, y.person)').bind(hub.id, mine ?? null),
     env.DB.prepare('SELECT person, min(made) AS since FROM trakt_outbox WHERE hub = ? AND person = coalesce(?, person) GROUP BY person').bind(hub.id, mine ?? null),
-    // Until when Trakt asked the hub to wait before reading or sending more of theirs (trakt.ts), so the page can say the time.
-    env.DB.prepare("SELECT person, max(at) AS at FROM rows_cache WHERE hub = ? AND kind IN ('trakt-wait', 'trakt-wait-send') AND at > ? AND person = coalesce(?, person) GROUP BY person").bind(hub.id, now(), mine ?? null),
+    // Until when Trakt asked the hub to wait before reading or sending more of theirs (trakt.ts), so the page can say the time. A
+    // wait for sending short enough to be sat out within seconds ('short': trakt.ts, attempt) is not said.
+    env.DB.prepare("SELECT person, max(at) AS at FROM rows_cache WHERE hub = ? AND (kind = 'trakt-wait' OR (kind = 'trakt-wait-send' AND items != 'short')) AND at > ? AND person = coalesce(?, person) GROUP BY person").bind(hub.id, now(), mine ?? null),
     // Whose "Show my Trakt watchlist in your apps" is on, and what the cron counted for the offer under it (their own page only, below).
     env.DB.prepare('SELECT person, found FROM favs WHERE hub = ? AND person = coalesce(?, person)').bind(hub.id, mine ?? null),
     // How many passkeys each person has. A count only: which devices, and the keys, are theirs alone.

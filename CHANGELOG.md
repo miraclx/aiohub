@@ -2,6 +2,18 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-01
+
+- Trakt's limit of one change a second per person is kept to. A person's changes to Trakt go a second apart, so a burst
+  of hearts, ticks or un-marks in an app is no longer turned away. Those made while one is still being sent wait behind it
+  and keep their order.
+- Changes that wait for Trakt go together where Trakt allows it. Several watchlist adds, history adds or removals, or
+  drops of one person's go in one call, in the order they were made. An add and a later remove of the same title stay
+  two calls, in that order. A title Trakt does not recognise in such a call is done with, as it was when sent alone.
+- A short wait Trakt asks for is sat out at once. A wait of up to twenty seconds is sat out by the request that met it,
+  and a background run sits out waits of up to ten seconds rather than leaving the rest of that person's changes to the
+  next run. "Trakt asked us to wait until …" now shows only for longer waits.
+
 ## 2026-11-30
 
 - Activity shows whose line it is at a glance. Each title's poster has the person's initial on its corner, in their

@@ -146,11 +146,13 @@ for (const item of [...VERSION_CASES, FILM_CASE]) {
 // `retryAfter`: the seconds a refused write is told to wait (Trakt's own limit says so; Cloudflare's refusal does not).
 // `pace`: as Trakt's own limit of one write a second per person: a write within that many milliseconds of the last one taken is
 // turned away (429), so a burst only gets through one at a time.
+// `times`: when each write was taken (Date.now()), beside `calls`. `unknown`: IMDb ids Trakt does not know, so a watchlist add of
+// one comes back in its `not_found` list, as Trakt echoes what it could not find, and is not added.
 // `activity`: what Trakt's /sync/last_activities says changed last (sync.ts reads it first).
 // `watched`: every show she watched, each with its seasons, and each episode with when it was last watched (/sync/watched/shows,
 // level.ts), and `watchedMovies` every film; /shows/<Trakt id>/progress/watched gives one show's `last_episode`. `big`: the list of
 // shows comes back over a megabyte long.
-const trakt = {calendar: {shows: [], dvd: []}, hidden: {progress_watched: [], dropped: []}, activity: {movies: {watched_at: '2020-01-01T00:00:00.000Z', paused_at: '2020-01-01T00:00:00.000Z'}, episodes: {watched_at: '2020-01-01T00:00:00.000Z', paused_at: '2020-01-01T00:00:00.000Z'}}, history: [], watched: [], playback: null, watchlist: null, calls: [], reads: [], issued: 0, valid: new Set(), refresh: '', expiresIn: 7 * 86400, refreshed: [], revoked: [], stop: 201, refuse: 0, refused: [], refuseReads: false, retryAfter: 0, pace: 0, lastWrite: 0, removals: [], added: [], playId: 5000};
+const trakt = {calendar: {shows: [], dvd: []}, hidden: {progress_watched: [], dropped: []}, activity: {movies: {watched_at: '2020-01-01T00:00:00.000Z', paused_at: '2020-01-01T00:00:00.000Z'}, episodes: {watched_at: '2020-01-01T00:00:00.000Z', paused_at: '2020-01-01T00:00:00.000Z'}}, history: [], watched: [], playback: null, watchlist: null, calls: [], reads: [], issued: 0, valid: new Set(), refresh: '', expiresIn: 7 * 86400, refreshed: [], revoked: [], stop: 201, refuse: 0, refused: [], refuseReads: false, retryAfter: 0, pace: 0, lastWrite: 0, times: [], unknown: new Set(), removals: [], added: [], playId: 5000};
 // The hub keeps Trakt's paused list a few minutes: a test that changes the list has the kept one forgotten, as if time had passed.
 let paused = null;
 Object.defineProperty(trakt, 'playback', {get: () => paused, set: value => {paused = value; try {sql("DELETE FROM rows_cache WHERE kind = 'playback'");} catch { /* before the database is there */ }}});
@@ -252,7 +254,7 @@ function traktAnswer(request, path, body, send, answer) {
   if (trakt.refuse > 0) {trakt.refuse--; trakt.refused.push({path, body}); if (!trakt.retryAfter) return send(429, {}); answer.writeHead(429, {'content-type': 'application/json', 'retry-after': String(trakt.retryAfter)}); return answer.end('{}');}
   if (trakt.pace && Date.now() - trakt.lastWrite < trakt.pace) {trakt.refused.push({path, body}); return send(429, {});}
   // (A removal by DELETE is kept with its method, as no other call here is one.)
-  trakt.lastWrite = Date.now(); trakt.calls.push({path: request.method === 'DELETE' ? `DELETE ${path}` : path, body, auth});
+  trakt.lastWrite = Date.now(); trakt.times.push(trakt.lastWrite); trakt.calls.push({path: request.method === 'DELETE' ? `DELETE ${path}` : path, body, auth});
   // A paused spot removed by its id (DELETE /sync/playback/{id}): 204, or 404 for one she does not have.
   const unpaused = request.method === 'DELETE' && /^\/sync\/playback\/(\d+)$/.exec(path);
   if (unpaused) {const id = Number(unpaused[1]), had = (trakt.playback ?? []).some(spot => spot.id === id); trakt.playback = (trakt.playback ?? []).filter(spot => spot.id !== id); answer.writeHead(had ? 204 : 404); return answer.end();}
@@ -267,15 +269,16 @@ function traktAnswer(request, path, body, send, answer) {
   // Her watchlist, added to and removed from as Trakt's docs give the two calls: movies and shows by their ids; 201 with what was
   // added (listed now) or was there already, 200 with what was deleted. Only once a test has given her a watchlist of its own.
   if (path === '/sync/watchlist' || path === '/sync/watchlist/remove') {
-    const sent = [...(body.movies ?? []).map(movie => ['movie', movie]), ...(body.shows ?? []).map(show => ['show', show])], list = trakt.watchlist ?? [];
+    const all = [...(body.movies ?? []).map(movie => ['movie', movie]), ...(body.shows ?? []).map(show => ['show', show])], list = trakt.watchlist ?? [];
+    const lost = all.filter(([, media]) => trakt.unknown.has(media.ids?.imdb)), sent = all.filter(item => !lost.includes(item)), notFound = {movies: lost.filter(([type]) => type === 'movie').map(([, media]) => media), shows: lost.filter(([type]) => type === 'show').map(([, media]) => media)};
     const same = ([type, media]) => entry => entry.type === type && ((media.ids?.imdb && entry[type].ids.imdb === media.ids.imdb) || (media.ids?.tmdb && entry[type].ids.tmdb === media.ids.tmdb));
     const there = sent.filter(item => list.some(same(item))), count = items => ({movies: items.filter(([type]) => type === 'movie').length, shows: items.filter(([type]) => type === 'show').length});
     if (path === '/sync/watchlist') {
       if (trakt.watchlist) for (const [type, media] of sent.filter(item => !there.includes(item))) trakt.watchlist.unshift({type, [type]: {title: 'Hearted', ids: media.ids}, listed_at: new Date().toISOString()});
-      return send(201, {added: count(sent.filter(item => !there.includes(item))), existing: count(there), not_found: {movies: [], shows: []}});
+      return send(201, {added: count(sent.filter(item => !there.includes(item))), existing: count(there), not_found: notFound});
     }
     if (trakt.watchlist) trakt.watchlist = list.filter(entry => !sent.some(item => same(item)(entry)));
-    return send(200, {deleted: count(there), not_found: {movies: [], shows: []}});
+    return send(200, {deleted: count(there), not_found: notFound});
   }
   // Plays taken off her history, as Trakt's docs give the call (POST /sync/history/remove: films by their ids, episodes under
   // their show by season and number; every play of each goes; 200 with what was deleted). Each one that got through is kept
@@ -3578,7 +3581,7 @@ test('a tick on a whole season or show is each of its episodes ticked, never one
   fresh(); await traktAlone(async () => assert.deepEqual(await row(), [{id: 'tt0113277', type: 'movie', name: 'Heat'}, {id: LONG.imdb, type: 'series', name: 'Long Show'}, {id: 'tt0109830', type: 'movie', name: 'Forrest Gump'}])); fresh();
   sql(`DELETE FROM plays WHERE person = 'ada' AND item IN ('${SEEN}', '${HALF}')`);
 });
-test('with Trakt sync on: a season ticked whole is one history add for its episodes, a burst of twenty single ticks is twenty plays and twenty history adds sent one at a time, and an episode un-ticked afterwards leaves her Trakt history and is not ticked again by sync', async () => {
+test('with Trakt sync on: a season ticked whole is one history add for its episodes, a burst of twenty single ticks is twenty plays and a few history adds that carry all twenty, a second apart, and an episode un-ticked afterwards leaves her Trakt history and is not ticked again by sync', async () => {
   hold(BURST, 'Burst Show', {1: 20, 2: 4});
   assert.equal((await matchingOf()).on, true); trakt.calls.length = 0; trakt.history = [];
   // Season 2, one request: four plays here, and one add to her Trakt history naming all four under the show, dated now.
@@ -3610,19 +3613,21 @@ test('with Trakt sync on: a season ticked whole is one history add for its episo
   for (const id of [1, 2, 3, 4].map(number => episodeOf(BURST, 2, number))) HELD[id].UserData = {};
   sql("UPDATE sync SET checked = 0, stamps = NULL WHERE person = 'ada'"); await cron(); sql("UPDATE sync SET checked = 0, stamps = NULL WHERE person = 'ada'"); await cron();
   assert.deepEqual(fake.ticks.slice(ticks).filter(tick => HELD[tick.id]?.SeriesId === BURST.id), [], 'not ticked again'); sql("UPDATE sync SET checked = 9000000000 WHERE person = 'ada'");
-  // Twenty episodes ticked one by one at once, as an app marking "up to here" might: each request is its own, Trakt takes one write a second
-  // and turns the rest of the burst away (as it does), and the outbox sends what waits one at a time until all twenty are there, each once.
+  // Twenty episodes ticked one by one at once, as an app marking "up to here" might: each request is its own, and Trakt takes one
+  // write a second (turning away any sooner, as it does). The first goes as it comes; the rest wait behind it (trakt.ts, deliver) and
+  // go together a few calls in all (flush), a second apart, so none is turned away, until all twenty are there, each once.
   trakt.calls.length = 0; trakt.pace = 1000; trakt.refused.length = 0;
   const burst = await Promise.all(Array.from({length: 20}, (_, n) => tick(episodeOf(BURST, 1, n + 1)))); assert.ok(burst.every(answer => answer.status === 200));
   for (let n = 0; n < 80 && playsOf('Burst Show').length < 24; n++) await pause(250);
-  for (let round = 0; round < 12 && (waiting().length || historyCalls().length < 20); round++) {await pause(1500); resumed(); await cron();}
+  // (Each round once what the requests carry on with is over: what one of them is sending is not made due again under it.)
+  const episodesSent = () => historyCalls().flatMap(call => call.body.shows.flatMap(item => item.seasons.flatMap(part => part.episodes.map(episode => `${part.number}:${episode.number}`))));
+  for (let round = 0; round < 12 && (waiting().length || episodesSent().length < 20); round++) {await pause(1500); await idle(); resumed(); await cron();}
   const twenty = playsOf('Burst Show').filter(row => row.detail.startsWith('Season 1 ·'));
   assert.deepEqual(twenty.map(row => row.detail).sort(), Array.from({length: 20}, (_, n) => `Season 1 · Episode ${n + 1}`).sort()); assert.ok(twenty.every(row => row.position === row.duration && row.duration > 0 && row.playing === 0 && row.scrobbled === 'watched'), JSON.stringify(twenty.find(row => row.scrobbled !== 'watched')));
   // (The four of season 2 were un-ticked above: a tick taken back leaves no line on Activity, so only these twenty are there.)
   assert.equal(marksOf('Burst Show'), 20);
-  const sent = historyCalls().flatMap(call => call.body.shows.flatMap(item => item.seasons.flatMap(part => part.episodes.map(episode => `${part.number}:${episode.number}`))));
-  assert.deepEqual(sent.sort(), Array.from({length: 20}, (_, n) => `1:${n + 1}`).sort(), 'twenty history adds, each episode once'); assert.equal(historyCalls().length, 20);
-  assert.ok(trakt.refused.length > 0, 'the burst was turned away, and what waited went out one at a time'); assert.deepEqual(waiting(), []);
+  assert.deepEqual(episodesSent().sort(), Array.from({length: 20}, (_, n) => `1:${n + 1}`).sort(), 'each episode once'); assert.ok(historyCalls().length <= 4, String(historyCalls().length));
+  assert.deepEqual(trakt.refused, [], 'none turned away'); assert.deepEqual(waiting(), []);
   trakt.pace = 0; trakt.calls.length = 0; trakt.history = [];
 });
 /* ---------- marked unwatched in an app ---------- */
@@ -3775,7 +3780,7 @@ test('watched again after an un-mark, it syncs as anything new: a tick straight 
   assert.deepEqual(await heard(2), [{path: '/scrobble/start', body: {...film, progress: 0}}, {path: '/scrobble/stop', body: {...film, progress: 95}}]);
   assert.equal(playOf(UNW.id).unwatched, 0); assert.equal(playOf(UNW.id).scrobbled, 'watched'); assert.equal(trakt.removals.length, removalsMade); assert.deepEqual(waiting(), []);
 });
-test('a season or a show un-marked is each of its episodes in one removal, never the show or the season alone; a season her server lists nothing for sends nothing; a burst of single un-marks is a removal each, sent one at a time', async () => {
+test('a season or a show un-marked is each of its episodes in one removal, never the show or the season alone; a season her server lists nothing for sends nothing; a burst of single un-marks is a removal each, sent one at a time, a second apart', async () => {
   const WHOLE = {id: pack('series', 'tt7730000'), imdb: 'tt7730000', tmdb: 7730}; hold(WHOLE, 'Whole Show', {1: 20, 2: 3}); trakt.calls.length = 0;
   const unwatched = () => sql(`SELECT count(*) AS n FROM plays WHERE person = 'ada' AND title = 'Whole Show' AND unwatched > 0`)[0].n;
   // A show ticked whole in an app (twenty-three episodes, one add). Then its season 1 un-marked: one removal naming all twenty
@@ -3793,15 +3798,16 @@ test('a season or a show un-marked is each of its episodes in one removal, never
   const marks = unmarksOf().length;
   assert.equal((await tick('season-none', 'DELETE')).status, 200);
   await pause(1500); assert.equal(removalsOf().length, 2); assert.deepEqual(waiting(), []); assert.equal(unmarksOf().length, marks); assert.equal(trakt.removals.length, removalsMade);
-  // Ten episodes un-marked one by one at once, as an app marking a season unwatched might: Trakt takes one write a second and turns
-  // the rest away, and the outbox sends what waits one at a time until all ten are gone, each once.
+  // Ten episodes un-marked one by one at once, as an app marking a season unwatched might: Trakt takes one write a second (turning
+  // away any sooner), so the first goes as it comes and the rest wait behind it (trakt.ts, deliver) and go one at a time, a second
+  // apart, until all ten are gone, each once.
   trakt.calls.length = 0; trakt.pace = 1000; trakt.refused.length = 0;
   const burst = await Promise.all(Array.from({length: 10}, (_, n) => tick(episodeOf(BURST, 1, n + 6), 'DELETE'))); assert.ok(burst.every(answer => answer.status === 200));
-  for (let round = 0; round < 12 && (waiting().length || removalsOf().length < 10); round++) {await pause(1500); resumed(); await cron();}
+  for (let round = 0; round < 12 && (waiting().length || removalsOf().length < 10); round++) {await pause(1500); await idle(); resumed(); await cron();}
   // Each was a tick made here, so each removal is that tick's own play, by its history id: ten removals, each episode's play once.
   assert.ok(removalsOf().every(onePlay), JSON.stringify(removalsOf())); assert.equal(new Set(removalsOf().map(body => body.ids[0])).size, 10, 'ten removals, each play once');
   assert.deepEqual(trakt.added.filter(play => play.type === 'episode' && play.show.ids.tmdb === 7600 && play.episode.season === 1 && play.episode.number >= 6 && play.episode.number <= 15), []);
-  assert.ok(trakt.refused.length > 0, 'the burst was turned away, and what waited went out one at a time'); assert.deepEqual(waiting(), []);
+  assert.deepEqual(trakt.refused, [], 'none turned away'); assert.deepEqual(waiting(), []);
   removalsMade += 10; assert.equal(trakt.removals.length, removalsMade); trakt.pace = 0; trakt.calls.length = 0;
 });
 test('undoing a tick made here takes only that tick’s play off Trakt: a play Trakt had from before stays, a tick it cannot find removes nothing and says so, and a title really played here still loses every play', async () => {
@@ -4033,6 +4039,97 @@ test('a heart in an app reaches her Trakt watchlist with Trakt sync alone, the i
   sql("INSERT INTO favs (hub, person) SELECT id, 'ada' FROM hubs"); assert.deepEqual(await heartsOf(adaSite), {on: true});
   assert.equal((await tap(film.id, 'DELETE')).status, 200); await until(() => listCalls().length > sent + 1);
   assert.equal(listCalls().at(-1).path, '/sync/watchlist/remove');
+});
+/* Trakt's limits on writes (its Rate Limits guide: AUTHED_API_POST_LIMIT, one POST, PUT or DELETE a second for a person; a 429
+   with Retry-After saying how many seconds to wait). Films of her own for these, each on her server. */
+const waitFilm = (n, name) => {const film = {id: pack('movie', `tt78500${String(n).padStart(2, '0')}`), imdb: `tt78500${String(n).padStart(2, '0')}`, tmdb: 78500 + n}; holdFilm(film, name); return film;};
+const movieOf = film => ({ids: {tmdb: film.tmdb, imdb: film.imdb}});
+// Trakt asks for a wait of `seconds` on the next write; the film's heart is that write, and is turned away once.
+// When the heart was made.
+const heldBy = async (seconds, film) => {
+  await idle(); trakt.calls = []; trakt.refused = []; trakt.times = []; trakt.refuse = 1; trakt.retryAfter = seconds;
+  const made = Date.now(); assert.equal((await tap(film.id, 'POST')).status, 200); await until(() => trakt.refused.length > 0); return made;
+};
+test('Trakt asks for a wait of two seconds on a heart: the same request sends it again once the wait is over, with no cron run, and her page says nothing of a wait', async () => {
+  const film = waitFilm(1, 'Short Wait'), made = await heldBy(2, film);
+  // Kept while it waits, noted as a wait over within seconds, which her page does not say.
+  await until(() => sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'trakt-wait-send'").length > 0, 20);
+  assert.deepEqual(sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'trakt-wait-send'"), [{items: 'short'}]); assert.equal((await matchingOf()).until, undefined);
+  await until(() => listCalls().length > 0, 80);
+  assert.deepEqual(trakt.refused.map(call => call.path), ['/sync/watchlist']); assert.deepEqual(listCalls(), [{path: '/sync/watchlist', body: {movies: [movieOf(film)]}}]);
+  // Not before the wait was over, and within seconds of it (no test here runs the cron).
+  assert.ok(trakt.times[0] - made >= 2000 && trakt.times[0] - made < 8000, String(trakt.times[0] - made)); await idle(); assert.deepEqual(waiting(), []); assert.equal(ledgerOf()[`movie:${film.imdb}`], 'own');
+  trakt.retryAfter = 0;
+});
+test('Trakt asks for a wait of two minutes on a heart: it stays waiting, her page says until when, and it goes at the next cron run', async () => {
+  const film = waitFilm(2, 'Long Wait'), time = Math.floor(Date.now() / 1000);
+  await heldBy(120, film); await idle();
+  assert.deepEqual(waiting(), [{kind: 'heart', path: '/sync/watchlist'}]); assert.deepEqual(listCalls(), []); assert.ok((await matchingOf()).until > time + 100);
+  trakt.retryAfter = 0; resumed(); await cron(); await until(() => listCalls().length > 0);
+  assert.deepEqual(listCalls(), [{path: '/sync/watchlist', body: {movies: [movieOf(film)]}}]); assert.deepEqual(waiting(), []);
+});
+test('hearts waiting for one person go to Trakt as one call, in the order they came; another person’s go in a call of their own, as them', async () => {
+  const [a, b, c] = [3, 4, 5].map(n => waitFilm(n, `Waiting ${n}`)), hubId = sql('SELECT id FROM hubs')[0].id;
+  await heldBy(120, a);
+  // Made while Trakt said to wait: kept untried, behind the first.
+  assert.equal((await tap(b.id, 'POST', true)).status, 200); assert.equal((await tap(c.id, 'POST')).status, 200); await idle();
+  assert.deepEqual(waiting().map(row => row.kind), ['heart', 'heart', 'heart']); assert.deepEqual(listCalls(), []);
+  // Ben, connected to Trakt as himself with his sync on, has two of his own waiting.
+  const got = issue(); assert.equal((await owner('POST', '/api/people/ben/scrobble/link', {access: got.access_token, refresh: got.refresh_token, lasts: got.expires_in, created: got.created_at, username: 'bentrakt', redirect: `${BASE}/api/trakt/callback`})).status, 200);
+  sql(`INSERT INTO sync (hub, person, matching, checked) VALUES ('${hubId}', 'ben', 1, 9000000000) ON CONFLICT (hub, person) DO UPDATE SET matching = 1, checked = 9000000000`);
+  // (Not on her server: his watchlist is the stand-in's one list, and hers is hearted from it.)
+  const bens = [6, 7].map(n => ({imdb: `tt78500${String(n).padStart(2, '0')}`, tmdb: 78500 + n}));
+  sql(bens.map(film => `INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) VALUES ('${hubId}', 'ben', 'heart:movie:${film.imdb}', 'heart', '/sync/watchlist', '${JSON.stringify({movies: [movieOf(film)]})}', unixepoch(), 0, 0, 0)`).join('; '));
+  trakt.retryAfter = 0; resumed(); await cron(); await until(() => listCalls().length > 1);
+  const calls = trakt.calls.filter(call => call.path === '/sync/watchlist');
+  assert.equal(calls.length, 2, 'one call each');
+  assert.deepEqual(calls.map(call => call.body), [{movies: [a, b, c].map(movieOf)}, {movies: bens.map(movieOf)}]);
+  assert.equal(calls[1].auth, got.access_token, 'his as him'); assert.notEqual(calls[0].auth, got.access_token);
+  assert.deepEqual(sql('SELECT person FROM trakt_outbox'), []);
+  for (const film of [a, b, c]) assert.equal(ledgerOf()[`movie:${film.imdb}`], 'own');
+  if (trakt.watchlist) trakt.watchlist = trakt.watchlist.filter(entry => !bens.some(film => film.imdb === entry.movie?.ids.imdb));
+  assert.equal((await owner('DELETE', '/api/people/ben/scrobble')).status, 200); assert.deepEqual(sql("SELECT person FROM sync WHERE person = 'ben'"), []);
+  sql("DELETE FROM secrets WHERE owner = 'ben' AND kind = 'trakt-was'");
+});
+test('a heart then its removal, waiting together, keep their order and their outcome; a title Trakt does not know, in a call that carried several, is done with as if sent alone', async () => {
+  const [kept, both, lost] = [8, 9, 10].map(n => waitFilm(n, `Order ${n}`)), was = trakt.watchlist; trakt.watchlist = [...(was ?? [])];
+  await heldBy(120, kept);
+  assert.equal((await tap(both.id, 'POST')).status, 200); await idle(); assert.equal((await tap(both.id, 'DELETE')).status, 200); await idle();
+  assert.equal((await tap(lost.id, 'POST')).status, 200); await idle();
+  assert.deepEqual(waiting().map(row => row.kind), ['heart', 'heart', 'unheart', 'heart']);
+  trakt.unknown.add(lost.imdb); trakt.retryAfter = 0; resumed(); await cron(); await until(() => listCalls().length > 2);
+  // The two adds before the removal as one; the removal; the add after it alone (a removal is never put with adds, nor moved).
+  assert.deepEqual(listCalls(), [{path: '/sync/watchlist', body: {movies: [movieOf(kept), movieOf(both)]}}, {path: '/sync/watchlist/remove', body: {movies: [movieOf(both)]}}, {path: '/sync/watchlist', body: {movies: [movieOf(lost)]}}]);
+  const listed = imdb => trakt.watchlist.some(entry => entry.movie?.ids.imdb === imdb);
+  assert.ok(listed(kept.imdb)); assert.ok(!listed(both.imdb), 'added, then removed'); assert.equal(ledgerOf()[`movie:${both.imdb}`], 'gone');
+  // Three adds waiting, one of a title Trakt does not know: one call; Trakt lists it as not found; each is done, none tried again.
+  const [one, two] = [11, 12].map(n => waitFilm(n, `Batch ${n}`)), unknown = waitFilm(13, 'Unknown To Trakt'); trakt.unknown.add(unknown.imdb);
+  await heldBy(120, one); assert.equal((await tap(unknown.id, 'POST')).status, 200); assert.equal((await tap(two.id, 'POST')).status, 200); await idle();
+  assert.equal(waiting().length, 3); trakt.retryAfter = 0; resumed(); await cron(); await until(() => listCalls().length > 0);
+  assert.deepEqual(listCalls(), [{path: '/sync/watchlist', body: {movies: [one, unknown, two].map(movieOf)}}]);
+  assert.ok(listed(one.imdb) && listed(two.imdb) && !listed(unknown.imdb)); assert.deepEqual(waiting(), []);
+  // As one sent alone leaves it: the ledger says what was sent, and the cron after sends nothing more.
+  for (const film of [one, two, unknown]) assert.equal(ledgerOf()[`movie:${film.imdb}`], 'own');
+  await cron(); await pause(500); assert.equal(listCalls().length, 1);
+  trakt.unknown.clear(); trakt.watchlist = was;
+});
+test('Trakt’s one write a second: a burst of hearts and a run’s calls of different kinds go at least a second apart, and none is turned away', async () => {
+  // (c and d are only ever in the outbox here, never on her server.)
+  const hubId = sql('SELECT id FROM hubs')[0].id, [a, b] = [14, 15].map(n => waitFilm(n, `Paced ${n}`)), [c, d] = [16, 17].map(n => ({imdb: `tt78500${n}`, tmdb: 78500 + n})), gaps = () => trakt.times.slice(1).map((at, n) => at - trakt.times[n]);
+  // As Trakt does: a write within a second of the last one is turned away.
+  await idle(); await pause(1200); trakt.calls = []; trakt.refused = []; trakt.times = []; trakt.pace = 1000;
+  // Two hearts at once, by two requests: nothing is waiting, so each is sent as it comes, a second apart.
+  await Promise.all([tap(a.id, 'POST'), tap(b.id, 'POST', true)]); await until(() => listCalls().length > 1, 60);
+  assert.equal(listCalls().length, 2); assert.deepEqual(trakt.refused, []); assert.ok(gaps()[0] >= 1000, JSON.stringify(gaps()));
+  // Two calls of different kinds waiting, sent by one cron run.
+  await idle(); await pause(1200); trakt.calls = []; trakt.times = [];
+  sql(`INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) VALUES ('${hubId}', 'ada', 'heart:movie:${c.imdb}', 'heart', '/sync/watchlist', '${JSON.stringify({movies: [movieOf(c)]})}', unixepoch(), 0, 0, 0),
+    ('${hubId}', 'ada', 'heart:movie:${d.imdb}', 'unheart', '/sync/watchlist/remove', '${JSON.stringify({movies: [movieOf(d)]})}', unixepoch(), 0, 0, 0)`);
+  await cron(); await until(() => listCalls().length > 1, 60);
+  assert.deepEqual(listCalls().map(call => call.path), ['/sync/watchlist', '/sync/watchlist/remove']); assert.deepEqual(trakt.refused, []);
+  assert.ok(gaps()[0] >= 1000, JSON.stringify(gaps())); assert.deepEqual(waiting(), []);
+  if (trakt.watchlist) trakt.watchlist = trakt.watchlist.filter(entry => entry.movie?.ids.imdb !== c.imdb);
+  trakt.pace = 0;
 });
 test('strictly off: with her Trakt sync off an un-mark queues nothing, and one still waiting when sync is turned off is dropped, not sent when it comes back on; her own record follows either way, and Recently Watched and the earlier plays offered (once it is on again) drop the title', async () => {
   holdFilm(OFF, 'Off Film'); holdFilm(KEPT, 'Kept Film'); trakt.calls.length = 0; trakt.history = [];
