@@ -4,7 +4,7 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
 import {resetTime} from './live';
-import {FOR_YOU_KINDS, LABEL_EXAMPLES, MARKS, allServices, budgetOf, defaultAddons, fillOrder, labelKind, labelText, orderOf, shareLimit, signUp} from './data';
+import {FOR_YOU_KINDS, LABEL_EXAMPLES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, fillOrder, labelKind, labelText, orderOf, shareLimit, signUp} from './data';
 import type {ForYouDetail, Hub, Label, Level, Resolved, Settings, Shown} from './data';
 import {Chips, Confirm, Segments, Setting, Switch, hash} from './ui';
 import type {Scope} from './ui';
@@ -24,9 +24,12 @@ export interface EditorProps {
 // Names AIOStreams knows. (Yoruba is not one of them, so it cannot be offered for audio.)
 const languages = ['English', 'French', 'Spanish', 'German', 'Portuguese', 'Arabic', 'Hindi', 'Japanese', 'Korean', 'Chinese'];
 
+/* At the hub level, whether a value differs from the one this copy of the site ships with (defaultSettings), so it can be
+   reset to it as a group's or person's can be to the level above. The debrid account is the hub's own pick, with no default. */
+const fromDefault = (values: Settings, key: keyof Settings, scope: Scope) => scope.level === 'hub' && key !== 'debrid' && JSON.stringify(values[key] ?? null) !== JSON.stringify(defaultSettings()[key] ?? null);
 export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset, mine, kept, limitSet}: EditorProps) {
   const unkept = scope.level === 'own' && !kept;
-  const line = (key: keyof Settings) => ({from: from[key], scope, onReset: () => reset(key)});
+  const line = (key: keyof Settings) => ({from: from[key], scope, onReset: () => reset(key), changed: fromDefault(values, key, scope)});
   const who = scope.level === 'hub' ? 'Everyone starts with these.' : scope.level === 'group' ? `Everyone in ${scope.names.group} starts with these.` : mine ? 'Yours. Anything you have not changed follows the group.' : 'Anything not changed here follows the group.';
   return <section>
     <div className="section-head"><div><h2>Playback</h2><p className="muted">{who}</p></div></div>
@@ -143,7 +146,7 @@ function StreamLabel({value, canWrite, mine, editor, onSave}: {value: Label; can
 
 export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset, update, toast, live, mine}: EditorProps) {
   const service_ = (method: string, name: string, body: unknown, note: string) => void live.call(method, `/api/services/${encodeURIComponent(name)}`, body).then(() => {toast(note); live.apps(); return live.reload();}, (error: Error) => toast(error.message));
-  const line = (key: keyof Settings) => ({from: from[key], scope, onReset: () => reset(key)});
+  const line = (key: keyof Settings) => ({from: from[key], scope, onReset: () => reset(key), changed: fromDefault(values, key, scope)});
   const [service, setService] = useState(''), [key, setKey] = useState(''), [link, setLink] = useState(''), [replacing, setReplacing] = useState(''), [fresh, setFresh] = useState('');
   const free = allServices.filter(item => !hub.services.includes(item)), shipped = defaultAddons(); // the wording of a built-in source's note is the site's, not what a hub happened to save
   const [ask, setAsk] = useState<{title: string; body: string; action: string; yes: () => void} | null>(null);

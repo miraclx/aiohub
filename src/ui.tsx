@@ -74,11 +74,14 @@ export function Tabs({base, tabs, tab}: {base: string; tabs: readonly (readonly 
   return <nav ref={bar} className={`tabs${more.start ? ' more-start' : ''}${more.end ? ' more-end' : ''}`} aria-label="Sections">{tabs.map(([key, label]) => <a key={key} href={`#${base}/${key}`} className={tab === key ? 'on' : ''} aria-current={tab === key ? 'page' : undefined}>{label}</a>)}</nav>;
 }
 
-/* A setting line. Below the hub level it says quietly where the value comes from, and offers a way back. */
+/* A setting line. Below the hub level it says quietly where the value comes from, and offers a way back; at the hub level, a
+   way back to the default when it was changed. */
 export interface Scope {level: Level; names: {hub: string; group: string}}
-export function Setting({title, hint, column, from, scope, onReset, children}: {title: string; hint?: ReactNode; column?: boolean; from?: Level; scope?: Scope; onReset?: () => void; children: ReactNode}) {
+export function Setting({title, hint, column, from, scope, onReset, changed, children}: {title: string; hint?: ReactNode; column?: boolean; from?: Level; scope?: Scope; onReset?: () => void; changed?: boolean; children: ReactNode}) {
   const parent = scope?.level === 'own' ? scope.names.group : scope?.names.hub;
-  const pill = !scope || scope.level === 'hub' || !from ? null
+  // At the hub level: a value changed from the default this site ships with can go back to it (`changed`, settings.tsx).
+  const pill = scope?.level === 'hub' ? changed && onReset ? <button type="button" className="from own" onClick={onReset} aria-label={`Reset ${title} to default`}>Changed · reset</button> : null
+    : !scope || !from ? null
     : from === scope.level ? <button type="button" className="from own" onClick={onReset} aria-label={`Reset ${title} to ${parent}`}>Changed · reset</button>
     : <span className="from">{from === 'group' ? scope.names.group : scope.names.hub}</span>;
   return <div className={`setting${column ? ' column' : ''}`}><div><h3>{title}{pill}</h3>{hint && <p>{hint}</p>}</div>{children}</div>;
