@@ -18,7 +18,7 @@ import {PAIRS, copy, forgetShown, moving, shown} from './places';
 import {because} from './suggest';
 import {STAND_INS, detailOf, flag as setupsDue, kindsOf, namesOf, pickFromAgain, pickHour, placeAsked} from './foryou';
 import {LIKED_ROW, SHELF, SHELF_ROW, likedList, mdbLists, shelfFrom, shelfId, shelved, wantsShelf} from './shelf';
-import {MOST_SHARED, renamed, share, sharesFrom, sharesQuery, unshare, unshareGone} from './shared';
+import {MOST_SHARED, SHAREABLE, renamed, share, sharesFrom, sharesQuery, sharesShown, unshare, unshareGone} from './shared';
 import {budgetOf, busyOf, busyQuery, countAs, limitOf, pastOf, rateOf, rateQuery, shareOf, todayOf} from './requests';
 import type {CountRow} from './requests';
 import type {Env} from './util';
@@ -311,9 +311,9 @@ async function state(env: Env, who: Who) {
       ...(mine ? {} : {budget: data.budget ?? 0, allowance: allowance(env), today: todayOf(counts.results as CountRow[], hub.id, new Set(persons.map(row => row.id)))}),
       // The UTC hour the day's For you picking starts, so a Home can say when the next picks come.
       forYouHour: pickHour(env),
-      // The lists shared with the hub (shared.ts), when there are any: to a person, each one's name and its sharer's name, and
-      // for their own which list it is; to the manager, whose each one is too. Never a sharer's login or anything else of theirs.
-      ...(shares.results.length ? {shared: sharesFrom(shares.results, person => mine ? (person === mine ? {by: true, list: true} : {}) : {by: true})} : {}),
+      // Who shared lists with the hub (shared.ts), when anyone has: to a person, each sharer's name and their lists' names and
+      // pictures, and for their own which list each is; to the manager, whose each is too. Never a sharer's login.
+      ...(shares.results.length ? {shared: sharesShown(sharesFrom(shares.results), mine ?? null)} : {}),
       groups: shown.map(groupDto), people: persons.map(row => personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, aiomTrakt.has(row.id), listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
         return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(picked ? {forYou: {...STAND_INS, ...picked.names}, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {})};}),
       me: {...(who.account ? {name: who.account.name, theme: who.account.theme} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', theme: 'dark'}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
@@ -684,21 +684,22 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     return {lists: [...shelf(SHELF_ROW, SHELF_TITLES[SHELF_ROW], false, 'your lists'), ...shelf(LIKED_ROW, SHELF_TITLES[LIKED_ROW], true, 'lists you liked'), ...lists]};
   }
   if (action === 'share' && request.method === 'POST') {
-    // One of their own Trakt lists shared with everyone in the hub, or shared no more (shared.ts). Theirs alone to do, from their
-    // own page: their manager can neither share nor unshare a list of theirs. Shared, it is checked against their own lists as
-    // their Trakt gives them (kept a quarter of an hour), and its name is taken from there.
+    // One of their own Trakt lists, or one they liked there, shared with everyone in the hub, or shared no more (shared.ts). Theirs
+    // alone to do, from their own page: their manager can neither share nor unshare a list of theirs. Shared, it is checked
+    // against their lists as their Trakt gives them (kept a quarter of an hour), and its name is taken from there. Either way the
+    // hub's setups are due, so the others' "Shared by" rows gain or lose its tile.
     if (who.person !== id) bad(403, 'Only they can share their lists, from their own page');
-    const list = /^trakt-mine\.(\d{1,12})$/.exec(text(body.list, 40, 'List'))?.[1] ?? bad(400, 'Only your own Trakt lists can be shared');
+    const list = text(body.list, 40, 'List');
+    if (!SHAREABLE.test(list)) bad(400, 'Only your own Trakt lists and lists you liked there can be shared');
     if (!flag(body.on)) {
-      // Gone from everyone's Home now, and from their apps at the hub's next sync, asked for here.
       if ((await unshare(env, hub, id, list).run()).meta.changes) await setupsDue(env, hub).run();
       return {};
     }
     if (!await tracked(env, hub, id)) bad(409, 'Connect Trakt first.');
-    const found = (await ownLists(env, hub, id)).lists.find(item => item.id === `trakt-mine.${list}`) ?? bad(404, 'That list isn’t on your Trakt any more.');
+    const found = (await ownLists(env, hub, id)).lists.find(item => item.id === list) ?? bad(404, 'That list isn’t on your Trakt any more.');
     const count = await env.DB.prepare('SELECT count(*) AS n FROM shared_lists WHERE hub = ? AND person = ? AND list != ?').bind(hub, id, list).first<{n: number}>();
     if ((count?.n ?? 0) >= MOST_SHARED) bad(400, `You can share up to ${MOST_SHARED} lists.`);
-    await share(env, hub, id, list, found.title).run();
+    await env.DB.batch([share(env, hub, id, list, found.title), setupsDue(env, hub)]);
     return {};
   }
   if (action === 'shelf' && request.method === 'POST') {
@@ -853,13 +854,14 @@ async function ownLists(env: Env, hub: string, id: string): Promise<{lists: OwnL
     const mine = await read<TraktList[]>(env, hub, id, '/users/me/lists'), liked = await read<{list?: TraktList}[]>(env, hub, id, '/users/likes/lists?limit=50');
     whole &&= Array.isArray(mine) && Array.isArray(liked);
     for (const list of Array.isArray(mine) ? mine : []) if (Number.isInteger(list.ids?.trakt)) out.push({id: `trakt-mine.${list.ids!.trakt}`, title: name(list.name), kind: count(list.item_count), source: 'Trakt · your list'});
-    // The lists they shared with the hub follow their Trakt (shared.ts): one no longer there (deleted, or another Trakt account
-    // connected since) is shared no more, and the hub's setups are brought in step; one renamed there is renamed for everyone.
-    if (Array.isArray(mine)) {
-      const theirs = out.map(item => ({list: item.id.slice(11), name: item.title})), [gone] = await env.DB.batch([unshareGone(env, hub, id, theirs.map(item => item.list)), renamed(env, hub, id, theirs)]);
+    for (const like of Array.isArray(liked) ? liked : []) if (Number.isInteger(like.list?.ids?.trakt) && !out.some(item => item.id.endsWith(`.${like.list!.ids!.trakt}`))) out.push({id: `trakt-liked.${like.list!.ids!.trakt}`, title: name(like.list!.name), kind: count(like.list!.item_count), source: 'Trakt · liked'});
+    // The lists they shared with the hub follow their Trakt (shared.ts): one no longer there (deleted, no longer liked or made
+    // private, or another Trakt account connected since) is shared no more, and the hub's setups are brought in step; one renamed
+    // there is renamed for everyone. Only from a whole answer: Trakt not answering is never a list gone.
+    if (Array.isArray(mine) && Array.isArray(liked)) {
+      const theirs = out.map(item => ({list: item.id, name: item.title})), [gone] = await env.DB.batch([unshareGone(env, hub, id, theirs.map(item => item.list)), renamed(env, hub, id, theirs)]);
       if (gone.meta.changes) await setupsDue(env, hub).run();
     }
-    for (const like of Array.isArray(liked) ? liked : []) if (Number.isInteger(like.list?.ids?.trakt) && !out.some(item => item.id.endsWith(`.${like.list!.ids!.trakt}`))) out.push({id: `trakt-liked.${like.list!.ids!.trakt}`, title: name(like.list!.name), kind: count(like.list!.item_count), source: 'Trakt · liked'});
   }
   const lists = await getSecret<{key: string}>(env, hub, id, 'mdblist');
   if (lists?.key) {

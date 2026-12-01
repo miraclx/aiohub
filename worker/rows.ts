@@ -22,14 +22,13 @@ import {AHEAD, recommendedOf} from './recs';
 import {fitting} from './limit';
 import {freshExtra, freshHere, nextHere} from './ahead';
 import {turnKey, turnTime, turned} from './turn';
-import {isShared} from '../src/data';
 import {shareOf, unshare} from './shared';
 
 export const ROWS = 'rows';
 const MANIFEST = 'aiohub.rows', PAGE = 20;
 type Kind = 'watchlist' | 'movies' | 'shows' | 'next' | 'fresh' | 'history' | 'list' | 'mdb_watchlist' | 'mdb_history';
-// `ask` and `cache`: for one of their own Trakt lists, where Trakt has it and what it is kept as here (by list); `list`, its Trakt
-// id. `shared`: a list someone in the hub shared (shared.ts), by its id there, read as the sharer's own list.
+// `ask` and `cache`: for one of their Trakt lists, where Trakt has it and what it is kept as here (by list); `list`, the list as
+// their lists rows know it. `shared`: a list someone in the hub shared (shared.ts), by its served id, read as the sharer's own.
 interface Served {id: string; type: 'movie' | 'series' | 'all'; name: string; ttl: number; kind: Kind; ask?: string; cache?: string; list?: string; shared?: string}
 // Each Home row the hub can serve, by the site's row id. Names are only defaults; the person's own row titles are what AIOMetadata shows.
 // AIOMetadata leaves watched titles in any row whose id says watchlist, up next or history, as it does with its own Trakt rows.
@@ -51,15 +50,16 @@ const BEFORE: Record<string, Served> = {'all/mdblist_watchlist': MDB_WATCHLIST, 
    are read through their login, so a private list works too; a liked list is someone else's public one. In list order. */
 export const LIST_ROW = /^trakt-(mine|liked)\.(\d{1,12})$/;
 const listServed = (whose: string, id: string): Served => ({id: `list_${whose}_${id}`, type: 'all', name: 'Trakt list', ttl: 900, kind: 'list', cache: `list_${whose}_${id}`,
-  ask: whose === 'mine' ? `/users/me/lists/${id}/items?limit=100` : `/lists/${id}/items?limit=100`, ...(whose === 'mine' ? {list: id} : {})});
-/* A list someone else in the hub shared (data.ts, SHARED: `shared.<id>`), as the catalog `list_shared_<id>`. What fills it is found
-   by the hub and that id together when it is asked for (fill, below): the id alone says nothing of whose it is or which list. */
-const sharedServed = (id: string): Served => ({id: `list_shared_${id}`, type: 'all', name: 'Shared list', ttl: 900, kind: 'list', shared: id});
+  ask: whose === 'mine' ? `/users/me/lists/${id}/items?limit=100` : `/lists/${id}/items?limit=100`, list: `trakt-${whose}.${id}`});
+/* A list someone else in the hub shared (shared.ts: a tile of their "Shared by" row), as the catalog `list_shared_<id>`. What fills
+   it is found by the hub and that id together when it is asked for (fill, below): the id alone says nothing of whose it is or
+   which list. */
+export const sharedServed = (id: string): Served => ({id: `list_shared_${id}`, type: 'all', name: 'Shared list', ttl: 900, kind: 'list', shared: id});
 /* Whether the hub fills a row for someone, with their Trakt connected to it (`trakt`) or their MDBList key kept (`lists`): everyone
-   has a Recently Watched, the Recommended rows, Up Next and New for you, and any list others in the hub shared (read with the
-   sharer's Trakt, not theirs); the Watchlist needs either account, and one of their own Trakt lists needs Trakt. */
+   has a Recently Watched, the Recommended rows, Up Next and New for you; the Watchlist needs either account, and one of their
+   Trakt lists needs Trakt. (Lists others in the hub shared are a collection, native.ts, read with the sharer's Trakt.) */
 const EVERYONE = new Set(['recently-watched', 'recommended-movies', 'recommended-series', 'up-next', 'new-for-you']);
-export const fills = (rowId: string, has: {trakt: boolean; lists: boolean}) => has.trakt || EVERYONE.has(rowId) || isShared(rowId) || (rowId === 'watchlist' && has.lists);
+export const fills = (rowId: string, has: {trakt: boolean; lists: boolean}) => has.trakt || EVERYONE.has(rowId) || (rowId === 'watchlist' && has.lists);
 /* Up Next and New for you: off until switched on, for someone without Trakt (native.ts). */
 export const hubMade = (rowId: string) => rowId === 'up-next' || rowId === 'new-for-you';
 /* A For you pick the hub fills itself (foryou.ts). Its catalog id carries what fills it, so a row's name and its titles always
@@ -68,7 +68,7 @@ export const forYouRow = (id: string, type: string): Served | undefined => FOR_Y
 /* What the hub serves for a Home row, if it does. */
 export function servedOf(rowId: string): Served | undefined {
   const list = LIST_ROW.exec(rowId);
-  return list ? listServed(list[1], list[2]) : isShared(rowId) ? sharedServed(rowId.slice(7)) : SERVED[rowId];
+  return list ? listServed(list[1], list[2]) : SERVED[rowId];
 }
 /* The id AIOMetadata gives a catalog imported from another addon: custom.<addon id>.<type>.<catalog id>, anything else as _. */
 export const customId = (row: Served) => `custom.${MANIFEST.replace(/[^a-zA-Z0-9]/g, '_')}.${row.type}.${row.id}`;
@@ -198,8 +198,8 @@ async function fetchPage(env: Env, hub: string, person: string, row: Served, pag
   if (row.kind === 'mdb_watchlist' || row.kind === 'mdb_history') return key ? fromMdblist(env, key, row.kind, page) : null;
   const paging = {pages: 0, status: 0}, paged = !!PAGES[row.kind];
   const ask = row.ask ?? ASK[row.kind as keyof typeof ASK], got = await read<Answer>(env, hub, person, paged ? `${ask}&page=${page}` : ask, paging);
-  // One of their own lists Trakt says is not there (deleted) is an empty list. If they shared it, it is shared no more, and the
-  // hub's setups are brought in step so it leaves everyone's Home (shared.ts).
+  // One of their lists Trakt says is not there (deleted, or a liked list made private) is an empty list. If they shared it, it is
+  // shared no more, and the hub's setups are brought in step so it leaves everyone's Home (shared.ts).
   if (!Array.isArray(got) && row.list && paging.status === 404) {
     if ((await unshare(env, hub, person, row.list).run()).meta.changes) await setupsDue(env, hub).run();
     return {items: [], end: true};
@@ -590,7 +590,7 @@ const linkOf = async (env: Env, hub: string, person: string) => env.TRAKT_CLIENT
 async function fill(env: Env, hub: string, person: string, row: Served, want: number): Promise<Item[]> {
   // A list someone in their hub shared: found by this hub and its id (never another hub's), and read as the sharer's own list,
   // with the sharer's login, from the one copy kept of it for them (shared.ts). Nothing of the sharer's goes out but its titles.
-  if (row.shared) {const found = await shareOf(env, hub, row.shared); return found ? itemsOf(env, hub, found.person, listServed('mine', found.list), want) : [];}
+  if (row.shared) {const found = await shareOf(env, hub, row.shared), list = LIST_ROW.exec(found?.list ?? ''); return found && list ? itemsOf(env, hub, found.person, listServed(list[1], list[2]), want) : [];}
   const link = await linkOf(env, hub, person);
   // Recommended: what was worked out for them, with Trakt's own mixed in when it is connected (recs.ts), one way under a limit or not.
   if (row.kind === 'movies' || row.kind === 'shows') return recommendedOf(env, hub, person, row.type as 'movie' | 'series', link ? await itemsOf(env, hub, person, row, want) : []);
