@@ -895,7 +895,7 @@ function Advanced({live, toast}: {live: Live; toast: (text: string) => void}) {
         {groupsOwn.map(found => door(`g:${found.name}`, found.name, found, ''))}</div></>}
       {!!peopleOwn.length && <><h3 className="sub">People</h3><p className="muted small door-about">{peopleOwn.every(found => found.player) ? 'Each person’s own setup on AIOMetadata: their Home, looks, accounts and what they’ve watched. Their apps reach it through the hub.' : 'Made on AIOMetadata while someone’s Home or looks differ from their group’s, and removed once they don’t.'}</p><div className="card settings">
         {peopleOwn.map(found => door(`p:${found.name}`, found.name, found, ''))}</div></>}
-      <div className="card settings door-note"><Setting column title="What the hub keeps putting back" hint={`The hub rewrites the things it manages each time you change something here: debrid account, the sources it lists, quality and size, languages, the stream label, people, Home rows and collections. Anything else you add there is left alone. Each person’s Home lives on their own AIOMetadata setup, listed above.`}><button type="button" className="ghost small" onClick={() => setDoors(null)}>Hide</button></Setting></div>
+      <div className="card settings door-note"><Setting column title="Managed by the hub" hint={`The hub rewrites the things it manages each time you change something here: debrid account, the sources it lists, quality and size, languages, the stream label, people, Home rows and collections. Anything else you add there is left alone. Each person’s Home lives on their own AIOMetadata setup, listed above.`}><button type="button" className="ghost small" onClick={() => setDoors(null)}>Hide</button></Setting></div>
     </>}
   </section>;
 }

@@ -1,0 +1,27 @@
+# How the player apps behave
+
+What each app was seen doing through the hub, from its request logs and from watching along on test and live hubs between
+2026-11-24 and 2026-12-01. The hub's handling (worker/front.ts) is written against these. Re-check after a big app update.
+
+| | Strand | Odin | Nuvio | Nuvio Web | Streamyfin |
+|---|---|---|---|---|---|
+| Progress reports while playing | every 10 s | every 5 to 6 s, also while paused | every 10 s | every 10 s | |
+| Opening a title | PlaybackInfo, then a 64 KB read of the file's start, sometimes its end | PlaybackInfo, a 1 KB peek; plays with no file reads through the hub | a 512 KB read of the start; the player reads mid-file | | |
+| Resume | | | | one read from the middle | |
+| Download | the whole file, as reads | | | | one `/Download` request; no pause; cancel throws the file away |
+| One version only | | picks it by itself (right-click to choose) | | | |
+| Drop / un-drop | `POST /Users/{u}/Items/{id}/Rating?Likes=false`, `Likes=true` or `DELETE` | | | | |
+| Next episode | a 30 s countdown that starts the next one, with its own preload | | | | |
+| Watched state | can keep its own, apart from the server, when its own tracking is on | | | | |
+
+What this means for the hub:
+
+- **Requests:** about 350 an hour of watching on Strand or Nuvio, about 620 on Odin. A player left open and paused keeps
+  sending reports: an Odin left overnight sent about 2,600. The hub answers them, so they count towards the day's requests.
+- **Downloads:** a fetch counts as one when the app asks for it (`/Download`, `/File`), reads from the start of the file
+  (no Range, `bytes=0-`, or a first read of 8 MB or more), or reads ten times or more. Short peeks from the start are not
+  downloads.
+- **The gate:** a paused person, or one past today's limit, is offered one version named with the message. No app shows a
+  refusal well (one shows no versions, one says no streams, one crashes), so playing it plays an 8 s clip of the message.
+- **Watched marks:** AIOMetadata marks MDBList watched at the first progress report at 80% or more. The hub sends Trakt
+  start, pause and stop, and Trakt marks it watched at stop.
