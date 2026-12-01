@@ -272,7 +272,9 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   assert.deepEqual(await saved(), [20000, 40, undefined, undefined]);
   sqlLocal(`UPDATE hubs SET data = json_set(data, '$.budget', 0, '$.defaults.dailyShare', 0), version = version + 1 WHERE id = '${id}'`);
   // No budget yet (none set, and no allowance for the site): shown, not movable, and why.
-  await owner.goto(BASE + '/#/hub/playback'); await owner.reload(); await slider.waitFor(); assert.ok(await slider.isDisabled()); assert.equal(await hint(), 'Set a daily budget for the hub first.');
+  await owner.goto(BASE + '/#/hub/playback'); await owner.reload(); await slider.waitFor(); assert.ok(await slider.isDisabled());
+  // Changed from the default this site ships with (40%): the hub's own line offers the way back, as a group's or person's does.
+  await row.getByRole('button', {name: 'Reset Daily limit to default'}).waitFor(); assert.equal(await hint(), 'Set a daily budget for the hub first.');
   assert.equal(await row.locator('output').innerText(), 'No limit');
   // The budget, under General: a number, saved when the box is left.
   await owner.goto(BASE + '/#/hub/general'); await budget.waitFor(); assert.equal(await budget.getAttribute('placeholder'), 'No budget');
@@ -282,7 +284,7 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   await owner.goto(BASE + '/#/hub/playback'); await slider.waitFor(); assert.ok(await slider.isEnabled()); assert.equal(await hint(), none('each person on this hub'));
   await slider.fill('40'); assert.equal(await hint(), `40% · about 10 hours of watching a day. A share of the hub’s daily budget for each person on this hub, counted on their own. ${after}`);
   await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 0, undefined, undefined], 'nothing saved while it moves');
-  await slider.blur(); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor(); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, undefined]);
+  await slider.blur(); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor(); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, undefined]); assert.equal(await row.getByRole('button', {name: 'Reset Daily limit to default'}).count(), 0, 'back at the default, nothing to reset');
   await owner.reload(); await slider.waitFor(); assert.equal(await slider.inputValue(), '40'); assert.equal(await row.locator('output').innerText(), '40%');
   // A group follows the hub's, said as the hub's.
   await owner.goto(BASE + '/#/group/family/playback'); await slider.waitFor(); assert.equal(await slider.inputValue(), '40');

@@ -107,6 +107,8 @@ const Together = ({names, plain}: {names: string[]; plain?: boolean}) => {
 };
 /* Parts are kept in the order they were first played since this deploy (front.ts); earlier sittings kept them in the order they
    sit in the title, so they are not numbered. A part played on from later keeps its first number. */
+/* This week, before Show everyone: the people who watched most. */
+const WEEK_FEW = 5;
 const ORDERED = Date.UTC(2026, 10, 24, 16, 32) / 1000;
 const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 /* The parts of a title that were played, as the hub noted them (front.ts): seconds, from and to. Rows from before it have none. */
@@ -213,6 +215,8 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
     const people = play.people.filter(keep); return people.length ? [{...play, people, personId: people[0]}] : [];
   };
   const all = real.flatMap(play => only(play, id => !!person(id)));
+  // This week lists the few who watched most; the rest wait behind a link, so a full hub's week stays short.
+  const [everyone, setEveryone] = useState(false);
   const plays = all.flatMap(play => only(play, id => (!personId || id === personId) && (!scope || person(id)!.groupId === scope)));
   const name = (id: string) => person(id)?.name ?? '';
   const now = plays.filter(play => play.live), days = ['Today', 'Yesterday', 'Earlier this week'] as const;
@@ -235,8 +239,9 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
     {head}
     {!personId && (() => {
       const shown = weeks(noted.sittings, noted.now).filter(week => person(week.person) && (!scope || person(week.person)!.groupId === scope));
-      return shown.length > 0 && <><h2 className="sub first">This week</h2><ul className="feed">{shown.map(week => <li key={week.person}><Avatar name={name(week.person)} size={36}/>
-        <div><strong>{name(week.person)}</strong><small>{week.titles} {week.titles === 1 ? 'title' : 'titles'} · {hours(week.seconds)}{week.finished ? ` · ${week.finished} finished` : ''}{week.plays > 1 ? ` · pressed play ${week.plays} times` : ''}{week.when ? `, mostly ${week.when}` : ''}</small>{week.streak && <small>{week.streak}</small>}<small className="on-device">Mostly on {week.mostly}{week.devices > 1 ? ` · ${week.devices} devices` : ''}</small></div></li>)}</ul></>;
+      const most = [...shown].sort((x, y) => y.seconds - x.seconds), listed = everyone ? most : most.slice(0, WEEK_FEW);
+      return shown.length > 0 && <><h2 className="sub first">This week</h2><ul className="feed">{listed.map(week => <li key={week.person}><Avatar name={name(week.person)} size={36}/>
+        <div><strong>{name(week.person)}</strong><small>{week.titles} {week.titles === 1 ? 'title' : 'titles'} · {hours(week.seconds)}{week.finished ? ` · ${week.finished} finished` : ''}{week.plays > 1 ? ` · pressed play ${week.plays} times` : ''}{week.when ? `, mostly ${week.when}` : ''}</small>{week.streak && <small>{week.streak}</small>}<small className="on-device">Mostly on {week.mostly}{week.devices > 1 ? ` · ${week.devices} devices` : ''}</small></div></li>)}</ul>{most.length > WEEK_FEW && <button type="button" className="link small week-more" aria-expanded={everyone} onClick={() => setEveryone(!everyone)}>{everyone ? 'Show fewer' : `Show everyone (${most.length})`}</button>}</>;
     })()}
     {!!now.length && <><h2 className="sub">Watching now</h2><ul className="now">{now.map(play => <li key={play.id}><span className="now-thumb">{play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}{badge(play)}</span><div className="now-text">
       <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button><small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<small className="on-device">{play.on}<Where where={play.where}/>{atOnce(play.personId) > 1 ? ` · watching on ${atOnce(play.personId)} devices` : ''}</small><time>{play.when}</time>
@@ -250,7 +255,9 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
     <p className="muted small foot">Each time a title is watched, it gets its own entry, with the parts played. Carrying on after half an hour away counts as another time.{plays.some(play => play.down) ? ' A title saved to a device to watch later shows as downloaded once the whole file was read, as a download started when the hub can’t see how far it got, and with where it stopped when it ended early.' : ''}</p>
     {title && <Sheet title={title} onClose={() => setTitle(null)}>
       <p className="muted sheet-lead">Who watched it</p>
-      <ul className="feed who">{all.filter(play => play.title === title).map(play => <li key={play.id}><Avatar name={name(play.personId)} size={36}/><div><strong>{name(play.personId)}</strong><small>{play.live ? `${play.detail} · watching now, ${play.clock ? `at ${play.clock}` : `${play.progress}% in`}` : play.detail}</small><small className="on-device">{play.on}</small></div><time>{play.live || play.quiet || play.dated || play.day === 'Earlier this week' ? play.when : `${play.day}, ${play.when}`}</time></li>)}</ul>
+      <ul className="feed plays who">{all.filter(play => play.title === title).map(play => <li key={play.id}><span className="thumb"><Avatar name={name(play.personId)} size={30} tile/></span>
+        <div><strong className="title">{name(play.personId)}</strong><small>{play.live ? `${play.detail} · watching now, ${play.clock ? `at ${play.clock}` : `${play.progress}% in`}` : play.detail}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<small className="on-device">{play.on}<Where where={play.where}/></small></div>
+        <time>{play.live || play.quiet || play.dated || play.day === 'Earlier this week' ? play.when : `${play.day}, ${play.when}`}</time>{(play.live || play.parts) && <Bar play={play}/>}</li>)}</ul>
     </Sheet>}
   </section>;
 }

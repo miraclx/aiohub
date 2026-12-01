@@ -47,7 +47,8 @@ function editor({hub, update, toast, live}: PageProps, group?: Group, person?: P
   return {
     hub, update, toast, live, mine, resolved: resolve(hub, group, person), scope: {level, names: {hub: HUB, group: group?.name ?? ''}},
     set: (key, value, note = 'Saved') => {update(next => {(target(next) as Partial<Settings>)[key] = value;}); toast(note);},
-    reset: key => {update(next => {delete (target(next) as Partial<Settings>)[key];}); toast(`Following ${person ? group!.name : HUB} again`);},
+    // At the hub level there is no level above: the value goes back to the default this site ships with.
+    reset: key => {update(next => {if (level === 'hub') (target(next) as Partial<Settings>)[key] = defaultSettings()[key] as never; else delete (target(next) as Partial<Settings>)[key];}); toast(level === 'hub' ? 'Back to the default' : `Following ${person ? group!.name : HUB} again`);},
   };
 }
 function copyOf(hub: Hub, source: Person, name: string, groupId = source.groupId): Person {
