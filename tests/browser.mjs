@@ -268,8 +268,11 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   const row = owner.locator('.setting', {has: owner.getByRole('heading', {name: /^Daily limit/})}), slider = owner.getByLabel('Daily limit as a share of the hub’s budget'), hint = () => row.locator('p').innerText();
   const budget = owner.getByLabel('Daily budget in requests');
   const saved = () => owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return [hub.budget, hub.defaults.dailyShare, hub.groups.find(group => group.id === 'family').settings.dailyShare, hub.people.find(person => person.id === 'ada').settings.dailyShare];});
+  // A new hub starts with a budget of 20,000 and 40% for each person (data.ts, STARTING_BUDGET). Taken back to none for what follows.
+  assert.deepEqual(await saved(), [20000, 40, undefined, undefined]);
+  sqlLocal(`UPDATE hubs SET data = json_set(data, '$.budget', 0, '$.defaults.dailyShare', 0), version = version + 1 WHERE id = '${id}'`);
   // No budget yet (none set, and no allowance for the site): shown, not movable, and why.
-  await owner.goto(BASE + '/#/hub/playback'); await slider.waitFor(); assert.ok(await slider.isDisabled()); assert.equal(await hint(), 'Set a daily budget for the hub first.');
+  await owner.goto(BASE + '/#/hub/playback'); await owner.reload(); await slider.waitFor(); assert.ok(await slider.isDisabled()); assert.equal(await hint(), 'Set a daily budget for the hub first.');
   assert.equal(await row.locator('output').innerText(), 'No limit');
   // The budget, under General: a number, saved when the box is left.
   await owner.goto(BASE + '/#/hub/general'); await budget.waitFor(); assert.equal(await budget.getAttribute('placeholder'), 'No budget');
