@@ -2,7 +2,7 @@ import {useState} from 'react';
 import type React from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
-import {FOR_YOU_KINDS, SECTIONS, TRAKT_IDS, aboutRow, folderFits, isPlace, nextPlace, pillOf, sourceShown, suggestedFor, suggestionOf} from './data';
+import {FOR_YOU_KINDS, SECTIONS, TRAKT_IDS, aboutRow, folderFits, isPlace, isShared, nextPlace, pillOf, sourceShown, suggestedFor, suggestionOf} from './data';
 import type {Cover, ForYouDetail, Level, Limit, Row, Shown} from './data';
 import {Art, Confirm, Covers, NameField, Sheet, Switch} from './ui';
 
@@ -14,7 +14,7 @@ export function Grip({handleRef, label}: {handleRef: (element: Element | null) =
 const LATER: Record<string, string> = {
   'recently-watched': 'Fills for each person from Trakt, MDBList or what they play here',
   'watchlist': 'Appears once someone connects Trakt or MDBList. With both, it is one list',
-  'recommended-movies': 'Fills for each person from Trakt, or from what they watch', 'recommended-series': 'Fills for each person from Trakt, or from what they watch',
+  'recommended-movies': 'Fills for each person from what they watch, and from Trakt', 'recommended-series': 'Fills for each person from what they watch, and from Trakt',
   'up-next': 'Fills for each person from Trakt, or from what they watch here', 'new-for-you': 'Fills for each person from Trakt, or from what they watch here and their watchlist',
 };
 const laterOf = (row: Row) => isPlace(row.id) ? 'For you · Picked daily for each person, from what they watch' : LATER[row.id] ?? `${row.source} · Appears once someone connects Trakt`;
@@ -173,7 +173,8 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
     onChange([{...item, origin: level, on: true}, ...rows], `Added “${item.title}”`); setAdding(false); setLink('');
   }
   // A person's own lists are offered to them alone, on their own Home: never on a hub or group Home, nor to their manager.
-  const theirs = mine ? lists : [], picked = suggestedFor(id => rows.some(row => row.id === id), limit, listsOk, new Date(), level === 'own' ? because : {});
+  // Lists others in the hub shared are on a person's Home already, off: Add row switches one on (their manager's view too).
+  const theirs = mine ? lists : [], shares = level === 'own' ? rows.filter(row => isShared(row.id)) : [], picked = suggestedFor(id => rows.some(row => row.id === id), limit, listsOk, new Date(), level === 'own' ? because : {});
   const folder = rows.find(row => row.id === arranging), placesOn = rows.filter(row => isPlace(row.id) && row.on).length;
   // Under a content limit the rows for children come first, open; without one they wait folded at the end.
   const sections = [...SECTIONS].sort((a, b) => limit === 'all' ? 0 : Number(b.id === 'children') - Number(a.id === 'children'))
@@ -221,6 +222,9 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
         {/* The first five, the rest a tap away: someone with many lists still sees the ready-made rows without a long scroll. */}
         <ul className="picks compact">{(allLists ? theirs : theirs.slice(0, 5)).map(item => choice(item, pillOf(item, mine) ? item.kind.replace(/^List · /, '') : `${item.source.split(' · ')[0]} · ${item.kind.replace(/^List · /, '')}`))}</ul>
           {theirs.length > 5 && !allLists && <button type="button" className="link more" onClick={() => setAllLists(true)}>Show all {theirs.length}</button>}</>}
+      {!!shares.length && <><h3 className="sheet-sub">Shared in this hub</h3>
+        <ul className="picks compact">{shares.map(row => <li key={row.id}><button type="button" disabled={row.on} onClick={() => {set(row.id, {on: true}, `“${row.title}” is on Home`); setAdding(false);}}>
+          <span><strong>{row.title}</strong><small>{row.on ? 'On Home' : 'Shared list'}</small></span></button></li>)}</ul></>}
       {/* Rows an account would add: not to be picked yet, so greyed, each saying what it needs and where to connect it. */}
       {!!needs.length && accounts && <><h3 className="sheet-sub">With an account</h3>
         <ul className="picks compact">{needs.map(item => <li key={item.id} className="needs"><span><strong>{item.title}</strong><small>{aboutRow({id: item.id, source: item.needs}, mine)} Needs {item.needs}.</small></span><a className="link" href={accounts} aria-label={`Connect ${item.needs}, for ${item.title}`}>Connect</a></li>)}</ul></>}

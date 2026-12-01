@@ -18,6 +18,7 @@ import {PAIRS, copy, forgetShown, moving, shown} from './places';
 import {because} from './suggest';
 import {STAND_INS, detailOf, flag as setupsDue, kindsOf, namesOf, pickFromAgain, pickHour, placeAsked} from './foryou';
 import {LIKED_ROW, SHELF, SHELF_ROW, likedList, mdbLists, shelfFrom, shelfId, shelved, wantsShelf} from './shelf';
+import {MOST_SHARED, renamed, share, sharesFrom, sharesQuery, unshare, unshareGone} from './shared';
 import {budgetOf, busyOf, busyQuery, countAs, limitOf, pastOf, rateOf, rateQuery, shareOf, todayOf} from './requests';
 import type {CountRow} from './requests';
 import type {Env} from './util';
@@ -194,7 +195,7 @@ const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noti
   notice: typeof noticeHost === 'string' ? {address, host: noticeHost, at: Number(noticeAt) || 0, result: noticeResult ?? null, waiting: noticeWanted === 2, again: noticeWanted === 2 && noticeRetry === 1} : null}) as unknown as Hub['jobs'];
 async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
-  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, oldTrakt, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate] = await env.DB.batch([
+  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, oldTrakt, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
@@ -244,6 +245,8 @@ async function state(env: Env, who: Who) {
     // Requests per hour of watching on this hub lately (requests.ts, rateOf), for what a daily limit buys: one number, the same for
     // everyone on the hub.
     rateQuery(env, hub.id),
+    // The lists people here shared with the hub (shared.ts): each person's Home lists everyone else's.
+    sharesQuery(env, hub.id),
   ]);
   const levelOf = new Map((levels.results as {person: string; total: number; done: number; home: number; failing: number | null; fault: string | null}[]).map(row => [row.person, {total: row.total, done: row.done, home: row.home, suggest: row.home > SUGGEST, failing: row.failing, why: row.fault}]));
   const passkeyCount = new Map((passkeyCounts.results as {person: string; n: number}[]).map(row => [row.person, row.n]));
@@ -308,6 +311,9 @@ async function state(env: Env, who: Who) {
       ...(mine ? {} : {budget: data.budget ?? 0, allowance: allowance(env), today: todayOf(counts.results as CountRow[], hub.id, new Set(persons.map(row => row.id)))}),
       // The UTC hour the day's For you picking starts, so a Home can say when the next picks come.
       forYouHour: pickHour(env),
+      // The lists shared with the hub (shared.ts), when there are any: to a person, each one's name and its sharer's name, and
+      // for their own which list it is; to the manager, whose each one is too. Never a sharer's login or anything else of theirs.
+      ...(shares.results.length ? {shared: sharesFrom(shares.results, person => mine ? (person === mine ? {by: true, list: true} : {}) : {by: true})} : {}),
       groups: shown.map(groupDto), people: persons.map(row => personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, aiomTrakt.has(row.id), listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
         return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(picked ? {forYou: {...STAND_INS, ...picked.names}, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {})};}),
       me: {...(who.account ? {name: who.account.name, theme: who.account.theme} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', theme: 'dark'}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
@@ -677,6 +683,24 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     };
     return {lists: [...shelf(SHELF_ROW, SHELF_TITLES[SHELF_ROW], false, 'your lists'), ...shelf(LIKED_ROW, SHELF_TITLES[LIKED_ROW], true, 'lists you liked'), ...lists]};
   }
+  if (action === 'share' && request.method === 'POST') {
+    // One of their own Trakt lists shared with everyone in the hub, or shared no more (shared.ts). Theirs alone to do, from their
+    // own page: their manager can neither share nor unshare a list of theirs. Shared, it is checked against their own lists as
+    // their Trakt gives them (kept a quarter of an hour), and its name is taken from there.
+    if (who.person !== id) bad(403, 'Only they can share their lists, from their own page');
+    const list = /^trakt-mine\.(\d{1,12})$/.exec(text(body.list, 40, 'List'))?.[1] ?? bad(400, 'Only your own Trakt lists can be shared');
+    if (!flag(body.on)) {
+      // Gone from everyone's Home now, and from their apps at the hub's next sync, asked for here.
+      if ((await unshare(env, hub, id, list).run()).meta.changes) await setupsDue(env, hub).run();
+      return {};
+    }
+    if (!await tracked(env, hub, id)) bad(409, 'Connect Trakt first.');
+    const found = (await ownLists(env, hub, id)).lists.find(item => item.id === `trakt-mine.${list}`) ?? bad(404, 'That list isn’t on your Trakt any more.');
+    const count = await env.DB.prepare('SELECT count(*) AS n FROM shared_lists WHERE hub = ? AND person = ? AND list != ?').bind(hub, id, list).first<{n: number}>();
+    if ((count?.n ?? 0) >= MOST_SHARED) bad(400, `You can share up to ${MOST_SHARED} lists.`);
+    await share(env, hub, id, list, found.title).run();
+    return {};
+  }
   if (action === 'shelf' && request.method === 'POST') {
     // "Check my lists now", from the My lists row: worked out again on the next run. Once a minute at most, by hub and person.
     if (!wantsShelf((JSON.parse(row.data) as PersonData).rows)) bad(409, 'Neither lists row is on this Home.');
@@ -829,6 +853,12 @@ async function ownLists(env: Env, hub: string, id: string): Promise<{lists: OwnL
     const mine = await read<TraktList[]>(env, hub, id, '/users/me/lists'), liked = await read<{list?: TraktList}[]>(env, hub, id, '/users/likes/lists?limit=50');
     whole &&= Array.isArray(mine) && Array.isArray(liked);
     for (const list of Array.isArray(mine) ? mine : []) if (Number.isInteger(list.ids?.trakt)) out.push({id: `trakt-mine.${list.ids!.trakt}`, title: name(list.name), kind: count(list.item_count), source: 'Trakt · your list'});
+    // The lists they shared with the hub follow their Trakt (shared.ts): one no longer there (deleted, or another Trakt account
+    // connected since) is shared no more, and the hub's setups are brought in step; one renamed there is renamed for everyone.
+    if (Array.isArray(mine)) {
+      const theirs = out.map(item => ({list: item.id.slice(11), name: item.title})), [gone] = await env.DB.batch([unshareGone(env, hub, id, theirs.map(item => item.list)), renamed(env, hub, id, theirs)]);
+      if (gone.meta.changes) await setupsDue(env, hub).run();
+    }
     for (const like of Array.isArray(liked) ? liked : []) if (Number.isInteger(like.list?.ids?.trakt) && !out.some(item => item.id.endsWith(`.${like.list!.ids!.trakt}`))) out.push({id: `trakt-liked.${like.list!.ids!.trakt}`, title: name(like.list!.name), kind: count(like.list!.item_count), source: 'Trakt · liked'});
   }
   const lists = await getSecret<{key: string}>(env, hub, id, 'mdblist');
@@ -1141,7 +1171,7 @@ async function removeHub(request: Request, env: Env, who: Who, body: Body) {
   if (!await checkPassword(String(body.password ?? ''), stored!.pass)) {await failed(env, key); bad(403, 'That is not your password');}
   if (!await removePlayers(env, who.hub)) bad(502, 'The streaming server did not confirm the removal, so nothing was deleted. Try again in a moment.');
   const hub = who.hub.id;
-  await env.DB.batch([...['devices', 'plays', 'sittings', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'notices', 'person_passkeys', 'requests_people', 'people', 'groups', 'ops'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
+  await env.DB.batch([...['devices', 'plays', 'sittings', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'notices', 'person_passkeys', 'requests_people', 'shared_lists', 'people', 'groups', 'ops'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
     env.DB.prepare('DELETE FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('DELETE FROM passkeys WHERE account = ?').bind(who.account!.id), env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(who.account!.id)]);
   // Player apps stop reaching it at once, not when this copy of the Worker next looks the hub up.
   forgetHub(who.hub.code);

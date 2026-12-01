@@ -4,6 +4,19 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-01
 
+- A person can share their own Trakt lists with the hub, from Share a list on their own Home page. Everyone else in the
+  hub can add a shared list from Add row or Not on Home, where it is named like "Sci-fi picks · from Ada" and starts off.
+  A manager can switch it on for the people they manage. The hub reads the list with the sharer's Trakt, once for
+  everyone, so viewers need no Trakt and private lists work; each viewer's content limit still applies. Viewers see only
+  the list's name, the sharer's name and the titles. A shared list goes from everyone's Home when the sharer stops
+  sharing it, disconnects Trakt, deletes it on Trakt or leaves the hub, and their apps follow within minutes. Lists are
+  never shared across hubs. MDBList lists can't be shared yet. (Migration 0051 adds the shared_lists table.)
+- Recommended Movies and Recommended Shows use Trakt and the hub together. With Trakt connected the rows used to be
+  Trakt's recommendations alone, and with Trakt sync off Trakt never heard what was watched here, so they drifted. Now
+  each row is Trakt's list and the hub's own as one: titles both suggest come first, then one from Trakt and one from the
+  hub in turn. Trakt's list leaves out anything the hub knows the person watched, downloaded or saved, including what
+  they finished here a moment ago. It is the same with or without a content limit. In the hub's own list, a title more of
+  the person's latest titles point to now comes first. Without Trakt nothing changes.
 - A daily limit is now a share of the hub's daily budget, set with a slider from 5% to 100% in steps of 5, with no limit
   at its far left. The budget is `DAILY_REQUESTS`, or a smaller number set under Hub, General, Daily budget. With neither,
   the slider cannot be moved, it says "Set a daily budget for the hub first", and nothing is limited. Its words say what
