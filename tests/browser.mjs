@@ -715,29 +715,36 @@ for (const where of ['/#/hub', '/#/group/family', '/#/person/ada/home']) {
   if (where === '/#/hub') await theirs.getByText(/more ready-made rows? reads? MDBList lists/).waitFor();
   await theirs.getByRole('button', {name: 'Close'}).click();
 }
-// A list shared with the hub (worker/shared.ts): on her own Home page, a switch for each of her own Trakt lists, off to start with.
-await guest.goto(BASE + '/#/me/home'); await guest.reload(); const sharing = guest.locator('.share-lists'); await sharing.getByRole('heading', {name: 'Share a list'}).waitFor();
-assert.equal(await sharing.getByRole('switch').count(), 6, 'her own six lists, never one she liked'); assert.equal(await sharing.getByText('Sunday westerns').count(), 0);
-const shareSwitch = sharing.getByRole('switch', {name: 'Share Heist nights with the hub'}); assert.equal(await shareSwitch.getAttribute('aria-checked'), 'false');
-await shareSwitch.click(); await toast(guest).filter({hasText: 'Shared “Heist nights” with the hub'}).waitFor();
-await sharing.getByRole('switch', {name: 'Share Heist nights with the hub', checked: true}).waitFor(); await sharing.getByText('Shared with the hub', {exact: true}).waitFor(); await shot(guest, '6e-share-list');
-// Lu, someone else here (made through the API, removed after): on the manager's view of her Home it is listed, off, named for the
-// list and Ada, and Add row offers it under Shared in this hub. Switched on there, it is her choice, as for one of her own rows.
+// Lists shared with the hub (worker/shared.ts): one line on the Trakt card of her own Accounts page, None to start with; Change
+// opens her own Trakt lists and the ones she liked, a switch each, all off.
+await guest.goto(BASE + '/#/me/accounts'); await guest.reload(); const sharing = trakt.locator('.shared-lists'); await sharing.getByText('Shared with the hub · None').waitFor();
+await sharing.getByRole('button', {name: 'Change'}).click(); const shareSheet = guest.getByRole('dialog', {name: 'Shared with the hub'});
+await shareSheet.getByText('Sunday westerns').waitFor(); assert.deepEqual(await shareSheet.locator('h3.sheet-sub').allTextContents(), ['My lists', 'Lists I liked']);
+assert.equal(await shareSheet.getByRole('switch').count(), 7, 'her own six lists and the one she liked'); assert.equal(await shareSheet.getByRole('switch', {checked: true}).count(), 0);
+await shareSheet.getByRole('switch', {name: 'Share Heist nights with the hub'}).click(); await toast(guest).filter({hasText: 'Shared “Heist nights” with the hub'}).waitFor();
+await shareSheet.getByRole('switch', {name: 'Share Heist nights with the hub', checked: true}).waitFor(); await shot(guest, '6e-share-lists');
+await shareSheet.getByRole('button', {name: 'Close'}).click(); await sharing.getByText('Shared with the hub · 1 list').waitFor();
+// Lu, someone else here (made through the API, removed after): on the manager's view of her Home, one row of what Ada shares,
+// off, and Add row offers it under Shared in this hub. Switched on there, it is her choice, as for one of her own rows.
 assert.equal(await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return (await fetch('/api/people/lu', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({name: 'Lu', groupId: hub.groups[0].id, rows: null, settings: {}, can: {arrange: true, add: true, playback: false}, trakt: false, lists: false})})).status;}), 200);
 await owner.goto(BASE + '/#/person/lu/home'); await owner.reload();
-const sharedOff = owner.locator('.off li', {hasText: 'Heist nights · from Ada'}); await sharedOff.waitFor(); await sharedOff.getByText('Shared list · Trakt', {exact: true}).waitFor();
-await sharedOff.getByText('A Trakt list someone here shared with the hub', {exact: false}).waitFor(); assert.equal(await owner.locator('.rows .row', {hasText: 'Heist nights · from Ada'}).count(), 0);
+const sharedOff = owner.locator('.off li', {hasText: 'Shared by Ada'}); await sharedOff.waitFor(); await sharedOff.getByText('Collection · 1 list · Trakt', {exact: true}).waitFor();
+await sharedOff.getByText('Trakt lists someone here shared with the hub, a tile for each.', {exact: false}).waitFor(); assert.equal(await owner.locator('.rows .row', {hasText: 'Shared by Ada'}).count(), 0);
 await owner.getByRole('button', {name: '+ Add row'}).click(); const luSheet = owner.getByRole('dialog', {name: 'Add a row'}); await luSheet.getByRole('heading', {name: 'Shared in this hub'}).waitFor();
-await luSheet.getByRole('button', {name: /^Heist nights · from Ada\s*Shared list$/}).click(); await toast(owner).filter({hasText: '“Heist nights · from Ada” is on Home'}).waitFor();
-await owner.locator('.rows .row', {hasText: 'Heist nights · from Ada'}).waitFor(); await shot(owner, '6f-shared-list-on');
+await luSheet.getByRole('button', {name: /^Shared by Ada\s*1 list$/}).click(); await toast(owner).filter({hasText: '“Shared by Ada” is on Home'}).waitFor();
+await owner.locator('.rows .row', {hasText: 'Shared by Ada'}).waitFor(); await shot(owner, '6f-shared-row-on');
 const luPicks = await owner.evaluate(async () => {for (let i = 0; i < 40; i++) {const lu = (await (await fetch('/api/state')).json()).hub.people.find(person => person.id === 'lu'); if (lu.picks) return {picks: lu.picks, rows: lu.rows}; await new Promise(done => setTimeout(done, 250));} return null;});
-assert.equal(luPicks.rows, null, 'still following her group'); assert.deepEqual(Object.values(luPicks.picks), [true]); assert.match(Object.keys(luPicks.picks)[0], /^shared\.[a-f0-9]{12}$/);
-// Not offered back to Ada herself, on her own Home.
-assert.equal(await guest.locator('.rows li, .off li', {hasText: 'from Ada'}).count(), 0);
-// She stops sharing it: it leaves Lu's Home.
-await sharing.getByRole('switch', {name: 'Share Heist nights with the hub'}).click(); await toast(guest).filter({hasText: 'Stopped sharing “Heist nights”'}).waitFor();
-await sharing.getByRole('switch', {name: 'Share Heist nights with the hub', checked: false}).waitFor();
-await owner.reload(); await owner.getByRole('button', {name: '+ Add row'}).waitFor(); assert.equal(await owner.getByText('Heist nights · from Ada').count(), 0);
+assert.equal(luPicks.rows, null, 'still following her group'); assert.deepEqual(Object.values(luPicks.picks), [true]); assert.match(Object.keys(luPicks.picks)[0], /^shared-by\.[a-f0-9]{12}$/);
+// A second list she shares is a second tile of the same row; none on her own Home, which never offers her own.
+await sharing.getByRole('button', {name: 'Change'}).click(); await shareSheet.getByRole('switch', {name: 'Share Sunday westerns with the hub'}).click(); await toast(guest).filter({hasText: 'Shared “Sunday westerns” with the hub'}).waitFor();
+await shareSheet.getByRole('button', {name: 'Close'}).click(); await sharing.getByText('Shared with the hub · 2 lists').waitFor();
+await owner.reload(); await owner.locator('.rows .row', {hasText: 'Shared by Ada'}).getByText('Collection · 2 lists · Trakt').waitFor();
+await guest.goto(BASE + '/#/me/home'); await guest.locator('.rows li').first().waitFor(); assert.equal(await guest.locator('.rows li, .off li', {hasText: 'Shared by'}).count(), 0);
+// She stops sharing both: the row leaves Lu's Home.
+await guest.goto(BASE + '/#/me/accounts'); await sharing.getByRole('button', {name: 'Change'}).click();
+for (const name of ['Heist nights', 'Sunday westerns']) {await shareSheet.getByRole('switch', {name: `Share ${name} with the hub`}).click(); await toast(guest).filter({hasText: `Stopped sharing “${name}”`}).waitFor(); await shareSheet.getByRole('switch', {name: `Share ${name} with the hub`, checked: false}).waitFor();}
+await shareSheet.getByRole('button', {name: 'Close'}).click(); await sharing.getByText('Shared with the hub · None').waitFor();
+await owner.reload(); await owner.getByRole('button', {name: '+ Add row'}).waitFor(); assert.equal(await owner.getByText('Shared by Ada').count(), 0);
 assert.equal(await owner.evaluate(async () => (await fetch('/api/people/lu', {method: 'DELETE'})).status), 200);
 await guest.goto(BASE + '/#/me/accounts'); await trakt.getByText('Connected as adatrakt').waitFor();
 // With sync off nothing is compared with Trakt or offered to add by hand: the switch is off, and the page asks the hub nothing more.

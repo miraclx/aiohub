@@ -352,11 +352,35 @@ function Trakt({page, person, mine}: {page: PageProps; person: Person; mine: boo
     {phase === 'connecting' || phase === 'busy' ? <p className="muted small" role="status">{phase === 'busy' ? 'Trakt asked us to wait a moment. Still connecting…' : 'Connecting to Trakt…'}</p>
       : link?.again ? <p className="small status-line" role="status"><span className="dot off" aria-hidden="true"/><span>{mine ? 'Trakt needs you to sign in again.' : `Trakt needs ${person.name} to sign in again.`}</span></p>
       : !on && !mine && hub.scrobble && client ? <p className="muted small">Trakt asks who’s signing in, so {person.name} can use their own Trakt account.</p> : null}
+    {on && mine && hub.scrobble && <SharedLists page={page} person={person}/>}
     {person.aiomTrakt && <div className="quiet-note"><p className="muted small">{on ? 'An older Trakt link, made through AIOMetadata, is still there. Nothing uses it any more.' : 'Home’s Trakt rows come from an older link made through AIOMetadata for now. Connecting here takes over from it.'}</p>
       <button type="button" className="link small" disabled={busy} onClick={() => on ? work(live.call('DELETE', `/api/people/${person.id}/trakt`), 'Older Trakt link removed') : setOlder(true)}>Disconnect it</button></div>}
     {older && <Confirm title="Disconnect the older Trakt link?" body={`Home’s Trakt rows come from it for now, so they leave ${their} Home until Trakt is connected above. Nothing on Trakt itself changes.`} action="Disconnect" onYes={() => {setOlder(false); work(live.call('DELETE', `/api/people/${person.id}/trakt`), 'Older Trakt link removed');}} onClose={() => setOlder(false)}/>}
     {dropping && <Confirm title="Disconnect Trakt?" body={`${mine ? 'Your' : 'Their'} Trakt rows leave Home and sync stops. Anything still waiting to be sent to Trakt is dropped. Nothing on Trakt itself changes, and connecting again brings the rows back.`} action="Disconnect" onYes={() => {setDropping(false); work(live.call('DELETE', at), 'Trakt disconnected');}} onClose={() => setDropping(false)}/>}
   </li>;
+}
+/* Lists shared with the hub (worker/shared.ts), on the Trakt card of their own Accounts page only: how many, and Change, which
+   opens their own Trakt lists and the ones they liked there, a switch for each. Everyone else in the hub gets one row of them,
+   "Shared by" and their name, to add to their Home; they see each list's name and titles and nothing else of theirs. Their lists
+   are read when the sheet opens, so nothing here waits on a row being on their Home. */
+function SharedLists({page, person}: {page: PageProps; person: Person}) {
+  const {hub, toast, live} = page, [open, setOpen] = useState(false), [lists, setLists] = useState<Found[] | null>(null), [busy, setBusy] = useState('');
+  const shared = new Set((hub.shared ?? []).find(item => item.by === person.id)?.lists.flatMap(list => list.list ? [list.list] : []) ?? []);
+  const show = () => {setOpen(true); setLists(null); void live.call<{lists: Found[]}>('GET', `/api/people/${person.id}/lists`).then(got => setLists(got.lists.filter(item => /^trakt-(mine|liked)\./.test(item.id))), error => {setOpen(false); toast((error as Error).message);});};
+  const flip = (item: Found, on: boolean) => {
+    setBusy(item.id);
+    void live.call('POST', `/api/people/${person.id}/share`, {list: item.id, on}).then(() => {toast(on ? `Shared “${item.title}” with the hub` : `Stopped sharing “${item.title}”`); return live.reload();}, fail(toast)).finally(() => setBusy(''));
+  };
+  const group = (title: string, items: Found[]) => !!items.length && <><h3 className="sheet-sub">{title}</h3><div className="card settings">{items.map(item => <Setting key={item.id} title={item.title} hint={shared.has(item.id) ? 'Shared with the hub' : item.kind.replace(/^List · /, '')}>
+    <Switch checked={shared.has(item.id)} disabled={busy === item.id} label={`Share ${item.title} with the hub`} onChange={on => flip(item, on)}/></Setting>)}</div></>;
+  return <div className="quiet-note shared-lists"><p className="small">Shared with the hub · <span className="muted">{shared.size ? `${shared.size} ${shared.size === 1 ? 'list' : 'lists'}` : 'None'}</span></p>
+    <button type="button" className="link small" onClick={show}>Change</button>
+    {open && <Sheet title="Shared with the hub" onClose={() => setOpen(false)}>
+      <p className="muted sheet-lead">Everyone here can add the lists you share to their Home, as one row named for you. They see each list’s name and titles, and nothing else of yours.</p>
+      {!lists ? <p className="muted small">Reading your Trakt lists…</p> : !lists.length ? <p className="muted small">No lists on your Trakt yet.</p>
+        : <>{group('My lists', lists.filter(item => item.id.startsWith('trakt-mine.')))}{group('Lists I liked', lists.filter(item => item.id.startsWith('trakt-liked.')))}</>}
+    </Sheet>}
+  </div>;
 }
 /* Trakt sync as the page drives it (sync.ts), strictly off until the person turns it on, on their own page: on, what is watched
    here goes to Trakt as it plays and what is watched in other Trakt apps comes back (plays and paused spots, nothing removed);
@@ -676,25 +700,6 @@ function useOwnPicks(page: PageProps, person: Person, mine: boolean) {
   }, [who, mine, connected]);
   return own.who === who && mine ? own : {lists: [] as Found[], because: {} as Record<string, string>};
 }
-/* Their own Trakt lists, each with a switch to share it with the hub (worker/shared.ts): on their own page only, as no one else
-   sees their lists. A shared list is a row everyone else here can add to their Home, named for the list and them; they see its
-   name, the sharer's name and its titles. Stopping takes it off everyone's Home at once, and the hub brings their apps in step
-   by itself within minutes. */
-function ShareLists({page, person, lists}: {page: PageProps; person: Person; lists: Found[]}) {
-  const {hub, toast, live} = page, [busy, setBusy] = useState('');
-  if (!lists.length) return null;
-  const shared = new Set((hub.shared ?? []).flatMap(item => item.list ? [item.list] : []));
-  const flip = (item: Found, on: boolean) => {
-    setBusy(item.id);
-    void live.call('POST', `/api/people/${person.id}/share`, {list: item.id, on}).then(() => {toast(on ? `Shared “${item.title}” with the hub` : `Stopped sharing “${item.title}”`); return live.reload();}, fail(toast)).finally(() => setBusy(''));
-  };
-  return <section className="share-lists">
-    <h3 className="sub">Share a list</h3>
-    <p className="muted small home-hint">Everyone here can add a list you share to their Home. They see its name, your name and its titles, and nothing else of yours.</p>
-    <div className="card settings">{lists.map(item => <Setting key={item.id} title={item.title} hint={shared.has(item.id) ? 'Shared with the hub' : item.kind.replace(/^List · /, '')}>
-      <Switch checked={shared.has(item.id)} disabled={busy === item.id} label={`Share ${item.title} with the hub`} onChange={on => flip(item, on)}/></Setting>)}</div>
-  </section>;
-}
 function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}: {page: PageProps; person: Person; tab: string; mine: boolean; base?: string}) {
   const {hub, update, toast} = page, group = hub.groups.find(item => item.id === person.groupId)!, own = useOwnPicks(page, person, mine);
   const edit = (change: (person: Person) => void, note: string) => {update(next => change(next.people.find(item => item.id === person.id)!)); toast(note);};
@@ -730,7 +735,6 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       onPlace={(place, asked, note) => void page.live.call('POST', `/api/people/${person.id}/foryou/${place}`, asked).then(() => toast(note), fail(toast)).then(() => page.live.reload())}
       onCheckLists={() => ask('shelf', mine ? 'Checking your lists. Your apps have them in a few minutes.' : 'Checking their lists. Their apps have them in a few minutes.')}
       onFollow={person.rows && canArrange ? () => edit(target => {target.rows = null;}, `Following ${group.name} again`) : undefined} followLabel={`Follow ${group.name} again`}/>}
-    {tab === 'home' && mine && <ShareLists page={page} person={person} lists={own.lists.filter(item => /^trakt-mine\./.test(item.id))}/>}
     {tab === 'home' && <ForYouEditor {...props} playback={!mine || person.can.playback ? `#${base}/playback` : undefined} never={person.forYouDetail?.never} preview={person.forYouDetail ? {detail: person.forYouDetail, places: rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)} : undefined}
       onForget={item => void page.live.call('POST', `/api/people/${person.id}/foryou/never`, {seed: item.seed}).then(() => toast(`“${item.title}” counts again from the next pick`), fail(toast)).then(() => page.live.reload())}/>}
     {tab === 'playback' && <PlaybackEditor {...props} kept={!!person.lists} limitSet={mine && !person.can.limit}/>}

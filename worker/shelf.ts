@@ -7,7 +7,8 @@
    an MDBList list read by their own AIOMetadata setup with their own key (native.ts). MDBList is only ever asked with the
    person's own key, never the hub's shared one. Which lists there are, and their pictures, are worked out ahead by the cron
    (refreshShelf, run from foryou.ts) and kept per hub and person, so a sync only reads what was kept and every sync writes the
-   same. Worked out again once a day; a list whose best-known title is unchanged keeps its picture without asking TMDB again.
+   same. The same is worked out for anyone who shares lists with the hub: their "Shared by" row's tiles take these pictures
+   (shared.ts). Worked out again once a day; a list whose best-known title is unchanged keeps its picture without asking TMDB again.
    MDBList's addresses are as its public API reference gives them (api.mdblist.com/docs, read 2026-11-27): GET /lists/user,
    GET /lists/liked and GET /lists/{id}/items. */
 import type {Env} from './util';
@@ -130,15 +131,18 @@ async function backdrop(env: Env, key: string, path: string) {
   return body?.backdrop_path && /^\/[\w.-]{1,80}$/.test(body.backdrop_path) ? `https://image.tmdb.org/t/p/w780${body.backdrop_path}` : '';
 }
 
-/* A cron step: one person with either row on whose lists were not worked out in the last day (or ever, just added) has them
+/* A cron step: one person with either row on, or who shares lists with the hub, whose lists were not worked out in the last day
+   (or ever, just added) has them
    worked out and kept; their hub's setups are flagged to be brought in step when anything changed. true when there was one.
    When Trakt or MDBList does not answer it is tried again in an hour. */
 export async function refreshShelf(env: Env, people: {hub: string; id: string; data: string}[], flag: (hub: string) => D1PreparedStatement): Promise<boolean> {
-  const kept = await env.DB.prepare('SELECT hub, person, at, items FROM rows_cache WHERE kind = ?').bind(SHELF).all<{hub: string; person: string; at: number; items: string}>();
-  const held = new Map(kept.results.map(row => [`${row.hub}/${row.person}`, row])), time = now();
+  // Anyone who shares lists with the hub too: the tiles of their "Shared by" row on others' Homes are pictured from these (shared.ts).
+  const [kept, sharing] = await env.DB.batch([env.DB.prepare('SELECT hub, person, at, items FROM rows_cache WHERE kind = ?').bind(SHELF), env.DB.prepare('SELECT DISTINCT hub, person FROM shared_lists')]);
+  const held = new Map((kept.results as {hub: string; person: string; at: number; items: string}[]).map(row => [`${row.hub}/${row.person}`, row])), time = now();
+  const shares = new Set((sharing.results as {hub: string; person: string}[]).map(row => `${row.hub}/${row.person}`));
   const next = people.find(row => {
     let rows: {id: string; on: boolean}[] | null = null; try {rows = (JSON.parse(row.data) as {rows?: {id: string; on: boolean}[] | null}).rows ?? null;} catch {rows = null;}
-    return wantsShelf(rows) && time - (held.get(`${row.hub}/${row.id}`)?.at ?? 0) >= DAY;
+    return (wantsShelf(rows) || shares.has(`${row.hub}/${row.id}`)) && time - (held.get(`${row.hub}/${row.id}`)?.at ?? 0) >= DAY;
   });
   if (!next) return false;
   const before = shelfFrom(held.get(`${next.hub}/${next.id}`)?.items), got = await shelfOf(env, next.hub, next.id, before).catch(() => null);
