@@ -2942,10 +2942,10 @@ test('Recommended rows without Trakt: worked out once a day from what was watche
   fake.tmdb = []; sql("DELETE FROM rows_cache WHERE person = '#tmdb' AND kind LIKE '%release_dates' OR kind LIKE '%content_ratings'"); await until('cy', 'teen');
   assert.ok(!fake.tmdb.includes('movie/7100/release_dates') && !fake.tmdb.includes('movie/550/release_dates'), fake.tmdb.join(' '));
   assert.deepEqual(await get(urlOf('Cy', 'movie')), ['tmdb:157336', 'tmdb:7100', 'tmdb:1124']);
-  // With Trakt connected and no limit the rows are Trakt's own. Under a limit Trakt's are listed only as far as they are rated
-  // for it (the hub's own check), ahead of what was worked out.
+  // With Trakt connected the rows are Trakt's own and what was worked out as one: one of Trakt's, then one of the hub's, in turn.
+  // Under a limit the same list is listed only as far as it is rated for it (the hub's own check).
   trakt.expiresIn = 7 * 86400; await connect();
-  assert.deepEqual((await get(urlOf('Ada', 'movie'))).slice(0, 2), ['tt9000001', 'tt9000002']);
+  assert.deepEqual((await get(urlOf('Ada', 'movie'))).slice(0, 3), ['tt9000001', hers[0], 'tt9000002']);
   await setPerson('ada', me => ({settings: {...me.settings, limit: 'kids'}}));
   assert.ok(!(await get(urlOf('Ada', 'movie'))).some(id => /^tt90000/.test(id)), 'none of Trakt’s before it is rated');
   await until('ada', 'kids');
@@ -2955,6 +2955,47 @@ test('Recommended rows without Trakt: worked out once a day from what was watche
   for (let n = 0; n < 12 && made('cy'); n++) await cron(late(n)); assert.equal(made('cy'), undefined);
   await setPerson('ada', me => {const {limit: _, ...settings} = me.settings; return {settings};}); assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200);
   assert.equal((await owner('DELETE', '/api/people/cy')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'cy'"), []);
+});
+/* How the two Recommended rows put their sources together (worker/mix.ts), as the functions themselves: read as they are. */
+test('Recommended, as worked out: a title more of her latest titles suggest comes first, then each in turn; Trakt’s and the hub’s as one: what both suggest first, then one of each in turn, each once', {skip: !process.features.typescript}, async () => {
+  const {blended, mixed} = await import('../worker/mix.ts'), t = (n, type = 'movie') => ({id: `tmdb:${n}`, type, name: `T${n}`, tmdb: n}), ids = list => list.map(item => item.id);
+  // Three seeds, newest first. 30 is suggested by all three and 20 by two: they lead, 30 first; the rest keep the turn order.
+  assert.deepEqual(ids(blended([[t(10), t(11), t(20), t(30)], [t(20), t(21), t(30)], [t(30), t(31)]], 60)), ['tmdb:30', 'tmdb:20', 'tmdb:10', 'tmdb:11', 'tmdb:21', 'tmdb:31']);
+  // No title in two lists: the turn order, as before; at most `most`, and a title twice in one list counts once.
+  assert.deepEqual(ids(blended([[t(1), t(2)], [t(3), t(4)]], 60)), ['tmdb:1', 'tmdb:3', 'tmdb:2', 'tmdb:4']); assert.deepEqual(ids(blended([[t(1), t(2), t(3)], [t(4)]], 2)), ['tmdb:1', 'tmdb:4']);
+  assert.deepEqual(ids(blended([[t(1), t(1), t(2)], [t(2)]], 60)), ['tmdb:2', 'tmdb:1']);
+  // Trakt names a title by its IMDb id, the hub by TMDB's: the same title when either matches. What both suggest leads, in
+  // Trakt's order and under Trakt's id; then Trakt's, the hub's, in turn; the longer list's rest at the end.
+  const trakt = n => ({id: `tt900000${n}`, type: 'movie', name: `F${n}`, tmdb: 9000 + n});
+  assert.deepEqual(ids(mixed([trakt(1), trakt(2), trakt(3), trakt(4)], [t(9001 + 50), t(9004), t(9002), t(60), t(61), t(62)])), ['tt9000002', 'tt9000004', 'tt9000001', 'tmdb:9051', 'tt9000003', 'tmdb:60', 'tmdb:61', 'tmdb:62']);
+  // Either list empty: the other as it is.
+  assert.deepEqual(ids(mixed([], [t(1), t(2)])), ['tmdb:1', 'tmdb:2']); assert.deepEqual(ids(mixed([trakt(1), trakt(2)], [])), ['tt9000001', 'tt9000002']);
+});
+test('Recommended with Trakt: both lists as one, what both suggest first; Trakt’s leaves out what she watched (here too, a moment ago), downloaded or listed; under a limit the same order, less what does not fit', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, get = async url => (await (await fetch(url)).json()).metas.map(item => item.id);
+  trakt.expiresIn = 7 * 86400; await connect(); await syncAll();
+  const url = playerOf('Ada')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.movie.recommended').sourceUrl;
+  // Trakt recommends six films. What the day's step kept for her: four titles worked out (the third of Trakt's among them), and
+  // what she watched or listed as it saw it (Trakt's second by its IMDb id, its fourth by TMDB's).
+  const recommended = READS['/recommendations/movies']; READS['/recommendations/movies'] = Array.from({length: 6}, (_, n) => film(n + 1));
+  const t = n => ({id: `tmdb:${n}`, type: 'movie', name: `T${n}`, tmdb: n}), keep = (limit, certs = {}) => sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'recs', unixepoch(), '${JSON.stringify({limit, movie: [t(5001), t(9003), t(5002), t(5003)], series: [], certs, seen: ['tt9000002', 'movie:9004'], ran: 1})}')
+    ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`);
+  keep('all'); sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind = 'movies' OR kind LIKE 'movies.%')");
+  assert.deepEqual(await get(url), ['tt9000003', 'tt9000001', 'tmdb:5001', 'tt9000005', 'tmdb:5002', 'tt9000006', 'tmdb:5003']);
+  // She finishes Trakt's fifth here (her Trakt sync is off, so Trakt never hears): it leaves at once, with no call to anyone.
+  sql(`INSERT INTO plays (hub, person, item, title, detail, ids, updated, position, duration) VALUES ('${hubId}', 'ada', 'Film 5 here', 'Film 5', 'Movie', '${JSON.stringify({movie: {ids: {tmdb: 9005, imdb: 'tt9000005'}}})}', unixepoch() - 60, 3000, 3000)`);
+  const reads = trakt.reads.length, asked = fake.tmdb.length;
+  assert.deepEqual(await get(url), ['tt9000003', 'tt9000001', 'tmdb:5001', 'tt9000006', 'tmdb:5002', 'tmdb:5003']);
+  assert.equal(trakt.reads.length, reads, 'Trakt’s page was read a moment ago'); assert.equal(fake.tmdb.length, asked);
+  // Under the Teens limit: the same order, less the one rated above it (Trakt's sixth) and the one not rated yet (the hub's 5003).
+  await setPerson('ada', me => ({settings: {...me.settings, limit: 'teen'}}));
+  keep('teen', {m9003: 'PG', m9001: 'PG-13', m5001: 'G', m9006: 'R', m5002: 'PG'});
+  assert.deepEqual(await get(url), ['tt9000003', 'tt9000001', 'tmdb:5001', 'tmdb:5002']);
+  await setPerson('ada', me => {const {limit: _, ...settings} = me.settings; return {settings};});
+  // Without Trakt the row is what was worked out, as it was.
+  assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200); keep('all');
+  assert.deepEqual(await get(url), ['tmdb:5001', 'tmdb:9003', 'tmdb:5002', 'tmdb:5003']);
+  READS['/recommendations/movies'] = recommended; sql("DELETE FROM plays WHERE person = 'ada' AND item = 'Film 5 here'; DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'recs'");
 });
 /* Home freshness (worker/turn.ts): the first page of Recommended and of a Because you watched row turns four times a day. The
    tests' requests say the time with x-test-ago; without it nothing turns in the test run (turn.ts, turnTime), which is why every

@@ -360,7 +360,7 @@ assert.equal(await owner.evaluate(async before => {const hub = (await (await fet
 // The hub's Home keeps a place for each of a person's own rows, each saying what fills it: one Watchlist from Trakt, MDBList or
 // both, Recommended from Trakt or their watching, and Recently Watched from whichever the person has.
 await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.locator('.rows .row.later', {hasText: 'Watchlist'}).getByText('Appears once someone connects Trakt or MDBList. With both, it is one list').waitFor();
-await owner.locator('.rows .row.later', {hasText: 'Recommended Movies'}).getByText('Fills for each person from Trakt, or from what they watch').waitFor();
+await owner.locator('.rows .row.later', {hasText: 'Recommended Movies'}).getByText('Fills for each person from what they watch, and from Trakt').waitFor();
 await owner.locator('.rows .row.later', {hasText: 'Recently Watched'}).getByText('Fills for each person from Trakt, MDBList or what they play here').waitFor();
 // All six, Recently Watched among those on Home (it is on by default); the Not on Home ones keep Show at the right edge. The three
 // For you places are kept the same way (this Home was saved without any, so they take the places they are given).
@@ -657,7 +657,7 @@ const aboutOf = async name => {await guest.locator('.rows li', {hasText: name}).
 const closeSheet = () => guest.locator('dialog.sheet').getByRole('button', {name: 'Close'}).click();
 assert.equal(await aboutOf('Watchlist'), 'Your Trakt watchlist, newest added first.');
 if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await guest.setViewportSize({width, height}); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-sync-7-row-edit-about-${width < 600 ? 'phone' : 'wide'}.png`});} await guest.setViewportSize({width: 390, height: 844});
-await closeSheet(); assert.equal(await aboutOf('Recommended Movies'), 'Movies Trakt recommends for you, from your whole Trakt history. What is on your watchlist is left out.');
+await closeSheet(); assert.equal(await aboutOf('Recommended Movies'), 'Movies Trakt recommends for you, mixed with movies like the ones you watched or downloaded lately. What both suggest comes first. What you watched, downloaded or have on a watchlist is left out.');
 await closeSheet(); // Her Trakt sync is off, so Trakt does not hear of what she watches here: the row says it takes both.
 assert.equal(await aboutOf('Recently Watched'), 'What you watched lately, newest first, each show once. From your Trakt history and what you finished here.'); await closeSheet();
 // The rows that start off (Up Next, New for you) have no Edit until they are on Home: under Not on Home each says the same line.

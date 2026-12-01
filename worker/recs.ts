@@ -1,52 +1,64 @@
-/* Recommended Movies and Recommended Shows without Trakt, and under a content limit.
-   With Trakt connected and answering, and no content limit, the two rows are Trakt's own recommendations (rows.ts). Otherwise they
-   are worked out here the way For you's "because you watched" is: TMDB's recommendations for the last SEEDS titles the person
-   watched or downloaded (their Trakt, their MDBList, what they finished here and what they downloaded here, as one list:
-   interestOf in rows.ts) that may seed it (foryou.ts, seeding: a show once three of its episodes were finished, or all of a
-   shorter one), a title from each in turn, less anything they watched, downloaded or have on a watchlist. It blends them
-   and names none. Nothing watched or downloaded: nothing listed. A download is interest only: it is never counted as watched.
+/* Recommended Movies and Recommended Shows: the hub's own list, with Trakt's own recommendations mixed in when Trakt is connected.
+   The hub's list is worked out here the way For you's "because you watched" is: TMDB's recommendations for the last SEEDS titles
+   the person watched or downloaded (their Trakt, their MDBList, what they finished here and what they downloaded here, as one
+   list: interestOf in rows.ts) that may seed it (foryou.ts, seeding: a show once three of its episodes were finished, or all of a
+   shorter one), less anything they watched, downloaded or have on a watchlist. A title more of those seeds suggest comes first;
+   titles suggested as often take turns, a title from each seed in turn, the newest watched first (mix.ts, blended). It names none
+   of them. Nothing watched or downloaded: nothing listed. A download is interest only: it is never counted as watched.
+   With Trakt connected the row is both lists as one, by one rule with or without a content limit (mix.ts, mixed): the titles both
+   suggest first, in Trakt's order, then one from Trakt and one from the hub's list in turn, each title once. Trakt's list has
+   what the hub knows they watched, downloaded or have on a watchlist taken out first: the set the step below kept, and what they
+   finished here since, read as the row is (one read of their plays, no outside call). With their Trakt sync off Trakt never
+   hears what they watch here, so its own list alone would drift from what they really watch; the hub's list keeps up with it.
+   Without Trakt the row is the hub's list alone.
    Under a content limit a title is listed only once TMDB says it carries a US rating the limit lets through (CERTS in data.ts);
    one with no rating, or one not looked up yet, is left out, and so is anything TMDB marks adult, whatever the limit. That goes
-   for Trakt's own recommendations too: under a limit they are listed only as far as they pass, ahead of what was worked out.
-   This is the hub's own check, made where every row the hub serves is checked (limit.ts, fitting), with the ratings kept here
-   and there. AIOMetadata has the person's limit as well, but nothing here shows that it applies it to a row the hub serves.
+   for Trakt's own recommendations too. This is the hub's own check, made where every row the hub serves is checked (limit.ts,
+   fitting), after the two lists are one, with the ratings kept here and there. AIOMetadata has the person's limit as well, but
+   nothing here shows that it applies it to a row the hub serves.
    All of it takes more calls than a row may make when it is asked for, so a cron step (the last of a run, index.ts) works it out
-   ahead, one person a run and once a day each, from HOUR (UTC) like the day's other work, and keeps it by hub and person (rows_cache, RECS): the two lists, the limit they
-   were made under, and each rating looked up, so a rating is asked for once. TMDB is asked with that hub's own key only, and its
-   answers are kept a day per hub with For you's (they are not personal). A run makes at most CALLS calls; under a limit what is
-   left to look up is done on the next runs. */
+   ahead, one person a run and once a day each (with Trakt connected or not), from HOUR (UTC) like the day's other work, and keeps
+   it by hub and person (rows_cache, RECS): the two lists, what they watched, downloaded or listed as the step saw it (`seen`),
+   the limit they were made under, and each rating looked up, so a rating is asked for once. TMDB is asked with that hub's own
+   key only, and its answers are kept a day per hub with For you's (they are not personal). A run makes at most CALLS calls;
+   under a limit what is left to look up is done on the next runs. */
 import {rowsOf} from '../src/data';
 import type {Limit, Row, Settings} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now} from './util';
-import {INTEREST, downloadRule, downloadsOf, interestOf, listedOf, watchedOf} from './rows';
+import {INTEREST, downloadRule, downloadsOf, interestOf, keysOf, listedOf, playsHere, watchedHere, watchedOf} from './rows';
 import type {Download, Interest} from './rows';
 import type {Item} from './rows';
 import {TMDB_OWNER, recommended, seeding, seenSet, tagOf, unseen, withTmdb} from './foryou';
 import {RECS, certOf} from './limit';
 import {LINK} from './trakt';
 import type {Ask} from './foryou';
+import {blended, mixed} from './mix';
 
 export {RECS};
 export const AHEAD = 'ahead';
 // Tried again this long after a run with nothing watched to go on (or no TMDB key yet), and after one with ratings still to look up.
 // A run reads their watching and watchlist first (a page of each), so it asks TMDB less than a For you run does.
-const CALLS = 16, DAY = 86400, HOUR = 4, SEEDS = 10, MOST = 60, CERTS_KEPT = 800, RETRY = 6 * 3600, SOON = 600, HUB = '#hub';
-// `ran`: when it was last worked out (its row's own time says when it is due again).
-interface Built {limit: Limit; movie: Item[]; series: Item[]; certs: Record<string, string>; ran?: number}
+// SEEN_KEPT: how many ids of what they watched, downloaded or listed are kept for leaving out of Trakt's list (the newest).
+const CALLS = 16, DAY = 86400, HOUR = 4, SEEDS = 10, MOST = 60, CERTS_KEPT = 800, SEEN_KEPT = 3000, RETRY = 6 * 3600, SOON = 600, HUB = '#hub';
+// `ran`: when it was last worked out (its row's own time says when it is due again). `seen`: every id of what they watched,
+// downloaded or have on a watchlist, as the step saw it (rows.ts, keysOf).
+interface Built {limit: Limit; movie: Item[]; series: Item[]; certs: Record<string, string>; seen: string[]; ran?: number}
 const read = (text: string | null | undefined): Built => {
-  try {const kept = JSON.parse(text ?? '') as Partial<Built>; return {limit: kept.limit ?? 'all', movie: kept.movie ?? [], series: kept.series ?? [], certs: kept.certs ?? {}};} catch {return {limit: 'all', movie: [], series: [], certs: {}};}
+  try {const kept = JSON.parse(text ?? '') as Partial<Built>; return {limit: kept.limit ?? 'all', movie: kept.movie ?? [], series: kept.series ?? [], certs: kept.certs ?? {}, seen: Array.isArray(kept.seen) ? kept.seen : []};} catch {return {limit: 'all', movie: [], series: [], certs: {}, seen: []};}
 };
+/* Trakt's own recommendations less what the hub knows they watched, downloaded or have on a watchlist (`seen`). */
+const fresh = (theirs: Item[], seen: Set<string>) => theirs.filter(item => !keysOf(item).some(key => seen.has(key)));
 /* ---------- serving the two rows (rows.ts) ---------- */
-/* `theirs`: Trakt's own recommendations of this type, when it is connected and has given any. With no limit they are the row.
-   Under a limit: Trakt's own first, then what was worked out, each title once. Which of them the limit lets through is decided
-   where it is for every row (limit.ts, fitting, as the row is handed over), from the ratings the step below looked up. */
-export async function recommendedOf(env: Env, hub: string, person: string, type: 'movie' | 'series', theirs: Item[], limit: Limit): Promise<Item[]> {
-  if (limit === 'all' && theirs.length) return theirs;
-  const kept = read((await env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, RECS).first<{items: string}>())?.items);
-  if (limit === 'all') return kept[type];
-  const seen = new Set<string>();
-  return [...theirs, ...kept[type]].filter(item => !!item.tmdb && !seen.has(`${item.tmdb}`) && !!seen.add(`${item.tmdb}`));
+/* `theirs`: Trakt's own recommendations of this type, when it is connected and has given any. Without them the row is what was
+   worked out; with them, both as one (mix.ts, mixed), Trakt's less what was watched, downloaded or listed: what the step kept of
+   that, and what they finished here since (their plays, read in the same trip). The same with or without a content limit, which
+   is applied where it is for every row (limit.ts, fitting, as the row is handed over), from the ratings the step below looked up. */
+export async function recommendedOf(env: Env, hub: string, person: string, type: 'movie' | 'series', theirs: Item[]): Promise<Item[]> {
+  const ask = env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, RECS);
+  if (!theirs.length) return read((await ask.first<{items: string}>())?.items)[type];
+  const [kept, plays] = await env.DB.batch([ask, playsHere(env, hub, person)]), built = read((kept.results[0] as {items: string} | undefined)?.items);
+  return mixed(fresh(theirs, new Set([...built.seen, ...seenSet(watchedHere(plays.results))])), built[type]);
 }
 
 /* ---------- the cron step ---------- */
@@ -112,18 +124,15 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
   const seen = seenSet([...watched, ...interest, ...looked.items, ...(seeds.length ? await listedOf(env, hub, person).catch(() => [] as Item[]) : [])]);
   const lists: Record<'movie' | 'series', Item[][]> = {movie: [], series: []};
   for (const seed of seeds) lists[seed.type].push(unseen(await recommended(ask, seed.type, seed.tmdb!) ?? [], seed.type, seen).map(title => ({id: `tmdb:${title.id}`, type: seed.type, name: title.t, tmdb: title.id})));
-  // A title from each in turn (the newest watched or downloaded first), each once.
-  const blend = (from: Item[][]) => {
-    const out: Item[] = [], had = new Set<string>();
-    for (let n = 0; n < 20 && out.length < MOST; n++) for (const list of from) if (list[n] && !had.has(list[n].id) && out.length < MOST) {had.add(list[n].id); out.push(list[n]);}
-    return out;
-  };
-  const built: Built = theirs?.known === false ? {...before, limit, ran: time} : {limit, movie: blend(lists.movie), series: blend(lists.series), certs: before.certs, ran: time};
+  // A title more seeds suggest first; as often, a title from each in turn (the newest watched or downloaded first), each once.
+  // What was left out is kept too, for Trakt's list as the rows are read (recommendedOf).
+  const built: Built = theirs?.known === false ? {...before, limit, ran: time} : {limit, movie: blended(lists.movie, MOST), series: blended(lists.series, MOST), certs: before.certs, seen: [...seen].slice(0, SEEN_KEPT), ran: time};
   let more = short;
   if (limit !== 'all') {
-    // Ratings, for Trakt's own first and then these, a movie and a show in turn so neither row waits for the other.
-    const trakt = (kind: string, type: 'movie' | 'series') => {try {return (JSON.parse(of(kind) ?? '[]') as Item[]).filter(item => item.tmdb).map(item => ({...item, type}));} catch {return [] as Item[];}};
-    const films = [...trakt('movies', 'movie'), ...built.movie], shows = [...trakt('shows', 'series'), ...built.series];
+    // Ratings, in the order the rows list them (Trakt's own as last read mixed in, as recommendedOf does), a movie and a show in
+    // turn so neither row waits for the other.
+    const left = new Set(built.seen), trakt = (kind: string, type: 'movie' | 'series') => {try {return fresh((JSON.parse(of(kind) ?? '[]') as Item[]).map(item => ({...item, type})), left);} catch {return [] as Item[];}};
+    const films = mixed(trakt('movies', 'movie'), built.movie).filter(item => item.tmdb), shows = mixed(trakt('shows', 'series'), built.series).filter(item => item.tmdb);
     for (let n = 0; n < Math.max(films.length, shows.length) && !more; n++) for (const item of [films[n], shows[n]]) {
       const tag = item ? tagOf({type: item.type, tmdb: item.tmdb}) : '';
       if (!item || built.certs[tag] !== undefined) continue;
