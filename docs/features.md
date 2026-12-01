@@ -26,12 +26,14 @@
   Recommended and Because-you-watched rows show a different part of their first page four times a day; nothing is removed.
 - **Their lists.** Their own lists and the lists they liked, from Trakt and MDBList together, as rows with a tile per
   list.
-- **Lists shared with the hub.** A person can share any of their own Trakt lists with everyone in their hub, from
-  their own Home page. Everyone else sees it among the rows they can add, named like "Sci-fi picks · from Ada", off
-  until they switch it on (a manager can switch it on for the people they manage). The hub reads it with the sharer's
-  Trakt, so it works for people without Trakt and for private lists; each viewer's content limit still applies. It
-  goes from everyone's Home when the sharer stops sharing it, disconnects Trakt, deletes the list, or leaves the hub.
-  MDBList lists can't be shared yet.
+- **Lists shared with the hub.** A person can share any of their own Trakt lists, and any list they liked on Trakt,
+  with everyone in their hub: one line on the Trakt card of their Accounts page, "Shared with the hub", with a switch per
+  list behind Change. Everyone else gets one row for that person, "Shared by Ada", with a wide tile for each list, off
+  until they switch it on (a manager can switch it on for the people they manage). The hub reads the lists with the
+  sharer's Trakt, so they work for people without Trakt and for private lists; each viewer's content limit still
+  applies. A list shared later is a new tile, one unshared goes, and with nothing shared the row goes. Lists also go
+  when the sharer disconnects Trakt, deletes a list or makes it private, or leaves the hub. MDBList lists can't be
+  shared yet.
 
 ### Trakt and MDBList
 

@@ -224,7 +224,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
           {theirs.length > 5 && !allLists && <button type="button" className="link more" onClick={() => setAllLists(true)}>Show all {theirs.length}</button>}</>}
       {!!shares.length && <><h3 className="sheet-sub">Shared in this hub</h3>
         <ul className="picks compact">{shares.map(row => <li key={row.id}><button type="button" disabled={row.on} onClick={() => {set(row.id, {on: true}, `“${row.title}” is on Home`); setAdding(false);}}>
-          <span><strong>{row.title}</strong><small>{row.on ? 'On Home' : 'Shared list'}</small></span></button></li>)}</ul></>}
+          <span><strong>{row.title}</strong><small>{row.on ? 'On Home' : row.kind.replace(/^Collection · /, '')}</small></span></button></li>)}</ul></>}
       {/* Rows an account would add: not to be picked yet, so greyed, each saying what it needs and where to connect it. */}
       {!!needs.length && accounts && <><h3 className="sheet-sub">With an account</h3>
         <ul className="picks compact">{needs.map(item => <li key={item.id} className="needs"><span><strong>{item.title}</strong><small>{aboutRow({id: item.id, source: item.needs}, mine)} Needs {item.needs}.</small></span><a className="link" href={accounts} aria-label={`Connect ${item.needs}, for ${item.title}`}>Connect</a></li>)}</ul></>}
