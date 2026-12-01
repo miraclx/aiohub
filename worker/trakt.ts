@@ -103,8 +103,9 @@ export async function disconnect(env: Env, hub: string, person: string) {
 /* What waits for or came from a person's Trakt, and whether it is synced: gone with the connection, the person, or the hub.
    What was sent where (`sent`) stays while the person does, so connecting again sends nothing twice. Favorites from the
    watchlist go off and its ledger goes too (`favs`, `hearts`: hearts.ts), and so does the ledger of drops passed on (`drops`:
-   front.ts, dropped): only rows here, never a heart on their server or anything on Trakt. */
-export const forgetTrakt = (env: Env, hub: string, person: string) => ['trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ? AND person = ?`).bind(hub, person));
+   front.ts, dropped): only rows here, never a heart on their server or anything on Trakt. The lists they shared with the hub
+   (`shared_lists`: shared.ts) are shared no more, so they leave everyone's Home. */
+export const forgetTrakt = (env: Env, hub: string, person: string) => ['trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'shared_lists'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ? AND person = ?`).bind(hub, person));
 /* What the page shows: connected as whom, or that Trakt wants connecting again. `since`: since when what is watched here goes to
    Trakt by itself (when sync was last turned on, else when it was connected), which is what tells one set of earlier plays
    from another (api.ts). */
@@ -230,7 +231,9 @@ export async function traktWait(env: Env, hub: string, person: string): Promise<
    `paging`, when given, is told how many pages Trakt says the list has. With `most` in it, an answer longer than that many
    bytes (by what Trakt says its length is, else by its text) is not parsed: null, with `over` set. A Worker on the Free plan
    has about ten milliseconds of processor time a run, and parsing megabytes would end the run. */
-export async function read<T>(env: Env, hub: string, person: string, path: string, paging?: {pages: number; most?: number; over?: boolean}): Promise<T | null> {
+/* `paging`, when given, hears how many pages Trakt has, and the answer's status (`status`: 0 for no answer), so a reader can tell a
+   list that is not there (404) from one Trakt did not give just now. */
+export async function read<T>(env: Env, hub: string, person: string, path: string, paging?: {pages: number; most?: number; over?: boolean; status?: number}): Promise<T | null> {
   // The same read of the same person's asked for again while it is under way (a Home opening asks for several rows at once, and
   // each finds the same kept page stale) is one call to Trakt: the others wait for its answer. Within one running copy of the
   // Worker; another copy asking at the same moment still makes its own.
@@ -240,22 +243,23 @@ export async function read<T>(env: Env, hub: string, person: string, path: strin
   const mine = () => {const made = readOnce<T>(env, hub, person, path, paging?.most).finally(() => {if (reading.get(key) === made) reading.delete(key);}); return made;};
   const share = () => {const made = mine(); reading.set(key, made); return made;};
   const got = (under ? await Promise.race([under.catch(() => null), new Promise<null>(done => setTimeout(() => done(null), SHARED))]) ?? await mine() : await share()) as Read<T>;
-  if (paging) {paging.pages = got.pages; if (got.over) paging.over = true;}
+  if (paging) {paging.pages = got.pages; paging.status = got.status; if (got.over) paging.over = true;}
   return got.value;
 }
-interface Read<T> {value: T | null; pages: number; over: boolean}
+interface Read<T> {value: T | null; pages: number; over: boolean; status: number}
 const reading = new Map<string, Promise<Read<unknown>>>(), SHARED = 4000;
 async function readOnce<T>(env: Env, hub: string, person: string, path: string, most?: number): Promise<Read<T>> {
-  const paging = {pages: 0, most, over: false}, value = await reads<T>(env, hub, person, path, paging);
-  return {value, pages: paging.pages, over: paging.over};
+  const paging = {pages: 0, most, over: false, status: 0}, value = await reads<T>(env, hub, person, path, paging);
+  return {value, pages: paging.pages, over: paging.over, status: paging.status};
 }
-async function reads<T>(env: Env, hub: string, person: string, path: string, paging: {pages: number; most?: number; over?: boolean}): Promise<T | null> {
+async function reads<T>(env: Env, hub: string, person: string, path: string, paging: {pages: number; most?: number; over?: boolean; status: number}): Promise<T | null> {
   if (await traktWait(env, hub, person)) return null;
   let token = await access(env, hub, person);
   if (!token) return null;
   const get = (access: string) => {counted(hub); return fetch(api(env) + path, {headers: head(env, access)}).catch(() => null);};
   let answer = await get(token);
   if (answer?.status === 401) {token = await access(env, hub, person, token); if (!token) return null; answer = await get(token);}
+  paging.status = answer?.status ?? 0;
   if (!answer?.ok) console.error('trakt read', path.split('?')[0].replace(/^\/shows\/[^/]+/, '/shows/:id'), answer?.status ?? 0, answer?.headers.get('x-ratelimit') ?? '', answer?.headers.get('retry-after') ?? '');
   // Told to wait: nothing of theirs is read again before then, whoever asks.
   if (answer?.status === 429) {clear.delete(`${hub}/${person}`); refused('GET', path, answer, hub);}
