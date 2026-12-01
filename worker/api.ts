@@ -18,10 +18,10 @@ import {PAIRS, copy, forgetShown, moving, shown} from './places';
 import {because} from './suggest';
 import {STAND_INS, detailOf, flag as setupsDue, kindsOf, namesOf, pickFromAgain, pickHour, placeAsked} from './foryou';
 import {LIKED_ROW, SHELF, SHELF_ROW, likedList, mdbLists, shelfFrom, shelfId, shelved, wantsShelf} from './shelf';
-import {busyOf, busyQuery, countAs, limitOf, pastOf, rateOf, rateQuery} from './requests';
+import {budgetOf, busyOf, busyQuery, countAs, limitOf, pastOf, rateOf, rateQuery, shareOf, todayOf} from './requests';
 import type {CountRow} from './requests';
 import type {Env} from './util';
-import {TESTING, blocked, checkPassword, failed, getSecret, guesses, hashPassword, hosted, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
+import {TESTING, allowance, blocked, checkPassword, failed, getSecret, guesses, hashPassword, hosted, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
 
 const TAKEN = 'Someone in this hub already has that name';
 class Bad extends Error {constructor(public status: number, message: string, public until = 0) {super(message);}}
@@ -76,8 +76,8 @@ const CHECK: {[K in keyof Settings]-?: (value: unknown) => Settings[K]} = {
   hideWatched: flag, spoilers: flag, unreleased: flag,
   posters: value => oneOf(value, ['better', 'plain'] as const, 'Posters'),
   ageBadge: flag,
-  // Requests a day (requests.ts); 0 for no limit, set on purpose.
-  dailyLimit: value => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100_000_000 ? value : bad(400, 'Daily limit is a whole number of requests'),
+  // A share of the hub's daily budget, in whole percent in steps of 5 (requests.ts); 0 for no limit, set on purpose.
+  dailyShare: value => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100 && value % 5 === 0 ? value : bad(400, 'Daily limit is a share from 5% to 100%, in steps of 5'),
   debrid: value => text(value, 40, 'Account'), sources: value => list(value, 60, 80, 'Sources'),
   forYouOff: value => list(value, 20, 20, 'For you').filter(id => FOR_YOU_KINDS.some(kind => kind.id === id)),
   forYouOrder: value => [...new Set(list(value, 20, 20, 'For you').filter(id => FOR_YOU_KINDS.some(kind => kind.id === id)))],
@@ -87,7 +87,7 @@ const CHECK: {[K in keyof Settings]-?: (value: unknown) => Settings[K]} = {
   formatter: value => labelNamed(value) ?? (!value || typeof value !== 'object' || Array.isArray(value) ? bad(400, 'Stream label is not valid')
     : {name: text((value as Record<string, unknown>).name, 20_000, 'Stream label'), description: text((value as Record<string, unknown>).description, 20_000, 'Stream label'), ...((value as Record<string, unknown>).custom === true ? {custom: true as const} : {})}),
 };
-const LATER = new Set<keyof Settings>(['ageBadge', 'dailyLimit', 'forYouOff', 'forYouOrder', 'forYouBecause']);
+const LATER = new Set<keyof Settings>(['ageBadge', 'dailyShare', 'forYouOff', 'forYouOrder', 'forYouBecause']);
 function cleanSettings(value: unknown, whole: boolean): Overrides {
   if (!value || typeof value !== 'object' || Array.isArray(value)) bad(400, 'Settings are not valid');
   const out: Record<string, unknown> = {};
@@ -104,7 +104,7 @@ const cleanId = (value: string) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(value) ? val
 const cleanPassword = (value: unknown) => typeof value === 'string' && value.length >= 8 && value.length <= 200 ? value : bad(400, 'Use a password of at least 8 characters');
 
 /* ---------- rows as stored ---------- */
-interface HubData {host: string; hostUrl: string; serverName?: string; metaUrl?: string; missing?: string[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; order?: string[]}
+interface HubData {host: string; hostUrl: string; serverName?: string; budget?: number; metaUrl?: string; missing?: string[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; order?: string[]}
 interface GroupData {rows: Row[] | null; settings: Overrides; paused?: boolean}
 // picks: Trakt rows they switched on or off while following the Home above (see rowsOf in data.ts).
 interface PersonData {rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; trakt: boolean; lists: boolean}
@@ -276,9 +276,10 @@ async function state(env: Env, who: Who) {
   if (mine && !persons.length) return null;
   // An invited person gets themselves, their group and the defaults. Never the other people, the server choice or the manager's account.
   const rank = (id: string) => {const at = data.order?.indexOf(id) ?? -1; return at < 0 ? Infinity : at;};
-  // Who is past the daily limit that applies to them today (requests.ts), for the manager's People page only.
-  const groupLimits = new Map((groups.results as unknown as GroupRow[]).map(group => [group.id, (JSON.parse(group.data) as GroupData).settings?.dailyLimit]));
-  const spent = mine ? new Set<string>() : pastOf(counts.results as CountRow[], persons.map(row => ({id: row.id, limit: limitOf((JSON.parse(row.data) as PersonData).settings?.dailyLimit, groupLimits.get(row.grp), data.defaults.dailyLimit)})));
+  // Who is past the daily limit that applies to them today (requests.ts: their share of the hub's budget), for the manager's
+  // People page only.
+  const budget = budgetOf(env, data.budget), groupShares = new Map((groups.results as unknown as GroupRow[]).map(group => [group.id, (JSON.parse(group.data) as GroupData).settings?.dailyShare]));
+  const spent = mine ? new Set<string>() : pastOf(counts.results as CountRow[], persons.map(row => ({id: row.id, limit: limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, groupShares.get(row.grp), data.defaults.dailyShare), budget)})));
   const shown = (groups.results as unknown as GroupRow[]).filter(group => !mine || group.id === persons[0].grp).map((group, at) => ({group, at})).sort((a, b) => rank(a.group.id) - rank(b.group.id) || a.at - b.at).map(item => item.group);
   return {
     role: mine ? 'person' : 'owner', personId: mine ?? null,
@@ -297,8 +298,13 @@ async function state(env: Env, who: Who) {
       // The page the manager set for people to open (notice.ts, NOTICE_PAGE): a link meant for them, so everyone signed in to
       // this hub gets it.
       setupPage: keys.results.some(row => (row as {kind: string}).kind === NOTICE_PAGE) ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE_PAGE) ?? '' : '',
-      // Requests per hour of watching here lately, so the Daily limit setting can say what a limit buys.
+      // Requests per hour of watching here lately, so the Daily limit setting can say what a share buys.
       perHour: rateOf(rate.results[0] as {requests: number; seconds: number} | undefined),
+      // The hub's daily budget a share is of (requests.ts, budgetOf), 0 for none: one number, the same for everyone on the hub.
+      dailyBudget: budget,
+      // For the manager: the budget they set under General (0 for none), the site's allowance (DAILY_REQUESTS, 0 for none), and
+      // today's requests here so far, by app and by person (requests.ts, todayOf).
+      ...(mine ? {} : {budget: data.budget ?? 0, allowance: allowance(env), today: todayOf(counts.results as CountRow[], hub.id, new Set(persons.map(row => row.id)))}),
       // The UTC hour the day's For you picking starts, so a Home can say when the next picks come.
       forYouHour: pickHour(env),
       groups: shown.map(groupDto), people: persons.map(row => personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, aiomTrakt.has(row.id), listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
@@ -319,6 +325,9 @@ async function saveHub(env: Env, who: Who, body: Body) {
     services: was.services,
     // What apps and Trakt call the hub. Empty means the usual name.
     serverName: typeof body.serverName === 'string' ? body.serverName.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40) || undefined : was.serverName,
+    // The hub's own daily budget (requests.ts, budgetOf): a number of requests a day; 0 or empty for none.
+    budget: body.budget === undefined ? was.budget : body.budget === null || body.budget === '' || body.budget === 0 ? undefined
+      : typeof body.budget === 'number' && Number.isInteger(body.budget) && body.budget > 0 && body.budget <= 100_000_000 ? body.budget : bad(400, 'Daily budget is a whole number of requests'),
     addons: cleanAddons(body.addons), defaults: cleanSettings(body.defaults, true) as Settings, rows: cleanRows(body.rows) ?? bad(400, 'Home rows are needed'),
     // The order groups are shown in. Groups not named yet go after the rest, oldest first.
     order: Array.isArray(body.order) ? body.order.filter((id): id is string => typeof id === 'string').slice(0, 40).map(id => id.slice(0, 40)) : was.order,
@@ -370,7 +379,7 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
       // The content limit is theirs to change only when the manager said so as well.
       if ((settings as Overrides).limit !== (before.settings as Overrides).limit && !before.can.limit) bad(403, 'Your content limit is set for you');
       // The daily limit is the manager's alone, whatever else they may change.
-      if ((settings as Overrides).dailyLimit !== (before.settings as Overrides).dailyLimit) bad(403, 'Your daily limit is set for you');
+      if ((settings as Overrides).dailyShare !== (before.settings as Overrides).dailyShare) bad(403, 'Your daily limit is set for you');
       // A label of one's own wording is the manager's to write. One they already hold is left as it is.
       if (typeof settings.formatter === 'object' && JSON.stringify(settings.formatter) !== JSON.stringify(before.settings.formatter)) bad(403, 'Pick Standard, Full or Compact. A custom label is set by whoever runs the hub');
       next.settings = settings;
@@ -1191,7 +1200,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       return new Response(null, {status: 302, headers: {location: `/#/trakt?${back}`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer'}});
     }
     // A person's Trakt rows, read by their AIOMetadata setup. The token in the address is the only key (see rows.ts).
-    if (first === 'rows' && method === 'GET') return await rows(env, path.slice(1), request.headers.get('x-test-ago'));
+    // Counted as the hub's whose rows they are, under AIOMetadata, which reads them (requests.ts): never as no hub's.
+    if (first === 'rows' && method === 'GET') return await rows(env, path.slice(1), request.headers.get('x-test-ago'), hub => countAs(request, hub, 'AIOMetadata'));
     const who = await whoIs(request, env);
     // A request counted for the busy-day warning (requests.ts) is the signed-in hub's; its app stays this site.
     if (who) countAs(request, who.hub.id);

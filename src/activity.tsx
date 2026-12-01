@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {Fragment, useEffect, useState} from 'react';
 import type {Hub, Play} from './data';
 import {picture} from './live';
 import type {Live} from './live';
@@ -99,8 +99,12 @@ function signedIn(row: SignedIn, now: number): Play | null {
   return {id: `in/${people.join(',')}/${row.at}/${row.app}/${row.name}`, personId: people[0], people, title: 'Signed in', detail: '', on: [row.app || 'A player app', row.name].filter(Boolean).join(' · '), where: placeOf(row), signin: true, stamp: row.at,
     when: momentOf(row.at, days), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
-/* Who, in a few words: "Ada", "Ada and Ben", "Ada, Ben, Cy and Dev"; more than four, the first two and how many more. */
-const together = (names: string[]) => names.length > 4 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} others` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
+/* Who, in a few words, each name in bold as a play's line has its person's: "Ada", "Ada and Ben", "Ada, Ben, Cy and Dev"; more
+   than four, the first two and how many more. On one person's own Activity (`plain`) the names are not bold, as no line's is. */
+const Together = ({names, plain}: {names: string[]; plain?: boolean}) => {
+  const shown = names.length > 4 ? names.slice(0, 2) : names, more = names.length > 4 ? ` and ${names.length - 2} others` : '';
+  return <>{shown.map((who, at) => <Fragment key={at}>{at ? (at === shown.length - 1 && !more ? ' and ' : ', ') : ''}{plain ? who : <strong className="whose">{who}</strong>}</Fragment>)}{more}</>;
+};
 /* Parts are kept in the order they were first played since this deploy (front.ts); earlier sittings kept them in the order they
    sit in the title, so they are not numbered. A part played on from later keeps its first number. */
 const ORDERED = Date.UTC(2026, 10, 24, 16, 32) / 1000;
@@ -218,7 +222,7 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
      colour (sign-ins aside: their picture slot is the person already). Filtered to one person (their own view, or a group of
      one), both are left out: every line is theirs. */
   const alone = !!personId || (!!scope && hub.people.filter(item => item.groupId === scope).length === 1);
-  const text = (play: typeof plays[number]) => play.people ? together(play.people.map(name)) : alone ? play.detail : <><strong className="whose">{name(play.personId)}</strong> · {play.detail}</>;
+  const text = (play: typeof plays[number]) => play.people ? <Together names={play.people.map(name)} plain={alone}/> : alone ? play.detail : <><strong className="whose">{name(play.personId)}</strong> · {play.detail}</>;
   const badge = (play: typeof plays[number]) => !alone && !play.signin && <span className="whose-badge"><Avatar name={name(play.personId)} size={16}/></span>;
   const head = <div className="activity-bar">
     {/* Up to three groups fit as buttons; more go in a list, so Refresh always stays in view. */}

@@ -4,7 +4,9 @@
    (DAILY_REQUESTS, util.ts; Cloudflare's Free plan: 100,000, starting again at 00:00 UTC). Unset, it is unlimited and nothing about
    requests is shown. The Worker cannot read its plan or its own count (docs/limits.md), so it keeps its own estimate:
    - Per app: one request in twenty, picked at random, adds twenty to a row for the UTC day, the hub and the app that asked
-     (migrations/0042_requests.sql). The day's total for the copy is measured against the allowance.
+     (migrations/0042_requests.sql). The day's total for the copy is measured against the allowance. A request no hub is known
+     for (a sign-in page before anyone signs in) goes on a row with no hub, in the copy's total only; AIOMetadata reading a
+     person's rows is its hub's, under AIOMetadata (api.ts).
    - Per person (migrations/0044_requests_people.sql): a request from a signed-in person's app adds to their row for the day too,
      which their daily limit is measured against. While that limit is small (under EXACT_UNDER) and not yet reached, every request
      is written, as one, so a limit of a few hundred holds to the request; otherwise their row is estimated with the same one in
@@ -22,12 +24,21 @@ const EVERY = 20;
 const every = (env: Env, request: Request) => TESTING(env) ? Number(request.headers.get('x-test-every')) || 1 : EVERY;
 const toss = (env: Env, request: Request) => TESTING(env) && request.headers.has('x-test-toss') ? Number(request.headers.get('x-test-toss')) : Math.random();
 
-/* A person's daily limit, inherited like every other setting: the nearest level with a value (their own, else their group's, else
-   the hub's) gives the number, and it is always measured against that person's own count for the day, so a limit on a group or
-   the hub gives each person in it that much and one busy person only stops themselves. 0 is no limit, set on purpose (a person or
-   group with 0 is not covered by the level above). */
+/* A person's daily limit is a share of the hub's daily budget, in whole percent (5 to 100, in steps of 5), inherited like every other
+   setting: the nearest level with a value (their own, else their group's, else the hub's) gives the share. The limit it makes is
+   always measured against that person's own count for the day, so a share on a group or the hub gives each person in it that much
+   and one busy person only stops themselves; shares may add up to more than 100% on purpose. 0 is no limit, set on purpose (a
+   person or group with 0 is not covered by the level above). */
 const number = (value: unknown) => value === null || value === undefined || value === '' ? null : Number(value) || 0;
-export const limitOf = (own: unknown, group: unknown, hub: unknown) => number(own) ?? number(group) ?? number(hub) ?? 0;
+export const shareOf = (own: unknown, group: unknown, hub: unknown) => number(own) ?? number(group) ?? number(hub) ?? 0;
+/* The hub's daily budget: the site's allowance (DAILY_REQUESTS) and the budget its manager set under Hub, General, whichever is
+   smaller; either one alone; 0 for none, and then no share limits anyone. */
+export const budgetOf = (env: Env, own: unknown) => {
+  const site = allowance(env), set = Number(own), mine = Number.isInteger(set) && set > 0 ? set : 0;
+  return site && mine ? Math.min(site, mine) : site || mine;
+};
+/* A share of a budget as a number of requests a day: at least one, 0 (no limit) without a share or a budget. */
+export const limitOf = (share: number, budget: number) => share > 0 && budget > 0 ? Math.max(1, Math.round(share * budget / 100)) : 0;
 /* Who a request is charged to, for their limit: the hub and the person, and whether it is counted exactly. */
 interface Charge {hub: string; person: string; exact: boolean}
 /* Who a request was for, filled in as it is answered: by front.ts (the hub, the app of the signed-in device, and the person) and
@@ -109,6 +120,18 @@ export function busyOf(env: Env, rows: CountRow[], hub: string) {
   const most = [...by].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '', top = most === 'other' ? '' : most;
   const others = apps.filter(row => row.hub && row.hub !== hub).reduce((sum, row) => sum + row.count, 0);
   return {share: Math.round(total / site * 100), top, ...(others ? {others: Math.round(others / site * 100)} : {})};
+}
+/* Today on this hub so far, for the manager's Today card (Hub, General, Background work), from the same rows: the hub's own
+   requests by app (one line for each app name, however many rows it came in) and by person (only people still on the hub), each
+   with its count, most first, with 'other' (an app not known) last. Estimates, as counted: one in twenty above a small limit. */
+export function todayOf(rows: CountRow[], hub: string, people: Set<string>) {
+  const apps = new Map<string, number>(), persons = new Map<string, number>();
+  for (const row of rows) {
+    if (row.person) {if (people.has(row.person)) persons.set(row.person, (persons.get(row.person) ?? 0) + row.count);}
+    else if (row.hub === hub && row.app) apps.set(row.app, (apps.get(row.app) ?? 0) + row.count);
+  }
+  const sorted = (map: Map<string, number>, last = '') => [...map].filter(([, count]) => count > 0).sort((a, b) => Number(a[0] === last) - Number(b[0] === last) || b[1] - a[1] || a[0].localeCompare(b[0]));
+  return {apps: sorted(apps, 'other').map(([app, count]) => ({app, count})), people: sorted(persons).map(([id, count]) => ({id, count}))};
 }
 /* Who is past their daily limit today, from the same rows: each person with their limit (limitOf), against their own count. */
 export function pastOf(rows: CountRow[], people: {id: string; limit: number}[]) {
