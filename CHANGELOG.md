@@ -4,6 +4,12 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-01
 
+- Recommended Movies and Recommended Shows use Trakt and the hub together. With Trakt connected the rows used to be
+  Trakt's recommendations alone, and with Trakt sync off Trakt never heard what was watched here, so they drifted. Now
+  each row is Trakt's list and the hub's own as one: titles both suggest come first, then one from Trakt and one from the
+  hub in turn. Trakt's list leaves out anything the hub knows the person watched, downloaded or saved, including what
+  they finished here a moment ago. It is the same with or without a content limit. In the hub's own list, a title more of
+  the person's latest titles point to now comes first. Without Trakt nothing changes.
 - A daily limit is now a share of the hub's daily budget, set with a slider from 5% to 100% in steps of 5, with no limit
   at its far left. The budget is `DAILY_REQUESTS`, or a smaller number set under Hub, General, Daily budget. With neither,
   the slider cannot be moved, it says "Set a daily budget for the hub first", and nothing is limited. Its words say what

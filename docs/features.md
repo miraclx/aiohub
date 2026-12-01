@@ -13,6 +13,10 @@
   out to stream). These work with whatever the person has. Without any account, the hub works them out from what they
   watched or downloaded here. Only the Watchlist needs an account, Trakt or MDBList. A download counts as interest, never
   as watched: nothing downloaded is marked watched or sent to Trakt or MDBList.
+- **Recommended uses both.** The hub works out its own Recommended Movies and Shows once a day from what the person
+  watched or downloaded, putting first what more of their latest titles point to. With Trakt connected, Trakt's
+  recommendations are mixed in: titles both suggest come first, then one from each in turn. Anything the hub knows they
+  watched, downloaded or saved is left out of Trakt's, so what they watch here counts even with Trakt sync off.
 - **For you rows.** Places on Home the hub fills once a day for each person: because you watched (or downloaded), more
   films from a series, a show to pick back up, more from a director, their genres, something different, a seasonal set, a
   Top 10 from any streaming service charted in their country, and films new to stream there. Under a content limit every

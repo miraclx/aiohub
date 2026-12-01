@@ -8,8 +8,8 @@
    What a person watched is one list, whoever asks (watchedOf, below): their Trakt history when Trakt is connected to the hub,
    their MDBList's when they keep a key of their own, and what they finished or ticked here, newest first, each title once.
    Recently Watched is that list. For you and Recommended leave out and start from it; Up Next and New for you follow its shows.
-   The Watchlist is one row too: Trakt's, MDBList's, or both as one list. Recommended is Trakt's, or else worked out ahead from
-   what they watched (recs.ts). Up Next and New for you are Trakt's when it is connected, with the shows only their MDBList or
+   The Watchlist is one row too: Trakt's, MDBList's, or both as one list. Recommended is worked out ahead from what they watched
+   (recs.ts), with Trakt's own recommendations mixed in when Trakt is connected. Up Next and New for you are Trakt's when it is connected, with the shows only their MDBList or
    their watching here knows of added after (ahead.ts); without Trakt they come from the same list, looked up ahead (ahead.ts). */
 import type {Env} from './util';
 import {FINISHED, getSecret, newToken, now, putSecret, sha} from './util';
@@ -20,7 +20,6 @@ import {FOR_YOU_SERVED, served as forYouServed} from './foryou';
 import {AHEAD, recommendedOf} from './recs';
 import {limitOf} from './foryou';
 import {fitting} from './limit';
-import type {Limit} from '../src/data';
 import {freshExtra, freshHere, nextHere} from './ahead';
 import {turnKey, turnTime, turned} from './turn';
 
@@ -259,6 +258,10 @@ function hereOf(plays: Play[]): Here {
   const all = [...shows.values()], watched = [...films, ...all.filter(show => show.seen).map(({seen, done, doneAt, told, ...show}) => ({...show, at: seen, ...(done >= 0 ? {ep: done, epAt: doneAt, told} : {})}))];
   return {watched: watched.sort((a, b) => b.at! - a.at!), shows: all.map(({seen: _, ...show}) => show), started: startedHere(plays)};
 }
+/* What they finished or ticked here, from the same one read of their plays: one statement, and what it gives as titles (recs.ts
+   leaves these out of Trakt's recommendations as a row is read, so a title watched here a moment ago never shows there). */
+export const playsHere = (env: Env, hub: string, person: string) => env.DB.prepare(HERE).bind(hub, person);
+export const watchedHere = (plays: unknown[]) => hereOf(plays as Play[]).watched;
 /* What they started here, alone (New for you leaves those out as it is read: ahead.ts). */
 export const startedOf = async (env: Env, hub: string, person: string) => startedHere((await env.DB.prepare('SELECT item, ids, detail, position, parts FROM plays WHERE hub = ? AND person = ? AND unwatched = 0 ORDER BY updated DESC LIMIT 300').bind(hub, person).all<Parameters<typeof startedHere>[0][number]>()).results);
 
@@ -551,7 +554,7 @@ export async function rows(env: Env, path: string[], ago: string | null = null, 
   if (!limit) return answer(200, {metas: []});
   // A row of one type lists only that type (the address from before for New for you's shows).
   const listed = async (want: number) => {
-    const all = mine ? await forYouServed(env, owner.hub, owner.person, row.id, row.type as 'movie' | 'series') : await fill(env, owner.hub, owner.person, row, want, limit);
+    const all = mine ? await forYouServed(env, owner.hub, owner.person, row.id, row.type as 'movie' | 'series') : await fill(env, owner.hub, owner.person, row, want);
     return row.type === 'all' ? all : all.filter(item => item.type === row.type);
   };
   /* THE ONE WAY OUT: every list the hub hands to a person's apps is filtered here by their content limit (limit.ts), whatever
@@ -571,10 +574,10 @@ export async function rows(env: Env, path: string[], ago: string | null = null, 
 /* A row's titles, whole (their content limit is applied where the row is handed over: rows, above), from this person's own accounts and watching only. Trakt disconnected from the hub, or MDBList's key removed: nothing of
    that account's, even if it was read a moment ago. Never an error, which AIOMetadata would keep. */
 const linkOf = async (env: Env, hub: string, person: string) => env.TRAKT_CLIENT_ID ? getSecret<{again?: boolean}>(env, hub, person, LINK) : null;
-async function fill(env: Env, hub: string, person: string, row: Served, want: number, limit: Limit = 'all'): Promise<Item[]> {
+async function fill(env: Env, hub: string, person: string, row: Served, want: number): Promise<Item[]> {
   const link = await linkOf(env, hub, person);
-  // Recommended: Trakt's when it is connected and they have no content limit; else what was worked out for them, after Trakt's own under a limit (recs.ts).
-  if (row.kind === 'movies' || row.kind === 'shows') return recommendedOf(env, hub, person, row.type as 'movie' | 'series', link ? await itemsOf(env, hub, person, row, want) : [], limit);
+  // Recommended: what was worked out for them, with Trakt's own mixed in when it is connected (recs.ts), one way under a limit or not.
+  if (row.kind === 'movies' || row.kind === 'shows') return recommendedOf(env, hub, person, row.type as 'movie' | 'series', link ? await itemsOf(env, hub, person, row, want) : []);
   // New for you and Up Next: Trakt's when it is connected, and what the hub found for the shows Trakt does not know of after;
   // without Trakt, all of it from what they watched and what was looked up ahead (ahead.ts).
   if (row.kind === 'fresh') return link ? freshOf(env, hub, person, row) : freshHere(env, hub, person);

@@ -14,7 +14,7 @@ export function Grip({handleRef, label}: {handleRef: (element: Element | null) =
 const LATER: Record<string, string> = {
   'recently-watched': 'Fills for each person from Trakt, MDBList or what they play here',
   'watchlist': 'Appears once someone connects Trakt or MDBList. With both, it is one list',
-  'recommended-movies': 'Fills for each person from Trakt, or from what they watch', 'recommended-series': 'Fills for each person from Trakt, or from what they watch',
+  'recommended-movies': 'Fills for each person from what they watch, and from Trakt', 'recommended-series': 'Fills for each person from what they watch, and from Trakt',
   'up-next': 'Fills for each person from Trakt, or from what they watch here', 'new-for-you': 'Fills for each person from Trakt, or from what they watch here and their watchlist',
 };
 const laterOf = (row: Row) => isPlace(row.id) ? 'For you · Picked daily for each person, from what they watch' : LATER[row.id] ?? `${row.source} · Appears once someone connects Trakt`;

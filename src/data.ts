@@ -193,8 +193,8 @@ export const defaultRows = (): Row[] => [
 ];
 // A person's own rows, from their accounts and their watching, sit above the shared ones: saved first, then picked for them.
 // Up Next and New for you start off: the player's own Continue watching and Next Up cover most of it.
-// One Watchlist, from Trakt, MDBList or both merged. Recommended is Trakt's, or without Trakt worked out from what they watched
-// (recs.ts on the Worker). Up Next and New for you are Trakt's, or without Trakt worked out from what they watch here and their
+// One Watchlist, from Trakt, MDBList or both merged. Recommended is worked out from what they watched (recs.ts on the Worker),
+// with Trakt's own recommendations mixed in when Trakt is connected. Up Next and New for you are Trakt's, or without Trakt worked out from what they watch here and their
 // watchlist (ahead.ts). Recently Watched is one row fed by whichever of their accounts and their watching here they have (feedOf, below).
 export const traktRows = (): Row[] => [
   {id: 'watchlist', title: 'Watchlist', kind: 'Movies & shows, newest first', source: 'Trakt', origin: 'own', on: true, core: true},
@@ -208,8 +208,8 @@ export const traktRows = (): Row[] => [
 ];
 export const TRAKT_IDS = new Set(traktRows().map(row => row.id));
 /* What each account-driven row is and how it is put together, as one plain line: shown where the row is edited and in Add row.
-   The facts are the Worker's: New for you, Up Next, the Watchlist and Recently Watched in rows.ts, Recommended in rows.ts (Trakt's
-   own) and recs.ts (worked out from what was watched), the two rows of Trakt lists in shelf.ts. `source` is the row's own, as
+   The facts are the Worker's: New for you, Up Next, the Watchlist and Recently Watched in rows.ts, Recommended in recs.ts (worked
+   out from what was watched, with Trakt's own mixed in), the two rows of Trakt lists in shelf.ts. `source` is the row's own, as
    their Home has it (personRows, below): it says which form a row with more than one takes. `mine`: said to the person
    themselves. One rule for the rows that follow their watching (Recently Watched, Up Next, New for you): the line names each
    account that feeds the row for this person, and their watching here where that adds to it (feedOf, below). */
@@ -227,7 +227,7 @@ export function aboutRow(row: {id: string; source: string}, mine = true, limit: 
       : `From ${your} Trakt: new episodes of shows ${you} watch and watchlist movies now out to stream, newest first. A title leaves once ${you} start it.${beyond ? ` What only ${beyond} knows of is added, and shows ${you} downloaded here, checked once a day.` : ` Shows ${you} downloaded here are added, checked once a day.`}`;
     case 'recommended-movies': case 'recommended-series': return row.source !== 'Trakt'
       ? `${kind} like the ones ${you} watched or downloaded lately, a few from each in turn, worked out once a day. What ${you} watched, downloaded or have on a watchlist is left out.`
-      : `${kind} Trakt recommends for ${mine ? 'you' : 'them'}, from ${your} whole Trakt history. What is on ${your} watchlist is left out.`;
+      : `${kind} Trakt recommends for ${mine ? 'you' : 'them'}, mixed with ${kind.toLowerCase()} like the ones ${you} watched or downloaded lately. What both suggest comes first. What ${you} watched, downloaded or have on a watchlist is left out.`;
     case 'up-next': return !from.trakt ? `Shows ${you} watch ${[...(from.here ? ['here'] : []), ...(from.lists ? [`on ${your} MDBList`] : [])].join(' or ') || 'here'} that have a next episode out, the ones ${you} watched most lately first.`
       : `From ${your} Trakt: shows with an episode ${you} haven’t watched yet, the ones ${you} watched most lately first.${beyond ? ` Shows only ${beyond} knows of come after.` : ''}`;
     case 'watchlist': return row.source === 'Trakt and MDBList' ? `${Your} Trakt and MDBList watchlists as one list, newest added first. A title on both shows once.` : `${Your} ${['MDBList', 'Trakt or MDBList'].includes(row.source) ? row.source : 'Trakt'} watchlist, newest added first.`;
