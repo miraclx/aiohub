@@ -75,6 +75,10 @@ For anyone you do not know well, send them the Deploy button instead.
   where things stand.
 - **Trakt can be slow to answer.** Trakt sometimes turns away the shared addresses Workers call from. The hub waits
   and tries again, and rows show the last list Trakt gave in the meantime.
+- **Trakt takes one change a second from each person.** The hub sends a person's changes a second apart. Changes that
+  pile up while Trakt asks it to wait go together where Trakt allows it, such as several watchlist adds in one call. A
+  wait of a few seconds is sat out at once. Only a longer one waits for the next background run and shows under
+  Background work.
 
 ## What it does not do
 
