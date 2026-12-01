@@ -1360,7 +1360,7 @@ test('a person served by their own AIOMetadata setup never sees its id, its addr
   // Before anyone signs in the app asks the hub's AIOStreams server, which is whose id every server answer carries. It signed nobody in.
   assert.equal((await raw('/System/Info/Public')).text.includes('aiosserverid'), true); assert.equal(fake.upSignIns, before);
 });
-test('requests are counted per day, hub and app, and per person, never what; the manager hears past 60% of the site’s allowance (DAILY_REQUESTS) or the hub’s own daily limit, and nothing with neither', async () => {
+test('requests are counted per day, hub and app, and per person, never what; the manager hears past 60% of the site’s allowance (DAILY_REQUESTS), and nothing without it', async () => {
   // The test run counts every request, as one (worker/requests.ts); a real site counts one in twenty, as twenty.
   sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});
   const day = new Date().toISOString().slice(0, 10), daysAgo = n => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
@@ -1414,17 +1414,18 @@ test('requests are counted per day, hub and app, and per person, never what; the
   await vars({DAILY_REQUESTS: 'lots'}); assert.equal((await owner('GET', '/api/state')).body.hub.busy, undefined);
   await vars({DAILY_REQUESTS: '0'}); assert.equal((await owner('GET', '/api/state')).body.hub.busy, undefined);
   // A daily limit on the hub is each person's own, so it makes no busy day: with no allowance set, nothing is said however far
-  // people are past theirs; the people past it are named on People (the next test).
+  // people are past theirs; the people past it are named on People (the next test). Here everyone's share is all of a budget of
+  // 1,000 the hub set itself.
   await vars({});
-  const everyone = async dailyLimit => {const h = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...h, defaults: {...h.defaults, dailyLimit}, order: h.groups.map(group => group.id), v: h.v})).status, 200);};
-  await everyone(1000);
+  const everyone = async (dailyShare, budget) => {const h = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...h, budget, defaults: {...h.defaults, dailyShare}, order: h.groups.map(group => group.id), v: h.v})).status, 200);};
+  await everyone(100, 1000);
   sql(`DELETE FROM requests_people; INSERT INTO requests_people (day, hub, person, count) VALUES ('${day}', '${id}', 'ben', 900), ('${day}', '${id}', 'ada', 2000)`);
   const limited = (await owner('GET', '/api/state')).body.hub; assert.equal(limited.busy, undefined);
   assert.deepEqual(limited.people.filter(one => one.over).map(one => one.id), ['ada'], 'each against their own count');
-  await everyone(0);
+  await everyone(0, 0);
   sql('DELETE FROM requests; DELETE FROM requests_people');
 });
-test('a daily limit: set by the manager for a person, a group or the hub, the nearest one gives each person their own; past it browsing goes on and plays meet the gate in words of their own, counted exactly under a small limit', async () => {
+test('a daily limit: a share of the hub’s daily budget, set by the manager for a person, a group or the hub, the nearest one gives each person their own; past it browsing goes on and plays meet the gate in words of their own, counted exactly under a small limit; no budget, no limit', async () => {
   sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});
   const at = `/h/${hub.code}`, CLIP = `${BASE}/api/gate.mp4`, GATE = '6a7e0000000000000000000000000000', day = new Date().toISOString().slice(0, 10);
   const LAGOS = ['Today’s limit is reached.', 'Back at 1:00 AM.'], SOMEWHERE = ['Today’s limit is reached.', 'Back after midnight.'], PAUSED = ['Not playing right now.', 'Try again later.'];
@@ -1444,18 +1445,25 @@ test('a daily limit: set by the manager for a person, a group or the hub, the ne
   const state = async () => (await owner('GET', '/api/state')).body.hub;
   const person = async (id, change, extra = {}) => {const p = (await state()).people.find(one => one.id === id); assert.equal((await owner('PUT', `/api/people/${id}`, {name: p.name, groupId: p.groupId, rows: p.rows, settings: change(p.settings), can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v, ...extra})).status, 200);};
   const group = async (id, change) => {const g = (await state()).groups.find(one => one.id === id); assert.equal((await owner('PUT', `/api/groups/${id}`, {name: g.name, rows: g.rows, settings: change(g.settings), paused: !!g.paused, v: g.v})).status, 200);};
-  const everyone = async dailyLimit => {const h = await state(); assert.equal((await owner('PUT', '/api/hub', {...h, defaults: {...h.defaults, dailyLimit}, order: h.groups.map(one => one.id), v: h.v})).status, 200);};
-  const without = settings => {const rest = {...settings}; delete rest.dailyLimit; return rest;};
+  const everyone = async dailyShare => {const h = await state(); assert.equal((await owner('PUT', '/api/hub', {...h, defaults: {...h.defaults, dailyShare}, order: h.groups.map(one => one.id), v: h.v})).status, 200);};
+  // The hub's own daily budget (Hub, General): what every share is of.
+  const budget = async n => {const h = await state(); assert.equal((await owner('PUT', '/api/hub', {...h, budget: n, order: h.groups.map(one => one.id), v: h.v})).status, 200);};
+  const without = settings => {const rest = {...settings}; delete rest.dailyShare; return rest;};
   const mine = () => sql(`SELECT coalesce(sum(count), 0) AS n FROM requests_people WHERE day = '${day}' AND person = 'ada'`)[0].n;
   const noted = () => sql("SELECT (SELECT count(*) FROM plays WHERE item LIKE 'film%gate') + (SELECT count(*) FROM sittings WHERE item LIKE 'film%gate') + (SELECT count(*) FROM fetches WHERE item LIKE 'film%gate') AS n")[0].n;
   const served = since => fake.asked.slice(since).filter(call => call.includes(' /jellyfin/'));
 
   // No limit anywhere and no allowance set: nothing gated, nothing said.
   let app = await ada(); await browse(app, 6); await plays(app);
-  const before = await state(); assert.equal(before.busy, undefined); assert.ok(before.people.every(one => !one.over));
+  const before = await state(); assert.equal(before.busy, undefined); assert.ok(before.people.every(one => !one.over)); assert.deepEqual([before.budget, before.allowance, before.dailyBudget], [0, 0, 0]);
+  // A share is a whole percent in steps of 5, up to 100; a budget a whole number of requests.
+  for (const bad of [3, 105, -5, 12.5, '40']) assert.equal((await owner('PUT', '/api/hub', {...before, defaults: {...before.defaults, dailyShare: bad}, order: before.groups.map(one => one.id), v: before.v})).status, 400, String(bad));
+  for (const bad of [-1, 2.5, 'lots']) assert.equal((await owner('PUT', '/api/hub', {...before, budget: bad, order: before.groups.map(one => one.id), v: before.v})).status, 400, String(bad));
 
-  // Ada's own limit of 5. Under 2,000, every request of hers is counted, as one, whatever the one-in-twenty coin says.
-  await person('ada', settings => ({...settings, dailyLimit: 5})); sql('DELETE FROM requests_people');
+  // A budget of 100 a day, and Ada's own share of 5%: 5 requests. Under 2,000, every request of hers is counted, as one, whatever
+  // the one-in-twenty coin says.
+  await budget(100); assert.deepEqual([(await state()).budget, (await state()).dailyBudget], [100, 100]);
+  await person('ada', settings => ({...settings, dailyShare: 5})); sql('DELETE FROM requests_people');
   app = await ada(); await browse(app, 5, () => ({'x-test-every': '20', 'x-test-toss': '0.9'})); await idle();
   assert.equal(mine(), 5, 'counted exactly');
   // The sixth: her apps are offered the gate, saying so, and when it starts again where the app is (after midnight, when not known).
@@ -1478,34 +1486,46 @@ test('a daily limit: set by the manager for a person, a group or the hub, the ne
   // Her limit is the manager's alone: with playback hers to change, the rest changes, the daily limit does not.
   await person('ada', settings => settings, {can: {...now.people.find(one => one.id === 'ada').can, playback: true}});
   const own = async settings => {const p = (await guest('GET', '/api/state')).body.hub.people[0]; return guest('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: {...p.settings, ...settings}, can: p.can, trakt: p.trakt, lists: p.lists, v: p.v});};
-  const raised = await own({dailyLimit: 500}); assert.equal(raised.status, 403); assert.equal(raised.body.message, 'Your daily limit is set for you');
-  assert.equal((await own({dailyLimit: 0})).status, 403); assert.equal((await own({quality: 'saver'})).status, 200);
+  const raised = await own({dailyShare: 50}); assert.equal(raised.status, 403); assert.equal(raised.body.message, 'Your daily limit is set for you');
+  assert.equal((await own({dailyShare: 0})).status, 403);
+  // What she sees of it: her share and the budget it is of, never the manager's own numbers or anyone's counts.
+  const hers = (await guest('GET', '/api/state')).body.hub; assert.deepEqual([hers.people[0].settings.dailyShare, hers.dailyBudget, hers.budget, hers.allowance, hers.today], [5, 100, undefined, undefined, undefined]); assert.equal((await own({quality: 'saver'})).status, 200);
   await person('ada', settings => ({...settings, quality: undefined}), {can: {...now.people.find(one => one.id === 'ada').can, playback: false}});
   // Paused as well: the pause says its own words.
   await person('ada', settings => settings, {paused: true}); gate(await versions(await ada()), PAUSED);
   await person('ada', settings => settings, {paused: false});
-  // Over 2,000, her requests are estimated from one in twenty, as twenty, like everyone's.
-  await person('ada', settings => ({...settings, dailyLimit: 5000})); sql('DELETE FROM requests_people');
+  // Over 2,000 (all of a budget of 5,000), her requests are estimated from one in twenty, as twenty, like everyone's.
+  await budget(5000); await person('ada', settings => ({...settings, dailyShare: 100})); sql('DELETE FROM requests_people');
   app = await ada(); await browse(app, 10, n => ({'x-test-every': '20', 'x-test-toss': n % 2 ? '0.9' : '0'})); await idle();
   assert.equal(mine(), 100, 'five of ten picked, each as twenty'); await plays(app);
 
-  // Inheritance, as for any setting: a group's limit gives each person in it that much, each against their own count. Ada uses
-  // her 3; Ben, in the same group, still has all of his.
-  await person('ada', without); await group('family', settings => ({...settings, dailyLimit: 3})); sql('DELETE FROM requests_people');
+  // Inheritance, as for any setting: a group's share gives each person in it that much, each against their own count. With a budget
+  // of 60, 5% is 3: Ada uses her 3; Ben, in the same group, still has all of his.
+  await budget(60); await person('ada', without); await group('family', settings => ({...settings, dailyShare: 5})); sql('DELETE FROM requests_people');
   app = await ada(); await browse(app, 3); gate(await versions(app), SOMEWHERE);
   const benny = await ben(); await plays(benny); await browse(benny, 2); gate(await versions(benny), SOMEWHERE);
   // Another group's limit is not theirs.
-  await group('family', without); await group('friends', settings => ({...settings, dailyLimit: 1})); await plays(await ada());
-  await group('friends', without); await group('family', settings => ({...settings, dailyLimit: 3}));
-  // A person's own wins over their group's: none (0), or more.
-  await person('ada', settings => ({...settings, dailyLimit: 0})); await plays(await ada()); gate(await versions(await ben()), SOMEWHERE);
-  await person('ada', settings => ({...settings, dailyLimit: 20})); await plays(await ada());
-  // The hub's applies to each person without one nearer, each against their own count.
-  await person('ada', without); await group('family', without); await everyone(2); sql('DELETE FROM requests_people');
+  await group('family', without); await group('friends', settings => ({...settings, dailyShare: 5})); await plays(await ada());
+  await group('friends', without); await group('family', settings => ({...settings, dailyShare: 5}));
+  // A person's own wins over their group's: none (0), or more (35%: 21).
+  await person('ada', settings => ({...settings, dailyShare: 0})); await plays(await ada()); gate(await versions(await ben()), SOMEWHERE);
+  await person('ada', settings => ({...settings, dailyShare: 35})); await plays(await ada());
+  // The hub's applies to each person without one nearer, each against their own count: 5% of 40 is 2.
+  await budget(40); await person('ada', without); await group('family', without); await everyone(5); sql('DELETE FROM requests_people');
   app = await ada(); await browse(app, 2); gate(await versions(app), SOMEWHERE);
   const other = await ben(); await plays(other); await browse(other, 1); gate(await versions(other), SOMEWHERE);
   await idle(); assert.deepEqual((await state()).people.filter(one => one.over).map(one => one.id).sort(), ['ada', 'ben']);
-  await everyone(0); await plays(await ada());
+  // Shares may add up to more than 100%: everyone's 100% is each person's whole budget, against their own count.
+  await everyone(100); await plays(await ada()); await plays(await ben()); assert.ok((await state()).people.every(one => !one.over));
+  await everyone(5);
+  // No budget (none set here, no allowance for the site): shares stay as set, and limit nobody.
+  await budget(0); await plays(await ada()); await plays(await ben());
+  const unbudgeted = await state(); assert.deepEqual([unbudgeted.budget, unbudgeted.dailyBudget, unbudgeted.defaults.dailyShare], [0, 0, 5]); assert.ok(unbudgeted.people.every(one => !one.over));
+  // The site's allowance (DAILY_REQUESTS) is the budget too, and a smaller one set here counts instead: 5% of 40, then of 20.
+  await vars({DAILY_REQUESTS: '40'}); gate(await versions(await ada()), SOMEWHERE); assert.deepEqual([(await state()).allowance, (await state()).dailyBudget], [40, 40]);
+  await budget(1000); gate(await versions(await ada()), SOMEWHERE); assert.equal((await state()).dailyBudget, 40);
+  await budget(20); assert.equal((await state()).dailyBudget, 20); await vars({});
+  await everyone(0); await budget(0); await plays(await ada());
 
   for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE device = 'limit-${n}'`);
   sql('DELETE FROM requests; DELETE FROM requests_people');
@@ -1530,6 +1550,52 @@ test('what a daily limit buys is said in hours of watching: the hub’s own requ
   sql(`INSERT INTO sittings (hub, person, item, started, updated, idle, undone) VALUES ${[sitting(5, 'rate-3', 1, 6), sitting(3, 'rate-4', 10, 15, 0, 1), sitting(7, 'rate-5', 1, 9)].join(', ')}`);
   assert.equal(await rate(), 857); assert.equal(await rate(guest), 857);
   sql("DELETE FROM requests_people; DELETE FROM sittings WHERE item LIKE 'rate-%'");
+});
+test('an old daily limit, a number of requests, becomes the hub’s budget and shares of it (migrations/0049_daily_shares.sql)', async () => {
+  const {id} = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0], at = path => `json_extract(data, '${path}')`;
+  // As a hub saved them before: 1,000 for everyone, 3,000 for Family, 5 for Ada, none on purpose (0) for Ben; no budget.
+  sql(`UPDATE hubs SET data = json_remove(json_set(data, '$.defaults.dailyLimit', 1000), '$.defaults.dailyShare', '$.budget') WHERE id = '${id}';
+    UPDATE groups SET data = json_set(json_remove(data, '$.settings.dailyShare'), '$.settings.dailyLimit', 3000) WHERE hub = '${id}' AND id = 'family';
+    UPDATE people SET data = json_set(json_remove(data, '$.settings.dailyShare'), '$.settings.dailyLimit', 5) WHERE hub = '${id}' AND id = 'ada';
+    UPDATE people SET data = json_set(json_remove(data, '$.settings.dailyShare'), '$.settings.dailyLimit', 0) WHERE hub = '${id}' AND id = 'ben'`);
+  const versions = () => sql(`SELECT (SELECT version FROM hubs WHERE id = '${id}') AS hub, (SELECT version FROM groups WHERE hub = '${id}' AND id = 'family') AS family, (SELECT version FROM people WHERE hub = '${id}' AND id = 'ada') AS ada`)[0], was = versions();
+  sql(readFileSync(new URL('../migrations/0049_daily_shares.sql', import.meta.url), 'utf8'));
+  // The budget is the largest number; each becomes its share of it, rounded to 5% and at least 5%: 1,000 of 3,000 is 35%, 3,000 is
+  // 100%, 5 is 5% (150 a day, the least a share can be), and Ben's none stays none. Nothing is left under the old name, and each
+  // row changed has a new version, so a page still open with the old settings is refreshed before it saves.
+  const state = (await owner('GET', '/api/state')).body.hub;
+  assert.deepEqual([state.budget, state.dailyBudget, state.defaults.dailyShare, state.groups.find(one => one.id === 'family').settings.dailyShare, state.people.find(one => one.id === 'ada').settings.dailyShare, state.people.find(one => one.id === 'ben').settings.dailyShare], [3000, 3000, 35, 100, 5, 0]);
+  assert.equal(sql(`SELECT count(*) AS n FROM (SELECT data FROM hubs UNION ALL SELECT data FROM groups UNION ALL SELECT data FROM people) WHERE data LIKE '%dailyLimit%'`)[0].n, 0);
+  const now = versions(); assert.ok(now.hub > was.hub && now.family > was.family && now.ada > was.ada, JSON.stringify([was, now]));
+  // A hub with no number anywhere gets no budget.
+  assert.equal(sql(`SELECT count(*) AS n FROM hubs WHERE id <> '${id}' AND ${at('$.budget')} IS NOT NULL`)[0].n, 0);
+  // Back to none, through the page as a manager would.
+  const h = state, put = (path, body) => owner('PUT', path, body);
+  assert.equal((await put('/api/hub', {...h, budget: 0, defaults: {...h.defaults, dailyShare: 0}, order: h.groups.map(one => one.id), v: h.v})).status, 200);
+  const family = h.groups.find(one => one.id === 'family'), {dailyShare: _family, ...familySettings} = family.settings;
+  assert.equal((await put('/api/groups/family', {name: family.name, rows: family.rows, settings: familySettings, paused: !!family.paused, v: family.v})).status, 200);
+  for (const pid of ['ada', 'ben']) {const p = h.people.find(one => one.id === pid), {dailyShare: _own, ...settings} = p.settings; assert.equal((await put(`/api/people/${pid}`, {name: p.name, groupId: p.groupId, rows: p.rows, settings, can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v})).status, 200);}
+  const after = (await owner('GET', '/api/state')).body.hub; assert.deepEqual([after.budget, after.dailyBudget], [0, 0]);
+});
+test('Today, under Background work: this hub’s requests so far by app (one line each, an app not known last) and by person, for the manager only; rows AIOMetadata reads are counted as the hub’s', async () => {
+  sql('DELETE FROM requests; DELETE FROM requests_people');
+  const {id} = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0], day = new Date().toISOString().slice(0, 10), token = 'today-rows-token';
+  // AIOMetadata reading a person's rows (worker/rows.ts): this hub's, under AIOMetadata, never under no hub as this site.
+  sql(`INSERT INTO rows_keys (id, hub, person) VALUES ('${createHash('sha256').update(token).digest('hex')}', '${id}', 'ada')`);
+  assert.equal((await stranger('GET', `/api/rows/${token}/manifest.json`)).status, 200); await idle();
+  assert.deepEqual(sql(`SELECT hub, app, count FROM requests WHERE day = '${day}'`), [{hub: id, app: 'AIOMetadata', count: 1}]);
+  // The rest as counted: this site's own pages (and before anyone signed in, no hub's), apps, another hub, and people.
+  sql(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 2400), ('${day}', '${id}', 'other', 3000), ('${day}', '${id}', 'site', 300), ('${day}', '', 'site', 500), ('${day}', 'another-hub', 'Infuse', 9000);
+    INSERT INTO requests_people (day, hub, person, count) VALUES ('${day}', '${id}', 'ada', 1800), ('${day}', '${id}', 'ben', 900), ('${day}', '${id}', 'someone-gone', 40), ('${day}', 'another-hub', 'cy', 700)`);
+  const today = (await owner('GET', '/api/state')).body.hub.today;
+  assert.deepEqual(today.apps.filter(one => one.app !== 'site'), [{app: 'Odin', count: 2400}, {app: 'AIOMetadata', count: 1}, {app: 'other', count: 3000}]);
+  // This site once, this hub's alone (its own count grows as the page asks): the 500 no hub was known for are not this hub's.
+  const site = today.apps.filter(one => one.app === 'site'); assert.equal(site.length, 1); assert.ok(site[0].count >= 300 && site[0].count < 500, JSON.stringify(site));
+  assert.deepEqual(today.people, [{id: 'ada', count: 1800}, {id: 'ben', count: 900}]);
+  assert.ok(!JSON.stringify(today).includes('another-hub') && !JSON.stringify(today).includes('Infuse'));
+  // A person sees none of it.
+  const theirs = (await guest('GET', '/api/state')).body.hub; assert.equal(theirs.today, undefined);
+  sql(`DELETE FROM requests; DELETE FROM requests_people; DELETE FROM rows_keys WHERE hub = '${id}' AND person = 'ada' AND id = '${createHash('sha256').update(token).digest('hex')}'`);
 });
 test('removing a person removes their sign-in', async () => {
   const theirs = () => sql("SELECT (SELECT count(*) FROM sittings WHERE person = 'ada') + (SELECT count(*) FROM fetches WHERE person = 'ada') + (SELECT count(*) FROM watchlist_taps WHERE person = 'ada') AS n")[0].n;

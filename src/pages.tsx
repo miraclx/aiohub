@@ -1,11 +1,11 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {SAMPLE, FOR_YOU_KINDS, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, pickable, TRAKT_IDS, withKids, withForYou, personRows, currentPicks, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
+import {SAMPLE, FOR_YOU_KINDS, budgetOf, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, pickable, TRAKT_IDS, withKids, withForYou, personRows, currentPicks, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
 import type {Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span} from './activity';
 import {GroupOrder, HomeEditor, moved} from './home';
-import {Catalogs, ForYouEditor, PlaybackEditor, SourcesEditor} from './settings';
+import {Catalogs, ForYouEditor, NumberField, PlaybackEditor, SourcesEditor} from './settings';
 import type {EditorProps} from './settings';
 import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs, outside, passkeyOffer, usePasskey} from './live';
 import type {Live} from './live';
@@ -837,7 +837,7 @@ export function HubPage(page: PageProps & {tab: string}) {
     {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(hub.rows))} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props} playback="#/hub/playback"/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
-    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><Servers hub={hub} live={page.live} toast={toast}/><Notice hub={hub} live={page.live} toast={toast}/><Advanced live={page.live} toast={toast}/><Background hub={hub} live={page.live}/></>}
+    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><Servers hub={hub} live={page.live} toast={toast}/><Notice hub={hub} live={page.live} toast={toast}/><DailyBudget hub={hub} update={update} toast={toast}/><Advanced live={page.live} toast={toast}/><Background hub={hub} live={page.live}/></>}
   </>;
 }
 
@@ -995,6 +995,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
       <ul>{levels.map(person => {const level = person.level!, share = level.total ? Math.min(100, Math.round(level.done / level.total * 100)) : 0;
         return <li key={person.id}><div className="level-head"><span>{person.name}</span><span className="muted small">{level.total ? `${count(level.done)} of ${count(level.total)}` : 'Getting started'}</span></div>
           <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${person.name}: ${share}% done`}><i style={{width: `${share}%`}}/></span></li>;})}</ul></div>}
+    {hub.today && <Today hub={hub}/>}
     {groups.map(group => <div key={group.name} className="job-group">
       <div className="group-head"><h3>{group.name}</h3><p className="muted small">{group.state}</p></div>
       <ul className="accounts jobs">{group.rows.map(row => <li key={row.name}><div className="job">
@@ -1005,6 +1006,35 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
       </div></li>)}</ul>
     </div>)}
     <button type="button" className="link small" aria-expanded={often} onClick={() => setOften(!often)}>{often ? 'Hide how often each runs' : 'How often each runs'}</button>
+  </section>;
+}
+/* Today (the manager's only): this hub's requests so far today (worker/requests.ts, todayOf), by app and by person, each with its
+   part of the whole as a bar and a percent, and the total; with a daily budget, the total as a part of it too. The counts are
+   estimates (one request in twenty, above a small daily limit), so each is said as about, rounded to two figures. */
+const roughly = (count: number) => (count < 100 ? count : Number(count.toPrecision(2))).toLocaleString();
+const APP_NAMES: Record<string, string> = {site: 'This site', other: 'Other'};
+function Today({hub}: {hub: Hub}) {
+  const {apps, people} = hub.today!, total = apps.reduce((sum, app) => sum + app.count, 0), all = people.reduce((sum, person) => sum + person.count, 0), budget = budgetOf(hub);
+  const names = new Map(hub.people.map(person => [person.id, person.name]));
+  const line = (key: string, name: ReactNode, label: string, count: number, whole: number) => {const share = whole ? Math.round(count / whole * 100) : 0;
+    return <li key={key}><div className="level-head"><span>{name}</span><span className="muted small">about {roughly(count)} · {share}%</span></div>
+      <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${label}: ${share}%`}><i style={{width: `${share}%`}}/></span></li>;};
+  return <div className="card today"><h3>Today</h3>
+    <p className="muted small">{total ? `About ${roughly(total)} requests so far today${budget ? `, ${Math.round(total / budget * 100)}% of today’s budget` : ''}.` : 'Nothing counted yet today.'}</p>
+    {apps.length > 0 && <><h4>By app</h4><ul>{apps.map(app => {const name = APP_NAMES[app.app] ?? app.app; return line(app.app, name, name, app.count, total);})}</ul></>}
+    {people.length > 0 && <><h4>By person</h4><ul>{people.map(person => {const name = names.get(person.id) ?? person.id; return line(person.id, <a className="link" href={`#/person/${person.id}`}>{name}</a>, name, person.count, all);})}</ul></>}
+  </div>;
+}
+/* The hub's daily budget (worker/requests.ts, budgetOf): what each daily limit under Playback is a share of. The site's allowance
+   (DAILY_REQUESTS), when it has one, is the budget unless a smaller number is set here. With neither, nothing is limited. */
+function DailyBudget({hub, update, toast}: {hub: Hub; update: PageProps['update']; toast: (text: string) => void}) {
+  const site = hub.allowance ?? 0, now = budgetOf(hub);
+  return <section>
+    <div className="section-head"><div><h2>Daily budget</h2><p className="muted">The requests this hub may use in a day. Each daily limit under Playback is a share of it.</p></div></div>
+    <div className="card settings">
+      <Setting title="Daily budget" hint={`${site ? `This site allows ${site.toLocaleString()} a day. A smaller number here counts instead.` : 'Empty for no budget.'} ${now ? `Now ${now.toLocaleString()} requests a day.` : 'With no budget, nothing is limited.'}`}>
+        <NumberField value={hub.budget ?? 0} label="Daily budget in requests" empty={site ? site.toLocaleString() : 'No budget'} onSave={value => {update(next => {next.budget = value;}); toast(value ? 'Daily budget saved' : 'No daily budget');}}/></Setting>
+    </div>
   </section>;
 }
 /* The name player apps and Trakt show for this hub. */

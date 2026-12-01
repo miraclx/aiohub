@@ -4,7 +4,7 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
 import {resetTime} from './live';
-import {FOR_YOU_KINDS, LABEL_EXAMPLES, MARKS, allServices, defaultAddons, fillOrder, labelKind, labelText, orderOf, signUp} from './data';
+import {FOR_YOU_KINDS, LABEL_EXAMPLES, MARKS, allServices, budgetOf, defaultAddons, fillOrder, labelKind, labelText, orderOf, shareLimit, signUp} from './data';
 import type {ForYouDetail, Hub, Label, Level, Resolved, Settings, Shown} from './data';
 import {Chips, Confirm, Segments, Setting, Switch, hash} from './ui';
 import type {Scope} from './ui';
@@ -46,7 +46,7 @@ export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset
       <Setting column title="Subtitles" hint="Offered in the player, from OpenSubtitles and from tracks inside the file." {...line('subtitles')}><Chips all={languages} value={values.subtitles} onChange={value => set('subtitles', value)}/></Setting>
       {/* AIOStreams holds this once for the whole setup, so it is a Defaults-only switch. */}
       {scope.level === 'hub' && <Setting title="Skip buttons" hint="Skip intro, recap and credits, where the title has them marked." {...line('skip')}><Switch label="Skip buttons" checked={values.skip} onChange={value => set('skip', value)}/></Setting>}
-      <DailyLimit values={values} from={from.dailyLimit} scope={scope} mine={mine} line={line('dailyLimit')} perHour={hub.perHour} onSave={value => set('dailyLimit', value, value ? 'Daily limit saved' : 'No daily limit')}/>
+      <DailyLimit values={values} from={from.dailyShare} scope={scope} mine={mine} line={line('dailyShare')} perHour={hub.perHour} budget={budgetOf(hub)} onSave={value => set('dailyShare', value, value ? 'Daily limit saved' : 'No daily limit')}/>
     </div>
     <h3 className="sub">What shows up</h3>
     <div className="card settings">
@@ -64,28 +64,40 @@ export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset
   </section>;
 }
 
-/* The daily limit (worker/requests.ts): requests a day across a person's own apps; set on a group or the hub, each person in it gets
-   that much. The manager sets it at any level; a person sees the one that applies to them, if any, and never changes it. Words
-   follow where the number comes from; a blank box speaks for this level. The time is when the count starts again (00:00 UTC), in this device's own time. */
-function DailyLimit({values, from, scope, mine, line, perHour, onSave}: {values: Settings; from: Level; scope: Scope; mine?: boolean; line: {from: Level; scope: Scope; onReset: () => void}; perHour?: number; onSave: (value: number) => void}) {
-  const limit = values.dailyLimit ?? 0, at = limit ? from : scope.level, after = `Past it, nothing new plays until ${resetTime()}; browsing still works.`, buys = limit ? ` ${watchingFor(limit, perHour)}` : '';
-  if (mine) return limit ? <Setting title="Daily limit" hint={`Requests a day across your apps, set by whoever runs the hub.${buys} ${after}`}><span className="muted">{limit.toLocaleString()} a day</span></Setting> : null;
-  const who = at === 'own' ? 'across this person’s apps' : at === 'group' ? `for each person in ${scope.level === 'group' ? 'this group' : scope.names.group}` : `for each person on ${scope.level === 'hub' ? 'this hub' : 'the hub'}`;
-  return <Setting title="Daily limit" hint={`Requests a day ${who}.${buys} ${after} Blank for no limit.`} {...line}><LimitField value={limit} onSave={onSave}/></Setting>;
+/* The daily limit (worker/requests.ts): a share of the hub's daily budget, in steps of 5%; set on a group or the hub, each person
+   in it gets that share, measured against their own count. The manager sets it at any level, with a slider whose far left is no
+   limit; a person sees the one that applies to them, if any, and never changes it. With no budget (none set under General and no
+   allowance for the site) the slider is shown but cannot be moved, and nothing is limited. The hint says what the share buys in
+   hours of watching, as the slider moves; the time is when the count starts again (00:00 UTC), in this device's own time. */
+function DailyLimit({values, from, scope, mine, line, perHour, budget, onSave}: {values: Settings; from: Level; scope: Scope; mine?: boolean; line: {from: Level; scope: Scope; onReset: () => void}; perHour?: number; budget: number; onSave: (value: number) => void}) {
+  const saved = values.dailyShare ?? 0, [share, setShare] = useState(saved);
+  useEffect(() => setShare(saved), [saved]);
+  const after = `Past it, nothing new plays until ${resetTime()}; browsing still works.`, buys = `${share}% · ${watchingFor(shareLimit(share, budget), perHour)}.`;
+  if (mine) return saved && budget ? <Setting title="Daily limit" hint={`${buys} Set by whoever runs the hub. ${after}`}><span className="muted">{saved}% of the hub’s budget</span></Setting> : null;
+  const at = share ? (share === saved ? from : scope.level) : scope.level;
+  const who = at === 'own' ? 'this person' : at === 'group' ? `each person in ${scope.level === 'group' ? 'this group' : scope.names.group}` : `each person on ${scope.level === 'hub' ? 'this hub' : 'the hub'}`;
+  const hint = !budget ? 'Set a daily budget for the hub first.' : share ? `${buys} A share of the hub’s daily budget for ${who}, counted on their own. ${after}` : `No limit for ${who}. Move the slider to give a share of the hub’s daily budget.`;
+  const commit = (value: number) => {if (value !== saved) onSave(value);};
+  return <Setting column title="Daily limit" hint={hint} {...line}>
+    <div className="share-field">
+      <input type="range" min={0} max={100} step={5} value={share} disabled={!budget} aria-label="Daily limit as a share of the hub’s budget" aria-valuetext={share ? `${share}%` : 'No limit'}
+        onChange={event => setShare(Number(event.target.value))} onPointerUp={event => commit(Number(event.currentTarget.value))} onKeyUp={event => commit(Number(event.currentTarget.value))} onBlur={event => commit(Number(event.currentTarget.value))}/>
+      <output className="muted small">{share ? `${share}%` : 'No limit'}</output>
+    </div></Setting>;
 }
-/* What a limit buys, in hours of watching a day at the hub's own rate (requests per hour of watching, worker/requests.ts; 400
-   when the page has none), rounded the way people say it. */
+/* What a number of requests buys, in hours of watching a day at the hub's own rate (requests per hour of watching,
+   worker/requests.ts; 400 when the page has none), rounded the way people say it. */
 function watchingFor(limit: number, perHour = 400) {
-  const minutes = limit / Math.max(1, perHour) * 60, rate = 'at this hub’s usual rate.';
-  if (minutes < 20) return `Less than half an hour of watching a day ${rate}`;
-  if (minutes < 45) return `About half an hour of watching a day ${rate}`;
-  if (minutes < 90) return `About 1 hour of watching a day ${rate}`;
+  const minutes = limit / Math.max(1, perHour) * 60;
+  if (minutes < 20) return 'less than half an hour of watching a day';
+  if (minutes < 45) return 'about half an hour of watching a day';
+  if (minutes < 90) return 'about 1 hour of watching a day';
   const hours = Math.round(minutes / 60);
-  return hours >= 24 ? `Enough to watch all day ${rate}` : `About ${hours} hours of watching a day ${rate}`;
+  return hours >= 24 ? 'enough to watch all day' : `about ${hours} hours of watching a day`;
 }
-/* A number of requests that saves when the box is left or Enter is pressed, never on each key (a limit of 5 on the way to 5000).
-   Blank (or 0) is no limit. */
-function LimitField({value, onSave}: {value: number; onSave: (value: number) => void}) {
+/* A number of requests that saves when the box is left or Enter is pressed, never on each key (a budget of 5 on the way to 5000).
+   Blank (or 0) is none. */
+export function NumberField({value, label, empty, onSave}: {value: number; label: string; empty: string; onSave: (value: number) => void}) {
   const shown = value ? String(value) : '', [text, setText] = useState(shown);
   useEffect(() => setText(shown), [shown]);
   const commit = () => {
@@ -93,7 +105,7 @@ function LimitField({value, onSave}: {value: number; onSave: (value: number) => 
     if (!Number.isInteger(next) || next < 0 || next > 100_000_000) return setText(shown);
     if (next !== value) onSave(next); else setText(shown);
   };
-  return <input aria-label="Daily limit in requests" inputMode="numeric" placeholder="No limit" value={text} onChange={event => setText(event.target.value)} onBlur={commit} onKeyDown={event => {if (event.key === 'Enter') event.currentTarget.blur();}} autoComplete="off"/>;
+  return <input aria-label={label} inputMode="numeric" placeholder={empty} value={text} onChange={event => setText(event.target.value)} onBlur={commit} onKeyDown={event => {if (event.key === 'Enter') event.currentTarget.blur();}} autoComplete="off"/>;
 }
 
 /* The stream label: three ready-made ones, each with four streams as an app lists them (fixed text: src/data.ts, LABEL_EXAMPLES),

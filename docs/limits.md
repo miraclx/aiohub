@@ -34,16 +34,26 @@ its manager once a day passes about 60% of the requests. Without it the hub assu
 
 ### Daily limits for people
 
-Under Playback, a manager can give a person, a group or the whole hub a daily limit: a number of requests a day across
-their own apps. It passes down like any other setting: set on a group or the hub, each person in it gets that much,
-and a person's own beats their group's, which beats the hub's. Each person is measured against their own count, so one
-busy person only stops themselves. Past it, browsing still works, but each film or episode offers
-one version, "Today's limit is reached. Back at 1:00 AM." (the time where the app is, else "Back after midnight"), and
-nothing new plays or downloads until the count starts again at midnight UTC. A pause says its own words instead. A
-limit under 2,000 is counted to the request until it is reached; a larger one is estimated from one request in twenty.
-People shows who is past theirs. Next to the number, the setting says about how many hours of watching a day it buys,
-at the hub's own rate over the last week (requests per hour of watching, on days with both), or at 400 requests an hour
-until three hours have been watched.
+A hub has a daily budget: `DAILY_REQUESTS` when it is set, or a number its manager sets under Hub, General, Daily budget,
+whichever is smaller (either alone when only one is set). Under Playback, a manager can give a person, a group or the
+whole hub a daily limit: a share of that budget, from 5% to 100% in steps of 5, on a slider whose far left is no limit.
+It passes down like any other setting: set on a group or the hub, each person in it gets that share, and a person's own
+beats their group's, which beats the hub's. Each person is measured against their own count, so one busy person only
+stops themselves, and shares may add up to more than 100% on purpose. With no budget at all, the slider cannot be moved,
+it says "Set a daily budget for the hub first", and nothing is limited. Past a limit, browsing still works, but each
+film or episode offers one version, "Today's limit is reached. Back at 1:00 AM." (the time where the app is, else "Back
+after midnight"), and nothing new plays or downloads until the count starts again at midnight UTC. A pause says its own
+words instead. A limit under 2,000 requests is counted to the request until it is reached; a larger one is estimated from
+one request in twenty. People shows who is past theirs. Beside the share, the setting says about how many hours of
+watching a day it buys ("40% · about 4 hours of watching a day"), at the hub's own rate over the last week (requests per
+hour of watching, on days with both), or at 400 requests an hour until three hours have been watched.
+
+Hub, General, Background work has a Today card: the hub's requests so far today by app and by person, each with its
+part of the whole, and the total, as a part of today's budget when there is one. The counts are estimates, so it says
+"about" and rounds them.
+
+When daily limits were numbers of requests, a hub that had any got a daily budget of the largest of them, and each number
+became its share of that budget, rounded to 5% (at least 5%).
 
 ### When to pay
 

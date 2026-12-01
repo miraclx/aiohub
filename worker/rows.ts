@@ -531,11 +531,13 @@ const answer = (status: number, body: unknown) => new Response(JSON.stringify(bo
 const turns = (row: Served, mine: boolean) => row.kind === 'movies' || row.kind === 'shows' || (mine && row.id.startsWith('foryou_because_'));
 /* /api/rows/<token>/manifest.json and /api/rows/<token>/catalog/<type>/<id>[/skip=N].json. Whose rows they are comes only from the token.
    `ago`: the request's x-test-ago, read only in the local test run (turn.ts, turnTime). */
-export async function rows(env: Env, path: string[], ago: string | null = null): Promise<Response> {
+/* `heard`: told the hub the rows are for, so the request is counted as that hub's (requests.ts). */
+export async function rows(env: Env, path: string[], ago: string | null = null, heard?: (hub: string) => void): Promise<Response> {
   const [token, what, type, id, extra] = path;
   if (!token) return answer(404, {err: 'Not found'});
   const owner = await env.DB.prepare('SELECT hub, person FROM rows_keys WHERE id = ?').bind(await sha(token)).first<{hub: string; person: string}>();
   if (!owner) return answer(404, {err: 'Not found'});
+  heard?.(owner.hub);
   if (what === 'manifest.json' && !type) return answer(200, {id: MANIFEST, version: '1.0.0', name: 'AIOHub rows', description: 'Your watchlist, what you watched lately, recommendations, what’s next and what’s new, from the hub.',
     resources: ['catalog'], types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb'], catalogs: Object.values(SERVED).map(row => ({type: row.type, id: row.id, name: row.name, extra: [{name: 'skip'}]}))});
   const name = (extra ?? id ?? '').replace(/\.json$/, ''), catalog = extra ? id : name;

@@ -43,7 +43,8 @@ export interface Env {
   // How many requests a day the site's plan answers, every hub on this copy together (Cloudflare's Free plan: 100000, starting
   // again at 00:00 UTC). Set: a hub's manager is warned once a day passes 60% of it (requests.ts). Unset, or anything but a whole
   // number above 0: unlimited, and nothing about requests is shown. Set by whoever runs the site (setup.mjs asks), as a var or a
-  // secret. A hub's own daily limit, and each group's and person's, are set on the site under Playback, not here.
+  // secret. It is also each hub's daily budget, unless the hub sets a smaller one under General; each group's and person's daily
+  // limit is a share of that budget, set on the site under Playback, not here.
   DAILY_REQUESTS?: string;
   // '1': where a request came from, and when a playback report was made, are read from x-test-* headers (whereOf and whenOf in
   // front.ts), and the routes and stand-ins only the tests use are open (TESTING, below). Unset: none of that. Only the local

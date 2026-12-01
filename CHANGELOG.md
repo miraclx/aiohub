@@ -2,6 +2,19 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-01
+
+- A daily limit is now a share of the hub's daily budget, set with a slider from 5% to 100% in steps of 5, with no limit
+  at its far left. The budget is `DAILY_REQUESTS`, or a smaller number set under Hub, General, Daily budget. With neither,
+  the slider cannot be moved, it says "Set a daily budget for the hub first", and nothing is limited. Its words say what
+  the share buys: "40% · about 4 hours of watching a day." Shares pass down from the hub to a group to a person as before,
+  each against the person's own count, and may add up to more than 100%. A hub that had limits as numbers got a budget of
+  the largest of them, and each number became its share of it, rounded to 5%.
+- Background work has a Today card: the hub's requests so far today by app and by person, each with a bar and a percent,
+  and the total, as a part of today's budget when there is one.
+- AIOMetadata reading a person's rows now counts as their hub's requests, under AIOMetadata. It counted as this site's
+  under no hub, which is why "this site" could show twice in a day's counts.
+
 ## 2026-11-30
 
 - Activity shows whose line it is at a glance. Each title's poster has the person's initial on its corner, in their

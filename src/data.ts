@@ -50,10 +50,12 @@ export interface Settings {
   subtitles: string[]; skip: boolean;
   limit: 'all' | 'teen' | 'kids'; hideWatched: boolean; spoilers: boolean; unreleased: boolean; posters: 'better' | 'plain'; ageBadge?: boolean;
   debrid: string; sources: string[]; formatter: Label;
-  // Requests a day across a person's own apps (worker/requests.ts), inherited like the rest: set on a group or the hub, each person
-  // in it gets that much. Past it, nothing new plays for them until the count starts again at 00:00 UTC.
-  // 0: no limit, set on purpose. Missing: as the level above (the hub's missing or 0: none). Set by the manager only.
-  dailyLimit?: number;
+  // The daily limit: a share of the hub's daily budget (Hub's dailyBudget), in whole percent from 5 to 100 in steps of 5
+  // (worker/requests.ts), inherited like the rest: set on a group or the hub, each person in it gets that share of requests a day
+  // across their own apps, measured against their own count. Past it, nothing new plays for them until the count starts again at
+  // 00:00 UTC. No budget: nothing is limited. 0: no limit, set on purpose. Missing: as the level above (the hub's missing or 0:
+  // none). Set by the manager only.
+  dailyShare?: number;
   // Kinds of For you pick left out (FOR_YOU_KINDS). Missing or empty: every kind may be picked.
   forYouOff?: string[];
   // The kinds of pick in the order they count for (orderOf). Missing or empty: FOR_YOU_ORDER.
@@ -109,6 +111,14 @@ export interface Hub {
   /* Requests per hour of watching on this hub over its last seven days (worker/requests.ts, rateOf; 400 with too little watching
      to go on), for what a daily limit buys. */
   perHour?: number;
+  /* The hub's daily budget (worker/requests.ts, budgetOf): the site's allowance or the hub's own, whichever is smaller; 0 for none,
+     and then no daily limit holds. Everyone on the hub gets it, for what their share comes to. */
+  dailyBudget?: number;
+  /* Manager only: the daily budget they set under General (0 for none), and the site's allowance (DAILY_REQUESTS, 0 for none). */
+  budget?: number; allowance?: number;
+  /* Manager only: today's requests on this hub so far (worker/requests.ts, todayOf), by app as stored ('site' for this site,
+     'other' for an app not known, last) and by person, most first. Estimates. */
+  today?: {apps: {app: string; count: number}[]; people: {id: string; count: number}[]};
   // The five-minute background work (manager only): last run (unix seconds), runs counted, calls waiting for Trakt, the last day the
   // Trakt/MDBList check finished, for how many people, and how many are part way through.
   jobs?: {shelved?: number | null; shelves?: number; shelfDue?: number | null;
@@ -507,9 +517,18 @@ export const defaultAddons = (): Addon[] => [
 export const defaultSettings = (): Settings => ({
   quality: 'balanced', maxSizeGb: 25, languages: ['English'], cachedFirst: true, search: 'balanced',
   subtitles: ['English'], skip: true,
-  limit: 'all', hideWatched: false, spoilers: false, unreleased: true, posters: 'better', ageBadge: false, dailyLimit: 0,
+  limit: 'all', hideWatched: false, spoilers: false, unreleased: true, posters: 'better', ageBadge: false, dailyShare: 0,
   debrid: 'TorBox', sources: ['library', 'torrentio', 'comet', 'meteor'], formatter: 'standard', forYouOff: [], forYouOrder: [],
 });
+/* The hub's daily budget as it stands on this page (worker/requests.ts, budgetOf): for the manager, from the budget they set and
+   the site's allowance, so a change shows at once; for a person, as the hub sent it. 0 for none. */
+export function budgetOf(hub: Hub) {
+  if (hub.allowance === undefined) return hub.dailyBudget ?? 0;
+  const site = hub.allowance, own = hub.budget ?? 0;
+  return site && own ? Math.min(site, own) : site || own;
+}
+/* A share of the budget as requests a day (worker/requests.ts, limitOf): at least one; 0 without a share or a budget. */
+export const shareLimit = (share: number, budget: number) => share > 0 && budget > 0 ? Math.max(1, Math.round(share * budget / 100)) : 0;
 export interface Resolved {values: Settings; from: Record<keyof Settings, Level>}
 export function resolve(hub: Hub, group?: Group, person?: Person): Resolved {
   const values = {...hub.defaults, ...(group?.settings ?? {}), ...(person?.settings ?? {})} as Settings;

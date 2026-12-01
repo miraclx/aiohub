@@ -255,41 +255,63 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   await vars({});
   await owner.goto(BASE + '/#/hub/general'); await owner.reload(); await work.locator('.background-state').waitFor();
 }
-// The daily limit, under Playback with the other settings that pass from the hub to a group to a person: a number of requests a
-// day, blank for none, saved when the box is left (never on each key, which would make 5 a limit on the way to 5000). Its words
-// follow where the number comes from, and say when it starts again (00:00 UTC) in this browser's own time.
+// The daily limit, under Playback with the other settings that pass from the hub to a group to a person: a share of the hub's
+// daily budget (Hub, General), on a slider in steps of 5% whose far left is no limit, saved when it is let go (never while it
+// moves). With no budget the slider cannot be moved and says why. Its words say what the share buys in hours of watching, follow
+// where it comes from, and say when it starts again (00:00 UTC) in this browser's own time. Then Today, under Background work.
 {
   const {id} = sqlLocal('SELECT id FROM hubs LIMIT 1')[0].results[0], day = new Date().toISOString().slice(0, 10);
-  // What a limit buys, in hours of watching: with no requests on record, at 400 an hour (worker/requests.ts, rateOf).
+  // What a share buys, in hours of watching: with no requests on record, at 400 an hour (worker/requests.ts, rateOf).
   sqlLocal('DELETE FROM requests_people');
   const reset = await owner.evaluate(() => {const at = new Date(); return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1)).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});});
-  const after = `Past it, nothing new plays until ${reset}; browsing still works. Blank for no limit.`;
-  const row = owner.locator('.setting', {has: owner.getByRole('heading', {name: /^Daily limit/})}), box = owner.getByLabel('Daily limit in requests'), hint = () => row.locator('p').innerText();
-  const saved = () => owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return [hub.defaults.dailyLimit, hub.groups.find(group => group.id === 'family').settings.dailyLimit, hub.people.find(person => person.id === 'ada').settings.dailyLimit];});
-  await owner.goto(BASE + '/#/hub/playback'); await box.waitFor();
-  assert.equal(await hint(), `Requests a day for each person on this hub. ${after}`); assert.deepEqual([await box.inputValue(), await box.getAttribute('placeholder')], ['', 'No limit']);
-  await box.fill('5000'); await owner.waitForTimeout(1500); assert.deepEqual(await saved(), [0, undefined, undefined], 'nothing saved while typing');
-  await box.press('Enter'); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor(); await owner.waitForTimeout(1200);
-  assert.deepEqual(await saved(), [5000, undefined, undefined]); await owner.reload(); await box.waitFor(); assert.equal(await box.inputValue(), '5000');
-  assert.equal(await hint(), `Requests a day for each person on this hub. About 13 hours of watching a day at this hub’s usual rate. ${after}`);
+  const after = `Past it, nothing new plays until ${reset}; browsing still works.`, none = who => `No limit for ${who}. Move the slider to give a share of the hub’s daily budget.`;
+  const row = owner.locator('.setting', {has: owner.getByRole('heading', {name: /^Daily limit/})}), slider = owner.getByLabel('Daily limit as a share of the hub’s budget'), hint = () => row.locator('p').innerText();
+  const budget = owner.getByLabel('Daily budget in requests');
+  const saved = () => owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return [hub.budget, hub.defaults.dailyShare, hub.groups.find(group => group.id === 'family').settings.dailyShare, hub.people.find(person => person.id === 'ada').settings.dailyShare];});
+  // No budget yet (none set, and no allowance for the site): shown, not movable, and why.
+  await owner.goto(BASE + '/#/hub/playback'); await slider.waitFor(); assert.ok(await slider.isDisabled()); assert.equal(await hint(), 'Set a daily budget for the hub first.');
+  assert.equal(await row.locator('output').innerText(), 'No limit');
+  // The budget, under General: a number, saved when the box is left.
+  await owner.goto(BASE + '/#/hub/general'); await budget.waitFor(); assert.equal(await budget.getAttribute('placeholder'), 'No budget');
+  await budget.fill('10000'); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [0, 0, undefined, undefined], 'nothing saved while typing');
+  await budget.press('Enter'); await toast(owner).filter({hasText: 'Daily budget saved'}).waitFor(); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 0, undefined, undefined]);
+  // 40% for everyone: 4,000 requests a day each, about 10 hours at 400 an hour. Nothing is saved while it moves.
+  await owner.goto(BASE + '/#/hub/playback'); await slider.waitFor(); assert.ok(await slider.isEnabled()); assert.equal(await hint(), none('each person on this hub'));
+  await slider.fill('40'); assert.equal(await hint(), `40% · about 10 hours of watching a day. A share of the hub’s daily budget for each person on this hub, counted on their own. ${after}`);
+  await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 0, undefined, undefined], 'nothing saved while it moves');
+  await slider.blur(); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor(); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, undefined]);
+  await owner.reload(); await slider.waitFor(); assert.equal(await slider.inputValue(), '40'); assert.equal(await row.locator('output').innerText(), '40%');
   // A group follows the hub's, said as the hub's.
-  await owner.goto(BASE + '/#/group/family/playback'); await box.waitFor(); assert.equal(await box.inputValue(), '5000');
-  assert.equal(await hint(), `Requests a day for each person on the hub. About 13 hours of watching a day at this hub’s usual rate. ${after}`); await row.locator('.from').getByText('Everyone', {exact: true}).waitFor();
-  // A person's own: theirs alone. Blank is none, on purpose, and reset follows the group again.
-  await owner.goto(BASE + '/#/person/ada/playback'); await box.waitFor(); await box.fill('300'); await box.blur(); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor();
-  assert.equal(await hint(), `Requests a day across this person’s apps. About 1 hour of watching a day at this hub’s usual rate. ${after}`); await row.getByRole('button', {name: 'Reset Daily limit to Family'}).waitFor(); await shot(owner, '5f-daily-limit');
-  await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [5000, undefined, 300]);
+  await owner.goto(BASE + '/#/group/family/playback'); await slider.waitFor(); assert.equal(await slider.inputValue(), '40');
+  assert.equal(await hint(), `40% · about 10 hours of watching a day. A share of the hub’s daily budget for each person on the hub, counted on their own. ${after}`); await row.locator('.from').getByText('Everyone', {exact: true}).waitFor();
+  // A person's own: theirs alone, here moved with the keyboard (each key a step of 5%). No limit is the far left, on purpose, and
+  // reset follows the group again.
+  await owner.goto(BASE + '/#/person/ada/playback'); await slider.waitFor(); await slider.fill('5'); await slider.blur(); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor();
+  assert.equal(await hint(), `5% · about 1 hour of watching a day. A share of the hub’s daily budget for this person, counted on their own. ${after}`); await row.getByRole('button', {name: 'Reset Daily limit to Family'}).waitFor(); await shot(owner, '5f-daily-limit');
+  await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, 5]);
+  await slider.focus(); await owner.keyboard.press('ArrowRight'); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, 10]);
   // Past it: People says so under their name. A daily limit is each person's own, so it makes no busy line, however far past.
-  sqlLocal(`INSERT INTO requests_people (day, hub, person, count) VALUES ('${day}', '${id}', 'ada', 300)`);
+  sqlLocal(`INSERT INTO requests_people (day, hub, person, count) VALUES ('${day}', '${id}', 'ada', 1000)`);
   await owner.goto(BASE + '/#/'); await owner.reload(); const ada = owner.locator('ul.people li', {hasText: 'Ada'}); await ada.getByText('Past today’s limit', {exact: true}).waitFor(); assert.equal(await owner.locator('.notice.busy').count(), 0);
-  sqlLocal(`UPDATE requests_people SET count = 4000 WHERE person = 'ada'`); await owner.reload(); await ada.getByText('Past today’s limit', {exact: true}).waitFor();
-  await owner.waitForLoadState('networkidle'); assert.equal(await owner.locator('.notice.busy').count(), 0);
-  await owner.goto(BASE + '/#/person/ada/playback'); await box.waitFor(); await box.fill(''); await box.press('Enter'); await toast(owner).filter({hasText: 'No daily limit'}).waitFor();
-  assert.equal(await hint(), `Requests a day across this person’s apps. ${after}`); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [5000, undefined, 0]);
-  await row.getByRole('button', {name: 'Reset Daily limit to Family'}).click(); await owner.waitForTimeout(1200); assert.equal(await box.inputValue(), '5000'); assert.deepEqual(await saved(), [5000, undefined, undefined]);
-  await owner.goto(BASE + '/#/hub/playback'); await box.waitFor(); await box.fill(''); await box.blur(); await toast(owner).filter({hasText: 'No daily limit'}).waitFor(); await owner.waitForTimeout(1200);
-  assert.deepEqual(await saved(), [0, undefined, undefined]); sqlLocal('DELETE FROM requests_people');
-  await owner.goto(BASE + '/#/hub/general'); await owner.reload(); await work.locator('.background-state').waitFor();
+  // Today, under Background work: this hub's requests so far by app and by person, each with its part of the whole, and the total
+  // against today's budget. Estimates, said as about and rounded. 'site' is this site, an app not known is last, as Other.
+  sqlLocal(`DELETE FROM requests; INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 1800), ('${day}', '${id}', 'other', 100), ('${day}', '${id}', 'site', 500), ('${day}', '', 'site', 900)`);
+  await owner.goto(BASE + '/#/hub/general'); await owner.reload(); const today = work.locator('.today'); await today.getByRole('heading', {name: 'Today', exact: true}).waitFor();
+  assert.equal(await today.locator('> p').innerText(), 'About 2,400 requests so far today, 24% of today’s budget.');
+  const names = await today.locator('li .level-head > span:first-child').allInnerTexts(), counts = await today.locator('li .level-head > span:last-child').allInnerTexts();
+  assert.deepEqual(names, ['Odin', 'This site', 'Other', 'Ada']);
+  assert.match(counts[0], /^about 1,800 · 7[45]%$/); assert.equal(counts[3], 'about 1,000 · 100%');
+  assert.equal(await today.getByRole('progressbar', {name: 'Odin: 75%'}).count() + await today.getByRole('progressbar', {name: 'Odin: 74%'}).count(), 1);
+  assert.equal(await today.getByRole('link', {name: 'Ada', exact: true}).getAttribute('href'), '#/person/ada');
+  assert.ok(!/—|cloudflare/i.test(await today.innerText())); await shot(owner, '5g-today');
+  // Back to no limit: Ada's own far left, then reset to the group's; the hub's far left; the budget emptied.
+  await owner.goto(BASE + '/#/person/ada/playback'); await slider.waitFor(); await slider.fill('0'); await slider.blur(); await toast(owner).filter({hasText: 'No daily limit'}).waitFor();
+  assert.equal(await hint(), none('this person')); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, 0]);
+  await row.getByRole('button', {name: 'Reset Daily limit to Family'}).click(); await owner.waitForTimeout(1200); assert.equal(await slider.inputValue(), '40'); assert.deepEqual(await saved(), [10000, 40, undefined, undefined]);
+  await owner.goto(BASE + '/#/hub/playback'); await slider.waitFor(); await slider.fill('0'); await slider.blur(); await toast(owner).filter({hasText: 'No daily limit'}).waitFor(); await owner.waitForTimeout(1200);
+  await owner.goto(BASE + '/#/hub/general'); await budget.waitFor(); await budget.fill(''); await budget.press('Enter'); await toast(owner).filter({hasText: 'No daily budget'}).waitFor(); await owner.waitForTimeout(1200);
+  assert.deepEqual(await saved(), [0, 0, undefined, undefined]); sqlLocal("DELETE FROM requests_people; DELETE FROM requests WHERE app <> 'site'");
+  await owner.reload(); await work.locator('.background-state').waitFor();
 }
 await work.getByRole('button', {name: 'How often each runs'}).click();
 await job('Bringing in history').getByText('Not run yet').waitFor(); await job('Bringing in history').getByText('when someone turns a sync on').waitFor();
@@ -1476,7 +1498,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.locator('.plays li', {hasText: 'started a download'}).first().waitFor(); await sample.locator('.plays li', {hasText: 'marked unwatched'}).waitFor();
   // (i) Whose line it is, at a glance: the person's initial on the poster's corner, in their own colour (the same as their avatar
   // under This week), and their name leading the line in the text colour. Plays, downloads, watchlist lines and Watching now have
-  // it; sign-ins (their picture is the person already) do not. Anchored on who did what in the recorded hub, then every line.
+  // it; sign-ins (their picture is the person already) do not, though their names lead in bold as a play's does. Anchored on who did what in the recorded hub, then every line.
   const badgeOf = line => line.locator('.whose-badge .avatar').textContent();
   for (const [line, who] of [[sample.locator('ul.now li', {hasText: 'Harbor Lights'}), 'A'], [sample.locator('ul.now li', {hasText: 'The Quiet Orbit'}), 'D'], [sample.locator('.plays li', {hasText: 'Paper Kites'}).filter({hasText: 'finished'}), 'B'],
     [sample.locator('.plays li', {hasText: 'Paper Kites'}).filter({hasText: 'download'}), 'A'], [sample.locator('.plays li', {hasText: 'Small Engines'}).filter({hasText: 'added to watchlist'}), 'A'], [sample.locator('.plays li', {hasText: 'Glass Garden'}).filter({hasText: 'took off watchlist'}), 'B']]) assert.equal(await badgeOf(line), who);
@@ -1486,7 +1508,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
     return {signin: /^Signed in/.test(item.querySelector('.title').textContent), badge: badge?.textContent, whose: whose?.textContent, colour: badge && badge.style.background === mine?.style.background, white: whose && getComputedStyle(whose).color === getComputedStyle(item.querySelector('.title')).color,
       size: at && Math.round(at.width), corner: !!at && at.right > box.right && at.bottom > box.bottom && at.left < box.right && at.top < box.bottom};
   }));
-  for (const line of badges) if (line.signin) assert.deepEqual([line.badge, line.whose], [undefined, undefined], 'no badge on a sign-in'); else assert.ok(line.badge === line.whose?.[0] && line.colour && line.white && line.size === 16 && line.corner, JSON.stringify(line));
+  for (const line of badges) if (line.signin) assert.deepEqual([line.badge, !!line.whose, line.white], [undefined, true, true], 'no badge on a sign-in, its names in bold'); else assert.ok(line.badge === line.whose?.[0] && line.colour && line.white && line.size === 16 && line.corner, JSON.stringify(line));
   assert.ok(new Set(badges.map(line => line.badge).filter(Boolean)).size >= 4, 'each person their own initial'); assert.ok(badges.some(line => line.signin));
   if (shots) {await sample.setViewportSize({width: 390, height: 844}); await sample.waitForTimeout(300); await sample.screenshot({path: `${shots}/preview-activity-badges-phone.png`, fullPage: true}); await sample.setViewportSize({width: 1280, height: 820}); await sample.waitForTimeout(300); await sample.screenshot({path: `${shots}/preview-activity-badges-wide.png`, fullPage: true});}
   // Filtered to one person, every line is theirs: neither the badge nor the name.
