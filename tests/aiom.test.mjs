@@ -1,6 +1,7 @@
 // Runs against `wrangler dev` with a throwaway local database. No real accounts or upstream calls.
 // Each person is served by their own AIOMetadata setup, which the hub makes, keeps in step and removes.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {beforeEach, test} from 'node:test';
 import labels from '../src/labels.json' with {type: 'json'};
 import http from 'node:http';
@@ -249,6 +250,8 @@ function traktAnswer(request, path, body, send, answer) {
     answer.writeHead(200, {'content-type': 'application/json', 'x-pagination-page': String(page), 'x-pagination-page-count': String(Math.max(1, Math.ceil(all.length / limit)))});
     return answer.end(JSON.stringify(ask.has('page') ? all.slice((page - 1) * limit, page * limit) : all));
   }
+  // One of her own lists that is not there (deleted on Trakt): 404, as Trakt answers.
+  if (request.method === 'GET' && /^\/users\/me\/lists\/\d+\/items$/.test(where)) {trakt.reads.push({where, query, auth}); return send(404, {});}
   if (trakt.refuse > 0) {trakt.refuse--; trakt.refused.push({path, body}); if (!trakt.retryAfter) return send(429, {}); answer.writeHead(429, {'content-type': 'application/json', 'retry-after': String(trakt.retryAfter)}); return answer.end('{}');}
   if (trakt.pace && Date.now() - trakt.lastWrite < trakt.pace) {trakt.refused.push({path, body}); return send(429, {});}
   // (A removal by DELETE is kept with its method, as no other call here is one.)
@@ -1635,6 +1638,102 @@ test('her own lists and what her watching suggests are hers alone, from her own 
   assert.equal((await owner('GET', '/api/state')).body.hub.jobs.shelfDue, null);
   // Trakt disconnected: her lists, like everything read from her Trakt, are forgotten.
   assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200); assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind NOT LIKE 'history%'"), []);
+});
+/* Lists shared with the hub (worker/shared.ts). Dot joins for it (and leaves after); Ben is the manager's to switch on for. */
+test('a list shared with the hub: hers alone to share; everyone else sees its name and hers, off until switched on (by them, or for them by the manager); read with her login whatever their accounts, one copy for all, under each one’s content limit', async () => {
+  trakt.expiresIn = 7 * 86400; await connect(); await syncAll();
+  const hubId = sql('SELECT id FROM hubs')[0].id, shareAs = (who, person, list, on = true) => who('POST', `/api/people/${person}/share`, {list, on});
+  // Hers alone, from her own page, and only her own Trakt lists: not one she liked, one she does not have, or anyone else's.
+  assert.equal((await shareAs(owner, 'ada', 'trakt-mine.501')).status, 403); assert.equal((await shareAs(adaSite, 'ben', 'trakt-mine.501')).status, 403);
+  assert.equal((await shareAs(adaSite, 'ada', 'trakt-liked.777')).status, 400); assert.equal((await shareAs(adaSite, 'ada', 'mdblist.4242.movie')).status, 400);
+  assert.equal((await shareAs(adaSite, 'ada', 'trakt-mine.502')).status, 404); assert.deepEqual(sql('SELECT * FROM shared_lists'), []);
+  assert.equal((await shareAs(adaSite, 'ada', 'trakt-mine.501')).status, 200);
+  const [kept] = sql('SELECT hub, person, list, id, name FROM shared_lists'); assert.deepEqual({...kept, id: ''}, {hub: hubId, person: 'ada', list: '501', id: '', name: 'Heist nights'}); assert.match(kept.id, /^[a-f0-9]{12}$/);
+  // Shared again, it is the same row under the same id.
+  assert.equal((await shareAs(adaSite, 'ada', 'trakt-mine.501')).status, 200); assert.deepEqual(sql('SELECT id FROM shared_lists'), [{id: kept.id}]);
+  const id = `shared.${kept.id}`, catalog = `custom.aiohub_rows.all.list_shared_${kept.id}`;
+  // Dot, someone else in the hub, joins with her own page. What each is told: Dot, its name and Ada's name, nothing more; Ada,
+  // which list of hers it is; the manager, whose it is.
+  assert.equal((await owner('PUT', '/api/people/dot', {name: 'Dot', groupId: 'mein', rows: null, settings: {}, can: {arrange: true, add: true, playback: false}, trakt: false, lists: false})).status, 200);
+  const dot = client(), link = (await owner('GET', '/api/people/dot/signin')).body.link.split('/join/')[1];
+  assert.equal((await dot('POST', '/api/join', {token: link, password: 'dot own password'})).status, 200); await syncAll();
+  const sharedTo = async who => (await who('GET', '/api/state')).body.hub.shared;
+  assert.deepEqual(await sharedTo(dot), [{id, title: 'Heist nights', from: 'Ada'}]);
+  assert.deepEqual(await sharedTo(adaSite), [{id, title: 'Heist nights', from: 'Ada', by: 'ada', list: 'trakt-mine.501'}]);
+  assert.deepEqual(await sharedTo(owner), [{id, title: 'Heist nights', from: 'Ada', by: 'ada'}]);
+  // Off until switched on: nobody's apps have it yet.
+  const catalogs = name => [...fake.homes.values()].find(home => home.config.jellyfinUserName === name).config.catalogs, shown = name => catalogs(name).find(item => item.id === catalog);
+  for (const name of ['Ada', 'Ben', 'Dot']) assert.equal(shown(name), undefined, name);
+  // Dot switches it on herself (she follows her group's Home, so it is her choice of it); the manager switches it on for Ben.
+  const me = (await dot('GET', '/api/state')).body.hub.people[0];
+  assert.equal((await dot('PUT', '/api/people/dot', {name: me.name, groupId: me.groupId, rows: me.rows, picks: {[id]: true}, settings: me.settings, can: me.can, trakt: me.trakt, lists: me.lists, v: me.v})).status, 200);
+  const ben = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
+  assert.equal((await owner('PUT', '/api/people/ben', {name: ben.name, groupId: ben.groupId, rows: ben.rows, picks: {...ben.picks, [id]: true}, settings: ben.settings, can: ben.can, paused: ben.paused, trakt: ben.trakt, lists: ben.lists, v: ben.v})).status, 200);
+  assert.deepEqual(await syncAll(), {state: 'ok'});
+  for (const name of ['Ben', 'Dot']) assert.deepEqual([shown(name)?.name, shown(name)?.enabled, shown(name)?.showInHome], ['Heist nights · from Ada', true, true], name);
+  assert.equal(shown('Ada'), undefined, 'her own list is not offered back to her');
+  // Read by the hub with Ada's login, though Dot has no Trakt; in the list's order.
+  const ids = async url => (await (await fetch(url)).json()).metas.map(item => item.id);
+  sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind LIKE 'list_mine_501%'"); trakt.reads = [];
+  assert.deepEqual(await ids(shown('Dot').sourceUrl), ['tt0110912', 'tt0903747']);
+  const listReads = () => trakt.reads.filter(read => read.where === '/users/me/lists/501/items');
+  assert.ok(listReads().length > 0 && listReads().every(read => read.auth === `trakt-access-${trakt.issued}`), JSON.stringify(trakt.reads));
+  // One copy, kept as Ada's own (her own row of it reads the same), whoever reads it: Ben's read asks Trakt nothing. Ben's content
+  // limit (Kids) still holds: nothing until a title is rated for it, then only that.
+  const reads = listReads().length; assert.deepEqual(await ids(shown('Ben').sourceUrl), []); assert.equal(listReads().length, reads);
+  assert.deepEqual([...new Set(sql("SELECT person FROM rows_cache WHERE kind LIKE 'list_%'").map(row => row.person))], ['ada']);
+  sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ben', 'certs', 0, '{"certs":{"m680":"PG","s1396":"TV-MA"},"ids":{},"want":[],"miss":{}}') ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(rows_cache.items, '$.certs.m680', 'PG', '$.certs.s1396', 'TV-MA')`);
+  assert.deepEqual(await ids(shown('Ben').sourceUrl), ['tt0110912']);
+  // Renamed on Trakt: when her own lists are next read, it is renamed for everyone.
+  const listsWere = READS['/users/me/lists']; READS['/users/me/lists'] = [{...listsWere[0], name: 'Heist nights, extended'}];
+  sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'lists'"); await adaSite('GET', '/api/people/ada/lists');
+  assert.deepEqual(await sharedTo(dot), [{id, title: 'Heist nights, extended', from: 'Ada'}]); READS['/users/me/lists'] = listsWere;
+  // Never in another hub, whatever id is asked for. Eve, in a hub of her own with a list she shared there: her rows address finds
+  // nothing under Ada's id, and Dot's finds nothing under Eve's; nobody here is told of Eve's.
+  const token = 'r-eve-rows-token', other = `INSERT INTO hubs (id, code, owner, data, created) SELECT 'elsewhere', 'elsewhere-code', 'elsewhere-owner', data, 0 FROM hubs WHERE id = '${hubId}';
+    INSERT INTO groups (hub, id, name, data, created) VALUES ('elsewhere', 'all', 'All', '{"rows":null,"settings":{}}', 0);
+    INSERT INTO people (hub, id, grp, name, data, jf, invite, created) VALUES ('elsewhere', 'eve', 'all', 'Eve', '{"rows":null,"settings":{},"can":{"arrange":true,"add":true,"playback":false},"trakt":false,"lists":false}', 'jf-eve', 'invite-eve', 0);
+    INSERT INTO rows_keys (id, hub, person) VALUES ('${createHash('sha256').update(token).digest('hex')}', 'elsewhere', 'eve');
+    INSERT INTO secrets (hub, owner, kind, value) VALUES ('elsewhere', 'eve', 'trakt-scrobble', 'sealed');
+    INSERT INTO shared_lists (hub, person, list, id, name, at) VALUES ('elsewhere', 'eve', '501', 'abcdefabcdef', 'Eve’s list', 0)`;
+  sql(other);
+  try {
+    const eve = `${shown('Dot').sourceUrl.split('/api/rows/')[0]}/api/rows/${token}/catalog/all`;
+    trakt.reads = [];
+    assert.deepEqual(await ids(`${eve}/list_shared_${kept.id}.json`), []); assert.deepEqual(trakt.reads, [], 'nothing of Ada’s is read for another hub');
+    assert.deepEqual(await ids(shown('Dot').sourceUrl.replace(kept.id, 'abcdefabcdef')), []);
+    assert.deepEqual((await sharedTo(dot)).map(item => item.id), [id]); assert.deepEqual((await sharedTo(owner)).map(item => item.id), [id]);
+  } finally {await idle(); sql("DELETE FROM shared_lists WHERE hub = 'elsewhere'; DELETE FROM requests WHERE hub = 'elsewhere'; DELETE FROM requests_people WHERE hub = 'elsewhere'; DELETE FROM secrets WHERE hub = 'elsewhere'; DELETE FROM rows_keys WHERE hub = 'elsewhere'; DELETE FROM people WHERE hub = 'elsewhere'; DELETE FROM groups WHERE hub = 'elsewhere'; DELETE FROM hubs WHERE id = 'elsewhere'");}
+  // Shared no more: gone from everyone's Home at once, and the hub's setups are due to be brought in step (the next run does it).
+  sql('DELETE FROM foryou_sync'); assert.equal((await shareAs(adaSite, 'ada', 'trakt-mine.501', false)).status, 200);
+  assert.equal(await sharedTo(dot), undefined); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), [{hub: hubId}]);
+  const benUrl = shown('Ben').sourceUrl; assert.deepEqual(await ids(benUrl), []);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); for (const name of ['Ben', 'Dot']) assert.equal(shown(name), undefined, name);
+  // Shared again: a new id, off again for everyone.
+  const again = async () => {assert.equal((await shareAs(adaSite, 'ada', 'trakt-mine.501')).status, 200); return `shared.${sql('SELECT id FROM shared_lists')[0].id}`;};
+  assert.notEqual(await again(), id);
+  // Deleted on Trakt, seen as the list is read (Trakt says it is not there): gone, and the setups are due.
+  const itemsWere = READS['/users/me/lists/501/items']; READS['/users/me/lists/501/items'] = undefined; sql("UPDATE rows_cache SET at = 0 WHERE person = 'ada' AND kind LIKE 'list_mine_501%'"); sql('DELETE FROM foryou_sync');
+  const [later] = sql('SELECT id FROM shared_lists'); assert.deepEqual(await ids(benUrl.replace(kept.id, later.id)), []);
+  assert.deepEqual(sql('SELECT * FROM shared_lists'), []); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), [{hub: hubId}]);
+  READS['/users/me/lists/501/items'] = itemsWere;
+  // Deleted on Trakt, seen when her own lists are read: gone.
+  await again(); READS['/users/me/lists'] = []; sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'lists'"); await adaSite('GET', '/api/people/ada/lists');
+  assert.deepEqual(sql('SELECT * FROM shared_lists'), []); READS['/users/me/lists'] = listsWere; sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'lists'");
+  // Dot shares it too (a list of the same name on her own Trakt) and leaves the hub: hers goes with her, Ada's stays.
+  await again(); const got = issue();
+  assert.equal((await dot('POST', '/api/people/dot/scrobble/link', {access: got.access_token, refresh: got.refresh_token, lasts: got.expires_in, created: got.created_at, username: 'dottrakt', redirect: `${BASE}/api/trakt/callback`})).status, 200);
+  assert.equal((await shareAs(dot, 'dot', 'trakt-mine.501')).status, 200);
+  assert.deepEqual((await sharedTo(adaSite)).map(item => item.from).sort(), ['Ada', 'Dot']);
+  assert.equal((await owner('DELETE', '/api/people/dot')).status, 200);
+  assert.deepEqual(sql('SELECT person FROM shared_lists'), [{person: 'ada'}]); assert.deepEqual((await sharedTo(owner)).map(item => item.from), ['Ada']);
+  // Ada disconnects Trakt: hers goes too, and Ben's setup loses it at the next sync.
+  assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200);
+  assert.deepEqual(sql('SELECT * FROM shared_lists'), []); assert.equal(await sharedTo(owner), undefined);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(shown('Ben'), undefined);
+  // (Ben's Home as it was.)
+  const after = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben'), {[id]: _, ...picks} = after.picks ?? {};
+  assert.equal((await owner('PUT', '/api/people/ben', {name: after.name, groupId: after.groupId, rows: after.rows, picks, settings: after.settings, can: after.can, paused: after.paused, trakt: after.trakt, lists: after.lists, v: after.v})).status, 200);
 });
 /* AIOMetadata's id for a film, a show or an episode (under its show), as the hub works it out (worker/here.ts). */
 const pack = (kind, imdb, season, episode) => {
