@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {SAMPLE, FOR_YOU_KINDS, budgetOf, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, pickable, TRAKT_IDS, withKids, withForYou, personRows, currentPicks, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
+import {SAMPLE, FOR_YOU_KINDS, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, pickable, TRAKT_IDS, withKids, withForYou, personRows, currentPicks, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
 import type {Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span} from './activity';
 import {GroupOrder, HomeEditor, moved} from './home';
@@ -995,7 +995,6 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
       <ul>{levels.map(person => {const level = person.level!, share = level.total ? Math.min(100, Math.round(level.done / level.total * 100)) : 0;
         return <li key={person.id}><div className="level-head"><span>{person.name}</span><span className="muted small">{level.total ? `${count(level.done)} of ${count(level.total)}` : 'Getting started'}</span></div>
           <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${person.name}: ${share}% done`}><i style={{width: `${share}%`}}/></span></li>;})}</ul></div>}
-    {hub.today && <Today hub={hub}/>}
     {groups.map(group => <div key={group.name} className="job-group">
       <div className="group-head"><h3>{group.name}</h3><p className="muted small">{group.state}</p></div>
       <ul className="accounts jobs">{group.rows.map(row => <li key={row.name}><div className="job">
@@ -1008,25 +1007,34 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     <button type="button" className="link small" aria-expanded={often} onClick={() => setOften(!often)}>{often ? 'Hide how often each runs' : 'How often each runs'}</button>
   </section>;
 }
-/* Today (the manager's only): this hub's requests so far today (worker/requests.ts, todayOf), by app and by person, each with its
-   part of the whole as a bar and a percent, and the total; with a daily budget, the total as a part of it too. The counts are
+/* Today (the manager's only): this hub's requests so far today (worker/requests.ts, todayOf), by app with each one's part of the
+   whole as a bar and a percent, by person against their own daily limit, and the total; with a daily budget, the total as a part of it too. The counts are
    estimates (one request in twenty, above a small daily limit), so each is said as about, rounded to two figures. */
 const roughly = (count: number) => (count < 100 ? count : Number(count.toPrecision(2))).toLocaleString();
 const APP_NAMES: Record<string, string> = {site: 'This site', other: 'Other'};
 function Today({hub}: {hub: Hub}) {
   const {apps, people} = hub.today!, total = apps.reduce((sum, app) => sum + app.count, 0), all = people.reduce((sum, person) => sum + person.count, 0), budget = budgetOf(hub);
   const names = new Map(hub.people.map(person => [person.id, person.name]));
+  // Each person's own daily limit (their share, as it comes down from the hub and their group, of the budget): their line is
+  // measured against it. With none, how many they made and no bar.
+  const limitFor = (id: string) => {const person = hub.people.find(item => item.id === id); return person ? shareLimit(resolve(hub, hub.groups.find(group => group.id === person.groupId), person).values.dailyShare ?? 0, budget) : 0;};
   const line = (key: string, name: ReactNode, label: string, count: number, whole: number) => {const share = whole ? Math.round(count / whole * 100) : 0;
     return <li key={key}><div className="level-head"><span>{name}</span><span className="muted small">about {roughly(count)} · {share}%</span></div>
       <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${label}: ${share}%`}><i style={{width: `${share}%`}}/></span></li>;};
   return <div className="card today"><h3>Today</h3>
     <p className="muted small">{total ? `About ${roughly(total)} requests so far today${budget ? `, ${Math.round(total / budget * 100)}% of today’s budget` : ''}.` : 'Nothing counted yet today.'}</p>
     {apps.length > 0 && <><h4>By app</h4><ul>{apps.map(app => {const name = APP_NAMES[app.app] ?? app.app; return line(app.app, name, name, app.count, total);})}</ul></>}
-    {people.length > 0 && <><h4>By person</h4><ul>{people.map(person => {const name = names.get(person.id) ?? person.id; return line(person.id, <a className="link" href={`#/person/${person.id}`}>{name}</a>, name, person.count, all);})}</ul></>}
+    {people.length > 0 && <><h4>By person</h4><ul>{people.map(person => {
+      const name = names.get(person.id) ?? person.id, link = <a className="link" href={`#/person/${person.id}`}>{name}</a>, cap = limitFor(person.id);
+      if (!cap) return <li key={person.id}><div className="level-head"><span>{link}</span><span className="muted small">about {roughly(person.count)} · no limit</span></div></li>;
+      const used = Math.min(100, Math.round(person.count / cap * 100));
+      return <li key={person.id}><div className="level-head"><span>{link}</span><span className="muted small">about {roughly(person.count)} of {cap.toLocaleString()}</span></div>
+        <span className="bar" role="progressbar" aria-valuenow={used} aria-valuemin={0} aria-valuemax={100} aria-label={`${name}: ${used}% of their daily limit`}><i style={{width: `${used}%`}}/></span></li>;})}</ul></>}
   </div>;
 }
 /* The hub's daily budget (worker/requests.ts, budgetOf): what each daily limit under Playback is a share of. The site's allowance
-   (DAILY_REQUESTS), when it has one, is the budget unless a smaller number is set here. With neither, nothing is limited. */
+   (DAILY_REQUESTS), when it has one, is the budget unless a smaller number is set here. With neither, nothing is limited. Under it,
+   Today: what was used of it so far, by app and by person. */
 function DailyBudget({hub, update, toast}: {hub: Hub; update: PageProps['update']; toast: (text: string) => void}) {
   const site = hub.allowance ?? 0, now = budgetOf(hub);
   return <section>
@@ -1035,6 +1043,7 @@ function DailyBudget({hub, update, toast}: {hub: Hub; update: PageProps['update'
       <Setting title="Daily budget" hint={`${site ? `This site allows ${site.toLocaleString()} a day. A smaller number here counts instead.` : 'Empty for no budget.'} ${now ? `Now ${now.toLocaleString()} requests a day.` : 'With no budget, nothing is limited.'}`}>
         <NumberField value={hub.budget ?? 0} label="Daily budget in requests" empty={site ? site.toLocaleString() : 'No budget'} onSave={value => {update(next => {next.budget = value;}); toast(value ? 'Daily budget saved' : 'No daily budget');}}/></Setting>
     </div>
+    {hub.today && <Today hub={hub}/>}
   </section>;
 }
 /* The name player apps and Trakt show for this hub. */

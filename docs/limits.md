@@ -48,7 +48,7 @@ one request in twenty. People shows who is past theirs. Beside the share, the se
 watching a day it buys ("40% · about 4 hours of watching a day"), at the hub's own rate over the last week (requests per
 hour of watching, on days with both), or at 400 requests an hour until three hours have been watched.
 
-Hub, General, Background work has a Today card: the hub's requests so far today by app and by person, each with its
+Hub, General, Daily budget has a Today card under the budget: the hub's requests so far today by app and by person, each with its
 part of the whole, and the total, as a part of today's budget when there is one. The counts are estimates, so it says
 "about" and rounds them.
 

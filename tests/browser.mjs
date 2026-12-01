@@ -293,14 +293,14 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   // Past it: People says so under their name. A daily limit is each person's own, so it makes no busy line, however far past.
   sqlLocal(`INSERT INTO requests_people (day, hub, person, count) VALUES ('${day}', '${id}', 'ada', 1000)`);
   await owner.goto(BASE + '/#/'); await owner.reload(); const ada = owner.locator('ul.people li', {hasText: 'Ada'}); await ada.getByText('Past today’s limit', {exact: true}).waitFor(); assert.equal(await owner.locator('.notice.busy').count(), 0);
-  // Today, under Background work: this hub's requests so far by app and by person, each with its part of the whole, and the total
+  // Today, under Daily budget: this hub's requests so far by app, each with its part of the whole, and by person against their own limit, and the total
   // against today's budget. Estimates, said as about and rounded. 'site' is this site, an app not known is last, as Other.
   sqlLocal(`DELETE FROM requests; INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 1800), ('${day}', '${id}', 'other', 100), ('${day}', '${id}', 'site', 500), ('${day}', '', 'site', 900)`);
-  await owner.goto(BASE + '/#/hub/general'); await owner.reload(); const today = work.locator('.today'); await today.getByRole('heading', {name: 'Today', exact: true}).waitFor();
+  await owner.goto(BASE + '/#/hub/general'); await owner.reload(); const today = owner.locator('section', {has: owner.getByRole('heading', {name: 'Daily budget'})}).locator('.today'); assert.equal(await work.locator('.today').count(), 0); await today.getByRole('heading', {name: 'Today', exact: true}).waitFor();
   assert.equal(await today.locator('> p').innerText(), 'About 2,400 requests so far today, 24% of today’s budget.');
   const names = await today.locator('li .level-head > span:first-child').allInnerTexts(), counts = await today.locator('li .level-head > span:last-child').allInnerTexts();
   assert.deepEqual(names, ['Odin', 'This site', 'Other', 'Ada']);
-  assert.match(counts[0], /^about 1,800 · 7[45]%$/); assert.equal(counts[3], 'about 1,000 · 100%');
+  assert.match(counts[0], /^about 1,800 · 7[45]%$/); assert.equal(counts[3], 'about 1,000 of 1,000', 'a person against their own limit (10% of 10,000)'); await today.getByRole('progressbar', {name: 'Ada: 100% of their daily limit'}).waitFor();
   assert.equal(await today.getByRole('progressbar', {name: 'Odin: 75%'}).count() + await today.getByRole('progressbar', {name: 'Odin: 74%'}).count(), 1);
   assert.equal(await today.getByRole('link', {name: 'Ada', exact: true}).getAttribute('href'), '#/person/ada');
   assert.ok(!/—|cloudflare/i.test(await today.innerText())); await shot(owner, '5g-today');

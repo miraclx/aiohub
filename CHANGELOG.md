@@ -10,7 +10,7 @@ Newest first. Dates are the commit dates on `main`.
   the share buys: "40% · about 4 hours of watching a day." Shares pass down from the hub to a group to a person as before,
   each against the person's own count, and may add up to more than 100%. A hub that had limits as numbers got a budget of
   the largest of them, and each number became its share of it, rounded to 5%.
-- Background work has a Today card: the hub's requests so far today by app and by person, each with a bar and a percent,
+- Daily budget (Hub, General) has a Today card under it: the hub's requests so far today by app and by person, each with a bar and a percent,
   and the total, as a part of today's budget when there is one.
 - AIOMetadata reading a person's rows now counts as their hub's requests, under AIOMetadata. It counted as this site's
   under no hub, which is why "this site" could show twice in a day's counts.
