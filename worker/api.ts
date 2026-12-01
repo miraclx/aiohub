@@ -2,7 +2,7 @@
 // What reaches the streaming server goes through ./native.
 import {NO_ANSWER, carry, mdblist, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
-import {FOR_YOU_KINDS, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, labelNamed, pickable, slug, traktRows} from '../src/data';
+import {FOR_YOU_KINDS, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, STARTING_BUDGET, labelNamed, pickable, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, signed} from './passkeys';
 import {HUB_OWNER, MOST_PEOPLE, SETUPS, SETUPS_OWNER, SETUPS_VERSION, previews, removePlayers, syncInTurn} from './native';
@@ -864,7 +864,7 @@ async function signUp(request: Request, env: Env, body: Body) {
   // Only a code the site itself issued is accepted back; nobody gets to choose theirs.
   if (body.hub !== undefined && !await same(String(body.proof ?? ''), await stamp(env, `hub:${String(body.hub)}`))) bad(400, 'That did not work. Refresh the page and try again.');
   const password = cleanPassword(body.password), id = newId(), hub = newId(), code = body.hub === undefined ? newCode() : String(body.hub);
-  const data: HubData = {host: 'ForTheWeak', hostUrl: '', services: [], addons: defaultAddons(), defaults: defaultSettings(), rows: defaultRows()};
+  const data: HubData = {host: 'ForTheWeak', hostUrl: '', budget: STARTING_BUDGET, services: [], addons: defaultAddons(), defaults: defaultSettings(), rows: defaultRows()};
   const pass = await hashPassword(password);
   await env.DB.batch([
     env.DB.prepare('INSERT INTO accounts (id, username, name, pass, created) VALUES (?, ?, ?, ?, ?)').bind(id, code, '', pass, now()),

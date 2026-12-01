@@ -517,7 +517,7 @@ export const defaultAddons = (): Addon[] => [
 export const defaultSettings = (): Settings => ({
   quality: 'balanced', maxSizeGb: 25, languages: ['English'], cachedFirst: true, search: 'balanced',
   subtitles: ['English'], skip: true,
-  limit: 'all', hideWatched: false, spoilers: false, unreleased: true, posters: 'better', ageBadge: false, dailyShare: 0,
+  limit: 'all', hideWatched: false, spoilers: false, unreleased: true, posters: 'better', ageBadge: false, dailyShare: 40,
   debrid: 'TorBox', sources: ['library', 'torrentio', 'comet', 'meteor'], formatter: 'standard', forYouOff: [], forYouOrder: [],
 });
 /* The hub's daily budget as it stands on this page (worker/requests.ts, budgetOf): for the manager, from the budget they set and
@@ -527,6 +527,10 @@ export function budgetOf(hub: Hub) {
   const site = hub.allowance, own = hub.budget ?? 0;
   return site && own ? Math.min(site, own) : site || own;
 }
+/* What a new hub starts with (worker/api.ts): a daily budget of 20,000 requests, and 40% of it for each person (defaultSettings),
+   8,000 a day: about 13 hours of the busiest app's playback reports, so real watching never meets it and a player left running
+   all day is stopped by evening. The manager changes either; a hub made before keeps what it had. */
+export const STARTING_BUDGET = 20000;
 /* A share of the budget as requests a day (worker/requests.ts, limitOf): at least one; 0 without a share or a budget. */
 export const shareLimit = (share: number, budget: number) => share > 0 && budget > 0 ? Math.max(1, Math.round(share * budget / 100)) : 0;
 export interface Resolved {values: Settings; from: Record<keyof Settings, Level>}
