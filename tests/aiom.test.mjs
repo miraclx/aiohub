@@ -3502,7 +3502,8 @@ test('in step with Trakt: a title that left the watchlist loses its heart when t
   fake.favs.get(uuid).add(FAV_SHOW.id); fake.favs.get(uuid).add(FAV_NEVER.id);
   sql(`INSERT INTO hearts (hub, person, key, item, state, listed, at, seen) SELECT id, 'ada', 'movie:${FAV_NEVER.imdb}', '${FAV_NEVER.id}', 'own', 1, 1, 0 FROM hubs`);
   // Trakt not answering, with nothing kept; then a watchlist that reads as empty: no heart is touched.
-  trakt.refuseReads = true; await heartsTurn(); trakt.refuseReads = false; waited();
+  // The run's reads go on in the background after it answers: those over first, so none of their 429s lands after the wait is cleared.
+  trakt.refuseReads = true; await heartsTurn(); await idle(); trakt.refuseReads = false; waited();
   trakt.watchlist = []; await heartsTurn(); await heartsTurn();
   assert.deepEqual(heartWrites(from), []); assert.equal(hearted().length, 8);
   // One the hub hearted and the one she hearted herself (found hearted while Trakt listed it) both leave her watchlist: both
