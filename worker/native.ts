@@ -1,7 +1,7 @@
 // The hub's own setup on the streaming server (AIOStreams): created once per hub, then kept in step with what the site holds.
 // The hub only ever talks to a setup it created itself, whose id and password it keeps in the vault. Nothing here names an id in an
 // error or a log line. Each request shape was proven by script against a live server first.
-import {CERTS, folderFits, isPlace, labelText, rowsOf, serviceOf, suggestionOf, withKids} from '../src/data';
+import {CERTS, folderFits, isPlace, isShared, labelText, rowsOf, serviceOf, sharesFor, suggestionOf, withKids} from '../src/data';
 import {start as startLevel} from './level';
 import type {Addon, Limit, Part, Row, Settings} from '../src/data';
 import type {Env} from './util';
@@ -10,6 +10,7 @@ import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouR
 import {placePick} from './foryou';
 import type {Pick} from './foryou';
 import {LINK} from './trakt';
+import {sharesFrom, sharesQuery} from './shared';
 import {LIKED_ROW, SHELF, SHELF_ROW, mdbOf, shelfFrom, shelfOn} from './shelf';
 import type {Shelf} from './shelf';
 import shipped from './collections.json';
@@ -309,6 +310,8 @@ function plainOf(row: Row, lists: boolean, trakt: boolean, served: Served | null
   // Up Next and New for you as the hub works them out for someone without Trakt (ahead.ts) are sent only while on, so a setup
   // gains nothing for a row nobody switched on. With Trakt connected to the hub they are sent as they always were.
   if (served && !served.trakt && hubMade(row.id) && !row.on) return null;
+  // A list someone else in the hub shared (shared.ts) is sent only while on: everyone has it on their Home, off, to start with.
+  if (isShared(row.id) && !row.on) return null;
   if (served && servedOf(row.id) && fills(row.id, {trakt: served.trakt, lists: !!served.lists})) return catalogOf(served.at, row.id, row.title, row.on);
   const list = /^mdblist\.(\d+)\.(movie|series|all)$/.exec(row.id);
   if (list) return lists ? {id: `mdblist.${list[1]}`, type: list[2], ...at, source: 'mdblist', sort: 'default'} : null;
@@ -513,7 +516,7 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
   if (!env.AIOM_ORIGIN) return {};
   const who = person ?? (group ? groupOwner(group) : HUB_OWNER);
   // One trip to the database: whose rows, the setups they could be on, and what was kept from before.
-  const [found, secrets, kept, plays, grouped, picked] = await env.DB.batch([
+  const [found, secrets, kept, plays, grouped, picked, shares] = await env.DB.batch([
     env.DB.prepare('SELECT p.data AS mine, g.id AS grp, g.data AS theirs FROM people p JOIN groups g ON g.hub = p.hub AND g.id = p.grp WHERE p.hub = ? AND p.id = ?').bind(hub.id, person ?? ''),
     env.DB.prepare("SELECT owner, kind, value FROM secrets WHERE hub = ? AND (owner IN (?, ?) OR owner LIKE '#g:%') AND kind IN ('catalogs', 'mdblist', ?, ?, ?)").bind(hub.id, who, HUB_OWNER, PLAYER, LINK, ROWS),
     env.DB.prepare('SELECT kind, at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind LIKE ?').bind(hub.id, who, `${PREVIEW}%`),
@@ -522,6 +525,8 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
     env.DB.prepare('SELECT EXISTS (SELECT 1 FROM plays WHERE hub = ?1 AND person = ?2) AS played, EXISTS (SELECT 1 FROM fetches WHERE hub = ?1 AND person = ?2 AND title IS NOT NULL) AS fetched').bind(hub.id, person ?? ''),
     env.DB.prepare('SELECT data FROM groups WHERE hub = ? AND id = ?').bind(hub.id, person ? '' : group ?? ''),
     env.DB.prepare('SELECT picks FROM foryou WHERE hub = ? AND person = ?').bind(hub.id, person ?? ''),
+    // The lists others here shared (shared.ts), which a person's Home may hold.
+    sharesQuery(env, hub.id),
   ]);
   const picks = picked.results[0] ? JSON.parse((picked.results[0] as {picks: string}).picks) as Record<string, Pick> : undefined;
   let off: string[] = [];
@@ -538,7 +543,7 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
     const viaHub = !!env.TRAKT_CLIENT_ID && !((await held<{again?: boolean}>(env, vault, hub.id, person, LINK)) ?? {again: true}).again;
     // Only where the row is (its catalog id) matters here, never the address itself.
     served = vault.has(`${person}/${ROWS}`) ? {at: 'https://hub.invalid', trakt: viaHub, lists: vault.has(`${person}/mdblist`)} : null; trakt = !!mine.trakt;
-    rows = rowsOf(mine.rows, shared, {trakt: trakt || viaHub, lists: vault.has(`${person}/mdblist`), watched: viaHub || vault.has(`${person}/mdblist`) || !!(plays.results[0] as {played?: number} | undefined)?.played, interest: !!(plays.results[0] as {fetched?: number} | undefined)?.fetched, kids: {...data.defaults, ...theirs.settings, ...mine.settings}.limit === 'kids'}, mine.picks); owners = [person, groupOwner(row.grp), HUB_OWNER];
+    rows = rowsOf(mine.rows, shared, {trakt: trakt || viaHub, lists: vault.has(`${person}/mdblist`), watched: viaHub || vault.has(`${person}/mdblist`) || !!(plays.results[0] as {played?: number} | undefined)?.played, interest: !!(plays.results[0] as {fetched?: number} | undefined)?.fetched, kids: {...data.defaults, ...theirs.settings, ...mine.settings}.limit === 'kids'}, mine.picks, sharesFor(sharesFrom(shares.results), person)); owners = [person, groupOwner(row.grp), HUB_OWNER];
   }
   // A group's Home as someone in it starts with: from the group's own setup while it differs from the hub's (see homes in syncPlayers).
   const theirs = grouped.results[0] as {data: string} | undefined;
@@ -619,10 +624,13 @@ interface Budget {left: number; wrote: number}
 async function setups(site: Env, hub: {id: string; data: string}, origin: string, budget: Budget): Promise<Synced> {
   const data = JSON.parse(hub.data) as HubData, service = data.defaults.debrid, env = hosted(site, data);
   // The vault, the groups and the people in one trip to the database: each trip costs as much as a call to AIOStreams.
-  const [secretRows, groupRows, personRows, playRows, pickRows, shelfRows] = await env.DB.batch([env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, name, data FROM groups WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, grp, name, data FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
+  const [secretRows, groupRows, personRows, playRows, pickRows, shelfRows, shareRows] = await env.DB.batch([env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, name, data FROM groups WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, grp, name, data FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     // Who played anything here (1), and who fetched a title's file here, played or downloaded (0).
     env.DB.prepare('SELECT DISTINCT person, 1 AS played FROM plays WHERE hub = ?1 UNION SELECT DISTINCT person, 0 FROM fetches WHERE hub = ?1 AND title IS NOT NULL').bind(hub.id), env.DB.prepare('SELECT person, picks FROM foryou WHERE hub = ?').bind(hub.id),
-    env.DB.prepare('SELECT person, items FROM rows_cache WHERE hub = ? AND kind = ?').bind(hub.id, SHELF)]);
+    env.DB.prepare('SELECT person, items FROM rows_cache WHERE hub = ? AND kind = ?').bind(hub.id, SHELF),
+    // The lists people here shared with the hub (shared.ts): each on everyone else's Home, off until switched on.
+    sharesQuery(env, hub.id)]);
+  const shares = sharesFrom(shareRows.results);
   // Each person's Trakt lists as the cron last worked them out (shelf.ts), for their My lists row.
   const shelves = new Map((shelfRows.results as {person: string; items: string}[]).map(row => [row.person, shelfFrom(row.items)]));
   // What fills each person's For you places today (foryou.ts): only what was picked and kept, so every sync writes the same.
@@ -661,7 +669,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     // their own setup.
     const at = served.get(row.id), hubTrakt = viaHub.has(row.id) && !!at, trakt = !hubTrakt && own.trakt ? linked.get(row.id) ?? null : null, lists = own.lists ? watching.get(row.id) ?? null : null, reads = own.lists ? null : watching.get(row.id) ?? null;
     // Someone with Trakt or MDBList connected and no Home of their own gets those rows above the shared ones.
-    return {id: row.id, name: row.name, want: {rows: rowsOf(own.rows, above.rows, {trakt: !!(trakt || hubTrakt), lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks), settings: {...above.settings, ...own.settings}, trakt, lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads)} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id)} as Want, tracks: !!lists};
+    return {id: row.id, name: row.name, want: {rows: rowsOf(own.rows, above.rows, {trakt: !!(trakt || hubTrakt), lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks, sharesFor(shares, row.id)), settings: {...above.settings, ...own.settings}, trakt, lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads)} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id)} as Want, tracks: !!lists};
   });
 
   // Home. The hub has one setup on AIOMetadata, the Home everyone starts from; each person's own is made further down (syncFronts).
