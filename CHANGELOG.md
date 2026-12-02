@@ -12,9 +12,13 @@ Newest first. Dates are the commit dates on `main`.
   accent picker names the chosen one, works with the arrow keys and is thumb-sized on a phone.
 - "Needs a look" is on top of People when something is wrong, instead of only under Hub, General. It also says when a
   player has been left paused for three hours or more: it keeps using up requests until it is closed.
+- Home is a list: one line a row, with small pictures, where it comes from, its switch and the grip. Tapping a row opens its
+  sheet: all its pictures to scroll through (up to 20 posters, was 8), what it is, its name, its folders and Remove. The For
+  you settings sit above the rows.
 - Accounts is about half as long. Each account is one card: who it is connected as, its switches under it, and Manage, which
   holds what connecting gives and Disconnect. What sync does is folded at the foot, beside What was synced. "Show my Trakt
-  watchlist in your apps" is now "Bring in my watchlist", and works the same.
+  watchlist in your apps" is now "Sync my watchlist too", under Sync, and works the same: Sync alone sends what is saved in
+  the apps to Trakt, and this brings Trakt's changes back.
 - Quieter colours: filter buttons are tinted instead of filled, where a Home row comes from is said in grey, links inside
   a sentence are underlined, and deleting the hub is red while signing out is not. The accents Coral and Mono are gone;
   an account on either is on violet. (Migration 0054 moves them.)

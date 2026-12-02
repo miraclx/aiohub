@@ -183,11 +183,11 @@ const states = await work.locator('.group-head p').allTextContents(); assert.equ
 assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When a Home changes, the apps show it within 10 minutes.', 'Calls your refresh address after Home changes. Off unless you set one under General.',
   'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', 'Every 20 minutes, brings in what you watched in other Trakt apps.',
   'Once a day, copies between Trakt and MDBList what one has and the other is missing.', 'Once a day, sends MDBList anything you watched here that it missed.',
-  'Once, when you turn a sync on, copies your whole history so every place starts the same.', 'Shows what is on your Trakt watchlist in your apps.',
+  'Once, when you turn a sync on, copies your whole history so every place starts the same.', 'Keeps your apps in line with your Trakt watchlist.',
   'Picks your For you rows each day.', 'Updates your lists rows once a day, or when your lists change.', 'Works out your Recommended rows once a day.',
   'Finds new episodes and films for these rows once a day.', 'Looks up ratings so Kids and Teens rows can show new titles.']);
 assert.deepEqual(await work.locator('.jobs .job h3').allTextContents(), ['Updating Home', 'Telling apps to refresh', 'Trakt sync: here to Trakt', 'Trakt sync: Trakt to here', 'Keeping Trakt and MDBList matched',
-  'Filling gaps in MDBList', 'Bringing in history', 'Bringing in watchlists', 'For you picks', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits']);
+  'Filling gaps in MDBList', 'Bringing in history', 'Syncing watchlists', 'For you picks', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits']);
 assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).count(), 0, 'not until asked');
 // Someone whose history has not been able to come in for a while: named under Needs a look, in plain words, with a link to their
 // page, and their bar under Bringing in history. (Made here directly in the local database; nothing runs it.)
@@ -457,14 +457,14 @@ assert.equal(await guest.getByText('as it plays', {exact: false}).count(), 0);
 // MDBList is an account like Trakt, optional, and says what it is for before anything else; with none connected there is no switch.
 const mdb = guest.locator('.accounts > li', {has: guest.getByRole('heading', {name: 'MDBList Free', exact: true})}).first();
 assert.deepEqual(await mdb.locator('.gains p').allTextContents(), ['Adds your MDBList watchlist to Watchlist, and your MDBList lists to My lists and Add row.', 'For you also learns from what you’ve watched on MDBList, while Trakt isn’t connected.', 'Rows can hide what you’ve watched, once MDBList sync is on.']);
-const MDB_SYNC = 'MDBList sync', TRAKT_SYNC = 'Trakt sync', LIST_SYNC = 'Bring in my watchlist', LIST_ROW = LIST_SYNC; assert.equal(await guest.getByRole('switch', {name: MDB_SYNC}).count(), 0);
+const MDB_SYNC = 'MDBList sync', TRAKT_SYNC = 'Trakt sync', LIST_SYNC = 'Sync my watchlist too', LIST_ROW = LIST_SYNC; assert.equal(await guest.getByRole('switch', {name: MDB_SYNC}).count(), 0);
 // The Sync card, the row of each switch, and the card as it reads: every line of it, top to bottom (`said`), and its rows by name.
 // Never on it: the words the card used to need explaining, or a long dash.
 const BANNED = /favou?rites|hearts|lockstep|\bleads\b|in step|scrobbl|ledger|mirror|—/i;
 const sync = guest.locator('.sync-card'), syncRow = (page, name) => page.locator('.sync-card .sync-row', {has: page.getByRole('switch', {name, exact: true})}), traktRow = syncRow(guest, TRAKT_SYNC), mdbRow = syncRow(guest, MDB_SYNC), listRow = syncRow(guest, LIST_SYNC);
 // (Bringing her history in, while it is under way, is checked on its own, below: what else the card says is the same with it.)
 const saidOn = async page => {const text = await page.locator('.sync-card').evaluateAll(cards => cards.flatMap(card => [...card.children]).filter(child => !child.classList.contains('levelling')).map(child => {const fold = child.querySelector('details'); if (fold) fold.open = true; const read = child.innerText; if (fold) fold.open = false; return read;}).join('\n')); assert.ok(!BANNED.test(text), text); return text.split('\n').map(part => part.trim()).filter(Boolean);}, said = () => saidOn(guest), rows = (page = guest) => page.locator('.sync-card .switch-row').getByRole('switch').evaluateAll(all => all.map(one => one.getAttribute('aria-label')));
-const SENTENCE = {trakt: 'What you do in your apps reaches Trakt.', back: 'What you watch elsewhere and record on Trakt shows as watched in your apps within about 20 minutes.', mdblist: 'What you do in your apps reaches MDBList.', list: 'What you add to your Trakt watchlist appears in your apps.'};
+const SENTENCE = {trakt: 'What you do in your apps reaches Trakt.', back: 'What you watch elsewhere and record on Trakt shows as watched in your apps within about 20 minutes.', mdblist: 'What you do in your apps reaches MDBList.', list: 'Titles you add or take off on Trakt change in your apps. The other way needs Sync on.', listOn: 'Titles you add or take off on Trakt change in your apps too. What you save in your apps already reaches Trakt.'};
 const TRAKT = [SENTENCE.trakt, SENTENCE.back];
 // The foot, only while a sync is on: what reaches the accounts that are on, once; with Trakt sync on, what is not synced on purpose
 // (the watchlist part only where that option is there).
@@ -635,11 +635,11 @@ assert.deepEqual(await said(), ['Sync', ...TRAKT, LIST_ROW, SENTENCE.list]);
 await both(guest, 'simple-03b-trakt-only-watchlist-off', accountCards);
 // On, with titles she had saved that Trakt lacks (as the cron counted them): with Trakt sync off nothing is offered (adding them
 // writes to Trakt); with it on, offered once under the switch, in one line, to add or leave.
-favExtra = 3; const before_ = synced_.length; await favs.click(); await toast(guest).filter({hasText: 'Your Trakt watchlist comes into your apps'}).waitFor(); assert.deepEqual(favAsked, [{on: true}]);
+favExtra = 3; const before_ = synced_.length; await favs.click(); await toast(guest).filter({hasText: 'Your Trakt watchlist changes your apps too'}).waitFor(); assert.deepEqual(favAsked, [{on: true}]);
 await sync.getByRole('switch', {name: LIST_SYNC, checked: true}).waitFor(); await guest.waitForTimeout(600); assert.equal(synced_.length, before_, 'her setup does not change with it');
 assert.equal(await part.locator('.offer').count(), 0); favSync = true; await guest.reload(); await favs.waitFor();
 await part.locator('.offer').getByText('3 titles on your watchlist in the apps aren’t on your Trakt watchlist.', {exact: true}).waitFor(); assert.deepEqual(await part.locator('.offer-actions button').allTextContents(), ['Add them', 'Not now']);
-assert.deepEqual((await said()).filter(line => !CHECKED.test(line)), ['Sync', LIST_ROW, SENTENCE.list, '3 titles on your watchlist in the apps aren’t on your Trakt watchlist.', 'Add them', 'Not now', ...FOOT.traktList, 'What was synced']);
+assert.deepEqual((await said()).filter(line => !CHECKED.test(line)), ['Sync', LIST_ROW, SENTENCE.listOn, '3 titles on your watchlist in the apps aren’t on your Trakt watchlist.', 'Add them', 'Not now', ...FOOT.traktList, 'What was synced']);
 await both(guest, 'simple-06-offer-saved-titles', accountCards);
 // Add them asks first, in a small confirm; Cancel sends nothing.
 await part.getByRole('button', {name: 'Add them'}).click(); await sure.getByRole('heading', {name: 'Add 3 titles to your watchlist?'}).waitFor(); await sure.getByText('They go on your Trakt watchlist. You can take any of them off later.', {exact: true}).waitFor();
@@ -647,7 +647,7 @@ await both(guest, 'simple-06b-offer-saved-titles-confirm', sure); await sure.get
 await part.getByRole('button', {name: 'Add them'}).click(); await sure.getByRole('button', {name: 'Add them'}).click(); await toast(guest).filter({hasText: 'Adding 3 to your watchlist'}).waitFor(); assert.equal(favAsked.at(-1), '/add'); await part.locator('.offer').waitFor({state: 'detached'});
 favExtra = 1; await guest.reload(); await part.locator('.offer').getByText('1 title on your watchlist in the apps isn’t on your Trakt watchlist.', {exact: true}).waitFor();
 await part.getByRole('button', {name: 'Not now'}).click(); await toast(guest).filter({hasText: 'Left as they are'}).waitFor(); assert.equal(favAsked.at(-1), '/later'); await part.locator('.offer').waitFor({state: 'detached'});
-await favs.click(); await toast(guest).filter({hasText: 'Your Trakt watchlist no longer comes in. Nothing was removed.'}).waitFor(); assert.deepEqual(favAsked.at(-1), {on: false}); favSync = false;
+await favs.click(); await toast(guest).filter({hasText: 'Your Trakt watchlist no longer changes your apps. Nothing was removed.'}).waitFor(); assert.deepEqual(favAsked.at(-1), {on: false}); favSync = false;
 await guest.unroute('**/api/state', favOffered); await guest.unroute('**/api/people/ada/favorites', favTurning); await guest.unroute('**/api/people/ada/favorites/*', favTurning); await guest.reload(); await isOff(); assert.equal(await favs.count(), 0);
 // An older Trakt link made through AIOMetadata shows as a quiet note she can remove (made here directly in the local database).
 sqlLocal("INSERT INTO secrets (hub, owner, kind, value) SELECT id, 'ada', 'trakt', 'x' FROM hubs");
@@ -660,10 +660,10 @@ await trakt.getByRole('button', {name: 'Manage Trakt'}).click(); await trakt.get
 await guest.goto(BASE + '/#/me/home'); const onHome = guest.locator('.rows li h3');
 // One rule for where a row comes from. A row from her own account or watching says so in a pill, and its line says only what
 // it holds; a row from a public source names it in plain text after its kind, and has no pill. Never both.
-assert.deepEqual((await onHome.allTextContents()).slice(0, 4), ['WatchlistYour Trakt', 'Recommended MoviesYour Trakt', 'Recommended ShowsYour Trakt', 'Recently WatchedYour Trakt and watched here']);
-assert.equal(await guest.locator('.rows li', {hasText: 'Recommended Movies'}).locator('.row-head p').textContent(), 'Movies');
-assert.equal(await guest.locator('.rows li', {hasText: 'Watchlist'}).locator('.row-head p').textContent(), 'Movies & shows, newest first');
-{const lines = await guest.locator('.rows li').evaluateAll(rows => rows.map(row => [row.querySelector('h3 .tag')?.textContent ?? '', row.querySelector('.row-head p')?.textContent ?? '']));
+assert.deepEqual((await onHome.allTextContents()).slice(0, 4), ['Watchlist', 'Recommended Movies', 'Recommended Shows', 'Recently Watched']); assert.deepEqual((await guest.locator('.rows li .whence').allTextContents()).slice(0, 4), ['Your Trakt', 'Your Trakt', 'Your Trakt', 'Your Trakt and watched here']);
+assert.equal(await guest.locator('.rows li', {hasText: 'Recommended Movies'}).locator('.row-text p span').textContent(), 'Movies');
+assert.equal(await guest.locator('.rows li', {hasText: 'Watchlist'}).locator('.row-text p span').textContent(), 'Movies & shows, newest first');
+{const lines = await guest.locator('.rows li').evaluateAll(rows => rows.map(row => [row.querySelector('.whence')?.textContent ?? '', row.querySelector('.row-text p span')?.textContent ?? '']));
   for (const [pill, line] of lines) assert.ok(pill ? !/ · (Trakt|MDBList|TMDB)$/.test(line) : true, `a pill and a source on one row: ${pill} / ${line}`);
   assert.ok(lines.some(([pill, line]) => !pill && / · (Trakt|TMDB)$/.test(line)), 'public rows still name their source in the line'); assert.ok(!lines.some(([pill]) => /^From /.test(pill)));}
 await both(guest, '13e-home-own-rows', guest.locator('.rows'));
@@ -705,7 +705,7 @@ assert.deepEqual(await sheet.locator('.pick-section').nth(1).locator('li strong'
 await sheet.getByText(/more ready-made rows read MDBList lists/).waitFor();
 await sheet.getByRole('button', {name: /^Heist nights/}).click(); await toast(guest).filter({hasText: 'Added “Heist nights”'}).waitFor();
 // Her own Trakt list: the account pill, which wins over "Yours" (a row she added that is not from an account keeps that).
-assert.equal((await onHome.allTextContents())[0], 'Heist nightsYour Trakt'); assert.equal(await guest.locator('.rows li').first().locator('.row-head p').textContent(), 'List · 12 titles');
+assert.equal((await onHome.allTextContents())[0], 'Heist nights'); assert.equal(await guest.locator('.rows li').first().locator('.row-text p').textContent(), 'Your TraktList · 12 titles');
 const mine = await guest.evaluate(async () => {for (let i = 0; i < 40; i++) {const me = (await (await fetch('/api/state')).json()).hub.people[0]; if (me.rows) return me.rows[0]; await new Promise(done => setTimeout(done, 250));} return null;});
 assert.deepEqual([mine.id, mine.origin], ['trakt-mine.501', 'own']);
 // Already on Home, it stays in its place, dimmed and saying so; so does a ready-made row once added.
@@ -717,9 +717,9 @@ await sheet.getByRole('button', {name: 'Close'}).click();
 // Hers alone: the hub's Home, her group's and the manager's view of her own Home never list her lists.
 for (const where of ['/#/hub', '/#/group/family', '/#/person/ada/home']) {
   await owner.goto(BASE + where); await owner.reload();
-  // Just above For you, one line on what else shapes Home, with the way to the same page's Playback tab.
+  // For you above the rows; under them, one line on what else shapes Home, with the way to the same page's Playback tab.
   {const hint = owner.locator('.home-hint'); assert.equal(await hint.innerText(), 'Hiding watched titles, spoilers and posters: under Playback.'); assert.equal(await hint.getByRole('link').getAttribute('href'), `${where.slice(1).replace(/\/home$/, '')}/playback`);
-    assert.equal(await hint.evaluate(line => line.nextElementSibling?.textContent), 'For you');}
+    assert.ok(await hint.evaluate(line => !!(document.querySelector('.for-you-lead').compareDocumentPosition(document.querySelector('.rows')) & 4) && !!(document.querySelector('.rows').compareDocumentPosition(line) & 4)), 'For you above the rows, this under them');}
   const theirs = await adding(owner, where === '/#/hub' ? '6b-add-row-hub' : where === '/#/group/family' ? '6c-add-row-group' : '6d-add-row-manager-view');
   assert.equal(await theirs.getByText('Heist nights').count(), 0, where); assert.equal(await theirs.getByText('Sunday westerns').count(), 0, where);
   // The manager's view of her Home says why her lists are not there: only she can add them.
@@ -804,12 +804,12 @@ await isOff(); await syncIs(`matching = 1, good = ${time()}`); await traktRow.lo
 const as = change => async route => {const response = await route.fetch(), body = await response.json(); change(body.hub.people[0]); return route.fulfill({response, json: body});};
 const shownAs = async (change, check, wait = favs) => {const route = as(change); await guest.route('**/api/state', route); await guest.reload(); await wait.waitFor(); await check(); await guest.unroute('**/api/state', route);};
 await shownAs(me => {me.hearts = {on: true};}, async () => {
-  await listRow.getByText(SENTENCE.list, {exact: true}).waitFor(); assert.ok(!/MDBList/.test(await listRow.innerText()), 'MDBList is not named in its row'); assert.equal(await favs.getAttribute('aria-checked'), 'true');
-  const all = await said(); assert.match(all[1], CHECKED); assert.deepEqual([...all.slice(0, 1), ...all.slice(2)], ['Sync', LIST_ROW, SENTENCE.list, 'Sync', HINT, ...FOOT.both, 'What was synced']);
+  await listRow.getByText(SENTENCE.listOn, {exact: true}).waitFor(); assert.ok(!/MDBList/.test(await listRow.innerText()), 'MDBList is not named in its row'); assert.equal(await favs.getAttribute('aria-checked'), 'true');
+  const all = await said(); assert.match(all[1], CHECKED); assert.deepEqual([...all.slice(0, 1), ...all.slice(2)], ['Sync', LIST_ROW, SENTENCE.listOn, 'Sync', HINT, ...FOOT.both, 'What was synced']);
   assert.deepEqual(await rows(), [TRAKT_SYNC, LIST_SYNC, MDB_SYNC]); await both(guest, 'simple-08-both-connected-watchlist-on', accountCards);
 });
 // Both connected with MDBList sync off: the same one line.
-await shownAs(me => {Object.assign(me, {hearts: {on: true}, lists: false, listsKept: true});}, async () => {assert.deepEqual(await listRow.locator('p').allTextContents(), [SENTENCE.list]);});
+await shownAs(me => {Object.assign(me, {hearts: {on: true}, lists: false, listsKept: true});}, async () => {assert.deepEqual(await listRow.locator('p').allTextContents(), [SENTENCE.listOn]);});
 // MDBList alone (as the hub would say it for someone without Trakt, on a setup of their own): its row alone, nothing about a
 // watchlist switch (there is none without Trakt), and Trakt is not named anywhere on the card. The card, whole, with MDBList
 // sync on and off.
@@ -837,8 +837,8 @@ await mdbOff(); await mdbRow.locator('.status-line').waitFor({state: 'detached'}
 // account card says only who it is connected as, with no button; every sync switch of hers is shown as it stands and cannot be
 // used (Watchlist as the hub offers it: the answer is changed on its way to the page); no comparison and nothing of what she
 // watched; and the hub refuses the manager whatever they send.
-const they = {trakt: 'What they do in their apps reaches Trakt.', back: 'What they watch elsewhere and record on Trakt shows as watched in their apps within about 20 minutes.', mdblist: 'What they do in their apps reaches MDBList.', list: 'What they add to their Trakt watchlist appears in their apps.', foot: PROMISE('MDBList gets it', 'their'), hint: 'Want watched titles left out of their rows? Turn it on under Playback.'};
-const THEIR_SYNC = 'Bring in their watchlist', THEIR_ROW = THEIR_SYNC;
+const they = {trakt: 'What they do in their apps reaches Trakt.', back: 'What they watch elsewhere and record on Trakt shows as watched in their apps within about 20 minutes.', mdblist: 'What they do in their apps reaches MDBList.', list: 'Titles they add or take off on Trakt change in their apps. The other way needs Sync on.', foot: PROMISE('MDBList gets it', 'their'), hint: 'Want watched titles left out of their rows? Turn it on under Playback.'};
+const THEIR_SYNC = 'Sync their watchlist too', THEIR_ROW = THEIR_SYNC;
 const syncOffered = id => async route => {const response = await route.fetch(), body = await response.json(), one = body.hub.people.find(person => person.id === id); if (id === 'ada') one.hearts = {on: true}; else Object.assign(one, {hearts: {on: chiOn}, history: {username: 'chitrakt', again: false}, matching: {on: false, earlier: false, passed: false, ask: false, good: 0, failing: null, why: null, waiting: null}}); return route.fulfill({response, json: body});};
 let chiOn = false; const forAda = syncOffered('ada'), theirs = owner.locator('.sync-card'), switchOf = name => theirs.getByRole('switch', {name});
 await owner.route('**/api/state', forAda); await owner.goto(BASE + '/#/person/ada/accounts'); await owner.reload();
@@ -888,7 +888,7 @@ assert.ok(await switchOf(TRAKT_SYNC).isDisabled()); assert.ok(await switchOf(MDB
 // The manager's MDBList switch goes the same way as theirs would: copied first, then switched; nothing to paste. Then Watchlist.
 await switchOf(MDB_SYNC).click(); await toast(owner).filter({hasText: 'MDBList sync is on'}).waitFor(); await theirs.getByText(they.hint, {exact: true}).waitFor(); assert.equal(await owner.getByLabel('MDBList API key').count(), 0);
 assert.equal((await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people.find(person => person.id === 'chi'))).lists, true, 'switched by the manager, for someone who has not joined');
-await switchOf(THEIR_SYNC).click(); await toast(owner).filter({hasText: 'Their Trakt watchlist comes into their apps'}).waitFor(); assert.deepEqual(chiAsked, [{on: true}]); await theirs.getByRole('switch', {name: THEIR_SYNC, checked: true}).waitFor();
+await switchOf(THEIR_SYNC).click(); await toast(owner).filter({hasText: 'Their Trakt watchlist changes their apps too'}).waitFor(); assert.deepEqual(chiAsked, [{on: true}]); await theirs.getByRole('switch', {name: THEIR_SYNC, checked: true}).waitFor();
 assert.deepEqual(await saidOn(owner), ['Sync', they.trakt, they.back, WAITS, THEIR_ROW, they.list, 'Sync', they.hint, DOES, they.foot]);
 await both(owner, 'simple-11-manager-not-joined-person', owner.locator('ul.accounts'));
 // Trakt sync is still not the manager's, for someone who has not joined either.
@@ -898,7 +898,7 @@ await owner.unroute('**/api/state', forChi); await owner.unroute('**/api/people/
 // The manager's view of her Home says why her own lists are not there.
 await owner.goto(BASE + '/#/person/ada/home'); await owner.reload();
 // Her manager's view of her rows says whose account each comes from in their words ("Their Trakt"), never "Your".
-await owner.locator('.rows h3 .tag').filter({hasText: /^Their Trakt/}).first().waitFor(); assert.equal(await owner.locator('.rows h3 .tag, .off h3 .tag').filter({hasText: /^(Your |What you)/}).count(), 0);
+await owner.locator('.rows .whence').filter({hasText: /^Their Trakt/}).first().waitFor(); assert.equal(await owner.locator('.rows .whence, .off h3 .tag').filter({hasText: /^(Your |What you)/}).count(), 0);
 const keyed = await adding(owner, '6e-add-row-with-key'), young = keyed.locator('details.pick-section');
 assert.equal(await young.locator('summary').textContent(), 'For children 4'); assert.equal(await young.evaluate(fold => fold.open), false);
 assert.equal(await keyed.locator('.pick-section').last().locator('summary').count(), 1, 'for children comes last');
@@ -1226,7 +1226,7 @@ const offered = await adding(guest, '6f-add-row-for-you');
 await offered.getByRole('button', {name: /^Another For you row\s*Picked for you every day, from what you watch · 3 on Home$/}).waitFor(); await offered.getByRole('button', {name: 'Close'}).click();
 await toggle('Add their own rows'); for (let i = 0; i < 40 && (await can()).add; i++) await owner.waitForTimeout(150);
 await guest.reload(); await places.first().waitFor(); assert.equal(await guest.getByRole('button', {name: '+ Add row'}).count(), 0);
-const before = await adaV(); await places.first().getByRole('button', {name: 'Remove'}).click(); await toast(guest).filter({hasText: 'Removed a For you row'}).waitFor(); assert.equal(await places.count(), 2);
+const before = await adaV(); await places.first().getByRole('button', {name: /^(Edit|About) /}).click(); await guest.locator('dialog.sheet').getByRole('button', {name: 'Remove'}).click(); await toast(guest).filter({hasText: 'Removed a For you row'}).waitFor(); assert.equal(await places.count(), 2);
 // (The removal is saved before it is shown again: the page sends a change a moment after it is made, and one undone within that
 // moment is no change at all, with nothing to save.)
 for (let i = 0; i < 40 && (await adaV()) <= before; i++) await guest.waitForTimeout(150); assert.ok((await adaV()) > before, 'the removal is saved');
@@ -1287,13 +1287,13 @@ await guest.reload(); const rowOf = title => guest.locator('.rows .row', {has: g
 // The two rows of her Trakt lists, saved under the names they had before ("My Trakt lists", "Trakt lists I liked"), show the
 // names they have now: the pill says they are from her Trakt, so the name need not. Their line says when they were checked.
 assert.equal(await guest.locator('.rows h3', {hasText: /Trakt lists/}).count(), 0);
-await rowOf('My lists').getByText(/^Lists checked (yesterday )?at .+ · next check (today|tomorrow)$/).waitFor(); await rowOf('My lists').locator('h3 .tag').getByText('Your Trakt', {exact: true}).waitFor();
-await rowOf('Lists I liked').getByText(/^Lists checked /).waitFor(); await rowOf('Lists I liked').locator('h3 .tag').getByText('Your Trakt', {exact: true}).waitFor();
+await rowOf('My lists').getByText(/^Lists checked (yesterday )?at .+ · next check (today|tomorrow)$/).waitFor(); await rowOf('My lists').locator('.whence').getByText('Your Trakt', {exact: true}).waitFor();
+await rowOf('Lists I liked').getByText(/^Lists checked /).waitFor(); await rowOf('Lists I liked').locator('.whence').getByText('Your Trakt', {exact: true}).waitFor();
 assert.deepEqual([await rowOf('My lists').locator('.covers span').count(), await rowOf('Lists I liked').locator('.covers span').count()], [2, 1], 'each row shows its own lists');
 await rowOf('New for you').getByText('Movies & shows, newest first', {exact: true}).waitFor(); // (Her Trakt, and whatever else of hers adds to the row: her MDBList, and her watching here while her Trakt sync is off.)
-await rowOf('New for you').locator('h3 .tag').getByText(/^Your Trakt(, MDBList)?( and (MDBList|watched here))?$/).waitFor();
-assert.match(await rowOf('Up Next').count() ? await rowOf('Up Next').locator('h3 .tag').textContent() : 'Your Trakt', /^Your Trakt(, MDBList)?( and (MDBList|watched here))?$/);
-await rowOf('Trending Movies').getByText(/^Movies · (Trakt|TMDB)$/).waitFor(); assert.equal(await rowOf('Trending Movies').locator('h3 .tag').count(), 0, 'a public row has no pill');
+await rowOf('New for you').locator('.whence').getByText(/^Your Trakt(, MDBList)?( and (MDBList|watched here))?$/).waitFor();
+assert.match(await rowOf('Up Next').count() ? await rowOf('Up Next').locator('.whence').textContent() : 'Your Trakt', /^Your Trakt(, MDBList)?( and (MDBList|watched here))?$/);
+await rowOf('Trending Movies').getByText(/^Movies · (Trakt|TMDB)$/).waitFor(); assert.equal(await rowOf('Trending Movies').locator('.whence').count(), 0, 'a public row has no pill');
 await guest.locator('.rows').scrollIntoViewIfNeeded(); await both(guest, 'unwatch-home-pills', guest.locator('.rows'));
 await both(guest, '18f-home-new-rows', rowOf('New for you'));
 // A For you row is headed For you; its line says what it holds today and when it picks again, or that it is kept.
@@ -1348,9 +1348,9 @@ const saved = async (check, what) => {let got; for (let i = 0; i < 40 && !check(
 await guest.reload(); await rowOf('Because you watched Inception').getByRole('button', {name: 'Edit'}).click(); await placeSheet.getByRole('button', {name: 'Less “Because you watched”'}).click();
 await toast(guest).filter({hasText: 'Because you watched moves down. Picks change in a few minutes.'}).waitFor();
 await saved(got => got.forYouOrder?.join() === 'series,pickup,crew,because,genres,seasonal,top10,new,different', 'one step down');
-const kinds = guest.locator('ol.kinds'), kindNames = () => kinds.locator('li strong').allTextContents(), kindsCard = guest.locator('.setting', {hasText: 'Kinds of pick'});
+const kinds = guest.locator('ol.kinds'), kindNames = () => kinds.locator('li strong').allTextContents(), kindsCard = guest.locator('.for-you-lead .setting').first();
 // Folded to a line until opened: which kind comes first, and how many are on.
-await kindsCard.getByText('More from a movie series first · 9 of 9 on', {exact: true}).waitFor(); assert.equal(await kinds.count(), 0);
+await kindsCard.getByText('More from a movie series first · 9 of 9 kinds on', {exact: true}).waitFor(); assert.equal(await kinds.count(), 0);
 if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await guest.setViewportSize({width, height}); await kindsCard.scrollIntoViewIfNeeded(); await guest.waitForTimeout(300); await kindsCard.screenshot({path: `${shots}/real-19a-kinds-folded-${width < 600 ? 'phone' : 'wide'}.png`});}
 await guest.setViewportSize({width: 390, height: 844}); await kindsCard.getByRole('button', {name: 'Change'}).click();
 await kinds.scrollIntoViewIfNeeded(); assert.deepEqual(await kindNames(), ['More from a movie series', 'Pick back up', 'More from a director', 'Because you watched', 'Your genres', 'Seasonal', 'Top 10', 'New to stream', 'Something different']);
@@ -1366,8 +1366,8 @@ await guest.getByText('Downloads count as interest, not as watched. Nothing you 
 const ifNow = () => kindsCard.locator('.if-now li').evaluateAll(lines => lines.map(line => [line.querySelector('strong').textContent, line.querySelector('small').textContent]));
 assert.deepEqual(await ifNow(), [['More from a director', 'More from Christopher Nolan'], ['More from a movie series', 'More from The Dark Knight · kept'], ['Because you watched', 'Inception']]);
 // Dragged by its handle, Something different goes to the top.
-// (A tall window, so the whole list, with each kind's line, is on screen at once.)
-await guest.setViewportSize({width: 390, height: 2000}); await kinds.scrollIntoViewIfNeeded();
+// (A tall window with the whole list in it, away from its edges: near one, a drag scrolls the page.)
+await guest.setViewportSize({width: 390, height: 2000}); await kinds.evaluate(list => window.scrollTo(0, list.getBoundingClientRect().top + window.scrollY - 450));
 const grip = kinds.getByRole('button', {name: 'Move Something different'}), top = kinds.locator('li').first();
 const [from, to] = [await grip.boundingBox(), await top.boundingBox()];
 await guest.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await guest.mouse.down();
@@ -1384,7 +1384,7 @@ if (shots) {const hidden = await guest.addStyleTag({content: '.toast { visibilit
   await guest.locator('.setting', {hasText: 'Not picked from'}).screenshot({path: `${shots}/real-19b-not-picked-from-${width < 600 ? 'phone' : 'wide'}.png`});} await hidden.evaluate(element => element.remove()); await guest.setViewportSize({width: 390, height: 844});}
 await guest.locator('.setting', {hasText: 'Not picked from'}).getByRole('button', {name: 'Count again'}).click(); await toast(guest).filter({hasText: '“Pulp Fiction” counts again from the next pick'}).waitFor();
 assert.deepEqual(askedNow, [['/api/people/ada/foryou/never', {seed: 'm680'}]]);
-await kindsCard.getByRole('button', {name: /^Reset Kinds of pick/}).click(); await saved(got => !('forYouOrder' in got) && !('forYouOff' in got) && !('forYouBecause' in got), 'reset');
+await kindsCard.getByRole('button', {name: /^Reset For you/}).click(); await saved(got => !('forYouOrder' in got) && !('forYouOff' in got) && !('forYouBecause' in got), 'reset');
 await guest.unrouteAll({behavior: 'wait'}); await guest.reload(); await guest.locator('.rows li').first().waitFor();
 // The manager's Background work: a Trakt lists row asked for again (0) is under way, never "next run 1 Jan 1970". (Going to the
 // page and reloading cancels the first read, whose answer is then left unsent.)
@@ -1685,7 +1685,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   for (const hash of ['/hub', '/hub/playback', '/group/family', '/group/friends/playback', '/group/friends/sources', '/group/friends/activity', '/group/friends/settings', ...['ada', 'ben', 'chi', 'dev', 'eve'].flatMap(id => ['', '/playback', '/sources', '/activity', '/devices', '/accounts', '/settings'].map(tab => `/person/${id}${tab}`))]) {await at(hash); await sample.locator('main h1').first().waitFor(); await sample.waitForTimeout(120);}
   for (const [id, name] of [['ada', 'Ada'], ['dev', 'Dev'], ['eve', 'Eve']]) {await sample.goto(`${BASE}/?sample#/join/sample-${id}`); await throughGate(name); for (const tab of ['playback', 'devices', 'accounts', 'activity', 'you', 'home']) {await sample.goto(`${BASE}/?sample#/me/${tab}`); await sample.locator('.tabs').waitFor(); await sample.waitForTimeout(250);}
     // Their own Home points to Playback only if they can see it (Eve cannot).
-    await sample.locator('h3.sub', {hasText: /^For you$/}).waitFor(); assert.deepEqual(await sample.locator('.home-hint a').evaluateAll(links => links.map(link => link.getAttribute('href'))), id === 'eve' ? [] : ['#/me/playback'], id);
+    await sample.locator('.for-you-lead h3', {hasText: /^For you/}).waitFor(); assert.deepEqual(await sample.locator('.home-hint a').evaluateAll(links => links.map(link => link.getAttribute('href'))), id === 'eve' ? [] : ['#/me/playback'], id);
     await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();}
   assert.equal((await sample.locator('.toast span').allTextContents()).join(''), '', 'no page says something went wrong just for being opened');
   assert.deepEqual(unanswered, [], 'the preview answers everything the pages ask'); assert.deepEqual(asked, [], 'the preview asks the network for nothing but the site’s own files and public cover art');

@@ -83,7 +83,7 @@ export interface ForYouDetail {places: Record<string, Shown>; options: Shown[]; 
 // `earlier`: they agreed to send what they watched here before turning sync on; `passed`: they said "Not now" to that, for the
 // plays from before this turning on.
 export interface Matching {on: boolean; earlier: boolean; passed?: boolean; ask: boolean; good: number; failing: number | null; why: string | null; waiting: number | null; until?: number}
-// hearts: "Bring in my watchlist" (worker/hearts.ts), on or off. Given when it can do something
+// hearts: "Sync my watchlist too" (worker/hearts.ts), on or off. Given when it can do something
 // for them (a setup of their own and Trakt connected), to them and to their manager: null or missing otherwise. `extra`:
 // titles they saved that their Trakt watchlist lacks, as last counted, for the offer to add them (`more`: more than the offer
 // holds), on their own page only.
@@ -155,7 +155,7 @@ export interface Hub {
     matched?: number | null; matching?: number; syncEvery?: number;
     /* Bringing places level (worker/level.ts): the last step for anyone here, and for how many people it is under way. */
     levelAt?: number | null; levelling?: number;
-    /* "Bring in my watchlist" (worker/hearts.ts): the last look that went well for anyone here, and how many have it on. */
+    /* "Sync my watchlist too" (worker/hearts.ts): the last look that went well for anyone here, and how many have it on. */
     hearted?: number | null; hearting?: number;
     /* What was watched here and MDBList lacks (worker/sync.ts, leftovers): the last finished look for anyone here, and how many
        have MDBList sync on. */

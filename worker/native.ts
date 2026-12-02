@@ -421,7 +421,7 @@ const wantedOf = (want: Want, keys: Keys, limit: Limit = 'all'): Wanted => ({...
   // and its saved list is read from there. One rule for everyone, MDBList sync: on (`lists`, a key of their own), ['mdblist'], so
   // their server passes each save and un-save on to their own MDBList watchlist and reads their saves from it ("What you do in
   // your apps reaches MDBList"). Off, ['server']: saves stay on their own server and reach no account, never the hub's shared
-  // MDBList key. Trakt is the hub's to tell (front.ts, hearted), with Trakt sync on; "Bring in my watchlist"
+  // MDBList key. Trakt is the hub's to tell (front.ts, hearted), with Trakt sync on; "Sync my watchlist too"
   // (hearts.ts) writes the other way, onto their server, and with MDBList sync on their server passes those on too.
   jellyfinWatchlistServices: want.lists ? ['mdblist'] : ['server'],
   playbackReporting: !!want.lists, mdblistWatchTracking: !!want.lists, hideWatchedMdblist: !!want.lists && want.settings.hideWatched, $lists: want.lists ?? null, ...(want.reads ? {$reads: want.reads} : {})});
@@ -575,7 +575,7 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
     if (had?.sig === sig && time - had.at < PREVIEW_KEEP) {out[row.id] = had.posters; return;}
     const answer = await fetch(`${at}/stremio/${setup.uuid}/catalog/${from.type}/${from.id}.json`, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, signal: AbortSignal.timeout(PREVIEW_WAIT)}).catch(() => null);
     const metas = answer?.status === 200 ? ((await answer.json().catch(() => null)) as {metas?: {poster?: string}[]} | null)?.metas ?? [] : [];
-    const posters = metas.map(meta => meta.poster).filter((poster): poster is string => typeof poster === 'string' && poster.startsWith('https://')).slice(0, 8);
+    const posters = metas.map(meta => meta.poster).filter((poster): poster is string => typeof poster === 'string' && poster.startsWith('https://')).slice(0, 20);
     // Only a real answer is kept: an empty or failed one is asked for again next time.
     if (posters.length) {out[row.id] = posters; fresh.push({row: row.id, sig, posters});}
   }), PREVIEWS_AT_ONCE);
