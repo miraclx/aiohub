@@ -3502,8 +3502,7 @@ test('in step with Trakt: a title that left the watchlist loses its heart when t
   fake.favs.get(uuid).add(FAV_SHOW.id); fake.favs.get(uuid).add(FAV_NEVER.id);
   sql(`INSERT INTO hearts (hub, person, key, item, state, listed, at, seen) SELECT id, 'ada', 'movie:${FAV_NEVER.imdb}', '${FAV_NEVER.id}', 'own', 1, 1, 0 FROM hubs`);
   // Trakt not answering, with nothing kept; then a watchlist that reads as empty: no heart is touched.
-  // The run's reads go on in the background after it answers: those over first, so none of their 429s lands after the wait is cleared.
-  trakt.refuseReads = true; await heartsTurn(); await idle(); trakt.refuseReads = false; waited();
+  trakt.refuseReads = true; await heartsTurn(); trakt.refuseReads = false; waited();
   trakt.watchlist = []; await heartsTurn(); await heartsTurn();
   assert.deepEqual(heartWrites(from), []); assert.equal(hearted().length, 8);
   // One the hub hearted and the one she hearted herself (found hearted while Trakt listed it) both leave her watchlist: both
@@ -3640,11 +3639,16 @@ test('with her own MDBList key too, Trakt still leads: MDBList sync on, her setu
   // Her setup saying anything else right now (hearts to MDBList with tracking off, as between a change and its save): nothing
   // is written by the hub until it is saved.
   const config = playerOf('Ada')[1].config; config.mdblistWatchTracking = false;
+  // Listed again in a later second than her own app's un-heart above: Trakt's times are whole seconds, and a listing counts as new
+  // only when it is later than what the ledger has (hearts.ts).
+  await pause(1100);
   trakt.watchlist = [listedFilm(FAV.one, 0), ...trakt.watchlist]; await turns(2); assert.deepEqual(heartWrites(writes), []); config.mdblistWatchTracking = true;
   // The other way round (hearts kept on the server while her setup tells MDBList of what she does: a setup from before the
   // switch was turned on, not saved yet, about to read her saves from MDBList instead): nothing is written either.
   config.jellyfinWatchlistServices = ['server']; await turns(2); assert.deepEqual(heartWrites(writes), [], 'not into a setup about to change'); config.jellyfinWatchlistServices = ['mdblist'];
-  await turns(2); assert.deepEqual(heartWrites(writes), ['+one']);
+  const relisted = trakt.watchlist[0].listed_at;
+  await turns(2); assert.deepEqual(heartWrites(writes), ['+one'], JSON.stringify({relisted: Date.parse(relisted) / 1000, ledger: sql("SELECT key, state, listed, at, seen FROM hearts WHERE key = 'movie:tt7000001'"), outbox: sql("SELECT kind, tries, next - unixepoch() AS due FROM trakt_outbox WHERE person = 'ada'"),
+    waits: sql("SELECT kind, at - unixepoch() AS left FROM rows_cache WHERE person = 'ada' AND kind LIKE 'trakt-wait%'"), favs: sql("SELECT checked, good FROM favs WHERE person = 'ada'"), refuse: trakt.refuse, pace: trakt.pace}));
   // MDBList sync off, her key kept: her setup keeps hearts on the server (['server'], nothing passed on), and the hub goes on as
   // with Trakt alone: its own writes go to her server and nowhere else.
   assert.equal((await adaSite('DELETE', '/api/people/ada/mdblist')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
