@@ -9,7 +9,7 @@ import {challenge, created, signed} from './passkeys';
 import {HUB_OWNER, MOST_PEOPLE, SETUPS, SETUPS_OWNER, SETUPS_VERSION, previews, removePlayers, syncInTurn} from './native';
 import {NOTICE, NOTICE_PAGE, cleanAddress, changed as homeChanged} from './notice';
 import {forgetHub, forgetSeats} from './front';
-import {EARLIER, LINK, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, read, stopSending, syncOn, traktWait} from './trakt';
+import {EARLIER, LINK, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, read, stopSending, syncOn, traktWait, waitingList} from './trakt';
 import type {Link} from './trakt';
 import {pass, turnEvery} from './sync';
 import {SUGGEST, offered, start as startLevel} from './level';
@@ -133,7 +133,7 @@ const groupDto = (row: GroupRow) => ({id: row.id, name: row.name, ...(JSON.parse
 // only; nothing of what they watched.
 // `passed`: they said "Not now" to adding what they watched here before sync was turned on, for the plays from before this turning
 // on (a later turning on offers its own).
-type Matching = {on: boolean; earlier: boolean; passed: boolean; ask: boolean; good: number; failing: number | null; why: string | null; waiting: number | null; until?: number};
+type Matching = {on: boolean; earlier: boolean; passed: boolean; ask: boolean; good: number; failing: number | null; why: string | null; waiting: number | null; queued?: number; until?: number};
 // hearts: "Sync my watchlist too", and whether it is on (a row in `favs`). For anyone it can do
 // something for: a setup of their own, and Trakt connected to the hub (not while it waits to be signed in to again). null for
 // anyone else. Their manager gets `on` too, to show it (and to set it, while they have not joined).
@@ -233,7 +233,8 @@ async function state(env: Env, who: Who) {
     // Whether each person's Trakt is synced and how that stands, and how long their oldest call has waited for Trakt.
     // The daily look's own failing counts too (drift.ts): whichever has failed longer is said.
     env.DB.prepare('SELECT y.person, y.matching, y.earlier, y.passed, y.good, y.failing, y.why, d.failing AS stale, d.why AS staleWhy FROM sync y LEFT JOIN drift d ON d.hub = y.hub AND d.person = y.person WHERE y.hub = ? AND y.person = coalesce(?, y.person)').bind(hub.id, mine ?? null),
-    env.DB.prepare('SELECT person, min(made) AS since FROM trakt_outbox WHERE hub = ? AND person = coalesce(?, person) GROUP BY person').bind(hub.id, mine ?? null),
+    // (With how many: the line that says so, and the manager's Needs a look, give the count.)
+    env.DB.prepare('SELECT person, min(made) AS since, count(*) AS n FROM trakt_outbox WHERE hub = ? AND person = coalesce(?, person) GROUP BY person').bind(hub.id, mine ?? null),
     // Until when Trakt asked the hub to wait before reading or sending more of theirs (trakt.ts), so the page can say the time. A
     // wait for sending short enough to be sat out within seconds ('short': trakt.ts, attempt) is not said.
     env.DB.prepare("SELECT person, max(at) AS at FROM rows_cache WHERE hub = ? AND (kind = 'trakt-wait' OR (kind = 'trakt-wait-send' AND items != 'short')) AND at > ? AND person = coalesce(?, person) GROUP BY person").bind(hub.id, now(), mine ?? null),
@@ -266,12 +267,12 @@ async function state(env: Env, who: Who) {
   const history = Object.fromEntries(Object.entries(traktOf).map(([id, link]) => [id, {username: link.username, again: link.again}]));
   const syncOf = new Map((syncs.results as {person: string; matching: number; earlier: number; passed: number | null; good: number; failing: number | null; why: string | null; stale: number | null; staleWhy: string | null}[])
     .map(row => [row.person, row.stale && (!row.failing || row.stale < row.failing) ? {...row, failing: row.stale, why: row.staleWhy} : row]));
-  const waitOf = new Map((waits.results as {person: string; since: number}[]).map(row => [row.person, row.since]));
+  const waitOf = new Map((waits.results as {person: string; since: number}[]).map(row => [row.person, row.since])), queuedOf = new Map((waits.results as {person: string; n: number}[]).map(row => [row.person, row.n]));
   const toldOf = new Map((tolds.results as {person: string; at: number}[]).map(row => [row.person, row.at]));
   const matchingOf = (id: string): Matching | null => {
     if (!traktOf[id]) return null;
     const row = syncOf.get(id);
-    return {on: !!row?.matching, earlier: !!row?.earlier, passed: row?.passed != null && row.passed === traktOf[id].since, ask: traktOf[id].ask && !row, good: row?.good ?? 0, failing: row?.failing ?? null, why: row?.why ?? null, waiting: waitOf.get(id) ?? null, ...(toldOf.has(id) ? {until: toldOf.get(id)} : {})};
+    return {on: !!row?.matching, earlier: !!row?.earlier, passed: row?.passed != null && row.passed === traktOf[id].since, ask: traktOf[id].ask && !row, good: row?.good ?? 0, failing: row?.failing ?? null, why: row?.why ?? null, waiting: waitOf.get(id) ?? null, ...(queuedOf.get(id) ? {queued: queuedOf.get(id)} : {}), ...(toldOf.has(id) ? {until: toldOf.get(id)} : {})};
   };
   const own = new Set((ready.results as {owner: string; kind: string}[]).filter(row => row.kind === 'upstream-aiom').map(row => row.owner)), heartsOn = new Map((favs.results as {person: string; found: string | null}[]).map(row => [row.person, foundOf(row.found)]));
   const heartsOf = (id: string) => {
@@ -589,6 +590,8 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     if (!link) bad(409, 'Connect Trakt first.');
     // What the hub synced for them lately, for What was synced on the Trakt card.
     if (request.method === 'GET' && rest === 'synced') return {synced: await synced(env, hub, id)};
+    // What is waiting for Trakt, as their page lists it when they open it (trakt.ts, waitingList). Theirs alone, like the above.
+    if (request.method === 'GET' && rest === 'waiting') return {waiting: await waitingList(env, hub, id)};
     // What their home has that Trakt lacks and that goes only once they say yes, for the line that offers it (level.ts, offered):
     // how many, and each one (the newest hundred). Worked out by bringing their places level, so nothing until that has run, and
     // nothing at all with sync off (nothing of theirs is compared with Trakt then).

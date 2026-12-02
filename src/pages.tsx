@@ -502,6 +502,25 @@ function useListsSync(page: PageProps, person: Person, sets: boolean) {
   };
   return {copying, stopped, setStopped, busy, setBusy, target, done, move, flip};
 }
+/* Under the line that says how many changes are waiting for Trakt: a thin bar from when the oldest began waiting to the time
+   Trakt named (only when it named one), and, on their own page (`list`), the list itself, asked for only when opened (api.ts,
+   'waiting'): each title with what it is. Their manager sees the line and the bar, never the titles. */
+function Waiting({page, person, list, from, until}: {page: PageProps; person: Person; list: boolean; from?: number; until?: number}) {
+  const {live} = page, [open, setOpen] = useState(false), [got, setGot] = useState<{title: string; detail: string; what: string}[] | null>(null), [now, setNow] = useState(Date.now() / 1000);
+  useEffect(() => {if (!until) return; const timer = window.setInterval(() => setNow(Date.now() / 1000), 1000); return () => window.clearInterval(timer);}, [until]);
+  useEffect(() => {
+    if (!open) return;
+    let gone = false;
+    void live.call<{waiting: {title: string; detail: string; what: string}[]}>('GET', `/api/people/${person.id}/matching/waiting`).then(found => {if (!gone) setGot(found.waiting);}, () => {if (!gone) setGot([]);});
+    return () => {gone = true;};
+  }, [open, person.id, person.matching?.queued]);
+  const share = from && until && until > from ? Math.min(1, Math.max(0, (now - from) / (until - from))) : null;
+  return <div className="waiting">
+    {share !== null && <span className="wait-bar" role="progressbar" aria-label="Until it goes" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)}><i style={{width: `${share * 100}%`}}/></span>}
+    {list && <button type="button" className="link small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide them' : 'Show them'}</button>}
+    {list && open && (got ? <div className="listed">{got.map((item, n) => <p key={n}><strong>{item.title}</strong>{item.detail ? ` · ${item.detail}` : ''} · {item.what}</p>)}</div> : <p className="muted small">Loading…</p>)}
+  </div>;
+}
 /* What was synced: the foot of Accounts offers one short list of what the hub
    did for them lately (the `sent` ledger: what it is called, where it went, when), newest first; a paused spot that took the
    place of an earlier one reads as updated rather than added. Asked for only when opened, and
@@ -563,14 +582,16 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
   // Calls of theirs waiting for Trakt for a while (it keeps turning them away): not answering, though no look has failed.
   const queued = !!matching?.waiting && time - matching.waiting > QUEUED;
   const day = (s: number) => new Date(s * 1000).toLocaleDateString(undefined, {weekday: 'long'}), why = matching?.failing ? matching.why ?? '' : '';
-  const odd: {dot: 'wait' | 'off'; text: ReactNode} | null = !matching || asking ? null
+  // What of theirs is waiting for Trakt: how many, said in the line, with the list and a bar under it (Waiting).
+  const held = matching?.queued ?? 0, changes = `${held} ${held === 1 ? 'change' : 'changes'} waiting for Trakt.`;
+  const odd: {dot: 'wait' | 'off'; text: ReactNode; waiting?: boolean} | null = !matching || asking ? null
     : link?.again ? matching.on ? {dot: 'off', text: mine ? 'Paused. Sign in to Trakt again, above.' : 'Paused until they sign in to Trakt again.'} : null
     : catching && (catching.total || catching.sent) ? {dot: 'wait', text: `Catching up. ${keep}`}
     : !matching.on ? null
-    : (matching.until ?? 0) > time ? {dot: 'wait', text: toldToWait(matching.until!)}
+    : (matching.until ?? 0) > time ? held ? {dot: 'wait', text: `${changes} Going at ${clock(matching.until! * 1000)}.`, waiting: true} : {dot: 'wait', text: toldToWait(matching.until!)}
     : why.startsWith('MDBList') ? {dot: 'off', text: `MDBList isn’t accepting ${your} key. If that lasts a day, connect MDBList again.`}
     : stuck ? {dot: 'off', text: <>Trakt hasn’t answered since {day(since)}. {mine && <button type="button" className="link small" disabled={!!catching} onClick={() => void trakt.catchUp(true)}>Try again</button>}</>}
-    : why.startsWith('Trakt') || (queued && !why) ? {dot: 'wait', text: 'Trakt isn’t answering. We’ll try again within the hour.'}
+    : why.startsWith('Trakt') || (queued && !why) ? {dot: 'wait', text: `${held ? `${changes} ` : ''}Trakt isn’t answering. We’ll try again within the hour.`, waiting: !!held}
     : why ? {dot: 'wait', text: why}
     : null;
   const checked = on && !asking && !!matching?.on && !odd && !!matching.good ? `Last checked ${whenOf(matching.good * 1000)}` : '';
@@ -612,7 +633,8 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
       {/* Just connected and not yet turned on: the row itself says sync is the suggested choice, until they turn it on. */}
       <div className="switch-row"><h4>Sync{asking && <em className="tag">Recommended</em>}</h4><Switch checked={watching} disabled={!mine || !on || trakt.busy} label="Trakt sync" onChange={value => void trakt.turn(value)}/></div>
       {!watching && <><p>What {you} do in {your} apps reaches Trakt.</p><p>{back}</p></>}
-      {odd ? <p className="status-line" role="status"><span className={`dot ${odd.dot}`} aria-hidden="true"/><span>{odd.text}</span></p>
+      {odd ? <><p className="status-line" role="status"><span className={`dot ${odd.dot}`} aria-hidden="true"/><span>{odd.text}</span></p>
+        {odd.waiting && <Waiting page={page} person={person} list={mine} from={matching?.waiting ?? undefined} until={(matching?.until ?? 0) > time ? matching!.until : undefined}/>}</>
         : checked ? <p className="quiet">{checked}</p>
         : !mine && sets ? <p className="quiet">Only {person.name} can turn this on, from their own page.</p> : null}
       {/* Once, with sync on: what they watched before turning it on that Trakt lacks. Never part of turning sync on itself. */}
@@ -952,7 +974,7 @@ const LOOK_AFTER = 3600;
 function lookFor(person: Person, now: number, clock: (ms: number) => string): string[] {
   const out: string[] = [], matching = person.matching, time = now / 1000;
   if (person.history?.again) out.push('Trakt needs them to sign in again.');
-  else if (matching?.on && (matching.until ?? 0) > time) out.push(`Trakt asked us to wait until ${clock(matching.until! * 1000)}.`);
+  else if (matching?.on && (matching.until ?? 0) > time) out.push(matching.queued ? `${matching.queued} ${matching.queued === 1 ? 'change' : 'changes'} waiting for Trakt, going at ${clock(matching.until! * 1000)}.` : `Trakt asked us to wait until ${clock(matching.until! * 1000)}.`);
   else if (matching?.on && matching.failing && (matching.why ?? '').startsWith('MDBList')) out.push('MDBList isn’t accepting their key.');
   else if (matching?.on && matching.failing && time - matching.failing > LOOK_AFTER) out.push('Their Trakt sync isn’t going through.');
   if (person.level?.failing && person.level.why && !person.history?.again && time - person.level.failing > LOOK_AFTER) out.push('Bringing in their history has stopped for now. It tries again by itself.');

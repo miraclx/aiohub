@@ -645,3 +645,36 @@ export async function sweep(env: Env) {
   }
   await flush(env, undefined, BATCH, patience);
 }
+
+/* What of theirs is waiting for Trakt, oldest first, as their own page lists it when they open it: each with its title and what it
+   is, from what the hub already keeps (the play for a start, pause, stop or tick; the app's line for a save, drop or clear),
+   never asked of anyone. Calls a pass made for many plays at once say so instead of a title. Two calls about the same title
+   are one line. At most WAITING_MOST lines. */
+const WAITING_MOST = 20;
+const WHAT: Record<string, string> = {start: 'watching', pause: 'paused', stop: 'watched', mark: 'ticked', unwatch: 'marked unwatched', untick: 'tick taken back',
+  heart: 'saved', unheart: 'taken off your watchlist', drop: 'dropped', undrop: 'un-dropped', clear: 'cleared from Continue Watching'};
+export async function waitingList(env: Env, hub: string, person: string): Promise<{title: string; detail: string; what: string}[]> {
+  const rows = (await env.DB.prepare('SELECT kind, item FROM trakt_outbox WHERE hub = ? AND person = ? ORDER BY id LIMIT 60').bind(hub, person).all<{kind: string; item: string}>()).results;
+  if (!rows.length) return [];
+  // The item each row is about: a play's own id, or a save's or drop's key (its item in the ledger), or what a clear names.
+  const ref = (row: {kind: string; item: string}) => /^(heart|drop):/.test(row.item) ? row.item.replace(/^\w+:/, '') : row.item.replace(/^(unwatch|untick|clear|mark):/, '').replace(/:\d+$/, '');
+  const many = (item: string) => /^(carry|drift|level|lists:|marks:)/.test(item);
+  const refs = JSON.stringify([...new Set(rows.filter(row => !many(row.item)).map(ref))]);
+  const [plays, keyed, taps] = await env.DB.batch([
+    env.DB.prepare('SELECT item, title, detail FROM plays WHERE hub = ?1 AND person = ?2 AND item IN (SELECT value FROM json_each(?3))').bind(hub, person, refs),
+    env.DB.prepare("SELECT key, item FROM hearts WHERE hub = ?1 AND person = ?2 AND key IN (SELECT value FROM json_each(?3)) UNION ALL SELECT key, item FROM drops WHERE hub = ?1 AND person = ?2 AND key IN (SELECT value FROM json_each(?3))").bind(hub, person, refs),
+    env.DB.prepare('SELECT item, title, detail FROM watchlist_taps WHERE hub = ?1 AND person = ?2 AND title IS NOT NULL ORDER BY at DESC LIMIT 200').bind(hub, person),
+  ]);
+  const named = new Map<string, {title: string; detail: string}>();
+  for (const row of taps.results as {item: string; title: string; detail: string}[]) if (!named.has(row.item)) named.set(row.item, {title: row.title, detail: row.detail ?? ''});
+  for (const row of plays.results as {item: string; title: string; detail: string}[]) named.set(row.item, {title: row.title, detail: row.detail ?? ''});
+  const itemOf = new Map((keyed.results as {key: string; item: string}[]).map(row => [row.key, row.item]));
+  const out: {title: string; detail: string; what: string}[] = [];
+  for (const row of rows) {
+    const what = WHAT[row.kind] ?? 'waiting';
+    const got = many(row.item) ? {title: row.item.startsWith('lists:') ? 'From your MDBList' : 'What you watched elsewhere', detail: ''} : named.get(ref(row)) ?? named.get(itemOf.get(ref(row)) ?? '') ?? {title: 'A title', detail: ''};
+    const same = out.find(line => line.title === got.title && line.detail === got.detail);
+    if (same) {if (!same.what.split(', ').includes(what)) same.what += `, ${what}`;} else if (out.length < WAITING_MOST) out.push({...got, what});
+  }
+  return out;
+}
