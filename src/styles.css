@@ -20,6 +20,8 @@ button:disabled { opacity: .45; cursor: default; }
 .small { font-size: 13px; }
 .link { color: var(--accent); font-weight: 550; }
 .link:hover { text-decoration: underline; }
+/* A link inside a sentence is underlined, so it shows without its colour. */
+p a.link { text-decoration: underline; text-underline-offset: 2px; }
 
 .app { max-width: 720px; margin: 0 auto; padding: 0 20px 120px; }
 .top { display: flex; align-items: center; justify-content: space-between; padding: 18px 0 10px; }
@@ -46,10 +48,14 @@ main { display: block; }
 /* Background work: how it stands on top, then what needs a look, the history being brought in, and the jobs in three groups. */
 .background-state { margin: 0 0 14px; font-weight: 600; }
 .background-busy { margin: 0 0 8px; color: var(--accent); font-size: 14px; }
-.background .needs, .background .levels, .card.today { padding: 14px 16px; margin-bottom: 14px; }
-.background .needs h3, .background .levels h3, .card.today h3 { margin: 0 0 8px; font-size: 15px; }
-.background .needs ul, .background .levels ul, .card.today ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.background .needs li { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.card.needs, .background .levels, .card.today { padding: 14px 16px; margin-bottom: 14px; }
+.card.needs h3, .background .levels h3, .card.today h3 { margin: 0 0 8px; font-size: 15px; }
+.card.needs ul, .background .levels ul, .card.today ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+/* On top of People: each person's lines under their name. */
+.card.needs.on-top { margin-bottom: 26px; }
+.card.needs.on-top li { display: block; }
+.card.needs.on-top p { margin-top: 2px; font-size: 14px; color: var(--muted); }
+.card.needs li { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
 .background .levels .level-head, .card.today .level-head { display: flex; justify-content: space-between; gap: 12px; }
 .card.today { margin-top: 14px; }
 .card.today > p { margin: 0 0 10px; }
@@ -81,6 +87,9 @@ main { display: block; }
 .ghost:hover { background: var(--line); }
 .ghost.small { min-height: 34px; padding: 0 12px; font-size: 14px; border-radius: 10px; }
 .ghost.wide { width: 100%; margin-top: 8px; background: transparent; border: 1px dashed var(--line); color: var(--muted); }
+/* Signing out undoes itself; only what can't be undone is red. */
+.signout { margin-top: 36px; }
+.ghost.risky { color: var(--danger); }
 .danger { margin-top: 36px; color: var(--danger); font-weight: 550; min-height: var(--tap); }
 
 /* people */
@@ -135,6 +144,8 @@ section + section { margin-top: 44px; }
 .row-head p { color: var(--muted); font-size: 14px; margin-top: 2px; }
 .row-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .tag { display: inline-block; font-style: normal; font-size: 12px; font-weight: 650; margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+/* Where a Home row comes from: said on nearly every row, so in grey. */
+.tag.own { background: var(--raised); color: var(--muted); }
 .posters { display: flex; gap: 8px; overflow: hidden; mask-image: linear-gradient(90deg, #000 78%, transparent); -webkit-mask-image: linear-gradient(90deg, #000 78%, transparent); }
 .posters span { flex: 0 0 74px; aspect-ratio: 2 / 3; border-radius: 9px; background-size: cover; background-position: center; }
 .posters.dim { flex: 0 0 auto; mask-image: none; -webkit-mask-image: none; }
@@ -168,7 +179,7 @@ section + section { margin-top: 44px; }
 .switch.on span { transform: translateX(20px); }
 .segments { display: flex; background: var(--raised); border-radius: 12px; padding: 3px; }
 .segments button { padding: 8px 12px; border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--muted); min-height: 36px; white-space: nowrap; }
-.segments button.on { background: var(--accent); color: var(--accent-ink); }
+.segments button.on { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chips button { padding: 8px 14px; border-radius: 999px; background: var(--raised); color: var(--muted); font-weight: 550; font-size: 14px; min-height: 36px; }
 .chips button.on { background: color-mix(in srgb, var(--accent) 22%, var(--raised)); color: var(--text); }
@@ -589,29 +600,23 @@ label.sheet-sub { display: block; }
 
 /* ---------- accents (Account, Appearance: data.ts, ACCENTS) ----------
    Violet is the theme's own (above). Each other has a lighter shade for dark and a deeper one for light, so links and buttons stay readable
-   on both; mono is the text colour. */
+   on both. */
 :root[data-accent=amber] { --accent: #ffb454; --accent-ink: #1c1304; }
-:root[data-accent=coral] { --accent: #ff8a6b; --accent-ink: #230b05; }
 :root[data-accent=violet] { --accent: #a58bff; --accent-ink: #120a2b; }
 :root[data-accent=sky] { --accent: #6fb3ff; --accent-ink: #06182c; }
 :root[data-accent=teal] { --accent: #3fd0c0; --accent-ink: #03201d; }
 :root[data-accent=rose] { --accent: #ff7eb6; --accent-ink: #2a0717; }
-:root[data-accent=mono] { --accent: #f1f0ec; --accent-ink: #0d0e12; }
 :root[data-theme=light][data-accent=amber] { --accent: #945401; --accent-ink: #ffffff; }
-:root[data-theme=light][data-accent=coral] { --accent: #b3371b; --accent-ink: #ffffff; }
 :root[data-theme=light][data-accent=violet] { --accent: #6849d6; --accent-ink: #ffffff; }
 :root[data-theme=light][data-accent=sky] { --accent: #0a61c2; --accent-ink: #ffffff; }
 :root[data-theme=light][data-accent=teal] { --accent: #007064; --accent-ink: #ffffff; }
 :root[data-theme=light][data-accent=rose] { --accent: #b62564; --accent-ink: #ffffff; }
-:root[data-theme=light][data-accent=mono] { --accent: #1b1c20; --accent-ink: #ffffff; }
 @media (prefers-color-scheme: light) {
   :root[data-theme=auto][data-accent=amber] { --accent: #945401; --accent-ink: #ffffff; }
-  :root[data-theme=auto][data-accent=coral] { --accent: #b3371b; --accent-ink: #ffffff; }
   :root[data-theme=auto][data-accent=violet] { --accent: #6849d6; --accent-ink: #ffffff; }
   :root[data-theme=auto][data-accent=sky] { --accent: #0a61c2; --accent-ink: #ffffff; }
   :root[data-theme=auto][data-accent=teal] { --accent: #007064; --accent-ink: #ffffff; }
   :root[data-theme=auto][data-accent=rose] { --accent: #b62564; --accent-ink: #ffffff; }
-  :root[data-theme=auto][data-accent=mono] { --accent: #1b1c20; --accent-ink: #ffffff; }
 }
 .accents { flex: none; max-width: 100%; display: grid; gap: 6px; justify-items: end; }
 .accents small { color: var(--muted); font-size: 13px; }
@@ -619,10 +624,8 @@ label.sheet-sub { display: block; }
 .swatch { width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid var(--line); background: linear-gradient(135deg, var(--sd) 50%, var(--sl) 50%); cursor: pointer; }
 .swatch[aria-checked=true] { border-color: var(--text); box-shadow: 0 0 0 2px var(--surface) inset; }
 .swatch-amber { --sd: #ffb454; --sl: #945401; }
-.swatch-coral { --sd: #ff8a6b; --sl: #b3371b; }
 .swatch-violet { --sd: #a58bff; --sl: #6849d6; }
 .swatch-sky { --sd: #6fb3ff; --sl: #0a61c2; }
 .swatch-teal { --sd: #3fd0c0; --sl: #007064; }
 .swatch-rose { --sd: #ff7eb6; --sl: #b62564; }
-.swatch-mono { --sd: #f1f0ec; --sl: #1b1c20; }
 @media (max-width: 480px) { .accents { justify-items: start; } .swatch { width: 44px; height: 44px; } }

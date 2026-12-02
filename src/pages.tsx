@@ -97,7 +97,7 @@ function BusyBar({hub}: {hub: Hub}) {
 /* Under each name, how lately they used the hub, and a dot that says the same at a glance: green while they watch, grey when they
    watched or downloaded something today, none before that. The words say what: watching now, watched or downloaded (whichever was
    later) today, yesterday, a number of days up to 30, or longer ago. Days are this device's own (as on Activity). */
-type Seen = {now: number; watching: Set<string>; paused: Map<string, number>; last: Record<string, number>; down: Record<string, number>};
+type Seen = {now: number; watching: Set<string>; paused: Map<string, number>; left: {person: string; device: string; since: number}[]; last: Record<string, number>; down: Record<string, number>};
 function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'} {
   if (seen.watching.has(id)) return {text: 'Watching now', dot: 'ok'};
   // A player left paused, still on (as Activity says it: paused for so long), is not someone watching.
@@ -108,6 +108,19 @@ function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'
   const days = daysAgo(new Date(at * 1000), seen.now);
   return {text: days <= 0 ? `${did} today` : days === 1 ? `${did} yesterday` : days <= 30 ? `${last} ${days} days ago` : `${last} over a month ago`, dot: days <= 0 ? 'today' : ''};
 }
+/* Needs a look, on top of People and only when something is wrong: each person whose sync it is wrong for (lookFor, as Background
+   work says it), and each player left paused for hours. A paused player keeps reporting, and every report counts towards the day
+   (docs/players.md), so it says which device to close; never what was playing. */
+const LEFT_AFTER = 3 * 3600;
+function NeedsALook({hub, seen}: {hub: Hub; seen: Seen | null}) {
+  const now = seen ? seen.now * 1000 : Date.now(), time = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
+  const found = hub.people.flatMap(person => {
+    const why = lookFor(person, now, time), left = (seen?.left ?? []).filter(item => item.person === person.id).map(item => `${item.device || 'A player app'} has been paused for ${span(seen!.now - item.since)}. It uses up their requests until it’s closed.`);
+    return why.length || left.length ? [{person, to: `#/person/${person.id}${why.length ? '/accounts' : ''}`, lines: [...why, ...left]}] : [];
+  });
+  if (!found.length) return null;
+  return <div className="card needs on-top"><h3>Needs a look</h3><ul>{found.map(({person, to, lines}) => <li key={person.id}><a className="link" href={to}>{person.name}</a><div>{lines.map((line, n) => <p key={n}>{line}</p>)}</div></li>)}</ul></div>;
+}
 export function PeoplePage(page: PageProps) {
   const {hub, go, update, toast} = page;
   const [adding, setAdding] = useState<string | null>(null), [name, setName] = useState(''), [from, setFrom] = useState(''), [grouping, setGrouping] = useState(false), [ordering, setOrdering] = useState(false);
@@ -115,15 +128,16 @@ export function PeoplePage(page: PageProps) {
   // on as Activity counts it), paused with the player still on, or when they last played or downloaded (`last` and `down`,
   // worker/api.ts). Until it comes, the line is left blank rather than saying they never watched.
   const [seen, setSeen] = useState<Seen | null>(null);
-  useEffect(() => {void page.live.call<{now: number; sittings: {person: string; playing: number; paused?: number; since?: number; updated: number; undone?: number}[]; last?: Record<string, number>; down?: Record<string, number>}>('GET', '/api/activity').then(found => {
+  useEffect(() => {void page.live.call<{now: number; sittings: {person: string; device: string; playing: number; paused?: number; since?: number; updated: number; undone?: number}[]; last?: Record<string, number>; down?: Record<string, number>}>('GET', '/api/activity').then(found => {
     // A pause under ten minutes is a short break: still watching.
     const on = found.sittings.filter(play => heardNow(play, found.now)), held = (play: typeof on[number]) => !!play.paused && found.now - (play.since ?? found.now) >= 600, watching = new Set(on.filter(play => !held(play)).map(play => play.person));
-    setSeen({now: found.now, watching, paused: new Map(on.filter(play => held(play) && !watching.has(play.person)).map(play => [play.person, play.since ?? 0])), last: found.last ?? {}, down: found.down ?? {}});
+    setSeen({now: found.now, watching, paused: new Map(on.filter(play => held(play) && !watching.has(play.person)).map(play => [play.person, play.since ?? 0])), left: on.filter(play => !!play.paused && !!play.since && found.now - play.since >= LEFT_AFTER).map(play => ({person: play.person, device: play.device, since: play.since!})), last: found.last ?? {}, down: found.down ?? {}});
   }, () => {});}, [hub.v]);
   return <>
     <BusyBar hub={hub}/>
     <PasskeyOffer page={page}/>
     <div className="page-head"><div className="title-row"><h1>People</h1>{hub.groups.length > 1 && <button type="button" className="link" onClick={() => setOrdering(true)}>Reorder groups</button>}</div><p className="muted">Everyone you share streaming with. Each person gets their own Home.</p></div>
+    <NeedsALook hub={hub} seen={seen}/>
     {hub.groups.map(group => {
       const people = hub.people.filter(person => person.groupId === group.id);
       return <section key={group.id} className="group">
@@ -904,7 +918,7 @@ function Advanced({live, toast}: {live: Live; toast: (text: string) => void}) {
     </>}
   </section>;
 }
-/* What the hub does on its own. On top, one line with how it stands. Then, only when something is wrong, Needs a look: each person
+/* What the hub does on its own. On top, one line with how it stands. Then, only when something is wrong, Needs a look (People has it on top too): each person
    it is wrong for, in plain words, with a link to their page (their Trakt sync failing, their MDBList key refused, Trakt wanting
    them to sign in again, or Trakt asking the hub to wait). Then a bar for each person whose history is being brought in
    (worker/level.ts). Then the jobs in three groups (the apps; Trakt and MDBList; the rows), each with one line for how the group
@@ -1072,7 +1086,7 @@ function DailyBudget({hub, update, toast}: {hub: Hub; update: PageProps['update'
   </section>;
 }
 /* The accents' names, as the swatches are read out (Account, Appearance). */
-const ACCENT_NAMES: Record<string, string> = {amber: 'Amber', coral: 'Coral', violet: 'Violet', sky: 'Sky', teal: 'Teal', rose: 'Rose', mono: 'Mono'};
+const ACCENT_NAMES: Record<string, string> = {violet: 'Violet', amber: 'Amber', sky: 'Sky', teal: 'Teal', rose: 'Rose'};
 /* The accent's swatches: one radio group, so Tab stops at the chosen one and the arrow keys move between them, as radios do; the
    chosen one's name is shown, as its colour alone would not tell everyone. */
 function Accents({value, onChange}: {value: Accent; onChange: (accent: Accent) => void}) {
@@ -1167,10 +1181,10 @@ export function AccountPage({hub, update, toast, go, live}: PageProps) {
     <h3 className="sub">Appearance</h3>
     <div className="card settings"><Setting title="Theme"><Segments label="Theme" value={hub.me.theme} onChange={value => update(next => {next.me.theme = value;})} options={[{value: 'dark', label: 'Dark'}, {value: 'light', label: 'Light'}, {value: 'auto', label: 'Match device'}]}/></Setting>
       <Setting title="Accent" hint="The colour of links, bars, buttons and switches. Only on your own screens."><Accents value={hub.me.accent ?? 'violet'} onChange={accent => update(next => {next.me.accent = accent;})}/></Setting></div>
-    <button type="button" className="danger" onClick={() => void live.call('POST', '/api/signout', {}).then(() => {leaveAs(); go('/'); return live.reload();}, fail(toast))}>Sign out</button>
+    <button type="button" className="ghost signout" onClick={() => void live.call('POST', '/api/signout', {}).then(() => {leaveAs(); go('/'); return live.reload();}, fail(toast))}>Sign out</button>
     {codes && <Sheet title="Recovery codes" onClose={() => setCodes(null)}><p className="muted sheet-lead">Any one of these, with your hub code, gets you back in. Each works once. Save them now: they are not shown again.</p><ul className="codes">{codes.map(code => <li key={code}><code>{code}</code></li>)}</ul></Sheet>}
     {changing && <PasswordSheet toast={toast} onClose={() => setChanging(false)} onSave={(old, password) => live.call('POST', '/api/account/password', {old, password})}/>}
-    <h3 className="sub">Danger</h3><div className="card settings"><Setting title="Delete this hub" hint="Removes the hub, everyone in it and its setup on the streaming server. There is no undo."><button type="button" className="ghost small" onClick={() => {setEnding(true); setPass('');}}>Delete</button></Setting></div>
+    <h3 className="sub">Danger</h3><div className="card settings"><Setting title="Delete this hub" hint="Removes the hub, everyone in it and its setup on the streaming server. There is no undo."><button type="button" className="ghost small risky" onClick={() => {setEnding(true); setPass('');}}>Delete</button></Setting></div>
     {ending && <Sheet title="Delete this hub?" onClose={() => setEnding(false)}><form className="stack" onSubmit={event => {event.preventDefault(); setBusy(true); void live.call('POST', '/api/hub/delete', {password: pass}).then(() => {hubCode.forget(); go('/'); return live.reload();}, error => {fail(toast)(error); setBusy(false);});}}>
       <p className="muted sheet-lead">Everyone is signed out of their apps and their sign-ins stop working. Type your password to confirm.</p>
       <label htmlFor="end-pass">Password</label><input id="end-pass" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete="current-password" autoFocus/>
@@ -1291,7 +1305,7 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
       </div>
       {/* Their own to add and remove, wherever they are signed in as themselves (every such sign-in took their password or passkey). */}
       <Passkeys page={page} person={id}/>
-      <button type="button" className="danger" onClick={() => void live.call('POST', '/api/signout', {}).then(() => {leaveAs(); go('/'); return live.reload();}, fail(toast))}>Sign out</button>
+      <button type="button" className="ghost signout" onClick={() => void live.call('POST', '/api/signout', {}).then(() => {leaveAs(); go('/'); return live.reload();}, fail(toast))}>Sign out</button>
     </section>}
     {changing && <PasswordSheet toast={toast} onClose={() => setChanging(false)} onSave={(old, password) => live.call('POST', `/api/people/${id}/password`, {old, password}).then(() => live.reload())}/>}
   </>;
