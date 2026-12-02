@@ -2,6 +2,11 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-03
+
+- Subtitles come from a second OpenSubtitles source too, which has titles the first lacked (every Nocturne episode had
+  none). Only your subtitle languages from it reach the player, and a source that failed no longer shows as a track.
+
 ## 2026-12-02
 
 - The hub keeps count of the subtitles offered at each play: whether a subtitle source answered, failed or gave nothing,

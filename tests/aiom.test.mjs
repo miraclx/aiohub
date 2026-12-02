@@ -651,14 +651,17 @@ test('the right file first: the versions likely to be another title go below the
 });
 // What the apps are offered for subtitles when they ask to play (front.ts, subtitlesOf): counted by hub, person and hour, counts
 // only, so a subtitle source that stops working shows, and since when. A title's details alone are not a play and count nothing.
-test('subtitles offered at each play are counted, never named: a source that came back, one marked as failed, none at all, and a first version whose own tracks name no language', async () => {
+test('subtitles offered at each play: only her languages from the subtitle sources reach the app, a failed one never does, a file’s own tracks all stay; counted, never named: one in her language that came back, one marked as failed, none at all, and a first version whose own tracks name no language', async () => {
   const sum = () => sql("SELECT coalesce(sum(asked), 0) AS asked, coalesce(sum(found), 0) AS found, coalesce(sum(failed), 0) AS failed, coalesce(sum(none), 0) AS none, coalesce(sum(unlabelled), 0) AS unlabelled FROM subtitles WHERE person = 'ada'")[0];
   const sub = (fields) => ({Type: 'Subtitle', Codec: 'subrip', IsTextSubtitleStream: true, IsExternal: false, ...fields});
   const film = (tmdb, streams) => {const id = packedId(1, tmdb); VERSIONS.set(id, {item: {id, name: 'Subtitled', year: 2026, runtime: 100}, sources: streams.map((MediaStreams, n) => ({Id: n === 0 ? id : `ms${n}${id.slice(-6)}`, Name: `Version ${n + 1}`, Path: `https://files.example/sub-${tmdb}-${n}.mkv`, Protocol: 'Http', IsRemote: true, Container: 'mkv', MediaStreams}))}); return id;};
-  const mixed = film(990301, [[sub({Index: 2}), sub({Index: 3})], [sub({Index: 2, Language: 'eng', DisplayTitle: 'English subrip'}), sub({Index: 3, Codec: 'webvtt', IsExternal: true, Language: '[\u274c] [\u274c] opensubtitles ', Title: '[\u274c] [\u274c] OpenSubtitles - fetch failed'})], [sub({Index: 2, Codec: 'webvtt', IsExternal: true, Language: 'eng', Title: 'Subtitled.2026.en'})]]);
+  const mixed = film(990301, [[sub({Index: 2}), sub({Index: 3})], [sub({Index: 2, Language: 'eng', DisplayTitle: 'English subrip'}), sub({Index: 3, Codec: 'webvtt', IsExternal: true, Language: '[\u274c] [\u274c] opensubtitles ', Title: '[\u274c] [\u274c] OpenSubtitles - fetch failed'})], [sub({Index: 2, Codec: 'webvtt', IsExternal: true, Language: 'eng', Title: 'Subtitled.2026.en'}), sub({Index: 3, Codec: 'webvtt', IsExternal: true, Language: 'tur', Title: 'Subtitled.2026.tr'}), sub({Index: 4, Language: 'tur'})]]);
   const bare = film(990302, [[{Type: 'Video', Codec: 'h264'}, {Type: 'Audio', Codec: 'aac', Language: 'eng'}], [sub({Index: 2, Language: 'fre'})]]);
   const before = sum(), play = id => raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})});
-  assert.equal((await play(mixed)).status, 200); assert.equal((await play(bare)).status, 200);
+  const got = await play(mixed); assert.equal(got.status, 200); assert.equal((await play(bare)).status, 200);
+  // Her languages are the hub's English: the Turkish one from a subtitle source and the failed one are left out; the file's own
+  // Turkish track and the unnamed ones stay, each with its own Index.
+  assert.deepEqual(JSON.parse(got.text).MediaSources.map(source => source.MediaStreams.map(stream => [stream.Index, stream.Language ?? '', stream.IsExternal])), [[[2, '', false], [3, '', false]], [[2, 'eng', false]], [[2, 'eng', true], [4, 'tur', false]]]);
   assert.equal((await raw(`/Users/${jf}/Items/${mixed}`, token)).status, 200);
   let after = sum(); for (let i = 0; i < 50 && after.asked < before.asked + 2; i++) {await new Promise(done => setTimeout(done, 100)); after = sum();}
   assert.deepEqual(Object.fromEntries(Object.keys(before).map(key => [key, after[key] - before[key]])), {asked: 2, found: 1, failed: 1, none: 1, unlabelled: 1});
