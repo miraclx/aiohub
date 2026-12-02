@@ -187,7 +187,7 @@ assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When 
   'Picks your For you rows each day.', 'Updates your lists rows once a day, or when your lists change.', 'Works out your Recommended rows once a day.',
   'Finds new episodes and films for these rows once a day.', 'Looks up ratings so Kids and Teens rows can show new titles.']);
 assert.deepEqual(await work.locator('.jobs .job h3').allTextContents(), ['Updating Home', 'Telling apps to refresh', 'Trakt sync: here to Trakt', 'Trakt sync: Trakt to here', 'Keeping Trakt and MDBList matched',
-  'Filling gaps in MDBList', 'Bringing in history', 'Trakt watchlist in your apps', 'For you picks', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits']);
+  'Filling gaps in MDBList', 'Bringing in history', 'Bringing in watchlists', 'For you picks', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits']);
 assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).count(), 0, 'not until asked');
 // Someone whose history has not been able to come in for a while: named under Needs a look, in plain words, with a link to their
 // page, and their bar under Bringing in history. (Made here directly in the local database; nothing runs it.)
@@ -450,30 +450,30 @@ assert.equal(await passkeyLine(guest).count(), 0, '“Not now” lasts across si
 // (Toasts are kept out of these pictures: they sit over the card.)
 const both = async (page, name, part) => {const calm = await page.addStyleTag({content: '.toast { visibility: hidden !important; }'}); await part.scrollIntoViewIfNeeded(); await shot(page, `${name}-phone`); await page.setViewportSize({width: 1280, height: 900}); await part.scrollIntoViewIfNeeded(); await shot(page, `${name}-wide`); await page.setViewportSize({width: 390, height: 844}); await calm.evaluate(node => node.remove());};
 await guest.goto(BASE + '/#/me/accounts'); const trakt = guest.locator('.accounts > li', {has: guest.getByRole('heading', {name: 'Trakt Free', exact: true})});
-await guest.getByText('Connect your own accounts. Connecting only reads from them. Sync, below, is what writes.', {exact: true}).waitFor();
+await guest.getByText('Connect your own accounts. Connecting only reads. Sync is what writes.', {exact: true}).waitFor(); const accountCards = guest.locator('ul.accounts');
 // What Connect gives, and nothing about sync: that is the Sync card's, once something is connected.
 assert.deepEqual(await trakt.locator('.gains p').allTextContents(), ['For you also learns from what you’ve watched on Trakt.', 'Up Next and New for you follow your Trakt, so they count what you watch anywhere.', 'Adds your Trakt lists to Home.']); assert.equal(await guest.getByText('Trakt history').count(), 0);
 assert.equal(await guest.getByText('as it plays', {exact: false}).count(), 0);
 // MDBList is an account like Trakt, optional, and says what it is for before anything else; with none connected there is no switch.
 const mdb = guest.locator('.accounts > li', {has: guest.getByRole('heading', {name: 'MDBList Free', exact: true})}).first();
 assert.deepEqual(await mdb.locator('.gains p').allTextContents(), ['Adds your MDBList watchlist to Watchlist, and your MDBList lists to My lists and Add row.', 'For you also learns from what you’ve watched on MDBList, while Trakt isn’t connected.', 'Rows can hide what you’ve watched, once MDBList sync is on.']);
-const MDB_SYNC = 'MDBList sync', TRAKT_SYNC = 'Trakt sync', LIST_SYNC = 'Show my Trakt watchlist in your apps', LIST_ROW = 'Trakt watchlist in your apps'; assert.equal(await guest.getByRole('switch', {name: MDB_SYNC}).count(), 0);
+const MDB_SYNC = 'MDBList sync', TRAKT_SYNC = 'Trakt sync', LIST_SYNC = 'Bring in my watchlist', LIST_ROW = LIST_SYNC; assert.equal(await guest.getByRole('switch', {name: MDB_SYNC}).count(), 0);
 // The Sync card, the row of each switch, and the card as it reads: every line of it, top to bottom (`said`), and its rows by name.
 // Never on it: the words the card used to need explaining, or a long dash.
 const BANNED = /favou?rites|hearts|lockstep|\bleads\b|in step|scrobbl|ledger|mirror|—/i;
-const sync = guest.locator('.sync-card'), syncRow = (page, name) => page.locator('.sync-card .sync-row', {has: page.getByRole('switch', {name})}), traktRow = syncRow(guest, TRAKT_SYNC), mdbRow = syncRow(guest, MDB_SYNC), listRow = syncRow(guest, LIST_SYNC);
+const sync = guest.locator('.sync-card'), syncRow = (page, name) => page.locator('.sync-card .sync-row', {has: page.getByRole('switch', {name, exact: true})}), traktRow = syncRow(guest, TRAKT_SYNC), mdbRow = syncRow(guest, MDB_SYNC), listRow = syncRow(guest, LIST_SYNC);
 // (Bringing her history in, while it is under way, is checked on its own, below: what else the card says is the same with it.)
-const saidOn = async page => {const text = await page.locator('.sync-card').evaluate(card => [...card.children].filter(child => !child.classList.contains('levelling')).map(child => child.innerText).join('\n')); assert.ok(!BANNED.test(text), text); return text.split('\n').map(part => part.trim()).filter(Boolean);}, said = () => saidOn(guest), rows = (page = guest) => page.locator('.sync-card .switch-row h3').allTextContents();
+const saidOn = async page => {const text = await page.locator('.sync-card').evaluateAll(cards => cards.flatMap(card => [...card.children]).filter(child => !child.classList.contains('levelling')).map(child => {const fold = child.querySelector('details'); if (fold) fold.open = true; const read = child.innerText; if (fold) fold.open = false; return read;}).join('\n')); assert.ok(!BANNED.test(text), text); return text.split('\n').map(part => part.trim()).filter(Boolean);}, said = () => saidOn(guest), rows = (page = guest) => page.locator('.sync-card .switch-row').getByRole('switch').evaluateAll(all => all.map(one => one.getAttribute('aria-label')));
 const SENTENCE = {trakt: 'What you do in your apps reaches Trakt.', back: 'What you watch elsewhere and record on Trakt shows as watched in your apps within about 20 minutes.', mdblist: 'What you do in your apps reaches MDBList.', list: 'What you add to your Trakt watchlist appears in your apps.'};
 const TRAKT = [SENTENCE.trakt, SENTENCE.back];
 // The foot, only while a sync is on: what reaches the accounts that are on, once; with Trakt sync on, what is not synced on purpose
 // (the watchlist part only where that option is there).
 const PROMISE = (to, your = 'your') => `Watch, mark watched or unwatched, add to or take off ${your} watchlist, drop or un-drop a show, or clear something from Continue Watching in any app: ${to}.`;
 const NOT_SYNCED = 'Changes made directly on Trakt’s own site stay there, apart from new watches.', NOT_SYNCED_LIST = 'Changes made directly on Trakt’s own site stay there, apart from new watches and, if you turned it on, your Trakt watchlist.';
-const FOOT = {one: PROMISE('MDBList gets it'), trakt: [PROMISE('Trakt gets it'), NOT_SYNCED], traktList: [PROMISE('Trakt gets it'), NOT_SYNCED_LIST], both: [PROMISE('Trakt and MDBList both get it'), NOT_SYNCED_LIST], never: 'Sync never marks anything as unwatched.'};
+const DOES = 'What sync does', FOOT = {one: [DOES, PROMISE('MDBList gets it')], trakt: [DOES, PROMISE('Trakt gets it'), SENTENCE.back, NOT_SYNCED], traktList: [DOES, PROMISE('Trakt gets it'), SENTENCE.back, NOT_SYNCED_LIST], both: [DOES, PROMISE('Trakt and MDBList both get it'), SENTENCE.back, NOT_SYNCED_LIST], never: 'Sync never marks anything as unwatched.'};
 const traktSwitch = sync.getByRole('switch', {name: TRAKT_SYNC});
 assert.equal(await guest.getByRole('heading', {name: 'Your progress'}).count(), 0); assert.equal(await sync.count(), 0, 'no Sync card until something is connected'); assert.equal(await guest.locator('ul.accounts').count(), 1);
-await both(guest, 'simple-01-nothing-connected', guest.locator('ul.accounts'));
+await both(guest, 'simple-01-nothing-connected', accountCards);
 // Connect asks for her key; Cancel before saving leaves nothing changed.
 await mdb.getByRole('button', {name: 'Connect'}).click(); await guest.getByLabel('MDBList API key').waitFor();
 await mdb.getByRole('button', {name: 'Cancel'}).click(); assert.equal(await guest.getByLabel('MDBList API key').count(), 0);
@@ -485,14 +485,14 @@ assert.equal(new URL(guest.url()).hash, '#/me/accounts', 'back where Connect was
 // Signed in herself, the Sync card is now there with one row: Trakt, off, with a small Recommended tag beside its name and the
 // row's one sentence. No box, no question, no second button for the same thing: the switch is the answer. Earlier plays are no
 // part of it. Until she turns it on sync is off and the tag stays, through a reload too.
-const tag = traktRow.locator('.switch-row h3 .tag');
+const tag = traktRow.locator('.switch-row h4 .tag');
 await tag.getByText('Recommended', {exact: true}).waitFor(); assert.equal(await sync.locator('.consent').count(), 0); assert.equal(await sync.getByRole('checkbox').count(), 0);
-assert.equal(await sync.getByRole('heading', {name: 'Sync', exact: true}).count(), 1); assert.deepEqual(await rows(), ['TraktRecommended']);
+assert.equal(await trakt.getByRole('heading', {name: /^Sync/}).count(), 1); assert.deepEqual(await rows(), [TRAKT_SYNC]);
 // The whole card: its name, then one row. No line on top, no headings, no explaining, and with no sync on no line at the foot.
-assert.deepEqual(await said(), ['Sync', 'Trakt', 'Recommended', ...TRAKT]); assert.equal(await sync.locator('.sync-foot').count(), 0); assert.equal(await guest.getByText(FOOT.never).count(), 0); assert.equal(await sync.locator('h4').count(), 0);
+assert.deepEqual(await said(), ['Sync', 'Recommended', ...TRAKT]); assert.equal(await sync.locator('.sync-foot').count(), 0); assert.equal(await guest.getByText(FOOT.never).count(), 0); assert.equal(await sync.locator('h4').count(), 1);
 assert.equal(await sync.locator('.status-line').count(), 0); assert.equal(await traktSwitch.getAttribute('aria-checked'), 'false'); assert.equal((await guest.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people[0])).matching.on, false, 'off until she says');
 assert.equal(await sync.getByRole('button').count(), 0, 'the switch is the only control');
-await both(guest, 'simple-02-question-at-connect', sync);
+await both(guest, 'simple-02-question-at-connect', accountCards);
 await guest.reload(); await tag.waitFor();
 // What she watched here before (made here directly in the local database) is no part of it, and with sync off nothing of it is
 // offered or asked about.
@@ -507,9 +507,9 @@ await guest.reload(); await tag.waitFor(); assert.equal(await sync.locator('.off
 const isOff = () => sync.getByRole('switch', {name: TRAKT_SYNC, checked: false}).waitFor(), isOn = () => sync.getByRole('switch', {name: TRAKT_SYNC, checked: true}).waitFor(), dot = kind => traktRow.locator(`.status-line .dot.${kind}`).count(), under = () => traktRow.locator('.status-line, .quiet').allTextContents();
 // Off: the switch says so, and nothing under it does. Her manager, looking at her page, sees the row without the tag.
 await isOff(); assert.deepEqual(await under(), []);
-await owner.goto(BASE + '/#/person/ada/accounts'); await owner.reload(); await owner.locator('.sync-card .switch-row h3').first().waitFor(); assert.deepEqual(await rows(owner), ['Trakt']); assert.equal(await owner.locator('.sync-card .tag').count(), 0, 'no tag on the manager’s view');
+await owner.goto(BASE + '/#/person/ada/accounts'); await owner.reload(); await owner.locator('.sync-card .switch-row h4').first().waitFor(); assert.deepEqual(await rows(owner), [TRAKT_SYNC]); assert.equal(await owner.locator('.sync-card .tag').count(), 0, 'no tag on the manager’s view');
 assert.equal(await sync.locator('.offer').count(), 0); assert.deepEqual(asks, [], 'with sync off nothing is asked about earlier plays');
-assert.deepEqual(await said(), ['Sync', 'Trakt', 'Recommended', ...TRAKT]); await both(guest, 'simple-03-trakt-only-off', sync);
+assert.deepEqual(await said(), ['Sync', 'Recommended', ...TRAKT]); await both(guest, 'simple-03-trakt-only-off', accountCards);
 // The switch turns it on, with no other step: catching up starts at once, a pass at a time, with one calm line meanwhile (the passes
 // are answered here, the second held a moment, so the line can be seen).
 let passGo; const held = new Promise(done => {passGo = done;}), passed = {n: 0}, passAt = /\/api\/people\/ada\/matching\/pass$/, turned = [];
@@ -519,7 +519,7 @@ await guest.route(passAt, passing); await traktSwitch.click(); await toast(guest
 assert.deepEqual(turned.at(-1), {on: true, earlier: false}, 'turning sync on never sends earlier plays');
 await traktRow.locator('.status-line').getByText('Catching up. You can keep watching.', {exact: true}).waitFor(); await guest.waitForTimeout(600); assert.equal(passed.n, 2, 'one round of passes, not two');
 assert.equal(await traktSwitch.getAttribute('aria-checked'), 'true'); assert.deepEqual(await under(), ['Catching up. You can keep watching.']);
-await both(guest, 'simple-09a-status-catching-up', sync); passGo();
+await both(guest, 'simple-09a-status-catching-up', accountCards); passGo();
 // Just on: nothing under the switch repeats what sync does, and nothing is said of a check before one has run. The question does not come back.
 const syncIs = sets => {sqlLocal(`UPDATE sync SET ${sets}`); return guest.reload();}, time = () => Math.floor(Date.now() / 1000);
 await traktRow.locator('.status-line').waitFor({state: 'detached'}); await isOn(); assert.equal(await tag.count(), 0, 'turned on: the tag is gone'); assert.equal(await traktRow.locator('.quiet').count(), 0);
@@ -531,7 +531,7 @@ await traktRow.locator('.status-line').waitFor({state: 'detached'}); await isOn(
   sqlLocal("UPDATE level SET total = 3000, done = 1200, home = 1800 WHERE person = 'ada'"); await guest.reload();
   await levelling.getByText('1,200 of 3,000 done', {exact: true}).waitFor(); assert.equal(await levelling.getByRole('progressbar').getAttribute('aria-valuenow'), '40');
   await levelling.getByText(/^Connecting MDBList above would finish this sooner\. It also keeps your watched marks if the hub ever moves to another server\.$/).waitFor();
-  assert.ok(!BANNED.test(await levelling.innerText())); await both(guest, 'simple-09c-bringing-in-history', sync);
+  assert.ok(!BANNED.test(await levelling.innerText())); await both(guest, 'simple-09c-bringing-in-history', accountCards);
   // What bringing it in found that Trakt lacks from before, as it keeps it for the offer (worker/level.ts, offered): put in place
   // here, as no background run comes round in this test.
   offerFound(); sqlLocal('DELETE FROM level'); await guest.reload(); await levelling.waitFor({state: 'detached'}); await traktRow.locator('.status-line').waitFor({state: 'detached'}); await isOn();
@@ -544,7 +544,7 @@ assert.deepEqual(await offer.locator('.offer-actions button').allTextContents(),
 await offer.getByRole('button', {name: 'Show them'}).click(); const listed = await offer.locator('.listed p').allTextContents();
 assert.equal(listed.length, 2, 'as many as the line says'); assert.match(listed[0], /^Old Show · Season 1 · Episode 2 · \S/); assert.match(listed[1], /^Old Film · Movie · \S/);
 assert.deepEqual(turned.at(-1), {on: true, earlier: false}, 'looking sends nothing'); await offer.getByRole('button', {name: 'Hide them'}).click();
-assert.deepEqual(await said(), ['Sync', 'Trakt', ...TRAKT, EARLIER, 'Show them', 'Add them', 'Not now', ...FOOT.trakt, 'What was synced']); await both(guest, 'simple-05-offer-earlier-plays', sync);
+assert.deepEqual(await said(), ['Sync', EARLIER, 'Show them', 'Add them', 'Not now', ...FOOT.trakt, 'What was synced']); await both(guest, 'simple-05-offer-earlier-plays', accountCards);
 // Not now hides the line for good for those plays: through a reload, and the hub remembers it.
 await offer.getByRole('button', {name: 'Not now'}).click(); await offer.waitFor({state: 'detached'}); assert.ok(asks.includes('POST matching/later'));
 await guest.reload(); await isOn(); await guest.waitForTimeout(400); assert.equal(await offer.count(), 0, 'stays hidden');
@@ -569,7 +569,7 @@ await guest.reload(); await isOn(); assert.equal(await tag.count(), 0, 'no tag a
 assert.equal(await sync.getByRole('button', {name: /^(Done|Turn off|Change|Turn on)$/}).count(), 0, 'on is on and off is off: the switch is the only control');
 // Once a good check has run: when, quietly, and nothing else under the switch. The card, whole.
 await syncIs(`good = ${time()}`); const CHECKED = /^Last checked \d[^.]*$/; await traktRow.locator('.quiet').getByText(CHECKED).waitFor(); assert.equal(await traktRow.locator('.status-line').count(), 0);
-{const all = await said(); assert.match(all[4], CHECKED); assert.deepEqual([...all.slice(0, 4), ...all.slice(5)], ['Sync', 'Trakt', ...TRAKT, ...FOOT.trakt, 'What was synced']);} await both(guest, 'simple-04-trakt-only-on', sync);
+{const all = await said(); assert.match(all[1], CHECKED); assert.deepEqual([...all.slice(0, 1), ...all.slice(2)], ['Sync', ...FOOT.trakt, 'What was synced']);} await both(guest, 'simple-04-trakt-only-on', accountCards);
 // What was synced: one short list, newest first, of what the hub did (made here directly in the local database). A play only noted
 // as never to be sent again has no title and is not listed.
 sqlLocal(`INSERT INTO sent (hub, person, place, play, at, title, detail) SELECT id, 'ada', 'trakt', 'w:movie/438631', unixepoch() - 86400, 'Dune', 'Movie' FROM hubs;
@@ -584,33 +584,33 @@ assert.equal(synced.length, 4); assert.match(synced[0], /^Andor · Season 2 · E
 assert.match(synced[2], /^Heat · Movie · paused spot updated here · \S/);
 // A title she marked unwatched in an app says so in plain words; the note that keeps it unwatched is not listed.
 assert.match(synced[3], /^The Matrix · Movie · removed from Trakt · \S/);
-await both(guest, '12i-trakt-what-was-synced', sync); await sync.getByRole('button', {name: 'Hide what was synced'}).click(); sqlLocal('DELETE FROM sent');
+await both(guest, '12i-trakt-what-was-synced', accountCards); await sync.getByRole('button', {name: 'Hide what was synced'}).click(); sqlLocal('DELETE FROM sent');
 // Trakt asked the hub to wait: said with the time in one short sentence, in place of the quiet line, and no button until then.
 sqlLocal(`INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, 'ada', 'trakt-wait', unixepoch() + 1800, '' FROM hubs`); await guest.reload();
 await traktRow.locator('.status-line').getByText(/^Trakt asked us to wait until \d[^.]*\.$/).waitFor(); assert.equal((await under()).length, 1, 'one line, and not Last checked beside it'); assert.equal(await dot('wait'), 1);
-assert.equal(await traktRow.locator('.status-line button').count(), 0, 'no button until then'); await both(guest, 'simple-09b-status-told-to-wait', sync); sqlLocal("DELETE FROM rows_cache WHERE kind = 'trakt-wait'");
+assert.equal(await traktRow.locator('.status-line button').count(), 0, 'no button until then'); await both(guest, 'simple-09b-status-told-to-wait', accountCards); sqlLocal("DELETE FROM rows_cache WHERE kind = 'trakt-wait'");
 // The same for a wait Trakt asked for on a write (kept apart, trakt.ts).
 sqlLocal(`INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, 'ada', 'trakt-wait-send', unixepoch() + 1800, '' FROM hubs`); await guest.reload();
 await traktRow.locator('.status-line').getByText(/^Trakt asked us to wait until \d[^.]*\.$/).waitFor(); assert.equal((await under()).length, 1); sqlLocal("DELETE FROM rows_cache WHERE kind = 'trakt-wait-send'");
 // Not answering, with no time given: said at once, in one short sentence.
 await syncIs(`failing = ${time() - 3600}, why = 'Trakt didn’t answer just now.'`);
-await traktRow.locator('.status-line').getByText('Trakt isn’t answering. We’ll try again within the hour.', {exact: true}).waitFor(); assert.equal((await under()).length, 1); await both(guest, 'simple-09c-status-not-answering', sync);
+await traktRow.locator('.status-line').getByText('Trakt isn’t answering. We’ll try again within the hour.', {exact: true}).waitFor(); assert.equal((await under()).length, 1); await both(guest, 'simple-09c-status-not-answering', accountCards);
 // Plays of hers waiting for Trakt a while (it keeps turning them away), though no look has failed: the same, not green.
 await syncIs('failing = NULL, why = NULL'); sqlLocal(`INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) SELECT id, 'ada', 'x', 'mark', '/sync/history', '{}', unixepoch() - 1200, 3, unixepoch() + 9000, 0 FROM hubs`); await guest.reload();
 await traktRow.locator('.status-line').getByText('Trakt isn’t answering. We’ll try again within the hour.', {exact: true}).waitFor(); assert.equal((await under()).length, 1); sqlLocal('DELETE FROM trakt_outbox');
 // Three days of it: since when, and Try again.
 await syncIs(`failing = ${time() - 4 * 86400}, why = 'Trakt didn’t answer just now.'`);
-await traktRow.locator('.status-line').getByText(/^Trakt hasn’t answered since \w+\. Try again$/).waitFor(); await traktRow.getByRole('button', {name: 'Try again'}).waitFor(); assert.equal((await under()).length, 1); await both(guest, 'simple-09d-status-stopped-try-again', sync);
+await traktRow.locator('.status-line').getByText(/^Trakt hasn’t answered since \w+\. Try again$/).waitFor(); await traktRow.getByRole('button', {name: 'Try again'}).waitFor(); assert.equal((await under()).length, 1); await both(guest, 'simple-09d-status-stopped-try-again', accountCards);
 // MDBList refusing her key: said, with what to do about it.
 await syncIs(`failing = ${time() - 3600}, why = 'MDBList isn’t taking requests from your key right now. If this lasts a day, paste a new key.'`);
-await traktRow.locator('.status-line').getByText('MDBList isn’t accepting your key. If that lasts a day, connect MDBList again.', {exact: true}).waitFor(); assert.equal((await under()).length, 1); await both(guest, 'simple-09e-status-mdblist-key', sync);
+await traktRow.locator('.status-line').getByText('MDBList isn’t accepting your key. If that lasts a day, connect MDBList again.', {exact: true}).waitFor(); assert.equal((await under()).length, 1); await both(guest, 'simple-09e-status-mdblist-key', accountCards);
 // Her Trakt sign-in lapsed (as the hub would say it; the login itself is sealed, so the answer is changed on its way to the page):
 // the Trakt card says to sign in again and offers Connect; the Sync card says it is paused and where to sign in, its switch not to be used.
 const lapsed = async route => {const response = await route.fetch(), body = await response.json(); body.hub.people[0].history.again = true; return route.fulfill({response, json: body});};
 await syncIs('failing = NULL, why = NULL'); await guest.route('**/api/state', lapsed); await guest.reload();
 await trakt.getByText('Trakt needs you to sign in again.', {exact: true}).waitFor(); await trakt.getByRole('button', {name: 'Connect'}).waitFor();
 await traktRow.locator('.status-line').getByText('Paused. Sign in to Trakt again, above.', {exact: true}).waitFor(); assert.equal((await under()).length, 1); assert.ok(await traktSwitch.isDisabled());
-await both(guest, 'simple-09f-status-sign-in-again', sync); await guest.unroute('**/api/state', lapsed);
+await both(guest, 'simple-09f-status-sign-in-again', accountCards); await guest.unroute('**/api/state', lapsed);
 // She turns it off with the switch: the toast says so, and nothing is left under the switch.
 await guest.reload(); await isOn(); await traktSwitch.click();
 await toast(guest).filter({hasText: 'Trakt sync is off. Nothing is sent to Trakt and nothing comes back.'}).waitFor();
@@ -621,33 +621,33 @@ assert.equal(asked.redirect_uri, `${BASE}/api/trakt/callback`); assert.equal(awa
 // it to someone who may have it (the answer is changed on its way to the page, as above): one row, off, with its one sentence;
 // turning it on asks the hub, which says so, and her setup stays as it is.
 const favs = sync.getByRole('switch', {name: LIST_SYNC}), part = listRow;
-assert.equal(await favs.count(), 0); assert.deepEqual(await rows(), ['Trakt']);
+assert.equal(await favs.count(), 0); assert.deepEqual(await rows(), [TRAKT_SYNC]);
 let favsOn = false, favExtra = 0, favSync = false; const favAsked = [];
 // (`favSync`: her Trakt sync shown as on, checked just now, which the offer under the switch needs: it writes to Trakt.)
 const favOffered = async route => {const response = await route.fetch(), body = await response.json(), me = body.hub.people[0]; me.hearts = {on: favsOn, ...(favsOn && favExtra ? {extra: favExtra, more: false} : {})}; if (favSync) Object.assign(me.matching, {on: true, good: Math.floor(Date.now() / 1000)}); return route.fulfill({response, json: body});};
 const favTurning = route => {const path = new URL(route.request().url()).pathname.split('/favorites')[1]; favAsked.push(path ? path : route.request().postDataJSON()); if (!path) favsOn = favAsked.at(-1).on; const added = path === '/add' ? favExtra : 0; if (path) favExtra = 0; return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(path ? {added} : {})});};
 const synced_ = []; guest.on('request', request => {if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/sync') synced_.push(1);});
 await guest.route('**/api/state', favOffered); await guest.route('**/api/people/ada/favorites', favTurning); await guest.route('**/api/people/ada/favorites/*', favTurning); await guest.reload();
-await favs.waitFor(); assert.equal(await favs.getAttribute('aria-checked'), 'false'); assert.deepEqual(await rows(), ['Trakt', LIST_ROW]);
+await favs.waitFor(); assert.equal(await favs.getAttribute('aria-checked'), 'false'); assert.deepEqual(await rows(), [TRAKT_SYNC, LIST_SYNC]);
 // Only Trakt is connected: nothing is said of MDBList. The card, whole.
-assert.deepEqual(await part.locator('p').allTextContents(), [SENTENCE.list]); assert.ok(!/MDBList/.test(await sync.textContent())); assert.equal(await part.locator('.offer').count(), 0);
-assert.deepEqual(await said(), ['Sync', 'Trakt', ...TRAKT, LIST_ROW, SENTENCE.list]);
-await both(guest, 'simple-03b-trakt-only-watchlist-off', sync);
+assert.deepEqual(await part.locator('p').allTextContents(), [SENTENCE.list]); assert.ok(!/MDBList/.test((await sync.allTextContents()).join(' '))); assert.equal(await part.locator('.offer').count(), 0);
+assert.deepEqual(await said(), ['Sync', ...TRAKT, LIST_ROW, SENTENCE.list]);
+await both(guest, 'simple-03b-trakt-only-watchlist-off', accountCards);
 // On, with titles she had saved that Trakt lacks (as the cron counted them): with Trakt sync off nothing is offered (adding them
 // writes to Trakt); with it on, offered once under the switch, in one line, to add or leave.
-favExtra = 3; const before_ = synced_.length; await favs.click(); await toast(guest).filter({hasText: 'Trakt watchlist in your apps is on'}).waitFor(); assert.deepEqual(favAsked, [{on: true}]);
+favExtra = 3; const before_ = synced_.length; await favs.click(); await toast(guest).filter({hasText: 'Your Trakt watchlist comes into your apps'}).waitFor(); assert.deepEqual(favAsked, [{on: true}]);
 await sync.getByRole('switch', {name: LIST_SYNC, checked: true}).waitFor(); await guest.waitForTimeout(600); assert.equal(synced_.length, before_, 'her setup does not change with it');
 assert.equal(await part.locator('.offer').count(), 0); favSync = true; await guest.reload(); await favs.waitFor();
 await part.locator('.offer').getByText('3 titles on your watchlist in the apps aren’t on your Trakt watchlist.', {exact: true}).waitFor(); assert.deepEqual(await part.locator('.offer-actions button').allTextContents(), ['Add them', 'Not now']);
-assert.deepEqual((await said()).filter(line => !CHECKED.test(line)), ['Sync', 'Trakt', ...TRAKT, LIST_ROW, SENTENCE.list, '3 titles on your watchlist in the apps aren’t on your Trakt watchlist.', 'Add them', 'Not now', ...FOOT.traktList, 'What was synced']);
-await both(guest, 'simple-06-offer-saved-titles', sync);
+assert.deepEqual((await said()).filter(line => !CHECKED.test(line)), ['Sync', LIST_ROW, SENTENCE.list, '3 titles on your watchlist in the apps aren’t on your Trakt watchlist.', 'Add them', 'Not now', ...FOOT.traktList, 'What was synced']);
+await both(guest, 'simple-06-offer-saved-titles', accountCards);
 // Add them asks first, in a small confirm; Cancel sends nothing.
 await part.getByRole('button', {name: 'Add them'}).click(); await sure.getByRole('heading', {name: 'Add 3 titles to your watchlist?'}).waitFor(); await sure.getByText('They go on your Trakt watchlist. You can take any of them off later.', {exact: true}).waitFor();
 await both(guest, 'simple-06b-offer-saved-titles-confirm', sure); await sure.getByRole('button', {name: 'Cancel'}).click(); await sure.waitFor({state: 'detached'}); assert.deepEqual(favAsked, [{on: true}], 'nothing sent');
 await part.getByRole('button', {name: 'Add them'}).click(); await sure.getByRole('button', {name: 'Add them'}).click(); await toast(guest).filter({hasText: 'Adding 3 to your watchlist'}).waitFor(); assert.equal(favAsked.at(-1), '/add'); await part.locator('.offer').waitFor({state: 'detached'});
 favExtra = 1; await guest.reload(); await part.locator('.offer').getByText('1 title on your watchlist in the apps isn’t on your Trakt watchlist.', {exact: true}).waitFor();
 await part.getByRole('button', {name: 'Not now'}).click(); await toast(guest).filter({hasText: 'Left as they are'}).waitFor(); assert.equal(favAsked.at(-1), '/later'); await part.locator('.offer').waitFor({state: 'detached'});
-await favs.click(); await toast(guest).filter({hasText: 'Trakt watchlist in your apps is off. Nothing was removed.'}).waitFor(); assert.deepEqual(favAsked.at(-1), {on: false}); favSync = false;
+await favs.click(); await toast(guest).filter({hasText: 'Your Trakt watchlist no longer comes in. Nothing was removed.'}).waitFor(); assert.deepEqual(favAsked.at(-1), {on: false}); favSync = false;
 await guest.unroute('**/api/state', favOffered); await guest.unroute('**/api/people/ada/favorites', favTurning); await guest.unroute('**/api/people/ada/favorites/*', favTurning); await guest.reload(); await isOff(); assert.equal(await favs.count(), 0);
 // An older Trakt link made through AIOMetadata shows as a quiet note she can remove (made here directly in the local database).
 sqlLocal("INSERT INTO secrets (hub, owner, kind, value) SELECT id, 'ada', 'trakt', 'x' FROM hubs");
@@ -655,7 +655,7 @@ await guest.reload(); await trakt.getByText('Nothing uses it any more').waitFor(
 await trakt.getByRole('button', {name: 'Disconnect it'}).click(); await toast(guest).filter({hasText: 'Older Trakt link removed'}).waitFor();
 // Said as soon as the hub answers; the card follows a moment later.
 await trakt.getByText('Nothing uses it any more').waitFor({state: 'detached'}); await trakt.getByText('Connected as adatrakt').waitFor();
-await trakt.getByRole('button', {name: 'Disconnect', exact: true}).click(); await guest.getByRole('heading', {name: 'Disconnect Trakt?'}).waitFor(); await guest.getByRole('button', {name: 'Cancel'}).click(); await trakt.getByText('Connected as adatrakt').waitFor();
+await trakt.getByRole('button', {name: 'Manage Trakt'}).click(); await trakt.getByRole('button', {name: 'Disconnect', exact: true}).click(); await guest.getByRole('heading', {name: 'Disconnect Trakt?'}).waitFor(); await guest.getByRole('button', {name: 'Cancel'}).click(); await trakt.getByText('Connected as adatrakt').waitFor();
 // With Trakt connected, Recently Watched is on Home right after Watchlist. Switching it off keeps her following her group's Home.
 await guest.goto(BASE + '/#/me/home'); const onHome = guest.locator('.rows li h3');
 // One rule for where a row comes from. A row from her own account or watching says so in a pill, and its line says only what
@@ -767,13 +767,13 @@ assert.equal(await guest.locator('.differ').count(), 0); assert.equal(await gues
 await mdb.getByRole('button', {name: 'Connect'}).click(); await guest.getByLabel('MDBList API key').fill('ada-mdblist-key');
 await guest.getByRole('button', {name: 'Save'}).click(); await toast(guest).filter({hasText: 'MDBList connected'}).waitFor();
 const keepIn = guest.getByRole('switch', {name: MDB_SYNC}); await keepIn.waitFor(); assert.equal(await keepIn.getAttribute('aria-checked'), 'false');
-assert.equal(await mdbRow.locator('.switch-row h3').textContent(), 'MDBList'); const HINT = 'Want watched titles left out of your rows? Turn it on under Playback.', mdbOff = () => guest.getByRole('switch', {name: MDB_SYNC, checked: false}).waitFor();
-await mdbOff(); assert.deepEqual(await mdbRow.locator('p').allTextContents(), [SENTENCE.mdblist], 'the sentence, and nothing under it'); assert.equal(await mdb.getByRole('switch').count(), 0, 'the MDBList card holds no switch');
-assert.ok(!/progress|kept|this hub/i.test(await mdb.textContent() + await sync.textContent()), 'where progress lives is not named');
-assert.equal((await mdb.locator('.gains p').allTextContents()).length, 3, 'the same three lines once connected'); assert.equal(await guest.locator('ul.accounts').count(), 1); assert.equal(await sync.count(), 1, 'the accounts, and the Sync card under them');
+assert.equal(await mdbRow.locator('.switch-row h4').textContent(), 'Sync'); const HINT = 'Want watched titles left out of your rows? Turn it on under Playback.', mdbOff = () => guest.getByRole('switch', {name: MDB_SYNC, checked: false}).waitFor();
+await mdbOff(); assert.deepEqual(await mdbRow.locator('p').allTextContents(), [SENTENCE.mdblist], 'the sentence, and nothing under it'); assert.equal(await mdb.getByRole('switch').count(), 1, 'its one switch on its own card');
+assert.ok(!/progress|kept|this hub/i.test(await mdb.textContent() + (await sync.allTextContents()).join(' ')), 'where progress lives is not named');
+assert.equal(await mdb.locator('.gains p').count(), 0); await mdb.getByRole('button', {name: 'Manage MDBList'}).click(); assert.equal(await mdb.locator('.gains p').count(), 3, 'the same three lines, behind Manage once connected'); await mdb.getByRole('button', {name: 'Disconnect'}).waitFor(); await mdb.getByRole('button', {name: 'Done with MDBList'}).click(); assert.equal(await mdb.getByRole('button', {name: 'Disconnect'}).count(), 0); assert.equal(await guest.locator('ul.accounts').count(), 1);
 // Both connected, nothing synced yet: a row each. (Watchlist is not offered here: nobody has a setup of their own.) The card, whole.
-assert.deepEqual(await rows(), ['Trakt', 'MDBList']); assert.deepEqual(await said(), ['Sync', 'Trakt', ...TRAKT, 'MDBList', SENTENCE.mdblist]);
-await both(guest, 'simple-08a-both-connected-all-off', sync);
+assert.deepEqual(await rows(), [TRAKT_SYNC, MDB_SYNC]); assert.deepEqual(await said(), ['Sync', ...TRAKT, 'Sync', SENTENCE.mdblist]);
+await both(guest, 'simple-08a-both-connected-all-off', accountCards);
 // With Trakt and MDBList both connected there is still one Watchlist, and it says it comes from both.
 await guest.goto(BASE + '/#/me/home'); await guest.locator('.rows li', {hasText: 'Watchlist'}).getByText('Your Trakt and MDBList', {exact: true}).waitFor();
 assert.equal((await onHome.allTextContents()).filter(name => name.startsWith('Watchlist')).length, 1); assert.equal(await guest.locator('.off li', {has: guest.locator('h3', {hasText: /^Watchlist/})}).count(), 0);
@@ -786,17 +786,17 @@ const copying = async route => {if (++passes.n === 1) return route.fulfill({stat
 await guest.route(moveTo, copying);
 await keepIn.click(); await mdbRow.locator('.status-line').getByText('Catching up. You can keep watching.', {exact: true}).waitFor(); assert.equal(await keepIn.getAttribute('aria-checked'), 'true');
 assert.equal((await guest.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people[0])).lists, false, 'not switched yet');
-await both(guest, 'simple-09g-status-mdblist-catching-up', sync); release();
+await both(guest, 'simple-09g-status-mdblist-catching-up', accountCards); release();
 await toast(guest).filter({hasText: 'MDBList sync is on'}).waitFor(); await guest.unroute(moveTo, copying);
 // On now (underneath, her progress is kept there: the hub says so, the page does not). Leaving watched titles out of rows takes a second
 // switch, under Playback: one quiet hint says so, only while MDBList sync is on and that setting is off.
 assert.equal((await guest.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people[0])).lists, true, 'switched underneath, as before');
 await mdbRow.locator('.quiet').getByText(HINT, {exact: true}).waitFor(); assert.equal(await mdbRow.locator('.status-line').count(), 0); assert.equal(await mdbRow.getByRole('link', {name: 'Playback'}).getAttribute('href'), '#/me/playback');
 // With only MDBList sync on the foot says what reaches MDBList, and nothing of Trakt's side.
-assert.deepEqual(await said(), ['Sync', 'Trakt', ...TRAKT, 'MDBList', SENTENCE.mdblist, HINT, FOOT.one]); await both(guest, 'simple-08b-both-connected-mdblist-on', sync);
+assert.deepEqual(await said(), ['Sync', ...TRAKT, 'Sync', HINT, ...FOOT.one]); await both(guest, 'simple-08b-both-connected-mdblist-on', accountCards);
 const hides = async route => {const response = await route.fetch(), body = await response.json(); body.hub.people[0].settings = {...body.hub.people[0].settings, hideWatched: true}; return route.fulfill({response, json: body});};
-await guest.route('**/api/state', hides); await guest.reload(); await guest.getByRole('switch', {name: MDB_SYNC, checked: true}).waitFor(); await guest.waitForTimeout(300); assert.deepEqual(await mdbRow.locator('p').allTextContents(), [SENTENCE.mdblist], 'no hint once it is on');
-await both(guest, '13q-mdblist-kept-hiding-on', sync); await guest.unroute('**/api/state', hides); await guest.reload(); await mdbRow.locator('.quiet').getByText(HINT, {exact: true}).waitFor();
+await guest.route('**/api/state', hides); await guest.reload(); await guest.getByRole('switch', {name: MDB_SYNC, checked: true}).waitFor(); await guest.waitForTimeout(300); assert.deepEqual(await mdbRow.locator('p').allTextContents(), [], 'no hint once it is on');
+await both(guest, '13q-mdblist-kept-hiding-on', accountCards); await guest.unroute('**/api/state', hides); await guest.reload(); await mdbRow.locator('.quiet').getByText(HINT, {exact: true}).waitFor();
 // Trakt's row reads the same whichever account keeps her progress: it never says where. Both synced, and (as the hub offers
 // the Trakt watchlist in her apps to someone with a setup of their own: the answer is changed on its way to the page) that on.
 // The foot says both accounts get what she does in her apps, and what is not synced, once. The card, whole.
@@ -805,31 +805,31 @@ const as = change => async route => {const response = await route.fetch(), body 
 const shownAs = async (change, check, wait = favs) => {const route = as(change); await guest.route('**/api/state', route); await guest.reload(); await wait.waitFor(); await check(); await guest.unroute('**/api/state', route);};
 await shownAs(me => {me.hearts = {on: true};}, async () => {
   await listRow.getByText(SENTENCE.list, {exact: true}).waitFor(); assert.ok(!/MDBList/.test(await listRow.innerText()), 'MDBList is not named in its row'); assert.equal(await favs.getAttribute('aria-checked'), 'true');
-  const all = await said(); assert.match(all[4], CHECKED); assert.deepEqual([...all.slice(0, 4), ...all.slice(5)], ['Sync', 'Trakt', ...TRAKT, 'MDBList', SENTENCE.mdblist, HINT, LIST_ROW, SENTENCE.list, ...FOOT.both, 'What was synced']);
-  assert.deepEqual(await rows(), ['Trakt', 'MDBList', LIST_ROW]); await both(guest, 'simple-08-both-connected-watchlist-on', sync);
+  const all = await said(); assert.match(all[1], CHECKED); assert.deepEqual([...all.slice(0, 1), ...all.slice(2)], ['Sync', LIST_ROW, SENTENCE.list, 'Sync', HINT, ...FOOT.both, 'What was synced']);
+  assert.deepEqual(await rows(), [TRAKT_SYNC, LIST_SYNC, MDB_SYNC]); await both(guest, 'simple-08-both-connected-watchlist-on', accountCards);
 });
 // Both connected with MDBList sync off: the same one line.
 await shownAs(me => {Object.assign(me, {hearts: {on: true}, lists: false, listsKept: true});}, async () => {assert.deepEqual(await listRow.locator('p').allTextContents(), [SENTENCE.list]);});
 // MDBList alone (as the hub would say it for someone without Trakt, on a setup of their own): its row alone, nothing about a
 // watchlist switch (there is none without Trakt), and Trakt is not named anywhere on the card. The card, whole, with MDBList
 // sync on and off.
-const alone = me => Object.assign(me, {history: null, matching: null, hearts: null}), mdbHead = sync.locator('.switch-row h3', {hasText: 'MDBList'});
+const alone = me => Object.assign(me, {history: null, matching: null, hearts: null}), mdbHead = mdb.locator('.switch-row h4');
 await shownAs(me => {alone(me);}, async () => {
-  assert.deepEqual(await rows(), ['MDBList']); assert.deepEqual(await said(), ['Sync', 'MDBList', SENTENCE.mdblist, HINT, FOOT.one]);
-  assert.equal(await sync.getByText('Trakt', {exact: false}).count(), 0); assert.equal(await favs.count(), 0); await both(guest, 'simple-07-mdblist-only', sync);
+  assert.deepEqual(await rows(), [MDB_SYNC]); assert.deepEqual(await said(), ['Sync', HINT, ...FOOT.one]);
+  assert.equal(await sync.getByText('Trakt', {exact: false}).count(), 0); assert.equal(await favs.count(), 0); await both(guest, 'simple-07-mdblist-only', accountCards);
 }, mdbHead);
-await shownAs(me => {alone(me); Object.assign(me, {lists: false, listsKept: true});}, async () => {assert.deepEqual(await said(), ['Sync', 'MDBList', SENTENCE.mdblist]);}, mdbHead);
+await shownAs(me => {alone(me); Object.assign(me, {lists: false, listsKept: true});}, async () => {assert.deepEqual(await said(), ['Sync', SENTENCE.mdblist]);}, mdbHead);
 await guest.reload(); await isOn();
 await syncIs('matching = 0');
 // Turning it off copies back what only MDBList has, then switches back. MDBList not answering stops it and says why, briefly; Try again
 // carries on from there, saying how far it has got (the first pass is answered here and the next held a moment).
 mdblistDown = true; await keepIn.click();
-await mdbRow.locator('.status-line').getByText(/^Catching up stopped\. MDBList isn’t taking requests from your key right now\. Try again$/).waitFor(); await both(guest, 'simple-09h-status-mdblist-stopped', sync);
+await mdbRow.locator('.status-line').getByText(/^Catching up stopped\. MDBList isn’t taking requests from your key right now\. Try again$/).waitFor(); await both(guest, 'simple-09h-status-mdblist-stopped', accountCards);
 let goBack; const waitBack = new Promise(done => {goBack = done;}), backs = {n: 0}, moveBack = /\/api\/people\/ada\/compare\/mdblist-here$/;
 const copyingBack = async route => {if (++backs.n === 1) return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({added: 12, unmatched: 0, more: true, left: 28, switched: false})}); await waitBack; return route.continue();};
 await guest.route(moveBack, copyingBack);
 mdblistDown = false; await mdbRow.getByRole('button', {name: 'Try again'}).click();
-await mdbRow.locator('.status-line').getByText('Catching up. You can keep watching.', {exact: true}).waitFor(); await both(guest, '13r-mdblist-copying-back', sync); goBack();
+await mdbRow.locator('.status-line').getByText('Catching up. You can keep watching.', {exact: true}).waitFor(); await both(guest, '13r-mdblist-copying-back', accountCards); goBack();
 await toast(guest).filter({hasText: 'MDBList sync is off. Nothing was lost.'}).waitFor(); await guest.unroute(moveBack, copyingBack); assert.equal(await keepIn.getAttribute('aria-checked'), 'false');
 // (The page says it is done, with the toast, while it reads the hub again; its "Catching up" line goes once that is read.)
 await mdbOff(); await mdbRow.locator('.status-line').waitFor({state: 'detached'}); assert.deepEqual(await mdbRow.locator('p').allTextContents(), [SENTENCE.mdblist]); assert.equal((await guest.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people[0])).lists, false, 'switched back underneath, as before');
@@ -838,7 +838,7 @@ await mdbOff(); await mdbRow.locator('.status-line').waitFor({state: 'detached'}
 // used (Watchlist as the hub offers it: the answer is changed on its way to the page); no comparison and nothing of what she
 // watched; and the hub refuses the manager whatever they send.
 const they = {trakt: 'What they do in their apps reaches Trakt.', back: 'What they watch elsewhere and record on Trakt shows as watched in their apps within about 20 minutes.', mdblist: 'What they do in their apps reaches MDBList.', list: 'What they add to their Trakt watchlist appears in their apps.', foot: PROMISE('MDBList gets it', 'their'), hint: 'Want watched titles left out of their rows? Turn it on under Playback.'};
-const THEIR_SYNC = 'Show their Trakt watchlist in their apps', THEIR_ROW = 'Trakt watchlist in their apps';
+const THEIR_SYNC = 'Bring in their watchlist', THEIR_ROW = THEIR_SYNC;
 const syncOffered = id => async route => {const response = await route.fetch(), body = await response.json(), one = body.hub.people.find(person => person.id === id); if (id === 'ada') one.hearts = {on: true}; else Object.assign(one, {hearts: {on: chiOn}, history: {username: 'chitrakt', again: false}, matching: {on: false, earlier: false, passed: false, ask: false, good: 0, failing: null, why: null, waiting: null}}); return route.fulfill({response, json: body});};
 let chiOn = false; const forAda = syncOffered('ada'), theirs = owner.locator('.sync-card'), switchOf = name => theirs.getByRole('switch', {name});
 await owner.route('**/api/state', forAda); await owner.goto(BASE + '/#/person/ada/accounts'); await owner.reload();
@@ -846,11 +846,11 @@ await owner.locator('.section-head p').getByText('Ada manages their own accounts
 assert.equal(await owner.getByText('or you can do it here with them', {exact: false}).count(), 0); assert.equal(await owner.getByText('manages their own', {exact: false}).count(), 1, 'said once');
 const cardOf = name => owner.locator('.accounts > li', {has: owner.getByRole('heading', {name: `${name} Free`, exact: true})});
 await cardOf('Trakt').getByText('Connected as adatrakt').waitFor(); await cardOf('MDBList').getByText('Connected as adalists').waitFor();
-assert.equal(await owner.locator('ul.accounts button').count(), 0, 'no Connect, Disconnect or anything else to press on her accounts'); assert.equal(await owner.locator('ul.accounts .gains').count(), 0); assert.equal(await owner.getByLabel('MDBList API key').count(), 0);
+assert.equal(await owner.locator('ul.accounts button:not([role=switch])').count(), 0, 'no Connect, Disconnect or anything else to press on her accounts'); assert.equal(await owner.locator('ul.accounts .gains').count(), 0); assert.equal(await owner.getByLabel('MDBList API key').count(), 0);
 await both(owner, 'unwatch-manager-joined-accounts', owner.locator('ul.accounts'));
-assert.deepEqual(await rows(owner), ['Trakt', 'MDBList', THEIR_ROW]);
+assert.deepEqual(await rows(owner), [TRAKT_SYNC, THEIR_SYNC, MDB_SYNC]);
 for (const [name, on] of [[TRAKT_SYNC, 'false'], [MDB_SYNC, 'false'], [THEIR_SYNC, 'true']]) {assert.ok(await switchOf(name).isDisabled(), `${name} cannot be used`); assert.equal(await switchOf(name).getAttribute('aria-checked'), on, `${name} as it stands`);}
-assert.deepEqual(await saidOn(owner), ['Sync', 'Trakt', they.trakt, they.back, 'MDBList', they.mdblist, THEIR_ROW, they.list]);
+assert.deepEqual(await saidOn(owner), ['Sync', they.trakt, they.back, THEIR_ROW, they.list, 'Sync', they.mdblist]);
 assert.equal(await owner.getByRole('button', {name: 'What was synced'}).count(), 0); assert.equal(await owner.locator('.consent, .offer').count(), 0);
 const sends = (who, id, calls) => who.evaluate(async ([id, calls]) => {const out = []; for (const [method, path, body] of calls) {const got = await fetch(`/api/people/${id}/${path}`, {method, headers: {'content-type': 'application/json'}, body: method === 'GET' ? undefined : JSON.stringify(body ?? {})}); out.push([got.status, got.ok ? '' : (await got.json().catch(() => ({}))).message ?? '']);} return out;}, [id, calls]);
 // Trakt sync: never a manager's.
@@ -862,15 +862,15 @@ assert.deepEqual(await sends(owner, 'ada', [['POST', 'compare/here-mdblist', {sw
 // Nor her accounts: connecting, disconnecting or reconnecting Trakt (either way of connecting it), saving or removing her MDBList key.
 assert.deepEqual(await sends(owner, 'ada', [['POST', 'scrobble/link', {access: 'a', refresh: 'r'}], ['DELETE', 'scrobble'], ['POST', 'trakt', {tokenId: 'trakt-token-id-0001'}], ['DELETE', 'trakt'], ['POST', 'mdblist', {key: 'ada-mdblist-key', keep: true}], ['POST', 'mdblist', {key: 'ada-mdblist-key'}], ['POST', 'mdblist', {reuse: true, moving: true}], ['DELETE', 'mdblist/key']]), Array(8).fill(ACCOUNTS));
 await owner.reload(); await cardOf('Trakt').getByText('Connected as adatrakt').waitFor(); await cardOf('MDBList').getByText('Connected as adalists').waitFor();
-assert.equal((await guest.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people[0])).lists, false, 'still off'); await both(owner, 'simple-10-manager-joined-person', theirs);
+assert.equal((await guest.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people[0])).lists, false, 'still off'); await both(owner, 'simple-10-manager-joined-person', owner.locator('ul.accounts'));
 // She turns her MDBList sync on herself; her manager then sees it on, still not theirs to use, and is not offered Disconnect
 // on the MDBList card while it is (disconnecting would turn her sync off). Turning it off or removing her key is refused too.
 await guest.reload(); await mdbOff(); await keepIn.click(); await toast(guest).filter({hasText: 'MDBList sync is on'}).waitFor();
 await owner.reload(); await theirs.getByText(they.hint, {exact: true}).waitFor(); assert.ok(await switchOf(MDB_SYNC).isDisabled()); assert.equal(await switchOf(MDB_SYNC).getAttribute('aria-checked'), 'true');
-await theirs.getByText(they.list, {exact: true}).waitFor(); await theirs.locator('.sync-foot').getByText(they.foot, {exact: true}).waitFor(); assert.equal(await theirs.getByRole('link', {name: 'Playback'}).getAttribute('href'), '#/person/ada/playback');
+await theirs.getByText(they.list, {exact: true}).waitFor(); await theirs.locator('.sync-foot').getByText(they.foot, {exact: true}).waitFor({state: 'attached'}); assert.equal(await theirs.getByRole('link', {name: 'Playback'}).getAttribute('href'), '#/person/ada/playback');
 assert.equal(await owner.locator('.accounts > li', {has: owner.getByRole('heading', {name: 'MDBList Free', exact: true})}).getByRole('button', {name: 'Disconnect'}).count(), 0); assert.equal(await owner.getByLabel('MDBList API key').count(), 0);
 assert.deepEqual(await sends(owner, 'ada', [['DELETE', 'mdblist'], ['DELETE', 'mdblist/key'], ['POST', 'moving', {to: 'here'}], ['POST', 'compare/mdblist-here', {switch: true}]]), [MANAGES, ACCOUNTS, MANAGES, MANAGES]);
-assert.equal(await owner.locator('ul.accounts').count(), 1); await both(owner, 'simple-10b-manager-joined-person-mdblist-on', theirs); await owner.unroute('**/api/state', forAda);
+assert.equal(await owner.locator('ul.accounts').count(), 1); await both(owner, 'simple-10b-manager-joined-person-mdblist-on', owner.locator('ul.accounts')); await owner.unroute('**/api/state', forAda);
 // The manager's view of someone who has not joined (Chi, made here through the API with an MDBList key, and removed after;
 // Trakt and Watchlist as the hub would say them): MDBList sync and Watchlist are the manager's to set, and Trakt sync waits for
 // Chi, in one line. The manager connects accounts with them, as before. Nothing says anyone manages their own accounts or sync.
@@ -879,18 +879,18 @@ assert.deepEqual(await owner.evaluate(async () => {const send = (method, path, b
 const forChi = syncOffered('chi'), chiAsked = [], chiTurning = route => {chiAsked.push(route.request().postDataJSON()); chiOn = chiAsked.at(-1).on; return route.fulfill({status: 200, contentType: 'application/json', body: '{}'});};
 await owner.route('**/api/state', forChi); await owner.route('**/api/people/chi/favorites', chiTurning); await owner.goto(BASE + '/#/person/chi/accounts'); await owner.reload(); await switchOf(THEIR_SYNC).waitFor();
 const WAITS = 'Only Chi can turn this on, from their own page.';
-assert.deepEqual(await saidOn(owner), ['Sync', 'Trakt', they.trakt, they.back, WAITS, 'MDBList', they.mdblist, THEIR_ROW, they.list]); assert.equal(await owner.getByText('manages their own', {exact: false}).count(), 0);
-await owner.getByText('Chi can connect their own accounts, or you can do it here with them. Connecting only reads from them. Sync, below, is what writes.', {exact: true}).waitFor();
-await owner.getByText('Up Next and New for you follow their Trakt, so they count what they watch anywhere.', {exact: true}).waitFor(); await owner.getByText('Adds their Trakt lists to Home.', {exact: true}).waitFor(); await owner.getByText('For you also learns from what they’ve watched on Trakt.', {exact: true}).waitFor();
+assert.deepEqual(await saidOn(owner), ['Sync', they.trakt, they.back, WAITS, THEIR_ROW, they.list, 'Sync', they.mdblist]); assert.equal(await owner.getByText('manages their own', {exact: false}).count(), 0);
+await owner.getByText('Chi can connect their own accounts, or you can do it here with them. Connecting only reads. Sync is what writes.', {exact: true}).waitFor();
+await cardOf('MDBList').getByRole('button', {name: 'Manage MDBList'}).click(); await cardOf('Trakt').getByRole('button', {name: 'Manage Trakt'}).click(); await owner.getByText('Up Next and New for you follow their Trakt, so they count what they watch anywhere.', {exact: true}).waitFor(); await owner.getByText('Adds their Trakt lists to Home.', {exact: true}).waitFor(); await owner.getByText('For you also learns from what they’ve watched on Trakt.', {exact: true}).waitFor();
 await owner.getByText('Adds their MDBList watchlist to Watchlist, and their MDBList lists to My lists and Add row.', {exact: true}).waitFor(); await owner.getByText('For you also learns from what they’ve watched on MDBList, while Trakt isn’t connected.', {exact: true}).waitFor(); await owner.getByText('Rows can hide what they’ve watched, once MDBList sync is on.').waitFor();
 assert.equal(await cardOf('Trakt').getByRole('button', {name: 'Disconnect', exact: true}).count(), 1); assert.equal(await cardOf('MDBList').getByRole('button', {name: 'Disconnect'}).count(), 1);
 assert.ok(await switchOf(TRAKT_SYNC).isDisabled()); assert.ok(await switchOf(MDB_SYNC).isEnabled()); assert.ok(await switchOf(THEIR_SYNC).isEnabled());
 // The manager's MDBList switch goes the same way as theirs would: copied first, then switched; nothing to paste. Then Watchlist.
 await switchOf(MDB_SYNC).click(); await toast(owner).filter({hasText: 'MDBList sync is on'}).waitFor(); await theirs.getByText(they.hint, {exact: true}).waitFor(); assert.equal(await owner.getByLabel('MDBList API key').count(), 0);
 assert.equal((await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people.find(person => person.id === 'chi'))).lists, true, 'switched by the manager, for someone who has not joined');
-await switchOf(THEIR_SYNC).click(); await toast(owner).filter({hasText: 'Trakt watchlist in their apps is on'}).waitFor(); assert.deepEqual(chiAsked, [{on: true}]); await theirs.getByRole('switch', {name: THEIR_SYNC, checked: true}).waitFor();
-assert.deepEqual(await saidOn(owner), ['Sync', 'Trakt', they.trakt, they.back, WAITS, 'MDBList', they.mdblist, they.hint, THEIR_ROW, they.list, they.foot]);
-await both(owner, 'simple-11-manager-not-joined-person', theirs);
+await switchOf(THEIR_SYNC).click(); await toast(owner).filter({hasText: 'Their Trakt watchlist comes into their apps'}).waitFor(); assert.deepEqual(chiAsked, [{on: true}]); await theirs.getByRole('switch', {name: THEIR_SYNC, checked: true}).waitFor();
+assert.deepEqual(await saidOn(owner), ['Sync', they.trakt, they.back, WAITS, THEIR_ROW, they.list, 'Sync', they.hint, DOES, they.foot]);
+await both(owner, 'simple-11-manager-not-joined-person', owner.locator('ul.accounts'));
 // Trakt sync is still not the manager's, for someone who has not joined either.
 assert.deepEqual((await sends(owner, 'chi', [['POST', 'matching', {on: true}]])).map(([status]) => status), [403]);
 await owner.unroute('**/api/state', forChi); await owner.unroute('**/api/people/chi/favorites', chiTurning); assert.equal(await owner.evaluate(async () => (await fetch('/api/people/chi', {method: 'DELETE'})).status), 200);
@@ -914,7 +914,7 @@ await guest.setViewportSize({width: 390, height: 844}); await shot(guest, '13n-a
 await sync.getByRole('button', {name: 'What was synced'}).click(); await sync.getByText('Nothing has needed syncing yet.').waitFor(); await syncIs('matching = 0'); await isOff();
 // Disconnecting while MDBList sync is on turns it off first, the same way (what only MDBList has is copied back). When MDBList won't answer, she can
 // disconnect anyway; then she connects it again.
-mdblistDown = true; await guest.reload(); await mdb.getByRole('button', {name: 'Disconnect'}).click(); await guest.getByRole('heading', {name: 'Disconnect MDBList?'}).waitFor();
+mdblistDown = true; await guest.reload(); await mdb.getByRole('button', {name: 'Manage MDBList'}).click(); await mdb.getByRole('button', {name: 'Disconnect'}).click(); await guest.getByRole('heading', {name: 'Disconnect MDBList?'}).waitFor();
 await guest.locator('dialog.sheet').getByRole('button', {name: 'Disconnect'}).click(); await guest.getByRole('heading', {name: 'Disconnect anyway?'}).waitFor(); await shot(guest, '13o-mdblist-disconnect-anyway');
 await guest.locator('dialog.sheet').getByRole('button', {name: 'Disconnect anyway'}).click(); await toast(guest).filter({hasText: 'MDBList disconnected'}).waitFor(); mdblistDown = false;
 await mdb.getByRole('button', {name: 'Connect', exact: true}).waitFor(); assert.equal(await guest.getByRole('switch', {name: MDB_SYNC}).count(), 0);

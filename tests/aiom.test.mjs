@@ -3382,7 +3382,7 @@ const favorites = (who, on) => who('POST', '/api/people/ada/favorites', {on});
 const heartsOf = async who => (await who('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').hearts;
 let keptInLists = false;
 const tap = (id, method, other = false) => raw(other ? `/UserFavoriteItems/${id}?userId=${jf}` : `/Users/${jf}/FavoriteItems/${id}`, token, {method});
-test('the Watchlist switch is offered as “Show my Trakt watchlist in your apps” to anyone with Trakt connected and a setup of their own, off to start with; with MDBList alone it is not offered, and what she saves goes to her MDBList while MDBList sync is on and stays on her server while it is off', async () => {
+test('the Watchlist switch is offered as “Bring in my watchlist” to anyone with Trakt connected and a setup of their own, off to start with; with MDBList alone it is not offered, and what she saves goes to her MDBList while MDBList sync is on and stays on her server while it is off', async () => {
   for (const title of [...Object.values(FAV), FAV_SHOW]) HELD[title.id] = {Id: title.id, Type: title === FAV_SHOW ? 'Series' : 'Movie', Name: title.imdb, ProviderIds: {Tmdb: String(title.tmdb), Imdb: title.imdb}};
   HELD[FAV_EP] = {Id: FAV_EP, Type: 'Episode', Name: 'One', SeriesId: FAV_SHOW.id, ParentIndexNumber: 1, IndexNumber: 1, ProviderIds: {}};
   // Her MDBList key is kept: offered, and off, only while her Trakt is connected to the hub (whether it is here depends on how

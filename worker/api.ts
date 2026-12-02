@@ -133,7 +133,7 @@ const groupDto = (row: GroupRow) => ({id: row.id, name: row.name, ...(JSON.parse
 // `passed`: they said "Not now" to adding what they watched here before sync was turned on, for the plays from before this turning
 // on (a later turning on offers its own).
 type Matching = {on: boolean; earlier: boolean; passed: boolean; ask: boolean; good: number; failing: number | null; why: string | null; waiting: number | null; until?: number};
-// hearts: "Show my Trakt watchlist in your apps" on the Sync card, and whether it is on (a row in `favs`). For anyone it can do
+// hearts: "Bring in my watchlist", and whether it is on (a row in `favs`). For anyone it can do
 // something for: a setup of their own, and Trakt connected to the hub (not while it waits to be signed in to again). null for
 // anyone else. Their manager gets `on` too, to show it (and to set it, while they have not joined).
 // `extra`: titles saved on their server that their Trakt watchlist lacks, as the cron step last counted them (hearts.ts), for
@@ -234,7 +234,7 @@ async function state(env: Env, who: Who) {
     // Until when Trakt asked the hub to wait before reading or sending more of theirs (trakt.ts), so the page can say the time. A
     // wait for sending short enough to be sat out within seconds ('short': trakt.ts, attempt) is not said.
     env.DB.prepare("SELECT person, max(at) AS at FROM rows_cache WHERE hub = ? AND (kind = 'trakt-wait' OR (kind = 'trakt-wait-send' AND items != 'short')) AND at > ? AND person = coalesce(?, person) GROUP BY person").bind(hub.id, now(), mine ?? null),
-    // Whose "Show my Trakt watchlist in your apps" is on, and what the cron counted for the offer under it (their own page only, below).
+    // Whose "Bring in my watchlist" is on, and what the cron counted for the offer under it (their own page only, below).
     env.DB.prepare('SELECT person, found FROM favs WHERE hub = ? AND person = coalesce(?, person)').bind(hub.id, mine ?? null),
     // How many passkeys each person has. A count only: which devices, and the keys, are theirs alone.
     env.DB.prepare('SELECT person, count(*) AS n FROM person_passkeys WHERE hub = ? AND person = coalesce(?, person) GROUP BY person').bind(hub.id, mine ?? null),
@@ -470,9 +470,9 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     if (request.method === 'DELETE' && rest) {await env.DB.prepare('DELETE FROM person_passkeys WHERE hub = ? AND person = ? AND substr(id, 1, 16) = ?').bind(hub, id, rest).run(); return {};}
   }
   const signin = await getSecret<SignIn>(env, hub, id, 'signin') ?? bad(500, 'Sign-in details are missing');
-  // One rule for who sets a sync switch of this person's (the Sync card's three). They do, from their own page. Their manager
+  // One rule for who sets a sync switch of this person's (there are three). They do, from their own page. Their manager
   // does only while they have not joined (`joined`: they chose a password of their own through their invite link, so they have
-  // a page of their own to do it from), and then only MDBList sync and "Show my Trakt watchlist in your apps": Trakt sync is theirs alone
+  // a page of their own to do it from), and then only MDBList sync and "Bring in my watchlist": Trakt sync is theirs alone
   // ('matching', below). Asked by every route that moves one of the two, whatever the page shows.
   // The same rule for their accounts (`what` 'accounts'): once they have joined, only they connect, disconnect or reconnect their
   // Trakt (either way of connecting it), and only they save or remove their MDBList key. Their manager still sees whether each is
@@ -614,7 +614,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     }
   }
   if (action === 'favorites' && request.method === 'POST') {
-    // "Show my Trakt watchlist in your apps" on the Sync card (a row in `favs`, by hub and person): on, what is on their Trakt
+    // "Bring in my watchlist" (a row in `favs`, by hub and person): on, what is on their Trakt
     // watchlist shows on their own server (hearts.ts). That is all it does now: what an app saves or un-saves reaches Trakt with
     // Trakt sync on (front.ts, hearted) and MDBList with MDBList sync on (native.ts), whatever this says. Off only takes the switch
     // away: no save moves and nothing leaves an account. Their setup does not change with it.
@@ -623,7 +623,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     if (rest === 'add' || rest === 'later') {
       // Theirs alone, from their own page: it writes to their Trakt, and its count is shown to nobody else.
       if (who.person !== id) bad(403, 'Only they can do this, from their own page');
-      if (!await heartsOn(env, hub, id)) bad(409, 'Turn on Show my Trakt watchlist in your apps first.');
+      if (!await heartsOn(env, hub, id)) bad(409, 'Turn on Bring in my watchlist first.');
       if (rest === 'add' && !await syncOn(env, hub, id)) bad(409, 'Turn on Trakt sync first.');
       const found = foundOf((await env.DB.prepare('SELECT found FROM favs WHERE hub = ? AND person = ?').bind(hub, id).first<{found: string | null}>())?.found);
       if (!found) return {added: 0};

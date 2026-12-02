@@ -15,7 +15,7 @@ AIOHub is a small site that sets up Jellyfin player apps for a household or a gr
 
 ## Trakt
 
-Connecting an account and syncing with it are two things. Connect means the hub reads from the account, to fill the person's rows; it never writes to it. Sync is what writes, and each kind of sync has its own switch on the person's Sync card, off until it is turned on. There are three: Trakt sync and MDBList sync, each so that what they do in their apps reaches that account, and "Show my Trakt watchlist in your apps", the one that writes into their own setup.
+Connecting an account and syncing with it are two things. Connect means the hub reads from the account, to fill the person's rows; it never writes to it. Sync is what writes, and each kind of sync has its own switch on that account's card, off until it is turned on. There are three: Trakt sync and MDBList sync, each so that what they do in their apps reaches that account, and "Bring in my watchlist", the one that writes into their own setup.
 
 When a person connects Trakt, the hub only reads: their history, watchlist, lists and recommendations, their calendar of new episodes and releases, and the shows they dropped or hid, to fill their rows and to pick For you rows for them. Connecting writes nothing to Trakt.
 
@@ -39,7 +39,7 @@ Something they mark unwatched in an app stays unwatched on their own setup, sync
 
 Changes made directly on Trakt's own site stay there, apart from new watches and, if they turned it on, their Trakt watchlist: a title unwatched there stays watched on their own setup, and a show dropped or a paused spot removed there does not reach their apps. Finding removals would mean reading whole histories again and again, and one short read would look like a mass un-watching. Each of these is sent only for something they did in an app, once their own setup took it, and only while Trakt sync is on. Ratings are never sent.
 
-### Show my Trakt watchlist in your apps
+### Bring in my watchlist
 
 One switch, for someone with Trakt connected and a setup of their own, off until it is turned on. People who had the older Watchlist switch on have this on. It is the only part of syncing that writes into their own setup. Saving a title is the heart or Save button in the apps.
 
@@ -56,7 +56,7 @@ The hub keeps a note of each title it saved, passed on or saw on the watchlist, 
 
 A person connects their own accounts and sets their own switches, from their own page. Once they have joined (they have their own sign-in to the hub's site), all of it is theirs alone. Their manager sees whether Trakt and MDBList are connected, as whom, and whether each of the three switches is on, and can change none of it: a manager cannot connect, disconnect or reconnect their Trakt, save or remove their MDBList key, or turn any switch on or off. A manager can still remove the person from the hub, which deletes the hub's copies of their connections and sends nothing to any account.
 
-For someone who has not joined, the manager can connect and disconnect accounts with them, and turn MDBList sync and "Show my Trakt watchlist in your apps" on or off for them; Trakt sync stays off until they join and turn it on themselves. Only the person sees the offers on their card and the list of what was synced.
+For someone who has not joined, the manager can connect and disconnect accounts with them, and turn MDBList sync and "Bring in my watchlist" on or off for them; Trakt sync stays off until they join and turn it on themselves. Only the person sees the offers on their card and the list of what was synced.
 
 It never posts comments or ratings, never touches other people's accounts, and never shares the sign-in with anyone else. Disconnecting Trakt deletes the stored sign-in; it can also be revoked any time at trakt.tv under Settings, Connected apps. The hub keeps which Trakt account it was and when it was first connected, and nothing else of it, so that connecting the same account again does not offer to send what Trakt was already told; that goes when the person is removed.
 

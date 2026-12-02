@@ -421,7 +421,7 @@ const wantedOf = (want: Want, keys: Keys, limit: Limit = 'all'): Wanted => ({...
   // and its saved list is read from there. One rule for everyone, MDBList sync: on (`lists`, a key of their own), ['mdblist'], so
   // their server passes each save and un-save on to their own MDBList watchlist and reads their saves from it ("What you do in
   // your apps reaches MDBList"). Off, ['server']: saves stay on their own server and reach no account, never the hub's shared
-  // MDBList key. Trakt is the hub's to tell (front.ts, hearted), with Trakt sync on; "Show my Trakt watchlist in your apps"
+  // MDBList key. Trakt is the hub's to tell (front.ts, hearted), with Trakt sync on; "Bring in my watchlist"
   // (hearts.ts) writes the other way, onto their server, and with MDBList sync on their server passes those on too.
   jellyfinWatchlistServices: want.lists ? ['mdblist'] : ['server'],
   playbackReporting: !!want.lists, mdblistWatchTracking: !!want.lists, hideWatchedMdblist: !!want.lists && want.settings.hideWatched, $lists: want.lists ?? null, ...(want.reads ? {$reads: want.reads} : {})});

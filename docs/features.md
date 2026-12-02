@@ -47,7 +47,7 @@ also keeps your history in a place of your own, whatever happens to the hub.
 - **Sync** is three switches, each off until the person turns it on:
   - **Trakt sync:** what you do in your apps reaches Trakt.
   - **MDBList sync:** what you do in your apps reaches MDBList.
-  - **Show my Trakt watchlist in your apps:** the one extra, since it writes into the person's own setup. People who had
+  - **Bring in my watchlist:** the one extra, since it writes into the person's own setup. People who had
     the older Watchlist switch on have this on.
 
   Turning a sync on also brings in their whole history once, in the background: every place they have connected ends up

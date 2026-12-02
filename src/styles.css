@@ -575,15 +575,23 @@ label.sheet-sub { display: block; }
 :is(.accounts, .sync-card) .status-line .dot.off { background: transparent; border: 1.5px solid var(--muted); }
 :is(.accounts, .sync-card) .status-line .link { margin-left: 2px; }
 /* The question after connecting Trakt: what sync does, then Turn on or Not now, set apart like a note. */
-/* The Sync card, a card of its own under the accounts, in the settings cards' language: a row a switch. Each row: its name on
-   the left and the switch on the right, the sentence of what it does under the name across the row, and under that at most
-   one quiet line (or a status line with its dot, when something is unusual). */
-.accounts + .sync-card { margin-top: 16px; }
+/* Accounts: a card an account, its switches in rows under its name (.part), then one card at the foot (what sync does, what was
+   synced). Each row: its name on the left and the switch on the right, then at most a sentence and one quiet line. */
+.accounts.apart { background: none; display: grid; gap: 12px; }
+.accounts.apart > li { background: var(--surface); border-radius: var(--radius); }
+.accounts.apart > li + li { border-top: 0; }
+.accounts .ghost.alone { align-self: flex-start; }
+.accounts.apart + .sync-card { margin-top: 12px; }
+.sync-card.part .sync-row, .accounts.apart .shared-lists { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+.sync-card.part { display: grid; gap: 12px; }
+.accounts.apart .shared-lists { display: flex; }
+.sync-card h4 { margin: 0; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sync-card h4 .tag { margin-left: 0; }
 .sync-card .setting { gap: 6px; }
-.sync-card .setting:first-child { padding-bottom: 4px; }
-.sync-card .setting:first-child + .setting { border-top: 0; }
+.sync-foot details p { margin: 0 0 8px; }
+.sync-foot summary { cursor: pointer; color: var(--muted); font-size: 14px; min-height: 32px; display: list-item; align-content: center; }
 /* (No last word alone on a line: a sentence here is short enough for that to read as a mistake on a phone.) */
-.sync-card .setting > p, .sync-card .offer p { margin: 0; line-height: 20px; text-wrap: pretty; }
+:is(.sync-card .setting, .sync-row) > p, .sync-card .offer p { margin: 0; line-height: 20px; text-wrap: pretty; }
 .sync-card .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .sync-card .switch-row .switch { flex-shrink: 0; }
 .sync-card .quiet { font-size: 13px; }
