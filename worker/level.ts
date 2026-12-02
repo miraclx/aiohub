@@ -13,7 +13,7 @@
    ever doubled on Trakt): what was finished or ticked here (the `plays` kept here, and what the hub ticked on their server, the
    `here` ledger), their Trakt (/sync/watched/movies and /sync/watched/shows: one entry for each film and episode however often it
    was watched, two reads where their history page by page would be one read for every few hundred plays; an answer over MOST
-   bytes is not parsed, and their history is read instead, a few pages a run, up to the moment it started, so the pages do not
+   bytes, one Trakt splits into pages, or shows without their seasons (as Trakt now gives them) is not used, and their history is read instead, a few pages a run, up to the moment it started, so the pages do not
    move under it), and their MDBList (/sync/watched, while MDBList sync is on).
    Each place then gets what it lacks, and only that: add-only, never anything removed or unwatched. Left out as everywhere else:
    what they marked unwatched in an app since (carry.ts, unmarks), what they left out on their page (drift.ts, skip), what was sent
@@ -151,6 +151,9 @@ async function readOne(env: Env, hub: string, person: string, work: Work, what: 
     const paging: {pages: number; most: number; over?: boolean} = {pages: 0, most: MOST}, got = await read<Watched[]>(env, hub, person, `/sync/watched/${what.slice(6)}`, paging);
     if (paging.over) return {over: true};
     if (!Array.isArray(got)) return {fault: NO_ANSWER.trakt.error};
+    // Trakt answers these a hundred at a time now, and its shows without their seasons (seen 2026-12-02, whatever was asked):
+    // a list like that is not what was watched, so their history is read instead, as for one too long.
+    if (paging.pages > 1 || (what === 'trakt:shows' && got.some(entry => !Array.isArray(entry.seasons)))) return {over: true};
     for (const entry of got) {
       if (what === 'trakt:movies') {const t = titleOf(w, 'movie', entry.movie?.ids, entry.movie?.title); if (t) saw(work, t, secs(entry.last_watched_at), TRAKT); continue;}
       const t = titleOf(w, 'show', entry.show?.ids, entry.show?.title);
