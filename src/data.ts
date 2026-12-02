@@ -553,9 +553,9 @@ export function budgetOf(hub: Hub) {
    8,000 a day: about 13 hours of the busiest app's playback reports, so real watching never meets it and a player left running
    all day is stopped by evening. The manager changes either; a hub made before keeps what it had. */
 export const STARTING_BUDGET = 20000;
-/* The accent colours an account may pick (Account, Appearance; styles.css has each for dark and light). Amber is the default;
+/* The accent colours an account may pick (Account, Appearance; styles.css has each for dark and light). Violet is the default;
    mono uses the text colour, for no colour at all. */
-export const ACCENTS = ['amber', 'coral', 'violet', 'sky', 'teal', 'rose', 'mono'] as const;
+export const ACCENTS = ['violet', 'amber', 'coral', 'sky', 'teal', 'rose', 'mono'] as const;
 export type Accent = typeof ACCENTS[number];
 /* A share of the budget as requests a day (worker/requests.ts, limitOf): at least one; 0 without a share or a budget. */
 export const shareLimit = (share: number, budget: number) => share > 0 && budget > 0 ? Math.max(1, Math.round(share * budget / 100)) : 0;
