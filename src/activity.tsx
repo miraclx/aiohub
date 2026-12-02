@@ -82,7 +82,7 @@ function downloaded(row: Fetched, now: number, code: string): Play | null {
    Watching there (api.ts: the last week, an add and a remove within ten minutes left out; `what` says which): a line of its own,
    said like a download, with the device and where. */
 interface Tapped {person: string; item: string; at: number; off: number; title: string; detail: string; art?: string | null; device: string; place?: string | null; net?: string | null; what?: string}
-const DID: Record<string, [string, string]> = {watchlist: ['added to watchlist', 'took off watchlist'], drop: ['dropped', 'un-dropped'], clear: ['cleared from Continue Watching', 'cleared from Continue Watching']};
+const DID: Record<string, [string, string]> = {watchlist: ['added to watchlist', 'took off watchlist'], drop: ['dropped', 'un-dropped'], clear: ['cleared from Continue Watching', 'cleared from Continue Watching'], unwatch: ['marked unwatched', 'marked unwatched']};
 function tappedLine(row: Tapped, now: number, code: string): Play | null {
   const at = new Date(row.at * 1000), days = daysAgo(at, now);
   if (days > 6) return null;

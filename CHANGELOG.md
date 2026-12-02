@@ -16,6 +16,12 @@ Newest first. Dates are the commit dates on `main`.
   could come back once from MDBList. Plays told live now count as sent, and the daily check remembers every play it saw in
   both places, so one later missing from either is taken as deleted.
 - A show dropped (or taken back) on Trakt's own site leaves the hub's rows within about 20 minutes of a check, not a day later.
+- Home's small posters show in Safari and on iPhone again (the box they sit in was 4 pixels wide there).
+- Lists shared with the hub: Trakt not answering is no longer shown as "No lists on your Trakt yet". The last known lists show,
+  or when to look again; nothing is shared until they can be read.
+- Marking unwatched in an app something never played through the hub is a line on Activity, like a drop or a clear.
+- The history catch-up says which places it copies between. What sync does names a change only where the hub sends it, and
+  says why an un-watch on Trakt's site can't be followed.
 - A show dropped on Trakt's own site is dropped in the apps too, within about 20 minutes, through the person's own setup (and
   from there on MDBList, with MDBList Sync on). Only adds; listed under What was synced. What sync does now says what crosses
   from each site and what stays there.

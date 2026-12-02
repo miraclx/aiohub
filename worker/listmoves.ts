@@ -33,6 +33,8 @@ interface Show {title?: string; ids?: {imdb?: string | null; tmdb?: number | nul
 interface Listed {id?: number; mediatype?: string; imdb_id?: string | null; title?: string; ids?: {imdb?: string | null; tmdb?: number | null}; watchlist_at?: string}
 const secs = (text?: string | null) => Math.floor(Date.parse(text ?? '') / 1000) || 0;
 const idsOf = (imdb?: string | null, tmdb?: number | null): Ids => ({...(/^tt\d+$/.test(imdb ?? '') ? {imdb: imdb!} : {}), ...(Number(tmdb) > 0 ? {tmdb: Number(tmdb)} : {})});
+/* Whether what is found here is sent, or only counted. The page says these changes cross only where they do (pages.tsx, `moves`). */
+export const sendsMoves = (env: Env) => env.LIST_MOVES === 'send' || TESTING(env);
 /* The marks written, only the parts given (the two steps here each keep their own). */
 const keepMarks = (env: Env, hub: string, person: string, next: Partial<Marks>) => env.DB.prepare('UPDATE sync SET marks = json_patch(coalesce(marks, \'{}\'), ?) WHERE hub = ? AND person = ?').bind(JSON.stringify(next), hub, person);
 /* The marks let go: the next look starts from then (see above). */
@@ -85,7 +87,7 @@ export async function listMoves(env: Env, hub: string, person: string, kept: str
     }
   }
   const saves = saved.movies.length + saved.shows.length;
-  if (env.LIST_MOVES !== 'send' && !TESTING(env)) {
+  if (!sendsMoves(env)) {
     next.n = {l: (marks.n?.l ?? 0) + saves, d: (marks.n?.d ?? 0) + dropped.length};
     await save(next).run(); return false;
   }
@@ -128,7 +130,7 @@ export async function traktDrops(env: Env, hub: string, person: string, kept: st
   }
   // Up to the last one taken when there were more than a look holds, else up to the newest.
   const upTo = fresh.length && take.length >= DROPS ? take[take.length - 1].at : Math.max(marks.t, ...fresh.map(row => secs(row.hidden_at)));
-  if (env.LIST_MOVES !== 'send' && !TESTING(env)) {await keepMarks(env, hub, person, {t: upTo, n: {...marks.n, t: (marks.n?.t ?? 0) + take.length}}).run(); return false;}
+  if (!sendsMoves(env)) {await keepMarks(env, hub, person, {t: upTo, n: {...marks.n, t: (marks.n?.t ?? 0) + take.length}}).run(); return false;}
   if (!take.length) {await keepMarks(env, hub, person, {t: upTo}).run(); return false;}
   const own = await server(via);
   if (!own) return false;

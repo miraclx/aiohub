@@ -16,7 +16,7 @@ import {SUGGEST, offered, start as startLevel} from './level';
 import {clearFound, forgetHearts, foundOf, heartsOn, mayHeart, noteHearts, turnHearts} from './hearts';
 import {downloadRule, forgetWatchlist, rows} from './rows';
 import {PAIRS, copy, forgetShown, moving, saves, shown} from './places';
-import {forgetMarks} from './listmoves';
+import {forgetMarks, sendsMoves} from './listmoves';
 import {because} from './suggest';
 import {STAND_INS, detailOf, flag as setupsDue, kindsOf, namesOf, pickFromAgain, pickHour, placeAsked} from './foryou';
 import {LIKED_ROW, SHELF, SHELF_ROW, likedList, mdbLists, shelfFrom, shelfId, shelved, wantsShelf} from './shelf';
@@ -133,7 +133,7 @@ const groupDto = (row: GroupRow) => ({id: row.id, name: row.name, ...(JSON.parse
 // only; nothing of what they watched.
 // `passed`: they said "Not now" to adding what they watched here before sync was turned on, for the plays from before this turning
 // on (a later turning on offers its own).
-type Matching = {on: boolean; earlier: boolean; passed: boolean; ask: boolean; good: number; failing: number | null; why: string | null; waiting: number | null; queued?: number; until?: number};
+type Matching = {on: boolean; earlier: boolean; passed: boolean; ask: boolean; good: number; failing: number | null; why: string | null; waiting: number | null; queued?: number; moves?: boolean; until?: number};
 // hearts: "Sync my watchlist too", and whether it is on (a row in `favs`). For anyone it can do
 // something for: a setup of their own, and Trakt connected to the hub (not while it waits to be signed in to again). null for
 // anyone else. Their manager gets `on` too, to show it (and to set it, while they have not joined).
@@ -272,7 +272,7 @@ async function state(env: Env, who: Who) {
   const matchingOf = (id: string): Matching | null => {
     if (!traktOf[id]) return null;
     const row = syncOf.get(id);
-    return {on: !!row?.matching, earlier: !!row?.earlier, passed: row?.passed != null && row.passed === traktOf[id].since, ask: traktOf[id].ask && !row, good: row?.good ?? 0, failing: row?.failing ?? null, why: row?.why ?? null, waiting: waitOf.get(id) ?? null, ...(queuedOf.get(id) ? {queued: queuedOf.get(id)} : {}), ...(toldOf.has(id) ? {until: toldOf.get(id)} : {})};
+    return {on: !!row?.matching, earlier: !!row?.earlier, passed: row?.passed != null && row.passed === traktOf[id].since, ask: traktOf[id].ask && !row, good: row?.good ?? 0, failing: row?.failing ?? null, why: row?.why ?? null, waiting: waitOf.get(id) ?? null, ...(queuedOf.get(id) ? {queued: queuedOf.get(id)} : {}), ...(sendsMoves(env) ? {moves: true} : {}), ...(toldOf.has(id) ? {until: toldOf.get(id)} : {})};
   };
   const own = new Set((ready.results as {owner: string; kind: string}[]).filter(row => row.kind === 'upstream-aiom').map(row => row.owner)), heartsOn = new Map((favs.results as {person: string; found: string | null}[]).map(row => [row.person, foundOf(row.found)]));
   const heartsOf = (id: string) => {
@@ -693,7 +693,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
       const those = tiles.filter(item => likedList(item.id) === liked), from = ['Trakt', 'MDBList'].filter(name => those.some(item => item.id.startsWith(name.toLowerCase()))).join(' and ');
       return those.length ? [{id, title, kind: `Collection · ${those.length} ${those.length === 1 ? 'list' : 'lists'}`, source: `${from} · ${what}`}] : [];
     };
-    return {lists: [...shelf(SHELF_ROW, SHELF_TITLES[SHELF_ROW], false, 'your lists'), ...shelf(LIKED_ROW, SHELF_TITLES[LIKED_ROW], true, 'lists you liked'), ...lists]};
+    return {...(whole ? {} : {partial: true, until: await traktWait(env, hub, id)}), lists: [...shelf(SHELF_ROW, SHELF_TITLES[SHELF_ROW], false, 'your lists'), ...shelf(LIKED_ROW, SHELF_TITLES[LIKED_ROW], true, 'lists you liked'), ...lists]};
   }
   if (action === 'share' && request.method === 'POST') {
     // One of their own Trakt lists, or one they liked there, shared with everyone in the hub, or shared no more (shared.ts). Theirs
@@ -708,7 +708,10 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
       return {};
     }
     if (!await tracked(env, hub, id)) bad(409, 'Connect Trakt first.');
-    const found = (await ownLists(env, hub, id)).lists.find(item => item.id === list) ?? bad(404, 'That list isn’t on your Trakt any more.');
+    // Shared only from lists just read: one made private since is never shared from what was kept.
+    const own = await ownLists(env, hub, id);
+    if (!own.whole) await refuse(env, hub, id, {...NO_ANSWER.trakt});
+    const found = own.lists.find(item => item.id === list) ?? bad(404, 'That list isn’t on your Trakt any more.');
     const count = await env.DB.prepare('SELECT count(*) AS n FROM shared_lists WHERE hub = ? AND person = ? AND list != ?').bind(hub, id, list).first<{n: number}>();
     if ((count?.n ?? 0) >= MOST_SHARED) bad(400, `You can share up to ${MOST_SHARED} lists.`);
     await env.DB.batch([share(env, hub, id, list, found.title), setupsDue(env, hub)]);
@@ -888,6 +891,9 @@ async function ownLists(env: Env, hub: string, id: string): Promise<{lists: OwnL
     for (const list of mine ?? []) out.push({id: `mdblist.${list.id}.${list.type}`, title: list.name, kind: count(list.items), source: 'MDBList · your list'});
     for (const list of (liked?.status === 200 ? mdbLists(liked.body) : null) ?? []) if (!out.some(item => item.id.startsWith(`mdblist.${list.id}.`))) out.push({id: `mdblist.${list.id}.${list.type}`, title: list.name, kind: count(list.items), source: 'MDBList · liked'});
   }
+  // Trakt or MDBList not answering (or asking the hub to wait) is never read as no lists: what was last kept stands in, however old.
+  // (It goes when Trakt is disconnected or the key is removed.)
+  if (!whole && kept) return {lists: JSON.parse(kept.items) as OwnList[], whole};
   // Only a complete answer is kept; one where Trakt or MDBList did not answer is asked again next time.
   if (whole) await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, 'lists', ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items").bind(hub, id, now(), JSON.stringify(out.slice(0, 100))).run();
   return {lists: out.slice(0, 100), whole};

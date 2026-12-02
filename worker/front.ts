@@ -463,7 +463,7 @@ async function tapped(env: Env, hub: string, seat: Seat, id: string, off: boolea
 }
 /* One line for Activity of something an app did (migration 0048, `what`): 'watchlist' (tapped, above), 'drop' (dropped, below) or
    'clear' (cleared, below). */
-interface Line {item: string; what: 'watchlist' | 'drop' | 'clear'; off: boolean; title: string | null; detail: string; art: string; kind: string}
+interface Line {item: string; what: 'watchlist' | 'drop' | 'clear' | 'unwatch'; off: boolean; title: string | null; detail: string; art: string; kind: string}
 const noteLine = (env: Env, hub: string, seat: Seat, line: Line, when: number, where: {place: string; net: string}) =>
   env.DB.prepare('INSERT INTO watchlist_taps (hub, person, item, at, off, title, detail, art, kind, device, place, net, what) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(hub, seat.person, line.item, Math.floor(when / 1000), line.off ? 1 : 0, line.title?.slice(0, 200) ?? null, line.detail.slice(0, 120), line.art, line.kind.slice(0, 40), seat.on, where.place, where.net, line.what).run();
@@ -601,7 +601,8 @@ async function marked(env: Env, hub: string, seat: Seat, item: string, where: {p
    - Activity shows what happened, and an undo leaves no trace of what it undid: a tick of it made here goes from Activity (a
      sitting that was only a tick is deleted; one that was a play loses the tick and keeps what was played). Where it was
      really played here, the un-mark is a quiet line of its own ("marked unwatched", with the device and time: a sitting with
-     `undone` 1), once for each time it was played and then un-marked. Nothing played and nothing ticked here: nothing shown.
+     `undone` 1), once for each time it was played and then un-marked. Nothing played and nothing ticked here (watched elsewhere):
+     a line of its own, "marked unwatched", with the app's lines (noteLine, what 'unwatch').
    - It is noted as un-marked, with when (carry.ts, unmark), so no pass ever ticks it back from Trakt's or MDBList's older history;
      watched again later, it is copied like anything new.
    - With their Trakt sync on, the title's plays are taken off their Trakt history, through the outbox like a tick ('unwatch').
@@ -645,7 +646,7 @@ function removal(targets: Target[]) {
   return {...(movies.length ? {movies} : {}), ...(shows.size ? {shows: [...shows.values()].map(show => ({ids: show.ids, seasons: [...show.seasons].map(([number, episodes]) => ({number, episodes: [...episodes].map(episode => ({number: episode}))}))}))} : {})};
 }
 const keyOf = (target: Target) => 'movie' in target ? (target.movie.ids.tmdb ? whereKey('movie', target.movie.ids.tmdb) : '') : target.show.ids.tmdb ? whereKey('show', target.show.ids.tmdb, target.episode.season, target.episode.number) : '';
-async function unmarked(env: Env, hub: string, seat: Seat, item: string) {
+async function unmarked(env: Env, hub: string, seat: Seat, item: string, when = Date.now(), where = {place: '', net: ''}) {
   // With the title: what Trakt was last told of it and when, and the latest thing here for it (a tick alone is parts "marked").
   const at = now(), row = await env.DB.prepare(`SELECT title, detail, art, ids, scrobbled, scrobbled_at, (SELECT s.parts || '@' || s.updated FROM sittings s WHERE s.hub = plays.hub AND s.person = plays.person AND s.item = plays.item AND s.undone = 0 ORDER BY s.updated DESC LIMIT 1) AS last
     FROM plays WHERE hub = ? AND person = ? AND item = ?`).bind(hub, seat.person, item).first<{title: string; detail: string; art: string; ids: string | null; scrobbled: string | null; scrobbled_at: number | null; last: string | null}>();
@@ -669,6 +670,9 @@ async function unmarked(env: Env, hub: string, seat: Seat, item: string) {
     try {if (kept) targets = [JSON.parse(kept) as Target];} catch {targets = [];}
   }
   const keys = targets.map(keyOf).filter(Boolean), list = JSON.stringify(items);
+  // Nothing of it ever played or ticked here (watched elsewhere): a line of its own on Activity, "marked unwatched", like a drop's.
+  if (title && !await env.DB.prepare('SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item IN (SELECT value FROM json_each(?3)) LIMIT 1').bind(hub, seat.person, list).first())
+    await noteLine(env, hub, seat, {item: idOf(item), what: 'unwatch', off: false, title, detail, art: /^[\w-]{1,80}$/.test(art) ? art : '', kind: type ?? ''}, when, where);
   // Here first: not watched any more, Trakt no longer counted as told of it (so a tick straight after is sent), and the note
   // that holds its older plays back.
   await env.DB.batch([env.DB.prepare('UPDATE plays SET unwatched = ?1, scrobbled = NULL WHERE hub = ?2 AND person = ?3 AND item IN (SELECT value FROM json_each(?4))').bind(at, hub, seat.person, list), ...(keys.length ? unmark(env, hub, seat.person, keys, at) : []),
@@ -1199,7 +1203,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // Continue Watching (see cleared).
   const stated = live && upstream.ok && request.method === 'POST' ? USERDATA.exec(path) : null, says_ = stated ? userData(body) : null;
   const unticked = live && upstream.ok && request.method === 'DELETE' ? PLAYED.exec(path) : says_ === 'unplayed' ? stated : null;
-  if (live && unticked) ctx.waitUntil(unmarked(env, hub, live, unticked[1]).catch(() => {}));
+  if (live && unticked) ctx.waitUntil(unmarked(env, hub, live, unticked[1], whenOf(request, env), whereOf(request, env)).catch(() => {}));
   const ticked = live && upstream.ok && request.method === 'POST' ? PLAYED.exec(path) ?? (says_ === 'played' ? stated : null) : null, upTo = live && upstream.ok && request.method === 'POST' ? UP_TO.exec(path) : null;
   if (live && (ticked || upTo)) ctx.waitUntil(marked(env, hub, live, (ticked ?? upTo)![1], whereOf(request, env), url.origin, whenOf(request, env), !ticked).catch(() => {}));
   if (live && stated && says_ === 'clear') ctx.waitUntil(cleared(env, hub, live, stated[1], whenOf(request, env), whereOf(request, env)).catch(() => {}));

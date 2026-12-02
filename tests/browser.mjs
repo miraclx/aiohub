@@ -469,7 +469,7 @@ const TRAKT = [SENTENCE.trakt, SENTENCE.back];
 // The foot, only while a sync is on: what reaches the accounts that are on, once; with Trakt sync on, what is not synced on purpose
 // (the watchlist part only where that option is there).
 const PROMISE = (to, your = 'your') => `Watch, mark watched or unwatched, add to or take off ${your} watchlist, drop or un-drop a show, or clear something from Continue Watching in any app: ${to}.`;
-const NOT_SYNCED = 'Changes made directly on Trakt’s own site stay there, apart from new watches and drops.', NOT_SYNCED_LIST = 'Changes made directly on Trakt’s own site stay there, apart from new watches, drops and, if you turned it on, your Trakt watchlist.';
+const NOT_SYNCED = 'Changes made directly on Trakt’s own site stay there, apart from new watches and drops. An un-watch made there can’t be followed, because Trakt keeps no list of them.', NOT_SYNCED_LIST = 'Changes made directly on Trakt’s own site stay there, apart from new watches, drops and, if you turned it on, your Trakt watchlist. An un-watch made there can’t be followed, because Trakt keeps no list of them.';
 const LISTS_STAY = 'What you take off or undo on MDBList’s own site doesn’t reach Trakt.';
 const FROM_LISTS = 'What you save or drop on MDBList’s own site reaches Trakt within about an hour.';
 const DOES = 'What sync does', FOOT = {one: [DOES, PROMISE('MDBList gets it')], trakt: [DOES, PROMISE('Trakt gets it'), SENTENCE.back, NOT_SYNCED], traktList: [DOES, PROMISE('Trakt gets it'), SENTENCE.back, NOT_SYNCED_LIST], both: [DOES, PROMISE('Trakt and MDBList both get it'), SENTENCE.back, FROM_LISTS, NOT_SYNCED_LIST, LISTS_STAY], never: 'Sync never marks anything as unwatched.'};

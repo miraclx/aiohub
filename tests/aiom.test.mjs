@@ -845,7 +845,7 @@ const syncOn = async (earlier = false) => {assert.equal((await adaSite('POST', '
 const matchingOf = async () => (await adaSite('GET', '/api/state')).body.hub.people[0].matching;
 test('connecting Trakt alone sends nothing: a film played through, a tick and the cron say nothing to Trakt, and nothing is kept to send, until she turns sync on', async () => {
   // Connected by herself a moment ago: sync is off until she answers the one question.
-  assert.deepEqual(await matchingOf(), {on: false, earlier: false, passed: false, ask: true, good: 0, failing: null, why: null, waiting: null});
+  assert.deepEqual(await matchingOf(), {on: false, earlier: false, passed: false, ask: true, good: 0, failing: null, why: null, waiting: null, moves: true});
   const STAR = pack('movie', 'tt0076759'), state = () => sql(`SELECT scrobbled, scrobbled_at, position FROM plays WHERE item = '${STAR}'`)[0];
   HELD[STAR] = {Id: STAR, Type: 'Movie', Name: 'Star Wars', ProviderIds: {Tmdb: '11', Imdb: 'tt0076759'}, RunTimeTicks: 6000e7, UserData: {}};
   trakt.calls = []; trakt.refused = []; trakt.reads = [];
@@ -1677,8 +1677,11 @@ test('her own lists and what her watching suggests are hers alone, from her own 
   assert.ok(checked > 0); assert.equal((await adaSite('GET', '/api/state')).body.hub.people[0].shelfAt, checked);
   await adaSite('GET', '/api/people/ada/lists'); assert.equal(shelfAt(), checked);
   // Trakt not answering is no change.
-  sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'lists'"); trakt.refuseReads = true;
-  await adaSite('GET', '/api/people/ada/lists'); trakt.refuseReads = false; waited(); assert.equal(shelfAt(), checked);
+  sql("UPDATE rows_cache SET at = 0 WHERE person = 'ada' AND kind = 'lists'"); trakt.refuseReads = true;
+  // (Nor as no lists: what was last read stands in, and the page is told it is not the whole answer. Nothing is shared from it.)
+  const late = (await adaSite('GET', '/api/people/ada/lists')).body; assert.equal(late.partial, true); assert.ok(late.lists.some(item => item.id.startsWith('trakt-mine.')), JSON.stringify(late));
+  assert.notEqual((await adaSite('POST', '/api/people/ada/share', {list: late.lists.find(item => item.id.startsWith('trakt-mine.')).id, on: true})).status, 200);
+  trakt.refuseReads = false; waited(); assert.equal(shelfAt(), checked);
   // A list renamed on Trakt since: her next visit, with no call of its own to Trakt, has the row worked out again on the next run.
   const mineLists = READS['/users/me/lists']; READS['/users/me/lists'] = [{...mineLists[0], name: 'Heist nights, extended'}];
   sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'lists'"); trakt.reads = [];
@@ -4152,6 +4155,13 @@ test('Activity shows what happened, and an undo leaves no trace of what it undid
   assert.deepEqual(kept(PLAYED.id).map(row => row.undone), [0, 1, 0]); assert.equal(playOf(PLAYED.id).unwatched, 0);
   const again = (await shown('Played Then Undone')).sort((a, b) => b.started - a.started)[0]; assert.ok(!again.undone && again.position === 5700 && /^\d+-\d+/.test(again.parts), JSON.stringify(again));
   assert.equal(trakt.removals.length, removalsMade); for (let n = 0; n < 30 && waiting().length; n++) await pause(200);
+  // The tick taken back left no line among the app's either. One watched elsewhere (never played or ticked here) and marked
+  // unwatched in an app: a line of its own, as a drop or a clear is.
+  const ELSEWHERE = {id: pack('movie', 'tt7710024'), imdb: 'tt7710024', tmdb: 7724}; holdFilm(ELSEWHERE, 'Watched Elsewhere'); HELD[ELSEWHERE.id].UserData = {Played: true};
+  const unwatches = async () => (await owner('GET', '/api/activity')).body.watchlist.filter(row => row.person === 'ada' && row.what === 'unwatch').map(row => row.title);
+  assert.equal((await tick(ELSEWHERE.id, 'DELETE')).status, 200); for (let n = 0; n < 40 && !(await unwatches()).includes('Watched Elsewhere'); n++) await pause(100); await pause(500);
+  assert.equal((await unwatches())[0], 'Watched Elsewhere'); assert.ok(!(await unwatches()).includes('Only Ticked') && !(await unwatches()).includes('Played Then Undone')); assert.deepEqual(await shown('Watched Elsewhere'), []);
+  for (let n = 0; n < 30 && waiting().length; n++) await pause(200); removalsMade = trakt.removals.length;
 });
 test('marking something unwatched never makes a For you row forget what she watched elsewhere: her kept history is marked to be read again, not deleted, and with none kept it is read before a row is served', async () => {
   const OTHER = {id: pack('movie', 'tt7710024'), imdb: 'tt7710024', tmdb: 7724}; holdFilm(OTHER, 'Something Else');
@@ -4607,7 +4617,7 @@ test('a play is only ever taken off Trakt from the hook that hears an app’s ow
   // A tick taken back is found on Trakt and removed as the outbox delivers it (trakt.ts), to the path the hook gave it and no other.
   assert.ok(!text('trakt.ts').includes('/remove'));
   // That one place is the answer to a DELETE an app sent (or its UserData saying Played false), once her own server took it.
-  assert.match(source, /const stated = live && upstream\.ok && request\.method === 'POST' \? USERDATA\.exec\(path\) : null, says_ = stated \? userData\(body\) : null;\n\s*const unticked = live && upstream\.ok && request\.method === 'DELETE' \? PLAYED\.exec\(path\) : says_ === 'unplayed' \? stated : null;\n\s*if \(live && unticked\) ctx\.waitUntil\(unmarked\(env, hub, live, unticked\[1\]\)/);
+  assert.match(source, /const stated = live && upstream\.ok && request\.method === 'POST' \? USERDATA\.exec\(path\) : null, says_ = stated \? userData\(body\) : null;\n\s*const unticked = live && upstream\.ok && request\.method === 'DELETE' \? PLAYED\.exec\(path\) : says_ === 'unplayed' \? stated : null;\n\s*if \(live && unticked\) ctx\.waitUntil\(unmarked\(env, hub, live, unticked\[1\], whenOf\(request, env\), whereOf\(request, env\)\)/);
   // Nothing the hub does on a person's server un-marks anything, so nothing of its own could set this off.
   assert.ok(!/PlayedItems[^`'"]*[`'"],\s*\{method: 'DELETE'/.test(text('here.ts'))); assert.equal(files.filter(name => name !== 'front.ts' && /playeditems/i.test(text(name))).join(), 'here.ts');
 });
