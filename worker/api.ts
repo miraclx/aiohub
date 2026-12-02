@@ -194,11 +194,13 @@ async function newSession(env: Env, subject: {account: string} | {hub: string; p
 // `updating`: the hub's setups are from before an update, and the cron is yet to save them again (foryou.ts, catchUp).
 const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, ...rest}: Record<string, unknown>, forYouHour: number, address: string) => ({...rest, syncEvery: turnEvery(Number(syncAll) || 0), forYouHour, updating: Number(setups ?? -1) !== SETUPS_VERSION,
   notice: typeof noticeHost === 'string' ? {address, host: noticeHost, at: Number(noticeAt) || 0, result: noticeResult ?? null, waiting: noticeWanted === 2, again: noticeWanted === 2 && noticeRetry === 1} : null}) as unknown as Hub['jobs'];
+/* A person's own theme and accent (You, Appearance). */
+const lookOf = (row: unknown) => {const {theme = 'dark', accent = 'violet'} = (row ?? {}) as {theme?: string; accent?: string}; return {theme, accent};};
 async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
   const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, oldTrakt, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
-    mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
+    mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
     env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(hub.owner),
     env.DB.prepare("SELECT owner, kind FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
@@ -317,7 +319,7 @@ async function state(env: Env, who: Who) {
       ...(shares.results.length ? {shared: sharesShown(sharesFrom(shares.results), mine ?? null)} : {}),
       groups: shown.map(groupDto), people: persons.map(row => personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, aiomTrakt.has(row.id), listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
         return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(picked ? {forYou: {...STAND_INS, ...picked.names}, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {})};}),
-      me: {...(who.account ? {name: who.account.name, theme: who.account.theme, accent: who.account.accent} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', theme: 'dark', accent: 'violet'}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
+      me: {...(who.account ? {name: who.account.name, theme: who.account.theme, accent: who.account.accent} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', ...lookOf(people.results[0])}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
     },
   };
 }
@@ -450,6 +452,11 @@ async function person(env: Env, who: Who, id: string) {
 }
 async function personAction(request: Request, env: Env, who: Who, id: string, action: string, rest: string | undefined, body: Body, origin: string) {
   const hub = who.hub.id, row = await person(env, who, id);
+  // How their own page looks: theirs alone, never their manager's.
+  if (action === 'look' && request.method === 'PUT') {
+    if (who.person !== id) bad(403, `Only ${row.name} can change how their page looks.`);
+    await env.DB.prepare('UPDATE people SET theme = ?, accent = ? WHERE hub = ? AND id = ?').bind(oneOf(body.theme, ['dark', 'light', 'auto'] as const, 'Theme'), oneOf(body.accent, ACCENTS, 'Accent'), hub, id).run(); return {};
+  }
   // Their own passkeys, for their page on the site: added, listed (in what their page loads) and removed by them alone, from a
   // session of their own (every one of those took their password or passkey, one held beside their manager's too). Never from
   // the manager's own view.

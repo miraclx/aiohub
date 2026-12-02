@@ -63,7 +63,7 @@ function mine(id: string) {
   const {hub, answers} = now(), person = hub.people.find((item: Any) => item.id === id) ?? bad(401, 'Sign in first');
   const view = (answers[id] ?? answers[people()[0]])['GET /api/state'], shown = Object.fromEntries(Object.entries(hub).filter(([key]) => !view.absent.includes(key)));
   // (Their own passkeys, added in the preview, are kept with them: `keys`.)
-  const me = {...('me' in view.differs ? view.differs.me : hub.me), name: hub.me.name, passkeys: person.keys ?? []};
+  const me = {...('me' in view.differs ? view.differs.me : hub.me), name: hub.me.name, theme: 'dark', accent: 'violet', ...person.look, passkeys: person.keys ?? []};
   return {role: 'person', personId: id, hub: {...shown, ...view.differs, me, groups: hub.groups.filter((group: Any) => group.id === person.groupId), people: [{...person, ...(answers[id] ? view.self : {})}]}};
 }
 const pretty = (text: string) => {const words = decodeURIComponent(text).replace(/[-_.]+/g, ' ').trim(); return words ? words[0].toUpperCase() + words.slice(1) : 'A list';};
@@ -127,6 +127,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       case 'POST people/:id/scrobble/link': who.history = {username: String(body.username ?? ''), again: false}; who.trakt = true; who.matching = {on: false, earlier: false, passed: false, ask: as === who.id, good: 0, failing: null, why: null, waiting: null}; who.hearts ??= {on: false}; return {state: 'connected'};
       case 'DELETE people/:id/scrobble': who.history = null; who.matching = null; who.trakt = false; who.hearts = null; return {};
       case 'DELETE people/:id/trakt': who.aiomTrakt = false; return {};
+      case 'PUT people/:id/look': who.look = {theme: body.theme, accent: body.accent}; return {};
       case 'POST people/:id/matching': who.matching = {...who.matching, on: !!body.on, earlier: !!body.on && !!body.earlier, ask: false, good: body.on ? then() : who.matching?.good ?? 0}; if (body.earlier) s.answers[second] = {...s.answers[second], [`GET /api/people/${second}/matching`]: {earlier: 0, plays: []}}; return {};
       case 'POST people/:id/matching/later': who.matching = {...who.matching, passed: true}; return {};
       case 'POST people/:id/matching/pass': who.matching = {...who.matching, good: then()}; return {trakt: 0, home: 0, left: 0, more: false};

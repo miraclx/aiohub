@@ -81,6 +81,8 @@ export function changes(saved: Hub, shown: Hub, role: 'owner' | 'person'): Job[]
     if (saved.me.name !== shown.me.name || saved.me.theme !== shown.me.theme || saved.me.accent !== shown.me.accent) jobs.push({method: 'PUT', path: '/api/account', body: {name: shown.me.name, theme: shown.me.theme, accent: shown.me.accent ?? 'violet'}, kind: 'me', id: ''});
     for (const [id, group] of is.groups) if (!was.groups.has(id) || differs(groupBody(was.groups.get(id)!), groupBody(group))) jobs.push({method: 'PUT', path: `/api/groups/${id}`, body: {...groupBody(group), v: was.groups.get(id)?.v}, kind: 'group', id});
   }
+  // How it looks is each one's own: an account's (above), or the person's whose page this is.
+  if (role === 'person' && (saved.me.theme !== shown.me.theme || saved.me.accent !== shown.me.accent)) jobs.push({method: 'PUT', path: `/api/people/${shown.people[0].id}/look`, body: {theme: shown.me.theme, accent: shown.me.accent ?? 'violet'}, kind: 'me', id: ''});
   for (const [id, person] of is.people) {
     const before = was.people.get(id);
     // Removed and added again under the same name before the removal was sent: a new person, never the old one's record.
