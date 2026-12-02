@@ -3,7 +3,7 @@ import type React from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import {FOR_YOU_KINDS, SECTIONS, TRAKT_IDS, aboutRow, folderFits, isPlace, isShared, nextPlace, pillOf, sourceShown, suggestedFor, suggestionOf} from './data';
-import type {Cover, ForYouDetail, Level, Limit, Row, Shown} from './data';
+import type {Cover, ForYouDetail, Level, Limit, Row, Shared, Shown} from './data';
 import {Art, Confirm, Covers, NameField, Sheet, Switch} from './ui';
 
 type Pick = {id: string; title: string; kind: string; source: string};
@@ -22,7 +22,7 @@ const laterOf = (row: Row) => isPlace(row.id) ? 'For you · Picked daily for eac
 /* On a real person's Home, when their rows that change on their own last did and next will: the UTC hour the day's For you
    picking starts, when they were last picked for, and when their My lists row was last worked out (0 while it waits to be
    again). Unix seconds. */
-export interface Times {hour: number; pickedAt?: number; shelfAt?: number; tiles?: {title: string; image: string; liked?: boolean}[]}
+export interface Times {hour: number; pickedAt?: number; shelfAt?: number; tiles?: {title: string; image: string; liked?: boolean}[]; shared?: Shared[]}
 // The two rows of a person's own lists, from Trakt, MDBList or both: the ones they made, and the ones they liked (shelf.ts on the Worker).
 const DAY_MS = 86_400_000, LIKED_ROW = 'trakt-liked-lists', isShelf = (id: string) => id === 'trakt-lists' || id === LIKED_ROW;
 // A day in the viewer's own words, and a time with its day when that is not today ("yesterday at 6:04 AM").
@@ -101,6 +101,8 @@ const placeHeld = (row: Row, level: Level) => level !== 'own' && (TRAKT_IDS.has(
 const hasNone = (row: Row, limit: Limit) => !!row.covers?.length && !row.covers.some(cover => folderFits(row.id, cover.image, limit));
 function RowArt({row, limit, times, person, all}: {row: Row; limit: Limit; times?: Times; person?: string; all?: boolean}) {
   const covers = row.covers?.filter(cover => folderFits(row.id, cover.image, limit));
+  // Someone else's shared lists: each list's own picture, wide, as the apps show its tile (a blank one until it is worked out).
+  if (isShared(row.id)) return <Covers items={(times?.shared?.find(share => share.id === row.id)?.lists ?? []).map(list => ({title: list.title, image: list.cover || ''}))} all={all}/>;
   const mine = isShelf(row.id) ? times?.tiles?.filter(tile => !!tile.liked === (row.id === LIKED_ROW)) : undefined, shelf = mine?.length ? mine : undefined;
   const tiles = shelf ?? (!row.covers ? suggestionOf(row.id)?.parts.flatMap(({title, cover}) => cover ? [{title, image: `/covers/kids/${decodeURIComponent(cover.split('/').pop()!).replace(/\.jpg$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.jpg`}] : []) : undefined);
   return tiles?.length ? <Covers items={tiles} tall={!shelf} all={all}/> : <Art row={covers ? {...row, covers} : row} person={person} all={all}/>;

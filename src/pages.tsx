@@ -384,18 +384,21 @@ function Trakt({page, person, mine, children}: {page: PageProps; person: Person;
 function SharedLists({page, person}: {page: PageProps; person: Person}) {
   const {hub, toast, live} = page, [open, setOpen] = useState(false), [lists, setLists] = useState<Found[] | null>(null), [late, setLate] = useState<number | null>(null), [busy, setBusy] = useState('');
   const shared = new Set((hub.shared ?? []).find(item => item.by === person.id)?.lists.flatMap(list => list.list ? [list.list] : []) ?? []);
-  const show = () => {setOpen(true); setLists(null); void live.call<{lists: Found[]; partial?: boolean; until?: number}>('GET', `/api/people/${person.id}/lists`).then(got => {setLate(got.partial ? got.until ?? 0 : null); setLists(got.lists.filter(item => /^trakt-(mine|liked)\./.test(item.id)));}, error => {setOpen(false); toast((error as Error).message);});};
+  // (Opened again, what was read last shows while it is read afresh.)
+  const show = () => {setOpen(true); void live.call<{lists: Found[]; partial?: boolean; until?: number}>('GET', `/api/people/${person.id}/lists`).then(got => {setLate(got.partial ? got.until ?? 0 : null); setLists(got.lists.filter(item => /^trakt-(mine|liked)\./.test(item.id)));}, error => {setOpen(false); toast((error as Error).message);});};
   const flip = (item: Found, on: boolean) => {
     setBusy(item.id);
     void live.call('POST', `/api/people/${person.id}/share`, {list: item.id, on}).then(() => {toast(on ? `Shared “${item.title}” with the hub` : `Stopped sharing “${item.title}”`); return live.reload();}, fail(toast)).finally(() => setBusy(''));
   };
   const group = (title: string, items: Found[]) => !!items.length && <><h3 className="sheet-sub">{title}</h3><div className="card settings">{items.map(item => <Setting key={item.id} title={item.title} hint={shared.has(item.id) ? 'Shared with the hub' : item.kind.replace(/^List · /, '')}>
     <Switch checked={shared.has(item.id)} disabled={busy === item.id} label={`Share ${item.title} with the hub`} onChange={on => flip(item, on)}/></Setting>)}</div></>;
-  return <div className="quiet-note shared-lists"><p className="small">Shared with the hub · <span className="muted">{shared.size ? `${shared.size} ${shared.size === 1 ? 'list' : 'lists'}` : 'None'}</span></p>
-    <button type="button" className="link small" onClick={show}>Change</button>
+  const count = shared.size ? `${shared.size} ${shared.size === 1 ? 'list' : 'lists'}` : 'None';
+  return <div className="shared-lists"><button type="button" className="share-open" aria-label={`Shared with the hub: ${count}`} onClick={show}>
+      <span className="share-line"><strong>Shared with the hub</strong><span className="muted">{count} <span aria-hidden="true">›</span></span></span>
+      <span className="muted small">Lists of yours everyone here can add to their Home.</span></button>
     {open && <Sheet title="Shared with the hub" onClose={() => setOpen(false)}>
       <p className="muted sheet-lead">Everyone here can add the lists you share to their Home, as one row named for you. They see each list’s name and titles, and nothing else of yours.</p>
-      {!lists ? <p className="muted small">Reading your Trakt lists…</p> : !lists.length ? <p className="muted small">{late === null ? 'No lists on your Trakt yet.' : late ? `${toldToWait(late)} Your lists show then.` : 'Trakt isn’t answering just now. Open this again in a few minutes.'}</p>
+      {!lists ? <div aria-busy="true"><p className="muted small" role="status">Reading your lists from Trakt…</p><div className="card settings loading-lines" aria-hidden="true">{[0, 1, 2, 3].map(n => <span key={n}/>)}</div></div> : !lists.length ? <p className="muted small">{late === null ? 'No lists on your Trakt yet.' : late ? `${toldToWait(late)} Your lists show then.` : 'Trakt isn’t answering just now. Open this again in a few minutes.'}</p>
         : <>{group('My lists', lists.filter(item => item.id.startsWith('trakt-mine.')))}{group('Lists I liked', lists.filter(item => item.id.startsWith('trakt-liked.')))}</>}
     </Sheet>}
   </div>;
@@ -785,7 +788,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       onMute={kind => props.set('forYouOff', [...(props.resolved.values.forYouOff ?? []), kind], `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} won’t be picked`)}
       // "Less" from a For you row: that kind one step down their own order of kinds, so it is picked a little less from the next pick.
       order={order} onLess={kind => {const at = order.indexOf(kind); props.set('forYouOrder', moved(order, at, at + 1), `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} moves down. Picks change in a few minutes.`);}}
-      times={hub.forYouHour !== undefined ? {hour: hub.forYouHour, pickedAt: person.pickedAt, shelfAt: person.shelfAt, tiles: person.shelfTiles} : undefined}
+      times={hub.forYouHour !== undefined ? {hour: hub.forYouHour, pickedAt: person.pickedAt, shelfAt: person.shelfAt, tiles: person.shelfTiles, shared: hub.shared} : undefined}
       forYou={person.forYouDetail}
       onPlace={(place, asked, note) => void page.live.call('POST', `/api/people/${person.id}/foryou/${place}`, asked).then(() => toast(note), fail(toast)).then(() => page.live.reload())}
       onCheckLists={() => ask('shelf', mine ? 'Checking your lists. Your apps have them in a few minutes.' : 'Checking their lists. Their apps have them in a few minutes.')}

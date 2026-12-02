@@ -29,7 +29,7 @@ export function Posters({seed, dim, person, blank}: {seed: string; dim?: boolean
   return <div className={`posters${dim ? ' dim' : ''}`} aria-hidden="true">{((blank ? null : (person && person === ownFor ? own.get(seed) : null) ?? real.get(seed)) ?? Array<string>(7).fill('')).map((poster, i) => <span key={i} className={poster ? '' : 'blank'} style={poster ? {backgroundImage: `url(${JSON.stringify(poster)})`} : undefined}/>)}</div>;
 }
 export function Covers({items, dim, tall, all}: {items: {title: string; image: string}[]; dim?: boolean; tall?: boolean; all?: boolean}) {
-  return <div className={`covers${dim ? ' dim' : ''}${tall ? ' tall' : ''}`} aria-hidden="true">{(all ? items : items.slice(0, 9)).map(item => <span key={item.image} style={{backgroundImage: `url(${item.image})`}}/>)}</div>;
+  return <div className={`covers${dim ? ' dim' : ''}${tall ? ' tall' : ''}`} aria-hidden="true">{(all ? items : items.slice(0, 9)).map((item, n) => <span key={item.image || n} style={item.image ? {backgroundImage: `url(${item.image})`} : undefined}/>)}</div>;
 }
 export function Art({row, dim, person, blank, all}: {row: Row; dim?: boolean; person?: string; blank?: boolean; all?: boolean}) {return row.covers?.length ? <Covers items={row.covers} dim={dim} all={all}/> : <Posters seed={row.id} dim={dim} person={person} blank={blank}/>;}
 /* A small one (Activity's badge on a poster) gets a larger letter for its size, so it still reads.

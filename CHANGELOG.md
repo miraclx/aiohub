@@ -16,6 +16,8 @@ Newest first. Dates are the commit dates on `main`.
   could come back once from MDBList. Plays told live now count as sent, and the daily check remembers every play it saw in
   both places, so one later missing from either is taken as deleted.
 - A show dropped (or taken back) on Trakt's own site leaves the hub's rows within about 20 minutes of a check, not a day later.
+- "Shared by …" on Home shows its lists' own pictures (it had blank posters). Sharing lists is a row of its own on the Trakt card,
+  and its sheet shows that the lists are being read; opened again, the last ones show at once.
 - Home's small posters show in Safari and on iPhone again (the box they sit in was 4 pixels wide there).
 - Lists shared with the hub: Trakt not answering is no longer shown as "No lists on your Trakt yet". The last known lists show,
   or when to look again; nothing is shared until they can be read.
