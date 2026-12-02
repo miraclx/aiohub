@@ -46,7 +46,7 @@ export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset
     </div>
     <h3 className="sub">In the player</h3>
     <div className="card settings">
-      <Setting column title="Subtitles" hint="Offered in the player, from OpenSubtitles and from tracks inside the file." {...line('subtitles')}><Chips all={languages} value={values.subtitles} onChange={value => set('subtitles', value)}/></Setting>
+      <Setting column title="Subtitles" hint="Found on OpenSubtitles in these languages and offered in the player. Tracks inside the file are always offered too." {...line('subtitles')}><Chips all={languages} value={values.subtitles} onChange={value => set('subtitles', value)}/></Setting>
       {/* AIOStreams holds this once for the whole setup, so it is a Defaults-only switch. */}
       {scope.level === 'hub' && <Setting title="Skip buttons" hint="Skip intro, recap and credits, where the title has them marked." {...line('skip')}><Switch label="Skip buttons" checked={values.skip} onChange={value => set('skip', value)}/></Setting>}
       <DailyLimit values={values} from={from.dailyShare} scope={scope} mine={mine} line={line('dailyShare')} perHour={hub.perHour} budget={budgetOf(hub)} onSave={value => set('dailyShare', value, value ? 'Daily limit saved' : 'No daily limit')}/>

@@ -59,7 +59,7 @@ interface Answer {AccessToken: string; User: {Id: string; Name?: string}; Sessio
 // too, so what they play is passed on to Trakt (see scrobble, below, which asks again each time).
 // limit: the daily limit that applies to them, 0 for none (requests.ts: their share of the hub's budget; read with the seat, so a change reaches their apps
 // within twenty seconds, as a pause does).
-interface Seat {limit: number; hub: string; person: string; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean}
+interface Seat {limit: number; hub: string; person: string; subs: string[]; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean}
 // Kept for a few seconds per running copy of the Worker, so a page of posters is one lookup, not fifty.
 const hubs = new Map<string, {id: string; up: string; at: number; pictures: string; name: string}>(), seats = new Map<string, Seat>();
 /* A person's top-level libraries on their own server, asked for once and kept ten minutes per running copy. */
@@ -128,15 +128,15 @@ async function mint(env: Env, hub: string, person: string, jf: string, upstream:
 }
 async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
   const known = seats.get(id); if (known && known.hub === hub && Date.now() - known.at < REMEMBER) return known;
-  const row = await env.DB.prepare("SELECT d.person, d.seen, d.app, d.name, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, p.paused OR coalesce(json_extract(g.data, '$.paused'), 0) AS paused, p.jf, s.value, m.value AS via, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ?")
-    .bind(LINK, VIA, id, hub).first<{person: string; seen: number; app: string; name: string; own: number | null; shared: number | null; whole: number | null; budget: number | null; paused: number; jf: string; value: string | null; via: string | null; trakt: number; synced: number}>();
+  const row = await env.DB.prepare("SELECT d.person, d.seen, d.app, d.name, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, p.paused OR coalesce(json_extract(g.data, '$.paused'), 0) AS paused, p.jf, s.value, m.value AS via, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ?")
+    .bind(LINK, VIA, id, hub).first<{person: string; seen: number; app: string; name: string; own: number | null; shared: number | null; whole: number | null; budget: number | null; subs: string | null; paused: number; jf: string; value: string | null; via: string | null; trakt: number; synced: number}>();
   seats.delete(id); if (!row) return null;
   // A device signed in before its person's sign-in changed (moved to their own AIOMetadata setup, renamed) has no session there
   // yet: one is made now, so the app carries on without being signed out.
   const kind = row.via ? VIA : 'upstream', upstream = await unseal<Upstream>(env, `${hub}/${row.person}/${kind}`, row.via ?? row.value);
   const answer = upstream?.auth ? JSON.parse(upstream.auth) as Answer : upstream ? await mint(env, hub, row.person, row.jf, upstream, kind) : null;
   if (!answer) return null;
-  const seat = {limit: limitOf(shareOf(row.own, row.shared, row.whole), budgetOf(env, row.budget)), hub, person: row.person, jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
+  const seat = {limit: limitOf(shareOf(row.own, row.shared, row.whole), budgetOf(env, row.budget)), hub, person: row.person, subs: languagesOf(row.subs), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
   if (seats.size > 2000) seats.clear(); seats.set(id, seat); return seat;
 }
 /* Activity: players report what they are playing and how far in. The hub notes the latest state per person and title as those
@@ -1006,24 +1006,38 @@ async function keepPair(env: Env, seat: Seat, item: string, pair: Pair | null) {
   const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND kind LIKE 'first:%' AND at < ?").bind(seat.hub, now() - 7 * 86400)] : [];
   await env.DB.batch([write, ...tidy]).catch(() => null);
 }
+/* Subtitles from the subtitle sources (external tracks) in other languages than the person's, and ones that came back marked as
+   failed, are left out of what the apps are shown: AIOStreams passes on every language OpenSubtitles has (40 tracks in 24
+   languages for one film), and names a failed source with ❌ where the language goes. A file's own tracks are never touched,
+   nor is any track's Index (the apps ask for a track by it). Languages are the person's subtitle languages (their own, their
+   group's or the hub's); with none chosen, every language stays. */
+const LANGUAGES: Record<string, string[]> = {English: ['eng', 'en'], French: ['fre', 'fra', 'fr'], Spanish: ['spa', 'es'], German: ['ger', 'deu', 'de'], Portuguese: ['por', 'pob', 'pt'], Arabic: ['ara', 'ar'], Hindi: ['hin', 'hi'], Japanese: ['jpn', 'ja'], Korean: ['kor', 'ko'], Chinese: ['chi', 'zho', 'zh']};
+function languagesOf(saved: string | null): string[] {
+  let names: unknown; try {names = saved ? JSON.parse(saved) : [];} catch {names = [];}
+  return Array.isArray(names) ? names.flatMap(name => LANGUAGES[String(name)] ?? []) : [];
+}
+type Stream = {Type?: unknown; IsExternal?: unknown; Language?: unknown; Title?: unknown; DisplayTitle?: unknown};
+const failedTrack = (stream: Stream) => `${stream.Language ?? ''} ${stream.Title ?? ''} ${stream.DisplayTitle ?? ''}`.includes('\u274c');
+const ofLanguage = (stream: Stream, codes: string[]) => !codes.length || codes.includes(String(stream.Language ?? '').toLowerCase().split(/[-_]/)[0]);
+const droppedTrack = (stream: Stream, codes: string[]) => stream?.Type === 'Subtitle' && stream.IsExternal === true && (failedTrack(stream) || !ofLanguage(stream, codes));
 /* What an app was offered for subtitles when it asked to play (PlaybackInfo), from the answer already read for rightFirst, kept as
    counts by hub, person and hour (the subtitles table) so a subtitle source that stops working can be seen, and since when:
-   - found: some version carries a track from a subtitle source (an external one) that came back;
+   - found: some version carries a track from a subtitle source (an external one) in the person's languages;
    - failed: one came back marked as failed (AIOStreams names a source that failed with ❌ in place of its language);
-   - none: no external track at all, which is either a source that said nothing or a title it has nothing for;
+   - none: neither, which is either a source that said nothing or a title it has nothing for in their languages;
    - unlabelled: the first version's own tracks name no language (the apps then show "Track 1" or the format).
-   Counts only, never the title or a track. */
-interface Subtitles {found: boolean; failed: boolean; unlabelled: boolean}
-type Stream = {Type?: unknown; IsExternal?: unknown; Language?: unknown; Title?: unknown; DisplayTitle?: unknown};
-function subtitlesOf(sources: Source[]): Subtitles {
+   Counts only, never the title or a track. `dropped`: some track is to be left out (above). */
+interface Subtitles {found: boolean; failed: boolean; unlabelled: boolean; dropped?: boolean}
+function subtitlesOf(sources: Source[], codes: string[] = []): Subtitles {
   const tracks = (source: Source) => (Array.isArray(source.MediaStreams) ? source.MediaStreams as Stream[] : []).filter(stream => stream?.Type === 'Subtitle');
-  let found = false, failed = false;
+  let found = false, failed = false, dropped = false;
   for (const source of sources) for (const stream of tracks(source)) {
     if (stream.IsExternal !== true) continue;
-    if (`${stream.Language ?? ''} ${stream.Title ?? ''} ${stream.DisplayTitle ?? ''}`.includes('\u274c')) failed = true; else found = true;
+    if (failedTrack(stream)) failed = true; else if (ofLanguage(stream, codes)) found = true;
+    if (droppedTrack(stream, codes)) dropped = true;
   }
   const own = sources[0] ? tracks(sources[0]).filter(stream => stream.IsExternal !== true) : [];
-  return {found, failed, unlabelled: own.length > 0 && own.every(stream => !stream.Language || stream.Language === 'und')};
+  return {found, failed, dropped, unlabelled: own.length > 0 && own.every(stream => !stream.Language || stream.Language === 'und')};
 }
 const HOUR = 3600, KEEP_SUBTITLES = 90 * 24;
 async function noteSubtitles(env: Env, hub: string, person: string, got: Subtitles) {
@@ -1041,7 +1055,9 @@ async function rightFirst(env: Env, seat: Seat, item: string, text: string, name
   try {answer = JSON.parse(text);} catch {return text;}
   const sources = answer?.MediaSources;
   if (!Array.isArray(sources) || !sources.length) return text;
-  heard?.(subtitlesOf(sources));
+  const offered = subtitlesOf(sources, seat.subs);
+  heard?.(offered);
+  if (offered.dropped) {for (const source of sources) if (Array.isArray(source.MediaStreams)) source.MediaStreams = (source.MediaStreams as Stream[]).filter(stream => !droppedTrack(stream, seat.subs)); if (Array.isArray((answer as {MediaStreams?: unknown}).MediaStreams)) (answer as {MediaStreams: Stream[]}).MediaStreams = (answer as {MediaStreams: Stream[]}).MediaStreams.filter(stream => !droppedTrack(stream, seat.subs)); text = JSON.stringify(answer);}
   const shown = pair ? sources.map(source => typeof source.Id === 'string' ? {...source, Id: exchanged(pair, source.Id)} : source) : sources;
   const one = named && sources.length > 1 ? shown.find(source => source.Id === named) : undefined;
   if (one) return JSON.stringify({...answer, MediaSources: [one]});

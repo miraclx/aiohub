@@ -316,7 +316,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.deepEqual(setup.jellyfin.personas, []); assert.equal(setup.keptByTheServer, true, 'changed by read, patch, write: fields the hub does not own survive');
   assert.deepEqual(setup.services, [{id: 'torbox', enabled: true, credentials: {apiKey: 'tb-secret-key-456'}}]);
   // AIOStreams only finds streams: no Home is kept there, and nothing of it is shown as rows.
-  assert.deepEqual(setup.presets.filter(item => item.enabled).map(item => item.type), ['stremthruStore', 'torrentio', 'comet', 'meteor', 'opensubtitles-v3-plus']);
+  assert.deepEqual(setup.presets.filter(item => item.enabled).map(item => item.type), ['stremthruStore', 'torrentio', 'comet', 'meteor', 'opensubtitles-v3-plus', 'opensubtitles']);
   assert.equal(setup.presets.find(item => item.type === 'custom'), undefined); assert.deepEqual(setup.catalogModifications, []);
   assert.deepEqual(setup.presets.find(item => item.type === 'opensubtitles-v3-plus').options.language, ['en']);
   // Home rows: the hub made its own AIOMetadata setup with the TMDB key and the plain rows in the saved order.
