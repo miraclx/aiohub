@@ -168,7 +168,7 @@ const MOVIE = {inception: {title: 'Inception', ids: {imdb: 'tt1375666', tmdb: 27
   gump: {title: 'Forrest Gump', ids: {imdb: 'tt0109830', tmdb: 13}}, knight: {title: 'The Dark Knight', ids: {imdb: 'tt0468569', tmdb: 155}}, heat: {title: 'Heat', ids: {imdb: 'tt0113277', tmdb: 949}}};
 const BB = {title: 'Breaking Bad', ids: {imdb: 'tt0903747', tmdb: 1396}};
 // `all`: every call made to MDBList, as its method and address without the key.
-const lists = {plays: {}, recent: {movies: [], shows: [], episodes: []}, refuse: false, playback: null, watchlist: [], reads: [], all: [], saved: []};
+const lists = {plays: {}, recent: {movies: [], shows: [], episodes: []}, refuse: false, playback: null, watchlist: [], reads: [], all: [], saved: [], activity: {}, dropped: []};
 const READS = {
   '/sync/watchlist/all/added/desc': () => trakt.watchlist ?? WATCHLIST,
   '/sync/history': () => trakt.history,
@@ -360,6 +360,12 @@ http.createServer(async (request, answer) => {
   const history = /^\/mdblist\/sync\/history\/(movie|show)\/tmdb\/(\d+)/.exec(request.url);
   if (history && lists.plays[`${history[1]}/${history[2]}`]) return send(200, {type: history[1], play_count: lists.plays[`${history[1]}/${history[2]}`].length, truncated: false, plays: lists.plays[`${history[1]}/${history[2]}`]});
   if (history) return send(200, {type: history[1], play_count: 0, truncated: false, plays: []});
+  // When her watchlist and dropped shows last changed, and her dropped shows (since a moment, as MDBList's docs give it).
+  if (request.url.startsWith('/mdblist/sync/last_activities')) return send(200, lists.activity);
+  if (request.url.startsWith('/mdblist/sync/dropped?') && request.method === 'GET') {
+    const since = Date.parse(new URL(request.url, UP).searchParams.get('since') ?? '') || 0;
+    return send(200, {shows: lists.dropped.filter(row => Date.parse(row.dropped_at) >= since), pagination: {offset: 0, limit: 100, has_more: false}});
+  }
   if (request.url.startsWith('/mdblist/sync/watched?') && request.method === 'GET') {lists.reads.push(request.url.split('?')[0]); return send(200, lists.recent);}
   // Titles added to it, in one go; those it lists already it leaves as they are.
   if (request.url.startsWith('/mdblist/watchlist/items/add')) {lists.saved.push(body); return send(200, {added: {movies: body.movies.length, shows: body.shows.length}, existing: {movies: 0, shows: 0}});}
@@ -1297,6 +1303,54 @@ test('once a day what she watched here and her MDBList lacks is sent by itself: 
   // Jaws is taken away again, for the tests after.
   sql(`DELETE FROM plays WHERE person = 'ada' AND item = '${JAWS}'; DELETE FROM sent WHERE person = 'ada' AND play = 'w:movie/578'; UPDATE drift SET work = NULL WHERE person = 'ada'; UPDATE plays SET updated = updated + 3 * 86400 WHERE person = 'ada'`);
 });
+test('with both syncs on, what she adds to her MDBList watchlist or drops there outside her apps reaches Trakt within the hour: only adds, only what changed after the first look, never what the hub or her apps did, never an import or a show on hold', async () => {
+  const me = (await adaSite('GET', '/api/state')).body.hub.people[0]; assert.equal(me.lists, true); assert.equal(me.matching?.on, true);
+  const due = () => sql("UPDATE sync SET checked = 0 WHERE person = 'ada'"), marks = () => JSON.parse(sql("SELECT marks FROM sync WHERE person = 'ada'")[0].marks ?? 'null');
+  const asked = () => lists.all.filter(call => call === 'GET /mdblist/sync/last_activities').length, secs = Math.floor(Date.now() / 1000), at = seconds => new Date((secs - seconds) * 1000).toISOString();
+  const listed = (imdb, tmdb, title, seconds, mediatype = 'movie') => ({id: tmdb, mediatype, imdb_id: imdb, title, watchlist_at: at(seconds)}), show = (imdb, tmdb, title, seconds, hold = false) => ({dropped_at: at(seconds), on_hold: hold, show: {title, ids: {imdb, tmdb}}});
+  const had = lists.watchlist; assert.deepEqual(waiting(), []);
+  // What MDBList had before the hub first looked is never copied: the first look only notes where it starts, and asks nothing.
+  lists.watchlist = [listed('tt0113277', 949, 'Heat', 3 * 3600)]; lists.dropped = [show('tt0903747', 1396, 'Breaking Bad', 3 * 3600)];
+  lists.activity = {watchlisted_at: at(3 * 3600), dropped_at: at(3 * 3600)};
+  sql("UPDATE sync SET marks = NULL WHERE person = 'ada'"); trakt.calls = []; const before = asked();
+  due(); await cron(); assert.ok(marks()?.l >= secs, JSON.stringify(marks())); assert.equal(asked(), before); assert.deepEqual(trakt.calls, []);
+  // As if that first look was two hours ago. Since then: a film and a show saved on MDBList's site, a film saved a minute ago
+  // (not settled yet), a film the hub noted as saved in her app then, a show dropped there, one put on hold, and one dropped in
+  // her app (the hub noted it then). Heat and Breaking Bad are still from before.
+  sql(`UPDATE sync SET marks = json_object('l', ${secs - 7200}, 'd', ${secs - 7200}, 'm', 0) WHERE person = 'ada'`);
+  sql(`INSERT INTO hearts (hub, person, key, item, state, listed, at, seen) SELECT id, 'ada', 'movie:tt0109830', '', 'own', 0, ${secs - 3600}, 0 FROM hubs WHERE true ON CONFLICT DO NOTHING`);
+  sql(`INSERT INTO drops (hub, person, key, item, state, at) SELECT id, 'ada', 'series:tt0386676', '', 'own', ${secs - 3600} FROM hubs WHERE true ON CONFLICT DO NOTHING`);
+  lists.watchlist = [listed('tt0137523', 550, 'Fight Club', 60), listed('tt1375666', 27205, 'Inception', 3600), listed('tt0109830', 13, 'Forrest Gump', 3600),
+    listed('tt0475784', 63247, 'Westworld', 1800, 'show'), ...lists.watchlist];
+  lists.dropped = [show('tt0944947', 1399, 'Game of Thrones', 1800), show('tt0306414', 1438, 'The Wire', 1800, true), show('tt0386676', 2316, 'The Office', 3600), ...lists.dropped];
+  lists.activity = {watchlisted_at: at(60), dropped_at: at(1800)};
+  due(); await cron(); await heard(2);
+  assert.deepEqual(trakt.calls.map(({path, body}) => ({path, body})), [
+    {path: '/sync/watchlist', body: {movies: [{ids: {imdb: 'tt1375666', tmdb: 27205}}], shows: [{ids: {imdb: 'tt0475784', tmdb: 63247}}]}},
+    {path: '/users/hidden/dropped', body: {shows: [{ids: {imdb: 'tt0944947', tmdb: 1399}}]}}]);
+  assert.equal(asked(), before + 1); assert.deepEqual(waiting(), []);
+  // The show it dropped is the hub's on Trakt now, so un-dropping it in an app takes it off again. Both are on her own list of what
+  // was synced, saying where they came from.
+  assert.deepEqual(sql("SELECT state FROM drops WHERE person = 'ada' AND key = 'series:tt0944947'"), [{state: 'own'}]);
+  const synced = (await adaSite('GET', '/api/people/ada/matching/synced')).body.synced.filter(item => /Dropped on|Saved on/.test(item.detail)).map(item => [item.title, item.detail, item.to]);
+  assert.deepEqual(synced.sort(), [['Game of Thrones', 'Dropped on MDBList', 'trakt'], ['Inception', 'Saved on MDBList', 'trakt'], ['Westworld', 'Saved on MDBList', 'trakt']]);
+  // Within the hour MDBList is not asked again.
+  trakt.calls = []; due(); await cron(); assert.equal(asked(), before + 1); assert.deepEqual(trakt.calls, []);
+  // An hour on, Fight Club has settled (dated an hour back, as is the mark): it goes, and nothing goes twice.
+  sql(`UPDATE sync SET marks = json_set(marks, '$.l', json_extract(marks, '$.l') - 3600, '$.d', json_extract(marks, '$.d') - 3600, '$.m', 0) WHERE person = 'ada'`);
+  lists.watchlist[0] = listed('tt0137523', 550, 'Fight Club', 3600 + 60);
+  due(); await cron(); await heard(1);
+  assert.deepEqual(trakt.calls.map(({path, body}) => ({path, body})), [{path: '/sync/watchlist', body: {movies: [{ids: {imdb: 'tt0137523', tmdb: 550}}]}}]);
+  // An import of more than a hundred titles at once is left alone, and so is everything already looked at.
+  trakt.calls = []; sql("UPDATE sync SET marks = json_set(marks, '$.l', json_extract(marks, '$.l') - 3600, '$.m', 0) WHERE person = 'ada'");
+  lists.watchlist = [...Array.from({length: 101}, (_, n) => listed(`tt99${String(n).padStart(5, '0')}`, 990000 + n, `Imported ${n}`, 1200)), ...lists.watchlist]; lists.activity = {...lists.activity, watchlisted_at: at(1200)};
+  due(); await cron(); await pause(300); assert.deepEqual(trakt.calls, []);
+  // With her Trakt sync off nothing is asked or sent; turned on again, the next look starts afresh from then.
+  assert.equal((await adaSite('POST', '/api/people/ada/matching', {on: false})).status, 200); assert.equal((await adaSite('POST', '/api/people/ada/matching', {on: true})).status, 200);
+  assert.equal(marks(), null);
+  lists.watchlist = had; lists.dropped = []; lists.activity = {};
+  sql("DELETE FROM hearts WHERE person = 'ada' AND key IN ('movie:tt1375666', 'series:tt0475784', 'movie:tt0137523', 'movie:tt0109830'); DELETE FROM drops WHERE person = 'ada' AND key IN ('series:tt0944947', 'series:tt0386676'); DELETE FROM sent WHERE person = 'ada' AND (play LIKE 'ml:%' OR play LIKE 'md:%'); UPDATE sync SET checked = 9000000000 WHERE person = 'ada'");
+});
 test('the rows address answers with IMDb ids from her Trakt, page by page, renewing the connection when Trakt refuses it', async () => {
   const get = async url => {const answer = await fetch(url); return {status: answer.status, body: await answer.json().catch(() => null)};};
   const address = served[0].sourceUrl.split('/catalog/')[0];
@@ -1865,6 +1919,8 @@ test('two places are compared and copied across: paused points both ways, a move
   fake.favs.set(own, new Set([SAVED, SHOW])); lists.saved = [];
   const to = (await compare('POST', 'here-mdblist', {switch: true})).body; assert.equal(to.switched, true, JSON.stringify(to));
   assert.deepEqual(lists.saved, [{movies: [{imdb: 'tt7100001'}], shows: [{imdb: 'tt7100002'}]}]);
+  // Her saves just went to MDBList: the look for changes made there starts afresh, so they are never taken for hers to copy.
+  assert.equal(sql("SELECT marks FROM sync WHERE person = 'ada'")[0]?.marks ?? null, null);
   assert.equal((await adaSite('GET', '/api/state')).body.hub.people[0].lists, true);
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(playerOf('Ada')[1].config.playbackReporting, true);
   // The manager choosing Here for her keeps the key too; Remove key is what lets it go. A key pasted again takes effect at once.

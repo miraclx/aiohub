@@ -46,6 +46,8 @@ export interface Env {
   // secret. It is also each hub's daily budget, unless the hub sets a smaller one under General; each group's and person's daily
   // limit is a share of that budget, set on the site under Playback, not here.
   DAILY_REQUESTS?: string;
+  // 'send': what is saved or dropped on MDBList's own site goes to Trakt (listmoves.ts). Unset: only counted.
+  LIST_MOVES?: string;
   // '1': where a request came from, and when a playback report was made, are read from x-test-* headers (whereOf and whenOf in
   // front.ts), and the routes and stand-ins only the tests use are open (TESTING, below). Unset: none of that. Only the local
   // test run sets it (tests/run.sh); never set it on a real site.

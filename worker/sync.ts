@@ -32,6 +32,7 @@ import {BUDGET, NEAR, SPAN, detail, fromPoint, lacking, listsPause, quiet, sentK
 import type {Incoming} from './places';
 import {server} from './here';
 import {levelling} from './level';
+import {listMoves} from './listmoves';
 import type {Via} from './here';
 
 // EVERY: how often each person is looked at at most (one person a run, so with more than four syncing it is longer: SLOT each). WAIT: after Trakt did not answer, how long before they are asked again. HOUR: the
@@ -177,9 +178,9 @@ export async function pass(env: Env, hub: string, person: string, lists: boolean
 /* One step of the cron (index.ts): one person a run, across every hub. True when it did more than look (see CHEAP). */
 export async function match(env: Env, time: number): Promise<boolean> {
   if (!env.TRAKT_CLIENT_ID) return false;
-  const who = await env.DB.prepare(`SELECT y.hub, y.person, y.stamps, y.earlier, y.day, coalesce(json_extract(p.data, '$.lists'), 0) AS lists FROM sync y JOIN people p ON p.hub = y.hub AND p.id = y.person
+  const who = await env.DB.prepare(`SELECT y.hub, y.person, y.stamps, y.marks, y.earlier, y.day, coalesce(json_extract(p.data, '$.lists'), 0) AS lists FROM sync y JOIN people p ON p.hub = y.hub AND p.id = y.person
     JOIN secrets s ON s.hub = y.hub AND s.owner = y.person AND s.kind = ?1 WHERE y.matching = 1 AND y.checked <= ?2 ORDER BY y.checked LIMIT 1`)
-    .bind(LINK, now() - EVERY).first<{hub: string; person: string; stamps: string | null; earlier: number; day: string; lists: number}>();
+    .bind(LINK, now() - EVERY).first<{hub: string; person: string; stamps: string | null; marks: string | null; earlier: number; day: string; lists: number}>();
   if (!who) return false;
   const {hub, person} = who, at = now(), today = new Date(time).toISOString().slice(0, 10);
   const set = (fields: string, ...values: unknown[]) => env.DB.prepare(`UPDATE sync SET ${fields} WHERE hub = ? AND person = ?`).bind(...values, hub, person).run();
@@ -200,6 +201,9 @@ export async function match(env: Env, time: number): Promise<boolean> {
   // A show dropped, hidden or taken back on Trakt since the last look: their hidden shows, kept a day for their rows (rows.ts,
   // hiddenShows), are read afresh when a row next needs them. Nothing is written anywhere; from the first look on, not before.
   if (kept?.h !== undefined && current.h! > kept.h) await env.DB.prepare("UPDATE rows_cache SET at = 0 WHERE hub = ? AND person = ? AND kind = 'hidden'").bind(hub, person).run();
+  // With MDBList sync on too: what they added to their MDBList watchlist or dropped there outside their apps goes to Trakt
+  // (listmoves.ts), about once an hour. A look that sent anything is this run's work; the look at Trakt comes next run.
+  if (who.lists && await listMoves(env, hub, person, who.marks)) {await set('checked = ?', at - EVERY); return true;}
   // Once a day, for someone whose progress is kept here and who played something since the last: plays that never reached Trakt
   // (Trakt refused for a week, or their login lapsed meanwhile), one pass. Their look at Trakt comes next run.
   if (!who.lists && new Date(time).getUTCHours() >= HOUR && who.day < today) {

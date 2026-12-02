@@ -15,7 +15,7 @@
      read as everything having left. A heart never seen on Trakt is never touched: one sent on by the hook counts only once the
      list really shows it, since Trakt may have refused the add.
    - MDBList follows, through their own server: with MDBList sync on, their setup passes every heart made or taken away on to
-     their MDBList watchlist by itself (native.ts, jellyfinWatchlistServices ['mdblist'] with mdblistWatchTracking). The hub never calls MDBList for a heart. With MDBList sync off their setup keeps hearts on the server
+     their MDBList watchlist by itself (native.ts, jellyfinWatchlistServices ['mdblist'] with mdblistWatchTracking). The hub never calls MDBList for a heart (the one exception: saves copied over as MDBList sync is turned on, places.ts). With MDBList sync off their setup keeps hearts on the server
      (['server']), and nothing reaches MDBList. A setup that says anything else right now (the switch just turned, and the
      setup not saved yet) is left alone until its next save.
    - Every write goes straight to their own server, signed in as them (here.ts), so the hook below never sees it.
