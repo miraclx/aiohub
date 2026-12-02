@@ -110,7 +110,8 @@ function saw(work: Work, key: string, at: number, mask: number) {
 export function watchedIn(keys: Set<string>) {
   const out = new Set<string>();
   for (const key of keys) {
-    if (key.startsWith('w:') || key.startsWith('i:')) out.add(key.slice(2));
+    // s: a play the daily look saw in both places (drift.ts): one missing from either since was deleted there.
+    if (key.startsWith('w:') || key.startsWith('i:') || key.startsWith('s:')) out.add(key.slice(2));
     else {const at = /^((?:movie|show)\/[^@]+)@\d+$/.exec(key); if (at) out.add(at[1]);}
   }
   return out;

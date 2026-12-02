@@ -2268,10 +2268,12 @@ test('a play another pass sends between bringing her places level working it out
     sql("DELETE FROM trakt_outbox WHERE person = 'ada'; UPDATE sync SET checked = 9000000000 WHERE person = 'ada'");
     // Worked out on an earlier run: four films she watched here that neither Trakt nor her MDBList had then.
     const at = Math.floor(Date.now() / 1000) - 30 * DAY, film = n => `movie/8810${n}`, titles = {}, seen = {};
-    for (const n of [1, 2, 3, 4]) {titles[film(n)] = {tmdb: 88100 + n, name: `Plan Film ${n}`}; seen[film(n)] = [at + n, 9];}
-    const work = {step: 'write', began: Math.floor(Date.now() / 1000) - 600, titles, alias: {}, seen, todo: {trakt: [1, 2, 3, 4].map(film), lists: [1, 2, 3, 4].map(film), here: []}};
-    sql(`INSERT INTO level (hub, person, why, work, total, done, at, next, started) SELECT id, 'ada', 'mdblist', '${JSON.stringify(work)}', 8, 0, 0, 0, 0 FROM hubs WHERE true
-      ON CONFLICT (hub, person) DO UPDATE SET work = excluded.work, total = 8, done = 0, next = 0`);
+    for (const n of [1, 2, 3, 4, 5]) {titles[film(n)] = {tmdb: 88100 + n, name: `Plan Film ${n}`}; seen[film(n)] = [at + n, 9];}
+    const work = {step: 'write', began: Math.floor(Date.now() / 1000) - 600, titles, alias: {}, seen, todo: {trakt: [1, 2, 3, 4, 5].map(film), lists: [1, 2, 3, 4, 5].map(film), here: []}};
+    sql(`INSERT INTO level (hub, person, why, work, total, done, at, next, started) SELECT id, 'ada', 'mdblist', '${JSON.stringify(work)}', 10, 0, 0, 0, 0 FROM hubs WHERE true
+      ON CONFLICT (hub, person) DO UPDATE SET work = excluded.work, total = 10, done = 0, next = 0`);
+    // The fifth the daily look at Trakt and MDBList saw in both places (s:), and she deleted it from one since: it goes to neither.
+    sql(`INSERT INTO sent (hub, person, place, play, at) SELECT h.id, 'ada', k.place, 's:movie/88105', unixepoch() FROM hubs h, (SELECT 'trakt' AS place UNION ALL SELECT 'mdblist') k`);
     // Then, before its next run, the other passes sent some of them, each under the keys it notes: the daily send of what never
     // got there the first to Trakt and the third to MDBList (w:), the look at Trakt the first to MDBList (i:), and the daily look at
     // Trakt and MDBList the second to both (by the play and its time).
