@@ -16,6 +16,9 @@ Newest first. Dates are the commit dates on `main`.
   could come back once from MDBList. Plays told live now count as sent, and the daily check remembers every play it saw in
   both places, so one later missing from either is taken as deleted.
 - A show dropped (or taken back) on Trakt's own site leaves the hub's rows within about 20 minutes of a check, not a day later.
+- "Things you've watched aren't on Trakt" no longer lists what Trakt has. Trakt now gives its list of watched shows a
+  hundred at a time and without their episodes, so the history catch-up saw none of them there and offered them all. It reads
+  the Trakt history instead when the list comes like that.
 - With both syncs on, what is saved to the MDBList watchlist or dropped on MDBList's own site reaches Trakt within about an
   hour. Only adds, and only what changed after the first look; an import of over 100 at once is left alone. Taking something
   off MDBList changes nothing on Trakt. Listed under What was synced. (Migration 0057 adds where each look got to.)

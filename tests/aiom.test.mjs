@@ -228,6 +228,8 @@ function traktAnswer(request, path, body, send, answer) {
       seasons: seasons.map(season => ({number: season.number, aired: season.episodes.length, completed: season.episodes.length, episodes: season.episodes.map(episode => ({number: episode.number, completed: true, last_watched_at: episode.last_watched_at}))})),
       last_episode: last && !entry.none ? {season: last.season, number: last.number, title: 'An episode', ids: {trakt: 1}} : null});
   }
+  // As Trakt answers now (2026-12-02): every show, without its seasons.
+  if (request.method === 'GET' && where === '/sync/watched/shows' && trakt.bare) {trakt.reads.push({where, query, auth}); return send(200, trakt.watched.map(({none: _, seasons: __, ...entry}) => entry));}
   if (request.method === 'GET' && where === '/sync/watched/shows' && trakt.big) {trakt.reads.push({where, query, auth}); answer.writeHead(200, {'content-type': 'application/json'}); return answer.end(`[${' '.repeat(1_100_000)}]`);}
   // One kind of her history (films or episodes), each play with its history id, between `start_at` and `end_at`: what the hub
   // added by a tick (`added`, below), newest first. Read to find the one play a tick made here added (front.ts, ticked).
@@ -2148,6 +2150,11 @@ test('her places brought level as Trakt sync is turned on: what Trakt has that h
     sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await levelled(); trakt.big = false; trakt.history = [];
     assert.deepEqual(trakt.reads.map(read => read.where).filter(where => where.startsWith('/sync/')), ['/sync/watched/movies', '/sync/watched/shows', '/sync/history']);
     assert.match(trakt.reads.at(-1).query, /^end_at=.*&page=1&limit=250$/); assert.deepEqual(names(paged), ['Level Show 2x2']); assert.equal(levelRow().work, null);
+    // Shows given without their seasons, as Trakt gives them now: not taken for nothing watched, but her history is read the same.
+    trakt.bare = true; trakt.history = [{watched_at: ago(250), type: 'episode', episode: {season: 2, number: 2}, show: levelShow}]; trakt.reads = [];
+    sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await levelled(); trakt.bare = false; trakt.history = [];
+    assert.deepEqual(trakt.reads.map(read => read.where).filter(where => where.startsWith('/sync/')), ['/sync/watched/movies', '/sync/watched/shows', '/sync/history']);
+    assert.equal(levelRow().work, null);
     // With a long way to go to her server, her page suggests MDBList.
     sql("UPDATE level SET work = '{}', next = 9000000000, home = 400, total = 450 WHERE person = 'ada'");
     assert.equal((await adaSite('GET', '/api/state')).body.hub.people[0].level.suggest, true);
