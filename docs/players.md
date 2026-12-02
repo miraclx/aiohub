@@ -5,7 +5,7 @@ What each app was seen doing through the hub, from its request logs and from wat
 
 | | Strand | Odin | Nuvio | Nuvio Web | Streamyfin |
 |---|---|---|---|---|---|
-| Progress reports while playing | every 10 s | every 5 to 6 s, also while paused | every 10 s | every 10 s | |
+| Progress reports while playing | every 10 s | every 5 to 6 s, also while paused | every 10 s | not measured | not measured |
 | Opening a title | PlaybackInfo, then a 64 KB read of the file's start, sometimes its end | PlaybackInfo, a 1 KB peek; plays with no file reads through the hub | a 512 KB read of the start; the player reads mid-file | | |
 | Resume | | | | one read from the middle | |
 | Download | the whole file, as reads | | | | one `/Download` request; no pause; cancel throws the file away |
