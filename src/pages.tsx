@@ -615,7 +615,8 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
         <p>Watch, mark watched or unwatched, add to or take off {your} watchlist, drop or un-drop a show, or clear something from Continue Watching in any app: {reaches}.</p>
         {watching && <><p>{back}</p>
           {person.lists && <p>What {you} save or drop on MDBList’s own site reaches Trakt within about an hour.</p>}
-          <p>Changes made directly on Trakt’s own site stay there, apart from new watches{hearts ? ` and, if ${you} turned it on, ${your} Trakt watchlist` : ''}.</p></>}</details>
+          <p>Changes made directly on Trakt’s own site stay there, apart from new watches{hearts ? `, drops and, if ${you} turned it on, ${your} Trakt watchlist` : ' and drops'}.</p>
+          {person.lists && <p>What {you} take off or undo on MDBList’s own site doesn’t reach Trakt.</p>}</>}</details>
       {mine && on && matching?.on && <Synced page={page} person={person}/>}
     </div>}
   </div>;

@@ -82,6 +82,13 @@ export async function server(via: Via) {
     /* Hearts a title (a favourite) or takes the heart away, then reads it back. 'done' only when the server now says so; 'no'
        when it refused or does not hold it after all (it does not have the title); 'down' when it did not answer, so nothing is
        concluded. Asked of the server itself, never through the hub's own address (front.ts), which would pass it on to Trakt. */
+    // A show dropped, as an app drops one (Likes=false on its rating): their server keeps it, and with MDBList sync on passes it on.
+    drop: async (id: string): Promise<'done' | 'no' | 'down'> => {
+      counter.calls++;
+      const answer = await fetch(`${via.base}/Users/${user}/Items/${encodeURIComponent(id)}/Rating?Likes=false`, {method: 'POST', headers: head(token)}).catch(() => null);
+      await answer?.body?.cancel().catch(() => null);
+      return !answer || answer.status >= 500 ? 'down' : answer.ok ? 'done' : 'no';
+    },
     heart: async (id: string, on: boolean): Promise<'done' | 'no' | 'down'> => {
       counter.calls++;
       const answer = await fetch(`${via.base}/Users/${user}/FavoriteItems/${encodeURIComponent(id)}`, {method: on ? 'POST' : 'DELETE', headers: head(token)}).catch(() => null);

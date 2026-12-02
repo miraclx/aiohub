@@ -434,6 +434,9 @@ http.createServer(async (request, answer) => {
     if (listed) {versionsSeen.shows.push(decodeURIComponent(showList[1])); return send(200, {Items: listed, TotalRecordCount: listed.length});}
     // A heart made or taken away (a favourite), by either address apps use, as the live probes of AIOMetadata 4.1.0 found them:
     // only for a title the server has; kept by setup, and read back as UserData.IsFavorite on the title (below).
+    // A show's rating, as apps drop one (Likes=false): noted with what it said.
+    const rating = request.method === 'POST' && /^\/(?:Users\/[^/]+\/Items|UserItems)\/([^/?]+)\/Rating/i.exec(rest);
+    if (rating) {(fake.rated ??= []).push({uuid, id: decodeURIComponent(rating[1]), likes: new URL(request.url, UP).searchParams.get('Likes')}); return send(200, {});}
     const fav = /^\/(?:Users\/[^/]+\/FavoriteItems|UserFavoriteItems)\/([^/?]+)/.exec(rest), favs = fake.favs.get(uuid) ?? fake.favs.set(uuid, new Set()).get(uuid);
     if (fav && (request.method === 'POST' || request.method === 'DELETE')) {
       const id = decodeURIComponent(fav[1]); if (!HELD[id]) return send(404, {});
@@ -4224,6 +4227,29 @@ test('a show dropped in an app goes on her Trakt dropped list by the show’s id
   assert.equal((await appLines('drop')).length, 3); await pause(1100); await syncOn();
   // The drop made while sync was off never reached Trakt, so its un-drop sends nothing either.
   assert.equal((await rate(DROPPED.id, 'DELETE')).status, 200); await pause(700); assert.equal(dropCalls().length, 2);
+});
+test('a show dropped on Trakt’s own site is dropped in her apps too, through her own server, once: not one from before the first look, not one the hub dropped there for her app', async () => {
+  assert.equal((await matchingOf()).on, true);
+  const SITE = {id: pack('series', 'tt7830000'), imdb: 'tt7830000', tmdb: 7830}, APP = {id: pack('series', 'tt7830001'), imdb: 'tt7830001', tmdb: 7831}; hold(SITE, 'Site Dropped', {1: 2}); hold(APP, 'App Dropped', {1: 2});
+  const due = () => sql("UPDATE sync SET checked = 0 WHERE person = 'ada'"), marks = () => JSON.parse(sql("SELECT marks FROM sync WHERE person = 'ada'")[0].marks ?? 'null');
+  const stamp = when => {trakt.activity = {...trakt.activity, shows: {dropped_at: when, hidden_at: '2020-01-01T00:00:00.000Z'}};}, soon = seconds => new Date(Date.now() + seconds * 1000).toISOString();
+  const hiddenWas = trakt.hidden.dropped.length; assert.deepEqual(waiting(), []);
+  // The first look only notes where it starts: the show already dropped on Trakt (the test before) is left as it is.
+  stamp(ago(2)); sql("UPDATE sync SET marks = NULL WHERE person = 'ada'"); fake.rated = []; trakt.calls.length = 0;
+  due(); await cron(); assert.ok(marks()?.t > 0, JSON.stringify(marks())); assert.deepEqual(fake.rated, []);
+  // Then one dropped on Trakt's own site, and one the hub itself dropped there for her app (noted then).
+  trakt.hidden.dropped.push({hidden_at: soon(2), type: 'show', show: {title: 'Site Dropped', ids: {imdb: SITE.imdb, tmdb: SITE.tmdb}}}, {hidden_at: soon(2), type: 'show', show: {title: 'App Dropped', ids: {imdb: APP.imdb, tmdb: APP.tmdb}}});
+  sql(`INSERT INTO drops (hub, person, key, item, state, at) SELECT id, 'ada', 'series:${APP.imdb}', '', 'own', unixepoch() + 2 FROM hubs WHERE true`);
+  stamp(soon(2)); due(); await cron();
+  assert.deepEqual(fake.rated.map(({id, likes}) => [id, likes]), [[SITE.id, 'false']]);
+  // Noted as Trakt's, so MDBList's copy of it is not taken for a change made there, and listed for her; nothing went to Trakt.
+  assert.deepEqual(sql(`SELECT state FROM drops WHERE person = 'ada' AND key = 'series:${SITE.imdb}'`), [{state: 'trakt'}]);
+  assert.ok((await adaSite('GET', '/api/people/ada/matching/synced')).body.synced.some(item => item.title === 'Site Dropped' && item.detail === 'Dropped on Trakt' && item.to === 'here'));
+  assert.deepEqual(trakt.calls.filter(call => call.path.startsWith('/users/hidden')), []);
+  // Trakt moves again for something else: nothing is dropped twice.
+  stamp(soon(4)); due(); await cron(); assert.equal(fake.rated.length, 1);
+  trakt.hidden.dropped.length = hiddenWas; sql(`DELETE FROM drops WHERE person = 'ada' AND key IN ('series:${SITE.imdb}', 'series:${APP.imdb}'); DELETE FROM sent WHERE person = 'ada' AND play LIKE 'td:%'; UPDATE sync SET checked = 9000000000 WHERE person = 'ada'`);
+  const {shows: _, ...rest} = trakt.activity; trakt.activity = rest;
 });
 const DATA_FILM = {id: pack('movie', 'tt7820000'), imdb: 'tt7820000', tmdb: 7820}, REFUSED = {id: pack('movie', 'tt7820001'), imdb: 'tt7820001', tmdb: 7821};
 const userData = (id, body, other = false) => raw(other ? `/UserItems/${id}/UserData?userId=${jf}` : `/Users/${jf}/Items/${id}/UserData`, token, {method: 'POST', body: JSON.stringify(body)});
