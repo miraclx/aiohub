@@ -1006,14 +1006,42 @@ async function keepPair(env: Env, seat: Seat, item: string, pair: Pair | null) {
   const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND kind LIKE 'first:%' AND at < ?").bind(seat.hub, now() - 7 * 86400)] : [];
   await env.DB.batch([write, ...tidy]).catch(() => null);
 }
+/* What an app was offered for subtitles when it asked to play (PlaybackInfo), from the answer already read for rightFirst, kept as
+   counts by hub, person and hour (the subtitles table) so a subtitle source that stops working can be seen, and since when:
+   - found: some version carries a track from a subtitle source (an external one) that came back;
+   - failed: one came back marked as failed (AIOStreams names a source that failed with ❌ in place of its language);
+   - none: no external track at all, which is either a source that said nothing or a title it has nothing for;
+   - unlabelled: the first version's own tracks name no language (the apps then show "Track 1" or the format).
+   Counts only, never the title or a track. */
+interface Subtitles {found: boolean; failed: boolean; unlabelled: boolean}
+type Stream = {Type?: unknown; IsExternal?: unknown; Language?: unknown; Title?: unknown; DisplayTitle?: unknown};
+function subtitlesOf(sources: Source[]): Subtitles {
+  const tracks = (source: Source) => (Array.isArray(source.MediaStreams) ? source.MediaStreams as Stream[] : []).filter(stream => stream?.Type === 'Subtitle');
+  let found = false, failed = false;
+  for (const source of sources) for (const stream of tracks(source)) {
+    if (stream.IsExternal !== true) continue;
+    if (`${stream.Language ?? ''} ${stream.Title ?? ''} ${stream.DisplayTitle ?? ''}`.includes('\u274c')) failed = true; else found = true;
+  }
+  const own = sources[0] ? tracks(sources[0]).filter(stream => stream.IsExternal !== true) : [];
+  return {found, failed, unlabelled: own.length > 0 && own.every(stream => !stream.Language || stream.Language === 'und')};
+}
+const HOUR = 3600, KEEP_SUBTITLES = 90 * 24;
+async function noteSubtitles(env: Env, hub: string, person: string, got: Subtitles) {
+  const hour = Math.floor(now() / HOUR), none = !got.found && !got.failed;
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO subtitles (hub, person, hour, asked, found, failed, none, unlabelled) VALUES (?, ?, ?, 1, ?, ?, ?, ?) ON CONFLICT (hub, person, hour) DO UPDATE SET asked = asked + 1, found = found + excluded.found, failed = failed + excluded.failed, none = none + excluded.none, unlabelled = unlabelled + excluded.unlabelled')
+      .bind(hub, person, hour, +got.found, +got.failed, +none, +got.unlabelled),
+    env.DB.prepare('DELETE FROM subtitles WHERE hub = ? AND hour < ?').bind(hub, hour - KEEP_SUBTITLES)]);
+}
 /* The versions in an answer, as the app is to see them. `named`: the app asked for one version by the Id it was shown (not the
    title's own), so that one alone is answered, as Jellyfin does, and nothing is moved. Otherwise the suspect ones go below the
    rest. `pair`: an exchange in force for this title, applied to an answer that is not arranged afresh. */
-async function rightFirst(env: Env, seat: Seat, item: string, text: string, named: string, pair: Pair | null, facts: Promise<Facts | null> | undefined) {
+async function rightFirst(env: Env, seat: Seat, item: string, text: string, named: string, pair: Pair | null, facts: Promise<Facts | null> | undefined, heard?: (got: Subtitles) => void) {
   let answer: {MediaSources?: Source[]} & Listed;
   try {answer = JSON.parse(text);} catch {return text;}
   const sources = answer?.MediaSources;
   if (!Array.isArray(sources) || !sources.length) return text;
+  heard?.(subtitlesOf(sources));
   const shown = pair ? sources.map(source => typeof source.Id === 'string' ? {...source, Id: exchanged(pair, source.Id)} : source) : sources;
   const one = named && sources.length > 1 ? shown.find(source => source.Id === named) : undefined;
   if (one) return JSON.stringify({...answer, MediaSources: [one]});
@@ -1248,7 +1276,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     const strip = (value: unknown): unknown => typeof value === 'string' ? (hosts.some(host => value.includes(host)) ? undefined : value) : Array.isArray(value) ? value.map(strip) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([name, item]) => [name, strip(item)])) : value;
     try {text = JSON.stringify(strip(JSON.parse(text)));} catch {/* leave as is */}
   }
-  if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts);
+  if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts, asked[2]?.toLowerCase() === '/playbackinfo' ? got => ctx.waitUntil(noteSubtitles(env, live!.hub, live!.person, got).catch(() => {})) : undefined);
   // Each version's size, as the app was given it, for how far a download of it got (see sized).
   if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"Size"')) {const given = text; ctx.waitUntil(sized(env, live, asked[1], given).catch(() => {}));}
   // A film's intro and credits times, when the server had none (see withSkips).
