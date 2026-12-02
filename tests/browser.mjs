@@ -1401,6 +1401,14 @@ await accents.getByRole('radio', {name: 'Amber'}).click(); assert.equal(await ow
 assert.equal(await owner.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()), '#ffb454');
 await owner.waitForTimeout(1200); await owner.reload(); await owner.getByRole('radiogroup', {name: 'Accent'}).getByRole('radio', {name: 'Amber', checked: true}).waitFor(); await shot(owner, '9-accent');
 await owner.getByRole('radiogroup', {name: 'Accent'}).getByRole('radio', {name: 'Violet'}).click(); await owner.waitForTimeout(1200);
+// A person's own, under You: theirs alone, for their page only.
+await guest.goto(BASE + '/#/me/you'); await guest.getByRole('radiogroup', {name: 'Accent'}).getByRole('radio', {name: 'Teal'}).click(); await guest.getByRole('radiogroup', {name: 'Theme'}).getByRole('radio', {name: 'Light'}).click();
+assert.deepEqual(await guest.evaluate(() => [document.documentElement.dataset.theme, document.documentElement.dataset.accent]), ['light', 'teal']); await guest.waitForTimeout(1200); await guest.reload();
+await guest.getByRole('radiogroup', {name: 'Accent'}).getByRole('radio', {name: 'Teal', checked: true}).waitFor(); assert.deepEqual(await guest.evaluate(() => [document.documentElement.dataset.theme, document.documentElement.dataset.accent]), ['light', 'teal']); await shot(guest, '9-own-look');
+await owner.reload(); assert.equal(await owner.evaluate(() => document.documentElement.dataset.accent), 'violet', 'the manager’s own is as it was');
+assert.equal(await owner.evaluate(async () => (await fetch('/api/people/ada/look', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({theme: 'dark', accent: 'rose'})})).status), 403, 'not even their manager');
+assert.equal(await guest.evaluate(async () => (await fetch('/api/people/ada/look', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({theme: 'dark', accent: 'coral'})})).status), 400);
+await guest.getByRole('radiogroup', {name: 'Theme'}).getByRole('radio', {name: 'Dark'}).click(); await guest.getByRole('radiogroup', {name: 'Accent'}).getByRole('radio', {name: 'Violet'}).click(); await guest.waitForTimeout(1200);
 await owner.goto(BASE + '/#/account'); await owner.getByRole('button', {name: 'New codes'}).click(); await owner.locator('.codes li').nth(9).waitFor(); await shot(owner, '9-codes');
 const state = await owner.evaluate(() => fetch('/api/state').then(answer => answer.text()));
 assert.ok(!state.includes(password) && !state.includes('tb-key') && !state.includes('tmdb-key') && !state.includes(link.split('/join/')[1]) && JSON.parse(state).hub.defaults.quality === 'best', 'state leaks or did not save');

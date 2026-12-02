@@ -12,6 +12,8 @@ Newest first. Dates are the commit dates on `main`.
   accent picker names the chosen one, works with the arrow keys and is thumb-sized on a phone.
 - "Needs a look" is on top of People when something is wrong, instead of only under Hub, General. It also says when a
   player has been left paused for three hours or more: it keeps using up requests until it is closed.
+- Each person picks their own theme and accent for their page, under You. Only they can; it was always dark and violet.
+  (Migration 0055 adds both to people.)
 - Home is a list: one line a row, with small pictures, where it comes from, its switch and the grip. Tapping a row opens its
   sheet: all its pictures to scroll through (up to 20 posters, was 8), what it is, its name, its folders and Remove. The For
   you settings sit above the rows.

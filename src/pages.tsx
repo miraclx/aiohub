@@ -1108,6 +1108,14 @@ function Accents({value, onChange}: {value: Accent; onChange: (accent: Accent) =
   return <div className="accents"><div className="swatches" role="radiogroup" aria-label="Accent" onKeyDown={move}>{ACCENTS.map(accent => <button key={accent} type="button" role="radio" aria-checked={value === accent} tabIndex={value === accent ? 0 : -1} aria-label={ACCENT_NAMES[accent]} title={ACCENT_NAMES[accent]} className={`swatch swatch-${accent}`} onClick={() => onChange(accent)}/>)}</div>
     <small aria-hidden="true">{ACCENT_NAMES[value]}</small></div>;
 }
+/* How the site looks, for whoever is signed in: the manager's under Account, a person's own under You. */
+function Appearance({hub, update}: {hub: Hub; update: PageProps['update']}) {
+  return <>
+    <h3 className="sub">Appearance</h3>
+    <div className="card settings"><Setting title="Theme"><Segments label="Theme" value={hub.me.theme} onChange={value => update(next => {next.me.theme = value;})} options={[{value: 'dark', label: 'Dark'}, {value: 'light', label: 'Light'}, {value: 'auto', label: 'Match device'}]}/></Setting>
+    <Setting title="Accent" hint="The colour of links, bars, buttons and switches. Only on your own screens."><Accents value={hub.me.accent ?? 'violet'} onChange={accent => update(next => {next.me.accent = accent;})}/></Setting></div>
+  </>;
+}
 /* The name player apps and Trakt show for this hub. */
 function ServerName({hub, update, toast}: {hub: Hub; update: PageProps['update']; toast: (text: string) => void}) {
   const shown = hub.serverName || 'AIOHub', [draft, setDraft] = useState(shown);
@@ -1187,9 +1195,7 @@ export function AccountPage({hub, update, toast, go, live}: PageProps) {
       <Setting title="Recovery codes" hint="Ten spare keys for the day you lose your password. Any one gets you back in, once. They are shown only when made; making new ones retires the old."><button type="button" className="ghost small" onClick={() => void live.call<{codes: string[]}>('POST', '/api/account/recovery', {}).then(made => setCodes(made.codes), fail(toast))}>New codes</button></Setting>
     </div>
     <Passkeys page={{hub, update, toast, go, live}}/>
-    <h3 className="sub">Appearance</h3>
-    <div className="card settings"><Setting title="Theme"><Segments label="Theme" value={hub.me.theme} onChange={value => update(next => {next.me.theme = value;})} options={[{value: 'dark', label: 'Dark'}, {value: 'light', label: 'Light'}, {value: 'auto', label: 'Match device'}]}/></Setting>
-      <Setting title="Accent" hint="The colour of links, bars, buttons and switches. Only on your own screens."><Accents value={hub.me.accent ?? 'violet'} onChange={accent => update(next => {next.me.accent = accent;})}/></Setting></div>
+    <Appearance hub={hub} update={update}/>
     <button type="button" className="ghost signout" onClick={() => void live.call('POST', '/api/signout', {}).then(() => {leaveAs(); go('/'); return live.reload();}, fail(toast))}>Sign out</button>
     {codes && <Sheet title="Recovery codes" onClose={() => setCodes(null)}><p className="muted sheet-lead">Any one of these, with your hub code, gets you back in. Each works once. Save them now: they are not shown again.</p><ul className="codes">{codes.map(code => <li key={code}><code>{code}</code></li>)}</ul></Sheet>}
     {changing && <PasswordSheet toast={toast} onClose={() => setChanging(false)} onSave={(old, password) => live.call('POST', '/api/account/password', {old, password})}/>}
@@ -1314,6 +1320,7 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
       </div>
       {/* Their own to add and remove, wherever they are signed in as themselves (every such sign-in took their password or passkey). */}
       <Passkeys page={page} person={id}/>
+      <Appearance hub={hub} update={update}/>
       <button type="button" className="ghost signout" onClick={() => void live.call('POST', '/api/signout', {}).then(() => {leaveAs(); go('/'); return live.reload();}, fail(toast))}>Sign out</button>
     </section>}
     {changing && <PasswordSheet toast={toast} onClose={() => setChanging(false)} onSave={(old, password) => live.call('POST', `/api/people/${id}/password`, {old, password}).then(() => live.reload())}/>}
