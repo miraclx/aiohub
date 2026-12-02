@@ -32,7 +32,7 @@ import {BUDGET, NEAR, SPAN, detail, fromPoint, lacking, listsPause, quiet, sentK
 import type {Incoming} from './places';
 import {server} from './here';
 import {levelling} from './level';
-import {listMoves} from './listmoves';
+import {listMoves, traktDrops} from './listmoves';
 import type {Via} from './here';
 
 // EVERY: how often each person is looked at at most (one person a run, so with more than four syncing it is longer: SLOT each). WAIT: after Trakt did not answer, how long before they are asked again. HOUR: the
@@ -201,6 +201,8 @@ export async function match(env: Env, time: number): Promise<boolean> {
   // A show dropped, hidden or taken back on Trakt since the last look: their hidden shows, kept a day for their rows (rows.ts,
   // hiddenShows), are read afresh when a row next needs them. Nothing is written anywhere; from the first look on, not before.
   if (kept?.h !== undefined && current.h! > kept.h) await env.DB.prepare("UPDATE rows_cache SET at = 0 WHERE hub = ? AND person = ? AND kind = 'hidden'").bind(hub, person).run();
+  // And those shows dropped in their apps too (listmoves.ts, traktDrops): only when the stamp moved, or to note where it starts.
+  if ((kept?.h !== undefined && current.h! > kept.h) || JSON.parse(who.marks ?? '{}').t === undefined) await traktDrops(env, hub, person, who.marks);
   // With MDBList sync on too: what they added to their MDBList watchlist or dropped there outside their apps goes to Trakt
   // (listmoves.ts), about once an hour. A look that sent anything is this run's work; the look at Trakt comes next run.
   if (who.lists && await listMoves(env, hub, person, who.marks)) {await set('checked = ?', at - EVERY); return true;}

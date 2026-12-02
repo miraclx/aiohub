@@ -1,7 +1,7 @@
 /* "Sync my watchlist too", for someone whose Trakt is connected to the hub: off until it is turned
    on (api.ts, 'favorites': by them, or by their manager only while they have not joined). For anyone with a setup of their own,
    with or without an MDBList key of theirs. `favs` holds the switch, `hearts` the ledger (migrations 0029 and 0030), both by hub
-   and person. Trakt leads: its watchlist decides what is hearted. It is the only part of syncing that writes into their own
+   and person. Trakt leads: its watchlist decides what is hearted. It is the only part of syncing that writes saves into their own
    server. (What an app saves or un-saves goes the other way, to Trakt with Trakt sync on, front.ts, and to MDBList with MDBList
    sync on, native.ts, whatever this switch says. People who had the older Watchlist switch on keep this on: the same row.)
    - Trakt to the apps, here: a cron step, one person a run, each about every twenty minutes. The titles on their Trakt watchlist

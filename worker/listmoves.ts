@@ -18,37 +18,40 @@
      off Trakt's dropped shows again (front.ts, dropped). */
 import type {Env} from './util';
 import {TESTING, getSecret, now} from './util';
-import {deliver} from './trakt';
+import {deliver, read} from './trakt';
 import {mdblist, remember} from './carry';
 import type {Noted} from './carry';
 import {heartKey, noteHeart} from './hearts';
 import {forgetWatchlist} from './rows';
 import {levelling} from './level';
-import {packed} from './here';
-import type {Ids} from './here';
+import {packed, server} from './here';
+import type {Ids, Via} from './here';
 
 const EVERY = 3600, SETTLE = 300, MOST = 100;
-interface Marks {l: number; d: number; m: number; n?: {l: number; d: number}}
+interface Marks {l: number; d: number; m: number; t?: number; n?: {l?: number; d?: number; t?: number}}
 interface Show {title?: string; ids?: {imdb?: string | null; tmdb?: number | null}}
 interface Listed {id?: number; mediatype?: string; imdb_id?: string | null; title?: string; ids?: {imdb?: string | null; tmdb?: number | null}; watchlist_at?: string}
 const secs = (text?: string | null) => Math.floor(Date.parse(text ?? '') / 1000) || 0;
 const idsOf = (imdb?: string | null, tmdb?: number | null): Ids => ({...(/^tt\d+$/.test(imdb ?? '') ? {imdb: imdb!} : {}), ...(Number(tmdb) > 0 ? {tmdb: Number(tmdb)} : {})});
+/* The marks written, only the parts given (the two steps here each keep their own). */
+const keepMarks = (env: Env, hub: string, person: string, next: Partial<Marks>) => env.DB.prepare('UPDATE sync SET marks = json_patch(coalesce(marks, \'{}\'), ?) WHERE hub = ? AND person = ?').bind(JSON.stringify(next), hub, person);
 /* The marks let go: the next look starts from then (see above). */
 export const forgetMarks = (env: Env, hub: string, person: string) => env.DB.prepare('UPDATE sync SET marks = NULL WHERE hub = ? AND person = ?').bind(hub, person);
 
 /* One look, for someone whose Trakt look is due and whose Trakt answered (match). `kept`: their marks. True when it sent anything. */
 export async function listMoves(env: Env, hub: string, person: string, kept: string | null): Promise<boolean> {
   const marks = kept ? JSON.parse(kept) as Marks : null, at = now(), upTo = at - SETTLE;
-  if (marks && at - marks.m < EVERY) return false;
+  if (marks?.m && at - marks.m < EVERY) return false;
   const key = await getSecret<{key: string; moving?: string}>(env, hub, person, 'mdblist');
   if (!key?.key || key.moving) return false;
   if (await env.DB.prepare(`SELECT 1 AS yes WHERE ${levelling('?1', '?2')}`).bind(hub, person).first()) return false;
-  const save = (next: Marks) => env.DB.prepare('UPDATE sync SET marks = ? WHERE hub = ? AND person = ?').bind(JSON.stringify(next), hub, person);
+  const save = (next: Partial<Marks>) => keepMarks(env, hub, person, next);
   // The first look: from here on.
-  if (!marks) {await save({l: at, d: at, m: at}).run(); return false;}
+  if (marks?.l === undefined) {await save({l: at, d: at, m: at}).run(); return false;}
   const ask = mdblist(env, key.key), stamps = await ask('/sync/last_activities'), body = stamps.body as {watchlisted_at?: string; dropped_at?: string} | null;
-  if (stamps.status !== 200 || !body || Array.isArray(body)) {await save({...marks, m: at}).run(); return false;}
-  const next: Marks = {...marks, m: at}, notes: Noted[] = [], writes: D1PreparedStatement[] = [], saved: {movies: {ids: Ids}[]; shows: {ids: Ids}[]} = {movies: [], shows: []}, dropped: {ids: Ids}[] = [];
+  if (stamps.status !== 200 || !body || Array.isArray(body)) {await save({m: at}).run(); return false;}
+  // Only what this look moves: the Trakt step below keeps its own.
+  const next: Partial<Marks> = {m: at}, notes: Noted[] = [], writes: D1PreparedStatement[] = [], saved: {movies: {ids: Ids}[]; shows: {ids: Ids}[]} = {movies: [], shows: []}, dropped: {ids: Ids}[] = [];
   // Noted by the hub around then (an app's heart or drop it passed on, a heart it made from Trakt): theirs already.
   const noted = async (table: 'hearts' | 'drops', keys: string[], when: number) => keys.length && !!await env.DB.prepare(`SELECT 1 FROM ${table} WHERE hub = ? AND person = ? AND key IN (SELECT value FROM json_each(?)) AND at >= ? LIMIT 1`).bind(hub, person, JSON.stringify(keys), when - SETTLE).first();
   if (secs(body.watchlisted_at) > marks.l) {
@@ -98,4 +101,51 @@ export async function listMoves(env: Env, hub: string, person: string, kept: str
   }
   await env.DB.batch([save(next), ...writes, ...remember(env, hub, person, 'trakt', notes)]);
   return saves + dropped.length > 0;
+}
+
+/* A show dropped on Trakt's own site (or another Trakt app), dropped in their apps too: for anyone with Trakt sync on and a setup of
+   their own, from the twenty-minute look, only when Trakt says their dropped shows changed (sync.ts, match). Through their own
+   server, the way an app drops one (here.ts, drop), so with MDBList sync on their server passes it on to MDBList by itself.
+   Only adds: a show un-dropped on Trakt stays dropped in their apps. Only shows dropped after the first look (`t` in the marks;
+   none: that look only notes the moment), and not one the hub noted around then (one an app dropped, which the hub passed on to
+   Trakt, or one from MDBList's site above). A few a look (DROPS); the rest on the next. Each is noted ('trakt' in `drops`, so
+   MDBList's copy of it is not taken for a change made there), and listed under What was synced. An un-drop in an app later
+   leaves it dropped on Trakt, as for any show dropped there (front.ts, dropped). Counted only, like the above, until LIST_MOVES. */
+const DROPS = 5;
+export async function traktDrops(env: Env, hub: string, person: string, kept: string | null): Promise<boolean> {
+  const marks = kept ? JSON.parse(kept) as Partial<Marks> : {}, at = now();
+  const via = await getSecret<Via>(env, hub, person, 'upstream-aiom');
+  if (marks.t === undefined || !via) {await keepMarks(env, hub, person, {t: at}).run(); return false;}
+  const paging = {pages: 0}, got = await read<{hidden_at?: string; show?: Show}[]>(env, hub, person, '/users/hidden/dropped?type=show&limit=250', paging);
+  // Not answered: the mark stays, so the next change Trakt reports brings these too.
+  if (!Array.isArray(got)) return false;
+  const fresh = got.filter(row => secs(row.hidden_at) > marks.t!).sort((a, b) => secs(a.hidden_at) - secs(b.hidden_at)), take: {ids: Ids; title: string; at: number}[] = [];
+  for (const row of fresh) {
+    if (take.length >= DROPS) break;
+    const ids = idsOf(row.show?.ids?.imdb, row.show?.ids?.tmdb), keys = [heartKey('series', ids), heartKey('series', {tmdb: ids.tmdb})].filter(Boolean);
+    if (!keys.length || !!await env.DB.prepare('SELECT 1 FROM drops WHERE hub = ? AND person = ? AND key IN (SELECT value FROM json_each(?)) AND at >= ? LIMIT 1').bind(hub, person, JSON.stringify(keys), secs(row.hidden_at) - SETTLE).first()) continue;
+    take.push({ids, title: String(row.show?.title ?? '').slice(0, 200), at: secs(row.hidden_at)});
+  }
+  // Up to the last one taken when there were more than a look holds, else up to the newest.
+  const upTo = fresh.length && take.length >= DROPS ? take[take.length - 1].at : Math.max(marks.t, ...fresh.map(row => secs(row.hidden_at)));
+  if (env.LIST_MOVES !== 'send' && !TESTING(env)) {await keepMarks(env, hub, person, {t: upTo, n: {...marks.n, t: (marks.n?.t ?? 0) + take.length}}).run(); return false;}
+  if (!take.length) {await keepMarks(env, hub, person, {t: upTo}).run(); return false;}
+  const own = await server(via);
+  if (!own) return false;
+  const done: typeof take = [];
+  try {
+    for (const show of take) {
+      const id = packed('series', show.ids);
+      const how = id ? await own.drop(id) : 'no';
+      if (how === 'down') break;
+      // One their server does not have is let go: a show it cannot show is not in their apps to drop.
+      done.push(show);
+    }
+  } finally {await own.done();}
+  if (!done.length) return false;
+  const last = done.length === take.length ? upTo : done[done.length - 1].at;
+  await env.DB.batch([keepMarks(env, hub, person, {t: last}),
+    ...done.map(show => env.DB.prepare("INSERT INTO drops (hub, person, key, item, state, at) VALUES (?, ?, ?, ?, 'trakt', ?) ON CONFLICT (hub, person, key) DO UPDATE SET state = 'trakt', at = excluded.at").bind(hub, person, heartKey('series', show.ids), packed('series', show.ids) ?? '', at)),
+    ...remember(env, hub, person, 'here', done.map(show => ({key: `td:${heartKey('series', show.ids)}@${show.at}`, title: show.title, detail: 'Dropped on Trakt'})))]);
+  return true;
 }
