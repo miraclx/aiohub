@@ -43,10 +43,11 @@ const EVERY = 20 * 60, WAIT = 3600, HOUR = 4, WRITES = 8, TITLES = 5, CHEAP = 2,
    sooner than EVERY. Only the minutes leave here, for the Background work row. */
 export const turnEvery = (syncing: number) => Math.max(EVERY / 60, syncing * SLOT);
 export const NOT_SIGNED_IN = 'Trakt needs you to sign in again.';
-export interface Stamps {w: number; p: number}
-type Activity = {movies?: {watched_at?: string; paused_at?: string}; episodes?: {watched_at?: string; paused_at?: string}};
+// When Trakt last had a watch, a paused spot, and a show dropped or hidden from progress (or one of those taken back).
+export interface Stamps {w: number; p: number; h?: number}
+type Activity = {movies?: {watched_at?: string; paused_at?: string}; episodes?: {watched_at?: string; paused_at?: string}; shows?: {dropped_at?: string; hidden_at?: string}};
 const secs = (text?: string) => Math.floor(Date.parse(text ?? '') / 1000) || 0;
-const stampsOf = (got: Activity): Stamps => ({w: Math.max(secs(got.movies?.watched_at), secs(got.episodes?.watched_at)), p: Math.max(secs(got.movies?.paused_at), secs(got.episodes?.paused_at))});
+const stampsOf = (got: Activity): Stamps => ({w: Math.max(secs(got.movies?.watched_at), secs(got.episodes?.watched_at)), p: Math.max(secs(got.movies?.paused_at), secs(got.episodes?.paused_at)), h: Math.max(secs(got.shows?.dropped_at), secs(got.shows?.hidden_at))});
 
 /* What the hub itself sent to Trakt for this person since `from`, by title or episode, with when (front.ts notes each). Trakt
    lists those plays and spots too: they are never copied back. */
@@ -196,6 +197,9 @@ export async function match(env: Env, time: number): Promise<boolean> {
     return false;
   }
   const current = stampsOf(activity), kept = who.stamps ? JSON.parse(who.stamps) as Stamps : null;
+  // A show dropped, hidden or taken back on Trakt since the last look: their hidden shows, kept a day for their rows (rows.ts,
+  // hiddenShows), are read afresh when a row next needs them. Nothing is written anywhere; from the first look on, not before.
+  if (kept?.h !== undefined && current.h! > kept.h) await env.DB.prepare("UPDATE rows_cache SET at = 0 WHERE hub = ? AND person = ? AND kind = 'hidden'").bind(hub, person).run();
   // Once a day, for someone whose progress is kept here and who played something since the last: plays that never reached Trakt
   // (Trakt refused for a week, or their login lapsed meanwhile), one pass. Their look at Trakt comes next run.
   if (!who.lists && new Date(time).getUTCHours() >= HOUR && who.day < today) {

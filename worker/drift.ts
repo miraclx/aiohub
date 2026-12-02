@@ -66,11 +66,11 @@ export async function mdblistPlays(ask: ReturnType<typeof mdblist>, title: Title
     .filter(play => play.at && (title.kind === 'movie' || (play.s != null && play.e != null)));
 }
 /* Plays of each title paired up across the two within twelve hours; what is left over on either side, in the window. */
-function compare(work: Work): Found {
+function compare(work: Work): Found & {both: {key: string; at: number}[]} {
   // Every play read is paired, but only those inside the window are reported: one just before or after it can still be a pair.
   const skip = new Set(work.skipped), inside = (at: number) => at >= work.since && at <= work.until;
   const group = (plays: Play[]) => {const out = new Map<string, number[]>(); for (const play of plays.filter(item => !skip.has(item.t))) out.set(keyOf(play), [...(out.get(keyOf(play)) ?? []), play.at]); return out;};
-  const trakt = group(work.trakt), lists = group(work.mdblist), toMdblist: Miss[] = [], toTrakt: Miss[] = [];
+  const trakt = group(work.trakt), lists = group(work.mdblist), toMdblist: Miss[] = [], toTrakt: Miss[] = [], both: {key: string; at: number}[] = [];
   const miss = (key: string, at: number): Miss => {
     const [t, s, e] = key.split(':'), title = work.titles[t];
     return {kind: title.kind, tmdb: title.tmdb, ...(title.imdb ? {imdb: title.imdb} : {}), name: title.name, ...(s ? {season: Number(s), episode: Number(e)} : {}), at};
@@ -79,13 +79,18 @@ function compare(work: Work): Found {
     const one = (trakt.get(key) ?? []).sort((a, b) => a - b), other = (lists.get(key) ?? []).sort((a, b) => a - b), used = new Set<number>();
     for (const at of one) {
       const match = other.findIndex((them, n) => !used.has(n) && Math.abs(them - at) <= SAME);
-      if (match >= 0) used.add(match); else if (inside(at)) toMdblist.push(miss(key, at));
+      if (match >= 0) {used.add(match); both.push({key, at: Math.max(at, other[match])});} else if (inside(at)) toMdblist.push(miss(key, at));
     }
     other.forEach((at, n) => {if (!used.has(n) && inside(at)) toTrakt.push(miss(key, at));});
   }
   const count = (plays: Play[]) => plays.filter(play => !skip.has(play.t) && inside(play.at)).length, newest = (a: Miss, b: Miss) => b.at - a.at;
-  return {since: work.since, trakt: count(work.trakt), mdblist: count(work.mdblist), toMdblist: toMdblist.sort(newest).slice(0, KEPT), toTrakt: toTrakt.sort(newest).slice(0, KEPT)};
+  return {since: work.since, trakt: count(work.trakt), mdblist: count(work.mdblist), toMdblist: toMdblist.sort(newest).slice(0, KEPT), toTrakt: toTrakt.sort(newest).slice(0, KEPT), both};
 }
+/* Plays this look saw in both places, noted for each (s:, by title or episode, dated by the play): one missing later from either
+   was deleted there, and is not put back. One watched again since is a later play, which this says nothing of. */
+const seenBoth = (env: Env, hub: string, person: string, both: {key: string; at: number}[]) => env.DB.prepare(`INSERT INTO sent (hub, person, place, play, at)
+  SELECT ?1, ?2, p.place, 's:' || json_extract(e.value, '$.key'), max(json_extract(e.value, '$.at')) FROM json_each(?3) e, (SELECT 'trakt' AS place UNION ALL SELECT 'mdblist') p WHERE true GROUP BY p.place, json_extract(e.value, '$.key')
+  ON CONFLICT (hub, person, place, play) DO UPDATE SET at = max(sent.at, excluded.at)`).bind(hub, person, JSON.stringify(both));
 
 /* One step of the day's look, from the cron. `time` is when the cron run was due. True when it asked Trakt or MDBList anything. */
 export async function drift(env: Env, time: number): Promise<boolean> {
@@ -158,8 +163,9 @@ export async function drift(env: Env, time: number): Promise<boolean> {
   }
   if (failed) {await keep(++work.tries >= TRIES ? null : work, null); await stale(env, hub, person, why).run(); return true;}
   if (work.page || !work.listed || work.todo.length) {await keep(work, null); return true;}
-  await keep(null, compare(work));
-  await env.DB.batch([stale(env, hub, person, null), ...(stamps ? [noted()] : [])]);
+  const {both, ...found} = compare(work);
+  await keep(null, found);
+  await env.DB.batch([stale(env, hub, person, null), ...(stamps ? [noted()] : []), ...(both.length ? [seenBoth(env, hub, person, both)] : [])]);
   return true;
 }
 /* The daily look failing (since when it first did, and why), or working again: shown on their page only after three days. */
@@ -206,13 +212,23 @@ function rounds(list: Miss[]) {
   return out;
 }
 /* When each title or episode was last sent to a place by the passes that note it by title or episode alone: w: (carry.ts, level.ts,
-   and this) and i: (sync.ts, match; level.ts). A play from before such a send went with it, or is that play: it is not sent
+   and this) and i: (sync.ts, match; level.ts); and the last of its plays a look saw in both places, s: (seenBoth). A play from before such a send went with it, or is that play: it is not sent
    again, so one they deleted there stays deleted. A play from after it (watched again since) is new. */
 async function sentAt(env: Env, hub: string, person: string, place: 'trakt' | 'mdblist') {
-  const rows = (await env.DB.prepare("SELECT play, at FROM sent WHERE hub = ? AND person = ? AND place = ? AND (play LIKE 'w:%' OR play LIKE 'i:%')").bind(hub, person, place).all<{play: string; at: number}>()).results;
+  const rows = (await env.DB.prepare("SELECT play, at FROM sent WHERE hub = ? AND person = ? AND place = ? AND (play LIKE 'w:%' OR play LIKE 'i:%' OR play LIKE 's:%')").bind(hub, person, place).all<{play: string; at: number}>()).results;
   const out = new Map<string, number>();
   for (const row of rows) out.set(row.play.slice(2), Math.max(out.get(row.play.slice(2)) ?? 0, row.at));
   return out;
+}
+/* What Trakt was told of as it was played or ticked here (front.ts, through the outbox): no pass sent it, only its play says so. One
+   of these that Trakt lacks was deleted there. By the same hours as any two sides of a viewing (SAME). */
+async function toldLive(env: Env, hub: string, person: string, since: number): Promise<(miss: Miss) => boolean> {
+  const rows = (await env.DB.prepare("SELECT ids, scrobbled_at AS at FROM plays WHERE hub = ? AND person = ? AND scrobbled = 'watched' AND scrobbled_at >= ? AND ids IS NOT NULL").bind(hub, person, since - SAME).all<{ids: string; at: number}>()).results;
+  type Told = {movie?: Media; show?: Media; episode?: {season?: number; number?: number}};
+  const told = rows.flatMap(row => {let target: Told; try {target = JSON.parse(row.ids) as Told;} catch {return [];}
+    const kind = target.movie ? 'movie' as const : 'show' as const, ids = (target.movie ?? target.show)?.ids; return ids ? [{kind, ids, s: target.episode?.season, e: target.episode?.number, at: row.at}] : [];});
+  return miss => told.some(one => one.kind === miss.kind && ((Number(one.ids.tmdb) || 0) === miss.tmdb || (!!miss.imdb && one.ids.imdb === miss.imdb))
+    && (miss.kind === 'movie' || (one.s === miss.season && one.e === miss.episode)) && Math.abs(one.at - miss.at) <= SAME);
 }
 const sentBefore = (sent: Map<string, number>, miss: Miss) => (sent.get(missKey(miss)) ?? -Infinity) >= miss.at;
 const near = (plays: Play[], miss: Miss) => plays.some(play => keyOf(play) === missKey(miss) && Math.abs(play.at - miss.at) <= SAME);
@@ -229,13 +245,14 @@ async function fix(env: Env, hub: string, person: string): Promise<{trakt: numbe
   const sync = await env.DB.prepare('SELECT matching, earlier FROM sync WHERE hub = ? AND person = ?').bind(hub, person).first<{matching: number; earlier: number}>();
   if (!sync?.matching) return {trakt: 0, mdblist: 0};
   // Sent once before: never again, so a play deleted on either side since stays deleted. That is this look's own (by the play and
-  // its time) and what the other passes sent there by title or episode (sentAt). A play from before sync was turned on
+  // its time), what the other passes sent there by title or episode, what a look saw in both (sentAt), and what Trakt was told of live. A play from before sync was turned on
   // goes to Trakt only if they said so (sync.ts, `earlier`); it is taken off the list either way.
   // Nor a play from before they marked the title unwatched in an app (carry.ts, unmarks): after that Trakt lacks it on purpose,
   // and MDBList may still list it, or the other way about. Neither side gets it back from the other.
   const [onTrakt, onLists, gone, byTrakt, byLists] = [await ledger(env, hub, person, 'trakt'), await ledger(env, hub, person, 'mdblist'), await unmarks(env, hub, person), await sentAt(env, hub, person, 'trakt'), await sentAt(env, hub, person, 'mdblist')];
+  const live = listed.toTrakt.length ? await toldLive(env, hub, person, Math.min(...listed.toTrakt.map(miss => miss.at))) : () => false;
   const from = sync.earlier ? 0 : sendingSince(link), kept = (miss: Miss) => !before(gone, missKey(miss), miss.at);
-  const found = {...listed, toTrakt: listed.toTrakt.filter(miss => !onTrakt.has(playKey(miss)) && !sentBefore(byTrakt, miss) && miss.at >= from && kept(miss)),
+  const found = {...listed, toTrakt: listed.toTrakt.filter(miss => !onTrakt.has(playKey(miss)) && !sentBefore(byTrakt, miss) && !live(miss) && miss.at >= from && kept(miss)),
     toMdblist: listed.toMdblist.filter(miss => !onLists.has(playKey(miss)) && !sentBefore(byLists, miss) && kept(miss))};
   const titles: Record<string, Title> = {}, ask = mdblist(env, lists.key);
   let toTrakt = found.toTrakt;

@@ -1,7 +1,7 @@
 # How the player apps behave
 
 What each app was seen doing through the hub, from its request logs and from watching along on test and live hubs between
-2026-11-24 and 2026-12-01. The hub's handling (worker/front.ts) is written against these. Re-check after a big app update.
+2026-11-24 and 2026-12-02. The hub's handling (worker/front.ts) is written against these. Re-check after a big app update.
 
 | | Strand | Odin | Nuvio | Nuvio Web | Streamyfin |
 |---|---|---|---|---|---|
@@ -11,11 +11,17 @@ What each app was seen doing through the hub, from its request logs and from wat
 | Download | the whole file, as reads | | | | one `/Download` request; no pause; cancel throws the file away |
 | One version only | | picks it by itself (right-click to choose) | | | |
 | Drop / un-drop | `POST /Users/{u}/Items/{id}/Rating?Likes=false`, `Likes=true` or `DELETE` | | | | |
+| Clear from Continue Watching | `POST /Users/{u}/Items/{id}/UserData` | `POST /UserItems/{id}/UserData` | | | |
+| Save to the watchlist | its Favorite sent nothing to the hub (2026-12-02); its Watchlist goes to its own MDBList link | `FavoriteItems` | | | |
+| After a long pause | reports can stop, with no stop sent; the finish arrives as a tick (`PlayedItems`) | keeps reporting | | | |
+| Skip credits on a film | its own button; asked the hub for no markers on the one film tried | asks `MediaSegments` as the film opens | | | |
 | Next episode | a 30 s countdown that starts the next one, with its own preload | | | | |
 | Watched state | can keep its own, apart from the server, when its own tracking is on | | | | |
 
 What this means for the hub:
 
+- **A play can go quiet.** In the week to 2026-12-02, 22 of 67 Strand plays never sent a stop, 16 of them left on a pause. The hub
+  shows what it heard (when it was paused) and the tick as a line of its own; it never makes up the minutes between.
 - **Requests:** about 350 an hour of watching on Strand or Nuvio, about 620 on Odin. A player left open and paused keeps
   sending reports: an Odin left overnight sent about 2,600. The hub answers them, so they count towards the day's requests.
 - **Downloads:** a fetch counts as one when the app asks for it (`/Download`, `/File`), reads from the start of the file
