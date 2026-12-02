@@ -737,8 +737,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
   const has = linkedOf(hub, person), needs = [...traktRows().map(row => ({id: row.id, title: row.title, needs: needOf(row.id, has)})),
     {id: 'trakt-lists', title: SHELF_TITLES['trakt-lists'], needs: has.trakt || has.lists ? '' : 'Trakt or MDBList'}, {id: 'trakt-liked-lists', title: SHELF_TITLES['trakt-liked-lists'], needs: has.trakt || has.lists ? '' : 'Trakt or MDBList'}].filter(item => item.needs);
   return <>
-    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} mine={mine} person={person.id} level="own" lead={<ForYouEditor {...props} never={person.forYouDetail?.never} preview={person.forYouDetail ? {detail: person.forYouDetail, places: rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)} : undefined}
-      onForget={item => void page.live.call('POST', `/api/people/${person.id}/foryou/never`, {seed: item.seed}).then(() => toast(`“${item.title}” counts again from the next pick`), fail(toast)).then(() => page.live.reload())}/>} rows={rows} canAdd={canAdd} canArrange={canArrange}
+    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} mine={mine} person={person.id} level="own" rows={rows} canAdd={canAdd} canArrange={canArrange}
       // Their own page, without the permission: said where the button would be, rather than nothing there.
       addHint={!mine || canAdd ? undefined : person.can.add ? 'Changing Home is turned off for you. Your manager can turn it on.' : 'Adding rows is turned off for you. Your manager can turn it on.'}
       // A row from their own account or watching says so in a pill (pillOf); "Yours" is for a row they added themselves, and
@@ -760,6 +759,8 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       onPlace={(place, asked, note) => void page.live.call('POST', `/api/people/${person.id}/foryou/${place}`, asked).then(() => toast(note), fail(toast)).then(() => page.live.reload())}
       onCheckLists={() => ask('shelf', mine ? 'Checking your lists. Your apps have them in a few minutes.' : 'Checking their lists. Their apps have them in a few minutes.')}
       onFollow={person.rows && canArrange ? () => edit(target => {target.rows = null;}, `Following ${group.name} again`) : undefined} followLabel={`Follow ${group.name} again`}/>}
+    {tab === 'home' && <ForYouEditor {...props} never={person.forYouDetail?.never} preview={person.forYouDetail ? {detail: person.forYouDetail, places: rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)} : undefined}
+      onForget={item => void page.live.call('POST', `/api/people/${person.id}/foryou/never`, {seed: item.seed}).then(() => toast(`“${item.title}” counts again from the next pick`), fail(toast)).then(() => page.live.reload())}/>}
     {tab === 'home' && (!mine || person.can.playback) && <HomeHint playback={`#${base}/playback`}/>}
     {tab === 'playback' && <PlaybackEditor {...props} kept={!!person.lists} limitSet={mine && !person.can.limit}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
@@ -853,9 +854,9 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
     <a className="back" href="#/">← People</a>
     <div className="page-head"><h1>{group.name}</h1><p className="muted">Everyone in this group starts here. {members.length} {members.length === 1 ? 'person' : 'people'}{custom ? `, ${custom} with their own changes` : ''}.</p></div>
     <Tabs base={`/group/${id}`} tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['activity', 'Activity'], ['settings', 'Settings']]}/>
-    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} lead={<ForYouEditor {...props}/>} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>} rows={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids'))} person={key} tag={row => row.origin === 'group' ? 'This group' : undefined} onChange={(rows, note) => edit(target => {target.rows = rows;}, note)}
+    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>} rows={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids'))} person={key} tag={row => row.origin === 'group' ? 'This group' : undefined} onChange={(rows, note) => edit(target => {target.rows = rows;}, note)}
       onFollow={group.rows ? () => edit(target => {target.rows = null;}, `Following ${HUB} again`) : undefined} followLabel="Use the default Home again"/>}
-    {tab === 'home' && <HomeHint playback={`#/group/${id}/playback`}/>}
+    {tab === 'home' && <><ForYouEditor {...props}/><HomeHint playback={`#/group/${id}/playback`}/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
     {tab === 'activity' && <Activity hub={hub} groupId={id} toast={toast} live={page.live}/>}
@@ -882,7 +883,7 @@ export function HubPage(page: PageProps & {tab: string}) {
     <Tabs base="/hub" tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['general', 'General']]}/>
     {/* The two keys the rows are built from sit above them (Catalogs). What the MDBList one adds is said there, so nothing
         below repeats it. */}
-    {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} lead={<ForYouEditor {...props}/>} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(hub.rows))} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><HomeHint playback="#/hub/playback"/></>}
+    {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(hub.rows))} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props}/><HomeHint playback="#/hub/playback"/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
     {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><Servers hub={hub} live={page.live} toast={toast}/><Notice hub={hub} live={page.live} toast={toast}/><DailyBudget hub={hub} update={update} toast={toast}/><Advanced live={page.live} toast={toast}/><Background hub={hub} live={page.live}/></>}

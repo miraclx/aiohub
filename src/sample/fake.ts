@@ -63,7 +63,7 @@ function mine(id: string) {
   const {hub, answers} = now(), person = hub.people.find((item: Any) => item.id === id) ?? bad(401, 'Sign in first');
   const view = (answers[id] ?? answers[people()[0]])['GET /api/state'], shown = Object.fromEntries(Object.entries(hub).filter(([key]) => !view.absent.includes(key)));
   // (Their own passkeys, added in the preview, are kept with them: `keys`.)
-  const me = {...('me' in view.differs ? view.differs.me : hub.me), name: hub.me.name, theme: 'dark', accent: 'violet', ...person.look, passkeys: person.keys ?? []};
+  const me = {...('me' in view.differs ? view.differs.me : hub.me), name: hub.me.name, theme: 'auto', accent: 'violet', ...person.look, passkeys: person.keys ?? []};
   return {role: 'person', personId: id, hub: {...shown, ...view.differs, me, groups: hub.groups.filter((group: Any) => group.id === person.groupId), people: [{...person, ...(answers[id] ? view.self : {})}]}};
 }
 const pretty = (text: string) => {const words = decodeURIComponent(text).replace(/[-_.]+/g, ' ').trim(); return words ? words[0].toUpperCase() + words.slice(1) : 'A list';};

@@ -255,7 +255,7 @@ export const HomeHint = ({playback}: {playback: string}) => <p className="muted 
    come in order (dragged), and the rows fill from the top of it (fillOrder). Folded to a line until opened. On a person's page it
    shows what their rows would hold if picked now (`preview`), and the titles they left out for good, each of which can count again.
    (Where Because you watched looked, forYouBecause, is retired: a value saved before is kept and changes nothing.) A line says
-   what a download is to For you. It sits above the rows (HomeEditor's `lead`). */
+   what a download is to For you. It sits under the rows. */
 export function ForYouEditor({hub, resolved: {values, from}, scope, set, reset, mine, never = [], onForget, preview}: EditorProps & {never?: {seed: string; title: string}[]; onForget?: (item: {seed: string; title: string}) => void; preview?: {detail: ForYouDetail; places: string[]}}) {
   const [open, setOpen] = useState(false);
   const order = orderOf(values.forYouOrder), off = values.forYouOff ?? [], on = order.filter(id => !off.includes(id));
@@ -266,9 +266,10 @@ export function ForYouEditor({hub, resolved: {values, from}, scope, set, reset, 
   const words: Words = mine ? {you: 'you', your: 'your', youve: 'you’ve'} : {you: 'they', your: 'their', youve: 'they’ve'};
   const hint = `Rows fill from the top: the first For you row gets the best of the first kind with something today, the next row the next kind, then round again. Drag to change the order. Switched off, a kind isn’t picked.${values.limit !== 'all' ? ' Under a content limit every row shows only titles rated for it.' : ''}`;
   const shown = preview && previewOf(preview.detail, preview.places, order, off);
-  return <div className="for-you-lead">
+  return <div className="for-you-set">
+    <h3 className="sub">For you</h3>
     <div className="card settings">
-      <Setting column={open} title="For you" hint={open ? hint : on.length ? `${kind(on[0]).title} first · ${on.length} of ${order.length} kinds on` : 'Every kind of pick is switched off'} from={at} scope={scope} onReset={() => keys.forEach(key => reset(key))}>
+      <Setting column={open} title="Kinds of pick" hint={open ? hint : on.length ? `${kind(on[0]).title} first · ${on.length} of ${order.length} kinds on` : 'Every kind of pick is switched off'} from={at} scope={scope} onReset={() => keys.forEach(key => reset(key))}>
         {!open ? <button type="button" className="ghost small" aria-expanded={false} onClick={() => setOpen(true)}>Change</button> : <>
         <DragDropProvider onDragEnd={event => {
           if (event.canceled || !isSortableOperation(event.operation) || !event.operation.source) return;

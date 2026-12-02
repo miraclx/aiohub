@@ -18,6 +18,11 @@ export const leave = (url: string) => SAMPLE ? void sample().then(found => found
 /* A title's own picture, as the player apps show it. */
 export const picture = (code: string, art: string) => pretend?.picture(art) ?? `/h/${code}/Items/${art}/Images/Primary?maxHeight=300`;
 /* The last hub code used on this browser, so signing out never loses it. */
+/* The theme this browser last showed, for the moment before the hub answers. */
+export const lastTheme = {
+  get: () => {try {const was = localStorage.getItem('theme'); return was === 'dark' || was === 'light' ? was : 'auto';} catch {return 'auto';}},
+  set: (theme: string) => {try {localStorage.setItem('theme', theme);} catch { /* nothing kept: it goes by the device */ }},
+};
 export const hubCode = {get: () => localStorage.getItem(kept('hub-code')) ?? '', set: (code: string) => localStorage.setItem(kept('hub-code'), code), forget: () => localStorage.removeItem(kept('hub-code'))};
 
 export interface Live {

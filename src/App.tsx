@@ -3,7 +3,7 @@ import type {ReactNode} from 'react';
 import {SAMPLE, emptyHub} from './data';
 import type {Hub} from './data';
 import {Activity} from './activity';
-import {asWho, call, changes, hubCode, leaveAs, passkeyOffer, settle} from './live';
+import {asWho, call, changes, hubCode, leaveAs, passkeyOffer, settle, lastTheme} from './live';
 import type {Live, Refused} from './live';
 import {AccountPage, GroupPage, HubPage, JoinGate, JoinPage, PeoplePage, PersonPage, SetupPage, SignInPage, TvGate, backFromTrakt, lostTrakt} from './pages';
 import type {PageProps} from './pages';
@@ -141,7 +141,13 @@ function Hubbed() {
   // On opening the site, the player setups are also brought in step once: that is how an improvement to the site reaches a hub
   // that nobody is changing anything on. It is a no-op when nothing differs.
   useEffect(() => {void live.reload().then(() => {if (shown.current?.groups.length) void live.sync();});}, []);
-  useEffect(() => {document.documentElement.dataset.theme = hub?.me.theme ?? 'dark';}, [hub?.me.theme]);
+  // Until the hub has answered, and signed out, the page is as it last was on this browser, or as the device is. The browser's own
+  // bar takes the page's colour.
+  useEffect(() => {
+    const root = document.documentElement, bar = () => document.querySelector('meta[name=theme-color]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim()), device = matchMedia('(prefers-color-scheme: light)');
+    root.dataset.theme = hub?.me.theme ?? lastTheme.get(); if (hub) lastTheme.set(hub.me.theme);
+    bar(); device.addEventListener('change', bar); return () => device.removeEventListener('change', bar);
+  }, [hub?.me.theme]);
   useEffect(() => {document.documentElement.dataset.accent = hub?.me.accent ?? 'violet';}, [hub?.me.accent]);
   useEffect(() => {if (phase === 'in') {const note = lostTrakt(); if (note) toast(note);}}, [phase]);
   // Other people change things too (someone joins, an app signs in). Pick that up when the tab is looked at again, and now and then while moving around.
