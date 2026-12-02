@@ -8,6 +8,8 @@ Newest first. Dates are the commit dates on `main`.
   very lately could come back every day. What was not shown in the last days comes first, then what was shown longest ago.
 - The site has a new logo (one hub, three people), its colour is violet, and each account picks its accent under Account,
   Appearance. The iPhone home screen has a proper icon.
+- Accents read well as text in light too (amber, teal and sky were too pale), switches show plainly on and off, and the
+  accent picker names the chosen one, works with the arrow keys and is thumb-sized on a phone.
 
 ## 2026-12-01
 

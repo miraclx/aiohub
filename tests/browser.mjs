@@ -1386,6 +1386,7 @@ await owner.unroute('**/api/state');
 // The accent, under Appearance: a swatch for each, the chosen one checked; picking one recolours the page at once and is kept.
 await owner.goto(BASE + '/#/account'); const accents = owner.getByRole('radiogroup', {name: 'Accent'});
 assert.equal(await accents.getByRole('radio').count(), 7); assert.equal(await accents.getByRole('radio', {name: 'Violet'}).getAttribute('aria-checked'), 'true');
+await accents.getByRole('radio', {name: 'Violet'}).focus(); await owner.keyboard.press('ArrowRight'); assert.equal(await accents.getByRole('radio', {name: 'Amber'}).getAttribute('aria-checked'), 'true', 'the arrow keys move between them'); await owner.locator('.accents small', {hasText: 'Amber'}).waitFor();
 await accents.getByRole('radio', {name: 'Amber'}).click(); assert.equal(await owner.evaluate(() => document.documentElement.dataset.accent), 'amber');
 assert.equal(await owner.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()), '#ffb454');
 await owner.waitForTimeout(1200); await owner.reload(); await owner.getByRole('radiogroup', {name: 'Accent'}).getByRole('radio', {name: 'Amber', checked: true}).waitFor(); await shot(owner, '9-accent');

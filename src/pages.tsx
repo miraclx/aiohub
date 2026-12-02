@@ -1,8 +1,8 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
-import type {ReactNode} from 'react';
+import type {KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import {ACCENTS, SAMPLE, FOR_YOU_KINDS, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, pickable, TRAKT_IDS, withKids, withForYou, personRows, currentPicks, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
-import type {Device, Group, Hub, Person, Row, Settings} from './data';
+import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span} from './activity';
 import {GroupOrder, HomeEditor, moved} from './home';
 import {Catalogs, ForYouEditor, NumberField, PlaybackEditor, SourcesEditor} from './settings';
@@ -1073,6 +1073,18 @@ function DailyBudget({hub, update, toast}: {hub: Hub; update: PageProps['update'
 }
 /* The accents' names, as the swatches are read out (Account, Appearance). */
 const ACCENT_NAMES: Record<string, string> = {amber: 'Amber', coral: 'Coral', violet: 'Violet', sky: 'Sky', teal: 'Teal', rose: 'Rose', mono: 'Mono'};
+/* The accent's swatches: one radio group, so Tab stops at the chosen one and the arrow keys move between them, as radios do; the
+   chosen one's name is shown, as its colour alone would not tell everyone. */
+function Accents({value, onChange}: {value: Accent; onChange: (accent: Accent) => void}) {
+  const move = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[event.key];
+    if (!step) return;
+    event.preventDefault(); const to = (ACCENTS.indexOf(value) + step + ACCENTS.length) % ACCENTS.length;
+    onChange(ACCENTS[to]); (event.currentTarget.children[to] as HTMLElement).focus();
+  };
+  return <div className="accents"><div className="swatches" role="radiogroup" aria-label="Accent" onKeyDown={move}>{ACCENTS.map(accent => <button key={accent} type="button" role="radio" aria-checked={value === accent} tabIndex={value === accent ? 0 : -1} aria-label={ACCENT_NAMES[accent]} title={ACCENT_NAMES[accent]} className={`swatch swatch-${accent}`} onClick={() => onChange(accent)}/>)}</div>
+    <small aria-hidden="true">{ACCENT_NAMES[value]}</small></div>;
+}
 /* The name player apps and Trakt show for this hub. */
 function ServerName({hub, update, toast}: {hub: Hub; update: PageProps['update']; toast: (text: string) => void}) {
   const shown = hub.serverName || 'AIOHub', [draft, setDraft] = useState(shown);
@@ -1154,7 +1166,7 @@ export function AccountPage({hub, update, toast, go, live}: PageProps) {
     <Passkeys page={{hub, update, toast, go, live}}/>
     <h3 className="sub">Appearance</h3>
     <div className="card settings"><Setting title="Theme"><Segments label="Theme" value={hub.me.theme} onChange={value => update(next => {next.me.theme = value;})} options={[{value: 'dark', label: 'Dark'}, {value: 'light', label: 'Light'}, {value: 'auto', label: 'Match device'}]}/></Setting>
-      <Setting title="Accent" hint="The colour of links, bars, buttons and switches. Only on your own screens."><div className="swatches" role="radiogroup" aria-label="Accent">{ACCENTS.map(accent => <button key={accent} type="button" role="radio" aria-checked={(hub.me.accent ?? 'violet') === accent} aria-label={ACCENT_NAMES[accent]} title={ACCENT_NAMES[accent]} className={`swatch swatch-${accent}`} onClick={() => update(next => {next.me.accent = accent;})}/>)}</div></Setting></div>
+      <Setting title="Accent" hint="The colour of links, bars, buttons and switches. Only on your own screens."><Accents value={hub.me.accent ?? 'violet'} onChange={accent => update(next => {next.me.accent = accent;})}/></Setting></div>
     <button type="button" className="danger" onClick={() => void live.call('POST', '/api/signout', {}).then(() => {leaveAs(); go('/'); return live.reload();}, fail(toast))}>Sign out</button>
     {codes && <Sheet title="Recovery codes" onClose={() => setCodes(null)}><p className="muted sheet-lead">Any one of these, with your hub code, gets you back in. Each works once. Save them now: they are not shown again.</p><ul className="codes">{codes.map(code => <li key={code}><code>{code}</code></li>)}</ul></Sheet>}
     {changing && <PasswordSheet toast={toast} onClose={() => setChanging(false)} onSave={(old, password) => live.call('POST', '/api/account/password', {old, password})}/>}
