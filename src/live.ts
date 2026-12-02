@@ -78,7 +78,7 @@ export function changes(saved: Hub, shown: Hub, role: 'owner' | 'person'): Job[]
   const was = {people: people(saved), groups: groups(saved)}, is = {people: people(shown), groups: groups(shown)};
   if (role === 'owner') {
     if (differs(hubBody(saved), hubBody(shown))) jobs.push({method: 'PUT', path: '/api/hub', body: {...hubBody(shown), v: saved.v}, kind: 'hub', id: ''});
-    if (saved.me.name !== shown.me.name || saved.me.theme !== shown.me.theme) jobs.push({method: 'PUT', path: '/api/account', body: {name: shown.me.name, theme: shown.me.theme}, kind: 'me', id: ''});
+    if (saved.me.name !== shown.me.name || saved.me.theme !== shown.me.theme || saved.me.accent !== shown.me.accent) jobs.push({method: 'PUT', path: '/api/account', body: {name: shown.me.name, theme: shown.me.theme, accent: shown.me.accent ?? 'amber'}, kind: 'me', id: ''});
     for (const [id, group] of is.groups) if (!was.groups.has(id) || differs(groupBody(was.groups.get(id)!), groupBody(group))) jobs.push({method: 'PUT', path: `/api/groups/${id}`, body: {...groupBody(group), v: was.groups.get(id)?.v}, kind: 'group', id});
   }
   for (const [id, person] of is.people) {
@@ -100,7 +100,7 @@ export function settle(hub: Hub, job: Job, v: number | undefined, shown?: Hub) {
     hub.v = v;
     if (shown) {const {order, ...rest} = hubBody(shown), rank = (id: string) => {const at = order.indexOf(id); return at < 0 ? order.length : at;}; Object.assign(hub, structuredClone(rest)); hub.groups.sort((a, b) => rank(a.id) - rank(b.id));}
   }
-  if (job.kind === 'me' && shown) hub.me = {...hub.me, name: shown.me.name, theme: shown.me.theme};
+  if (job.kind === 'me' && shown) hub.me = {...hub.me, name: shown.me.name, theme: shown.me.theme, accent: shown.me.accent};
   for (const kind of ['group', 'person'] as const) if (job.kind === kind) {
     const key = kind === 'group' ? 'groups' : 'people', items = hub[key] as (Group | Person)[], at = items.findIndex(item => item.id === job.id);
     if (job.gone) {if (shown && at >= 0) items.splice(at, 1); continue;}

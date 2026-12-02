@@ -585,3 +585,37 @@ label.sheet-sub { display: block; }
 :is(.accounts, .sync-card) .offer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
 .keeps-rows { font-size: 13px !important; opacity: .85; }
 .card.today .level-head a.link { color: var(--text); }
+
+/* ---------- accents (Account, Appearance: data.ts, ACCENTS) ----------
+   Amber is the theme's own. Each other has a lighter shade for dark and a deeper one for light, so links and buttons stay readable
+   on both; mono is the text colour. */
+:root[data-accent=coral] { --accent: #ff8a6b; --accent-ink: #230b05; }
+:root[data-accent=violet] { --accent: #a58bff; --accent-ink: #120a2b; }
+:root[data-accent=sky] { --accent: #6fb3ff; --accent-ink: #06182c; }
+:root[data-accent=teal] { --accent: #3fd0c0; --accent-ink: #03201d; }
+:root[data-accent=rose] { --accent: #ff7eb6; --accent-ink: #2a0717; }
+:root[data-accent=mono] { --accent: #f1f0ec; --accent-ink: #0d0e12; }
+:root[data-theme=light][data-accent=coral] { --accent: #c2462a; --accent-ink: #ffffff; }
+:root[data-theme=light][data-accent=violet] { --accent: #6a4bd8; --accent-ink: #ffffff; }
+:root[data-theme=light][data-accent=sky] { --accent: #1f6fd1; --accent-ink: #ffffff; }
+:root[data-theme=light][data-accent=teal] { --accent: #0d8577; --accent-ink: #ffffff; }
+:root[data-theme=light][data-accent=rose] { --accent: #c0306c; --accent-ink: #ffffff; }
+:root[data-theme=light][data-accent=mono] { --accent: #1b1c20; --accent-ink: #ffffff; }
+@media (prefers-color-scheme: light) {
+  :root[data-theme=auto][data-accent=coral] { --accent: #c2462a; --accent-ink: #ffffff; }
+  :root[data-theme=auto][data-accent=violet] { --accent: #6a4bd8; --accent-ink: #ffffff; }
+  :root[data-theme=auto][data-accent=sky] { --accent: #1f6fd1; --accent-ink: #ffffff; }
+  :root[data-theme=auto][data-accent=teal] { --accent: #0d8577; --accent-ink: #ffffff; }
+  :root[data-theme=auto][data-accent=rose] { --accent: #c0306c; --accent-ink: #ffffff; }
+  :root[data-theme=auto][data-accent=mono] { --accent: #1b1c20; --accent-ink: #ffffff; }
+}
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.swatch { width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid var(--line); background: linear-gradient(135deg, var(--sd) 50%, var(--sl) 50%); cursor: pointer; }
+.swatch[aria-checked=true] { border-color: var(--text); box-shadow: 0 0 0 2px var(--surface) inset; }
+.swatch-amber { --sd: #ffb454; --sl: #b96a00; }
+.swatch-coral { --sd: #ff8a6b; --sl: #c2462a; }
+.swatch-violet { --sd: #a58bff; --sl: #6a4bd8; }
+.swatch-sky { --sd: #6fb3ff; --sl: #1f6fd1; }
+.swatch-teal { --sd: #3fd0c0; --sl: #0d8577; }
+.swatch-rose { --sd: #ff7eb6; --sl: #c0306c; }
+.swatch-mono { --sd: #f1f0ec; --sl: #1b1c20; }

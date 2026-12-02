@@ -189,7 +189,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   const bump = () => ({v: hub.v = (hub.v ?? 0) + 1});
   switch (`${method} ${parts.join('/')}`) {
     case 'PUT hub': {const {order = [], v: _, ...sent} = body, rank = (id: string) => {const n = order.indexOf(id); return n < 0 ? order.length : n;}; Object.assign(hub, sent); hub.groups.sort((a: Any, b: Any) => rank(a.id) - rank(b.id)); return bump();}
-    case 'PUT account': hub.me = {...hub.me, name: String(body.name ?? hub.me.name), theme: body.theme ?? hub.me.theme}; return {};
+    case 'PUT account': hub.me = {...hub.me, name: String(body.name ?? hub.me.name), theme: body.theme ?? hub.me.theme, accent: body.accent ?? hub.me.accent}; return {};
     case 'PUT host': hub.hostUrl = String(body.aiostreams ?? '').trim(); hub.metaUrl = String(body.aiometadata ?? '').trim(); return {...bump(), missing: []};
     case 'PUT keys/tmdb': hub.tmdb = true; return bump();
     case 'PUT keys/mdblist': hub.mdblist = true; return bump();
