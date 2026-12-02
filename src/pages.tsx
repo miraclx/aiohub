@@ -382,9 +382,9 @@ function Trakt({page, person, mine, children}: {page: PageProps; person: Person;
    "Shared by" and their name, to add to their Home; they see each list's name and titles and nothing else of theirs. Their lists
    are read when the sheet opens, so nothing here waits on a row being on their Home. */
 function SharedLists({page, person}: {page: PageProps; person: Person}) {
-  const {hub, toast, live} = page, [open, setOpen] = useState(false), [lists, setLists] = useState<Found[] | null>(null), [busy, setBusy] = useState('');
+  const {hub, toast, live} = page, [open, setOpen] = useState(false), [lists, setLists] = useState<Found[] | null>(null), [late, setLate] = useState<number | null>(null), [busy, setBusy] = useState('');
   const shared = new Set((hub.shared ?? []).find(item => item.by === person.id)?.lists.flatMap(list => list.list ? [list.list] : []) ?? []);
-  const show = () => {setOpen(true); setLists(null); void live.call<{lists: Found[]}>('GET', `/api/people/${person.id}/lists`).then(got => setLists(got.lists.filter(item => /^trakt-(mine|liked)\./.test(item.id))), error => {setOpen(false); toast((error as Error).message);});};
+  const show = () => {setOpen(true); setLists(null); void live.call<{lists: Found[]; partial?: boolean; until?: number}>('GET', `/api/people/${person.id}/lists`).then(got => {setLate(got.partial ? got.until ?? 0 : null); setLists(got.lists.filter(item => /^trakt-(mine|liked)\./.test(item.id)));}, error => {setOpen(false); toast((error as Error).message);});};
   const flip = (item: Found, on: boolean) => {
     setBusy(item.id);
     void live.call('POST', `/api/people/${person.id}/share`, {list: item.id, on}).then(() => {toast(on ? `Shared “${item.title}” with the hub` : `Stopped sharing “${item.title}”`); return live.reload();}, fail(toast)).finally(() => setBusy(''));
@@ -395,7 +395,7 @@ function SharedLists({page, person}: {page: PageProps; person: Person}) {
     <button type="button" className="link small" onClick={show}>Change</button>
     {open && <Sheet title="Shared with the hub" onClose={() => setOpen(false)}>
       <p className="muted sheet-lead">Everyone here can add the lists you share to their Home, as one row named for you. They see each list’s name and titles, and nothing else of yours.</p>
-      {!lists ? <p className="muted small">Reading your Trakt lists…</p> : !lists.length ? <p className="muted small">No lists on your Trakt yet.</p>
+      {!lists ? <p className="muted small">Reading your Trakt lists…</p> : !lists.length ? <p className="muted small">{late === null ? 'No lists on your Trakt yet.' : late ? `${toldToWait(late)} Your lists show then.` : 'Trakt isn’t answering just now. Open this again in a few minutes.'}</p>
         : <>{group('My lists', lists.filter(item => item.id.startsWith('trakt-mine.')))}{group('Lists I liked', lists.filter(item => item.id.startsWith('trakt-liked.')))}</>}
     </Sheet>}
   </div>;
@@ -614,8 +614,8 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
       <details><summary>What sync does</summary>
         <p>Watch, mark watched or unwatched, add to or take off {your} watchlist, drop or un-drop a show, or clear something from Continue Watching in any app: {reaches}.</p>
         {watching && <><p>{back}</p>
-          {person.lists && <p>What {you} save or drop on MDBList’s own site reaches Trakt within about an hour.</p>}
-          <p>Changes made directly on Trakt’s own site stay there, apart from new watches{hearts ? `, drops and, if ${you} turned it on, ${your} Trakt watchlist` : ' and drops'}.</p>
+          {person.lists && matching?.moves && <p>What {you} save or drop on MDBList’s own site reaches Trakt within about an hour.</p>}
+          <p>Changes made directly on Trakt’s own site stay there, apart from new watches{matching?.moves ? hearts ? ', drops' : ' and drops' : ''}{hearts ? ` and, if ${you} turned it on, ${your} Trakt watchlist` : ''}. An un-watch made there can’t be followed, because Trakt keeps no list of them.</p>
           {person.lists && <p>What {you} take off or undo on MDBList’s own site doesn’t reach Trakt.</p>}</>}</details>
       {mine && on && matching?.on && <Synced page={page} person={person}/>}
     </div>}
@@ -678,12 +678,18 @@ function useCatchingUp(hub: Hub, live: Live) {
    With a long way still to go to their own server (`suggest`) and MDBList sync off, one more line says MDBList would be quicker
    (MDBList takes hundreds at a time, their server one by one) and keeps their watched marks through a move to another server.
    Turning MDBList sync on midway takes over the rest. When it cannot go on just now, why, in the hub's own words. */
+/* Which places the catch-up copies between, named: "Copying what you’ve watched between Trakt and your apps, so both have it all." */
+const copying = (mine: boolean, person: Person) => {
+  const places = [...(person.history ? ['Trakt'] : []), ...(person.lists ? ['MDBList'] : []), `${mine ? 'your' : 'their'} apps`];
+  const named = places.length > 1 ? `${places.slice(0, -1).join(', ')} and ${places[places.length - 1]}` : places[0];
+  return `Copying what ${mine ? 'you’ve' : 'they’ve'} watched between ${named}, so ${places.length > 2 ? 'each' : 'both'} ${places.length > 2 ? 'has' : 'have'} it all.`;
+};
 function Levelling({level, mine, person, page}: {level: NonNullable<Person['level']>; mine: boolean; person: Person; page: PageProps}) {
   useCatchingUp(page.hub, page.live);
   const share = level.total ? Math.min(100, Math.round(level.done / level.total * 100)) : 0, count = (n: number) => n.toLocaleString();
   return <div className="setting column sync-row levelling" role="status">
     <h3>Bringing in {mine ? 'your' : 'their'} history</h3>
-    <p>{mine ? 'What you’ve watched anywhere is being added to each place, so they all match.' : 'What they’ve watched anywhere is being added to each place, so they all match.'} {mine ? 'You' : 'They'} can keep watching.</p>
+    <p>{copying(mine, person)} Nothing is removed. {mine ? 'You' : 'They'} can keep watching.</p>
     <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${share}% done`}><i style={{width: `${share}%`}}/></span>
     <p className="quiet">{level.total ? `${count(level.done)} of ${count(level.total)} done` : 'Getting started'}</p>
     {level.failing && level.why ? <p className="status-line"><span className="dot wait" aria-hidden="true"/><span>{level.why}</span></p> : null}

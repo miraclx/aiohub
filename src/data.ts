@@ -82,7 +82,7 @@ export interface ForYouDetail {places: Record<string, Shown>; options: Shown[]; 
    hub to wait (unix seconds). */
 // `earlier`: they agreed to send what they watched here before turning sync on; `passed`: they said "Not now" to that, for the
 // plays from before this turning on.
-export interface Matching {on: boolean; earlier: boolean; passed?: boolean; ask: boolean; good: number; failing: number | null; why: string | null; waiting: number | null; queued?: number; until?: number}
+export interface Matching {on: boolean; earlier: boolean; passed?: boolean; ask: boolean; good: number; failing: number | null; why: string | null; waiting: number | null; queued?: number; moves?: boolean; until?: number}
 // hearts: "Sync my watchlist too" (worker/hearts.ts), on or off. Given when it can do something
 // for them (a setup of their own and Trakt connected), to them and to their manager: null or missing otherwise. `extra`:
 // titles they saved that their Trakt watchlist lacks, as last counted, for the offer to add them (`more`: more than the offer
