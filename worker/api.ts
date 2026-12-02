@@ -16,6 +16,7 @@ import {SUGGEST, offered, start as startLevel} from './level';
 import {clearFound, forgetHearts, foundOf, heartsOn, mayHeart, noteHearts, turnHearts} from './hearts';
 import {downloadRule, forgetWatchlist, rows} from './rows';
 import {PAIRS, copy, forgetShown, moving, saves, shown} from './places';
+import {forgetMarks} from './listmoves';
 import {because} from './suggest';
 import {STAND_INS, detailOf, flag as setupsDue, kindsOf, namesOf, pickFromAgain, pickHour, placeAsked} from './foryou';
 import {LIKED_ROW, SHELF, SHELF_ROW, likedList, mdbLists, shelfFrom, shelfId, shelved, wantsShelf} from './shelf';
@@ -535,7 +536,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
       // The watchlist as Favorites (hearts.ts) stays as they set it: with Trakt on the hub, Trakt leads their hearts with or
       // without this key, and MDBList follows only through their own server while MDBList sync is on (native.ts).
       // MDBList sync on at once: their places are brought level from the next runs (level.ts).
-      await env.DB.batch([await putSecret(env, hub, id, 'mdblist', {key, username, ...(moving ? {moving: 'mdblist'} : {})}), save(!moving && !keep), ...(!moving && !keep ? [startLevel(env, hub, id, 'mdblist')] : []), env.DB.prepare('UPDATE drift SET here = NULL, here_at = NULL WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'lists' OR kind LIKE 'mdb_%')").bind(hub, id), shelfDue(env, hub, id)]);
+      await env.DB.batch([await putSecret(env, hub, id, 'mdblist', {key, username, ...(moving ? {moving: 'mdblist'} : {})}), forgetMarks(env, hub, id), save(!moving && !keep), ...(!moving && !keep ? [startLevel(env, hub, id, 'mdblist')] : []), env.DB.prepare('UPDATE drift SET here = NULL, here_at = NULL WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'lists' OR kind LIKE 'mdb_%')").bind(hub, id), shelfDue(env, hub, id)]);
       return {username};
     }
     // Removing the key itself: nothing of MDBList is kept or read for them any more.
@@ -545,11 +546,11 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     const off = async () => data.lists && await syncOn(env, hub, id) ? [startLevel(env, hub, id, 'mdblist-off')] : [];
     if (request.method === 'DELETE' && rest === 'key') {
       theirs('accounts');
-      await env.DB.batch([...await off(), ...(await hasSecret(env, hub, id, LINK) ? [] : [turnHearts(env, hub, id, false)]), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = 'mdblist'").bind(hub, id), env.DB.prepare('DELETE FROM drift WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'lists' OR kind LIKE 'mdb_%')").bind(hub, id), shelfDue(env, hub, id), save(false)]);
+      await env.DB.batch([...await off(), forgetMarks(env, hub, id), ...(await hasSecret(env, hub, id, LINK) ? [] : [turnHearts(env, hub, id, false)]), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = 'mdblist'").bind(hub, id), env.DB.prepare('DELETE FROM drift WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'lists' OR kind LIKE 'mdb_%')").bind(hub, id), shelfDue(env, hub, id), save(false)]);
       return {};
     }
     // Progress kept Here: the key stays saved for their lists, and the next sync turns MDBList's tracking and reporting off.
-    if (request.method === 'DELETE' && !rest) {theirs(); await moving(env, hub, id, null); await env.DB.batch([...await off(), env.DB.prepare('DELETE FROM drift WHERE hub = ? AND person = ?').bind(hub, id), save(false)]); return {};}
+    if (request.method === 'DELETE' && !rest) {theirs(); await moving(env, hub, id, null); await env.DB.batch([...await off(), forgetMarks(env, hub, id), env.DB.prepare('DELETE FROM drift WHERE hub = ? AND person = ?').bind(hub, id), save(false)]); return {};}
   }
   if (action === 'scrobble' && env.TRAKT_CLIENT_ID) {
     // Trakt, connected by the person or by the manager with them, on Trakt's own sign-in page. The page does the sign-in with
@@ -612,7 +613,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
       const again = on && (!was || (earlier && !had?.earlier));
       await env.DB.batch([...(!on || again ? [forgetEarlier(env, hub, id)] : []), ...(again ? [startLevel(env, hub, id, 'trakt')] : []),
         env.DB.prepare(`INSERT INTO sync (hub, person, matching, earlier) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (hub, person) DO UPDATE SET matching = excluded.matching, earlier = excluded.earlier,
-        stamps = CASE WHEN sync.matching = 0 THEN NULL ELSE sync.stamps END, checked = 0, failing = NULL, why = NULL`).bind(hub, id, on ? 1 : 0, earlier ? 1 : 0),
+        stamps = CASE WHEN sync.matching = 0 THEN NULL ELSE sync.stamps END, marks = CASE WHEN sync.matching = 0 THEN NULL ELSE sync.marks END, checked = 0, failing = NULL, why = NULL`).bind(hub, id, on ? 1 : 0, earlier ? 1 : 0),
         // Off: what was still waiting to reach Trakt is dropped with it (trakt.ts, stopSending), in the same write.
         ...(on ? [] : stopSending(env, hub, id))]);
       // Their apps' sign-ins are read again, so the next report goes by the switch as it is now.
@@ -762,9 +763,9 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     const data = await personData(env, hub, id);
     // Either way their places are then brought level (level.ts): MDBList with Trakt, or, back on Here with Trakt sync on, their
     // own server with Trakt.
-    if (pair === 'here-mdblist') {await moving(env, hub, id, null); await env.DB.batch([savePersonData(env, hub, id, {...data, lists: true}), startLevel(env, hub, id, 'mdblist')]);}
+    if (pair === 'here-mdblist') {await moving(env, hub, id, null); await env.DB.batch([forgetMarks(env, hub, id), savePersonData(env, hub, id, {...data, lists: true}), startLevel(env, hub, id, 'mdblist')]);}
     // Back on Here: the key stays saved, used only to read their lists; switching to MDBList again needs no new paste.
-    else {await moving(env, hub, id, null); await env.DB.batch([env.DB.prepare('DELETE FROM drift WHERE hub = ? AND person = ?').bind(hub, id), savePersonData(env, hub, id, {...data, lists: false}), ...(await syncOn(env, hub, id) ? [startLevel(env, hub, id, 'mdblist-off')] : [])]);}
+    else {await moving(env, hub, id, null); await env.DB.batch([forgetMarks(env, hub, id), env.DB.prepare('DELETE FROM drift WHERE hub = ? AND person = ?').bind(hub, id), savePersonData(env, hub, id, {...data, lists: false}), ...(await syncOn(env, hub, id) ? [startLevel(env, hub, id, 'mdblist-off')] : [])]);}
     return {...got, switched: true};
   }
   if (action === 'moving' && request.method === 'POST') {

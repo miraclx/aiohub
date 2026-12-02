@@ -16,6 +16,9 @@ Newest first. Dates are the commit dates on `main`.
   could come back once from MDBList. Plays told live now count as sent, and the daily check remembers every play it saw in
   both places, so one later missing from either is taken as deleted.
 - A show dropped (or taken back) on Trakt's own site leaves the hub's rows within about 20 minutes of a check, not a day later.
+- With both syncs on, what is saved to the MDBList watchlist or dropped on MDBList's own site reaches Trakt within about an
+  hour. Only adds, and only what changed after the first look; an import of over 100 at once is left alone. Taking something
+  off MDBList changes nothing on Trakt. Listed under What was synced. (Migration 0057 adds where each look got to.)
 - Turning MDBList Sync on or off keeps what is saved. Apps read saves from the server or from MDBList, never both, so a save
   only one of them had left the apps at the switch. It is now copied across first, either way. Nothing is taken off either.
   (PRIVACY.md said the hub never writes a saved title to MDBList: it now does, at that one moment, and says so.)

@@ -529,7 +529,8 @@ function Synced({page, person}: {page: PageProps; person: Person}) {
    Sync, and "Sync my watchlist too" when the hub says it can be had (`hearts`: Trakt connected and a setup of their own). Under
    MDBList on its card: Sync. Then one card at the foot, while either sync is on: What sync does, folded (what reaches the accounts
    that are on; with Trakt sync on, what comes back, and what is not synced on purpose: changes on Trakt's own site stay there,
-   apart from new watches and the watchlist option; MDBList's site is read by their apps directly, so it is not named), and What
+   apart from new watches and the watchlist option; with MDBList sync on too, what they save or drop on MDBList's site reaches
+   Trakt within the hour (listmoves.ts); their apps read MDBList directly), and What
    was synced. Nothing explains sync twice.
    - A row a switch. What it does is said while it is off, to decide by; on, the folded part at the foot says it.
    - Under a switch: normally "Last checked 6:20 PM" (Trakt) or nothing. A status line speaks only when something is unusual
@@ -592,6 +593,7 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
       <details><summary>What sync does</summary>
         <p>Watch, mark watched or unwatched, add to or take off {your} watchlist, drop or un-drop a show, or clear something from Continue Watching in any app: {reaches}.</p>
         {watching && <><p>{back}</p>
+          {person.lists && <p>What {you} save or drop on MDBList’s own site reaches Trakt within about an hour.</p>}
           <p>Changes made directly on Trakt’s own site stay there, apart from new watches{hearts ? ` and, if ${you} turned it on, ${your} Trakt watchlist` : ''}.</p></>}</details>
       {mine && on && matching?.on && <Synced page={page} person={person}/>}
     </div>}
