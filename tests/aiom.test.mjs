@@ -649,6 +649,23 @@ test('the right file first: the versions likely to be another title go below the
   const calm = VERSION_CASES.find(one => one.show === 'Shōgun (2024)'), as = await offered(`/Items/${calm.id}/PlaybackInfo?UserId=${jf}`, {UserId: jf});
   assert.deepEqual(as, VERSIONS.get(calm.id).sources); assert.deepEqual(sql(`SELECT 1 FROM rows_cache WHERE kind = 'first:${calm.id.replace(/-/g, '')}'`), []);
 });
+// What the apps are offered for subtitles when they ask to play (front.ts, subtitlesOf): counted by hub, person and hour, counts
+// only, so a subtitle source that stops working shows, and since when. A title's details alone are not a play and count nothing.
+test('subtitles offered at each play are counted, never named: a source that came back, one marked as failed, none at all, and a first version whose own tracks name no language', async () => {
+  const sum = () => sql("SELECT coalesce(sum(asked), 0) AS asked, coalesce(sum(found), 0) AS found, coalesce(sum(failed), 0) AS failed, coalesce(sum(none), 0) AS none, coalesce(sum(unlabelled), 0) AS unlabelled FROM subtitles WHERE person = 'ada'")[0];
+  const sub = (fields) => ({Type: 'Subtitle', Codec: 'subrip', IsTextSubtitleStream: true, IsExternal: false, ...fields});
+  const film = (tmdb, streams) => {const id = packedId(1, tmdb); VERSIONS.set(id, {item: {id, name: 'Subtitled', year: 2026, runtime: 100}, sources: streams.map((MediaStreams, n) => ({Id: n === 0 ? id : `ms${n}${id.slice(-6)}`, Name: `Version ${n + 1}`, Path: `https://files.example/sub-${tmdb}-${n}.mkv`, Protocol: 'Http', IsRemote: true, Container: 'mkv', MediaStreams}))}); return id;};
+  const mixed = film(990301, [[sub({Index: 2}), sub({Index: 3})], [sub({Index: 2, Language: 'eng', DisplayTitle: 'English subrip'}), sub({Index: 3, Codec: 'webvtt', IsExternal: true, Language: '[\u274c] [\u274c] opensubtitles ', Title: '[\u274c] [\u274c] OpenSubtitles - fetch failed'})], [sub({Index: 2, Codec: 'webvtt', IsExternal: true, Language: 'eng', Title: 'Subtitled.2026.en'})]]);
+  const bare = film(990302, [[{Type: 'Video', Codec: 'h264'}, {Type: 'Audio', Codec: 'aac', Language: 'eng'}], [sub({Index: 2, Language: 'fre'})]]);
+  const before = sum(), play = id => raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})});
+  assert.equal((await play(mixed)).status, 200); assert.equal((await play(bare)).status, 200);
+  assert.equal((await raw(`/Users/${jf}/Items/${mixed}`, token)).status, 200);
+  let after = sum(); for (let i = 0; i < 50 && after.asked < before.asked + 2; i++) {await new Promise(done => setTimeout(done, 100)); after = sum();}
+  assert.deepEqual(Object.fromEntries(Object.keys(before).map(key => [key, after[key] - before[key]])), {asked: 2, found: 1, failed: 1, none: 1, unlabelled: 1});
+  // Counts only: the table holds no title, item or track.
+  assert.deepEqual(sql("SELECT name FROM pragma_table_info('subtitles')").map(row => row.name), ['hub', 'person', 'hour', 'asked', 'found', 'failed', 'none', 'unlabelled']);
+  VERSIONS.delete(mixed); VERSIONS.delete(bare);
+});
 test('an app signed in before its person’s sign-in changed carries on without signing in again', async () => {
   const rename = async name => {const ada = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name, groupId: ada.groupId, rows: ada.rows, settings: ada.settings, can: ada.can, trakt: ada.trakt, lists: ada.lists, v: ada.v})).status, 200); await syncAll();};
   // A new name means a new sign-in on her own server, kept without a session: the app's next request makes one.

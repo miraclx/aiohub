@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-02
 
+- The hub keeps count of the subtitles offered at each play: whether a subtitle source answered, failed or gave nothing,
+  and whether the file's own subtitles name their language. So when subtitles stop coming, it's clear since when. Counts
+  only, never the title.
 - For you moves on through everything it has to pick from before it repeats. Once each title had had its turn, one watched
   very lately could come back every day. What was not shown in the last days comes first, then what was shown longest ago.
 - The site has a new logo (one hub, three people), its colour is violet, and each account picks its accent under Account,
