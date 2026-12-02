@@ -16,6 +16,9 @@ Newest first. Dates are the commit dates on `main`.
   could come back once from MDBList. Plays told live now count as sent, and the daily check remembers every play it saw in
   both places, so one later missing from either is taken as deleted.
 - A show dropped (or taken back) on Trakt's own site leaves the hub's rows within about 20 minutes of a check, not a day later.
+- Turning MDBList Sync on or off keeps what is saved. Apps read saves from the server or from MDBList, never both, so a save
+  only one of them had left the apps at the switch. It is now copied across first, either way. Nothing is taken off either.
+  (PRIVACY.md said the hub never writes a saved title to MDBList: it now does, at that one moment, and says so.)
 - The theme starts on Match device, for everyone and for pages shown signed out: light where the device asks for light, dark
   otherwise. (Migration 0056 moves everyone who was on dark, the default until now.) The browser's bar takes the page's colour.
 - Each person picks their own theme and accent for their page, under You. Only they can.

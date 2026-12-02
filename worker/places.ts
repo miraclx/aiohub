@@ -21,8 +21,11 @@ import {traktPlays} from './drift';
 import {NO_ANSWER, NO_SETUP, before, carry, ledger, mdblist, pauseOf, plan, pointKey, remember, traktPoints, unmarks} from './carry';
 import type {Failed, Noted, TraktPoint} from './carry';
 import {deliver} from './trakt';
+import {fitting} from './limit';
+import {limitOf} from './foryou';
+import type {Item as Title} from './rows';
 import type {Cell} from './carry';
-import {packed, server} from './here';
+import {packed, server, unpacked} from './here';
 import type {Ids, Item, Server, Via} from './here';
 
 export type Pair = 'here-trakt' | 'here-mdblist' | 'mdblist-here' | 'mdblist-trakt';
@@ -207,6 +210,67 @@ export async function tickHere(own: Server, plays: Incoming[], budget = BUDGET) 
     if (taken) {added++; done.push({key: sentKey(play), title: play.title, detail: detail(play.season, play.episode)});} else unmatched++;
   }
   return {added, unmatched, left, done, missed};
+}
+
+/* Their saves (the heart, Favorite or Save in the apps), when MDBList's Sync moves where they live: their server reads them from
+   itself or from their MDBList watchlist, never both (native.ts, jellyfinWatchlistServices), so what only the old place has would
+   leave the apps. Copied across before the switch, a pass at a time like the plays. Only adds; a title both have is left alone.
+   To MDBList, in one go: MDBList leaves a title it lists as it is. To their server, a heart at a time, only while the setup keeps
+   hearts there (so nothing echoes to MDBList), and only what their content limit lets through, as for any heart the hub makes. */
+const SAVES = 400, LISTED_PAGE = 100;
+export async function saves(env: Env, hub: string, person: string, to: 'mdblist' | 'here'): Promise<{added: number; left: number} | Failed> {
+  const lists = await getSecret<{key: string}>(env, hub, person, 'mdblist'), via = await getSecret<Via>(env, hub, person, 'upstream-aiom');
+  if (!lists?.key || !via) return {added: 0, left: 0};
+  const ask = mdblist(env, lists.key), config = await setupOf(env, hub, person), services = config?.jellyfinWatchlistServices;
+  if (!config) return NO_ANSWER.server;
+  const kept = Array.isArray(services) && services.length === 1 && services[0] === 'server';
+  // Their server already reads them from MDBList: nothing of its own to bring across.
+  if (!kept) return to === 'mdblist' ? {added: 0, left: 0} : {error: 'Your setup is still switching over. Try again in a moment.'};
+  const listed: Title[] = [];
+  for (let page = 0; to === 'here' && page < SAVES / LISTED_PAGE; page++) {
+    const got = await ask(`/watchlist/items?unified=true&sort=added&order=desc&limit=${LISTED_PAGE}&offset=${page * LISTED_PAGE}`);
+    if (got.status !== 200 || !got.body) return NO_ANSWER.mdblist;
+    type Row = {id?: number; mediatype?: string; imdb_id?: string | null; title?: string; ids?: {imdb?: string | null; tmdb?: number | null}};
+    const rows = (Array.isArray(got.body) ? got.body : Object.values(got.body).filter(Array.isArray).flat()) as Row[];
+    for (const row of rows) {
+      const imdb = row.ids?.imdb ?? row.imdb_id ?? '', tmdb = Number(row.ids?.tmdb ?? row.id) || undefined, id = /^tt\d+$/.test(imdb) ? imdb : tmdb ? `tmdb:${tmdb}` : '';
+      if (id) listed.push({id, type: row.mediatype === 'movie' ? 'movie' : 'series', name: row.title ?? '', ...(tmdb ? {tmdb} : {})});
+    }
+    if (rows.length < LISTED_PAGE) break;
+  }
+  if (to === 'here' && !listed.length) return {added: 0, left: 0};
+  const own = await server(via);
+  if (!own) return NO_ANSWER.server;
+  try {
+    if (to === 'mdblist') {
+      const held = await own.favourites(SAVES);
+      if (!held) return NO_ANSWER.server;
+      const movies: Ids[] = [], shows: Ids[] = [];
+      for (const item of held) {
+        const known = unpacked(item.Id), imdb = /^tt\d+$/.test(item.ProviderIds?.Imdb ?? '') ? item.ProviderIds!.Imdb : known && /^tt\d+$/.test(known.id) ? known.id : undefined, tmdb = Number(item.ProviderIds?.Tmdb) || Number(/^tmdb:(\d+)$/.exec(known?.id ?? '')?.[1]) || undefined;
+        if (!item.UserData?.IsFavorite || (!imdb && !tmdb)) continue;
+        (item.Type === 'Movie' ? movies : shows).push(imdb ? {imdb} : {tmdb});
+      }
+      if (!movies.length && !shows.length) return {added: 0, left: 0};
+      const got = await ask('/watchlist/items/add', {movies, shows});
+      if (got.status !== 200 && got.status !== 201) return NO_ANSWER.mdblist;
+      const said = (got.body as {added?: {movies?: number; shows?: number}} | null)?.added;
+      return {added: (said?.movies ?? 0) + (said?.shows ?? 0), left: 0};
+    }
+    const fits = await fitting(env, hub, person, await limitOf(env, hub, person) ?? 'all', listed);
+    const ids = fits.flatMap(title => packed(title.type, {...(/^tt\d+$/.test(title.id) ? {imdb: title.id} : {}), ...(title.tmdb ? {tmdb: title.tmdb} : {})}) ?? []);
+    const lacking = (await own.items(ids)).filter(item => !item.UserData?.IsFavorite);
+    let added = 0, tried = 0;
+    for (const item of lacking) {
+      if (own.counter.calls > BUDGET) break;
+      const got = await own.heart(item.Id, true);
+      if (got === 'down') return NO_ANSWER.server;
+      tried++; if (got === 'done') added++;
+    }
+    // One their server will not take would be asked again each pass: a pass that added none is the last.
+    return {added, left: added ? lacking.length - tried : 0};
+  } catch {return NO_ANSWER.server;}
+  finally {await own.done();}
 }
 
 /* One pass of Add (or Move) for a pair. `leave`: what the person tapped out, kept out for good. */

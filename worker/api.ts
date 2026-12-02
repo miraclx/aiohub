@@ -15,7 +15,7 @@ import {pass, turnEvery} from './sync';
 import {SUGGEST, offered, start as startLevel} from './level';
 import {clearFound, forgetHearts, foundOf, heartsOn, mayHeart, noteHearts, turnHearts} from './hearts';
 import {downloadRule, forgetWatchlist, rows} from './rows';
-import {PAIRS, copy, forgetShown, moving, shown} from './places';
+import {PAIRS, copy, forgetShown, moving, saves, shown} from './places';
 import {because} from './suggest';
 import {STAND_INS, detailOf, flag as setupsDue, kindsOf, namesOf, pickFromAgain, pickHour, placeAsked} from './foryou';
 import {LIKED_ROW, SHELF, SHELF_ROW, likedList, mdbLists, shelfFrom, shelfId, shelved, wantsShelf} from './shelf';
@@ -753,6 +753,11 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     await forgetShown(env, hub, id).run();
     if ('error' in got) return refuse(env, hub, id, got);
     if (!switching || got.more) return {...got, switched: false};
+    // Then their saves, which move with it (places.ts, saves): copied across before the switch, or they would leave their apps.
+    const across = await saves(env, hub, id, pair === 'here-mdblist' ? 'mdblist' : 'here');
+    if ('error' in across) return refuse(env, hub, id, across);
+    if (across.left) return {...got, added: got.added + across.added, left: across.left, more: true, switched: false};
+    got.added += across.added;
     // Everything is across: the switch itself. Then the page syncs, which turns MDBList's reporting on (or leaves it off).
     const data = await personData(env, hub, id);
     // Either way their places are then brought level (level.ts): MDBList with Trakt, or, back on Here with Trakt sync on, their

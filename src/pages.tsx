@@ -599,7 +599,7 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
   if (part === 'mdblist') return !hasLists ? null : <div className="sync-card part">
     <div className="sync-row">
       <div className="switch-row"><h4>Sync</h4><Switch checked={copying ? copying.to === 'mdblist' : lists.target} disabled={!sets || lists.busy} onChange={lists.flip} label="MDBList sync"/></div>
-      {!person.lists && <p>What {you} do in {your} apps reaches MDBList.</p>}
+      {!person.lists && <p>What {you} do in {your} apps reaches MDBList, starting with what {you} watched and saved before.</p>}
       {copying ? <p className="status-line" role="status"><span className="dot wait" aria-hidden="true"/><span>Catching up. {keep}</span></p>
         : stopped ? <p className="status-line" role="status"><span className="dot off" aria-hidden="true"/><span>Catching up stopped. {/^[^.]*\./.exec(stopped)?.[0] ?? stopped} {sets && <button type="button" className="link small" onClick={() => void lists.move(person.moving === 'here' ? 'here' : 'mdblist')}>Try again</button>}</span></p>
         : person.lists && !hiding ? <p className="quiet">Want watched titles left out of {your} rows? Turn it on under <a className="link" href={playback}>Playback</a>.</p> : null}
