@@ -423,7 +423,7 @@ async function idsOf(env: Env, hub: string, seat: Seat, item: string): Promise<s
 /* The watchlist, for a person whose Trakt sync is on: a title an app added to their watchlist (a favourite, the heart in some
    apps) on a film or a show, once their own server took it, is passed on to Trakt as a watchlist add, and one an app took off as
    a watchlist remove, through the outbox like any other call. A season or an episode is left alone, as their server leaves it.
-   Trakt sync is all it takes: "Bring in my watchlist" (hearts.ts) is the other way, and has no say here.
+   Trakt sync is all it takes: "Sync my watchlist too" (hearts.ts) is the other way, and has no say here.
    THE ONLY PLACE the hub ever takes anything off someone's Trakt watchlist (their history has its own one place, unmarked
    below): in answer to their own app's DELETE of a favourite passing through here, with Trakt sync on. Never from comparing
    lists, the cron, the hub's own un-hearting (which goes straight to their server, never through here), a switch going off, a

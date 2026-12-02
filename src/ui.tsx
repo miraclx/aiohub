@@ -28,10 +28,10 @@ export const forgetReal = () => {real.clear(); own.clear(); ownFor = '';};
 export function Posters({seed, dim, person, blank}: {seed: string; dim?: boolean; person?: string; blank?: boolean}) {
   return <div className={`posters${dim ? ' dim' : ''}`} aria-hidden="true">{((blank ? null : (person && person === ownFor ? own.get(seed) : null) ?? real.get(seed)) ?? Array<string>(7).fill('')).map((poster, i) => <span key={i} className={poster ? '' : 'blank'} style={poster ? {backgroundImage: `url(${JSON.stringify(poster)})`} : undefined}/>)}</div>;
 }
-export function Covers({items, dim, tall}: {items: {title: string; image: string}[]; dim?: boolean; tall?: boolean}) {
-  return <div className={`covers${dim ? ' dim' : ''}${tall ? ' tall' : ''}`} aria-hidden="true">{items.slice(0, 9).map(item => <span key={item.image} style={{backgroundImage: `url(${item.image})`}}/>)}</div>;
+export function Covers({items, dim, tall, all}: {items: {title: string; image: string}[]; dim?: boolean; tall?: boolean; all?: boolean}) {
+  return <div className={`covers${dim ? ' dim' : ''}${tall ? ' tall' : ''}`} aria-hidden="true">{(all ? items : items.slice(0, 9)).map(item => <span key={item.image} style={{backgroundImage: `url(${item.image})`}}/>)}</div>;
 }
-export function Art({row, dim, person, blank}: {row: Row; dim?: boolean; person?: string; blank?: boolean}) {return row.covers?.length ? <Covers items={row.covers} dim={dim}/> : <Posters seed={row.id} dim={dim} person={person} blank={blank}/>;}
+export function Art({row, dim, person, blank, all}: {row: Row; dim?: boolean; person?: string; blank?: boolean; all?: boolean}) {return row.covers?.length ? <Covers items={row.covers} dim={dim} all={all}/> : <Posters seed={row.id} dim={dim} person={person} blank={blank}/>;}
 /* A small one (Activity's badge on a poster) gets a larger letter for its size, so it still reads.
    `tile`: the shape and size of a title's small picture (2:3, as in Activity's lines), so a person's line sits as a title's does. */
 export function Avatar({name, size = 44, tile = false}: {name: string; size?: number; tile?: boolean}) {

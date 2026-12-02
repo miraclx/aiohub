@@ -5,7 +5,7 @@ import {ACCENTS, SAMPLE, FOR_YOU_KINDS, budgetOf, shareLimit, KEEPS_ROWS, isPlac
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span} from './activity';
 import {GroupOrder, HomeEditor, moved} from './home';
-import {Catalogs, ForYouEditor, NumberField, PlaybackEditor, SourcesEditor} from './settings';
+import {Catalogs, ForYouEditor, HomeHint, NumberField, PlaybackEditor, SourcesEditor} from './settings';
 import type {EditorProps} from './settings';
 import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs, outside, passkeyOffer, usePasskey} from './live';
 import type {Live} from './live';
@@ -233,7 +233,7 @@ const Who = ({name}: {name: string}) => <p className="who" title={name || undefi
      is said before it is connected; after, it waits with Disconnect behind Manage.
    - Sync is what writes: three switches, each on the card of its account, under who it is connected as. Trakt sync and MDBList sync, each "what you do in your apps
      reaches" that account (watching, ticks and un-ticks, the watchlist, drops, clearing Continue Watching: front.ts for Trakt,
-     their own setup for MDBList, native.ts), and the one extra, "Bring in my watchlist" (hearts.ts), the only one
+     their own setup for MDBList, native.ts), and the one extra, "Sync my watchlist too" (hearts.ts), the only one
      that writes into their own server.
    - What is removed is only ever in answer to what they did in an app (front.ts): an un-tick, a title taken off the watchlist, an
      un-drop, something cleared from Continue Watching.
@@ -526,7 +526,7 @@ function Synced({page, person}: {page: PageProps; person: Person}) {
   </div>;
 }
 /* Everything that writes to an account, in three parts (`part`), shown once any account is connected. Under Trakt on its own card:
-   Sync, and "Bring in my watchlist" when the hub says it can be had (`hearts`: Trakt connected and a setup of their own). Under
+   Sync, and "Sync my watchlist too" when the hub says it can be had (`hearts`: Trakt connected and a setup of their own). Under
    MDBList on its card: Sync. Then one card at the foot, while either sync is on: What sync does, folded (what reaches the accounts
    that are on; with Trakt sync on, what comes back, and what is not synced on purpose: changes on Trakt's own site stay there,
    apart from new watches and the watchlist option; MDBList's site is read by their apps directly, so it is not named), and What
@@ -580,7 +580,7 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
   const ask = (path: string, body: unknown, note: (got: {added?: number; more?: boolean}) => string) => {setGoing(true); void live.call<{added?: number; more?: boolean}>('POST', `/api/people/${person.id}/favorites${path}`, body).then(got => {toast(note(got)); return live.reload();}, fail(toast)).finally(() => setGoing(false));};
   // The offer writes to Trakt, so only with Trakt sync on.
   const extra = mine && hearts?.on && watching ? hearts.extra ?? 0 : 0;
-  const shown = `Bring in ${mine ? 'my' : 'their'} watchlist`;
+  const shown = `Sync ${mine ? 'my' : 'their'} watchlist too`;
   // What reaches the accounts whose sync is on, said once at the foot while either is on (front.ts for Trakt; their own setup for
   // MDBList). With Trakt sync on, what is not synced on purpose: changes on Trakt's own site, apart from new watches and the
   // watchlist option. MDBList is not named there: their apps read it directly while MDBList sync is on.
@@ -624,9 +624,9 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
       {sure === 'plays' && earlier && <Confirm plain title={`Add ${things(earlier.n)} to Trakt?`} body="Trakt can’t undo this in one go." action="Add them" onYes={() => {setSure(''); setListing(false); void trakt.turn(true, true);}} onClose={() => setSure('')}/>}
     </div>}
     {/* The Trakt watchlist in their apps (worker/hearts.ts): only offered when it can be had (the hub says). */}
-    {hearts && <div className="sync-row">
-      <div className="switch-row"><h4>{shown}</h4><Switch checked={hearts.on} disabled={!sets || going} label={shown} onChange={value => ask('', {on: value}, () => value ? `${mine ? 'Your' : 'Their'} Trakt watchlist comes into ${your} apps` : `${mine ? 'Your' : 'Their'} Trakt watchlist no longer comes in. Nothing was removed.`)}/></div>
-      <p>What {you} add to {your} Trakt watchlist appears in {your} apps.</p>
+    {hearts && <div className="sync-row under">
+      <div className="switch-row"><h4>{shown}</h4><Switch checked={hearts.on} disabled={!sets || going} label={shown} onChange={value => ask('', {on: value}, () => value ? `${mine ? 'Your' : 'Their'} Trakt watchlist changes ${your} apps too` : `${mine ? 'Your' : 'Their'} Trakt watchlist no longer changes ${your} apps. Nothing was removed.`)}/></div>
+      <p>Titles {you} add or take off on Trakt change in {your} apps{watching ? ` too. What ${you} save in ${your} apps already reaches Trakt.` : '. The other way needs Sync on.'}</p>
       {/* Once: titles already on their watchlist in the apps that their Trakt watchlist lacks. Never added by itself. */}
       {extra > 0 && <div className="offer">
         <p>{hearts.more ? 'More than ' : ''}{extra} {extra === 1 ? 'title' : 'titles'} on your watchlist in the apps {extra === 1 ? 'isn’t' : 'aren’t'} on your Trakt watchlist.</p>
@@ -737,7 +737,8 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
   const has = linkedOf(hub, person), needs = [...traktRows().map(row => ({id: row.id, title: row.title, needs: needOf(row.id, has)})),
     {id: 'trakt-lists', title: SHELF_TITLES['trakt-lists'], needs: has.trakt || has.lists ? '' : 'Trakt or MDBList'}, {id: 'trakt-liked-lists', title: SHELF_TITLES['trakt-liked-lists'], needs: has.trakt || has.lists ? '' : 'Trakt or MDBList'}].filter(item => item.needs);
   return <>
-    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} mine={mine} person={person.id} level="own" rows={rows} canAdd={canAdd} canArrange={canArrange}
+    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} mine={mine} person={person.id} level="own" lead={<ForYouEditor {...props} never={person.forYouDetail?.never} preview={person.forYouDetail ? {detail: person.forYouDetail, places: rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)} : undefined}
+      onForget={item => void page.live.call('POST', `/api/people/${person.id}/foryou/never`, {seed: item.seed}).then(() => toast(`“${item.title}” counts again from the next pick`), fail(toast)).then(() => page.live.reload())}/>} rows={rows} canAdd={canAdd} canArrange={canArrange}
       // Their own page, without the permission: said where the button would be, rather than nothing there.
       addHint={!mine || canAdd ? undefined : person.can.add ? 'Changing Home is turned off for you. Your manager can turn it on.' : 'Adding rows is turned off for you. Your manager can turn it on.'}
       // A row from their own account or watching says so in a pill (pillOf); "Yours" is for a row they added themselves, and
@@ -759,8 +760,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       onPlace={(place, asked, note) => void page.live.call('POST', `/api/people/${person.id}/foryou/${place}`, asked).then(() => toast(note), fail(toast)).then(() => page.live.reload())}
       onCheckLists={() => ask('shelf', mine ? 'Checking your lists. Your apps have them in a few minutes.' : 'Checking their lists. Their apps have them in a few minutes.')}
       onFollow={person.rows && canArrange ? () => edit(target => {target.rows = null;}, `Following ${group.name} again`) : undefined} followLabel={`Follow ${group.name} again`}/>}
-    {tab === 'home' && <ForYouEditor {...props} playback={!mine || person.can.playback ? `#${base}/playback` : undefined} never={person.forYouDetail?.never} preview={person.forYouDetail ? {detail: person.forYouDetail, places: rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)} : undefined}
-      onForget={item => void page.live.call('POST', `/api/people/${person.id}/foryou/never`, {seed: item.seed}).then(() => toast(`“${item.title}” counts again from the next pick`), fail(toast)).then(() => page.live.reload())}/>}
+    {tab === 'home' && (!mine || person.can.playback) && <HomeHint playback={`#${base}/playback`}/>}
     {tab === 'playback' && <PlaybackEditor {...props} kept={!!person.lists} limitSet={mine && !person.can.limit}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
     {tab === 'activity' && <Activity hub={hub} personId={person.id} toast={toast} live={page.live}/>}
@@ -853,9 +853,9 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
     <a className="back" href="#/">← People</a>
     <div className="page-head"><h1>{group.name}</h1><p className="muted">Everyone in this group starts here. {members.length} {members.length === 1 ? 'person' : 'people'}{custom ? `, ${custom} with their own changes` : ''}.</p></div>
     <Tabs base={`/group/${id}`} tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['activity', 'Activity'], ['settings', 'Settings']]}/>
-    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>} rows={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids'))} person={key} tag={row => row.origin === 'group' ? 'This group' : undefined} onChange={(rows, note) => edit(target => {target.rows = rows;}, note)}
+    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} lead={<ForYouEditor {...props}/>} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>} rows={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids'))} person={key} tag={row => row.origin === 'group' ? 'This group' : undefined} onChange={(rows, note) => edit(target => {target.rows = rows;}, note)}
       onFollow={group.rows ? () => edit(target => {target.rows = null;}, `Following ${HUB} again`) : undefined} followLabel="Use the default Home again"/>}
-    {tab === 'home' && <ForYouEditor {...props} playback={`#/group/${id}/playback`}/>}
+    {tab === 'home' && <HomeHint playback={`#/group/${id}/playback`}/>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
     {tab === 'activity' && <Activity hub={hub} groupId={id} toast={toast} live={page.live}/>}
@@ -882,7 +882,7 @@ export function HubPage(page: PageProps & {tab: string}) {
     <Tabs base="/hub" tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['general', 'General']]}/>
     {/* The two keys the rows are built from sit above them (Catalogs). What the MDBList one adds is said there, so nothing
         below repeats it. */}
-    {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(hub.rows))} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props} playback="#/hub/playback"/></>}
+    {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} lead={<ForYouEditor {...props}/>} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(hub.rows))} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><HomeHint playback="#/hub/playback"/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
     {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><Servers hub={hub} live={page.live} toast={toast}/><Notice hub={hub} live={page.live} toast={toast}/><DailyBudget hub={hub} update={update} toast={toast}/><Advanced live={page.live} toast={toast}/><Background hub={hub} live={page.live}/></>}
@@ -997,9 +997,9 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // a little each run that nothing else needs, one person at a time.
     {name: 'Bringing in history', line: 'Once, when you turn a sync on, copies your whole history so every place starts the same.', every: 'Also after a move to another AIOMetadata server. One person at a time, a little each run.', last: `${ran(jobs.levelAt ?? null)}${jobs.levelling ? ` · ${jobs.levelling} ${jobs.levelling === 1 ? 'person' : 'people'} under way` : ''}`,
       next: jobs.levelling ? soon : 'when someone turns a sync on'},
-    // "Bring in my watchlist" (worker/hearts.ts): in the same five-minute run, one person each run, for whoever has
+    // "Sync my watchlist too" (worker/hearts.ts): in the same five-minute run, one person each run, for whoever has
     // it on: a few titles saved or un-saved on their server to match their Trakt watchlist, and now and then their saves counted.
-    ...(hub.scrobble ? [{name: 'Bringing in watchlists', line: 'Shows what is on your Trakt watchlist in your apps.', every: 'Every 5 minutes, one person at a time.', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
+    ...(hub.scrobble ? [{name: 'Syncing watchlists', line: 'Keeps your apps in line with your Trakt watchlist.', every: 'Every 5 minutes, one person at a time.', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
       next: jobs.hearting ? soon : 'once someone turns it on'}] : []),
   ];
   const picks = jobs.forYouHour !== undefined ? forYouJob(jobs, now, time, day, ran) : null;

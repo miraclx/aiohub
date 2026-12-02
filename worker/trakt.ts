@@ -7,7 +7,7 @@
    STRICTLY OFF: for someone whose sync is off, nothing is sent, kept or tried, whoever asks: no start, pause, stop, tick, un-mark,
    watchlist add or remove, drop or un-drop, or cleared spot. The gate is here, where every call passes (deliver, queue, flush,
    sweep), asked of the database each time and never remembered; front.ts and the passes that end here have their own on top.
-   ("Bring in my watchlist", hearts.ts, only ever writes to their own server, never here.)
+   ("Sync my watchlist too", hearts.ts, only ever writes to their own server, never here.)
    Nothing at all while TRAKT_CLIENT_ID is unset. */
 import type {Env} from './util';
 import {getSecret, now, putSecret, seal, unseal} from './util';

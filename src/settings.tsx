@@ -248,14 +248,15 @@ function previewOf(detail: ForYouDetail, places: string[], order: string[], off:
 /* A pick's name after its kind's: "Inception" after "Because you watched", whole when it does not start so ("Because you
    downloaded Inception"). */
 const after = (name: string, title: string) => name.startsWith(title) ? name.slice(title.length).replace(/^[\s:]+/, '').replace(/^./, letter => letter.toUpperCase()) : name;
+/* Under Home's rows: what else shapes Home is on the same page's Playback tab (left out where they cannot see it). */
+export const HomeHint = ({playback}: {playback: string}) => <p className="muted small home-hint">Hiding watched titles, spoilers and posters: under <a className="link" href={playback}>Playback</a>.</p>;
 /* What the daily For you rows can pick from, on the Home tab (where those rows are): only where For you places exist, each
    person's apps on their own AIOMetadata setup. Set for the hub or a group, or changed for one person, like any setting. The kinds
    come in order (dragged), and the rows fill from the top of it (fillOrder). Folded to a line until opened. On a person's page it
    shows what their rows would hold if picked now (`preview`), and the titles they left out for good, each of which can count again.
    (Where Because you watched looked, forYouBecause, is retired: a value saved before is kept and changes nothing.) A line says
-   what a download is to For you. `playback`: where the same page's Playback tab is, for one line above it saying what else
-   shapes Home is there (left out where they cannot see Playback). */
-export function ForYouEditor({hub, resolved: {values, from}, scope, set, reset, mine, never = [], onForget, preview, playback}: EditorProps & {never?: {seed: string; title: string}[]; onForget?: (item: {seed: string; title: string}) => void; preview?: {detail: ForYouDetail; places: string[]}; playback?: string}) {
+   what a download is to For you. It sits above the rows (HomeEditor's `lead`). */
+export function ForYouEditor({hub, resolved: {values, from}, scope, set, reset, mine, never = [], onForget, preview}: EditorProps & {never?: {seed: string; title: string}[]; onForget?: (item: {seed: string; title: string}) => void; preview?: {detail: ForYouDetail; places: string[]}}) {
   const [open, setOpen] = useState(false);
   const order = orderOf(values.forYouOrder), off = values.forYouOff ?? [], on = order.filter(id => !off.includes(id));
   // Two settings shown as one: it says the nearest level either was changed at, and Reset puts both back.
@@ -265,11 +266,9 @@ export function ForYouEditor({hub, resolved: {values, from}, scope, set, reset, 
   const words: Words = mine ? {you: 'you', your: 'your', youve: 'you’ve'} : {you: 'they', your: 'their', youve: 'they’ve'};
   const hint = `Rows fill from the top: the first For you row gets the best of the first kind with something today, the next row the next kind, then round again. Drag to change the order. Switched off, a kind isn’t picked.${values.limit !== 'all' ? ' Under a content limit every row shows only titles rated for it.' : ''}`;
   const shown = preview && previewOf(preview.detail, preview.places, order, off);
-  return <section>
-    {playback && <p className="muted small home-hint">Hiding watched titles, spoilers and posters: under <a className="link" href={playback}>Playback</a>.</p>}
-    <h3 className={`sub${playback ? ' after-hint' : ''}`}>For you</h3>
+  return <div className="for-you-lead">
     <div className="card settings">
-      <Setting column={open} title="Kinds of pick" hint={open ? hint : on.length ? `${kind(on[0]).title} first · ${on.length} of ${order.length} on` : 'All switched off'} from={at} scope={scope} onReset={() => keys.forEach(key => reset(key))}>
+      <Setting column={open} title="For you" hint={open ? hint : on.length ? `${kind(on[0]).title} first · ${on.length} of ${order.length} kinds on` : 'Every kind of pick is switched off'} from={at} scope={scope} onReset={() => keys.forEach(key => reset(key))}>
         {!open ? <button type="button" className="ghost small" aria-expanded={false} onClick={() => setOpen(true)}>Change</button> : <>
         <DragDropProvider onDragEnd={event => {
           if (event.canceled || !isSortableOperation(event.operation) || !event.operation.source) return;
@@ -288,6 +287,6 @@ export function ForYouEditor({hub, resolved: {values, from}, scope, set, reset, 
         <ul className="never">{never.map(item => <li key={item.seed}><span>{item.title}</span>{onForget && <button type="button" className="ghost small" onClick={() => onForget(item)}>Count again</button>}</li>)}</ul>
       </Setting>}
     </div>
-    <p className="muted small foot">Downloads count as interest, not as watched. Nothing {words.you} download is marked watched or sent to Trakt or MDBList.</p>
-  </section>;
+    {open && <p className="muted small foot">Downloads count as interest, not as watched. Nothing {words.you} download is marked watched or sent to Trakt or MDBList.</p>}
+  </div>;
 }
