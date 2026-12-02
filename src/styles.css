@@ -604,7 +604,15 @@ label.sheet-sub { display: block; }
 .sync-card.part { display: grid; gap: 12px; }
 /* It goes with Sync, above it: indented, with no line between. */
 .sync-card.part .sync-row.under { border-top: 0; padding-top: 0; margin-left: 4px; padding-left: 14px; border-left: 2px solid var(--line); }
-.accounts.apart .shared-lists { display: flex; }
+
+.share-open { display: grid; gap: 6px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.share-line { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 32px; }
+/* Lists still being read: lines where they will be. */
+.loading-lines { margin-top: 10px; }
+.loading-lines span { display: block; height: 56px; border-bottom: 1px solid var(--line); background: linear-gradient(90deg, transparent, var(--raised), transparent) 0 / 200% 100%; animation: reading 1.4s linear infinite; }
+.loading-lines span:last-child { border-bottom: 0; }
+@keyframes reading { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+@media (prefers-reduced-motion: reduce) { .loading-lines span { animation: none; } }
 .sync-card h4 { margin: 0; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sync-card h4 .tag { margin-left: 0; }
 .sync-card .setting { gap: 6px; }
