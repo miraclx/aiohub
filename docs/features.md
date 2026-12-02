@@ -46,7 +46,7 @@ also keeps your history in a place of your own, whatever happens to the hub.
 - **Connect** only reads. It fills the person's rows and sends nothing.
 - **Sync** is three switches, each off until the person turns it on:
   - **Trakt sync:** what you do in your apps reaches Trakt.
-  - **MDBList sync:** what you do in your apps reaches MDBList.
+  - **MDBList sync:** what you do in your apps reaches MDBList, starting with what you watched and saved before.
   - **Sync my watchlist too:** the one extra, since it writes into the person's own setup. People who had
     the older Watchlist switch on have this on.
 

@@ -168,7 +168,7 @@ const MOVIE = {inception: {title: 'Inception', ids: {imdb: 'tt1375666', tmdb: 27
   gump: {title: 'Forrest Gump', ids: {imdb: 'tt0109830', tmdb: 13}}, knight: {title: 'The Dark Knight', ids: {imdb: 'tt0468569', tmdb: 155}}, heat: {title: 'Heat', ids: {imdb: 'tt0113277', tmdb: 949}}};
 const BB = {title: 'Breaking Bad', ids: {imdb: 'tt0903747', tmdb: 1396}};
 // `all`: every call made to MDBList, as its method and address without the key.
-const lists = {plays: {}, recent: {movies: [], shows: [], episodes: []}, refuse: false, playback: null, watchlist: [], reads: [], all: []};
+const lists = {plays: {}, recent: {movies: [], shows: [], episodes: []}, refuse: false, playback: null, watchlist: [], reads: [], all: [], saved: []};
 const READS = {
   '/sync/watchlist/all/added/desc': () => trakt.watchlist ?? WATCHLIST,
   '/sync/history': () => trakt.history,
@@ -361,6 +361,8 @@ http.createServer(async (request, answer) => {
   if (history && lists.plays[`${history[1]}/${history[2]}`]) return send(200, {type: history[1], play_count: lists.plays[`${history[1]}/${history[2]}`].length, truncated: false, plays: lists.plays[`${history[1]}/${history[2]}`]});
   if (history) return send(200, {type: history[1], play_count: 0, truncated: false, plays: []});
   if (request.url.startsWith('/mdblist/sync/watched?') && request.method === 'GET') {lists.reads.push(request.url.split('?')[0]); return send(200, lists.recent);}
+  // Titles added to it, in one go; those it lists already it leaves as they are.
+  if (request.url.startsWith('/mdblist/watchlist/items/add')) {lists.saved.push(body); return send(200, {added: {movies: body.movies.length, shows: body.shows.length}, existing: {movies: 0, shows: 0}});}
   // Her MDBList watchlist, newest added first, as one list of films and shows (unified), by offset and limit.
   if (request.url.startsWith('/mdblist/watchlist/items?')) {
     const ask = new URL(request.url, UP).searchParams, offset = Number(ask.get('offset')) || 0, limit = Number(ask.get('limit')) || 100; lists.reads.push(`/watchlist/items@${offset}`);
@@ -1855,7 +1857,14 @@ test('two places are compared and copied across: paused points both ways, a move
   assert.deepEqual((await adaSite('POST', '/api/people/ada/mdblist', {reuse: true, moving: true})).body, {username: 'adalists'});
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(playerOf('Ada')[1].config.playbackReporting, false);
   const moving = (await adaSite('GET', '/api/state')).body.hub.people[0]; assert.equal(moving.lists, false); assert.equal(moving.moving, 'mdblist');
+  // Her saves move with it: her server reads them from itself or from MDBList, never both. The film and the show she saved in her
+  // apps go to her MDBList watchlist before the switch, in one go.
+  const own = playerOf('Ada')[0], SAVED = pack('movie', 'tt7100001'), SHOW = pack('series', 'tt7100002'), ONLY = pack('movie', 'tt7100003');
+  HELD[SAVED] = {Id: SAVED, Type: 'Movie', Name: 'Saved Here', ProviderIds: {Imdb: 'tt7100001', Tmdb: '7101'}, UserData: {}}; HELD[SHOW] = {Id: SHOW, Type: 'Series', Name: 'Saved Show', ProviderIds: {Imdb: 'tt7100002', Tmdb: '7102'}, UserData: {}};
+  HELD[ONLY] = {Id: ONLY, Type: 'Movie', Name: 'Saved On MDBList', ProviderIds: {Imdb: 'tt7100003', Tmdb: '7103'}, UserData: {}};
+  fake.favs.set(own, new Set([SAVED, SHOW])); lists.saved = [];
   const to = (await compare('POST', 'here-mdblist', {switch: true})).body; assert.equal(to.switched, true, JSON.stringify(to));
+  assert.deepEqual(lists.saved, [{movies: [{imdb: 'tt7100001'}], shows: [{imdb: 'tt7100002'}]}]);
   assert.equal((await adaSite('GET', '/api/state')).body.hub.people[0].lists, true);
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(playerOf('Ada')[1].config.playbackReporting, true);
   // The manager choosing Here for her keeps the key too; Remove key is what lets it go. A key pasted again takes effect at once.
@@ -1870,6 +1879,9 @@ test('two places are compared and copied across: paused points both ways, a move
 });
 test('Trakt sync: hers to turn on, asked after her own sign-in with what she watched here before listed; caught up at once, earlier plays only if ticked; the manager’s switch copies first', async () => {
   const me = async () => (await adaSite('GET', '/api/state')).body.hub.people[0];
+  // Saves come back with it: one only MDBList's watchlist has is hearted on her server; one she has both here and there is left alone.
+  const own = playerOf('Ada')[0], ONLY = pack('movie', 'tt7100003'), SAVED = pack('movie', 'tt7100001'), wrote = fake.hearts.length;
+  lists.watchlist = [['tt7100003', 7103], ['tt7100001', 7101]].map(([imdb, tmdb]) => ({id: tmdb, mediatype: 'movie', imdb_id: imdb, title: imdb, watchlist_at: ago(2)}));
   // Switching her progress: back here (copying what only MDBList has first), then to MDBList (copying what only here has), each
   // switching once it is across. Only counts come back. Hers to do now that she has joined; looking was always hers alone.
   assert.equal((await adaSite('POST', '/api/people/ada/moving', {to: 'here'})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
@@ -1877,9 +1889,11 @@ test('Trakt sync: hers to turn on, asked after her own sign-in with what she wat
   assert.equal((await owner('GET', '/api/people/ada/compare/mdblist-here')).status, 403);
   const back = (await adaSite('POST', '/api/people/ada/compare/mdblist-here', {switch: true})).body;
   assert.equal(back.switched, true, JSON.stringify(back)); assert.deepEqual(Object.keys(back).sort(), ['added', 'left', 'more', 'switched', 'unmatched']);
+  assert.deepEqual(fake.hearts.slice(wrote), [{uuid: own, id: ONLY, on: true}]); assert.ok(fake.favs.get(own).has(SAVED)); lists.watchlist = [];
   assert.equal((await me()).lists, false); assert.deepEqual(await syncAll(), {state: 'ok'});
   assert.equal((await adaSite('POST', '/api/people/ada/mdblist', {reuse: true, moving: true})).status, 200); assert.equal((await me()).moving, 'mdblist');
   assert.equal((await adaSite('POST', '/api/people/ada/compare/here-mdblist', {switch: true})).body.switched, true); assert.equal((await me()).lists, true);
+  fake.favs.delete(own); for (const id of [ONLY, SAVED, pack('series', 'tt7100002')]) delete HELD[id];
   // Back to progress here for what follows.
   assert.equal((await adaSite('DELETE', '/api/people/ada/mdblist')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
 
