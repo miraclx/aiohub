@@ -409,15 +409,18 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
   return {found: out, none};
 }
 /* The picks for the places, in place order, by the order of the kinds (fillOrder in data.ts): within each kind the best first, and
-   what filled a place in the last few days counts for less, the more so the more lately (by its place in `before`, newest first),
-   so a kind moves on through its titles rather than show the same one each day. Of each kind only the best PER_KIND count today
+   what filled a place in the last few days comes after what did not, the one shown longest ago first (by its place in `before`,
+   newest first), so a kind moves on through its titles rather than show the same one each day, or two in turn. Of each kind only the best PER_KIND count today
    (a kept pick among them). The stand-ins fill what is left. `kept`: picks staying where they are (kept from a Home), each its
    kind's pick in its round. `pool`: what comes next, as the day's other options. */
 export function choose(found: Candidate[], places: string[], before: string[], time: number, kept: Pick[] = [], order = FOR_YOU_ORDER): {picks: Record<string, Pick>; pool: Pick[]} {
   const at = Math.floor(time / 1000), ranked = found.map(item => ({...item.pick, score: Math.round((scoreOf(item, at) - (before.includes(item.pick.key) ? ROTATE * (1 - before.indexOf(item.pick.key) / REMEMBER) : 0)) * 100) / 100}));
   const held = new Set(kept.map(pick => pick.key)), count = new Map<string, number>();
   for (const pick of kept) count.set(pick.kind, (count.get(pick.kind) ?? 0) + 1);
-  const best = ranked.sort((a, b) => b.score - a.score).filter(pick => {
+  // What was not shown in the last days first, the best of it first; then what was, the one shown longest ago first. By score alone
+  // one fresh title came back every day once the others had had their turn: `before` takes less off than fresh watching adds.
+  const ago = (pick: Pick) => {const n = before.indexOf(pick.key); return n < 0 ? Infinity : n;};
+  const best = ranked.sort((a, b) => ago(a) === ago(b) ? b.score - a.score : ago(a) < ago(b) ? 1 : -1).filter(pick => {
     if (held.has(pick.key)) return false;
     const n = count.get(pick.kind) ?? 0; count.set(pick.kind, n + 1);
     return n < PER_KIND;
