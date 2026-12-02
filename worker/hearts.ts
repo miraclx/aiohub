@@ -1,4 +1,4 @@
-/* "Show my Trakt watchlist in your apps" on the Sync card, for someone whose Trakt is connected to the hub: off until it is turned
+/* "Bring in my watchlist", for someone whose Trakt is connected to the hub: off until it is turned
    on (api.ts, 'favorites': by them, or by their manager only while they have not joined). For anyone with a setup of their own,
    with or without an MDBList key of theirs. `favs` holds the switch, `hearts` the ledger (migrations 0029 and 0030), both by hub
    and person. Trakt leads: its watchlist decides what is hearted. It is the only part of syncing that writes into their own
