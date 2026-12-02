@@ -16,6 +16,9 @@ Newest first. Dates are the commit dates on `main`.
   could come back once from MDBList. Plays told live now count as sent, and the daily check remembers every play it saw in
   both places, so one later missing from either is taken as deleted.
 - A show dropped (or taken back) on Trakt's own site leaves the hub's rows within about 20 minutes of a check, not a day later.
+- When something is waiting for Trakt, the Sync line on Accounts says how many and when they go, with a thin bar filling up
+  to then, and Show them lists each title and what it is. Your manager sees the count and the time under Needs a look.
+- The history catch-up keeps a play deleted on Trakt or MDBList deleted, like the daily look does.
 - "Things you've watched aren't on Trakt" no longer lists what Trakt has. Trakt now gives its list of watched shows a
   hundred at a time and without their episodes, so the history catch-up saw none of them there and offered them all. It reads
   the Trakt history instead when the list comes like that.

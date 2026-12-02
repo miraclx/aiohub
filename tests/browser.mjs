@@ -592,13 +592,21 @@ await traktRow.locator('.status-line').getByText(/^Trakt asked us to wait until 
 assert.equal(await traktRow.locator('.status-line button').count(), 0, 'no button until then'); await both(guest, 'simple-09b-status-told-to-wait', accountCards); sqlLocal("DELETE FROM rows_cache WHERE kind = 'trakt-wait'");
 // The same for a wait Trakt asked for on a write (kept apart, trakt.ts).
 sqlLocal(`INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, 'ada', 'trakt-wait-send', unixepoch() + 1800, '' FROM hubs`); await guest.reload();
-await traktRow.locator('.status-line').getByText(/^Trakt asked us to wait until \d[^.]*\.$/).waitFor(); assert.equal((await under()).length, 1); sqlLocal("DELETE FROM rows_cache WHERE kind = 'trakt-wait-send'");
+await traktRow.locator('.status-line').getByText(/^Trakt asked us to wait until \d[^.]*\.$/).waitFor(); assert.equal((await under()).length, 1);
+// With something of hers waiting for it: how many and when, a bar filling up to then, and what they are when she opens them.
+sqlLocal(`INSERT INTO plays (hub, person, item, title, detail, updated) SELECT id, 'ada', 'wait-ep', 'Nocturne', 'Season 1 · Episode 4', unixepoch() FROM hubs;
+  INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) SELECT id, 'ada', 'wait-ep', k.kind, '/x', '{}', unixepoch() - 600, 1, unixepoch() + 1800, 0 FROM hubs, (SELECT 'stop' AS kind UNION ALL SELECT 'mark') k`); await guest.reload();
+await traktRow.locator('.status-line').getByText(/^2 changes waiting for Trakt\. Going at \d[^.]*\.$/).waitFor(); assert.equal(await traktRow.locator('.wait-bar').count(), 1);
+const filled = Number(await traktRow.locator('.wait-bar').getAttribute('aria-valuenow')); assert.ok(filled > 10 && filled < 40, String(filled));
+await traktRow.getByRole('button', {name: 'Show them'}).click(); await traktRow.locator('.waiting .listed p').first().waitFor();
+assert.deepEqual(await traktRow.locator('.waiting .listed p').allTextContents(), ['Nocturne · Season 1 · Episode 4 · watched, ticked']);
+await both(guest, 'simple-09b2-status-waiting', accountCards); sqlLocal("DELETE FROM trakt_outbox; DELETE FROM plays WHERE item = 'wait-ep'; DELETE FROM rows_cache WHERE kind = 'trakt-wait-send'");
 // Not answering, with no time given: said at once, in one short sentence.
 await syncIs(`failing = ${time() - 3600}, why = 'Trakt didn’t answer just now.'`);
 await traktRow.locator('.status-line').getByText('Trakt isn’t answering. We’ll try again within the hour.', {exact: true}).waitFor(); assert.equal((await under()).length, 1); await both(guest, 'simple-09c-status-not-answering', accountCards);
 // Plays of hers waiting for Trakt a while (it keeps turning them away), though no look has failed: the same, not green.
 await syncIs('failing = NULL, why = NULL'); sqlLocal(`INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) SELECT id, 'ada', 'x', 'mark', '/sync/history', '{}', unixepoch() - 1200, 3, unixepoch() + 9000, 0 FROM hubs`); await guest.reload();
-await traktRow.locator('.status-line').getByText('Trakt isn’t answering. We’ll try again within the hour.', {exact: true}).waitFor(); assert.equal((await under()).length, 1); sqlLocal('DELETE FROM trakt_outbox');
+await traktRow.locator('.status-line').getByText('1 change waiting for Trakt. Trakt isn’t answering. We’ll try again within the hour.', {exact: true}).waitFor(); assert.equal((await under()).length, 1); sqlLocal('DELETE FROM trakt_outbox');
 // Three days of it: since when, and Try again.
 await syncIs(`failing = ${time() - 4 * 86400}, why = 'Trakt didn’t answer just now.'`);
 await traktRow.locator('.status-line').getByText(/^Trakt hasn’t answered since \w+\. Try again$/).waitFor(); await traktRow.getByRole('button', {name: 'Try again'}).waitFor(); assert.equal((await under()).length, 1); await both(guest, 'simple-09d-status-stopped-try-again', accountCards);

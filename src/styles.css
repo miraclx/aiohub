@@ -657,3 +657,8 @@ label.sheet-sub { display: block; }
 .swatch-teal { --sd: #3fd0c0; --sl: #007064; }
 .swatch-rose { --sd: #ff7eb6; --sl: #b62564; }
 @media (max-width: 480px) { .accents { justify-items: start; } .swatch { width: 44px; height: 44px; } }
+
+/* Something waiting for Trakt (Waiting, pages.tsx): a thin bar to the time Trakt named, then the list. */
+.waiting { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 2px; }
+.wait-bar { display: block; align-self: stretch; height: 3px; border-radius: 2px; background: var(--raised); overflow: hidden; }
+.wait-bar i { display: block; height: 100%; background: var(--accent); transition: width 1s linear; }
