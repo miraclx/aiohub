@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {SAMPLE, FOR_YOU_KINDS, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, pickable, TRAKT_IDS, withKids, withForYou, personRows, currentPicks, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
+import {ACCENTS, SAMPLE, FOR_YOU_KINDS, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, pickable, TRAKT_IDS, withKids, withForYou, personRows, currentPicks, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
 import type {Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span} from './activity';
 import {GroupOrder, HomeEditor, moved} from './home';
@@ -1071,6 +1071,8 @@ function DailyBudget({hub, update, toast}: {hub: Hub; update: PageProps['update'
     {hub.today && <Today hub={hub}/>}
   </section>;
 }
+/* The accents' names, as the swatches are read out (Account, Appearance). */
+const ACCENT_NAMES: Record<string, string> = {amber: 'Amber', coral: 'Coral', violet: 'Violet', sky: 'Sky', teal: 'Teal', rose: 'Rose', mono: 'Mono'};
 /* The name player apps and Trakt show for this hub. */
 function ServerName({hub, update, toast}: {hub: Hub; update: PageProps['update']; toast: (text: string) => void}) {
   const shown = hub.serverName || 'AIOHub', [draft, setDraft] = useState(shown);
@@ -1151,7 +1153,8 @@ export function AccountPage({hub, update, toast, go, live}: PageProps) {
     </div>
     <Passkeys page={{hub, update, toast, go, live}}/>
     <h3 className="sub">Appearance</h3>
-    <div className="card settings"><Setting title="Theme"><Segments label="Theme" value={hub.me.theme} onChange={value => update(next => {next.me.theme = value;})} options={[{value: 'dark', label: 'Dark'}, {value: 'light', label: 'Light'}, {value: 'auto', label: 'Match device'}]}/></Setting></div>
+    <div className="card settings"><Setting title="Theme"><Segments label="Theme" value={hub.me.theme} onChange={value => update(next => {next.me.theme = value;})} options={[{value: 'dark', label: 'Dark'}, {value: 'light', label: 'Light'}, {value: 'auto', label: 'Match device'}]}/></Setting>
+      <Setting title="Accent" hint="The colour of links, bars, buttons and switches. Only on your own screens."><div className="swatches" role="radiogroup" aria-label="Accent">{ACCENTS.map(accent => <button key={accent} type="button" role="radio" aria-checked={(hub.me.accent ?? 'amber') === accent} aria-label={ACCENT_NAMES[accent]} title={ACCENT_NAMES[accent]} className={`swatch swatch-${accent}`} onClick={() => update(next => {next.me.accent = accent;})}/>)}</div></Setting></div>
     <button type="button" className="danger" onClick={() => void live.call('POST', '/api/signout', {}).then(() => {leaveAs(); go('/'); return live.reload();}, fail(toast))}>Sign out</button>
     {codes && <Sheet title="Recovery codes" onClose={() => setCodes(null)}><p className="muted sheet-lead">Any one of these, with your hub code, gets you back in. Each works once. Save them now: they are not shown again.</p><ul className="codes">{codes.map(code => <li key={code}><code>{code}</code></li>)}</ul></Sheet>}
     {changing && <PasswordSheet toast={toast} onClose={() => setChanging(false)} onSave={(old, password) => live.call('POST', '/api/account/password', {old, password})}/>}

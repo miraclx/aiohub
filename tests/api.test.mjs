@@ -1343,6 +1343,12 @@ test('account: password, recovery codes, sign out', async () => {
   assert.equal((await owner('GET', '/api/account/recovery')).body.left, 9);
   assert.equal((await owner('PUT', '/api/account', {name: 'Sam O', theme: 'light'})).status, 200);
   assert.equal((await owner('GET', '/api/state')).body.hub.me.theme, 'light');
+  // The accent: amber to start, one of the few named, and left as it is when a page from before it saves without one.
+  assert.equal((await owner('GET', '/api/state')).body.hub.me.accent, 'amber');
+  assert.equal((await owner('PUT', '/api/account', {name: 'Sam O', theme: 'light', accent: 'violet'})).status, 200);
+  assert.equal((await owner('PUT', '/api/account', {name: 'Sam O', theme: 'light', accent: 'purple'})).status, 400);
+  assert.equal((await owner('PUT', '/api/account', {name: 'Sam O', theme: 'dark'})).status, 200);
+  assert.deepEqual([(await owner('GET', '/api/state')).body.hub.me.theme, (await owner('GET', '/api/state')).body.hub.me.accent], ['dark', 'violet']);
 });
 test('a person served by their own AIOMetadata setup never sees its id, its address or its private routes', async () => {
   const cfg = [...fake.homes.entries()].find(([, made]) => made === playerOf('Benjamin'))[0], {jf} = sql("SELECT jf FROM people WHERE id = 'ben'")[0], before = fake.upSignIns;

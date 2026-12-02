@@ -1383,6 +1383,13 @@ await owner.goto(BASE + '/#/hub/general'); await owner.reload(); const listsJob 
 await listsJob.getByText('under way').waitFor(); await owner.getByRole('button', {name: 'How often each runs'}).click(); await listsJob.getByText('Also when someone presses Check now.', {exact: true}).waitFor();
 await owner.locator('.jobs li', {hasText: 'For you picks'}).getByText(/^Every day at .+, and for one person when they change their rows or finish something\.$/).waitFor(); await listsJob.scrollIntoViewIfNeeded(); await shot(owner, '16d-background-under-way');
 await owner.unroute('**/api/state');
+// The accent, under Appearance: a swatch for each, the chosen one checked; picking one recolours the page at once and is kept.
+await owner.goto(BASE + '/#/account'); const accents = owner.getByRole('radiogroup', {name: 'Accent'});
+assert.equal(await accents.getByRole('radio').count(), 7); assert.equal(await accents.getByRole('radio', {name: 'Amber'}).getAttribute('aria-checked'), 'true');
+await accents.getByRole('radio', {name: 'Violet'}).click(); assert.equal(await owner.evaluate(() => document.documentElement.dataset.accent), 'violet');
+assert.equal(await owner.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()), '#a58bff');
+await owner.waitForTimeout(1200); await owner.reload(); await owner.getByRole('radiogroup', {name: 'Accent'}).getByRole('radio', {name: 'Violet', checked: true}).waitFor(); await shot(owner, '9-accent');
+await owner.getByRole('radiogroup', {name: 'Accent'}).getByRole('radio', {name: 'Amber'}).click(); await owner.waitForTimeout(1200);
 await owner.goto(BASE + '/#/account'); await owner.getByRole('button', {name: 'New codes'}).click(); await owner.locator('.codes li').nth(9).waitFor(); await shot(owner, '9-codes');
 const state = await owner.evaluate(() => fetch('/api/state').then(answer => answer.text()));
 assert.ok(!state.includes(password) && !state.includes('tb-key') && !state.includes('tmdb-key') && !state.includes(link.split('/join/')[1]) && JSON.parse(state).hub.defaults.quality === 'best', 'state leaks or did not save');

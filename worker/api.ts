@@ -2,6 +2,7 @@
 // What reaches the streaming server goes through ./native.
 import {NO_ANSWER, carry, mdblist, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
+import {ACCENTS} from '../src/data';
 import {FOR_YOU_KINDS, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, STARTING_BUDGET, labelNamed, pickable, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, signed} from './passkeys';
@@ -149,7 +150,7 @@ const personDto = (row: PersonRow, devices: DeviceRow[], ready: boolean, history
 /* ---------- who is asking ---------- */
 // manager: in a person's view, the manager's own session set aside in this browser (and its cookie value, to go back with).
 // beside: the person's session is held next to the manager's (AS), rather than having swapped it aside (KEPT).
-interface Who {session: string; account?: {id: string; username: string; name: string; theme: string}; hub: HubRow; person?: string; manager?: {session: string; token: string; beside?: boolean}}
+interface Who {session: string; account?: {id: string; username: string; name: string; theme: string; accent: string}; hub: HubRow; person?: string; manager?: {session: string; token: string; beside?: boolean}}
 // `own`: who the browser itself is signed in as, whatever person the tab that asked is acting as.
 async function whoIs(request: Request, env: Env, own = false): Promise<Who | null> {
   // A tab in a person's view asks as that person, and only with the session held for them; without it, it is not signed in.
@@ -160,7 +161,7 @@ async function whoIs(request: Request, env: Env, own = false): Promise<Who | nul
   // The session, its account and its hub in one trip to the database: every request starts here, and each trip is slow from afar.
   const session = await sha(token), at = now(), [rows, accounts, hubs] = await env.DB.batch([
     env.DB.prepare('SELECT account, hub, person, expires FROM sessions WHERE id = ?1 AND expires > ?2').bind(session, at),
-    env.DB.prepare('SELECT a.id, a.username, a.name, a.theme FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.id = ?1 AND s.expires > ?2').bind(session, at),
+    env.DB.prepare('SELECT a.id, a.username, a.name, a.theme, a.accent FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.id = ?1 AND s.expires > ?2').bind(session, at),
     env.DB.prepare(`SELECT h.id, h.code, h.owner, h.data, h.version FROM sessions s JOIN hubs h ON h.owner = s.account WHERE s.id = ?1 AND s.expires > ?2
       UNION ALL SELECT h.id, h.code, h.owner, h.data, h.version FROM sessions s JOIN hubs h ON h.id = s.hub WHERE s.id = ?1 AND s.expires > ?2 AND s.account IS NULL`).bind(session, at),
   ]);
@@ -316,7 +317,7 @@ async function state(env: Env, who: Who) {
       ...(shares.results.length ? {shared: sharesShown(sharesFrom(shares.results), mine ?? null)} : {}),
       groups: shown.map(groupDto), people: persons.map(row => personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, aiomTrakt.has(row.id), listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
         return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(picked ? {forYou: {...STAND_INS, ...picked.names}, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {})};}),
-      me: {...(who.account ? {name: who.account.name, theme: who.account.theme} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', theme: 'dark'}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
+      me: {...(who.account ? {name: who.account.name, theme: who.account.theme, accent: who.account.accent} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', theme: 'dark', accent: 'amber'}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
     },
   };
 }
@@ -966,7 +967,8 @@ async function newPasskey(env: Env, origin: string, body: Body) {
 async function account(request: Request, env: Env, who: Who, action: string | undefined, extra: string | undefined, body: Body, origin: string) {
   const me = who.account!;
   if (!action && request.method === 'PUT') {
-    await env.DB.prepare('UPDATE accounts SET name = ?, theme = ? WHERE id = ?').bind(text(body.name ?? '', 60, 'Name').trim(), oneOf(body.theme, ['dark', 'light', 'auto'] as const, 'Theme'), me.id).run(); return {};
+    // The accent is left as it is when not sent (a page from before it).
+    await env.DB.prepare('UPDATE accounts SET name = ?, theme = ?, accent = coalesce(?, accent) WHERE id = ?').bind(text(body.name ?? '', 60, 'Name').trim(), oneOf(body.theme, ['dark', 'light', 'auto'] as const, 'Theme'), body.accent === undefined ? null : oneOf(body.accent, ACCENTS, 'Accent'), me.id).run(); return {};
   }
   if (action === 'password' && request.method === 'POST') {
     const key = guesses(request, `site:${me.username}`), stored = await env.DB.prepare('SELECT pass FROM accounts WHERE id = ?').bind(me.id).first<{pass: string}>();
