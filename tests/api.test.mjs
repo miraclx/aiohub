@@ -1341,6 +1341,7 @@ test('account: password, recovery codes, sign out', async () => {
   assert.equal((await owner('POST', '/api/signin', {username: hub.code.toUpperCase(), recovery: codes[0], password: 'recovered password'})).status, 200);
   assert.equal((await client()('POST', '/api/signin', {username: hub.code.toUpperCase(), recovery: codes[0], password: 'again again'})).status, 403);
   assert.equal((await owner('GET', '/api/account/recovery')).body.left, 9);
+  assert.equal((await owner('GET', '/api/state')).body.hub.me.theme, 'auto', 'Match device to start');
   assert.equal((await owner('PUT', '/api/account', {name: 'Sam O', theme: 'light'})).status, 200);
   assert.equal((await owner('GET', '/api/state')).body.hub.me.theme, 'light');
   // The accent: violet to start, one of the few named, and left as it is when a page from before it saves without one.

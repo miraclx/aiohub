@@ -9,7 +9,7 @@ import {createHash} from 'node:crypto';
 process.on('unhandledRejection', error => {if (!/Route is already handled/.test(String(error?.message))) throw error;});
 const BASE = process.env.BASE ?? `http://localhost:${PORT}`, shots = process.argv[3];
 const browser = await chromium.launch({executablePath: process.argv[2]}), errors = [];
-const open = async () => {const context = await browser.newContext({viewport: {width: 390, height: 844}}), page = await context.newPage(); page.on('pageerror', error => errors.push(error.message)); return page;};
+const open = async () => {const context = await browser.newContext({viewport: {width: 390, height: 844}, colorScheme: 'dark'}), page = await context.newPage(); page.on('pageerror', error => errors.push(error.message)); return page;};
 const shot = async (page, name) => {if (shots) await page.screenshot({path: `${shots}/real-${name}.png`, fullPage: true});};
 const toast = page => page.locator('.toast span');
 const sqlLocal = command => query(command);
@@ -717,9 +717,9 @@ await sheet.getByRole('button', {name: 'Close'}).click();
 // Hers alone: the hub's Home, her group's and the manager's view of her own Home never list her lists.
 for (const where of ['/#/hub', '/#/group/family', '/#/person/ada/home']) {
   await owner.goto(BASE + where); await owner.reload();
-  // For you above the rows; under them, one line on what else shapes Home, with the way to the same page's Playback tab.
+  // Under the rows, For you, then one line on what else shapes Home, with the way to the same page's Playback tab.
   {const hint = owner.locator('.home-hint'); assert.equal(await hint.innerText(), 'Hiding watched titles, spoilers and posters: under Playback.'); assert.equal(await hint.getByRole('link').getAttribute('href'), `${where.slice(1).replace(/\/home$/, '')}/playback`);
-    assert.ok(await hint.evaluate(line => !!(document.querySelector('.for-you-lead').compareDocumentPosition(document.querySelector('.rows')) & 4) && !!(document.querySelector('.rows').compareDocumentPosition(line) & 4)), 'For you above the rows, this under them');}
+    assert.ok(await hint.evaluate(line => !!(document.querySelector('.rows').compareDocumentPosition(document.querySelector('.for-you-set')) & 4) && !!(document.querySelector('.for-you-set').compareDocumentPosition(line) & 4)), 'the rows, then For you, then this');}
   const theirs = await adding(owner, where === '/#/hub' ? '6b-add-row-hub' : where === '/#/group/family' ? '6c-add-row-group' : '6d-add-row-manager-view');
   assert.equal(await theirs.getByText('Heist nights').count(), 0, where); assert.equal(await theirs.getByText('Sunday westerns').count(), 0, where);
   // The manager's view of her Home says why her lists are not there: only she can add them.
@@ -1348,7 +1348,7 @@ const saved = async (check, what) => {let got; for (let i = 0; i < 40 && !check(
 await guest.reload(); await rowOf('Because you watched Inception').getByRole('button', {name: 'Edit'}).click(); await placeSheet.getByRole('button', {name: 'Less “Because you watched”'}).click();
 await toast(guest).filter({hasText: 'Because you watched moves down. Picks change in a few minutes.'}).waitFor();
 await saved(got => got.forYouOrder?.join() === 'series,pickup,crew,because,genres,seasonal,top10,new,different', 'one step down');
-const kinds = guest.locator('ol.kinds'), kindNames = () => kinds.locator('li strong').allTextContents(), kindsCard = guest.locator('.for-you-lead .setting').first();
+const kinds = guest.locator('ol.kinds'), kindNames = () => kinds.locator('li strong').allTextContents(), kindsCard = guest.locator('.for-you-set .setting').first();
 // Folded to a line until opened: which kind comes first, and how many are on.
 await kindsCard.getByText('More from a movie series first · 9 of 9 kinds on', {exact: true}).waitFor(); assert.equal(await kinds.count(), 0);
 if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await guest.setViewportSize({width, height}); await kindsCard.scrollIntoViewIfNeeded(); await guest.waitForTimeout(300); await kindsCard.screenshot({path: `${shots}/real-19a-kinds-folded-${width < 600 ? 'phone' : 'wide'}.png`});}
@@ -1384,7 +1384,7 @@ if (shots) {const hidden = await guest.addStyleTag({content: '.toast { visibilit
   await guest.locator('.setting', {hasText: 'Not picked from'}).screenshot({path: `${shots}/real-19b-not-picked-from-${width < 600 ? 'phone' : 'wide'}.png`});} await hidden.evaluate(element => element.remove()); await guest.setViewportSize({width: 390, height: 844});}
 await guest.locator('.setting', {hasText: 'Not picked from'}).getByRole('button', {name: 'Count again'}).click(); await toast(guest).filter({hasText: '“Pulp Fiction” counts again from the next pick'}).waitFor();
 assert.deepEqual(askedNow, [['/api/people/ada/foryou/never', {seed: 'm680'}]]);
-await kindsCard.getByRole('button', {name: /^Reset For you/}).click(); await saved(got => !('forYouOrder' in got) && !('forYouOff' in got) && !('forYouBecause' in got), 'reset');
+await kindsCard.getByRole('button', {name: /^Reset Kinds of pick/}).click(); await saved(got => !('forYouOrder' in got) && !('forYouOff' in got) && !('forYouBecause' in got), 'reset');
 await guest.unrouteAll({behavior: 'wait'}); await guest.reload(); await guest.locator('.rows li').first().waitFor();
 // The manager's Background work: a Trakt lists row asked for again (0) is under way, never "next run 1 Jan 1970". (Going to the
 // page and reloading cancels the first read, whose answer is then left unsent.)
@@ -1393,6 +1393,10 @@ await owner.goto(BASE + '/#/hub/general'); await owner.reload(); const listsJob 
 await listsJob.getByText('under way').waitFor(); await owner.getByRole('button', {name: 'How often each runs'}).click(); await listsJob.getByText('Also when someone presses Check now.', {exact: true}).waitFor();
 await owner.locator('.jobs li', {hasText: 'For you picks'}).getByText(/^Every day at .+, and for one person when they change their rows or finish something\.$/).waitFor(); await listsJob.scrollIntoViewIfNeeded(); await shot(owner, '16d-background-under-way');
 await owner.unroute('**/api/state');
+// The theme starts on Match device: dark here, light on a device that asks for light, and dark where it asks for nothing.
+assert.equal(await owner.evaluate(() => document.documentElement.dataset.theme), 'auto'); const shade = () => owner.evaluate(() => [getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(), document.querySelector('meta[name=theme-color]').content]);
+assert.deepEqual(await shade(), ['#0d0e12', '#0d0e12']); await owner.emulateMedia({colorScheme: 'light'}); await owner.waitForTimeout(200); assert.deepEqual(await shade(), ['#f5f4f0', '#f5f4f0']);
+await owner.emulateMedia({colorScheme: 'no-preference'}); await owner.waitForTimeout(200); await owner.emulateMedia({colorScheme: 'dark'}); await owner.waitForTimeout(200); assert.deepEqual(await shade(), ['#0d0e12', '#0d0e12']);
 // The accent, under Appearance: a swatch for each, the chosen one checked; picking one recolours the page at once and is kept.
 await owner.goto(BASE + '/#/account'); const accents = owner.getByRole('radiogroup', {name: 'Accent'});
 assert.equal(await accents.getByRole('radio').count(), 5); assert.equal(await accents.getByRole('radio', {name: 'Violet'}).getAttribute('aria-checked'), 'true');
@@ -1693,7 +1697,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   for (const hash of ['/hub', '/hub/playback', '/group/family', '/group/friends/playback', '/group/friends/sources', '/group/friends/activity', '/group/friends/settings', ...['ada', 'ben', 'chi', 'dev', 'eve'].flatMap(id => ['', '/playback', '/sources', '/activity', '/devices', '/accounts', '/settings'].map(tab => `/person/${id}${tab}`))]) {await at(hash); await sample.locator('main h1').first().waitFor(); await sample.waitForTimeout(120);}
   for (const [id, name] of [['ada', 'Ada'], ['dev', 'Dev'], ['eve', 'Eve']]) {await sample.goto(`${BASE}/?sample#/join/sample-${id}`); await throughGate(name); for (const tab of ['playback', 'devices', 'accounts', 'activity', 'you', 'home']) {await sample.goto(`${BASE}/?sample#/me/${tab}`); await sample.locator('.tabs').waitFor(); await sample.waitForTimeout(250);}
     // Their own Home points to Playback only if they can see it (Eve cannot).
-    await sample.locator('.for-you-lead h3', {hasText: /^For you/}).waitFor(); assert.deepEqual(await sample.locator('.home-hint a').evaluateAll(links => links.map(link => link.getAttribute('href'))), id === 'eve' ? [] : ['#/me/playback'], id);
+    await sample.locator('.for-you-set h3.sub', {hasText: /^For you/}).waitFor(); assert.deepEqual(await sample.locator('.home-hint a').evaluateAll(links => links.map(link => link.getAttribute('href'))), id === 'eve' ? [] : ['#/me/playback'], id);
     await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();}
   assert.equal((await sample.locator('.toast span').allTextContents()).join(''), '', 'no page says something went wrong just for being opened');
   assert.deepEqual(unanswered, [], 'the preview answers everything the pages ask'); assert.deepEqual(asked, [], 'the preview asks the network for nothing but the site’s own files and public cover art');

@@ -214,7 +214,7 @@ const carryOn = left => player(left.seat, 'POST', '/Sessions/Playing/Progress', 
 async function build() {
   const offer = (await client()('GET', '/api/open')).body;
   await ok(owner, 'POST', '/api/signup', {password: 'sample password', code: 'local-claim', hub: offer.hub, proof: offer.proof});
-  await ok(owner, 'PUT', '/api/account', {name: 'Sam', theme: 'dark'});
+  await ok(owner, 'PUT', '/api/account', {name: 'Sam', theme: 'auto'});
   // A hub just made, before anything is set up: what the preview starts first-time setup from.
   kept.fresh = {'GET /api/state': await ok(owner, 'GET', '/api/state')};
   for (const [name, key] of [['TorBox', 'sample-torbox-key'], ['Real-Debrid', 'sample-realdebrid-key'], ['AllDebrid', 'sample-alldebrid-key']]) await ok(owner, 'PUT', `/api/services/${encodeURIComponent(name)}`, {key});

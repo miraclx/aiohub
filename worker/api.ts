@@ -195,7 +195,7 @@ async function newSession(env: Env, subject: {account: string} | {hub: string; p
 const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, ...rest}: Record<string, unknown>, forYouHour: number, address: string) => ({...rest, syncEvery: turnEvery(Number(syncAll) || 0), forYouHour, updating: Number(setups ?? -1) !== SETUPS_VERSION,
   notice: typeof noticeHost === 'string' ? {address, host: noticeHost, at: Number(noticeAt) || 0, result: noticeResult ?? null, waiting: noticeWanted === 2, again: noticeWanted === 2 && noticeRetry === 1} : null}) as unknown as Hub['jobs'];
 /* A person's own theme and accent (You, Appearance). */
-const lookOf = (row: unknown) => {const {theme = 'dark', accent = 'violet'} = (row ?? {}) as {theme?: string; accent?: string}; return {theme, accent};};
+const lookOf = (row: unknown) => {const {theme = 'auto', accent = 'violet'} = (row ?? {}) as {theme?: string; accent?: string}; return {theme, accent};};
 async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
   const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, oldTrakt, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares] = await env.DB.batch([
@@ -413,7 +413,7 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
     // The name is what they sign in with, so it has to be theirs alone in this hub.
     if (await env.DB.prepare('SELECT 1 FROM people WHERE hub = ? AND login = ?').bind(hub, slug(name)).first()) bad(409, TAKEN);
     await env.DB.batch([
-      env.DB.prepare('INSERT INTO people (hub, id, grp, name, login, data, jf, invite, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(hub, cleanId(id), grp, name, slug(name), JSON.stringify(data), newId(), await sha(invite), now()),
+      env.DB.prepare("INSERT INTO people (hub, id, grp, name, login, data, jf, invite, created, theme) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto')").bind(hub, cleanId(id), grp, name, slug(name), JSON.stringify(data), newId(), await sha(invite), now()),
       await putSecret(env, hub, id, 'signin', {password: newPassword(), pin: newPin()} satisfies SignIn), await putSecret(env, hub, id, 'invite', invite),
     ]);
     return {v: 1};
@@ -908,7 +908,7 @@ async function signUp(request: Request, env: Env, body: Body) {
   const data: HubData = {host: 'ForTheWeak', hostUrl: '', budget: STARTING_BUDGET, services: [], addons: defaultAddons(), defaults: defaultSettings(), rows: defaultRows()};
   const pass = await hashPassword(password);
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO accounts (id, username, name, pass, created, accent) VALUES (?, ?, ?, ?, ?, ?)').bind(id, code, '', pass, now(), 'violet'),
+    env.DB.prepare('INSERT INTO accounts (id, username, name, pass, created, theme, accent) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, code, '', pass, now(), 'auto', 'violet'),
     env.DB.prepare('INSERT INTO hubs (id, code, owner, data, created) VALUES (?, ?, ?, ?, ?)').bind(hub, code, id, JSON.stringify(data), now()),
   ]).catch(() => bad(409, 'That did not work. Try again.'));
   return reply({code}, 200, await startSession(env, {account: id}));

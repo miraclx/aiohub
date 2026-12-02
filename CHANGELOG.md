@@ -12,11 +12,13 @@ Newest first. Dates are the commit dates on `main`.
   accent picker names the chosen one, works with the arrow keys and is thumb-sized on a phone.
 - "Needs a look" is on top of People when something is wrong, instead of only under Hub, General. It also says when a
   player has been left paused for three hours or more: it keeps using up requests until it is closed.
-- Each person picks their own theme and accent for their page, under You. Only they can; it was always dark and violet.
+- The theme starts on Match device, for everyone and for pages shown signed out: light where the device asks for light, dark
+  otherwise. (Migration 0056 moves everyone who was on dark, the default until now.) The browser's bar takes the page's colour.
+- Each person picks their own theme and accent for their page, under You. Only they can.
   (Migration 0055 adds both to people.)
 - Home is a list: one line a row, with small pictures, where it comes from, its switch and the grip. Tapping a row opens its
   sheet: all its pictures to scroll through (up to 20 posters, was 8), what it is, its name, its folders and Remove. The For
-  you settings sit above the rows.
+  you settings are one line under the rows.
 - Accounts is about half as long. Each account is one card: who it is connected as, its switches under it, and Manage, which
   holds what connecting gives and Disconnect. What sync does is folded at the foot, beside What was synced. "Show my Trakt
   watchlist in your apps" is now "Sync my watchlist too", under Sync, and works the same: Sync alone sends what is saved in
