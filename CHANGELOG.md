@@ -10,6 +10,11 @@ Newest first. Dates are the commit dates on `main`.
   Appearance. The iPhone home screen has a proper icon.
 - Accents read well as text in light too (amber, teal and sky were too pale), switches show plainly on and off, and the
   accent picker names the chosen one, works with the arrow keys and is thumb-sized on a phone.
+- "Needs a look" is on top of People when something is wrong, instead of only under Hub, General. It also says when a
+  player has been left paused for three hours or more: it keeps using up requests until it is closed.
+- Quieter colours: filter buttons are tinted instead of filled, where a Home row comes from is said in grey, links inside
+  a sentence are underlined, and deleting the hub is red while signing out is not. The accents Coral and Mono are gone;
+  an account on either is on violet. (Migration 0054 moves them.)
 
 ## 2026-12-01
 

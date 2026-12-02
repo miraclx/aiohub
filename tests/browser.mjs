@@ -199,6 +199,16 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   assert.equal(await needs.getByRole('link', {name: who.name}).getAttribute('href'), `#/person/${who.id}/accounts`);
   await work.locator('.background-state').getByText(/^Running\. 1 person needs a look\. Last ran at \d/).waitFor();
   assert.equal(await work.locator('.levels').getByRole('progressbar').getAttribute('aria-valuenow'), '25'); await shot(owner, '5c-background-needs-a-look');
+  // People, the first page the manager sees, says it on top too, and a player left paused for hours by its device, never its title.
+  const paused = (device, hours, heard) => sqlLocal(`INSERT INTO sittings (hub, person, item, started, device, playing, paused, since, updated) SELECT hub, id, 'left-${device}', unixepoch() - 40000, '${device}', 1, 1, unixepoch() - ${hours * 3600}, unixepoch() - ${heard} FROM people WHERE id = '${who.id}'`);
+  sqlLocal(`INSERT OR IGNORE INTO plays (hub, person, item, title, updated) SELECT hub, id, 'left-' || d, 'A Title Not Said', 0 FROM people, (SELECT 'Den TV' AS d UNION SELECT 'Kitchen' UNION SELECT 'Bus') WHERE id = '${who.id}'`);
+  paused('Den TV', 5, 60); paused('Kitchen', 2, 60); paused('Bus', 5, 4000);
+  await owner.goto(BASE + '/#/'); await owner.reload(); const look = owner.locator('.card.needs');
+  await look.getByText('Den TV has been paused for 5h. It uses up their requests until it’s closed.', {exact: true}).waitFor();
+  assert.equal(await look.locator('li').count(), 1, 'one person, one name'); assert.equal(await look.locator('li p').count(), 2, 'a short pause, or a player gone quiet, is not said'); assert.ok(!(await look.textContent()).includes('A Title Not Said'));
+  await look.getByText('Bringing in their history has stopped for now. It tries again by itself.', {exact: true}).waitFor(); await shot(owner, '5c-people-needs-a-look');
+  sqlLocal(`DELETE FROM sittings WHERE item LIKE 'left-%'`); sqlLocal(`DELETE FROM plays WHERE item LIKE 'left-%'`);
+  await owner.goto(BASE + '/#/hub/general'); await owner.reload(); await needs.waitFor();
   // While it runs, the page reads the hub again every 30 seconds, so the bar moves without a reload; never while the page is
   // hidden, and no more once nothing runs. (A page of its own, on a clock the test moves on.)
   {
@@ -1385,7 +1395,7 @@ await owner.locator('.jobs li', {hasText: 'For you picks'}).getByText(/^Every da
 await owner.unroute('**/api/state');
 // The accent, under Appearance: a swatch for each, the chosen one checked; picking one recolours the page at once and is kept.
 await owner.goto(BASE + '/#/account'); const accents = owner.getByRole('radiogroup', {name: 'Accent'});
-assert.equal(await accents.getByRole('radio').count(), 7); assert.equal(await accents.getByRole('radio', {name: 'Violet'}).getAttribute('aria-checked'), 'true');
+assert.equal(await accents.getByRole('radio').count(), 5); assert.equal(await accents.getByRole('radio', {name: 'Violet'}).getAttribute('aria-checked'), 'true');
 await accents.getByRole('radio', {name: 'Violet'}).focus(); await owner.keyboard.press('ArrowRight'); assert.equal(await accents.getByRole('radio', {name: 'Amber'}).getAttribute('aria-checked'), 'true', 'the arrow keys move between them'); await owner.locator('.accents small', {hasText: 'Amber'}).waitFor();
 await accents.getByRole('radio', {name: 'Amber'}).click(); assert.equal(await owner.evaluate(() => document.documentElement.dataset.accent), 'amber');
 assert.equal(await owner.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()), '#ffb454');
