@@ -78,7 +78,7 @@ export function changes(saved: Hub, shown: Hub, role: 'owner' | 'person'): Job[]
   const was = {people: people(saved), groups: groups(saved)}, is = {people: people(shown), groups: groups(shown)};
   if (role === 'owner') {
     if (differs(hubBody(saved), hubBody(shown))) jobs.push({method: 'PUT', path: '/api/hub', body: {...hubBody(shown), v: saved.v}, kind: 'hub', id: ''});
-    if (saved.me.name !== shown.me.name || saved.me.theme !== shown.me.theme || saved.me.accent !== shown.me.accent) jobs.push({method: 'PUT', path: '/api/account', body: {name: shown.me.name, theme: shown.me.theme, accent: shown.me.accent ?? 'amber'}, kind: 'me', id: ''});
+    if (saved.me.name !== shown.me.name || saved.me.theme !== shown.me.theme || saved.me.accent !== shown.me.accent) jobs.push({method: 'PUT', path: '/api/account', body: {name: shown.me.name, theme: shown.me.theme, accent: shown.me.accent ?? 'violet'}, kind: 'me', id: ''});
     for (const [id, group] of is.groups) if (!was.groups.has(id) || differs(groupBody(was.groups.get(id)!), groupBody(group))) jobs.push({method: 'PUT', path: `/api/groups/${id}`, body: {...groupBody(group), v: was.groups.get(id)?.v}, kind: 'group', id});
   }
   for (const [id, person] of is.people) {
