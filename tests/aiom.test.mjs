@@ -2683,7 +2683,7 @@ test('once a day after five (UTC) each person is picked for, one a run, and then
   // and the next person is picked for in the same run. It is logged, without saying whose.
   sql('DELETE FROM foryou'); sql('DELETE FROM foryou_sync'); sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'mdb_history', unixepoch(), 'null') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`);
   const logFrom = readFileSync(process.env.AIOHUB_LOG, 'utf8').length; await cron(DEC - 30 * MIN); assert.deepEqual(sql('SELECT person FROM foryou'), [{person: 'ben'}]);
-  await pause(300); assert.match(readFileSync(process.env.AIOHUB_LOG, 'utf8').slice(logFrom), /foryou .*(null|undefined|length)/);
+  await pause(300); assert.match(readFileSync(process.env.AIOHUB_LOG, 'utf8').slice(logFrom), /foryou page\.items is not iterable/);
   sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'mdb_history'");
   sql('DELETE FROM foryou'); sql('DELETE FROM foryou_sync');
   fake.tmdb = []; await cron(DEC);
@@ -4724,7 +4724,7 @@ test('lists that come in pages are read in one place each: no other file asks MD
   // MDBList's (mdblist.ts): what they watched, their watchlist, the lists they liked, the shows they dropped.
   for (const part of [/\/sync\/watched\?/, /\/watchlist\/items\?/, /\/lists\/liked\?/, /\/sync\/dropped\?/]) assert.deepEqual(having(part), ['mdblist.ts'], String(part));
   // Trakt's (trakt.ts, readPages): the one place a page number is put in an address, and no history, liked list or hidden list is asked for with a limit of its own.
-  assert.deepEqual(having(/[?&]page=\$\{/), ['trakt.ts']);
+  assert.deepEqual(having(/\bpage=\$\{/), ['trakt.ts']);
   assert.deepEqual(having(/(\/sync\/(history|watchlist|playback)|\/users\/(likes|hidden|me)\/)[^`'"\n]*[?&]limit=/).filter(name => name !== 'mdblist.ts'), ['shelf.ts']);
   // (shelf.ts: the best-known title of a list's first hundred, for its picture, and nothing that counts what a list holds.)
   const shelf = readFileSync(new URL('shelf.ts', dir), 'utf8'); assert.equal(shelf.match(/[?&]limit=/g).length, 3); assert.equal(shelf.match(/items\?limit=100&extended=full/g).length, 2); assert.equal(shelf.match(/items\?limit=1&sort=imdbvotes/g).length, 1);
