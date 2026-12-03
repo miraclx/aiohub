@@ -73,8 +73,9 @@ export function timesOf(views: number[]): number {
    holds. null when TMDB did not answer. */
 async function people(ask: Ask, at: number, kept: Kept): Promise<{people: Moment[]; low: Record<string, Low>} | null> {
   const day = Math.floor(at / DAY), top: {id: number; n: string; p: number}[] = [];
-  for (const page of [1, 2]) {
-    const got = await tmdb(ask, `person/popular?page=${page}`, body => ((body as {results?: {id?: number; name?: string; popularity?: number; known_for_department?: string; adult?: boolean}[]}).results ?? [])
+  // The forty most popular, on purpose: not a list to read to its end.
+  for (const first of ['person/popular?page=1', 'person/popular?page=2']) {
+    const got = await tmdb(ask, first, body => ((body as {results?: {id?: number; name?: string; popularity?: number; known_for_department?: string; adult?: boolean}[]}).results ?? [])
       .filter(item => Number(item.id) > 0 && !item.adult && item.known_for_department === 'Acting').map(item => ({id: Number(item.id), n: String(item.name ?? '').slice(0, 80), p: Number(item.popularity) || 0})));
     if (!got) return null;
     top.push(...got);
