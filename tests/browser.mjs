@@ -402,6 +402,8 @@ await rename('Top Rated Movies', 'Best Films'); await rename('Best Films', 'Top 
 await owner.setViewportSize({width: 390, height: 844}); await shot(owner, '5c-hub-home');
 await owner.goto(BASE + '/#/'); await owner.getByText('Add someone to Family').waitFor(); await shot(owner, '6-people');
 await credit(owner, true);
+// It is there while the page still loads, for a browser the manager last used.
+{let go; const held = new Promise(done => {go = done;}); await owner.route('**/api/state', async route => {await held; await route.continue();}); await owner.reload({waitUntil: 'domcontentloaded'}); await owner.getByText('Loading…', {exact: true}).waitFor(); await credit(owner, true); go(); await owner.getByText('Add someone to Family').waitFor(); await owner.unroute('**/api/state');}
 if (shots) {await owner.setViewportSize({width: 1280, height: 820}); await owner.locator('footer.credit').scrollIntoViewIfNeeded(); await owner.waitForTimeout(200); await owner.screenshot({path: `${shots}/batch8-footer-sponsor.png`}); await owner.setViewportSize({width: 390, height: 844});}
 // The manager opening the invite link before Ada has joined is asked to choose the page's password, like anyone holding the link
 // (no dead end), and is told they stay signed in. Left unanswered here: Ada chooses hers below.

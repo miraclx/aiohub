@@ -52,7 +52,7 @@ async function ahead(ask: Ask, at: number): Promise<Moment[] | null> {
     const parts = await tmdb(ask, `collection/${of.c}?language=en-US`, body => ((body as {parts?: {release_date?: string; vote_count?: number}[]}).parts ?? []).map(part => ({d: String(part.release_date ?? ''), v: Number(part.vote_count) || 0})));
     const earlier = parts?.filter(part => part.d && part.d < item.d && part.d <= iso(at)) ?? [];
     if (earlier.filter(part => part.v >= SEEN).length < 2) continue;
-    out.push({kind: 'ahead', key: `ahead:${of.c}`, name: `Before ${item.t}`, type: 'movie', serve: `foryou_series_${of.c}`, why: {title: item.t, seen: unix(item.d), more: earlier.length}, until: unix(item.d) + JUST * DAY});
+    out.push({kind: 'ahead', key: `ahead:${of.c}`, name: `Before ${item.t}`, type: 'movie', serve: `foryou_before_${of.c}`, why: {title: item.t, seen: unix(item.d), more: earlier.length}, until: unix(item.d) + JUST * DAY});
   }
   return out;
 }

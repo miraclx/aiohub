@@ -5306,18 +5306,21 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
   // Nothing by itself here (MOMENTS is off in the local run): a hub's first look is asked for.
   assert.deepEqual(kept(), {}); sql(`INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, '#hub', 'moments', 0, '{"next":0}' FROM hubs`);
   for (let n = 0; n < 20 && !kept().films; n++) await cron();
-  assert.deepEqual(kept().films.map(({kind, name, serve, why}) => [kind, name, serve, why.more]), [['ahead', 'Before Sand: Part Three', 'foryou_series_5100', 2]]);
+  assert.deepEqual(kept().films.map(({kind, name, serve, why}) => [kind, name, serve, why.more]), [['ahead', 'Before Sand: Part Three', 'foryou_before_5100', 2]]);
   for (let n = 0; n < 20 && !kept().people; n++) await cron();
   // The one who died (both dates agree) and the one read about far more than usual. Not the steady one, nor one nobody reads about, nor
   // one whose two dates differ, nor a director.
   assert.deepEqual(kept().people.map(({kind, name}) => [kind, name]), [['remember', 'Remembering Remembered Actor'], ['talked', 'Talked Actor, in the news']]);
   assert.ok(kept().next > Date.now() / 1000 && kept().next < Date.now() / 1000 + 100000 && kept().half === 'films'); assert.ok(!fake.tmdb.slice(keep).includes('person/15'));
   const asked = fake.wiki.length; await cron(); await cron(); assert.equal(fake.wiki.length, asked, 'once a day');
+  // She has watched both the earlier films. They are in the row all the same.
+  for (const n of [5003, 5004]) sql(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, ids) SELECT id, 'ada', '${pack('movie', `tt880${n}`)}', 'Sand ${n}', 'Movie', 6000, 6000, 'Strand · Mac', 0, unixepoch() - 400 * 86400, '', '{"movie":{"ids":{"tmdb":${n},"imdb":"tt880${n}"}}}' FROM hubs`);
   // On Ada's Home as soon as she is picked for: the film's series alone, whatever else is going on, until her manager asks for the others.
   const now = () => fyOf('Ada').filter(item => /^(Before|Remembering)|in the news$/.test(item.name)).map(item => item.name);
   sql("UPDATE foryou SET day = '' WHERE person = 'ada'");
   const settle = async wanted => {for (let n = 0; n < 30 && !(await idle(), wanted()); n++) await cron(Date.UTC(2026, 0, 1, 6)); };
   await settle(() => now().length); assert.deepEqual(now(), ['Before Sand: Part Three']);
+  const before = (await (await fetch(fyOf('Ada').find(item => item.name === 'Before Sand: Part Three').sourceUrl)).json()).metas.map(item => item.id); assert.deepEqual(before, ['tmdb:5003', 'tmdb:5004']);
   const mine = JSON.parse(sql("SELECT picks FROM foryou WHERE person = 'ada'")[0].picks); assert.equal(mine['right-now'].kind, 'ahead'); assert.ok(Object.entries(mine).every(([place, pick]) => (place === 'right-now') === ['ahead', 'remember', 'talked'].includes(pick.kind)), JSON.stringify(mine));
   const hubNow = (await owner('GET', '/api/state')).body.hub;
   assert.equal((await owner('PUT', '/api/hub', {...hubNow, defaults: {...hubNow.defaults, forYouOn: ['remember', 'nonsense', 'genres']}})).status, 200);
@@ -5333,7 +5336,7 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
   // Over: the row holds nothing, and is gone from the apps.
   sql("UPDATE rows_cache SET items = json_set(items, '$.films', json('[]'), '$.people', json('[]'), '$.next', 9999999999) WHERE kind = 'moments'"); sql("UPDATE foryou SET day = '' WHERE person = 'ada'");
   await settle(() => !now().length); assert.deepEqual(now(), []);
-  assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, defaults: {...hubNow.defaults, forYouOn: []}})).status, 200); sql("DELETE FROM rows_cache WHERE kind = 'moments'");
+  assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, defaults: {...hubNow.defaults, forYouOn: []}})).status, 200); sql("DELETE FROM rows_cache WHERE kind = 'moments'"); sql("DELETE FROM plays WHERE title IN ('Sand 5003', 'Sand 5004')");
   assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 test('pictures go to the hub’s own Home setup, never to a person’s', async () => {
