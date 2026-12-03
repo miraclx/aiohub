@@ -20,6 +20,8 @@ Newest first. Dates are the commit dates on `main`.
 - More from a director lists only films they directed, not ones they produced or wrote. What you watch as shows counts towards the
   film genre it is nearest to. Pick back up drops a show you've started again. A popular stand-in is what the Popular rows are.
 - "Hide what's been watched" says exactly what it does.
+- For you's three rows start with a movie series, then Because you watched, then the season while there is one (else New to stream).
+  An order someone chose stays theirs.
 - What every row is made of is written down in docs/rows.md: where its titles come from, what is left out and in what order.
 - Someone whose Trakt or MDBList has never answered is picked for once it has, instead of as if they had watched nothing.
 - The bar for a busy day has no stripe down its side.

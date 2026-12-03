@@ -1459,13 +1459,13 @@ const adaSettings = () => owner.evaluate(async () => (await (await fetch('/api/s
 const saved = async (check, what) => {let got; for (let i = 0; i < 40 && !check(got = await adaSettings()); i++) await owner.waitForTimeout(150); assert.ok(check(got), `${what}: ${JSON.stringify(got)}`);};
 await guest.reload(); await rowOf('Because you watched Inception').getByRole('button', {name: 'Edit'}).click(); await placeSheet.getByRole('button', {name: 'Less “Because you watched”'}).click();
 await toast(guest).filter({hasText: 'Because you watched moves down. Picks change in a few minutes.'}).waitFor();
-await saved(got => got.forYouOrder?.join() === 'series,pickup,crew,because,genres,seasonal,top10,new,different', 'one step down');
+await saved(got => got.forYouOrder?.join() === 'series,seasonal,because,new,pickup,crew,top10,genres,different', 'one step down');
 const kinds = guest.locator('ol.kinds'), kindNames = () => kinds.locator('li strong').allTextContents(), kindsCard = guest.locator('.for-you-set .setting').first();
 // Folded to a line until opened: which kind comes first, and how many are on.
 await kindsCard.getByText('More from a movie series first · 9 of 9 kinds on', {exact: true}).waitFor(); assert.equal(await kinds.count(), 0);
 if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await guest.setViewportSize({width, height}); await kindsCard.scrollIntoViewIfNeeded(); await guest.waitForTimeout(300); await kindsCard.screenshot({path: `${shots}/real-19a-kinds-folded-${width < 600 ? 'phone' : 'wide'}.png`});}
 await guest.setViewportSize({width: 390, height: 844}); await kindsCard.getByRole('button', {name: 'Change'}).click();
-await kinds.scrollIntoViewIfNeeded(); assert.deepEqual(await kindNames(), ['More from a movie series', 'Pick back up', 'More from a director', 'Because you watched', 'Your genres', 'Seasonal', 'Top 10', 'New to stream', 'Something different']);
+await kinds.scrollIntoViewIfNeeded(); assert.deepEqual(await kindNames(), ['More from a movie series', 'Seasonal', 'Because you watched', 'New to stream', 'Pick back up', 'More from a director', 'Top 10', 'Your genres', 'Something different']);
 await guest.locator('.setting', {hasText: 'Not picked from'}).getByText('Pulp Fiction').waitFor();
 // Each kind says what it picks, in her words.
 await kinds.locator('li', {hasText: 'Pick back up'}).getByText('Shows you left partway, last watched between three weeks and a year ago.', {exact: true}).waitFor();
@@ -1476,7 +1476,7 @@ await guest.getByText('Downloads count as interest, not as watched. Nothing you 
 // If picked now, from today's options: each row from the next kind in her order with something (the kept row stays), redone at
 // once as she drags or switches.
 const ifNow = () => kindsCard.locator('.if-now li').evaluateAll(lines => lines.map(line => [line.querySelector('strong').textContent, line.querySelector('small').textContent]));
-assert.deepEqual(await ifNow(), [['More from a director', 'More from Christopher Nolan'], ['More from a movie series', 'More from The Dark Knight · kept'], ['Because you watched', 'Inception']]);
+assert.deepEqual(await ifNow(), [['Because you watched', 'Inception'], ['More from a movie series', 'More from The Dark Knight · kept'], ['More from a director', 'More from Christopher Nolan']]);
 // Dragged by its handle, Something different goes to the top.
 // (A tall window with the whole list in it, away from its edges: near one, a drag scrolls the page.)
 await guest.setViewportSize({width: 390, height: 2000}); await kinds.evaluate(list => window.scrollTo(0, list.getBoundingClientRect().top + window.scrollY - 450));
@@ -1486,9 +1486,9 @@ await guest.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await
 for (let step = 1; step <= 12; step++) {await guest.mouse.move(from.x + from.width / 2, from.y + (to.y + 4 - from.y) * step / 12); await guest.waitForTimeout(30);}
 await guest.mouse.up(); await guest.setViewportSize({width: 390, height: 844});
 await saved(got => got.forYouOrder?.[0] === 'different', 'dragged to the top'); assert.equal((await kindNames())[0], 'Something different');
-assert.deepEqual(await ifNow(), [['Something different', 'Western movies'], ['More from a movie series', 'More from The Dark Knight · kept'], ['More from a director', 'More from Christopher Nolan']]);
-await kinds.getByRole('switch', {name: 'More from a director'}).click(); await saved(got => got.forYouOff?.includes('crew'), 'crew off');
-assert.deepEqual((await ifNow())[2], ['Because you watched', 'Inception']); await kinds.getByRole('switch', {name: 'More from a director'}).click(); await saved(got => !got.forYouOff?.includes('crew'), 'crew on');
+assert.deepEqual(await ifNow(), [['Something different', 'Western movies'], ['More from a movie series', 'More from The Dark Knight · kept'], ['Because you watched', 'Inception']]);
+await kinds.getByRole('switch', {name: 'Because you watched'}).click(); await saved(got => got.forYouOff?.includes('because'), 'because off');
+assert.deepEqual((await ifNow())[2], ['More from a director', 'More from Christopher Nolan']); await kinds.getByRole('switch', {name: 'Because you watched'}).click(); await saved(got => !got.forYouOff?.includes('because'), 'because on');
 await kinds.getByRole('switch', {name: 'Top 10'}).click(); await saved(got => got.forYouOff?.includes('top10'), 'Top 10 off');
 // Where Because you watched looks is no longer a choice: the day's rotation gives older watching its turn.
 assert.equal(await kinds.getByRole('radio', {name: 'From any time'}).count(), 0);
