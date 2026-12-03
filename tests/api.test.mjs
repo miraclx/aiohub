@@ -238,7 +238,7 @@ test('an invited person joins and sees only themselves', async () => {
   assert.equal((await owner('PUT', '/api/people/ada', edit)).status, 200);
   const state = (await guest('GET', '/api/state')).body;
   assert.equal(state.role, 'person'); assert.deepEqual(state.hub.people.map(person => person.id), ['ada']);
-  assert.deepEqual(state.hub.groups.map(group => group.id), ['family']); assert.equal(state.hub.host, ''); assert.equal(state.hub.me.name, '');
+  assert.deepEqual(state.hub.groups.map(group => group.id), ['family']); assert.equal(state.hub.hostUrl, ''); assert.equal(state.hub.me.name, '');
   assert.equal((await client()('POST', '/api/join', {token: link, password: 'wrong password'})).status, 403);
   assert.equal((await client()('POST', '/api/join', {token: link, password: 'my own password'})).status, 200);
 });
@@ -1240,7 +1240,7 @@ test('a person’s own passkeys: added, used and removed by them alone, and neve
   // Sign out from there ends only her sign-in in that browser.
   assert.equal((await view('POST', '/api/signout', {})).status, 200); assert.equal((await view('GET', '/api/state')).status, 401); assert.equal((await browser('GET', '/api/state')).body.role, 'owner');
   // It signs them in, as themselves, with nothing typed: from the site's front page and from their own link.
-  const into = await one.use(); assert.equal(into.status, 200); assert.equal(into.state.role, 'person'); assert.equal(into.state.personId, 'ada'); assert.deepEqual(into.state.hub.people.map(person => person.id), ['ada']); assert.equal(into.state.hub.host, '');
+  const into = await one.use(); assert.equal(into.status, 200); assert.equal(into.state.role, 'person'); assert.equal(into.state.personId, 'ada'); assert.deepEqual(into.state.hub.people.map(person => person.id), ['ada']); assert.equal(into.state.hub.hostUrl, '');
   assert.equal((await into.fresh('PUT', '/api/hub', {})).status, 403); assert.equal((await into.fresh('GET', '/api/people/ben/signin')).status, 403);
   assert.equal((await one.use(link)).status, 200);
   // A session it made is as good as a password's, and no more: it can add another passkey, and ends with the others on a reset.

@@ -7,7 +7,8 @@
 // Taking a token away (sign-out, pause) reaches every running copy of the Worker within about twenty seconds.
 import {FINISHED_AT, LANGUAGES, NEAR_END, PAUSED_MOST, slug} from '../src/data';
 import type {Env} from './util';
-import {FINISHED, blocked, failed, getSecret, guesses, newId, newToken, now, pastListed, plain, putSecret, same, sha, unseal} from './util';
+import {FINISHED} from './finished';
+import {blocked, failed, getSecret, guesses, newId, newToken, now, pastListed, plain, putSecret, same, sha, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon, syncOn} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
