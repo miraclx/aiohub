@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-03
 
+- A hub carries up to 50 people (it was 20). The limit came from AIOStreams, which nobody signs in through any more; what
+  really bounds a hub is how much its people watch in a day, which the daily request warning already watches.
+- The folder pictures for services and genres come from a fixed version of the art they're drawn from, so a change there
+  can't blank them.
 - Only your subtitle languages from OpenSubtitles reach the player, and a subtitle source that failed no longer shows as
   a track named "[❌] … fetch failed".
 - Everything you've watched on MDBList is read, not just the first 500. MDBList hands its list over in pages, and the hub

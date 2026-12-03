@@ -1,7 +1,7 @@
 // The hub's own setup on the streaming server (AIOStreams): created once per hub, then kept in step with what the site holds.
 // The hub only ever talks to a setup it created itself, whose id and password it keeps in the vault. Nothing here names an id in an
 // error or a log line. Each request shape was proven by script against a live server first.
-import {CERTS, folderFits, isPlace, isShared, labelText, rowsOf, serviceOf, sharesFor, suggestionOf, withKids} from '../src/data';
+import {CERTS, LANGUAGES, folderFits, isPlace, isShared, labelText, rowsOf, serviceOf, sharesFor, suggestionOf, withKids} from '../src/data';
 import {start as startLevel} from './level';
 import type {Addon, Limit, Part, Row, Settings, Shared} from '../src/data';
 import type {Env} from './util';
@@ -15,7 +15,12 @@ import {LIKED_ROW, SHELF, SHELF_ROW, mdbOf, shelfFrom, shelfOn} from './shelf';
 import type {Shelf} from './shelf';
 import shipped from './collections.json';
 
-export const HUB_OWNER = '#hub', MOST_PEOPLE = 20; // AIOStreams carries 20 extra users per setup by default
+/* How many people a hub carries. Not a limit of any server: everyone signs in to their own AIOMetadata setup. What bounds a hub
+   is how much its people watch in a day (the hub's daily request budget, with its warning; about 3,000 to 10,000 requests a day for
+   someone watching a lot), so this only keeps a hub to a household-sized number. AIOStreams itself carries 20 extra users a setup
+   by default, and someone just added sits there until their own setup is made: PERSONAS of them at a time, the rest on the next
+   turn. */
+export const HUB_OWNER = '#hub', MOST_PEOPLE = 50, PERSONAS = 20;
 const SERVICE: Record<string, string> = {'TorBox': 'torbox', 'Real-Debrid': 'realdebrid', 'AllDebrid': 'alldebrid', 'Premiumize': 'premiumize', 'Debrid-Link': 'debridlink', 'EasyDebrid': 'easydebrid'};
 const SOURCE: Record<string, {type: string; name: string; options: Record<string, unknown>}> = {
   library: {type: 'stremthruStore', name: 'StremThru Store', options: {usenet: false}},
@@ -74,7 +79,7 @@ const SEARCH: Record<Settings['search'], {enabled: boolean; condition: string}> 
   thorough: {enabled: false, condition: 'false'},
 };
 // AIOStreams refuses a whole save over one language name it does not know, so only names it listed on staging are ever sent.
-const LANGUAGES = new Set('English Japanese Chinese Russian Arabic Portuguese Spanish French German Italian Korean Hindi Bengali Punjabi Marathi Gujarati Tamil Telugu Kannada Malayalam Thai Vietnamese Indonesian Turkish Hebrew Persian Ukrainian Greek Lithuanian Latvian Estonian Polish Czech Slovak Hungarian Romanian Bulgarian Serbian Croatian Slovenian Dutch Danish Finnish Swedish'.split(' '));
+const STREAM_LANGUAGES = new Set('English Japanese Chinese Russian Arabic Portuguese Spanish French German Italian Korean Hindi Bengali Punjabi Marathi Gujarati Tamil Telugu Kannada Malayalam Thai Vietnamese Indonesian Turkish Hebrew Persian Ukrainian Greek Lithuanian Latvian Estonian Polish Czech Slovak Hungarian Romanian Bulgarian Serbian Croatian Slovenian Dutch Danish Finnish Swedish'.split(' '));
 // With the hub's TMDB key, AIOStreams works out every file's bitrate from its size and the title's running time; without it,
 // only files that state their own length have one, and the size caps do the work.
 export function playback(stored: Stored, settings: Settings, runtime = false) {
@@ -84,7 +89,7 @@ export function playback(stored: Stored, settings: Settings, runtime = false) {
   stored.excludedQualities = ['CAM', 'SCR', 'TS', 'TC'];
   const movies = Math.min(bytes, quality.most?.[0] ?? bytes), series = Math.min(bytes, quality.most?.[1] ?? bytes);
   stored.size = {...(stored.size as object ?? {}), global: {movies: [0, movies], series: [0, series], anime: [0, series]}};
-  stored.preferredLanguages = [...settings.languages.filter(item => LANGUAGES.has(item)), 'Dual Audio', 'Multi'];
+  stored.preferredLanguages = [...settings.languages.filter(item => STREAM_LANGUAGES.has(item)), 'Dual Audio', 'Multi'];
   const {global, ...resolution} = quality.bitrate;
   stored.bitrate = {useMetadataRuntime: runtime, global, resolution};
   stored.preferredEncodes = quality.encodes ?? [];
@@ -103,8 +108,7 @@ export function playback(stored: Stored, settings: Settings, runtime = false) {
    language, oldest uploads first, and the apps are shown 40 subtitle tracks a version at most, so on a well-known film it pushed
    out the plus one's tracks matched to the file. One the hub put in is switched off. */
 const SUBTITLES = 'opensubtitles-v3-plus', OFFICIAL = 'opensubtitles';
-const CODES: Record<string, string[]> = {English: ['en'], French: ['fr'], Spanish: ['es'], German: ['de'], Portuguese: ['pt-pt', 'pt-br'], Arabic: ['ar'], Hindi: ['hi'], Japanese: ['ja'], Korean: ['ko'], Chinese: ['zh-cn', 'zh-tw']};
-const codes = (names: string[]) => names.flatMap(name => CODES[name] ?? []).slice(0, 10);
+const codes = (names: string[]) => names.flatMap(name => LANGUAGES.find(language => language.name === name)?.asked ?? []).slice(0, 10);
 const extraId = (addon: Addon) => `x${addon.id.replace(/[^a-z0-9]/gi, '').slice(-6).toLowerCase()}`;
 const extrasOf = (data: HubData) => data.addons.filter(addon => addon.custom && addon.url);
 /* Changes only what the hub owns, in place. Everything else in the stored setup, and every user's other fields, is left exactly as found. */
@@ -726,7 +730,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   // Whoever has their own setup's sign-in signs in there. Everyone else (someone just added, or whose setup AIOMetadata has not
   // made: no TMDB key yet, or it refused) signs in through AIOStreams until they do, so nobody is ever left unable to sign in.
   const moved = new Set([...vault.keys()].filter(name => name.endsWith(`/${VIA}`)).map(name => name.slice(0, -VIA.length - 1)));
-  const staying = people.filter(person => !moved.has(person.id));
+  const staying = people.filter(person => !moved.has(person.id)).slice(0, PERSONAS);
   const signedUp = new Set<string>();
   const streams = async (): Promise<Home | Synced> => {
     let players = await held<Home>(env, vault, hub.id, HUB_OWNER, 'players');
