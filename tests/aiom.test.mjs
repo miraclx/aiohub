@@ -181,7 +181,7 @@ const MOVIE = {inception: {title: 'Inception', ids: {imdb: 'tt1375666', tmdb: 27
   gump: {title: 'Forrest Gump', ids: {imdb: 'tt0109830', tmdb: 13}}, knight: {title: 'The Dark Knight', ids: {imdb: 'tt0468569', tmdb: 155}}, heat: {title: 'Heat', ids: {imdb: 'tt0113277', tmdb: 949}}};
 const BB = {title: 'Breaking Bad', ids: {imdb: 'tt0903747', tmdb: 1396}};
 // `all`: every call made to MDBList, as its method and address without the key.
-const lists = {plays: {}, recent: {movies: [], shows: [], episodes: []}, second: null, refuse: false, playback: null, watchlist: [], reads: [], all: [], saved: [], activity: {}, dropped: []};
+const lists = {plays: {}, recent: {movies: [], shows: [], episodes: []}, second: null, more: [], refuse: false, playback: null, watchlist: [], reads: [], all: [], saved: [], activity: {}, dropped: []};
 const READS = {
   '/sync/watchlist/all/added/desc': () => trakt.watchlist ?? WATCHLIST,
   '/sync/history': () => trakt.history,
@@ -252,7 +252,8 @@ function traktAnswer(request, path, body, send, answer) {
     // `failReads`: that many of these reads meet a fault on Trakt's side first (a 503, which sets no wait).
     if (trakt.failReads > 0) {trakt.failReads--; return send(503, {});}
     const ask = new URLSearchParams(query ?? ''), from = Date.parse(ask.get('start_at') ?? '') || 0, to = Date.parse(ask.get('end_at') ?? '') || Infinity;
-    return send(200, trakt.added.filter(play => play.type === (kind[1] === 'movies' ? 'movie' : 'episode') && Date.parse(play.watched_at) >= from && Date.parse(play.watched_at) <= to).sort((a, b) => Date.parse(b.watched_at) - Date.parse(a.watched_at)));
+    const all = trakt.added.filter(play => play.type === (kind[1] === 'movies' ? 'movie' : 'episode') && Date.parse(play.watched_at) >= from && Date.parse(play.watched_at) <= to).sort((a, b) => Date.parse(b.watched_at) - Date.parse(a.watched_at)), limit = Number(ask.get('limit')) || 100, page = Number(ask.get('page')) || 1;
+    answer.writeHead(200, {'content-type': 'application/json', 'x-pagination-page-count': String(Math.max(1, Math.ceil(all.length / limit)))}); return answer.end(JSON.stringify(all.slice((page - 1) * limit, page * limit)));
   }
   // Her paused spots of one kind (films or episodes), each with its playback id, as Trakt lists them: read to find the one an app
   // cleared from Continue Watching (trakt.ts, unpause).
@@ -371,7 +372,10 @@ http.createServer(async (request, answer) => {
   if (request.url.startsWith('/mdblist/lists/user?')) return send(200, [{id: 4242, name: 'Award winners', slug: 'award-winners', items: 60, mediatype: 'movie'}]);
   // The lists she liked on MDBList, and each list's best-known title (asked for as its first by votes on IMDb): one answered as a
   // single list, one split into movies and shows, the two shapes MDBList's reference gives.
-  if (request.url.startsWith('/mdblist/lists/liked?')) return lists.noLiked ? send(500, {}) : send(200, {lists: [{id: 6161, name: 'Liked there', slug: 'liked-there', items: 5, mediatype: 'show', user_name: 'someone'}], pagination: {page: 1, limit: 50, offset: 0, total: 1, has_more: false}});
+  if (request.url.startsWith('/mdblist/lists/liked?')) {
+    const all = lists.liked ?? [{id: 6161, name: 'Liked there', slug: 'liked-there', items: 5, mediatype: 'show', user_name: 'someone'}], ask = new URL(request.url, UP).searchParams, offset = Number(ask.get('offset')) || 0, limit = Math.min(50, Number(ask.get('limit')) || 50);
+    return lists.noLiked ? send(500, {}) : send(200, {lists: all.slice(offset, offset + limit), pagination: {page: offset / limit + 1, limit, offset, total: all.length, has_more: offset + limit < all.length}});
+  }
   const best = /^\/mdblist\/lists\/(\d+)\/items\?(.*)$/.exec(request.url);
   if (best) {
     const ask = new URLSearchParams(best[2]); if (ask.get('sort') !== 'imdbvotes' || ask.get('order') !== 'desc' || ask.get('limit') !== '1') return send(400, {});
@@ -391,11 +395,12 @@ http.createServer(async (request, answer) => {
     const since = Date.parse(new URL(request.url, UP).searchParams.get('since') ?? '') || 0;
     return send(200, {shows: lists.dropped.filter(row => Date.parse(row.dropped_at) >= since), pagination: {offset: 0, limit: 100, has_more: false}});
   }
-  // MDBList's watched list in pages, as MDBList answers: `second`, when set, is a further page, asked for by the cursor the first gave.
+  // MDBList's watched list in pages, as MDBList answers: `second`, when set, and each of `more` is a further page, asked for by the
+  // cursor the page before it gave. (A cursor no page gave is turned away.)
   if (request.url.startsWith('/mdblist/sync/watched?') && request.method === 'GET') {
     lists.reads.push(request.url.split('?')[0]); const cursor = new URL(request.url, 'http://x').searchParams.get('cursor');
-    if (cursor === 'page-2' && lists.second) return send(200, {...lists.second, pagination: {has_more: false}});
-    return send(200, lists.second ? {...lists.recent, pagination: {has_more: true, next_cursor: 'page-2'}} : lists.recent);
+    const pages = [lists.recent, ...(lists.second ? [lists.second] : []), ...lists.more], n = cursor ? Number(/^page-(\d+)$/.exec(cursor)?.[1]) - 1 : 0; if (!pages[n]) return send(400, {});
+    return send(200, n + 1 < pages.length ? {...pages[n], pagination: {has_more: true, next_cursor: `page-${n + 2}`}} : pages.length > 1 ? {...pages[n], pagination: {has_more: false}} : pages[n]);
   }
   // Titles added to it, in one go; those it lists already it leaves as they are.
   if (request.url.startsWith('/mdblist/watchlist/items/add')) {lists.saved.push(body); return send(200, {added: {movies: body.movies.length, shows: body.shows.length}, existing: {movies: 0, shows: 0}});}
@@ -941,7 +946,7 @@ test('with Trakt connected to the hub, her setup reads her Trakt rows from the h
   // her own choice on top; Ben, without Trakt, gets nothing of it. Each row from before turns into what it is now, where it was.
   const hubNow = (await owner('GET', '/api/state')).body.hub, traktRow = (id, title = id, on = true) => ({id, title, kind: 'Series', source: 'Trakt', origin: 'hub', on, core: true});
   const placedRows = [hubNow.rows[0], traktRow('watchlist'), traktRow('mdblist-watchlist', 'Watchlist', false), traktRow('recently-aired', 'Recently Aired for You'), ...hubNow.rows.slice(1)];
-  assert.equal((await owner('PUT', '/api/hub', {host: hubNow.host, hostUrl: hubNow.hostUrl, serverName: hubNow.serverName, addons: hubNow.addons, defaults: hubNow.defaults, rows: placedRows, order: hubNow.groups.map(group => group.id), v: hubNow.v})).status, 200);
+  assert.equal((await owner('PUT', '/api/hub', {hostUrl: hubNow.hostUrl, serverName: hubNow.serverName, addons: hubNow.addons, defaults: hubNow.defaults, rows: placedRows, order: hubNow.groups.map(group => group.id), v: hubNow.v})).status, 200);
   assert.deepEqual(await syncAll(), {state: 'ok'});
   const catalogs = playerOf('Ada')[1].config.catalogs.map(item => item.id), at = id => catalogs.indexOf(id);
   assert.ok(at('tmdb.trending') < at('custom.aiohub_rows.all.watchlist') && at('custom.aiohub_rows.all.watchlist') < at('custom.aiohub_rows.all.upnext_new'), catalogs.join(' '));
@@ -951,7 +956,7 @@ test('with Trakt connected to the hub, her setup reads her Trakt rows from the h
   assert.deepEqual((await owner('GET', '/api/state')).body.hub.rows.slice(1, 3).map(row => [row.id, row.title, row.on]), [['watchlist', 'watchlist', true], ['new-for-you', 'New for you', true]]);
   assert.deepEqual(rowsOf(playerOf('Ben')[1].config).map(([id]) => id), []);
   const back = (await owner('GET', '/api/state')).body.hub;
-  assert.equal((await owner('PUT', '/api/hub', {host: back.host, hostUrl: back.hostUrl, serverName: back.serverName, addons: back.addons, defaults: back.defaults, rows: hubNow.rows, order: back.groups.map(group => group.id), v: back.v})).status, 200);
+  assert.equal((await owner('PUT', '/api/hub', {hostUrl: back.hostUrl, serverName: back.serverName, addons: back.addons, defaults: back.defaults, rows: hubNow.rows, order: back.groups.map(group => group.id), v: back.v})).status, 200);
   assert.deepEqual(await syncAll(), {state: 'ok'});
   // The site says the older link is still there and no longer needed; removing it keeps her Trakt rows.
   let shown = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
@@ -1510,14 +1515,14 @@ test('the rows address answers with IMDb ids from her Trakt, page by page, renew
     {first_aired: ago(6), episode: {season: 6, number: 1}, show: LOST}, {first_aired: ago(7), episode: {season: 8, number: 1}, show: DEXTER}],
     dvd: [{released: date(4), movie: MOVIE.heat}, {released: date(70), movie: MOVIE.gump}, {released: date(20), movie: MOVIE.pulp}, {released: date(-1), movie: MOVIE.knight}]};
   // Pulp Fiction she watched on Trakt soon after it came out, with over a hundred plays since: her plays are read as far back as the calendars.
-  trakt.hidden = {progress_watched: [{type: 'show', show: DEXTER}], dropped: [{type: 'show', show: LOST}]};
+  trakt.hidden = {progress_watched: [{type: 'show', show: DEXTER}], dropped: [...Array.from({length: 250}, (_, n) => ({type: 'show', show: {title: `Left ${n}`, ids: {tmdb: 970000 + n}}})), {type: 'show', show: LOST}]};
   trakt.history = [...Array.from({length: 120}, (_, n) => ({watched_at: ago(1 + n / 100), type: 'movie', movie: film(500 + n)})), {watched_at: ago(19), type: 'movie', movie: MOVIE.pulp}];
   const fresh = served.find(item => item.id === 'custom.aiohub_rows.all.upnext_new').sourceUrl, newOf = async (url = fresh) => (await get(url)).body.metas.map(item => item.name);
   const later = () => sql("UPDATE rows_cache SET at = at - 3600 WHERE person = 'ada' AND kind = 'new'");
   // Trakt turning the hub away the first time: nothing yet, and the next look still reads all three calendars.
   trakt.refuseReads = true; assert.deepEqual(await newOf(), []); trakt.refuseReads = false; waited(); later(); trakt.reads = [];
   assert.deepEqual((await get(fresh)).body.metas, [{id: 'tt0903747', type: 'series', name: 'Breaking Bad'}, {id: 'tt0113277', type: 'movie', name: 'Heat'}, {id: 'tt2802850', type: 'series', name: 'Fargo'}, {id: 'tt0109830', type: 'movie', name: 'Forrest Gump'}]);
-  assert.deepEqual(trakt.reads.map(read => read.where), ['/calendars/my/shows', '/calendars/my/dvd', '/calendars/my/shows', '/calendars/my/dvd', '/calendars/my/shows', '/calendars/my/dvd', '/sync/history', '/sync/history', '/users/hidden/progress_watched', '/users/hidden/dropped']);
+  assert.deepEqual(trakt.reads.map(read => read.where), ['/calendars/my/shows', '/calendars/my/dvd', '/calendars/my/shows', '/calendars/my/dvd', '/calendars/my/shows', '/calendars/my/dvd', '/sync/history', '/sync/history', '/users/hidden/progress_watched', '/users/hidden/dropped', '/users/hidden/dropped'], 'every page of what she dropped');
   assert.ok(trakt.reads.slice(0, 6).every(read => /^\d{4}-\d\d-\d\d\/33$/.test(read.query)), 'a calendar is asked for 33 days at a time'); assert.equal(new Set(trakt.reads.slice(0, 6).map(read => read.query)).size, 3);
   // Asked again within minutes, nothing is read. Her address from before, for Recently Aired, still answers: the shows.
   trakt.reads = []; assert.deepEqual(await newOf(), ['Breaking Bad', 'Heat', 'Fargo', 'Forrest Gump']); assert.deepEqual(await newOf(`${address}/catalog/series/recently_aired.json`), ['Breaking Bad', 'Fargo']); assert.deepEqual(trakt.reads, []);
@@ -1966,6 +1971,18 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
   assert.equal((await shareAs(adaSite, 'ada', 'trakt-mine.501')).status, 200); assert.notEqual(sql('SELECT sharer FROM shared_lists')[0].sharer, kept[0].sharer);
   READS['/users/me/lists'] = []; sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'lists'"); await adaSite('GET', '/api/people/ada/lists');
   assert.deepEqual(sql('SELECT * FROM shared_lists'), []); READS['/users/me/lists'] = listsWere; sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'lists'");
+  // A list she liked that is on the second page of those Trakt gives is hers to share like any other. With more of them than are
+  // read (five hundred), one not among those read is not taken for gone; once all of them are read, it is. Her MDBList's too are
+  // read past the first page.
+  const likesWere = READS['/users/likes/lists'], likes = count => Array.from({length: count}, (_, n) => ({type: 'list', list: {name: `Like ${n}`, item_count: 1, ids: {trakt: 20000 + n}}})), again = async () => {sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'lists'"); return (await adaSite('GET', '/api/people/ada/lists')).body.lists;};
+  READS['/users/likes/lists'] = [...likes(149), ...likesWere]; lists.liked = Array.from({length: 60}, (_, n) => ({id: 7000 + n, name: `Liked there ${n}`, items: 1, mediatype: 'show'}));
+  trakt.reads = []; assert.ok((await again()).some(item => item.id === 'trakt-liked.777')); assert.deepEqual(trakt.reads.map(read => read.where), ['/users/me/lists', '/users/likes/lists', '/users/likes/lists']);
+  assert.ok((await again()).some(item => item.id === 'mdblist.7059.series')); lists.liked = undefined;
+  assert.equal((await shareAs(adaSite, 'ada', 'trakt-liked.777')).status, 200); await again(); assert.deepEqual(sql('SELECT list FROM shared_lists'), [{list: 'trakt-liked.777'}]);
+  READS['/users/likes/lists'] = [...likes(500), ...likesWere]; trakt.reads = []; assert.ok(!(await again()).some(item => item.id === 'trakt-liked.777')); assert.equal(trakt.reads.filter(read => read.where === '/users/likes/lists').length, 5);
+  assert.deepEqual(sql('SELECT list FROM shared_lists'), [{list: 'trakt-liked.777'}], 'not read is not gone');
+  READS['/users/likes/lists'] = likes(499); await again(); assert.deepEqual(sql('SELECT list FROM shared_lists'), []);
+  READS['/users/likes/lists'] = likesWere; sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'lists'");
   // Dot shares one too (a list of the same name on her own Trakt) and leaves the hub: hers goes with her, Ada's stays.
   assert.equal((await shareAs(adaSite, 'ada', 'trakt-mine.501')).status, 200); const got = issue();
   assert.equal((await dot('POST', '/api/people/dot/scrobble/link', {access: got.access_token, refresh: got.refresh_token, lasts: got.expires_in, created: got.created_at, username: 'dottrakt', redirect: `${BASE}/api/trakt/callback`})).status, 200);
@@ -2185,9 +2202,9 @@ test('Trakt sync: hers to turn on, asked after her own sign-in with what she wat
   assert.equal((await owner('GET', '/api/state')).body.hub.jobs.matching, 1);
   // Background work says how often her turn comes: one person each five-minute run, so every 20 minutes at least, and longer once
   // more than four people sync, whichever hub they are in. Only the minutes are given, never how many people.
-  assert.equal((await owner('GET', '/api/state')).body.hub.jobs.syncEvery, 20);
+  assert.equal((await owner('GET', '/api/state')).body.hub.syncEvery, 20); assert.equal((await adaSite('GET', '/api/state')).body.hub.syncEvery, 20, 'and to her own page');
   sql(`INSERT INTO sync (hub, person, matching) VALUES ${[1, 2, 3, 4, 5].map(n => `('elsewhere', 'p${n}', 1)`).join(', ')}; INSERT INTO secrets (hub, owner, kind, value) VALUES ${[1, 2, 3, 4, 5].map(n => `('elsewhere', 'p${n}', 'trakt-scrobble', 'x')`).join(', ')}`);
-  const jobs = (await owner('GET', '/api/state')).body.hub.jobs; assert.equal(jobs.syncEvery, 30); assert.equal(jobs.matching, 1); assert.equal(jobs.syncAll, undefined);
+  const {jobs, syncEvery} = (await owner('GET', '/api/state')).body.hub; assert.equal(syncEvery, 30); assert.deepEqual([jobs.dailyHour, jobs.recsHour], [4, 23]); assert.equal(jobs.matching, 1); assert.equal(jobs.syncAll, undefined);
   sql("DELETE FROM sync WHERE hub = 'elsewhere'; DELETE FROM secrets WHERE hub = 'elsewhere'");
 });
 test('the cron keeps her in sync: one cheap look a turn, real work only when Trakt moved; adds only, deletions stay deleted, a later spot wins', async () => {
@@ -2319,10 +2336,10 @@ test('her places brought level as Trakt sync is turned on: what Trakt has that h
     sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await levelled(); await pause(300);
     assert.equal(fake.ticks.length, again); assert.deepEqual(trakt.calls, []); assert.equal(fake.signIns, signIns, 'her server is not even asked');
     // Trakt's list of shows too long to read in one go: her history instead, a page at a time, up to the moment it began.
-    trakt.big = true; trakt.history = [{watched_at: ago(250), type: 'episode', episode: {season: 2, number: 2}, show: levelShow}]; trakt.reads = []; const paged = fake.ticks.length;
+    trakt.big = true; trakt.history = [...Array.from({length: 250}, (_, n) => ({watched_at: ago(100 + n / 10), type: 'movie', movie: {title: 'No ids', ids: {}}})), {watched_at: ago(250), type: 'episode', episode: {season: 2, number: 2}, show: levelShow}]; trakt.reads = []; const paged = fake.ticks.length;
     sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await levelled(); trakt.big = false; trakt.history = [];
-    assert.deepEqual(trakt.reads.map(read => read.where).filter(where => where.startsWith('/sync/')), ['/sync/watched/movies', '/sync/watched/shows', '/sync/history']);
-    assert.match(trakt.reads.at(-1).query, /^end_at=.*&page=1&limit=250$/); assert.deepEqual(names(paged), ['Level Show 2x2']); assert.equal(levelRow().work, null);
+    assert.deepEqual(trakt.reads.map(read => read.where).filter(where => where.startsWith('/sync/')), ['/sync/watched/movies', '/sync/watched/shows', '/sync/history', '/sync/history']);
+    assert.match(trakt.reads.at(-1).query, /^end_at=.*&page=2&limit=250$/); assert.deepEqual(names(paged), ['Level Show 2x2']); assert.equal(levelRow().work, null);
     // Shows given without their seasons, as Trakt gives them now: not taken for nothing watched, but her history is read the same.
     trakt.bare = true; trakt.history = [{watched_at: ago(250), type: 'episode', episode: {season: 2, number: 2}, show: levelShow}]; trakt.reads = [];
     sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await levelled(); trakt.bare = false; trakt.history = [];
@@ -2487,6 +2504,33 @@ test('a play another pass sent to MDBList or Trakt, which she then deleted there
     assert.deepEqual(sql("SELECT place, play, title FROM sent WHERE person = 'ada' AND play LIKE '%movie/88204%' ORDER BY play"),
       [{place: 'mdblist', play: 'i:movie/88204', title: null}, {place: 'mdblist', play: `movie/88204@${at}`, title: 'New Film'}, {place: 'mdblist', play: 'w:movie/88204', title: null}]);
   } finally {sql("UPDATE sync SET earlier = 0 WHERE person = 'ada'; DELETE FROM sent WHERE person = 'ada' AND play LIKE '%movie/882%'; DELETE FROM plays WHERE person = 'ada' AND item LIKE 'live-882%'; DELETE FROM drift WHERE person = 'ada'");}
+});
+test('the daily look compares Trakt and MDBList only as far back as it read Trakt, and what it copies is checked as far', async () => {
+  sql("UPDATE sync SET earlier = 1, checked = 9000000000 WHERE person = 'ada'; DELETE FROM trakt_outbox WHERE person = 'ada'; DELETE FROM drift WHERE person = 'ada'");
+  const was = {history: trakt.history, plays: lists.plays, recent: lists.recent}, BUSY = {title: 'Busy Film', ids: {imdb: 'tt8830100', tmdb: 88301}}, DEEP = {title: 'Deep Film', ids: {imdb: 'tt8830200', tmdb: 88302}}, NEAR = {title: 'Near Film', ids: {imdb: 'tt8830300', tmdb: 88303}};
+  // A thousand plays on Trakt in her last eight days (all the look reads of it), and the deep film before them, on its eleventh
+  // page. MDBList has every one, and a film from yesterday Trakt lacks.
+  const times = Array.from({length: 1000}, (_, n) => ago(1 + n / 144)), deep = ago(10), near = ago(1.2);
+  trakt.history = [...times.map(watched_at => ({watched_at, type: 'movie', movie: BUSY})), {watched_at: deep, type: 'movie', movie: DEEP}];
+  // (MDBList's list of what was watched lately is nine pages, the film Trakt lacks on the last: a call a page, over as many runs as it takes.)
+  lists.recent = {movies: [{last_watched_at: times[0], movie: BUSY}, {last_watched_at: deep, movie: DEEP}], shows: [], episodes: []}; lists.more = [...Array.from({length: 7}, () => ({movies: [], shows: [], episodes: []})), {movies: [{last_watched_at: near, movie: NEAR}], shows: [], episodes: []}];
+  lists.plays = {'movie/88301': times.map(watched_at => ({watched_at})), 'movie/88302': [{watched_at: deep}], 'movie/88303': [{watched_at: near}]};
+  const listed = () => {const row = sql("SELECT day, work IS NULL AS done, result FROM drift WHERE person = 'ada'")[0]; return row?.done && row.result ? JSON.parse(row.result) : null;};
+  try {
+    trakt.reads = []; trakt.calls = []; const day = Date.UTC(2026, 5, 20, 12, 5);
+    const asked = () => trakt.reads.filter(read => read.where === '/sync/history').length + lists.reads.filter(where => where === '/mdblist/sync/watched').length; lists.reads = [];
+    for (let run = 0; run < 16 && !listed(); run++) {const had = asked(); await cron(day + run * 300e3); assert.ok(asked() - had <= 6, `${asked() - had} calls in a run`);}
+    assert.equal(lists.reads.filter(where => where === '/mdblist/sync/watched').length, 9);
+    assert.equal(trakt.reads.filter(read => read.where === '/sync/history').length, 10, 'ten pages of her history');
+    assert.deepEqual(listed().toTrakt.map(miss => miss.name), ['Near Film'], 'not the film on the page that was not read'); assert.deepEqual(listed().toMdblist, []);
+    // Say an older look had listed the deep film too: Trakt is asked again as far back, and it is still not sent.
+    const found = {...listed(), toTrakt: [...listed().toTrakt, {kind: 'movie', tmdb: 88302, name: 'Deep Film', at: Math.floor(Date.parse(deep) / 1000)}]};
+    sql(`UPDATE drift SET result = '${JSON.stringify(found)}', fixed = NULL WHERE person = 'ada'`); await cron(day + 17 * 300e3); await heard(1);
+    assert.deepEqual(trakt.calls.map(call => [call.path, call.body.movies?.map(movie => movie.ids.tmdb)]), [['/sync/history', [88303]]]); assert.deepEqual(listed().toTrakt, [], 'the next day’s look finds it again if Trakt lacks it');
+  } finally {
+    trakt.history = was.history; lists.plays = was.plays; lists.recent = was.recent; lists.more = []; trakt.added = trakt.added.filter(play => play.movie?.ids.tmdb !== 88303);
+    sql("UPDATE sync SET earlier = 0 WHERE person = 'ada'; DELETE FROM sent WHERE person = 'ada' AND play LIKE '%movie/883%'; DELETE FROM drift WHERE person = 'ada'; DELETE FROM trakt_outbox WHERE person = 'ada'");
+  }
 });
 test('the daily look at Trakt and MDBList and the daily send of what MDBList missed wait while her places are brought level, which notes when it began so that send never starts again from the beginning', async () => {
   levelling = true;
@@ -2787,6 +2831,12 @@ test('once a day after five (UTC) each person is picked for, one a run, and then
   await cron(DEC - 40 * MIN); assert.deepEqual(sql('SELECT person, day FROM foryou ORDER BY person'), [{person: 'ada', day: '2000-01-01'}, {person: 'ben', day: '2000-01-01'}], 'nothing before five');
   sql("DELETE FROM foryou WHERE person = 'ben'"); await cron(DEC - 35 * MIN);
   assert.deepEqual(sql('SELECT person, day FROM foryou ORDER BY person'), [{person: 'ada', day: '2000-01-01'}, {person: 'ben', day: '2026-12-01'}], 'someone new is picked before five');
+  // What is kept of what Ada watched cannot be read (made so here): she is passed over, not picked for as if she had watched nothing,
+  // and the next person is picked for in the same run. It is logged, without saying whose.
+  sql('DELETE FROM foryou'); sql('DELETE FROM foryou_sync'); sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'mdb_history', unixepoch(), 'null') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`);
+  const logFrom = readFileSync(process.env.AIOHUB_LOG, 'utf8').length; await cron(DEC - 30 * MIN); assert.deepEqual(sql('SELECT person FROM foryou'), [{person: 'ben'}]);
+  await pause(300); assert.match(readFileSync(process.env.AIOHUB_LOG, 'utf8').slice(logFrom), /foryou page\.items is not iterable/);
+  sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind IN ('mdb_history', 'foryou_tried')");
   sql('DELETE FROM foryou'); sql('DELETE FROM foryou_sync');
   fake.tmdb = []; await cron(DEC);
   assert.deepEqual(sql('SELECT person FROM foryou'), [{person: 'ada'}], 'one person a run');
@@ -2813,6 +2863,27 @@ test('once a day after five (UTC) each person is picked for, one a run, and then
   // (Only the ratings Ben's Top 10s wait on are looked up, by the ratings step: limit.ts, rate.)
   await cron(DEC + 40 * MIN); assert.deepEqual(sql('SELECT person, at FROM foryou ORDER BY person'), kept); assert.deepEqual(fake.tmdb.filter(where => !/\/(release_dates|content_ratings)$/.test(where)), []);
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(versions(), after, 'a sync from the site writes the same');
+});
+test('two people whose watching cannot be read never hold up the third: for the day’s pick, and after a finished watch; each is tried again an hour later', async () => {
+  const was = sql("SELECT * FROM foryou"), ids = list => list.map(row => row.person).sort(), dayOf = () => Object.fromEntries(sql('SELECT person, day FROM foryou').map(row => [row.person, row.day])), tried = () => ids(sql("SELECT person FROM rows_cache WHERE kind = 'foryou_tried'"));
+  // Zed joins after Ada and Ben, so is picked for after them.
+  assert.equal((await owner('PUT', '/api/people/zed', {...DEE, name: 'Zed'})).status, 200); for (let n = 0; n < 4 && !picksOf('zed'); n++) await cron(DEC + (60 + n * 5) * MIN);
+  assert.ok(Object.keys(picksOf('zed')).length); await settle(DEC + 90 * MIN);
+  // What is kept of Ada's and Ben's cannot be read (made so here), and all three are due the next day: both are passed over in one
+  // run, and the next picks for Zed.
+  const next = DEC + 24 * 60 * MIN, broken = () => sql(`UPDATE foryou SET never = '{"x": 1}' WHERE person IN ('ada', 'ben'); DELETE FROM rows_cache WHERE kind = 'foryou_tried'`); broken();
+  await cron(next); assert.deepEqual(tried(), ['ada', 'ben']); assert.deepEqual(dayOf(), {ada: '2026-12-01', ben: '2026-12-01', zed: '2026-12-01'});
+  await cron(next + 5 * MIN); assert.deepEqual(dayOf(), {ada: '2026-12-01', ben: '2026-12-01', zed: '2026-12-02'});
+  // Within the hour they are left alone; after it, tried again, and picked for once it can be read.
+  sql("UPDATE foryou SET never = '[]'"); for (let n = 2; n < 4; n++) await cron(next + n * 5 * MIN); assert.equal(dayOf().ada, '2026-12-01');
+  sql("UPDATE rows_cache SET at = at - 3601 WHERE kind = 'foryou_tried'"); for (let n = 4; n < 10 && (dayOf().ada !== '2026-12-02' || dayOf().ben !== '2026-12-02'); n++) await cron(next + n * 5 * MIN);
+  assert.deepEqual(dayOf(), {ada: '2026-12-02', ben: '2026-12-02', zed: '2026-12-02'}); await settle(next + 60 * MIN);
+  // The same after each of them finished something.
+  broken(); sql('UPDATE foryou SET fresh = json_object(\'due\', unixepoch(), \'seen\', json_array(\'x\'))'); const due = () => ids(sql("SELECT person FROM foryou WHERE json_extract(fresh, '$.due') > 0"));
+  await cron(next + 100 * MIN); assert.deepEqual(tried(), ['ada', 'ben']); assert.deepEqual(due(), ['ada', 'ben', 'zed']); await cron(next + 105 * MIN); assert.deepEqual(due(), ['ada', 'ben']);
+  assert.equal((await owner('DELETE', '/api/people/zed')).status, 200);
+  const text = value => `'${String(value).replaceAll("'", "''")}'`; sql(`DELETE FROM rows_cache WHERE kind = 'foryou_tried'; DELETE FROM foryou; ${was.map(row => `INSERT INTO foryou (${Object.keys(row).join(', ')}) VALUES (${Object.values(row).map(value => typeof value === 'number' ? value : text(value)).join(', ')})`).join('; ')}`);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync');
 });
 test('a pick the hub fills comes from its own id, less what was watched, and under a limit only what is rated for it; name and titles change in one write', async () => {
   // Only "because you watched": her three newest titles each have a row, the newest first.
@@ -3957,7 +4028,7 @@ const marksOf = title => sql(`SELECT count(*) AS n FROM sittings WHERE person = 
 const historyCalls = () => trakt.calls.filter(call => call.path === '/sync/history');
 // A removal of one play alone, by its history id, and nothing named beside it.
 const onePlay = body => !!body && Object.keys(body).join() === 'ids' && body.ids.length === 1 && Number.isInteger(body.ids[0]);
-test('a tick on a whole season or show is each of its episodes ticked, never one play of the season or show; over sixty episodes nothing is noted; a tick taken away with her Trakt sync off stops counting here and is sent nowhere; and while her Trakt sync is off what she finished here joins Recently Watched', async () => {
+test('a tick on a whole season or show is each of its episodes ticked, never one play of the season or show, however many; a tick taken away with her Trakt sync off stops counting here and is sent nowhere; and while her Trakt sync is off what she finished here joins Recently Watched', async () => {
   hold(LONG, 'Long Show', {1: 20, 2: 3}); hold(HUGE, 'Huge Show', {1: 61});
   // Her Trakt is connected and its sync is off (never turned on for this connection).
   assert.equal((await matchingOf()).on, false); trakt.calls.length = 0;
@@ -3971,10 +4042,10 @@ test('a tick on a whole season or show is each of its episodes ticked, never one
   // The whole show ticked: what is finished here already stays as it was, and season 2's three episodes join.
   assert.equal((await tick(LONG.id)).status, 200); const all = await landed('Long Show', 23);
   assert.deepEqual(all.map(row => row.detail).sort(), [...numbered(1, 20), ...numbered(2, 3)].sort()); assert.equal(marksOf('Long Show'), 23);
-  // More than sixty episodes, as a season or as a show: nothing is noted. Nor for a season her server lists no episodes for.
+  // A season of sixty-one the same, and the show after it adds nothing. For a season her server lists no episodes for, nothing is noted.
   HELD['season-none'] = {Id: 'season-none', Type: 'Season', Name: 'Season 9', SeriesId: 'nothing-here', SeriesName: 'Gone Show', IndexNumber: 9};
   for (const id of [seasonOf(HUGE, 1), HUGE.id, 'season-none']) assert.equal((await tick(id)).status, 200);
-  await pause(1500); assert.deepEqual(playsOf('Huge Show'), []); assert.deepEqual(playsOf('Gone Show'), []);
+  assert.equal((await landed('Huge Show', 61)).length, 61); await pause(1200); assert.equal(playsOf('Huge Show').length, 61); assert.equal(marksOf('Huge Show'), 61); assert.deepEqual(playsOf('Gone Show'), []);
   assert.deepEqual(sql(`SELECT item FROM plays WHERE person = 'ada' AND item IN ('${seasonOf(HUGE, 1)}', '${HUGE.id}', 'season-none')`), []);
   // The season's tick taken away in the app, with her Trakt sync off: her server hears, the hub's own record of those twenty no
   // longer counts them as watched (the plays stay, for Activity), and nothing is sent to Trakt or kept to send.
@@ -3988,7 +4059,7 @@ test('a tick on a whole season or show is each of its episodes ticked, never one
   assert.equal((await tick(seasonOf(HUGE, 1), 'DELETE')).status, 200); for (let n = 0; n < 40 && hugeNoted() < 61; n++) await pause(100); await pause(600);
   assert.equal(hugeNoted(), 61); assert.deepEqual(waiting(), []); await cron(); await cron();
   assert.deepEqual(trakt.calls, []); assert.deepEqual(waiting(), []); assert.deepEqual(trakt.removals, []);
-  sql("DELETE FROM sent WHERE person = 'ada' AND play LIKE 'u:show/7400:%'");
+  sql("DELETE FROM sent WHERE person = 'ada' AND play LIKE 'u:show/7400:%'; DELETE FROM sittings WHERE person = 'ada' AND item IN (SELECT item FROM plays WHERE person = 'ada' AND title = 'Huge Show'); DELETE FROM plays WHERE person = 'ada' AND title = 'Huge Show'");
   // Ticked again whole, they are watched again, as they were for what follows.
   assert.equal((await tick(seasonOf(LONG, 1))).status, 200); for (let n = 0; n < 40 && gone() > 0; n++) await pause(100); await pause(400);
   assert.equal(gone(), 0); assert.equal(playsOf('Long Show').length, 23); assert.ok(playsOf('Long Show').every(row => row.position === 3000));
@@ -4189,6 +4260,32 @@ test('a show of 150 episodes un-marked: every episode is noted at once, its remo
   removalsMade += 3; assert.equal(trakt.removals.length, removalsMade);
   trakt.history = []; sql("UPDATE sync SET checked = 9000000000 WHERE person = 'ada'"); trakt.calls.length = 0;
 });
+test('a tick taken back is found among the plays of its moment past the first page Trakt gives; with more of them than are read, it is asked again rather than taken for gone', async () => {
+  const CROWD = {id: pack('movie', 'tt7760000'), imdb: 'tt7760000', tmdb: 7760}; holdFilm(CROWD, 'In A Crowd'); trakt.calls.length = 0; const before = trakt.added, made = trakt.removals.length;
+  assert.equal((await matchingOf()).on, true); assert.equal((await tick(CROWD.id)).status, 200); for (let n = 0; n < 50 && historyCalls().length < 1; n++) await pause(100); await pause(400);
+  const mine = trakt.added.find(play => play.movie?.ids.tmdb === CROWD.tmdb); assert.ok(mine);
+  // Newer plays within the same minute and a half, as ticks elsewhere make: a hundred and fifty, so hers is on the second page.
+  const crowd = count => Array.from({length: count}, (_, n) => ({id: 900000 + n, watched_at: new Date(Date.parse(mine.watched_at) + 40000).toISOString(), action: 'watch', type: 'movie', movie: {ids: {imdb: `tt${7770000 + n}`, tmdb: 777000 + n}}}));
+  trakt.added = [...before.filter(play => play !== mine), mine, ...crowd(150)]; trakt.reads = [];
+  assert.equal((await tick(CROWD.id, 'DELETE')).status, 200); for (let n = 0; n < 60 && trakt.removals.length < made + 1; n++) await pause(100); await pause(300);
+  assert.deepEqual(trakt.reads.filter(read => read.where === '/sync/history/movies').map(read => /page=(\d)/.exec(read.query)[1]), ['1', '2']); assert.deepEqual(trakt.removals.at(-1), {ids: [mine.id]}); assert.ok(!trakt.added.includes(mine));
+  // Four hundred and more: four pages are read, hers not among them. Nothing is removed and it waits, to be asked again.
+  trakt.calls.length = 0; assert.equal((await tick(CROWD.id)).status, 200); for (let n = 0; n < 50 && historyCalls().length < 1; n++) await pause(100); await pause(400);
+  const again = trakt.added.find(play => play.movie?.ids.tmdb === CROWD.tmdb); trakt.added = [again, ...crowd(450).map(play => ({...play, watched_at: new Date(Date.parse(again.watched_at) + 40000).toISOString()}))]; const removed = trakt.removals.length;
+  assert.equal((await tick(CROWD.id, 'DELETE')).status, 200); await pause(1500); assert.equal(trakt.removals.length, removed); assert.deepEqual(waiting().map(row => row.kind), ['untick']);
+  trakt.added = [again]; sql("UPDATE trakt_outbox SET next = 0 WHERE person = 'ada'"); await cron(); for (let n = 0; n < 60 && trakt.removals.length < removed + 1; n++) await pause(100); await pause(300);
+  assert.deepEqual(trakt.removals.at(-1), {ids: [again.id]}); assert.deepEqual(waiting(), []);
+  removalsMade += trakt.removals.length - made; trakt.added = before.filter(play => play.movie?.ids.tmdb !== CROWD.tmdb); trakt.calls.length = 0; trakt.reads = [];
+  sql("DELETE FROM sittings WHERE person = 'ada' AND item IN (SELECT item FROM plays WHERE person = 'ada' AND title = 'In A Crowd'); DELETE FROM plays WHERE person = 'ada' AND title = 'In A Crowd'");
+});
+test('a season of seventy episodes ticked: each is noted, and all of them reach Trakt in one history add', async () => {
+  const MANY = {id: pack('series', 'tt7750000'), imdb: 'tt7750000', tmdb: 7750}; hold(MANY, 'Many Show', {1: 70}); assert.equal((await matchingOf()).on, true); trakt.calls.length = 0;
+  assert.equal((await tick(seasonOf(MANY, 1))).status, 200); const plays = await landed('Many Show', 70); for (let n = 0; n < 50 && historyCalls().length < 1; n++) await pause(100); await pause(400);
+  assert.equal(plays.length, 70); assert.ok(playsOf('Many Show').every(row => row.scrobbled === 'watched')); assert.deepEqual(waiting(), []);
+  assert.deepEqual(historyCalls().map(call => call.body.shows.flatMap(show => show.seasons.flatMap(season => season.episodes.map(episode => episode.number)))), [Array.from({length: 70}, (_, n) => n + 1)]);
+  sql("DELETE FROM sittings WHERE person = 'ada' AND item IN (SELECT item FROM plays WHERE person = 'ada' AND title = 'Many Show'); DELETE FROM plays WHERE person = 'ada' AND title = 'Many Show'");
+  trakt.added = trakt.added.filter(play => play.show?.ids.tmdb !== MANY.tmdb); trakt.calls.length = 0;
+});
 test('watched again after an un-mark, it syncs as anything new: a tick straight after is one add to Trakt, a season ticked again is one add for its episodes, and a play of it is started and stopped on Trakt as any play is', async () => {
   trakt.calls.length = 0; trakt.history = [];
   // The film, ticked again minutes after it was un-marked: sent (Trakt no longer counts as told), and watched here again.
@@ -4257,7 +4354,7 @@ test('undoing a tick made here takes only that tick’s play off Trakt: a play T
   trakt.reads = []; assert.equal((await tick(TWICE.id, 'DELETE')).status, 200);
   const [gone] = await removedTo(1); assert.ok(onePlay(gone), JSON.stringify(gone)); assert.notEqual(gone.ids[0], older.id); removalsMade += 1;
   assert.deepEqual(theirs(), [older], 'exactly one play removed, and it is the tick’s'); assert.equal(trakt.removals.length, removalsMade); assert.deepEqual(waiting(), []);
-  const reads = trakt.reads.filter(read => read.where.startsWith('/sync/history')); assert.equal(reads.length, 1); assert.equal(reads[0].where, '/sync/history/movies'); assert.match(reads[0].query, /start_at=.+&end_at=.+&limit=100/);
+  const reads = trakt.reads.filter(read => read.where.startsWith('/sync/history')); assert.equal(reads.length, 1); assert.equal(reads[0].where, '/sync/history/movies'); assert.match(reads[0].query, /start_at=.+&end_at=.+&page=1&limit=100/);
   assert.deepEqual(await listed(), [['Movie', 'trakt', true, false]]);
   // Here it is unwatched, and noted as un-marked, so the older play Trakt still has is never ticked back by sync.
   assert.ok(playOf(TWICE.id).unwatched > 0); assert.ok(unmarksOf().includes('u:movie/7721'));
@@ -4424,6 +4521,8 @@ test('a show dropped on Trakt’s own site is dropped in her apps too, through h
   stamp(ago(2)); sql("UPDATE sync SET marks = NULL WHERE person = 'ada'"); fake.rated = []; trakt.calls.length = 0;
   due(); await cron(); assert.ok(marks()?.t > 0, JSON.stringify(marks())); assert.deepEqual(fake.rated, []);
   // Then one dropped on Trakt's own site, and one the hub itself dropped there for her app (noted then).
+  // (On the second page of those Trakt gives.)
+  trakt.hidden.dropped.push(...Array.from({length: 250}, (_, n) => ({hidden_at: ago(30), type: 'show', show: {title: `Old ${n}`, ids: {tmdb: 971000 + n}}})));
   trakt.hidden.dropped.push({hidden_at: soon(2), type: 'show', show: {title: 'Site Dropped', ids: {imdb: SITE.imdb, tmdb: SITE.tmdb}}}, {hidden_at: soon(2), type: 'show', show: {title: 'App Dropped', ids: {imdb: APP.imdb, tmdb: APP.tmdb}}});
   sql(`INSERT INTO drops (hub, person, key, item, state, at) SELECT id, 'ada', 'series:${APP.imdb}', '', 'own', unixepoch() + 2 FROM hubs WHERE true`);
   stamp(soon(2)); due(); await cron();
@@ -4649,6 +4748,20 @@ test('what she watched is one list: her Trakt, her MDBList and what she finished
     lists.recent = {...lists.recent, movies: [{last_watched_at: ago(0.5), movie: title('Delta', 6)}, ...lists.recent.movies]};
     sql("UPDATE rows_cache SET at = at - 3600 WHERE person = 'ada' AND kind = 'mdb_history'");
     assert.deepEqual((await metas(watched)).map(item => item.name), ['Delta', 'Alpha', 'Beta', 'Shared', 'Gamma']); assert.equal(lists.reads.length, 2);
+    // Every page of what MDBList has counts: the newest is on its second. One that took two calls to read is kept twice as long.
+    lists.second = {movies: [{last_watched_at: ago(0.2), movie: title('Epsilon', 7)}], shows: [], episodes: []}; forget(['mdb_history']);
+    assert.deepEqual((await metas(watched)).map(item => item.name), ['Epsilon', 'Delta', 'Alpha', 'Beta', 'Shared', 'Gamma']); assert.equal(lists.reads.length, 4);
+    const until = sql("SELECT at - unixepoch() AS ahead FROM rows_cache WHERE person = 'ada' AND kind = 'mdb_history'")[0].ahead; assert.ok(until > 280 && until <= 300, String(until));
+    // A list of ten pages, never read whole: four a look, each carrying on where the last left off, and what there is of it shown
+    // meanwhile. It is kept as hers only once it is whole; read again, the one kept stands in until the new one is whole.
+    lists.second = null; lists.more = Array.from({length: 9}, (_, n) => ({movies: [{last_watched_at: ago(20 + n), movie: title(`Page ${n + 2}`, 20 + n)}], shows: [], episodes: []})); forget(['mdb_']); lists.reads = [];
+    const names = async () => (await metas(watched)).map(item => item.name), keptOf = () => sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind IN ('mdb_history', 'mdb_part')").map(row => row.kind).join(), pagesOf = list => list.filter(name => /^Page /.test(name)).length;
+    assert.equal(pagesOf(await names()), 3); assert.equal(lists.reads.length, 4); assert.equal(keptOf(), 'mdb_part');
+    assert.equal(pagesOf(await names()), 7); assert.equal(lists.reads.length, 8); assert.equal(keptOf(), 'mdb_part');
+    assert.equal(pagesOf(await names()), 9); assert.equal(lists.reads.length, 10); assert.equal(keptOf(), 'mdb_history'); assert.equal(pagesOf(await names()), 9); assert.equal(lists.reads.length, 10, 'kept as long as ten pages are worth');
+    lists.more = lists.more.map((page, n) => n === 8 ? {...page, movies: [{last_watched_at: ago(0.1), movie: title('Newest', 40)}]} : page); const passed = () => sql("UPDATE rows_cache SET at = at - 7200 WHERE person = 'ada' AND kind = 'mdb_history'");
+    passed(); assert.equal(pagesOf(await names()), 9); assert.equal(lists.reads.length, 14); passed(); assert.ok(!(await names()).includes('Newest')); passed(); assert.equal((await names())[0], 'Newest'); assert.equal(lists.reads.length, 20);
+    lists.more = []; forget(['mdb_']);
     // A For you row leaves out what she watched anywhere: Inception's recommendations hold 7003 and 7004. One she watched on
     // MDBList, the other here.
     lists.recent = {...lists.recent, movies: [...lists.recent.movies, {last_watched_at: ago(9), movie: {title: 'Title 7003', ids: {imdb: 'tt7007003', tmdb: 7003}}}]};
@@ -4793,9 +4906,27 @@ test('a play is only ever taken off Trakt from the hook that hears an app’s ow
   // A tick taken back is found on Trakt and removed as the outbox delivers it (trakt.ts), to the path the hook gave it and no other.
   assert.ok(!text('trakt.ts').includes('/remove'));
   // That one place is the answer to a DELETE an app sent (or its UserData saying Played false), once her own server took it.
-  assert.match(source, /const stated = live && upstream\.ok && request\.method === 'POST' \? USERDATA\.exec\(path\) : null, says_ = stated \? userData\(body\) : null;\n\s*const unticked = live && upstream\.ok && request\.method === 'DELETE' \? PLAYED\.exec\(path\) : says_ === 'unplayed' \? stated : null;\n\s*if \(live && unticked\) ctx\.waitUntil\(unmarked\(env, hub, live, unticked\[1\], whenOf\(request, env\), whereOf\(request, env\)\)/);
+  assert.match(source, /const stated = live && upstream\.ok && request\.method === 'POST' \? USERDATA\.exec\(path\) : null, says_ = stated \? userData\(body\) : null;\n\s*const unticked = live && upstream\.ok && request\.method === 'DELETE' \? PLAYED\.exec\(path\) : says_ === 'unplayed' \? stated : null;\n\s*if \(live && unticked\) ctx\.waitUntil\(logged\('unmarked', unmarked\(env, hub, live, unticked\[1\], whenOf\(request, env\), whereOf\(request, env\)\)/);
   // Nothing the hub does on a person's server un-marks anything, so nothing of its own could set this off.
   assert.ok(!/PlayedItems[^`'"]*[`'"],\s*\{method: 'DELETE'/.test(text('here.ts'))); assert.equal(files.filter(name => name !== 'front.ts' && /playeditems/i.test(text(name))).join(), 'here.ts');
+});
+test('lists that come in pages are read in one place each: no other file asks MDBList or Trakt for a page of one itself', async () => {
+  const {readFileSync, readdirSync} = await import('node:fs'), dir = new URL('../worker/', import.meta.url), files = readdirSync(dir).filter(name => name.endsWith('.ts')), having = part => files.filter(name => part.test(readFileSync(new URL(name, dir), 'utf8')));
+  // MDBList's (mdblist.ts): what they watched, their watchlist, the lists they liked, the shows they dropped.
+  for (const part of [/\/sync\/watched\?/, /\/watchlist\/items\?/, /\/lists\/liked\?/, /\/sync\/dropped\?/]) assert.deepEqual(having(part), ['mdblist.ts'], String(part));
+  // Trakt's (trakt.ts, readPages): the one place a page number is put in an address, and no history, liked list or hidden list is asked for with a limit of its own.
+  assert.deepEqual(having(/\bpage=\$\{/), ['trakt.ts']); assert.deepEqual(having(/\/json\?limit=/), ['mdblist.ts']);
+  assert.deepEqual(having(/(\/sync\/(history|watchlist|playback)|\/users\/(likes|hidden|me)\/)[^`'"\n]*[?&]limit=/).filter(name => name !== 'mdblist.ts'), ['shelf.ts']);
+  // Trakt's Up Next is the one list read as its first page: the row is those fifty (rows.ts), and who reads it only adds to what they know.
+  assert.deepEqual(having(/[?&]page=\d+&limit=/), ['rows.ts']); assert.equal(readFileSync(new URL('rows.ts', dir), 'utf8').match(/[?&]page=\d+&limit=/g).length, 1);
+  // (shelf.ts: the best-known title of a list's first hundred, for its picture, and nothing that counts what a list holds.)
+  const shelf = readFileSync(new URL('shelf.ts', dir), 'utf8'); assert.equal(shelf.match(/[?&]limit=/g).length, 3); assert.equal(shelf.match(/items\?limit=100&extended=full/g).length, 2); assert.equal(shelf.match(/items\?limit=1&sort=imdbvotes/g).length, 1);
+});
+test('work done after an answer says what went wrong, and no log line carries an address or an id as it came', async () => {
+  const {readFileSync, readdirSync} = await import('node:fs'), dir = new URL('../worker/', import.meta.url), files = readdirSync(dir).filter(name => name.endsWith('.ts')), having = part => files.filter(name => part.test(readFileSync(new URL(name, dir), 'utf8')));
+  assert.deepEqual(having(/waitUntil\([^\n]*\.catch\(\(\) => (\{\}|undefined)\)/), []); assert.deepEqual(having(/console\.error\([^\n]*\(error as Error\)\.message/), []);
+  // Everything the front door and the site leave running is wrapped (util.ts, logged), but for work with a catch of its own.
+  for (const name of ['front.ts', 'api.ts']) for (const line of readFileSync(new URL(name, dir), 'utf8').split('\n').filter(line => line.includes('ctx.waitUntil('))) assert.match(line, /waitUntil\(logged\(|waitUntil\(facts\.catch|waitUntil\(told\)/, line.slice(0, 120));
 });
 test('earlier plays are offered once, with sync on: Not now is kept for the plays from before this turning on, and a later turning on offers its own', async () => {
   const me = async () => (await adaSite('GET', '/api/state')).body.hub.people[0].matching, earlier = async () => (await counted()).earlier;
@@ -4958,6 +5089,15 @@ test('the offer of earlier plays is what Trakt lacks: only what she finished, ne
       // Trakt's own name for the account (its slug) is kept from the first sign-in that gives one, and from then it is what counts:
       // the same slug under a changed username is still her account.
       assert.deepEqual(await again('adatrakt', 'ada-trakt'), ['Lacking Film']); assert.deepEqual(await again('ada-renamed', 'ada-trakt'), ['Lacking Film'], 'the same slug');
+      // A login renewed (it had an hour left), then one Trakt no longer renews and she signs in again, under a changed username: the
+      // same account by its slug throughout, so the moment it was first connected stays.
+      const lapse = async () => {trakt.expiresIn = 3600; await connect('ada-renamed', 'ada-trakt'); trakt.expiresIn = 7 * 86400;};
+      await lapse(); await counted(); assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').history.again, false);
+      await connect('ada-again', 'ada-trakt'); await pause(1100); await syncOn(); assert.deepEqual(await titles(), ['Lacking Film'], 'renewed, its slug stays');
+      await lapse(); await syncOn(); trakt.refresh = 'taken back'; sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await counted();
+      assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').history.again, true);
+      await connect('ada-once-more', 'ada-trakt'); await pause(1100); await syncOn(); assert.deepEqual(await titles(), ['Lacking Film'], 'lapsed, its slug and since when stay');
+      assert.deepEqual(await again('adatrakt', 'ada-trakt'), ['Lacking Film']);
       assert.deepEqual(await again('adatrakt', 'another-slug'), ['Told Show', 'Lacking Film'], 'the same username under another slug is another account');
       await again('adatrakt'); sql("UPDATE plays SET updated = unixepoch() WHERE person = 'ada' AND item = 'told-ep'"); assert.deepEqual(await again(), ['Lacking Film']);
       assert.deepEqual(await again('someone-else'), ['Told Show', 'Lacking Film']);

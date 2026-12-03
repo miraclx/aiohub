@@ -7,6 +7,19 @@ Newest first. Dates are the commit dates on `main`.
 - Right now: a row on Home that holds something only while something big is going on in film, and is gone again after. It starts with
   "Before …", the earlier films of a series with a new one out soon. Two more kinds wait to be switched on, under For you: the films
   of someone who just died, and of an actor in the news. Public data only, never what anyone here watches.
+- Long lists on Trakt and MDBList are read to the end everywhere, not only where it was noticed: Recently Watched and For you
+  from MDBList, the lists you liked, and the shows you dropped or hid. A very long MDBList is read again less often, so it
+  doesn't use up the calls MDBList allows in a day.
+- A list you share stays shared when you like more lists than the hub reads. One it hadn't read could stop being shared.
+- The daily check between Trakt and MDBList only compares as far back as it read. After a very busy two weeks it could take
+  an older play for one Trakt was missing. Add row offers up to 500 of your own lists (it was 100).
+- Marking a season or show of more than 60 episodes as watched counts every episode and reaches Trakt. It was left out
+  before.
+- Connecting the same Trakt account again after its sign-in ran out no longer offers to send what Trakt already had.
+- A new MDBList key that MDBList is too busy to check is never called wrong. It asks you to try again.
+- What sync does says how often Trakt is really looked at, and Background work shows the hours it really uses.
+- If what you watched can't be read for a moment, For you keeps your rows and picks for the next person instead of picking
+  as if you'd watched nothing. Problems after something done in an app are now logged.
 - "Because you watched" in Add row knows every title its ready-made rows hold, learnt once a week from where each row gets its
   titles. It knew a short hand-kept list before. It has a line under Background work.
 - Better sources for ready-made rows: Star Wars shows include the animated ones, Marvel films and Studio Ghibli leave out shorts,

@@ -9,6 +9,7 @@
    sweep), asked of the database each time and never remembered; front.ts and the passes that end here have their own on top.
    ("Sync my watchlist too", hearts.ts, only ever writes to their own server, never here.)
    Nothing at all while TRAKT_CLIENT_ID is unset. */
+import {PAUSED_MOST} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now, putSecret, seal, unseal} from './util';
 
@@ -137,14 +138,15 @@ async function access(env: Env, hub: string, person: string, failed = ''): Promi
   const answer = await signin(env, '/oauth/token', {refresh_token: link.refresh, client_id: env.TRAKT_CLIENT_ID, redirect_uri: link.redirect || OOB, grant_type: 'refresh_token'});
   const got = answer?.ok ? await answer.json().catch(() => null) as {access_token?: string; refresh_token?: string; expires_in?: number; created_at?: number} | null : null;
   if (got?.access_token && got.refresh_token) {
-    await swap(env, hub, person, mine, {access: got.access_token, refresh: got.refresh_token, expires: Number(got.created_at ?? now()) + Number(got.expires_in ?? 7 * DAY), username: link.username, redirect: link.redirect, since: link.since, on: link.on, ask: link.ask});
+    await swap(env, hub, person, mine, {...link, access: got.access_token, refresh: got.refresh_token, expires: Number(got.created_at ?? now()) + Number(got.expires_in ?? 7 * DAY), renewing: undefined});
     return got.access_token;
   }
-  // Trakt no longer takes this connection (taken back on Trakt, or long unused): it has to be made again. Anything else is a blip.
+  // Trakt no longer takes this connection (taken back on Trakt, or long unused): it has to be made again. Which account it was and
+  // since when stay, for when the same one is connected again (keepLink). Anything else is a blip.
   const error = answer?.status === 400 ? (await answer.json().catch(() => null) as {error?: string} | null)?.error ?? '' : '';
   const over = answer?.status === 401 || error === 'invalid_grant';
   if (!answer?.ok) console.error('trakt renew', answer?.status ?? 0, error);
-  await swap(env, hub, person, mine, over ? {access: '', refresh: '', expires: 0, username: link.username, again: true} : {...link, renewing: undefined});
+  await swap(env, hub, person, mine, over ? {access: '', refresh: '', expires: 0, username: link.username, slug: link.slug, since: link.since, on: link.on, again: true} : {...link, renewing: undefined});
   return over ? null : usable;
 }
 /* Trakt takes one write a second from a person (its AUTHED_API_POST_LIMIT: POST, PUT and DELETE, by the person's login), and
@@ -273,6 +275,23 @@ async function reads<T>(env: Env, hub: string, person: string, path: string, pag
     try {return JSON.parse(text) as T;} catch {return null;}
   }
   return answer?.ok ? await answer.json().catch(() => null) as T | null : null;
+}
+/* A Trakt list that comes in pages (`page` and `limit`, its page count in x-pagination-page-count): `pages` of them at most, from
+   page `from`. Every list of Trakt's that pages is read here, so none takes its first page for the whole. `more`: Trakt has pages
+   after the last one read, so a reader that acts on what is missing must not. `failed`: a page after the first was not given (what
+   came before it is, with `more`). null when the first was not: not connected, no answer, or longer than `most` bytes.
+   `heard`: told the last answer's status. `read`: how many pages were asked for. (An answer with no page count is the list as
+   Trakt gives it, and is never asked for again; one exactly as long as a page may not be all, so `more`.) */
+export async function readPages<T>(env: Env, hub: string, person: string, path: string, {limit, pages, from = 1, most}: {limit: number; pages: number; from?: number; most?: number}, heard?: {status: number}): Promise<{items: T[]; more: boolean; read: number; failed?: boolean} | null> {
+  const items: T[] = [];
+  for (let page = from; page < from + pages; page++) {
+    const paging = {pages: 0, most, status: 0}, got = await read<T[]>(env, hub, person, `${path}${path.includes('?') ? '&' : '?'}page=${page}&limit=${limit}`, paging);
+    if (heard) heard.status = paging.status;
+    if (!Array.isArray(got)) return page > from ? {items, more: true, read: page - from + 1, failed: true} : null;
+    items.push(...got);
+    if (!paging.pages || !got.length || page >= paging.pages) return {items, more: !paging.pages && got.length === limit, read: page - from + 1};
+  }
+  return {items, more: true, read: pages};
 }
 export const history = (target: Target, at: string) => 'movie' in target ? {movies: [{ids: target.movie.ids, watched_at: at}]}
   : {shows: [{ids: target.show.ids, seasons: [{number: target.episode.season, episodes: [{number: target.episode.number, watched_at: at}]}]}]};
@@ -411,11 +430,13 @@ const TICK_NEAR = 30;
 type Played = {id?: number; watched_at?: string; type?: string; movie?: {ids?: {tmdb?: number | null; imdb?: string | null}}; show?: {ids?: {tmdb?: number | null; imdb?: string | null}}; episode?: {season?: number; number?: number}};
 async function ticked(env: Env, hub: string, person: string, target: Target, sent: number): Promise<number | null> {
   const day = (at: number) => encodeURIComponent(new Date(at * 1000).toISOString()), film = 'movie' in target, ids = film ? target.movie.ids : target.show.ids;
-  const got = await read<Played[]>(env, hub, person, `/sync/history/${film ? 'movies' : 'episodes'}?start_at=${day(sent - 90)}&end_at=${day(sent + 90)}&limit=100`);
-  if (!Array.isArray(got)) return null;
+  // (Every page of it: a whole show ticked around then is that many plays at one moment.)
+  const read = await readPages<Played>(env, hub, person, `/sync/history/${film ? 'movies' : 'episodes'}?start_at=${day(sent - 90)}&end_at=${day(sent + 90)}`, {limit: 100, pages: 4}), got = read?.items;
+  if (!got || read.failed) return null;
   const same = (theirs?: {tmdb?: number | null; imdb?: string | null}) => (!!ids.tmdb && theirs?.tmdb === ids.tmdb) || (!!ids.imdb && theirs?.imdb === ids.imdb), off = (play: Played) => Math.abs(Date.parse(play.watched_at ?? '') / 1000 - sent);
   const plays = got.filter(play => Number.isSafeInteger(play.id) && off(play) <= TICK_NEAR && (film ? play.type === 'movie' && same(play.movie?.ids) : play.type === 'episode' && same(play.show?.ids) && play.episode?.season === target.episode.season && play.episode?.number === target.episode.number));
-  return plays.sort((a, b) => off(a) - off(b))[0]?.id ?? 0;
+  // (Not among those read, with more to read, is not known: asked again, as when Trakt does not answer.)
+  return plays.sort((a, b) => off(a) - off(b))[0]?.id ?? (read.more ? null : 0);
 }
 /* A line in their list of what was synced (the `sent` ledger, as carry.ts remembers one) for a tick taken back: r: its play was
    removed from Trakt, rn: Trakt had no such play so nothing was removed, rw: Trakt never answered, so nothing was removed. */
@@ -569,7 +590,7 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
       const play = await env.DB.prepare('SELECT scrobbled, position, duration, over, updated FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(row.hub, row.person, row.item).first<{scrobbled: string | null; position: number; duration: number; over: number; updated: number}>();
       const told = play?.scrobbled === 'playing' || play?.scrobbled === 'paused', going = !!play && told && now() - play.updated <= HEARD && play.duration > 0;
       if (row.kind === 'start' && !going && (play || age > STALE)) {await done.run(); continue;}
-      if (going && typeof sent.progress === 'number' && (row.kind === 'start' || play!.scrobbled === 'paused')) {const progress = progressOf(play!.position, play!.duration), stays = play!.scrobbled === 'paused'; to = stays ? '/scrobble/pause' : '/scrobble/start'; sent = {...sent, progress: stays && play!.over ? Math.min(79.99, progress) : progress};}
+      if (going && typeof sent.progress === 'number' && (row.kind === 'start' || play!.scrobbled === 'paused')) {const progress = progressOf(play!.position, play!.duration), stays = play!.scrobbled === 'paused'; to = stays ? '/scrobble/pause' : '/scrobble/start'; sent = {...sent, progress: stays && play!.over ? Math.min(PAUSED_MOST, progress) : progress};}
     }
     const [path, body] = late({...row, path: to, body: sent}), got = await once(env, row.hub, row.person, row.kind, path, body as Record<string, unknown>, patience); calls++;
     await settle([row], got, body);

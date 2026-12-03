@@ -11,12 +11,13 @@
    before sync was last turned on goes only if they ticked earlier plays.
    Trakt's history takes finished watches only: a part-watched title goes to Trakt as a paused point (/scrobble/pause, under 80%,
    dated when it is sent), unless Trakt already holds a point for it. */
+import {spotAt} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now} from './util';
-import {LINK, deliver, read, syncOn} from './trakt';
+import {LINK, deliver, readPages, syncOn} from './trakt';
 import type {Link} from './trakt';
 import {SAME, traktPlays} from './drift';
-
+import {mdblist} from './mdblist';
 import {server} from './here';
 import type {Ids, Via} from './here';
 export type Cell = 'has' | 'add' | 'none';
@@ -35,7 +36,7 @@ export const NO_ANSWER = {
 } satisfies Record<string, Failed>;
 
 // A Worker may make about 50 calls per request, so each pass checks this many titles with MDBList, reads this many pages of Trakt
-// history, and sends this many paused points. FEW: how many titles (and points) a cron pass takes instead.
+// history, and sends this many paused points. FEW: how many titles (and points) a cron pass takes instead, and titles for someone whose Trakt is looked at in the same pass.
 const TITLES = 20, PAUSES = 10, TRAKT_PAGES = 3, FEW = 8;
 const where = (entry: Entry) => `${entry.kind}/${entry.ids.tmdb}${entry.season != null ? `:${entry.season}:${entry.episode}` : ''}`;
 /* A paused point as Trakt and MDBList list them (/sync/playback). */
@@ -44,19 +45,25 @@ export const pointKey = (point: TraktPoint) => point.type === 'movie' && point.m
 /* A person's paused points on Trakt: read at most every ten minutes and kept by hub and person (Trakt often turns away the shared
    addresses Workers call from, and this list is asked for by every look). When Trakt does not answer, the last one read, if any.
    `after`: when Trakt says the points last changed; a list read before then is not used. */
+export const POINTS_PAGE = 250;
 export async function traktPoints(env: Env, hub: string, person: string, after = 0): Promise<TraktPoint[] | null> {
   const kept = await env.DB.prepare("SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = 'playback'").bind(hub, person).first<{at: number; items: string}>();
   if (kept && now() - kept.at < 600 && kept.at > after) return JSON.parse(kept.items) as TraktPoint[];
-  const got = await read<TraktPoint[]>(env, hub, person, '/sync/playback');
-  if (!Array.isArray(got)) return kept && kept.at > after ? JSON.parse(kept.items) as TraktPoint[] : null;
+  const read = await readPages<TraktPoint>(env, hub, person, '/sync/playback', {limit: POINTS_PAGE, pages: 2}), got = read?.items;
+  if (!got || read.failed) return kept && kept.at > after ? JSON.parse(kept.items) as TraktPoint[] : null;
   const slim = got.map(({type, progress, paused_at, movie, show, episode}) => ({type, progress, paused_at, ...(movie ? {movie: {title: movie.title, ids: {tmdb: movie.ids?.tmdb, imdb: movie.ids?.imdb}}} : {}), ...(show ? {show: {title: show.title, ids: {tmdb: show.ids?.tmdb, imdb: show.ids?.imdb}}} : {}), ...(episode ? {episode: {season: episode.season, number: episode.number}} : {})}));
   await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, 'playback', ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items").bind(hub, person, now(), JSON.stringify(slim)).run();
   return slim;
 }
-/* A paused point to send: the title (an episode under its show), and how far, kept under 80%, where it would count as watched. */
+/* A paused point to send: the title (an episode under its show), and how far, kept under 80%, where it would count as watched
+   (spotAt). As Trakt takes it, and as MDBList does (an episode under its show, by season). */
 export const pauseOf = (entry: {kind: 'movie' | 'show'; ids: Ids; season?: number; episode?: number; pct?: number}) => {
-  const progress = Math.min(79.99, Math.max(1, entry.pct!));
+  const progress = spotAt(entry.pct!);
   return entry.kind === 'movie' ? {movie: {ids: entry.ids}, progress} : {show: {ids: entry.ids}, episode: {season: entry.season, number: entry.episode}, progress};
+};
+export const listsPause = (point: {kind: 'movie' | 'show'; ids: Ids; season?: number; episode?: number; pct?: number}) => {
+  const progress = spotAt(point.pct!);
+  return point.kind === 'movie' ? {movie: {ids: point.ids}, progress} : {show: {ids: point.ids, season: {number: point.season, episode: {number: point.episode}}}, progress};
 };
 
 /* What the hub copied to each of a person's places (the `sent` table): each play once, never again, so one they deleted there
@@ -112,31 +119,6 @@ export const sendingSince = (link: Link) => link.on ?? link.since ?? 0;
    front.ts, so nothing was sent), and it was played since the link was made (one from before may be from another account;
    connecting the same Trakt account again keeps the earlier moment: trakt.ts, keepLink). */
 const toldLive = (play: {scrobbled: string | null; updated: number} | undefined, link: Link) => !!play?.scrobbled && play.scrobbled !== 'held' && (!link.since || play.updated >= link.since);
-export const mdblist = (env: Env, key: string) => async (path: string, body?: unknown) => {
-  const answer = await fetch(`${env.MDBLIST_API ?? 'https://api.mdblist.com'}${path}${path.includes('?') ? '&' : '?'}apikey=${encodeURIComponent(key)}`,
-    {method: body === undefined ? 'GET' : 'POST', headers: {accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'AIOHub/1.0'}, body: body === undefined ? undefined : JSON.stringify(body)}).catch(() => null);
-  return {status: answer?.status ?? 0, body: answer ? await answer.json().catch(() => null) as Record<string, unknown> | unknown[] | null : null};
-};
-/* MDBList's watched list (/sync/watched) comes a page at a time: about 500 films and episodes however many are asked for (its shows
-   and seasons count towards the limit too), with `pagination.has_more`, and a `next_cursor` given back as `cursor` for the next
-   page. A reader that took a short page for the last one saw 501 of 4,679 (3 Dec). `watchedPage` reads one page; `watchedAll`
-   follows the cursor for up to `pages`. null when MDBList did not answer. */
-type Paged<M, E> = {movies?: M[]; episodes?: E[]; pagination?: {has_more?: boolean; next_cursor?: string}};
-export async function watchedPage<M, E>(ask: ReturnType<typeof mdblist>, query: string, cursor = '') {
-  const got = await ask(`/sync/watched?${query}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`), body = got.body as Paged<M, E> | null;
-  if (got.status !== 200 || !body || Array.isArray(body)) return null;
-  return {movies: body.movies ?? [], episodes: body.episodes ?? [], next: body.pagination?.has_more && body.pagination.next_cursor ? body.pagination.next_cursor : ''};
-}
-export async function watchedAll<M, E>(ask: ReturnType<typeof mdblist>, query: string, pages: number) {
-  const movies: M[] = [], episodes: E[] = []; let next = '';
-  for (let n = 0; n < pages; n++) {
-    const page = await watchedPage<M, E>(ask, query, next); if (!page) return null;
-    movies.push(...page.movies); episodes.push(...page.episodes); next = page.next;
-    if (!next) break;
-  }
-  return {movies, episodes, more: !!next};
-}
-
 /* `skip`: what the person left out, never offered again. */
 /* `want`: which of the two to look at (both, unless said). MDBList's key is used even while the person is still moving to it.
    `before` false: what was watched here before sync was turned on stays off Trakt (they have not agreed to send it; sync.ts).
@@ -186,7 +168,7 @@ export async function plan(env: Env, hub: string, person: string, skip: Set<stri
     const decided = new Set<Entry>(all), had: string[] = [];
     // What MDBList already has for each title. Newest first, so a long list is copied the most recent first.
     if (lists?.key) {
-      const asking = all.filter(entry => entry.lists === 'add'), titles = [...new Set(asking.map(entry => `${entry.kind}/${entry.ids.tmdb}`))], checked = new Set(titles.slice(0, want.few ? FEW : TITLES)), has = new Set<string>(), ask = mdblist(env, lists.key);
+      const asking = all.filter(entry => entry.lists === 'add'), titles = [...new Set(asking.map(entry => `${entry.kind}/${entry.ids.tmdb}`))], checked = new Set(titles.slice(0, want.few || link ? FEW : TITLES)), has = new Set<string>(), ask = mdblist(env, lists.key);
       for (const title of checked) {
         const answer = await ask(`/sync/history/${title.replace('/', '/tmdb/')}`);
         if (answer.status !== 200) return NO_ANSWER.mdblist;
@@ -215,18 +197,13 @@ export async function plan(env: Env, hub: string, person: string, skip: Set<stri
     const asking = all.filter(entry => entry.pct == null && entry.trakt === 'add' && decided.has(entry));
     if (link && asking.length) {
       const times = asking.map(entry => Math.floor(Date.parse(entry.at) / 1000)), from = Math.min(...times) - SAME, to = Math.max(...times) + SAME, titles = {}, have: {t: string; s?: number; e?: number; at: number}[] = [];
-      let oldest = from, page = 1;
-      for (; page <= TRAKT_PAGES; page++) {
-        const got = await traktPlays(env, hub, person, from, to, page, titles);
-        if (!got) return NO_ANSWER.trakt;
-        have.push(...got.plays);
-        if (!got.more) {oldest = from; break;}
-        oldest = Math.min(...got.plays.map(item => item.at), to);
-      }
+      const got = await traktPlays(env, hub, person, from, to, titles, {pages: TRAKT_PAGES});
+      if (!got || got.failed) return NO_ANSWER.trakt;
+      have.push(...got.plays);
       for (const entry of asking) {
         const at = Math.floor(Date.parse(entry.at) / 1000);
         // Further back than the pages read reach: looked at on the next pass.
-        if (at - SAME < oldest) {decided.delete(entry); more = true; continue;}
+        if (at - SAME < got.oldest) {decided.delete(entry); more = true; continue;}
         if (have.some(item => `${item.t}${item.s == null ? '' : `:${item.s}:${item.e}`}` === where(entry) && Math.abs(item.at - at) <= SAME)) entry.trakt = 'has';
       }
     }
@@ -297,11 +274,8 @@ async function carryPass(env: Env, hub: string, person: string, skip: Set<string
       done.push(...toLists.map(noted));
     }
   }
-  // A paused point is kept under 80%, where MDBList would count it as watched.
   for (const entry of ask ? pausing.slice(0, pauses) : []) {
-    const progress = Math.min(79.99, Math.max(1, entry.pct!));
-    // MDBList's own shape for an episode: under its show, by season.
-    const answer = await ask!('/scrobble/pause', entry.kind === 'movie' ? {movie: {ids: entry.ids}, progress} : {show: {ids: entry.ids, season: {number: entry.season, episode: {number: entry.episode}}}, progress});
+    const answer = await ask!('/scrobble/pause', listsPause(entry));
     if (answer.status === 200 || answer.status === 201) done.push(noted(entry)); else missed++;
   }
   // Noted as sent once it is sent or waiting in the outbox, so neither a second pass nor a later look sends it again.
