@@ -472,8 +472,9 @@ export const FOR_YOU_KINDS: {id: string; title: string; discover: boolean; now?:
 export const isNowKind = (kind: string) => !!FOR_YOU_KINDS.find(item => item.id === kind)?.now;
 /* The kinds not picked from: those switched off, and those off until asked for that nobody asked for. */
 export const offOf = (settings: {forYouOff?: string[]; forYouOn?: string[]}): string[] => [...new Set([...settings.forYouOff ?? [], ...FOR_YOU_KINDS.filter(kind => kind.ask && !settings.forYouOn?.includes(kind.id)).map(kind => kind.id)])];
-/* The order of the kinds when nobody has changed it: following a series and the person's own watching first. */
-export const FOR_YOU_ORDER = ['series', 'pickup', 'because', 'crew', 'genres', 'seasonal', 'top10', 'new', 'different'];
+/* The order of the kinds when nobody has changed it, for the three places most Homes have: a series, then what they watched lately,
+   then the season while there is one, else what is new to stream. */
+export const FOR_YOU_ORDER = ['series', 'because', 'seasonal', 'new', 'pickup', 'crew', 'top10', 'genres', 'different'];
 /* A saved order made whole: unknown kinds dropped, each kind once, any kind it lacks in its default place among the rest. */
 export function orderOf(saved: string[] = []): string[] {
   const out = [...new Set(saved.filter(id => FOR_YOU_ORDER.includes(id)))];

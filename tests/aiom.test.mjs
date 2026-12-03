@@ -2798,7 +2798,7 @@ const setPerson = async (id, change) => {const me = (await owner('GET', '/api/st
   const got = await owner('PUT', `/api/people/${id}`, {name: me.name, groupId: me.groupId, rows: me.rows, picks: me.picks, settings: me.settings, can: me.can, paused: me.paused, trakt: me.trakt, lists: me.lists, v: me.v, ...change(me)}); assert.equal(got.status, 200, JSON.stringify(got.body));};
 const KINDS = ['because', 'series', 'pickup', 'crew', 'genres', 'different', 'seasonal', 'top10', 'new'], only = (...kinds) => KINDS.filter(kind => !kinds.includes(kind));
 // The order of the kinds nobody changed (FOR_YOU_ORDER in data.ts).
-const KINDS_IN_ORDER = ['series', 'pickup', 'because', 'crew', 'genres', 'seasonal', 'top10', 'new', 'different'];
+const KINDS_IN_ORDER = ['series', 'because', 'seasonal', 'new', 'pickup', 'crew', 'top10', 'genres', 'different'];
 test('For you: three places through each person’s Home, on their own setups only, each switched off like a Trakt row', async () => {
   assert.ok(!('front' in (await owner('GET', '/api/state')).body.hub), 'no setting decides it: every hub runs this way');
   // Before anything is picked each place holds something popular, the same for anyone, so any sync writes the same.
@@ -3324,10 +3324,10 @@ test('downloads are interest, never watched: someone who only downloads gets Bec
   await setPerson('dee', me => ({settings: {...me.settings, forYouOff: only('because', 'top10', 'new')}}));
   await pickDay(day);
   const picks = Object.values(picksOf('dee'));
-  assert.deepEqual(picks.map(pick => pick.kind), ['because', 'top10', 'new'], JSON.stringify(picks));
+  assert.deepEqual(picks.map(pick => pick.kind), ['because', 'new', 'top10'], JSON.stringify(picks));
   assert.deepEqual([picks[0].name, picks[0].why.how, picks[0].seed, picks[0].serve], ['Because you downloaded Inception', 'downloaded', 'm27205', 'foryou_because_m27205']);
-  assert.match(picks[1].name, /^Top 10 (movies|shows) on Netflix in the UK$/); assert.deepEqual([picks[1].chart.cc, picks[1].chart.slug], ['gb', 'united-kingdom']); assert.ok(fake.flix.includes('united-kingdom'));
-  assert.deepEqual([picks[2].name, picks[2].key, picks[2].why.title], ['New to stream', 'new:gb', 'the UK']);
+  assert.match(picks[2].name, /^Top 10 (movies|shows) on Netflix in the UK$/); assert.deepEqual([picks[2].chart.cc, picks[2].chart.slug], ['gb', 'united-kingdom']); assert.ok(fake.flix.includes('united-kingdom'));
+  assert.deepEqual([picks[1].name, picks[1].key, picks[1].why.title], ['New to stream', 'new:gb', 'the UK']);
   assert.ok(poolOf('dee').options.some(pick => pick.key === 'because:m550' && pick.name === 'Because you downloaded Fight Club'), JSON.stringify(poolOf('dee').options));
   // New to stream: films out to stream or buy at home in the UK in the last month, by that day.
   assert.ok(fyOf('Dee').some(item => item.id === 'custom.aiohub_rows.movie.foryou_new_gb'));

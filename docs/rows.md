@@ -110,7 +110,7 @@ Add row's ready-made rows := an MDBList list (its order) or a TMDB series (relea
 
 ```
 For you := for each place in turn: the best pick of the next KIND, in this order, then round again
-           1 series   2 pickup   3 because   4 crew   5 genres   6 seasonal   7 top10   8 new   9 different
+           1 series   2 because   3 seasonal   4 new   5 pickup   6 crew   7 top10   8 genres   9 different
            (a kind with nothing is skipped; the order and each kind can be changed)
 
   within a kind, the best :=  not shown in the last 12 picks first
