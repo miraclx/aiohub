@@ -105,6 +105,7 @@ signed out.
   which device and from roughly where. Titles saved to a device show as downloaded, as stopped partway ("download
   stopped at about 40%"), or as started when the hub can't see the end. Titles added to or taken off a watchlist in an
   app have a line of their own, and so do shows dropped or un-dropped and titles cleared from Continue Watching there.
+  Each person's week is on their own Activity, and in brief under their name on People.
 - **Debrid accounts.** The hub can hold several, and each group or person uses the one you pick for them.
 - **Control.** Pause playing for a person or a whole group (they can still browse; a title offers one version, "Not
   playing right now. Try again later.", which plays a short clip saying so), give a person, a group or the hub a daily

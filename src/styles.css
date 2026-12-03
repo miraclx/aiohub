@@ -97,6 +97,8 @@ main { display: block; }
 .people a:hover, .add-person:hover { background: var(--raised); }
 .person-text { display: grid; flex: 1; min-width: 0; }
 .person-text small { color: var(--muted); font-size: 14px; }
+/* Under a name, always one line: how lately, then their week, then what else fits. */
+.people .person-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .add-person strong { color: var(--muted); font-weight: 550; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
 .dot.ok { background: var(--ok); }
@@ -323,7 +325,6 @@ input:not([type=range]):focus { outline: 2px solid var(--accent); outline-offset
 .now-thumb { display: block; flex: 0 0 56px; width: 56px; }
 .whose-badge { position: absolute; right: -5px; bottom: -4px; display: flex; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface); }
 .now-text small .whose, .feed small .whose { color: var(--text); font-weight: 500; }
-.week-more { margin: 8px 0 0 4px; }
 .foot { margin-top: 18px; }
 /* One quiet line on a Home tab, just above For you, saying what else shapes Home is under Playback. */
 .home-hint { margin: 26px 0 0; }

@@ -8,6 +8,8 @@ Newest first. Dates are the commit dates on `main`.
   titles. It knew a short hand-kept list before. It has a line under Background work.
 - Better sources for ready-made rows: Star Wars shows include the animated ones, Marvel films and Studio Ghibli leave out shorts,
   and there is a Halloween row made for children under a content limit.
+- Each person's week sits with the person: People says it in brief ("Watched today · 6 h this week"), and their own
+  Activity opens with it in full. The main Activity, and a group's, is only the feed.
 - A hub carries up to 50 people (it was 20). The limit came from AIOStreams, which nobody signs in through any more; what
   really bounds a hub is how much its people watch in a day, which the daily request warning already watches.
 - The folder pictures for services and genres come from a fixed version of the art they're drawn from, so a change there

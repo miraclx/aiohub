@@ -3,7 +3,8 @@ import type {KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import {ACCENTS, SAMPLE, FOR_YOU_KINDS, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, pickable, TRAKT_IDS, withKids, withForYou, personRows, currentPicks, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
-import {Activity, daysAgo, heardNow, span} from './activity';
+import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
+import type {Noted} from './activity';
 import {GroupOrder, HomeEditor, moved} from './home';
 import {Catalogs, ForYouEditor, HomeHint, NumberField, PlaybackEditor, SourcesEditor} from './settings';
 import type {EditorProps} from './settings';
@@ -96,8 +97,8 @@ function BusyBar({hub}: {hub: Hub}) {
 /* ---------- people ---------- */
 /* Under each name, how lately they used the hub, and a dot that says the same at a glance: green while they watch, grey when they
    watched or downloaded something today, none before that. The words say what: watching now, watched or downloaded (whichever was
-   later) today, yesterday, a number of days up to 30, or longer ago. Days are this device's own (as on Activity). */
-type Seen = {now: number; watching: Set<string>; paused: Map<string, number>; left: {person: string; device: string; since: number}[]; last: Record<string, number>; down: Record<string, number>};
+   later) today, yesterday, a number of days up to 30, or longer ago; then how long they watched this week, if at all. Days are this device's own (as on Activity). */
+type Seen = {now: number; watching: Set<string>; paused: Map<string, number>; left: {person: string; device: string; since: number}[]; last: Record<string, number>; down: Record<string, number>; week: Record<string, string>};
 function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'} {
   if (seen.watching.has(id)) return {text: 'Watching now', dot: 'ok'};
   // A player left paused, still on (as Activity says it: paused for so long), is not someone watching.
@@ -128,10 +129,10 @@ export function PeoplePage(page: PageProps) {
   // on as Activity counts it), paused with the player still on, or when they last played or downloaded (`last` and `down`,
   // worker/api.ts). Until it comes, the line is left blank rather than saying they never watched.
   const [seen, setSeen] = useState<Seen | null>(null);
-  useEffect(() => {void page.live.call<{now: number; sittings: {person: string; device: string; playing: number; paused?: number; since?: number; updated: number; undone?: number}[]; last?: Record<string, number>; down?: Record<string, number>}>('GET', '/api/activity').then(found => {
+  useEffect(() => {void page.live.call<{now: number; sittings: Noted[]; last?: Record<string, number>; down?: Record<string, number>}>('GET', '/api/activity').then(found => {
     // A pause under ten minutes is a short break: still watching.
     const on = found.sittings.filter(play => heardNow(play, found.now)), held = (play: typeof on[number]) => !!play.paused && found.now - (play.since ?? found.now) >= 600, watching = new Set(on.filter(play => !held(play)).map(play => play.person));
-    setSeen({now: found.now, watching, paused: new Map(on.filter(play => held(play) && !watching.has(play.person)).map(play => [play.person, play.since ?? 0])), left: on.filter(play => !!play.paused && !!play.since && found.now - play.since >= LEFT_AFTER).map(play => ({person: play.person, device: play.device, since: play.since!})), last: found.last ?? {}, down: found.down ?? {}});
+    setSeen({now: found.now, watching, paused: new Map(on.filter(play => held(play) && !watching.has(play.person)).map(play => [play.person, play.since ?? 0])), left: on.filter(play => !!play.paused && !!play.since && found.now - play.since >= LEFT_AFTER).map(play => ({person: play.person, device: play.device, since: play.since!})), last: found.last ?? {}, down: found.down ?? {}, week: weeksInBrief(found.sittings, found.now)});
   }, () => {});}, [hub.v]);
   return <>
     <BusyBar hub={hub}/>
@@ -145,7 +146,7 @@ export function PeoplePage(page: PageProps) {
         <ul className="people">{people.map(person => <li key={person.id}><a href={`#/person/${person.id}`}>
           <Avatar name={person.name}/>
           {(() => {const using = person.joined || person.devices.length > 0, now = !person.paused && !group.paused && using && seen ? lately(seen, person.id) : null; return <>
-            <span className="person-text"><strong>{person.name}</strong><small>{person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !using ? 'Link not opened yet' : !now ? (person.joined ? '\u00a0' : `Signed in on ${person.devices[0].app}`) : `${now.text}${person.rows || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
+            <span className="person-text"><strong>{person.name}</strong><small>{person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !using ? 'Link not opened yet' : !now ? (person.joined ? '\u00a0' : `Signed in on ${person.devices[0].app}`) : `${now.text}${seen?.week[person.id] ? ` · ${seen.week[person.id]}` : ''}${person.rows || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
             {now?.dot && <span className={`dot ${now.dot}`} aria-hidden="true"/>}</>;})()}
         </a></li>)}
           <li><button type="button" className="add-person" onClick={() => {setAdding(group.id); setName(''); setFrom('');}}><span className="avatar plus" aria-hidden="true">+</span><span className="person-text"><strong>Add someone to {group.name}</strong></span></button></li>

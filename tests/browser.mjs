@@ -989,7 +989,9 @@ const where = async page => {
   // seconds on, as a skip-ahead tap leaves, shown as part of it).
   assert.deepEqual(await page.locator('.bar .part').evaluateAll(parts => parts.map(part => part.dataset.time)), ['1st · 25:00–45:00', '2nd · 0:00–20:15']);
   assert.equal(await page.getByText('skipped', {exact: false}).count(), 1, 'no line for a play with nothing to say');
-  if (page === owner) {await page.getByText(/^3 episodes in a row (today|yesterday)$/).waitFor(); assert.match(await page.locator('.feed li', {hasText: 'Ada'}).first().textContent(), /6 titles · .* · pressed play 7 times/);}
+  // A person's own Activity opens with their week; the hub's is only the feed.
+  if (page === owner) {assert.equal(await page.getByRole('heading', {name: 'This week', exact: true}).count(), 0); assert.equal(await page.locator('.feed.week').count(), 0);}
+  else {await page.getByRole('heading', {name: 'This week', exact: true}).waitFor(); await page.getByText(/^3 episodes in a row (today|yesterday)$/).waitFor(); assert.match(await page.locator('.feed.week li').textContent(), /6 titles · .* · pressed play 7 times/);}
   assert.equal(await page.locator('.feed li', {hasText: 'Season 1 · Episode 1'}).count(), 2, 'each sitting is its own entry');
   const pin = page.getByRole('button', {name: 'Where'}), text = page.locator('.where-text');
   assert.equal(await pin.count(), 1, 'a pin only for the play with a place'); assert.equal(await pin.getAttribute('aria-expanded'), 'false');
@@ -1020,7 +1022,7 @@ assert.equal((await lineUp(owner)).wrapped, false, 'on a wide screen the place s
 // as above. The first got past the listed end, so nothing said where the end was: stopped. Of the later ones (which began knowing
 // the furthest point reached), one got near it (finished), one stopped halfway (stopped), and one sits paused now. Each bar is
 // drawn against the furthest point reached, where it is is a time, and one quiet line says the listing is short.
-const weekOf = async page => {const line = await page.locator('.feed li', {hasText: 'Ada'}).first().textContent(); return {titles: Number(/(\d+) titles?/.exec(line)?.[1] ?? 0), finished: Number(/(\d+) finished/.exec(line)?.[1] ?? 0)};};
+const weekOf = async page => {await page.goto(BASE + '/#/person/ada/activity'); const line = await page.locator('.feed.week li').textContent(); await page.goto(BASE + '/#/activity'); await page.locator('.plays li').first().waitFor(); return {titles: Number(/(\d+) titles?/.exec(line)?.[1] ?? 0), finished: Number(/(\d+) finished/.exec(line)?.[1] ?? 0)};};
 const weekBefore = await weekOf(owner), T = "CAST(strftime('%s', 'now') AS INTEGER)";
 sqlLocal(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, paused, since, updated, art, parts, over) SELECT id, 'ada', 'long-1', 'Tiny Tales', 'Season 1 · Episode 2', 755, 660, 'Strand · iPad', 1, 1, ${T} - 120, ${T}, '', '0-1041', 1041 FROM hubs;
   INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts, reached) SELECT id, 'ada', 'long-1', ${T} - 13000, 'Strand · iPad', 1041, 0, 0, ${T} - 11900, ${T} - 11900, '0-1041', 0 FROM hubs;
@@ -1038,6 +1040,10 @@ const past = await owner.locator('ul.plays li', {hasText: 'Tiny Tales'}).evaluat
 assert.deepEqual(past, [' · stopped at 8:40', ' · finished', ' · stopped at 17:21'], 'newest first: halfway, near the furthest point an earlier sitting reached, and the first to pass the listed end');
 // This week counts it once as a title, and as finished once (by the sitting that got near the end, not by 90% of the listed length).
 assert.deepEqual(await weekOf(owner), {titles: weekBefore.titles + 1, finished: weekBefore.finished + 1});
+// Their line on People says the same week in brief, after how lately they watched.
+await owner.goto(BASE + '/#/'); await owner.locator('.people li', {hasText: 'Ada'}).locator('.person-text small').filter({hasText: /^Watching now · (\d+ min|\d+ h) this week/}).waitFor(); await shot(owner, '16d-people-week');
+await owner.goto(BASE + '/#/person/ada/activity'); await owner.locator('.feed.week').waitFor(); await shot(owner, '16d-person-week');
+await owner.goto(BASE + '/#/activity'); await owner.getByText('Tiny Tales').first().waitFor();
 if (shots) {
   await pausedLong.scrollIntoViewIfNeeded(); await pausedLong.screenshot({path: `${shots}/real-16d-activity-longer-paused-wide.png`}); await shot(owner, '16d-activity-longer-page-wide');
   await owner.setViewportSize({width: 390, height: 844}); await owner.waitForTimeout(300); await pausedLong.scrollIntoViewIfNeeded(); await pausedLong.screenshot({path: `${shots}/real-16d-activity-longer-paused-phone.png`}); await shot(owner, '16d-activity-longer-page-phone');
@@ -1562,30 +1568,31 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // have the green dot; Ben and Eve watched earlier (today, or yesterday when the run is near midnight).
   assert.deepEqual(await sample.locator('.group-head h2').allTextContents(), ['Family', 'Friends']); assert.deepEqual(await sample.locator('.people .person-text strong').allTextContents(), ['Ada', 'Ben', 'Chi', 'Add someone to Family', 'Dev', 'Eve', 'Add someone to Friends']);
   const lineOf = name => sample.locator('.people li', {hasText: name}).locator('.person-text small');
-  await lineOf('Ada').filter({hasText: /^Watching now( · personalized)?$/}).waitFor(); await sample.locator('.people li').filter({hasText: 'Chi'}).filter({hasNotText: 'Ada'}).locator('.person-text small').filter({hasText: /^Hasn’t watched anything yet$/}).waitFor(); await lineOf('Dev').filter({hasText: /^Watching now( · personalized)?$/}).waitFor();
-  for (const name of ['Ben', 'Eve']) assert.match(await lineOf(name).innerText(), /^Watched (today|yesterday)( · personalized)?$/, name);
+  await lineOf('Ada').filter({hasText: /^Watching now · \d+ (min|h) this week( · personalized)?$/}).waitFor(); await sample.locator('.people li').filter({hasText: 'Chi'}).filter({hasNotText: 'Ada'}).locator('.person-text small').filter({hasText: /^Hasn’t watched anything yet$/}).waitFor(); await lineOf('Dev').filter({hasText: /^Watching now · \d+ (min|h) this week( · personalized)?$/}).waitFor();
+  for (const name of ['Ben', 'Eve']) assert.match(await lineOf(name).innerText(), /^Watched (today|yesterday) · \d+ (min|h) this week( · personalized)?$/, name);
   // The dot says the same at a glance: green while watching, grey for anyone who watched today, none before that.
   const dotted = kind => sample.locator('.people li').evaluateAll((items, kind) => items.filter(item => item.querySelector(`.dot.${kind}`)).map(item => item.querySelector('strong').textContent), kind);
   assert.deepEqual(await dotted('ok'), ['Ada', 'Dev']);
   const today = []; for (const name of ['Ben', 'Eve']) if (/^Watched today/.test(await lineOf(name).innerText())) today.push(name);
   assert.deepEqual(await dotted('today'), today); await snap('people');
+  const colours = Object.fromEntries(await sample.locator('.people li a').evaluateAll(items => items.map(item => [item.querySelector('strong').textContent, item.querySelector('.avatar').style.background])));
   // (a) Activity draws the parts played, and pointing at one names its times; (f) a downloaded entry and a title marked unwatched are there too.
   await at('/activity'); await sample.getByRole('heading', {name: 'Watching now'}).waitFor();
   const part = sample.locator('.now .bar .part[data-time]').first(); assert.ok(await sample.locator('.bar .part[data-time]').count() > 5); assert.equal(await sample.locator('.now .bar .part[data-time]').count() >= 2, true, 'the title playing now was skipped through once, so it has two parts');
   await part.hover(); assert.match(await part.evaluate(node => getComputedStyle(node, '::after').content), /\d:\d\d–\d+:\d\d/, 'pointing at a part played shows its times'); await snap('activity');
   await sample.locator('.plays li', {hasText: 'started a download'}).first().waitFor(); await sample.locator('.plays li', {hasText: 'marked unwatched'}).waitFor();
   // (i) Whose line it is, at a glance: the person's initial on the poster's corner, in their own colour (the same as their avatar
-  // under This week), and their name leading the line in the text colour. Plays, downloads, watchlist lines and Watching now have
+  // on People), and their name leading the line in the text colour. Plays, downloads, watchlist lines and Watching now have
   // it; sign-ins (their picture is the person already) do not, though their names lead in bold as a play's does. Anchored on who did what in the recorded hub, then every line.
   const badgeOf = line => line.locator('.whose-badge .avatar').textContent();
   for (const [line, who] of [[sample.locator('ul.now li', {hasText: 'Harbor Lights'}), 'A'], [sample.locator('ul.now li', {hasText: 'The Quiet Orbit'}), 'D'], [sample.locator('.plays li', {hasText: 'Paper Kites'}).filter({hasText: 'finished'}), 'B'],
     [sample.locator('.plays li', {hasText: 'Paper Kites'}).filter({hasText: 'download'}), 'A'], [sample.locator('.plays li', {hasText: 'Small Engines'}).filter({hasText: 'added to watchlist'}), 'A'], [sample.locator('.plays li', {hasText: 'Glass Garden'}).filter({hasText: 'took off watchlist'}), 'B']]) assert.equal(await badgeOf(line), who);
-  const badges = await sample.locator('ul.now li, .plays li').evaluateAll(items => items.map(item => {
-    const badge = item.querySelector('.whose-badge .avatar'), whose = item.querySelector('small .whose'), mine = [...document.querySelectorAll('.feed:not(.plays) li')].find(row => row.querySelector('strong')?.textContent === whose?.textContent)?.querySelector('.avatar');
+  const badges = await sample.locator('ul.now li, .plays li').evaluateAll((items, colours) => items.map(item => {
+    const badge = item.querySelector('.whose-badge .avatar'), whose = item.querySelector('small .whose');
     const box = badge && item.querySelector('.thumb, .now-thumb').querySelector('.posters span').getBoundingClientRect(), at = badge?.getBoundingClientRect();
-    return {signin: /^Signed in/.test(item.querySelector('.title').textContent), badge: badge?.textContent, whose: whose?.textContent, colour: badge && badge.style.background === mine?.style.background, white: whose && getComputedStyle(whose).color === getComputedStyle(item.querySelector('.title')).color,
+    return {signin: /^Signed in/.test(item.querySelector('.title').textContent), badge: badge?.textContent, whose: whose?.textContent, colour: badge && badge.style.background === colours[whose?.textContent], white: whose && getComputedStyle(whose).color === getComputedStyle(item.querySelector('.title')).color,
       size: at && Math.round(at.width), corner: !!at && at.right > box.right && at.bottom > box.bottom && at.left < box.right && at.top < box.bottom};
-  }));
+  }), colours);
   for (const line of badges) if (line.signin) assert.deepEqual([line.badge, !!line.whose, line.white], [undefined, true, true], 'no badge on a sign-in, its names in bold'); else assert.ok(line.badge === line.whose?.[0] && line.colour && line.white && line.size === 16 && line.corner, JSON.stringify(line));
   assert.ok(new Set(badges.map(line => line.badge).filter(Boolean)).size >= 4, 'each person their own initial'); assert.ok(badges.some(line => line.signin));
   if (shots) {await sample.setViewportSize({width: 390, height: 844}); await sample.waitForTimeout(300); await sample.screenshot({path: `${shots}/preview-activity-badges-phone.png`, fullPage: true}); await sample.setViewportSize({width: 1280, height: 820}); await sample.waitForTimeout(300); await sample.screenshot({path: `${shots}/preview-activity-badges-wide.png`, fullPage: true});}
@@ -1638,7 +1645,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // For you picks say why they were picked, and the title playing shows on their own Activity only.
   await sample.getByText(/^Today: /).first().waitFor(); assert.equal(await sample.locator('.preview-bar a').count(), 0, await sample.locator('.preview-bar').innerHTML());
   await rowSwitch('Trending Movies').click(); await said('Trending Movies'); await sample.locator('.off li', {hasText: 'Trending Movies'}).waitFor(); await sample.waitForTimeout(700);
-  await sample.goto(`${BASE}/?sample#/me/activity`); await sample.getByText('Paper Kites').first().waitFor(); assert.equal(await sample.getByText('Harbor Lights').count(), 1, 'only their own watching'); assert.equal(await sample.getByRole('heading', {name: 'This week', exact: true}).count(), 0);
+  await sample.goto(`${BASE}/?sample#/me/activity`); await sample.getByText('Paper Kites').first().waitFor(); assert.equal(await sample.getByText('Harbor Lights').count(), 1, 'only their own watching'); assert.equal(await sample.getByRole('heading', {name: 'This week', exact: true}).count(), 1); assert.equal(await sample.locator('.feed.week li').count(), 1, 'their own week alone');
   // Connecting Trakt goes through the real page's steps, with Trakt itself pretended: connected, then asked about sync.
   await sample.goto(`${BASE}/?sample#/me/accounts`); await sample.locator('li', {has: sample.getByRole('heading', {name: 'Trakt Free'})}).getByRole('button', {name: 'Connect'}).click(); await said('Trakt connected as ben_watches');
   await sample.locator('.sync-card').getByText('Recommended').waitFor(); await sample.getByRole('switch', {name: 'Trakt sync'}).click(); await said('Trakt sync is on'); await sample.locator('.sync-card').getByText(/^Last checked /).waitFor();
