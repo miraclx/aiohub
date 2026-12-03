@@ -16,12 +16,12 @@
    talking about, so a jump counts only once Wikipedia's page views agree: eight times the page's usual day and at least 50,000 (500,000 for a death). Of a
    death, TMDB's date and Wikidata's must be the same day.
    Two runs a day per hub (Workers Free allows about fifty outside calls and database queries a run): the films, 1 + FILMS + FILMS
-   calls at most; the people, 2 + CHECK + 1 + CHECK + 4 x TAKEN at most. Asked: TMDB with the hub's key; Wikidata and Wikipedia's page
+   calls at most; the people, 2 + CHECK + 1 + CHECK + 4 x TAKEN at most, and 4 for those still on. Asked: TMDB with the hub's key; Wikidata and Wikipedia's page
    views with no key and nothing but a public person's id or page name. */
 import type {Env} from './util';
 import {getSecret, now} from './util';
 import type {Ask, Pick} from './foryou';
-import {creditsOf, starring, tmdb} from './foryou';
+import {creditsOf, series, starring, tmdb} from './foryou';
 
 const HUB = '#hub', KIND = 'moments', DAY = 86400, HOUR = 4;
 const FILMS = 12, SOON = 14, JUST = 21, AHEAD = 3, SEEN = 2000;
@@ -53,9 +53,9 @@ async function ahead(ask: Ask, at: number): Promise<Moment[] | null> {
     if (!of?.c || had.has(of.c)) continue;
     had.add(of.c);
     // Two of the earlier ones widely seen, so it is big for more than one country.
-    const parts = await tmdb(ask, `collection/${of.c}?language=en-US`, body => ((body as {parts?: {release_date?: string; vote_count?: number}[]}).parts ?? []).map(part => ({d: String(part.release_date ?? ''), v: Number(part.vote_count) || 0})));
-    const earlier = parts?.filter(part => part.d && part.d < item.d && part.d <= iso(at)) ?? [];
-    if (earlier.filter(part => part.v >= SEEN).length < 2) continue;
+    // (The answer the row itself is listed from, so it is kept for it: foryou.ts, goingOn.)
+    const earlier = (await series(ask, of.c))?.parts.filter(part => part.d && part.d < item.d && part.d <= iso(at)) ?? [];
+    if (earlier.filter(part => (part.n ?? 0) >= SEEN).length < 2) continue;
     out.push({kind: 'ahead', key: `ahead:${of.c}`, name: `Before ${item.t}`, type: 'movie', serve: `foryou_before_upnext_${of.c}_${item.id}`, why: {title: item.t, seen: unix(item.d), more: earlier.length}, until: unix(item.d) + JUST * DAY});
   }
   return out;
@@ -122,6 +122,8 @@ async function people(ask: Ask, at: number, kept: Kept): Promise<{people: Moment
       out.push({...base, kind: 'talked', key: `talked:${item.id}`, name: `${item.n}, in the news`, why: {title: item.n, more: times, who: around[0].t}, until: at + NEWS * DAY});
     }
   }
+  // Those still on: what their row is listed from is kept up to date with it.
+  for (const item of still) await creditsOf(ask, Number(item.seed!.slice(1)));
   return {people: [...out, ...still].slice(0, 4), low};
 }
 

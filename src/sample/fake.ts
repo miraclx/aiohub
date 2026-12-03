@@ -111,7 +111,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   if (first === 'previews') {
     const ask = new URLSearchParams(query), id = as || ask.get('person'), group = ask.get('group'), who = hub.people.find((item: Any) => item.id === id), set = hub.groups.find((item: Any) => item.id === (group ?? who?.groupId));
     const kept = s.answers.owner[id ? `GET /api/previews?person=${id}` : group ? `GET /api/previews?group=${group}` : 'GET /api/previews'] ?? s.answers.owner['GET /api/previews'];
-    return {rows: posters(kept.rows, [...hub.rows, ...(set?.rows ?? []), ...(who?.rows ?? [])])};
+    return {...kept, rows: posters(kept.rows, [...hub.rows, ...(set?.rows ?? []), ...(who?.rows ?? [])])};
   }
   if (first === 'sync') return s.answers.owner['POST /api/sync'];
   if (first === 'lists') return found(String(body.link ?? ''));

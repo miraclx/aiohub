@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
-import type {Level, Row} from './data';
+import type {Level, Row, Shown} from './data';
 
 export function useRoute(): [string[], (to: string) => void] {
   const read = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
@@ -23,7 +23,15 @@ const own = new Map<string, string[]>();
 let ownFor = '';
 export const addReal = (rows: Record<string, string[]>, person: string) => {own.clear(); ownFor = person; for (const [id, posters] of Object.entries(rows)) own.set(id, posters);};
 /* Both forgotten when someone else is signed in, in this tab. */
-export const forgetReal = () => {real.clear(); own.clear(); ownFor = '';};
+export const forgetReal = () => {real.clear(); own.clear(); goings.clear(); ownFor = '';};
+/* Right now as the hub's Home (under '') or a group's ('#g:' and its id) shows it: what is going on, as most people will see it (worker/foryou.ts,
+   goingHere), null for nothing, `barred` when none of it fits the content limit there. Its posters are kept under NOW_ART, so a
+   person's own row never shows them. */
+export interface Going {now?: (Shown & {posters: string[]}) | null; barred?: boolean}
+export const NOW_ART = '#now';
+const goings = new Map<string, Going>();
+export const goingOf = (home: string): Going => goings.get(home) ?? {};
+export const showGoing = (home: string, {now, barred}: Going) => {goings.set(home, {now, barred}); (home ? own : real).set(NOW_ART, now?.posters ?? []);};
 // `blank`: only blanks, for a row that holds nothing until someone connects an account.
 export function Posters({seed, dim, person, blank}: {seed: string; dim?: boolean; person?: string; blank?: boolean}) {
   return <div className={`posters${dim ? ' dim' : ''}`} aria-hidden="true">{((blank ? null : (person && person === ownFor ? own.get(seed) : null) ?? real.get(seed)) ?? Array<string>(7).fill('')).map((poster, i) => <span key={i} className={poster ? '' : 'blank'} style={poster ? {backgroundImage: `url(${JSON.stringify(poster)})`} : undefined}/>)}</div>;

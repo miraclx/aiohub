@@ -10,7 +10,8 @@ import {Catalogs, ForYouEditor, HomeHint, NumberField, PlaybackEditor, SourcesEd
 import type {EditorProps} from './settings';
 import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs, outside, passkeyOffer, usePasskey} from './live';
 import type {Live} from './live';
-import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal} from './ui';
+import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, showGoing} from './ui';
+import type {Going} from './ui';
 
 /* `live`: the hub behind the page (src/live.ts). */
 export interface PageProps {hub: Hub; go: (to: string) => void; update: (change: (hub: Hub) => void) => void; toast: (text: string) => void; live: Live}
@@ -884,7 +885,7 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
   const [, redraw] = useState(0), key = `#g:${id}`;
   useEffect(() => {
     let on = true;
-    const look = () => void live.call<{rows: Record<string, string[]>}>('GET', `/api/previews?group=${encodeURIComponent(id)}`).then(found => {if (on) {addReal(found.rows, key); redraw(count => count + 1);}}, () => {});
+    const look = () => void live.call<{rows: Record<string, string[]>} & Going>('GET', `/api/previews?group=${encodeURIComponent(id)}`).then(found => {if (on) {addReal(found.rows, key); showGoing(key, found); redraw(count => count + 1);}}, () => {});
     look(); window.addEventListener('aiohub-synced', look);
     return () => {on = false; window.removeEventListener('aiohub-synced', look);};
   }, [id, group.v]);

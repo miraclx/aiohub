@@ -7,7 +7,8 @@ import {asWho, call, changes, hubCode, leaveAs, managed, passkeyOffer, settle, l
 import type {Live, Refused} from './live';
 import {AccountPage, GroupPage, HubPage, JoinGate, JoinPage, PeoplePage, PersonPage, SetupPage, SignInPage, TvGate, backFromTrakt, lostTrakt} from './pages';
 import type {PageProps} from './pages';
-import {Avatar, forgetReal, showReal, useRoute} from './ui';
+import {Avatar, forgetReal, showGoing, showReal, useRoute} from './ui';
+import type {Going} from './ui';
 
 /* How bringing the player apps in step is going, after a save: under way, done, or what got in the way. */
 export type AppsState = {phase: 'busy' | 'done'} | {phase: 'note'; text: string} | null;
@@ -86,7 +87,7 @@ function Hubbed() {
       }
     };
     // What each Home row really holds, fetched beside the page and drawn when it arrives.
-    const look = () => void call<{rows: Record<string, string[]>}>('GET', '/api/previews').then(found => {showReal(found.rows); if (shown.current) show(structuredClone(shown.current));}, () => {});
+    const look = () => void call<{rows: Record<string, string[]>} & Going>('GET', '/api/previews').then(found => {showReal(found.rows); showGoing('', found); if (shown.current) show(structuredClone(shown.current));}, () => {});
     /* Bringing the player apps in step runs beside the page, one run at a time. Asking while a run is under way asks for one more
        run after it, so whatever was saved meanwhile is sent too. `loud` runs (after a save) say how it went; the one on opening the
        site speaks only if something is wrong, and a problem it already mentioned is not repeated. */

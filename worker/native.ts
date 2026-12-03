@@ -7,8 +7,9 @@ import type {Addon, Kind, Limit, Part, Row, Settings, Shared} from '../src/data'
 import type {Env} from './util';
 import {gate, getSecret, hosted, inTurn, newToken, now, plain, putSecret, sha, unseal} from './util';
 import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouRow, hubMade, servedOf, sharedServed} from './rows';
-import {placePick} from './foryou';
+import {goingHere, placePick} from './foryou';
 import type {Pick} from './foryou';
+import {MOMENTS, momentsOf} from './moments';
 import {LINK} from './trakt';
 import {sharesFrom, sharesQuery} from './shared';
 import {LIKED_ROW, SHELF, SHELF_ROW, mdbOf, shelfFrom, shelfOn} from './shelf';
@@ -540,12 +541,13 @@ async function dropHome(env: Env, hub: string, owner: string, kind = 'catalogs')
    them from the setup they are on (so with its poster settings applied). Kept per hub, per person (the hub's own page as the hub) and
    per row, with the fingerprint of what that row was last sent as: a save that changes one row asks AIOMetadata for that row only. */
 const PREVIEW_KEEP = 3600, PREVIEW_WAIT = 8000, PREVIEWS_AT_ONCE = 4, PREVIEW = 'preview:';
-export async function previews(site: Env, hub: {id: string; data: string}, person?: string, group?: string): Promise<Record<string, string[]>> {
+export interface Previews {rows: Record<string, string[]>; now?: {name: string; kind: string; key: string; why?: Pick['why']; posters: string[]} | null; barred?: boolean}
+export async function previews(site: Env, hub: {id: string; data: string}, person?: string, group?: string): Promise<Previews> {
   const data = JSON.parse(hub.data) as HubData, env = hosted(site, data);
-  if (!env.AIOM_ORIGIN) return {};
+  if (!env.AIOM_ORIGIN) return {rows: {}};
   const who = person ?? (group ? groupOwner(group) : HUB_OWNER);
   // One trip to the database: whose rows, the setups they could be on, and what was kept from before.
-  const [found, secrets, kept, plays, grouped, picked, shares] = await env.DB.batch([
+  const [found, secrets, kept, plays, grouped, picked, shares, going] = await env.DB.batch([
     env.DB.prepare('SELECT p.data AS mine, g.id AS grp, g.data AS theirs FROM people p JOIN groups g ON g.hub = p.hub AND g.id = p.grp WHERE p.hub = ? AND p.id = ?').bind(hub.id, person ?? ''),
     env.DB.prepare("SELECT owner, kind, value FROM secrets WHERE hub = ? AND (owner IN (?, ?) OR owner LIKE '#g:%') AND kind IN ('catalogs', 'mdblist', ?, ?, ?)").bind(hub.id, who, HUB_OWNER, PLAYER, LINK, ROWS),
     env.DB.prepare('SELECT kind, at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind LIKE ?').bind(hub.id, who, `${PREVIEW}%`),
@@ -556,6 +558,8 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
     env.DB.prepare('SELECT picks FROM foryou WHERE hub = ? AND person = ?').bind(hub.id, person ?? ''),
     // The lists others here shared (shared.ts), which a person's Home may hold.
     sharesQuery(env, hub.id),
+    // What is going on, for the hub's own Home or a group's (moments.ts).
+    env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub.id, HUB_OWNER, person ? '' : MOMENTS),
   ]);
   const picks = picked.results[0] ? JSON.parse((picked.results[0] as {picks: string}).picks) as Record<string, Pick> : undefined;
   let off: string[] = [];
@@ -564,7 +568,7 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
   let rows = data.rows, owners = [HUB_OWNER], served: Served | null = null, trakt = false, limit: Limit = 'all';
   if (person) {
     const row = found.results[0] as {mine: string; grp: string; theirs: string} | undefined;
-    if (!row) return {};
+    if (!row) return {rows: {}};
     const mine = JSON.parse(row.mine) as {rows: Row[] | null; trakt?: boolean; picks?: Record<string, boolean>; settings?: Partial<Settings>}, theirs = JSON.parse(row.theirs) as {rows: Row[] | null; settings?: Partial<Settings>}, shared = theirs.rows ?? data.rows;
     // Their own setup is made under their content limit (see plainOf): the rows are looked up as it holds them.
     limit = {...data.defaults, ...theirs.settings, ...mine.settings}.limit ?? 'all';
@@ -578,13 +582,20 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
   const theirs = grouped.results[0] as {data: string} | undefined;
   if (!person && theirs) {
     const own = JSON.parse(theirs.data) as {rows: Row[] | null; settings?: Partial<Settings>};
-    limit = {...data.defaults, ...own.settings}.limit ?? 'all';
+    limit = {...data.defaults, ...own.settings}.limit ?? 'all'; off = offOf({...data.defaults, ...own.settings});
     rows = withKids(own.rows ?? data.rows, {...data.defaults, ...own.settings}.limit === 'kids'); owners = [groupOwner(group!), HUB_OWNER];
+  }
+  // Right now is worked out for the hub, so its Home and a group's show it too (foryou.ts, goingHere): from what is kept, no calls.
+  let shownNow: Omit<Previews, 'rows'> = {};
+  if (!person) {
+    if (!theirs) {limit = data.defaults.limit ?? 'all'; off = offOf(data.defaults);}
+    const got = await goingHere(env, hub.id, momentsOf((going.results[0] as {items?: string} | undefined)?.items), limit, off, theirs ? group : undefined);
+    shownNow = {now: got.pick && {name: got.pick.name, kind: got.pick.kind, key: got.pick.key, why: got.pick.why, posters: got.posters}, ...(got.barred ? {barred: true} : {})};
   }
   // A person's rows are on their own setup.
   let made: Catalogs | null = person ? await held<Catalogs>(env, vault, hub.id, person, PLAYER) : null;
   if (!made) for (const owner of owners) if ((made = await held<Catalogs>(env, vault, hub.id, owner, 'catalogs'))) break;
-  if (!made) return {};
+  if (!made) return {rows: {}, ...shownNow};
   const at = made.at ?? env.AIOM_ORIGIN, setup = made, out: Record<string, string[]> = {}, fresh: {row: string; sig: string; posters: string[]}[] = [];
   const before = new Map((kept.results as {kind: string; at: number; items: string}[]).map(row => [row.kind.slice(PREVIEW.length), {at: row.at, ...JSON.parse(row.items) as {sig: string; posters: string[]}}]));
   const where = (row: Row) => plainOf(row, true, trakt, served, limit, picks, off);
@@ -604,7 +615,7 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
     // Rows no longer shown are let go after a day.
     env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind LIKE ? AND at < ?').bind(hub.id, who, `${PREVIEW}%`, time - 86400),
   ]);
-  return out;
+  return {rows: out, ...shownNow};
 }
 
 /* One piece of work on a hub's setups at a time. Two at once can each make or save the same setup and leave the hub holding

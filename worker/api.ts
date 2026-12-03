@@ -1313,7 +1313,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     if (first === 'previews' && method === 'GET') {
       // A group's Home as someone in it starts with comes from the group's own setup (see homes in native.ts), for its manager.
       const group = !who.person ? url.searchParams.get('group') || undefined : undefined;
-      return reply({rows: await previews(env, who.hub, who.person ?? (group ? undefined : url.searchParams.get('person') || undefined), group)});
+      return reply(await previews(env, who.hub, who.person ?? (group ? undefined : url.searchParams.get('person') || undefined), group));
     }
     if (first === 'activity' && method === 'GET') {
       // The manager sees everyone; an invited person sees only themselves. Each sitting of the last week (front.ts), with its title.

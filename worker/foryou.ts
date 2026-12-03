@@ -27,7 +27,7 @@ import {getSecret, now, plain} from './util';
 import {SEED_EPISODES, downloadsOf, hiddenShows, interestOf, keysOf as titleKeys, listedOf, upNextOf, watchedOf} from './rows';
 import {isSeen, lookMore, seenAsk, seenFrom, seenOf, seenTurn} from './seen';
 import type {Download, Interest, Item} from './rows';
-import {ratedBy, ratingsOf, wanting} from './limit';
+import {RATINGS, RECS, passes, ratedBy, ratingsOf, wanting} from './limit';
 import {SETUPS_OWNER, SETUPS, SETUPS_VERSION, inStep, syncInTurn} from './native';
 import {changed as homeChanged} from './notice';
 import {refreshShelf} from './shelf';
@@ -149,7 +149,8 @@ export async function withTmdb<T extends Item>(ask: Ask, items: T[], most: numbe
   }
   return {items: out, short};
 }
-export interface Title {id: number; t: string; v: number; d: string}
+// `n`: how many votes; `p`: its poster on TMDB (both only where a Right now row is worked out from them).
+export interface Title {id: number; t: string; v: number; d: string; n?: number; p?: string}
 const titlesIn = (body: unknown): Title[] => ((body as {results?: {id?: number; adult?: boolean; title?: string; name?: string; vote_average?: number; release_date?: string; first_air_date?: string}[]}).results ?? [])
   .filter(item => Number(item.id) > 0 && !item.adult).map(item => ({id: Number(item.id), t: String(item.title ?? item.name ?? '').slice(0, 120), v: Number(item.vote_average) || 0, d: String(item.release_date ?? item.first_air_date ?? '')}));
 // A page of TMDB's, twenty of them.
@@ -163,17 +164,21 @@ const film = (ask: Ask, id: number) => tmdb<Film>(ask, `movie/${id}?append_to_re
     d: (b.credits?.crew ?? []).filter(item => item.job === 'Director' && Number(item.id) > 0).slice(0, 2).map(item => [Number(item.id), String(item.name ?? '').slice(0, 80)])};
 });
 interface Series {n: string; parts: Title[]}
-const series = (ask: Ask, id: number) => tmdb<Series>(ask, `collection/${id}`, body => {const b = body as {name?: string; parts?: unknown[]}; return {n: String(b.name ?? '').slice(0, 120), parts: titlesIn({results: b.parts ?? []}).sort((a, b) => a.d.localeCompare(b.d))};});
+export const series = (ask: Ask, id: number) => tmdb<Series>(ask, `collection/${id}`, body => {
+  const b = body as {name?: string; parts?: Part[]}, of = new Map((b.parts ?? []).map(part => [Number(part.id), part]));
+  return {n: String(b.name ?? '').slice(0, 120), parts: titlesIn({results: b.parts ?? []}).map(title => ({...title, n: Number(of.get(title.id)?.vote_count) || 0, ...posterOf(of.get(title.id))})).sort((a, b) => a.d.localeCompare(b.d))};
+});
+const posterOf = (part?: Part) => /^\/[\w-]+\.\w+$/.test(part?.poster_path ?? '') ? {p: part!.poster_path!} : {};
 /* The films someone has one of the first four parts in, as TMDB bills them, widely seen enough to stand by; never as themselves. `best`:
    the best rated first, a lead counting for more than a lesser part (a film with few votes counts towards the middle); `new`: those of the last year first, newest first, then
    the best. */
 const BILLED = 3, VOTES = 150, MIDDLE = 6.2, WEIGHT = 1000, LESSER = 1;
-interface Part {id?: number; title?: string; release_date?: string; vote_average?: number; vote_count?: number; order?: number; adult?: boolean; character?: string; genre_ids?: number[]}
+interface Part {id?: number; title?: string; release_date?: string; vote_average?: number; vote_count?: number; order?: number; adult?: boolean; poster_path?: string | null; character?: string; genre_ids?: number[]}
 const starringPath = (id: number) => `person/${id}/movie_credits`;
 export const creditsOf = (ask: Ask, id: number) => tmdb(ask, starringPath(id), body => {
   const of = ((body as {cast?: Part[]}).cast ?? []).filter(part => Number(part.id) > 0 && !part.adult && (part.order ?? 99) <= BILLED && part.release_date && !part.genre_ids?.includes(99) && !/^(self|himself|herself)\b/i.test(part.character ?? '')), votes = (part: Part) => Number(part.vote_count) || 0;
   return of.filter(part => votes(part) >= VOTES || Date.now() - Date.parse(part.release_date!) < 400 * DAY * 1000).map(part => ({id: Number(part.id), t: String(part.title ?? '').slice(0, 120), d: part.release_date!, n: votes(part),
-    v: Math.round(((votes(part) * (Number(part.vote_average) || 0) + WEIGHT * MIDDLE) / (votes(part) + WEIGHT)) * 100) / 100, o: part.order ?? 0}));
+    v: Math.round(((votes(part) * (Number(part.vote_average) || 0) + WEIGHT * MIDDLE) / (votes(part) + WEIGHT)) * 100) / 100, o: part.order ?? 0, ...posterOf(part)}));
 });
 export function starring(all: (Title & {n: number; v: number; o: number})[], how: string, at: number): Title[] {
   const day = new Date(at * 1000).toISOString().slice(0, 10), out = all.filter(title => title.d <= day).sort((a, b) => b.v - b.o * LESSER - (a.v - a.o * LESSER)), year = new Date((at - 400 * DAY) * 1000).toISOString().slice(0, 10);
@@ -190,6 +195,33 @@ async function goingOn(ask: Ask, id: string, at: number): Promise<Title[]> {
     return parts.filter(part => part.d && part.d < until && part.d <= day);
   }
   return starring(await creditsOf(ask, Number(n)) ?? [], of.slice(7), at);
+}
+/* The kept answer a Right now row is listed from, by its catalog id. */
+const goingKind = (id: string) => {const [, of, n] = GOING.exec(id) ?? []; return !of ? [] : [`tmdb:${of === 'before' ? `collection/${n}` : starringPath(Number(n))}`];};
+/* What is going on (moments.ts) that a row may be made of: each where enough of it is within the limit (`fit`), one this person has
+   seen some of ahead of the rest. */
+async function goingFrom(ask: Ask, moments: Moment[], open: (item: Moment) => boolean, fit: (titles: Title[], type: 'movie') => Title[], seen: Watched, at: number): Promise<(Candidate & {shown: Title[]})[]> {
+  const out: (Candidate & {shown: Title[]})[] = [];
+  for (const item of moments) if (open(item)) {
+    const {until: _, ...pick} = item, shown = fit(await goingOn(ask, pick.serve ?? '', at), 'movie');
+    if (shown.length >= (item.kind === 'ahead' ? 1 : ENOUGH)) out.push({pick, tier: item.kind === 'remember' ? 2 : item.kind === 'ahead' && unseen(shown, 'movie', seen).length < shown.length ? 1 : 0, titles: shown.length, quality: mean(shown), shown});
+  }
+  return out;
+}
+/* Right now as a hub's or a group's Home shows it on the site: what is going on is the hub's, so this is what most people will see
+   (someone's own row may differ: a series they have seen some of comes first, and their own limit counts). The same choice as at a
+   person's pick, from what is kept alone: nothing is asked. Under a limit, by the ratings kept for the first few people of the
+   hub or group. `barred`: something is on, and none of it fits. */
+export async function goingHere(env: Env, hub: string, moments: Moment[], limit: Limit, off: string[], group?: string, time = now()): Promise<{pick: Pick | null; posters: string[]; barred: boolean}> {
+  const open = (item: Moment) => !off.includes(item.kind), on = moments.filter(open), kinds = [...new Set(on.flatMap(item => goingKind(item.serve ?? '')))];
+  if (!kinds.length) return {pick: null, posters: [], barred: false};
+  const [kept, rated] = await env.DB.batch([env.DB.prepare(`SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (${kinds.map(() => '?').join(', ')})`).bind(hub, TMDB_OWNER, ...kinds),
+    ...(limit !== 'all' ? [env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ?1 AND kind IN (?2, ?3) AND person IN (SELECT id FROM people WHERE hub = ?1 AND (?4 IS NULL OR grp = ?4) ORDER BY created, id LIMIT 4)').bind(hub, RATINGS, RECS, group ?? null)] : [])]);
+  const ask: Ask = {env, hub, key: '', held: new Map((kept.results as {kind: string; at: number; body: string}[]).map(row => [row.kind, row])), calls: {left: 0}, writes: []};
+  const certs: Record<string, string> = Object.assign({}, ...(rated?.results ?? []).map(row => read<{certs?: Record<string, string>}>((row as {items: string}).items, {}).certs ?? {}));
+  const found = await goingFrom(ask, on, open, titles => limit === 'all' ? titles : titles.filter(title => passes('movie', certs[tagOf({type: 'movie', tmdb: title.id})], limit)), new Set(), time);
+  const pick = choose(found, [NOW], [], time * 1000).picks[NOW] ?? null;
+  return {pick, posters: (found.find(item => item.pick.key === pick?.key)?.shown ?? []).flatMap(title => title.p ? [`https://image.tmdb.org/t/p/w342${title.p}`] : []).slice(0, 20), barred: !pick && limit !== 'all'};
 }
 // `a`: the day its newest episode came out; `n`: the next one to come, with its day (ahead.ts reads both); `e`: how many episodes
 // it has (seeding). An answer kept from before they were has none of them, for the day it is kept.
@@ -287,7 +319,7 @@ export async function served(env: Env, hub: string, person: string, id: string, 
   if (!key) return [];
   const [, kind, rest] = /^foryou_([a-z0-9]+)_(.+)$/.exec(id)!, top = kind === 'top10' ? rest.split('_') : null;
   // Only the answers this row reads, from what was kept today.
-  const kinds = kind === 'because' ? [`tmdb:${rest[0] === 'm' ? 'movie' : 'tv'}/${rest.slice(1)}/recommendations?page=1`] : kind === 'series' ? [`tmdb:collection/${rest}`] : kind === 'before' ? [`tmdb:collection/${rest.split('_')[1]}`] : kind === 'person' ? [`tmdb:${starringPath(Number(rest.split('_')[2]))}`] : top ? [chartsKind(top[0])] : SUGGESTS.test(id) ? suggestKinds(id) : rest.split('-').map(show => `tmdb:tv/${show}`);
+  const kinds = kind === 'because' ? [`tmdb:${rest[0] === 'm' ? 'movie' : 'tv'}/${rest.slice(1)}/recommendations?page=1`] : kind === 'series' ? [`tmdb:collection/${rest}`] : GOING.test(id) ? goingKind(id) : top ? [chartsKind(top[0])] : SUGGESTS.test(id) ? suggestKinds(id) : rest.split('-').map(show => `tmdb:tv/${show}`);
   // With what they have seen (seen.ts), in the same trip, for a row that leaves it out.
   const [kept, ...theirs] = await env.DB.batch([env.DB.prepare(`SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (${kinds.map(() => '?').join(', ')})`).bind(hub, TMDB_OWNER, ...kinds), ...(GOING.test(id) || top ? [] : seenAsk(env, hub, person))]);
   const ask: Ask = {env, hub, key, held: new Map((kept.results as {kind: string; at: number; body: string}[]).map(row => [row.kind, row])), calls: {left: 3}, writes: []};
@@ -492,11 +524,7 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
   const season = SEASONS.find(item => mmdd >= item.from && mmdd <= item.to);
   if (open('seasonal') && season) await search('seasonal', `seasonal:${season.id}`, season.name, 'movie', {with_keywords: season.keyword, sort_by: 'popularity.desc', 'vote_count.gte': '50', 'primary_release_date.lte': TODAY});
   // What is going on, for Right now: as worked out for the hub (moments.ts), each where enough of it is within this person's limit.
-  for (const item of their.moments) if (open(item.kind) && !(item.seed && never.includes(item.seed))) {
-    const {until: _, ...pick} = item;
-    const shown = fit(await goingOn(ask, pick.serve ?? '', at), 'movie');
-    if (shown.length >= (item.kind === 'ahead' ? 1 : ENOUGH)) out.push({pick, tier: item.kind === 'remember' ? 2 : item.kind === 'ahead' && unseen(shown, 'movie', seen).length < shown.length ? 1 : 0, titles: shown.length, quality: mean(shown)});
-  }
+  for (const {shown: _, ...item} of await goingFrom(ask, their.moments, item => open(item.kind) && !(item.seed && never.includes(item.seed)), fit, seen, at)) out.push(item);
   const {slug, cc, place} = countryOf(their.country);
   if (open('new')) await suggest('new', cc, `new:${cc}`, 'New to stream', {}, {why: {title: place}});
   if (open('top10')) {

@@ -162,6 +162,8 @@ Right now := first of   2  someone who died this week          (off until a mana
                 Wikipedia readers 8 times usual and 500,000 in a day; 6 films or more
                 someone in the news who dies: at once, by TMDB and Wikidata alone, and in the news no more
   news X     := the same, 50,000 readers, and a film within 120 days
+  a hub's or a group's Home on the site shows it as most people will see it: the same choice with nobody's watching in it, under that
+                level's limit and kinds, from what is kept (no call); or says that nothing is on, or that nothing on fits
   watched titles stay in the row: it is an occasion. A new film it comes from is not in it.
 ```
 
