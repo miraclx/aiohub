@@ -6,7 +6,7 @@ import {Avatar, Posters, Segments, Sheet} from './ui';
 
 /* What the hub noted as players reported it, put into the words the screen uses: one entry each time someone sat down to watch a
    title (a sitting, front.ts). Times are shown in this device's own time zone. */
-interface Noted {art?: string; person: string; item: string; started: number; title: string; detail: string; position: number; duration: number; device: string; playing: number; paused?: number; since?: number; updated: number; place?: string | null; net?: string | null; parts?: string; pauses?: number; idle?: number; over?: number; reached?: number;
+export interface Noted {art?: string; person: string; item: string; started: number; title: string; detail: string; position: number; duration: number; device: string; playing: number; paused?: number; since?: number; updated: number; place?: string | null; net?: string | null; parts?: string; pauses?: number; idle?: number; over?: number; reached?: number;
   /* A line of its own for a title marked unwatched after it was played here (worker/front.ts, unmarked): nothing was played in it. */
   undone?: number; reopened?: number}
 /* A title whose file runs longer than its listing (`over`: the furthest second any report of it reached; worker/util.ts): its
@@ -107,8 +107,6 @@ const Together = ({names, plain}: {names: string[]; plain?: boolean}) => {
 };
 /* Parts are kept in the order they were first played since this deploy (front.ts); earlier sittings kept them in the order they
    sit in the title, so they are not numbered. A part played on from later keeps its first number. */
-/* This week, before Show everyone: the people who watched most. */
-const WEEK_FEW = 5;
 const ORDERED = Date.UTC(2026, 10, 24, 16, 32) / 1000;
 const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
 /* The parts of a title that were played, as the hub noted them (front.ts): seconds, from and to. Rows from before it have none. */
@@ -154,7 +152,7 @@ function Where({where}: {where?: string}) {
   if (!where) return null;
   return <span className={`where${open ? ' open' : ''}`}><button type="button" className="where-pin" aria-label="Where" aria-expanded={open} onClick={() => setOpen(!open)}></button><span className="where-text" aria-hidden={!open}>{where}</span></span>;
 }
-/* A week per person, from the same notes: how many titles, roughly how long (the parts played in each sitting, or, for one noted
+/* A week per person, shown on their own Activity and, in brief, under their name on People, from the same notes: how many titles, roughly how long (the parts played in each sitting, or, for one noted
    before parts were kept, up to where it was last left), how many were finished, how many times they sat down to watch, and the
    device used most. Rough on purpose; it is for spotting who watches what, not for billing. */
 interface Week {person: string; titles: number; seconds: number; finished: number; devices: number; mostly: string; last: number; plays: number; when: string; streak: string}
@@ -191,7 +189,15 @@ function weeks(rows: Noted[], now: number): Week[] {
       seconds: list.reduce((sum, row) => sum + (row.parts ? played(partsOf(row)) : done(row) ? row.over || row.duration : row.duration && !row.over ? Math.min(row.position, row.duration) : row.position), 0)};
   }).sort((a, b) => b.seconds - a.seconds);
 }
-const hours = (seconds: number) => seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} min` : `about ${Math.round(seconds / 3600)} h`;
+const hours = (seconds: number) => seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} min` : `${Math.round(seconds / 3600)} h`;
+/* Each person's week in brief, for their line on People ("6 h this week"); none for under a minute (only ticks, say). */
+export const weeksInBrief = (rows: Noted[], now: number): Record<string, string> => Object.fromEntries(weeks(rows, now).filter(week => week.seconds >= 60).map(week => [week.person, `${hours(week.seconds)} this week`]));
+/* One person's week in full, at the top of their own Activity. */
+function WeekOf({week}: {week: Week}) {
+  const rest = [week.finished ? `${week.finished} finished` : '', week.plays > 1 ? `pressed play ${week.plays} times` : ''].filter(Boolean).join(' · '), when = week.when ? `${rest ? ', ' : ''}mostly ${week.when}` : '';
+  return <><h2 className="sub first">This week</h2><ul className="feed week"><li><div><strong>{week.titles} {week.titles === 1 ? 'title' : 'titles'} · {week.seconds < 3600 ? '' : 'about '}{hours(week.seconds)}</strong>
+    {(rest || when) && <small>{rest}{when}</small>}{week.streak && <small>{week.streak}</small>}<small className="on-device">Mostly on {week.mostly}{week.devices > 1 ? ` · ${week.devices} devices` : ''}</small></div></li></ul></>;
+}
 /* How far in, or, once parts are kept, only the parts played, with a mark where it was left. Shown for past plays too. */
 function Bar({play}: {play: Play}) {
   // Each part played names its times in a small tooltip, when pointed at or tapped (a tap focuses it on a phone).
@@ -215,10 +221,10 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
     const people = play.people.filter(keep); return people.length ? [{...play, people, personId: people[0]}] : [];
   };
   const all = real.flatMap(play => only(play, id => !!person(id)));
-  // This week lists the few who watched most; the rest wait behind a link, so a full hub's week stays short.
-  const [everyone, setEveryone] = useState(false);
   const plays = all.flatMap(play => only(play, id => (!personId || id === personId) && (!scope || person(id)!.groupId === scope)));
   const name = (id: string) => person(id)?.name ?? '';
+  // One person's Activity opens with their week; the hub's and a group's are only the feed (People says each week in brief).
+  const week = personId ? weeks(noted.sittings, noted.now).find(item => item.person === personId) : undefined;
   const now = plays.filter(play => play.live), days = ['Today', 'Yesterday', 'Earlier this week'] as const;
   // How many devices one profile is playing on right now. Shown plainly; the manager decides what it means.
   const atOnce = (id: string) => new Set(now.filter(play => play.personId === id).map(play => play.on)).size;
@@ -237,12 +243,7 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
   if (!plays.length) return <section>{head}<p className="empty">Nothing watched yet. It shows up here once someone presses play.</p></section>;
   return <section>
     {head}
-    {!personId && (() => {
-      const shown = weeks(noted.sittings, noted.now).filter(week => person(week.person) && (!scope || person(week.person)!.groupId === scope));
-      const most = [...shown].sort((x, y) => y.seconds - x.seconds), listed = everyone ? most : most.slice(0, WEEK_FEW);
-      return shown.length > 0 && <><h2 className="sub first">This week</h2><ul className="feed">{listed.map(week => <li key={week.person}><Avatar name={name(week.person)} size={36}/>
-        <div><strong>{name(week.person)}</strong><small>{week.titles} {week.titles === 1 ? 'title' : 'titles'} · {hours(week.seconds)}{week.finished ? ` · ${week.finished} finished` : ''}{week.plays > 1 ? ` · pressed play ${week.plays} times` : ''}{week.when ? `, mostly ${week.when}` : ''}</small>{week.streak && <small>{week.streak}</small>}<small className="on-device">Mostly on {week.mostly}{week.devices > 1 ? ` · ${week.devices} devices` : ''}</small></div></li>)}</ul>{most.length > WEEK_FEW && <button type="button" className="link small week-more" aria-expanded={everyone} onClick={() => setEveryone(!everyone)}>{everyone ? 'Show fewer' : `Show everyone (${most.length})`}</button>}</>;
-    })()}
+    {week && <WeekOf week={week}/>}
     {!!now.length && <><h2 className="sub">Watching now</h2><ul className="now">{now.map(play => <li key={play.id}><span className="now-thumb">{play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}{badge(play)}</span><div className="now-text">
       <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button><small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<small className="on-device">{play.on}<Where where={play.where}/>{atOnce(play.personId) > 1 ? ` · watching on ${atOnce(play.personId)} devices` : ''}</small><time>{play.when}</time>
       <Bar play={play}/></div></li>)}</ul></>}
