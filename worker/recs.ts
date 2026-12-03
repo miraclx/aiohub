@@ -17,7 +17,7 @@
    fitting), after the two lists are one, with the ratings kept here and there. AIOMetadata has the person's limit as well, but
    nothing here shows that it applies it to a row the hub serves.
    All of it takes more calls than a row may make when it is asked for, so a cron step (the last of a run, index.ts) works it out
-   ahead, one person a run and once a day each (with Trakt connected or not), from HOUR (UTC) like the day's other work, and keeps
+   ahead, one person a run and once a day each (with Trakt connected or not), from dayHour (UTC) like the day's other work, and keeps
    it by hub and person (rows_cache, RECS): the two lists, what they watched, downloaded or listed as the step saw it (`seen`),
    the limit they were made under, and each rating looked up, so a rating is asked for once. TMDB is asked with that hub's own
    key only, and its answers are kept a day per hub with For you's (they are not personal). A run makes at most CALLS calls;
@@ -25,7 +25,7 @@
 import {rowsOf} from '../src/data';
 import type {Limit, Row, Settings} from '../src/data';
 import type {Env} from './util';
-import {getSecret, now} from './util';
+import {DAILY_HOUR, getSecret, now} from './util';
 import {INTEREST, downloadRule, downloadsOf, interestOf, keysOf, listedOf, playsHere, watchedHere, watchedOf} from './rows';
 import type {Download, Interest} from './rows';
 import type {Item} from './rows';
@@ -40,7 +40,7 @@ export const AHEAD = 'ahead';
 // Tried again this long after a run with nothing watched to go on (or no TMDB key yet), and after one with ratings still to look up.
 // A run reads their watching and watchlist first (a page of each), so it asks TMDB less than a For you run does.
 // SEEN_KEPT: how many ids of what they watched, downloaded or listed are kept for leaving out of Trakt's list (the newest).
-const CALLS = 16, DAY = 86400, HOUR = 4, SEEDS = 10, MOST = 60, CERTS_KEPT = 800, SEEN_KEPT = 3000, RETRY = 6 * 3600, SOON = 600, HUB = '#hub';
+const CALLS = 16, DAY = 86400, SEEDS = 10, MOST = 60, CERTS_KEPT = 800, SEEN_KEPT = 3000, RETRY = 6 * 3600, SOON = 600, HUB = '#hub';
 // `ran`: when it was last worked out (its row's own time says when it is due again). `seen`: every id of what they watched,
 // downloaded or have on a watchlist, as the step saw it (rows.ts, keysOf).
 interface Built {limit: Limit; movie: Item[]; series: Item[]; certs: Record<string, string>; seen: string[]; ran?: number}
@@ -81,9 +81,9 @@ export async function scan(env: Env): Promise<Scan> {
     linked: new Set(env.TRAKT_CLIENT_ID ? secrets.filter(row => row.kind === LINK).map(row => `${row.hub}/${row.owner}`) : []), keyed: new Set(secrets.filter(row => row.kind === 'mdblist').map(row => `${row.hub}/${row.owner}`)),
     synced: new Set((syncs.results as {hub: string; person: string}[]).map(row => `${row.hub}/${row.person}`)), fetched: new Set((fetched.results as {hub: string; person: string}[]).map(row => `${row.hub}/${row.person}`))};
 }
-/* The UTC hour from which the day's two steps run (RECS_HOUR, else 4). */
-export const dayHour = (env: Env) => Number(env.RECS_HOUR ?? HOUR);
-/* One step, from HOUR (RECS_HOUR, else 4): the next person whose Recommended rows are on a Home of theirs and were not worked out
+/* The UTC hour from which the day's two steps run (RECS_HOUR, else DAILY_HOUR). */
+export const dayHour = (env: Env) => Number(env.RECS_HOUR ?? DAILY_HOUR);
+/* One step, from dayHour: the next person whose Recommended rows are on a Home of theirs and were not worked out
    in the last day (or under the limit they have now) has them worked out and kept. `when` is when the run was due. True when
    there was one, or when rows kept for Homes that no longer have them were let go (so the run does nothing more). */
 export async function recommend(env: Env, when: number, all?: Scan): Promise<boolean> {

@@ -9,7 +9,7 @@
    Workers Free allows about fifty outside calls and database queries per run, so the reading is spread over a few cron runs and
    kept here in between (the drift table). */
 import type {Env} from './util';
-import {getSecret, now} from './util';
+import {DAILY_HOUR, getSecret, now} from './util';
 import {LINK, deliver, readPages} from './trakt';
 import {NO_ANSWER, before, ledger, remember, rememberAll, sendingSince, unmarks} from './carry';
 import {mdblist, watchedAll, watchedPage} from './mdblist';
@@ -20,8 +20,8 @@ import type {Link} from './trakt';
 const DAY = 86400, SPAN = 14 * DAY;
 export const SAME = 12 * 3600;
 // The last hour is left out: a play may still be on its way to one of them. The day's look starts with the first cron run after
-// HOUR (UTC); each run makes up to STEP outside calls, and a look that keeps failing is let go after TRIES runs.
-const FRESH = 3600, HOUR = 4, STEP = 6, TRIES = 12, PAGES = 10, KEPT = 200, AUTO = 5, AGAIN = 1800;
+// DAILY_HOUR (UTC); each run makes up to STEP outside calls, and a look that keeps failing is let go after TRIES runs.
+const FRESH = 3600, STEP = 6, TRIES = 12, PAGES = 10, KEPT = 200, AUTO = 5, AGAIN = 1800;
 
 type Kind = 'movie' | 'show';
 interface Title {kind: Kind; tmdb: number; imdb?: string; name: string}
@@ -101,7 +101,7 @@ const seenBoth = (env: Env, hub: string, person: string, both: {key: string; at:
 /* One step of the day's look, from the cron. `time` is when the cron run was due. True when it asked Trakt or MDBList anything. */
 export async function drift(env: Env, time: number): Promise<boolean> {
   const date = new Date(time), day = date.toISOString().slice(0, 10);
-  if (!env.TRAKT_CLIENT_ID || date.getUTCHours() < HOUR) return false;
+  if (!env.TRAKT_CLIENT_ID || date.getUTCHours() < DAILY_HOUR) return false;
   // One person a run: whoever is part way through, else whoever has not had today's look, else someone whose look found plays
   // to copy across (not tried again within half an hour).
   // Only someone with Trakt sync on (the join: with it off they are never picked, so nothing of theirs is read or copied), and

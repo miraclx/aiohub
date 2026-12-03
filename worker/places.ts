@@ -18,7 +18,7 @@ import {getSecret, now, putSecret} from './util';
 import {LINK} from './trakt';
 import type {Link} from './trakt';
 import {traktPlays} from './drift';
-import {NO_ANSWER, NO_SETUP, before, carry, ledger, pauseOf, plan, pointKey, remember, traktPoints, unmarks} from './carry';
+import {NO_ANSWER, NO_SETUP, before, carry, ledger, listsPause, pauseOf, plan, pointKey, remember, traktPoints, unmarks} from './carry';
 import {mdblist, watchedAll, watchlistAll} from './mdblist';
 import type {Failed, Noted, TraktPoint} from './carry';
 import {deliver} from './trakt';
@@ -305,11 +305,6 @@ export async function copy(env: Env, hub: string, person: string, pair: Pair, sk
   } finally {await own.done();}
 }
 
-/* A paused spot as MDBList takes it: an episode under its show, by season; kept under 80%, where it would count as watched. */
-export const listsPause = (point: {kind: 'movie' | 'show'; ids: Ids; season?: number; episode?: number; pct?: number}) => {
-  const progress = Math.min(79.99, Math.max(1, point.pct!));
-  return point.kind === 'movie' ? {movie: {ids: point.ids}, progress} : {show: {ids: point.ids, season: {number: point.season, episode: {number: point.episode}}}, progress};
-};
 /* What the card shows, worked out when it opens and kept for six hours per person and pair: MDBList allows a person 1,000 calls a
    day, and Trakt turns away busy callers. Checking again (`fresh`) looks anew unless the last look is under two minutes old. */
 const KEPT = 6 * 3600, AGAIN = 120;

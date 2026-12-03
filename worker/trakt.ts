@@ -9,6 +9,7 @@
    sweep), asked of the database each time and never remembered; front.ts and the passes that end here have their own on top.
    ("Sync my watchlist too", hearts.ts, only ever writes to their own server, never here.)
    Nothing at all while TRAKT_CLIENT_ID is unset. */
+import {PAUSED_MOST} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now, putSecret, seal, unseal} from './util';
 
@@ -137,14 +138,15 @@ async function access(env: Env, hub: string, person: string, failed = ''): Promi
   const answer = await signin(env, '/oauth/token', {refresh_token: link.refresh, client_id: env.TRAKT_CLIENT_ID, redirect_uri: link.redirect || OOB, grant_type: 'refresh_token'});
   const got = answer?.ok ? await answer.json().catch(() => null) as {access_token?: string; refresh_token?: string; expires_in?: number; created_at?: number} | null : null;
   if (got?.access_token && got.refresh_token) {
-    await swap(env, hub, person, mine, {access: got.access_token, refresh: got.refresh_token, expires: Number(got.created_at ?? now()) + Number(got.expires_in ?? 7 * DAY), username: link.username, redirect: link.redirect, since: link.since, on: link.on, ask: link.ask});
+    await swap(env, hub, person, mine, {...link, access: got.access_token, refresh: got.refresh_token, expires: Number(got.created_at ?? now()) + Number(got.expires_in ?? 7 * DAY), renewing: undefined});
     return got.access_token;
   }
-  // Trakt no longer takes this connection (taken back on Trakt, or long unused): it has to be made again. Anything else is a blip.
+  // Trakt no longer takes this connection (taken back on Trakt, or long unused): it has to be made again. Which account it was and
+  // since when stay, for when the same one is connected again (keepLink). Anything else is a blip.
   const error = answer?.status === 400 ? (await answer.json().catch(() => null) as {error?: string} | null)?.error ?? '' : '';
   const over = answer?.status === 401 || error === 'invalid_grant';
   if (!answer?.ok) console.error('trakt renew', answer?.status ?? 0, error);
-  await swap(env, hub, person, mine, over ? {access: '', refresh: '', expires: 0, username: link.username, again: true} : {...link, renewing: undefined});
+  await swap(env, hub, person, mine, over ? {access: '', refresh: '', expires: 0, username: link.username, slug: link.slug, since: link.since, on: link.on, again: true} : {...link, renewing: undefined});
   return over ? null : usable;
 }
 /* Trakt takes one write a second from a person (its AUTHED_API_POST_LIMIT: POST, PUT and DELETE, by the person's login), and
@@ -587,7 +589,7 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
       const play = await env.DB.prepare('SELECT scrobbled, position, duration, over, updated FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(row.hub, row.person, row.item).first<{scrobbled: string | null; position: number; duration: number; over: number; updated: number}>();
       const told = play?.scrobbled === 'playing' || play?.scrobbled === 'paused', going = !!play && told && now() - play.updated <= HEARD && play.duration > 0;
       if (row.kind === 'start' && !going && (play || age > STALE)) {await done.run(); continue;}
-      if (going && typeof sent.progress === 'number' && (row.kind === 'start' || play!.scrobbled === 'paused')) {const progress = progressOf(play!.position, play!.duration), stays = play!.scrobbled === 'paused'; to = stays ? '/scrobble/pause' : '/scrobble/start'; sent = {...sent, progress: stays && play!.over ? Math.min(79.99, progress) : progress};}
+      if (going && typeof sent.progress === 'number' && (row.kind === 'start' || play!.scrobbled === 'paused')) {const progress = progressOf(play!.position, play!.duration), stays = play!.scrobbled === 'paused'; to = stays ? '/scrobble/pause' : '/scrobble/start'; sent = {...sent, progress: stays && play!.over ? Math.min(PAUSED_MOST, progress) : progress};}
     }
     const [path, body] = late({...row, path: to, body: sent}), got = await once(env, row.hub, row.person, row.kind, path, body as Record<string, unknown>, patience); calls++;
     await settle([row], got, body);

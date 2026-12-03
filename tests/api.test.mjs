@@ -66,6 +66,8 @@ http.createServer(async (request, answer) => {
   }
   if (request.url.startsWith('/tmdb')) return send(request.url.includes('api_key=good-tmdb-key') ? 200 : 401, {});
   if (request.url.startsWith('/mdblist/lists/')) return request.url.includes('/someone/heist-nights?apikey=good-mdblist-key') ? send(200, [{id: 4242, name: 'Heist Nights', mediatype: 'movie'}]) : send(404, {});
+  // (A key MDBList will not check just now: too many calls, or a fault on its side.)
+  if (request.url.startsWith('/mdblist/user') && request.url.includes('apikey=busy-mdblist-key')) return send(429, {}); if (request.url.startsWith('/mdblist/user') && request.url.includes('apikey=down-mdblist-key')) return send(503, {});
   if (request.url.startsWith('/mdblist/user')) return request.url.includes('apikey=bens-own-mdblist-key') ? send(200, {username: 'benlists'}) : send(request.url.includes('apikey=good-mdblist-key') ? 200 : 403, {});
   // AIOMetadata's setups: refused without a TMDB key, changed only against the version that was read.
   if (request.url === '/api/config/save') {
@@ -368,6 +370,8 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   // after the plain row above it, to the hub's Home and to each person's own setup.
   assert.deepEqual(changed.collections, []); assert.deepEqual(playerOf('Benjamin').config.collections, []); assert.equal((await owner('GET', '/api/state')).body.hub.mdblist, false);
   assert.equal((await owner('PUT', '/api/keys/mdblist', {key: 'a-wrong-key'})).status, 400);
+  // Not checked is not refused: nothing is kept, and it says to try again.
+  for (const key of ['busy-mdblist-key', 'down-mdblist-key']) assert.equal((await owner('PUT', '/api/keys/mdblist', {key})).status, 502); assert.equal((await owner('GET', '/api/state')).body.hub.mdblist, false);
   assert.equal((await owner('PUT', '/api/keys/mdblist', {key: 'good-mdblist-key'})).status, 200);
   const keyed = (await owner('GET', '/api/state')).body; assert.equal(keyed.hub.mdblist, true); assert.ok(!JSON.stringify(keyed).includes('good-mdblist-key'));
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
@@ -1122,11 +1126,12 @@ test('Trakt: a checked connection gives that person their own rows, and only a d
 test('MDBList: a person’s own key records only their plays, in their own setup', async () => {
   const mine = () => [...fake.homes.values()].find(home => home.config.apiKeys.mdblist === 'bens-own-mdblist-key');
   assert.equal((await owner('POST', '/api/people/ben/mdblist', {key: 'someone-elses-wrong-key'})).status, 400);
+  for (const key of ['busy-mdblist-key', 'down-mdblist-key']) assert.equal((await owner('POST', '/api/people/ben/mdblist', {key})).status, 502);
   assert.deepEqual((await owner('POST', '/api/people/ben/mdblist', {key: 'bens-own-mdblist-key'})).body, {username: 'benlists'});
   const state = (await owner('GET', '/api/state')).body; assert.equal(state.hub.people.find(person => person.id === 'ben').lists, true); assert.ok(!JSON.stringify(state).includes('bens-own-mdblist-key'));
   // The background work counts him for the daily send of what MDBList lacks, and says how often a person's Trakt sync turn comes
   // (never how many people sync across the site).
-  assert.equal(state.hub.jobs.listers, 1); assert.equal(state.hub.jobs.listed, null); assert.equal(state.hub.jobs.syncEvery, 20); assert.equal(state.hub.jobs.syncAll, undefined);
+  assert.equal(state.hub.jobs.listers, 1); assert.equal(state.hub.jobs.listed, null); assert.equal(state.hub.syncEvery, 20); assert.equal(state.hub.jobs.syncAll, undefined);
   // Trakt sync is the person's own to turn on, look at or run: the manager is refused each of them, whatever is sent.
   for (const [method, path] of [['POST', ''], ['GET', ''], ['GET', '/synced'], ['POST', '/pass']]) assert.equal((await owner(method, `/api/people/ben/matching${path}`, method === 'GET' ? undefined : {on: true, earlier: true})).status, 403, `${method} ${path}`);
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});

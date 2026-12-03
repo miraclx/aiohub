@@ -223,7 +223,7 @@ async function build() {
   await ok(owner, 'PUT', '/api/groups/family', {name: 'Family', rows: null, settings: {}});
   await ok(owner, 'PUT', '/api/groups/friends', {name: 'Friends', rows: hub.rows.map(row => row.id === 'mixed-genre' ? {...row, on: false} : row), settings: {quality: 'saver', maxSizeGb: 10, debrid: 'Real-Debrid'}});
   hub = await stateOf();
-  await ok(owner, 'PUT', '/api/hub', {host: hub.host, hostUrl: hub.hostUrl, serverName: 'Our place', addons: hub.addons, defaults: hub.defaults, rows: hub.rows, order: ['family', 'friends'], v: hub.v});
+  await ok(owner, 'PUT', '/api/hub', {hostUrl: hub.hostUrl, serverName: 'Our place', addons: hub.addons, defaults: hub.defaults, rows: hub.rows, order: ['family', 'friends'], v: hub.v});
   for (const person of PEOPLE) await ok(owner, 'PUT', `/api/people/${person.id}`, {name: person.name, groupId: person.groupId, rows: null, settings: person.settings, can: person.can, paused: false, trakt: false, lists: false});
   await syncAll();
   // Everyone but Chi opens their link and chooses a password.

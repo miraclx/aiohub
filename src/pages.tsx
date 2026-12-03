@@ -609,7 +609,7 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
   // What reaches the accounts whose sync is on, said once at the foot while either is on (front.ts for Trakt; their own setup for
   // MDBList). With Trakt sync on, what is not synced on purpose: changes on Trakt's own site, apart from new watches and the
   // watchlist option. MDBList is not named there: their apps read it directly while MDBList sync is on.
-  const back = `What ${you} watch elsewhere and record on Trakt shows as watched in ${your} apps within about 20 minutes.`;
+  const back = `What ${you} watch elsewhere and record on Trakt shows as watched in ${your} apps within about ${hub.syncEvery ?? 20} minutes.`;
   const anySync = watching || person.lists, reaches = watching && person.lists ? 'Trakt and MDBList both get it' : watching ? 'Trakt gets it' : 'MDBList gets it';
   if (part === 'foot') return !anySync && !person.level ? null : <div className="card settings sync-card">
     {person.level && <Levelling level={person.level} mine={mine} person={person} page={page}/>}
@@ -998,7 +998,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
   const time = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
   const day = (ms: number) => {const days = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / DAY_MS); return days === 0 ? 'today' : days === 1 ? 'tomorrow' : days === -1 ? 'yesterday' : new Date(ms).toLocaleDateString(undefined, {day: 'numeric', month: 'short'});};
   const ran = (s: number | null) => s ? `Ran ${day(s * 1000)} at ${time(s * 1000)}` : 'Not run yet';
-  const next = Math.ceil((now + 1) / FIVE) * FIVE, start = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T04:00:00Z`), soon = `next run in ${Math.max(1, Math.ceil((next - now) / 60_000))} min`;
+  const next = Math.ceil((now + 1) / FIVE) * FIVE, from = (hour = 4) => Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:00:00Z`), start = from(jobs.dailyHour), ahead = from(jobs.recsHour), soon = `next run in ${Math.max(1, Math.ceil((next - now) / 60_000))} min`;
   const daily = jobs.checked === new Date(now).toISOString().slice(0, 10) ? start + DAY_MS : Math.max(start, next);
   // A Home change with no page left open to send it (worker/foryou.ts, resend): the hub's setups are saved again by the next
   // run or the one after, ahead of everything else here. While one waits, since when. After an update that changes what the
@@ -1021,7 +1021,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     {name: 'Trakt sync: here to Trakt', line: 'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', every: `As each person plays, every 5 minutes, and the daily send from ${time(start)}.`, last: `${ran(jobs.last)}${jobs.waiting ? ` · ${jobs.waiting} waiting to send` : ''}`, next: soon},
     // Trakt sync (worker/sync.ts): in the same five-minute run, one person each run, so each is looked at about every 20 minutes,
     // or longer once more than four people sync (the hub says how long; never how many).
-    ...(hub.scrobble ? [{name: 'Trakt sync: Trakt to here', line: `Every ${jobs.syncEvery ?? 20} minutes, brings in what you watched in other Trakt apps.`, every: 'One person at a time, so it takes longer once more than four people sync.', last: jobs.matching ? `${ran(jobs.matched ?? null)} · ${jobs.matching} ${jobs.matching === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
+    ...(hub.scrobble ? [{name: 'Trakt sync: Trakt to here', line: `Every ${hub.syncEvery ?? 20} minutes, brings in what you watched in other Trakt apps.`, every: 'One person at a time, so it takes longer once more than four people sync.', last: jobs.matching ? `${ran(jobs.matched ?? null)} · ${jobs.matching} ${jobs.matching === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
       next: jobs.matching ? soon : 'once someone turns it on'}] : []),
     {name: 'Keeping Trakt and MDBList matched', line: 'Once a day, copies between Trakt and MDBList what one has and the other is missing.', every: `Every day at ${time(start)}.`, last: ran(jobs.ran), next: jobs.checking ? 'under way' : `next run ${day(daily)}`},
     // What was watched here and a person's MDBList lacks (worker/sync.ts, leftovers): once a day each, for whoever has MDBList
@@ -1046,13 +1046,13 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
       next: typeof jobs.shelfDue === 'number' ? (jobs.shelfDue + 86_400) * 1000 > now ? `next run ${day((jobs.shelfDue + 86_400) * 1000)}` : 'under way' : 'once someone adds one'},
     // Recommended Movies and Shows where Trakt does not fill them, or under a content limit (worker/recs.ts): worked out from what
     // each person watched, one person a run and once a day each, in a run with nothing else to do. It asks TMDB with the hub's key.
-    {name: 'Recommended rows', line: 'Works out your Recommended rows once a day.', every: `Every day from ${time(start)}.`, last: `${ran(jobs.recsAt ?? null)}${jobs.recs ? ` · ${jobs.recs} ${jobs.recs === 1 ? 'person' : 'people'}` : ''}`,
+    {name: 'Recommended rows', line: 'Works out your Recommended rows once a day.', every: `Every day from ${time(ahead)}.`, last: `${ran(jobs.recsAt ?? null)}${jobs.recs ? ` · ${jobs.recs} ${jobs.recs === 1 ? 'person' : 'people'}` : ''}`,
       next: !hub.tmdb ? 'once the hub has a TMDB key' : typeof jobs.recsDue === 'number' ? (jobs.recsDue + 86_400) * 1000 > now ? `next run ${day((jobs.recsDue + 86_400) * 1000)}` : 'under way' : hub.people.length ? soon : 'once someone is added'},
     // Up Next and New for you as far as the hub works them out (worker/ahead.ts): which episodes and watchlist films have come
     // out, looked up one person a run and once a day each, in a run with nothing else to do, and again after they finish
     // something. It asks TMDB with the hub's key. For people without Trakt it is all of both rows; for people with Trakt, only
     // what their MDBList or their watching here adds to Trakt's own, and nothing for someone with neither.
-    {name: 'Up Next and New for you', line: 'Finds new episodes and films for these rows once a day.', every: `Every day from ${time(start)}, and for one person after they finish something.`, last: `${ran(jobs.aheadAt ?? null)}${jobs.aheads ? ` · ${jobs.aheads} ${jobs.aheads === 1 ? 'person' : 'people'}` : ''}`,
+    {name: 'Up Next and New for you', line: 'Finds new episodes and films for these rows once a day.', every: `Every day from ${time(ahead)}, and for one person after they finish something.`, last: `${ran(jobs.aheadAt ?? null)}${jobs.aheads ? ` · ${jobs.aheads} ${jobs.aheads === 1 ? 'person' : 'people'}` : ''}`,
       next: !hub.tmdb ? 'once the hub has a TMDB key' : typeof jobs.aheadDue === 'number' ? (jobs.aheadDue + 86_400) * 1000 > now ? `next run ${day((jobs.aheadDue + 86_400) * 1000)}` : 'under way' : 'once someone turns one on'},
     // The US ratings a content limit goes by, for the rows the hub makes itself (worker/limit.ts): a row read under Kids or
     // Teens notes the titles it has no rating for, and a run with nothing else to do looks a few of them up on TMDB with the

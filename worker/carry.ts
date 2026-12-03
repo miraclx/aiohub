@@ -11,6 +11,7 @@
    before sync was last turned on goes only if they ticked earlier plays.
    Trakt's history takes finished watches only: a part-watched title goes to Trakt as a paused point (/scrobble/pause, under 80%,
    dated when it is sent), unless Trakt already holds a point for it. */
+import {spotAt} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now} from './util';
 import {LINK, deliver, readPages, syncOn} from './trakt';
@@ -53,10 +54,15 @@ export async function traktPoints(env: Env, hub: string, person: string, after =
   await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, 'playback', ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items").bind(hub, person, now(), JSON.stringify(slim)).run();
   return slim;
 }
-/* A paused point to send: the title (an episode under its show), and how far, kept under 80%, where it would count as watched. */
+/* A paused point to send: the title (an episode under its show), and how far, kept under 80%, where it would count as watched
+   (spotAt). As Trakt takes it, and as MDBList does (an episode under its show, by season). */
 export const pauseOf = (entry: {kind: 'movie' | 'show'; ids: Ids; season?: number; episode?: number; pct?: number}) => {
-  const progress = Math.min(79.99, Math.max(1, entry.pct!));
+  const progress = spotAt(entry.pct!);
   return entry.kind === 'movie' ? {movie: {ids: entry.ids}, progress} : {show: {ids: entry.ids}, episode: {season: entry.season, number: entry.episode}, progress};
+};
+export const listsPause = (point: {kind: 'movie' | 'show'; ids: Ids; season?: number; episode?: number; pct?: number}) => {
+  const progress = spotAt(point.pct!);
+  return point.kind === 'movie' ? {movie: {ids: point.ids}, progress} : {show: {ids: point.ids, season: {number: point.season, episode: {number: point.episode}}}, progress};
 };
 
 /* What the hub copied to each of a person's places (the `sent` table): each play once, never again, so one they deleted there
@@ -267,11 +273,8 @@ async function carryPass(env: Env, hub: string, person: string, skip: Set<string
       done.push(...toLists.map(noted));
     }
   }
-  // A paused point is kept under 80%, where MDBList would count it as watched.
   for (const entry of ask ? pausing.slice(0, pauses) : []) {
-    const progress = Math.min(79.99, Math.max(1, entry.pct!));
-    // MDBList's own shape for an episode: under its show, by season.
-    const answer = await ask!('/scrobble/pause', entry.kind === 'movie' ? {movie: {ids: entry.ids}, progress} : {show: {ids: entry.ids, season: {number: entry.season, episode: {number: entry.episode}}}, progress});
+    const answer = await ask!('/scrobble/pause', listsPause(entry));
     if (answer.status === 200 || answer.status === 201) done.push(noted(entry)); else missed++;
   }
   // Noted as sent once it is sent or waiting in the outbox, so neither a second pass nor a later look sends it again.
