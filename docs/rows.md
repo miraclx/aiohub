@@ -92,7 +92,7 @@ Upcoming            := the player's own. The hub adds nothing
 
 ```
 Trending            := no limit:  Trakt's trending list
-                       limit:     TMDB, by popularity, rated for it          ⟶ AIOMetadata
+                       limit:     TMDB, by popularity; films: rated for it    ⟶ AIOMetadata
 Top Rated           := TMDB's top rated                                      ⟶ AIOMetadata
 Popular (off)       := TMDB by popularity; films of the last 180 days, shows aired in the last month
                                                                              ⟶ AIOMetadata
@@ -100,9 +100,11 @@ By Service          := one list per service (MDBList), in the list's own order
 By Genre, Mixed     := one list per genre or theme (MDBList or Letterboxd), in the list's own order
                        limit: a few services become TMDB searches; the rest only where made for it
                                                                              ⟶ AIOMetadata
+Under a limit a search for films asks TMDB for rated ones. TMDB's search for shows takes no rating: AIOMetadata takes out what is
+rated above the limit after, and under Kids the search is kept to what is made for children.
 Add row's ready-made rows := an MDBList list (its order) or a TMDB series (release order) or a TMDB search
                                                                              ⟶ AIOMetadata
-  "Because you watched" in Add row := ready-made world and studio rows | they watched or saved something in it
+  "Because you watched or saved" in Add row := ready-made world and studio rows | they watched or saved something in it
                                       (which titles each holds is learnt from the row itself, once a week)
 ```
 
@@ -144,13 +146,14 @@ a show's genre counts as a film's: Action & Adventure as Action, Sci-Fi & Fantas
 Right now := first of   2  someone who died this week          (off until a manager turns it on)
                         1  a series this person has seen some of, with a new film out
                         0  any other such series, or someone in the news    (the news: off)
-             several in the first lot: a different one each week
+             several in the first lot: usually a different one each week
              nothing on: no row
 
   before X   := the earlier films of a series whose new film is out in the next 14 days or the last 21
                 the new film is one of the 12 most popular; two earlier films with 2,000 votes or more on TMDB
   remember X := an actor among TMDB's most popular, up 1.8 times or new there; died within 7 days by TMDB and Wikidata;
                 Wikipedia readers 8 times usual and 500,000 in a day; 6 films or more
+                someone in the news who dies: at once, by TMDB and Wikidata alone, and in the news no more
   news X     := the same, 50,000 readers, and a film within 120 days
   watched titles stay in the row: it is an occasion. A new film it comes from is not in it.
 ```

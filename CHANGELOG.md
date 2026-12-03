@@ -8,7 +8,7 @@ Newest first. Dates are the commit dates on `main`.
   "Before …", the earlier films of a series with a new one out soon. Two more kinds wait to be switched on, under For you: the films
   of someone who just died, and of an actor in the news. Public data only, never what anyone here watches.
   Its films are there whether they were watched or not. A series is there from two weeks before the new film to three after, someone
-  who died for a week, and the row changes once a week at most unless something bigger happens.
+  who died for a week, and the row changes once a week as a rule, sooner when something bigger happens.
 - What you've seen counts in full. For you and Recommended leave out everything Trakt has you as having watched, not only the
   newest, and everything you finished here, not only the last 300. A title is known by its IMDb id or its TMDB id, so one watched
   here without Trakt is recognised everywhere. A film you mark unwatched counts as not seen at once.
@@ -22,6 +22,11 @@ Newest first. Dates are the commit dates on `main`.
 - "Hide what's been watched" says exactly what it does.
 - For you's three rows start with a movie series, then Because you watched, then the season while there is one (else New to stream).
   An order someone chose stays theirs.
+- Someone in the news who dies is remembered at once, and is in the news no more. A series with more than 20 films lists all of them.
+- Ratings for a content limit are looked up every half hour on a busy day too, so a Kids or Teens Home fills sooner. A row of shows
+  under a limit no longer asks TMDB for ratings it has no way to give: what is rated above the limit is left out after, as before.
+- The Watchlist says Trakt and MDBList only where both fill it. Add row says "Because you watched or saved". Ready-made rows for a
+  season come and go by the same day (UTC) as For you's.
 - What every row is made of is written down in docs/rows.md: where its titles come from, what is left out and in what order.
 - Someone whose Trakt or MDBList has never answered is picked for once it has, instead of as if they had watched nothing.
 - The bar for a busy day has no stripe down its side.

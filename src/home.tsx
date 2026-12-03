@@ -77,10 +77,9 @@ function whyOf(pick: Shown, mine: boolean) {
     talked: `${title}’s Wikipedia page lately had ${more} times its usual readers in a day.`,
   }[pick.kind] ?? '';
 }
-/* Why a kind has nothing today (foryou.ts): switched off, not under the content limit, too little watched, or nothing left. */
-function noneOf(kind: string, code: string, limit: Limit, mine: boolean) {
+/* Why a kind has nothing today (foryou.ts): switched off, too little watched, or nothing left. */
+function noneOf(kind: string, code: string, mine: boolean) {
   if (code === 'off') return 'Switched off';
-  if (code === 'limit') return `Not under the ${limit === 'kids' ? 'Kids' : 'Teens'} limit`;
   if (code === 'watching') return 'Not enough watched or downloaded yet';
   return {because: `Nothing new to suggest from ${mine ? 'your' : 'their'} latest watching`, series: 'No movie series with more to watch', pickup: 'Nothing left partway in the last year', crew: 'No director with enough left to watch',
     genres: 'No genre stands out yet', different: 'Nothing left to suggest today', seasonal: 'No season right now', top10: 'No Top 10 to show today', new: 'Too little new out to stream'}[kind] ?? 'Nothing today';
@@ -281,7 +280,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
         <ul className="picks compact">{needs.map(item => <li key={item.id} className="needs"><span><strong>{item.title}</strong><small>{aboutRow({id: item.id, source: item.needs}, mine)} Needs {item.needs}.</small></span><a className="link" href={accounts} aria-label={`Connect ${item.needs}, for ${item.title}`}>Connect</a></li>)}</ul></>}
       {!!sections.length && <h3 className="sheet-sub">Ready-made rows</h3>}
       {sections.map(section => {
-        const items = <ul className="picks compact">{section.items.map(item => choice(item, because[item.id] && level === 'own' ? `Because you watched ${because[item.id]}` : item.kind === 'Series' ? 'Shows' : item.kind.replace(/^Collection · /, '')))}</ul>;
+        const items = <ul className="picks compact">{section.items.map(item => choice(item, because[item.id] && level === 'own' ? `Because you watched or saved ${because[item.id]}` : item.kind === 'Series' ? 'Shows' : item.kind.replace(/^Collection · /, '')))}</ul>;
         return section.id === 'children' ? <details key={section.id} className="pick-section" open={limit !== 'all'}><summary>{section.title} <span className="count">{section.items.length}</span></summary>{items}</details>
           : <div key={section.id} className="pick-section"><h4>{section.title}</h4>{items}</div>;
       })}
@@ -334,7 +333,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
           return <li key={option.key}><button type="button" onClick={() => closing(place.id, {use: option.key}, `“${option.name}” is on this row now. ${apps}`)}><span><strong>{option.name}</strong>{line && <small>{line}</small>}</span></button></li>;
         })}</ul> : <p className="muted small">Nothing else to choose from today.</p>}
         {!!none.length && <details className="none"><summary>Not available today <span className="count">{none.length}</span></summary>
-          <ul>{none.map(([kind, code]) => <li key={kind}><strong>{kindTitle(kind)}</strong><small>{noneOf(kind, code, limit, mine)}</small></li>)}</ul></details>}</>}
+          <ul>{none.map(([kind, code]) => <li key={kind}><strong>{kindTitle(kind)}</strong><small>{noneOf(kind, code, mine)}</small></li>)}</ul></details>}</>}
       {(placeKind && (onLess || onMute) || now?.seed) && <><h3 className="sheet-sub">Less like this</h3>
         <div className="sheet-actions">
           {now?.seed && onPlace && <button type="button" className="ghost" onClick={() => closing(place.id, {never: true}, `Nothing more from “${now.why?.title ?? place.title}”. ${apps}`)}>Not from {now.why?.title ?? 'this title'} again</button>}

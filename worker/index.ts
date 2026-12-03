@@ -50,7 +50,8 @@ export default {
   // or with none of those to do looks up one person's Up Next and New for you (ahead.ts: for someone without Trakt), once a day each.
   // Then a step of bringing one person's places level (level.ts: after a sync was turned on or their setup moved), a little each run
   // until it is done, three runs in four.
-  // A run with none of that either looks up the ratings a person's content limit is waiting for (limit.ts, rate), at any hour.
+  // A run with none of that either looks up the ratings a person's content limit is waiting for (limit.ts, rate), at any hour; and
+  // one run in six does that ahead of the day's picks.
   async scheduled(event: ScheduledController, site: Env, ctx: ExecutionContext) {
     const env = named(site);
     // Each run is counted, for the Hub page. Every job below has its own row under Hub, General, Background work (Background in
@@ -63,6 +64,9 @@ export default {
       .then(busy => busy || match(env, event.scheduledTime)).catch(error => {console.error('match', plain(error)); return true;})
       .then(busy => busy || hearts(env)).catch(error => {console.error('hearts', plain(error)); return true;})
       .then(busy => busy || drift(env, event.scheduledTime)).catch(error => {console.error('drift', plain(error)); return true;})
+      // One run in six (every half hour) the ratings a content limit waits for go ahead of the day's picks and rows, so a limited
+      // person's rows fill on a busy day too: twenty look-ups, only while a title waits. Every other run they come last (below).
+      .then(busy => busy || (Math.floor(event.scheduledTime / 300_000) % 6 === 5 && rate(env))).catch(error => {console.error('rate', plain(error)); return true;})
       // Once a day what is going on in film is looked up, for Right now (moments.ts), ahead of the picks that take from it.
       .then(busy => busy || moments(env)).catch(error => {console.error('moments', plain(error)); return true;})
       .then(busy => busy || forYou(env, event.scheduledTime)).catch(error => {console.error('foryou', plain(error)); return true;})

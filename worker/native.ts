@@ -270,11 +270,13 @@ function partOf(part: Part, name: string, limit: Limit = 'all'): Catalog {
   if ('collection' in part) return {id: `tmdb.collection.${part.collection}`, type: 'movie', name, source: 'tmdb', metadata: {listId: String(part.collection), sortDirection: 'asc', hideUnreleased: true}};
   return {id: DISCOVER(part), type: part.type, name, source: 'tmdb', metadata: {discover: {version: 2, source: 'tmdb', mediaType: part.type === 'movie' ? 'movie' : 'tv', params: {...part.params, ...rated(part.type, limit)}}}};
 }
-/* Under a content limit a TMDB search asks TMDB for rated titles only (US ratings, CERTS in data.ts), so a row comes full.
-   AIOMetadata's own check runs after a page is fetched: on a row TMDB fills without it, such as Trending, a Kids page of twenty
-   kept one or two. */
-const rated = (type: string, limit: Limit) => CERTS[limit] ? {certification_country: 'US', certification: CERTS[limit][type === 'movie' ? 'movie' : 'series']} : {};
-// Trending under a limit: what is popular on TMDB now among recent, rated titles (films out in the last year, shows with an episode
+/* Under a content limit a TMDB search for films asks TMDB for rated ones only (US ratings, CERTS in data.ts), so a row comes full.
+   For shows there is nothing to ask: TMDB's search for shows takes no rating (its reference, discover/tv; AIOMetadata drops one,
+   getCatalog.ts, movieOnlyAllowedParams). A row of shows is whatever the search finds, and AIOMetadata's own check (ageRating) takes
+   out what is rated above the limit after a page is fetched, so it can come short; under Kids the search is kept to what is made for
+   children, which leaves little to take out. */
+const rated = (type: string, limit: Limit) => CERTS[limit] && type === 'movie' ? {certification_country: 'US', certification: CERTS[limit].movie} : {};
+// Trending under a limit: what is popular on TMDB now among recent titles, rated ones for films (films out in the last year, shows with an episode
 // in the last month).
 // Without a limit, Trending is Trakt's: what people are watching right now, counted from what their players report. A public chart:
 // AIOMetadata reads it with its own Trakt app, so it needs nobody's Trakt and no key of the hub's. Asked again every three hours.
@@ -305,7 +307,7 @@ function plainOf(row: Row, lists: boolean, trakt: boolean, served: Served | null
   // is not sent.
   if (isPlace(row.id)) return served && row.on ? forYouOf(row.id, placePick(row.id, picks, limit, off), served, limit) : null;
   const at = {name: row.title, enabled: row.on, showInHome: true};
-  // Under a limit Trending and Popular are TMDB searches for rated titles; for Kids only what is made for children, as a mild
+  // Under a limit Trending and Popular are TMDB searches (films: rated ones); for Kids only what is made for children, as a mild
   // rating alone lets in talent shows and soaps.
   const search = (CERTS[limit] && TRENDING_RATED[row.id]) || POPULAR_NOW[row.id];
   if (search) {
@@ -424,14 +426,13 @@ const RATING: Record<string, string> = {kids: 'PG', teen: 'PG-13'};
 // (There is no fallback: while btttr.cc does not answer, posters do not show.)
 const BETTER = 'https://btttr.cc/poster/imdb/poster-default/{imdb_id}.jpg';
 // With the age badge on, Better Posters' /poster-a/ adds the age rating (PG-13, TV-MA) to the corner. The rating stays Average (no rs).
-export const betterOf = (settings: Settings) => settings.ageBadge ? BETTER.replace('/poster/', '/poster-a/') : BETTER;
-const art = (settings: Settings, pattern: string = betterOf(settings)) => settings.posters === 'better' ? {posterRatingProvider: 'custom', customPosterUrlPattern: pattern, usePosterProxy: true, enableRatingPostersForLibrary: true} : {posterRatingProvider: 'none', customPosterUrlPattern: '', usePosterProxy: false, enableRatingPostersForLibrary: false};
+const art = (settings: Settings, pattern: string = settings.ageBadge ? BETTER.replace('/poster/', '/poster-a/') : BETTER) => settings.posters === 'better' ? {posterRatingProvider: 'custom', customPosterUrlPattern: pattern, usePosterProxy: true, enableRatingPostersForLibrary: true} : {posterRatingProvider: 'none', customPosterUrlPattern: '', usePosterProxy: false, enableRatingPostersForLibrary: false};
 // `$trakt` is the person's Trakt connection on AIOMetadata; it travels with the keys, not as a setting. Hiding what's been watched
 // reads from it. `served` is their rows address on the hub; when the hub reads their Trakt, AIOMetadata has no Trakt at all.
 // `$lists` is the person's own MDBList key. With it, what they play is recorded to their MDBList and can be hidden from rows;
 // without it nothing is recorded anywhere (the hub's shared key is one account, so it is never used for that).
 // `$reads` is their MDBList key kept while progress is Here: it only reads their lists, and records and hides nothing.
-const wantedOf = (want: Want, keys: Keys, limit: Limit = 'all'): Wanted => ({...homeOf(want.rows, !!(keys.mdblist || want.lists || want.reads), !!want.trakt, want.served ?? null, limit, want.picks, want.settings.forYouOff, want.shelf, want.shares), ...looks(want.settings), ...art(want.settings), hideWatchedTrakt: !!want.trakt && want.settings.hideWatched, $trakt: want.trakt ?? null,
+const wantedOf = (want: Want, keys: Keys, limit: Limit = 'all'): Wanted => ({...homeOf(want.rows, !!(keys.mdblist || want.lists || want.reads), !!want.trakt, want.served ?? null, limit, want.picks, offOf(want.settings), want.shelf, want.shares), ...looks(want.settings), ...art(want.settings), hideWatchedTrakt: !!want.trakt && want.settings.hideWatched, $trakt: want.trakt ?? null,
   // A save (a favourite, the heart in some apps) is, to AIOMetadata, a watchlist add on every account its setup holds a key for,
   // and its saved list is read from there. One rule for everyone, MDBList sync: on (`lists`, a key of their own), ['mdblist'], so
   // their server passes each save and un-save on to their own MDBList watchlist and reads their saves from it ("What you do in
@@ -624,7 +625,7 @@ export const SETUPS_OWNER = NOBODY;
    5: the official OpenSubtitles add-on joins the plus one (2026-12-02).
    6: the official OpenSubtitles add-on the hub put in is switched off again (2026-12-02).
    7: better sources for some ready-made rows (Star Wars shows, Marvel films, Studio Ghibli; 2026-12-03). */
-export const SETUPS_VERSION = 8, SETUPS = 'setups';
+export const SETUPS_VERSION = 9, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {
