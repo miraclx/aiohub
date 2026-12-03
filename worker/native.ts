@@ -15,12 +15,11 @@ import {LIKED_ROW, SHELF, SHELF_ROW, mdbOf, shelfFrom, shelfOn} from './shelf';
 import type {Shelf} from './shelf';
 import shipped from './collections.json';
 
-/* How many people a hub carries. Not a limit of any server: everyone signs in to their own AIOMetadata setup. What bounds a hub
-   is how much its people watch in a day (the hub's daily request budget, with its warning; about 3,000 to 10,000 requests a day for
-   someone watching a lot), so this only keeps a hub to a household-sized number. AIOStreams itself carries 20 extra users a setup
-   by default, and someone just added sits there until their own setup is made: PERSONAS of them at a time, the rest on the next
-   turn. */
-export const HUB_OWNER = '#hub', MOST_PEOPLE = 50, PERSONAS = 20;
+/* A hub has no set number of people: everyone signs in to their own AIOMetadata setup. What bounds it is how much they watch in a
+   day (the daily request budget, with its warning; about 3,000 to 10,000 requests a day for someone watching a lot). AIOStreams
+   itself carries 20 extra users a setup by default, and someone just added sits there until their own setup is made: PERSONAS of
+   them at a time, the rest on the next turn. */
+export const HUB_OWNER = '#hub', PERSONAS = 20;
 const SERVICE: Record<string, string> = {'TorBox': 'torbox', 'Real-Debrid': 'realdebrid', 'AllDebrid': 'alldebrid', 'Premiumize': 'premiumize', 'Debrid-Link': 'debridlink', 'EasyDebrid': 'easydebrid'};
 const SOURCE: Record<string, {type: string; name: string; options: Record<string, unknown>}> = {
   library: {type: 'stremthruStore', name: 'StremThru Store', options: {usenet: false}},

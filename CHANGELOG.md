@@ -7,7 +7,8 @@ Newest first. Dates are the commit dates on `main`.
 - Right now: a row on Home that holds something only while something big is going on in film, and is gone again after. It starts with
   "Before …", the earlier films of a series with a new one out soon. Two more kinds wait to be switched on, under For you: the films
   of someone who just died, and of an actor in the news. Public data only, never what anyone here watches.
-  Its films are there whether they were watched or not.
+  Its films are there whether they were watched or not. A series is there from two weeks before the new film to three after, someone
+  who died for a week, and the row changes once a week at most unless something bigger happens.
 - The manager's Sponsor link has its own line under the credit, and is there from the start instead of appearing once the page
   has loaded.
 - Long lists on Trakt and MDBList are read to the end everywhere, not only where it was noticed: Recently Watched and For you
@@ -42,8 +43,9 @@ Newest first. Dates are the commit dates on `main`.
   a row of its own. Ones already switched on stay.
 - Any folder can be hidden, on the rows by service and by genre, My lists and Lists I liked, lists shared with the hub and the
   ready-made rows with folders. All of them can be put in order and renamed for that Home, and a new list comes last.
-- A hub carries up to 50 people (it was 20). The limit came from AIOStreams, which nobody signs in through any more; what
-  really bounds a hub is how much its people watch in a day, which the daily request warning already watches.
+- A hub has no set number of people any more (it was 20). The limit came from AIOStreams, which nobody signs in through any
+  more; what really bounds a hub is how much its people watch in a day, which the daily request warning already watches.
+- The last 2,000 titles watched on MDBList count (it was 300), so an older film isn't offered as if it had never been watched.
 - The folder pictures for services and genres come from a fixed version of the art they're drawn from, so a change there
   can't blank them.
 - Only your subtitle languages from OpenSubtitles reach the player, and a subtitle source that failed no longer shows as

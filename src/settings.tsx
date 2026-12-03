@@ -224,8 +224,8 @@ const ABOUT: Record<string, (w: Words) => string> = {
   seasonal: () => 'Christmas or Halloween films, only in season.',
   top10: w => `What’s most watched on a streaming service where ${w.you} last played or downloaded something, or worldwide. A different service leads each day. Not from ${w.your} own watching.`,
   new: w => `Films out to stream or buy in the last month, where ${w.you} last played or downloaded something.`,
-  ahead: () => 'The earlier films of a series with a new one out in the next five weeks, or just out.',
-  remember: () => 'The films led by an actor who died in the last three weeks.',
+  ahead: () => 'The earlier films of a series with a new one out in the next two weeks or the last three.',
+  remember: () => 'The films led by an actor who died in the last week.',
   talked: () => 'The newest and best films of an actor many more people than usual are reading about, with a film out lately or soon. It can be good or bad news.',
   different: w => `Well-rated films in a genre ${w.you} haven’t been watching, a different one each day.`,
 };
