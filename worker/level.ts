@@ -34,7 +34,7 @@ import type {Env} from './util';
 import {FINISHED, getSecret, now} from './util';
 import {EARLIER, LINK, deliver, read, traktWait} from './trakt';
 import type {Link} from './trakt';
-import {NO_ANSWER, before, claim, ledger, letGo, mdblist, rememberAll, sendingSince, unmarks} from './carry';
+import {NO_ANSWER, before, claim, ledger, letGo, mdblist, rememberAll, sendingSince, unmarks, watchedPage} from './carry';
 import type {Noted} from './carry';
 import {skippedOf} from './drift';
 import {detail, quiet} from './places';
@@ -49,7 +49,7 @@ const HERE = 1, TRAKT = 2, LISTS = 4, PLAYED = 8;
 const DAY = 86400, WAIT = 1800, AGAIN = 300;
 // CALLS: outside calls a run makes at most. READS: Trakt or MDBList reads a run while reading. MOST and PAGE_MOST: the longest
 // answer parsed (a Worker on the Free plan has about ten milliseconds of processor time a run). PAGE: Trakt history entries a page.
-const CALLS = 30, READS = 4, MOST = 1_000_000, PAGE = 250, PAGE_MOST = 600_000, LISTS_PAGE = 1000, LISTS_PAGES = 10;
+const CALLS = 30, READS = 4, MOST = 1_000_000, PAGE = 250, PAGE_MOST = 600_000, LISTS_PAGE = 1000, LISTS_PAGES = 40;
 const TRAKT_BATCH = 250, LISTS_BATCH = 500, LISTS_CALLS = 2, FILMS = 100;
 /* With more than this many still to go to their own server, their page suggests MDBList: quicker, and kept through a move. */
 export const SUGGEST = 300;
@@ -173,17 +173,18 @@ async function readOne(env: Env, hub: string, person: string, work: Work, what: 
     if (got.length && paging.pages > page) work.reads!.unshift(`trakt:history:${page + 1}`);
     return {};
   }
-  // MDBList: what it holds as watched, a thousand a read. How it pages is not documented: a further read is made only while a full
-  // one brought something new, and never more than LISTS_PAGES.
-  const page = Number(what.slice(6)), got = await mdblist(env, key)(`/sync/watched?limit=${LISTS_PAGE}${page > 1 ? `&offset=${(page - 1) * LISTS_PAGE}&page=${page}` : ''}`);
-  const body = got.body as {movies?: {last_watched_at?: string; movie?: Media}[]; episodes?: {last_watched_at?: string; episode?: {season?: number; number?: number; show?: Media}}[]} | null;
-  if (got.status !== 200 || !body || Array.isArray(body)) return {fault: NO_ANSWER.mdblist.error};
+  // MDBList: what it holds as watched, a page a read (carry.ts, watchedPage), the next page's cursor kept in the read's name
+  // (`lists:<page>:<cursor>`). A further read is made while MDBList says there is more and the page brought something new, and
+  // never more than LISTS_PAGES.
+  const [, number, cursor = ''] = what.split(':'), page = Number(number);
+  const body = await watchedPage<{last_watched_at?: string; movie?: Media}, {last_watched_at?: string; episode?: {season?: number; number?: number; show?: Media}}>(mdblist(env, key), `limit=${LISTS_PAGE}`, cursor);
+  if (!body) return {fault: NO_ANSWER.mdblist.error};
   // A mark with no date is kept with none (0): it is never taken for one from after Trakt sync was turned on, so it goes to Trakt only
   // once they said yes to what they watched before, and wherever it goes it is dated a little over two weeks back (entryOf).
-  const count = (body.movies?.length ?? 0) + (body.episodes?.length ?? 0), held = () => Object.values(work.seen!).filter(([, mask]) => mask & LISTS).length, was = held();
+  const held = () => Object.values(work.seen!).filter(([, mask]) => mask & LISTS).length, was = held();
   for (const item of body.movies ?? []) {const t = titleOf(w, 'movie', item.movie?.ids, item.movie?.title); if (t) saw(work, t, secs(item.last_watched_at), LISTS);}
   for (const item of body.episodes ?? []) {const t = titleOf(w, 'show', item.episode?.show?.ids, item.episode?.show?.title), k = t && episodeKey(t, item.episode?.season, item.episode?.number); if (k) saw(work, k, secs(item.last_watched_at), LISTS);}
-  if (count >= LISTS_PAGE && held() > was && page < LISTS_PAGES) work.reads!.unshift(`lists:${page + 1}`);
+  if (body.next && held() > was && page < LISTS_PAGES) work.reads!.unshift(`lists:${page + 1}:${body.next}`);
   return {};
 }
 

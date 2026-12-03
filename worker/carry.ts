@@ -117,6 +117,25 @@ export const mdblist = (env: Env, key: string) => async (path: string, body?: un
     {method: body === undefined ? 'GET' : 'POST', headers: {accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'AIOHub/1.0'}, body: body === undefined ? undefined : JSON.stringify(body)}).catch(() => null);
   return {status: answer?.status ?? 0, body: answer ? await answer.json().catch(() => null) as Record<string, unknown> | unknown[] | null : null};
 };
+/* MDBList's watched list (/sync/watched) comes a page at a time: about 500 films and episodes however many are asked for (its shows
+   and seasons count towards the limit too), with `pagination.has_more`, and a `next_cursor` given back as `cursor` for the next
+   page. A reader that took a short page for the last one saw 501 of 4,679 (3 Dec). `watchedPage` reads one page; `watchedAll`
+   follows the cursor for up to `pages`. null when MDBList did not answer. */
+type Paged<M, E> = {movies?: M[]; episodes?: E[]; pagination?: {has_more?: boolean; next_cursor?: string}};
+export async function watchedPage<M, E>(ask: ReturnType<typeof mdblist>, query: string, cursor = '') {
+  const got = await ask(`/sync/watched?${query}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`), body = got.body as Paged<M, E> | null;
+  if (got.status !== 200 || !body || Array.isArray(body)) return null;
+  return {movies: body.movies ?? [], episodes: body.episodes ?? [], next: body.pagination?.has_more && body.pagination.next_cursor ? body.pagination.next_cursor : ''};
+}
+export async function watchedAll<M, E>(ask: ReturnType<typeof mdblist>, query: string, pages: number) {
+  const movies: M[] = [], episodes: E[] = []; let next = '';
+  for (let n = 0; n < pages; n++) {
+    const page = await watchedPage<M, E>(ask, query, next); if (!page) return null;
+    movies.push(...page.movies); episodes.push(...page.episodes); next = page.next;
+    if (!next) break;
+  }
+  return {movies, episodes, more: !!next};
+}
 
 /* `skip`: what the person left out, never offered again. */
 /* `want`: which of the two to look at (both, unless said). MDBList's key is used even while the person is still moving to it.
