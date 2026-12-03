@@ -58,7 +58,7 @@ const listServed = (whose: string, id: string): Served => ({id: `list_${whose}_$
 export const sharedServed = (id: string): Served => ({id: `list_shared_${id}`, type: 'all', name: 'Shared list', ttl: 900, kind: 'list', shared: id});
 /* Whether the hub fills a row for someone, with their Trakt connected to it (`trakt`) or their MDBList key kept (`lists`): everyone
    has a Recently Watched, the Recommended rows, Up Next and New for you; the Watchlist needs either account, and one of their
-   Trakt lists needs Trakt. (Lists others in the hub shared are a collection, native.ts, read with the sharer's Trakt.) */
+   Trakt lists needs Trakt. (Lists others in the hub shared, a collection or a row each, are native.ts's: read with the sharer's Trakt.) */
 const EVERYONE = new Set(['recently-watched', 'recommended-movies', 'recommended-series', 'up-next', 'new-for-you']);
 export const fills = (rowId: string, has: {trakt: boolean; lists: boolean}) => has.trakt || EVERYONE.has(rowId) || (rowId === 'watchlist' && has.lists);
 /* Up Next and New for you: off until switched on, for someone without Trakt (native.ts). */

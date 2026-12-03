@@ -1,32 +1,72 @@
 /* "Because you watched": which suggested rows (SUGGESTED in data.ts) a person's own watching points to. Only ever for that one
    person, on their own page, from one query over their own plays here and their own Trakt watchlist and history as the hub last
-   read them (rows_cache). Never pooled across people. A franchise is known by a few of its best-known titles: IMDb ids, and TMDB
-   ids as m:<movie> or s:<show> (TMDB numbers movies and shows separately). */
+   read them (rows_cache). Never pooled across people.
+   Which titles a row holds is learnt from the row's own sources, the ones it is served from, so every title counts and new ones come
+   in by themselves (a hand-kept list of famous titles missed most of them): TMDB collections and discover queries, asked with the
+   hub's TMDB key, and MDBList lists, read from their public export by name with no key. Once a week for each hub (`titles`, from
+   the cron, one hub a run), kept in rows_cache (hub, '#hub', 'titles') by key. Keys are IMDb ids, and TMDB ids as
+   m:<movie> or s:<show> (TMDB numbers movies and shows separately). At most 23 calls a week per hub. */
 import type {Env} from './util';
+import {getSecret, now} from './util';
+import {KIDS_IDS, SUGGESTED} from '../src/data';
+import type {Part} from '../src/data';
+import {tmdb} from './foryou';
+import type {Ask} from './foryou';
 
-const FRANCHISES: Record<string, string[]> = {
-  'sg.star-wars': ['tt0076759', 'tt0080684', 'tt0086190', 'tt0120915', 'tt0121765', 'tt0121766', 'tt2488496', 'tt2527336', 'tt2527338', 'tt3748528', 'tt3778644', 'tt8111088', 'tt9253284',
-    'm:11', 'm:1891', 'm:1892', 'm:1893', 'm:1894', 'm:1895', 'm:140607', 'm:181808', 'm:181812', 'm:330459', 'm:348350', 's:82856', 's:83867'],
-  'sg.mcu': ['tt0371746', 'tt0848228', 'tt4154796', 'tt4154756', 'tt1825683', 'tt2015381', 'tt2250912', 'tt10872600', 'tt9140554', 'tt9140560', 'tt6263850',
-    'm:1726', 'm:24428', 'm:299534', 'm:299536', 'm:284054', 'm:118340', 'm:315635', 'm:634649', 'm:533535', 's:84958', 's:85271'],
-  'sg.wizarding-world': ['tt0241527', 'tt0295297', 'tt0304141', 'tt0330373', 'tt0373889', 'tt0417741', 'tt0926084', 'tt1201607', 'tt3183660',
-    'm:671', 'm:672', 'm:673', 'm:674', 'm:675', 'm:767', 'm:12444', 'm:12445', 'm:259316'],
-  'sg.middle-earth': ['tt0120737', 'tt0167261', 'tt0167260', 'tt0903624', 'tt1170358', 'tt2310332', 'tt7631058', 'm:120', 'm:121', 'm:122', 'm:49051', 'm:57158', 'm:122917', 's:84773'],
-  'sg.bond': ['tt0381061', 'tt1074638', 'tt2379713', 'tt2382320', 'tt0830515', 'tt0113189', 'tt0055928', 'm:36557', 'm:37724', 'm:206647', 'm:370172', 'm:10764', 'm:710', 'm:646'],
-  'sg.pixar': ['tt0114709', 'tt1049413', 'tt2096673', 'tt2380307', 'tt0266543', 'tt0910970', 'tt0382932', 'tt0317705', 'tt22022452',
-    'm:862', 'm:14160', 'm:150540', 'm:354912', 'm:12', 'm:10681', 'm:2062', 'm:9806', 'm:1022789'],
-  'sg.ghibli': ['tt0245429', 'tt0096283', 'tt0347149', 'tt0119698', 'tt0097814', 'tt6587046', 'tt0876563', 'm:129', 'm:8392', 'm:4935', 'm:128', 'm:16859', 'm:508883', 'm:12429'],
-};
-const KNOWN = new Map(Object.entries(FRANCHISES).flatMap(([row, keys]) => keys.map(key => [key, row] as const)));
+const HUB = '#hub', KIND = 'titles', WEEK = 7 * 86400, AGAIN = 6 * 3600, PAGES = 5, CALLS = 20;
+// The worlds and studios, not the kids' channels and animation studios (whole networks and companies, there for children: KIDS_IDS).
+const pointed = (item: {id: string; section: string}) => (item.section === 'worlds' || item.section === 'studios') && !KIDS_IDS.has(item.id);
+// AIOMetadata works out its date tokens each day; here a query is asked as of today.
+const dated = (params: Record<string, string>) => Object.fromEntries(Object.entries(params).map(([name, value]) => [name, value.startsWith('__tmdb_date__') ? new Date().toISOString().slice(0, 10) : value]));
+async function keysOf(ask: Ask, part: Part): Promise<string[] | null> {
+  if ('collection' in part) return tmdb(ask, `collection/${part.collection}`, body => ((body as {parts?: {id?: number}[]}).parts ?? []).map(item => `m:${item.id}`));
+  if ('discover' in part) {
+    const out: string[] = [], letter = part.type === 'movie' ? 'm' : 's';
+    for (let page = 1; page <= PAGES; page++) {
+      const got = await tmdb(ask, `discover/${part.type === 'movie' ? 'movie' : 'tv'}?${new URLSearchParams({...dated(part.params), page: String(page)})}`, body => ({ids: ((body as {results?: {id?: number}[]}).results ?? []).map(item => item.id), pages: Number((body as {total_pages?: number}).total_pages) || 1}));
+      if (!got) return null;
+      out.push(...got.ids.map(id => `${letter}:${id}`)); if (page >= got.pages) break;
+      // Past 100 titles the rest are left out, and said, so the limit is raised rather than met quietly.
+      if (page === PAGES) console.error('titles', part.discover, `${got.pages} pages, ${PAGES} read`);
+    }
+    return out;
+  }
+  if (!part.slug) return [];
+  const got = await fetch(`${ask.env.MDBLIST_SITE ?? 'https://mdblist.com'}/lists/${part.slug}/json?limit=5000`, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}}).catch(() => null);
+  const body = got?.status === 200 ? await got.json().catch(() => null) as {id?: number; imdb_id?: string; mediatype?: string}[] | null : null;
+  if (!Array.isArray(body)) return null;
+  return body.flatMap(item => [...(item.id ? [`${item.mediatype === 'show' ? 's' : 'm'}:${item.id}`] : []), ...(item.imdb_id ? [item.imdb_id] : [])]);
+}
+/* One hub whose titles are due has them learnt again: a week after the last time, or six hours after one that could not read
+   everything. What a source that did not answer gave before stays meanwhile. Kept as {next, rows}. True when it took the run. */
+interface Learnt {next?: number; rows?: Record<string, string>}
+const learntOf = (items: string | undefined): Learnt => {try {return JSON.parse(items || '{}') as Learnt;} catch {return {};}};
+export async function titles(env: Env): Promise<boolean> {
+  const at = now(), due = await env.DB.prepare(`SELECT h.id, c.items FROM hubs h LEFT JOIN rows_cache c ON c.hub = h.id AND c.person = ?1 AND c.kind = ?2
+    WHERE coalesce(json_extract(nullif(c.items, ''), '$.next'), 0) <= ?3 ORDER BY coalesce(c.at, 0), h.id LIMIT 1`).bind(HUB, KIND, at).first<{id: string; items: string | null}>();
+  if (!due) return false;
+  const key = await getSecret<string>(env, due.id, HUB, 'key:tmdb'), before = learntOf(due.items ?? undefined).rows ?? {};
+  const ask: Ask = {env, hub: due.id, key: key ?? '', held: new Map(), calls: {left: key ? CALLS : 0}, writes: []}, rows: Record<string, string> = {};
+  let short = false;
+  for (const item of SUGGESTED.filter(pointed)) for (const {part} of item.parts) {
+    const keys = key || 'mdblist' in part ? await keysOf(ask, part) : null;
+    if (!keys) short = true; else for (const one of keys) rows[one] ??= item.id;
+  }
+  const kept: Learnt = {next: at + (short ? AGAIN : WEEK), rows: short ? {...before, ...rows} : rows};
+  await env.DB.batch([...ask.writes, env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(due.id, HUB, KIND, at, JSON.stringify(kept))]);
+  return true;
+}
+const knownOf = async (env: Env, hub: string) => learntOf((await env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, HUB, KIND).first<{items: string}>())?.items).rows ?? {};
 
 /* Suggestion id -> the title that points to it, newest first. One query: their plays here (what Trakt knows each by), then their
    Trakt history and watchlist pages kept by the hub. */
 export async function because(env: Env, hub: string, person: string): Promise<Record<string, string>> {
+  const known = await knownOf(env, hub);
   const rows = (await env.DB.prepare(`SELECT ids AS what, title FROM (SELECT ids, title FROM plays WHERE hub = ?1 AND person = ?2 AND ids IS NOT NULL AND ids != '' AND unwatched = 0 ORDER BY updated DESC LIMIT 300)
     UNION ALL SELECT items AS what, '' AS title FROM (SELECT items FROM rows_cache WHERE hub = ?1 AND person = ?2 AND (kind = 'history' OR kind LIKE 'history.%' OR kind = 'mdb_history' OR kind = 'watchlist' OR kind LIKE 'watchlist.%') ORDER BY kind)`)
     .bind(hub, person).all<{what: string; title: string}>()).results;
   const out: Record<string, string> = {};
-  const note = (key: string, title: string) => {const row = KNOWN.get(key); if (row && !out[row] && title) out[row] = title.slice(0, 120);};
+  const note = (key: string, title: string) => {const row = known[key]; if (row && !out[row] && title) out[row] = title.slice(0, 120);};
   for (const row of rows) {
     let parsed: unknown; try {parsed = JSON.parse(row.what);} catch {continue;}
     if (Array.isArray(parsed)) {

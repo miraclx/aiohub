@@ -23,6 +23,8 @@ export interface Env {
   FLIXPATROL_API?: string;
   // Where MDBList is read. Unset: https://api.mdblist.com. Only the local test run sets it.
   MDBLIST_API?: string;
+  // MDBList's own site, for the public export of a list (worker/suggest.ts); a stand-in in tests.
+  MDBLIST_SITE?: string;
   // The client id of the site's own Trakt app, for Trakt history (see trakt.ts). Unset: it stays off, nothing offered, nothing
   // sent. Set by whoever runs the site, as a secret or a var.
   TRAKT_CLIENT_ID?: string;

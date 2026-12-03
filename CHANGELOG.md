@@ -17,6 +17,25 @@ Newest first. Dates are the commit dates on `main`.
 - What sync does says how often Trakt is really looked at, and Background work shows the hours it really uses.
 - If what you watched can't be read for a moment, For you keeps your rows and picks for the next person instead of picking
   as if you'd watched nothing. Problems after something done in an app are now logged.
+- "Because you watched" in Add row knows every title its ready-made rows hold, learnt once a week from where each row gets its
+  titles. It knew a short hand-kept list before. It has a line under Background work.
+- Better sources for ready-made rows: Star Wars shows include the animated ones, Marvel films and Studio Ghibli leave out shorts,
+  and there is a Halloween row made for children under a content limit.
+- Each person's week sits with the person: People says it in brief ("Watched today · 6 h this week"), and their own
+  Activity opens with it in full. The main Activity, and a group's, is only the feed.
+- Hub, General has one Servers card: the AIOStreams server, the AIOMetadata server and the refresh address, each with how
+  it is doing. When a server stops answering the apps properly, the card and "Needs a look" say since when; press a row to
+  change its address. Today's requests against the daily budget are under it.
+- A Home follows its group's until anything on it is changed, then it is its own copy. Switching a row on or off counts too: it
+  used to be kept apart, and the page went on saying the Home followed the group. Homes with such a choice look as they did,
+  and now say they have their own changes, with the way back to the group's Home.
+- Continue watching and Upcoming are the first row on Home, greyed: the player adds these itself.
+- Rows switched off are at the top of Add row, one tap from being back where they were (on the page itself, for someone who
+  can't add rows). Moving a row leaves the ones that are off where they were.
+- Lists shared with the hub wait in Add row instead of sitting on every Home: all of someone's lists as one row, or any list as
+  a row of its own. Ones already switched on stay.
+- Any folder can be hidden, on the rows by service and by genre, My lists and Lists I liked, lists shared with the hub and the
+  ready-made rows with folders. All of them can be put in order and renamed for that Home, and a new list comes last.
 - A hub carries up to 50 people (it was 20). The limit came from AIOStreams, which nobody signs in through any more; what
   really bounds a hub is how much its people watch in a day, which the daily request warning already watches.
 - The folder pictures for services and genres come from a fixed version of the art they're drawn from, so a change there
