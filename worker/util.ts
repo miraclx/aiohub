@@ -25,6 +25,11 @@ export interface Env {
   MDBLIST_API?: string;
   // MDBList's own site, for the public export of a list (worker/suggest.ts); a stand-in in tests.
   MDBLIST_SITE?: string;
+  // Wikidata and Wikipedia's page views, for Right now (worker/moments.ts); stand-ins in tests.
+  WIKIDATA?: string;
+  PAGEVIEWS?: string;
+  // 'off': a hub's first look at what is going on never starts by itself. Only the local test run sets it.
+  MOMENTS?: string;
   // The client id of the site's own Trakt app, for Trakt history (see trakt.ts). Unset: it stays off, nothing offered, nothing
   // sent. Set by whoever runs the site, as a secret or a var.
   TRAKT_CLIENT_ID?: string;

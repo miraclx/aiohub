@@ -84,7 +84,7 @@ start() {
   # INTRODB_API: so is IntroDB, which films' skip markers are asked of (worker/skips.ts), whatever an older .dev.vars says.
   # shellcheck disable=SC2046
   (npx wrangler dev tests/entry.ts --local --port "$port" --inspector-port "$inspector" --persist-to "$state" --var TEST_WHERE:1 --var "SITE_ORIGIN:http://127.0.0.1:$port" \
-    --var "NOTICE_VIA:http://127.0.0.1:$up/notice" --var "FLIXPATROL_API:http://127.0.0.1:$up/flix" --var "INTRODB_API:http://127.0.0.1:$up/introdb" --var "MDBLIST_SITE:http://127.0.0.1:$up/mdbsite" $(standins "$up") "$@" > "$LOGS/$name-dev.log" 2>&1 &)
+    --var "NOTICE_VIA:http://127.0.0.1:$up/notice" --var "FLIXPATROL_API:http://127.0.0.1:$up/flix" --var "INTRODB_API:http://127.0.0.1:$up/introdb" --var "MOMENTS:off" --var "WIKIDATA:http://127.0.0.1:$up/wikidata" --var "PAGEVIEWS:http://127.0.0.1:$up/wikimedia" --var "MDBLIST_SITE:http://127.0.0.1:$up/mdbsite" $(standins "$up") "$@" > "$LOGS/$name-dev.log" 2>&1 &)
   # Where the part's tests find its Worker and put its stand-ins (tests/local.mjs), and where its Worker's output is kept.
   export AIOHUB_PORT="$port" AIOHUB_STANDIN="$up" AIOHUB_LOG="$LOGS/$name-dev.log"
   for i in $(seq 1 120); do curl -s -o /dev/null "http://localhost:$port/api/open" && return; sleep 0.5; done

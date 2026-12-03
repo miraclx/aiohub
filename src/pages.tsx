@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {ACCENTS, SAMPLE, TROUBLE_QUIET, FOR_YOU_KINDS, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
+import {ACCENTS, SAMPLE, TROUBLE_QUIET, FOR_YOU_KINDS, budgetOf, shareLimit, KEEPS_ROWS, PLACE, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import type {Noted} from './activity';
@@ -789,7 +789,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
         // Any change makes this Home their own, all of it as they see it (and as it would be with what they have yet to connect).
         target.rows = withWaiting(next, target.rows ? current(target.rows) : placed(groupRows(hub, group))); delete target.picks;
       }, note)}
-      onMute={kind => props.set('forYouOff', [...(props.resolved.values.forYouOff ?? []), kind], `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} won’t be picked`)}
+      onMute={kind => props.set(FOR_YOU_KINDS.find(item => item.id === kind)?.ask ? 'forYouOn' : 'forYouOff', FOR_YOU_KINDS.find(item => item.id === kind)?.ask ? (props.resolved.values.forYouOn ?? []).filter(id => id !== kind) : [...(props.resolved.values.forYouOff ?? []), kind], `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} won’t be picked`)}
       // "Less" from a For you row: that kind one step down their own order of kinds, so it is picked a little less from the next pick.
       order={order} onLess={kind => {const at = order.indexOf(kind); props.set('forYouOrder', moved(order, at, at + 1), `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} moves down. Picks change in a few minutes.`);}}
       times={hub.forYouHour !== undefined ? {hour: hub.forYouHour, pickedAt: person.pickedAt, shelfAt: person.shelfAt, tiles: person.shelfTiles} : undefined} shared={sharedWith(hub.shared, person.id)}
@@ -797,7 +797,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       onPlace={(place, asked, note) => void page.live.call('POST', `/api/people/${person.id}/foryou/${place}`, asked).then(() => toast(note), fail(toast)).then(() => page.live.reload())}
       onCheckLists={() => ask('shelf', mine ? 'Checking your lists. Your apps have them in a few minutes.' : 'Checking their lists. Their apps have them in a few minutes.')}
       onFollow={hasOwnHome(person) && canArrange ? () => edit(target => {target.rows = null; delete target.picks;}, `Back to ${group.name}’s Home`) : undefined} followLabel={`Go back to ${group.name}’s Home`}/>}
-    {tab === 'home' && <ForYouEditor {...props} never={person.forYouDetail?.never} preview={person.forYouDetail ? {detail: person.forYouDetail, places: rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)} : undefined}
+    {tab === 'home' && <ForYouEditor {...props} never={person.forYouDetail?.never} preview={person.forYouDetail ? {detail: person.forYouDetail, places: rows.filter(row => row.on && PLACE.test(row.id)).map(row => row.id)} : undefined}
       onForget={item => void page.live.call('POST', `/api/people/${person.id}/foryou/never`, {seed: item.seed}).then(() => toast(`“${item.title}” counts again from the next pick`), fail(toast)).then(() => page.live.reload())}/>}
     {tab === 'home' && (!mine || person.can.playback) && <HomeHint playback={`#${base}/playback`}/>}
     {tab === 'playback' && <PlaybackEditor {...props} kept={!!person.lists} limitSet={mine && !person.can.limit}/>}
@@ -1064,6 +1064,9 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     {name: 'Ratings for content limits', line: 'Looks up ratings so Kids and Teens rows can show new titles.', last: ran(jobs.ratedAt ?? null),
       next: !hub.tmdb ? 'once the hub has a TMDB key' : jobs.rating ? `${jobs.rating} ${jobs.rating === 1 ? 'title' : 'titles'} to look up · ${soon}` : 'when a new title turns up'},
     // Once a week, which titles the ready-made worlds and studios rows hold (worker/suggest.ts), for "Because you watched" in Add row.
+    // Once a day, what is going on in film (worker/moments.ts), for everyone's Right now row: TMDB with the hub's key, Wikidata and
+    // Wikipedia's page counts with none. Nothing anyone watches is read or sent.
+    {name: 'Right now', line: 'Looks up what’s going on in film, for the Right now row.', every: 'Once a day, from public pages.', last: ran(jobs.momentsAt ?? null), next: hub.tmdb ? undefined : 'once the hub has a TMDB key'},
     {name: 'Ready-made rows', line: 'Learns which titles each ready-made row holds, so Add row can say “Because you watched …”.', every: 'Once a week.', last: ran(jobs.titlesAt ?? null)},
   ];
   const needs = hub.people.flatMap(person => {const why = lookFor(person, now, time); return why.length ? [{person, why}] : [];}), levels = hub.people.filter(person => person.level);

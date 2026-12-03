@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-03
 
+- Right now: a row on Home that holds something only while something big is going on in film, and is gone again after. It starts with
+  "Before …", the earlier films of a series with a new one out soon. Two more kinds wait to be switched on, under For you: the films
+  of someone who just died, and of an actor in the news. Public data only, never what anyone here watches.
 - "Because you watched" in Add row knows every title its ready-made rows hold, learnt once a week from where each row gets its
   titles. It knew a short hand-kept list before. It has a line under Background work.
 - Better sources for ready-made rows: Star Wars shows include the animated ones, Marvel films and Studio Ghibli leave out shorts,

@@ -63,6 +63,8 @@ export interface Settings {
   dailyShare?: number;
   // Kinds of For you pick left out (FOR_YOU_KINDS). Missing or empty: every kind may be picked.
   forYouOff?: string[];
+  // Kinds that are off until asked for (FOR_YOU_KINDS, `ask`) and were. Missing or empty: none was.
+  forYouOn?: string[];
   // The kinds of pick in the order they count for (orderOf). Missing or empty: FOR_YOU_ORDER.
   forYouOrder?: string[];
   // Retired: where Because you watched looked ('lately' or 'any'). Still accepted where it was saved; it changes nothing now (the
@@ -166,7 +168,7 @@ export interface Hub {
     /* Up Next and New for you looked up by the hub for people without Trakt (worker/ahead.ts): the same three. */
     aheadAt?: number | null; aheads?: number; aheadDue?: number | null;
     /* Ratings looked up for content limits (worker/limit.ts): the last look for anyone here, and how many titles wait for one. */
-    ratedAt?: number | null; titlesAt?: number | null; rating?: number; last: number | null; runs: number | null; since: number | null; ran: number | null; waiting: number; checked: string | null; people: number; checking: number;
+    ratedAt?: number | null; titlesAt?: number | null; momentsAt?: number | null; rating?: number; last: number | null; runs: number | null; since: number | null; ran: number | null; waiting: number; checked: string | null; people: number; checking: number;
     /* For you (each person's apps on their own AIOMetadata only): people picked for today of everyone, the last pick, whether the
        hub's apps are waiting to be brought in step, and the UTC hour picking starts. */
     picked?: number; pickedAt?: number | null; everyone?: number; syncing?: number; syncingSince?: number | null; forYouHour?: number;
@@ -419,31 +421,47 @@ const kidsRows = (): Row[] => [...KIDS_IDS].map(id => suggestionOf(id)!).map(ite
    only where each person's apps sign in to their own AIOMetadata setup. A Home without any gets three, spread through it; a place
    has no name of its own (the pick names it), and Remove only switches it off. Add row brings one back, or adds more. */
 export const PLACE = /^for-you-(\d{1,2})$/;
-export const isPlace = (id: string) => PLACE.test(id);
+/* "Right now": the one place filled from what is going on in film (worker/moments.ts), not from anyone's watching. It holds nothing,
+   so is on no Home in the apps, while nothing is. Everything else about it is as a For you place. */
+export const NOW = 'right-now';
+export const isPlace = (id: string) => id === NOW || PLACE.test(id);
+export const nowRow = (): Row => ({id: NOW, title: 'Right now', kind: 'Right now', source: 'What’s going on in film', origin: 'hub', on: true, core: true});
+/* A Home's rows with Right now where it has none: before its first For you place, else last. */
+export function withNow(rows: Row[]): Row[] {
+  if (rows.some(row => row.id === NOW)) return rows;
+  const at = rows.findIndex(row => PLACE.test(row.id));
+  return at < 0 ? [...rows, nowRow()] : [...rows.slice(0, at), nowRow(), ...rows.slice(at)];
+}
 export const placeRow = (n: number, on = true): Row => ({id: `for-you-${n}`, title: 'For you', kind: 'For you', source: 'Picked daily', origin: 'hub', on, core: true});
 /* The next free place on a Home. */
 export const nextPlace = (rows: Row[]) => {let n = 1; while (rows.some(row => row.id === `for-you-${n}`)) n++; return placeRow(n);};
 /* A Home's rows with the three For you places added where it has none: after the second, fifth and eighth of its shared rows that
    are on (a person's own rows, at the top, are not counted), or at the end of a short Home. */
 export function withForYou(rows: Row[]): Row[] {
-  if (rows.some(row => isPlace(row.id))) return rows;
+  if (rows.some(row => PLACE.test(row.id))) return withNow(rows);
   const out = [...rows];
   for (const [n, after] of [[1, 2], [2, 5], [3, 8]]) {
     let seen = 0, at = out.length;
     for (let i = 0; i < out.length; i++) if (out[i].on && !TRAKT_IDS.has(out[i].id) && !isPlace(out[i].id) && ++seen === after) {at = i + 1; break;}
     out.splice(at, 0, placeRow(n));
   }
-  return out;
+  return withNow(out);
 }
 /* The kinds of For you pick, in the order they are offered. `discover`: AIOMetadata fills it from a TMDB search, which asks TMDB for
    rated titles under a content limit; the others are filled by the hub (Top 10 under a limit too), which lists only titles rated
    for the limit (worker/limit.ts). Every kind may be picked under a limit. */
-export const FOR_YOU_KINDS: {id: string; title: string; discover: boolean}[] = [
+/* (`now`: for Right now only, never a For you place, in the order they matter there. `ask`: off until switched on, kept in forYouOn:
+   a row about a person is for the manager to want.) */
+export const FOR_YOU_KINDS: {id: string; title: string; discover: boolean; now?: true; ask?: true}[] = [
   {id: 'because', title: 'Because you watched', discover: false}, {id: 'series', title: 'More from a movie series', discover: false},
   {id: 'pickup', title: 'Pick back up', discover: false}, {id: 'crew', title: 'More from a director', discover: true},
   {id: 'genres', title: 'Your genres', discover: true}, {id: 'different', title: 'Something different', discover: true}, {id: 'seasonal', title: 'Seasonal', discover: true},
   {id: 'top10', title: 'Top 10', discover: false}, {id: 'new', title: 'New to stream', discover: true},
+  {id: 'ahead', title: 'Before a big release', discover: false, now: true}, {id: 'remember', title: 'Remembering someone', discover: true, now: true, ask: true}, {id: 'talked', title: 'Someone in the news', discover: true, now: true, ask: true},
 ];
+export const isNowKind = (kind: string) => !!FOR_YOU_KINDS.find(item => item.id === kind)?.now;
+/* The kinds not picked from: those switched off, and those off until asked for that nobody asked for. */
+export const offOf = (settings: {forYouOff?: string[]; forYouOn?: string[]}): string[] => [...new Set([...settings.forYouOff ?? [], ...FOR_YOU_KINDS.filter(kind => kind.ask && !settings.forYouOn?.includes(kind.id)).map(kind => kind.id)])];
 /* The order of the kinds when nobody has changed it: following a series and the person's own watching first. */
 export const FOR_YOU_ORDER = ['series', 'pickup', 'because', 'crew', 'genres', 'seasonal', 'top10', 'new', 'different'];
 /* A saved order made whole: unknown kinds dropped, each kind once, any kind it lacks in its default place among the rest. */

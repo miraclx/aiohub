@@ -185,9 +185,9 @@ assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When 
   'Once a day, copies between Trakt and MDBList what one has and the other is missing.', 'Once a day, sends MDBList anything you watched here that it missed.',
   'Once, when you turn a sync on, copies your whole history so every place starts the same.', 'Keeps your apps in line with your Trakt watchlist.',
   'Picks your For you rows each day.', 'Updates your lists rows once a day, or when your lists change.', 'Works out your Recommended rows once a day.',
-  'Finds new episodes and films for these rows once a day.', 'Looks up ratings so Kids and Teens rows can show new titles.', 'Learns which titles each ready-made row holds, so Add row can say “Because you watched …”.']);
+  'Finds new episodes and films for these rows once a day.', 'Looks up ratings so Kids and Teens rows can show new titles.', 'Looks up what’s going on in film, for the Right now row.', 'Learns which titles each ready-made row holds, so Add row can say “Because you watched …”.']);
 assert.deepEqual(await work.locator('.jobs .job h3').allTextContents(), ['Updating Home', 'Telling apps to refresh', 'Trakt sync: here to Trakt', 'Trakt sync: Trakt to here', 'Keeping Trakt and MDBList matched',
-  'Filling gaps in MDBList', 'Bringing in history', 'Syncing watchlists', 'For you picks', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits', 'Ready-made rows']);
+  'Filling gaps in MDBList', 'Bringing in history', 'Syncing watchlists', 'For you picks', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits', 'Right now', 'Ready-made rows']);
 assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).count(), 0, 'not until asked');
 // Someone whose history has not been able to come in for a while: named under Needs a look, in plain words, with a link to their
 // page, and their bar under Bringing in history. (Made here directly in the local database; nothing runs it.)
@@ -384,7 +384,7 @@ await owner.locator('.rows .row.later', {hasText: 'Recommended Movies'}).getByTe
 await owner.locator('.rows .row.later', {hasText: 'Recently Watched'}).getByText('Fills for each person from Trakt, MDBList or what they play here').waitFor();
 // All six, Recently Watched among those on Home (it is on by default); the ones off are at the top of Add row. The three For you
 // places are kept the same way (this Home was saved without any, so they take the places they are given).
-assert.deepEqual(await owner.locator('.rows .row.later h3').allTextContents(), ['Watchlist', 'Recommended Movies', 'Recommended Shows', 'Recently Watched', 'For you', 'For you', 'For you']);
+assert.deepEqual(await owner.locator('.rows .row.later h3').allTextContents(), ['Watchlist', 'Recommended Movies', 'Recommended Shows', 'Recently Watched', 'Right now', 'For you', 'For you', 'For you']);
 assert.equal(await owner.getByText('Not on Home').count(), 0); assert.equal(await owner.locator('.off').count(), 0, 'nothing of it on the page for someone who adds rows');
 await owner.getByRole('button', {name: '+ Add row'}).click(); const offSheet = owner.getByRole('dialog', {name: 'Add a row'}); await offSheet.locator('.switched-off li').first().waitFor();
 assert.equal(await offSheet.locator('.sheet-sub').first().textContent(), 'Switched off'); assert.deepEqual(await offSheet.locator('.switched-off strong').allTextContents(), ['Up Next', 'New for you', 'Popular Movies', 'Popular Shows']);
@@ -1363,8 +1363,9 @@ const hourAgo = Math.floor(Date.now() / 1000) - 3600, seen = Math.floor(Date.now
 const likedRow = {id: 'trakt-liked-lists', title: 'Trakt lists I liked', kind: 'Collection · 1 list', source: 'Trakt · lists you liked', origin: 'own', on: true}, shelfTiles = [{id: 'trakt-mine.501', title: 'Heist nights', image: '/covers/00.jpg'}, {id: 'trakt-mine.502', title: 'Rainy days', image: '/covers/01.jpg'}, {id: 'trakt-liked.777', title: 'Sunday westerns', image: '/covers/02.jpg', liked: true}];
 // Her For you today, as the hub tells it: each place's pick and what it came from, six other options, two kinds with nothing.
 const forYouDetail = {places: {'for-you-1': {key: 'because:m27205', kind: 'because', name: 'Because you watched Inception', why: {title: 'Inception', seen}, seed: 'm27205'},
-    'for-you-2': {key: 'series:263', kind: 'series', name: 'More from The Dark Knight', why: {title: 'The Dark Knight', seen, more: 2}, seed: 'm155', keep: true}, 'for-you-3': {key: 'popular:movie', kind: 'popular', name: 'Popular movies lately'}},
-  options: [{key: 'crew:525', kind: 'crew', name: 'More from Christopher Nolan', why: {title: 'Inception', seen, who: 'Christopher Nolan'}, seed: 'm27205'}, {key: 'genres:18', kind: 'genres', name: 'Drama movies for you', why: {title: 'Drama'}},
+    'for-you-2': {key: 'series:263', kind: 'series', name: 'More from The Dark Knight', why: {title: 'The Dark Knight', seen, more: 2}, seed: 'm155', keep: true}, 'for-you-3': {key: 'popular:movie', kind: 'popular', name: 'Popular movies lately'},
+    'right-now': {key: 'remember:11', kind: 'remember', name: 'Remembering Ada Vale', why: {title: 'Ada Vale', seen}, seed: 'p11'}},
+  options: [{key: 'ahead:5100', kind: 'ahead', name: 'Before Sand: Part Three', why: {title: 'Sand: Part Three', seen: seen + 20 * 86400, more: 2}}, {key: 'crew:525', kind: 'crew', name: 'More from Christopher Nolan', why: {title: 'Inception', seen, who: 'Christopher Nolan'}, seed: 'm27205'}, {key: 'genres:18', kind: 'genres', name: 'Drama movies for you', why: {title: 'Drama'}},
     {key: 'different:37', kind: 'different', name: 'Something different: Western movies', why: {title: 'Western'}}, {key: 'top10:movie', kind: 'top10', name: 'Top 10 movies on Netflix in Nigeria', why: {title: 'Nigeria'}},
     {key: 'because:s1396', kind: 'because', name: 'Because you watched Breaking Bad', why: {title: 'Breaking Bad', seen: seen - 3 * 86400}, seed: 's1396'}, {key: 'because:m550', kind: 'because', name: 'Because you watched Fight Club', why: {title: 'Fight Club', seen: seen - 9 * 86400}, seed: 'm550'}],
   none: {pickup: 'none', seasonal: 'off'}, never: [{seed: 'm680', title: 'Pulp Fiction'}]};
@@ -1393,6 +1394,16 @@ await rowOf('Because you watched Inception').getByText(/^Today: Because you watc
 await rowOf('More from The Dark Knight').getByText('Today: More from The Dark Knight · kept', {exact: true}).waitFor();
 await rowOf('Popular movies lately').getByText('Today: Popular movies lately · until there’s more to go on', {exact: true}).waitFor();
 assert.deepEqual(await guest.locator('.rows .row', {has: guest.locator('p', {hasText: /^Today: /})}).locator('h3').allTextContents(), ['For you', 'For you', 'For you']);
+// Right now says what it holds, and its sheet why, what else is going on (and only that), and how to have less of it. It is never kept.
+{
+  await rowOf('Remembering Ada Vale').getByText('Remembering Ada Vale', {exact: true}).waitFor(); assert.deepEqual(await rowOf('Remembering Ada Vale').locator('h3').allTextContents(), ['Right now']);
+  await rowOf('Remembering Ada Vale').scrollIntoViewIfNeeded(); await both(guest, '18g-right-now-row', rowOf('Remembering Ada Vale'));
+  await rowOf('Remembering Ada Vale').locator('.row-open').click(); const nowSheet = guest.getByRole('dialog', {name: 'Right now'});
+  await nowSheet.getByText(/^Ada Vale died on \w+ \w+\.$/).waitFor(); assert.equal(await nowSheet.getByRole('button', {name: /^Keep/}).count(), 0);
+  assert.deepEqual(await nowSheet.locator('.options strong').allTextContents(), ['Before Sand: Part Three']); await nowSheet.locator('.options').getByText(/starts coming out on .+ 2 earlier films lead up to it\./).waitFor();
+  await nowSheet.getByRole('button', {name: 'Not from Ada Vale again'}).waitFor(); await nowSheet.getByRole('button', {name: 'Don’t pick “Remembering someone”'}).waitFor();
+  await both(guest, '18g-right-now-sheet', nowSheet); await nowSheet.getByRole('button', {name: 'Close'}).click();
+}
 assert.ok(!/picked|checked|changes/.test(await rowOf('Trending Movies').locator('p').first().textContent()), 'a row always current says nothing of times');
 await rowOf('My lists').scrollIntoViewIfNeeded(); await shot(guest, '18-home-times');
 // A For you row's sheet tells the row's story: it picks something new each day, what it is today and why, when it picks again

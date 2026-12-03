@@ -29,7 +29,18 @@ const films = (from, count, vote = 7.5) => Array.from({length: count}, (_, n) =>
 const NOLAN = [{id: 27205, title: 'Inception', vote_average: 8.4}, {id: 155, title: 'The Dark Knight', vote_average: 8.5}, {id: 157336, title: 'Interstellar', vote_average: 8.4}, {id: 1124, title: 'The Prestige', vote_average: 8.2}, {id: 77, title: 'Memento', vote_average: 8.2}, {id: 49026, title: 'The Dark Knight Rises', vote_average: 7.8}];
 const XMAS = films(8800, 12, 6.8);
 const SITE_LISTS = {};
+const inDays = days => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+// What Right now looks at (worker/moments.ts): a film from a series out in two weeks and one from none; popular people.
+const COMING = () => [{id: 5001, title: 'Sand: Part Three', release_date: inDays(15)}, {id: 5002, title: 'On Its Own', release_date: inDays(5)}, {id: 5005, title: 'Small Series 9', release_date: inDays(6)}];
+const person = (id, name, popularity, extra = {}) => ({id, name, popularity, known_for_department: 'Acting', ...extra});
 const TMDB = {
+  'movie/5001': {belongs_to_collection: {id: 5100}}, 'movie/5002': {belongs_to_collection: null}, 'movie/5005': {belongs_to_collection: {id: 5200}}, 'collection/5200': {name: 'Small Series', parts: [{id: 5006, title: 'Small 7', release_date: '2020-01-01', vote_count: 90}, {id: 5007, title: 'Small 8', release_date: '2022-01-01', vote_count: 80}]},
+  'collection/5100': {name: 'Sand Collection', parts: [{id: 5003, title: 'Sand', release_date: '2021-09-15', vote_average: 8, vote_count: 12000}, {id: 5004, title: 'Sand: Part Two', release_date: '2024-02-27', vote_average: 8.2, vote_count: 9000}, {id: 5001, title: 'Sand: Part Three', release_date: '2099-12-18'}]},
+  'person/11/movie_credits': {cast: [...films(61100, 12).map((item, n) => ({...item, vote_count: 900, vote_average: 5 + n / 10, order: n < 10 ? 1 : 9})), {id: 61190, title: 'As Themselves', release_date: '2020-01-01', vote_count: 5000, vote_average: 9, order: 0, character: 'Self'}]},
+  get 'person/12/movie_credits'() {return {cast: [...films(61200, 9).map(item => ({...item, vote_count: 900, order: 0})), {id: 61290, title: 'Just Out', release_date: inDays(-20), vote_count: 12, vote_average: 7, order: 0}]};},
+  'person/popular': {results: [person(11, 'Remembered Actor', 80), person(12, 'Talked Actor', 50), person(13, 'Steady Actor', 15), person(14, 'Nobody Reads', 90), person(15, 'A Director', 70, {known_for_department: 'Directing'}), person(16, 'Wrong Day', 60)]},
+  'person/11': {get deathday() {return inDays(-2);}, external_ids: {wikidata_id: 'Q11'}}, 'person/12': {deathday: null, external_ids: {wikidata_id: 'Q12'}}, 'person/13': {deathday: null, external_ids: {wikidata_id: 'Q13'}}, 'person/14': {deathday: null, external_ids: {wikidata_id: 'Q14'}},
+  'person/16': {get deathday() {return inDays(-3);}, external_ids: {wikidata_id: 'Q16'}},
   'movie/27205/recommendations': {results: [{id: 550, title: 'Fight Club', vote_average: 8.4}, ...NOLAN.slice(1), ...films(7000, 6)]},
   'movie/155/recommendations': {results: [{id: 272, title: 'Batman Begins', vote_average: 7.7}, {id: 27205, title: 'Inception', vote_average: 8.4}, ...films(7100, 8)]},
   'movie/550/recommendations': {results: films(7200, 10)},
@@ -60,7 +71,7 @@ const TMDB = {
   'movie/7656/release_dates': {results: [{iso_3166_1: 'US', release_dates: [{certification: 'R'}]}]},
   'collection/2344': {name: 'The Matrix Collection', parts: [{id: 603, title: 'The Matrix', release_date: '1999-03-30', vote_average: 8.2}, {id: 604, title: 'The Matrix Reloaded', release_date: '2003-05-15', vote_average: 7.0}]},
 };
-const fake = {refuseTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: []};
+const fake = {wiki: [], died: {}, talk: {}, refuseTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: []};
 const notice = {calls: [], status: 204};
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
 // What Ada's own server holds: a film she watched, an episode she is partway through, one MDBList already has, and their show.
@@ -324,11 +335,19 @@ http.createServer(async (request, answer) => {
   // TMDB for For you, and FlixPatrol's public charts. Every ask is noted (`fake.tmdb`).
   // MDBList's public export of a list, by its user and name (no key): the ready-made rows' lists (worker/suggest.ts).
   if (request.url.startsWith('/mdbsite/lists/')) {const slug = request.url.slice(15).split('/json')[0]; return SITE_LISTS[slug] ? send(200, SITE_LISTS[slug]) : send(404, {});}
+  // Wikidata and Wikipedia's page views, for Right now (worker/moments.ts).
+  if (request.url.startsWith('/wikidata/')) {
+    const ask = new URL(request.url, 'http://x').searchParams; fake.wiki.push(ask.get('action'));
+    return ask.get('action') === 'wbgetclaims' ? send(200, {claims: {P570: fake.died[ask.get('entity')] ? [{mainsnak: {datavalue: {value: {time: `+${fake.died[ask.get('entity')]}T00:00:00Z`}}}}] : []}})
+      : send(200, {entities: Object.fromEntries(ask.get('ids').split('|').map(id => [id, {sitelinks: {enwiki: {title: `Page ${id}`}}}]))});
+  }
+  const views = /^\/wikimedia\/.*\/Page_(Q\d+)\/daily\//.exec(request.url);
+  if (views) {fake.wiki.push(views[1]); return send(200, {items: [...Array(36).fill(9000), ...(fake.talk[views[1]] ?? [9000, 9100])].map(views => ({views}))});}
   if (request.url.startsWith('/tmdb3/')) {
     const [where, query] = request.url.slice(7).split('?'), ask = new URLSearchParams(query ?? ''); fake.tmdb.push(where);
     if (ask.get('api_key') !== 'good-tmdb-key') return send(401, {});
     // Under a limit no director here has a rated film.
-    const answer = TMDB[where] ?? (where === 'discover/movie' ? {results: ask.get('with_crew') && ask.get('certification') ? [] : ask.get('with_crew') === '525' ? NOLAN : ask.get('with_keywords') === '207317' ? XMAS : films(8000, 20)} : where === 'discover/tv' ? {results: films(8500, 20)} : null);
+    const answer = TMDB[where] ?? (where === 'discover/movie' ? {results: ask.get('with_crew') && ask.get('certification') ? [] : ask.get('with_crew') === '525' ? NOLAN : ask.get('with_cast') ? films(60000 + Number(ask.get('with_cast')) * 100, 12) : (ask.get('primary_release_date.lte') ?? '').startsWith('20') && ask.get('primary_release_date.gte')?.startsWith('20') && !ask.get('vote_count.gte') ? COMING() : ask.get('with_keywords') === '207317' ? XMAS : films(8000, 20)} : where === 'discover/tv' ? {results: films(8500, 20)} : null);
     return answer ? send(200, answer) : send(404, {});
   }
   // Every file has Netflix's two charts; the world's has HBO Max's films too, and the UK's Netflix's kids films and Prime Video's
@@ -838,7 +857,7 @@ const rowsOf = config => config.catalogs.filter(item => /^(trakt|custom)\./.test
 test('Trakt connected on AIOMetadata, as before: its own Trakt rows and Token ID in her setup', async () => {
   // Ada and Ben were picked for long ago (with nothing picked) for the places and limit they have, so a run before five leaves them
   // be until the For you tests; someone never picked for, or whose places, kinds of pick or limit changed, would be picked at any hour.
-  sql(`INSERT INTO foryou (hub, person, day, sig) SELECT hub, id, '2000-01-01', json_array(CASE id WHEN 'ben' THEN 'kids' ELSE 'all' END, json_array(), json_array('for-you-1', 'for-you-2', 'for-you-3')) FROM people`);
+  sql(`INSERT INTO foryou (hub, person, day, sig) SELECT hub, id, '2000-01-01', json_array(CASE id WHEN 'ben' THEN 'kids' ELSE 'all' END, json_array(), json_array('right-now', 'for-you-1', 'for-you-2', 'for-you-3')) FROM people`);
   assert.deepEqual((await adaSite('POST', '/api/people/ada/trakt', {tokenId: 'aiom-trakt-token-id-1'})).body, {username: 'adatrakt'});
   assert.deepEqual(await syncAll(), {state: 'ok'});
   const [, ada] = playerOf('Ada');
@@ -5140,6 +5159,42 @@ test('it is called once after a resend that changed a setup, from a page, from t
   assert.equal((await owner('DELETE', '/api/notice')).status, 200); windowOver(); await change(); assert.deepEqual(await syncAll(), {state: 'ok'}); await cron(); await called(sofar + 8, 'removed, nothing is called');
   if (linked) await syncOn(); else assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200);
   await setPerson('ada', () => ({rows: mine.rows, picks: mine.picks})); assert.deepEqual(await syncAll(), {state: 'ok'}); for (let n = 0; n < 60 && sql('SELECT hub FROM foryou_sync').length; n++) await pause(100); sql('DELETE FROM foryou_sync');
+});
+test('Right now: what is going on in film, from public data, once a day; on a Home only while something is; rows about people only once asked for', async () => {
+  const keep = fake.tmdb.length; fake.wiki = []; fake.died = {Q11: inDays(-2), Q16: inDays(-4)}; fake.talk = {Q11: [9000, 2000000, 500000], Q12: [9000, 900000, 300000], Q16: [900000]};
+  const kept = () => {const row = sql("SELECT items FROM rows_cache WHERE kind = 'moments'")[0]; return row ? JSON.parse(row.items) : {};};
+  // Nothing by itself here (MOMENTS is off in the local run): a hub's first look is asked for.
+  assert.deepEqual(kept(), {}); sql(`INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, '#hub', 'moments', 0, '{"next":0}' FROM hubs`);
+  for (let n = 0; n < 20 && !kept().films; n++) await cron();
+  assert.deepEqual(kept().films.map(({kind, name, serve, why}) => [kind, name, serve, why.more]), [['ahead', 'Before Sand: Part Three', 'foryou_series_5100', 2]]);
+  for (let n = 0; n < 20 && !kept().people; n++) await cron();
+  // The one who died (both dates agree) and the one read about far more than usual. Not the steady one, nor one nobody reads about, nor
+  // one whose two dates differ, nor a director.
+  assert.deepEqual(kept().people.map(({kind, name}) => [kind, name]), [['remember', 'Remembering Remembered Actor'], ['talked', 'Talked Actor, in the news']]);
+  assert.ok(kept().next > Date.now() / 1000 && kept().next < Date.now() / 1000 + 100000 && kept().half === 'films'); assert.ok(!fake.tmdb.slice(keep).includes('person/15'));
+  const asked = fake.wiki.length; await cron(); await cron(); assert.equal(fake.wiki.length, asked, 'once a day');
+  // On Ada's Home as soon as she is picked for: the film's series alone, whatever else is going on, until her manager asks for the others.
+  const now = () => fyOf('Ada').filter(item => /^(Before|Remembering)|in the news$/.test(item.name)).map(item => item.name);
+  sql("UPDATE foryou SET day = '' WHERE person = 'ada'");
+  const settle = async wanted => {for (let n = 0; n < 30 && !(await idle(), wanted()); n++) await cron(Date.UTC(2026, 0, 1, 6)); };
+  await settle(() => now().length); assert.deepEqual(now(), ['Before Sand: Part Three']);
+  const mine = JSON.parse(sql("SELECT picks FROM foryou WHERE person = 'ada'")[0].picks); assert.equal(mine['right-now'].kind, 'ahead'); assert.ok(Object.entries(mine).every(([place, pick]) => (place === 'right-now') === ['ahead', 'remember', 'talked'].includes(pick.kind)), JSON.stringify(mine));
+  const hubNow = (await owner('GET', '/api/state')).body.hub;
+  assert.equal((await owner('PUT', '/api/hub', {...hubNow, defaults: {...hubNow.defaults, forYouOn: ['remember', 'nonsense', 'genres']}})).status, 200);
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.defaults.forYouOn, ['remember']);
+  await settle(() => now().includes('Remembering Remembered Actor')); assert.deepEqual(now(), ['Remembering Remembered Actor']);
+  // The films they led, the best rated first, never one as themselves.
+  const row = fyOf('Ada').find(item => item.name === 'Remembering Remembered Actor'); assert.match(row.sourceUrl, /\/foryou_person_best_11\.json$/);
+  const listed = (await (await fetch(row.sourceUrl)).json()).metas.map(item => item.id); assert.deepEqual(listed.slice(0, 2), ['tmdb:61109', 'tmdb:61108'], JSON.stringify(listed)); assert.equal(listed.length, 10);
+  // Another of the day's options goes in from the sheet, only into this row; it is never kept.
+  const ask = (place, body) => owner('POST', `/api/people/ada/foryou/${place}`, body);
+  assert.equal((await ask('for-you-1', {use: 'ahead:5100'})).status, 409); assert.equal((await ask('right-now', {keep: true})).status, 409); assert.equal((await ask('right-now', {use: 'ahead:5100'})).status, 200);
+  await settle(() => now()[0] === 'Before Sand: Part Three'); assert.deepEqual(now(), ['Before Sand: Part Three']);
+  // Over: the row holds nothing, and is gone from the apps.
+  sql("UPDATE rows_cache SET items = json_set(items, '$.films', json('[]'), '$.people', json('[]'), '$.next', 9999999999) WHERE kind = 'moments'"); sql("UPDATE foryou SET day = '' WHERE person = 'ada'");
+  await settle(() => !now().length); assert.deepEqual(now(), []);
+  assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, defaults: {...hubNow.defaults, forYouOn: []}})).status, 200); sql("DELETE FROM rows_cache WHERE kind = 'moments'");
+  assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 test('pictures go to the hub’s own Home setup, never to a person’s', async () => {
   const [home] = [...fake.homes.entries()].find(([, item]) => !item.config.jellyfinAppPassword);
