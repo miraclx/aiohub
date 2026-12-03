@@ -28,7 +28,7 @@ import {troubleQuery} from './servers';
 import {budgetOf, busyOf, busyQuery, countAs, limitOf, pastOf, rateOf, rateQuery, shareOf, todayOf} from './requests';
 import type {CountRow} from './requests';
 import type {Env} from './util';
-import {DAILY_HOUR, TESTING, allowance, blocked, checkPassword, failed, getSecret, guesses, hashPassword, hosted, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
+import {DAILY_HOUR, TESTING, allowance, blocked, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
 
 const TAKEN = 'Someone in this hub already has that name';
 class Bad extends Error {constructor(public status: number, message: string, public until = 0) {super(message);}}
@@ -1306,7 +1306,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       if (got.state === 'ok' && !got.more) await env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(who.hub.id, at).run();
       // A change that reached the apps is told to the address the hub's manager set, if any (notice.ts), once the page has its
       // answer. Whether anything was written is the hub's own business, and no part of the answer.
-      const told = homeChanged(env, who.hub.id, {...got, changed});
+      const told = logged('notice', homeChanged(env, who.hub.id, {...got, changed}));
       if (ctx) ctx.waitUntil(told); else await told;
       return reply(got);
     }
@@ -1405,7 +1405,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       const done = await personAction(request, env, who, second, third, fourth, body, url.origin);
       if (ctx && method !== 'GET' && PUSHED.test([third, fourth].filter(Boolean).join('/'))) {
         const at = now(); await setupsDue(env, who.hub.id).run();
-        ctx.waitUntil(pushed(env, who.hub.id, url.origin, at).catch(error => console.error('push', (error as Error).message)));
+        ctx.waitUntil(logged('push', pushed(env, who.hub.id, url.origin, at)));
       }
       return reply(done);
     }
@@ -1429,7 +1429,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     return reply({message: 'Not found'}, 404);
   } catch (error) {
     if (error instanceof Bad) return reply({message: error.message, ...(error.until ? {until: error.until} : {})}, error.status);
-    console.error('api', url.pathname, (error as Error).message);
+    console.error('api', url.pathname, plain(error));
     return reply({message: 'Something went wrong on our side'}, 500);
   }
 }

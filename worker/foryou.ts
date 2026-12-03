@@ -469,9 +469,11 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
   if (await refreshShelf(env, people.results as {hub: string; id: string; data: string}[], hub => flag(env, hub))) return true;
   // Whoever has no place on is done at once; then one person a run is picked for; then, with nobody due, one person who just
   // finished something (finished, below).
-  // Someone whose watching cannot be read is passed over for the next one, PASSED of them a run, and looked at again the next.
-  const idle = due.filter(item => !item.places.length), waiting = due.filter(item => item.places.length);
-  const fresh = waiting.length ? [] : everyone.filter(item => item.places.length && read<Fresh>(item.before?.fresh, {}).due);
+  // Someone whose watching cannot be read is passed over for the next one, PASSED of them a run, and tried again an hour later (noted
+  // by hub and person, as a run remembers nothing), so they never hold up whoever comes after them.
+  const over = new Set((await env.DB.prepare('SELECT hub, person FROM rows_cache WHERE kind = ? AND at > ?').bind(TRIED, now() - 3600).all<{hub: string; person: string}>()).results.map(row => `${row.hub}/${row.person}`)), open = (item: Due) => item.places.length > 0 && !over.has(`${item.hub}/${item.person}`);
+  const idle = due.filter(item => !item.places.length), waiting = due.filter(open);
+  const fresh = waiting.length ? [] : everyone.filter(item => open(item) && read<Fresh>(item.before?.fresh, {}).due);
   // The titles they left out for good are theirs to change, from their Home: never written here.
   const keep = (item: Due, picks: Record<string, Pick>, pool: Pool = {}, recent = lately(item.before, item.day)) => env.DB.prepare(`INSERT INTO foryou (hub, person, day, sig, picks, before, pool, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person) DO UPDATE SET
     day = excluded.day, sig = excluded.sig, picks = excluded.picks, before = excluded.before, pool = excluded.pool, at = excluded.at`).bind(item.hub, item.person, item.day, item.sig, JSON.stringify(picks), JSON.stringify(recent), JSON.stringify(pool), now());
@@ -492,7 +494,7 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
     // A finished watch noted before their watching was read is in these picks already.
     env.DB.prepare("UPDATE foryou SET fresh = json_set(fresh, '$.due', 0) WHERE hub = ? AND person = ? AND json_extract(fresh, '$.due') BETWEEN 1 AND ?").bind(next.hub, next.person, started),
     // Answers nobody has asked for in three days are let go.
-    env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(next.hub, TMDB_OWNER, now() - 3 * DAY)]);
+    env.DB.prepare('DELETE FROM rows_cache WHERE (hub = ? AND person = ? AND at < ?) OR (kind = ? AND at < ?)').bind(next.hub, TMDB_OWNER, now() - 3 * DAY, TRIED, now() - DAY)]);
   return true;
 }
 /* A hub whose setups are to be saved again (flag, below: its picks changed, an account was
@@ -576,7 +578,12 @@ async function dueHubs(env: Env, time: number): Promise<Set<string>> {
 /* What could fill someone's places now, worked out within the run's calls, and the titles they left out for good. Their downloads
    and ratings are read with the run's other reads, in one batch. null when what they watched could not be read, 'reading' while a long list of it still is (that reading is the run's work): they are
    not picked for this run, rather than picked for as if they had watched nothing. */
-const gather = (env: Env, item: Due, time: number) => gathered(env, item, time).catch(error => {console.error('foryou', plain(error)); return null;});
+const TRIED = 'foryou_tried';
+const gather = (env: Env, item: Due, time: number) => gathered(env, item, time).catch(async error => {
+  console.error('foryou', plain(error));
+  await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, '[]') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at").bind(item.hub, item.person, TRIED, now()).run();
+  return null;
+});
 async function gathered(env: Env, item: Due, time: number) {
   const key = await getSecret<string>(env, item.hub, HUB, 'key:tmdb');
   const [cache, plays, downs, ratings] = await env.DB.batch([env.DB.prepare('SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND at > ?').bind(item.hub, TMDB_OWNER, now() - 3 * DAY),
@@ -603,7 +610,7 @@ async function gathered(env: Env, item: Due, time: number) {
   const saved = async () => {ask.calls.left -= 2; return listedOf(env, item.hub, item.person).catch(() => [] as Item[]);};
   const rated = limit === 'all' ? undefined : ratedBy(ratings.results as {kind: string; items: string}[], limit);
   const their: Their = {interest, seen: seenSet([...watched, ...interest]), plays: played, next: following, country, saved, rated, hidden};
-  const {found, none} = await candidates(ask, their, limit, off, time, never).catch(error => {console.error('foryou', (error as Error).message); return {found: [] as Candidate[], none: {}};});
+  const {found, none} = await candidates(ask, their, limit, off, time, never).catch(error => {console.error('foryou', plain(error)); return {found: [] as Candidate[], none: {}};});
   // Titles not rated yet, for the cron step to look up (limit.ts, rate), written with the run's other writes.
   const want = rated && wanting(env, item.hub, item.person, rated.want);
   if (want) ask.writes.push(want);

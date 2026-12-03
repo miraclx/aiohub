@@ -8,7 +8,7 @@
 import {FINISHED_AT, LANGUAGES, NEAR_END, PAUSED_MOST, slug} from '../src/data';
 import type {Env} from './util';
 import {FINISHED} from './finished';
-import {blocked, failed, getSecret, guesses, newId, newToken, now, pastListed, plain, putSecret, same, sha, unseal} from './util';
+import {blocked, failed, getSecret, guesses, logged, newId, newToken, now, pastListed, putSecret, same, sha, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon, syncOn} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
@@ -530,9 +530,6 @@ function userData(body: string | undefined): 'played' | 'unplayed' | 'clear' | n
   const played = sent.Played ?? sent.played, ticks = sent.PlaybackPositionTicks ?? sent.playbackPositionTicks;
   return played === true ? 'played' : played === false ? 'unplayed' : ticks != null && ticks !== '' && Number(ticks) === 0 ? 'clear' : null;
 }
-/* Work done after an app has its answer, which must never fail the app's request: what goes wrong in it is logged by what was
-   being done, and nothing that says for whom. */
-const logged = (what: string, work: Promise<unknown>) => work.catch(error => console.error(what, plain(error)));
 /* A tick as watched from an app (PlayedItems). Apps offer it on an episode or a film, and also on a whole season or show ("Season
    Watched", "Up to Here Watched"); how they send those is not known, so both shapes are taken:
    - one tick per episode, in a burst: each is its own request, noted as any tick is (note, 'mark'), and with Trakt sync on each
@@ -1176,7 +1173,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     // The gate's version played from an app still holding it after the pause (or the day) ended: the clip again, never their server.
     if (sameId(MEDIASOURCEID(url), GATE_ID) && FETCH.exec(lower)?.[1]) return new Response(null, {status: 302, headers: {...CORS, 'cache-control': 'no-store', location: url.origin + GATE_CLIP}});
     if (seat.kind === VIA && AIOM_PRIVATE.test(lower)) return json(403, {Message: 'Not available here'});
-    if (now() - seat.seen > SEEN_EVERY) {const where = whereOf(request, env); seat.seen = now(); ctx.waitUntil(env.DB.prepare('UPDATE devices SET seen = ?, place = ?, net = ? WHERE id = ?').bind(seat.seen, where.place, where.net, id).run());}
+    if (now() - seat.seen > SEEN_EVERY) {const where = whereOf(request, env); seat.seen = now(); ctx.waitUntil(logged('seen', env.DB.prepare('UPDATE devices SET seen = ?, place = ?, net = ? WHERE id = ?').bind(seat.seen, where.place, where.net, id).run()));}
   }
   let body = reading ? undefined : await request.text();
   if (seat && body && lower.startsWith('/sessions/playing') && ofGate(body)) return new Response(null, {status: 204, headers: CORS});
@@ -1234,7 +1231,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const ask = (live: Seat | null) => {
     const answer = send(live), began = Date.now();
     const told = (status: number) => {const verdict = judge(request.method, path + url.search, status, Date.now() - began); return verdict && tally(env, hub, server, whenOf(request, env), verdict);};
-    ctx.waitUntil(answer.then(got => told(got.status), () => told(0)));
+    ctx.waitUntil(logged('servers', answer.then(got => told(got.status), () => told(0))));
     return answer;
   };
   let live = seat, upstream = await ask(live);

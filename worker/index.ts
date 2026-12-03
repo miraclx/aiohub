@@ -13,7 +13,7 @@ import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
 import {count, pick} from './requests';
 import type {Env} from './util';
-import {named, now} from './util';
+import {logged, named, now, plain} from './util';
 import {GATE_CLIP, gateClip} from './front';
 
 export default {
@@ -26,7 +26,7 @@ export default {
     try {
       if (found) {
         try {return await front(request, env, ctx, url, found[1], found[2] ?? '/');}
-        catch (error) {console.error('front', (error as Error).message); return new Response(JSON.stringify({Message: 'The server behind this hub did not answer'}), {status: 502, headers: {'content-type': 'application/json', 'access-control-allow-origin': '*'}});}
+        catch (error) {console.error('front', plain(error)); return new Response(JSON.stringify({Message: 'The server behind this hub did not answer'}), {status: 502, headers: {'content-type': 'application/json', 'access-control-allow-origin': '*'}});}
       }
       // The gate's clip (front.ts, gateFor) from here, not as a plain file: the file server answers a request for part of a file
       // with the whole of it, and iPhone players want the part they asked for. 46 KB, so a few requests a play at most.
@@ -34,7 +34,7 @@ export default {
       if (url.pathname.startsWith('/api/')) return await api(request, env, url, ctx);
       return await env.ASSETS.fetch(request);
     } finally {
-      ctx.waitUntil(count(env, request).catch(error => console.error('count', (error as Error).message)));
+      ctx.waitUntil(logged('count', count(env, request)));
     }
   },
   // Every five minutes: Trakt calls still waiting are tried again, and plays whose player went quiet without saying stop are
@@ -55,23 +55,23 @@ export default {
     // Each run is counted, for the Hub page. Every job below has its own row under Hub, General, Background work (Background in
     // src/pages.tsx): a job added here gets one there too.
     const counted = env.DB.prepare("INSERT INTO runs (job, at, count, since) VALUES ('cron', ?1, 1, ?1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = CASE WHEN runs.since IS NULL THEN 1 ELSE runs.count + 1 END, since = coalesce(runs.since, excluded.at)").bind(now()).run().catch(() => null);
-    ctx.waitUntil(counted.then(() => sweep(env)).catch(error => console.error('sweep', (error as Error).message))
-      .then(() => resend(env, event.scheduledTime, true)).catch(error => {console.error('resend', (error as Error).message); return true;})
+    ctx.waitUntil(counted.then(() => sweep(env)).catch(error => console.error('sweep', plain(error)))
+      .then(() => resend(env, event.scheduledTime, true)).catch(error => {console.error('resend', plain(error)); return true;})
       // (One call at most, so it shares the run with whatever follows.)
       .then(async busy => {await due(env); return busy;})
-      .then(busy => busy || match(env, event.scheduledTime)).catch(error => {console.error('match', (error as Error).message); return true;})
-      .then(busy => busy || hearts(env)).catch(error => {console.error('hearts', (error as Error).message); return true;})
-      .then(busy => busy || drift(env, event.scheduledTime)).catch(error => {console.error('drift', (error as Error).message); return true;})
-      .then(busy => busy || forYou(env, event.scheduledTime)).catch(error => {console.error('foryou', (error as Error).message); return true;})
-      .then(busy => busy || leftovers(env, event.scheduledTime)).catch(error => {console.error('leftovers', (error as Error).message); return true;})
+      .then(busy => busy || match(env, event.scheduledTime)).catch(error => {console.error('match', plain(error)); return true;})
+      .then(busy => busy || hearts(env)).catch(error => {console.error('hearts', plain(error)); return true;})
+      .then(busy => busy || drift(env, event.scheduledTime)).catch(error => {console.error('drift', plain(error)); return true;})
+      .then(busy => busy || forYou(env, event.scheduledTime)).catch(error => {console.error('foryou', plain(error)); return true;})
+      .then(busy => busy || leftovers(env, event.scheduledTime)).catch(error => {console.error('leftovers', plain(error)); return true;})
       // The day's rows come before bringing places level (a few runs a day), and that sits out one run in four, so a long one (a big
       // history going to someone's own server can take most of a day) never holds up anyone's Recommended, Up Next or ratings.
-      .then(busy => busy || nightly(env, event.scheduledTime)).catch(error => {console.error('nightly', (error as Error).message); return true;})
-      .then(busy => busy || (Math.floor(event.scheduledTime / 300_000) % 4 === 3 ? false : level(env))).catch(error => {console.error('level', (error as Error).message); return true;})
+      .then(busy => busy || nightly(env, event.scheduledTime)).catch(error => {console.error('nightly', plain(error)); return true;})
+      .then(busy => busy || (Math.floor(event.scheduledTime / 300_000) % 4 === 3 ? false : level(env))).catch(error => {console.error('level', plain(error)); return true;})
       // Once a week a hub's ready-made rows have their titles learnt, for "Because you watched" (suggest.ts).
-      .then(busy => busy || titles(env)).catch(error => {console.error('titles', (error as Error).message); return true;})
-      .then(busy => busy ? null : rate(env)).catch(error => console.error('rate', (error as Error).message))
+      .then(busy => busy || titles(env)).catch(error => {console.error('titles', plain(error)); return true;})
+      .then(busy => busy ? null : rate(env)).catch(error => console.error('rate', plain(error)))
       // Last, with everything else done: a start, pause or stop Trakt asked the hub to wait a few minutes with goes when that wait ends.
-      .then(() => waitOut(env)).catch(error => console.error('wait out', (error as Error).message)));
+      .then(() => waitOut(env)).catch(error => console.error('wait out', plain(error))));
   },
 } satisfies ExportedHandler<Env>;

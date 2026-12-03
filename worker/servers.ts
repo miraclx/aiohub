@@ -23,6 +23,7 @@
    Writes: none on a clean day, one for each minute a copy saw two or more failures, and about three a copy for each bad minute (an
    hour of trouble, under 200). Kept: the minutes an hour, the spans three days. Counts and times only. */
 import type {Env} from './util';
+import {logged} from './util';
 
 export type Server = 'aiostreams' | 'aiometadata';
 export type Verdict = 'ok' | 'failed' | 'aside';
@@ -82,7 +83,7 @@ export function tally(env: Env, hub: string, server: Server, at: number, verdict
   if (counts.size > 5000) counts.clear();
   const count = counts.get(key) ?? {hub, server, minute, calls: 0, failed: 0, aside: 0};
   counts.set(key, {...count, ...add(count, verdict)});
-  return over.length ? Promise.all(over.map(kept => write(env, kept).catch(error => console.error('servers', (error as Error).message)))) : null;
+  return over.length ? Promise.all(over.map(kept => logged('servers', write(env, kept)))) : null;
 }
 /* A minute over with failures in it: added to that minute's row, and if that makes it a bad one, to its span of trouble. What a
    span adds is this copy's own counts once the minute was already bad, else the minute's whole (it just turned bad with these). */
