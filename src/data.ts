@@ -195,7 +195,14 @@ export interface Hub {
 
 const row = (id: string, title: string, kind: string, source: string, on = true, covers?: Cover[]): Row => ({id, title, kind, source, origin: 'hub', on, core: true, ...(covers ? {covers} : {})});
 // Collection names and cover art mirror a real layout; cover images are public artwork.
-const collections = shipped as {row: string; title: string; folders: Cover[]}[];
+/* The shared rows of folders. Each folder opens films, shows, or both together (`kinds`: a source each, in worker/collections.json), and
+   is known by its picture; `was` and `titles` are pictures and names it had before, read as what it is now (current, below). */
+export type Kind = 'movie' | 'series' | 'all';
+interface ShippedFolder {title: string; image: string; kinds: Kind[]; was?: string[]; titles?: string[]}
+const collections = shipped as {row: string; title: string; folders: ShippedFolder[]}[];
+const COLLECTION = new Map(collections.map(item => [item.row, item])), folderOf = (row: string, image: string) => COLLECTION.get(row)?.folders.find(folder => folder.image === image || folder.was?.includes(image));
+const countOf = (id: string) => `${COLLECTION.get(id)!.folders.length} folders`, coversOf = (id: string): Cover[] => COLLECTION.get(id)!.folders.map(({title, image}) => ({title, image}));
+const folders = (id: string): Row => row(id, COLLECTION.get(id)!.title, 'Collection', countOf(id), true, coversOf(id));
 /* The Home a new hub starts with, top to bottom, in the order someone uses it of an evening:
    - act on it tonight: New for you (what just came out of what they watch), then their Watchlist;
    - chosen for you: a For you place, then the two Recommended rows;
@@ -217,12 +224,9 @@ export const defaultRows = (): Row[] => [
   row('trending-movies', 'Trending Movies', 'Movies', 'TMDB'),
   row('trending-series', 'Trending Shows', 'Series', 'TMDB'),
   placeRow(2),
-  row('movies-by-service', 'Movies by Service', 'Collection', '8 folders', true, collections[0].folders),
-  row('shows-by-service', 'Shows by Service', 'Collection', '9 folders', true, collections[1].folders),
-  row('movies-by-genre', 'Movies by Genre', 'Collection', '50 folders', true, collections[2].folders),
-  row('shows-by-genre', 'Shows by Genre', 'Collection', '18 folders', true, collections[3].folders),
+  folders('movies-by-service'), folders('movies-by-genre'),
   placeRow(3),
-  row('mixed-genre', 'Mixed Genre Collections', 'Collection', '5 folders', true, collections[4].folders),
+  folders('mixed-genre'),
   row('top-movies', 'Top Rated Movies', 'Movies', 'TMDB'),
   row('top-series', 'Top Rated Shows', 'Series', 'TMDB'),
   mine('recently-watched'), mine('up-next', false),
@@ -272,12 +276,12 @@ export function aboutRow(row: {id: string; source: string}, mine = true, limit: 
     case 'recently-watched': return `What ${you} watched lately, newest first, each show once. From ${said([...(from.trakt ? [`${your} Trakt history`] : []), ...(from.lists ? [`${your} MDBList`] : []), ...(from.here || !(from.trakt || from.lists) ? [`what ${you} finished here`] : [])])}.`;
     case 'trakt-lists': return `${Your} own ${where} lists, a tile for each. Opening a tile shows that list. Checked once a day.`;
     case 'trakt-liked-lists': return `${where} lists ${you} liked, a tile for each. Opening a tile shows that list. Checked once a day.`;
-    // The shared rows of folders (worker/native.ts, homeOf): each folder is a public list, asked for in the list's own order
-    // (sort 'default'), so the hub does not choose the order. Under a content limit a service's folder is a TMDB search
-    // instead, sorted by popularity (serviceOf, below).
-    case 'movies-by-service': case 'shows-by-service': return limit === 'all' ? 'A tile for each streaming service. Each opens what’s popular on that service now, most popular first.'
-      : `A tile for each streaming service. Each opens the ${row.id === 'movies-by-service' ? 'movies' : 'shows'} on that service that fit the content limit, the most popular on TMDB first.`;
-    case 'movies-by-genre': case 'shows-by-genre': return `A tile for each genre. Each opens popular ${row.id === 'movies-by-genre' ? 'movies' : 'shows'} in that genre, most popular first. A few themed tiles keep their own order.`;
+    // The shared rows of folders (worker/native.ts, homeOf): each folder is a public list of films and one of shows, taken in turn,
+    // each asked for in the list's own order (sort 'default'), so the hub does not choose the order. Under a content limit a
+    // service's folder is two TMDB searches instead, sorted by popularity (serviceOf, below).
+    case 'movies-by-service': return limit === 'all' ? 'A tile for each streaming service. Each opens what’s popular on that service now, movies and shows in turn, in the order of the public lists they come from.'
+      : 'A tile for each streaming service. Each opens the movies and shows on that service that fit the content limit, in turn, the most popular on TMDB first.';
+    case 'movies-by-genre': return 'A tile for each genre or theme. Each opens popular movies and shows in it, in turn, in the order of the public lists they come from. A few have only movies, or only shows.';
     // Themes rather than genres, movies and shows together: public lists too (Letterboxd's, and one of MDBList's), each as it comes.
     case 'mixed-genre': return 'A tile for each theme, each opening a public list of movies and shows on that theme, in that list’s own order.';
   }
@@ -310,7 +314,43 @@ export const WAS: Record<string, string> = {'recently-aired': 'new-for-you', 'md
    one the person renamed keeps their name. Ids, addresses and catalogs are as they were when only Trakt filled them. */
 export const SHELF_TITLES: Record<string, string> = {'trakt-lists': 'My lists', 'trakt-liked-lists': 'Lists I liked'};
 const SHELF_WAS: Record<string, string> = {'trakt-lists': 'My Trakt lists', 'trakt-liked-lists': 'Trakt lists I liked'};
-export function current(rows: Row[]): Row[] {
+export const current = (rows: Row[]): Row[] => together(renamed(rows));
+/* Services and Genres were two rows each, one of films and one of shows, until 2026-12-03 (AIOMetadata read a folder of both one after
+   the other; now it takes them in turn). The same way: the two rows on a Home are read as one, under the films' id, with nothing
+   rewritten. It is on if either was, where the first of the two was; a folder both had is one folder, hidden only if it was in
+   both, named as in the films' row unless only the shows' name was changed; the films' order, then those only shows had. Folders
+   known by a picture or a name they had before are read as they are now, in any of these rows. */
+const SHOWS_WERE: Record<string, {id: string; titles: [string, string]}> = {'movies-by-service': {id: 'shows-by-service', titles: ['Movies by Service', 'Shows by Service']}, 'movies-by-genre': {id: 'shows-by-genre', titles: ['Movies by Genre', 'Shows by Genre']}};
+/* A row's folders as they are known now, each once; with `kind`, also those of that kind it was saved without (shown, as they were). */
+function foldersNow(id: string, covers: Cover[] = [], kind?: Kind): Cover[] {
+  const out = new Map<string, Cover>();
+  for (const cover of [...covers, ...(kind ? COLLECTION.get(id)!.folders.filter(folder => folder.kinds.includes(kind)) : [])]) {
+    const folder = folderOf(id, cover.image), image = folder?.image ?? cover.image, hidden = 'hidden' in cover && cover.hidden;
+    if (!out.has(image)) out.set(image, {title: folder?.titles?.includes(cover.title) ? folder.title : cover.title, image, ...(hidden ? {hidden: true} : {})});
+  }
+  return [...out.values()];
+}
+function together(rows: Row[]): Row[] {
+  let out = rows;
+  for (const [id, {folders}] of COLLECTION) {
+    const was = SHOWS_WERE[id], at = out.findIndex(row => row.id === id || row.id === was?.id);
+    if (at < 0) continue;
+    const films = out.find(row => row.id === id), shows = out.find(row => row.id === was?.id), from = (films ?? shows)!, names = [COLLECTION.get(id)!.title, ...was?.titles ?? []];
+    let covers = from.covers && foldersNow(id, from.covers, films ? undefined : 'series');
+    if (films && shows) {
+      const of = foldersNow(id, films.covers, 'movie'), too = new Map(foldersNow(id, shows.covers, 'series').map(cover => [cover.image, cover])), both = new Set(of.map(cover => cover.image));
+      covers = [...of.map(cover => {
+        const other = too.get(cover.image), usual = folders.find(folder => folder.image === cover.image)?.title;
+        return {title: other && cover.title === usual ? other.title : cover.title, image: cover.image, ...(cover.hidden && (!other || other.hidden) ? {hidden: true} : {})};
+      }), ...[...too.values()].filter(cover => !both.has(cover.image))];
+    }
+    const named = [films, shows].find(row => row && !names.includes(row.title))?.title ?? names[0];
+    const now: Row = {...from, id, title: named, source: countOf(id), on: !!(films?.on || shows?.on), ...(covers ? {covers} : {})};
+    out = out.flatMap((row, n) => n === at ? [now] : row.id === id || row.id === was?.id ? [] : [row]);
+  }
+  return out;
+}
+function renamed(rows: Row[]): Row[] {
   if (!rows.some(row => WAS[row.id] || row.id === 'watchlist' || SHELF_WAS[row.id] === row.title)) return rows;
   const here = new Set(rows.map(row => row.id)), on = new Set(rows.filter(row => row.on).map(row => WAS[row.id] ?? row.id)), now = new Map(traktRows().map(row => [row.id, row]));
   return rows.flatMap(row => {
@@ -389,27 +429,29 @@ export function withWaiting(rows: Row[], before: Row[]): Row[] {
   });
   return out;
 }
-/* Collection folders under a content limit, known by their row and cover. Kids get only the folders made for children: the others
-   are filtered title by title after fetching, so they come thin, and shows with a rating read loosely slip through. Teen loses Adult
-   Animation. The site shows the same folders the player apps get (native.ts). */
+/* Collection folders under a content limit, known by their row and cover, and by what they open: a folder may be let in for its
+   films alone, or its shows. Kids get only the folders made for children: the others are filtered title by title after fetching, so
+   they come thin, and shows with a rating read loosely slip through. Teen loses Adult Animation. The site shows the same folders the
+   player apps get (native.ts). */
 const FRK = 'https://raw.githubusercontent.com/itsrenoria/fusion-starter-kit/f2dfa43ed0b35394fe70a25b2b39349d582ba5d0/resources/widgets/genres/wide/dannyrutledge/';
-const KIDS_ONLY: Record<string, string[]> = {
-  'movies-by-genre': [`${FRK}kids-wide.png`, `${FRK}family-movie-night-wide.png`, `${FRK}favorite-cartoons-wide.png`, `${FRK}lovable-monsters-wide.png`, '/covers/20.jpg', '/covers/21.jpg'],
-  'shows-by-genre': [`${FRK}kids-wide.png`, `${FRK}nature-wide.png`], 'mixed-genre': ['/covers/33.jpg'],
+const KIDS_ONLY: Record<string, {[K in Kind]?: string[]}> = {
+  'movies-by-genre': {movie: [`${FRK}kids-wide.png`, `${FRK}family-movie-night-wide.png`, `${FRK}favorite-cartoons-wide.png`, `${FRK}lovable-monsters-wide.png`, '/covers/20.jpg', '/covers/21.jpg'], series: [`${FRK}kids-wide.png`, `${FRK}nature-wide.png`]},
+  'mixed-genre': {all: ['/covers/33.jpg']},
 };
-const NOT_FOR_TEEN: Record<string, string[]> = {'movies-by-genre': ['/covers/17.jpg']};
+const NOT_FOR_TEEN: Record<string, {[K in Kind]?: string[]}> = {'movies-by-genre': {movie: ['/covers/17.jpg']}};
 /* By-service folders under a limit come from TMDB's where-to-watch instead of the public lists, asking for rated films only (and
    for Kids, what is made for children): the lists let mature shows through. Shows TMDB cannot be asked to rate: AIOMetadata takes
    out what is rated above the limit (worker/native.ts). Provider ids and regions as AIOMetadata 4.1.0 uses them. */
 const SERVICES: Record<string, {provider: string; region: string}> = {
   '/covers/00.jpg': {provider: '350', region: 'GB'}, '/covers/01.jpg': {provider: '8', region: 'GB'}, '/covers/02.jpg': {provider: '337', region: 'GB'}, '/covers/03.jpg': {provider: '1899', region: 'NL'}, '/covers/04.jpg': {provider: '9', region: 'US'}, '/covers/05.jpg': {provider: '2303', region: 'US'},
-  '/covers/08.jpg': {provider: '350', region: 'GB'}, '/covers/09.jpg': {provider: '8', region: 'GB'}, '/covers/10.jpg': {provider: '337', region: 'GB'}, '/covers/11.jpg': {provider: '1899', region: 'NL'}, '/covers/12.jpg': {provider: '9', region: 'US'}, '/covers/13.jpg': {provider: '2303', region: 'US'},
 };
 /* The US ratings each content limit lets through, for movies and for shows: what a TMDB search for films is asked
    for under it (native.ts), and what a title the hub lists itself must be rated, film or show (worker/limit.ts). */
 export const CERTS: Record<string, Record<'movie' | 'series', string>> = {kids: {movie: 'G|PG', series: 'TV-Y|TV-Y7|TV-G|TV-PG'}, teen: {movie: 'G|PG|PG-13', series: 'TV-Y|TV-Y7|TV-G|TV-PG|TV-14'}};
-export const serviceOf = (row: string, image: string, limit: Limit) => limit !== 'all' && (row === 'movies-by-service' || row === 'shows-by-service') ? SERVICES[image] ?? null : null;
-export const folderFits = (row: string, image: string, limit: Limit) => serviceOf(row, image, limit) ? true : limit === 'kids' ? !!KIDS_ONLY[row]?.includes(image) : limit !== 'teen' || !NOT_FOR_TEEN[row]?.includes(image);
+export const serviceOf = (row: string, image: string, limit: Limit) => limit !== 'all' && row === 'movies-by-service' ? SERVICES[image] ?? null : null;
+/* Whether a folder is on a Home under a content limit: for one of the kinds it opens, or for any of them. */
+export const folderFits = (row: string, image: string, limit: Limit, kind?: Kind): boolean => kind ? !!serviceOf(row, image, limit) || (limit === 'kids' ? !!KIDS_ONLY[row]?.[kind]?.includes(image) : limit !== 'teen' || !NOT_FOR_TEEN[row]?.[kind]?.includes(image))
+  : (folderOf(row, image)?.kinds ?? []).some(each => folderFits(row, image, limit, each));
 /* The rows for children a Home under the Kids limit gets without anyone adding them: on, right after a person's own rows, where the
    Home follows its group's; off, at the end, where it is the person's own (rowsOf). Any Home that has them keeps its own place and choice. */
 export const KIDS_IDS = new Set(['sg.kids-channels', 'sg.animation-studios']);

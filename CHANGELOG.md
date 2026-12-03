@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-03
 
+- Services is one row, and so is Genres: a folder opens its movies and its shows together, one of each in turn, instead of a row
+  for movies and another for shows. Every Home keeps what it had: a row is on if either was, and a folder is hidden only if it was
+  hidden in both. Under a content limit a folder opens only the kind that suits it.
 - Right now: a row on Home that holds something only while something big is going on in film, and is gone again after. It starts with
   "Before …", the earlier films of a series with a new one out soon. Two more kinds wait to be switched on, under For you: the films
   of someone who just died, and of an actor in the news. Public data only, never what anyone here watches.

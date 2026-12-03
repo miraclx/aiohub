@@ -1,9 +1,9 @@
 // The hub's own setup on the streaming server (AIOStreams): created once per hub, then kept in step with what the site holds.
 // The hub only ever talks to a setup it created itself, whose id and password it keeps in the vault. Nothing here names an id in an
 // error or a log line. Each request shape was proven by script against a live server first.
-import {CERTS, LANGUAGES, POPULAR, folderFits, isPlace, isShared, isSharedList, labelText, offOf, partId, rowsOf, serviceOf, sharesFor, suggestionOf, tilesOf, withKids} from '../src/data';
+import {CERTS, LANGUAGES, POPULAR, current, folderFits, isPlace, isShared, isSharedList, labelText, offOf, partId, rowsOf, serviceOf, sharesFor, suggestionOf, tilesOf, withKids} from '../src/data';
 import {start as startLevel} from './level';
-import type {Addon, Limit, Part, Row, Settings, Shared} from '../src/data';
+import type {Addon, Kind, Limit, Part, Row, Settings, Shared} from '../src/data';
 import type {Env} from './util';
 import {gate, getSecret, hosted, inTurn, newToken, now, plain, putSecret, sha, unseal} from './util';
 import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouRow, hubMade, servedOf, sharedServed} from './rows';
@@ -251,8 +251,9 @@ interface Catalogs {uuid: string; password: string; v: number; sent: string; at?
    through the hub. It holds their Home, their Trakt and MDBList, and points at their own stream setup on AIOStreams. */
 export const PLAYER = 'aiom', VIA = 'upstream-aiom';
 interface Catalog {id: string; type: string; [key: string]: unknown}
-interface Folder {id: string; title: string; image: string; cover: string; hideTitle: boolean; shape: string; source: Record<string, string>; catalog: Catalog}
-interface Shipped {row: string; id: string; title: string; viewMode: string; folders: Folder[]}
+// `parts`: what a folder opens, its films and its shows (or one list of either or both). `was`: collections this one took in.
+interface Folder {id: string; title: string; image: string; cover: string; hideTitle: boolean; shape: string; parts: {source: Record<string, string>; catalog: Catalog}[]}
+interface Shipped {row: string; id: string; was?: string[]; title: string; viewMode: string; folders: Folder[]}
 const COLLECTIONS = new Map((shipped as Shipped[]).map(item => [item.row, item]));
 const JSON_HEADERS = {'content-type': 'application/json', accept: 'application/json', 'user-agent': 'AIOHub/1.0'};
 /* A collection's folders in the order and under the names the site holds; any the site does not name keep their usual place after.
@@ -357,7 +358,7 @@ const MINE = 'aiohub-';
 export function homeOf(rows: Row[], lists: boolean, trakt = false, served: Served | null = null, limit: Limit = 'all', picks?: Record<string, Pick>, off?: string[], shelf: Shelf[] = [], shares: Shared[] = []): {catalogs: Catalog[]; collections: {id: string; [key: string]: unknown}[]} {
   const catalogs: Catalog[] = [], collections: {id: string; [key: string]: unknown}[] = [], sources = new Map<string, Catalog>();
   let above: {id: string; type: string} | undefined;
-  for (const row of rows) {
+  for (const row of current(rows)) {
     const plain = plainOf(row, lists, trakt, served, limit, picks, off), item = COLLECTIONS.get(row.id), picked = !plain ? suggestionOf(row.id) : undefined;
     // Two places never hold the same catalog (a pick not allowed under a new limit falls back, and may meet a pick of the same).
     if (plain && isPlace(row.id) && catalogs.some(made => made.id === plain.id && made.type === plain.type)) continue;
@@ -365,18 +366,20 @@ export function homeOf(rows: Row[], lists: boolean, trakt = false, served: Serve
     if (plain && plain.enabled === false && /^(tmdb\.(discover|collection|list)|trakt\.(trending|popular))\./.test(plain.id)) continue;
     if (plain) {catalogs.push(plain); above = {id: plain.id, type: plain.type};}
     else if (item && lists && row.on) {
-      const folders = foldersOf(item, row.covers).filter(({folder}) => folderFits(item.row, folder.image, limit));
-      if (!folders.length) continue;
-      // Under a limit a service's folder is TMDB's where-to-watch for it, rated (see serviceOf).
-      const made = folders.map(({folder, title}) => {
-        const on = serviceOf(item.row, folder.image, limit), type = folder.catalog.type === 'series' ? 'series' : 'movie';
-        const catalog = on ? partOf({discover: `service-${on.provider}-${on.region.toLowerCase()}-${limit}`, type, params: {with_watch_providers: on.provider, watch_region: on.region, with_watch_monetization_types: 'flatrate', sort_by: 'popularity.desc', 'vote_count.gte': '10',
-          ...(limit === 'kids' ? {with_genres: type === 'movie' ? '16|10751' : '16|10751|10762'} : {})}}, `${row.title}: ${title}`, limit) : folder.catalog;
-        return {folder, title, catalog, source: on ? {name: catalog.name, type, genre: 'None', baseType: type, catalogId: catalog.id} : folder.source};
-      });
+      // Under a limit a service's folder is TMDB's where-to-watch for it, rated (see serviceOf); any folder opens only what fits.
+      const made = foldersOf(item, row.covers).map(({folder, title}) => ({folder, title, parts: folder.parts.filter(({catalog}) => folderFits(item.row, folder.image, limit, catalog.type as Kind)).map(({source, catalog: list}) => {
+        const on = serviceOf(item.row, folder.image, limit), type = list.type === 'series' ? 'series' : 'movie';
+        if (!on) return {source, catalog: list};
+        const catalog = partOf({discover: `service-${on.provider}-${on.region.toLowerCase()}-${limit}`, type, params: {with_watch_providers: on.provider, watch_region: on.region, with_watch_monetization_types: 'flatrate', sort_by: 'popularity.desc', 'vote_count.gte': '10',
+          ...(limit === 'kids' ? {with_genres: type === 'movie' ? '16|10751' : '16|10751|10762'} : {})}}, `${row.title}: ${title}`, limit);
+        return {catalog, source: {name: catalog.name as string, type, genre: 'None', baseType: type, catalogId: catalog.id}};
+      })})).filter(({parts}) => parts.length);
+      if (!made.length) continue;
+      // Films and shows in one folder are taken in turn (AIOMetadata 4.2.3, collections.ts: `mergeMode`; without it, or before 3.9, all of
+      // one and then all of the other).
       collections.push({kind: 'collection', id: item.id, title: row.title, hideTitle: false, backdropImageUrl: '', pinToTop: false, viewMode: item.viewMode, showAllTab: true, focusGlowEnabled: true, ...(above ? {after: above} : {}),
-        folders: made.map(({folder, title, source}) => ({id: folder.id, title, shape: folder.shape, hideTitle: folder.hideTitle, coverImageUrl: folder.cover, coverEmoji: '', sources: [source]}))});
-      for (const {catalog} of made) sources.set(`${catalog.id}/${catalog.type}`, {...catalog, enabled: true, showInHome: false});
+        folders: made.map(({folder, title, parts}) => ({id: folder.id, title, shape: folder.shape, hideTitle: folder.hideTitle, coverImageUrl: folder.cover, coverEmoji: '', sources: parts.map(({source}) => source), ...(parts.length > 1 ? {mergeMode: 'interleaved'} : {})}))});
+      for (const {parts} of made) for (const {catalog} of parts) sources.set(`${catalog.id}/${catalog.type}`, {...catalog, enabled: true, showInHome: false});
     } else if ((row.id === SHELF_ROW || row.id === LIKED_ROW) && row.on && served && shelf.length) {
       // The lists they made, or the ones they liked (shelf.ts): a wide tile for each, pictured by its best-known title. A Trakt
       // list opens as the hub serves it; an MDBList list is read by this setup itself, only when it carries their own key.
@@ -502,7 +505,7 @@ async function syncHome(env: Env, vault: Vault, hub: string, owner: string, want
   const read = await fetch(`${env.AIOM_ORIGIN}/api/config/load/${made.uuid}`, {method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({password: made.password})}).catch(() => null);
   const stored = read?.status === 200 ? ((await read.json().catch(() => null)) as {config?: {catalogs?: Catalog[]; collections?: {id: string}[]; apiKeys?: Record<string, string>; configVersion?: number; [key: string]: unknown}} | null)?.config : null;
   if (!stored) return {message: LATER};
-  const ours = new Set([...Object.values(TMDB_ROW).map(item => `${item.id}/${item.type}`), ...(made.charts ?? [])]), folders = new Set([...COLLECTIONS.values()].map(item => item.id));
+  const ours = new Set([...Object.values(TMDB_ROW).map(item => `${item.id}/${item.type}`), ...(made.charts ?? [])]), folders = new Set([...COLLECTIONS.values()].flatMap(item => [item.id, ...item.was ?? []]));
   const {catalogs, collections, ...settings} = rest, charts = (catalogs as Catalog[]).filter(item => item.id.startsWith('flixpatrol.')).map(item => `${item.id}/${item.type}`);
   // A chart the hub sends replaces one of the same made by hand, rather than sitting beside it.
   for (const chart of charts) ours.add(chart);
@@ -624,8 +627,10 @@ export const SETUPS_OWNER = NOBODY;
    4: how long to look stops at its cap even while the library has not answered (SEARCH, 2026-11-29).
    5: the official OpenSubtitles add-on joins the plus one (2026-12-02).
    6: the official OpenSubtitles add-on the hub put in is switched off again (2026-12-02).
-   7: better sources for some ready-made rows (Star Wars shows, Marvel films, Studio Ghibli; 2026-12-03). */
-export const SETUPS_VERSION = 9, SETUPS = 'setups';
+   7: better sources for some ready-made rows (Star Wars shows, Marvel films, Studio Ghibli; 2026-12-03).
+   8, 9: rows the hub serves instead of AIOMetadata, and Right now's (2026-12-03).
+   10: Services and Genres are one row each, films and shows together, and some folders' sources (2026-12-03). */
+export const SETUPS_VERSION = 10, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {
