@@ -714,7 +714,7 @@ test('a person copies what they watched here to their MDBList, after seeing the 
 // Trouble at a server (worker/servers.ts), from the app calls that pass through: a minute (x-test-ago says which) of at least ten,
 // a third or more failed, is a span. A minute is written by the first call after it; a clean one writes nothing.
 test('the rule for trouble at a server, over plain calls: an outage in bursts is one span; a busy evening with titles gone and a player reporting one for hours is none', {skip: !process.features.typescript}, async () => {
-  const {bad, joins, judge, settle, spansOf, QUIET} = await import('../worker/servers.ts'), {TROUBLE_QUIET} = await import('../src/data.ts').catch(() => ({TROUBLE_QUIET: Number(/TROUBLE_QUIET = (\d+)/.exec(readFileSync('src/data.ts', 'utf8'))[1])}));
+  const {bad, joins, judge, settle, shown, spansOf, QUIET} = await import('../worker/servers.ts'), {TROUBLE_QUIET} = await import('../src/data.ts').catch(() => ({TROUBLE_QUIET: Number(/TROUBLE_QUIET = (\d+)/.exec(readFileSync('src/data.ts', 'utf8'))[1])}));
   assert.equal(QUIET, TROUBLE_QUIET, 'the page and the Worker agree');
   const how = (method, path, status = 404, ms = 15) => judge(method, path, status, ms);
   // Sure routes, in any case, with the hub's address or not; a 404 by something in particular is put aside, an error of theirs is not.
@@ -727,13 +727,15 @@ test('the rule for trouble at a server, over plain calls: an outage in bursts is
   assert.deepEqual(['/Items/x/Images/Primary', '/Videos/x/stream', '/Items/x/Download', '/socket'].map(path => how('GET', path)), [null, null, null, null]);
   assert.deepEqual([settle({calls: 4, failed: 1, aside: 20}), settle({calls: 4, failed: 2, aside: 20})], [{calls: 4, failed: 1}, {calls: 24, failed: 22}]);
   assert.deepEqual([bad(9, 9), bad(10, 3), bad(10, 4), bad(12, 4)], [false, false, true, true]);
-  assert.deepEqual([joins({since: 0, until: 60}, 360), joins({since: 0, until: 60}, 420)], [true, false]);
-  // An hour like 2 Dec: every third minute a burst nothing is found in, stalls between. One span. (Made-up calls.)
+  assert.deepEqual([joins({since: 0, until: 60}, 660), joins({since: 0, until: 60}, 720)], [true, false]); assert.deepEqual([shown({minutes: 1}), shown({minutes: 2})], [false, true]);
+  // An hour like 2 Dec: every ninth minute a burst nothing is found in, stalls between. One span. (Made-up calls.)
   const T = Date.UTC(2026, 11, 2, 20, 3), call = (second, method, path, status = 200, ms = 15) => ({at: T + second * 1000, method, path, status, ms}), out = [];
-  for (let minute = 0; minute <= 57; minute += 3) for (let n = 0; n < 30; n++) out.push(call(minute * 60 + n, n % 2 ? 'POST' : 'GET', n % 2 ? '/Sessions/Playing/Progress' : n % 6 ? `/Users/u/Items?ParentId=${n}` : '/UserViews', 404));
-  for (let minute = 1; minute < 57; minute += 3) out.push(call(minute * 60, 'GET', '/UserViews', 200, 15_000));
-  const [span, ...rest] = spansOf(out.reverse()); assert.deepEqual([rest, span.since, span.until, span.failed], [[], T / 1000, T / 1000 + 58 * 60, 600]);
-  // An evening like the one before: two thousand calls in two hours, 44 lists and 66 reports not found, close together, a lone error.
+  for (let minute = 0; minute <= 54; minute += 9) for (let n = 0; n < 30; n++) out.push(call(minute * 60 + n, n % 2 ? 'POST' : 'GET', n % 2 ? '/Sessions/Playing/Progress' : n % 6 ? `/Users/u/Items?ParentId=${n}` : '/UserViews', 404));
+  for (let minute = 1; minute < 54; minute += 3) out.push(call(minute * 60, 'GET', '/UserViews', 200, 15_000));
+  const [span, ...rest] = spansOf(out.reverse()); assert.deepEqual([rest, span.since, span.until, span.failed, span.minutes], [[], T / 1000, T / 1000 + 55 * 60, 210, 7]);
+  // One bad minute alone is a span, and not one to say.
+  const alone = spansOf(Array.from({length: 12}, (_, n) => call(n, 'GET', '/UserViews', 404))); assert.deepEqual(alone.map(item => [item.minutes, shown(item)]), [[1, false]]);
+  // A busy evening: two thousand calls in two hours, 44 lists and 66 reports not found, close together, a lone error.
   const evening = []; for (let n = 0; n < 1900; n++) evening.push(call(n * 3.8, n % 3 ? 'POST' : 'GET', n % 3 ? '/Sessions/Playing/Progress' : '/Users/u/Items/Resume'));
   for (let n = 0; n < 66; n++) evening.push(call(1800 + n * 2, 'POST', '/Sessions/Playing/Progress', 404)); for (let n = 0; n < 44; n++) evening.push(call(4000 + n, 'GET', '/Items', 404)); evening.push(call(4010, 'GET', '/UserViews', 502));
   assert.deepEqual(spansOf(evening), []);
@@ -748,7 +750,7 @@ test('a burst of “not found” from her AIOMetadata server is kept as a span o
     await idle(); return began;
   };
   const many = (path, count) => Array(count).fill(path), later = () => burst(-60, ['/System/Info']), rows = text => query(text)[0].results, clear = () => query('DELETE FROM server_trouble; DELETE FROM server_minutes');
-  const spans = () => rows('SELECT server, started, ended, failed, total FROM server_trouble ORDER BY started'), minutes = () => rows('SELECT minute, calls, failed FROM server_minutes');
+  const spans = () => rows('SELECT server, started, ended, failed, total, minutes FROM server_trouble ORDER BY started'), minutes = () => rows('SELECT minute, calls, failed FROM server_minutes');
   await burst(0, ['/System/Info']); clear();
   // Gone: twelve of one title, and a list under something gone, beside lists that answer and (a minute after) alone.
   assert.equal((await raw(`/Users/${jf}/Items?ParentId=${GONE}`, token)).status, 404);
@@ -757,19 +759,24 @@ test('a burst of “not found” from her AIOMetadata server is kept as a span o
   const slips = await burst(3480, many('/UserViews', 10), 2); await later();
   assert.deepEqual(spans(), []); assert.deepEqual(minutes(), [{minute: slips, calls: 12, failed: 2}]);
   // A burst: nothing found, lists by what they are under among it. Four in twelve the minute after, and three clean minutes do not
-  // end it; more than five do, and the next is a span of its own.
+  // end it; more than ten do, and the next is a span of its own.
   const first = await burst(1200, many(`/Users/${jf}/Items?ParentId=${GONE}`, 6), 8); await burst(1140, many('/UserViews', 8), 4); await burst(900, [], 10);
   const second = await burst(60, [], 10); await later();
-  const kept = spans(); assert.deepEqual(kept, [{server: 'aiometadata', started: first, ended: kept[0]?.ended, failed: 28, total: 36}, {server: 'aiometadata', started: second, ended: second + 60, failed: 10, total: 10}]);
+  const kept = spans(); assert.deepEqual(kept, [{server: 'aiometadata', started: first, ended: kept[0]?.ended, failed: 28, total: 36, minutes: 3}, {server: 'aiometadata', started: second, ended: second + 60, failed: 10, total: 10, minutes: 1}]);
   assert.ok(Math.abs(kept[0].ended - first - 360) <= 60, JSON.stringify(kept));
   // Another running copy of the Worker saw the same minute: their counts add up in its row (the other's part put in directly).
   clear(); const third = Math.floor(Date.now() / 60_000) * 60 - 600, hubId = rows('SELECT id FROM hubs')[0].id;
   query(`INSERT INTO server_minutes (hub, server, minute, calls, failed) VALUES ('${hubId}', 'aiometadata', ${third}, 6, 3)`);
   if (Date.now() % 60_000 > 45_000) await new Promise(done => setTimeout(done, 60_500 - Date.now() % 60_000));
   const ago = Math.floor(Date.now() / 60_000) * 60 - third; assert.equal(await burst(ago, [], 5), third); await later();
-  assert.deepEqual(spans(), [{server: 'aiometadata', started: third, ended: third + 60, failed: 8, total: 11}]);
+  assert.deepEqual(spans(), [{server: 'aiometadata', started: third, ended: third + 60, failed: 8, total: 11, minutes: 1}]);
+  // One bad minute says nothing. A second, and the span is sent, from the first. (More of a minute already bad is no second one.)
+  const sent = async () => (await owner('GET', '/api/state')).body.hub.trouble; assert.equal(await sent(), undefined);
+  if (Date.now() % 60_000 > 40_000) await new Promise(done => setTimeout(done, 60_500 - Date.now() % 60_000));
+  assert.equal(await burst(Math.floor(Date.now() / 60_000) * 60 - third, [], 2), third); await later(); assert.deepEqual(spans().map(span => [span.failed, span.minutes]), [[10, 1]]);
+  const last = await burst(Math.floor(Date.now() / 60_000) * 60 - third - 60, [], 10); await later();
   // The manager is sent it; a person, signed in to the same hub, never.
-  assert.deepEqual((await owner('GET', '/api/state')).body.hub.trouble, [{server: 'aiometadata', since: third, until: third + 60, failed: 8, total: 11}]);
+  assert.deepEqual(await sent(), [{server: 'aiometadata', since: third, until: last + 60, failed: 20, total: 23}]);
   const hers = (await adaSite('GET', '/api/state')).body; assert.equal(hers.role, 'person'); assert.ok(!('trouble' in hers.hub));
   clear(); assert.equal((await owner('GET', '/api/state')).body.hub.trouble, undefined);
 });

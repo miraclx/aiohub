@@ -13,6 +13,9 @@
    - settle: a minute's counts. What was put aside counts, as failures, only with SURE failures beside it in the minute.
    - bad: a bad minute, at least CALLS calls passed on and a third or more of them failed.
    - joins: a bad minute starts a span of trouble, or extends one that ended QUIET or less before it.
+   - shown: a span is said (the card, Needs a look) from its SAID-th bad minute; one bad minute alone is kept and says nothing.
+   Replayed over real traffic: an hour's outage (2 Dec, 17 bad minutes) is one span with QUIET at ten minutes, five at five; a busy
+   midday (2,155 calls) has no bad minute.
 
    Each running copy of the Worker counts in memory, by hub, server and minute. When a minute is over (the copy's first call in a
    later minute) it is written only if that copy saw at least SURE failures in it (server_minutes, migrations/0061_servers.sql,
@@ -24,9 +27,9 @@ import type {Env} from './util';
 export type Server = 'aiostreams' | 'aiometadata';
 export type Verdict = 'ok' | 'failed' | 'aside';
 export interface Tally {calls: number; failed: number; aside: number}
-export interface Span {since: number; until: number; failed: number; total: number}
+export interface Span {since: number; until: number; failed: number; total: number; minutes: number}
 // QUIET is also the page's (src/data.ts, TROUBLE_QUIET): how long after its last bad minute trouble counts as still going.
-export const CALLS = 10, SURE = 2, SLOW = 10_000, QUIET = 300, KEEP_SPANS = 3 * 86_400, KEEP_MINUTES = 3600;
+export const CALLS = 10, SURE = 2, SLOW = 10_000, QUIET = 600, SAID = 2, KEEP_SPANS = 3 * 86_400, KEEP_MINUTES = 3600;
 
 /* ---------- the rule ---------- */
 const SURE_ROUTES = /^\/(system\/info(\/public)?|userviews|users\/[^/]+(\/views)?|(users\/[^/]+\/)?items\/(latest|resume)|useritems\/resume|shows\/nextup)$/;
@@ -49,6 +52,7 @@ export const settle = (minute: Tally) => minute.failed >= SURE ? {calls: minute.
 export const bad = (calls: number, failed: number) => calls >= CALLS && failed * 3 >= calls;
 /* Whether the bad minute that starts at `minute` (unix seconds) belongs to a span. */
 export const joins = (span: {since: number; until: number}, minute: number) => span.until >= minute - QUIET && span.since <= minute + 60 + QUIET;
+export const shown = (span: {minutes: number}) => span.minutes >= SAID;
 /* The spans of trouble in one server's calls, in any order, as one running copy would have kept them. `at`: when each was answered
    (ms). The Worker never runs it: for saved traffic, and the tests. */
 export function spansOf(calls: {at: number; method: string; path: string; status: number; ms: number}[]): Span[] {
@@ -60,8 +64,8 @@ export function spansOf(calls: {at: number; method: string; path: string; status
   for (const [minute, counted] of [...minutes].sort((a, b) => a[0] - b[0])) {
     const whole = settle(counted), last = spans[spans.length - 1];
     if (!bad(whole.calls, whole.failed)) continue;
-    if (last && joins(last, minute)) {last.until = minute + 60; last.failed += whole.failed; last.total += whole.calls;}
-    else spans.push({since: minute, until: minute + 60, failed: whole.failed, total: whole.calls});
+    if (last && joins(last, minute)) {last.until = minute + 60; last.failed += whole.failed; last.total += whole.calls; last.minutes++;}
+    else spans.push({since: minute, until: minute + 60, failed: whole.failed, total: whole.calls, minutes: 1});
   }
   return spans;
 }
@@ -90,19 +94,19 @@ async function write(env: Env, count: Count) {
   ]);
   const whole = row.results[0] as {calls: number; failed: number} | undefined;
   if (!whole || !bad(whole.calls, whole.failed)) return;
-  const more = bad(whole.calls - count.calls, whole.failed - count.failed) ? count : whole, start = count.minute, end = count.minute + 60;
+  const more = bad(whole.calls - count.calls, whole.failed - count.failed) ? count : whole, start = count.minute, end = count.minute + 60, turned = more === whole ? 1 : 0;
   // The span this minute belongs to, as `joins` has it: the latest.
-  const near = await env.DB.prepare(`UPDATE server_trouble SET started = min(started, ?3), ended = max(ended, ?4), failed = failed + ?5, total = total + ?6
+  const near = await env.DB.prepare(`UPDATE server_trouble SET started = min(started, ?3), ended = max(ended, ?4), failed = failed + ?5, total = total + ?6, minutes = minutes + ?8
     WHERE rowid = (SELECT rowid FROM server_trouble WHERE hub = ?1 AND server = ?2 AND ended >= ?3 - ?7 AND started <= ?4 + ?7 ORDER BY ended DESC LIMIT 1) RETURNING 1`)
-    .bind(count.hub, count.server, start, end, more.failed, more.calls, QUIET).first();
+    .bind(count.hub, count.server, start, end, more.failed, more.calls, QUIET, turned).first();
   if (near) return;
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO server_trouble (hub, server, started, ended, failed, total) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (hub, server, started) DO UPDATE SET ended = max(server_trouble.ended, excluded.ended), failed = server_trouble.failed + excluded.failed, total = server_trouble.total + excluded.total')
-      .bind(count.hub, count.server, start, end, more.failed, more.calls),
+    env.DB.prepare('INSERT INTO server_trouble (hub, server, started, ended, failed, total, minutes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1) ON CONFLICT (hub, server, started) DO UPDATE SET ended = max(server_trouble.ended, excluded.ended), failed = server_trouble.failed + excluded.failed, total = server_trouble.total + excluded.total, minutes = server_trouble.minutes + ?7')
+      .bind(count.hub, count.server, start, end, more.failed, more.calls, turned),
     env.DB.prepare('DELETE FROM server_trouble WHERE ended < ?').bind(start - KEEP_SPANS),
   ]);
 }
-/* For the manager's page (api.ts, state): this hub's spans that ended in the last two days, oldest first. Whether one is still
+/* For the manager's page (api.ts, state): this hub's spans to say (shown) that ended in the last two days, oldest first. Whether one is still
    going is the page's to say (it is, until QUIET after it ended), in the viewer's own time. */
-export const troubleQuery = (env: Env, hub: string, at = Math.floor(Date.now() / 1000)) => env.DB.prepare('SELECT server, started AS since, ended AS until, failed, total FROM server_trouble WHERE hub = ? AND ended > ? ORDER BY started').bind(hub, at - 2 * 86_400);
-export type Trouble = Span & {server: Server};
+export const troubleQuery = (env: Env, hub: string, at = Math.floor(Date.now() / 1000)) => env.DB.prepare('SELECT server, started AS since, ended AS until, failed, total FROM server_trouble WHERE hub = ? AND ended > ? AND minutes >= ? ORDER BY started').bind(hub, at - 2 * 86_400, SAID);
+export type Trouble = Omit<Span, 'minutes'> & {server: Server};
