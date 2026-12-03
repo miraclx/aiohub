@@ -5,8 +5,9 @@
      trakt-liked.<id>), its name as their Trakt last gave it, a random id it is served under (`id`), and a random id for the
      sharer (`sharer`), the same for each of their lists. Both mean something only in their own hub: every read here goes by hub
      and id together, so a list shared in one hub is never seen or served in another, whatever id is asked for.
-   - What everyone else in the hub gets: ONE row per sharer, "Shared by <name>" (data.ts, sharesFor: shared-by.<sharer id>), off
-     until they (or their manager, on their Home) switch it on. It is a collection with a wide tile for each list they shared
+   - What everyone else in the hub gets: offered in Add row, on no Home until added (by them, or their manager on their Home): ONE
+     row per sharer, "Shared by <name>" (data.ts, sharesFor: shared-by.<sharer id>), or any of the lists as a row of its own
+     (shared.<list's served id>, the same catalog its tile opens). The one row is a collection with a wide tile for each list they shared
      (native.ts, homeOf), pictured like their own lists rows (shelf.ts: the cron works out the sharer's lists and pictures ahead,
      for anyone who shares as for anyone with a lists row on). A list shared later is a new tile by itself, one unshared goes,
      and with nothing shared the row goes. The sharer is never offered their own.

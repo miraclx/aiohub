@@ -5,8 +5,13 @@ import shipped from './collections.json';
    src/App.tsx read this; no page does. */
 export const SAMPLE = new URLSearchParams((globalThis as {location?: {search: string}}).location?.search ?? '').has('sample');
 export type Level = 'hub' | 'group' | 'own';
-export interface Cover {title: string; image: string}
-export interface Row {id: string; title: string; kind: string; source: string; origin: Level; on: boolean; core?: boolean; watched?: 'hide' | 'show'; covers?: Cover[];
+/* A folder of a shared collection, known by its picture. `hidden`: kept in its place, and not sent to the apps. */
+export interface Cover {title: string; image: string; hidden?: boolean}
+/* What a Home chose for one folder of a row whose folders are not its own (a person's lists, lists shared with the hub, a suggested
+   row): known by the list's or the part's id, so a list that goes and comes back is as it was left. In the order chosen; `title`
+   only where it was renamed here. */
+export interface Tile {id: string; title?: string; hidden?: boolean}
+export interface Row {id: string; title: string; kind: string; source: string; origin: Level; on: boolean; core?: boolean; watched?: 'hide' | 'show'; covers?: Cover[]; tiles?: Tile[];
   /* Site only, never saved: on a person's Home, the kind of today's For you pick in this place (FOR_YOU_KINDS id, or 'popular'). */
   pick?: string}
 export interface Template {name: string; description: string}
@@ -93,19 +98,31 @@ export interface Matching {on: boolean; earlier: boolean; passed?: boolean; ask:
    has not been able to go on, and why. */
 export interface Levelling {total: number; done: number; home: number; suggest: boolean; failing: number | null; why: string | null}
 /* over: past the daily limit that applies to them today (worker/requests.ts; manager only). */
-export interface Person {over?: boolean; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; aiomTrakt?: boolean; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
+export interface Person {over?: boolean; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; aiomTrakt?: boolean; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
    told to the sharer alone. */
 export interface Shared {id: string; from: string; by?: string; lists: {id: string; title: string; cover?: string; list?: string}[]}
 export const SHARED = /^shared-by\.[a-f0-9]{12}$/;
+/* One of those lists as a row of its own: the row's id is the list's served id. */
+export const SHARED_LIST = /^shared\.[a-f0-9]{12}$/;
 export const isShared = (id: string) => SHARED.test(id);
-/* A sharer's lists as a row on someone else's Home: one collection, a tile for each list, filled by the hub (worker/native.ts),
-   and like a person's own account rows it is always listed, off until switched on, never removed. */
-export const sharedRow = (share: Shared, on = false): Row => ({id: share.id, title: `Shared by ${share.from}`, kind: `Collection · ${share.lists.length} ${share.lists.length === 1 ? 'list' : 'lists'}`, source: 'Trakt', origin: 'own', on, core: true});
-/* The rows a person can add from what others shared: one for each sharer in their hub but themselves. */
-export const sharesFor = (shared: Shared[] | undefined, person: string): Row[] => (shared ?? []).filter(share => share.by !== person).map(share => sharedRow(share));
+export const isSharedList = (id: string) => SHARED_LIST.test(id);
+export const fromShare = (id: string) => isShared(id) || isSharedList(id);
+/* A sharer's lists as a row on someone else's Home: one collection, a tile for each list, filled by the hub (worker/native.ts). */
+export const sharedRow = (share: Shared): Row => ({id: share.id, title: `Shared by ${share.from}`, kind: `Collection · ${share.lists.length} ${share.lists.length === 1 ? 'list' : 'lists'}`, source: 'Trakt', origin: 'own', on: true});
+export const sharedListRow = (share: Shared, list: {id: string; title: string}): Row => ({id: list.id, title: list.title, kind: 'List', source: `Shared by ${share.from}`, origin: 'own', on: true});
+/* What others in the hub shared, as the rows it can be on this person's Home: nobody is offered their own. Never put on a Home by
+   itself: added from Add row. */
+export const sharedWith = (shared: Shared[] | undefined, person: string) => (shared ?? []).filter(share => share.by !== person);
+export const sharesFor = (shared: Shared[] | undefined, person: string): Row[] => sharedWith(shared, person).flatMap(share => [sharedRow(share), ...share.lists.map(list => sharedListRow(share, list))]);
+/* A row's folders as this Home has them: in its order, under its names, hidden or not. A list it has not seen yet comes last, shown. */
+export function tilesOf<T extends {id: string; title: string}>(lists: T[], tiles: Tile[] = []): (T & {hidden: boolean})[] {
+  const left = new Map(lists.map(list => [list.id, list])), out: (T & {hidden: boolean})[] = [];
+  for (const {id, title, hidden} of tiles) {const list = left.get(id); if (list) {left.delete(id); out.push({...list, title: title || list.title, hidden: !!hidden});}}
+  return [...out, ...[...left.values()].map(list => ({...list, hidden: false}))];
+}
 export interface Group {v?: number; id: string; name: string; rows: Row[] | null; settings: Overrides; paused?: boolean}
 export interface Addon {id: string; name: string; note: string; locked?: boolean; custom?: boolean; url?: string}
 /* Player apps known to keep their own copy of the Home rows, by the app name a device shows under Devices (matched whatever
@@ -261,6 +278,7 @@ export function aboutRow(row: {id: string; source: string}, mine = true, limit: 
     case 'mixed-genre': return 'A tile for each theme, each opening a public list of movies and shows on that theme, in that list’s own order.';
   }
   // Lists someone here shared (worker/shared.ts): read from their Trakt, so it needs no account of the viewer's.
+  if (isSharedList(row.id)) return 'A Trakt list someone here shared with the hub, in its own order. If they stop sharing it, it goes.';
   if (isShared(row.id)) return 'Trakt lists someone here shared with the hub, a tile for each. Opening a tile shows that list in its own order. A list they share later is added, and one they stop sharing goes.';
   return undefined;
 }
@@ -331,25 +349,41 @@ export function placed(rows: Row[]): Row[] {
   all.forEach((row, n) => {if (!out.some(item => item.id === row.id)) out.splice(n ? out.findIndex(item => item.id === all[n - 1].id) + 1 : 0, 0, {...row, origin: 'hub'});});
   return named(out);
 }
-/* A person's rows: their own Home if they made one, else the Home above with the rows that can be filled for them, each on or off
-   as they last chose (`picks`), so switching one keeps them following the Home above. A row they gain after making a Home of their
-   own comes at its end, off; the Watchlist at the top, on.
-   `shares`: a row for each other person in their hub who shared lists (sharesFor), each at the end, off until switched on. One
-   whose sharer no longer shares anything leaves, wherever it was; a hub or group Home never holds one. On a Home of their own a
-   shared row keeps its place and its name, unless that is still the name it came with ("Shared by …"), which follows theirs. */
+/* A row of what someone here shared, as it stands now: whose it is and how many lists, and the name it came with unless it was
+   renamed on this Home (a collection's name, by not starting with "Shared by"; a list's, by its tile). `core` is from when every
+   Home was given the collection (until 2026-12-03); now it is a row like any other that was added. */
+const sharedNow = ({core: _, ...row}: Row, now: Row): Row => ({...row, kind: now.kind, source: now.source, title: isSharedList(row.id) ? row.tiles?.[0]?.title ?? now.title : row.title.startsWith('Shared by ') ? now.title : row.title});
+/* A person's rows: their own Home if they made one, else the Home above with the rows that can be filled for them. Any change makes
+   it a Home of their own (src/pages.tsx). `picks`: until 2026-12-03 switching some rows was kept as a choice on top of the Home
+   above instead; where one is still kept it is read as it was, and becomes a Home of their own at the next change (hasOwnHome).
+   A row they gain after making a Home of their own comes at its end, off; the Watchlist at the top, on.
+   `shares`: what others in their hub shared, as rows (sharesFor). None is on a Home until it is added; one no longer shared leaves,
+   wherever it was; a hub or group Home never holds one. */
 export function rowsOf(own: Row[] | null, shared: Row[], has: Linked, picks?: Record<string, boolean>, shares: Row[] = []): Row[] {
   const offered = new Map(shares.map(row => [row.id, row]));
-  const fits = (row: Row) => (!TRAKT_IDS.has(row.id) || reaches(row.id, has)) && (!isShared(row.id) || offered.has(row.id)), chosen = currentPicks(picks, has);
+  const fits = (row: Row) => (!TRAKT_IDS.has(row.id) || reaches(row.id, has)) && (!fromShare(row.id) || offered.has(row.id)), chosen = currentPicks(picks, has);
   // Under the Kids limit the rows for children come too (see KIDS_IDS), unless this Home has them already.
   if (own) {
-    const out = withForYou(current(own).filter(fits)).map(row => isShared(row.id) ? {...row, kind: offered.get(row.id)!.kind, ...(row.title.startsWith('Shared by ') ? {title: offered.get(row.id)!.title} : {})} : row);
+    // A collection of shared lists that is `core` and off was given to this Home and never switched on: not kept.
+    const out = withForYou(current(own).filter(row => fits(row) && !(isShared(row.id) && row.core && !row.on))).map(row => fromShare(row.id) ? sharedNow(row, offered.get(row.id)!) : row);
     if (has.kids) for (const row of kidsRows()) if (!out.some(item => item.id === row.id)) out.push({...row, on: false});
     // The Watchlist, gained with a first account, comes first and on, as a watchlist always did.
     for (const row of traktRows()) if (reaches(row.id, has) && !out.some(item => item.id === row.id)) {if (row.id === 'watchlist') out.unshift(row); else out.push({...row, on: false});}
-    for (const row of shares) if (!out.some(item => item.id === row.id)) out.push({...row, on: false});
     return named(out);
   }
-  return named([...withForYou(withKids(placed(shared.filter(row => !isShared(row.id))), !!has.kids)).filter(fits), ...shares].map(row => pickable(row.id) && chosen[row.id] !== undefined ? {...row, on: chosen[row.id]} : row));
+  return named([...withForYou(withKids(placed(shared.filter(row => !fromShare(row.id))), !!has.kids)).filter(fits), ...shares.filter(row => isShared(row.id) && chosen[row.id])].map(row => pickable(row.id) && chosen[row.id] !== undefined ? {...row, on: chosen[row.id]} : row));
+}
+/* Whether a person's Home is their own, not the Home above: a change was made on it, kept whole or (before) as picks. */
+export const hasOwnHome = (person: {rows: Row[] | null; picks?: Record<string, boolean>}) => !!person.rows || !!Object.keys(person.picks ?? {}).length;
+/* A person's changed Home as it is saved: with the rows of `before` that wait for an account or for watching of theirs (so are not
+   shown yet) each kept after the row it followed, so one comes where the Home above had it, on or off as it was. */
+export function withWaiting(rows: Row[], before: Row[]): Row[] {
+  const out = [...rows];
+  before.forEach((row, n) => {
+    if (!TRAKT_IDS.has(row.id) || out.some(item => item.id === row.id)) return;
+    out.splice(before.slice(0, n).reduce((at, item) => {const found = out.findIndex(each => each.id === item.id); return found < 0 ? at : found + 1;}, 0), 0, row);
+  });
+  return out;
 }
 /* Collection folders under a content limit, known by their row and cover. Kids get only the folders made for children: the others
    are filtered title by title after fetching, so they come thin, and shows with a rating read loosely slip through. Teen loses Adult
@@ -371,8 +405,8 @@ const SERVICES: Record<string, {provider: string; region: string}> = {
 export const CERTS: Record<string, Record<'movie' | 'series', string>> = {kids: {movie: 'G|PG', series: 'TV-Y|TV-Y7|TV-G|TV-PG'}, teen: {movie: 'G|PG|PG-13', series: 'TV-Y|TV-Y7|TV-G|TV-PG|TV-14'}};
 export const serviceOf = (row: string, image: string, limit: Limit) => limit !== 'all' && (row === 'movies-by-service' || row === 'shows-by-service') ? SERVICES[image] ?? null : null;
 export const folderFits = (row: string, image: string, limit: Limit) => serviceOf(row, image, limit) ? true : limit === 'kids' ? !!KIDS_ONLY[row]?.includes(image) : limit !== 'teen' || !NOT_FOR_TEEN[row]?.includes(image);
-/* The rows for children a Home under the Kids limit gets without anyone adding them: on, right after a person's own rows, and
-   switched off like a Trakt row (picks) by someone following the Home above. Any Home that has them keeps its own place and choice. */
+/* The rows for children a Home under the Kids limit gets without anyone adding them: on, right after a person's own rows.
+   Any Home that has them keeps its own place and choice. */
 export const KIDS_IDS = new Set(['sg.kids-channels', 'sg.animation-studios']);
 /* A Home's rows with the rows for children added, under the Kids limit, where the Home does not have them already. */
 export const withKids = (rows: Row[], kids: boolean) => {
@@ -383,8 +417,7 @@ export const withKids = (rows: Row[], kids: boolean) => {
 const kidsRows = (): Row[] => [...KIDS_IDS].map(id => suggestionOf(id)!).map(item => ({id: item.id, title: item.title, kind: item.kind, source: item.source, origin: 'hub', on: true}));
 /* "For you" places: rows the hub fills for each person every day with something picked for them (foryou.ts on the Worker),
    only where each person's apps sign in to their own AIOMetadata setup. A Home without any gets three, spread through it; a place
-   has no name of its own (the pick names it), and Remove only switches it off, to Not on Home, like a Trakt row. More can be added
-   from Add row. */
+   has no name of its own (the pick names it), and Remove only switches it off. Add row brings one back, or adds more. */
 export const PLACE = /^for-you-(\d{1,2})$/;
 export const isPlace = (id: string) => PLACE.test(id);
 export const placeRow = (n: number, on = true): Row => ({id: `for-you-${n}`, title: 'For you', kind: 'For you', source: 'Picked daily', origin: 'hub', on, core: true});
@@ -431,9 +464,9 @@ export function fillOrder<T extends {kind: string; key: string}>(found: T[], ord
     for (const kind of order) if (left.get(kind)?.length && (had.get(kind) ?? 0) <= round) out.push(left.get(kind)!.shift()!);
   return [...out, ...rest.filter(item => !taken.has(item.key))];
 }
-/* Rows someone following the Home above can switch on or off for themselves: a person's own account rows, the rows for children,
-   the For you places, and the rows of lists others in the hub shared. A choice kept under an id from before (WAS) is still read
-   (currentPicks). */
+/* Rows whose switching was kept as a choice on top of the Home above until 2026-12-03 (picks, in rowsOf): a person's own account
+   rows, the rows for children, the For you places, and the collections of lists others in the hub shared. One kept under an id
+   from before (WAS) is still read (currentPicks). Nothing is kept this way any more. */
 export const PICKABLE = new Set([...TRAKT_IDS, ...KIDS_IDS]);
 export const pickable = (id: string) => PICKABLE.has(id) || isPlace(id) || isShared(id);
 /* Where a row's titles come from, as shown: Trending is Trakt's chart, or under a content limit a TMDB search (native.ts). */
@@ -520,6 +553,8 @@ export const SUGGESTED: Suggestion[] = [
 ];
 export const suggestionOf = (id: string) => SUGGESTED.find(item => item.id === id);
 /* Whether a suggestion reads an MDBList list: all of it ('all'), some folders ('some'), or none. */
+/* A folder of a suggested row, known by what fills it, so it is the same one under another name or in another place. */
+export const partId = (part: Part) => 'mdblist' in part ? `mdblist.${part.mdblist}.${part.type}` : 'collection' in part ? `collection.${part.collection}` : `discover.${part.discover}`;
 export const needsLists = (item: Suggestion) => item.parts.every(part => 'mdblist' in part.part) ? 'all' : item.parts.some(part => 'mdblist' in part.part) ? 'some' : 'none';
 /* The suggestions for one Home, in order: in season and suited to its content limit, those on it already included (Add row shows
    them as on Home). `because`: suggestion id -> a title the person watched (their own Home only); those lead their section. */
