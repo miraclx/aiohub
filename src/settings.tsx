@@ -281,7 +281,7 @@ export function ForYouEditor({hub, resolved: {values, from}, scope, set, reset, 
         }}><ol className="kinds">{order.map((id, index) => <KindLine key={id} id={id} title={kind(id).title} about={ABOUT[id](words)} index={index} on={!off.includes(id)}
           onSwitch={on => set('forYouOff', on ? off.filter(item => item !== id) : [...off, id], on ? `${kind(id).title} can be picked` : `${kind(id).title} won’t be picked`)}/>)}</ol></DragDropProvider>
         <h4 className="kinds-now">Right now</h4>
-        <ul className="kinds">{FOR_YOU_KINDS.filter(item => item.now).map(item => {const on = !offOf(values).includes(item.id);
+        <ul className="kinds now">{FOR_YOU_KINDS.filter(item => item.now).map(item => {const on = !offOf(values).includes(item.id);
           return <li key={item.id} className={on ? '' : 'dim'}><div><strong>{item.title}</strong><small>{ABOUT[item.id](words)}</small></div><Switch label={item.title} checked={on} onChange={next => {
             const note = next ? `${item.title} can be picked` : `${item.title} won’t be picked`;
             if (item.ask) set('forYouOn', next ? [...(values.forYouOn ?? []), item.id] : (values.forYouOn ?? []).filter(id => id !== item.id), note);

@@ -566,6 +566,8 @@ label.sheet-sub { display: block; }
 /* For you: the kinds of pick in their order (Home tab), and a For you row's sheet. */
 .kinds { list-style: none; padding: 0; margin: 4px 0 0; display: grid; gap: 6px; }
 .kinds li { display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 2px; border-radius: 12px; background: var(--raised); }
+.kinds.now li { padding-left: 14px; }
+.kinds-now { margin: 14px 0 -4px; font-size: 14px; }
 .kinds li.dragging { opacity: .6; }
 .kinds li > div { flex: 1; min-width: 0; display: grid; gap: 8px; justify-items: start; }
 .kinds li small { color: var(--muted); font-size: 13px; }
