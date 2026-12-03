@@ -5,13 +5,13 @@
    A row added later is filtered too, because there is no other way out.
    - The limit is the person's as it stands at that moment (foryou.ts, limitOf: their own, else their group's, else the hub's),
      so a change by the manager counts the next time a row is read. Nothing kept is filtered: the lists stay whole.
-   - What a limit lets through is CERTS in data.ts, the same US ratings AIOMetadata is asked for: every rating a title carries
+   - What a limit lets through is CERTS in data.ts (for films, the US ratings a TMDB search AIOMetadata runs is asked for: native.ts): every rating a title carries
      must be one of them (`passes`). A title with no US rating is left out under either limit, and so is one whose rating has
      not been looked up yet.
    - Ratings are kept by hub and person (rows_cache, RATINGS): each title's US rating as TMDB gave it ('' for none), by TMDB id,
      and the TMDB id of a title known only by its IMDb id. The ratings the Recommended rows looked up (recs.ts) count as well.
    - Reading a row looks nothing up. A title it has no rating for is noted as wanted (one write, and only when there is a new
-     one), and a cron step (`rate`, the last of a run: index.ts) looks up the wanted titles of one person a run, CALLS calls at
+     one), and a cron step (`rate`, the last of a run, and ahead of the day's picks one run in six: index.ts) looks up the wanted titles of one person a run, CALLS calls at
      most, with that hub's own TMDB key, through the answers kept a day per hub (foryou.ts, tmdb). So a row is short, or empty,
      until its titles are rated, and fills in over the next runs.
    Nothing here changes what anyone watched or has on a list: only what a row lists. */

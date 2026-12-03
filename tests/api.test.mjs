@@ -1641,4 +1641,18 @@ test('wrong passkeys are cut off the same way', async () => {
   const tries = []; for (let i = 0; i < 41; i++) tries.push((await adaKey.use()).status);
   const cut = tries.indexOf(429); assert.ok(cut > 0, String(tries)); assert.ok(tries.slice(0, cut).every(status => status === 403) && tries.slice(cut).every(status => status === 429));
 });
-
+/* What the site works out for itself (src/data.ts), read as it is. */
+test('the Watchlist says Trakt and MDBList only where both fill it, and a season’s rows are offered by the day in UTC', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {defaultRows, defaultSettings, newPerson, personRows, suggestedFor} = await import('../src/data.ts'); hooks.deregister();
+  const hub = {rows: defaultRows(), defaults: defaultSettings(), groups: [{id: 'g', name: 'G', rows: null, settings: {}}], people: []}, person = extra => ({...newPerson(hub, 'Ada', 'g'), ...extra});
+  const from = extra => personRows(hub, person(extra)).find(row => row.id === 'watchlist')?.source, linked = {username: 'a', again: false};
+  assert.equal(from({history: linked, listsKept: true}), 'Trakt and MDBList'); assert.equal(from({history: linked}), 'Trakt'); assert.equal(from({listsKept: true}), 'MDBList');
+  // Trakt connected the older way, on AIOMetadata alone: the row is its Trakt's, and MDBList is not in it. Trakt to be connected again: MDBList's.
+  assert.equal(from({trakt: true, listsKept: true}), 'Trakt'); assert.equal(from({history: {...linked, again: true}, listsKept: true}), 'MDBList');
+  // 1 October in UTC is when Halloween begins, whatever the day is where it is looked at.
+  const was = process.env.TZ, on = at => suggestedFor(() => false, 'all', true, new Date(at)).picks.some(item => item.id === 'mdblist.41422.movie');
+  try {for (const zone of ['Pacific/Auckland', 'America/Los_Angeles']) {process.env.TZ = zone; assert.deepEqual([on('2026-09-30T23:30:00Z'), on('2026-10-01T00:30:00Z'), on('2026-11-01T23:30:00Z'), on('2026-11-02T00:30:00Z')], [false, true, true, false], zone);}}
+  finally {if (was === undefined) delete process.env.TZ; else process.env.TZ = was;}
+});

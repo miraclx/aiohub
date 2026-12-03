@@ -1061,13 +1061,13 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // The US ratings a content limit goes by, for the rows the hub makes itself (worker/limit.ts): a row read under Kids or
     // Teens notes the titles it has no rating for, and a run with nothing else to do looks a few of them up on TMDB with the
     // hub's key, one person a run. Until then such a title is left out of their rows.
-    {name: 'Ratings for content limits', line: 'Looks up ratings so Kids and Teens rows can show new titles.', last: ran(jobs.ratedAt ?? null),
+    {name: 'Ratings for content limits', line: 'Looks up ratings so Kids and Teens rows can show new titles.', every: 'When nothing else is due, and every half hour on a busy day.', last: ran(jobs.ratedAt ?? null),
       next: !hub.tmdb ? 'once the hub has a TMDB key' : jobs.rating ? `${jobs.rating} ${jobs.rating === 1 ? 'title' : 'titles'} to look up · ${soon}` : 'when a new title turns up'},
     // Once a week, which titles the ready-made worlds and studios rows hold (worker/suggest.ts), for "Because you watched" in Add row.
     // Once a day, what is going on in film (worker/moments.ts), for everyone's Right now row: TMDB with the hub's key, Wikidata and
     // Wikipedia's page counts with none. Nothing anyone watches is read or sent.
     {name: 'Right now', line: 'Looks up what’s going on in film, for the Right now row.', every: 'Once a day, from public pages.', last: ran(jobs.momentsAt ?? null), next: hub.tmdb ? undefined : 'once the hub has a TMDB key'},
-    {name: 'Ready-made rows', line: 'Learns which titles each ready-made row holds, so Add row can say “Because you watched …”.', every: 'Once a week.', last: ran(jobs.titlesAt ?? null)},
+    {name: 'Ready-made rows', line: 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.', every: 'Once a week.', last: ran(jobs.titlesAt ?? null)},
   ];
   const needs = hub.people.flatMap(person => {const why = lookFor(person, now, time); return why.length ? [{person, why}] : [];}), levels = hub.people.filter(person => person.level);
   const groups = [

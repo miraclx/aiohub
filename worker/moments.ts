@@ -5,7 +5,9 @@
    - ahead: a film from a series, out in the next two weeks or the last three: "Before Dune: Part Three", the series' earlier films.
      (Reading about the earlier films of nine such series rose two weeks before, was 9 to 25 times the usual in the week of the
      release, and still 2 to 8 times it three weeks after: Wikipedia's counts, read on 2026-12-03.)
-   - remember: an actor who died in the last week (reading about ten who died was under a tenth of its peak within four days): "Remembering Michael Caine", the films they led, best first.
+   - remember: an actor who died in the last week (reading about ten who died was under a tenth of its peak within four days): "Remembering Michael Caine", the
+     films they are among the first four billed in, best first. Someone in the news (below) who dies is remembered at once: their
+     readers have counted already, so TMDB's date and Wikidata's alone decide.
    - talked: an actor being looked up far more than usual, with a film out in the last four months or the next: "Robert Pattinson, in
      the news", their newest films, then their best. A jump can be for a bad reason, so this kind is off until a manager turns it on, and so is
      remember (data.ts, FOR_YOU_KINDS `ask`).
@@ -83,13 +85,17 @@ async function people(ask: Ask, at: number, kept: Kept): Promise<{people: Moment
     top.push(...got);
   }
   const low: Record<string, Low> = Object.fromEntries(Object.entries(kept.low ?? {}).filter(([, [, on]]) => day - on < LOWS)), still = (kept.people ?? []).filter(item => item.until > at);
-  const jumped = top.filter(item => item.p >= POPULAR && !still.some(had => had.seed === `p${item.id}`) && (!low[item.id] || day - low[item.id][2] < AGAIN || item.p >= JUMP * low[item.id][0])).slice(0, CHECK);
+  // Those in the news are looked at again each day, first: one who has died is in the news no more.
+  const talked = still.filter(item => item.kind === 'talked' && item.seed).map(item => ({id: Number(item.seed!.slice(1)), n: item.why?.title ?? '', p: 0}));
+  const jumped = top.filter(item => item.p >= POPULAR && !still.some(had => had.seed === `p${item.id}`) && (!low[item.id] || day - low[item.id][2] < AGAIN || item.p >= JUMP * low[item.id][0]));
   for (const item of top) if (!low[item.id] || item.p <= low[item.id][0]) low[item.id] = [Math.round(item.p * 10) / 10, day, low[item.id]?.[2] ?? day];
-  const about: {id: number; n: string; died: string; wiki: string}[] = [];
-  for (const item of jumped) {
+  const about: {id: number; n: string; died: string; wiki: string; known: boolean}[] = [];
+  for (const item of [...talked, ...jumped].slice(0, CHECK)) {
     const got = await tmdb(ask, `person/${item.id}?append_to_response=external_ids`, body => {const b = body as {deathday?: string | null; external_ids?: {wikidata_id?: string | null}}; return {died: String(b.deathday ?? ''), wiki: String(b.external_ids?.wikidata_id ?? '')};});
+    const before = still.find(had => had.kind === 'talked' && had.seed === `p${item.id}`);
+    if (before && got?.died) still.splice(still.indexOf(before), 1); else if (before) continue;
     // Someone who died longer ago than that is not in the news for it, and no row is made of it.
-    if (got && /^Q\d+$/.test(got.wiki) && (!got.died || at - unix(got.died) < MOURN * DAY)) about.push({id: item.id, n: item.n, ...got});
+    if (got && /^Q\d+$/.test(got.wiki) && (!got.died || at - unix(got.died) < MOURN * DAY)) about.push({id: item.id, n: item.n, known: !!before, ...got});
   }
   const pages = about.length ? await open<{entities?: Record<string, {sitelinks?: {enwiki?: {title?: string}}}>}>(`${WIKIDATA(ask.env)}/w/api.php?action=wbgetentities&format=json&props=sitelinks&sitefilter=enwiki&ids=${about.map(item => item.wiki).join('%7C')}`) : null;
   // Wikidata did not answer: tried again in an hour, with nothing noted of who jumped.
@@ -98,10 +104,10 @@ async function people(ask: Ask, at: number, kept: Kept): Promise<{people: Moment
   for (const item of about) {
     if (out.length >= TAKEN) break;
     const page = pages?.entities?.[item.wiki]?.sitelinks?.enwiki?.title;
-    if (!page) continue;
+    if (!page && !item.known) continue;
     const stamp = (when: number) => `${iso(when).replace(/-/g, '')}00`;
-    const views = await open<{items?: {views?: number}[]}>(`${VIEWS_AT(ask.env)}/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/${encodeURIComponent(page.replace(/ /g, '_'))}/daily/${stamp(at - 40 * DAY)}/${stamp(at)}`);
-    const times = timesOf((views?.items ?? []).map(one => Number(one.views) || 0), item.died ? MOURNED : VIEWS);
+    const views = item.known ? null : await open<{items?: {views?: number}[]}>(`${VIEWS_AT(ask.env)}/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/${encodeURIComponent(page!.replace(/ /g, '_'))}/daily/${stamp(at - 40 * DAY)}/${stamp(at)}`);
+    const times = item.known ? 1 : timesOf((views?.items ?? []).map(one => Number(one.views) || 0), item.died ? MOURNED : VIEWS);
     if (!times) continue;
     const films = starring(await creditsOf(ask, item.id) ?? [], 'best', at);
     if (films.length < KNOWN) continue;

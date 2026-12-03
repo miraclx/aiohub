@@ -11,7 +11,7 @@ export interface Cover {title: string; image: string; hidden?: boolean}
    row): known by the list's or the part's id, so a list that goes and comes back is as it was left. In the order chosen; `title`
    only where it was renamed here. */
 export interface Tile {id: string; title?: string; hidden?: boolean}
-export interface Row {id: string; title: string; kind: string; source: string; origin: Level; on: boolean; core?: boolean; watched?: 'hide' | 'show'; covers?: Cover[]; tiles?: Tile[];
+export interface Row {id: string; title: string; kind: string; source: string; origin: Level; on: boolean; core?: boolean; covers?: Cover[]; tiles?: Tile[];
   /* Site only, never saved: on a person's Home, the kind of today's For you pick in this place (FOR_YOU_KINDS id, or 'popular'). */
   pick?: string}
 export interface Template {name: string; description: string}
@@ -80,7 +80,7 @@ export interface Device {id: string; app: string; name: string; seen: string; pl
 export interface Why {title?: string; seen?: number; who?: string; more?: number; how?: 'downloaded' | 'saved'}
 export interface Shown {key: string; kind: string; name: string; why?: Why; seed?: string; keep?: boolean}
 /* A person's For you today (foryou.ts): each place's pick, the other options from the day's pick, the kinds with nothing today and
-   why ('off', 'limit', 'watching', 'none'), and the titles they never want picked from again. */
+   why ('off', 'watching', 'none'), and the titles they never want picked from again. */
 export interface ForYouDetail {places: Record<string, Shown>; options: Shown[]; none: Record<string, string>; never: {seed: string; title: string}[]}
 /* pickedAt: when their For you places were last picked (unix seconds); shelfAt: when their Trakt lists rows were last worked out,
    0 while they wait to be again; shelfTiles: each list's name and picture (`liked`: one they liked, not their own). */
@@ -398,19 +398,20 @@ const KIDS_ONLY: Record<string, string[]> = {
   'shows-by-genre': [`${FRK}kids-wide.png`, `${FRK}nature-wide.png`], 'mixed-genre': ['/covers/33.jpg'],
 };
 const NOT_FOR_TEEN: Record<string, string[]> = {'movies-by-genre': ['/covers/17.jpg']};
-/* By-service folders under a limit come from TMDB's where-to-watch instead of the public lists, asking for rated titles only (and
-   for Kids, what is made for children): the lists let mature shows through. Provider ids and regions as AIOMetadata 4.1.0 uses them. */
+/* By-service folders under a limit come from TMDB's where-to-watch instead of the public lists, asking for rated films only (and
+   for Kids, what is made for children): the lists let mature shows through. Shows TMDB cannot be asked to rate: AIOMetadata takes
+   out what is rated above the limit (worker/native.ts). Provider ids and regions as AIOMetadata 4.1.0 uses them. */
 const SERVICES: Record<string, {provider: string; region: string}> = {
   '/covers/00.jpg': {provider: '350', region: 'GB'}, '/covers/01.jpg': {provider: '8', region: 'GB'}, '/covers/02.jpg': {provider: '337', region: 'GB'}, '/covers/03.jpg': {provider: '1899', region: 'NL'}, '/covers/04.jpg': {provider: '9', region: 'US'}, '/covers/05.jpg': {provider: '2303', region: 'US'},
   '/covers/08.jpg': {provider: '350', region: 'GB'}, '/covers/09.jpg': {provider: '8', region: 'GB'}, '/covers/10.jpg': {provider: '337', region: 'GB'}, '/covers/11.jpg': {provider: '1899', region: 'NL'}, '/covers/12.jpg': {provider: '9', region: 'US'}, '/covers/13.jpg': {provider: '2303', region: 'US'},
 };
-/* The US ratings each content limit lets through, for movies and for shows: what a TMDB search is asked for under it (native.ts),
-   and what a title the hub lists itself must be rated (recs.ts). */
+/* The US ratings each content limit lets through, for movies and for shows: what a TMDB search for films is asked
+   for under it (native.ts), and what a title the hub lists itself must be rated, film or show (worker/limit.ts). */
 export const CERTS: Record<string, Record<'movie' | 'series', string>> = {kids: {movie: 'G|PG', series: 'TV-Y|TV-Y7|TV-G|TV-PG'}, teen: {movie: 'G|PG|PG-13', series: 'TV-Y|TV-Y7|TV-G|TV-PG|TV-14'}};
 export const serviceOf = (row: string, image: string, limit: Limit) => limit !== 'all' && (row === 'movies-by-service' || row === 'shows-by-service') ? SERVICES[image] ?? null : null;
 export const folderFits = (row: string, image: string, limit: Limit) => serviceOf(row, image, limit) ? true : limit === 'kids' ? !!KIDS_ONLY[row]?.includes(image) : limit !== 'teen' || !NOT_FOR_TEEN[row]?.includes(image);
-/* The rows for children a Home under the Kids limit gets without anyone adding them: on, right after a person's own rows.
-   Any Home that has them keeps its own place and choice. */
+/* The rows for children a Home under the Kids limit gets without anyone adding them: on, right after a person's own rows, where the
+   Home follows its group's; off, at the end, where it is the person's own (rowsOf). Any Home that has them keeps its own place and choice. */
 export const KIDS_IDS = new Set(['sg.kids-channels', 'sg.animation-studios']);
 /* A Home's rows with the rows for children added, under the Kids limit, where the Home does not have them already. */
 export const withKids = (rows: Row[], kids: boolean) => {
@@ -457,17 +458,16 @@ export function withForYou(rows: Row[]): Row[] {
   }
   return withNow(out);
 }
-/* The kinds of For you pick, in the order they are offered. `discover`: AIOMetadata fills it from a TMDB search, which asks TMDB for
-   rated titles under a content limit; the others are filled by the hub (Top 10 under a limit too), which lists only titles rated
-   for the limit (worker/limit.ts). Every kind may be picked under a limit. */
+/* The kinds of For you pick, in the order they are offered. What fills each is the Worker's (foryou.ts). Every kind may be picked
+   under a content limit. */
 /* (`now`: for Right now only, never a For you place, in the order they matter there. `ask`: off until switched on, kept in forYouOn:
    a row about a person is for the manager to want.) */
-export const FOR_YOU_KINDS: {id: string; title: string; discover: boolean; now?: true; ask?: true}[] = [
-  {id: 'because', title: 'Because you watched', discover: false}, {id: 'series', title: 'More from a movie series', discover: false},
-  {id: 'pickup', title: 'Pick back up', discover: false}, {id: 'crew', title: 'More from a director', discover: true},
-  {id: 'genres', title: 'Your genres', discover: true}, {id: 'different', title: 'Something different', discover: true}, {id: 'seasonal', title: 'Seasonal', discover: true},
-  {id: 'top10', title: 'Top 10', discover: false}, {id: 'new', title: 'New to stream', discover: true},
-  {id: 'ahead', title: 'Before a big release', discover: false, now: true}, {id: 'remember', title: 'Remembering someone', discover: true, now: true, ask: true}, {id: 'talked', title: 'Someone in the news', discover: true, now: true, ask: true},
+export const FOR_YOU_KINDS: {id: string; title: string; now?: true; ask?: true}[] = [
+  {id: 'because', title: 'Because you watched'}, {id: 'series', title: 'More from a movie series'},
+  {id: 'pickup', title: 'Pick back up'}, {id: 'crew', title: 'More from a director'},
+  {id: 'genres', title: 'Your genres'}, {id: 'different', title: 'Something different'}, {id: 'seasonal', title: 'Seasonal'},
+  {id: 'top10', title: 'Top 10'}, {id: 'new', title: 'New to stream'},
+  {id: 'ahead', title: 'Before a big release', now: true}, {id: 'remember', title: 'Remembering someone', now: true, ask: true}, {id: 'talked', title: 'Someone in the news', now: true, ask: true},
 ];
 export const isNowKind = (kind: string) => !!FOR_YOU_KINDS.find(item => item.id === kind)?.now;
 /* The kinds not picked from: those switched off, and those off until asked for that nobody asked for. */
@@ -586,9 +586,10 @@ export const suggestionOf = (id: string) => SUGGESTED.find(item => item.id === i
 export const partId = (part: Part) => 'mdblist' in part ? `mdblist.${part.mdblist}.${part.type}` : 'collection' in part ? `collection.${part.collection}` : `discover.${part.discover}`;
 export const needsLists = (item: Suggestion) => item.parts.every(part => 'mdblist' in part.part) ? 'all' : item.parts.some(part => 'mdblist' in part.part) ? 'some' : 'none';
 /* The suggestions for one Home, in order: in season and suited to its content limit, those on it already included (Add row shows
-   them as on Home). `because`: suggestion id -> a title the person watched (their own Home only); those lead their section. */
+   them as on Home). `because`: suggestion id -> a title the person watched or saved (their own Home only); those lead their section. */
 export function suggestedFor(has: (id: string) => boolean, limit: Limit, lists: boolean, today = new Date(), because: Record<string, string> = {}) {
-  const day = `${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  // (The day in UTC, as the hub picks a season by: worker/foryou.ts.)
+  const day = today.toISOString().slice(5, 10);
   const fits = (item: Suggestion) => !item.hide?.includes(limit) && (!item.season || (day >= item.season[0] && day <= item.season[1]));
   const shown = SUGGESTED.filter(item => fits(item) && (lists || has(item.id) || needsLists(item) !== 'all'));
   return {picks: shown.map((item, at) => ({item, at})).sort((a, b) => Number(!because[a.item.id]) - Number(!because[b.item.id]) || a.at - b.at).map(({item}) => item),
@@ -676,11 +677,11 @@ export const fedBy = (source: string) => ({trakt: /^Trakt\b/.test(source), lists
 export const linkedOf = (hub: Hub, person: Person): Linked => ({trakt: hasTrakt(person), lists: hasLists(person), watched: hasLists(person) || !!person.history && !person.history.again || !!person.played, interest: !!person.fetched,
   kids: resolve(hub, hub.groups.find(item => item.id === person.groupId), person).values.limit === 'kids'});
 /* Where each of a person's own rows comes from, as their Home says it: the one Watchlist from whichever of Trakt and MDBList they
-   have, Recommended from Trakt or else from what they watched, Recently Watched, Up Next and New for you from what feeds them
+   have (with only the older Trakt link it is Trakt's alone: AIOMetadata fills it, and MDBList is not in it), Recommended from Trakt or else from what they watched, Recently Watched, Up Next and New for you from what feeds them
    (feedOf; with only the older Trakt link, AIOMetadata fills the last two from Trakt itself), and the rows of their lists from
    whichever accounts the hub reads. */
 const fromOf = (id: string, person: Person): string | undefined => id === 'recently-watched' ? feedOf(person)
-  : id === 'watchlist' ? (hasTrakt(person) ? hasLists(person) ? 'Trakt and MDBList' : 'Trakt' : 'MDBList')
+  : id === 'watchlist' ? (hubTrakt(person) ? hasLists(person) ? 'Trakt and MDBList' : 'Trakt' : hasTrakt(person) ? 'Trakt' : 'MDBList')
   : id === 'recommended-movies' || id === 'recommended-series' ? (hasTrakt(person) ? 'Trakt' : 'What was watched')
   : id === 'up-next' || id === 'new-for-you' ? (hasTrakt(person) && !hubTrakt(person) ? 'Trakt' : feedOf(person))
   : SHELF_TITLES[id] ? (hubTrakt(person) ? hasLists(person) ? 'Trakt and MDBList' : 'Trakt' : hasLists(person) ? 'MDBList' : 'Trakt') : undefined;

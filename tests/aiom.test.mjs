@@ -2722,7 +2722,7 @@ test('a setup another request is still making is waited for quietly; one that ne
 test('under the Kids limit Trending asks TMDB for rated titles, and only the folders made for children come', async () => {
   // Ben is under the Kids limit: his Trending rows are TMDB searches for rated, recent, popular titles, so they come full.
   const trending = catalogsOf('Ben').filter(item => /^tmdb\.(trending|discover\.\w+\.trending)/.test(item.id)).map(item => [item.id, item.type, item.name, item.metadata?.discover?.params?.certification]).sort((a, b) => a[1].localeCompare(b[1]));
-  assert.deepEqual(trending, [['tmdb.discover.movie.trending-kids.aiohub', 'movie', 'Trending Movies', 'G|PG'], ['tmdb.discover.series.trending-kids.aiohub', 'series', 'Trending Shows', 'TV-Y|TV-Y7|TV-G|TV-PG']]);
+  assert.deepEqual(trending, [['tmdb.discover.movie.trending-kids.aiohub', 'movie', 'Trending Movies', 'G|PG'], ['tmdb.discover.series.trending-kids.aiohub', 'series', 'Trending Shows', undefined]]);
   // Ada has no limit: Trakt's public Trending charts, read by AIOMetadata's own Trakt app (nobody's Trakt, no key of the hub's).
   assert.deepEqual(catalogsOf('Ada').filter(item => /trending/.test(item.id)).map(item => [item.id, item.source, item.metadata?.traktEndpoint]).sort(), [['trakt.trending.movies', 'trakt', 'trending/movies'], ['trakt.trending.shows', 'trakt', 'trending/shows']]);
   // Ben gets the rows for children too, on, right after his own rows, without anyone adding them; switching one off is his choice (kept on top
@@ -2733,7 +2733,8 @@ test('under the Kids limit Trending asks TMDB for rated titles, and only the fol
   assert.ok(tiles.every(folder => /^https:\/\/raw\.githubusercontent\.com\/(Kometa-Team\/Default-Images\/[0-9a-f]{40}|miraclx\/aiohub\/main\/public\/covers)\/.+\.jpg$/.test(folder.coverImageUrl) && folder.hideTitle));
   assert.equal(tiles.find(folder => folder.title === 'CBBC').coverImageUrl, 'https://raw.githubusercontent.com/miraclx/aiohub/main/public/covers/cbbc.jpg');
   assert.match(tiles.find(folder => folder.title === 'Nick Jr.').coverImageUrl, /\/network\/color\/Nick%20Jr\.jpg$/);
-  assert.equal(catalogsOf('Ben').find(item => item.id === 'tmdb.discover.series.network-166.aiohub').metadata.discover.params.certification, 'TV-Y|TV-Y7|TV-G|TV-PG');
+  // (Nothing for a row of shows: TMDB's search for them takes no rating, so it is never asked for one.)
+  assert.equal(catalogsOf('Ben').find(item => item.id === 'tmdb.discover.series.network-166.aiohub').metadata.discover.params.certification, undefined);
   const ben = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
   const pick = async on => {const me = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben'); assert.equal((await owner('PUT', '/api/people/ben', {name: me.name, groupId: me.groupId, rows: me.rows, picks: {...me.picks, 'sg.kids-channels': on}, settings: me.settings, can: me.can, paused: me.paused, trakt: me.trakt, lists: me.lists, v: me.v})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});};
   await pick(false); assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben').rows, ben.rows, 'still following');
@@ -2761,7 +2762,7 @@ test('under the Kids limit Trending asks TMDB for rated titles, and only the fol
   // A service's folder is TMDB's where-to-watch for it, rated and made for children, never the public list.
   const netflix = collectionsOf('Ada').find(item => item.title === 'Shows by Service').folders.find(folder => folder.title === 'Netflix').sources[0].catalogId, search = catalogsOf('Ada').find(item => item.id === netflix);
   assert.equal(netflix, 'tmdb.discover.series.service-8-gb-kids.aiohub');
-  assert.deepEqual(search.metadata.discover.params, {with_watch_providers: '8', watch_region: 'GB', with_watch_monetization_types: 'flatrate', sort_by: 'popularity.desc', 'vote_count.gte': '10', with_genres: '16|10751|10762', certification_country: 'US', certification: 'TV-Y|TV-Y7|TV-G|TV-PG'});
+  assert.deepEqual(search.metadata.discover.params, {with_watch_providers: '8', watch_region: 'GB', with_watch_monetization_types: 'flatrate', sort_by: 'popularity.desc', 'vote_count.gte': '10', with_genres: '16|10751|10762'});
   const teen = await limitAda('teen');
   assert.deepEqual(teen['Movies by Genre'], all['Movies by Genre'].filter(title => title !== 'Adult Animation')); assert.deepEqual(teen['Movies by Service'], all['Movies by Service']);
   assert.equal(collectionsOf('Ada').find(item => item.title === 'Shows by Service').folders.find(folder => folder.title === 'Crunchyroll').sources[0].catalogId, 'mdblist.99202', 'a service TMDB has no place for keeps its list');
@@ -2922,6 +2923,10 @@ test('a pick the hub fills comes from its own id, less what was watched, and und
   // One write took the old rows out and put the new one in, name and address together.
   assert.equal(after.configVersion, before + 1); assert.equal(series.name, 'More from The Dark Knight'); assert.ok(!after.catalogs.some(item => /foryou_because/.test(item.id)));
   assert.deepEqual((await (await fetch(series.sourceUrl)).json()).metas.map(item => item.name), ['Batman Begins', 'The Dark Knight Rises']);
+  // A series of more than twenty films lists them all, in release order (the earliest given last here).
+  TMDB['collection/7777'] = {name: 'Long Collection', parts: films(9600, 25).map((item, n) => ({...item, release_date: `${2024 - n}-01-01`}))};
+  const long = async skip => (await (await fetch(series.sourceUrl.replace(/foryou_series_263\.json$/, skip ? `foryou_series_7777/skip=${skip}.json` : 'foryou_series_7777.json'))).json()).metas.map(item => item.id);
+  assert.deepEqual([...await long(), ...await long(20)], films(9600, 25).reverse().map(item => `tmdb:${item.id}`));
   // An address is read by its id alone, whatever is picked today: the old one still lists Inception's.
   assert.equal((await (await fetch(inception.sourceUrl)).json()).metas[0].id, 'tmdb:157336');
   // Under a limit only what is rated for it: Ben's own address answers empty for the same row, none of it rated yet.
@@ -3385,8 +3390,10 @@ test('under a content limit every kind may be picked: a Top 10 is the hub’s, f
   assert.ok(!Object.values(picksOf('eve')).some(pick => pick.kind === 'top10'), JSON.stringify(picksOf('eve'))); assert.equal(poolOf('eve').none.top10, 'none');
   const want = () => JSON.parse(sql("SELECT items FROM rows_cache WHERE person = 'eve' AND kind = 'certs'")[0]?.items ?? '{"want": []}').want;
   assert.ok(want().some(item => item.id === 'tmdb:7650'), JSON.stringify(want()));
-  // The cron step looks them up, a few a run.
-  for (let n = 0; n < 40 && want().length; n++) await cron(day + (70 + n) * MIN);
+  // The cron step looks them up, a few a run: one run in six even with someone to pick for, so a busy day never holds them up.
+  const had = want().length, half = Math.ceil(day / 1800e3) * 1800e3 + 25 * MIN; sql("UPDATE foryou SET day = '2000-01-01'"); await cron(half - 5 * MIN); assert.equal(want().length, had, 'a run that picks looks none up');
+  await cron(half); assert.ok(want().length < had, 'one run in six does, ahead of the picks'); assert.ok(sql("SELECT 1 FROM foryou WHERE day = '2000-01-01'").length, 'with someone still to pick for');
+  for (let n = 1; n < 60 && (want().length || sql("SELECT 1 FROM foryou WHERE day = '2000-01-01'").length); n++) await cron(half + n * 5 * MIN); await settle(half + 320 * MIN);
   assert.deepEqual(want(), []);
   // The next day: Netflix's kids films in the UK, served by the hub, and only the six rated for children: watched or not, as a chart is,
   // so she has it though she has seen three of them.
@@ -5435,13 +5442,24 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
   assert.equal((await owner('PUT', '/api/hub', {...hubNow, defaults: {...hubNow.defaults, forYouOn: ['remember', 'nonsense', 'genres']}})).status, 200);
   assert.deepEqual((await owner('GET', '/api/state')).body.hub.defaults.forYouOn, ['remember']);
   await settle(() => now().includes('Remembering Remembered Actor')); assert.deepEqual(now(), ['Remembering Remembered Actor']);
-  // The films they led, the best rated first, never one as themselves.
+  // Not asked for any more: gone from the apps at the next sync, before anything is picked again; asked for again, back.
+  const asking = async on => assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, defaults: {...hubNow.defaults, forYouOn: on}})).status, 200);
+  await asking([]); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(now(), []); await asking(['remember']); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(now(), ['Remembering Remembered Actor']);
+  // The films they are among the first four billed in, the best rated first, never one as themselves.
   const row = fyOf('Ada').find(item => item.name === 'Remembering Remembered Actor'); assert.match(row.sourceUrl, /\/foryou_person_best_upnext_11\.json$/);
-  const listed = (await (await fetch(row.sourceUrl)).json()).metas.map(item => item.id); assert.deepEqual(listed.slice(0, 2), ['tmdb:61109', 'tmdb:61108'], JSON.stringify(listed)); assert.equal(listed.length, 11); assert.equal(listed[10], 'tmdb:61191', 'a better rated film they had a small part in comes after those they led');
+  const listed = (await (await fetch(row.sourceUrl)).json()).metas.map(item => item.id); assert.deepEqual(listed.slice(0, 2), ['tmdb:61109', 'tmdb:61108'], JSON.stringify(listed)); assert.equal(listed.length, 11); assert.equal(listed[10], 'tmdb:61191', 'a better rated film they had a small part in comes after those they had a bigger one in');
   // Another of the day's options goes in from the sheet, only into this row; it is never kept.
   const ask = (place, body) => owner('POST', `/api/people/ada/foryou/${place}`, body);
   assert.equal((await ask('for-you-1', {use: 'ahead:5100'})).status, 409); assert.equal((await ask('right-now', {keep: true})).status, 409); assert.equal((await ask('right-now', {use: 'ahead:5100'})).status, 200);
   await settle(() => now()[0] === 'Before Sand: Part Three'); assert.deepEqual(now(), ['Before Sand: Part Three']);
+  // Someone in the news who dies: remembered at once (nobody's readers are counted for it), and in the news no more. With the two dates
+  // not agreeing they are only no longer in the news.
+  const told = TMDB['person/12'], look = async () => {sql("UPDATE rows_cache SET items = json_set(items, '$.half', 'people', '$.next', 0) WHERE kind = 'moments'"); for (let n = 0; n < 20 && kept().half === 'people'; n++) await cron(); return kept().people.map(item => item.name);};
+  const people = JSON.stringify(kept().people); delete fake.talk.Q12; fake.wiki = [];
+  assert.deepEqual(await look(), ['Remembering Remembered Actor', 'Talked Actor, in the news'], 'still in the news, looked at again');
+  TMDB['person/12'] = {...told, deathday: inDays(-1)}; fake.died.Q12 = inDays(-3); assert.deepEqual(await look(), ['Remembering Remembered Actor']);
+  sql(`UPDATE rows_cache SET items = json_set(items, '$.people', json('${people.replaceAll("'", "''")}')) WHERE kind = 'moments'`); fake.died.Q12 = inDays(-1); fake.wiki = [];
+  assert.deepEqual(await look(), ['Remembering Talked Actor', 'Remembering Remembered Actor']); assert.ok(!fake.wiki.includes('Q12')); TMDB['person/12'] = told;
   // Over: the row holds nothing, and is gone from the apps.
   sql("UPDATE rows_cache SET items = json_set(items, '$.films', json('[]'), '$.people', json('[]'), '$.next', 9999999999) WHERE kind = 'moments'"); sql("UPDATE foryou SET day = '' WHERE person = 'ada'");
   await settle(() => !now().length); assert.deepEqual(now(), []);
