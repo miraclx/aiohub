@@ -204,7 +204,7 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   sqlLocal(`INSERT OR IGNORE INTO plays (hub, person, item, title, updated) SELECT hub, id, 'left-' || d, 'A Title Not Said', 0 FROM people, (SELECT 'Den TV' AS d UNION SELECT 'Kitchen' UNION SELECT 'Bus') WHERE id = '${who.id}'`);
   paused('Den TV', 5, 60); paused('Kitchen', 2, 60); paused('Bus', 5, 4000);
   await owner.goto(BASE + '/#/'); await owner.reload(); const look = owner.locator('.card.needs');
-  await look.getByText('Den TV has been paused for 5h. It uses up their requests until it’s closed.', {exact: true}).waitFor();
+  await look.getByText('Den TV has been paused for 5 h. It uses up their requests until it’s closed.', {exact: true}).waitFor();
   assert.equal(await look.locator('li').count(), 1, 'one person, one name'); assert.equal(await look.locator('li p').count(), 2, 'a short pause, or a player gone quiet, is not said'); assert.ok(!(await look.textContent()).includes('A Title Not Said'));
   await look.getByText('Bringing in their history has stopped for now. It tries again by itself.', {exact: true}).waitFor(); await shot(owner, '5c-people-needs-a-look');
   sqlLocal(`DELETE FROM sittings WHERE item LIKE 'left-%'`); sqlLocal(`DELETE FROM plays WHERE item LIKE 'left-%'`);

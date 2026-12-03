@@ -109,7 +109,7 @@ function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'
   const played = seen.last[id] ?? 0, got = seen.down[id] ?? 0, at = Math.max(played, got), did = got > played ? 'Downloaded' : 'Watched', last = got > played ? 'Last downloaded' : 'Last watched';
   if (!at) return {text: 'Nothing watched yet', dot: ''};
   const days = daysAgo(new Date(at * 1000), seen.now);
-  return {text: days <= 0 ? `${did} today` : days === 1 ? `${did} yesterday` : days <= 30 ? `${last} ${days} days ago` : `${last} over a month ago`, dot: days <= 0 ? 'today' : ''};
+  return {text: days <= 0 ? `${did} today` : days === 1 ? `${did} yesterday` : days <= 30 ? `${last} ${span(days * 86400)} ago` : `${last} over a month ago`, dot: days <= 0 ? 'today' : ''};
 }
 /* Needs a look, on top of People and only when something is wrong: each person whose sync it is wrong for (lookFor, as Background
    work says it), and each player left paused for hours. A paused player keeps reporting, and every report counts towards the day
@@ -1008,7 +1008,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
   const time = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
   const day = (ms: number) => {const days = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / DAY_MS); return days === 0 ? 'today' : days === 1 ? 'tomorrow' : days === -1 ? 'yesterday' : new Date(ms).toLocaleDateString(undefined, {day: 'numeric', month: 'short'});};
   const ran = (s: number | null) => s ? `Ran ${day(s * 1000)} at ${time(s * 1000)}` : 'Not run yet';
-  const next = Math.ceil((now + 1) / FIVE) * FIVE, from = (hour = 4) => Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:00:00Z`), start = from(jobs.dailyHour), ahead = from(jobs.recsHour), soon = `next run in ${Math.max(1, Math.ceil((next - now) / 60_000))} min`;
+  const next = Math.ceil((now + 1) / FIVE) * FIVE, from = (hour = 4) => Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:00:00Z`), start = from(jobs.dailyHour), ahead = from(jobs.recsHour), soon = `next run in ${span(Math.ceil((next - now) / 60_000) * 60)}`;
   const daily = jobs.checked === new Date(now).toISOString().slice(0, 10) ? start + DAY_MS : Math.max(start, next);
   // A Home change with no page left open to send it (worker/foryou.ts, resend): the hub's setups are saved again by the next
   // run or the one after, ahead of everything else here. While one waits, since when. After an update that changes what the
@@ -1022,7 +1022,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
       const turn = notice ? Math.max(next, Math.ceil((notice.at + 300) * 1000 / FIVE) * FIVE) : next;
       return {name: 'Telling apps to refresh', line: 'Calls your refresh address after Home changes. Off unless you set one under Servers.', every: 'At most once every 5 minutes.',
         last: lastCall(notice, now),
-        next: !notice ? 'once an address is set' : notice.waiting ? `${notice.again ? 'one more try' : 'next one'} in ${Math.max(1, Math.ceil((turn - now) / 60_000))} min` : 'when a Home changes'};
+        next: !notice ? 'once an address is set' : notice.waiting ? `${notice.again ? 'one more try' : 'next one'} in ${span(Math.ceil((turn - now) / 60_000) * 60)}` : 'when a Home changes'};
     })(jobs.notice ?? null),
   ];
   const syncing = [

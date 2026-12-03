@@ -7,6 +7,7 @@ Newest first. Dates are the commit dates on `main`.
 - On Activity a person's name and picture open their own Activity, each of several's their own.
 - People says where someone is in plain words: "Hasn't joined yet", "Joined · no app yet", then "Nothing watched yet" until they
   play or download something. Their page says the same.
+- A length of time is written one way everywhere: "45 min", "2 h", "3 days".
 - Background work says how far For you and Right now are while several people are being picked for ("4 of 11 Homes").
 - The hub's Home and a group's show Right now as most people will see it, with its posters, and say that each person's may differ.
   With nothing on they say so, and under a content limit only what fits counts.

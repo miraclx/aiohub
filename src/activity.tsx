@@ -64,7 +64,7 @@ function told(row: Noted, now: number, code: string): Play | null {
     : ticked(row) && Math.max(0, ...partsOf(row).map(([, b]) => b)) < row.duration * FINISHED_AT ? ' · marked as watched' : share >= FINISHED_AT * 100 ? ' · finished' : share ? ` · stopped at ${share}%` : '';
   const when = ran(row, days, heard, quiet, now);
   const parts = joined(partsOf(row)), seen = whole && row.parts ? parts.map(([a, b]) => [a / whole * 100, (b - a) / whole * 100] as [number, number]) : undefined;
-  return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${minutes(row.duration)} min)` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && (row.over ? !finishedLong(row) : share < 90)) ? share : undefined, on: row.device || 'A player app', where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
+  return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${span(row.duration, 'min')})` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && (row.over ? !finishedLong(row) : share < 90)) ? share : undefined, on: row.device || 'A player app', where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
     live: heard, quiet: quiet && days === 0, when: when.text, dated: when.dated, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
 /* When a line that is a moment happened, as a play says it: the time, with the weekday first before yesterday ("Tuesday, 2:01 PM";
@@ -132,6 +132,13 @@ function joined(parts: [number, number][]): [number, number][] {
 }
 const played = (parts: [number, number][]) => parts.reduce((sum, [a, b]) => sum + b - a, 0);
 const minutes = (seconds: number) => Math.max(1, Math.round(seconds / 60));
+/* A length of time, the one way the site writes it: "45 min", "2 h", "3 days", rounded. `most`: the largest unit it goes to, where a smaller one
+   says more (an hour and a half of a film in minutes, a week's watching in hours). A sentence about how often something runs, or what
+   a limit buys, has it in words instead ("every 5 minutes", "about 5 hours of watching a day"). */
+export const span = (seconds: number, most: 'min' | 'h' | 'days' = 'days') => {
+  const hours = Math.round(seconds / 3600), days = Math.round(seconds / 86400);
+  return most === 'min' || minutes(seconds) < 60 ? `${minutes(seconds)} min` : most === 'h' || hours < 24 ? `${hours} h` : `${days} ${days === 1 ? 'day' : 'days'}`;
+};
 /* One line, only when something was skipped (the gaps between the parts played, not before the first, and only those behind
    where it is now: after a jump back, what lies ahead was not skipped yet). How often or how long it was paused is not said:
    only whether it is paused now (above). */
@@ -139,11 +146,10 @@ function lineOf(row: Noted, parts: [number, number][]) {
   const along = [...parts].sort((x, y) => x[0] - y[0]), skipped = along.slice(1).reduce((sum, [a], i) => sum + (a <= row.position ? Math.max(0, a - along[i][1]) : 0), 0);
   if (skipped < 60) return undefined;
   // (Out of how long is left unsaid for a title that runs longer than listed: the listed length is not it.)
-  return `Watched ${minutes(played(parts))}${row.duration && !row.over ? ` of ${minutes(row.duration)}` : ''} min · skipped ${minutes(skipped)} min`;
+  return `Watched ${row.duration && !row.over ? `${minutes(played(parts))} of ${span(row.duration, 'min')}` : span(played(parts), 'min')} · skipped ${span(skipped, 'min')}`;
 }
-/* 33:28, or 1:02:05 for an hour or more in; and how long something has lasted, roughly. */
+/* 33:28, or 1:02:05 for an hour or more in. */
 const clock = (seconds: number) => {const s = Math.max(0, Math.round(seconds)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, rest = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${rest}` : `${m}:${rest}`;};
-export const span = (seconds: number) => seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} min` : seconds < 86400 ? `${Math.round(seconds / 3600)}h` : (days => `${days} ${days === 1 ? 'day' : 'days'}`)(Math.round(seconds / 86400));
 /* A network's everyday name: "SpaceX Services, Inc." is SpaceX. Company endings are dropped; a name that would go empty is kept. */
 const ENDINGS = /\s+(inc|llc|ltd|limited|plc|corp|corporation|gmbh|services|communications?|networks?)\.?$/i;
 /* Where a line happened, as every line says it: the place, then the network in brief. */
@@ -196,13 +202,12 @@ function weeks(rows: Noted[], now: number): Week[] {
       seconds: list.reduce((sum, row) => sum + (row.parts ? played(partsOf(row)) : done(row) ? row.over || row.duration : row.duration && !row.over ? Math.min(row.position, row.duration) : row.position), 0)};
   }).sort((a, b) => b.seconds - a.seconds);
 }
-const hours = (seconds: number) => seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))} min` : `${Math.round(seconds / 3600)} h`;
 /* Each person's week in brief, for their line on People ("6 h this week"); none for under a minute (only ticks, say). */
-export const weeksInBrief = (rows: Noted[], now: number): Record<string, string> => Object.fromEntries(weeks(rows, now).filter(week => week.seconds >= 60).map(week => [week.person, `${hours(week.seconds)} this week`]));
+export const weeksInBrief = (rows: Noted[], now: number): Record<string, string> => Object.fromEntries(weeks(rows, now).filter(week => week.seconds >= 60).map(week => [week.person, `${span(week.seconds, 'h')} this week`]));
 /* One person's week in full, at the top of their own Activity. */
 function WeekOf({week}: {week: Week}) {
   const rest = [week.finished ? `${week.finished} finished` : '', week.plays > 1 ? `pressed play ${week.plays} times` : ''].filter(Boolean).join(' · '), when = week.when ? `${rest ? ', ' : ''}mostly ${week.when}` : '';
-  return <><h2 className="sub first">This week</h2><ul className="feed week"><li><div><strong>{week.titles} {week.titles === 1 ? 'title' : 'titles'} · {week.seconds < 3600 ? '' : 'about '}{hours(week.seconds)}</strong>
+  return <><h2 className="sub first">This week</h2><ul className="feed week"><li><div><strong>{week.titles} {week.titles === 1 ? 'title' : 'titles'} · {minutes(week.seconds) < 60 ? '' : 'about '}{span(week.seconds, 'h')}</strong>
     {(rest || when) && <small>{rest}{when}</small>}{week.streak && <small>{week.streak}</small>}<small className="on-device">Mostly on {week.mostly}{week.devices > 1 ? ` · ${week.devices} devices` : ''}</small></div></li></ul></>;
 }
 /* How far in, or, once parts are kept, only the parts played, with a mark where it was left. Shown for past plays too. */
