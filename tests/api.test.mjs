@@ -1701,7 +1701,7 @@ test('a Home saved with a row of films and one of shows has the one row of both,
   // Made-up Homes by the thousand: whatever was on, and every folder that showed, is still there with what it opened; reading it
   // again, or as it is saved, changes nothing; other rows keep their order.
   let seed = 20261203; const roll = n => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n, some = (list, keep) => list.filter(() => roll(100) < keep), shuffled = list => {const out = [...list]; for (let n = out.length - 1; n > 0; n--) {const m = roll(n + 1); [out[n], out[m]] = [out[m], out[n]];} return out;};
-  const imageOf = (row, image) => SHIPPED.find(item => item.row === row).folders.find(folder => folder.image === image || folder.was?.includes(image)), NOW = id => id.replace('shows-', 'movies-');
+  const imageOf = (row, image) => SHIPPED.find(item => item.row === row).folders.find(folder => folder.image === image || folder.was?.includes(image)), NOW = id => id.replace('shows-', 'movies-'), made = JSON.parse(readFileSync('worker/collections.json', 'utf8')), idOf = (row, image) => made.find(item => item.row === row).folders.find(folder => folder.image === image).id;
   for (let round = 0; round < 1500; round++) {
     const home = some(shuffled([...BEFORE.map(item => item.row), 'trending-movies', 'top-series', 'popular-movies']), 85).map(id => {
       if (!BEFORE.some(item => item.row === id)) return plain(id, roll(3) > 0);
@@ -1716,8 +1716,33 @@ test('a Home saved with a row of films and one of shows has the one row of both,
       const all = BEFORE.find(item => item.row === row.id).folders, kind = row.id === 'mixed-genre' ? 'all' : row.id.startsWith('movies') ? 'movie' : 'series', hidden = new Set((row.covers ?? []).filter(cover => cover.hidden).map(cover => cover.image));
       for (const was of all.filter(folder => !hidden.has(folder.image))) {
         const to = imageOf(NOW(row.id), was.image); if (!folderFits(NOW(row.id), to.image, limit, kind)) continue;
-        assert.ok(got.some(item => item.folders.some(folder => folder.coverImageUrl && (folder.title.replace(/^My /, '') === to.title) && folder.sources.some(source => source.type === kind))), `${row.id} ${was.title} ${kind} ${limit}`);
+        assert.ok(got.some(item => item.folders.some(folder => folder.id === idOf(NOW(row.id), to.image) && folder.sources.some(source => source.type === kind))), `${row.id} ${was.title} ${kind} ${limit}`);
       }
     }
   }
+});
+test('folders hold what they say: where each is filled from, and what a Home kept under an old name or picture is read as', async () => {
+  const {current, folderFits, homeOf} = await bundled("export {homeOf} from './worker/native'; export {current, folderFits} from './src/data';"), rows = BEFORE.map(item => oldRow(item.row));
+  const open = (title, row = 'Genres', limit = 'all') => {const {catalogs, collections} = homeOf(rows, true, false, null, limit); return collections.find(item => item.title === row).folders.find(folder => folder.title === title).sources.map(source => {const catalog = catalogs.find(item => item.id === source.catalogId && item.type === source.type); return [source.type, catalog.metadata?.discover?.params ?? catalog.id];});};
+  assert.deepEqual(open('Crime'), [['movie', 'mdblist.167312'], ['series', 'mdblist.167314']]);
+  assert.deepEqual(open('Anime'), [['movie', {sort_by: 'popularity.desc', with_genres: '16', with_original_language: 'ja', 'vote_count.gte': '100'}], ['series', 'mdblist.91390']]);
+  assert.deepEqual(open('Creature Features'), [['movie', {sort_by: 'popularity.desc', with_keywords: '158126|11100|161791|210614|1299|5160', with_genres: '27|878', 'vote_count.gte': '50'}]]);
+  // Not Japanese: by TMDB's anime keyword, as AIOMetadata drops a search's without_original_language (getCatalog.ts, allowedParams).
+  assert.deepEqual(open('Animated Comedies'), [['movie', {sort_by: 'popularity.desc', with_genres: '16,35', without_keywords: '210024', 'vote_count.gte': '100'}], ['series', {sort_by: 'popularity.desc', with_genres: '16,35', without_keywords: '210024', 'vote_count.gte': '50'}]]);
+  assert.deepEqual(open('Zombie-O-Rama'), [['movie', 'mdblist.28912'], ['series', {sort_by: 'popularity.desc', with_keywords: '12377|186565', without_keywords: '210024', 'vote_count.gte': '20'}]]);
+  const max = {sort_by: 'popularity.desc', with_watch_providers: '1899', watch_region: 'US', with_watch_monetization_types: 'flatrate', without_genres: '10767,10763,10766', 'vote_count.gte': '10'};
+  assert.deepEqual(open('HBO Max', 'Services'), [['movie', 'mdblist.89392'], ['series', max]]);
+  // Under a limit HBO Max is the US's too, and a search for films is for rated ones.
+  assert.deepEqual(open('HBO Max', 'Services', 'teen').map(([, params]) => [params.watch_region, params.certification]), [['US', 'G|PG|PG-13'], ['US', undefined]]);
+  assert.deepEqual(open('Animated Comedies', 'Genres', 'kids'), [['movie', {sort_by: 'popularity.desc', with_genres: '16,35', without_keywords: '210024', 'vote_count.gte': '100', certification_country: 'US', certification: 'G|PG'}]]);
+  // Every picture is its own, and every folder of the site's is one of the Worker's, for the same kinds.
+  const made = JSON.parse(readFileSync('worker/collections.json', 'utf8'));
+  for (const [n, item] of SHIPPED.entries()) {assert.equal(new Set(item.folders.map(folder => folder.image)).size, item.folders.length); assert.deepEqual(item.folders.map(folder => [folder.title, folder.image, folder.kinds]), made[n].folders.map(folder => [folder.title, folder.image, folder.parts.map(part => part.part?.type ?? part.catalog.type)]));}
+  // Two were renamed and their pictures, which carry the old names, replaced: a Home kept before says the new one, in its place, hidden as it was; a
+  // name of someone's own stays.
+  const kept = (id, change) => current([oldRow(id, {covers: structuredClone(BEFORE.find(item => item.row === id).folders).map(change)})])[0], stop = 'https://raw.githubusercontent.com/itsrenoria/fusion-starter-kit/f2dfa43ed0b35394fe70a25b2b39349d582ba5d0/resources/widgets/genres/square/orangebyte/color/documentary-square-color.png';
+  assert.deepEqual(kept('movies-by-genre', cover => cover.title === 'Arthouse Animation' ? {...cover, hidden: true} : cover).covers[9], {title: 'Stop Motion', image: stop, hidden: true});
+  assert.equal(kept('movies-by-genre', cover => cover.title === 'Arthouse Animation' ? {...cover, title: 'Clay'} : cover).covers[9].title, 'Clay');
+  assert.deepEqual(kept('mixed-genre', cover => cover).covers.map(cover => cover.title), ['Historical Blockbusters', 'History, in order', 'Myths and Legends', 'Techno Thrillers', 'Whodunits']);
+  assert.ok(!kept('mixed-genre', cover => cover).covers.some(cover => folderFits('mixed-genre', cover.image, 'kids'))); assert.deepEqual(homeOf([oldRow('mixed-genre')], true, false, null, 'kids').collections, []);
 });

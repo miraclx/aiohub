@@ -1714,7 +1714,7 @@ test('suggested rows reach the player apps: TMDB ones with the TMDB key alone, M
   assert.ok(catalogsOf('Ada').some(item => item.id === 'mdblist.33459' && item.showInHome));
   // Taken off Home again: gone from both setups, and nothing else of theirs changed.
   await hubRows(before);
-  for (const name of ['Ada', 'Ben']) {assert.deepEqual(tabs(name), {}); assert.deepEqual(catalogsOf(name).filter(item => /^tmdb\.(collection|discover)\.(?!\w+\.(trending|network|studio|popular|fy)[-.])|^mdblist\.(33459|32047|198749)$/.test(item.id)).map(item => item.id), []);}
+  for (const name of ['Ada', 'Ben']) {assert.deepEqual(tabs(name), {}); assert.deepEqual(catalogsOf(name).filter(item => /^tmdb\.(collection|discover)\.(?!\w+\.(trending|network|studio|popular|fy|anime|creatures|animated|zombies|service)[-.])|^mdblist\.(33459|32047|198749)$/.test(item.id)).map(item => item.id), []);}
 });
 test('a pasted link is checked where the list lives; one that can’t be used says why', async () => {
   const find = (who, link) => who('POST', '/api/lists', {link});
@@ -2758,7 +2758,7 @@ test('under the Kids limit Trending asks TMDB for rated titles, and only the fol
   assert.ok(all.Genres.includes('Adult Animation') && all.Services?.length > 0, JSON.stringify(Object.keys(all)));
   const kids = await limitAda('kids');
   const services = ['Apple TV', 'Netflix', 'Disney+', 'HBO Max', 'Prime Video', 'Paramount+'];
-  assert.deepEqual(kids, {Services: services, Genres: ['Animated Comedies', 'Animation', 'Family Movie Night', 'Favorite Cartoons', 'Kids', 'Lovable Monsters', 'Nature'], 'Mixed Genre Collections': ['Learning Corner']});
+  assert.deepEqual(kids, {Services: services, Genres: ['Animated Comedies', 'Animation', 'Family Movie Night', 'Favorite Cartoons', 'Kids', 'Lovable Monsters', 'Nature']});
   // A folder opens only the kind that is made for children: Animation its films, Kids both.
   const opens = title => collectionsOf('Ada').find(item => item.title === 'Genres').folders.find(folder => folder.title === title).sources.map(source => source.type).join(' ');
   assert.deepEqual(['Animated Comedies', 'Animation', 'Kids', 'Nature'].map(opens), ['movie', 'movie', 'movie series', 'series']);

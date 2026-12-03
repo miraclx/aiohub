@@ -251,8 +251,9 @@ interface Catalogs {uuid: string; password: string; v: number; sent: string; at?
    through the hub. It holds their Home, their Trakt and MDBList, and points at their own stream setup on AIOStreams. */
 export const PLAYER = 'aiom', VIA = 'upstream-aiom';
 interface Catalog {id: string; type: string; [key: string]: unknown}
-// `parts`: what a folder opens, its films and its shows (or one list of either or both). `was`: collections this one took in.
-interface Folder {id: string; title: string; image: string; cover: string; hideTitle: boolean; shape: string; parts: {source: Record<string, string>; catalog: Catalog}[]}
+// `parts`: what a folder opens, its films and its shows (or one list of either or both): a public list, or a TMDB search (`part`). `was`: collections this one took in.
+interface Folder {id: string; title: string; image: string; cover: string; hideTitle: boolean; shape: string; parts: Opens[]}
+type Opens = {source: Record<string, string>; catalog: Catalog} | {name: string; part: Extract<Part, {discover: string}>};
 interface Shipped {row: string; id: string; was?: string[]; title: string; viewMode: string; folders: Folder[]}
 const COLLECTIONS = new Map((shipped as Shipped[]).map(item => [item.row, item]));
 const JSON_HEADERS = {'content-type': 'application/json', accept: 'application/json', 'user-agent': 'AIOHub/1.0'};
@@ -367,10 +368,10 @@ export function homeOf(rows: Row[], lists: boolean, trakt = false, served: Serve
     if (plain) {catalogs.push(plain); above = {id: plain.id, type: plain.type};}
     else if (item && lists && row.on) {
       // Under a limit a service's folder is TMDB's where-to-watch for it, rated (see serviceOf); any folder opens only what fits.
-      const made = foldersOf(item, row.covers).map(({folder, title}) => ({folder, title, parts: folder.parts.filter(({catalog}) => folderFits(item.row, folder.image, limit, catalog.type as Kind)).map(({source, catalog: list}) => {
-        const on = serviceOf(item.row, folder.image, limit), type = list.type === 'series' ? 'series' : 'movie';
-        if (!on) return {source, catalog: list};
-        const catalog = partOf({discover: `service-${on.provider}-${on.region.toLowerCase()}-${limit}`, type, params: {with_watch_providers: on.provider, watch_region: on.region, with_watch_monetization_types: 'flatrate', sort_by: 'popularity.desc', 'vote_count.gte': '10',
+      const made = foldersOf(item, row.covers).map(({folder, title}) => ({folder, title, parts: folder.parts.map(opens => ({opens, kind: ('part' in opens ? opens.part.type : opens.catalog.type) as Kind})).filter(({kind}) => folderFits(item.row, folder.image, limit, kind)).map(({opens, kind}) => {
+        const on = serviceOf(item.row, folder.image, limit), type = kind === 'series' ? 'series' : 'movie';
+        if (!on && 'catalog' in opens) return opens;
+        const catalog = !on ? partOf((opens as Extract<Opens, {part: Part}>).part, (opens as {name: string}).name, limit) : partOf({discover: `service-${on.provider}-${on.region.toLowerCase()}-${limit}`, type, params: {with_watch_providers: on.provider, watch_region: on.region, with_watch_monetization_types: 'flatrate', sort_by: 'popularity.desc', 'vote_count.gte': '10',
           ...(limit === 'kids' ? {with_genres: type === 'movie' ? '16|10751' : '16|10751|10762'} : {})}}, `${row.title}: ${title}`, limit);
         return {catalog, source: {name: catalog.name as string, type, genre: 'None', baseType: type, catalogId: catalog.id}};
       })})).filter(({parts}) => parts.length);
