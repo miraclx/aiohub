@@ -18,7 +18,8 @@ import {getSecret, now, putSecret} from './util';
 import {LINK} from './trakt';
 import type {Link} from './trakt';
 import {traktPlays} from './drift';
-import {NO_ANSWER, NO_SETUP, before, carry, ledger, mdblist, pauseOf, plan, pointKey, remember, traktPoints, unmarks, watchedAll} from './carry';
+import {NO_ANSWER, NO_SETUP, before, carry, ledger, pauseOf, plan, pointKey, remember, traktPoints, unmarks} from './carry';
+import {mdblist, watchedAll, watchlistAll} from './mdblist';
 import type {Failed, Noted, TraktPoint} from './carry';
 import {deliver} from './trakt';
 import {fitting} from './limit';
@@ -71,23 +72,18 @@ export async function lacking(own: Server, plays: Omit<Incoming, 'id'>[]) {
 /* Plays on Trakt in the last two weeks (or since `from`), newest first, one per title or episode. null when Trakt did not answer. */
 async function fromTrakt(env: Env, hub: string, person: string, from = now() - SPAN) {
   const titles: Record<string, {kind: 'movie' | 'show'; tmdb: number; imdb?: string; name: string}> = {}, plays: Omit<Incoming, 'id'>[] = [], seen = new Set<string>();
-  let more = false;
   // Where Trakt holds a part-watched title: brought Here as a position, where Here has none.
   // Not known just now: only the finished plays are looked at this time.
   const points = await traktPoints(env, hub, person) ?? [];
   for (const point of points) {const play = fromPoint(point); if (play && !seen.has(play.key)) {seen.add(play.key); plays.push(play);}}
-  for (let page = 1; page <= 3; page++) {
-    const got = await traktPlays(env, hub, person, from, now(), page, titles);
-    if (!got) return null;
-    for (const play of got.plays) {
-      const title = titles[play.t], key = `i:${where(title.kind, title.tmdb, play.s, play.e)}`;
-      if (seen.has(key)) continue; seen.add(key);
-      plays.push({key, kind: title.kind, ids: {tmdb: title.tmdb, ...(title.imdb ? {imdb: title.imdb} : {})}, title: title.name || 'Untitled', ...(play.s != null ? {season: play.s, episode: play.e} : {}), at: new Date(play.at * 1000).toISOString()});
-    }
-    if (!got.more) break;
-    more = page === 3;
+  const got = await traktPlays(env, hub, person, from, now(), titles, {pages: 3});
+  if (!got || got.failed) return null;
+  for (const play of got.plays) {
+    const title = titles[play.t], key = `i:${where(title.kind, title.tmdb, play.s, play.e)}`;
+    if (seen.has(key)) continue; seen.add(key);
+    plays.push({key, kind: title.kind, ids: {tmdb: title.tmdb, ...(title.imdb ? {imdb: title.imdb} : {})}, title: title.name || 'Untitled', ...(play.s != null ? {season: play.s, episode: play.e} : {}), at: new Date(play.at * 1000).toISOString()});
   }
-  return {plays, more};
+  return {plays, more: got.more};
 }
 interface Media {title?: string; ids?: {tmdb?: number | null; imdb?: string | null}}
 const idsOf = (media?: Media): Ids => ({tmdb: Number(media?.ids?.tmdb) || undefined, ...(/^tt\d+$/.test(media?.ids?.imdb ?? '') ? {imdb: media!.ids!.imdb!} : {})});
@@ -97,11 +93,10 @@ export function fromPoint(point: TraktPoint): Omit<Incoming, 'id'> | null {
   if (!key || !(pct >= 1 && pct < 80) || (!movie && (point.episode?.season == null || point.episode.number == null))) return null;
   return {key: `ip:${key}`, kind: movie ? 'movie' : 'show', ids: idsOf(media), title: String(media?.title ?? 'Untitled').slice(0, 200), ...(movie ? {} : {season: point.episode!.season, episode: point.episode!.number}), at: point.paused_at ?? new Date().toISOString(), pct};
 }
-/* Everything MDBList has as watched (up to WATCHED_PAGES of its pages, about 10,000), and what it holds partway, newest first. null
-   when MDBList did not answer. */
-const WATCHED_PAGES = 20;
+/* Everything MDBList has as watched (every page of it, up to about 10,000: mdblist.ts, watchedAll), and what it holds partway,
+   newest first. null when MDBList did not answer. */
 async function fromMdblist(env: Env, key: string) {
-  const ask = mdblist(env, key), body = await watchedAll<{last_watched_at?: string; movie?: Media}, {last_watched_at?: string; episode?: {season?: number; number?: number; show?: Media}}>(ask, 'limit=1000', WATCHED_PAGES), paused = await ask('/sync/playback');
+  const ask = mdblist(env, key), body = await watchedAll<{last_watched_at?: string; movie?: Media}, {last_watched_at?: string; episode?: {season?: number; number?: number; show?: Media}}>(ask), paused = await ask('/sync/playback');
   if (!body || paused.status !== 200) return null;
   const plays: Omit<Incoming, 'id'>[] = [], ids = idsOf;
   for (const item of body.movies ?? []) if (item.movie) plays.push({key: `i:${where('movie', ids(item.movie).tmdb)}`, kind: 'movie', ids: ids(item.movie), title: String(item.movie.title ?? 'Untitled').slice(0, 200), at: item.last_watched_at ?? new Date().toISOString()});
@@ -228,16 +223,13 @@ export async function saves(env: Env, hub: string, person: string, to: 'mdblist'
   // Their server already reads them from MDBList: nothing of its own to bring across.
   if (!kept) return to === 'mdblist' ? {added: 0, left: 0} : {error: 'Your setup is still switching over. Try again in a moment.'};
   const listed: Title[] = [];
-  for (let page = 0; to === 'here' && page < SAVES / LISTED_PAGE; page++) {
-    const got = await ask(`/watchlist/items?unified=true&sort=added&order=desc&limit=${LISTED_PAGE}&offset=${page * LISTED_PAGE}`);
-    if (got.status !== 200 || !got.body) return NO_ANSWER.mdblist;
-    type Row = {id?: number; mediatype?: string; imdb_id?: string | null; title?: string; ids?: {imdb?: string | null; tmdb?: number | null}};
-    const rows = (Array.isArray(got.body) ? got.body : Object.values(got.body).filter(Array.isArray).flat()) as Row[];
-    for (const row of rows) {
+  if (to === 'here') {
+    const got = await watchlistAll(ask, SAVES / LISTED_PAGE, LISTED_PAGE);
+    if (!got) return NO_ANSWER.mdblist;
+    for (const row of got.items) {
       const imdb = row.ids?.imdb ?? row.imdb_id ?? '', tmdb = Number(row.ids?.tmdb ?? row.id) || undefined, id = /^tt\d+$/.test(imdb) ? imdb : tmdb ? `tmdb:${tmdb}` : '';
       if (id) listed.push({id, type: row.mediatype === 'movie' ? 'movie' : 'series', name: row.title ?? '', ...(tmdb ? {tmdb} : {})});
     }
-    if (rows.length < LISTED_PAGE) break;
   }
   if (to === 'here' && !listed.length) return {added: 0, left: 0};
   const own = await server(via);

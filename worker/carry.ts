@@ -13,10 +13,10 @@
    dated when it is sent), unless Trakt already holds a point for it. */
 import type {Env} from './util';
 import {getSecret, now} from './util';
-import {LINK, deliver, read, syncOn} from './trakt';
+import {LINK, deliver, readPages, syncOn} from './trakt';
 import type {Link} from './trakt';
 import {SAME, traktPlays} from './drift';
-
+import {mdblist} from './mdblist';
 import {server} from './here';
 import type {Ids, Via} from './here';
 export type Cell = 'has' | 'add' | 'none';
@@ -47,8 +47,8 @@ export const pointKey = (point: TraktPoint) => point.type === 'movie' && point.m
 export async function traktPoints(env: Env, hub: string, person: string, after = 0): Promise<TraktPoint[] | null> {
   const kept = await env.DB.prepare("SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = 'playback'").bind(hub, person).first<{at: number; items: string}>();
   if (kept && now() - kept.at < 600 && kept.at > after) return JSON.parse(kept.items) as TraktPoint[];
-  const got = await read<TraktPoint[]>(env, hub, person, '/sync/playback');
-  if (!Array.isArray(got)) return kept && kept.at > after ? JSON.parse(kept.items) as TraktPoint[] : null;
+  const read = await readPages<TraktPoint>(env, hub, person, '/sync/playback', {limit: 250, pages: 4}), got = read?.items;
+  if (!got || read.failed) return kept && kept.at > after ? JSON.parse(kept.items) as TraktPoint[] : null;
   const slim = got.map(({type, progress, paused_at, movie, show, episode}) => ({type, progress, paused_at, ...(movie ? {movie: {title: movie.title, ids: {tmdb: movie.ids?.tmdb, imdb: movie.ids?.imdb}}} : {}), ...(show ? {show: {title: show.title, ids: {tmdb: show.ids?.tmdb, imdb: show.ids?.imdb}}} : {}), ...(episode ? {episode: {season: episode.season, number: episode.number}} : {})}));
   await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, 'playback', ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items").bind(hub, person, now(), JSON.stringify(slim)).run();
   return slim;
@@ -112,31 +112,6 @@ export const sendingSince = (link: Link) => link.on ?? link.since ?? 0;
    front.ts, so nothing was sent), and it was played since the link was made (one from before may be from another account;
    connecting the same Trakt account again keeps the earlier moment: trakt.ts, keepLink). */
 const toldLive = (play: {scrobbled: string | null; updated: number} | undefined, link: Link) => !!play?.scrobbled && play.scrobbled !== 'held' && (!link.since || play.updated >= link.since);
-export const mdblist = (env: Env, key: string) => async (path: string, body?: unknown) => {
-  const answer = await fetch(`${env.MDBLIST_API ?? 'https://api.mdblist.com'}${path}${path.includes('?') ? '&' : '?'}apikey=${encodeURIComponent(key)}`,
-    {method: body === undefined ? 'GET' : 'POST', headers: {accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'AIOHub/1.0'}, body: body === undefined ? undefined : JSON.stringify(body)}).catch(() => null);
-  return {status: answer?.status ?? 0, body: answer ? await answer.json().catch(() => null) as Record<string, unknown> | unknown[] | null : null};
-};
-/* MDBList's watched list (/sync/watched) comes a page at a time: about 500 films and episodes however many are asked for (its shows
-   and seasons count towards the limit too), with `pagination.has_more`, and a `next_cursor` given back as `cursor` for the next
-   page. A reader that took a short page for the last one saw 501 of 4,679 (3 Dec). `watchedPage` reads one page; `watchedAll`
-   follows the cursor for up to `pages`. null when MDBList did not answer. */
-type Paged<M, E> = {movies?: M[]; episodes?: E[]; pagination?: {has_more?: boolean; next_cursor?: string}};
-export async function watchedPage<M, E>(ask: ReturnType<typeof mdblist>, query: string, cursor = '') {
-  const got = await ask(`/sync/watched?${query}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`), body = got.body as Paged<M, E> | null;
-  if (got.status !== 200 || !body || Array.isArray(body)) return null;
-  return {movies: body.movies ?? [], episodes: body.episodes ?? [], next: body.pagination?.has_more && body.pagination.next_cursor ? body.pagination.next_cursor : ''};
-}
-export async function watchedAll<M, E>(ask: ReturnType<typeof mdblist>, query: string, pages: number) {
-  const movies: M[] = [], episodes: E[] = []; let next = '';
-  for (let n = 0; n < pages; n++) {
-    const page = await watchedPage<M, E>(ask, query, next); if (!page) return null;
-    movies.push(...page.movies); episodes.push(...page.episodes); next = page.next;
-    if (!next) break;
-  }
-  return {movies, episodes, more: !!next};
-}
-
 /* `skip`: what the person left out, never offered again. */
 /* `want`: which of the two to look at (both, unless said). MDBList's key is used even while the person is still moving to it.
    `before` false: what was watched here before sync was turned on stays off Trakt (they have not agreed to send it; sync.ts).
@@ -215,18 +190,13 @@ export async function plan(env: Env, hub: string, person: string, skip: Set<stri
     const asking = all.filter(entry => entry.pct == null && entry.trakt === 'add' && decided.has(entry));
     if (link && asking.length) {
       const times = asking.map(entry => Math.floor(Date.parse(entry.at) / 1000)), from = Math.min(...times) - SAME, to = Math.max(...times) + SAME, titles = {}, have: {t: string; s?: number; e?: number; at: number}[] = [];
-      let oldest = from, page = 1;
-      for (; page <= TRAKT_PAGES; page++) {
-        const got = await traktPlays(env, hub, person, from, to, page, titles);
-        if (!got) return NO_ANSWER.trakt;
-        have.push(...got.plays);
-        if (!got.more) {oldest = from; break;}
-        oldest = Math.min(...got.plays.map(item => item.at), to);
-      }
+      const got = await traktPlays(env, hub, person, from, to, titles, {pages: TRAKT_PAGES});
+      if (!got || got.failed) return NO_ANSWER.trakt;
+      have.push(...got.plays);
       for (const entry of asking) {
         const at = Math.floor(Date.parse(entry.at) / 1000);
         // Further back than the pages read reach: looked at on the next pass.
-        if (at - SAME < oldest) {decided.delete(entry); more = true; continue;}
+        if (at - SAME < got.oldest) {decided.delete(entry); more = true; continue;}
         if (have.some(item => `${item.t}${item.s == null ? '' : `:${item.s}:${item.e}`}` === where(entry) && Math.abs(item.at - at) <= SAME)) entry.trakt = 'has';
       }
     }

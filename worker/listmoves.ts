@@ -18,8 +18,9 @@
      off Trakt's dropped shows again (front.ts, dropped). */
 import type {Env} from './util';
 import {TESTING, getSecret, now} from './util';
-import {deliver, read} from './trakt';
-import {mdblist, remember} from './carry';
+import {deliver, readPages} from './trakt';
+import {remember} from './carry';
+import {droppedSince, mdblist, watchlistPage} from './mdblist';
 import type {Noted} from './carry';
 import {heartKey, noteHeart} from './hearts';
 import {forgetWatchlist} from './rows';
@@ -30,7 +31,6 @@ import type {Ids, Via} from './here';
 const EVERY = 3600, SETTLE = 300, MOST = 100;
 interface Marks {l: number; d: number; m: number; t?: number; n?: {l?: number; d?: number; t?: number}}
 interface Show {title?: string; ids?: {imdb?: string | null; tmdb?: number | null}}
-interface Listed {id?: number; mediatype?: string; imdb_id?: string | null; title?: string; ids?: {imdb?: string | null; tmdb?: number | null}; watchlist_at?: string}
 const secs = (text?: string | null) => Math.floor(Date.parse(text ?? '') / 1000) || 0;
 const idsOf = (imdb?: string | null, tmdb?: number | null): Ids => ({...(/^tt\d+$/.test(imdb ?? '') ? {imdb: imdb!} : {}), ...(Number(tmdb) > 0 ? {tmdb: Number(tmdb)} : {})});
 /* Whether what is found here is sent, or only counted. The page says these changes cross only where they do (pages.tsx, `moves`). */
@@ -57,10 +57,10 @@ export async function listMoves(env: Env, hub: string, person: string, kept: str
   // Noted by the hub around then (an app's heart or drop it passed on, a heart it made from Trakt): theirs already.
   const noted = async (table: 'hearts' | 'drops', keys: string[], when: number) => keys.length && !!await env.DB.prepare(`SELECT 1 FROM ${table} WHERE hub = ? AND person = ? AND key IN (SELECT value FROM json_each(?)) AND at >= ? LIMIT 1`).bind(hub, person, JSON.stringify(keys), when - SETTLE).first();
   if (secs(body.watchlisted_at) > marks.l) {
-    const got = await ask(`/watchlist/items?unified=true&sort=added&order=desc&limit=${MOST + 1}&offset=0`);
-    const rows = Array.isArray(got.body) ? got.body as Listed[] : null;
-    if (got.status === 200 && rows) {
-      const fresh = rows.filter(row => secs(row.watchlist_at) > marks.l && secs(row.watchlist_at) <= upTo);
+    // The newest MOST and one more, which tells more than MOST from MOST.
+    const got = await watchlistPage(ask, 0, MOST + 1);
+    if (got) {
+      const fresh = got.items.filter(row => secs(row.watchlist_at) > marks.l && secs(row.watchlist_at) <= upTo);
       if (fresh.length <= MOST) for (const row of fresh.reverse()) {
         const type = row.mediatype === 'movie' ? 'movie' as const : 'series' as const, ids = idsOf(row.ids?.imdb ?? row.imdb_id, row.ids?.tmdb ?? row.id), keys = [heartKey(type, ids), heartKey(type, {tmdb: ids.tmdb})].filter(Boolean);
         if (!keys.length || await noted('hearts', keys, secs(row.watchlist_at))) continue;
@@ -72,11 +72,10 @@ export async function listMoves(env: Env, hub: string, person: string, kept: str
     }
   }
   if (secs(body.dropped_at) > marks.d) {
-    const got = await ask(`/sync/dropped?since=${encodeURIComponent(new Date(marks.d * 1000).toISOString())}&limit=${MOST + 1}&offset=0`);
-    const rows = (got.body as {shows?: {dropped_at?: string | null; on_hold?: boolean; show?: Show}[]} | null)?.shows;
-    if (got.status === 200 && Array.isArray(rows)) {
-      const fresh = rows.filter(row => !row.on_hold && secs(row.dropped_at) > marks.d && secs(row.dropped_at) <= upTo);
-      if (fresh.length <= MOST) for (const row of fresh) {
+    const got = await droppedSince<{dropped_at?: string | null; on_hold?: boolean; show?: Show}>(ask, new Date(marks.d * 1000).toISOString(), MOST + 1);
+    if (got) {
+      const fresh = got.shows.filter(row => !row.on_hold && secs(row.dropped_at) > marks.d && secs(row.dropped_at) <= upTo);
+      if (fresh.length <= MOST && !got.more) for (const row of fresh) {
         const ids = idsOf(row.show?.ids?.imdb, row.show?.ids?.tmdb), keys = [heartKey('series', ids), heartKey('series', {tmdb: ids.tmdb})].filter(Boolean);
         if (!keys.length || await noted('drops', keys, secs(row.dropped_at))) continue;
         dropped.push({ids});
@@ -118,10 +117,11 @@ export async function traktDrops(env: Env, hub: string, person: string, kept: st
   const marks = kept ? JSON.parse(kept) as Partial<Marks> : {}, at = now();
   const via = await getSecret<Via>(env, hub, person, 'upstream-aiom');
   if (marks.t === undefined || !via) {await keepMarks(env, hub, person, {t: at}).run(); return false;}
-  const paging = {pages: 0}, got = await read<{hidden_at?: string; show?: Show}[]>(env, hub, person, '/users/hidden/dropped?type=show&limit=250', paging);
-  // Not answered: the mark stays, so the next change Trakt reports brings these too.
-  if (!Array.isArray(got)) return false;
-  const fresh = got.filter(row => secs(row.hidden_at) > marks.t!).sort((a, b) => secs(a.hidden_at) - secs(b.hidden_at)), take: {ids: Ids; title: string; at: number}[] = [];
+  const got = await readPages<{hidden_at?: string; show?: Show}>(env, hub, person, '/users/hidden/dropped?type=show', {limit: 250, pages: 8});
+  // Not answered, or only in part: the mark stays, so the next change Trakt reports brings these too. (Past 2,000 dropped shows,
+  // those read are gone by.)
+  if (!got || got.failed) return false;
+  const fresh = got.items.filter(row => secs(row.hidden_at) > marks.t!).sort((a, b) => secs(a.hidden_at) - secs(b.hidden_at)), take: {ids: Ids; title: string; at: number}[] = [];
   for (const row of fresh) {
     if (take.length >= DROPS) break;
     const ids = idsOf(row.show?.ids?.imdb, row.show?.ids?.tmdb), keys = [heartKey('series', ids), heartKey('series', {tmdb: ids.tmdb})].filter(Boolean);

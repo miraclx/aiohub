@@ -13,8 +13,9 @@
    GET /lists/liked and GET /lists/{id}/items. */
 import type {Env} from './util';
 import {getSecret, now} from './util';
-import {LINK, read} from './trakt';
-import {mdblist} from './carry';
+import {LINK, read, readPages} from './trakt';
+import {likedLists, mdblist} from './mdblist';
+import type {Mdb} from './mdblist';
 
 // The rows keep the ids they had when only Trakt filled them.
 export const SHELF_ROW = 'trakt-lists', LIKED_ROW = 'trakt-liked-lists', SHELF = 'shelf';
@@ -45,7 +46,7 @@ export function shelved<T extends {id: string}>(lists: T[]): T[] {
 export const shelfOn = (row: string, shelf: Shelf[]) => shelf.filter(list => likedList(list.id) === (row === LIKED_ROW));
 const DAY = 86400, RETRY = 3600, HUB = '#hub';
 export interface Shelf {id: string; title: string; first: string; cover: string}
-type TraktList = {name?: string; ids?: {trakt?: number}};
+type TraktList = {name?: string; item_count?: number; ids?: {trakt?: number}};
 type Media = {ids?: {tmdb?: number | null}; votes?: number};
 type Listed = {movie?: Media; show?: Media};
 
@@ -68,11 +69,31 @@ export function mdbLists(body: unknown): MdbList[] | null {
    show by its TMDB id (`id`, or `ids.tmdb`), as one list (asked for with unified=true) or split into movies and shows. '' for
    a list with none; null when MDBList did not answer. */
 type MdbItem = {id?: number; mediatype?: string; ids?: {tmdb?: number | null}};
-async function mdbBest(ask: ReturnType<typeof mdblist>, list: string): Promise<string | null> {
+async function mdbBest(ask: Mdb, list: string): Promise<string | null> {
   const got = await ask(`/lists/${list}/items?limit=1&sort=imdbvotes&order=desc&unified=true`), body = got.body as MdbItem[] | {movies?: MdbItem[]; shows?: MdbItem[]} | null;
   if (got.status !== 200 || !body) return null;
   const [item, show] = Array.isArray(body) ? [body[0], body[0]?.mediatype === 'show'] : body.movies?.[0] ? [body.movies[0], false] : [body.shows?.[0], true], id = Number(item?.ids?.tmdb ?? item?.id);
   return id > 0 ? `${show ? 'tv' : 'movie'}/${id}` : '';
+}
+
+/* Their own lists on Trakt and the ones they liked there (those that are lists, with an id), and whether that is all of them: up
+   to LISTS_READ hundreds of each are read. null when Trakt did not answer for either. Read here only, for this row and for Add
+   row (api.ts, ownLists). */
+const LISTS_READ = 5;
+export interface OnTrakt {id: number; name: string; items: number}
+export async function traktLists(env: Env, hub: string, person: string): Promise<{mine: OnTrakt[]; liked: OnTrakt[]; whole: boolean} | null> {
+  const mine = await readPages<TraktList>(env, hub, person, '/users/me/lists', {limit: 100, pages: LISTS_READ}); if (!mine || mine.failed) return null;
+  const liked = await readPages<{list?: TraktList}>(env, hub, person, '/users/likes/lists', {limit: 100, pages: LISTS_READ}); if (!liked || liked.failed) return null;
+  const of = (lists: (TraktList | undefined)[]) => lists.flatMap(list => Number.isInteger(list?.ids?.trakt) ? [{id: list!.ids!.trakt!, name: String(list!.name ?? 'A list').slice(0, 80), items: Number(list!.item_count) || 0}] : []), own = of(mine.items);
+  // (A list of their own they liked too is theirs.)
+  return {mine: own, liked: of(liked.items.map(like => like.list)).filter(list => !own.some(one => one.id === list.id)), whole: !mine.more && !liked.more};
+}
+/* The same on their MDBList, with their own key; `liked` null when only that did not answer. null when MDBList did not. */
+export async function mdblistLists(ask: Mdb): Promise<{mine: MdbList[]; liked: MdbList[] | null} | null> {
+  const got = await ask('/lists/user'), mine = got.status === 200 ? mdbLists(got.body) : null;
+  if (!mine) return null;
+  const liked = await likedLists(ask);
+  return {mine, liked: liked && mdbLists(liked.lists)!.filter(list => !mine.some(one => one.id === list.id))};
 }
 
 /* Their lists and pictures, worked out again, from each account they have. `ok`: every account asked answered. One that did
@@ -81,30 +102,26 @@ async function mdbBest(ask: ReturnType<typeof mdblist>, list: string): Promise<s
 export async function shelfOf(env: Env, hub: string, person: string, before: Shelf[]): Promise<{shelf: Shelf[]; ok: boolean}> {
   const link = env.TRAKT_CLIENT_ID ? await getSecret<{again?: boolean}>(env, hub, person, LINK) : null, own = (await getSecret<{key?: string}>(env, hub, person, 'mdblist'))?.key ?? '';
   // `first`: the list's best-known title as a TMDB path; null when its account did not answer for it. `kept`: a list left as it was.
-  const name = (text: unknown) => String(text ?? 'A list').slice(0, 80), lists: {id: string; title: string; first?: () => Promise<string | null>; kept?: Shelf}[] = [];
+  const lists: {id: string; title: string; first?: () => Promise<string | null>; kept?: Shelf}[] = [];
   let ok = true;
   // Trakt wanting them to sign in again is not a failure to try again within the hour (each try would ask MDBList for
   // everything again, out of their own daily allowance): the Trakt lists kept stay as they were until they have.
   if (link?.again) {for (const list of before) if (list.id.startsWith('trakt-')) lists.push({id: list.id, title: list.title, kept: list});}
   else if (link) {
-    const mine = await read<TraktList[]>(env, hub, person, '/users/me/lists'), liked = Array.isArray(mine) ? await read<{list?: TraktList}[]>(env, hub, person, '/users/likes/lists?limit=50') : null;
-    if (Array.isArray(mine) && Array.isArray(liked)) {
-      // Its best-known film or show (a person on a list has no picture; the earlier of two as well known).
+    const theirs = await traktLists(env, hub, person);
+    if (theirs) {
+      // Its best-known film or show of its first hundred (a person on a list has no picture; the earlier of two as well known).
       const best = (ask: string) => async () => {const items = await read<Listed[]>(env, hub, person, ask); return Array.isArray(items) ? bestOf(items) : null;};
-      for (const list of mine) if (Number.isInteger(list.ids?.trakt)) lists.push({id: `trakt-mine.${list.ids!.trakt}`, title: name(list.name), first: best(`/users/me/lists/${list.ids!.trakt}/items?limit=100&extended=full`)});
-      for (const like of liked) {
-        const id = like.list?.ids?.trakt;
-        if (Number.isInteger(id) && !lists.some(list => list.id.endsWith(`.${id}`))) lists.push({id: `trakt-liked.${id}`, title: name(like.list!.name), first: best(`/lists/${id}/items?limit=100&extended=full`)});
-      }
+      for (const list of theirs.mine) lists.push({id: `trakt-mine.${list.id}`, title: list.name, first: best(`/users/me/lists/${list.id}/items?limit=100&extended=full`)});
+      for (const list of theirs.liked) lists.push({id: `trakt-liked.${list.id}`, title: list.name, first: best(`/lists/${list.id}/items?limit=100&extended=full`)});
     } else {ok = false; for (const list of before) if (list.id.startsWith('trakt-')) lists.push({id: list.id, title: list.title, kept: list});}
   }
   if (own) {
     // With their own key only. The lists they liked are asked for apart: when only that fails, the ones kept stay as they were.
-    const ask = mdblist(env, own), mine = await ask('/lists/user'), theirs = mine.status === 200 ? mdbLists(mine.body) : null;
+    const ask = mdblist(env, own), theirs = await mdblistLists(ask);
     if (theirs) {
-      const liked = await ask('/lists/liked?limit=50'), those = liked.status === 200 ? mdbLists(liked.body) : null;
-      for (const list of theirs) lists.push({id: `mdblist-mine.${list.id}.${list.type}`, title: list.name, first: () => mdbBest(ask, String(list.id))});
-      if (those) {for (const list of those) if (!theirs.some(mine => mine.id === list.id)) lists.push({id: `mdblist-liked.${list.id}.${list.type}`, title: list.name, first: () => mdbBest(ask, String(list.id))});}
+      for (const list of theirs.mine) lists.push({id: `mdblist-mine.${list.id}.${list.type}`, title: list.name, first: () => mdbBest(ask, String(list.id))});
+      if (theirs.liked) {for (const list of theirs.liked) lists.push({id: `mdblist-liked.${list.id}.${list.type}`, title: list.name, first: () => mdbBest(ask, String(list.id))});}
       else for (const list of before) if (list.id.startsWith('mdblist-liked.')) lists.push({id: list.id, title: list.title, kept: list});
     } else {ok = false; for (const list of before) if (list.id.startsWith('mdblist-')) lists.push({id: list.id, title: list.title, kept: list});}
   }

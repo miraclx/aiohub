@@ -587,7 +587,7 @@ async function gather(env: Env, item: Due, time: number) {
   const country = codeOf(played.find(play => play.place)?.place) ?? codeOf(downloads.find(down => down.place)?.place) ?? '';
   const {limit, forYouOff: off = []} = item.settings, never = read<{seed: string}[]>(item.before?.never, []).map(left => left.seed);
   const following = new Set((!off.includes('pickup') ? await upNextOf(env, item.hub, item.person).catch(() => [] as Item[]) : []).map(show => show.tmdb ?? 0));
-  // Read as far back as DEEP titles, so older watching can seed a row too (a few pages of Trakt history; MDBList comes whole).
+  // Read as far back as DEEP titles, so older watching can seed a row too (a few pages of Trakt history, and every page of MDBList's: rows.ts).
   const watching = await watchedOf(env, item.hub, item.person, DEEP).catch(() => null), watched: Item[] = watching?.items ?? [], interest = interestOf(watched, downloads);
   // The shows they dropped or hid from their progress on Trakt, with Trakt connected (kept a day: rows.ts, hiddenShows).
   const hidden = watching?.trakt ? await hiddenShows(env, item.hub, item.person).catch(() => null) ?? undefined : undefined;
