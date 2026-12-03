@@ -285,7 +285,8 @@ export const startedOf = async (env: Env, hub: string, person: string) => starte
      `mdb_history`) and their plays (read then, so a finish or an un-mark here counts at once). No copy of the whole is kept:
      a copy would have to be made again at every play, tick, un-mark and account change, and a missed one would be a wrong row.
    - One rule for how fresh: an account's list is read again, as far as its first `want` titles, where what is kept of it is
-     older than Recently Watched's time (five minutes), READS calls at most; while it does not answer, the last it gave stays.
+     older than Recently Watched's time (five minutes; MDBList's that time for each page it took, readPage), READS pages of Trakt's at
+     most, and every page of MDBList's; while it does not answer, the last it gave stays.
    - `known`: every account they have has answered at some time. An account never read (just connected, or what was kept of it
      cleared) that does not answer now leaves it false: what is here is then not all they watched, and a reader that leaves
      watched titles out must not take it for that (foryou.ts, served; recs.ts).

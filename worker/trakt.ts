@@ -278,17 +278,18 @@ async function reads<T>(env: Env, hub: string, person: string, path: string, pag
    page `from`. Every list of Trakt's that pages is read here, so none takes its first page for the whole. `more`: Trakt has pages
    after the last one read, so a reader that acts on what is missing must not. `failed`: a page after the first was not given (what
    came before it is, with `more`). null when the first was not: not connected, no answer, or longer than `most` bytes.
-   `heard`: told the last answer's status. (With no page count, a list as long as the page asked for is taken to go on.) */
-export async function readPages<T>(env: Env, hub: string, person: string, path: string, {limit, pages, from = 1, most}: {limit: number; pages: number; from?: number; most?: number}, heard?: {status: number}): Promise<{items: T[]; more: boolean; failed?: boolean} | null> {
+   `heard`: told the last answer's status. `read`: how many pages were asked for. (An answer with no page count is the list as
+   Trakt gives it, and is never asked for again; one exactly as long as a page may not be all, so `more`.) */
+export async function readPages<T>(env: Env, hub: string, person: string, path: string, {limit, pages, from = 1, most}: {limit: number; pages: number; from?: number; most?: number}, heard?: {status: number}): Promise<{items: T[]; more: boolean; read: number; failed?: boolean} | null> {
   const items: T[] = [];
   for (let page = from; page < from + pages; page++) {
     const paging = {pages: 0, most, status: 0}, got = await read<T[]>(env, hub, person, `${path}${path.includes('?') ? '&' : '?'}page=${page}&limit=${limit}`, paging);
     if (heard) heard.status = paging.status;
-    if (!Array.isArray(got)) return page > from ? {items, more: true, failed: true} : null;
+    if (!Array.isArray(got)) return page > from ? {items, more: true, read: page - from + 1, failed: true} : null;
     items.push(...got);
-    if (!got.length || (paging.pages ? page >= paging.pages : got.length !== limit)) return {items, more: false};
+    if (!paging.pages || !got.length || page >= paging.pages) return {items, more: !paging.pages && got.length === limit, read: page - from + 1};
   }
-  return {items, more: true};
+  return {items, more: true, read: pages};
 }
 export const history = (target: Target, at: string) => 'movie' in target ? {movies: [{ids: target.movie.ids, watched_at: at}]}
   : {shows: [{ids: target.show.ids, seasons: [{number: target.episode.season, episodes: [{number: target.episode.number, watched_at: at}]}]}]};
@@ -428,7 +429,7 @@ type Played = {id?: number; watched_at?: string; type?: string; movie?: {ids?: {
 async function ticked(env: Env, hub: string, person: string, target: Target, sent: number): Promise<number | null> {
   const day = (at: number) => encodeURIComponent(new Date(at * 1000).toISOString()), film = 'movie' in target, ids = film ? target.movie.ids : target.show.ids;
   // (Every page of it: a whole show ticked around then is that many plays at one moment.)
-  const read = await readPages<Played>(env, hub, person, `/sync/history/${film ? 'movies' : 'episodes'}?start_at=${day(sent - 90)}&end_at=${day(sent + 90)}`, {limit: 250, pages: 12}), got = read?.items;
+  const read = await readPages<Played>(env, hub, person, `/sync/history/${film ? 'movies' : 'episodes'}?start_at=${day(sent - 90)}&end_at=${day(sent + 90)}`, {limit: 100, pages: 10}), got = read?.items;
   if (!got || read.failed) return null;
   const same = (theirs?: {tmdb?: number | null; imdb?: string | null}) => (!!ids.tmdb && theirs?.tmdb === ids.tmdb) || (!!ids.imdb && theirs?.imdb === ids.imdb), off = (play: Played) => Math.abs(Date.parse(play.watched_at ?? '') / 1000 - sent);
   const plays = got.filter(play => Number.isSafeInteger(play.id) && off(play) <= TICK_NEAR && (film ? play.type === 'movie' && same(play.movie?.ids) : play.type === 'episode' && same(play.show?.ids) && play.episode?.season === target.episode.season && play.episode?.number === target.episode.number));

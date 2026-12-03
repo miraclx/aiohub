@@ -4106,7 +4106,7 @@ test('undoing a tick made here takes only that tick’s play off Trakt: a play T
   trakt.reads = []; assert.equal((await tick(TWICE.id, 'DELETE')).status, 200);
   const [gone] = await removedTo(1); assert.ok(onePlay(gone), JSON.stringify(gone)); assert.notEqual(gone.ids[0], older.id); removalsMade += 1;
   assert.deepEqual(theirs(), [older], 'exactly one play removed, and it is the tick’s'); assert.equal(trakt.removals.length, removalsMade); assert.deepEqual(waiting(), []);
-  const reads = trakt.reads.filter(read => read.where.startsWith('/sync/history')); assert.equal(reads.length, 1); assert.equal(reads[0].where, '/sync/history/movies'); assert.match(reads[0].query, /start_at=.+&end_at=.+&limit=100/);
+  const reads = trakt.reads.filter(read => read.where.startsWith('/sync/history')); assert.equal(reads.length, 1); assert.equal(reads[0].where, '/sync/history/movies'); assert.match(reads[0].query, /start_at=.+&end_at=.+&page=1&limit=100/);
   assert.deepEqual(await listed(), [['Movie', 'trakt', true, false]]);
   // Here it is unwatched, and noted as un-marked, so the older play Trakt still has is never ticked back by sync.
   assert.ok(playOf(TWICE.id).unwatched > 0); assert.ok(unmarksOf().includes('u:movie/7721'));
