@@ -1,0 +1,49 @@
+# What AIOHub is for
+
+Everything here is checked against this page. A change that doesn't serve it, or works against it, isn't made.
+
+**AIOHub is the mind above your servers.** AIOStreams finds what plays. AIOMetadata speaks to the apps. Trakt and MDBList remember.
+The hub knows everyone it looks after and what's worth watching, and keeps it all working together, whatever is down.
+
+## What we hold to
+
+1. **Instant.** Home is there when the app opens. Nobody waits for a refresh; it happens behind.
+2. **Nothing has only one way to exist.** Anything worth showing has a kept copy, and a second way to make it where there is one.
+   Servers can be changed. People and whole hubs can move.
+3. **No useless calls.** Something is read once, when it changed, for everything that needs it. What nothing uses isn't made.
+4. **Remarkable picks.** Personal, timely, and able to say why they are there. Never a particular title written in by hand.
+5. **One meaning per word.** "Watched", "new" and "popular" mean the same thing on every row and every page, whatever is behind them.
+6. **No corners.** A new source, service, server or kind of row goes in beside what is there, without changing it.
+7. **Each person's is theirs.** What someone watches, and their sign-ins, never reach anyone else. Sharing is choosing to publish a list.
+8. **Say what is happening.** Work in the background says how far it is ("4 of 11 Homes"), how old a thing is, and what stood in.
+9. **Simple to look at.** All of the above is inside. On the outside there are rows, people and a few plain choices.
+
+## How it works inside
+
+```
+source := what it needs + how to make it + when it is stale + the last good copy
+row    := sources → blend → leave out → order
+```
+
+- **Made once, at the widest scope that is safe:** this copy of the hub, one hub, or one person. Nothing personal widens its scope.
+- **Made only if something uses it,** and what it needs likewise.
+- **Made again only when something changed,** where the service can say so; by age where it can't.
+- **The last good copy answers at once.** One mechanism makes it fast and keeps it up.
+- **A source may have several ways to be made,** tried in order. What uses it never knows which one answered; the site does.
+- **A row makes no calls.** It is a function of its sources.
+
+## What people see
+
+- **Their own rows:** what they saved, what's next, what's new in what they follow, what they watched, their lists.
+- **For you:** from what they watch.
+- **Right now:** from the world: what's coming out, the season, who we're remembering, what's new and what's on top. Nothing on, no row.
+  Both are picked by one engine, and Right now takes a For you place that has nothing personal to show.
+- **Discovery:** services and genres, movies and shows together.
+- **What they've watched** is one choice: left out of suggestions, left out everywhere, or shown everywhere.
+
+## How a decision is made
+
+Is it defensible: what evidence, on real titles, real apps, real numbers? Does it hold with no Trakt, no MDBList, a content limit, a
+hundred people? What happens when each thing it uses is down? Does it say the same as the rest? Is there a simpler way?
+
+[What every row is made of](rows.md) · [What happens, step by step](flows.md) · [Limits](limits.md)
