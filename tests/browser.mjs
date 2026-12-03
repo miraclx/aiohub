@@ -1128,7 +1128,9 @@ const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRo
   assert.deepEqual([await state('Streams'), await state('Home and posters'), await state('Refresh address')], ['Working', 'Working', 'Not set']); assert.equal(await card.locator('input').count(), 0, 'no field until a row is pressed'); await snap('real-16d-servers-card');
   // Trouble going on now: since when and how much of it, on the card and on top of People. It is the server's, nobody's here.
   const minute = Math.floor(Date.now() / 60_000) * 60, at = s => owner.evaluate(ms => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), s * 1000);
-  sqlLocal(`INSERT INTO server_trouble (hub, server, started, ended, failed, total) SELECT id, 'aiometadata', ${minute - 1200}, ${minute}, 100, 300 FROM hubs`);
+  sqlLocal(`INSERT INTO server_trouble (hub, server, started, ended, failed, total, minutes) SELECT id, 'aiometadata', ${minute - 1200}, ${minute}, 100, 300, 2 FROM hubs`);
+  // (One bad minute alone says nothing, of either server.)
+  sqlLocal(`INSERT INTO server_trouble (hub, server, started, ended, failed, total, minutes) SELECT id, 'aiostreams', ${minute - 60}, ${minute}, 12, 12, 1 FROM hubs`);
   await owner.reload(); await serverRow(owner, 'Home and posters').getByText(`Having trouble since ${await at(minute - 1200)}: 1 in 3 app calls failing`, {exact: true}).waitFor(); assert.equal(await state('Streams'), 'Working'); await snap('real-16d-servers-trouble');
   const line = `AIOMetadata’s server has been having trouble since ${await at(minute - 1200)}. Nothing to do on your side.`;
   await owner.goto(BASE + '/#/'); await owner.locator('.card.needs.on-top').getByText(line, {exact: true}).waitFor(); if (shots) await owner.screenshot({path: `${shots}/real-16d-needs-servers.png`}); await owner.locator('.card.needs.on-top').getByRole('link', {name: 'Servers', exact: true}).click(); await serverRow(owner, 'Streams').waitFor();
@@ -1139,7 +1141,10 @@ const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRo
   await held.goto(BASE + '/#/hub/general'); const [from, to] = [await at(noon - 7200), await at(noon - 3600)], short = from.replace(/\s*[ap]m$/i, '');
   await serverRow(held, 'Home and posters').getByText(`Had trouble ${/am$/i.test(from) === /am$/i.test(to) ? short : from}–${to}`, {exact: true}).waitFor();
   if (shots) await held.locator('section', {has: held.getByRole('heading', {name: 'Servers', exact: true})}).screenshot({path: `${shots}/real-16d-servers-had-trouble.png`});
-  await held.goto(BASE + '/#/'); await held.locator('ul.people li').first().waitFor(); assert.equal(await held.getByText('having trouble', {exact: false}).count(), 0); await held.close(); sqlLocal('DELETE FROM server_trouble');
+  await held.goto(BASE + '/#/'); await held.locator('ul.people li').first().waitFor(); assert.equal(await held.getByText('having trouble', {exact: false}).count(), 0); await held.close();
+  // Ten minutes after its last bad minute it stops being said, on a page left open too.
+  const left = await owner.context().newPage(); left.on('pageerror', error => errors.push(error.message)); await left.clock.install({time: noon * 1000}); await left.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.trouble = [{server: 'aiometadata', since: noon - 1200, until: noon - 540, failed: 100, total: 300}]; await route.fulfill({response: got, json: body});});
+  await left.goto(BASE + '/#/'); await left.getByText('has been having trouble since', {exact: false}).waitFor(); await left.clock.fastForward(91_000); await left.getByText('has been having trouble since', {exact: false}).waitFor({state: 'detached'}); await left.close(); sqlLocal('DELETE FROM server_trouble');
   // Pressed, a row opens to be changed; pressing another closes it; pressing it again closes it.
   await owner.reload(); await openServer(owner, 'Streams'); await owner.getByLabel('AIOStreams address').waitFor(); let text = await card.textContent();
   assert.ok(text.includes('Leave it empty to use this site’s usual server (127.0.0.1).') && !text.includes('ForTheWeak'), text); assert.equal(await owner.getByLabel('AIOStreams address').getAttribute('placeholder'), UP);

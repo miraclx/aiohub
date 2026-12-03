@@ -118,8 +118,10 @@ function NeedsALook({hub, seen}: {hub: Hub; seen: Seen | null}) {
     const why = lookFor(person, now, time), left = (seen?.left ?? []).filter(item => item.person === person.id).map(item => `${item.device || 'A player app'} has been paused for ${span(seen!.now - item.since)}. It uses up their requests until it’s closed.`);
     return why.length || left.length ? [{person, to: `#/person/${person.id}${why.length ? '/accounts' : ''}`, lines: [...why, ...left]}] : [];
   });
-  // A server having trouble right now (worker/servers.ts): the hub's, so it comes first, and says nobody here needs to act.
-  const servers = (['aiostreams', 'aiometadata'] as const).flatMap(id => {const span = troubleOf(hub, id, now); return span?.on ? [`${SERVER_NAMES[id]}’s server has been having trouble since ${time(span.since * 1000)}. Nothing to do on your side.`] : [];});
+  // A server having trouble right now (worker/servers.ts): the hub's, so it comes first, and says nobody here needs to act. On a clock
+  // of its own, so it stops being said on a page left open too.
+  const [tick, setTick] = useState(Date.now()); useEffect(() => {const timer = window.setInterval(() => setTick(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
+  const servers = (['aiostreams', 'aiometadata'] as const).flatMap(id => {const span = troubleOf(hub, id, tick); return span?.on ? [`${SERVER_NAMES[id]}’s server has been having trouble since ${time(span.since * 1000)}. Nothing to do on your side.`] : [];});
   if (!found.length && !servers.length) return null;
   return <div className="card needs on-top"><h3>Needs a look</h3><ul>{servers.length > 0 && <li><a className="link" href="#/hub/general">Servers</a><div>{servers.map(line => <p key={line}>{line}</p>)}</div></li>}{found.map(({person, to, lines}) => <li key={person.id}><a className="link" href={to}>{person.name}</a><div>{lines.map((line, n) => <p key={n}>{line}</p>)}</div></li>)}</ul></div>;
 }
