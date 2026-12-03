@@ -6,7 +6,7 @@
      Up, server and user info). One fails when the server answers "not found" (404) or with an error of its own (5xx), gives no
      answer at all, or takes more than SLOW. A title's own route (it can be gone), a sign-in refused (401) and anything an app
      writes are never counted. A list asked for by something in it (a show, a row, ids: NAMED) can be gone too, so its 404s are put
-     aside, and count only in a minute when the server failed at the rest as well, or answered nothing at all.
+     aside, and count only in a minute when the server failed at the rest as well.
    - Each running copy of the Worker counts in memory, by hub, server and minute. When a minute is over (the copy's first call in
      a later minute) it is written only if that copy saw at least WRITE_FROM failures in it (server_minutes,
      migrations/0061_servers.sql, adding to what other copies wrote for the same minute). A clean minute writes nothing.
@@ -41,7 +41,7 @@ export function tally(env: Env, hub: string, server: Server, at: number, answer:
   const over: Count[] = [];
   for (const [name, kept] of counts) if (kept.minute < minute) {
     counts.delete(name);
-    if (kept.failed || !kept.calls) {kept.calls += kept.gone; kept.failed += kept.gone;}
+    if (kept.failed) {kept.calls += kept.gone; kept.failed += kept.gone;}
     if (kept.failed >= WRITE_FROM) over.push(kept);
   }
   if (counts.size > 5000) counts.clear();

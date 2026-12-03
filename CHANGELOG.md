@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-03
 
+- Hub, General has one Servers card: the AIOStreams server, the AIOMetadata server and the refresh address, each with how
+  it is doing. When a server stops answering the apps properly, the card and "Needs a look" say since when; press a row to
+  change its address. Today's requests against the daily budget are under it.
 - A hub carries up to 50 people (it was 20). The limit came from AIOStreams, which nobody signs in through any more; what
   really bounds a hub is how much its people watch in a day, which the daily request warning already watches.
 - The folder pictures for services and genres come from a fixed version of the art they're drawn from, so a change there

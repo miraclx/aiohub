@@ -621,36 +621,6 @@ test('each app request from a signed-in person notes who it was in the log, by t
   assert.ok(lines.length >= 1 && lines.every(line => line === '{"person":"ada"}'), JSON.stringify(lines));
   const all = readFileSync(log, 'utf8'); assert.ok(!all.includes(token), 'never the sign-in');
 });
-// Trouble at a server (worker/servers.ts), from the app calls that pass through: a minute (x-test-ago says which) of at least ten,
-// a third or more failed, is a span. A minute is written by the first call after it; a clean one writes nothing.
-test('a burst of “not found” from her AIOMetadata server is kept as a span of trouble, extended while it goes on, and shown to the manager alone; an item or a list that is gone, a refused sign-in and a few slips are not', async () => {
-  // (Every call of a burst in one minute.)
-  const burst = async (ago, paths, as = token) => {if (Date.now() % 60_000 > 50_000) await new Promise(done => setTimeout(done, 60_500 - Date.now() % 60_000)); const began = Math.floor((Date.now() - ago * 1000) / 60_000) * 60; for (const path of paths) await raw(path, as, {headers: {'x-test-ago': String(ago)}}); await idle(); return began;};
-  const many = (path, count) => Array(count).fill(path), later = async () => {await burst(-60, ['/System/Info']);}, spans = () => query('SELECT server, started, ended, failed, total FROM server_trouble ORDER BY started')[0].results, minutes = () => query('SELECT minute, calls, failed FROM server_minutes')[0].results;
-  await burst(0, ['/System/Info']); query('DELETE FROM server_trouble; DELETE FROM server_minutes');
-  // Gone: twelve of one title, and twelve of a list under something gone beside lists that answer. A sign-in that is no good.
-  assert.equal((await raw(`/Users/${jf}/Items?ParentId=${GONE}`, token)).status, 404);
-  await burst(3600, [...many(`/Users/${jf}/Items/${GONE}`, 12), ...many(`/Users/${jf}/Items?ParentId=${GONE}`, 12), '/UserViews', ...many('/UserViews', 2)]); await burst(3540, many('/UserViews', 12), 'nobody');
-  // Two slips in a minute of twelve are written, and are no trouble.
-  await burst(3480, many('/UserViews', 10)); fake.lost = true; const slips = await burst(3480, many('/UserViews', 2)); fake.lost = false; await later();
-  assert.deepEqual(spans(), []); assert.deepEqual(minutes(), [{minute: slips, calls: 12, failed: 2}]);
-  // A burst: every call not found, lists by what they are under among them. The minute after it goes on; a third of that one.
-  fake.lost = true; const first = await burst(1200, [...many('/UserViews', 8), ...many(`/Users/${jf}/Items?ParentId=${VIEW}`, 6)]); fake.lost = false;
-  await burst(1140, many('/UserViews', 8)); fake.lost = true; await burst(1140, many('/UserViews', 4)); fake.lost = false;
-  // Four clean minutes do not end it; more than five do, and the next is a span of its own.
-  fake.lost = true; await burst(900, many('/UserViews', 10)); const second = await burst(60, many('/UserViews', 10)); fake.lost = false; await later();
-  const kept = spans(); assert.deepEqual(kept, [{server: 'aiometadata', started: first, ended: kept[0].ended, failed: 28, total: 36}, {server: 'aiometadata', started: second, ended: second + 60, failed: 10, total: 10}]);
-  assert.ok(Math.abs(kept[0].ended - first - 360) <= 60, JSON.stringify(kept));
-  // Another running copy of the Worker saw the same minute: the copies' counts add up in its row (here its part put in directly).
-  query('DELETE FROM server_trouble; DELETE FROM server_minutes'); const third = Math.floor(Date.now() / 60_000) * 60 - 600, hubId = query('SELECT id FROM hubs')[0].results[0].id;
-  query(`INSERT INTO server_minutes (hub, server, minute, calls, failed) VALUES ('${hubId}', 'aiometadata', ${third}, 6, 3)`);
-  fake.lost = true; const shared = await burst(Math.round(Date.now() / 1000 - third - 30), many('/UserViews', 5)); fake.lost = false; await later();
-  assert.equal(shared, third); assert.deepEqual(spans(), [{server: 'aiometadata', started: third, ended: third + 60, failed: 8, total: 11}]);
-  // The manager is sent it; a person never. Old minutes go with the next written.
-  assert.deepEqual((await owner('GET', '/api/state')).body.hub.trouble, [{server: 'aiometadata', since: third, until: third + 60, failed: 8, total: 11}]);
-  const ada = client(); assert.equal((await ada('GET', '/api/state')).body?.hub?.trouble, undefined);
-  query('DELETE FROM server_trouble; DELETE FROM server_minutes'); assert.equal((await owner('GET', '/api/state')).body.hub.trouble, undefined);
-});
 // The right file first (worker/versions.ts, front.ts): the recorded cases, through the hub's player address as an app asks.
 test('the right file first: the versions likely to be another title go below the rest, nothing is removed, no right file moves down, the first keeps the title’s id, one look-up per show, and a version named later is the one played', async () => {
   const offered = async (path, body) => {const got = await raw(path, token, body === undefined ? {} : {method: 'POST', body: JSON.stringify(body)}); assert.equal(got.status, 200, got.text); return JSON.parse(got.text).MediaSources;};
@@ -740,6 +710,43 @@ test('a person copies what they watched here to their MDBList, after seeing the 
   const again = await ada('GET', '/api/people/ada/carry');
   assert.equal(again.body.watched.length + again.body.partway.length, 0);
   await ada('POST', '/api/people/ada/carry', {}); assert.equal(fake.watched.length, 1); assert.equal(fake.pauses.length, 1);
+});
+// Trouble at a server (worker/servers.ts), from the app calls that pass through: a minute (x-test-ago says which) of at least ten,
+// a third or more failed, is a span. A minute is written by the first call after it; a clean one writes nothing.
+test('a burst of “not found” from her AIOMetadata server is kept as a span of trouble, extended while it goes on, and shown to the manager alone; a title or a list that is gone and a few slips are not', async () => {
+  // Calls in one minute, then `lost` more of the first that the server answers with "not found" (all begun away from a minute's end).
+  const burst = async (ago, paths, lost = 0) => {
+    if (Date.now() % 60_000 > 45_000) await new Promise(done => setTimeout(done, 60_500 - Date.now() % 60_000));
+    const began = Math.floor((Date.now() - ago * 1000) / 60_000) * 60, ask = path => raw(path, token, {headers: {'x-test-ago': String(ago)}});
+    for (const path of paths) await ask(path);
+    fake.lost = true; try {for (let n = 0; n < lost; n++) assert.equal((await ask('/UserViews')).status, 404);} finally {fake.lost = false;}
+    await idle(); return began;
+  };
+  const many = (path, count) => Array(count).fill(path), later = () => burst(-60, ['/System/Info']), rows = text => query(text)[0].results, clear = () => query('DELETE FROM server_trouble; DELETE FROM server_minutes');
+  const spans = () => rows('SELECT server, started, ended, failed, total FROM server_trouble ORDER BY started'), minutes = () => rows('SELECT minute, calls, failed FROM server_minutes');
+  await burst(0, ['/System/Info']); clear();
+  // Gone: twelve of one title, and a list under something gone, beside lists that answer and (a minute after) alone.
+  assert.equal((await raw(`/Users/${jf}/Items?ParentId=${GONE}`, token)).status, 404);
+  await burst(3600, [...many(`/Users/${jf}/Items/${GONE}`, 12), ...many(`/Users/${jf}/Items?ParentId=${GONE}`, 12), '/UserViews']); await burst(3540, many(`/Users/${jf}/Items?ParentId=${GONE}`, 12));
+  // Two slips in a minute of twelve are written, and are no trouble.
+  const slips = await burst(3480, many('/UserViews', 10), 2); await later();
+  assert.deepEqual(spans(), []); assert.deepEqual(minutes(), [{minute: slips, calls: 12, failed: 2}]);
+  // A burst: nothing found, lists by what they are under among it. Four in twelve the minute after, and three clean minutes do not
+  // end it; more than five do, and the next is a span of its own.
+  const first = await burst(1200, many(`/Users/${jf}/Items?ParentId=${GONE}`, 6), 8); await burst(1140, many('/UserViews', 8), 4); await burst(900, [], 10);
+  const second = await burst(60, [], 10); await later();
+  const kept = spans(); assert.deepEqual(kept, [{server: 'aiometadata', started: first, ended: kept[0]?.ended, failed: 28, total: 36}, {server: 'aiometadata', started: second, ended: second + 60, failed: 10, total: 10}]);
+  assert.ok(Math.abs(kept[0].ended - first - 360) <= 60, JSON.stringify(kept));
+  // Another running copy of the Worker saw the same minute: their counts add up in its row (the other's part put in directly).
+  clear(); const third = Math.floor(Date.now() / 60_000) * 60 - 600, hubId = rows('SELECT id FROM hubs')[0].id;
+  query(`INSERT INTO server_minutes (hub, server, minute, calls, failed) VALUES ('${hubId}', 'aiometadata', ${third}, 6, 3)`);
+  if (Date.now() % 60_000 > 45_000) await new Promise(done => setTimeout(done, 60_500 - Date.now() % 60_000));
+  const ago = Math.floor(Date.now() / 60_000) * 60 - third; assert.equal(await burst(ago, [], 5), third); await later();
+  assert.deepEqual(spans(), [{server: 'aiometadata', started: third, ended: third + 60, failed: 8, total: 11}]);
+  // The manager is sent it; a person, signed in to the same hub, never.
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.trouble, [{server: 'aiometadata', since: third, until: third + 60, failed: 8, total: 11}]);
+  const hers = (await adaSite('GET', '/api/state')).body; assert.equal(hers.role, 'person'); assert.ok(!('trouble' in hers.hub));
+  clear(); assert.equal((await owner('GET', '/api/state')).body.hub.trouble, undefined);
 });
 test('watched titles asked for library by library come from everything watched, as in a real Jellyfin library', async () => {
   // Trakt's own Jellyfin sync asks this way. A library here is a catalog row, which only holds what it shows today.
