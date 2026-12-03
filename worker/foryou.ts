@@ -656,6 +656,8 @@ async function gathered(env: Env, item: Due, time: number) {
   const watching = await watchedOf(env, item.hub, item.person, DEEP, undefined, ask.calls), watched: Item[] = watching.items, interest = interestOf(watched, downloads);
   // A long MDBList list never read whole yet: the next runs read on, and they are picked for once it is (rows.ts, fromMdblist).
   if (watching.unfinished) return 'reading' as const;
+  // An account of theirs that has never answered: what they watched is not known, so they are passed over (gather) and tried again.
+  if (!watching.known) throw new Error('what they watched is not known yet');
   // The shows they dropped or hid from their progress on Trakt, with Trakt connected (kept a day: rows.ts, hiddenShows).
   const hidden = watching.trakt ? await hiddenShows(env, item.hub, item.person, ask.calls).catch(() => null) ?? undefined : undefined;
   // Their watchlist, only when there is too little else to go on: a page of each of Trakt's and MDBList's at most, kept ten

@@ -55,6 +55,8 @@ export interface Env {
   DAILY_REQUESTS?: string;
   // 'send': what is saved or dropped on MDBList's own site goes to Trakt (listmoves.ts). Unset: only counted.
   LIST_MOVES?: string;
+  // 'on': posters straight from their source (front.ts), a trial.
+  DIRECT_POSTERS?: string;
   // '1': where a request came from, and when a playback report was made, are read from x-test-* headers (whereOf and whenOf in
   // front.ts), and the routes and stand-ins only the tests use are open (TESTING, below). Unset: none of that. Only the local
   // test run sets it (tests/run.sh); never set it on a real site.

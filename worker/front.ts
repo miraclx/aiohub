@@ -14,7 +14,8 @@ import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon, syncOn
 import {history as historyOf, remember, unmark} from './carry';
 import {heartKey, noteHeart} from './hearts';
 import {DOWNLOAD_READS, forgetWatchlist} from './rows';
-import {syncInTurn} from './native';
+import {betterOf, syncInTurn} from './native';
+import type {Settings} from '../src/data';
 // (A resend made while an app waits only marks a Home change; the cron then makes the call: notice.ts.)
 import {changed as homeChanged} from './notice';
 import {finished, unfinished} from './foryou';
@@ -64,7 +65,8 @@ interface Answer {AccessToken: string; User: {Id: string; Name?: string}; Sessio
 // within twenty seconds, as a pause does).
 interface Seat {limit: number; hub: string; person: string; subs: string[]; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean}
 // Kept for a few seconds per running copy of the Worker, so a page of posters is one lookup, not fifty.
-const hubs = new Map<string, {id: string; up: string; at: number; pictures: string; name: string}>(), seats = new Map<string, Seat>();
+interface Found {id: string; up: string; at: number; pictures: string; posters: string; name: string}
+const hubs = new Map<string, Found>(), seats = new Map<string, Seat>();
 /* A person's top-level libraries on their own server, asked for once and kept ten minutes per running copy. */
 const libraries = new Map<string, {ids: Set<string>; at: number}>();
 async function librariesOf(seat: Seat): Promise<Set<string>> {
@@ -84,6 +86,8 @@ async function librariesOf(seat: Seat): Promise<Set<string>> {
    user and AIOStreams' server id for the server, and never sees the setup's id. AIOMetadata sends picture bytes itself, so the hub
    sends the app there instead of carrying them: always to the hub's own Home setup, which holds nothing personal, never to a
    person's. Its item ids are dashed, which is how such a picture request is told apart without a token. */
+// (a1 1… a film, a1 2… a show: here.ts, unpacked.)
+const TITLE_POSTER = /^\/items\/a1[12]1[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}\/images\/primary$/;
 const VIA = 'upstream-aiom', AIOM_ITEM = /^\/items\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/images\//;
 const AIOM_PRIVATE = /^\/aiostreams\/(users|activity|history)/, servers = new Map<string, {id: string; at: number}>();
 async function serverIdOf(env: Env) {
@@ -106,14 +110,22 @@ const DEFAULT_NAME = 'AIOHub';
 export const forgetHub = (code: string) => hubs.delete(code);
 /* Someone's connections changed: their apps here are looked up again on their next request (other copies within twenty seconds). */
 export const forgetSeats = (hub: string, person: string) => {for (const [id, seat] of seats) if (seat.hub === hub && seat.person === person) seats.delete(id);};
-async function hubOf(env: Env, code: string) {
-  const known = hubs.get(code); if (known && Date.now() - known.at < 60_000) return known;
-  const row = await env.DB.prepare('SELECT id, data FROM hubs WHERE code = ?').bind(code).first<{id: string; data: string}>();
+// A hub looked up over a minute ago, but not ten, answers this request and is looked up again beside it, so nobody waits for that.
+async function hubOf(env: Env, code: string, ctx: ExecutionContext): Promise<Found | null> {
+  const known = hubs.get(code), age = known ? Date.now() - known.at : Infinity;
+  if (known && age < 60_000) return known;
+  if (!known || age > 600_000) return readHub(env, code);
+  known.at = Date.now() - 30_000;
+  ctx.waitUntil(logged('hub again', readHub(env, code).then(found => {if (!found && hubs.get(code) === known) hubs.delete(code);})));
+  return known;
+}
+async function readHub(env: Env, code: string): Promise<Found | null> {
+  const row = await env.DB.prepare("SELECT h.id, h.data, s.value FROM hubs h LEFT JOIN secrets s ON s.hub = h.id AND s.owner = '#hub' AND s.kind = 'catalogs' WHERE h.code = ?").bind(code).first<{id: string; data: string; value: string | null}>();
   if (!row) return null;
   // Each hub can use its own AIOStreams server; everything below talks to that one.
-  const data = JSON.parse(row.data) as {hostUrl?: string; metaUrl?: string; serverName?: string}, home = await getSecret<{uuid: string; at?: string}>(env, row.id, '#hub', 'catalogs');
+  const data = JSON.parse(row.data) as {hostUrl?: string; metaUrl?: string; serverName?: string; defaults?: Settings}, home = await unseal<{uuid: string; at?: string}>(env, `${row.id}/#hub/catalogs`, row.value);
   const pictures = home ? `${home.at ?? data.metaUrl ?? env.AIOM_ORIGIN}/jellyfin/${home.uuid}` : '';
-  const found = {id: row.id, up: data.hostUrl || env.UP_ORIGIN, at: Date.now(), pictures, name: data.serverName || DEFAULT_NAME};
+  const found = {id: row.id, up: data.hostUrl || env.UP_ORIGIN, at: Date.now(), pictures, posters: home && env.DIRECT_POSTERS === 'on' && data.defaults?.posters === 'better' ? betterOf(data.defaults) : '', name: data.serverName || DEFAULT_NAME};
   hubs.set(code, found); return found;
 }
 /* Signs in to AIOStreams as this person and keeps the answer, so it happens once and not on every app sign-in. */
@@ -1130,7 +1142,7 @@ async function quick(request: Request, env: Env, hub: string, url: URL, lower: s
 
 export async function front(request: Request, site: Env, ctx: ExecutionContext, url: URL, code: string, path: string): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, {status: 204, headers: CORS});
-  const found = await hubOf(site, code); if (!found) return json(404, {Message: 'Not found'});
+  const found = await hubOf(site, code, ctx); if (!found) return json(404, {Message: 'Not found'});
   const hub = found.id, env: Env = {...site, UP_ORIGIN: found.up};
   // A request counted for the busy-day warning (requests.ts) is this hub's; its app is the signed-in device's, once known (below).
   // A poster answered before the sign-in is looked up takes the app of a sign-in this copy of the Worker remembers, if it does, and
@@ -1153,6 +1165,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (lower === '/users/authenticatebyname' && request.method === 'POST') return signIn(request, env, hub, base);
   const picture = request.method === 'GET' && PICTURE.test(lower) ? `${hub}${path}${url.search}` : '', kept = picture ? pictures.get(picture) : undefined;
   if (kept && kept.until > Date.now()) return new Response(null, {status: 302, headers: {...CORS, location: kept.location, 'cache-control': PICTURE_KEEP}});
+  // A film's or a show's poster straight from where the hub's Home setup takes it, two steps shorter than through AIOMetadata (a trial,
+  // DIRECT_POSTERS). A title known only by its TMDB id, an episode, a season and every other picture go through it as before.
+  if (found.posters && picture && TITLE_POSTER.test(lower)) {const title = unpacked(lower.split('/')[2]); if (title?.id.startsWith('tt')) return new Response(null, {status: 302, headers: {...CORS, location: found.posters.replace('{imdb_id}', title.id), 'cache-control': 'public, max-age=3600'}});}
   if (found.pictures && picture && AIOM_ITEM.test(lower)) return new Response(null, {status: 302, headers: {...CORS, location: found.pictures + path + url.search, 'cache-control': PICTURE_KEEP}});
 
   const seat = token ? await seatOf(env, hub, id) : null;
