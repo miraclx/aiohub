@@ -514,6 +514,7 @@ a.primary.button { display: inline-flex; align-items: center; min-height: 34px; 
 .servers .server-row strong, .servers .server-row small { display: block; }
 .servers .server-row strong { font-weight: 600; }
 .servers .server-row small { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.servers .server-row > .link { min-width: 56px; text-align: right; }
 .servers .status-line .dot.bad { background: var(--danger); }
 .servers .server-edit { display: grid; gap: 18px; padding-top: 12px; border-top: 1px dashed var(--line); }
 .servers .server-edit input { flex: 1; min-width: 0; }
