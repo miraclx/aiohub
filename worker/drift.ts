@@ -12,7 +12,7 @@ import type {Env} from './util';
 import {DAILY_HOUR, getSecret, now} from './util';
 import {LINK, deliver, readPages} from './trakt';
 import {NO_ANSWER, before, ledger, remember, rememberAll, sendingSince, unmarks} from './carry';
-import {mdblist, watchedAll, watchedPage} from './mdblist';
+import {mdblist, watchedPage} from './mdblist';
 import type {Mdb} from './mdblist';
 import {levelling} from './level';
 import type {Link} from './trakt';
@@ -20,14 +20,15 @@ import type {Link} from './trakt';
 const DAY = 86400, SPAN = 14 * DAY;
 export const SAME = 12 * 3600;
 // The last hour is left out: a play may still be on its way to one of them. The day's look starts with the first cron run after
-// DAILY_HOUR (UTC); each run makes up to STEP outside calls, and a look that keeps failing is let go after TRIES runs.
-const FRESH = 3600, STEP = 6, TRIES = 12, PAGES = 10, KEPT = 200, AUTO = 5, AGAIN = 1800;
+// DAILY_HOUR (UTC). SEND: the reads a run that copies what was found makes at most. Each run makes up to STEP outside calls, and a look that keeps failing is let go after TRIES runs.
+const FRESH = 3600, STEP = 6, TRIES = 12, PAGES = 10, LISTED = 10, KEPT = 200, AUTO = 5, SEND = 12, AGAIN = 1800;
 
 type Kind = 'movie' | 'show';
 interface Title {kind: Kind; tmdb: number; imdb?: string; name: string}
 interface Play {t: string; s?: number; e?: number; at: number}
 // oldest: how far back Trakt's plays were read, when that was not all of the window (PAGES).
-interface Work {oldest?: number; since: number; until: number; page: number; listed: boolean; tries: number; titles: Record<string, Title>; todo: string[]; skipped: string[]; trakt: Play[]; mdblist: Play[]}
+// cursor, pages: where MDBList's list of what was watched lately has been read to.
+interface Work {cursor?: string; pages?: number; oldest?: number; since: number; until: number; page: number; listed: boolean; tries: number; titles: Record<string, Title>; todo: string[]; skipped: string[]; trakt: Play[]; mdblist: Play[]}
 export interface Miss {kind: Kind; tmdb: number; imdb?: string; name: string; season?: number; episode?: number; at: number}
 export interface Found {since: number; trakt: number; mdblist: number; toMdblist: Miss[]; toTrakt: Miss[]}
 interface Media {title?: string; ids?: {tmdb?: number | null; imdb?: string | null}}
@@ -153,14 +154,15 @@ export async function drift(env: Env, time: number): Promise<boolean> {
       work.page = got.more && work.page < PAGES ? work.page + 1 : 0;
     } else if (!work.listed) {
       // What MDBList has had watched lately, so titles only it knows about are looked at too.
-      // (Every page of it: mdblist.ts, watchedAll. A long catch-up changes many entries at once.)
-      const body = await watchedAll<{last_watched_at?: string; movie?: Media}, {last_watched_at?: string; episode?: {show?: Media}}>(ask, {since: iso(work.since - SAME)}, 10);
+      // (Every page of it, each one of the run's calls, up to LISTED of them: a long catch-up changes many entries at once.)
+      const body = await watchedPage<{last_watched_at?: string; movie?: Media}, {last_watched_at?: string; episode?: {show?: Media}}>(ask, {since: iso(work.since - SAME)}, work.cursor);
       if (!body) {failed = true; break;}
       // MDBList's `since` is when an entry last changed; only what was watched in the window is looked at.
       const lately = (item: {last_watched_at?: string}) => !item.last_watched_at || seconds(item.last_watched_at) >= work.since - SAME;
       for (const item of (body.movies ?? []).filter(lately)) titleOf(work.titles, 'movie', item.movie);
       for (const item of (body.episodes ?? []).filter(lately)) titleOf(work.titles, 'show', item.episode?.show);
-      work.listed = true; work.todo = Object.keys(work.titles);
+      work.cursor = body.next; work.pages = (work.pages ?? 0) + 1;
+      work.listed = !body.next || work.pages >= LISTED; if (work.listed) work.todo = Object.keys(work.titles);
     } else if (work.todo.length) {
       const t = work.todo[0], plays = await mdblistPlays(ask, work.titles[t], t);
       if (!plays) {failed = true; break;}
@@ -263,18 +265,18 @@ async function fix(env: Env, hub: string, person: string): Promise<{trakt: numbe
   const found = {...listed, toTrakt: listed.toTrakt.filter(miss => !onTrakt.has(playKey(miss)) && !sentBefore(byTrakt, miss) && !live(miss) && miss.at >= from && kept(miss)),
     toMdblist: listed.toMdblist.filter(miss => !onLists.has(playKey(miss)) && !sentBefore(byLists, miss) && kept(miss))};
   const titles: Record<string, Title> = {}, ask = mdblist(env, lists.key);
-  let toTrakt = found.toTrakt;
+  let toTrakt = found.toTrakt, reads = 0;
   if (toTrakt.length) {
     const from = Math.min(...toTrakt.map(miss => miss.at)) - SAME, to = Math.max(...toTrakt.map(miss => miss.at)) + SAME, have: Play[] = [];
     // As far back as the look itself reads (PAGES). One older than what was read may be there already: it is not sent, and leaves
     // the list; the next day's look finds it again if it is still missing.
     const got = await traktPlays(env, hub, person, from, to, titles, {pages: PAGES});
     if (!got || got.failed) return {error: 'Trakt isn’t answering just now. Try again in a few minutes.'};
-    have.push(...got.plays);
+    have.push(...got.plays); reads = got.read;
     toTrakt = toTrakt.filter(miss => !near(have, miss) && (!got.more || miss.at - SAME >= got.oldest));
   }
   // MDBList is asked title by title, so a long list goes over a few clicks; the rest stays listed.
-  const checked = [...new Set(found.toMdblist.map(miss => `${miss.kind}/${miss.tmdb}`))].slice(0, AUTO), have: Play[] = [];
+  const checked = [...new Set(found.toMdblist.map(miss => `${miss.kind}/${miss.tmdb}`))].slice(0, Math.min(AUTO, SEND - reads)), have: Play[] = [];
   for (const t of checked) {
     const miss = found.toMdblist.find(item => `${item.kind}/${item.tmdb}` === t)!, plays = await mdblistPlays(ask, {kind: miss.kind, tmdb: miss.tmdb, name: miss.name}, t);
     if (!plays) return {error: 'MDBList isn’t answering just now. Try again in a few minutes.'};

@@ -44,7 +44,7 @@ export function shelved<T extends {id: string}>(lists: T[]): T[] {
 }
 /* The lists a row holds, of those kept. */
 export const shelfOn = (row: string, shelf: Shelf[]) => shelf.filter(list => likedList(list.id) === (row === LIKED_ROW));
-const DAY = 86400, RETRY = 3600, HUB = '#hub';
+const DAY = 86400, RETRY = 3600, CALLS = 38, HUB = '#hub';
 export interface Shelf {id: string; title: string; first: string; cover: string}
 type TraktList = {name?: string; item_count?: number; ids?: {trakt?: number}};
 type Media = {ids?: {tmdb?: number | null}; votes?: number};
@@ -81,19 +81,19 @@ async function mdbBest(ask: Mdb, list: string): Promise<string | null> {
    row (api.ts, ownLists). */
 const LISTS_READ = 5;
 export interface OnTrakt {id: number; name: string; items: number}
-export async function traktLists(env: Env, hub: string, person: string): Promise<{mine: OnTrakt[]; liked: OnTrakt[]; whole: boolean} | null> {
+export async function traktLists(env: Env, hub: string, person: string): Promise<{mine: OnTrakt[]; liked: OnTrakt[]; whole: boolean; read: number} | null> {
   const mine = await readPages<TraktList>(env, hub, person, '/users/me/lists', {limit: 100, pages: LISTS_READ}); if (!mine || mine.failed) return null;
   const liked = await readPages<{list?: TraktList}>(env, hub, person, '/users/likes/lists', {limit: 100, pages: LISTS_READ}); if (!liked || liked.failed) return null;
   const of = (lists: (TraktList | undefined)[]) => lists.flatMap(list => Number.isInteger(list?.ids?.trakt) ? [{id: list!.ids!.trakt!, name: String(list!.name ?? 'A list').slice(0, 80), items: Number(list!.item_count) || 0}] : []), own = of(mine.items);
   // (A list of their own they liked too is theirs.)
-  return {mine: own, liked: of(liked.items.map(like => like.list)).filter(list => !own.some(one => one.id === list.id)), whole: !mine.more && !liked.more};
+  return {mine: own, liked: of(liked.items.map(like => like.list)).filter(list => !own.some(one => one.id === list.id)), whole: !mine.more && !liked.more, read: mine.read + liked.read};
 }
 /* The same on their MDBList, with their own key; `liked` null when only that did not answer. null when MDBList did not. */
-export async function mdblistLists(ask: Mdb): Promise<{mine: MdbList[]; liked: MdbList[] | null} | null> {
+export async function mdblistLists(ask: Mdb): Promise<{mine: MdbList[]; liked: MdbList[] | null; read: number} | null> {
   const got = await ask('/lists/user'), mine = got.status === 200 ? mdbLists(got.body) : null;
   if (!mine) return null;
   const liked = await likedLists(ask);
-  return {mine, liked: liked && mdbLists(liked.lists)!.filter(list => !mine.some(one => one.id === list.id))};
+  return {mine, liked: liked && mdbLists(liked.lists)!.filter(list => !mine.some(one => one.id === list.id)), read: 1 + (liked?.read ?? 1)};
 }
 
 /* Their lists and pictures, worked out again, from each account they have. `ok`: every account asked answered. One that did
@@ -103,12 +103,12 @@ export async function shelfOf(env: Env, hub: string, person: string, before: She
   const link = env.TRAKT_CLIENT_ID ? await getSecret<{again?: boolean}>(env, hub, person, LINK) : null, own = (await getSecret<{key?: string}>(env, hub, person, 'mdblist'))?.key ?? '';
   // `first`: the list's best-known title as a TMDB path; null when its account did not answer for it. `kept`: a list left as it was.
   const lists: {id: string; title: string; first?: () => Promise<string | null>; kept?: Shelf}[] = [];
-  let ok = true;
+  let ok = true, calls = 0;
   // Trakt wanting them to sign in again is not a failure to try again within the hour (each try would ask MDBList for
   // everything again, out of their own daily allowance): the Trakt lists kept stay as they were until they have.
   if (link?.again) {for (const list of before) if (list.id.startsWith('trakt-')) lists.push({id: list.id, title: list.title, kept: list});}
   else if (link) {
-    const theirs = await traktLists(env, hub, person);
+    const theirs = await traktLists(env, hub, person); calls += theirs?.read ?? 1;
     if (theirs) {
       // Its best-known film or show of its first hundred (a person on a list has no picture; the earlier of two as well known).
       const best = (ask: string) => async () => {const items = await read<Listed[]>(env, hub, person, ask); return Array.isArray(items) ? bestOf(items) : null;};
@@ -118,7 +118,7 @@ export async function shelfOf(env: Env, hub: string, person: string, before: She
   }
   if (own) {
     // With their own key only. The lists they liked are asked for apart: when only that fails, the ones kept stay as they were.
-    const ask = mdblist(env, own), theirs = await mdblistLists(ask);
+    const ask = mdblist(env, own), theirs = await mdblistLists(ask); calls += theirs?.read ?? 1;
     if (theirs) {
       for (const list of theirs.mine) lists.push({id: `mdblist-mine.${list.id}.${list.type}`, title: list.name, first: () => mdbBest(ask, String(list.id))});
       if (theirs.liked) {for (const list of theirs.liked) lists.push({id: `mdblist-liked.${list.id}.${list.type}`, title: list.name, first: () => mdbBest(ask, String(list.id))});}
@@ -129,7 +129,12 @@ export async function shelfOf(env: Env, hub: string, person: string, before: She
   for (const list of shelved(lists)) {
     if (list.kept) {out.push(list.kept); continue;}
     // A list its account did not answer for keeps what it had.
-    const kept = had.get(list.id), first = await list.first!() ?? kept?.first ?? '';
+    const kept = had.get(list.id);
+    // A run may make only so many calls (two a list: its best-known title, and that one's picture unless it is as it was). Past
+    // them a list keeps what it had, and the row is looked at again in an hour.
+    if (calls > CALLS) {ok = false; out.push({id: list.id, title: list.title, first: kept?.first ?? '', cover: kept?.cover ?? ''}); continue;}
+    const first = await list.first!() ?? kept?.first ?? '';
+    calls += 1 + (kept?.first === first && kept.cover ? 0 : 1);
     const cover = kept && kept.first === first && kept.cover ? kept.cover : first && key ? await backdrop(env, key, first) : '';
     out.push({id: list.id, title: list.title, first, cover});
   }

@@ -117,8 +117,8 @@ export async function traktDrops(env: Env, hub: string, person: string, kept: st
   const marks = kept ? JSON.parse(kept) as Partial<Marks> : {}, at = now();
   const via = await getSecret<Via>(env, hub, person, 'upstream-aiom');
   if (marks.t === undefined || !via) {await keepMarks(env, hub, person, {t: at}).run(); return false;}
-  const got = await readPages<{hidden_at?: string; show?: Show}>(env, hub, person, '/users/hidden/dropped?type=show', {limit: 250, pages: 8});
-  // Not answered, or only in part: the mark stays, so the next change Trakt reports brings these too. (Past 2,000 dropped shows,
+  const got = await readPages<{hidden_at?: string; show?: Show}>(env, hub, person, '/users/hidden/dropped?type=show', {limit: 250, pages: 4});
+  // Not answered, or only in part: the mark stays, so the next change Trakt reports brings these too. (Past 1,000 dropped shows,
   // those read are gone by.)
   if (!got || got.failed) return false;
   const fresh = got.items.filter(row => secs(row.hidden_at) > marks.t!).sort((a, b) => secs(a.hidden_at) - secs(b.hidden_at)), take: {ids: Ids; title: string; at: number}[] = [];

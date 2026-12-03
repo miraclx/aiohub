@@ -102,7 +102,7 @@ async function fromMdblist(env: Env, key: string) {
   for (const item of body.movies ?? []) if (item.movie) plays.push({key: `i:${where('movie', ids(item.movie).tmdb)}`, kind: 'movie', ids: ids(item.movie), title: String(item.movie.title ?? 'Untitled').slice(0, 200), at: item.last_watched_at ?? new Date().toISOString()});
   for (const item of body.episodes ?? []) if (item.episode?.show && item.episode.season != null && item.episode.number != null) plays.push({key: `i:${where('show', ids(item.episode.show).tmdb, item.episode.season, item.episode.number)}`, kind: 'show', ids: ids(item.episode.show), title: String(item.episode.show.title ?? 'Untitled').slice(0, 200), season: item.episode.season, episode: item.episode.number, at: item.last_watched_at ?? new Date().toISOString()});
   for (const point of (Array.isArray(paused.body) ? paused.body : []) as TraktPoint[]) {const play = fromPoint(point); if (play) plays.push(play);}
-  return plays.filter(play => play.ids.tmdb || play.ids.imdb).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return {plays: plays.filter(play => play.ids.tmdb || play.ids.imdb).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), read: body.pages};
 }
 const incomingLine = (play: Incoming, from: 'trakt' | 'lists'): Line => ({key: play.key, title: play.title, detail: detail(play.season, play.episode), at: play.at, ...(play.pct != null ? {pct: play.pct} : {}), here: 'add', trakt: from === 'trakt' ? 'has' : 'none', lists: from === 'lists' ? 'has' : 'none', ...(from === 'trakt' ? {elsewhere: true} : {})});
 
@@ -123,7 +123,8 @@ async function pointsBoth(env: Env, hub: string, person: string): Promise<{lines
   return {points, same, lines: points.map(point => ({key: point.key, title: point.title, detail: detail(point.season, point.episode), at: point.at, pct: point.pct, here: 'none', trakt: point.to === 'trakt' ? 'add' : 'has', lists: point.to === 'lists' ? 'add' : 'has'}))};
 }
 /* What a pair has to copy, as the card shows it. */
-export async function look(env: Env, hub: string, person: string, pair: Pair, skip: Set<string>, outgoing = true): Promise<Look & {incoming: Incoming[]} | Failed> {
+export async function look(env: Env, hub: string, person: string, pair: Pair, skip: Set<string>, outgoing = true): Promise<Look & {incoming: Incoming[]; read?: number} | Failed> {
+  let read = 0;
   const lines: Line[] = [];
   let more = false, unmatched = 0, already = 0, incoming: Incoming[] = [];
   if (pair === 'mdblist-trakt') {
@@ -148,7 +149,7 @@ export async function look(env: Env, hub: string, person: string, pair: Pair, sk
       if (!lists?.key) return {error: 'Connect MDBList first.'};
       const got = await fromMdblist(env, lists.key);
       if (!got) return NO_ANSWER.mdblist;
-      plays = got;
+      plays = got.plays; read = got.read;
     }
     // What the hub ticked here before is never ticked again, so one unticked since stays that way.
     // Nor is one they marked unwatched in an app since the other side's date for it (carry.ts, unmarks).
@@ -168,7 +169,7 @@ export async function look(env: Env, hub: string, person: string, pair: Pair, sk
     } catch {return NO_ANSWER.server;}
     finally {await own.done();}
   }
-  return {lines: lines.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), more, unmatched, already, incoming};
+  return {lines: lines.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), more, unmatched, already, incoming, read};
 }
 
 /* A person's own setup as AIOMetadata holds it right now, or null when it has none or AIOMetadata did not answer. */
@@ -297,7 +298,8 @@ export async function copy(env: Env, hub: string, person: string, pair: Pair, sk
   const via = (await getSecret<Via>(env, hub, person, 'upstream-aiom'))!, own = await server(via);
   if (!own) return NO_ANSWER.server;
   try {
-    const got = await tickHere(own, found.incoming);
+    // (The pages of MDBList's list the look read come out of the pass's calls; the rest is the next pass's.)
+    const got = await tickHere(own, found.incoming, Math.max(6, BUDGET - Math.max(0, (found.read ?? 0) - 1)));
     // Each ticked once: one the person unticks later stays unticked. One this server could not take is not tried again either.
     const noted = [...got.done, ...got.missed];
     if (noted.length) await env.DB.batch(remember(env, hub, person, 'here', noted));
