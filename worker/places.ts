@@ -18,7 +18,7 @@ import {getSecret, now, putSecret} from './util';
 import {LINK} from './trakt';
 import type {Link} from './trakt';
 import {traktPlays} from './drift';
-import {NO_ANSWER, NO_SETUP, before, carry, ledger, mdblist, pauseOf, plan, pointKey, remember, traktPoints, unmarks} from './carry';
+import {NO_ANSWER, NO_SETUP, before, carry, ledger, mdblist, pauseOf, plan, pointKey, remember, traktPoints, unmarks, watchedAll} from './carry';
 import type {Failed, Noted, TraktPoint} from './carry';
 import {deliver} from './trakt';
 import {fitting} from './limit';
@@ -97,11 +97,12 @@ export function fromPoint(point: TraktPoint): Omit<Incoming, 'id'> | null {
   if (!key || !(pct >= 1 && pct < 80) || (!movie && (point.episode?.season == null || point.episode.number == null))) return null;
   return {key: `ip:${key}`, kind: movie ? 'movie' : 'show', ids: idsOf(media), title: String(media?.title ?? 'Untitled').slice(0, 200), ...(movie ? {} : {season: point.episode!.season, episode: point.episode!.number}), at: point.paused_at ?? new Date().toISOString(), pct};
 }
-/* Everything MDBList has as watched, and what it holds partway, newest first. null when MDBList did not answer. */
+/* Everything MDBList has as watched (up to WATCHED_PAGES of its pages, about 10,000), and what it holds partway, newest first. null
+   when MDBList did not answer. */
+const WATCHED_PAGES = 20;
 async function fromMdblist(env: Env, key: string) {
-  const ask = mdblist(env, key), watched = await ask('/sync/watched?limit=1000'), paused = await ask('/sync/playback');
-  const body = watched.body as {movies?: {last_watched_at?: string; movie?: Media}[]; episodes?: {last_watched_at?: string; episode?: {season?: number; number?: number; show?: Media}}[]} | null;
-  if (watched.status !== 200 || !body || Array.isArray(body) || paused.status !== 200) return null;
+  const ask = mdblist(env, key), body = await watchedAll<{last_watched_at?: string; movie?: Media}, {last_watched_at?: string; episode?: {season?: number; number?: number; show?: Media}}>(ask, 'limit=1000', WATCHED_PAGES), paused = await ask('/sync/playback');
+  if (!body || paused.status !== 200) return null;
   const plays: Omit<Incoming, 'id'>[] = [], ids = idsOf;
   for (const item of body.movies ?? []) if (item.movie) plays.push({key: `i:${where('movie', ids(item.movie).tmdb)}`, kind: 'movie', ids: ids(item.movie), title: String(item.movie.title ?? 'Untitled').slice(0, 200), at: item.last_watched_at ?? new Date().toISOString()});
   for (const item of body.episodes ?? []) if (item.episode?.show && item.episode.season != null && item.episode.number != null) plays.push({key: `i:${where('show', ids(item.episode.show).tmdb, item.episode.season, item.episode.number)}`, kind: 'show', ids: ids(item.episode.show), title: String(item.episode.show.title ?? 'Untitled').slice(0, 200), season: item.episode.season, episode: item.episode.number, at: item.last_watched_at ?? new Date().toISOString()});

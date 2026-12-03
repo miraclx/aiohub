@@ -11,7 +11,7 @@
 import type {Env} from './util';
 import {getSecret, now} from './util';
 import {LINK, deliver, read} from './trakt';
-import {NO_ANSWER, before, ledger, mdblist, remember, rememberAll, sendingSince, unmarks} from './carry';
+import {NO_ANSWER, before, ledger, mdblist, remember, rememberAll, sendingSince, unmarks, watchedAll} from './carry';
 import {levelling} from './level';
 import type {Link} from './trakt';
 
@@ -146,8 +146,9 @@ export async function drift(env: Env, time: number): Promise<boolean> {
       work.trakt.push(...got.plays); work.page = got.more && work.page < PAGES ? work.page + 1 : 0;
     } else if (!work.listed) {
       // What MDBList has had watched lately, so titles only it knows about are looked at too.
-      const got = await ask(`/sync/watched?since=${encodeURIComponent(iso(work.since - SAME))}&limit=1000`), body = got.body as Record<string, {last_watched_at?: string; movie?: Media; show?: Media; episode?: {show?: Media}}[]> | null;
-      if (got.status !== 200 || !body || Array.isArray(body)) {failed = true; break;}
+      // (Every page of it: carry.ts, watchedAll. A long catch-up changes many entries at once.)
+      const body = await watchedAll<{last_watched_at?: string; movie?: Media}, {last_watched_at?: string; episode?: {show?: Media}}>(ask, `since=${encodeURIComponent(iso(work.since - SAME))}&limit=1000`, 10);
+      if (!body) {failed = true; break;}
       // MDBList's `since` is when an entry last changed; only what was watched in the window is looked at.
       const lately = (item: {last_watched_at?: string}) => !item.last_watched_at || seconds(item.last_watched_at) >= work.since - SAME;
       for (const item of (body.movies ?? []).filter(lately)) titleOf(work.titles, 'movie', item.movie);

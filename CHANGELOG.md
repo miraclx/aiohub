@@ -4,8 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-03
 
-- Subtitles come from a second OpenSubtitles source too, which has titles the first lacked (every Nocturne episode had
-  none). Only your subtitle languages from it reach the player, and a source that failed no longer shows as a track.
+- Only your subtitle languages from OpenSubtitles reach the player, and a subtitle source that failed no longer shows as
+  a track named "[❌] … fetch failed".
+- Everything you've watched on MDBList is read, not just the first 500. MDBList hands its list over in pages, and the hub
+  stopped after the first, so bringing your places level re-sent what MDBList already had (it kept one play each).
 
 ## 2026-12-02
 

@@ -98,10 +98,10 @@ export function playback(stored: Stored, settings: Settings, runtime = false) {
   stored.resultLimits ??= {resolution: 5};
 }
 
-/* Subtitles come from OpenSubtitles, asked for in the chosen languages. Two of its add-ons: the "plus" one takes the languages but
-   lacks some titles (every episode of one new show, 3 Dec), and the official one has them but every language, so the hub keeps
-   only the person's languages from what reaches the apps (front.ts, droppedTrack). Both on or off together. Sources added by their
-   link ride as presets of their own. */
+/* Subtitles come from OpenSubtitles, asked for in the chosen languages. Sources added by their link ride as presets of their own.
+   Its official add-on is not used, though it has titles the "plus" one lacks (every episode of one new show, 3 Dec): it gives every
+   language, oldest uploads first, and the apps are shown 40 subtitle tracks a version at most, so on a well-known film it pushed
+   out the plus one's tracks matched to the file. One the hub put in is switched off. */
 const SUBTITLES = 'opensubtitles-v3-plus', OFFICIAL = 'opensubtitles';
 const CODES: Record<string, string[]> = {English: ['en'], French: ['fr'], Spanish: ['es'], German: ['de'], Portuguese: ['pt-pt', 'pt-br'], Arabic: ['ar'], Hindi: ['hi'], Japanese: ['ja'], Korean: ['ko'], Chinese: ['zh-cn', 'zh-tw']};
 const codes = (names: string[]) => names.flatMap(name => CODES[name] ?? []).slice(0, 10);
@@ -130,9 +130,8 @@ function patch(stored: Stored, data: HubData, key: string, people: {id: string; 
   const subs = codes(data.defaults.subtitles), captions = presets.find(item => item.type === SUBTITLES);
   if (captions) {captions.enabled = !!subs.length; if (subs.length) captions.options.language = subs;}
   else presets.push({type: SUBTITLES, instanceId: 'os1', enabled: !!subs.length, options: {name: 'OpenSubtitles', timeout: 30000, resources: ['subtitles'], language: subs.length ? subs : ['en'], sources: 'all', includeAiTranslated: true, movieHashPlusAutoAdjustment: false}});
-  const official = presets.find(item => item.type === OFFICIAL);
-  if (official) official.enabled = !!subs.length;
-  else presets.push({type: OFFICIAL, instanceId: 'os2', enabled: !!subs.length, options: {name: 'OpenSubtitles v3', timeout: 30000, resources: ['subtitles']}});
+  const official = presets.find(item => item.type === OFFICIAL && item.instanceId === 'os2');
+  if (official) official.enabled = false;
   const extras = extrasOf(data), ids = new Set(extras.map(extraId));
   for (const addon of extras) {
     const found = presets.find(item => item.type === 'custom' && item.instanceId === extraId(addon));
@@ -612,7 +611,7 @@ export const SETUPS_OWNER = NOBODY;
    3: every AIOStreams setup gets year matching (with a TMDB key) and episode-title matching, and each ready-made label says when
    a file holds two episodes or more (2026-11-29).
    4: how long to look stops at its cap even while the library has not answered (SEARCH, 2026-11-29). */
-export const SETUPS_VERSION = 5, SETUPS = 'setups';
+export const SETUPS_VERSION = 6, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {

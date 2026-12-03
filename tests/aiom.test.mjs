@@ -168,7 +168,7 @@ const MOVIE = {inception: {title: 'Inception', ids: {imdb: 'tt1375666', tmdb: 27
   gump: {title: 'Forrest Gump', ids: {imdb: 'tt0109830', tmdb: 13}}, knight: {title: 'The Dark Knight', ids: {imdb: 'tt0468569', tmdb: 155}}, heat: {title: 'Heat', ids: {imdb: 'tt0113277', tmdb: 949}}};
 const BB = {title: 'Breaking Bad', ids: {imdb: 'tt0903747', tmdb: 1396}};
 // `all`: every call made to MDBList, as its method and address without the key.
-const lists = {plays: {}, recent: {movies: [], shows: [], episodes: []}, refuse: false, playback: null, watchlist: [], reads: [], all: [], saved: [], activity: {}, dropped: []};
+const lists = {plays: {}, recent: {movies: [], shows: [], episodes: []}, second: null, refuse: false, playback: null, watchlist: [], reads: [], all: [], saved: [], activity: {}, dropped: []};
 const READS = {
   '/sync/watchlist/all/added/desc': () => trakt.watchlist ?? WATCHLIST,
   '/sync/history': () => trakt.history,
@@ -368,7 +368,12 @@ http.createServer(async (request, answer) => {
     const since = Date.parse(new URL(request.url, UP).searchParams.get('since') ?? '') || 0;
     return send(200, {shows: lists.dropped.filter(row => Date.parse(row.dropped_at) >= since), pagination: {offset: 0, limit: 100, has_more: false}});
   }
-  if (request.url.startsWith('/mdblist/sync/watched?') && request.method === 'GET') {lists.reads.push(request.url.split('?')[0]); return send(200, lists.recent);}
+  // MDBList's watched list in pages, as MDBList answers: `second`, when set, is a further page, asked for by the cursor the first gave.
+  if (request.url.startsWith('/mdblist/sync/watched?') && request.method === 'GET') {
+    lists.reads.push(request.url.split('?')[0]); const cursor = new URL(request.url, 'http://x').searchParams.get('cursor');
+    if (cursor === 'page-2' && lists.second) return send(200, {...lists.second, pagination: {has_more: false}});
+    return send(200, lists.second ? {...lists.recent, pagination: {has_more: true, next_cursor: 'page-2'}} : lists.recent);
+  }
   // Titles added to it, in one go; those it lists already it leaves as they are.
   if (request.url.startsWith('/mdblist/watchlist/items/add')) {lists.saved.push(body); return send(200, {added: {movies: body.movies.length, shows: body.shows.length}, existing: {movies: 0, shows: 0}});}
   // Her MDBList watchlist, newest added first, as one list of films and shows (unified), by offset and limit.
@@ -2195,16 +2200,16 @@ test('her places brought level as Trakt sync is turned on: what Trakt has that h
     assert.ok(!JSON.stringify(trakt.calls).includes('88005'), 'not without her say-so'); assert.equal(levelRow().work, null);
   } finally {levelling = false;}
 });
-test('her places brought level as MDBList sync is turned on: what Trakt has goes to her MDBList in one batch, nothing to her server; and back on her server with Trakt sync on, Trakt’s is checked there again', async () => {
+test('her places brought level as MDBList sync is turned on: what Trakt has goes to her MDBList in one batch, nothing to her server, never what any page of her MDBList has; and back on her server with Trakt sync on, Trakt’s is checked there again', async () => {
   levelling = true;
   try {
-    const ticks = fake.ticks.length, posted = fake.watched.length, was = lists.recent; trakt.calls = []; lists.recent = {movies: [{last_watched_at: ago(500), movie: filmOn(LEVEL.had)}, {last_watched_at: ago(450), movie: {title: 'Only There', ids: {imdb: 'tt8800600', tmdb: 88006}}}], shows: [], episodes: []};
+    const ticks = fake.ticks.length, posted = fake.watched.length, was = lists.recent; trakt.calls = []; lists.second = {movies: [{last_watched_at: ago(500), movie: filmOn(LEVEL.had)}], shows: [], episodes: []}; lists.recent = {movies: [{last_watched_at: ago(450), movie: {title: 'Only There', ids: {imdb: 'tt8800600', tmdb: 88006}}}], shows: [], episodes: []};
     sql("DELETE FROM trakt_outbox WHERE person = 'ada'; DELETE FROM level");
     // Her key, at once: MDBList sync on, and her places brought level.
     assert.deepEqual((await adaSite('POST', '/api/people/ada/mdblist', {key: 'ada-mdblist-key'})).body, {username: 'adalists'}); await idle();
     assert.equal(levelRow().why, 'mdblist');
     const done = await levelled(); assert.equal(done.work, null, JSON.stringify(done));
-    // One batch to MDBList with what Trakt has, or her server had, and MDBList lacks (not the film it has); nothing ticked on her
+    // One batch to MDBList with what Trakt has, or her server had, and MDBList lacks (not the film it has, on its second page); nothing ticked on her
     // server, which reads MDBList.
     const sent = fake.watched.slice(posted); assert.equal(sent.length, 1, JSON.stringify(sent));
     assert.ok(sent[0].movies.some(movie => movie.ids.tmdb === 88002)); assert.ok(!sent[0].movies.some(movie => movie.ids.tmdb === 88003));
@@ -2216,7 +2221,7 @@ test('her places brought level as MDBList sync is turned on: what Trakt has goes
     // MDBList sync off again (back on her server) with Trakt sync on: brought level again, her server against Trakt.
     assert.equal((await adaSite('DELETE', '/api/people/ada/mdblist')).status, 200); assert.equal(levelRow().why, 'mdblist-off');
     await levelled(); assert.equal(levelRow().work, null); assert.equal(fake.watched.length, posted + 1, 'nothing more to MDBList');
-    lists.recent = was;
+    lists.recent = was; lists.second = null;
   } finally {levelling = false;}
 });
 test('the offer is what her home has that Trakt lacks: her server’s, or with MDBList sync on her MDBList’s too; it goes to Trakt only after Add them, never twice, Not now sends nothing, and with Trakt sync off nothing is offered or read', async () => {
