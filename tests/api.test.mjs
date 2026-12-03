@@ -1753,6 +1753,6 @@ test('a length of time is written one way on the site: “45 min”, “2 h”, 
   // Nothing else in src/ spells its own: no template ends a number in a bare unit, and only the formatter writes the short ones.
   for (const file of readdirSync('src', {recursive: true}).filter(name => /\.tsx?$/.test(name))) {
     const text = readFileSync(`src/${file}`, 'utf8').replace(/export const span = [\s\S]*?\n};/, '').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
-    assert.deepEqual(text.match(/\$\{[^}]*\}\s?(h|hr|hrs|m|mins?|d)(?=[\s`'"·.,)]).{0,20}/g) ?? [], [], file);
+    assert.deepEqual(text.match(/\{[^{}]*\}\s?(h|hr|hrs|m|mins?|d)(?=[\s`'"·.,)<]).{0,20}/g) ?? [], [], file);
   }
 });
