@@ -598,6 +598,21 @@ export function placesOf(own: PersonData, shared: Row[], settings: Settings) {
 const bare = (picks: Record<string, Pick>) => JSON.stringify(Object.entries(picks).map(([place, {score: _, why: _w, seed: _s, keep: _k, ...pick}]) => [place, pick]));
 const same = (a: Record<string, Pick>, b: Record<string, Pick>) => bare(a) === bare(b);
 interface Kept {day: string; sig: string; picks: string; before: string; never: string; fresh: string}
+/* Whether someone is to be picked for: not yet today (before HOUR, not since the day they were last), or what their picks depend on
+   has changed since. */
+const isDue = (before: {day: string; sig: string} | undefined, sig: string, day: string, picking: boolean) => !(before?.day === (picking || !before ? day : before.day) && before.sig === sig);
+/* How far the picks are for one hub, for the site: the Homes with a place to pick for, and those with nothing left to pick. */
+export function homesOf(env: Env, hub: string, groups: {id: string; data: string}[], people: {id: string; grp: string; data: string}[], kept: {person: string; day: string; sig: string}[]): {picked: number; everyone: number} {
+  const date = new Date(now() * 1000), day = date.toISOString().slice(0, 10), picking = date.getUTCHours() >= pickHour(env), top = JSON.parse(hub) as {rows: Row[]; defaults: Settings}, had = new Map(kept.map(row => [row.person, row]));
+  const of = new Map(groups.map(row => [row.id, JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>}])), out = {picked: 0, everyone: 0};
+  for (const row of people) {
+    const theirs = of.get(row.grp), own = JSON.parse(row.data) as PersonData;
+    if (!theirs) continue;
+    const {places, sig} = placesOf(own, theirs.rows ?? top.rows, {...top.defaults, ...theirs.settings, ...own.settings} as Settings);
+    if (places.length) {out.everyone++; if (!isDue(had.get(row.id), sig, day, picking)) out.picked++;}
+  }
+  return out;
+}
 interface Due {hub: string; person: string; places: string[]; sig: string; settings: Settings; before?: Kept; day: string; due: boolean}
 /* One step, from the cron. `time` is when the run was due. True when it did something (it then had the run to itself). */
 export async function forYou(env: Env, time: number): Promise<boolean> {
@@ -615,7 +630,7 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
     const top = JSON.parse(hub.data) as {rows: Row[]; defaults: Settings}, theirs = JSON.parse(group.data) as {rows: Row[] | null; settings: Partial<Settings>}, own = JSON.parse(row.data) as PersonData;
     const settings = {...top.defaults, ...theirs.settings, ...own.settings} as Settings, {places, sig} = placesOf(own, theirs.rows ?? top.rows, settings), before = had.get(`${row.hub}/${row.id}`);
     const on = picking || !before ? day : before.day;
-    return [{hub: row.hub, person: row.id, places, sig, settings, before, day: on, due: !(before?.day === on && before.sig === sig)}];
+    return [{hub: row.hub, person: row.id, places, sig, settings, before, day: on, due: isDue(before, sig, day, picking)}];
   }), due = everyone.filter(item => item.due);
   // A hub whose setups are still to be saved again after a try that failed (resend, below; a first try has had its run already,
   // ahead of everything, unless it waits for someone due here, whom this run then picks for).
@@ -730,7 +745,7 @@ async function dueHubs(env: Env, time: number): Promise<Set<string>> {
     const top = JSON.parse(hub.data) as {rows: Row[]; defaults: Settings}, theirs = JSON.parse(group.data) as {rows: Row[] | null; settings: Partial<Settings>}, own = JSON.parse(row.data) as PersonData;
     const {places, sig} = placesOf(own, theirs.rows ?? top.rows, {...top.defaults, ...theirs.settings, ...own.settings} as Settings), before = had.get(`${row.hub}/${row.id}`);
     // Only someone with a place to pick for: anyone else is done in passing, and changes nothing in the apps.
-    if (places.length && !(before?.day === (picking || !before ? day : before.day) && before.sig === sig)) out.add(row.hub);
+    if (places.length && isDue(before, sig, day, picking)) out.add(row.hub);
   }
   return out;
 }

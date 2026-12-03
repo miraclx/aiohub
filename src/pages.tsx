@@ -107,7 +107,7 @@ function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'
   const since = seen.paused.get(id);
   if (since !== undefined) return {text: since ? `Paused for ${span(seen.now - since)}` : 'Paused', dot: 'today'};
   const played = seen.last[id] ?? 0, got = seen.down[id] ?? 0, at = Math.max(played, got), did = got > played ? 'Downloaded' : 'Watched', last = got > played ? 'Last downloaded' : 'Last watched';
-  if (!at) return {text: 'Hasn’t watched anything yet', dot: ''};
+  if (!at) return {text: 'Nothing watched yet', dot: ''};
   const days = daysAgo(new Date(at * 1000), seen.now);
   return {text: days <= 0 ? `${did} today` : days === 1 ? `${did} yesterday` : days <= 30 ? `${last} ${days} days ago` : `${last} over a month ago`, dot: days <= 0 ? 'today' : ''};
 }
@@ -128,6 +128,8 @@ function NeedsALook({hub, seen}: {hub: Hub; seen: Seen | null}) {
   if (!found.length && !servers.length) return null;
   return <div className="card needs on-top"><h3>Needs a look</h3><ul>{servers.length > 0 && <li><a className="link" href="#/hub/general">Servers</a><div>{servers.map(line => <p key={line}>{line}</p>)}</div></li>}{found.map(({person, to, lines}) => <li key={person.id}><a className="link" href={to}>{person.name}</a><div>{lines.map((line, n) => <p key={n}>{line}</p>)}</div></li>)}</ul></div>;
 }
+// Whether they ever played or downloaded anything, as far as the hub noted it.
+const lastOf = (seen: Seen | null, id: string) => seen?.last[id] || seen?.down[id] || seen?.watching.has(id) || seen?.paused.has(id);
 export function PeoplePage(page: PageProps) {
   const {hub, go, update, toast} = page;
   const [adding, setAdding] = useState<string | null>(null), [name, setName] = useState(''), [from, setFrom] = useState(''), [grouping, setGrouping] = useState(false), [ordering, setOrdering] = useState(false);
@@ -151,8 +153,8 @@ export function PeoplePage(page: PageProps) {
         <div className="group-head"><h2>{group.name}{group.paused && <em className="tag">Paused</em>}</h2><span className="group-links"><a className="link" href={`#/group/${group.id}`}>Group settings</a></span></div>
         <ul className="people">{people.map(person => <li key={person.id}><a href={`#/person/${person.id}`}>
           <Avatar name={person.name}/>
-          {(() => {const using = person.joined || person.devices.length > 0, now = !person.paused && !group.paused && using && seen ? lately(seen, person.id) : null; return <>
-            <span className="person-text"><strong>{person.name}</strong><small>{person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !using ? 'Link not opened yet' : !now ? (person.joined ? '\u00a0' : `Signed in on ${person.devices[0].app}`) : `${now.text}${seen?.week[person.id] ? ` · ${seen.week[person.id]}` : ''}${hasOwnHome(person) || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
+          {(() => {const using = person.joined || person.devices.length > 0 || !!lastOf(seen, person.id), now = !person.paused && !group.paused && using && seen ? lately(seen, person.id) : null; return <>
+            <span className="person-text"><strong>{person.name}</strong><small>{person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !using ? 'Hasn’t joined yet' : !now ? '\u00a0' : !person.devices.length && !lastOf(seen, person.id) ? 'Joined · no app yet' : `${now.text}${seen?.week[person.id] ? ` · ${seen.week[person.id]}` : ''}${hasOwnHome(person) || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
             {now?.dot && <span className={`dot ${now.dot}`} aria-hidden="true"/>}</>;})()}
         </a></li>)}
           <li><button type="button" className="add-person" onClick={() => {setAdding(group.id); setName(''); setFrom('');}}><span className="avatar plus" aria-hidden="true">+</span><span className="person-text"><strong>Add someone to {group.name}</strong></span></button></li>
@@ -833,7 +835,7 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
   const edit = (change: (person: Person) => void, note: string) => {update(next => change(next.people.find(item => item.id === id)!)); toast(note);};
   return <>
     <a className="back" href="#/">← People</a>
-    <div className="person-head"><Avatar name={person.name} size={64}/><div><h1>{person.name}</h1><p className="muted">{group.name} · {person.paused ? 'playing paused' : person.joined ? 'joined' : person.devices.length ? 'uses the apps, link not opened yet' : 'link not opened yet'}</p></div></div>
+    <div className="person-head"><Avatar name={person.name} size={64}/><div><h1>{person.name}</h1><p className="muted">{group.name} · {person.paused ? 'playing paused' : person.joined ? `joined${person.devices.length ? '' : ' · no app yet'}` : person.devices.length ? 'uses the apps · hasn’t joined yet' : 'hasn’t joined yet'}</p></div></div>
     <Tabs base={`/person/${id}`} tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['activity', 'Activity'], ['devices', 'Devices'], ['accounts', 'Accounts'], ['settings', 'Settings']]}/>
     <PersonSections page={page} person={person} tab={tab} mine={false}/>
     {tab === 'settings' && <section>
@@ -977,10 +979,13 @@ function Advanced({live, toast}: {live: Live; toast: (text: string) => void}) {
 const FIVE = 300_000, DAY_MS = 86_400_000;
 /* For you: one person a five-minute run from its hour (UTC), then the hub's apps are brought in step. Someone just added, or
    whose places, kinds of pick or limit changed, is picked for at any hour, and one row of someone who just finished something. */
+// How far the picks are while several Homes are being done ("4 of 11 Homes").
+const farOf = ({picked = 0, everyone = 0}: NonNullable<Hub['jobs']>) => everyone === 1 ? '1 Home' : `${Math.min(picked, everyone)} of ${everyone} Homes`;
 function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: number) => string, day: (ms: number) => string, ran: (s: number | null) => string) {
   const start = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(jobs.forYouHour).padStart(2, '0')}:00:00Z`), picked = jobs.picked ?? 0, everyone = jobs.everyone ?? 0;
-  const done = picked >= everyone, waiting = !done && now >= start;
-  return {name: 'For you picks', line: 'Picks your For you rows each day, after reading all you’ve watched.', every: `Every day at ${time(start)}, and for one person when they change their rows or finish something.`, last: `${ran(jobs.pickedAt ?? null)}${everyone ? ` · ${Math.min(picked, everyone)} of ${everyone} picked today` : ''}`,
+  // `picked`: the Homes with nothing left to pick (worker/foryou.ts, homesOf), so some may wait at any hour: someone's rows were changed.
+  const done = picked >= everyone, waiting = !done;
+  return {name: 'For you picks', line: 'Picks your For you rows each day, after reading all you’ve watched.', every: `Every day at ${time(start)}, and for one person when they change their rows or finish something.`, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
     next: waiting ? 'under way' : jobs.syncing ? 'updating apps' : `next run ${day(done || now >= start ? start + DAY_MS : start)}`, busy: waiting};
 }
 /* Why a person's sync needs a look, in plain words, or '' when nothing is wrong. `stuck`: how long a failing sync is let be before
@@ -1009,7 +1014,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
   // run or the one after, ahead of everything else here. While one waits, since when. After an update that changes what the
   // apps are sent, the hub sends it by itself the same way, once (catchUp, there): it counts as waiting until then.
   const apps = [
-    {name: 'Updating Home', line: 'When a Home changes, the apps show it within 10 minutes.', every: 'Also once after the hub is updated.', last: jobs.syncing && jobs.syncingSince ? `Home changes waiting to reach the apps, since ${time(jobs.syncingSince * 1000)}` : jobs.updating ? 'An update is waiting to reach the apps' : 'Nothing waiting',
+    {name: 'Updating Home', line: 'When a Home changes, the apps show it within 10 minutes.', every: 'Also once after the hub is updated.', last: jobs.syncing && jobs.syncingSince ? `Home changes waiting to reach the apps, since ${time(jobs.syncingSince * 1000)}${jobs.everyone && (jobs.picked ?? 0) < jobs.everyone ? ` · ${farOf(jobs)} picked so far` : ''}` : jobs.updating ? 'An update is waiting to reach the apps' : 'Nothing waiting',
       next: jobs.syncing || jobs.updating ? soon : 'when a Home changes'},
     // The address the manager set to be called when Home changes (worker/notice.ts): when the last call went out and how it went.
     // At most one every five minutes; one that waits its turn is made by the first run after that.
@@ -1067,14 +1072,14 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // Once a week, which titles the ready-made worlds and studios rows hold (worker/suggest.ts), for "Because you watched" in Add row.
     // Once a day, what is going on in film (worker/moments.ts), for everyone's Right now row: TMDB with the hub's key, Wikidata and
     // Wikipedia's page counts with none. Nothing anyone watches is read or sent.
-    {name: 'Right now', line: 'Looks up what’s going on in film, for the Right now row.', every: 'Once a day, from public pages.', last: ran(jobs.momentsAt ?? null), next: hub.tmdb ? undefined : 'once the hub has a TMDB key'},
+    {name: 'Right now', line: 'Looks up what’s going on in film, for the Right now row.', every: 'Once a day, from public pages.', last: `${ran(jobs.momentsAt ?? null)}${picks?.busy && jobs.momentsAt ? ` · on ${farOf(jobs)}` : ''}`, next: !hub.tmdb ? 'once the hub has a TMDB key' : picks?.busy && jobs.momentsAt ? 'being picked for' : undefined},
     {name: 'Ready-made rows', line: 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.', every: 'Once a week.', last: ran(jobs.titlesAt ?? null)},
   ];
   const needs = hub.people.flatMap(person => {const why = lookFor(person, now, time); return why.length ? [{person, why}] : [];}), levels = hub.people.filter(person => person.level);
   const groups = [
     {name: 'Apps', state: jobs.syncing || jobs.updating ? 'Changes are on their way to the apps.' : 'The apps are up to date.', rows: apps},
     {name: 'Trakt and MDBList', state: levels.length ? `Bringing in history for ${levels.length} ${levels.length === 1 ? 'person' : 'people'}.` : jobs.waiting ? `${jobs.waiting} waiting to send to Trakt.` : jobs.matching || jobs.listers ? 'Everything is up to date.' : 'Nobody has a sync on yet.', rows: syncing},
-    {name: 'Rows', state: picks?.busy ? 'Picking today’s For you rows.' : 'Everyone’s rows are up to date.', rows},
+    {name: 'Rows', state: picks?.busy ? `For you rows: ${farOf(jobs)}.` : 'Everyone’s rows are up to date.', rows},
   ];
   const top = !jobs.last ? 'The hub hasn’t run yet. It runs every 5 minutes once it’s live.' : needs.length ? `Running. ${needs.length} ${needs.length === 1 ? 'person needs' : 'people need'} a look. Last ran at ${time(jobs.last * 1000)}.` : `All running. Last ran at ${time(jobs.last * 1000)}.`;
   const count = (n: number) => n.toLocaleString();
