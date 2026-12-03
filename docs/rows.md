@@ -47,6 +47,18 @@ seeds      := films in interest ∪ shows in interest | 3 episodes finished, or 
 turn       := the first page moves on every 6 hours, so the same titles don't always lead
 ```
 
+**What leaves out what they've seen goes by what a row is for:**
+
+```
+suggests something new   − seen          For you's because, series, crew, genres, different, new and stand-ins; Recommended
+                                         (Pick back up and New for you keep their own rule, below)
+an occasion, or a chart  everything      seasonal, top10, Right now
+everybody's              everything      unless "Hide what's been watched" is on: AIOMetadata then leaves out what MDBList has as
+                                         watched, in every row but those whose id says watchlist, up next or history
+                                         (so never the Watchlist, Up Next, New for you, Recently Watched, Right now, Pick back up),
+                                         and never seasonal or top10, which say so themselves
+```
+
 ## 3. Their own rows
 
 ```
@@ -78,8 +90,6 @@ Upcoming            := the player's own. The hub adds nothing
 
 ## 4. Everybody's rows
 
-None of these leaves out what someone watched, unless AIOMetadata's own "Hide what's been watched" is on.
-
 ```
 Trending            := no limit:  Trakt's trending list
                        limit:     TMDB, by popularity, rated for it          ⟶ AIOMetadata
@@ -105,23 +115,28 @@ For you := for each place in turn: the best pick of the next KIND, in this order
 
   within a kind, the best :=  not shown in the last 12 picks first
                               then score = how lately it was watched + how much is in it + how well rated
-  still nothing             := a popular-films, popular-shows or well-liked stand-in (the first three places)
+  still nothing             := a stand-in: Popular films, Popular shows (as the rows), films of the last 5 years best rated − seen
+                               (the first three places)
 ```
 
-| Kind | What it is | Needs |
-|---|---|---|
-| **series** · More from X | the film series of their 4 newest films − seen | 1 left, and 1 seen |
-| **pickup** · Pick back up | shows last watched 3 weeks to a year ago with an episode left | 1 |
-| **because** · Because you watched | TMDB recommendations of 4 newest seeds and 2 older ones − seen | 4 |
-| **crew** · More from a director | films the directors of their 2 newest films worked on (any job), by popularity | 4 unseen |
-| **genres** · Your genres | the genre most of their 4 newest films share, best rated | 4 unseen |
-| **seasonal** | TMDB's Christmas (15 Nov to 31 Dec) or Halloween (1 Oct to 1 Nov) keyword, by popularity | 4 unseen |
-| **top10** | FlixPatrol's Top 10 for a service, in the country they last played from, else the world | 4 unseen |
-| **new** · New to stream | out to stream or buy in the last month, in their country, by popularity | 4 unseen |
-| **different** | a genre they haven't been watching, a different one each day, best rated | 4 unseen |
+| Kind | What it is | Needs | Filled by |
+|---|---|---|---|
+| **series** · More from X | the film series of their 4 newest films − seen | 1 left, and 1 seen | hub |
+| **pickup** · Pick back up | shows last watched 3 weeks to a year ago with an episode left − watched again since | 1 | hub |
+| **because** · Because you watched | TMDB recommendations of 4 newest seeds and 2 older ones − seen | 4 left | hub |
+| **crew** · More from a director | films the directors of their 2 newest films directed, by popularity − seen | 4 left | hub, or * |
+| **genres** · Your genres | the genre most of their 4 newest films share, best rated − seen | 4 left | hub, or * |
+| **different** | a genre they haven't been watching, a different one each day, best rated − seen | 4 left | hub, or * |
+| **new** · New to stream | out to stream or buy in the last month, in their country, by popularity − seen | 4 left | hub, or * |
+| **seasonal** | TMDB's Christmas (15 Nov to 31 Dec) or Halloween (1 Oct to 1 Nov) keyword, by popularity | 4 | AIOMetadata |
+| **top10** | FlixPatrol's Top 10 for a service, in the country they last played from, else the world | 4 | AIOMetadata; limit: hub |
 
-*− seen* means watched titles are taken out of the row. *unseen* means a pick must have that many unwatched titles to be chosen,
-but the row itself can still list watched ones.
+```
+hub   TMDB's search, two pages, the first 40 left (crew: TMDB's credits, job Director), kept a day per hub
+*     under a limit, a search AIOMetadata runs: TMDB is asked for rated films; not − seen, and crew is any job
+      (the hub's own ratings are looked up a few at a time, so its rows would start out short)
+a show's genre counts as a film's: Action & Adventure as Action, Sci-Fi & Fantasy as Sci-fi, War & Politics as War, Kids as Family
+```
 
 ## 6. Right now: one row, there only while something is on
 
@@ -137,7 +152,7 @@ Right now := first of   2  someone who died this week          (off until a mana
   remember X := an actor among TMDB's most popular, up 1.8 times or new there; died within 7 days by TMDB and Wikidata;
                 Wikipedia readers 8 times usual and 500,000 in a day; 6 films or more
   news X     := the same, 50,000 readers, and a film within 120 days
-  watched titles stay in the row, unlike For you. A new film it comes from is not in it.
+  watched titles stay in the row: it is an occasion. A new film it comes from is not in it.
 ```
 
 ## 7. What is hand-kept

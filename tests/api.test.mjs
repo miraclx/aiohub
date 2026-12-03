@@ -1113,7 +1113,7 @@ test('Trakt: a checked connection gives that person their own rows, and only a d
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
   const home = mine().config; assert.equal(mine(), playerOf('Benjamin'), 'in his own setup'); assert.equal(home.apiKeys.traktTokenId, 'trakt-token-id-0001'); assert.equal(home.hideWatchedTrakt, false);
   // (The first For you place sits after his Watchlist; before anything is picked for him it holds something popular.)
-  assert.deepEqual(home.catalogs.slice(0, 5).map(row => [row.id, row.type, row.source, row.enabled]), [['trakt.unwatched', 'series', 'trakt', true], ['trakt.watchlist', 'all', 'trakt', true], ['tmdb.discover.movie.fy-popular-movie.aiohub', 'movie', 'tmdb', true], ['trakt.recommendations.movies', 'movie', 'trakt', true], ['trakt.recommendations.shows', 'series', 'trakt', true]]);
+  assert.deepEqual(home.catalogs.slice(0, 5).map(row => [row.id, row.type, row.source, row.enabled]), [['trakt.unwatched', 'series', 'trakt', true], ['trakt.watchlist', 'all', 'trakt', true], ['custom.aiohub_rows.movie.foryou_popular_movie', 'movie', 'custom', true], ['trakt.recommendations.movies', 'movie', 'trakt', true], ['trakt.recommendations.shows', 'series', 'trakt', true]]);
   assert.equal([...fake.homes.values()].filter(item => item.config.apiKeys.traktTokenId).length, 1, 'nobody else gets the connection');
   // His own rows get real posters on the site as well; a row he does not have is not there for someone else.
   assert.deepEqual((await owner('GET', '/api/previews?person=ben')).body.rows.watchlist, ['https://img.example/1.jpg', 'https://img.example/2.jpg']); assert.equal((await owner('GET', '/api/previews')).body.rows.watchlist, undefined);

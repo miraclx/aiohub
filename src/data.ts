@@ -419,6 +419,14 @@ export const withKids = (rows: Row[], kids: boolean) => {
   return out;
 };
 const kidsRows = (): Row[] => [...KIDS_IDS].map(id => suggestionOf(id)!).map(item => ({id: item.id, title: item.title, kind: item.kind, source: item.source, origin: 'hub', on: true}));
+/* What "popular" asks TMDB, for the Popular rows and for what a For you place holds until its first pick (worker/foryou.ts): the most
+   popular among what is new, films out in the last six months with a hundred votes and shows with an episode in the last month.
+   (Talk, news and soaps are left out: a new episode most weekdays keeps them high on TMDB, yet Trakt's Trending, what people's
+   players report, had none of them. They stay searchable.) */
+export const POPULAR: Record<'movie' | 'series', Record<string, string>> = {
+  movie: {sort_by: 'popularity.desc', 'vote_count.gte': '100', 'primary_release_date.gte': '__tmdb_date__:last_180_days:from', 'primary_release_date.lte': '__tmdb_date__:today:to'},
+  series: {sort_by: 'popularity.desc', 'vote_count.gte': '50', 'air_date.gte': '__tmdb_date__:last_month:from', without_genres: '10767,10763,10766'},
+};
 /* "For you" places: rows the hub fills for each person every day with something picked for them (foryou.ts on the Worker),
    only where each person's apps sign in to their own AIOMetadata setup. A Home without any gets three, spread through it; a place
    has no name of its own (the pick names it), and Remove only switches it off. Add row brings one back, or adds more. */
