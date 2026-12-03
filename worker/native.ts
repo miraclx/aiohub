@@ -340,12 +340,12 @@ function plainOf(row: Row, lists: boolean, trakt: boolean, served: Served | null
    FlixPatrol Top 10 chart that AIOMetadata runs. A stand-in is both: the hub's, and under a content limit the search (TMDB asks for
    rated titles there: foryou.ts). Under the Kids limit a search for shows only asks for what is made for children, as TMDB takes no
    rating for shows.
-   A row for an occasion, or a chart, lists everything, watched or not, so "Hide what's been watched" does not count for it
+   A row for an occasion, a chart, or a series to finish lists everything, watched or not, so "Hide what's been watched" does not count for it
    (AIOMetadata 4.2.3, catalogFilters.ts: a catalog's own choice comes before the setup's). */
 const EVERYTHING: Record<string, boolean> = {hideWatchedMdblist: false, hideWatchedTrakt: false};
 function forYouOf(place: string, pick: Pick | null, served: Served, limit: Limit): Catalog | null {
   if (!pick) return null;
-  const at = {name: pick.name, enabled: true, showInHome: true}, every = pick.kind === 'seasonal' || pick.kind === 'top10' ? EVERYTHING : {};
+  const at = {name: pick.name, enabled: true, showInHome: true}, every = ['seasonal', 'top10', 'series'].includes(pick.kind) ? EVERYTHING : {};
   const whole = (catalog: Catalog): Catalog => Object.keys(every).length ? {...catalog, metadata: {...catalog.metadata as object | undefined, ...every}} : catalog;
   if (pick.serve && !(pick.params && CERTS[limit])) {const row = forYouRow(pick.serve, pick.type); return row ? whole(catalogFor(served.at, row, pick.name, true)) : null;}
   if (pick.chart) return whole({id: `flixpatrol.${pick.chart.service}.${pick.chart.cc}.${pick.type}`, type: pick.type, source: 'flixpatrol', enableRatingPosters: true, metadata: {countrySlug: pick.chart.slug}, ...at});

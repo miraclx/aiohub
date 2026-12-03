@@ -2973,13 +2973,13 @@ test('a pick the hub fills comes from its own id, less what was watched, and und
   // Its titles: TMDB's recommendations for Inception, less Fight Club and The Dark Knight, which she watched.
   const metas = (await (await fetch(inception.sourceUrl)).json()).metas;
   assert.equal(metas[0].id, 'tmdb:157336'); assert.ok(!metas.some(item => ['tmdb:550', 'tmdb:155', 'tmdb:27205'].includes(item.id)) && metas.length === 10, JSON.stringify(metas.map(item => item.id)));
-  // More from the series: The Dark Knight's films that are out and she has not seen, in release order.
+  // More from the series: The Dark Knight's films that are out, those she has not seen first, in release order, then the one she has.
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('series')}}));
   const before = playerOf('Ada')[1].config.configVersion; await cron(DEC + 90 * MIN); await settle(DEC + 95 * MIN);
   const after = playerOf('Ada')[1].config, series = after.catalogs.find(item => item.id === 'custom.aiohub_rows.movie.foryou_series_263');
   // One write took the old rows out and put the new one in, name and address together.
   assert.equal(after.configVersion, before + 1); assert.equal(series.name, 'More from The Dark Knight'); assert.ok(!after.catalogs.some(item => /foryou_because/.test(item.id)));
-  assert.deepEqual((await (await fetch(series.sourceUrl)).json()).metas.map(item => item.name), ['Batman Begins', 'The Dark Knight Rises']);
+  assert.deepEqual((await (await fetch(series.sourceUrl)).json()).metas.map(item => item.name), ['Batman Begins', 'The Dark Knight Rises', 'The Dark Knight']); assert.equal(series.metadata.hideWatchedMdblist, false);
   // A series of more than twenty films lists them all, in release order (the earliest given last here).
   TMDB['collection/7777'] = {name: 'Long Collection', parts: films(9600, 25).map((item, n) => ({...item, release_date: `${2024 - n}-01-01`}))};
   const long = async skip => (await (await fetch(series.sourceUrl.replace(/foryou_series_263\.json$/, skip ? `foryou_series_7777/skip=${skip}.json` : 'foryou_series_7777.json'))).json()).metas.map(item => item.id);
