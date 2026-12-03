@@ -1302,7 +1302,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     // (One piece of work on a hub's setups at a time; done, nothing is left for the hub to send by itself: pushed, above.)
     if (first === 'sync' && method === 'POST') {
       const at = now(), {changed, ...got} = (await syncInTurn(env, who.hub, url.origin, 30, true))!;
-      if (got.state === 'ok' && !got.more) await env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(who.hub.id, at).run();
+      // (Nothing to play from yet: there is nothing to send, and connecting an account flags it again.)
+      if ((got.state === 'ok' && !got.more) || got.state === 'needs-key') await env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(who.hub.id, at).run();
       // A change that reached the apps is told to the address the hub's manager set, if any (notice.ts), once the page has its
       // answer. Whether anything was written is the hub's own business, and no part of the answer.
       const told = logged('notice', homeChanged(env, who.hub.id, {...got, changed}));
@@ -1402,24 +1403,28 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     if (first === 'state' && method === 'GET') return reply(await state(env, who) ?? bad(401, 'Sign in first'));
     if (first === 'people' && second && third) {
       const done = await personAction(request, env, who, second, third, fourth, body, url.origin);
-      if (ctx && method !== 'GET' && PUSHED.test([third, fourth].filter(Boolean).join('/'))) {
+      // (Switching where progress is kept changes what their setup passes on: the same.)
+      if (ctx && method !== 'GET' && (PUSHED.test([third, fourth].filter(Boolean).join('/')) || third === 'moving' || (done as {switched?: boolean} | null)?.switched)) {
         const at = now(); await setupsDue(env, who.hub.id).run();
         ctx.waitUntil(logged('push', pushed(env, who.hub.id, url.origin, at)));
       }
       return reply(done);
     }
-    if (first === 'people' && second && method === 'PUT') return reply(await savePerson(env, who, second, body));
+    // A save that changes what the setups hold flags the hub (foryou.ts, flag) before it is answered. The page syncs at once, and that lets the
+    // flag go; one whose page was closed, or whose servers did not answer, is sent by the cron (resend).
+    const saved = async (work: Promise<unknown>) => {const done = await work; await setupsDue(env, who.hub.id).run(); return reply(done);};
+    if (first === 'people' && second && method === 'PUT') return await saved(savePerson(env, who, second, body));
     if (who.person) bad(403, 'Not allowed');
-    if (first === 'hub' && method === 'PUT') return reply(await saveHub(env, who, body));
+    if (first === 'hub' && method === 'PUT') return await saved(saveHub(env, who, body));
     if (first === 'hub' && method === 'POST' && second === 'advanced') return reply(await advanced(request, env, who, body));
-    if (first === 'host' && method === 'PUT') return reply(await setHost(env, who, body));
+    if (first === 'host' && method === 'PUT') return await saved(setHost(env, who, body));
     if (first === 'hub' && method === 'POST' && second === 'delete') return reply(await removeHub(request, env, who, body), 200, cookie('', 0));
-    if (first === 'groups' && second && method === 'PUT') return reply(await saveGroup(env, who, second, body));
-    if (first === 'groups' && second && method === 'DELETE') return reply(await removeGroup(env, who, second));
-    if (first === 'people' && second && method === 'DELETE') return reply(await removePerson(env, who, second));
-    if (first === 'services' && second) return reply(await service(request, env, who, second, body));
-    if (first === 'keys' && second && KEYS[second] && method === 'PUT') return reply(await catalogKey(env, who, second, body));
-    if (first === 'keys' && second === 'mdblist' && method === 'DELETE') return reply(await dropKey(env, who, second));
+    if (first === 'groups' && second && method === 'PUT') return await saved(saveGroup(env, who, second, body));
+    if (first === 'groups' && second && method === 'DELETE') return await saved(removeGroup(env, who, second));
+    if (first === 'people' && second && method === 'DELETE') return await saved(removePerson(env, who, second));
+    if (first === 'services' && second) return await saved(service(request, env, who, second, body));
+    if (first === 'keys' && second && KEYS[second] && method === 'PUT') return await saved(catalogKey(env, who, second, body));
+    if (first === 'keys' && second === 'mdblist' && method === 'DELETE') return await saved(dropKey(env, who, second));
     if (first === 'notice' && !second && method === 'PUT') return reply(await setNotice(env, who, body, url));
     if (first === 'notice' && !second && method === 'DELETE') return reply(await dropNotice(env, who));
     if (first === 'notice' && second === 'page' && method === 'PUT') return reply(await setNoticePage(env, who, body, url));

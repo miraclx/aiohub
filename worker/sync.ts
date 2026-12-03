@@ -175,9 +175,9 @@ export async function pass(env: Env, hub: string, person: string, lists: boolean
 /* One step of the cron (index.ts): one person a run, across every hub. True when it did more than look (see CHEAP). */
 export async function match(env: Env, time: number): Promise<boolean> {
   if (!env.TRAKT_CLIENT_ID) return false;
-  const who = await env.DB.prepare(`SELECT y.hub, y.person, y.stamps, y.marks, y.earlier, y.day, coalesce(json_extract(p.data, '$.lists'), 0) AS lists FROM sync y JOIN people p ON p.hub = y.hub AND p.id = y.person
+  const who = await env.DB.prepare(`SELECT y.hub, y.person, y.stamps, y.marks, y.earlier, y.day, y.failing, coalesce(json_extract(p.data, '$.lists'), 0) AS lists FROM sync y JOIN people p ON p.hub = y.hub AND p.id = y.person
     JOIN secrets s ON s.hub = y.hub AND s.owner = y.person AND s.kind = ?1 WHERE y.matching = 1 AND y.checked <= ?2 ORDER BY y.checked LIMIT 1`)
-    .bind(LINK, now() - EVERY).first<{hub: string; person: string; stamps: string | null; marks: string | null; earlier: number; day: string; lists: number}>();
+    .bind(LINK, now() - EVERY).first<{hub: string; person: string; stamps: string | null; marks: string | null; earlier: number; day: string; failing: number | null; lists: number}>();
   if (!who) return false;
   const {hub, person} = who, at = now(), today = new Date(time).toISOString().slice(0, 10);
   const set = (fields: string, ...values: unknown[]) => env.DB.prepare(`UPDATE sync SET ${fields} WHERE hub = ? AND person = ?`).bind(...values, hub, person).run();
@@ -205,11 +205,16 @@ export async function match(env: Env, time: number): Promise<boolean> {
   if (who.lists && await listMoves(env, hub, person, who.marks)) {await set('checked = ?', at - EVERY); return true;}
   // Once a day, for someone whose progress is kept here and who played something since the last: plays that never reached Trakt
   // (Trakt refused for a week, or their login lapsed meanwhile), one pass. Their look at Trakt comes next run.
-  if (!who.lists && new Date(time).getUTCHours() >= DAILY_HOUR && who.day < today) {
+  if (!who.lists && new Date(time).getUTCHours() >= DAILY_HOUR && who.day < today && !who.failing) {
     const played = await env.DB.prepare('SELECT 1 FROM plays WHERE hub = ? AND person = ? AND updated > ? LIMIT 1').bind(hub, person, (Date.parse(`${who.day}T00:00:00Z`) / 1000 || 0) - 86400).first();
     if (played) {
+      // The day counts once the whole of it was looked at. Not answered: noted as failing, so their next turn is their look at Trakt (below),
+      // and this is tried again once that goes well. Another pass of theirs under way (their open page), or more than a pass holds: on their
+      // next turn.
       const got = await carry(env, hub, person, await skippedOf(env, hub, person), {trakt: true, before: !!who.earlier});
-      if ('error' in got) {await failed(got.error); await set('day = ?', today); return true;}
+      if ('error' in got) {await failed(got.error); return true;}
+      if (got.busy) {await set('checked = ?', at); return true;}
+      if (got.more) {await set('checked = ?', at - EVERY); return true;}
     }
     await set('day = ?, checked = ?', today, at - EVERY);
     return !!played;

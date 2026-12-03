@@ -283,6 +283,14 @@ async function intoServer(env: Env, hub: string, person: string, work: Work, bud
   const own = await server(via);
   if (!own) return {calls: 2, settled: [], noted: [], fault: NO_ANSWER.server.error};
   const settled: string[] = [], noted: Noted[] = [], todo = work.todo!.here, left = () => budget - own.counter.calls - 1;
+  // One tick, noted as sent only once their server holds it. Refused, it is left out of this pass, and never noted: a later pass may
+  // try it. Not answered, it waits with the rest.
+  const tick = async (key: string, id: string) => {
+    const how = await own.ticked(id, entryOf(work, key).at);
+    if (how === 'down') throw new Error('server');
+    if (how === 'done') noted.push(said(work, key, 'i'));
+    settled.push(key);
+  };
   try {
     while (todo.length > settled.length && left() >= 2) {
       const open = todo.filter(key => !settled.includes(key)), first = parts(open[0])!;
@@ -295,8 +303,7 @@ async function intoServer(env: Env, hub: string, person: string, work: Work, bud
           if (!item) {settled.push(key); noted.push(`i:${key}`); continue;}
           if (item.UserData?.Played) {settled.push(key); noted.push(`i:${key}`); continue;}
           if (left() < 2) break;
-          if (await own.mark(item.Id, entryOf(work, key).at)) noted.push(said(work, key, 'i')); else noted.push(`i:${key}`);
-          settled.push(key);
+          await tick(key, item.Id);
         }
         continue;
       }
@@ -330,8 +337,7 @@ async function intoServer(env: Env, hub: string, person: string, work: Work, bud
         for (const [key, item] of lack) {
           if (ticked.has(item.Id)) {settled.push(key); noted.push(said(work, key, 'i')); continue;}
           if (left() < 2) break;
-          if (await own.mark(item.Id, entryOf(work, key).at)) noted.push(said(work, key, 'i')); else noted.push(`i:${key}`);
-          settled.push(key);
+          await tick(key, item.Id);
         }
         if (left() < 2) break;
       }

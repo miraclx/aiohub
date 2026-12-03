@@ -17,6 +17,9 @@ import type {Env} from './util';
 import {logged, named, now, plain} from './util';
 import {GATE_CLIP, gateClip} from './front';
 
+/* Steps of the five-minute run that threw when last tried (runs, by `failed:` and the step): when, and how many times in a row. Such a step
+   is passed over for RESTS seconds, by how many. */
+const FAILED = 'failed:', RESTS = [0, 600, 1800, 3600, 10800, 21600];
 export default {
   async fetch(request: Request, site: Env, ctx: ExecutionContext): Promise<Response> {
     // AIOSTREAMS_ORIGIN and AIOMETADATA_ORIGIN, or their earlier names: read once here (util.ts, named).
@@ -51,34 +54,54 @@ export default {
   // Then a step of bringing one person's places level (level.ts: after a sync was turned on or their setup moved), a little each run
   // until it is done, three runs in four.
   // A run with none of that either looks up the ratings a person's content limit is waiting for (limit.ts, rate), at any hour; and
-  // one run in six does that ahead of the day's picks.
+  // one run in six does that ahead of the day's picks. A step that throws never holds the later ones up for good (step, below).
   async scheduled(event: ScheduledController, site: Env, ctx: ExecutionContext) {
     const env = named(site);
     // Each run is counted, for the Hub page. Every job below has its own row under Hub, General, Background work (Background in
     // src/pages.tsx): a job added here gets one there too.
-    const counted = env.DB.prepare("INSERT INTO runs (job, at, count, since) VALUES ('cron', ?1, 1, ?1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = CASE WHEN runs.since IS NULL THEN 1 ELSE runs.count + 1 END, since = coalesce(runs.since, excluded.at)").bind(now()).run().catch(() => null);
-    ctx.waitUntil(counted.then(() => sweep(env)).catch(error => console.error('sweep', plain(error)))
-      .then(() => resend(env, event.scheduledTime, true)).catch(error => {console.error('resend', plain(error)); return true;})
+    // With it, which steps threw when they were last tried (`step`, below).
+    const counted: Promise<Map<string, {at: number; count: number}>> = env.DB.batch([env.DB.prepare("INSERT INTO runs (job, at, count, since) VALUES ('cron', ?1, 1, ?1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = CASE WHEN runs.since IS NULL THEN 1 ELSE runs.count + 1 END, since = coalesce(runs.since, excluded.at)").bind(now()),
+      env.DB.prepare("SELECT job, at, count FROM runs WHERE job >= ?1 AND job < ?1 || 'zzzz'").bind(FAILED)]).then(([, got]) => new Map((got.results as {job: string; at: number; count: number}[]).map(row => [row.job.slice(FAILED.length), row])), () => new Map());
+    ctx.waitUntil((async () => {
+      const failing = await counted, loud = (name: string) => (error: unknown) => console.error(name, plain(error));
+      // A step that does real work takes the run. One that throws takes it too (its calls are spent), is logged, and is passed over for a
+      // while before it is tried again, longer each time it throws (RESTS): the steps after it have the runs in between.
+      let busy = false;
+      const step = async (name: string, work: () => Promise<boolean>) => {
+        const had = failing.get(name);
+        if (busy || (had && now() - had.at < RESTS[Math.min(had.count, RESTS.length) - 1])) return;
+        try {
+          busy = await work();
+          if (had) {failing.delete(name); await env.DB.prepare('DELETE FROM runs WHERE job = ?').bind(`${FAILED}${name}`).run();}
+        } catch (error) {
+          loud(name)(error); busy = true;
+          await env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(`${FAILED}${name}`, now()).run().catch(loud(name));
+        }
+      };
+      const time = event.scheduledTime, run = Math.floor(time / 300_000);
+      await sweep(env).catch(loud('sweep'));
+      await step('resend', () => resend(env, time, true));
       // (One call at most, so it shares the run with whatever follows.)
-      .then(async busy => {await due(env); return busy;})
-      .then(busy => busy || match(env, event.scheduledTime)).catch(error => {console.error('match', plain(error)); return true;})
-      .then(busy => busy || hearts(env)).catch(error => {console.error('hearts', plain(error)); return true;})
-      .then(busy => busy || drift(env, event.scheduledTime)).catch(error => {console.error('drift', plain(error)); return true;})
+      await due(env).catch(loud('notice'));
+      await step('match', () => match(env, time));
+      await step('hearts', () => hearts(env));
+      await step('drift', () => drift(env, time));
       // One run in six (every half hour) the ratings a content limit waits for go ahead of the day's picks and rows, so a limited
       // person's rows fill on a busy day too: twenty look-ups, only while a title waits. Every other run they come last (below).
-      .then(busy => busy || (Math.floor(event.scheduledTime / 300_000) % 6 === 5 && rate(env))).catch(error => {console.error('rate', plain(error)); return true;})
+      if (run % 6 === 5) await step('rate', () => rate(env));
       // Once a day what is going on in film is looked up, for Right now (moments.ts), ahead of the picks that take from it.
-      .then(busy => busy || moments(env)).catch(error => {console.error('moments', plain(error)); return true;})
-      .then(busy => busy || forYou(env, event.scheduledTime)).catch(error => {console.error('foryou', plain(error)); return true;})
-      .then(busy => busy || leftovers(env, event.scheduledTime)).catch(error => {console.error('leftovers', plain(error)); return true;})
+      await step('moments', () => moments(env));
+      await step('foryou', () => forYou(env, time));
+      await step('leftovers', () => leftovers(env, time));
       // The day's rows come before bringing places level (a few runs a day), and that sits out one run in four, so a long one (a big
       // history going to someone's own server can take most of a day) never holds up anyone's Recommended, Up Next or ratings.
-      .then(busy => busy || nightly(env, event.scheduledTime)).catch(error => {console.error('nightly', plain(error)); return true;})
-      .then(busy => busy || (Math.floor(event.scheduledTime / 300_000) % 4 === 3 ? false : level(env))).catch(error => {console.error('level', plain(error)); return true;})
+      await step('nightly', () => nightly(env, time));
+      if (run % 4 !== 3) await step('level', () => level(env));
       // Once a week a hub's ready-made rows have their titles learnt, for "Because you watched" (suggest.ts).
-      .then(busy => busy || titles(env)).catch(error => {console.error('titles', plain(error)); return true;})
-      .then(busy => busy ? null : rate(env)).catch(error => console.error('rate', plain(error)))
+      await step('titles', () => titles(env));
+      await step('rate', () => rate(env));
       // Last, with everything else done: a start, pause or stop Trakt asked the hub to wait a few minutes with goes when that wait ends.
-      .then(() => waitOut(env)).catch(error => console.error('wait out', plain(error))));
+      await waitOut(env).catch(loud('wait out'));
+    })());
   },
 } satisfies ExportedHandler<Env>;

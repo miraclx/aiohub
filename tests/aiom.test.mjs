@@ -74,7 +74,7 @@ const TMDB = {
   'movie/7656/release_dates': {results: [{iso_3166_1: 'US', release_dates: [{certification: 'R'}]}]},
   'collection/2344': {name: 'The Matrix Collection', parts: [{id: 603, title: 'The Matrix', release_date: '1999-03-30', vote_average: 8.2}, {id: 604, title: 'The Matrix Reloaded', release_date: '2003-05-15', vote_average: 7.0}]},
 };
-const fake = {wiki: [], died: {}, talk: {}, refuseTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], searches: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: []};
+const fake = {wiki: [], died: {}, talk: {}, refuseTicks: new Set(), downTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], searches: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: []};
 const notice = {calls: [], status: 204};
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
 // What Ada's own server holds: a film she watched, an episode she is partway through, one MDBList already has, and their show.
@@ -492,6 +492,7 @@ http.createServer(async (request, answer) => {
     // A tick on a season's id ticks every episode under it, all with the date it came with (probed on AIOMetadata, 29 Nov).
     if (own && own[1] === 'PlayedItems' && request.method === 'POST' && held?.Type === 'Season') {const at = new URLSearchParams(rest.split('?')[1]).get('DatePlayed'); fake.seasonTicks.push({id: held.Id, at}); for (const item of Object.values(HELD).filter(item => item.SeasonId === held.Id)) item.UserData = {...item.UserData, Played: true, LastPlayedDate: at ?? new Date().toISOString()}; return send(200, {Played: true});}
     // `refuseTicks`: titles whose tick it turns away (a 400), as a server that cannot take one would.
+    if (own && own[1] === 'PlayedItems' && request.method === 'POST' && fake.downTicks.has(decodeURIComponent(own[2]))) return send(503, {});
     if (own && own[1] === 'PlayedItems' && request.method === 'POST' && fake.refuseTicks.has(decodeURIComponent(own[2]))) return send(400, {});
     if (own && own[1] === 'PlayedItems' && request.method === 'POST') {if (held) {const at = new URLSearchParams(rest.split('?')[1]).get('DatePlayed'); held.UserData = {...held.UserData, Played: true, LastPlayedDate: at ?? new Date().toISOString()}; fake.ticks.push({id: held.Id, at});} return send(200, {Played: true});}
     // A spot replaces the one held, with the date last played it came with (never later than now; now when none came), and
@@ -1626,7 +1627,8 @@ test('Recently Watched is what each person watched, from whichever of Trakt, MDB
   assert.equal(adaWatched, served.find(item => item.id === 'custom.aiohub_rows.all.history').sourceUrl);
   // From her MDBList: films and shows together, newest first, a show once however many of its episodes she watched. (What she
   // finished here is set aside for this, and joins the row further down.)
-  sql("UPDATE plays SET person = 'ada#away' WHERE person = 'ada'");
+  // (Her MDBList's pages outlive a Trakt disconnect, so what earlier tests left of them goes.)
+  sql("UPDATE plays SET person = 'ada#away' WHERE person = 'ada'"); sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind LIKE 'mdb\\_%' ESCAPE '\\'");
   lists.recent = {movies: [{last_watched_at: ago(3), movie: MOVIE.pulp}, {last_watched_at: ago(1), movie: MOVIE.gump}], shows: [], episodes: [{last_watched_at: ago(2), episode: {season: 1, number: 4, show: BB}}, {last_watched_at: ago(4), episode: {season: 1, number: 3, show: BB}}]};
   lists.reads = [];
   const fromLists = [{id: 'tt0109830', type: 'movie', name: 'Forrest Gump'}, {id: 'tt0903747', type: 'series', name: 'Breaking Bad'}, {id: 'tt0110912', type: 'movie', name: 'Pulp Fiction'}];
@@ -1862,8 +1864,12 @@ test('her own lists and what her watching suggests are hers alone, from her own 
   await syncAll(); assert.equal(collectionsOf('Ada').some(item => item.id === 'aiohub-trakt-lists'), false);
   // Taken off her Home it is never worked out again, so it is not due either.
   assert.equal((await owner('GET', '/api/state')).body.hub.jobs.shelfDue, null);
-  // Trakt disconnected: her lists, like everything read from her Trakt, are forgotten.
-  assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200); assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind NOT LIKE 'history%'"), []);
+  // Trakt disconnected: her lists, like everything read from her Trakt, are forgotten. What never came from it stays: ratings, MDBList's
+  // pages, her versions' sizes.
+  sql("INSERT INTO rows_cache (hub, person, kind, at, items) SELECT hubs.id, 'ada', k.value, 1, '{}' FROM hubs, json_each('[\"certs\",\"mdb_history\",\"size:x\",\"seen\",\"watchlist.1\"]') k WHERE true ON CONFLICT DO NOTHING");
+  assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200); const left = sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind NOT LIKE 'first:%' AND kind NOT LIKE 'history%'").map(row => row.kind);
+  assert.deepEqual(left.filter(kind => !/^(certs$|mdb_|size:)/.test(kind)), []); for (const kind of ['certs', 'mdb_history', 'size:x']) assert.ok(left.includes(kind), kind);
+  sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind IN ('certs', 'mdb_history', 'size:x')");
 });
 /* Lists shared with the hub (worker/shared.ts). Dot joins for it (and leaves after); Ben is the manager's to switch on for. */
 test('lists shared with the hub: hers alone to share, her own or ones she liked; on nobody’s Home until added (by them, or for them by the manager), as one “Shared by Ada” row with a tile a list or a list as a row of its own; read with her login, one copy for all, under each one’s limit; never in another hub; gone as lists go', async () => {
@@ -2287,6 +2293,21 @@ test('the cron keeps her in sync: one cheap look a turn, real work only when Tra
   const row = sql("SELECT failing, why, checked FROM sync WHERE person = 'ada'")[0]; assert.ok(row.failing > 0); assert.equal(row.why, 'Trakt didn’t answer just now.'); assert.ok(row.checked + 1200 > Date.now() / 1000, 'asked again when Trakt says, not before'); waited();
   due(); await cron(); assert.equal(sql("SELECT failing FROM sync WHERE person = 'ada'")[0].failing, null, 'a good look clears it');
 });
+test('the day’s send to Trakt counts only once a whole pass was made: not with another pass under way, nor while she is failing, when her look at Trakt comes first', async () => {
+  const day = () => sql("SELECT day FROM sync WHERE person = 'ada'")[0].day, turn = async () => {sql("UPDATE sync SET checked = 0 WHERE person = 'ada'"); await cron(Date.UTC(2026, 0, 2, 4, 30));}, kept = sql("SELECT day, failing, why FROM sync WHERE person = 'ada'")[0];
+  sql("UPDATE sync SET day = '2000-01-01', failing = NULL WHERE person = 'ada'; DELETE FROM trakt_outbox WHERE person = 'ada'"); sql(`INSERT INTO ops (hub, kind, target, state, created, updated) SELECT id, 'carry', 'ada', 'requested', unixepoch(), unixepoch() FROM hubs`);
+  await turn(); assert.equal(day(), '2000-01-01', 'another pass under way'); sql("DELETE FROM ops WHERE kind = 'carry'");
+  sql("UPDATE sync SET failing = 1, why = 'x' WHERE person = 'ada'"); await turn(); assert.equal(day(), '2000-01-01'); assert.equal(sql("SELECT failing FROM sync WHERE person = 'ada'")[0].failing, null, 'her look at Trakt, and it went well');
+  for (let n = 0; n < 4 && day() === '2000-01-01'; n++) await turn(); assert.equal(day(), '2026-01-02'); sql(`UPDATE sync SET day = '${kept.day}' WHERE person = 'ada'`);
+});
+test('someone whose plays still wait to reach Trakt, or whose key cannot be read, never holds up the daily look at Trakt and MDBList for the others', async () => {
+  for (const id of ['yan', 'zed']) sql(`INSERT INTO people (hub, id, grp, name, data, created, jf, invite, login) SELECT id, '${id}', 'mein', '${id}', '{"rows":null,"settings":{},"can":{},"lists":true}', 9, '${id}', '${id}', '${id}' FROM hubs;
+    INSERT INTO secrets (hub, owner, kind, value) SELECT hubs.id, '${id}', k.value, 'x' FROM hubs, json_each('["trakt-scrobble","mdblist"]') k; INSERT INTO sync (hub, person, matching, checked) SELECT id, '${id}', 1, 9000000000 FROM hubs`);
+  sql("INSERT INTO drift (hub, person, day, work) SELECT id, 'yan', '2026-01-02', '{}' FROM hubs; INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, next) SELECT id, 'yan', 'x', 'stop', '/x', '{}', unixepoch(), 9000000000 FROM hubs");
+  const day = () => sql("SELECT day FROM drift WHERE person = 'zed'")[0]?.day;
+  for (let n = 0; n < 4 && !day(); n++) await cron(Date.UTC(2026, 0, 2, 4, 30 + n * 5)); assert.equal(day(), '2026-01-02');
+  for (const table of ['people', 'secrets', 'sync', 'drift', 'trakt_outbox', 'foryou', 'rows_cache', 'level']) sql(`DELETE FROM ${table} WHERE ${table === 'people' ? 'id' : table === 'secrets' ? 'owner' : 'person'} IN ('yan', 'zed')`);
+});
 /* Bringing her places level (worker/level.ts): her row, and the runs it takes until it is done. */
 const levelRow = () => sql("SELECT why, work, total, done, home, failing, fault, finished FROM level WHERE person = 'ada'")[0];
 const levelled = async (most = 6) => {for (let n = 0; n < most && levelRow()?.work; n++) await cron(); return levelRow();};
@@ -2349,6 +2370,13 @@ test('her places brought level as Trakt sync is turned on: what Trakt has that h
     sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await levelled(); trakt.bare = false; trakt.history = [];
     assert.deepEqual(trakt.reads.map(read => read.where).filter(where => where.startsWith('/sync/')), ['/sync/watched/movies', '/sync/watched/shows', '/sync/history']);
     assert.equal(levelRow().work, null);
+    // A tick her server refuses is not noted as sent, so a later pass tries it; one it did not answer waits, and the rest with it.
+    const no = {id: pack('movie', 'tt8800600'), imdb: 'tt8800600', tmdb: 88006}, down = {id: pack('movie', 'tt8800700'), imdb: 'tt8800700', tmdb: 88007}, sentTo = id => sql(`SELECT play FROM sent WHERE person = 'ada' AND place = 'here' AND play = 'i:movie/${id}'`).length;
+    holdFilm(no, 'Refused Film'); holdFilm(down, 'Waiting Film'); const had = trakt.watchedMovies; trakt.watchedMovies = [...had, {plays: 1, last_watched_at: long, movie: filmOn(no)}]; fake.refuseTicks.add(no.id);
+    sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await levelled(); assert.equal(levelRow().work, null); assert.equal(sentTo(88006), 0); fake.refuseTicks.delete(no.id);
+    trakt.watchedMovies = [...trakt.watchedMovies, {plays: 1, last_watched_at: long, movie: filmOn(down)}]; fake.downTicks.add(down.id);
+    sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await levelled(4); assert.ok(levelRow().work && levelRow().failing, JSON.stringify(levelRow())); assert.equal(sentTo(88007), 0); assert.equal(sentTo(88006), 1, 'tried again, and taken');
+    fake.downTicks.delete(down.id); sql("UPDATE level SET next = 0 WHERE person = 'ada'"); await levelled(); assert.equal(levelRow().work, null); assert.equal(sentTo(88007), 1); trakt.watchedMovies = had;
     // With a long way to go to her server, her page suggests MDBList.
     sql("UPDATE level SET work = '{}', next = 9000000000, home = 400, total = 450 WHERE person = 'ada'");
     assert.equal((await adaSite('GET', '/api/state')).body.hub.people[0].level.suggest, true);
@@ -3093,6 +3121,24 @@ test('Background work says how many Homes are picked for, from what is due, as t
   // Someone's places changed (their sig no longer matches): one more still to do.
   sql("UPDATE foryou SET sig = 'other' WHERE person = 'ada'"); assert.deepEqual([(await jobs()).picked, (await jobs()).everyone], [all.picked - 1, all.everyone]);
   for (const row of was) sql(`UPDATE foryou SET day = '${row.day}', sig = '${row.sig.replaceAll("'", "''")}' WHERE person = '${row.person}'`);
+});
+test('a step that throws is passed over for a while, longer each time, and the ones after it have their runs', async () => {
+  // What is going on in film can no longer be read: its step throws every time it is tried, ahead of For you.
+  sql("INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, '#hub', 'moments', 0, 'broken' FROM hubs WHERE true ON CONFLICT (hub, person, kind) DO UPDATE SET items = 'broken'");
+  const was = sql("SELECT day FROM foryou WHERE person = 'ada'")[0].day; sql("UPDATE foryou SET day = '2000-01-01' WHERE person = 'ada'"); sql("DELETE FROM foryou_sync");
+  for (let n = 0; n < 8 && sql("SELECT day FROM foryou WHERE person = 'ada'")[0].day === '2000-01-01'; n++) await cron(Date.UTC(2026, 11, 1, 7, n * 5));
+  assert.notEqual(sql("SELECT day FROM foryou WHERE person = 'ada'")[0].day, '2000-01-01', 'picked for all the same'); assert.equal(sql("SELECT count FROM runs WHERE job = 'failed:moments'")[0].count, 2);
+  // Right again: tried once its rest is over, and no longer counted as failing.
+  sql("DELETE FROM rows_cache WHERE kind = 'moments'; UPDATE runs SET at = 0 WHERE job = 'failed:moments'");
+  for (let n = 0; n < 6 && sql("SELECT 1 FROM runs WHERE job = 'failed:moments'").length; n++) await cron(Date.UTC(2026, 11, 1, 8, n * 5));
+  assert.deepEqual(sql("SELECT job FROM runs WHERE job LIKE 'failed:%'"), []); sql(`UPDATE foryou SET day = '${was}' WHERE person = 'ada'`); await syncAll();
+});
+test('a save no page sends (closed, or the servers not answering) is sent by the cron; one its page sent leaves nothing to send', async () => {
+  const due = () => sql('SELECT hub FROM foryou_sync').length, name = () => playerOf('Ada')[1].config.blurThumbs, state = async () => (await owner('GET', '/api/state')).body.hub;
+  await syncAll(); assert.equal(due(), 0);
+  const was = await state(), flip = !was.defaults.spoilers; assert.equal((await owner('PUT', '/api/hub', {...was, defaults: {...was.defaults, spoilers: flip}})).status, 200); assert.equal(due(), 1); assert.notEqual(name(), flip);
+  for (let n = 0; n < 4 && due(); n++) await cron(); assert.equal(due(), 0); assert.equal(name(), flip);
+  const now = await state(); assert.equal((await owner('PUT', '/api/hub', {...now, defaults: {...now.defaults, spoilers: !flip}})).status, 200); assert.equal(due(), 1); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(due(), 0); assert.equal(name(), !flip);
 });
 test('older watching has its turn in because-you-watched: two titles from months ago, a different two each day, read from deeper in her Trakt history', async () => {
   const day5 = DEC + 4 * 86400e3, day6 = DEC + 5 * 86400e3, OLD = {680: 'Pulp Fiction', 13: 'Forrest Gump', 949: 'Heat'};

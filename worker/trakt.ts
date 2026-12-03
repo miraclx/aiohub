@@ -101,14 +101,16 @@ export async function disconnect(env: Env, hub: string, person: string) {
   if (link?.access) await signin(env, '/oauth/revoke', {token: link.access, client_id: env.TRAKT_CLIENT_ID});
   // Which account it was and since when is kept (nothing else of it), for when the same account is connected again (keepLink).
   const was = link && (link.slug || link.username) && link.since ? [await putSecret(env, hub, person, WAS, {slug: link.slug, username: link.username, since: link.since} satisfies Was)] : [];
-  await env.DB.batch([drop(env, hub, person, LINK), drop(env, hub, person, PENDING), ...was, ...forgetTrakt(env, hub, person), env.DB.prepare("UPDATE plays SET scrobbled = NULL WHERE hub = ? AND person = ? AND scrobbled IN ('playing', 'paused', 'held')").bind(hub, person)]);
+  await env.DB.batch([drop(env, hub, person, LINK), drop(env, hub, person, PENDING), ...was, ...forgetTrakt(env, hub, person, true), env.DB.prepare("UPDATE plays SET scrobbled = NULL WHERE hub = ? AND person = ? AND scrobbled IN ('playing', 'paused', 'held')").bind(hub, person)]);
 }
 /* What waits for or came from a person's Trakt, and whether it is synced: gone with the connection, the person, or the hub.
    What was sent where (`sent`) stays while the person does, so connecting again sends nothing twice. Favorites from the
    watchlist go off and its ledger goes too (`favs`, `hearts`: hearts.ts), and so does the ledger of drops passed on (`drops`:
    front.ts, dropped): only rows here, never a heart on their server or anything on Trakt. The lists they shared with the hub
    (`shared_lists`: shared.ts) are shared no more, so they leave everyone's Home. */
-export const forgetTrakt = (env: Env, hub: string, person: string) => ['trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'shared_lists'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ? AND person = ?`).bind(hub, person));
+// `only`: Trakt alone went. What is kept for their rows goes but for what never came from it: ratings, MDBList's pages, versions' sizes.
+const NOT_TRAKTS = "(kind = 'certs' OR kind LIKE 'mdb\\_%' ESCAPE '\\' OR kind LIKE 'size:%' OR kind LIKE 'first:%')";
+export const forgetTrakt = (env: Env, hub: string, person: string, only = false) => ['trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'shared_lists'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ? AND person = ?${only && table === 'rows_cache' ? ` AND NOT ${NOT_TRAKTS}` : ''}`).bind(hub, person));
 /* What the page shows: connected as whom, or that Trakt wants connecting again. `since`: since when what is watched here goes to
    Trakt by itself (when sync was last turned on, else when it was connected), which is what tells one set of earlier plays
    from another (api.ts). */
