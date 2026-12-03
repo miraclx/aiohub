@@ -22,25 +22,24 @@
    - Everything older, once, when sync is turned on: level.ts brings their places level (the look above then keeps them so).
    Workers Free allows about fifty outside calls per run, so a cron pass writes a few titles and leaves the rest for the next. */
 import type {Env} from './util';
-import {getSecret, now} from './util';
+import {DAILY_HOUR, getSecret, now} from './util';
 import {LINK, read, traktWait} from './trakt';
 import type {Link, Target} from './trakt';
-import {NO_ANSWER, NO_SETUP, before, carry, history, ledger, pointKey, remember, traktPoints, unmarks} from './carry';
+import {NO_ANSWER, NO_SETUP, before, carry, history, ledger, listsPause, pointKey, remember, traktPoints, unmarks} from './carry';
 import type {Failed, Noted, TraktPoint} from './carry';
 import {mdblist} from './mdblist';
 import {SAME, mdblistPlays, skippedOf, traktPlays} from './drift';
-import {BUDGET, NEAR, SPAN, detail, fromPoint, lacking, listsPause, quiet, sentKey, tickHere, where} from './places';
+import {BUDGET, NEAR, SPAN, detail, fromPoint, lacking, quiet, sentKey, tickHere, where} from './places';
 import type {Incoming} from './places';
 import {server} from './here';
 import {levelling} from './level';
 import {listMoves, traktDrops} from './listmoves';
 import type {Via} from './here';
 
-// EVERY: how often each person is looked at at most (one person a run, so with more than four syncing it is longer: SLOT each). WAIT: after Trakt did not answer, how long before they are asked again. HOUR: the
-// UTC hour the day's pass starts. A cron pass writes to their server until its calls reach WRITES, and asks MDBList about TITLES.
+// EVERY: how often each person is looked at at most (one person a run, so with more than four syncing it is longer: SLOT each). WAIT: after Trakt did not answer, how long before they are asked again. A cron pass writes to their server until its calls reach WRITES, and asks MDBList about TITLES.
 // CHEAP: the calls a look makes when nothing needs doing (the stamps, Trakt's plays since): a run that made no more is not busy,
 // so the For you picks after it still run.
-const EVERY = 20 * 60, WAIT = 3600, HOUR = 4, WRITES = 8, TITLES = 5, CHEAP = 2, SLOT = 5;
+const EVERY = 20 * 60, WAIT = 3600, WRITES = 8, TITLES = 5, CHEAP = 2, SLOT = 5;
 /* About how often, in minutes, each person's turn comes: one person each five-minute run, whichever hub they are in, and never
    sooner than EVERY. Only the minutes leave here, for the Background work row. */
 export const turnEvery = (syncing: number) => Math.max(EVERY / 60, syncing * SLOT);
@@ -206,7 +205,7 @@ export async function match(env: Env, time: number): Promise<boolean> {
   if (who.lists && await listMoves(env, hub, person, who.marks)) {await set('checked = ?', at - EVERY); return true;}
   // Once a day, for someone whose progress is kept here and who played something since the last: plays that never reached Trakt
   // (Trakt refused for a week, or their login lapsed meanwhile), one pass. Their look at Trakt comes next run.
-  if (!who.lists && new Date(time).getUTCHours() >= HOUR && who.day < today) {
+  if (!who.lists && new Date(time).getUTCHours() >= DAILY_HOUR && who.day < today) {
     const played = await env.DB.prepare('SELECT 1 FROM plays WHERE hub = ? AND person = ? AND updated > ? LIMIT 1').bind(hub, person, (Date.parse(`${who.day}T00:00:00Z`) / 1000 || 0) - 86400).first();
     if (played) {
       const got = await carry(env, hub, person, await skippedOf(env, hub, person), {trakt: true, before: !!who.earlier});
@@ -228,7 +227,7 @@ export async function match(env: Env, time: number): Promise<boolean> {
 
 /* The daily step for what was watched here and their MDBList lacks, for someone whose MDBList sync is on (Trakt or not, Trakt
    sync on or not: MDBList's switch is its own say-so, and turning it on copied the rest the same way). One person a run, from
-   HOUR (UTC), and only when they played something since the last look; a run of its own (the last step, after For you had
+   DAILY_HOUR (UTC), and only when they played something since the last look; a run of its own (the last step, after For you had
    nothing to do: index.ts), since a look asks MDBList about each
    title (a few, `few` in carry.ts). The first look takes everything played here; later ones what was played since. Not while
    their places are being brought level (level.ts, levelling), which sends their MDBList everything watched here up to when it
@@ -236,7 +235,7 @@ export async function match(env: Env, time: number): Promise<boolean> {
    when it asked anything of their server or MDBList. */
 export async function leftovers(env: Env, time: number): Promise<boolean> {
   const date = new Date(time), day = date.toISOString().slice(0, 10);
-  if (date.getUTCHours() < HOUR) return false;
+  if (date.getUTCHours() < DAILY_HOUR) return false;
   const who = await env.DB.prepare(`SELECT m.hub, m.owner AS person, d.lists_at AS at FROM secrets m JOIN people p ON p.hub = m.hub AND p.id = m.owner AND json_extract(p.data, '$.lists') = 1
     LEFT JOIN drift d ON d.hub = m.hub AND d.person = m.owner WHERE m.kind = 'mdblist' AND NOT ${levelling('m.hub', 'm.owner')} AND (d.lists_day IS NULL OR d.lists_day < ?1) LIMIT 1`).bind(day).first<{hub: string; person: string; at: number | null}>();
   if (!who) return false;
