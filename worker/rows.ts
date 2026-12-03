@@ -7,7 +7,8 @@
    Trakt gave rather than nothing. MDBList is read the same way, on demand only, and kept as long.
    What a person watched is one list, whoever asks (watchedOf, below): their Trakt history when Trakt is connected to the hub,
    their MDBList's when they keep a key of their own, and what they finished or ticked here, newest first, each title once.
-   Recently Watched is that list. For you and Recommended leave out and start from it; Up Next and New for you follow its shows.
+   Recently Watched is that list. For you and Recommended start from it; Up Next and New for you follow its shows. (What they leave
+   out goes further back than a list newest first needs to: seen.ts.)
    The Watchlist is one row too: Trakt's, MDBList's, or both as one list. Recommended is worked out ahead from what they watched
    (recs.ts), with Trakt's own recommendations mixed in when Trakt is connected. A list someone else in the hub shared is read
    with the sharer's Trakt, not the reader's (shared.ts). Up Next and New for you are Trakt's when it is connected, with the shows only their MDBList or
@@ -263,7 +264,7 @@ async function fromMdblist(env: Env, hub: string, person: string, key: string, k
 
 /* ---------- what they played here ---------- */
 /* A title (a row of `plays`) finished here, in SQL: played to the end (finished.ts), or ticked as watched in an app. */
-const DONE = `(${FINISHED} OR EXISTS (SELECT 1 FROM sittings s WHERE s.hub = plays.hub AND s.person = plays.person AND s.item = plays.item AND s.parts LIKE '%marked%'))`;
+export const DONE = `(${FINISHED} OR EXISTS (SELECT 1 FROM sittings s WHERE s.hub = plays.hub AND s.person = plays.person AND s.item = plays.item AND s.parts LIKE '%marked%'))`;
 /* What someone played here, from one read of their latest 300 plays, less any marked unwatched in an app since (front.ts,
    unmarked). A title is known by what Trakt was told it is, or else by its id on their own server, which carries its IMDb or
    TMDB id (here.ts); a play on any other server that Trakt was never told about is left out.
@@ -295,18 +296,15 @@ function hereOf(plays: Play[]): Here {
   const all = [...shows.values()], watched = [...films, ...all.filter(show => show.seen).map(({seen, done, doneAt, told, ...show}) => ({...show, at: seen, ...(done >= 0 ? {ep: done, epAt: doneAt, told} : {})}))];
   return {watched: watched.sort((a, b) => b.at! - a.at!), shows: all.map(({seen: _, ...show}) => show), started: startedHere(plays)};
 }
-/* What they finished or ticked here, from the same one read of their plays: one statement, and what it gives as titles (recs.ts
-   leaves these out of Trakt's recommendations as a row is read, so a title watched here a moment ago never shows there). */
-export const playsHere = (env: Env, hub: string, person: string) => env.DB.prepare(HERE).bind(hub, person);
-export const watchedHere = (plays: unknown[]) => hereOf(plays as Play[]).watched;
 /* What they started here, alone (New for you leaves those out as it is read: ahead.ts). */
 export const startedOf = async (env: Env, hub: string, person: string) => startedHere((await env.DB.prepare('SELECT item, ids, detail, position, parts FROM plays WHERE hub = ? AND person = ? AND unwatched = 0 ORDER BY updated DESC LIMIT 300').bind(hub, person).all<Parameters<typeof startedHere>[0][number]>()).results);
 
 /* ---------- what they watched: one list, for every reader ---------- */
 /* What a person watched, newest first, each title once: their Trakt history when their Trakt is connected to the hub, their
    MDBList's when they keep a key of their own (never the hub's key), and what they finished or ticked here. This is the only
-   place the three are put together, and every reader asks here: Recently Watched lists it, For you and Recommended leave out
-   and start from it (foryou.ts, recs.ts), Up Next and New for you follow its shows (ahead.ts).
+   place the three are put together, and every reader asks here: Recently Watched lists it, For you and Recommended start
+   from it (foryou.ts, recs.ts), Up Next and New for you follow its shows (ahead.ts). What a row that suggests something leaves out is
+   one set of its own (seen.ts), as all of it counts there and not its order.
    - It is put together when asked for, from what is kept of each account (rows_cache: `history` and its further pages,
      `mdb_history`) and their plays (read then, so a finish or an un-mark here counts at once). No copy of the whole is kept:
      a copy would have to be made again at every play, tick, un-mark and account change, and a missed one would be a wrong row.
@@ -562,6 +560,9 @@ async function hiddenOf(env: Env, hub: string, person: string, had: {at: number;
 }
 /* The same for ahead.ts (its Up Next leaves these shows alone), from the list New for you keeps: a show goes by its IMDb id, tmdb:<id>
    and series:<id>. null while it is not known which they are (Trakt never answered about them). */
+/* The same as it is kept, with nothing asked of Trakt: a statement, and what it gives (recs.ts, as a row is read). */
+export const hiddenKept = (env: Env, hub: string, person: string) => env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, HIDDEN);
+export const hiddenIn = (text: string | null | undefined): Set<string> => {try {return new Set((JSON.parse(text ?? '') as string[] | null) ?? []);} catch {return new Set();}};
 export async function hiddenShows(env: Env, hub: string, person: string, calls?: {left: number}): Promise<Set<string> | null> {
   const had = await env.DB.prepare('SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, HIDDEN).first<{at: number; items: string}>();
   const got = await hiddenOf(env, hub, person, had ?? undefined, now(), calls);

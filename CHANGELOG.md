@@ -9,6 +9,11 @@ Newest first. Dates are the commit dates on `main`.
   of someone who just died, and of an actor in the news. Public data only, never what anyone here watches.
   Its films are there whether they were watched or not. A series is there from two weeks before the new film to three after, someone
   who died for a week, and the row changes once a week at most unless something bigger happens.
+- What you've seen counts in full. For you and Recommended leave out everything Trakt has you as having watched, not only the
+  newest, and everything you finished here, not only the last 300. A title is known by its IMDb id or its TMDB id, so one watched
+  here without Trakt is recognised everywhere. A film you mark unwatched counts as not seen at once.
+- Recommended leaves out what you've seen by the moment you open it, shows you dropped or hid on Trakt, and titles you chose not to
+  pick from.
 - What every row is made of is written down in docs/rows.md: where its titles come from, what is left out and in what order.
 - Someone whose Trakt or MDBList has never answered is picked for once it has, instead of as if they had watched nothing.
 - The bar for a busy day has no stripe down its side.

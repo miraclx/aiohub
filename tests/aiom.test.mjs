@@ -2860,8 +2860,9 @@ test('once a day after five (UTC) each person is picked for, one a run, and then
   assert.deepEqual(fyOf('Ben')[0].metadata.discover.params, {with_keywords: '207317', sort_by: 'popularity.desc', 'vote_count.gte': '50', 'primary_release_date.lte': '__tmdb_date__:today:to', certification_country: 'US', certification: 'G|PG'});
   // Done for the day: later runs ask nothing more and write nothing.
   const kept = sql('SELECT person, at FROM foryou ORDER BY person'), after = versions(); fake.tmdb = [];
-  // (Only the ratings Ben's Top 10s wait on are looked up, by the ratings step: limit.ts, rate.)
-  await cron(DEC + 40 * MIN); assert.deepEqual(sql('SELECT person, at FROM foryou ORDER BY person'), kept); assert.deepEqual(fake.tmdb.filter(where => !/\/(release_dates|content_ratings)$/.test(where)), []);
+  // (Only the ratings Ben's Top 10s wait on are looked up, by the ratings step: limit.ts, rate; and, before that, the TMDB ids of what
+  // he has seen known by IMDb ids alone: seen.ts, lookMore.)
+  await cron(DEC + 40 * MIN); assert.deepEqual(sql('SELECT person, at FROM foryou ORDER BY person'), kept); assert.deepEqual(fake.tmdb.filter(where => !/\/(release_dates|content_ratings)$|^find\//.test(where)), []);
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(versions(), after, 'a sync from the site writes the same');
 });
 test('two people whose watching cannot be read never hold up the third: for the day’s pick, and after a finished watch; each is tried again an hour later', async () => {
@@ -3453,10 +3454,68 @@ test('Recommended with Trakt: both lists as one, what both suggest first; Trakt�
   keep('teen', {m9003: 'PG', m9001: 'PG-13', m5001: 'G', m9006: 'R', m5002: 'PG'});
   assert.deepEqual(await get(url), ['tt9000003', 'tt9000001', 'tmdb:5001', 'tmdb:5002']);
   await setPerson('ada', me => {const {limit: _, ...settings} = me.settings; return {settings};});
-  // Without Trakt the row is what was worked out, as it was.
+  // A show she dropped or hid on Trakt, and a title she said not to pick from, leave both lists as they are read, with no call either.
+  keep('all'); const told = sql("SELECT never FROM foryou WHERE person = 'ada'")[0]?.never ?? '[]';
+  sql(`UPDATE foryou SET never = '[{"seed":"m9001","title":"F1"},{"seed":"m5002","title":"T5002"}]' WHERE person = 'ada'`);
+  assert.deepEqual(await get(url), ['tt9000003', 'tt9000006', 'tmdb:5001', 'tmdb:5003']); sql(`UPDATE foryou SET never = '${told}' WHERE person = 'ada'`);
+  const shows = url.replace('/movie/', '/series/'), s = n => ({id: `tmdb:${n}`, type: 'series', name: `S${n}`, tmdb: n});
+  sql(`UPDATE rows_cache SET items = json_set(items, '$.series', json('${JSON.stringify([s(5101), s(5102), s(5103)])}')) WHERE person = 'ada' AND kind = 'recs'`);
+  sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'hidden', unixepoch(), '["series:5102","tt0903747"]') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`);
+  assert.deepEqual(await get(shows), ['tmdb:5101', 'tmdb:5103']); sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'hidden'");
+  // Without Trakt the row is what was worked out, as it was, less what she has finished since.
   assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200); keep('all');
   assert.deepEqual(await get(url), ['tmdb:5001', 'tmdb:9003', 'tmdb:5002', 'tmdb:5003']);
+  sql(`UPDATE plays SET ids = '${JSON.stringify({movie: {ids: {tmdb: 5002}}})}' WHERE person = 'ada' AND item = 'Film 5 here'`); assert.deepEqual(await get(url), ['tmdb:5001', 'tmdb:9003', 'tmdb:5003']);
   READS['/recommendations/movies'] = recommended; sql("DELETE FROM plays WHERE person = 'ada' AND item = 'Film 5 here'; DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'recs'");
+});
+/* What a person has seen (worker/seen.ts): the one set every row that suggests something leaves out. */
+test('what she has seen is one set: all Trakt has as watched, read a few pages a run ahead of her pick, everything ever finished here, by IMDb or TMDB id; a film marked unwatched since is not in it; reading it asks nobody', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, now_ = Math.floor(Date.now() / 1000), day = Date.UTC(2027, 2, 1, 5, 5);
+  const address = playerOf('Ada')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.all.history').sourceUrl.split('/catalog/')[0], row = async () => (await (await fetch(`${address}/catalog/movie/foryou_because_m27205.json`)).json()).metas.map(item => item.id);
+  const kept = () => JSON.parse(sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'seen'")[0]?.items ?? 'null'), due = () => sql("UPDATE foryou SET day = '2000-01-01' WHERE person = 'ada'"), picked = () => sql("SELECT day FROM foryou WHERE person = 'ada'")[0].day !== '2000-01-01';
+  const was = {history: trakt.history, movies: trakt.watchedMovies, shows: trakt.watched}, watched = () => trakt.reads.filter(read => read.where.startsWith('/sync/watched'));
+  const until = async (done, n = 0) => {for (; n < 12 && !done(); n++) {trakt.reads.length = 0; await cron(day + n * 5 * MIN);} assert.ok(done(), JSON.stringify(kept()).slice(0, 300));};
+  try {
+    trakt.expiresIn = 7 * 86400; await connect(); await syncAll();
+    // Trakt has 850 films of hers as watched, the last of them one Inception's recommendations hold; none of it is in her history's
+    // newest pages. A show there has the same TMDB number as another film those hold, and is not that film.
+    trakt.history = []; trakt.watchedMovies = [...Array.from({length: 849}, (_, n) => ({last_watched_at: ago(900 + n), movie: {title: `Old ${n}`, ids: {tmdb: 400000 + n, imdb: `tt88${100000 + n}`}}})), {last_watched_at: ago(2000), movie: {title: 'Title 7003', ids: {tmdb: 7003, imdb: 'tt7007003'}}}];
+    trakt.watched = [{last_watched_at: ago(700), show: {title: 'Same Number', ids: {trakt: 1, tmdb: 7002}}, seasons: []}];
+    sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'history%' OR kind = 'seen')"); sql("DELETE FROM foryou_sync");
+    // Not read yet: the row reads her history first, as it always did, and leaves out what it knows.
+    trakt.reads.length = 0; assert.ok((await row()).includes('tmdb:7003')); assert.ok(trakt.reads.some(read => read.where === '/sync/history')); assert.equal(watched().length, 0);
+    // Her turn: eight pages in one run, and the pick waits; the rest in the next, then the pick.
+    due(); await until(() => kept()?.read); assert.equal(watched().length, 8); assert.ok(!picked() && !kept().trakt, 'picked for once it is whole');
+    await until(() => kept()?.trakt, 1); assert.equal(kept().trakt.length, 851); assert.ok(!kept().read); assert.ok(kept().trakt.includes('m7003tt7007003') && kept().trakt.includes('s7002'));
+    await until(picked, 2); assert.equal(watched().length, 0);
+    // The row leaves it out from then on, and asks Trakt nothing for it, however old what is kept of her history is.
+    sql("UPDATE rows_cache SET at = 0 WHERE person = 'ada' AND kind LIKE 'history%'"); trakt.reads.length = 0; lists.reads = []; let has = await row();
+    assert.ok(!has.includes('tmdb:7003') && has.includes('tmdb:7002'), has.join()); assert.deepEqual(trakt.reads, []); assert.deepEqual(lists.reads, []);
+    // Once a day: the next pick reads none of it again.
+    due(); await until(picked, 3); assert.equal(watched().length, 0); sql("UPDATE rows_cache SET at = at - 72001 WHERE person = 'ada' AND kind = 'seen'"); due(); await until(() => watched().length || picked(), 4); assert.equal(watched().length, 8); await until(picked, 6);
+    // She marks it unwatched in an app: not seen any more, though Trakt's list still has it; nor once that is read again.
+    sql(`INSERT INTO sent (hub, person, place, play, at) VALUES ('${hubId}', 'ada', 'here', 'u:movie/7003', ${now_ + 5})`); assert.ok((await row()).includes('tmdb:7003'));
+    sql("UPDATE rows_cache SET at = at - 72001 WHERE person = 'ada' AND kind = 'seen'"); due(); await until(picked, 0); assert.ok(!kept().trakt.includes('m7003tt7007003') && kept().trakt.length === 850); assert.ok((await row()).includes('tmdb:7003'));
+    // Watched again after that: seen.
+    sql(`UPDATE sent SET at = ${now_ - 86400 * 3000} WHERE person = 'ada' AND play = 'u:movie/7003'`); sql("UPDATE rows_cache SET at = at - 72001 WHERE person = 'ada' AND kind = 'seen'"); due(); await until(picked, 0); assert.ok(!(await row()).includes('tmdb:7003'));
+    // Trakt not answering: what was kept stays, the pick goes on, and it is tried again an hour later, not each run.
+    sql("UPDATE rows_cache SET at = at - 72001 WHERE person = 'ada' AND kind = 'seen'"); due(); trakt.refuseReads = true; await until(picked, 0); trakt.refuseReads = false; waited(); assert.ok(kept().tried && kept().trakt.length === 851); assert.ok(!(await row()).includes('tmdb:7003'));
+    // Trakt disconnected: nothing of it is kept.
+    assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200); assert.equal(kept(), null); assert.ok((await row()).includes('tmdb:7003'));
+    // Here: a film finished long ago, behind four hundred plays since; one known only by its IMDb id, once its TMDB id is found.
+    sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400) SELECT '${hubId}', 'ada', 'seen-' || i, 'Many', 'Season 1 · Episode ' || i, ${now_ - 400 * DAY} + i, 3000, 3000, '{"show":{"ids":{"tmdb":880001}},"episode":{"season":1,"number":' || i || '}}' FROM n`);
+    sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ('${hubId}', 'ada', 'seen-old', 'Title 7004', 'Movie', ${now_ - 600 * DAY}, 3000, 3000, '{"movie":{"ids":{"tmdb":7004}}}'), ('${hubId}', 'ada', '${pack('movie', 'tt7007005')}', 'Title 7005', 'Movie', ${now_ - 500 * DAY}, 3000, 3000, NULL)`);
+    TMDB['find/tt7007005'] = {movie_results: [{id: 7005}], tv_results: []}; has = await row(); assert.ok(!has.includes('tmdb:7004') && has.includes('tmdb:7005'), has.join());
+    sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'seen'"); fake.tmdb = []; due(); await until(() => kept()?.tmdb.tt7007005, 0); assert.ok(picked() && fake.tmdb.includes('find/tt7007005')); assert.ok(!(await row()).includes('tmdb:7005'));
+    // Kept for her, not only among the hub's answers of the last days; more of them than a run looks up are done in the runs after.
+    sql("DELETE FROM rows_cache WHERE kind LIKE 'tmdb:find/%'"); assert.ok(!(await row()).includes('tmdb:7005'));
+    sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration) VALUES ${Array.from({length: 12}, (_, n) => `('${hubId}', 'ada', '${pack('movie', `tt78${10000 + n}`)}', 'Found ${n}', 'Movie', ${now_ - 700 * DAY}, 3000, 3000)`).join(', ')}`);
+    for (let n = 0; n < 12; n++) TMDB[`find/tt78${10000 + n}`] = {movie_results: [{id: 780000 + n}], tv_results: []};
+    sql("UPDATE rows_cache SET at = at - 72001 WHERE person = 'ada' AND kind = 'seen'"); due(); await until(() => Object.keys(kept().tmdb).length >= 13, 0); assert.equal(kept().left, 0);
+  } finally {
+    Object.assign(trakt, {history: was.history, watchedMovies: was.movies, watched: was.shows, refuseReads: false}); waited();
+    sql("DELETE FROM plays WHERE person = 'ada' AND (item LIKE 'seen-%' OR title LIKE 'Found %' OR title = 'Title 7005'); DELETE FROM sent WHERE person = 'ada' AND play = 'u:movie/7003'; DELETE FROM rows_cache WHERE person = 'ada' AND (kind = 'seen' OR kind LIKE 'history%'); DELETE FROM foryou_sync");
+  }
 });
 /* Home freshness (worker/turn.ts): the first page of Recommended and of a Because you watched row turns four times a day. The
    tests' requests say the time with x-test-ago; without it nothing turns in the test run (turn.ts, turnTime), which is why every
@@ -4440,7 +4499,8 @@ test('marking something unwatched never makes a For you row forget what she watc
   const OTHER = {id: pack('movie', 'tt7710024'), imdb: 'tt7710024', tmdb: 7724}; holdFilm(OTHER, 'Something Else');
   const address = playerOf('Ada')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.all.history').sourceUrl.split('/catalog/')[0], ids = async url => (await (await fetch(url)).json()).metas.map(item => item.id);
   const row = `${address}/catalog/movie/foryou_because_m27205.json`, watched = `${address}/catalog/all/history.json`, keptHistory = () => sql("SELECT kind, at FROM rows_cache WHERE person = 'ada' AND kind = 'history' AND items != '[]'");
-  const forget = () => sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind LIKE 'history%'"), before = trakt.history;
+  // (Nor all Trakt has as watched, worker/seen.ts: what follows is how a row does until that is read.)
+  const forget = () => sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'history%' OR kind = 'seen')"), before = trakt.history;
   removalsMade = trakt.removals.length;
   // A film Inception's recommendations hold, which she has not watched anywhere: the row lists it.
   trakt.history = []; forget(); assert.ok((await ids(row)).includes('tmdb:7003'));
@@ -4770,7 +4830,7 @@ test('what she watched is one list: her Trakt, her MDBList and what she finished
     assert.ok(left.length > 0 && !left.includes('tmdb:7003') && !left.includes('tmdb:7004'), left.join());
     // Nothing kept of her Trakt history, and Trakt not answering: what she watched there is not known, so the row lists nothing
     // rather than titles she may have watched; nothing is kept as if her history were empty. Recently Watched still shows the rest.
-    forget(['history']); trakt.refuseReads = true;
+    forget(['history', 'seen']); trakt.refuseReads = true;
     assert.deepEqual(await metas(row), []); assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind LIKE 'history%'"), []);
     waited(); assert.deepEqual((await metas(watched)).map(item => item.name).slice(0, 3), ['Delta', 'Beta', 'Shared there']);
     trakt.refuseReads = false; waited(); assert.ok((await metas(row)).length > 0);
