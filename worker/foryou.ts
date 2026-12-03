@@ -152,16 +152,16 @@ const series = (ask: Ask, id: number) => tmdb<Series>(ask, `collection/${id}`, b
 /* The films someone has one of the first four parts in, as TMDB bills them, widely seen enough to stand by; never as themselves. `best`:
    the best rated first, a lead counting for more than a lesser part (a film with few votes counts towards the middle); `new`: those of the last year first, newest first, then
    the best. */
-const BILLED = 3, VOTES = 150, MIDDLE = 6.2, WEIGHT = 1000, LESSER = 0.25;
+const BILLED = 3, VOTES = 150, MIDDLE = 6.2, WEIGHT = 1000, LESSER = 1;
 interface Part {id?: number; title?: string; release_date?: string; vote_average?: number; vote_count?: number; order?: number; adult?: boolean; character?: string; genre_ids?: number[]}
 const starringPath = (id: number) => `person/${id}/movie_credits`;
 export const creditsOf = (ask: Ask, id: number) => tmdb(ask, starringPath(id), body => {
   const of = ((body as {cast?: Part[]}).cast ?? []).filter(part => Number(part.id) > 0 && !part.adult && (part.order ?? 99) <= BILLED && part.release_date && !part.genre_ids?.includes(99) && !/^(self|himself|herself)\b/i.test(part.character ?? '')), votes = (part: Part) => Number(part.vote_count) || 0;
   return of.filter(part => votes(part) >= VOTES || Date.now() - Date.parse(part.release_date!) < 400 * DAY * 1000).map(part => ({id: Number(part.id), t: String(part.title ?? '').slice(0, 120), d: part.release_date!, n: votes(part),
-    v: Math.round(((votes(part) * (Number(part.vote_average) || 0) + WEIGHT * MIDDLE) / (votes(part) + WEIGHT)) * 100) / 100, o: part.order ?? 0})).sort((a, b) => b.v - b.o * LESSER - (a.v - a.o * LESSER)).slice(0, 40);
+    v: Math.round(((votes(part) * (Number(part.vote_average) || 0) + WEIGHT * MIDDLE) / (votes(part) + WEIGHT)) * 100) / 100, o: part.order ?? 0}));
 });
-export function starring(all: (Title & {n: number})[], how: string, at: number): Title[] {
-  const day = new Date(at * 1000).toISOString().slice(0, 10), out = all.filter(title => title.d <= day), year = new Date((at - 400 * DAY) * 1000).toISOString().slice(0, 10);
+export function starring(all: (Title & {n: number; v: number; o: number})[], how: string, at: number): Title[] {
+  const day = new Date(at * 1000).toISOString().slice(0, 10), out = all.filter(title => title.d <= day).sort((a, b) => b.v - b.o * LESSER - (a.v - a.o * LESSER)), year = new Date((at - 400 * DAY) * 1000).toISOString().slice(0, 10);
   const lately = how === 'new' ? out.filter(title => title.d >= year).sort((a, b) => b.d.localeCompare(a.d)) : [];
   return [...lately, ...out.filter(title => title.n >= VOTES && !lately.includes(title))].slice(0, 30);
 }
