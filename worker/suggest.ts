@@ -8,6 +8,7 @@
    m:<movie> or s:<show> (TMDB numbers movies and shows separately). At most 23 calls a week per hub. */
 import type {Env} from './util';
 import {getSecret, now} from './util';
+import {publicList} from './mdblist';
 import {KIDS_IDS, SUGGESTED} from '../src/data';
 import type {Part} from '../src/data';
 import {tmdb} from './foryou';
@@ -32,10 +33,10 @@ async function keysOf(ask: Ask, part: Part): Promise<string[] | null> {
     return out;
   }
   if (!part.slug) return [];
-  const got = await fetch(`${ask.env.MDBLIST_SITE ?? 'https://mdblist.com'}/lists/${part.slug}/json?limit=5000`, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}}).catch(() => null);
-  const body = got?.status === 200 ? await got.json().catch(() => null) as {id?: number; imdb_id?: string; mediatype?: string}[] | null : null;
-  if (!Array.isArray(body)) return null;
-  return body.flatMap(item => [...(item.id ? [`${item.mediatype === 'show' ? 's' : 'm'}:${item.id}`] : []), ...(item.imdb_id ? [item.imdb_id] : [])]);
+  const got = await publicList(ask.env, part.slug);
+  if (!got) return null;
+  if (got.more) console.error('titles', part.slug, `${got.items.length} titles, more not read`);
+  return got.items.flatMap(item => [...(item.id ? [`${item.mediatype === 'show' ? 's' : 'm'}:${item.id}`] : []), ...(item.imdb_id ? [item.imdb_id] : [])]);
 }
 /* One hub whose titles are due has them learnt again: a week after the last time, or six hours after one that could not read
    everything. What a source that did not answer gave before stays meanwhile. Kept as {next, rows}. True when it took the run. */

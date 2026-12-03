@@ -36,7 +36,7 @@ export const NO_ANSWER = {
 } satisfies Record<string, Failed>;
 
 // A Worker may make about 50 calls per request, so each pass checks this many titles with MDBList, reads this many pages of Trakt
-// history, and sends this many paused points. FEW: how many titles (and points) a cron pass takes instead.
+// history, and sends this many paused points. FEW: how many titles (and points) a cron pass takes instead, and titles for someone whose Trakt is looked at in the same pass.
 const TITLES = 20, PAUSES = 10, TRAKT_PAGES = 3, FEW = 8;
 const where = (entry: Entry) => `${entry.kind}/${entry.ids.tmdb}${entry.season != null ? `:${entry.season}:${entry.episode}` : ''}`;
 /* A paused point as Trakt and MDBList list them (/sync/playback). */
@@ -49,7 +49,7 @@ export const POINTS_PAGE = 250;
 export async function traktPoints(env: Env, hub: string, person: string, after = 0): Promise<TraktPoint[] | null> {
   const kept = await env.DB.prepare("SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = 'playback'").bind(hub, person).first<{at: number; items: string}>();
   if (kept && now() - kept.at < 600 && kept.at > after) return JSON.parse(kept.items) as TraktPoint[];
-  const read = await readPages<TraktPoint>(env, hub, person, '/sync/playback', {limit: POINTS_PAGE, pages: 3}), got = read?.items;
+  const read = await readPages<TraktPoint>(env, hub, person, '/sync/playback', {limit: POINTS_PAGE, pages: 2}), got = read?.items;
   if (!got || read.failed) return kept && kept.at > after ? JSON.parse(kept.items) as TraktPoint[] : null;
   const slim = got.map(({type, progress, paused_at, movie, show, episode}) => ({type, progress, paused_at, ...(movie ? {movie: {title: movie.title, ids: {tmdb: movie.ids?.tmdb, imdb: movie.ids?.imdb}}} : {}), ...(show ? {show: {title: show.title, ids: {tmdb: show.ids?.tmdb, imdb: show.ids?.imdb}}} : {}), ...(episode ? {episode: {season: episode.season, number: episode.number}} : {})}));
   await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, 'playback', ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items").bind(hub, person, now(), JSON.stringify(slim)).run();
@@ -168,7 +168,7 @@ export async function plan(env: Env, hub: string, person: string, skip: Set<stri
     const decided = new Set<Entry>(all), had: string[] = [];
     // What MDBList already has for each title. Newest first, so a long list is copied the most recent first.
     if (lists?.key) {
-      const asking = all.filter(entry => entry.lists === 'add'), titles = [...new Set(asking.map(entry => `${entry.kind}/${entry.ids.tmdb}`))], checked = new Set(titles.slice(0, want.few ? FEW : TITLES)), has = new Set<string>(), ask = mdblist(env, lists.key);
+      const asking = all.filter(entry => entry.lists === 'add'), titles = [...new Set(asking.map(entry => `${entry.kind}/${entry.ids.tmdb}`))], checked = new Set(titles.slice(0, want.few || link ? FEW : TITLES)), has = new Set<string>(), ask = mdblist(env, lists.key);
       for (const title of checked) {
         const answer = await ask(`/sync/history/${title.replace('/', '/tmdb/')}`);
         if (answer.status !== 200) return NO_ANSWER.mdblist;

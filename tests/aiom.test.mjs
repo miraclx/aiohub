@@ -241,7 +241,8 @@ function traktAnswer(request, path, body, send, answer) {
     // `failReads`: that many of these reads meet a fault on Trakt's side first (a 503, which sets no wait).
     if (trakt.failReads > 0) {trakt.failReads--; return send(503, {});}
     const ask = new URLSearchParams(query ?? ''), from = Date.parse(ask.get('start_at') ?? '') || 0, to = Date.parse(ask.get('end_at') ?? '') || Infinity;
-    return send(200, trakt.added.filter(play => play.type === (kind[1] === 'movies' ? 'movie' : 'episode') && Date.parse(play.watched_at) >= from && Date.parse(play.watched_at) <= to).sort((a, b) => Date.parse(b.watched_at) - Date.parse(a.watched_at)));
+    const all = trakt.added.filter(play => play.type === (kind[1] === 'movies' ? 'movie' : 'episode') && Date.parse(play.watched_at) >= from && Date.parse(play.watched_at) <= to).sort((a, b) => Date.parse(b.watched_at) - Date.parse(a.watched_at)), limit = Number(ask.get('limit')) || 100, page = Number(ask.get('page')) || 1;
+    answer.writeHead(200, {'content-type': 'application/json', 'x-pagination-page-count': String(Math.max(1, Math.ceil(all.length / limit)))}); return answer.end(JSON.stringify(all.slice((page - 1) * limit, page * limit)));
   }
   // Her paused spots of one kind (films or episodes), each with its playback id, as Trakt lists them: read to find the one an app
   // cleared from Continue Watching (trakt.ts, unpause).
@@ -2816,7 +2817,7 @@ test('once a day after five (UTC) each person is picked for, one a run, and then
   sql('DELETE FROM foryou'); sql('DELETE FROM foryou_sync'); sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'mdb_history', unixepoch(), 'null') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`);
   const logFrom = readFileSync(process.env.AIOHUB_LOG, 'utf8').length; await cron(DEC - 30 * MIN); assert.deepEqual(sql('SELECT person FROM foryou'), [{person: 'ben'}]);
   await pause(300); assert.match(readFileSync(process.env.AIOHUB_LOG, 'utf8').slice(logFrom), /foryou page\.items is not iterable/);
-  sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'mdb_history'");
+  sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind IN ('mdb_history', 'foryou_tried')");
   sql('DELETE FROM foryou'); sql('DELETE FROM foryou_sync');
   fake.tmdb = []; await cron(DEC);
   assert.deepEqual(sql('SELECT person FROM foryou'), [{person: 'ada'}], 'one person a run');
@@ -2843,6 +2844,27 @@ test('once a day after five (UTC) each person is picked for, one a run, and then
   // (Only the ratings Ben's Top 10s wait on are looked up, by the ratings step: limit.ts, rate.)
   await cron(DEC + 40 * MIN); assert.deepEqual(sql('SELECT person, at FROM foryou ORDER BY person'), kept); assert.deepEqual(fake.tmdb.filter(where => !/\/(release_dates|content_ratings)$/.test(where)), []);
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(versions(), after, 'a sync from the site writes the same');
+});
+test('two people whose watching cannot be read never hold up the third: for the day’s pick, and after a finished watch; each is tried again an hour later', async () => {
+  const was = sql("SELECT * FROM foryou"), ids = list => list.map(row => row.person).sort(), dayOf = () => Object.fromEntries(sql('SELECT person, day FROM foryou').map(row => [row.person, row.day])), tried = () => ids(sql("SELECT person FROM rows_cache WHERE kind = 'foryou_tried'"));
+  // Zed joins after Ada and Ben, so is picked for after them.
+  assert.equal((await owner('PUT', '/api/people/zed', {...DEE, name: 'Zed'})).status, 200); for (let n = 0; n < 4 && !picksOf('zed'); n++) await cron(DEC + (60 + n * 5) * MIN);
+  assert.ok(Object.keys(picksOf('zed')).length); await settle(DEC + 90 * MIN);
+  // What is kept of Ada's and Ben's cannot be read (made so here), and all three are due the next day: both are passed over in one
+  // run, and the next picks for Zed.
+  const next = DEC + 24 * 60 * MIN, broken = () => sql(`UPDATE foryou SET never = '{"x": 1}' WHERE person IN ('ada', 'ben'); DELETE FROM rows_cache WHERE kind = 'foryou_tried'`); broken();
+  await cron(next); assert.deepEqual(tried(), ['ada', 'ben']); assert.deepEqual(dayOf(), {ada: '2026-12-01', ben: '2026-12-01', zed: '2026-12-01'});
+  await cron(next + 5 * MIN); assert.deepEqual(dayOf(), {ada: '2026-12-01', ben: '2026-12-01', zed: '2026-12-02'});
+  // Within the hour they are left alone; after it, tried again, and picked for once it can be read.
+  sql("UPDATE foryou SET never = '[]'"); for (let n = 2; n < 4; n++) await cron(next + n * 5 * MIN); assert.equal(dayOf().ada, '2026-12-01');
+  sql("UPDATE rows_cache SET at = at - 3601 WHERE kind = 'foryou_tried'"); for (let n = 4; n < 10 && (dayOf().ada !== '2026-12-02' || dayOf().ben !== '2026-12-02'); n++) await cron(next + n * 5 * MIN);
+  assert.deepEqual(dayOf(), {ada: '2026-12-02', ben: '2026-12-02', zed: '2026-12-02'}); await settle(next + 60 * MIN);
+  // The same after each of them finished something.
+  broken(); sql('UPDATE foryou SET fresh = json_object(\'due\', unixepoch(), \'seen\', json_array(\'x\'))'); const due = () => ids(sql("SELECT person FROM foryou WHERE json_extract(fresh, '$.due') > 0"));
+  await cron(next + 100 * MIN); assert.deepEqual(tried(), ['ada', 'ben']); assert.deepEqual(due(), ['ada', 'ben', 'zed']); await cron(next + 105 * MIN); assert.deepEqual(due(), ['ada', 'ben']);
+  assert.equal((await owner('DELETE', '/api/people/zed')).status, 200);
+  const text = value => `'${String(value).replaceAll("'", "''")}'`; sql(`DELETE FROM rows_cache WHERE kind = 'foryou_tried'; DELETE FROM foryou; ${was.map(row => `INSERT INTO foryou (${Object.keys(row).join(', ')}) VALUES (${Object.values(row).map(value => typeof value === 'number' ? value : text(value)).join(', ')})`).join('; ')}`);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync');
 });
 test('a pick the hub fills comes from its own id, less what was watched, and under a limit only what is rated for it; name and titles change in one write', async () => {
   // Only "because you watched": her three newest titles each have a row, the newest first.
@@ -4219,6 +4241,24 @@ test('a show of 150 episodes un-marked: every episode is noted at once, its remo
   removalsMade += 3; assert.equal(trakt.removals.length, removalsMade);
   trakt.history = []; sql("UPDATE sync SET checked = 9000000000 WHERE person = 'ada'"); trakt.calls.length = 0;
 });
+test('a tick taken back is found among the plays of its moment past the first page Trakt gives; with more of them than are read, it is asked again rather than taken for gone', async () => {
+  const CROWD = {id: pack('movie', 'tt7760000'), imdb: 'tt7760000', tmdb: 7760}; holdFilm(CROWD, 'In A Crowd'); trakt.calls.length = 0; const before = trakt.added, made = trakt.removals.length;
+  assert.equal((await matchingOf()).on, true); assert.equal((await tick(CROWD.id)).status, 200); for (let n = 0; n < 50 && historyCalls().length < 1; n++) await pause(100); await pause(400);
+  const mine = trakt.added.find(play => play.movie?.ids.tmdb === CROWD.tmdb); assert.ok(mine);
+  // Newer plays within the same minute and a half, as ticks elsewhere make: a hundred and fifty, so hers is on the second page.
+  const crowd = count => Array.from({length: count}, (_, n) => ({id: 900000 + n, watched_at: new Date(Date.parse(mine.watched_at) + 40000).toISOString(), action: 'watch', type: 'movie', movie: {ids: {imdb: `tt${7770000 + n}`, tmdb: 777000 + n}}}));
+  trakt.added = [...before.filter(play => play !== mine), mine, ...crowd(150)]; trakt.reads = [];
+  assert.equal((await tick(CROWD.id, 'DELETE')).status, 200); for (let n = 0; n < 60 && trakt.removals.length < made + 1; n++) await pause(100); await pause(300);
+  assert.deepEqual(trakt.reads.filter(read => read.where === '/sync/history/movies').map(read => /page=(\d)/.exec(read.query)[1]), ['1', '2']); assert.deepEqual(trakt.removals.at(-1), {ids: [mine.id]}); assert.ok(!trakt.added.includes(mine));
+  // Four hundred and more: four pages are read, hers not among them. Nothing is removed and it waits, to be asked again.
+  trakt.calls.length = 0; assert.equal((await tick(CROWD.id)).status, 200); for (let n = 0; n < 50 && historyCalls().length < 1; n++) await pause(100); await pause(400);
+  const again = trakt.added.find(play => play.movie?.ids.tmdb === CROWD.tmdb); trakt.added = [again, ...crowd(450).map(play => ({...play, watched_at: new Date(Date.parse(again.watched_at) + 40000).toISOString()}))]; const removed = trakt.removals.length;
+  assert.equal((await tick(CROWD.id, 'DELETE')).status, 200); await pause(1500); assert.equal(trakt.removals.length, removed); assert.deepEqual(waiting().map(row => row.kind), ['untick']);
+  trakt.added = [again]; sql("UPDATE trakt_outbox SET next = 0 WHERE person = 'ada'"); await cron(); for (let n = 0; n < 60 && trakt.removals.length < removed + 1; n++) await pause(100); await pause(300);
+  assert.deepEqual(trakt.removals.at(-1), {ids: [again.id]}); assert.deepEqual(waiting(), []);
+  removalsMade += trakt.removals.length - made; trakt.added = before.filter(play => play.movie?.ids.tmdb !== CROWD.tmdb); trakt.calls.length = 0; trakt.reads = [];
+  sql("DELETE FROM sittings WHERE person = 'ada' AND item IN (SELECT item FROM plays WHERE person = 'ada' AND title = 'In A Crowd'); DELETE FROM plays WHERE person = 'ada' AND title = 'In A Crowd'");
+});
 test('a season of seventy episodes ticked: each is noted, and all of them reach Trakt in one history add', async () => {
   const MANY = {id: pack('series', 'tt7750000'), imdb: 'tt7750000', tmdb: 7750}; hold(MANY, 'Many Show', {1: 70}); assert.equal((await matchingOf()).on, true); trakt.calls.length = 0;
   assert.equal((await tick(seasonOf(MANY, 1))).status, 200); const plays = await landed('Many Show', 70); for (let n = 0; n < 50 && historyCalls().length < 1; n++) await pause(100); await pause(400);
@@ -4856,12 +4896,18 @@ test('lists that come in pages are read in one place each: no other file asks MD
   // MDBList's (mdblist.ts): what they watched, their watchlist, the lists they liked, the shows they dropped.
   for (const part of [/\/sync\/watched\?/, /\/watchlist\/items\?/, /\/lists\/liked\?/, /\/sync\/dropped\?/]) assert.deepEqual(having(part), ['mdblist.ts'], String(part));
   // Trakt's (trakt.ts, readPages): the one place a page number is put in an address, and no history, liked list or hidden list is asked for with a limit of its own.
-  assert.deepEqual(having(/\bpage=\$\{/), ['trakt.ts']);
+  assert.deepEqual(having(/\bpage=\$\{/), ['trakt.ts']); assert.deepEqual(having(/\/json\?limit=/), ['mdblist.ts']);
   assert.deepEqual(having(/(\/sync\/(history|watchlist|playback)|\/users\/(likes|hidden|me)\/)[^`'"\n]*[?&]limit=/).filter(name => name !== 'mdblist.ts'), ['shelf.ts']);
   // Trakt's Up Next is the one list read as its first page: the row is those fifty (rows.ts), and who reads it only adds to what they know.
   assert.deepEqual(having(/[?&]page=\d+&limit=/), ['rows.ts']); assert.equal(readFileSync(new URL('rows.ts', dir), 'utf8').match(/[?&]page=\d+&limit=/g).length, 1);
   // (shelf.ts: the best-known title of a list's first hundred, for its picture, and nothing that counts what a list holds.)
   const shelf = readFileSync(new URL('shelf.ts', dir), 'utf8'); assert.equal(shelf.match(/[?&]limit=/g).length, 3); assert.equal(shelf.match(/items\?limit=100&extended=full/g).length, 2); assert.equal(shelf.match(/items\?limit=1&sort=imdbvotes/g).length, 1);
+});
+test('work done after an answer says what went wrong, and no log line carries an address or an id as it came', async () => {
+  const {readFileSync, readdirSync} = await import('node:fs'), dir = new URL('../worker/', import.meta.url), files = readdirSync(dir).filter(name => name.endsWith('.ts')), having = part => files.filter(name => part.test(readFileSync(new URL(name, dir), 'utf8')));
+  assert.deepEqual(having(/waitUntil\([^\n]*\.catch\(\(\) => (\{\}|undefined)\)/), []); assert.deepEqual(having(/console\.error\([^\n]*\(error as Error\)\.message/), []);
+  // Everything the front door and the site leave running is wrapped (util.ts, logged), but for work with a catch of its own.
+  for (const name of ['front.ts', 'api.ts']) for (const line of readFileSync(new URL(name, dir), 'utf8').split('\n').filter(line => line.includes('ctx.waitUntil('))) assert.match(line, /waitUntil\(logged\(|waitUntil\(facts\.catch|waitUntil\(told\)/, line.slice(0, 120));
 });
 test('earlier plays are offered once, with sync on: Not now is kept for the plays from before this turning on, and a later turning on offers its own', async () => {
   const me = async () => (await adaSite('GET', '/api/state')).body.hub.people[0].matching, earlier = async () => (await counted()).earlier;

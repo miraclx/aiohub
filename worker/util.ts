@@ -85,6 +85,9 @@ export const now = () => Math.floor(Date.now() / 1000);
 export const pastListed = (length: number, at: number) => length > 0 && at > length + Math.max(30, length * 0.05);
 /* What went wrong, for the log: never an address, a key in one, or anyone's id. */
 export const plain = (error: unknown) => String((error as {message?: unknown} | null)?.message ?? error ?? '').replace(/https?:\/\/\S+/g, 'a link').replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, 'an id').slice(0, 200);
+/* Work done after the answer, which must never fail the request: what goes wrong in it is logged by what was being done, and
+   nothing that says for whom. */
+export const logged = (what: string, work: Promise<unknown>) => work.catch(error => console.error(what, plain(error)));
 /* The UTC hour from which the day's work is done, a person a run: Trakt and MDBList compared (drift.ts), what never reached either
    sent (sync.ts), and Recommended rows, Up Next and New for you worked out (recs.ts, dayHour: RECS_HOUR moves those alone). The
    For you picks have an hour of their own (foryou.ts, pickHour). */
