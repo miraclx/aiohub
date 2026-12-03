@@ -195,7 +195,8 @@ work is cut small, and the rest waits for the next run.
 
 ## 9. A For you or Right now pick
 
-1. **Right now** is looked up for the hub: films, then people on the next run. [What it takes](rows.md#6-right-now-one-row-there-only-while-something-is-on).
+1. **Right now** is looked up for the hub: films, then people on the next run. The hub's and a group's Home on the site show it
+   from what is kept. [What it takes](rows.md#6-right-now-one-row-there-only-while-something-is-on).
 2. **Interest is read**: Trakt, MDBList, Here, downloads. An account that never answered: no pick, again in an hour. A long
    MDBList list is read over several runs first.
 3. **Candidates** are worked out with TMDB, and **places filled** [in order](rows.md#5-for-you-three-rows-picked-each-day-for-each-person). Kept places stay. Ten other options are

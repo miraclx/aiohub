@@ -4,7 +4,7 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import {FOR_YOU_KINDS, NOW, PLACE, SECTIONS, TRAKT_IDS, aboutRow, defaultRows, folderFits, fromShare, isNowKind, isPlace, isShared, isSharedList, nextPlace, partId, pillOf, sharedListRow, sharedRow, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
 import type {ForYouDetail, Level, Limit, Row, Shared, Shown} from './data';
-import {Art, Confirm, Covers, NameField, Sheet, Switch} from './ui';
+import {Art, Confirm, Covers, NOW_ART, NameField, Posters, Sheet, Switch, goingOf} from './ui';
 
 type Pick = {id: string; title: string; kind: string; source: string};
 export function Grip({handleRef, label}: {handleRef: (element: Element | null) => void; label: string}) {
@@ -97,6 +97,10 @@ const lineOf = (row: Row, limit: Limit, pill?: string) => pill ? kindOf(row) : `
 // A suggestion's kind as it reads now: rows saved earlier said "tabs" where it says "folders".
 const kindOf = (row: Row) => suggestionOf(row.id)?.kind ?? row.kind;
 const placeHeld = (row: Row, level: Level) => level !== 'own' && (TRAKT_IDS.has(row.id) || isPlace(row.id));
+/* Right now on a hub's or a group's Home (`home`: '' or the group's key): what most people will see, as each person's is picked from
+   the same; or that nothing is on, or nothing that fits. undefined: not known yet. */
+const heldNow = (row: Row, level: Level, home = '') => row.id === NOW && level !== 'own' && goingOf(home).now !== undefined ? goingOf(home) : undefined;
+const NOBODY = 'Nothing big is going on in film right now, so it’s on nobody’s Home. It comes back when there is', BARRED = 'Nothing that’s going on fits this content limit', MOST = 'What most people will see';
 /* A row's folders, whichever kind it is: a shared collection's own (known by their pictures, with any this Home was saved without
    after), else the lists or parts it is made of (`lists`, listsOf), as this Home arranged them (tilesOf). undefined: it has none. */
 interface Folder {id: string; title: string; image: string; hidden?: boolean}
@@ -128,19 +132,20 @@ function RowArt({row, limit, lists, person, all}: {row: Row; limit: Limit; lists
 }
 /* A row on Home: one line, to drag, switch on or off, or open (its sheet has the rest: every picture, what it is, its name,
    Remove). Where it comes from is said in grey before its kind: the account it is from, or "Yours" (lineOf, above). */
-function RowCard({row, index, tag, pill, locked, later, person, limit = 'all', times, lists, kept, onToggle, onOpen}: {row: Row; index: number; tag?: string; pill?: string; locked: boolean; later?: boolean; person?: string; limit?: Limit; times?: Times; lists?: Folder[]; kept?: boolean; onToggle: () => void; onOpen: () => void}) {
+function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'all', times, lists, kept, onToggle, onOpen}: {row: Row; index: number; tag?: string; pill?: string; locked: boolean; later?: boolean; held?: ReturnType<typeof heldNow>; person?: string; limit?: Limit; times?: Times; lists?: Folder[]; kept?: boolean; onToggle: () => void; onOpen: () => void}) {
   const none = emptyOf(row, limit, lists), sortable = useSortable({id: row.id, index, disabled: locked});
   // Rows that are always current (the watchlist, lists, Recently Watched) say nothing of times.
   // A For you place is headed "For you", as on a hub's Home, and says what it holds today: the pick is today's, not the row's.
   // A row whose account is said (pill) does not say it twice (lineOf).
   const line = row.pick ? pickOf(row.title, row.pick, times, kept) : row.id === NOW && times ? 'Nothing big right now. It comes back when there is' : times && isPlace(row.id) && !times.pickedAt ? 'For you · Picked soon' : times && isShelf(row.id) ? `${pill ? '' : `${row.source.split(' · ')[0]} · `}${listsOf(times.shelfAt)}` : lineOf(row, limit, pill);
   const said = later ? undefined : pill ?? tag, name = row.id === NOW ? 'Right now' : row.pick ? 'For you' : row.title;
-  return <li ref={sortable.ref} className={`row${sortable.isDragging ? ' dragging' : ''}${locked ? ' locked' : ''}${later ? ' later' : ''}`}>
+  const going = held?.now;
+  return <li ref={sortable.ref} className={`row${sortable.isDragging ? ' dragging' : ''}${locked ? ' locked' : ''}${later && !going ? ' later' : ''}`}>
     {!locked && <Grip handleRef={sortable.handleRef} label={`Move ${row.title}`}/>}
     <button type="button" className="row-open" aria-label={`${locked ? 'About' : 'Edit'} ${row.title}`} onClick={onOpen}>
-      <span className="row-art" aria-hidden="true">{!later && !none && <RowArt row={row} limit={limit} lists={lists} person={person}/>}</span>
+      <span className="row-art" aria-hidden="true">{going ? <Posters seed={NOW_ART} person={person}/> : !later && !none && <RowArt row={row} limit={limit} lists={lists} person={person}/>}</span>
     </button>
-    <div className="row-text"><h3>{name}</h3><p>{said && <em className="whence">{said}</em>}<span>{later ? laterOf(row) : none || line}</span></p></div>
+    <div className="row-text"><h3>{name}</h3><p>{said && <em className="whence">{said}</em>}<span>{going ? `${going.name} · ${MOST}` : held ? held.barred ? BARRED : NOBODY : later ? laterOf(row) : none || line}</span></p></div>
     {!locked && !isPlace(row.id) && <Switch checked={row.on} onChange={onToggle} label={`Show ${row.title} on Home`}/>}
     <span className="row-more" aria-hidden="true">›</span>
   </li>;
@@ -216,7 +221,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
   // can be brought back (that is arranging, so it needs no Add row). Other rows: only ones added at this level.
   const removal = (row: Row) => !canArrange ? null : isPlace(row.id) ? <button type="button" className="ghost risky remove" onClick={() => {setPlaceOpen(null); setArranging(null); set(row.id, {on: false}, row.id === NOW ? 'Right now is off Home' : 'Removed a For you row');}}>Remove</button>
     : row.origin === level && !row.core ? <button type="button" className="ghost risky remove" onClick={() => {setArranging(null); setDropping(row);}}>Remove</button> : null;
-  const strip = (row: Row) => !placeHeld(row, level) && !emptyOf(row, limit, listsOf(row)) && <div className="strip"><RowArt row={row} limit={limit} lists={listsOf(row)} person={person} all/></div>;
+  const strip = (row: Row) => heldNow(row, level, person)?.now ? <div className="strip"><Posters seed={NOW_ART} person={person}/></div> : !placeHeld(row, level) && !emptyOf(row, limit, listsOf(row)) && <div className="strip"><RowArt row={row} limit={limit} lists={listsOf(row)} person={person} all/></div>;
   const folder = rows.find(row => row.id === arranging), inside = folder && foldersOf(folder, listsOf(folder)), placesOn = rows.filter(row => PLACE.test(row.id) && row.on).length;
   // Under a content limit the rows for children come first, open; without one they wait folded at the end.
   const sections = [...SECTIONS].sort((a, b) => limit === 'all' ? 0 : Number(b.id === 'children') - Number(a.id === 'children'))
@@ -248,7 +253,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
       const next = moved(on, from, to)[Symbol.iterator]();
       if (from >= 0 && from !== to) onChange(rows.map(row => row.on ? next.next().value! : row), 'Order saved');
     }}>
-      <ol className="rows"><FirstRow/>{on.map((row, index) => <RowCard key={row.id} row={row} index={index} tag={tag(row)} pill={pill?.(row)} locked={!canArrange} later={placeHeld(row, level)} person={person} limit={limit} times={times} lists={listsOf(row)} kept={!!forYou?.places[row.id]?.keep}
+      <ol className="rows"><FirstRow/>{on.map((row, index) => <RowCard key={row.id} row={row} index={index} tag={tag(row)} pill={pill?.(row)} locked={!canArrange} later={placeHeld(row, level)} held={heldNow(row, level, person)} person={person} limit={limit} times={times} lists={listsOf(row)} kept={!!forYou?.places[row.id]?.keep}
         onToggle={() => set(row.id, {on: false}, `“${row.title}” is off Home`)}
         onOpen={() => isPlace(row.id) && canArrange && row.pick && (onMute || onPlace) ? setPlaceOpen(row.id) : setArranging(row.id)}/>)}</ol>
     </DragDropProvider>
@@ -298,8 +303,10 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
       {/* The name shown on Home and in the apps; what fills the row stays the same. */}
       {/* What the row is and how it is put together, for the rows that follow a person's accounts (aboutRow, data.ts). */}
       {strip(folder)}
-      {aboutRow(folder, mine, limit) ? <p className="muted sheet-lead about-row">{aboutRow(folder, mine, limit)}</p>
-        : <p className="muted sheet-lead">{placeHeld(folder, level) || isPlace(folder.id) ? laterOf(folder) : lineOf(folder, limit, pill?.(folder))}</p>}
+      {(held => held?.now ? <div className="sheet-lead story"><p>This row is on Home only while something big is going on in film. Now it’s “{held.now.name}”.</p><p className="muted">{whyOf(held.now, false)}</p>
+          <p className="muted">It’s what most people will see. Each person’s may differ: a series they’ve seen some of comes first, and their own content limit and kinds of pick count.</p></div>
+        : held ? <p className="muted sheet-lead">{held.barred ? BARRED : NOBODY}.</p> : null)(heldNow(folder, level, person)) ?? (aboutRow(folder, mine, limit) ? <p className="muted sheet-lead about-row">{aboutRow(folder, mine, limit)}</p>
+        : <p className="muted sheet-lead">{placeHeld(folder, level) || isPlace(folder.id) ? laterOf(folder) : lineOf(folder, limit, pill?.(folder))}</p>)}
       {canArrange && !isPlace(folder.id) && <><h3 className="sheet-sub first">Name</h3><NameField label="Name of this row" value={folder.title} onSave={title => set(folder.id, {title, ...(isSharedList(folder.id) ? {tiles: [{id: folder.id, title}]} : {})}, `Renamed to “${title}”`)}/></>}
       {/* Checked once a day; a list added or renamed since can be brought in at once. */}
       {canArrange && isShelf(folder.id) && onCheckLists && <><h3 className="sheet-sub">Lists</h3><p className="sheet-lead">Checked once a day for lists added, removed or renamed on {['MDBList', 'Trakt and MDBList'].find(name => name === folder.source.split(' · ')[0]) ?? 'Trakt'}.</p>

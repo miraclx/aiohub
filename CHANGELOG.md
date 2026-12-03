@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-03
 
+- The hub's Home and a group's show Right now as most people will see it, with its posters, and say that each person's may differ.
+  With nothing on they say so, and under a content limit only what fits counts.
 - Services is one row, and so is Genres: a folder opens its movies and its shows together, one of each in turn, instead of a row
   for movies and another for shows. Every Home keeps what it had: a row is on if either was, and a folder is hidden only if it was
   hidden in both. Under a content limit a folder opens only the kind that suits it.

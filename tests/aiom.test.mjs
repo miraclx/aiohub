@@ -35,7 +35,7 @@ const COMING = () => [{id: 5001, title: 'Sand: Part Three', release_date: inDays
 const person = (id, name, popularity, extra = {}) => ({id, name, popularity, known_for_department: 'Acting', ...extra});
 const TMDB = {
   'movie/5001': {belongs_to_collection: {id: 5100}}, 'movie/5002': {belongs_to_collection: null}, 'movie/5005': {belongs_to_collection: {id: 5200}}, 'collection/5200': {name: 'Small Series', parts: [{id: 5006, title: 'Small 7', release_date: '2020-01-01', vote_count: 90}, {id: 5007, title: 'Small 8', release_date: '2022-01-01', vote_count: 80}]},
-  'collection/5100': {name: 'Sand Collection', parts: [{id: 5003, title: 'Sand', release_date: '2021-09-15', vote_average: 8, vote_count: 12000}, {id: 5004, title: 'Sand: Part Two', release_date: '2024-02-27', vote_average: 8.2, vote_count: 9000}, {id: 5001, title: 'Sand: Part Three', release_date: '2099-12-18'}]},
+  'collection/5100': {name: 'Sand Collection', parts: [{id: 5003, title: 'Sand', release_date: '2021-09-15', vote_average: 8, vote_count: 12000, poster_path: '/sand.jpg'}, {id: 5004, title: 'Sand: Part Two', release_date: '2024-02-27', vote_average: 8.2, vote_count: 9000, poster_path: '/sand2.jpg'}, {id: 5001, title: 'Sand: Part Three', release_date: '2099-12-18'}]},
   'person/11/movie_credits': {cast: [...films(61100, 12).map((item, n) => ({...item, vote_count: 900, vote_average: 5 + n / 10, order: n < 10 ? 1 : 9})), {id: 61190, title: 'As Themselves', release_date: '2020-01-01', vote_count: 5000, vote_average: 9, order: 0, character: 'Self'}, {id: 61191, title: 'Small Part', release_date: '2020-01-01', vote_count: 900, vote_average: 7, order: 3}]},
   get 'person/12/movie_credits'() {return {cast: [...films(61200, 9).map(item => ({...item, vote_count: 900, order: 0})), {id: 61290, title: 'Just Out', release_date: inDays(-20), vote_count: 12, vote_average: 7, order: 0}]};},
   'person/popular': {results: [person(11, 'Remembered Actor', 80), person(12, 'Talked Actor', 50), person(13, 'Steady Actor', 15), person(14, 'Nobody Reads', 90), person(15, 'A Director', 70, {known_for_department: 'Directing'}), person(16, 'Wrong Day', 60)]},
@@ -5454,6 +5454,15 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
   const asked = fake.wiki.length; await cron(); await cron(); assert.equal(fake.wiki.length, asked, 'once a day');
   // She has watched both the earlier films. They are in the row all the same.
   for (const n of [5003, 5004]) sql(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, ids) SELECT id, 'ada', '${pack('movie', `tt880${n}`)}', 'Sand ${n}', 'Movie', 6000, 6000, 'Strand · Mac', 0, unixepoch() - 400 * 86400, '', '{"movie":{"ids":{"tmdb":${n},"imdb":"tt880${n}"}}}' FROM hubs`);
+  // The hub's Home shows it before anyone is picked for, and so does a group's, with its posters: from what is kept, nothing asked.
+  const home = async group => {const {now, barred} = (await owner('GET', `/api/previews${group ? `?group=${group}` : ''}`)).body; return [now && now.name, now?.posters, barred];}, SAND = ['https://image.tmdb.org/t/p/w342/sand.jpg', 'https://image.tmdb.org/t/p/w342/sand2.jpg'];
+  {const tmdb = fake.tmdb.length, wiki = fake.wiki.length; assert.deepEqual(await home(), ['Before Sand: Part Three', SAND, undefined]); assert.deepEqual(await home('mein'), ['Before Sand: Part Three', SAND, undefined]); assert.equal(fake.tmdb.length, tmdb); assert.equal(fake.wiki.length, wiki);}
+  // Under a group's content limit only what fits, by the ratings kept for its people: none known, so nothing does; then one film of it.
+  assert.equal((await owner('PUT', '/api/groups/nowteen', {name: 'Now teen', rows: null, settings: {limit: 'teen'}, paused: false})).status, 200); assert.deepEqual(await home('nowteen'), [null, undefined, true]);
+  sql(`INSERT INTO people (hub, id, grp, name, data, created, jf, invite) SELECT id, 'nowy', 'nowteen', 'Nowy', '{"rows":null,"settings":{},"can":{}}', 1, 'nowy', 'nowy' FROM hubs; INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, 'nowy', 'certs', 0, '{"certs":{"m5003":"PG-13","m5004":"R"}}' FROM hubs`);
+  assert.deepEqual(await home('nowteen'), ['Before Sand: Part Three', SAND.slice(0, 1), undefined]); sql("DELETE FROM people WHERE id = 'nowy'; DELETE FROM rows_cache WHERE person = 'nowy'"); assert.equal((await owner('DELETE', '/api/groups/nowteen')).status, 200);
+  // A person's own page says their own.
+  assert.equal('now' in (await owner('GET', '/api/previews?person=ada')).body, false);
   // On Ada's Home as soon as she is picked for: the film's series alone, whatever else is going on, until her manager asks for the others.
   const now = () => fyOf('Ada').filter(item => /^(Before|Remembering)|in the news$/.test(item.name)).map(item => item.name);
   sql("UPDATE foryou SET day = '' WHERE person = 'ada'");
@@ -5467,6 +5476,7 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
   assert.equal((await owner('PUT', '/api/hub', {...hubNow, defaults: {...hubNow.defaults, forYouOn: ['remember', 'nonsense', 'genres']}})).status, 200);
   assert.deepEqual((await owner('GET', '/api/state')).body.hub.defaults.forYouOn, ['remember']);
   await settle(() => now().includes('Remembering Remembered Actor')); assert.deepEqual(now(), ['Remembering Remembered Actor']);
+  assert.equal((await home())[0], 'Remembering Remembered Actor', 'the hub’s Home by the same rule');
   // Not asked for any more: gone from the apps at the next sync, before anything is picked again; asked for again, back.
   const asking = async on => assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, defaults: {...hubNow.defaults, forYouOn: on}})).status, 200);
   await asking([]); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(now(), []); await asking(['remember']); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(now(), ['Remembering Remembered Actor']);
@@ -5487,7 +5497,7 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
   assert.deepEqual(await look(), ['Remembering Talked Actor', 'Remembering Remembered Actor']); assert.ok(!fake.wiki.includes('Q12')); TMDB['person/12'] = told;
   // Over: the row holds nothing, and is gone from the apps.
   sql("UPDATE rows_cache SET items = json_set(items, '$.films', json('[]'), '$.people', json('[]'), '$.next', 9999999999) WHERE kind = 'moments'"); sql("UPDATE foryou SET day = '' WHERE person = 'ada'");
-  await settle(() => !now().length); assert.deepEqual(now(), []);
+  await settle(() => !now().length); assert.deepEqual(now(), []); assert.deepEqual(await home(), [null, undefined, undefined]);
   assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, defaults: {...hubNow.defaults, forYouOn: []}})).status, 200); sql("DELETE FROM rows_cache WHERE kind = 'moments'"); sql("DELETE FROM plays WHERE title IN ('Sand 5003', 'Sand 5004')");
   assert.deepEqual(await syncAll(), {state: 'ok'});
 });
