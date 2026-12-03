@@ -713,6 +713,31 @@ test('a person copies what they watched here to their MDBList, after seeing the 
 });
 // Trouble at a server (worker/servers.ts), from the app calls that pass through: a minute (x-test-ago says which) of at least ten,
 // a third or more failed, is a span. A minute is written by the first call after it; a clean one writes nothing.
+test('the rule for trouble at a server, over plain calls: an outage in bursts is one span; a busy evening with titles gone and a player reporting one for hours is none', {skip: !process.features.typescript}, async () => {
+  const {bad, joins, judge, settle, spansOf, QUIET} = await import('../worker/servers.ts'), {TROUBLE_QUIET} = await import('../src/data.ts').catch(() => ({TROUBLE_QUIET: Number(/TROUBLE_QUIET = (\d+)/.exec(readFileSync('src/data.ts', 'utf8'))[1])}));
+  assert.equal(QUIET, TROUBLE_QUIET, 'the page and the Worker agree');
+  const how = (method, path, status = 404, ms = 15) => judge(method, path, status, ms);
+  // Sure routes, in any case, with the hub's address or not; a 404 by something in particular is put aside, an error of theirs is not.
+  for (const path of ['/UserViews', '/h/K7M2X9/UserViews?userId=u', '/Users/u/Views', '/Users/Me', '/Users/u', '/System/Info', '/System/Info/Public', '/Users/u/Items/Resume', '/UserItems/Resume', '/Items/Latest', '/Users/u/Items/Latest?Limit=20', '/Shows/NextUp']) {assert.equal(how('GET', path), 'failed', path); assert.equal(how('GET', path, 200), 'ok'); assert.equal(how('GET', path, 401), null);}
+  assert.deepEqual([how('GET', '/Shows/NextUp?SeriesId=s'), how('GET', '/Items/Latest?ParentId=p'), how('GET', '/Items/Latest?ParentId=p', 502)], ['aside', 'aside', 'failed']);
+  // Lists: a 404 aside, whatever they were asked for by; their own errors, no answer and over ten seconds are not.
+  assert.deepEqual([how('GET', '/Items'), how('GET', '/Users/u/Items?ParentId=p'), how('GET', '/Items', 500), how('GET', '/Items', 0), how('GET', '/Items', 200, 10_001), how('GET', '/Items', 200, 10_000), how('GET', '/Items', 400)], ['aside', 'aside', 'failed', 'failed', 'failed', 'ok', 'ok']);
+  // Every other route only ever beside sure failures; pictures, files and live connections never.
+  assert.deepEqual([how('GET', '/Items/x'), how('GET', '/Items/x/PlaybackInfo', 200, 25_000), how('POST', '/Sessions/Playing/Progress'), how('POST', '/UserViews'), how('POST', '/Sessions/Playing', 204)], ['aside', 'aside', 'aside', 'aside', 'ok']);
+  assert.deepEqual(['/Items/x/Images/Primary', '/Videos/x/stream', '/Items/x/Download', '/socket'].map(path => how('GET', path)), [null, null, null, null]);
+  assert.deepEqual([settle({calls: 4, failed: 1, aside: 20}), settle({calls: 4, failed: 2, aside: 20})], [{calls: 4, failed: 1}, {calls: 24, failed: 22}]);
+  assert.deepEqual([bad(9, 9), bad(10, 3), bad(10, 4), bad(12, 4)], [false, false, true, true]);
+  assert.deepEqual([joins({since: 0, until: 60}, 360), joins({since: 0, until: 60}, 420)], [true, false]);
+  // An hour like 2 Dec: every third minute a burst nothing is found in, stalls between. One span. (Made-up calls.)
+  const T = Date.UTC(2026, 11, 2, 20, 3), call = (second, method, path, status = 200, ms = 15) => ({at: T + second * 1000, method, path, status, ms}), out = [];
+  for (let minute = 0; minute <= 57; minute += 3) for (let n = 0; n < 30; n++) out.push(call(minute * 60 + n, n % 2 ? 'POST' : 'GET', n % 2 ? '/Sessions/Playing/Progress' : n % 6 ? `/Users/u/Items?ParentId=${n}` : '/UserViews', 404));
+  for (let minute = 1; minute < 57; minute += 3) out.push(call(minute * 60, 'GET', '/UserViews', 200, 15_000));
+  const [span, ...rest] = spansOf(out.reverse()); assert.deepEqual([rest, span.since, span.until, span.failed], [[], T / 1000, T / 1000 + 58 * 60, 600]);
+  // An evening like the one before: two thousand calls in two hours, 44 lists and 66 reports not found, close together, a lone error.
+  const evening = []; for (let n = 0; n < 1900; n++) evening.push(call(n * 3.8, n % 3 ? 'POST' : 'GET', n % 3 ? '/Sessions/Playing/Progress' : '/Users/u/Items/Resume'));
+  for (let n = 0; n < 66; n++) evening.push(call(1800 + n * 2, 'POST', '/Sessions/Playing/Progress', 404)); for (let n = 0; n < 44; n++) evening.push(call(4000 + n, 'GET', '/Items', 404)); evening.push(call(4010, 'GET', '/UserViews', 502));
+  assert.deepEqual(spansOf(evening), []);
+});
 test('a burst of “not found” from her AIOMetadata server is kept as a span of trouble, extended while it goes on, and shown to the manager alone; a title or a list that is gone and a few slips are not', async () => {
   // Calls in one minute, then `lost` more of the first that the server answers with "not found" (all begun away from a minute's end).
   const burst = async (ago, paths, lost = 0) => {
