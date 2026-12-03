@@ -100,7 +100,7 @@ const placeHeld = (row: Row, level: Level) => level !== 'own' && (TRAKT_IDS.has(
 /* Right now on a hub's or a group's Home (`home`: '' or the group's key): what most people will see, as each person's is picked from
    the same; or that nothing is on, or nothing that fits. undefined: not known yet. */
 const heldNow = (row: Row, level: Level, home = '') => row.id === NOW && level !== 'own' && goingOf(home).now !== undefined ? goingOf(home) : undefined;
-const NOBODY = 'Nothing big is going on in film right now, so it’s on nobody’s Home. It comes back when there is', BARRED = 'Nothing that’s going on fits this content limit', MOST = 'What most people will see';
+const NOBODY = 'Nothing big is going on in film right now, so it’s on nobody’s Home. It comes back when there is', BARRED = 'Nothing that’s going on is known to fit this content limit', MOST = 'What most people will see';
 /* A row's folders, whichever kind it is: a shared collection's own (known by their pictures, with any this Home was saved without
    after), else the lists or parts it is made of (`lists`, listsOf), as this Home arranged them (tilesOf). undefined: it has none. */
 interface Folder {id: string; title: string; image: string; hidden?: boolean}

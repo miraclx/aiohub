@@ -416,6 +416,8 @@ http.createServer(async (request, answer) => {
   if (request.url.startsWith('/mdblist/scrobble/pause')) {fake.pauses.push(body); return send(201, {action: 'pause'});}
   if (request.url === '/api/config/save') {if (!body.config?.apiKeys?.tmdb) return send(400, {}); const uuid = uuidOf(++fake.made); fake.homes.set(uuid, {password: body.password, config: {...body.config, configVersion: 1}}); return send(200, {success: true, userUUID: uuid});}
   if (/^\/api\/config\/(load|update)\//.test(request.url)) {fake.most = Math.max(fake.most, ++fake.busy); await new Promise(done => setTimeout(done, fake.slow)); fake.busy--;}
+  // `setupsDown`: the setups cannot be read or written, as when AIOMetadata is down.
+  if (fake.setupsDown && request.url.startsWith('/api/config/')) return send(503, {});
   if (request.url.startsWith('/api/config/')) {
     const home = fake.homes.get(request.url.split('/').pop()); if (!home || home.password !== body.password) return send(401, {});
     if (request.url.includes('/load/')) return send(200, {success: true, config: {...home.config, keptByTheServer: true}});
@@ -2306,6 +2308,7 @@ test('someone whose plays still wait to reach Trakt, or whose key cannot be read
   sql("INSERT INTO drift (hub, person, day, work) SELECT id, 'yan', '2026-01-02', '{}' FROM hubs; INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, next) SELECT id, 'yan', 'x', 'stop', '/x', '{}', unixepoch(), 9000000000 FROM hubs");
   const day = () => sql("SELECT day FROM drift WHERE person = 'zed'")[0]?.day;
   for (let n = 0; n < 4 && !day(); n++) await cron(Date.UTC(2026, 0, 2, 4, 30 + n * 5)); assert.equal(day(), '2026-01-02');
+  assert.deepEqual(sql("SELECT day, work FROM drift WHERE person = 'yan'"), [{day: '2026-01-02', work: '{}'}], 'theirs waits for the outbox');
   for (const table of ['people', 'secrets', 'sync', 'drift', 'trakt_outbox', 'foryou', 'rows_cache', 'level']) sql(`DELETE FROM ${table} WHERE ${table === 'people' ? 'id' : table === 'secrets' ? 'owner' : 'person'} IN ('yan', 'zed')`);
 });
 /* Bringing her places level (worker/level.ts): her row, and the runs it takes until it is done. */
@@ -2371,12 +2374,13 @@ test('her places brought level as Trakt sync is turned on: what Trakt has that h
     assert.deepEqual(trakt.reads.map(read => read.where).filter(where => where.startsWith('/sync/')), ['/sync/watched/movies', '/sync/watched/shows', '/sync/history']);
     assert.equal(levelRow().work, null);
     // A tick her server refuses is not noted as sent, so a later pass tries it; one it did not answer waits, and the rest with it.
-    const no = {id: pack('movie', 'tt8800600'), imdb: 'tt8800600', tmdb: 88006}, down = {id: pack('movie', 'tt8800700'), imdb: 'tt8800700', tmdb: 88007}, sentTo = id => sql(`SELECT play FROM sent WHERE person = 'ada' AND place = 'here' AND play = 'i:movie/${id}'`).length;
+    const no = {id: pack('movie', 'tt8890600'), imdb: 'tt8890600', tmdb: 88906}, down = {id: pack('movie', 'tt8890700'), imdb: 'tt8890700', tmdb: 88907}, sentTo = id => sql(`SELECT play FROM sent WHERE person = 'ada' AND place = 'here' AND play = 'i:movie/${id}'`).length;
     holdFilm(no, 'Refused Film'); holdFilm(down, 'Waiting Film'); const had = trakt.watchedMovies; trakt.watchedMovies = [...had, {plays: 1, last_watched_at: long, movie: filmOn(no)}]; fake.refuseTicks.add(no.id);
-    sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await levelled(); assert.equal(levelRow().work, null); assert.equal(sentTo(88006), 0); fake.refuseTicks.delete(no.id);
+    sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await levelled(); assert.equal(levelRow().work, null); assert.equal(sentTo(88906), 0); fake.refuseTicks.delete(no.id);
     trakt.watchedMovies = [...trakt.watchedMovies, {plays: 1, last_watched_at: long, movie: filmOn(down)}]; fake.downTicks.add(down.id);
-    sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await levelled(4); assert.ok(levelRow().work && levelRow().failing, JSON.stringify(levelRow())); assert.equal(sentTo(88007), 0); assert.equal(sentTo(88006), 1, 'tried again, and taken');
-    fake.downTicks.delete(down.id); sql("UPDATE level SET next = 0 WHERE person = 'ada'"); await levelled(); assert.equal(levelRow().work, null); assert.equal(sentTo(88007), 1); trakt.watchedMovies = had;
+    sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await levelled(4); assert.ok(levelRow().work && levelRow().failing, JSON.stringify(levelRow())); assert.equal(sentTo(88907), 0); assert.equal(sentTo(88906), 1, 'tried again, and taken');
+    fake.downTicks.delete(down.id); sql("UPDATE level SET next = 0 WHERE person = 'ada'"); await levelled(); assert.equal(levelRow().work, null); assert.equal(sentTo(88907), 1); trakt.watchedMovies = had;
+    for (const gone of [no, down]) delete HELD[gone.id]; sql("DELETE FROM sent WHERE person = 'ada' AND play IN ('i:movie/88906', 'i:movie/88907')");
     // With a long way to go to her server, her page suggests MDBList.
     sql("UPDATE level SET work = '{}', next = 9000000000, home = 400, total = 450 WHERE person = 'ada'");
     assert.equal((await adaSite('GET', '/api/state')).body.hub.people[0].level.suggest, true);
@@ -3139,6 +3143,10 @@ test('a save no page sends (closed, or the servers not answering) is sent by the
   const was = await state(), flip = !was.defaults.spoilers; assert.equal((await owner('PUT', '/api/hub', {...was, defaults: {...was.defaults, spoilers: flip}})).status, 200); assert.equal(due(), 1); assert.notEqual(name(), flip);
   for (let n = 0; n < 4 && due(); n++) await cron(); assert.equal(due(), 0); assert.equal(name(), flip);
   const now = await state(); assert.equal((await owner('PUT', '/api/hub', {...now, defaults: {...now.defaults, spoilers: !flip}})).status, 200); assert.equal(due(), 1); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(due(), 0); assert.equal(name(), !flip);
+  // AIOMetadata down as the page sends it: still to be sent, and sent by the cron once it answers.
+  const later = await state(); assert.equal((await owner('PUT', '/api/hub', {...later, defaults: {...later.defaults, spoilers: flip}})).status, 200); fake.setupsDown = true; try {assert.equal((await owner('POST', '/api/sync', {})).body.state, 'partial'); assert.equal(due(), 1); await cron(); assert.equal(due(), 1);} finally {fake.setupsDown = false;}
+  for (let n = 0; n < 8 && due(); n++) await cron(Date.UTC(2026, 0, 1, 3, n * 5)); assert.equal(due(), 0); assert.equal(name(), flip);
+  const end = await state(); assert.equal((await owner('PUT', '/api/hub', {...end, defaults: {...end.defaults, spoilers: was.defaults.spoilers}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 test('older watching has its turn in because-you-watched: two titles from months ago, a different two each day, read from deeper in her Trakt history', async () => {
   const day5 = DEC + 4 * 86400e3, day6 = DEC + 5 * 86400e3, OLD = {680: 'Pulp Fiction', 13: 'Forrest Gump', 949: 'Heat'};
