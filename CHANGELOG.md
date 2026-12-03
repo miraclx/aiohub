@@ -23,6 +23,7 @@ Newest first. Dates are the commit dates on `main`.
   comedies (and not anime), and Zombie shows has more than nine. HBO Max shows had one title: it is what HBO Max has in the US.
   Arthouse Animation is called Stop Motion, which is what it holds, and Learning Corner is History, in order; both have pictures
   without the old names. History, in order is no longer shown under the Kids limit, as it wasn't made for children.
+- "More from …" lists a whole series you've started: what's left first, then the films you've seen. It goes once you've seen them all.
 - Right now: a row on Home that holds something only while something big is going on in film, and is gone again after. It starts with
   "Before …", the earlier films of a series with a new one out soon. Two more kinds wait to be switched on, under For you: the films
   of someone who just died, and of an actor in the news. Public data only, never what anyone here watches.

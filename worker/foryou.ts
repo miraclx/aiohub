@@ -342,7 +342,12 @@ export async function served(env: Env, hub: string, person: string, id: string, 
   }
   let out: Item[] = [];
   if (kind === 'because') out = asItems(unseen(await recommended(ask, rest[0] === 'm' ? 'movie' : 'series', Number(rest.slice(1))) ?? [], type, seen), type);
-  else if (kind === 'series') out = asItems(unseen((await series(ask, Number(rest)))?.parts.filter(part => part.d && part.d <= new Date().toISOString().slice(0, 10)) ?? [], 'movie', seen), 'movie');
+  // A series is a set to finish: all of it that is out, what is left of it first, in order, then what they have seen. (Only one they
+  // have seen some of, with some left, is picked; it stays whole until the next pick, so it is never empty.)
+  else if (kind === 'series') {
+    const parts = (await series(ask, Number(rest)))?.parts.filter(part => part.d && part.d <= new Date().toISOString().slice(0, 10)) ?? [], left = unseen(parts, 'movie', seen);
+    out = asItems([...left, ...parts.filter(part => !left.includes(part))], 'movie');
+  }
   else if (SUGGESTS.test(id)) {
     const day = new Date().toISOString().slice(0, 10), titles: Title[] = [];
     for (let page = 1; page <= PAGES; page++) titles.push(...await suggestion(ask, id, page, day));

@@ -51,13 +51,14 @@ turn       := the first page moves on every 6 hours, so the same titles don't al
 **What leaves out what they've seen goes by what a row is for:**
 
 ```
-suggests something new   − seen          For you's because, series, crew, genres, different, new and stand-ins; Recommended
+suggests something new   − seen          For you's because, crew, genres, different, new and stand-ins; Recommended
                                          (Pick back up and New for you keep their own rule, below)
+finishes a series        everything      For you's series: what is left first, then what they have seen; gone once they have seen it all
 an occasion, or a chart  everything      seasonal, top10, Right now
 everybody's              everything      unless "Hide what's been watched" is on: AIOMetadata then leaves out what MDBList has as
                                          watched, in every row but those whose id says watchlist, up next or history
                                          (so never the Watchlist, Up Next, New for you, Recently Watched, Right now, Pick back up),
-                                         and never seasonal or top10, which say so themselves
+                                         and never series, seasonal or top10, which say so themselves
 ```
 
 ## 3. Their own rows
@@ -130,7 +131,7 @@ For you := for each place in turn: the best pick of the next KIND, in this order
 
 | Kind | What it is | Needs | Filled by |
 |---|---|---|---|
-| **series** · More from X | the film series of their 4 newest films − seen | 1 left, and 1 seen | hub |
+| **series** · More from X | the film series of their 4 newest films, all that is out: what is left first | 1 left, and 1 seen | hub |
 | **pickup** · Pick back up | shows last watched 3 weeks to a year ago with an episode left − watched again since | 1 | hub |
 | **because** · Because you watched | TMDB recommendations of 4 newest seeds and 2 older ones − seen | 4 left | hub |
 | **crew** · More from a director | films the directors of their 2 newest films directed, by popularity − seen | 4 left | hub, or * |
