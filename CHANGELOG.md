@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-03
 
+- "Because you watched" in Add row knows every title its ready-made rows hold, learnt once a week from where each row gets its
+  titles. It knew a short hand-kept list before. It has a line under Background work.
+- Better sources for ready-made rows: Star Wars shows include the animated ones, Marvel films and Studio Ghibli leave out shorts,
+  and there is a Halloween row made for children under a content limit.
 - A hub carries up to 50 people (it was 20). The limit came from AIOStreams, which nobody signs in through any more; what
   really bounds a hub is how much its people watch in a day, which the daily request warning already watches.
 - The folder pictures for services and genres come from a fixed version of the art they're drawn from, so a change there

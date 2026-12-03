@@ -1059,6 +1059,8 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // hub's key, one person a run. Until then such a title is left out of their rows.
     {name: 'Ratings for content limits', line: 'Looks up ratings so Kids and Teens rows can show new titles.', last: ran(jobs.ratedAt ?? null),
       next: !hub.tmdb ? 'once the hub has a TMDB key' : jobs.rating ? `${jobs.rating} ${jobs.rating === 1 ? 'title' : 'titles'} to look up · ${soon}` : 'when a new title turns up'},
+    // Once a week, which titles the ready-made worlds and studios rows hold (worker/suggest.ts), for "Because you watched" in Add row.
+    {name: 'Ready-made rows', line: 'Learns which titles each ready-made row holds, so Add row can say “Because you watched …”.', every: 'Once a week.', last: ran(jobs.titlesAt ?? null)},
   ];
   const needs = hub.people.flatMap(person => {const why = lookFor(person, now, time); return why.length ? [{person, why}] : [];}), levels = hub.people.filter(person => person.level);
   const groups = [

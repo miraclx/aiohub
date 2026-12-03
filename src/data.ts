@@ -146,7 +146,7 @@ export interface Hub {
     /* Up Next and New for you looked up by the hub for people without Trakt (worker/ahead.ts): the same three. */
     aheadAt?: number | null; aheads?: number; aheadDue?: number | null;
     /* Ratings looked up for content limits (worker/limit.ts): the last look for anyone here, and how many titles wait for one. */
-    ratedAt?: number | null; rating?: number; last: number | null; runs: number | null; since: number | null; ran: number | null; waiting: number; checked: string | null; people: number; checking: number;
+    ratedAt?: number | null; titlesAt?: number | null; rating?: number; last: number | null; runs: number | null; since: number | null; ran: number | null; waiting: number; checked: string | null; people: number; checking: number;
     /* For you (each person's apps on their own AIOMetadata only): people picked for today of everyone, the last pick, whether the
        hub's apps are waiting to be brought in step, and the UTC hour picking starts. */
     picked?: number; pickedAt?: number | null; everyone?: number; syncing?: number; syncingSince?: number | null; forYouHour?: number;
@@ -462,7 +462,9 @@ export const isTrakt = (item: Row) => item.source === 'Trakt' || item.source.sta
    Each is a real row: its id is the Home row it makes, so one already on a Home shows as on it. A part is one source:
    a public MDBList list (read with the hub's MDBList key, or the person's own), a TMDB collection or a TMDB search (the TMDB key
    only). A row with folders is a collection, one folder per part. Ids and lists were checked on 2026-11-20. */
-export type Part = {mdblist: number; type: 'movie' | 'series'} | {collection: number} | {discover: string; type: 'movie' | 'series'; params: Record<string, string>};
+/* `slug`: the list's user/name on MDBList, which its public export is read by without a key (worker/suggest.ts), for the rows
+   "Because you watched" can point to. */
+export type Part = {mdblist: number; type: 'movie' | 'series'; slug?: string} | {collection: number} | {discover: string; type: 'movie' | 'series'; params: Record<string, string>};
 export type Limit = Settings['limit'];
 export interface Suggestion {
   id: string; title: string; kind: string; source: string; parts: {title: string; part: Part; cover?: string}[];
@@ -487,13 +489,16 @@ const list = (id: number, type: 'movie' | 'series', title: string, extra: Partia
 export const SUGGESTED: Suggestion[] = [
   list(8113, 'movie', 'Christmas Movies', {section: 'season', season: ['11-15', '12-31']}),
   list(41422, 'movie', 'Halloween Movies', {section: 'season', season: ['10-01', '11-01'], hide: ['kids', 'teen']}),
-  tabs('sg.star-wars', 'Star Wars', [{title: 'Movies', part: {mdblist: 198749, type: 'movie'}}, {title: 'Shows', part: {mdblist: 202585, type: 'series'}}], {section: 'worlds', hide: ['kids']}),
-  tabs('sg.mcu', 'Marvel Cinematic Universe', [{title: 'Movies', part: {discover: 'mcu', type: 'movie', params: {with_keywords: '180547', sort_by: 'primary_release_date.asc', 'primary_release_date.lte': TODAY}}}, {title: 'Shows', part: {mdblist: 32047, type: 'series'}}], {section: 'worlds', hide: ['kids']}),
+  // Under a content limit, Halloween films made for children instead.
+  list(7942, 'movie', 'Halloween Movies for Kids', {section: 'season', season: ['10-01', '11-01'], hide: ['all']}),
+  // Star Wars shows: a list with the animated ones too (Clone Wars, Rebels, The Bad Batch), not live action alone (checked 3 Dec).
+  tabs('sg.star-wars', 'Star Wars', [{title: 'Movies', part: {mdblist: 198749, type: 'movie', slug: 'mouad-alr-e76a0d/star-wars-movies-release-order'}}, {title: 'Shows', part: {mdblist: 162861, type: 'series', slug: 'pawdog/star-wars-tv-series-collection'}}], {section: 'worlds', hide: ['kids']}),
+  tabs('sg.mcu', 'Marvel Cinematic Universe', [{title: 'Movies', part: {discover: 'mcu', type: 'movie', params: {with_keywords: '180547', sort_by: 'primary_release_date.asc', 'with_runtime.gte': '60', 'primary_release_date.lte': TODAY}}}, {title: 'Shows', part: {mdblist: 32047, type: 'series', slug: 'lt3dave/marvel-cinematic-universe-mcu-shows-in-order'}}], {section: 'worlds', hide: ['kids']}),
   tabs('sg.wizarding-world', 'Wizarding World', [{title: 'Harry Potter', part: {collection: 1241}}, {title: 'Fantastic Beasts', part: {collection: 435259}}], {section: 'worlds', hide: ['kids']}),
   tabs('sg.middle-earth', 'Middle-earth', [{title: 'The Lord of the Rings', part: {collection: 119}}, {title: 'The Hobbit', part: {collection: 121938}}], {section: 'worlds', hide: ['kids']}),
   one('sg.bond', 'James Bond', 'Movies, in order', {collection: 645}, {section: 'worlds', hide: ['kids']}),
   one('sg.pixar', 'Pixar', 'Movies', {discover: 'pixar', type: 'movie', params: {with_companies: '3', sort_by: 'popularity.desc', 'with_runtime.gte': '40', 'primary_release_date.lte': TODAY}}, {section: 'studios'}),
-  one('sg.ghibli', 'Studio Ghibli', 'Movies', {discover: 'ghibli', type: 'movie', params: {with_companies: '10342', sort_by: 'popularity.desc', 'primary_release_date.lte': TODAY}}, {section: 'studios'}),
+  one('sg.ghibli', 'Studio Ghibli', 'Movies', {discover: 'ghibli', type: 'movie', params: {with_companies: '10342', sort_by: 'popularity.desc', 'with_runtime.gte': '60', 'primary_release_date.lte': TODAY}}, {section: 'studios'}),
   list(33459, 'movie', 'Best Picture Winners', {section: 'acclaimed', hide: ['kids', 'teen']}),
   list(101881, 'movie', 'IMDb Top 250 Movies', {section: 'acclaimed', hide: ['kids', 'teen']}),
   list(101882, 'series', 'IMDb Top 250 Shows', {section: 'acclaimed', hide: ['kids', 'teen']}),
