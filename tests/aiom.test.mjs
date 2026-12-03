@@ -1790,6 +1790,11 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
   const FOLDERS = [['Heist nights', 'LANDSCAPE', '', `custom.aiohub_rows.all.list_shared_${mineId}`], ['Liked one', 'LANDSCAPE', tiles[1].cover, `custom.aiohub_rows.all.list_shared_${likedId}`]];
   for (const name of ['Ben', 'Dot']) {assert.equal(shelfOf(name)?.title, 'Shared by Ada', name); assert.deepEqual(folders(name), FOLDERS, name);}
   assert.equal(shelfOf('Ada'), undefined, 'her own is not offered back to her');
+  // Someone who may not add rows can still make a Home of their own with the row they had on; a list as a row would be adding.
+  {const may = async add => {const me = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'dot'); assert.equal((await owner('PUT', '/api/people/dot', {...me, can: {...me.can, add}})).status, 200);};
+    await may(false); const me = (await dot('GET', '/api/state')).body.hub.people[0], {[row]: kept_} = me.picks; assert.equal(kept_, true);
+    const had = {id: row, title: 'Shared by Ada', kind: 'Collection · 2 lists', source: 'Trakt', origin: 'own', on: true}, put = rows => dot('PUT', '/api/people/dot', {name: me.name, groupId: me.groupId, rows, picks: null, settings: me.settings, can: me.can, trakt: me.trakt, lists: me.lists, v: me.v});
+    assert.equal((await put([had, {id: `shared.${mineId}`, title: 'Heist nights', kind: 'List', source: 'Shared by Ada', origin: 'own', on: true}])).status, 403); assert.equal((await put([had])).status, 200); await may(true);}
   // Dot makes it a Home of her own: the same row with one list hidden and the other named anew there, and the hidden one as a row of
   // its own, opening the same list. Nothing is kept the old way. Her Home is hers: Ben's is as it was.
   const listRow = id => home('Dot').catalogs.find(item => item.id === `custom.aiohub_rows.all.list_shared_${id}`), dotNow = (await dot('GET', '/api/state')).body.hub.people[0];

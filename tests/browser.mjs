@@ -367,7 +367,7 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
 assert.deepEqual(await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`)), ['new-for-you', 'watchlist', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series',
   'for-you-2', 'movies-by-service', 'shows-by-service', 'movies-by-genre', 'shows-by-genre', 'for-you-3', 'mixed-genre', 'top-movies', 'top-series', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
 // The player's own rows come first, fixed: a row like the others, greyed, with nothing to drag, switch or open.
-{const first = owner.locator('.rows > li').first(); assert.equal(await first.innerText(), 'Continue watching and Upcoming\nAlways first. The player adds these itself.'); assert.equal(await first.locator('button, [role=switch]').count(), 0); assert.ok(Number(await first.evaluate(row => getComputedStyle(row).opacity)) < 1);}
+{const first = owner.locator('.rows > li').first(); assert.deepEqual(await first.locator('h3, p').allTextContents(), ['Continue watching and Upcoming', 'Always first. The player adds these itself.']); assert.equal(await first.locator('button, [role=switch]').count(), 0); assert.ok(Number(await first.evaluate(row => getComputedStyle(row).opacity)) < 1);}
 assert.deepEqual((await owner.locator('.rows .row:not(.fixed) h3').evaluateAll(items => items.map(item => item.firstChild?.textContent ?? ''))).slice(0, 7), ['New for you', 'Watchlist', 'For you', 'Recommended Movies', 'Recommended Shows', 'Trending Movies', 'Trending Shows']);
 await shot(owner, '5f-default-home');
 // (What follows was written against a Home as hubs made before that order have it saved: only the shared rows, a person's own
@@ -641,6 +641,9 @@ assert.deepEqual(await said(), ['Sync', ...TRAKT, LIST_ROW, SENTENCE.list]);
 await both(guest, 'simple-03b-trakt-only-watchlist-off', accountCards);
 // On, with titles she had saved that Trakt lacks (as the cron counted them): with Trakt sync off nothing is offered (adding them
 // writes to Trakt); with it on, offered once under the switch, in one line, to add or leave.
+// (Opening the page brings her setup in step, in as many passes as that takes: over before counting starts, or its last passes
+// would be counted as the switch's.)
+{let quiet = 0, last = -1; for (let i = 0; i < 120 && quiet < 8; i++) {quiet = synced_.length === last ? quiet + 1 : 0; last = synced_.length; await guest.waitForTimeout(250);} assert.equal(quiet, 8, `still syncing after ${last} calls`);}
 favExtra = 3; const before_ = synced_.length; await favs.click(); await toast(guest).filter({hasText: 'Your Trakt watchlist changes your apps too'}).waitFor(); assert.deepEqual(favAsked, [{on: true}]);
 await sync.getByRole('switch', {name: LIST_SYNC, checked: true}).waitFor(); await guest.waitForTimeout(600); assert.equal(synced_.length, before_, 'her setup does not change with it');
 assert.equal(await part.locator('.offer').count(), 0); favSync = true; await guest.reload(); await favs.waitFor();
@@ -780,7 +783,10 @@ await ofAda.getByRole('button', {name: /^All of Ada’s lists, as a collection\s
 const luRow = owner.locator('.rows .row', {hasText: 'Shared by Ada'}); await luRow.waitFor(); assert.equal(await luRow.locator('.row-art .covers span').count(), 1, 'a wide tile a list'); assert.equal(await luRow.locator('.posters').count(), 0);
 assert.equal(await luRow.locator('.whence').count(), 0, 'not a row of her own making'); await shot(owner, '6f-shared-row-on');
 const luSaved = async (test, what) => {for (let i = 0; i < 60; i++) {const lu = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people.find(person => person.id === 'lu')); if (test(lu)) return lu; await owner.waitForTimeout(250);} assert.fail(`not saved: ${what}`);};
-const luHome = await luSaved(lu => lu.rows, 'a Home of her own'); assert.equal(luHome.picks, undefined); assert.match(luHome.rows[0].id, /^shared-by\.[a-f0-9]{12}$/); assert.equal(luHome.rows[0].core, undefined);
+const luHome = await luSaved(lu => lu.rows, 'a Home of her own'); assert.equal(luHome.picks, undefined); const sharedOf = (lu, start) => lu.rows?.find(row => row.id.startsWith(start));
+assert.match(sharedOf(luHome, 'shared-by.').id, /^shared-by\.[a-f0-9]{12}$/); assert.equal(sharedOf(luHome, 'shared-by.').core, undefined);
+// Her own rows that wait for an account are kept in what is saved, where her group's Home has them, though not shown yet.
+assert.equal(luHome.rows[0].id, 'watchlist'); assert.equal(await owner.locator('.rows .row:not(.fixed) h3').first().textContent(), 'Shared by Ada');
 await owner.getByRole('button', {name: 'Go back to Family’s Home'}).waitFor();
 // A second list she shares is a second tile of the same row; none on her own Home, which never offers her own.
 await sharing.locator('.share-open').click(); await shareSheet.getByRole('switch', {name: 'Share Sunday westerns with the hub'}).click(); await toast(guest).filter({hasText: 'Shared “Sunday westerns” with the hub'}).waitFor();
@@ -791,11 +797,11 @@ await luRow.getByRole('button', {name: 'Edit'}).click(); const luFolders = owner
 await luFolders.getByRole('switch', {name: 'Show Sunday westerns in this row'}).click(); await toast(owner).filter({hasText: '“Sunday westerns” is hidden'}).waitFor();
 await luFolders.getByLabel('Name of Heist nights').fill('Capers'); await luFolders.getByLabel('Name of Heist nights').press('Enter'); await toast(owner).filter({hasText: 'Renamed'}).waitFor();
 if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await owner.setViewportSize({width, height}); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/home-6-shared-folders-${width}.png`});} await owner.setViewportSize({width: 390, height: 844});
-{const {tiles} = (await luSaved(lu => lu.rows[0].tiles?.[0]?.title === 'Capers', 'its folders')).rows[0]; assert.deepEqual(tiles.map(({title, hidden}) => [title, hidden]), [['Capers', undefined], [undefined, true]]);}
+{const {tiles} = sharedOf(await luSaved(lu => sharedOf(lu, 'shared-by.').tiles?.[0]?.title === 'Capers', 'its folders'), 'shared-by.'); assert.deepEqual(tiles.map(({title, hidden}) => [title, hidden]), [['Capers', undefined], [undefined, true]]);}
 await luFolders.getByRole('button', {name: 'Close'}).click();
 await owner.getByRole('button', {name: '+ Add row'}).click(); await ofAda.getByRole('button', {name: /^All of Ada’s lists.*On Home$/}).and(owner.locator(':disabled')).waitFor(); await ofAda.scrollIntoViewIfNeeded(); await shot(owner, 'home-7-add-shared');
 await ofAda.getByRole('button', {name: /^Sunday westerns\s*List, as a row of its own$/}).click(); await toast(owner).filter({hasText: 'Added “Sunday westerns”'}).waitFor();
-const luList = owner.locator('.rows .row', {has: owner.locator('h3', {hasText: /^Sunday westerns$/})}); await luList.getByText('List · Shared by Ada', {exact: true}).waitFor(); assert.match((await luSaved(lu => lu.rows[0].id.startsWith('shared.'), 'the list')).rows[0].id, /^shared\.[a-f0-9]{12}$/); await shot(owner, 'home-8-shared-list-row');
+const luList = owner.locator('.rows .row', {has: owner.locator('h3', {hasText: /^Sunday westerns$/})}); await luList.getByText('List · Shared by Ada', {exact: true}).waitFor(); assert.match(sharedOf(await luSaved(lu => sharedOf(lu, 'shared.'), 'the list'), 'shared.').id, /^shared\.[a-f0-9]{12}$/); await shot(owner, 'home-8-shared-list-row');
 await guest.goto(BASE + '/#/me/home'); await guest.locator('.rows li').first().waitFor(); assert.equal(await guest.locator('.rows li', {hasText: 'Shared by'}).count(), 0); await openAdd(); assert.equal(await addSheet.getByRole('heading', {name: 'Shared in this hub'}).count(), 0); await closeSheet();
 // She stops sharing both: the row and the list leave Lu's Home.
 await guest.goto(BASE + '/#/me/accounts'); await sharing.locator('.share-open').click();
@@ -1383,9 +1389,10 @@ assert.equal(await guest.locator('dialog.sheet .about-row').textContent(), 'Your
 // Its lists can be hidden and named too, known by the list (what is sent is caught here).
 {const sent = []; await guest.route('**/api/people/ada', route => {if (route.request().method() !== 'PUT') return route.fallback(); sent.push(route.request().postDataJSON()); return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({v: route.request().postDataJSON().v + 1})});});
   const inside = guest.locator('dialog.sheet .folders'); assert.deepEqual(await inside.locator('input').evaluateAll(all => all.map(one => one.value)), ['Heist nights', 'Rainy days']);
-  await inside.getByRole('switch', {name: 'Show Rainy days in this row'}).click(); await toast(guest).filter({hasText: '“Rainy days” is hidden'}).waitFor(); await inside.scrollIntoViewIfNeeded(); await shot(guest, 'home-10-my-lists-folders');
+  await inside.getByRole('switch', {name: 'Show Rainy days in this row'}).click(); await toast(guest).filter({hasText: '“Rainy days” is hidden'}).waitFor(); // (Before it is sent: the made-up state read again after that has it shown.)
+  assert.equal(await rowOf('My lists').locator('.row-art .covers span').count(), 1); await inside.scrollIntoViewIfNeeded(); await shot(guest, 'home-10-my-lists-folders');
   for (let i = 0; i < 40 && !sent.length; i++) await guest.waitForTimeout(150);
-  assert.deepEqual(sent.at(-1)?.rows.find(row => row.id === 'trakt-lists').tiles, [{id: 'trakt-mine.501'}, {id: 'trakt-mine.502', hidden: true}]); assert.equal(await rowOf('My lists').locator('.row-art .covers span').count(), 1);}
+  assert.deepEqual(sent.at(-1)?.rows.find(row => row.id === 'trakt-lists').tiles, [{id: 'trakt-mine.501'}, {id: 'trakt-mine.502', hidden: true}]);}
 await guest.getByRole('button', {name: 'Check my lists now'}).click(); await toast(guest).filter({hasText: 'Checking your lists. Your apps have them in a few minutes.'}).waitFor();
 assert.deepEqual(askedNow, [['/api/people/ada/foryou/for-you-1', {use: 'genres:18'}], ['/api/people/ada/foryou/for-you-1', {keep: true}], ['/api/people/ada/foryou/for-you-2', {never: true}], ['/api/people/ada/shelf', {}]]);
 await guest.unrouteAll({behavior: 'wait'}); await guest.reload(); await guest.locator('.rows li').first().waitFor(); assert.equal(await rowOf('My lists').count(), 0);
@@ -1676,7 +1683,9 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await into('ben', 'Ben'); await sample.getByRole('button', {name: 'Back to manager'}).waitFor(); await credit(sample); await snap('person-home');
   // For you picks say why they were picked, and the title playing shows on their own Activity only.
   await sample.getByText(/^Today: /).first().waitFor(); assert.equal(await sample.locator('.preview-bar a').count(), 0, await sample.locator('.preview-bar').innerHTML());
-  await rowSwitch('Trending Movies').click(); await said('Trending Movies'); const offNow = async name => {await sample.getByRole('button', {name: '+ Add row'}).click(); await sample.locator('.switched-off li', {hasText: name}).waitFor(); await sample.getByRole('dialog').getByRole('button', {name: 'Close'}).click();}; await offNow('Trending Movies'); await sample.waitForTimeout(700);
+  await rowSwitch('Trending Movies').click(); await said('Trending Movies'); const offNow = async name => {await sample.getByRole('button', {name: '+ Add row'}).click(); await sample.locator('.switched-off li', {hasText: name}).waitFor(); await sample.getByRole('dialog').getByRole('button', {name: 'Close'}).click();};
+  // Ben may not add rows: what is off is on his own page.
+  await sample.locator('.off .switched-off li', {hasText: 'Trending Movies'}).waitFor(); assert.equal(await sample.getByRole('button', {name: '+ Add row'}).count(), 0); await sample.waitForTimeout(700);
   await sample.goto(`${BASE}/?sample#/me/activity`); await sample.getByText('Paper Kites').first().waitFor(); assert.equal(await sample.getByText('Harbor Lights').count(), 1, 'only their own watching'); assert.equal(await sample.getByRole('heading', {name: 'This week', exact: true}).count(), 0);
   // Connecting Trakt goes through the real page's steps, with Trakt itself pretended: connected, then asked about sync.
   await sample.goto(`${BASE}/?sample#/me/accounts`); await sample.locator('li', {has: sample.getByRole('heading', {name: 'Trakt Free'})}).getByRole('button', {name: 'Connect'}).click(); await said('Trakt connected as ben_watches');
