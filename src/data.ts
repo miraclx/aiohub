@@ -131,6 +131,9 @@ export interface Hub {
   /* Manager only: today's requests on this hub so far (worker/requests.ts, todayOf), by app as stored ('site' for this site,
      'other' for an app not known, last) and by person, most first. Estimates. */
   today?: {apps: {app: string; count: number}[]; people: {id: string; count: number}[]};
+  /* Manager only, when there was any: spans of trouble at the hub's two servers in the last two days (worker/servers.ts), from the
+     app calls that passed through the hub: when each started and last saw trouble (unix seconds), its calls and failures. */
+  trouble?: {server: 'aiostreams' | 'aiometadata'; since: number; until: number; failed: number; total: number}[];
   // The five-minute background work (manager only): last run (unix seconds), runs counted, calls waiting for Trakt, the last day the
   // Trakt/MDBList check finished, for how many people, and how many are part way through.
   jobs?: {shelved?: number | null; shelves?: number; shelfDue?: number | null;
@@ -567,6 +570,8 @@ export const LANGUAGES: {name: string; asked: string[]; tracks: string[]}[] = [
   {name: 'Korean', asked: ['ko'], tracks: ['kor', 'ko']}, {name: 'Chinese', asked: ['zh-cn', 'zh-tw'], tracks: ['chi', 'zho', 'zh']},
 ];
 export const STARTING_BUDGET = 20000;
+/* How long after its last bad minute a server's trouble counts as still going, in seconds (the same as worker/servers.ts, QUIET). */
+export const TROUBLE_QUIET = 600;
 /* The accent colours an account may pick (Account, Appearance; styles.css has each for dark and light). Violet is the default. */
 export const ACCENTS = ['violet', 'amber', 'sky', 'teal', 'rose'] as const;
 export type Accent = typeof ACCENTS[number];

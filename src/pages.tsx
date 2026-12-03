@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {ACCENTS, SAMPLE, FOR_YOU_KINDS, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, pickable, TRAKT_IDS, withKids, withForYou, personRows, currentPicks, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
+import {ACCENTS, SAMPLE, TROUBLE_QUIET, FOR_YOU_KINDS, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, pickable, TRAKT_IDS, withKids, withForYou, personRows, currentPicks, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import type {Noted} from './activity';
@@ -111,7 +111,7 @@ function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'
 }
 /* Needs a look, on top of People and only when something is wrong: each person whose sync it is wrong for (lookFor, as Background
    work says it), and each player left paused for hours. A paused player keeps reporting, and every report counts towards the day
-   (docs/players.md), so it says which device to close; never what was playing. */
+   (docs/players.md), so it says which device to close; never what was playing. And a server having trouble (Servers). */
 const LEFT_AFTER = 3 * 3600;
 function NeedsALook({hub, seen}: {hub: Hub; seen: Seen | null}) {
   const now = seen ? seen.now * 1000 : Date.now(), time = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
@@ -119,8 +119,12 @@ function NeedsALook({hub, seen}: {hub: Hub; seen: Seen | null}) {
     const why = lookFor(person, now, time), left = (seen?.left ?? []).filter(item => item.person === person.id).map(item => `${item.device || 'A player app'} has been paused for ${span(seen!.now - item.since)}. It uses up their requests until it’s closed.`);
     return why.length || left.length ? [{person, to: `#/person/${person.id}${why.length ? '/accounts' : ''}`, lines: [...why, ...left]}] : [];
   });
-  if (!found.length) return null;
-  return <div className="card needs on-top"><h3>Needs a look</h3><ul>{found.map(({person, to, lines}) => <li key={person.id}><a className="link" href={to}>{person.name}</a><div>{lines.map((line, n) => <p key={n}>{line}</p>)}</div></li>)}</ul></div>;
+  // A server having trouble right now (worker/servers.ts): the hub's, so it comes first, and says nobody here needs to act. On a clock
+  // of its own, so it stops being said on a page left open too.
+  const [tick, setTick] = useState(Date.now()); useEffect(() => {const timer = window.setInterval(() => setTick(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
+  const servers = (['aiostreams', 'aiometadata'] as const).flatMap(id => {const span = troubleOf(hub, id, tick); return span?.on ? [`${SERVER_NAMES[id]}’s server has been having trouble since ${time(span.since * 1000)}. Nothing to do on your side.`] : [];});
+  if (!found.length && !servers.length) return null;
+  return <div className="card needs on-top"><h3>Needs a look</h3><ul>{servers.length > 0 && <li><a className="link" href="#/hub/general">Servers</a><div>{servers.map(line => <p key={line}>{line}</p>)}</div></li>}{found.map(({person, to, lines}) => <li key={person.id}><a className="link" href={to}>{person.name}</a><div>{lines.map((line, n) => <p key={n}>{line}</p>)}</div></li>)}</ul></div>;
 }
 export function PeoplePage(page: PageProps) {
   const {hub, go, update, toast} = page;
@@ -290,7 +294,6 @@ async function patiently(ask: () => Promise<Response>, waiting: () => void): Pro
   }
 }
 /* A time as the page says it: "10:42 PM" for today, or the date with it. */
-const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
 const whenOf = (ms: number) => {const date = new Date(ms), today = new Date().toDateString() === date.toDateString(); return today ? clock(ms) : `${date.toLocaleDateString(undefined, {day: 'numeric', month: 'short'})} at ${clock(ms)}`;};
 const dateOf = (ms: number) => new Date(ms).toLocaleDateString(undefined, {day: 'numeric', month: 'short', ...(new Date(ms).getFullYear() === new Date().getFullYear() ? {} : {year: 'numeric'})});
 /* What the page says while Trakt has asked the hub to wait (it says for how long; the hub asks nothing of theirs until then). */
@@ -921,7 +924,7 @@ export function HubPage(page: PageProps & {tab: string}) {
     {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(hub.rows))} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props}/><HomeHint playback="#/hub/playback"/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
-    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><Servers hub={hub} live={page.live} toast={toast}/><Notice hub={hub} live={page.live} toast={toast}/><DailyBudget hub={hub} update={update} toast={toast}/><Advanced live={page.live} toast={toast}/><Background hub={hub} live={page.live}/></>}
+    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><Servers hub={hub} live={page.live} toast={toast}/><DailyBudget hub={hub} update={update} toast={toast}/><Advanced live={page.live} toast={toast}/><Background hub={hub} live={page.live}/></>}
   </>;
 }
 
@@ -1010,9 +1013,9 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // The address the manager set to be called when Home changes (worker/notice.ts): when the last call went out and how it went.
     // At most one every five minutes; one that waits its turn is made by the first run after that.
     (notice => {
-      const when = (s: number) => day(s * 1000) === 'today' ? time(s * 1000) : `${day(s * 1000)} at ${time(s * 1000)}`, turn = notice ? Math.max(next, Math.ceil((notice.at + 300) * 1000 / FIVE) * FIVE) : next;
-      return {name: 'Telling apps to refresh', line: 'Calls your refresh address after Home changes. Off unless you set one under General.', every: 'At most once every 5 minutes.',
-        last: !notice ? 'Not set' : !notice.result || !notice.at ? 'Nothing sent yet' : notice.result === 'ok' ? `Sent ${when(notice.at)}` : notice.result === 'none' ? `No answer · ${when(notice.at)}` : `Refused (${notice.result}) · ${when(notice.at)}`,
+      const turn = notice ? Math.max(next, Math.ceil((notice.at + 300) * 1000 / FIVE) * FIVE) : next;
+      return {name: 'Telling apps to refresh', line: 'Calls your refresh address after Home changes. Off unless you set one under Servers.', every: 'At most once every 5 minutes.',
+        last: lastCall(notice, now),
         next: !notice ? 'once an address is set' : notice.waiting ? `${notice.again ? 'one more try' : 'next one'} in ${Math.max(1, Math.ceil((turn - now) / 60_000))} min` : 'when a Home changes'};
     })(jobs.notice ?? null),
   ];
@@ -1094,7 +1097,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
   </section>;
 }
 /* Today (the manager's only): this hub's requests so far today (worker/requests.ts, todayOf), by app with each one's part of the
-   whole as a bar and a percent, by person against their own daily limit, and the total; with a daily budget, the total as a part of it too. The counts are
+   whole as a bar and a percent, and by person against their own daily limit. The total is on the Servers card. The counts are
    estimates (one request in twenty, above a small daily limit), so each is said as about, rounded to two figures. */
 const roughly = (count: number) => (count < 100 ? count : Number(count.toPrecision(2))).toLocaleString();
 const APP_NAMES: Record<string, string> = {site: 'This site', other: 'Other'};
@@ -1107,8 +1110,8 @@ function Today({hub}: {hub: Hub}) {
   const line = (key: string, name: ReactNode, label: string, count: number, whole: number) => {const share = whole ? Math.round(count / whole * 100) : 0;
     return <li key={key}><div className="level-head"><span>{name}</span><span className="muted small">about {roughly(count)} · {share}%</span></div>
       <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${label}: ${share}%`}><i style={{width: `${share}%`}}/></span></li>;};
-  return <div className="card today"><h3>Today</h3>
-    <p className="muted small">{total ? `About ${roughly(total)} requests so far today${budget ? `, ${Math.round(total / budget * 100)}% of today’s budget` : ''}.` : 'Nothing counted yet today.'}</p>
+  return <div className="card today" id="today"><h3>Today</h3>
+    {!apps.length && !people.length && <p className="muted small">Nothing counted yet today.</p>}
     {apps.length > 0 && <><h4>By app</h4><ul>{apps.map(app => {const name = APP_NAMES[app.app] ?? app.app; return line(app.app, name, name, app.count, total);})}</ul></>}
     {people.length > 0 && <><h4>By person</h4><ul>{people.map(person => {
       const name = names.get(person.id) ?? person.id, link = <a className="link" href={`#/person/${person.id}`}>{name}</a>, cap = limitFor(person.id);
@@ -1176,38 +1179,85 @@ const hostOf = (address: string | undefined) => {try {return new URL(address ?? 
    what was watched from their MDBList. Otherwise the hub puts them back itself, a little each run (worker/level.ts): what was
    watched here, and with Trakt sync on what Trakt has. */
 const MOVING_HINT = 'Moving removes the old setups, then makes new ones on the new server. Apps stay signed in, and everything set here carries over, Trakt and MDBList connections too. Watched marks are kept on the AIOMetadata server. With MDBList sync on, they come back at once. Otherwise the hub puts them back by itself, a little at a time, from what was watched here and, with Trakt sync on, from Trakt.';
+/* The servers the hub depends on (manager only): the two its setups live on, and the address it calls when Home changes. Each is a
+   row: its short name and host, and how it is doing, from the app calls that pass through the hub (worker/servers.ts). Pressed, it
+   opens to be changed in place, one at a time. Under them, today's requests against the daily budget; by whom is under Today. */
+const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
+const SERVER_NAMES = {aiostreams: 'AIOStreams', aiometadata: 'AIOMetadata'} as const;
+/* A server's trouble as it stands: the span still going (until TROUBLE_QUIET after its last bad minute), else the last one that
+   ended today on this device. */
+function troubleOf(hub: Hub, server: keyof typeof SERVER_NAMES, now: number) {
+  const last = (hub.trouble ?? []).filter(span => span.server === server).sort((a, b) => b.until - a.until)[0];
+  if (!last) return null;
+  if (now / 1000 < last.until + TROUBLE_QUIET) return {on: true, ...last};
+  return daysAgo(new Date(last.until * 1000), now / 1000) === 0 ? {on: false, ...last} : null;
+}
+function serverState(hub: Hub, server: keyof typeof SERVER_NAMES, now: number): {dot: 'ok' | 'bad' | 'wait'; text: string} {
+  const span = troubleOf(hub, server, now);
+  if (!span) return {dot: 'ok', text: 'Working'};
+  const from = clock(span.since * 1000), to = clock(span.until * 1000), half = /\s*[ap]m$/i, one = Math.round(span.total / Math.max(1, span.failed));
+  if (span.on) return {dot: 'bad', text: `Having trouble since ${from}: ${one > 1 ? `1 in ${one} app calls` : 'nearly every app call'} failing`};
+  // Both in the same half of the day: it is said once.
+  return {dot: 'wait', text: `Had trouble ${half.exec(from)?.[0] === half.exec(to)?.[0] ? from.replace(half, '') : from}–${to}`};
+}
+/* The refresh address's last call (worker/notice.ts), as Background work and the Servers card say it. */
+function lastCall(notice: NonNullable<Hub['jobs']>['notice'], now: number) {
+  if (!notice) return 'Not set';
+  if (!notice.result || !notice.at) return 'Nothing sent yet';
+  const at = new Date(notice.at * 1000), days = daysAgo(at, now / 1000), when = days === 0 ? clock(+at) : `${days === 1 ? 'yesterday' : at.toLocaleDateString(undefined, {day: 'numeric', month: 'short'})} at ${clock(+at)}`;
+  return notice.result === 'ok' ? `Sent ${when}` : notice.result === 'none' ? `No answer · ${when}` : `Refused (${notice.result}) · ${when}`;
+}
 function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: (text: string) => void}) {
-  const [up, setUp] = useState(hub.hostUrl), [meta, setMeta] = useState(hub.metaUrl ?? ''), [busy, setBusy] = useState(false);
-  const changed = up.trim() !== hub.hostUrl || meta.trim() !== (hub.metaUrl ?? '');
-  // The site's own two servers, by host name, as it is set up (never a name written here).
-  const usual = [...new Set([hostOf(hub.usual?.aiostreams), hostOf(hub.usual?.aiometadata)].filter(Boolean))];
+  const [open, setOpen] = useState<string | null>(null), [now, setNow] = useState(Date.now());
+  useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
+  const notice = hub.jobs?.notice ?? null, total = hub.today?.apps.reduce((sum, app) => sum + app.count, 0) ?? 0, budget = budgetOf(hub);
+  // A render function, not a component: a row keeps what is typed in it as the page ticks.
+  const row = (id: string, name: string, what: string, state: {dot: string; text: string}, edit: ReactNode) => <li key={id} className="stacked">
+    <button type="button" className="server-row" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>
+      <span><strong>{name}</strong><small>{what}</small></span>
+      <span className="status-line small"><span className={`dot ${state.dot}`} aria-hidden="true"/><span>{state.text}</span></span>
+      <span className="link small">{open === id ? 'Close' : 'Change'}</span>
+    </button>
+    {open === id && <div className="server-edit">{edit}</div>}
+  </li>;
+  const server = (id: keyof typeof SERVER_NAMES, name: string) => {
+    const kept = (id === 'aiostreams' ? hub.hostUrl : hub.metaUrl) ?? '', host = hostOf(kept || hub.usual?.[id]);
+    return row(id, name, [SERVER_NAMES[id], host].filter(Boolean).join(' · '), serverState(hub, id, now), <ServerAddress id={id} hub={hub} kept={kept} live={live} toast={toast} onDone={() => setOpen(null)}/>);
+  };
   return <section>
-    <div className="section-head"><div><h2>Servers</h2><p className="muted">Where your hub’s setups live. Leave a field empty to use this site’s usual {usual.length > 1 ? 'servers' : 'server'}{usual.length ? ` (${usual.join(' and ')})` : ''}.</p></div></div>
-    <form className="card settings" onSubmit={event => {
-      event.preventDefault(); setBusy(true);
-      void live.call<{missing: string[]}>('PUT', '/api/host', {aiostreams: up, aiometadata: meta}).then(answer => {toast(answer.missing.length ? 'Saved. Some sources are not offered there and are off.' : 'Saved'); live.apps(); return live.reload();}, (error: Error) => toast(error.message)).finally(() => setBusy(false));
-    }}>
-      <Setting column title="AIOStreams" hint={SERVER_DOES.aiostreams}><input aria-label="AIOStreams address" placeholder={hub.usual?.aiostreams ?? ''} value={up} onChange={event => setUp(event.target.value)} autoComplete="off" inputMode="url"/></Setting>
-      <Setting column title="AIOMetadata" hint={SERVER_DOES.aiometadata}><input aria-label="AIOMetadata address" placeholder={hub.usual?.aiometadata ?? ''} value={meta} onChange={event => setMeta(event.target.value)} autoComplete="off" inputMode="url"/></Setting>
-      <Setting column title="Moving" hint={MOVING_HINT}>
-        <button className="primary" disabled={busy || !changed}>{busy ? 'Checking…' : 'Check and save'}</button></Setting>
-    </form>
+    <div className="section-head"><div><h2>Servers</h2><p className="muted">What your hub depends on outside this site, and how each is doing. Press one to change it.</p></div></div>
+    <ul className="accounts servers">
+      {server('aiostreams', 'Streams')}
+      {server('aiometadata', 'Home and posters')}
+      {row('notice', 'Refresh address', notice ? notice.host : 'Called when Home changes', {dot: !notice ? 'off' : notice.result === 'ok' ? 'ok' : notice.result ? 'bad' : 'wait', text: lastCall(notice, now)}, <Notice hub={hub} live={live} toast={toast}/>)}
+    </ul>
+    <p className="muted small servers-today">{total ? `Today: about ${roughly(total)} requests${budget ? ` of ${budget.toLocaleString()}` : ''}.` : 'Today: no requests counted yet.'} {total > 0 && <button type="button" className="link small" onClick={() => document.getElementById('today')?.scrollIntoView({behavior: 'smooth', block: 'center'})}>By app and person</button>}</p>
   </section>;
+}
+/* One of the two servers' address, changed in place: checked by the site before it is kept, the other server's left as it is. */
+function ServerAddress({id, hub, kept, live, toast, onDone}: {id: keyof typeof SERVER_NAMES; hub: Hub; kept: string; live: Live; toast: (text: string) => void; onDone: () => void}) {
+  const [draft, setDraft] = useState(kept), [busy, setBusy] = useState(false), usual = hub.usual?.[id] ?? '', addresses = {aiostreams: hub.hostUrl, aiometadata: hub.metaUrl ?? ''};
+  return <form onSubmit={event => {
+    event.preventDefault(); if (busy || draft.trim() === kept) return; setBusy(true);
+    void live.call<{missing: string[]}>('PUT', '/api/host', {...addresses, [id]: draft}).then(answer => {toast(answer.missing.length ? 'Saved. Some sources are not offered there and are off.' : 'Saved'); live.apps(); onDone(); return live.reload();}, (error: Error) => toast(error.message)).finally(() => setBusy(false));
+  }}>
+    <p>{SERVER_DOES[id]}{usual ? ` Leave it empty to use this site’s usual server (${hostOf(usual)}).` : ''}</p>
+    <div className="field-row"><input type="text" aria-label={`${SERVER_NAMES[id]} address`} placeholder={usual} value={draft} onChange={event => setDraft(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/><button className="primary" disabled={busy || draft.trim() === kept}>{busy ? 'Checking…' : 'Check and save'}</button></div>
+    <p>{MOVING_HINT}</p>
+  </form>;
 }
 
 /* An address the hub calls after a Home change has reached the apps (worker/notice.ts): optional, the manager's to set. Only
    the manager is sent it, and it sits in a plain field, changed in place the way a name is: Save appears once the text differs
-   from what is kept. Emptied and saved, it is removed, after asking. */
+   from what is kept. Emptied and saved, it is removed, after asking. Under it, a page about it for the hub's people. */
 function Notice({hub, live, toast}: {hub: Hub; live: Live; toast: (text: string) => void}) {
-  return <section>
-    {/* Always one under the other: beside a button the words have no room on a phone. */}
-    <ul className="accounts">
-      <li className="stacked"><div><h3>Call this address when Home changes</h3><p>After a Home change has reached the apps, the hub sends an empty request here. Leave empty for nothing.</p></div>
-        <AddressField kept={hub.jobs?.notice?.address ?? ''} label="Address to call when Home changes" at="/api/notice" said={['Address saved', 'Address replaced', 'Address removed']} ask={['Remove the address?', 'The hub stops calling it when Home changes.']} live={live} toast={toast}/></li>
-      <li className="stacked"><div><h3>A page people can open to set this up</h3><p>If the address above belongs to something people sign up to themselves, put its page here. It is offered to people whose apps need it.</p></div>
-        <AddressField kept={hub.setupPage ?? ''} label="Page people can open to set this up" at="/api/notice/page" said={['Page saved', 'Page replaced', 'Page removed']} ask={['Remove the page?', 'People are no longer offered it.']} live={live} toast={toast}/></li>
-    </ul>
-  </section>;
+  // Always one under the other: beside a button the words have no room on a phone.
+  return <>
+    <div className="server-field"><h3>Call this address when Home changes</h3><p>After a Home change has reached the apps, the hub sends an empty request here. Leave empty for nothing.</p>
+      <AddressField kept={hub.jobs?.notice?.address ?? ''} label="Address to call when Home changes" at="/api/notice" said={['Address saved', 'Address replaced', 'Address removed']} ask={['Remove the address?', 'The hub stops calling it when Home changes.']} live={live} toast={toast}/></div>
+    <div className="server-field"><h3>A page people can open to set this up</h3><p>If the address above belongs to something people sign up to themselves, put its page here. It is offered to people whose apps need it.</p>
+      <AddressField kept={hub.setupPage ?? ''} label="Page people can open to set this up" at="/api/notice/page" said={['Page saved', 'Page replaced', 'Page removed']} ask={['Remove the page?', 'People are no longer offered it.']} live={live} toast={toast}/></div>
+  </>;
 }
 /* One of the two: the kept address in a plain field. Save shows while the text differs from what is kept; saved empty, it is
    removed, after asking. A long address scrolls inside the field. */
