@@ -9,6 +9,9 @@ Newest first. Dates are the commit dates on `main`.
   of someone who just died, and of an actor in the news. Public data only, never what anyone here watches.
   Its films are there whether they were watched or not. A series is there from two weeks before the new film to three after, someone
   who died for a week, and the row changes once a week at most unless something bigger happens.
+- What every row is made of is written down in docs/rows.md: where its titles come from, what is left out and in what order.
+- Someone whose Trakt or MDBList has never answered is picked for once it has, instead of as if they had watched nothing.
+- The bar for a busy day has no stripe down its side.
 - The manager's Sponsor link has its own line under the credit, and is there from the start instead of appearing once the page
   has loaded.
 - Long lists on Trakt and MDBList are read to the end everywhere, not only where it was noticed: Recently Watched and For you
