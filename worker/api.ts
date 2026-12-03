@@ -21,6 +21,8 @@ import {because} from './suggest';
 import {STAND_INS, detailOf, flag as setupsDue, kindsOf, namesOf, pickFromAgain, pickHour, placeAsked} from './foryou';
 import {LIKED_ROW, SHELF, SHELF_ROW, likedList, mdbLists, shelfFrom, shelfId, shelved, wantsShelf} from './shelf';
 import {MOST_SHARED, SHAREABLE, renamed, share, sharesFrom, sharesQuery, sharesShown, unshare, unshareGone} from './shared';
+import type {Trouble} from './servers';
+import {troubleQuery} from './servers';
 import {budgetOf, busyOf, busyQuery, countAs, limitOf, pastOf, rateOf, rateQuery, shareOf, todayOf} from './requests';
 import type {CountRow} from './requests';
 import type {Env} from './util';
@@ -199,7 +201,7 @@ const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noti
 const lookOf = (row: unknown) => {const {theme = 'auto', accent = 'violet'} = (row ?? {}) as {theme?: string; accent?: string}; return {theme, accent};};
 async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
-  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, oldTrakt, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares] = await env.DB.batch([
+  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, oldTrakt, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
@@ -252,6 +254,8 @@ async function state(env: Env, who: Who) {
     rateQuery(env, hub.id),
     // The lists people here shared with the hub (shared.ts): each person's Home lists everyone else's.
     sharesQuery(env, hub.id),
+    // Trouble at the hub's two servers lately (servers.ts), for the manager's Servers card and Needs a look.
+    mine ? env.DB.prepare('SELECT 1 WHERE 0') : troubleQuery(env, hub.id),
   ]);
   const levelOf = new Map((levels.results as {person: string; total: number; done: number; home: number; failing: number | null; fault: string | null}[]).map(row => [row.person, {total: row.total, done: row.done, home: row.home, suggest: row.home > SUGGEST, failing: row.failing, why: row.fault}]));
   const passkeyCount = new Map((passkeyCounts.results as {person: string; n: number}[]).map(row => [row.person, row.n]));
@@ -314,6 +318,9 @@ async function state(env: Env, who: Who) {
       // For the manager: the budget they set under General (0 for none), the site's allowance (DAILY_REQUESTS, 0 for none), and
       // today's requests here so far, by app and by person (requests.ts, todayOf).
       ...(mine ? {} : {budget: data.budget ?? 0, allowance: allowance(env), today: todayOf(counts.results as CountRow[], hub.id, new Set(persons.map(row => row.id)))}),
+      // For the manager, when there was any: the spans of trouble at the hub's AIOStreams and AIOMetadata servers that ended in the
+      // last two days (servers.ts), each with when it started and last saw trouble (unix seconds), and its calls and failures.
+      ...(!mine && trouble.results.length ? {trouble: trouble.results as Trouble[]} : {}),
       // The UTC hour the day's For you picking starts, so a Home can say when the next picks come.
       forYouHour: pickHour(env),
       // Who shared lists with the hub (shared.ts), when anyone has: to a person, each sharer's name and their lists' names and
@@ -1197,7 +1204,7 @@ async function removeHub(request: Request, env: Env, who: Who, body: Body) {
   if (!await checkPassword(String(body.password ?? ''), stored!.pass)) {await failed(env, key); bad(403, 'That is not your password');}
   if (!await removePlayers(env, who.hub)) bad(502, 'The streaming server did not confirm the removal, so nothing was deleted. Try again in a moment.');
   const hub = who.hub.id;
-  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'notices', 'person_passkeys', 'requests_people', 'shared_lists', 'people', 'groups', 'ops'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
+  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'notices', 'person_passkeys', 'requests_people', 'server_minutes', 'server_trouble', 'shared_lists', 'people', 'groups', 'ops'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
     env.DB.prepare('DELETE FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('DELETE FROM passkeys WHERE account = ?').bind(who.account!.id), env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(who.account!.id)]);
   // Player apps stop reaching it at once, not when this copy of the Worker next looks the hub up.
   forgetHub(who.hub.code);
