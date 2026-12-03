@@ -25,7 +25,7 @@
 import {rowsOf} from '../src/data';
 import type {Limit, Row, Settings} from '../src/data';
 import type {Env} from './util';
-import {DAILY_HOUR, getSecret, now} from './util';
+import {DAILY_HOUR, getSecret, now, plain} from './util';
 import {INTEREST, downloadRule, downloadsOf, interestOf, keysOf, listedOf, playsHere, watchedHere, watchedOf} from './rows';
 import type {Download, Interest} from './rows';
 import type {Item} from './rows';
@@ -114,7 +114,7 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
   const ask: Ask = {env, hub, key: key ?? '', held: new Map((cache.results as {kind: string; at: number; body: string}[]).map(row => [row.kind, row])), calls: {left: key ? CALLS : 0}, writes: []};
   // What they watched (rows.ts, watchedOf). An account of theirs that has never answered: what is here is not all of it, so
   // nothing is worked out from it (what was kept stays) and it is tried again sooner. With it, what they downloaded.
-  const theirs = await watchedOf(env, hub, person, undefined, undefined, ask.calls).catch(() => null);
+  const theirs = await watchedOf(env, hub, person, undefined, undefined, ask.calls).catch(error => {console.error('recs', plain(error)); return null;});
   // A long MDBList list never read whole yet: the next runs read on (rows.ts, fromMdblist), and theirs are worked out once it is.
   if (theirs?.unfinished) return true;
   const watched: Item[] = theirs?.known ? theirs.items : [];
@@ -129,7 +129,7 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
   for (const seed of seeds) lists[seed.type].push(unseen(await recommended(ask, seed.type, seed.tmdb!) ?? [], seed.type, seen).map(title => ({id: `tmdb:${title.id}`, type: seed.type, name: title.t, tmdb: title.id})));
   // A title more seeds suggest first; as often, a title from each in turn (the newest watched or downloaded first), each once.
   // What was left out is kept too, for Trakt's list as the rows are read (recommendedOf).
-  const built: Built = theirs?.known === false ? {...before, limit, ran: time} : {limit, movie: blended(lists.movie, MOST), series: blended(lists.series, MOST), certs: before.certs, seen: [...seen].slice(0, SEEN_KEPT), ran: time};
+  const built: Built = !theirs?.known ? {...before, limit, ran: time} : {limit, movie: blended(lists.movie, MOST), series: blended(lists.series, MOST), certs: before.certs, seen: [...seen].slice(0, SEEN_KEPT), ran: time};
   let more = short;
   if (limit !== 'all') {
     // Ratings, in the order the rows list them (Trakt's own as last read mixed in, as recommendedOf does), a movie and a show in

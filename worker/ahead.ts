@@ -29,7 +29,7 @@
 import {rowsOf} from '../src/data';
 import type {Row, Settings} from '../src/data';
 import type {Env} from './util';
-import {getSecret, now} from './util';
+import {getSecret, now, plain} from './util';
 import {downloadsOf, goneKey, hiddenShows, interestOf, keysOf, listedApart, nth, startedIn, startedOf, upNextOf, watchedOf} from './rows';
 import type {Download, Fresh, Item, Seen, Watching} from './rows';
 import {TMDB_OWNER, show, tmdb} from './foryou';
@@ -131,7 +131,7 @@ export async function ahead(env: Env, all: Scan): Promise<boolean> {
   // With Trakt this run also reads Trakt's Up Next, what they hid there and both watchlists, so it asks TMDB less (a run may
   // make only about fifty calls and queries); what is left is looked up on the next runs, as ever.
   if (trakt) ask.calls.left = Math.min(ask.calls.left, CALLS_BESIDE);
-  const theirs = new Set(trakt ? [...watched.items.filter(item => item.by.includes('trakt')), ...await upNextOf(env, hub, person).catch(() => [] as Item[])].flatMap(keysOf) : []);
+  const theirs = new Set(trakt ? [...watched.items.filter(item => item.by.includes('trakt')), ...await upNextOf(env, hub, person).catch(error => {console.error('ahead', plain(error)); return [] as Item[];})].flatMap(keysOf) : []);
   const hidden = trakt ? await hiddenShows(env, hub, person, ask.calls).catch(() => null) ?? new Set<string>() : new Set<string>();
   const apart = (item: Item) => !keysOf(item).some(each => theirs.has(each) || hidden.has(each));
   // The shows they follow, the one watched most lately first: what they watched outside Trakt, and without Trakt every show
