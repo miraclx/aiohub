@@ -14,7 +14,7 @@ function client() {
 import http from 'node:http';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
+import {readFileSync, readdirSync} from 'node:fs';
 import {PORT, STANDIN, UP, idle, query} from './local.mjs';
 // Stand-ins. AIOStreams: holds the hub's one setup, and signs in only someone that setup still lists as a user (`upSignIns`).
 // AIOMetadata: setups by id, each also a Jellyfin server once it has an app password; it counts sign-ins (`signIns`), accepts only
@@ -1745,4 +1745,14 @@ test('folders hold what they say: where each is filled from, and what a Home kep
   assert.equal(kept('movies-by-genre', cover => cover.title === 'Arthouse Animation' ? {...cover, title: 'Clay'} : cover).covers[9].title, 'Clay');
   assert.deepEqual(kept('mixed-genre', cover => cover).covers.map(cover => cover.title), ['Historical Blockbusters', 'History, in order', 'Myths and Legends', 'Techno Thrillers', 'Whodunits']);
   assert.ok(!kept('mixed-genre', cover => cover).covers.some(cover => folderFits('mixed-genre', cover.image, 'kids'))); assert.deepEqual(homeOf([oldRow('mixed-genre')], true, false, null, 'kids').collections, []);
+});
+test('a length of time is written one way on the site: “45 min”, “2 h”, “3 days”', async () => {
+  const {span} = await bundled("export {span} from './src/activity';");
+  assert.deepEqual([20, 2700, 3590, 7200, 23 * 3600, 86400, 3 * 86400].map(seconds => span(seconds)), ['1 min', '45 min', '1 h', '2 h', '23 h', '1 day', '3 days']);
+  assert.deepEqual([span(5700, 'min'), span(30 * 3600, 'h')], ['95 min', '30 h']);
+  // Nothing else in src/ spells its own: no template ends a number in a bare unit, and only the formatter writes the short ones.
+  for (const file of readdirSync('src', {recursive: true}).filter(name => /\.tsx?$/.test(name))) {
+    const text = readFileSync(`src/${file}`, 'utf8').replace(/export const span = [\s\S]*?\n};/, '').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+    assert.deepEqual(text.match(/\$\{[^}]*\}\s?(h|hr|hrs|m|mins?|d)(?=[\s`'"·.,)]).{0,20}/g) ?? [], [], file);
+  }
 });
