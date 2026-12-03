@@ -979,7 +979,7 @@ const FIVE = 300_000, DAY_MS = 86_400_000;
 function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: number) => string, day: (ms: number) => string, ran: (s: number | null) => string) {
   const start = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(jobs.forYouHour).padStart(2, '0')}:00:00Z`), picked = jobs.picked ?? 0, everyone = jobs.everyone ?? 0;
   const done = picked >= everyone, waiting = !done && now >= start;
-  return {name: 'For you picks', line: 'Picks your For you rows each day.', every: `Every day at ${time(start)}, and for one person when they change their rows or finish something.`, last: `${ran(jobs.pickedAt ?? null)}${everyone ? ` · ${Math.min(picked, everyone)} of ${everyone} picked today` : ''}`,
+  return {name: 'For you picks', line: 'Picks your For you rows each day, after reading all you’ve watched.', every: `Every day at ${time(start)}, and for one person when they change their rows or finish something.`, last: `${ran(jobs.pickedAt ?? null)}${everyone ? ` · ${Math.min(picked, everyone)} of ${everyone} picked today` : ''}`,
     next: waiting ? 'under way' : jobs.syncing ? 'updating apps' : `next run ${day(done || now >= start ? start + DAY_MS : start)}`, busy: waiting};
 }
 /* Why a person's sync needs a look, in plain words, or '' when nothing is wrong. `stuck`: how long a failing sync is let be before

@@ -184,7 +184,7 @@ assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When 
   'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', 'Every 20 minutes, brings in what you watched in other Trakt apps.',
   'Once a day, copies between Trakt and MDBList what one has and the other is missing.', 'Once a day, sends MDBList anything you watched here that it missed.',
   'Once, when you turn a sync on, copies your whole history so every place starts the same.', 'Keeps your apps in line with your Trakt watchlist.',
-  'Picks your For you rows each day.', 'Updates your lists rows once a day, or when your lists change.', 'Works out your Recommended rows once a day.',
+  'Picks your For you rows each day, after reading all you’ve watched.', 'Updates your lists rows once a day, or when your lists change.', 'Works out your Recommended rows once a day.',
   'Finds new episodes and films for these rows once a day.', 'Looks up ratings so Kids and Teens rows can show new titles.', 'Looks up what’s going on in film, for the Right now row.', 'Learns which titles each ready-made row holds, so Add row can say “Because you watched …”.']);
 assert.deepEqual(await work.locator('.jobs .job h3').allTextContents(), ['Updating Home', 'Telling apps to refresh', 'Trakt sync: here to Trakt', 'Trakt sync: Trakt to here', 'Keeping Trakt and MDBList matched',
   'Filling gaps in MDBList', 'Bringing in history', 'Syncing watchlists', 'For you picks', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits', 'Right now', 'Ready-made rows']);
@@ -1010,7 +1010,7 @@ await owner.getByRole('link', {name: 'Open link'}).click(); await owner.getByTex
 assert.equal(await owner.evaluate(async () => (await fetch('/api/people/kit', {method: 'DELETE'})).status), 200); await owner.goto(BASE + '/#/'); await owner.reload(); await owner.getByText('Add someone to Family').waitFor();
 // Her rows' posters stay on her page: the hub's Home shows only blanks where her Trakt rows would go.
 await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row.later').first().waitFor(); assert.equal(await owner.locator('.rows .row.later .posters span:not(.blank)').count(), 0);
-await owner.goto(BASE + '/#/hub/playback'); await owner.getByText('Needs MDBList sync. Each person’s own rows always leave out what they’ve watched.', {exact: true}).waitFor();
+await owner.goto(BASE + '/#/hub/playback'); await owner.getByText('Needs MDBList sync. Leaves what MDBList has as watched out of every row but the Watchlist, Up Next, New for you, Recently Watched, Right now, Pick back up, Seasonal and Top 10. Rows that suggest something new leave out what each person has seen either way.', {exact: true}).waitFor();
 
 // Activity keeps where each play was reported from behind a small pin: folded until pressed, and absent when unknown.
 // (Plays made here directly in the local database, one sitting each: one with a made-up place, one without, one playing now with a

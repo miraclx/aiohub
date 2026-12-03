@@ -83,7 +83,7 @@ function noneOf(kind: string, code: string, limit: Limit, mine: boolean) {
   if (code === 'limit') return `Not under the ${limit === 'kids' ? 'Kids' : 'Teens'} limit`;
   if (code === 'watching') return 'Not enough watched or downloaded yet';
   return {because: `Nothing new to suggest from ${mine ? 'your' : 'their'} latest watching`, series: 'No movie series with more to watch', pickup: 'Nothing left partway in the last year', crew: 'No director with enough left to watch',
-    genres: 'No genre stands out yet', different: 'Nothing left to suggest today', seasonal: 'No season right now', top10: 'Too little left to watch in the Top 10', new: 'Too little new out to stream'}[kind] ?? 'Nothing today';
+    genres: 'No genre stands out yet', different: 'Nothing left to suggest today', seasonal: 'No season right now', top10: 'No Top 10 to show today', new: 'Too little new out to stream'}[kind] ?? 'Nothing today';
 }
 /* My lists and Lists I liked: worked out once a day, and again soon after it is asked for (at 0) or when a day has gone by. */
 const listsOf = (at = 0) => !at || Date.now() - at * 1000 >= DAY_MS ? 'Updating now' : `Lists checked ${atOf(at * 1000)} · next check ${dayOf(at * 1000 + DAY_MS)}`;

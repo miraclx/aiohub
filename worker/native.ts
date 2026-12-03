@@ -1,7 +1,7 @@
 // The hub's own setup on the streaming server (AIOStreams): created once per hub, then kept in step with what the site holds.
 // The hub only ever talks to a setup it created itself, whose id and password it keeps in the vault. Nothing here names an id in an
 // error or a log line. Each request shape was proven by script against a live server first.
-import {CERTS, LANGUAGES, folderFits, isPlace, isShared, isSharedList, labelText, offOf, partId, rowsOf, serviceOf, sharesFor, suggestionOf, tilesOf, withKids} from '../src/data';
+import {CERTS, LANGUAGES, POPULAR, folderFits, isPlace, isShared, isSharedList, labelText, offOf, partId, rowsOf, serviceOf, sharesFor, suggestionOf, tilesOf, withKids} from '../src/data';
 import {start as startLevel} from './level';
 import type {Addon, Limit, Part, Row, Settings, Shared} from '../src/data';
 import type {Env} from './util';
@@ -282,13 +282,9 @@ const TRAKT_CHART: Record<string, Catalog> = {
   'trending-movies': {id: 'trakt.trending.movies', type: 'movie', source: 'trakt', cacheTTL: 10800, metadata: {traktEndpoint: 'trending/movies'}},
   'trending-series': {id: 'trakt.trending.shows', type: 'series', source: 'trakt', cacheTTL: 10800, metadata: {traktEndpoint: 'trending/shows'}},
 };
-// Popular: the most popular on TMDB among what is new (films out in the last six months with a hundred votes, shows with an episode
-// in the last month). AIOMetadata's own "popular" is the newest films with fifty votes, latest first, so it is not used.
+// Popular: POPULAR in data.ts. AIOMetadata's own "popular" is the newest films with fifty votes, latest first, so it is not used.
 const POPULAR_NOW: Record<string, Extract<Part, {discover: string}>> = {
-  'popular-movies': {discover: 'popular', type: 'movie', params: {sort_by: 'popularity.desc', 'vote_count.gte': '100', 'primary_release_date.gte': '__tmdb_date__:last_180_days:from', 'primary_release_date.lte': '__tmdb_date__:today:to'}},
-  // Talk, news and soaps are left out: a new episode most weekdays keeps them high on TMDB, yet Trakt's Trending (what people's
-  // players report) had none of them. They stay searchable.
-  'popular-series': {discover: 'popular', type: 'series', params: {sort_by: 'popularity.desc', 'vote_count.gte': '50', 'air_date.gte': '__tmdb_date__:last_month:from', without_genres: '10767,10763,10766'}},
+  'popular-movies': {discover: 'popular', type: 'movie', params: POPULAR.movie}, 'popular-series': {discover: 'popular', type: 'series', params: POPULAR.series},
 };
 const TRENDING_RATED: Record<string, Extract<Part, {discover: string}>> = {
   'trending-movies': {discover: 'trending', type: 'movie', params: {sort_by: 'popularity.desc', 'primary_release_date.gte': '__tmdb_date__:last_year:from', 'primary_release_date.lte': '__tmdb_date__:today:to', 'vote_count.gte': '20'}},
@@ -335,17 +331,22 @@ function plainOf(row: Row, lists: boolean, trakt: boolean, served: Served | null
   if (picked?.parts.length === 1 && (lists || !('mdblist' in picked.parts[0].part))) return {...partOf(picked.parts[0].part, row.title, limit), ...at};
   return null;
 }
-/* A For you pick as the catalog that fills its place: a TMDB search or a FlixPatrol Top 10 chart that AIOMetadata runs, or a row
-   the hub serves whose id carries what fills it. Under the Kids limit a search for shows only asks for what is made for children,
-   as AIOMetadata sends no rating to TMDB for shows. */
+/* A For you pick as the catalog that fills its place: a row the hub serves whose id carries what fills it, or a TMDB search or a
+   FlixPatrol Top 10 chart that AIOMetadata runs. A stand-in is both: the hub's, and under a content limit the search (TMDB asks for
+   rated titles there: foryou.ts). Under the Kids limit a search for shows only asks for what is made for children, as TMDB takes no
+   rating for shows.
+   A row for an occasion, or a chart, lists everything, watched or not, so "Hide what's been watched" does not count for it
+   (AIOMetadata 4.2.3, catalogFilters.ts: a catalog's own choice comes before the setup's). */
+const EVERYTHING: Record<string, boolean> = {hideWatchedMdblist: false, hideWatchedTrakt: false};
 function forYouOf(place: string, pick: Pick | null, served: Served, limit: Limit): Catalog | null {
   if (!pick) return null;
-  const at = {name: pick.name, enabled: true, showInHome: true};
-  if (pick.serve) {const row = forYouRow(pick.serve, pick.type); return row ? catalogFor(served.at, row, pick.name, true) : null;}
-  if (pick.chart) return {id: `flixpatrol.${pick.chart.service}.${pick.chart.cc}.${pick.type}`, type: pick.type, source: 'flixpatrol', enableRatingPosters: true, metadata: {countrySlug: pick.chart.slug}, ...at};
+  const at = {name: pick.name, enabled: true, showInHome: true}, every = pick.kind === 'seasonal' || pick.kind === 'top10' ? EVERYTHING : {};
+  const whole = (catalog: Catalog): Catalog => Object.keys(every).length ? {...catalog, metadata: {...catalog.metadata as object | undefined, ...every}} : catalog;
+  if (pick.serve && !(pick.params && CERTS[limit])) {const row = forYouRow(pick.serve, pick.type); return row ? whole(catalogFor(served.at, row, pick.name, true)) : null;}
+  if (pick.chart) return whole({id: `flixpatrol.${pick.chart.service}.${pick.chart.cc}.${pick.type}`, type: pick.type, source: 'flixpatrol', enableRatingPosters: true, metadata: {countrySlug: pick.chart.slug}, ...at});
   if (!pick.params) return null;
   const slug = `fy-${pick.key.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}${CERTS[limit] ? `-${limit}` : ''}`, young: Record<string, string> = limit === 'kids' && pick.type === 'series' ? {with_genres: '16|10751|10762'} : {};
-  return {...partOf({discover: slug, type: pick.type, params: {...pick.params, ...young}}, pick.name, limit), ...at};
+  return whole({...partOf({discover: slug, type: pick.type, params: {...pick.params, ...young}}, pick.name, limit), ...at});
 }
 /* The collections the hub makes are known by this start, so they can be told from any made elsewhere. */
 const MINE = 'aiohub-';
@@ -623,7 +624,7 @@ export const SETUPS_OWNER = NOBODY;
    5: the official OpenSubtitles add-on joins the plus one (2026-12-02).
    6: the official OpenSubtitles add-on the hub put in is switched off again (2026-12-02).
    7: better sources for some ready-made rows (Star Wars shows, Marvel films, Studio Ghibli; 2026-12-03). */
-export const SETUPS_VERSION = 7, SETUPS = 'setups';
+export const SETUPS_VERSION = 8, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {

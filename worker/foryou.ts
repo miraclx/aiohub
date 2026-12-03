@@ -3,11 +3,15 @@
    of pick or content limit, the kinds of pick are worked out from what they watched, and their places that are on fill from the top
    of their order of kinds (fillOrder in data.ts). Within minutes of a finished watch one of those places is picked again. The picks are kept here (the foryou table) and become catalogs in their own AIOMetadata setup at the next sync
    (native.ts), which this cron starts for their hub once its people are picked.
-   A pick names its row and says what fills it in the same catalog: a TMDB search AIOMetadata runs (seasonal, a director, a genre,
-   something different, new to stream, the no-history fallbacks), a FlixPatrol Top 10 chart AIOMetadata reads, or a row the hub
-   serves itself (rows.ts) whose catalog id carries what fills it (because you watched, the other films of a series, shows to pick
-   back up, and a Top 10 under a content limit). Nothing looks up "today's pick" when a row is read, so a setup that failed to save
-   never shows a new name over an old list.
+   A pick names its row and says what fills it in the same catalog: a row the hub serves itself (rows.ts) whose catalog id carries
+   what fills it, or a TMDB search (the season) or FlixPatrol Top 10 chart AIOMetadata runs. Nothing looks up "today's pick" when a
+   row is read, so a setup that failed to save never shows a new name over an old list.
+   One rule by purpose. A row that SUGGESTS something new leaves out what they have seen (seen.ts), so the hub serves it: because you
+   watched, a series, a director, a genre, something different, new to stream, and the stand-ins (Pick back up by its own meaning). A
+   row for an OCCASION, or a chart, lists everything, watched or not: the season, a Top 10, Right now.
+   Under a content limit a director, a genre, something different, new to stream and the stand-ins are searches AIOMetadata runs
+   instead: TMDB is asked for rated titles, where the hub's own ratings arrive a few at a time (limit.ts). A director's search then
+   finds any film they worked on: TMDB's has no other.
    What it goes on is their interest (rows.ts, interestOf): what they watched, and what they downloaded here and have not watched.
    A download is interest, never watched: it seeds rows and is left out of the rows the hub fills, and nothing else follows from it.
    Pick back up goes on what they watched alone. A show seeds Because you watched once they finished three of its episodes, or all
@@ -16,7 +20,7 @@
    fitting), so only those count when picking, and a title not rated yet is noted for the cron step to look up.
    TMDB is asked with the hub's own key, and its answers are kept a day per hub (rows_cache, person '#tmdb'): they are not personal.
    Workers Free allows about fifty outside calls and database queries per run, so a person's picking makes at most CALLS of them. */
-import {FOR_YOU_KINDS, FOR_YOU_ORDER, NOW, fillOrder, isNowKind, isPlace, offOf, orderOf, rowsOf} from '../src/data';
+import {FOR_YOU_KINDS, FOR_YOU_ORDER, NOW, POPULAR, fillOrder, isNowKind, isPlace, offOf, orderOf, rowsOf} from '../src/data';
 import type {ForYouDetail, Limit, Row, Settings, Shown, Why} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now, plain} from './util';
@@ -50,12 +54,14 @@ export interface Pick {
 interface Pool {options?: Pick[]; none?: Record<string, string>}
 const read = <T>(text: string | null | undefined, or: T): T => {try {return (JSON.parse(text ?? '') as T) ?? or;} catch {return or;}};
 /* The catalogs the hub serves for For you: foryou_because_m<TMDB film> or _s<show>, foryou_series_<TMDB collection>,
+   foryou_crew_<TMDB person>, foryou_genres_<TMDB genre> and foryou_different_<genre>, foryou_new_<country, or world>, the stand-ins
+   foryou_popular_movie, foryou_popular_series and foryou_acclaimed_movie (suggestion, below),
    foryou_before_upnext_<TMDB collection>_<film> and foryou_person_best_upnext_<TMDB person> or _new_ (a series' films from before that
    one, and someone's films, for Right now: goingOn, below; watched or not, as a film being talked of is as good a time to see it
    again, so their ids say upnext too, see next),
    foryou_upnext_<show>-<show>-… (AIOMetadata never hides watched titles from a row whose id says upnext, so a show part watched
    stays in it), and foryou_top10_<country file>_<service>_<chart> (a Top 10 under a content limit, from the charts kept today). */
-export const FOR_YOU_SERVED = /^foryou_(?:because_[ms]\d{1,9}|series_\d{1,9}|before_upnext_\d{1,9}_\d{1,9}|upnext_\d{1,9}(?:-\d{1,9}){0,19}|person_[a-z]+_upnext_\d{1,9}|top10_[a-z-]{1,40}_[a-z0-9-]{1,40}_(?:movies|series|kids-movies|kids-tv-shows))$/;
+export const FOR_YOU_SERVED = /^foryou_(?:because_[ms]\d{1,9}|series_\d{1,9}|crew_\d{1,9}|(?:genres|different)_\d{1,6}|new_(?:world|[a-z]{2})|popular_(?:movie|series)|acclaimed_movie|before_upnext_\d{1,9}_\d{1,9}|upnext_\d{1,9}(?:-\d{1,9}){0,19}|person_[a-z]+_upnext_\d{1,9}|top10_[a-z-]{1,40}_[a-z0-9-]{1,40}_(?:movies|series|kids-movies|kids-tv-shows))$/;
 /* The UTC hour the day's picking starts (FORYOU_HOUR, else HOUR). */
 export const pickHour = (env: Env) => Number(env.FORYOU_HOUR ?? HOUR);
 export const namesOf = (text: string): Record<string, string> => {
@@ -71,12 +77,15 @@ export function detailOf(picks: string, pool: string, never: string): ForYouDeta
 export const kindsOf = (text: string): Record<string, string> => {
   try {return Object.fromEntries(Object.entries(JSON.parse(text) as Record<string, Pick>).map(([place, pick]) => [place, pick.kind]));} catch {return {};}
 };
-/* What every place without a pick of its own holds: something popular, the same whoever looks and whatever the day, so a sync
-   started by anyone writes the same thing. By place number; a fourth place onwards waits for its pick. */
+/* What every place without a pick of its own holds: something popular, the same catalog whoever looks and whatever the day, so a
+   sync started by anyone writes the same. By place number; a fourth place onwards waits for its pick. `serve` without a content
+   limit, less what each person has seen; `params`, the search, under one (native.ts, forYouOf). Popular is what the Popular rows
+   are (POPULAR in data.ts). */
+const ACCLAIMED: Record<string, string> = {sort_by: 'vote_average.desc', 'vote_count.gte': '1500', 'primary_release_date.gte': '__tmdb_date__:last_5_years:from', 'primary_release_date.lte': TODAY};
 export const FALLBACKS: Pick[] = [
-  {kind: 'popular', key: 'popular:movie', name: 'Popular movies lately', type: 'movie', params: {sort_by: 'popularity.desc', 'vote_count.gte': '200', 'primary_release_date.gte': '__tmdb_date__:last_year:from', 'primary_release_date.lte': TODAY}},
-  {kind: 'popular', key: 'popular:series', name: 'Popular shows lately', type: 'series', params: {sort_by: 'popularity.desc', 'vote_count.gte': '100', 'air_date.gte': '__tmdb_date__:last_month:from', without_genres: '10767,10763,10766,10764'}},
-  {kind: 'popular', key: 'acclaimed:movie', name: 'Well-liked movies of recent years', type: 'movie', params: {sort_by: 'vote_average.desc', 'vote_count.gte': '1500', 'primary_release_date.gte': '__tmdb_date__:last_5_years:from', 'primary_release_date.lte': TODAY}},
+  {kind: 'popular', key: 'popular:movie', name: 'Popular movies lately', type: 'movie', params: POPULAR.movie, serve: 'foryou_popular_movie'},
+  {kind: 'popular', key: 'popular:series', name: 'Popular shows lately', type: 'series', params: POPULAR.series, serve: 'foryou_popular_series'},
+  {kind: 'popular', key: 'acclaimed:movie', name: 'Well-liked movies of recent years', type: 'movie', params: ACCLAIMED, serve: 'foryou_acclaimed_movie'},
 ];
 /* The stand-in names by place, for someone not picked for yet. */
 export const STAND_INS: Record<string, string> = Object.fromEntries(FALLBACKS.map((pick, n) => [`for-you-${n + 1}`, pick.name]));
@@ -117,7 +126,8 @@ async function cached<T>(ask: Ask, kind: string, url: () => string, trim: (body:
   ask.writes.push(ask.env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(ask.hub, TMDB_OWNER, kind, at, kept));
   return JSON.parse(kept) as T;
 }
-export const tmdb = <T>(ask: Ask, path: string, trim: (body: unknown) => T) => cached(ask, `tmdb:${path}`, () => `${tmdbBase(ask.env)}/${path}${path.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(ask.key)}`, trim);
+const tmdbUrl = (ask: Ask, path: string) => `${tmdbBase(ask.env)}/${path}${path.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(ask.key)}`;
+export const tmdb = <T>(ask: Ask, path: string, trim: (body: unknown) => T) => cached(ask, `tmdb:${path}`, () => tmdbUrl(ask, path), trim);
 /* The film or show TMDB has under an IMDb id. */
 export const found = (ask: Ask, imdb: string) => tmdb(ask, `find/${imdb}?external_source=imdb_id`, body => {
   const b = body as {movie_results?: {id?: number}[]; tv_results?: {id?: number}[]};
@@ -209,12 +219,53 @@ export async function seeding<T extends Interest>(ask: Ask, items: T[], most = S
   }
   return out;
 }
-/* A TMDB search as AIOMetadata will run it, with today's date where it reads one and the day thirty days before for "last month"
-   (AIOMetadata's tmdbDiscoverDateTokens), to see what it holds. Any other date it reads is left out. */
+/* A TMDB search with its dates as AIOMetadata works them out (4.2.3, addon/lib/tmdbDiscoverDateTokens.ts): today, or so many days or
+   years before it. A date it does not know is left out, as there. */
 const LAST_MONTH = '__tmdb_date__:last_month:from';
-const concrete = (params: Record<string, string>, day: string) => Object.fromEntries(Object.entries(params).filter(([, value]) => !value.startsWith('__tmdb_date__:') || value === TODAY || value === LAST_MONTH)
-  .map(([key, value]) => [key, value === TODAY ? day : value === LAST_MONTH ? new Date(Date.parse(`${day}T00:00:00Z`) - 30 * DAY * 1000).toISOString().slice(0, 10) : value]));
-const discover = (ask: Ask, type: 'movie' | 'series', params: Record<string, string>, day: string) => tmdb(ask, `discover/${type === 'movie' ? 'movie' : 'tv'}?${new URLSearchParams(concrete(params, day)).toString()}`, listed);
+const concrete = (params: Record<string, string>, day: string) => Object.fromEntries(Object.entries(params).flatMap(([key, value]) => {
+  const [, preset, bound] = /^__tmdb_date__:(\w+):(from|to)$/.exec(value) ?? [], to = new Date(`${day}T12:00:00Z`);
+  if (!preset) return [[key, value]];
+  const days = preset === 'last_month' ? 30 : Number(/^last_(\d{1,5})_days$/.exec(preset)?.[1]) || 0, years = preset === 'last_year' ? 1 : Number(/^last_(\d+)_years$/.exec(preset)?.[1]) || 0;
+  if (preset !== 'today' && !days && !years) return [];
+  if (bound === 'from') {to.setUTCDate(to.getUTCDate() - days); to.setUTCFullYear(to.getUTCFullYear() - years);}
+  return [[key, to.toISOString().slice(0, 10)]];
+}));
+const searchPath = (type: 'movie' | 'series', params: Record<string, string>, day: string) => `discover/${type === 'movie' ? 'movie' : 'tv'}?${new URLSearchParams(concrete(params, day)).toString()}`;
+const discover = (ask: Ask, type: 'movie' | 'series', params: Record<string, string>, day: string) => tmdb(ask, searchPath(type, params, day), listed);
+
+/* ---------- suggestions: a TMDB search, or a director's films, served by the hub ---------- */
+/* What each asks, from its catalog id alone: the same when it is picked, when it is served, and (but a director's) where AIOMetadata
+   runs it under a content limit.
+   - New to stream: films that came out to stream or buy at home in the last month, in their country (TMDB's own release dates there;
+     with no country, its own). Only release_date follows the release type, so that is the date asked by. */
+const SEARCHES: Record<string, (of: string) => {type: 'movie' | 'series'; params: Record<string, string>}> = {
+  genres: genre => ({type: 'movie', params: {with_genres: genre, sort_by: 'vote_average.desc', 'vote_count.gte': '500', 'primary_release_date.lte': TODAY}}),
+  different: genre => ({type: 'movie', params: {with_genres: genre, sort_by: 'vote_average.desc', 'vote_count.gte': '1000', 'primary_release_date.lte': TODAY}}),
+  new: cc => ({type: 'movie', params: {with_release_type: HOME_RELEASE, 'release_date.gte': LAST_MONTH, 'release_date.lte': TODAY, ...(cc === 'world' ? {} : {region: cc.toUpperCase()}), sort_by: 'popularity.desc', 'vote_count.gte': '10'}}),
+  popular: type => ({type: type === 'series' ? 'series' : 'movie', params: POPULAR[type === 'series' ? 'series' : 'movie']}), acclaimed: () => ({type: 'movie', params: ACCLAIMED}),
+  // Under a content limit alone (any job: TMDB's search asks for no other).
+  crew: person => ({type: 'movie', params: {with_crew: person, sort_by: 'popularity.desc', 'vote_count.gte': '50', 'primary_release_date.lte': TODAY}}),
+};
+const SUGGESTS = /^foryou_(crew|genres|different|new|popular|acclaimed)_(.+)$/;
+// PAGES: how many of TMDB's pages (of 20) a row goes on. SHOWN: how many of what is left it lists.
+const PAGES = 2, SHOWN = 40;
+/* The films someone directed (TMDB's credits, their job Director), out and voted on fifty times or more, the most popular first. The
+   path is not creditsOf's: the same answer, of which each keeps its own part. */
+const directedPath = (id: string) => `person/${id}/movie_credits?language=en-US`;
+const directed = (ask: Ask, id: string) => tmdb(ask, directedPath(id), body => {
+  const films = ((body as {crew?: (Part & {job?: string; popularity?: number})[]}).crew ?? []).filter(part => part.job === 'Director' && Number(part.id) > 0 && !part.adult && part.release_date && Number(part.vote_count) >= 50);
+  return [...new Map(films.map(part => [part.id, part])).values()].sort((a, b) => (Number(b.popularity) || 0) - (Number(a.popularity) || 0)).slice(0, 100).map((part): Title => ({id: Number(part.id), t: String(part.title ?? '').slice(0, 120), v: Number(part.vote_average) || 0, d: part.release_date!}));
+});
+/* A page of one, kept by the row and the page (so a feed finds what the pick asked for today, and yesterday's while TMDB does not
+   answer). `suggestKinds`: what it is kept as. */
+const suggestKinds = (id: string) => {const [, kind, of] = SUGGESTS.exec(id)!; return kind === 'crew' ? [`tmdb:${directedPath(of)}`] : Array.from({length: PAGES}, (_, n) => `${id}.${n + 1}`);};
+async function suggestion(ask: Ask, id: string, page: number, day: string): Promise<Title[]> {
+  const [, kind, of] = SUGGESTS.exec(id)!;
+  if (kind === 'crew') return page > 1 ? [] : (await directed(ask, of) ?? []).filter(title => title.d <= day);
+  const {type, params} = SEARCHES[kind](of);
+  return await cached(ask, `${id}.${page}`, () => tmdbUrl(ask, searchPath(type, {...params, page: String(page)}, day)), listed) ?? [];
+}
+const onceEach = (titles: Title[]) => [...new Map(titles.map(title => [title.id, title])).values()];
 
 /* ---------- serving a pick the hub fills (rows.ts) ---------- */
 /* A person's content limit as it stands now: their own, else their group's, else the hub's. null when they are gone. */
@@ -234,28 +285,35 @@ export async function served(env: Env, hub: string, person: string, id: string, 
   if (!key) return [];
   const [, kind, rest] = /^foryou_([a-z0-9]+)_(.+)$/.exec(id)!, top = kind === 'top10' ? rest.split('_') : null;
   // Only the answers this row reads, from what was kept today.
-  const kinds = kind === 'because' ? [`tmdb:${rest[0] === 'm' ? 'movie' : 'tv'}/${rest.slice(1)}/recommendations?page=1`] : kind === 'series' ? [`tmdb:collection/${rest}`] : kind === 'before' ? [`tmdb:collection/${rest.split('_')[1]}`] : kind === 'person' ? [`tmdb:${starringPath(Number(rest.split('_')[2]))}`] : top ? [chartsKind(top[0])] : rest.split('-').map(show => `tmdb:tv/${show}`);
+  const kinds = kind === 'because' ? [`tmdb:${rest[0] === 'm' ? 'movie' : 'tv'}/${rest.slice(1)}/recommendations?page=1`] : kind === 'series' ? [`tmdb:collection/${rest}`] : kind === 'before' ? [`tmdb:collection/${rest.split('_')[1]}`] : kind === 'person' ? [`tmdb:${starringPath(Number(rest.split('_')[2]))}`] : top ? [chartsKind(top[0])] : SUGGESTS.test(id) ? suggestKinds(id) : rest.split('-').map(show => `tmdb:tv/${show}`);
   // With what they have seen (seen.ts), in the same trip.
   const [kept, ...theirs] = await env.DB.batch([env.DB.prepare(`SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (${kinds.map(() => '?').join(', ')})`).bind(hub, TMDB_OWNER, ...kinds), ...seenAsk(env, hub, person)]);
   const ask: Ask = {env, hub, key, held: new Map((kept.results as {kind: string; at: number; body: string}[]).map(row => [row.kind, row])), calls: {left: 3}, writes: []};
-  if (GOING.test(id)) {
-    const list = asItems(await goingOn(ask, id, now()), 'movie');
+  // Right now and a Top 10 list everything, watched or not.
+  if (GOING.test(id) || top) {
+    const chart = top ? (await chartsOf(ask, top[0]))?.find(item => item.id === `${top[1]}.${top[2]}`) : undefined;
+    const list = top ? (chart && typeOf(top[2]) === type ? asItems(chart.e, type) : []) : asItems(await goingOn(ask, id, now()), 'movie');
     if (ask.writes.length) await env.DB.batch(ask.writes);
     return list;
   }
-  let {keys: seen, whole} = await seenFrom(env, hub, person, theirs);
+  let {keys: seen, last, whole} = await seenFrom(env, hub, person, theirs);
   // Not all of it yet (an account just connected, or its whole history still to be read): what they watched is read as far as a row
   // may (rows.ts, watchedOf). An account of theirs that has never answered: what they watched is not known, so nothing is listed
   // rather than titles they may have watched.
   if (!whole) {
     if (!(await watchedOf(env, hub, person)).known) return [];
-    seen = (await seenOf(env, hub, person)).keys;
+    ({keys: seen, last} = await seenOf(env, hub, person));
   }
   let out: Item[] = [];
   if (kind === 'because') out = asItems(unseen(await recommended(ask, rest[0] === 'm' ? 'movie' : 'series', Number(rest.slice(1))) ?? [], type, seen), type);
   else if (kind === 'series') out = asItems(unseen((await series(ask, Number(rest)))?.parts.filter(part => part.d && part.d <= new Date().toISOString().slice(0, 10)) ?? [], 'movie', seen), 'movie');
-  else if (top) {const chart = (await chartsOf(ask, top[0]))?.find(item => item.id === `${top[1]}.${top[2]}`); out = chart && typeOf(top[2]) === type ? asItems(unseen(chart.e, type, seen), type) : [];}
-  else if (kind === 'upnext') out = rest.split('-').map(Number).map(show => ({id: `tmdb:${show}`, type: 'series' as const, name: (JSON.parse(ask.held.get(`tmdb:tv/${show}`)?.body ?? '{}') as {t?: string}).t ?? ''}));
+  else if (SUGGESTS.test(id)) {
+    const day = new Date().toISOString().slice(0, 10), titles: Title[] = [];
+    for (let page = 1; page <= PAGES; page++) titles.push(...await suggestion(ask, id, page, day));
+    out = kind === 'crew' || SEARCHES[kind](rest).type === type ? asItems(unseen(onceEach(titles), type, seen).slice(0, SHOWN), type) : [];
+  }
+  // Pick back up: less a show watched again since it was picked (it was three weeks at least then).
+  else if (kind === 'upnext') out = rest.split('-').map(Number).filter(show => (last.get(`series:${show}`) ?? 0) < now() - LEFT).map(show => ({id: `tmdb:${show}`, type: 'series' as const, name: (JSON.parse(ask.held.get(`tmdb:tv/${show}`)?.body ?? '{}') as {t?: string}).t ?? ''}));
   if (ask.writes.length) await env.DB.batch(ask.writes);
   return out;
 }
@@ -302,13 +360,16 @@ const chartsOf = (ask: Ask, slug: string) => cached(ask, chartsKind(slug), () =>
 // Seasons (MM-DD, inclusive) and the TMDB keyword behind each, checked on themoviedb.org on 2026-11-22.
 const SEASONS = [{id: 'christmas', name: 'Christmas movies', from: '11-15', to: '12-31', keyword: '207317'}, {id: 'halloween', name: 'Halloween movies', from: '10-01', to: '11-01', keyword: '3335'}];
 const GENRES: Record<number, string> = {28: 'Action', 12: 'Adventure', 16: 'Animated', 35: 'Comedy', 80: 'Crime', 99: 'Documentary', 18: 'Drama', 10751: 'Family', 14: 'Fantasy', 36: 'History', 27: 'Horror', 10402: 'Music', 9648: 'Mystery',
-  10749: 'Romance', 878: 'Sci-fi', 53: 'Thriller', 10752: 'War', 37: 'Western', 10759: 'Action', 10762: 'Kids', 10765: 'Sci-fi and fantasy', 10768: 'War and politics'};
-// The movie genres of those (the rest are TV's own), for something different.
+  10749: 'Romance', 878: 'Sci-fi', 53: 'Thriller', 10752: 'War', 37: 'Western'};
+// TMDB's genres for shows alone, as the film genre each is nearest to: the rows are of films.
+const FILM_GENRE: Record<number, number> = {10759: 28, 10762: 10751, 10765: 878, 10768: 10752};
+// Those something different may be, in order.
 const FILM_GENRES = [28, 12, 16, 35, 80, 99, 18, 10751, 14, 36, 27, 10402, 9648, 10749, 878, 53, 10752, 37];
 // Under a content limit the genre itself is kept to suit it, not only the titles in it: for children animated, adventure, comedy,
 // family, fantasy and music; for teens anything but horror.
 const GENRES_FOR: Partial<Record<Limit, number[]>> = {kids: [16, 12, 35, 10751, 14, 10402], teen: FILM_GENRES.filter(genre => genre !== 27)};
-// A row needs at least this many titles not yet watched to be picked (a series or shows to pick back up need just one).
+// A row needs at least this many titles to be picked, not yet seen unless it lists those too (a series or shows to pick back up need
+// just one).
 const ENOUGH = 4, ROTATE = 1, LEFT = 21 * DAY;
 // Watching older than this is "older" for because-you-watched, and counts this much for how recent it is (fresh watching counts up to 1).
 const OLD = 60 * DAY, OLD_CREDIT = 0.5;
@@ -351,11 +412,23 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
   // A title known here only by its IMDb id is left out by the TMDB id just found for it too.
   for (const item of found) seen.add(`${item.type}:${item.tmdb}`);
   const rated = (params: Record<string, string>) => limit === 'all' ? params : {...params, certification_country: 'US', certification: limit === 'kids' ? 'G|PG' : 'G|PG|PG-13'};
+  // A search AIOMetadata runs (the season; under a limit every suggestion), asked as it will ask it (rated, under a limit): one that
+  // leaves too little to show is not a pick. The season shows everything, so counts everything.
   const search = async (kind: string, key: string, name: string, type: 'movie' | 'series', params: Record<string, string>, extra: Partial<Candidate> = {}, about: Partial<Pick> = {}) => {
-    // Asked as AIOMetadata will ask it (rated, under a limit): a search that leaves too little to show is not a pick.
-    const left = unseen(await discover(ask, type, rated(params), day) ?? [], type, seen);
+    const titles = await discover(ask, type, rated(params), day) ?? [], left = kind === 'seasonal' ? titles : unseen(titles, type, seen);
     if (left.length >= ENOUGH) out.push({pick: {kind, key, name, type, params, ...about}, titles: left.length, quality: mean(left), ...extra});
   };
+  // A suggestion (suggestion, above): the hub serves it, less what they have seen. The second of its pages only where the first
+  // leaves too little.
+  const suggest = async (kind: string, of: string, key: string, name: string, extra: Partial<Candidate> = {}, about: Partial<Pick> = {}) => {
+    const {type, params} = SEARCHES[kind](of), id = `foryou_${kind}_${of}`;
+    if (limit !== 'all') return search(kind, key, name, type, params, extra, about);
+    const titles: Title[] = []; let left: Title[] = [];
+    for (let page = 1; page <= PAGES && left.length < ENOUGH; page++) {titles.push(...await suggestion(ask, id, page, day)); left = unseen(onceEach(titles), type, seen);}
+    if (left.length >= ENOUGH) out.push({pick: {kind, key, name, type, serve: id, ...about}, titles: left.length, quality: mean(left), ...extra});
+  };
+  // A title's genres as they count: films' genres, each once.
+  const genresOf = (list: number[] = []) => new Set(list.map(genre => FILM_GENRE[genre] ?? genre));
   // A show they dropped or hid from their progress on Trakt (rows.ts, hiddenShows) seeds neither Because you watched nor Pick back up.
   const unhidden = (item: Item) => !titleKeys(item).some(key => their.hidden?.has(key));
   // Because you watched goes on films, downloads, and shows watched far enough (seeding); Pick back up and the rest on all of it.
@@ -377,7 +450,7 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
   const genres = new Map<number, number>(), collections = new Set<number>();
   for (const item of films.slice(0, 4)) {
     const about = await film(ask, item.tmdb!);
-    for (const genre of about?.g ?? []) genres.set(genre, (genres.get(genre) ?? 0) + 1);
+    for (const genre of genresOf(about?.g)) genres.set(genre, (genres.get(genre) ?? 0) + 1);
     // At most two series a day, the newest first: a third rarely gets a place, and the calls are worth more elsewhere.
     if (!open('series') || !about?.c || collections.has(about.c[0]) || collections.size >= 2) continue;
     collections.add(about.c[0]);
@@ -396,7 +469,7 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
       if (looked >= 4) continue;
       looked++;
       const about = await show(ask, item.tmdb!), last = their.plays.find(play => play.item === `tmdb:${item.tmdb}` || play.item === item.id), had = /Season (\d+) · Episode (\d+)/.exec(last?.detail ?? '');
-      for (const genre of about?.g ?? []) genres.set(genre, (genres.get(genre) ?? 0) + 0.5);
+      for (const genre of genresOf(about?.g)) genres.set(genre, (genres.get(genre) ?? 0) + 0.5);
       if (had && about?.last && Number(had[1]) * 10000 + Number(had[2]) < about.last[0] * 10000 + about.last[1]) left.push(item);
     }
     const shown = their.rated ? left.filter(item => their.rated!.pass(item) === true) : left;
@@ -404,14 +477,14 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
   }
   if (open('crew')) for (const item of films.slice(0, 2)) {
     const [who] = (await film(ask, item.tmdb!))?.d ?? [];
-    if (who) await search('crew', `crew:${who[0]}`, `More from ${who[1]}`, 'movie', {with_crew: String(who[0]), sort_by: 'popularity.desc', 'vote_count.gte': '50', 'primary_release_date.lte': TODAY}, {seed: item.at}, {why: {title: item.name, seen: item.at, who: who[1], ...how(item)}, seed: tagOf(item)});
+    if (who) await suggest('crew', String(who[0]), `crew:${who[0]}`, `More from ${who[1]}`, {seed: item.at}, {why: {title: item.name, seen: item.at, who: who[1], ...how(item)}, seed: tagOf(item)});
   }
   const [favourite] = [...genres].sort((a, b) => b[1] - a[1]);
-  if (open('genres') && favourite && GENRES[favourite[0]] && favourite[1] >= 2) await search('genres', `genres:${favourite[0]}`, `${GENRES[favourite[0]]} movies for you`, 'movie', {with_genres: String(favourite[0]), sort_by: 'vote_average.desc', 'vote_count.gte': '500', 'primary_release_date.lte': TODAY}, {}, {why: {title: GENRES[favourite[0]]}});
+  if (open('genres') && favourite && GENRES[favourite[0]] && favourite[1] >= 2) await suggest('genres', String(favourite[0]), `genres:${favourite[0]}`, `${GENRES[favourite[0]]} movies for you`, {}, {why: {title: GENRES[favourite[0]]}});
   // Something different: a well-liked movie genre none of their latest watching is in, a different one each day. Only once there is
   // watching to tell it from; worked out before the season and Top 10, so a run short of calls still has it.
   const other = (GENRES_FOR[limit] ?? FILM_GENRES).filter(genre => !genres.has(genre)), fresh = other[nth % Math.max(1, other.length)];
-  if (open('different') && genres.size && fresh) await search('different', `different:${fresh}`, `Something different: ${GENRES[fresh]} movies`, 'movie', {with_genres: String(fresh), sort_by: 'vote_average.desc', 'vote_count.gte': '1000', 'primary_release_date.lte': TODAY}, {}, {why: {title: GENRES[fresh]}});
+  if (open('different') && genres.size && fresh) await suggest('different', String(fresh), `different:${fresh}`, `Something different: ${GENRES[fresh]} movies`, {}, {why: {title: GENRES[fresh]}});
   const season = SEASONS.find(item => mmdd >= item.from && mmdd <= item.to);
   if (open('seasonal') && season) await search('seasonal', `seasonal:${season.id}`, season.name, 'movie', {with_keywords: season.keyword, sort_by: 'popularity.desc', 'vote_count.gte': '50', 'primary_release_date.lte': TODAY});
   // What is going on, for Right now: as worked out for the hub (moments.ts), each where enough of it is within this person's limit.
@@ -421,14 +494,11 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
     if (shown.length >= (item.kind === 'ahead' ? 1 : ENOUGH)) out.push({pick, tier: item.kind === 'remember' ? 2 : item.kind === 'ahead' && unseen(shown, 'movie', seen).length < shown.length ? 1 : 0, titles: shown.length, quality: mean(shown)});
   }
   const {slug, cc, place} = countryOf(their.country);
-  // New to stream: films that came out to stream or buy at home in the last month, in their country (TMDB's own release dates
-  // there; with no country, AIOMetadata asks for its language's). AIOMetadata 4.2.1 passes both through (getCatalog.ts,
-  // sanitizeTmdbDiscoverParams), and only release_date follows the release type, so that is the date asked by.
-  if (open('new')) await search('new', `new:${cc}`, 'New to stream', 'movie', {with_release_type: HOME_RELEASE, 'release_date.gte': LAST_MONTH, 'release_date.lte': TODAY, ...(cc === 'world' ? {} : {region: cc.toUpperCase()}), sort_by: 'popularity.desc', 'vote_count.gte': '10'}, {}, {why: {title: place}});
+  if (open('new')) await suggest('new', cc, `new:${cc}`, 'New to stream', {}, {why: {title: place}});
   if (open('top10')) {
     // Every service with a chart of films or of shows in their country is a candidate, a different one first each day (the score
     // and the rotation take it from there). Under a content limit the hub serves it, rated, and a service's kids chart stands in
-    // for its own where the country has one.
+    // for its own where the country has one. A chart lists everything, watched or not; one with more not seen comes first.
     const charts = new Map<string, Chart>();
     for (const chart of await chartsOf(ask, slug) ?? []) {
       const [service, category] = chart.id.split('.'), kids = category.startsWith('kids-');
@@ -439,8 +509,8 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
     // Pushed from that day's first on: among charts that score the same, the first pushed comes first (choose sorts stably).
     const all = [...charts], first = nth % Math.max(1, all.length);
     [...all.slice(first), ...all.slice(0, first)].forEach(([key, chart]) => {
-      const [service, category] = chart.id.split('.'), type = typeOf(category), left = fit(unseen(chart.e, type, seen), type);
-      if (left.length < ENOUGH) return;
+      const [service, category] = chart.id.split('.'), type = typeOf(category), shown = fit(chart.e, type), left = unseen(shown, type, seen);
+      if (shown.length < ENOUGH) return;
       const fills = limit === 'all' ? {chart: {service, cc, slug}} : {serve: `foryou_top10_${slug}_${service}_${category}`};
       out.push({pick: {kind: 'top10', key: `top10:${key}`, name: `Top 10 ${category.startsWith('kids-') ? 'kids ' : ''}${type === 'movie' ? 'movies' : 'shows'} on ${chart.n} in ${place}`, type, ...fills, why: {title: place, who: chart.n}},
         titles: left.length * 2, quality: 0.5});

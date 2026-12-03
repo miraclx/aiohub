@@ -41,6 +41,9 @@ const TMDB = {
   'person/popular': {results: [person(11, 'Remembered Actor', 80), person(12, 'Talked Actor', 50), person(13, 'Steady Actor', 15), person(14, 'Nobody Reads', 90), person(15, 'A Director', 70, {known_for_department: 'Directing'}), person(16, 'Wrong Day', 60)]},
   'person/11': {get deathday() {return inDays(-2);}, external_ids: {wikidata_id: 'Q11'}}, 'person/12': {deathday: null, external_ids: {wikidata_id: 'Q12'}}, 'person/13': {deathday: null, external_ids: {wikidata_id: 'Q13'}}, 'person/14': {deathday: null, external_ids: {wikidata_id: 'Q14'}},
   'person/16': {get deathday() {return inDays(-3);}, external_ids: {wikidata_id: 'Q16'}},
+  // What Christopher Nolan worked on, as TMDB credits it: directed, only produced, not out, and hardly voted on.
+  'person/525/movie_credits': {cast: [], crew: [{id: 9992, title: 'Not Out', job: 'Director', release_date: '2099-01-01', vote_count: 900, popularity: 99}, {id: 9991, title: 'Produced Only', job: 'Producer', release_date: '2013-01-01', vote_count: 9000, popularity: 98}, {id: 9993, title: 'Hardly Voted', job: 'Director', release_date: '1997-01-01', vote_count: 9, popularity: 97},
+    ...NOLAN.flatMap((item, n) => [{...item, job: 'Director', release_date: '2010-01-01', vote_count: 9000, popularity: 50 - n}, {...item, job: 'Writer', release_date: '2010-01-01', vote_count: 9000, popularity: 50 - n}])]},
   'movie/27205/recommendations': {results: [{id: 550, title: 'Fight Club', vote_average: 8.4}, ...NOLAN.slice(1), ...films(7000, 6)]},
   'movie/155/recommendations': {results: [{id: 272, title: 'Batman Begins', vote_average: 7.7}, {id: 27205, title: 'Inception', vote_average: 8.4}, ...films(7100, 8)]},
   'movie/550/recommendations': {results: films(7200, 10)},
@@ -71,7 +74,7 @@ const TMDB = {
   'movie/7656/release_dates': {results: [{iso_3166_1: 'US', release_dates: [{certification: 'R'}]}]},
   'collection/2344': {name: 'The Matrix Collection', parts: [{id: 603, title: 'The Matrix', release_date: '1999-03-30', vote_average: 8.2}, {id: 604, title: 'The Matrix Reloaded', release_date: '2003-05-15', vote_average: 7.0}]},
 };
-const fake = {wiki: [], died: {}, talk: {}, refuseTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: []};
+const fake = {wiki: [], died: {}, talk: {}, refuseTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], searches: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: []};
 const notice = {calls: [], status: 204};
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
 // What Ada's own server holds: a film she watched, an episode she is partway through, one MDBList already has, and their show.
@@ -345,10 +348,10 @@ http.createServer(async (request, answer) => {
   const views = /^\/wikimedia\/.*\/Page_(Q\d+)\/daily\//.exec(request.url);
   if (views) {fake.wiki.push(views[1]); return send(200, {items: [...Array(36).fill(9000), ...(fake.talk[views[1]] ?? [9000, 9100])].map(views => ({views}))});}
   if (request.url.startsWith('/tmdb3/')) {
-    const [where, query] = request.url.slice(7).split('?'), ask = new URLSearchParams(query ?? ''); fake.tmdb.push(where);
+    const [where, query] = request.url.slice(7).split('?'), ask = new URLSearchParams(query ?? ''); fake.tmdb.push(where); if (where.startsWith('discover/')) fake.searches.push(Object.fromEntries([...ask].filter(([name]) => name !== 'api_key')));
     if (ask.get('api_key') !== 'good-tmdb-key') return send(401, {});
     // Under a limit no director here has a rated film.
-    const answer = TMDB[where] ?? (where === 'discover/movie' ? {results: ask.get('with_crew') && ask.get('certification') ? [] : ask.get('with_crew') === '525' ? NOLAN : ask.get('with_cast') ? films(60000 + Number(ask.get('with_cast')) * 100, 12) : (ask.get('primary_release_date.lte') ?? '').startsWith('20') && ask.get('primary_release_date.gte')?.startsWith('20') && !ask.get('vote_count.gte') ? COMING() : ask.get('with_keywords') === '207317' ? XMAS : films(8000, 20)} : where === 'discover/tv' ? {results: films(8500, 20)} : null);
+    const answer = TMDB[where] ?? (where === 'discover/movie' ? {results: ask.get('with_crew') && ask.get('certification') ? [] : ask.get('with_crew') === '525' ? NOLAN : ask.get('with_cast') ? films(60000 + Number(ask.get('with_cast')) * 100, 12) : (ask.get('primary_release_date.lte') ?? '').startsWith('20') && ask.get('primary_release_date.gte')?.startsWith('20') && !ask.get('vote_count.gte') ? COMING() : ask.get('with_keywords') === '207317' ? XMAS : films(8000 + 100 * ((Number(ask.get('page')) || 1) - 1), 20)} : where === 'discover/tv' ? {results: films(8500, 20)} : /^person\/\d+\/movie_credits$/.test(where) && ask.has('language') ? {crew: films(8200, 8).map(item => ({...item, job: 'Director', vote_count: 900, popularity: 5}))} : null);
     return answer ? send(200, answer) : send(404, {});
   }
   // Every file has Netflix's two charts; the world's has HBO Max's films too, and the UK's Netflix's kids films and Prime Video's
@@ -858,7 +861,8 @@ const cron = (time = Date.UTC(2026, 0, 1, 3)) => {
   return run().catch(error => ['ECONNRESET', 'UND_ERR_SOCKET', 'EPIPE'].includes(error?.cause?.code) ? run() : Promise.reject(error));
 };
 // A person's own rows (Trakt's public Trending charts are shared rows, not anyone's own).
-const rowsOf = config => config.catalogs.filter(item => /^(trakt|custom)\./.test(item.id) && !/^trakt\.(trending|popular)\./.test(item.id)).map(item => [item.id, item.type, item.name, item.enabled]);
+// (Their own rows: not the public charts, nor what their For you places hold until the first pick.)
+const rowsOf = config => config.catalogs.filter(item => /^(trakt|custom)\./.test(item.id) && !/^trakt\.(trending|popular)\.|foryou_(popular|acclaimed)_/.test(item.id)).map(item => [item.id, item.type, item.name, item.enabled]);
 test('Trakt connected on AIOMetadata, as before: its own Trakt rows and Token ID in her setup', async () => {
   // Ada and Ben were picked for long ago (with nothing picked) for the places and limit they have, so a run before five leaves them
   // be until the For you tests; someone never picked for, or whose places, kinds of pick or limit changed, would be picked at any hour.
@@ -906,7 +910,7 @@ test('with Trakt connected to the hub, her setup reads her Trakt rows from the h
   // carries anything of the kind (every other one is as it was, to the byte).
   assert.deepEqual(ada.config.catalogs.filter(item => item.id.startsWith('custom.') && item.metadata !== undefined).map(item => [item.id, item.metadata]).sort(), [['custom.aiohub_rows.all.upnext_new', {useShowPosterForUpNext: true}], ['custom.aiohub_rows.series.up_next', {useShowPosterForUpNext: true}]]);
   assert.ok(ada.config.catalogs.filter(item => item.id.startsWith('custom.')).every(item => /upnext|up_next/.test(item.id) === (item.metadata?.useShowPosterForUpNext === true)));
-  served = ada.config.catalogs.filter(item => item.id.startsWith('custom.'));
+  served = ada.config.catalogs.filter(item => item.id.startsWith('custom.') && !/foryou_/.test(item.id));
   for (const item of served) {
     assert.equal(item.source, 'custom'); assert.ok(item.cacheTTL > 0 && item.cacheTTL <= 900); assert.equal(item.showInHome, true);
     assert.match(item.sourceUrl, new RegExp(`^${BASE}/api/rows/r[\\w-]{20,}/catalog/${item.type}/[a-z_]+\\.json$`));
@@ -2799,13 +2803,21 @@ test('For you: three places through each person’s Home, on their own setups on
   assert.ok(!('front' in (await owner('GET', '/api/state')).body.hub), 'no setting decides it: every hub runs this way');
   // Before anything is picked each place holds something popular, the same for anyone, so any sync writes the same.
   const ids = catalogsOf('Ada').map(item => item.id), at = id => ids.indexOf(id);
-  assert.deepEqual(fyOf('Ada').map(item => [item.id, item.name]), [['tmdb.discover.movie.fy-popular-movie.aiohub', 'Popular movies lately'], ['tmdb.discover.series.fy-popular-series.aiohub', 'Popular shows lately'], ['tmdb.discover.movie.fy-acclaimed-movie.aiohub', 'Well-liked movies of recent years']]);
+  assert.deepEqual(fyOf('Ada').map(item => [item.id, item.name]), [['custom.aiohub_rows.movie.foryou_popular_movie', 'Popular movies lately'], ['custom.aiohub_rows.series.foryou_popular_series', 'Popular shows lately'], ['custom.aiohub_rows.movie.foryou_acclaimed_movie', 'Well-liked movies of recent years']]);
   // After the second, fifth and eighth shared rows.
-  assert.ok(at('trakt.trending.shows') < at('tmdb.discover.movie.fy-popular-movie.aiohub') && at('tmdb.discover.movie.fy-popular-movie.aiohub') < ids.lastIndexOf('tmdb.top_rated'), JSON.stringify(ids));
-  assert.ok(at('tmdb.discover.series.fy-popular-series.aiohub') < at('tmdb.discover.movie.fy-acclaimed-movie.aiohub'));
+  assert.ok(at('trakt.trending.shows') < at('custom.aiohub_rows.movie.foryou_popular_movie') && at('custom.aiohub_rows.movie.foryou_popular_movie') < ids.lastIndexOf('tmdb.top_rated'), JSON.stringify(ids));
+  assert.ok(at('custom.aiohub_rows.series.foryou_popular_series') < at('custom.aiohub_rows.movie.foryou_acclaimed_movie'));
   // Under the Kids limit the same, asked for rated titles; shows only made for children (AIOMetadata sends TMDB no rating for shows).
   const ben = Object.fromEntries(fyOf('Ben').map(item => [item.id, item.metadata.discover.params]));
   assert.equal(ben['tmdb.discover.movie.fy-popular-movie-kids.aiohub'].certification, 'G|PG'); assert.equal(ben['tmdb.discover.series.fy-popular-series-kids.aiohub'].with_genres, '16|10751|10762');
+  // The hub fills them, less what she has seen: two of TMDB's pages of the search the Popular rows are, forty at most, asked once a day.
+  const hubId = sql('SELECT id FROM hubs')[0].id, standIn = fyOf('Ada')[0].sourceUrl, page = async url => (await (await fetch(url)).json()).metas.map(item => item.id), more = skip => standIn.replace('.json', `/skip=${skip}.json`);
+  fake.searches = []; assert.deepEqual(await page(standIn), films(8000, 20).map(item => `tmdb:${item.id}`));
+  const daysAgo = days => new Date(Date.now() - days * 86400e3).toISOString().slice(0, 10);
+  assert.deepEqual(fake.searches, [1, 2].map(page => ({sort_by: 'popularity.desc', 'vote_count.gte': '100', 'primary_release_date.gte': daysAgo(180), 'primary_release_date.lte': daysAgo(0), page: String(page)})));
+  sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ('${hubId}', 'ada', 'stand-in', 'Title 8001', 'Movie', unixepoch() - 400 * 86400, 3000, 3000, '{"movie":{"ids":{"tmdb":8001}}}')`);
+  fake.tmdb = []; assert.deepEqual([...await page(standIn), ...await page(more(20)), ...await page(more(40))], [...films(8000, 20), ...films(8100, 20)].filter(item => item.id !== 8001).map(item => `tmdb:${item.id}`)); assert.deepEqual(fake.tmdb, [], 'kept for the day');
+  sql("DELETE FROM plays WHERE person = 'ada' AND item = 'stand-in'");
   // Nothing for the hub's own setup or a group's: only a person has anything to pick for.
   for (const [, home] of fake.homes) if (!home.config.jellyfinUserName) assert.ok(!home.config.catalogs.some(item => /\.fy-|foryou_/.test(item.id)));
   // Switched off while following the Home above: a pick, like a Trakt row; they still follow it.
@@ -2855,9 +2867,12 @@ test('once a day after five (UTC) each person is picked for, one a run, and then
   // Ben is under the Kids limit, with nothing watched: TMDB searches for films, asked for rated titles, and never a chart nothing
   // rates (the Top 10s he could have are not rated yet). The season leads.
   const ben = Object.values(picksOf('ben'));
-  assert.ok(ben.every(pick => !pick.serve && !pick.chart && (pick.kind === 'popular' || (['crew', 'genres', 'seasonal', 'new'].includes(pick.kind) && pick.type === 'movie'))), JSON.stringify(ben));
-  assert.equal(ben[0].name, 'Christmas movies');
+  assert.ok(ben.every(pick => (!pick.serve || pick.kind === 'popular') && !pick.chart && (pick.kind === 'popular' || (['crew', 'genres', 'seasonal', 'new'].includes(pick.kind) && pick.type === 'movie'))), JSON.stringify(ben));
+  assert.equal(ben[0].name, 'Christmas movies'); assert.ok(!catalogsOf('Ben').some(item => /foryou_/.test(item.id)), 'under a limit a stand-in is a search too');
   assert.deepEqual(fyOf('Ben')[0].metadata.discover.params, {with_keywords: '207317', sort_by: 'popularity.desc', 'vote_count.gte': '50', 'primary_release_date.lte': '__tmdb_date__:today:to', certification_country: 'US', certification: 'G|PG'});
+  // The season lists everything, watched or not, whatever the setup is told to hide; a stand-in or a suggestion says nothing of it.
+  assert.deepEqual([fyOf('Ben')[0].metadata.hideWatchedMdblist, fyOf('Ben')[0].metadata.hideWatchedTrakt], [false, false]);
+  assert.ok(catalogsOf('Ben').slice(0).every(item => /207317|flixpatrol/.test(JSON.stringify(item)) === ('hideWatchedMdblist' in (item.metadata ?? {}))), 'no other row says so');
   // Done for the day: later runs ask nothing more and write nothing.
   const kept = sql('SELECT person, at FROM foryou ORDER BY person'), after = versions(); fake.tmdb = [];
   // (Only the ratings Ben's Top 10s wait on are looked up, by the ratings step: limit.ts, rate; and, before that, the TMDB ids of what
@@ -2913,7 +2928,7 @@ test('a pick the hub fills comes from its own id, less what was watched, and und
   const bens = catalogsOf('Ben').find(item => item.id === 'custom.aiohub_rows.all.history');
   if (bens) assert.deepEqual((await (await fetch(bens.sourceUrl.replace('/catalog/all/history.json', '/catalog/movie/foryou_because_m27205.json'))).json()).metas, []);
 });
-test('a director she watched, her genre, and a show she left: searches AIOMetadata runs, and a row of shows to pick back up', async () => {
+test('a director she watched, her genre, and a show she left: rows the hub fills, less what she has seen (under a limit, searches AIOMetadata runs)', async () => {
   // Under the Kids limit she would have no director's row: none of his films is rated for children, so it is not picked.
   await setPerson('ada', me => ({settings: {...me.settings, limit: 'kids', forYouOff: only('crew')}}));
   await cron(DEC + 96 * MIN); await settle(DEC + 98 * MIN);
@@ -2923,13 +2938,34 @@ test('a director she watched, her genre, and a show she left: searches AIOMetada
   const picks = Object.values(picksOf('ada'));
   assert.deepEqual(picks.map(pick => pick.name).sort(), ['Drama movies for you', 'More from Christopher Nolan', 'Pick back up']);
   const rows = Object.fromEntries(fyOf('Ada').map(item => [item.name, item]));
-  assert.equal(rows['More from Christopher Nolan'].metadata.discover.params.with_crew, '525');
-  assert.deepEqual(rows['Drama movies for you'].metadata.discover.params, {with_genres: '18', sort_by: 'vote_average.desc', 'vote_count.gte': '500', 'primary_release_date.lte': '__tmdb_date__:today:to'});
+  // The films he directed, out, the most popular first: never one he only produced or wrote. Less the two she watched, and at once less
+  // another she finishes here. Read from what the pick asked today: nobody is asked.
+  const hubId = sql('SELECT id FROM hubs')[0].id, page = async (row, skip = 0) => (await (await fetch(skip ? row.sourceUrl.replace('.json', `/skip=${skip}.json`) : row.sourceUrl)).json()).metas.map(item => item.id), nolan = rows['More from Christopher Nolan'];
+  assert.equal(nolan.id, 'custom.aiohub_rows.movie.foryou_crew_525'); assert.equal(nolan.metadata, undefined);
+  fake.tmdb = []; assert.deepEqual(await page(nolan), ['tmdb:157336', 'tmdb:1124', 'tmdb:77', 'tmdb:49026']); assert.deepEqual(fake.tmdb, []);
+  // Her genre: the two pages of TMDB's search, the second asked the first time the row is, then both kept for the day.
+  const drama = rows['Drama movies for you']; assert.equal(drama.id, 'custom.aiohub_rows.movie.foryou_genres_18');
+  fake.searches = []; assert.equal((await page(drama)).length, 20); assert.deepEqual(fake.searches, [{with_genres: '18', sort_by: 'vote_average.desc', 'vote_count.gte': '500', 'primary_release_date.lte': new Date().toISOString().slice(0, 10), page: '2'}]);
+  sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ('${hubId}', 'ada', 'seen-1124', 'The Prestige', 'Movie', unixepoch() - 400 * 86400, 3000, 3000, '{"movie":{"ids":{"tmdb":1124}}}'), ('${hubId}', 'ada', 'seen-8002', 'Title 8002', 'Movie', unixepoch() - 400 * 86400, 3000, 3000, '{"movie":{"ids":{"tmdb":8002}}}')`);
+  fake.tmdb = []; assert.deepEqual(await page(nolan), ['tmdb:157336', 'tmdb:77', 'tmdb:49026']); assert.deepEqual([...await page(drama), ...await page(drama, 20)], [...films(8000, 20), ...films(8100, 20)].filter(item => item.id !== 8002).map(item => `tmdb:${item.id}`)); assert.deepEqual(fake.tmdb, []);
+  sql("DELETE FROM plays WHERE person = 'ada' AND item LIKE 'seen-%'");
+  // An address is read by its id, so one for a row of shows lists no films; an id that is none of these is not there.
+  assert.deepEqual(await page({sourceUrl: drama.sourceUrl.replace('/catalog/movie/', '/catalog/series/')}), []); assert.equal((await fetch(drama.sourceUrl.replace('genres_18', 'genres_x'))).status, 404);
   // Fargo: last played a month ago, at season 1 episode 3, with five seasons out. Breaking Bad, watched this week, is not in it.
   // Its id says upnext, so AIOMetadata does not hide a show part watched from it.
   assert.equal(rows['Pick back up'].id, 'custom.aiohub_rows.series.foryou_upnext_60622'); assert.deepEqual(rows['Pick back up'].metadata, {useShowPosterForUpNext: true}, 'its id says upnext, so it asks for rating posters too');
   assert.ok(catalogsOf('Ada').filter(item => item.id.startsWith('custom.')).every(item => /upnext|up_next/.test(item.id) === (item.metadata?.useShowPosterForUpNext === true)), 'and no other catalog the hub serves does');
   assert.deepEqual((await (await fetch(rows['Pick back up'].sourceUrl)).json()).metas, [{id: 'tmdb:60622', type: 'series', name: 'Fargo'}]);
+  // Watched again since it was picked, it is not one she left: it leaves the row at once, and comes back with the play gone.
+  sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ('${hubId}', 'ada', 'fargo-s1e4', 'Fargo', 'Season 1 · Episode 4', unixepoch() - 60, 3000, 3000, '{"show":{"ids":{"tmdb":60622}},"episode":{"season":1,"number":4}}')`);
+  assert.deepEqual(await page(rows['Pick back up']), []); sql("DELETE FROM plays WHERE person = 'ada' AND item = 'fargo-s1e4'"); assert.deepEqual(await page(rows['Pick back up']), ['tmdb:60622']);
+  // A genre only shows have counts as the film genre it is nearest to: Fargo's Action & Adventure is half a title more for Action.
+  const genres = ['movie/27205', 'movie/550', 'tv/60622'].map(path => [path, TMDB[path].genres]);
+  TMDB['movie/27205'].genres = [{id: 18}, {id: 28}]; TMDB['movie/550'].genres = []; TMDB['tv/60622'].genres = [{id: 10759}]; sql("DELETE FROM rows_cache WHERE person = '#tmdb' AND kind LIKE 'tmdb:%'; UPDATE foryou SET day = '2000-01-01' WHERE person = 'ada'");
+  for (let n = 0; n < 6 && !Object.values(picksOf('ada')).some(pick => pick.key === 'genres:28'); n++) await cron(DEC + (106 + n / 4) * MIN);
+  assert.ok(Object.values(picksOf('ada')).some(pick => pick.key === 'genres:28' && pick.name === 'Action movies for you'), JSON.stringify(picksOf('ada')));
+  for (const [path, list] of genres) TMDB[path].genres = list;
+  sql("DELETE FROM rows_cache WHERE person = '#tmdb' AND kind LIKE 'tmdb:%'; UPDATE foryou SET day = '2000-01-01' WHERE person = 'ada'"); for (let n = 0; n < 6 && !Object.values(picksOf('ada')).some(pick => pick.key === 'genres:18'); n++) await cron(DEC + (107 + n / 4) * MIN); await settle(DEC + 108 * MIN);
 });
 test('Pick back up looks at every show she left, not only the first few: a show Trakt’s Up Next lists needs no lookup, and TMDB is asked about four of the others at most', async () => {
   // Six shows last watched six weeks ago and more, newest first: the first three she is caught up on (TMDB says the last episode
@@ -2961,7 +2997,14 @@ test('Top 10 comes from FlixPatrol through AIOMetadata, every service charted th
   assert.deepEqual(fyOf('Ada').filter(item => item.source === 'flixpatrol').map(item => [item.id, item.type, item.name, item.metadata.countrySlug]).sort((a, b) => a[0].localeCompare(b[0])),
     [['flixpatrol.hbo-max.world.movie', 'movie', 'Top 10 movies on HBO Max in the world', 'world'], ['flixpatrol.netflix.world.movie', 'movie', 'Top 10 movies on Netflix in the world', 'world'], ['flixpatrol.netflix.world.series', 'series', 'Top 10 shows on Netflix in the world', 'world']]);
   assert.deepEqual(Object.values(picksOf('ada')).map(pick => pick.why.who).sort(), ['HBO Max', 'Netflix', 'Netflix']);
+  // A chart lists everything, watched or not, whatever the setup is told to hide.
+  assert.ok(fyOf('Ada').every(item => item.metadata.hideWatchedMdblist === false && item.metadata.hideWatchedTrakt === false));
   assert.deepEqual(fake.flix, ['global'], 'the charts are read once a day per hub (the world’s are global.json)');
+  // So does the season, which is picked however much of it she has seen: eleven of the twelve here.
+  const hubId = sql('SELECT id FROM hubs')[0].id;
+  sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ${XMAS.slice(1).map(item => `('${hubId}', 'ada', 'xmas-${item.id}', '${item.title}', 'Movie', unixepoch() - 600 * 86400, 3000, 3000, '{"movie":{"ids":{"tmdb":${item.id}}}}')`).join(', ')}`);
+  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('seasonal')}})); await cron(DEC + 130 * MIN); await settle(DEC + 135 * MIN);
+  assert.equal(picksOf('ada')['for-you-1'].key, 'seasonal:christmas', JSON.stringify(picksOf('ada'))); sql("DELETE FROM plays WHERE person = 'ada' AND item LIKE 'xmas-%'");
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: ['top10']}}));
   await cron(DEC + 150 * MIN); await settle(DEC + 155 * MIN);
   assert.ok(!catalogsOf('Ada').some(item => item.id.startsWith('flixpatrol.')), 'gone with the pick');
@@ -3054,8 +3097,9 @@ test('something different: a well-liked movie genre she has not been watching, a
   await cron(day6 + 70 * MIN); await settle(day6 + 75 * MIN);
   const [pick] = Object.values(picksOf('ada')), row = fyOf('Ada')[0];
   assert.equal(pick.kind, 'different'); assert.match(pick.name, /^Something different: [A-Z][\w -]+ movies$/);
-  assert.equal(row.name, pick.name); assert.ok(!watched.includes(row.metadata.discover.params.with_genres), row.metadata.discover.params.with_genres);
-  assert.deepEqual({...row.metadata.discover.params, with_genres: '*'}, {with_genres: '*', sort_by: 'vote_average.desc', 'vote_count.gte': '1000', 'primary_release_date.lte': '__tmdb_date__:today:to'});
+  const genre = /^custom\.aiohub_rows\.movie\.foryou_different_(\d+)$/.exec(row.id)?.[1];
+  assert.equal(row.name, pick.name); assert.ok(genre && !watched.includes(genre), row.id);
+  assert.ok(fake.searches.some(ask => ask.with_genres === genre && ask.sort_by === 'vote_average.desc' && ask['vote_count.gte'] === '1000' && ask.page === '1'), JSON.stringify(fake.searches.slice(-5)));
   // Under the Kids limit it is still picked, as TMDB is asked for rated titles, and from a genre that suits children.
   await setPerson('ada', me => ({settings: {...me.settings, limit: 'kids'}}));
   await cron(day6 + 80 * MIN); await settle(day6 + 85 * MIN); assert.deepEqual(await syncAll(), {state: 'ok'});
@@ -3067,7 +3111,7 @@ test('something different: a well-liked movie genre she has not been watching, a
   // Switched off, it is picked no more.
   await setPerson('ada', me => ({settings: {...me.settings, limit: 'all', forYouOff: ['different']}}));
   await cron(day7 + 70 * MIN); await settle(day7 + 75 * MIN);
-  assert.ok(!Object.values(picksOf('ada')).some(item => item.kind === 'different') && !fyOf('Ada').some(item => /fy-different/.test(item.id)), JSON.stringify(picksOf('ada')));
+  assert.ok(!Object.values(picksOf('ada')).some(item => item.kind === 'different') && !fyOf('Ada').some(item => /fy-different|foryou_different/.test(item.id)), JSON.stringify(picksOf('ada')));
 });
 test('with nothing new watched the places move on through what there is, not back and forth between two sets', async () => {
   // Nothing changes from day to day (the kind that changes each day is off): the last few days' picks count for less, the latest most.
@@ -3285,9 +3329,10 @@ test('downloads are interest, never watched: someone who only downloads gets Bec
   assert.match(picks[1].name, /^Top 10 (movies|shows) on Netflix in the UK$/); assert.deepEqual([picks[1].chart.cc, picks[1].chart.slug], ['gb', 'united-kingdom']); assert.ok(fake.flix.includes('united-kingdom'));
   assert.deepEqual([picks[2].name, picks[2].key, picks[2].why.title], ['New to stream', 'new:gb', 'the UK']);
   assert.ok(poolOf('dee').options.some(pick => pick.key === 'because:m550' && pick.name === 'Because you downloaded Fight Club'), JSON.stringify(poolOf('dee').options));
-  // New to stream is a search AIOMetadata runs: films out to stream or buy at home in the UK in the last month, by that day.
-  const fresh = fyOf('Dee').find(item => item.id === 'tmdb.discover.movie.fy-new-gb.aiohub');
-  assert.deepEqual(fresh.metadata.discover.params, {with_release_type: '4|5', 'release_date.gte': '__tmdb_date__:last_month:from', 'release_date.lte': '__tmdb_date__:today:to', region: 'GB', sort_by: 'popularity.desc', 'vote_count.gte': '10'});
+  // New to stream: films out to stream or buy at home in the UK in the last month, by that day.
+  assert.ok(fyOf('Dee').some(item => item.id === 'custom.aiohub_rows.movie.foryou_new_gb'));
+  const fresh = fake.searches.findLast(ask => ask.region === 'GB'), {'release_date.gte': from, 'release_date.lte': to, ...rest} = fresh;
+  assert.deepEqual(rest, {with_release_type: '4|5', region: 'GB', sort_by: 'popularity.desc', 'vote_count.gte': '10', page: '1'}); assert.equal(Date.parse(to) - Date.parse(from), 30 * 86400e3);
   // The row the hub fills leaves out what she downloaded (Fight Club is among Inception's), as it does what was watched.
   const because = fyOf('Dee').find(item => item.id === 'custom.aiohub_rows.movie.foryou_because_m27205'), listed = await metas(because.sourceUrl);
   assert.ok(listed.length > 4 && !listed.includes('tmdb:550') && !listed.includes('tmdb:27205'), listed.join());
@@ -3343,12 +3388,14 @@ test('under a content limit every kind may be picked: a Top 10 is the hub’s, f
   // The cron step looks them up, a few a run.
   for (let n = 0; n < 40 && want().length; n++) await cron(day + (70 + n) * MIN);
   assert.deepEqual(want(), []);
-  // The next day: Netflix's kids films in the UK, served by the hub, and only the six rated for children.
+  // The next day: Netflix's kids films in the UK, served by the hub, and only the six rated for children: watched or not, as a chart is,
+  // so she has it though she has seen three of them.
+  sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ${[7650, 7651, 7652].map(id => `('${hubId}', 'eve', 'seen-${id}', 'Title ${id}', 'Movie', ${now_ - 500 * DAY}, 3000, 3000, '{"movie":{"ids":{"tmdb":${id}}}}')`).join(', ')}`);
   await pickDay(day + 86400e3);
   const top = Object.values(picksOf('eve')).find(pick => pick.kind === 'top10');
   assert.deepEqual([top?.name, top?.serve, top?.chart], ['Top 10 kids movies on Netflix in the UK', 'foryou_top10_united-kingdom_netflix_kids-movies', undefined], JSON.stringify(picksOf('eve')));
   const row = fyOf('Eve').find(item => item.id === 'custom.aiohub_rows.movie.foryou_top10_united-kingdom_netflix_kids-movies');
-  assert.deepEqual(await metas(row.sourceUrl), [7650, 7651, 7652, 7653, 7654, 7655].map(id => `tmdb:${id}`));
+  assert.deepEqual(await metas(row.sourceUrl), [7650, 7651, 7652, 7653, 7654, 7655].map(id => `tmdb:${id}`)); assert.equal(row.metadata.hideWatchedMdblist, false);
   // No chart AIOMetadata reads ever reaches a setup under a limit.
   assert.ok(!catalogsOf('Eve').some(item => item.id.startsWith('flixpatrol.')));
   assert.equal((await owner('DELETE', '/api/people/eve')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});

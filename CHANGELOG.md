@@ -14,6 +14,12 @@ Newest first. Dates are the commit dates on `main`.
   here without Trakt is recognised everywhere. A film you mark unwatched counts as not seen at once.
 - Recommended leaves out what you've seen by the moment you open it, shows you dropped or hid on Trakt, and titles you chose not to
   pick from.
+- Rows that suggest something new leave out what you've seen, everywhere: More from a director, Your genres, Something different, New
+  to stream and the popular stand-ins too, which AIOMetadata used to fill. A season, a Top 10 and Right now list everything, watched
+  or not, and may be picked however much of it you've seen. Under a content limit these are still AIOMetadata's, rated by TMDB.
+- More from a director lists only films they directed, not ones they produced or wrote. What you watch as shows counts towards the
+  film genre it is nearest to. Pick back up drops a show you've started again. A popular stand-in is what the Popular rows are.
+- "Hide what's been watched" says exactly what it does.
 - What every row is made of is written down in docs/rows.md: where its titles come from, what is left out and in what order.
 - Someone whose Trakt or MDBList has never answered is picked for once it has, instead of as if they had watched nothing.
 - The bar for a busy day has no stripe down its side.
