@@ -5306,7 +5306,7 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
   // Nothing by itself here (MOMENTS is off in the local run): a hub's first look is asked for.
   assert.deepEqual(kept(), {}); sql(`INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, '#hub', 'moments', 0, '{"next":0}' FROM hubs`);
   for (let n = 0; n < 20 && !kept().films; n++) await cron();
-  assert.deepEqual(kept().films.map(({kind, name, serve, why}) => [kind, name, serve, why.more]), [['ahead', 'Before Sand: Part Three', 'foryou_before_5100', 2]]);
+  assert.deepEqual(kept().films.map(({kind, name, serve, why}) => [kind, name, serve, why.more]), [['ahead', 'Before Sand: Part Three', 'foryou_before_upnext_5100_5001', 2]]);
   for (let n = 0; n < 20 && !kept().people; n++) await cron();
   // The one who died (both dates agree) and the one read about far more than usual. Not the steady one, nor one nobody reads about, nor
   // one whose two dates differ, nor a director.
@@ -5321,13 +5321,15 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
   const settle = async wanted => {for (let n = 0; n < 30 && !(await idle(), wanted()); n++) await cron(Date.UTC(2026, 0, 1, 6)); };
   await settle(() => now().length); assert.deepEqual(now(), ['Before Sand: Part Three']);
   const before = (await (await fetch(fyOf('Ada').find(item => item.name === 'Before Sand: Part Three').sourceUrl)).json()).metas.map(item => item.id); assert.deepEqual(before, ['tmdb:5003', 'tmdb:5004']);
+  // Its id says upnext, so AIOMetadata hides nothing watched from it either, and it still has rating posters.
+  assert.match(fyOf('Ada').find(item => item.name === 'Before Sand: Part Three').sourceUrl, /foryou_before_upnext_5100_5001\.json$/); assert.equal(fyOf('Ada').find(item => item.name === 'Before Sand: Part Three').metadata.useShowPosterForUpNext, true);
   const mine = JSON.parse(sql("SELECT picks FROM foryou WHERE person = 'ada'")[0].picks); assert.equal(mine['right-now'].kind, 'ahead'); assert.ok(Object.entries(mine).every(([place, pick]) => (place === 'right-now') === ['ahead', 'remember', 'talked'].includes(pick.kind)), JSON.stringify(mine));
   const hubNow = (await owner('GET', '/api/state')).body.hub;
   assert.equal((await owner('PUT', '/api/hub', {...hubNow, defaults: {...hubNow.defaults, forYouOn: ['remember', 'nonsense', 'genres']}})).status, 200);
   assert.deepEqual((await owner('GET', '/api/state')).body.hub.defaults.forYouOn, ['remember']);
   await settle(() => now().includes('Remembering Remembered Actor')); assert.deepEqual(now(), ['Remembering Remembered Actor']);
   // The films they led, the best rated first, never one as themselves.
-  const row = fyOf('Ada').find(item => item.name === 'Remembering Remembered Actor'); assert.match(row.sourceUrl, /\/foryou_person_best_11\.json$/);
+  const row = fyOf('Ada').find(item => item.name === 'Remembering Remembered Actor'); assert.match(row.sourceUrl, /\/foryou_person_best_upnext_11\.json$/);
   const listed = (await (await fetch(row.sourceUrl)).json()).metas.map(item => item.id); assert.deepEqual(listed.slice(0, 2), ['tmdb:61109', 'tmdb:61108'], JSON.stringify(listed)); assert.equal(listed.length, 11); assert.equal(listed[10], 'tmdb:61191', 'a better rated film they had a small part in comes after those they led');
   // Another of the day's options goes in from the sheet, only into this row; it is never kept.
   const ask = (place, body) => owner('POST', `/api/people/ada/foryou/${place}`, body);

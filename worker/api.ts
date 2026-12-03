@@ -6,7 +6,7 @@ import {ACCENTS} from '../src/data';
 import {FOR_YOU_KINDS, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, NOW, nowRow, STARTING_BUDGET, labelNamed, pickable, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, signed} from './passkeys';
-import {HUB_OWNER, MOST_PEOPLE, SETUPS, SETUPS_OWNER, SETUPS_VERSION, previews, removePlayers, syncInTurn} from './native';
+import {HUB_OWNER, SETUPS, SETUPS_OWNER, SETUPS_VERSION, previews, removePlayers, syncInTurn} from './native';
 import {NOTICE, NOTICE_PAGE, cleanAddress, changed as homeChanged} from './notice';
 import {forgetHub, forgetSeats} from './front';
 import {EARLIER, LINK, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, read, stopSending, syncOn, traktWait, waitingList} from './trakt';
@@ -423,7 +423,6 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
     if (body.v !== undefined) bad(409, 'This person was removed somewhere else');
     // Someone just removed under the same name still has setups being taken down: a new person waits, so they never inherit them.
     if (await env.DB.prepare("SELECT 1 FROM secrets WHERE hub = ? AND owner = ? LIMIT 1").bind(hub, id).first()) bad(409, 'Someone with this name was just removed and is still being cleared away. Try again in a minute.');
-    if ((await env.DB.prepare('SELECT COUNT(*) AS n FROM people WHERE hub = ?').bind(hub).first<{n: number}>())!.n >= MOST_PEOPLE) bad(403, `A hub carries up to ${MOST_PEOPLE} people for now.`);
     const invite = newToken('i');
     // The name is what they sign in with, so it has to be theirs alone in this hub.
     if (await env.DB.prepare('SELECT 1 FROM people WHERE hub = ? AND login = ?').bind(hub, slug(name)).first()) bad(409, TAKEN);

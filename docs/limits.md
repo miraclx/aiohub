@@ -62,7 +62,7 @@ need it.
 
 ## Size
 
-- **A hub carries up to 20 people.** That is what AIOStreams allows per setup by default.
+- **A hub has no set number of people.** What bounds it is how much they watch: Cloudflare's free plan takes 100,000 requests a day, and someone watching a lot makes 3,000 to 10,000.
 - **A copy carries one hub** unless you raise `MAX_HUBS`.
 
 ### Hosting for others

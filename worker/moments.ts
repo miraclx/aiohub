@@ -2,14 +2,16 @@
    (data.ts, NOW_ROW). Worked out once a day per hub from public data alone, never from what anyone here watches, and kept in
    rows_cache (hub, '#hub', 'moments'); each person's daily pick (foryou.ts) then takes from it, so it costs them no calls.
    Three kinds:
-   - ahead: a film from a series, out in the next five weeks or the last one: "Before Dune: Part Three", the series' earlier films.
-   - remember: an actor who died in the last three weeks: "Remembering Michael Caine", the films they led, best first.
+   - ahead: a film from a series, out in the next two weeks or the last three: "Before Dune: Part Three", the series' earlier films.
+     (Reading about the earlier films of nine such series rose two weeks before, was 9 to 25 times the usual in the week of the
+     release, and still 2 to 8 times it three weeks after: Wikipedia's counts, read on 2026-12-03.)
+   - remember: an actor who died in the last week (reading about ten who died was under a tenth of its peak within four days): "Remembering Michael Caine", the films they led, best first.
    - talked: an actor being looked up far more than usual, with a film out in the last four months or the next: "Robert Pattinson, in
      the news", their newest films, then their best. A jump can be for a bad reason, so this kind is off until a manager turns it on, and so is
      remember (data.ts, FOR_YOU_KINDS `ask`).
    TMDB's own popularity says who to look at: the forty most popular people, those who jumped
    (someone new among them is looked at for three days: Wikipedia's counts come a day or two later). Its head also has names nobody is
-   talking about, so a jump counts only once Wikipedia's page views agree: eight times the page's usual day and at least 50,000. Of a
+   talking about, so a jump counts only once Wikipedia's page views agree: eight times the page's usual day and at least 50,000 (500,000 for a death). Of a
    death, TMDB's date and Wikidata's must be the same day.
    Two runs a day per hub (Workers Free allows about fifty outside calls and database queries a run): the films, 1 + FILMS + FILMS
    calls at most; the people, 2 + CHECK + 1 + CHECK + 4 x TAKEN at most. Asked: TMDB with the hub's key; Wikidata and Wikipedia's page
@@ -20,8 +22,8 @@ import type {Ask, Pick} from './foryou';
 import {creditsOf, starring, tmdb} from './foryou';
 
 const HUB = '#hub', KIND = 'moments', DAY = 86400, HOUR = 4;
-const FILMS = 12, SOON = 35, JUST = 7, AHEAD = 3, SEEN = 2000;
-const CHECK = 8, TAKEN = 2, POPULAR = 10, JUMP = 1.8, LOWS = 14, AGAIN = 3, MOURN = 21, NEWS = 14, AROUND = 120, TIMES = 8, VIEWS = 50_000, KNOWN = 6;
+const FILMS = 12, SOON = 14, JUST = 21, AHEAD = 3, SEEN = 2000;
+const CHECK = 8, TAKEN = 2, POPULAR = 10, JUMP = 1.8, LOWS = 14, AGAIN = 3, MOURN = 7, NEWS = 14, AROUND = 120, TIMES = 8, VIEWS = 50_000, MOURNED = 500_000, KNOWN = 6;
 /* One thing going on: a pick as For you's are, with how long it holds (unix seconds). */
 export type Moment = Pick & {until: number};
 /* What a hub keeps: when its next run is due and which half it is, what is going on, and the lowest each popular person was lately
@@ -52,7 +54,7 @@ async function ahead(ask: Ask, at: number): Promise<Moment[] | null> {
     const parts = await tmdb(ask, `collection/${of.c}?language=en-US`, body => ((body as {parts?: {release_date?: string; vote_count?: number}[]}).parts ?? []).map(part => ({d: String(part.release_date ?? ''), v: Number(part.vote_count) || 0})));
     const earlier = parts?.filter(part => part.d && part.d < item.d && part.d <= iso(at)) ?? [];
     if (earlier.filter(part => part.v >= SEEN).length < 2) continue;
-    out.push({kind: 'ahead', key: `ahead:${of.c}`, name: `Before ${item.t}`, type: 'movie', serve: `foryou_before_${of.c}`, why: {title: item.t, seen: unix(item.d), more: earlier.length}, until: unix(item.d) + JUST * DAY});
+    out.push({kind: 'ahead', key: `ahead:${of.c}`, name: `Before ${item.t}`, type: 'movie', serve: `foryou_before_upnext_${of.c}_${item.id}`, why: {title: item.t, seen: unix(item.d), more: earlier.length}, until: unix(item.d) + JUST * DAY});
   }
   return out;
 }
@@ -64,10 +66,10 @@ async function open<T>(url: string): Promise<T | null> {
 }
 /* How many times the page's usual day its busiest of the last five days was, or 0 when that is nothing out of the ordinary. The last
    day or two are not counted yet when asked. */
-export function timesOf(views: number[]): number {
+export function timesOf(views: number[], least = VIEWS): number {
   if (views.length < 15) return 0;
   const usual = [...views.slice(0, -5)].sort((a, b) => a - b), base = Math.max(1, usual[Math.floor(usual.length / 2)]), peak = Math.max(...views.slice(-5)), times = peak / base;
-  return peak >= VIEWS && times >= TIMES ? Math.round(times) : 0;
+  return peak >= least && times >= TIMES ? Math.round(times) : 0;
 }
 /* Who is going through something: those of the most popular people who jumped, as far as Wikipedia agrees. `before` stays while it
    holds. null when TMDB did not answer. */
@@ -99,11 +101,11 @@ async function people(ask: Ask, at: number, kept: Kept): Promise<{people: Moment
     if (!page) continue;
     const stamp = (when: number) => `${iso(when).replace(/-/g, '')}00`;
     const views = await open<{items?: {views?: number}[]}>(`${VIEWS_AT(ask.env)}/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/${encodeURIComponent(page.replace(/ /g, '_'))}/daily/${stamp(at - 40 * DAY)}/${stamp(at)}`);
-    const times = timesOf((views?.items ?? []).map(one => Number(one.views) || 0));
+    const times = timesOf((views?.items ?? []).map(one => Number(one.views) || 0), item.died ? MOURNED : VIEWS);
     if (!times) continue;
     const films = starring(await creditsOf(ask, item.id) ?? [], 'best', at);
     if (films.length < KNOWN) continue;
-    const base = {name: '', type: 'movie' as const, serve: `foryou_person_${item.died ? 'best' : 'new'}_${item.id}`, seed: `p${item.id}`};
+    const base = {name: '', type: 'movie' as const, serve: `foryou_person_${item.died ? 'best' : 'new'}_upnext_${item.id}`, seed: `p${item.id}`};
     if (item.died) {
       const said = await open<{claims?: {P570?: {mainsnak?: {datavalue?: {value?: {time?: string}}}}[]}}>(`${WIKIDATA(ask.env)}/w/api.php?action=wbgetclaims&format=json&property=P570&entity=${item.wiki}`);
       if (!said?.claims?.P570?.some(claim => claim.mainsnak?.datavalue?.value?.time?.slice(1, 11) === item.died)) continue;

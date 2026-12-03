@@ -220,7 +220,7 @@ async function fetchPage(env: Env, hub: string, person: string, row: Served, pag
 interface Watched {last_watched_at?: string; movie?: Media; show?: Media; episode?: {season?: number; number?: number; show?: Media}}
 // MDB_READS: how many pages of MDBList's watched list one look reads; MDB_PAGES: how many are read of it in all (about 10,000
 // entries). MDB_PART: where a look that did not reach the end left it, for the next to carry on from within PART_KEPT.
-const MDB_PAGE = 100, MDB_KEPT = 300, MDB_READS = 4, MDB_PAGES = 20, MDB_PART = 'mdb_part', PART_KEPT = 3600;
+const MDB_PAGE = 100, MDB_KEPT = 2000, MDB_READS = 4, MDB_PAGES = 20, MDB_PART = 'mdb_part', PART_KEPT = 3600;
 /* Their watchlist, newest added first, a hundred at a time (a page short of that is the last); or what they watched, newest first,
    a show once where its latest episode puts it, with that episode (`ep`: Up Next goes by it, ahead.ts). MDBList lists what was
    watched by kind, so every page of it is read and put in order here, MDB_READS pages a look: a long list takes several looks,
