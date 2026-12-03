@@ -31,7 +31,7 @@ import type {Synced} from './native';
 export const TMDB_OWNER = '#tmdb';
 // SEED_LOOKUPS: how many titles known only by an IMDb id have their TMDB id looked up for one person's picks (withTmdb).
 // SEED_SHOWS: how many shows watched short of SEED_EPISODES have their number of episodes looked up (seeding).
-const DAY = 86400, HOUR = 5, CALLS = 22, SEED_LOOKUPS = 12, SEED_SHOWS = 4, DEEP = 60, HUB = '#hub', SYNC_TRIES = 12, PASSED = 3, SYNC_BUDGET = 16;
+const DAY = 86400, HOUR = 5, CALLS = 22, SEED_LOOKUPS = 12, SEED_SHOWS = 4, DEEP = 60, HUB = '#hub', SYNC_TRIES = 12, PASSED = 2, SYNC_BUDGET = 16;
 const TODAY = '__tmdb_date__:today:to';
 export interface Pick {
   kind: string; key: string; name: string; type: 'movie' | 'series';
@@ -480,7 +480,7 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
   for (const item of fresh.slice(0, PASSED)) if (await again(env, item, time, writes, keep, changed)) return true;
   let next: Due | undefined, got: Awaited<ReturnType<typeof gather>> = null;
   for (const item of waiting.slice(0, PASSED)) if ((got = await gather(env, item, time))) {next = item; break;}
-  if (!next || !got) {if (writes.length) await env.DB.batch(writes); return writes.length > 0 || waiting.length + fresh.length > 0;}
+  if (!next || !got || got === 'reading') {if (writes.length) await env.DB.batch(writes); return writes.length > 0 || got === 'reading';}
   const {limit, forYouOff: off = [], forYouOrder: order} = next.settings, {ask, found, none, never} = got;
   // Places kept from a Home stay as they are, whatever the day, while their pick may still be used there (a kind switched off, a
   // content limit or a title left out lets it go, and the place is picked for as any other).
@@ -574,7 +574,7 @@ async function dueHubs(env: Env, time: number): Promise<Set<string>> {
   return out;
 }
 /* What could fill someone's places now, worked out within the run's calls, and the titles they left out for good. Their downloads
-   and ratings are read with the run's other reads, in one batch. null when what they watched could not be read, or is still being read: they are
+   and ratings are read with the run's other reads, in one batch. null when what they watched could not be read, 'reading' while a long list of it still is (that reading is the run's work): they are
    not picked for this run, rather than picked for as if they had watched nothing. */
 const gather = (env: Env, item: Due, time: number) => gathered(env, item, time).catch(error => {console.error('foryou', plain(error)); return null;});
 async function gathered(env: Env, item: Due, time: number) {
@@ -595,7 +595,7 @@ async function gathered(env: Env, item: Due, time: number) {
   // Read as far back as DEEP titles, so older watching can seed a row too (a few pages of Trakt history, and every page of MDBList's: rows.ts).
   const watching = await watchedOf(env, item.hub, item.person, DEEP, undefined, ask.calls), watched: Item[] = watching.items, interest = interestOf(watched, downloads);
   // A long MDBList list never read whole yet: the next runs read on, and they are picked for once it is (rows.ts, fromMdblist).
-  if (watching.unfinished) return null;
+  if (watching.unfinished) return 'reading' as const;
   // The shows they dropped or hid from their progress on Trakt, with Trakt connected (kept a day: rows.ts, hiddenShows).
   const hidden = watching.trakt ? await hiddenShows(env, item.hub, item.person, ask.calls).catch(() => null) ?? undefined : undefined;
   // Their watchlist, only when there is too little else to go on: a page of each of Trakt's and MDBList's at most, kept ten
@@ -643,6 +643,7 @@ async function again(env: Env, item: Due, time: number, writes: D1PreparedStatem
   const done = env.DB.prepare('UPDATE foryou SET fresh = ? WHERE hub = ? AND person = ? AND fresh = ?').bind(JSON.stringify({...was, due: 0, at: go ? [now(), ...today] : today}), item.hub, item.person, item.before!.fresh);
   if (!go) {await env.DB.batch([...writes, done]); return true;}
   const got = await gather(env, item, time);
+  if (got === 'reading') {if (writes.length) await env.DB.batch(writes); return true;}
   if (!got) return false;
   const {ask, found, none} = got, recent = lately(item.before, item.day);
   const chosen = choose(found, [place!], recent, time, item.places.filter(other => other !== place && held[other]).map(other => held[other]), order);

@@ -4726,6 +4726,8 @@ test('lists that come in pages are read in one place each: no other file asks MD
   // Trakt's (trakt.ts, readPages): the one place a page number is put in an address, and no history, liked list or hidden list is asked for with a limit of its own.
   assert.deepEqual(having(/\bpage=\$\{/), ['trakt.ts']);
   assert.deepEqual(having(/(\/sync\/(history|watchlist|playback)|\/users\/(likes|hidden|me)\/)[^`'"\n]*[?&]limit=/).filter(name => name !== 'mdblist.ts'), ['shelf.ts']);
+  // Trakt's Up Next is the one list read as its first page: the row is those fifty (rows.ts), and who reads it only adds to what they know.
+  assert.deepEqual(having(/[?&]page=\d+&limit=/), ['rows.ts']); assert.equal(readFileSync(new URL('rows.ts', dir), 'utf8').match(/[?&]page=\d+&limit=/g).length, 1);
   // (shelf.ts: the best-known title of a list's first hundred, for its picture, and nothing that counts what a list holds.)
   const shelf = readFileSync(new URL('shelf.ts', dir), 'utf8'); assert.equal(shelf.match(/[?&]limit=/g).length, 3); assert.equal(shelf.match(/items\?limit=100&extended=full/g).length, 2); assert.equal(shelf.match(/items\?limit=1&sort=imdbvotes/g).length, 1);
 });
