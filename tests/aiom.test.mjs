@@ -894,7 +894,8 @@ test('with Trakt connected to the hub, her setup reads her Trakt rows from the h
   assert.deepEqual(rowsOf(ben.config), []);
   // The address is made once: a second sync sends nothing.
   const version = ada.config.configVersion; assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(playerOf('Ada')[1].config.configVersion, version);
-  // Switching Recently Watched off keeps her following her group's Home: only that row changes, and a later save leaves it off.
+  // A row switched off on top of her group's Home, as it was kept until 2026-12-03 (the site makes it a Home of her own now): it is
+  // read as it was, only that row changes, and a save that says nothing of it leaves it off.
   const before = rowsOf(ada.config), put = async extra => {const me = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
     return owner('PUT', '/api/people/ada', {name: me.name, groupId: me.groupId, rows: me.rows, settings: me.settings, can: me.can, paused: me.paused, trakt: me.trakt, lists: me.lists, v: me.v, ...extra});};
   assert.equal((await put({picks: {'recently-watched': false, 'not-a-row': true}})).status, 200);
@@ -913,6 +914,9 @@ test('with Trakt connected to the hub, her setup reads her Trakt rows from the h
   assert.ok(!rowsOf(playerOf('Ada')[1].config).some(([id]) => /mdblist_watchlist|recently_aired/.test(id)), 'nothing is under an address from before');
   assert.equal((await put({picks: {'recently-watched': false}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
   assert.deepEqual(rowNow('custom.aiohub_rows.all.watchlist'), ['Watchlist', true]); assert.deepEqual(rowNow('custom.aiohub_rows.all.upnext_new'), ['New for you', false]);
+  // Said as gone (the site does, when she goes back to the group's Home), nothing of it is left; then as it was, for what comes next.
+  assert.equal((await put({picks: null})).status, 200); assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').picks, undefined); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(rowNow('custom.aiohub_rows.all.history'), ['Recently Watched', true]);
+  assert.equal((await put({picks: {'recently-watched': false}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
   // The manager places the Trakt rows in the hub's Home and sets how each starts: Watchlist after Trending Movies, New for you
   // on (kept here as a hub saved it before, as Recently Aired, next to an MDBList watchlist that was off). Ada follows that, with
   // her own choice on top; Ben, without Trakt, gets nothing of it. Each row from before turns into what it is now, where it was.
@@ -1784,7 +1788,17 @@ test('her own lists and what her watching suggests are hers alone, from her own 
   // A row she renamed keeps her name; the other, saved under its name from before, shows the one it has now.
   assert.equal(collectionsOf('Ada').find(item => item.id === 'aiohub-trakt-lists').title, 'Heists and more'); assert.equal(collectionsOf('Ada').find(item => item.id === 'aiohub-trakt-liked-lists').title, 'Lists I liked');
   // Her Home says which pictures are whose, so each row on the site shows its own.
-  assert.deepEqual((await adaSite('GET', '/api/state')).body.hub.people[0].shelfTiles, [{title: 'Liked one', image: 'https://image.tmdb.org/t/p/w780/bb-backdrop.jpg', liked: true}, {title: 'Liked there', image: 'https://image.tmdb.org/t/p/w780/bb-backdrop.jpg', liked: true}]);
+  assert.deepEqual((await adaSite('GET', '/api/state')).body.hub.people[0].shelfTiles, [{id: 'trakt-mine.501', title: 'Heist nights', image: ''}, {id: 'mdblist-mine.4242.movie', title: 'Award winners', image: ''}, {id: 'trakt-liked.777', title: 'Liked one', image: 'https://image.tmdb.org/t/p/w780/bb-backdrop.jpg', liked: true}, {id: 'mdblist-liked.6161.series', title: 'Liked there', image: 'https://image.tmdb.org/t/p/w780/bb-backdrop.jpg', liked: true}]);
+  // Her lists in the order and under the names she chose on this Home, one of them hidden: no tile, and no catalog for it. It is kept
+  // by the list, with one that is not among her lists just now; a list not named yet comes last, shown.
+  const choose = async chosen => {const me = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
+    assert.equal((await owner('PUT', '/api/people/ada', {...me, rows: me.rows.map(row => row.id === 'trakt-lists' ? {...row, tiles: chosen} : row)})).status, 200); await syncAll(); return tiles(collectionsOf('Ada').find(item => item.id === 'aiohub-trakt-lists'));};
+  const CHOSEN = [{id: 'trakt-mine.999', hidden: true}, {id: 'trakt-mine.501', hidden: true}, {id: 'mdblist-mine.4242.movie', title: 'Prize winners'}];
+  assert.deepEqual(await choose(CHOSEN), [['Prize winners', 'LANDSCAPE', '', 'mdblist.4242']]); assert.ok(!catalogsOf('Ada').some(item => item.id === 'custom.aiohub_rows.all.list_mine_501'));
+  assert.deepEqual((await adaSite('GET', '/api/state')).body.hub.people[0].rows.find(row => row.id === 'trakt-lists').tiles, CHOSEN);
+  assert.deepEqual(await choose([{id: 'mdblist-mine.4242.movie'}]), [MINE[1], MINE[0]], 'a list not named comes last, shown');
+  // All of them hidden: no row.
+  assert.equal(await choose([{id: 'trakt-mine.501', hidden: true}, {id: 'mdblist-mine.4242.movie', hidden: true}]), undefined); assert.deepEqual(await choose([]), MINE);
   // Asked again within the day, nothing is worked out again.
   const asked = fake.tmdb.length; await cron(); assert.equal(fake.tmdb.length, asked);
   // Her Home says when the row was last worked out. Her lists as Add row reads them are the same, so a visit leaves it be.
@@ -1824,7 +1838,7 @@ test('her own lists and what her watching suggests are hers alone, from her own 
   assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200); assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind NOT LIKE 'history%'"), []);
 });
 /* Lists shared with the hub (worker/shared.ts). Dot joins for it (and leaves after); Ben is the manager's to switch on for. */
-test('lists shared with the hub: hers alone to share, her own or ones she liked; everyone else gets one “Shared by Ada” row, a tile a list, off until switched on (by them, or for them by the manager); read with her login, one copy for all, under each one’s limit; never in another hub; gone as lists go', async () => {
+test('lists shared with the hub: hers alone to share, her own or ones she liked; on nobody’s Home until added (by them, or for them by the manager), as one “Shared by Ada” row with a tile a list or a list as a row of its own; read with her login, one copy for all, under each one’s limit; never in another hub; gone as lists go', async () => {
   trakt.expiresIn = 7 * 86400; await connect(); await syncAll();
   const hubId = sql('SELECT id FROM hubs')[0].id, shareAs = (who, person, list, on = true) => who('POST', `/api/people/${person}/share`, {list, on});
   // Hers alone, from her own page, and only her Trakt lists (her own, or ones she liked there): not an MDBList one, one she does
@@ -1852,10 +1866,10 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
   assert.deepEqual(await seen(dot), [{id: row, from: 'Ada', lists: tiles}]);
   assert.deepEqual(await seen(adaSite), [{id: row, from: 'Ada', by: 'ada', lists: tiles.map((tile, n) => ({...tile, list: ['trakt-mine.501', 'trakt-liked.777'][n]}))}]);
   assert.deepEqual(await seen(owner), [{id: row, from: 'Ada', by: 'ada', lists: tiles}]);
-  // Off until switched on: nobody's apps have it yet.
+  // On nobody's Home until added: nobody's apps have it yet.
   const home = name => [...fake.homes.values()].find(item => item.config.jellyfinUserName === name).config, shelfOf = name => home(name).collections?.find(item => item.id === `aiohub-${row.replace('.', '-')}`);
   for (const name of ['Ada', 'Ben', 'Dot']) assert.equal(shelfOf(name), undefined, name);
-  // Dot switches it on herself (she follows her group's Home, so it is her choice of it); the manager switches it on for Ben.
+  // Dot's and Ben's kept as a switch on top of their group's Home, as it was until 2026-12-03: it still shows.
   const me = (await dot('GET', '/api/state')).body.hub.people[0];
   assert.equal((await dot('PUT', '/api/people/dot', {name: me.name, groupId: me.groupId, rows: me.rows, picks: {[row]: true}, settings: me.settings, can: me.can, trakt: me.trakt, lists: me.lists, v: me.v})).status, 200);
   const ben = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
@@ -1866,8 +1880,24 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
   const FOLDERS = [['Heist nights', 'LANDSCAPE', '', `custom.aiohub_rows.all.list_shared_${mineId}`], ['Liked one', 'LANDSCAPE', tiles[1].cover, `custom.aiohub_rows.all.list_shared_${likedId}`]];
   for (const name of ['Ben', 'Dot']) {assert.equal(shelfOf(name)?.title, 'Shared by Ada', name); assert.deepEqual(folders(name), FOLDERS, name);}
   assert.equal(shelfOf('Ada'), undefined, 'her own is not offered back to her');
+  // Someone who may not add rows can still make a Home of their own with the row they had on; a list as a row would be adding.
+  {const may = async add => {const me = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'dot'); assert.equal((await owner('PUT', '/api/people/dot', {...me, can: {...me.can, add}})).status, 200);};
+    await may(false); const me = (await dot('GET', '/api/state')).body.hub.people[0], {[row]: kept_} = me.picks; assert.equal(kept_, true);
+    const had = {id: row, title: 'Shared by Ada', kind: 'Collection · 2 lists', source: 'Trakt', origin: 'own', on: true}, put = rows => dot('PUT', '/api/people/dot', {name: me.name, groupId: me.groupId, rows, picks: null, settings: me.settings, can: me.can, trakt: me.trakt, lists: me.lists, v: me.v});
+    assert.equal((await put([had, {id: `shared.${mineId}`, title: 'Heist nights', kind: 'List', source: 'Shared by Ada', origin: 'own', on: true}])).status, 403); assert.equal((await put([had])).status, 200); await may(true);}
+  // Dot makes it a Home of her own: the same row with one list hidden and the other named anew there, and the hidden one as a row of
+  // its own, opening the same list. Nothing is kept the old way. Her Home is hers: Ben's is as it was.
+  const listRow = id => home('Dot').catalogs.find(item => item.id === `custom.aiohub_rows.all.list_shared_${id}`), dotNow = (await dot('GET', '/api/state')).body.hub.people[0];
+  const dotRows = [{id: `shared.${mineId}`, title: 'Heist nights', kind: 'List', source: 'Shared by Ada', origin: 'own', on: true}, {id: row, title: 'Shared by Ada', kind: 'Collection · 2 lists', source: 'Trakt', origin: 'own', on: true, tiles: [{id: `shared.${likedId}`, title: 'Loved'}, {id: `shared.${mineId}`, hidden: true}]}];
+  assert.equal((await dot('PUT', '/api/people/dot', {name: dotNow.name, groupId: dotNow.groupId, rows: dotRows, picks: null, settings: dotNow.settings, can: dotNow.can, trakt: dotNow.trakt, lists: dotNow.lists, v: dotNow.v})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+  const dotKept = (await dot('GET', '/api/state')).body.hub.people[0]; assert.deepEqual(dotKept.rows, dotRows); assert.equal(dotKept.picks, undefined);
+  assert.deepEqual(folders('Dot'), [['Loved', 'LANDSCAPE', tiles[1].cover, FOLDERS[1][3]]]); assert.deepEqual(folders('Ben'), FOLDERS);
+  assert.deepEqual([listRow(mineId).name, listRow(mineId).enabled, listRow(mineId).showInHome], ['Heist nights', true, true]); assert.equal(listRow(likedId).showInHome, false);
+  // Off, it is not sent at all.
+  const toggled = async on => {const me = (await dot('GET', '/api/state')).body.hub.people[0]; assert.equal((await dot('PUT', '/api/people/dot', {name: me.name, groupId: me.groupId, rows: me.rows.map(item => item.id === `shared.${mineId}` ? {...item, on} : item), picks: null, settings: me.settings, can: me.can, trakt: me.trakt, lists: me.lists, v: me.v})).status, 200); await syncAll();};
+  await toggled(false); assert.equal(listRow(mineId), undefined); await toggled(true); assert.ok(listRow(mineId));
   const urlOf = (name, id) => home(name).catalogs.find(item => item.id === `custom.aiohub_rows.all.list_shared_${id}`).sourceUrl;
-  assert.equal(home('Dot').catalogs.find(item => item.id === `custom.aiohub_rows.all.list_shared_${mineId}`).showInHome, false);
+  assert.equal(home('Ben').catalogs.find(item => item.id === `custom.aiohub_rows.all.list_shared_${mineId}`).showInHome, false);
   // Read by the hub with Ada's login, though Dot has no Trakt; in each list's order (her own list, and the one she liked).
   const ids = async url => (await (await fetch(url)).json()).metas.map(item => item.id);
   sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind LIKE 'list\\_%' ESCAPE '\\'"); trakt.reads = [];
@@ -1900,11 +1930,14 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
     assert.deepEqual(await ids(urlOf('Dot', mineId).replace(mineId, 'abcdefabcdef')), []);
     assert.deepEqual((await sharedTo(dot)).map(item => item.id), [row]); assert.deepEqual((await sharedTo(owner)).map(item => item.id), [row]);
   } finally {await idle(); sql("DELETE FROM shared_lists WHERE hub = 'elsewhere'; DELETE FROM requests WHERE hub = 'elsewhere'; DELETE FROM requests_people WHERE hub = 'elsewhere'; DELETE FROM secrets WHERE hub = 'elsewhere'; DELETE FROM rows_keys WHERE hub = 'elsewhere'; DELETE FROM people WHERE hub = 'elsewhere'; DELETE FROM groups WHERE hub = 'elsewhere'; DELETE FROM hubs WHERE id = 'elsewhere'");}
+  // Renamed too on Dot's Home, where it was not given a name of its own.
+  await syncAll(); assert.equal(listRow(mineId).name, 'Heist nights, extended');
   // One list shared no more: its tile goes from everyone's row, and the hub's setups are due to be brought in step.
   sql('DELETE FROM foryou_sync'); assert.equal((await shareAs(adaSite, 'ada', 'trakt-mine.501', false)).status, 200);
   assert.deepEqual((await sharedTo(dot))[0].lists.map(list => list.title), ['Liked one']); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), [{hub: hubId}]);
   assert.deepEqual(await ids(urlOf('Ben', mineId)), []);
-  assert.deepEqual(await syncAll(), {state: 'ok'}); for (const name of ['Ben', 'Dot']) assert.deepEqual(folders(name).map(folder => folder[0]), ['Liked one'], name);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); for (const [name, title] of [['Ben', 'Liked one'], ['Dot', 'Loved']]) assert.deepEqual(folders(name).map(folder => folder[0]), [title], name);
+  assert.equal(listRow(mineId), undefined, 'and so does the row that was that list');
   // The one she liked made private (Trakt says it is not there), seen as it is read: gone, and with nothing shared the row goes.
   const likedWere = READS['/lists/777/items']; READS['/lists/777/items'] = undefined; sql("UPDATE rows_cache SET at = 0 WHERE person = 'ada' AND kind LIKE 'list\\_liked\\_777%' ESCAPE '\\'"); sql('DELETE FROM foryou_sync');
   assert.deepEqual(await ids(urlOf('Dot', likedId)), []); assert.deepEqual(sql('SELECT * FROM shared_lists'), []); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), [{hub: hubId}]);
@@ -2625,7 +2658,8 @@ test('under the Kids limit Trending asks TMDB for rated titles, and only the fol
   assert.deepEqual(trending, [['tmdb.discover.movie.trending-kids.aiohub', 'movie', 'Trending Movies', 'G|PG'], ['tmdb.discover.series.trending-kids.aiohub', 'series', 'Trending Shows', 'TV-Y|TV-Y7|TV-G|TV-PG']]);
   // Ada has no limit: Trakt's public Trending charts, read by AIOMetadata's own Trakt app (nobody's Trakt, no key of the hub's).
   assert.deepEqual(catalogsOf('Ada').filter(item => /trending/.test(item.id)).map(item => [item.id, item.source, item.metadata?.traktEndpoint]).sort(), [['trakt.trending.movies', 'trakt', 'trending/movies'], ['trakt.trending.shows', 'trakt', 'trending/shows']]);
-  // Ben gets the rows for children too, on, right after his own rows, without anyone adding them; switching one off is his choice.
+  // Ben gets the rows for children too, on, right after his own rows, without anyone adding them; switching one off is his choice (kept on top
+  // of his group's Home here, as it was until 2026-12-03; on a Home of his own, below).
   assert.deepEqual(collectionsOf('Ben').filter(item => /sg-(kids-channels|animation-studios)$/.test(item.id)).map(item => [item.title, item.folders.length]), [['Kids’ Channels', 9], ['Animation Studios', 8]]);
   // Each folder has its own tile: Kometa's art at a pinned commit, ours for CBBC; the art carries the name, so the title is hidden.
   const tiles = collectionsOf('Ben').filter(item => /sg-(kids-channels|animation-studios)$/.test(item.id)).flatMap(item => item.folders);
@@ -2638,6 +2672,14 @@ test('under the Kids limit Trending asks TMDB for rated titles, and only the fol
   await pick(false); assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben').rows, ben.rows, 'still following');
   assert.ok(!collectionsOf('Ben').some(item => /sg-kids-channels$/.test(item.id)));
   await pick(true); assert.ok(collectionsOf('Ben').some(item => /sg-kids-channels$/.test(item.id)));
+  // A Home of his own holds them like any row, their folders hidden, named and in the order chosen, each known by what fills it and
+  // keeping its id; on it a row for children it does not hold is off.
+  {const me = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben'), was = collectionsOf('Ben').find(item => /sg-kids-channels$/.test(item.id)).folders, {v, picks, rows, ...same} = me;
+    const save = async change => {const {v} = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben'); assert.equal((await owner('PUT', '/api/people/ben', {...same, ...change, v})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});};
+    await save({rows: [{id: 'sg.kids-channels', title: 'Channels', kind: 'Collection · 9 folders', source: 'TMDB', origin: 'hub', on: true, tiles: [{id: 'discover.network-166', title: 'Little ones'}, {id: 'discover.network-54', hidden: true}]}], picks: null});
+    const now = collectionsOf('Ben').find(item => /sg-kids-channels$/.test(item.id)); assert.equal(now.title, 'Channels'); assert.equal(now.folders.length, 8); assert.equal(now.folders[0].title, 'Little ones');
+    assert.equal(now.folders[0].id, was.find(folder => folder.title === 'CBeebies').id); assert.ok(!now.folders.some(folder => folder.title === 'Disney Channel')); assert.ok(!catalogsOf('Ben').some(item => item.id === 'tmdb.discover.series.network-54.aiohub'));
+    assert.ok(!collectionsOf('Ben').some(item => /sg-animation-studios$/.test(item.id))); await save({rows, picks: picks ?? null});}
   // Folders: with Ada under the Kids limit and her MDBList key reading the lists, only the children's folders come; a collection with
   // none of them (by service) does not come at all. Under Teen she keeps every folder but Adult Animation.
   const limitAda = async limit => {const me = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
@@ -3506,7 +3548,7 @@ test('Up Next and New for you for someone with no account at all: from what he f
   assert.equal(playerOf('Dee')[1].config.apiKeys.mdblist, 'ada-mdblist-key'); assert.ok(catalogsOf('Dee').some(item => item.id === 'mdblist.6161' && item.type === 'series' && item.source === 'mdblist' && !item.showInHome));
   assert.ok(!catalogsOf('Dee').some(item => /list_(mine|liked)_/.test(item.id)), 'nothing of Trakt’s');
   // His Home says they come from his MDBList, and shows the liked list's picture.
-  const dee = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'dee'); assert.deepEqual(dee.shelfTiles, [{title: 'Liked there', image: BB_ART, liked: true}]);
+  const dee = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'dee'); assert.deepEqual(dee.shelfTiles.filter(tile => tile.image), [{id: 'mdblist-liked.6161.series', title: 'Liked there', image: BB_ART, liked: true}]);
   // MDBList not answering for the lists he liked: his own are worked out all the same, and the liked ones kept stay.
   lists.noLiked = true; sql("UPDATE rows_cache SET at = 0 WHERE person = 'dee' AND kind = 'shelf'"); for (let n = 0; n < 12 && !(shelfOf()?.at > 0); n++) await cron();
   lists.noLiked = false; assert.deepEqual(JSON.parse(shelfOf().items), SHELF);

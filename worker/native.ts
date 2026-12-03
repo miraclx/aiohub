@@ -1,7 +1,7 @@
 // The hub's own setup on the streaming server (AIOStreams): created once per hub, then kept in step with what the site holds.
 // The hub only ever talks to a setup it created itself, whose id and password it keeps in the vault. Nothing here names an id in an
 // error or a log line. Each request shape was proven by script against a live server first.
-import {CERTS, LANGUAGES, folderFits, isPlace, isShared, labelText, rowsOf, serviceOf, sharesFor, suggestionOf, withKids} from '../src/data';
+import {CERTS, LANGUAGES, folderFits, isPlace, isShared, isSharedList, labelText, partId, rowsOf, serviceOf, sharesFor, suggestionOf, tilesOf, withKids} from '../src/data';
 import {start as startLevel} from './level';
 import type {Addon, Limit, Part, Row, Settings, Shared} from '../src/data';
 import type {Env} from './util';
@@ -256,10 +256,11 @@ interface Folder {id: string; title: string; image: string; cover: string; hideT
 interface Shipped {row: string; id: string; title: string; viewMode: string; folders: Folder[]}
 const COLLECTIONS = new Map((shipped as Shipped[]).map(item => [item.row, item]));
 const JSON_HEADERS = {'content-type': 'application/json', accept: 'application/json', 'user-agent': 'AIOHub/1.0'};
-/* A collection's folders in the order and under the names the site holds; any the site does not name keep their usual place after. */
+/* A collection's folders in the order and under the names the site holds; any the site does not name keep their usual place after.
+   One hidden on this Home is left out. */
 function foldersOf(item: Shipped, covers: Row['covers']) {
   const known = new Map(item.folders.map(folder => [folder.image, folder])), seen = new Set<string>(), picked: {folder: Folder; title: string}[] = [];
-  for (const cover of covers ?? []) {const folder = known.get(cover.image); if (folder && !seen.has(folder.id)) {seen.add(folder.id); picked.push({folder, title: cover.title});}}
+  for (const cover of covers ?? []) {const folder = known.get(cover.image); if (folder && !seen.has(folder.id)) {seen.add(folder.id); if (!cover.hidden) picked.push({folder, title: cover.title});}}
   return [...picked, ...item.folders.filter(folder => !seen.has(folder.id)).map(folder => ({folder, title: folder.title}))];
 }
 /* A part of a suggested row (SUGGESTED in data.ts) as the catalog AIOMetadata serves it. Shapes from AIOMetadata 4.1.0 (getCatalog.ts):
@@ -303,6 +304,8 @@ interface Served {at: string; trakt: boolean; lists?: boolean; own?: boolean}
 function plainOf(row: Row, lists: boolean, trakt: boolean, served: Served | null, limit: Limit = 'all', picks?: Record<string, Pick>, off?: string[]): Catalog | null {
   // Lists others in the hub shared are a collection (homeOf), never one catalog.
   if (isShared(row.id)) return null;
+  // One of them as a row of its own: the catalog its tile opens, on Home. Off, it is simply not sent.
+  if (isSharedList(row.id)) return served && row.on ? catalogFor(served.at, sharedServed(row.id.slice(7)), row.title, true) : null;
   // A For you place holds the person's pick for it, named by the pick (foryou.ts). Only a person's own setup has one; an off place
   // is not sent.
   if (isPlace(row.id)) return served && row.on ? forYouOf(row.id, placePick(row.id, picks, limit, off), served, limit) : null;
@@ -375,7 +378,7 @@ export function homeOf(rows: Row[], lists: boolean, trakt = false, served: Serve
     } else if ((row.id === SHELF_ROW || row.id === LIKED_ROW) && row.on && served && shelf.length) {
       // The lists they made, or the ones they liked (shelf.ts): a wide tile for each, pictured by its best-known title. A Trakt
       // list opens as the hub serves it; an MDBList list is read by this setup itself, only when it carries their own key.
-      const id = `${MINE}${row.id}`, made = shelfOn(row.id, shelf).flatMap(list => {
+      const id = `${MINE}${row.id}`, made = tilesOf(shelfOn(row.id, shelf), row.tiles).filter(list => !list.hidden).flatMap(list => {
         const theirs = mdbOf(list.id), of = theirs || !served.trakt ? undefined : servedOf(list.id);
         if (theirs) return served.own ? [{list, type: theirs.type, at: `mdblist.${theirs.list}`, catalog: {id: `mdblist.${theirs.list}`, type: theirs.type, name: list.title, enabled: true, showInHome: false, source: 'mdblist', sort: 'default'} as Catalog}] : [];
         return of ? [{list, type: of.type as string, at: customId(of), catalog: {...catalogFor(served.at, of, list.title, true), showInHome: false} as Catalog}] : [];
@@ -388,18 +391,19 @@ export function homeOf(rows: Row[], lists: boolean, trakt = false, served: Serve
       // Someone else in the hub's shared lists (shared.ts): a wide tile for each, pictured like their own lists rows, each opening
       // the list as the hub serves it (rows.ts: read with the sharer's Trakt). A list shared later is a tile at the next sync.
       const share = shares.find(item => item.id === row.id), id = `${MINE}${row.id.replace(/[^a-z0-9-]/g, '-')}`;
-      const made = (share?.lists ?? []).map(list => {const of = sharedServed(list.id.slice(7)); return {list, at: customId(of), catalog: {...catalogFor(served.at, of, list.title, true), showInHome: false} as Catalog};});
+      const made = tilesOf(share?.lists ?? [], row.tiles).filter(list => !list.hidden).map(list => {const of = sharedServed(list.id.slice(7)); return {list, at: customId(of), catalog: {...catalogFor(served.at, of, list.title, true), showInHome: false} as Catalog};});
       if (!made.length) continue;
       collections.push({kind: 'collection', id, title: row.title, hideTitle: false, backdropImageUrl: '', pinToTop: false, viewMode: 'TABBED_GRID', showAllTab: false, focusGlowEnabled: true, ...(above ? {after: above} : {}),
         folders: made.map(({list, at}) => ({id: `${id}-${list.id.slice(7)}`, title: list.title, shape: 'LANDSCAPE', hideTitle: false, coverImageUrl: list.cover ?? '', coverEmoji: '', sources: [{name: list.title, type: 'all', genre: 'None', baseType: 'all', catalogId: at}]}))});
       for (const {catalog} of made) sources.set(`${catalog.id}/${catalog.type}`, catalog);
     } else if (picked && row.on) {
       // A suggested row with tabs: a collection, one tab per part. Without MDBList only its TMDB tabs come; with none left, nothing.
-      const parts = picked.parts.filter(({part}) => lists || !('mdblist' in part)).map(({title, part, cover}) => ({title, cover, catalog: partOf(part, `${picked.title}: ${title}`, limit)}));
+      // (A folder's id goes by its place among the parts, as it always did, wherever this Home put it.)
+      const parts = tilesOf(picked.parts.map((item, n) => ({...item, n, id: partId(item.part), was: item.title})), row.tiles).filter(({part, hidden}) => !hidden && (lists || !('mdblist' in part))).map(({title, part, cover, n, was}) => ({title, cover, n, catalog: partOf(part, `${picked.title}: ${was}`, limit)}));
       if (!parts.length) continue;
       const id = `${MINE}${row.id.replace(/[^a-z0-9-]/g, '-')}`;
       collections.push({kind: 'collection', id, title: row.title, hideTitle: false, backdropImageUrl: '', pinToTop: false, viewMode: 'TABBED_GRID', showAllTab: false, focusGlowEnabled: true, ...(above ? {after: above} : {}),
-        folders: parts.map(({title, catalog, cover}, n) => ({id: `${id}-${n + 1}`, title, shape: 'POSTER', hideTitle: !!cover, coverImageUrl: cover ?? '', coverEmoji: '', sources: [{name: catalog.name, type: catalog.type, genre: 'None', baseType: catalog.type, catalogId: catalog.id}]}))});
+        folders: parts.map(({title, catalog, cover, n}) => ({id: `${id}-${n + 1}`, title, shape: 'POSTER', hideTitle: !!cover, coverImageUrl: cover ?? '', coverEmoji: '', sources: [{name: catalog.name, type: catalog.type, genre: 'None', baseType: catalog.type, catalogId: catalog.id}]}))});
       for (const {catalog} of parts) sources.set(`${catalog.id}/${catalog.type}`, {...catalog, enabled: true, showInHome: false});
     }
   }
