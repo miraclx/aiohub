@@ -528,13 +528,13 @@ test('a hub with two people, a debrid key and a TMDB key', async () => {
   hub = (await owner('GET', '/api/state')).body.hub;
   // The Home a new hub starts with: act on it tonight, chosen for you, what's popular, browse, evergreen, look back; the For you
   // places where the hub fills them; Up Next and the Popular rows off at the end.
-  assert.deepEqual(hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service', 'shows-by-service',
-    'movies-by-genre', 'shows-by-genre', 'for-you-3', 'mixed-genre', 'top-movies', 'top-series', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
+  assert.deepEqual(hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service',
+    'movies-by-genre', 'for-you-3', 'mixed-genre', 'top-movies', 'top-series', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
   assert.deepEqual(hub.rows.filter(row => ['new-for-you', 'watchlist', 'recently-watched', 'up-next'].includes(row.id)).map(row => [row.origin, row.core]), Array(4).fill(['hub', true]));
   // (What follows was written against a Home as hubs made before that order have it saved: only the shared rows, each of a
   // person's own rows and the For you places taking the place they are given when a Home does not hold them. It is saved so here,
   // as a manager could, which also keeps those hubs' Homes tested as they are.)
-  const BEFORE = ['trending-movies', 'trending-series', 'movies-by-service', 'shows-by-service', 'top-movies', 'top-series', 'movies-by-genre', 'shows-by-genre', 'mixed-genre', 'popular-movies', 'popular-series'];
+  const BEFORE = ['trending-movies', 'trending-series', 'movies-by-service', 'top-movies', 'top-series', 'movies-by-genre', 'mixed-genre', 'popular-movies', 'popular-series'];
   assert.equal((await owner('PUT', '/api/hub', {...hub, rows: BEFORE.map(id => hub.rows.find(row => row.id === id))})).status, 200); hub = (await owner('GET', '/api/state')).body.hub;
   assert.deepEqual(hub.rows.map(row => row.id), BEFORE);
   assert.equal((await owner('PUT', '/api/groups/mein', {name: 'Mein', rows: null, settings: {}})).status, 200);
@@ -2755,18 +2755,43 @@ test('under the Kids limit Trending asks TMDB for rated titles, and only the fol
     assert.deepEqual(await syncAll(), {state: 'ok'});
     return Object.fromEntries(collectionsOf('Ada').filter(item => !item.id.startsWith('aiohub-')).map(item => [item.title, item.folders.map(folder => folder.title)]));};
   const all = await limitAda('all');
-  assert.ok(all['Movies by Genre'].includes('Adult Animation') && all['Movies by Service']?.length > 0, JSON.stringify(Object.keys(all)));
+  assert.ok(all.Genres.includes('Adult Animation') && all.Services?.length > 0, JSON.stringify(Object.keys(all)));
   const kids = await limitAda('kids');
   const services = ['Apple TV', 'Netflix', 'Disney+', 'HBO Max', 'Prime Video', 'Paramount+'];
-  assert.deepEqual(kids, {'Movies by Service': services, 'Shows by Service': services, 'Movies by Genre': ['Animated Comedies', 'Animation', 'Family Movie Night', 'Favorite Cartoons', 'Kids', 'Lovable Monsters'], 'Shows by Genre': ['Kids', 'Nature'], 'Mixed Genre Collections': ['Learning Corner']});
+  assert.deepEqual(kids, {Services: services, Genres: ['Animated Comedies', 'Animation', 'Family Movie Night', 'Favorite Cartoons', 'Kids', 'Lovable Monsters', 'Nature'], 'Mixed Genre Collections': ['Learning Corner']});
+  // A folder opens only the kind that is made for children: Animation its films, Kids both.
+  const opens = title => collectionsOf('Ada').find(item => item.title === 'Genres').folders.find(folder => folder.title === title).sources.map(source => source.type).join(' ');
+  assert.deepEqual(['Animated Comedies', 'Animation', 'Kids', 'Nature'].map(opens), ['movie', 'movie', 'movie series', 'series']);
   // A service's folder is TMDB's where-to-watch for it, rated and made for children, never the public list.
-  const netflix = collectionsOf('Ada').find(item => item.title === 'Shows by Service').folders.find(folder => folder.title === 'Netflix').sources[0].catalogId, search = catalogsOf('Ada').find(item => item.id === netflix);
+  const netflix = collectionsOf('Ada').find(item => item.title === 'Services').folders.find(folder => folder.title === 'Netflix').sources.find(source => source.type === 'series').catalogId, search = catalogsOf('Ada').find(item => item.id === netflix);
   assert.equal(netflix, 'tmdb.discover.series.service-8-gb-kids.aiohub');
   assert.deepEqual(search.metadata.discover.params, {with_watch_providers: '8', watch_region: 'GB', with_watch_monetization_types: 'flatrate', sort_by: 'popularity.desc', 'vote_count.gte': '10', with_genres: '16|10751|10762'});
   const teen = await limitAda('teen');
-  assert.deepEqual(teen['Movies by Genre'], all['Movies by Genre'].filter(title => title !== 'Adult Animation')); assert.deepEqual(teen['Movies by Service'], all['Movies by Service']);
-  assert.equal(collectionsOf('Ada').find(item => item.title === 'Shows by Service').folders.find(folder => folder.title === 'Crunchyroll').sources[0].catalogId, 'mdblist.99202', 'a service TMDB has no place for keeps its list');
+  assert.deepEqual(teen.Genres, all.Genres.filter(title => title !== 'Adult Animation')); assert.deepEqual(teen.Services, all.Services);
+  assert.equal(collectionsOf('Ada').find(item => item.title === 'Services').folders.find(folder => folder.title === 'Crunchyroll').sources.find(source => source.type === 'series').catalogId, 'mdblist.99202', 'a service TMDB has no place for keeps its list');
   await limitAda('all');
+});
+test('a Home kept as two rows of folders, films and shows, reaches the apps as one of both, the hub’s, a group’s and a person’s; what the hub made before goes', async () => {
+  const was = sql('SELECT id, data FROM hubs')[0], ada = sql("SELECT data FROM people WHERE id = 'ada'")[0].data, q = value => `'${JSON.stringify(value).replaceAll("'", "''")}'`, set = (table, where, data) => sql(`UPDATE ${table} SET data = ${q(data)}, version = version + 1 WHERE ${where}`);
+  const before = JSON.parse(readFileSync('tests/collections-before.json', 'utf8')).slice(0, 4).map(item => ({id: item.row, title: item.title, kind: 'Collection', source: `${item.folders.length} folders`, origin: 'hub', on: true, core: true, covers: item.folders}));
+  const rows = JSON.parse(was.data).rows, two = [...rows.filter(row => !/-by-(service|genre)$/.test(row.id)), ...before], hidden = before.map(row => row.id === 'movies-by-service' ? {...row, on: false} : row.id === 'shows-by-service' ? {...row, title: 'Where to watch'} : row);
+  assert.equal((await owner('PUT', '/api/keys/mdblist', {key: 'ada-mdblist-key'})).status, 200);
+  set('hubs', '1 = 1', {...JSON.parse(was.data), rows: two}); set('people', "id = 'ada'", {...JSON.parse(ada), rows: [...hidden, ...rows.slice(0, 2)]});
+  assert.equal((await owner('PUT', '/api/groups/halves', {name: 'Halves', rows: null, settings: {limit: 'teen'}, paused: false})).status, 200); sql(`UPDATE groups SET data = ${q({...JSON.parse(sql("SELECT data FROM groups WHERE id = 'halves'")[0].data), rows: before})} WHERE id = 'halves'`);
+  // As these setups were left by the version before: a row of shows, the hub's, beside one someone made there themselves.
+  for (const [, home] of fake.homes) home.config.collections = [{id: 'ab905154-40cc-4ba5-8d0a-8d1c01ca0a45', title: 'Shows by Service', folders: []}, {id: 'theirs', title: 'Their own', folders: []}];
+  assert.deepEqual(await syncAll(), {state: 'ok'});
+  const homes = [...fake.homes.values()].map(item => item.config), made = config => (config.collections ?? []).filter(item => !item.id.startsWith('aiohub-')).map(item => [item.title, item.folders.length]);
+  assert.deepEqual(made(homes.find(config => config.jellyfinUserName === 'Ada')), [['Where to watch', 9], ['Genres', 53], ['Their own', 0]]);
+  const shared = homes.filter(config => !config.jellyfinUserName).map(made); assert.ok(shared.some(list => JSON.stringify(list) === JSON.stringify([['Mixed Genre Collections', 5], ['Services', 9], ['Genres', 53], ['Their own', 0]])), JSON.stringify(shared)); assert.ok(shared.some(list => JSON.stringify(list) === JSON.stringify([['Services', 9], ['Genres', 52]])), 'the group under Teen, without Adult Animation');
+  // Nothing kept was rewritten for it; saved again it is kept as it is read, and reads the same.
+  assert.deepEqual(JSON.parse(sql('SELECT data FROM hubs')[0].data).rows, two);
+  const state = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', state)).status, 200);
+  const kept = JSON.parse(sql('SELECT data FROM hubs')[0].data).rows; assert.deepEqual(kept.map(row => row.id).filter(id => /-by-/.test(id)), ['movies-by-service', 'movies-by-genre']); assert.equal(kept.find(row => row.id === 'movies-by-genre').covers.length, 53);
+  const sent = JSON.stringify(homes.map(config => config.collections)); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(JSON.stringify([...fake.homes.values()].map(item => item.config.collections)), sent);
+  assert.equal((await owner('DELETE', '/api/groups/halves')).status, 200); assert.equal((await owner('DELETE', '/api/keys/mdblist')).status, 200);
+  set('hubs', '1 = 1', JSON.parse(was.data)); set('people', "id = 'ada'", JSON.parse(ada)); for (const [, home] of fake.homes) home.config.collections = home.config.collections?.filter(item => item.id !== 'theirs');
+  assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 test('a group that differs from the hub has a setup of its own, used by no app, so its Home shows as someone in it starts with', async () => {
   const before = fake.homes.size;

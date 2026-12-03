@@ -6,6 +6,7 @@ How each Home row gets its titles, as short formulas. Read the first two parts o
 :=   is made of              ∪   put together, each title once
 −    leave out               |   only where
 ⟶    read by (whose server asks, with whose key)
+⇄    in turn, one title each
 ```
 
 ## 1. Where titles come from
@@ -96,10 +97,14 @@ Trending            := no limit:  Trakt's trending list
 Top Rated           := TMDB's top rated                                      ⟶ AIOMetadata
 Popular (off)       := TMDB by popularity; films of the last 180 days, shows aired in the last month
                                                                              ⟶ AIOMetadata
-By Service          := one list per service (MDBList), in the list's own order
-By Genre, Mixed     := one list per genre or theme (MDBList or Letterboxd), in the list's own order
-                       limit: a few services become TMDB searches; the rest only where made for it
+Services            := per service: its films ⇄ its shows, each an MDBList list in its own order
+Genres              := per genre or theme: its films ⇄ its shows (or the one there is), each a list (MDBList or Letterboxd) in its own order
+Mixed Genre         := one list per theme, films and shows as it has them
+                       limit: a few services become TMDB searches; the rest only where made for it, by kind
+                       (a folder with only its films let in opens those)
                                                                              ⟶ AIOMetadata
+A Home saved while there was a row of films and one of shows is read as the one row: on if either was, where the first was;
+a folder hidden only if both hid it; named as in the films' row unless only the shows' was changed; the films' order first.
 Under a limit a search for films asks TMDB for rated ones. TMDB's search for shows takes no rating: AIOMetadata takes out what is
 rated above the limit after, and under Kids the search is kept to what is made for children.
 Add row's ready-made rows := an MDBList list (its order) or a TMDB series (release order) or a TMDB search

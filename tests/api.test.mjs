@@ -159,8 +159,8 @@ test('sign-up needs the setup code, then the site is full', async () => {
   assert.equal((await owner('POST', '/api/signup', {password: 'correct horse', code: 'local-claim', hub: 'vanity'})).status, 400);
   assert.equal((await owner('POST', '/api/signup', {password: 'correct horse', code: 'local-claim', hub: offer.hub, proof: offer.proof})).status, 200);
   // The Home a new hub starts with, its three For you places among the rows.
-  assert.deepEqual((await owner('GET', '/api/state')).body.hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service', 'shows-by-service',
-    'movies-by-genre', 'shows-by-genre', 'for-you-3', 'mixed-genre', 'top-movies', 'top-series', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service',
+    'movies-by-genre', 'for-you-3', 'mixed-genre', 'top-movies', 'top-series', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
   assert.equal((await stranger('POST', '/api/signup', {password: 'correct horse', code: 'local-claim'})).status, 403);
   assert.deepEqual((await stranger('GET', '/api/open')).body, {signup: false, code: true});
 });
@@ -376,21 +376,24 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   const keyed = (await owner('GET', '/api/state')).body; assert.equal(keyed.hub.mdblist, true); assert.ok(!JSON.stringify(keyed).includes('good-mdblist-key'));
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
   const listed = hubHome().config; assert.equal(listed.apiKeys.mdblist, 'good-mdblist-key'); assert.equal(listed.apiKeys.tmdb, 'good-tmdb-key');
-  assert.deepEqual(listed.collections.map(item => item.title), ['Movies by Service', 'Shows by Service', 'Movies by Genre', 'Shows by Genre', 'Mixed Genre Collections']);
-  assert.deepEqual(listed.collections.map(item => item.folders.length), [8, 9, 50, 18, 5]);
+  assert.deepEqual(listed.collections.map(item => item.title), ['Services', 'Genres', 'Mixed Genre Collections']);
+  assert.deepEqual(listed.collections.map(item => item.folders.length), [9, 53, 5]);
+  // Films and shows in one folder, taken in turn; a folder with one kind has the one list.
+  assert.deepEqual(listed.collections[0].folders.map(item => [item.title, item.sources.map(source => source.type).join(' '), item.mergeMode]), [...['Apple TV', 'Netflix', 'Disney+', 'HBO Max', 'Prime Video', 'Paramount+', 'Crunchyroll', 'K-Drama+'].map(name => [name, 'movie series', 'interleaved']), ['Discovery+', 'series', undefined]]);
+  assert.ok(listed.collections.flatMap(item => item.folders.flatMap(folder => folder.sources)).every(source => listed.catalogs.some(item => item.id === source.catalogId && item.type === source.type && item.enabled && !item.showInHome)));
   assert.deepEqual(listed.collections[0].after, {id: 'trakt.trending.movies', type: 'movie'}); // Trending Shows is off above, so not sent assert.deepEqual(listed.collections[2].after, {id: 'tmdb.top_rated', type: 'series'});
   const folder = listed.collections[0].folders[0]; assert.equal(folder.title, 'Apple TV'); assert.match(folder.coverImageUrl, /^https:\/\//);
   assert.equal(listed.catalogs.find(item => item.id === folder.sources[0].catalogId && item.type === folder.sources[0].type).showInHome, false);
-  assert.deepEqual(playerOf('Benjamin').config.collections.map(item => item.title), ['Movies by Service', 'Shows by Service', 'Movies by Genre', 'Shows by Genre', 'Mixed Genre Collections']);
+  assert.deepEqual(playerOf('Benjamin').config.collections.map(item => item.title), ['Services', 'Genres', 'Mixed Genre Collections']);
   assert.deepEqual(players().catalogModifications, [], 'AIOStreams shows no rows');
   // Folders can be put in another order and renamed; the ones the site does not mention keep their place after.
   const withLists = (await owner('GET', '/api/state')).body.hub, service = withLists.rows.find(row => row.id === 'movies-by-service');
-  assert.equal(service.covers.length, 8);
+  assert.equal(service.covers.length, 9);
   assert.equal((await owner('PUT', '/api/hub', {...withLists, rows: withLists.rows.map(row => row.id === 'movies-by-service' ? {...row, covers: [{...row.covers[1], title: 'Red N'}, row.covers[0], {...row.covers[3], hidden: true}]} : row.id === 'mixed-genre' ? {...row, on: false} : row)})).status, 200);
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
-  const moved = hubHome().config.collections; assert.deepEqual(moved[0].folders.slice(0, 3).map(item => item.title), ['Red N', 'Apple TV', 'Disney+']); assert.equal(moved.length, 4);
+  const moved = hubHome().config.collections; assert.deepEqual(moved[0].folders.slice(0, 3).map(item => item.title), ['Red N', 'Apple TV', 'Disney+']); assert.equal(moved.length, 2);
   // One hidden is kept as hidden and is not sent: neither its folder nor the list it opens.
-  assert.equal(moved[0].folders.length, 7); assert.ok(!moved[0].folders.some(item => item.title === service.covers[3].title)); assert.deepEqual((await owner('GET', '/api/state')).body.hub.rows.find(row => row.id === 'movies-by-service').covers[2], {...service.covers[3], hidden: true});
+  assert.equal(moved[0].folders.length, 8); assert.ok(!moved[0].folders.some(item => item.title === service.covers[3].title)); assert.deepEqual((await owner('GET', '/api/state')).body.hub.rows.find(row => row.id === 'movies-by-service').covers[2], {...service.covers[3], hidden: true});
   {const was = listed.collections[0].folders.find(item => item.title === service.covers[3].title).sources[0].catalogId, sent = hubHome().config; assert.ok(listed.catalogs.some(item => item.id === was)); assert.ok(!sent.catalogs.some(item => item.id === was), 'its list is not sent');}
   // A pasted MDBList link is looked up with the hub's key and becomes a plain row of its own.
   assert.equal((await owner('POST', '/api/lists', {link: 'https://example.com/nothing'})).status, 400); assert.equal((await owner('POST', '/api/lists', {link: 'https://mdblist.com/lists/someone/not-there'})).status, 404);
@@ -1655,4 +1658,66 @@ test('the Watchlist says Trakt and MDBList only where both fill it, and a season
   const was = process.env.TZ, on = at => suggestedFor(() => false, 'all', true, new Date(at)).picks.some(item => item.id === 'mdblist.41422.movie');
   try {for (const zone of ['Pacific/Auckland', 'America/Los_Angeles']) {process.env.TZ = zone; assert.deepEqual([on('2026-09-30T23:30:00Z'), on('2026-10-01T00:30:00Z'), on('2026-11-01T23:30:00Z'), on('2026-11-02T00:30:00Z')], [false, true, true, false], zone);}}
   finally {if (was === undefined) delete process.env.TZ; else process.env.TZ = was;}
+});
+/* Homes saved while Services and Genres were two rows each (until 2026-12-03), read as they are now: the Worker's own reading (worker/native.ts,
+   homeOf) and the site's (src/data.ts), bundled together. tests/collections-before.json is what those Homes were made from. */
+const bundled = async entry => {const {build} = await import('esbuild'), out = await build({stdin: {contents: entry, resolveDir: process.cwd(), loader: 'ts'}, bundle: true, format: 'esm', write: false, logLevel: 'silent', external: ['cloudflare:*']}); return import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);};
+const BEFORE = JSON.parse(readFileSync('tests/collections-before.json', 'utf8')), SHIPPED = JSON.parse(readFileSync('src/collections.json', 'utf8'));
+const oldRow = (id, extra = {}) => {const was = BEFORE.find(item => item.row === id); return {id, title: was.title, kind: 'Collection', source: `${was.folders.length} folders`, origin: 'hub', on: true, core: true, covers: structuredClone(was.folders), ...extra};};
+test('a Home saved with a row of films and one of shows has the one row of both, and nothing that was on is gone', async () => {
+  const {current, folderFits, homeOf} = await bundled("export {homeOf} from './worker/native'; export {current, folderFits} from './src/data';");
+  const plain = (id, on = true) => ({id, title: id, kind: 'Movies', source: 'TMDB', origin: 'hub', on, core: true}), tell = rows => current(rows).map(row => `${row.id}${row.on ? '' : ' off'}`);
+  const films = oldRow('movies-by-service'), shows = oldRow('shows-by-service'), service = rows => current(rows).find(row => row.id === 'movies-by-service'), names = row => row.covers.map(cover => `${cover.title}${cover.hidden ? ' hidden' : ''}`);
+  const ALL = ['Apple TV', 'Netflix', 'Disney+', 'HBO Max', 'Prime Video', 'Paramount+', 'Crunchyroll', 'K-Drama+', 'Discovery+'];
+  // As everyone has it: one row, in the place of the first, on.
+  const one = service([plain('trending-movies'), films, shows, plain('top-movies')]);
+  assert.deepEqual([one.title, one.source, one.kind, one.on, names(one)], ['Services', '9 folders', 'Collection', true, ALL]);
+  assert.deepEqual(one.covers.slice(0, 2).map(cover => cover.image), ['/covers/00.jpg', '/covers/01.jpg']);
+  assert.deepEqual(tell([plain('trending-movies'), films, shows, plain('top-movies')]), ['trending-movies', 'movies-by-service', 'top-movies']);
+  // Shows first, the two apart, either off, both off.
+  assert.deepEqual(tell([shows, plain('a'), films]), ['movies-by-service', 'a']); assert.deepEqual(names(service([shows, films])), ALL);
+  assert.deepEqual(tell([{...shows, on: false}, plain('a'), films]), ['movies-by-service', 'a']); assert.deepEqual(tell([plain('a'), {...films, on: false}, shows]), ['a', 'movies-by-service']);
+  assert.deepEqual(tell([{...films, on: false}, {...shows, on: false}]), ['movies-by-service off']);
+  // Only one of them: as it was, with the folders it never had after its own.
+  assert.deepEqual(names(service([films])), ALL.slice(0, 8)); assert.deepEqual(tell([plain('a'), {...shows, on: false}]), ['a', 'movies-by-service off']);
+  assert.deepEqual(service([shows]).covers.map(cover => cover.image).slice(0, 2), ['/covers/00.jpg', '/covers/01.jpg']); assert.equal(service([shows]).title, 'Services');
+  // A folder is hidden only if both hid it; one only a row had is as it was there. The films' order, then those only shows had.
+  const with_ = (row, change) => ({...row, covers: change(structuredClone(row.covers))}), hide = (...titles) => covers => covers.map(cover => titles.includes(cover.title) ? {...cover, hidden: true} : cover);
+  assert.deepEqual(names(service([with_(films, hide('Netflix', 'Disney+')), with_(shows, hide('Netflix', 'Discovery+', 'Apple TV'))])), ALL.map(name => ['Netflix', 'Discovery+'].includes(name) ? `${name} hidden` : name));
+  assert.deepEqual(names(service([with_(films, covers => covers.reverse()), shows])), [...ALL.slice(0, 8).reverse(), 'Discovery+']);
+  // A folder the films' row was saved without was there all the same: hidden in the other alone, it stays.
+  assert.ok(!names(service([with_(films, covers => covers.filter(cover => cover.title !== 'Netflix')), with_(shows, hide('Netflix'))])).some(name => /hidden/.test(name)));
+  // Names: the films' row's, unless only the shows' was changed; the row's own name by the same rule.
+  const call = (from, to) => covers => covers.map(cover => cover.title === from ? {...cover, title: to} : cover);
+  assert.equal(names(service([films, with_(shows, call('Netflix', 'Red N'))]))[1], 'Red N'); assert.equal(names(service([with_(films, call('Netflix', 'N')), with_(shows, call('Netflix', 'Red N'))]))[1], 'N');
+  assert.equal(service([films, {...shows, title: 'Where'}]).title, 'Where'); assert.equal(service([{...films, title: 'Films on'}, {...shows, title: 'Where'}]).title, 'Films on');
+  // Under a limit a folder is there for the kinds it may open, and the site says the same as the apps.
+  const sent = (rows, limit) => Object.fromEntries(homeOf(rows, true, false, null, limit).collections.map(item => [item.title, Object.fromEntries(item.folders.map(folder => [folder.title, folder.sources.map(source => source.type).join(' ')]))]));
+  const genres = [oldRow('movies-by-genre'), oldRow('shows-by-genre')];
+  assert.deepEqual(sent(genres, 'kids').Genres, {'Animated Comedies': 'movie', Animation: 'movie', 'Family Movie Night': 'movie', 'Favorite Cartoons': 'movie', Kids: 'movie series', 'Lovable Monsters': 'movie', Nature: 'series'});
+  assert.equal(sent(genres, 'teen').Genres['Adult Animation'], undefined); assert.equal(sent(genres, 'all').Genres['Adult Animation'], 'movie');
+  assert.deepEqual(sent([shows, films], 'kids').Services, Object.fromEntries(ALL.slice(0, 6).map(name => [name, 'movie series'])));
+  for (const limit of ['all', 'teen', 'kids']) for (const row of current([films, shows, ...genres, oldRow('mixed-genre')])) assert.deepEqual(row.covers.filter(cover => folderFits(row.id, cover.image, limit)).map(cover => cover.title), Object.keys(sent([row], limit)[row.title] ?? {}), `${row.id} ${limit}`);
+  // Made-up Homes by the thousand: whatever was on, and every folder that showed, is still there with what it opened; reading it
+  // again, or as it is saved, changes nothing; other rows keep their order.
+  let seed = 20261203; const roll = n => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n, some = (list, keep) => list.filter(() => roll(100) < keep), shuffled = list => {const out = [...list]; for (let n = out.length - 1; n > 0; n--) {const m = roll(n + 1); [out[n], out[m]] = [out[m], out[n]];} return out;};
+  const imageOf = (row, image) => SHIPPED.find(item => item.row === row).folders.find(folder => folder.image === image || folder.was?.includes(image)), NOW = id => id.replace('shows-', 'movies-');
+  for (let round = 0; round < 1500; round++) {
+    const home = some(shuffled([...BEFORE.map(item => item.row), 'trending-movies', 'top-series', 'popular-movies']), 85).map(id => {
+      if (!BEFORE.some(item => item.row === id)) return plain(id, roll(3) > 0);
+      const {covers, ...row} = oldRow(id, {on: roll(4) > 0, ...(roll(6) === 0 ? {title: `Mine ${id}`} : {})}), kept = some(roll(2) ? covers : shuffled(covers), 90).map(cover => ({...cover, ...(roll(5) === 0 ? {hidden: true} : {}), ...(roll(9) === 0 ? {title: `My ${cover.title}`} : {})}));
+      return roll(8) === 0 ? row : {...row, covers: kept};
+    });
+    const now = current(home), limit = ['all', 'all', 'teen', 'kids'][roll(4)], got = homeOf(home, true, false, null, limit).collections;
+    assert.deepEqual(current(now), now); assert.deepEqual(current(JSON.parse(JSON.stringify(now))), now); assert.ok(!now.some(row => row.id.startsWith('shows-'))); assert.equal(new Set(now.map(row => row.id)).size, now.length);
+    const order = home.map(row => NOW(row.id)); assert.deepEqual(now.map(row => row.id), order.filter((id, n) => order.indexOf(id) === n));
+    for (const row of home) assert.equal(now.find(item => item.id === NOW(row.id)).on, home.some(item => NOW(item.id) === NOW(row.id) && item.on));
+    for (const row of home.filter(item => item.on && BEFORE.some(was => was.row === item.id))) {
+      const all = BEFORE.find(item => item.row === row.id).folders, kind = row.id === 'mixed-genre' ? 'all' : row.id.startsWith('movies') ? 'movie' : 'series', hidden = new Set((row.covers ?? []).filter(cover => cover.hidden).map(cover => cover.image));
+      for (const was of all.filter(folder => !hidden.has(folder.image))) {
+        const to = imageOf(NOW(row.id), was.image); if (!folderFits(NOW(row.id), to.image, limit, kind)) continue;
+        assert.ok(got.some(item => item.folders.some(folder => folder.coverImageUrl && (folder.title.replace(/^My /, '') === to.title) && folder.sources.some(source => source.type === kind))), `${row.id} ${was.title} ${kind} ${limit}`);
+      }
+    }
+  }
 });

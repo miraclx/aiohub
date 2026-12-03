@@ -368,7 +368,7 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
   await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().waitFor();
 }
 assert.deepEqual(await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`)), ['new-for-you', 'watchlist', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series',
-  'for-you-2', 'movies-by-service', 'shows-by-service', 'movies-by-genre', 'shows-by-genre', 'for-you-3', 'mixed-genre', 'top-movies', 'top-series', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
+  'for-you-2', 'movies-by-service', 'movies-by-genre', 'for-you-3', 'mixed-genre', 'top-movies', 'top-series', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
 // The player's own rows come first, fixed: a row like the others, greyed, with nothing to drag, switch or open.
 {const first = owner.locator('.rows > li').first(); assert.deepEqual(await first.locator('h3, p').allTextContents(), ['Continue watching and Upcoming', 'Always first. The player adds these itself.']); assert.equal(await first.locator('button, [role=switch]').count(), 0); assert.ok(Number(await first.evaluate(row => getComputedStyle(row).opacity)) < 1);}
 assert.deepEqual((await owner.locator('.rows .row:not(.fixed) h3').evaluateAll(items => items.map(item => item.firstChild?.textContent ?? ''))).slice(0, 8), ['New for you', 'Watchlist', 'Right now', 'For you', 'Recommended Movies', 'Recommended Shows', 'Trending Movies', 'Trending Shows']);
@@ -376,7 +376,7 @@ await shot(owner, '5f-default-home');
 // (What follows was written against a Home as hubs made before that order have it saved: only the shared rows, a person's own
 // rows taking the places they are given when a Home does not hold them. It is saved so here, as a manager could.)
 assert.equal(await owner.evaluate(async before => {const hub = (await (await fetch('/api/state')).json()).hub; return (await fetch('/api/hub', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({...hub, rows: before.map(id => hub.rows.find(row => row.id === id))})})).status;},
-  ['trending-movies', 'trending-series', 'movies-by-service', 'shows-by-service', 'top-movies', 'top-series', 'movies-by-genre', 'shows-by-genre', 'mixed-genre', 'popular-movies', 'popular-series']), 200);
+  ['trending-movies', 'trending-series', 'movies-by-service', 'top-movies', 'top-series', 'movies-by-genre', 'mixed-genre', 'popular-movies', 'popular-series']), 200);
 // The hub's Home keeps a place for each of a person's own rows, each saying what fills it: one Watchlist from Trakt, MDBList or
 // both, Recommended from Trakt or their watching, and Recently Watched from whichever the person has.
 await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.locator('.rows .row.later', {hasText: 'Watchlist'}).getByText('Appears once someone connects Trakt or MDBList. With both, it is one list').waitFor();
@@ -1336,26 +1336,25 @@ assert.ok(await placesSaved(before), 'the place shown again is saved'); await ow
 assert.deepEqual(await can(), was);
 // Someone with no account at all who has watched something here (the page is told so): Up Next and New for you are theirs too,
 // in Add row, switched off as they start, each saying it comes from what they watched here and how it is put together. With an MDBList
-// key, New for you says the watchlist counts too. The rows by service and by genre say what order their titles are in: the
-// most popular first (a few themed genre tiles keep their own), or under a content limit the most popular on TMDB.
+// key, New for you says the watchlist counts too. Services and Genres say what order their titles are in: the lists'
+// own, or under a content limit, for a service, the most popular on TMDB.
 const plainly = (extra = {}) => async route => {const response = await route.fetch(), body = await response.json(), me = body.hub.people[0];
   Object.assign(me, {history: null, trakt: false, lists: false, listsKept: false, played: true, matching: null, hearts: null, rows: null, picks: {}, ...extra}); await route.fulfill({response, json: body}).catch(() => {});};
 const saidOff = async name => {await openAdd(); const got = [await offRow(name).locator('.tag').textContent(), await offRow(name).locator('small').textContent()]; await closeSheet(); return got;};
+const GENRES_SAY = 'A tile for each genre or theme. Each opens popular movies and shows in it, in turn, in the order of the public lists they come from. A few have only movies, or only shows.';
 const saidIn = async name => {await guest.locator('.rows li', {hasText: name}).first().getByRole('button', {name: 'Edit'}).click(); const text = await guest.locator('dialog.sheet .about-row').textContent(); await closeSheet(); return text;};
 await guest.route('**/api/state', plainly()); await guest.goto(BASE + '/#/me/home'); await guest.reload(); await guest.locator('.rows li').first().waitFor();
 assert.deepEqual(await saidOff('Up Next'), ['What you’ve watched here', 'Shows you watch here that have a next episode out, the ones you watched most lately first.']);
 assert.deepEqual(await saidOff('New for you'), ['What you’ve watched here', 'New episodes of shows you watch or download here, newest first, checked once a day. A show leaves once you start the new episode.']);
-assert.equal(await saidIn('Movies by Service'), 'A tile for each streaming service. Each opens what’s popular on that service now, most popular first.');
-assert.equal(await saidIn('Shows by Service'), 'A tile for each streaming service. Each opens what’s popular on that service now, most popular first.');
-assert.equal(await saidIn('Movies by Genre'), 'A tile for each genre. Each opens popular movies in that genre, most popular first. A few themed tiles keep their own order.');
-assert.equal(await saidIn('Shows by Genre'), 'A tile for each genre. Each opens popular shows in that genre, most popular first. A few themed tiles keep their own order.');
+assert.equal(await saidIn('Services'), 'A tile for each streaming service. Each opens what’s popular on that service now, movies and shows in turn, in the order of the public lists they come from.');
+assert.equal(await saidIn('Genres'), GENRES_SAY);
 assert.equal(await saidIn('Mixed Genre Collections'), 'A tile for each theme, each opening a public list of movies and shows on that theme, in that list’s own order.');
-if (shots) {await guest.locator('.rows li', {hasText: 'Movies by Service'}).first().getByRole('button', {name: 'Edit'}).click(); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-21b-by-service-about-phone.png`}); await closeSheet();}
+if (shots) {await guest.locator('.rows li', {hasText: 'Services'}).first().getByRole('button', {name: 'Edit'}).click(); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-21b-by-service-about-phone.png`}); await closeSheet();}
 await guest.unroute('**/api/state'); await guest.route('**/api/state', plainly({listsKept: true, settings: {limit: 'teen'}})); await guest.reload(); await guest.locator('.rows li').first().waitFor();
 assert.deepEqual(await saidOff('New for you'), ['Your MDBList and watched here', 'New episodes of shows you watch or download here or have on your MDBList, and watchlist movies now out to stream. Newest first, checked once a day. A title leaves once you start it.']);
 assert.deepEqual(await saidOff('Up Next'), ['Your MDBList and watched here', 'Shows you watch here or on your MDBList that have a next episode out, the ones you watched most lately first.']);
-assert.equal(await saidIn('Movies by Service'), 'A tile for each streaming service. Each opens the movies on that service that fit the content limit, the most popular on TMDB first.');
-assert.equal(await saidIn('Movies by Genre'), 'A tile for each genre. Each opens popular movies in that genre, most popular first. A few themed tiles keep their own order.');
+assert.equal(await saidIn('Services'), 'A tile for each streaming service. Each opens the movies and shows on that service that fit the content limit, in turn, the most popular on TMDB first.');
+assert.equal(await saidIn('Genres'), GENRES_SAY);
 await guest.unroute('**/api/state'); await guest.reload(); await guest.locator('.rows li').first().waitFor();
 // On her own Home the rows that change on their own say when (times made here, an hour ago, as this hub picks nothing): For you
 // places when they change next, or that they are kept; My Trakt lists when it was checked; rows always current say nothing.
