@@ -3,7 +3,7 @@ import type {ReactNode} from 'react';
 import {SAMPLE, emptyHub} from './data';
 import type {Hub} from './data';
 import {Activity} from './activity';
-import {asWho, call, changes, hubCode, leaveAs, passkeyOffer, settle, lastTheme} from './live';
+import {asWho, call, changes, hubCode, leaveAs, managed, passkeyOffer, settle, lastTheme} from './live';
 import type {Live, Refused} from './live';
 import {AccountPage, GroupPage, HubPage, JoinGate, JoinPage, PeoplePage, PersonPage, SetupPage, SignInPage, TvGate, backFromTrakt, lostTrakt} from './pages';
 import type {PageProps} from './pages';
@@ -42,7 +42,7 @@ function Frame({page, parts, mine, bar, toastView, sponsor, children}: {page?: P
         {!!at && !['person', 'group', 'hub', 'activity', 'account'].includes(at) && <div className="empty"><p>There’s no page at this address.</p><p><a className="link" href="#/">Go to People</a></p></div>}
       </>)}
     </main>
-    <footer className="credit">Built with <span className="heart" role="img" aria-label="love">♥︎</span> by <a href="https://github.com/miraclx/aiohub" target="_blank" rel="noreferrer">miraclx</a>{sponsor && <> · <a className="sponsor" href="https://github.com/sponsors/miraclx" target="_blank" rel="noreferrer">Sponsor</a></>}</footer>
+    <footer className="credit">Made with <span className="heart" role="img" aria-label="love">♥︎</span> by <a href="https://github.com/miraclx/aiohub" target="_blank" rel="noreferrer">miraclx</a>{sponsor && <><br/><a className="sponsor" href="https://github.com/sponsors/miraclx" target="_blank" rel="noreferrer">Sponsor</a></>}</footer>
     {toastView}
   </div>;
 }
@@ -76,11 +76,13 @@ function Hubbed() {
         passkeyOffer.settle(state.hub.code, state.personId ?? '');
         loaded.current = Date.now(); saved.current = structuredClone(state.hub); role.current = state.role; show(state.hub); setWho({role: state.role, personId: state.personId ?? ''}); setPhase('in'); look();
         if (state.role === 'owner') hubCode.set(state.hub.code);
+        // (A tab opened as a person leaves what the manager's own tabs go by.)
+        if (!asWho()) managed.set(state.role === 'owner');
       } catch (error) {
         // Today's allowance used up before anything was shown: said on the page itself, in place of Loading.
         if ((error as Refused).spent && !shown.current) {setSpent((error as Error).message); return;}
         if ((error as Refused).status !== 401) {toast((error as Error).message); return;}
-        saved.current = null; forgetReal(); seenAs.current = ''; show(null); setPhase('out'); setOpen(await call<{signup: boolean; code: boolean; hub?: string; proof?: string}>('GET', '/api/open').catch(() => null));
+        if (!asWho()) managed.set(false); saved.current = null; forgetReal(); seenAs.current = ''; show(null); setPhase('out'); setOpen(await call<{signup: boolean; code: boolean; hub?: string; proof?: string}>('GET', '/api/open').catch(() => null));
       }
     };
     // What each Home row really holds, fetched beside the page and drawn when it arrives.
@@ -160,7 +162,7 @@ function Hubbed() {
   // The preview's bar, on every screen. Reset puts the sample hub back as it was, in the manager's view.
   const bar = PreviewBar && <Suspense fallback={null}><PreviewBar toast={toast} onReset={() => {leaveAs(); go('/'); void live.reload();}}/></Suspense>;
   // (Not on someone's link either: that page is for whoever is about to sign in on it.)
-  const frame = {parts, toastView, bar, sponsor: inside && who.role === 'owner' && at !== 'join'};
+  const frame = {parts, toastView, bar, sponsor: (inside ? who.role === 'owner' : phase === 'loading' && !asWho() && managed.was()) && at !== 'join'};
   if (phase === 'loading') return <Frame {...frame}><p className="empty" role={spent ? 'alert' : undefined}>{spent || 'Loading…'}</p></Frame>;
   // A TV's Quick Connect link (front.ts): the TV's code after the #, as Jellyfin's own web page has it, and the hub's in ?tv. A link
   // with nothing after the # asks for the code.

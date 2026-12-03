@@ -7,6 +7,9 @@ Newest first. Dates are the commit dates on `main`.
 - Right now: a row on Home that holds something only while something big is going on in film, and is gone again after. It starts with
   "Before …", the earlier films of a series with a new one out soon. Two more kinds wait to be switched on, under For you: the films
   of someone who just died, and of an actor in the news. Public data only, never what anyone here watches.
+  Its films are there whether they were watched or not.
+- The manager's Sponsor link has its own line under the credit, and is there from the start instead of appearing once the page
+  has loaded.
 - Long lists on Trakt and MDBList are read to the end everywhere, not only where it was noticed: Recently Watched and For you
   from MDBList, the lists you liked, and the shows you dropped or hid. A very long MDBList is read again less often, so it
   doesn't use up the calls MDBList allows in a day.

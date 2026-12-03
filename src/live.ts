@@ -23,6 +23,8 @@ export const lastTheme = {
   get: () => {try {const was = localStorage.getItem('theme'); return was === 'dark' || was === 'light' ? was : 'auto';} catch {return 'auto';}},
   set: (theme: string) => {try {localStorage.setItem('theme', theme);} catch { /* nothing kept: it goes by the device */ }},
 };
+// Whether the manager was the last to open the site in this browser, so what only they are shown is there while the page loads.
+export const managed = {was: () => {try {return localStorage.getItem(kept('managed')) === '1';} catch {return false;}}, set: (yes: boolean) => {try {if (yes) localStorage.setItem(kept('managed'), '1'); else localStorage.removeItem(kept('managed'));} catch { /* nothing kept: it shows once loaded */ }}};
 export const hubCode = {get: () => localStorage.getItem(kept('hub-code')) ?? '', set: (code: string) => localStorage.setItem(kept('hub-code'), code), forget: () => localStorage.removeItem(kept('hub-code'))};
 
 export interface Live {
