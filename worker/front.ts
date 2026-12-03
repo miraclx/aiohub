@@ -24,6 +24,8 @@ import type {Facts, Listed, Pair, Source} from './versions';
 import {arranged, episodeFacts, exchanged, itemFacts, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
+import type {Server} from './servers';
+import {named as byName, steady, tally, went} from './servers';
 
 const MOUNT = '/jellyfin', SEEN_EVERY = 600, REMEMBER = 20_000, MOST_DEVICES = 30;
 // The headers are named one by one: in a browser, `*` does not cover Authorization.
@@ -1221,7 +1223,17 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') return fetch(target, {headers: {upgrade: 'websocket'}});
     return fetch(target, {method: request.method, headers, body: body === undefined ? undefined : swap(body, inbound), redirect: 'manual'});
   };
-  let live = seat, upstream = await send(live);
+  // How the server answered, for the Servers card (servers.ts): app reads every server answers, by the server the call went to. Kept
+  // going after an app that stopped waiting hung up, so a server slow enough to be given up on is still counted. A sign-in it
+  // refused (401) is not its trouble: the try after that one is what counts.
+  const counted = steady(request.method, lower), server: Server = seat?.kind === VIA ? 'aiometadata' : 'aiostreams';
+  const ask = (live: Seat | null) => {
+    const answer = send(live), began = Date.now();
+    const told = (status: number) => status === 401 ? null : tally(env, hub, server, whenOf(request, env), went(status, Date.now() - began, byName(url.searchParams)));
+    if (counted) ctx.waitUntil(answer.then(got => told(got.status), () => told(0)));
+    return answer;
+  };
+  let live = seat, upstream = await ask(live);
   if (upstream.status === 101) return upstream;
   if (live && upstream.status === 401) {
     // AIOStreams no longer accepts the kept sign-in (its password or PIN changed). Sign in again once and retry.
@@ -1230,7 +1242,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     const kept = await getSecret<Upstream>(env, hub, live.person, live.kind);
     let fresh = kept?.auth ? JSON.parse(kept.auth) as Answer : null;
     if (kept && (!fresh || fresh.AccessToken === live.up)) fresh = await mint(env, hub, live.person, live.jf, kept, live.kind);
-    if (fresh && fresh.AccessToken !== live.up) {live = {...live, up: fresh.AccessToken, upId: fresh.User.Id}; upstream = await send(live);}
+    if (fresh && fresh.AccessToken !== live.up) {live = {...live, up: fresh.AccessToken, upId: fresh.User.Id}; upstream = await ask(live);}
   }
   // A heart made or taken away in an app, once their own server took it (2xx): passed on to their Trakt watchlist if they
   // turned that on (see hearted). Only ever from here, after the answer, for a request an app sent.
