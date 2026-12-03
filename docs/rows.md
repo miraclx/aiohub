@@ -27,11 +27,16 @@ What it does after that (its own filters, art, caching) is its own.
 
 ```
 watched    := Trakt history (if connected) ∪ MDBList history (if connected) ∪ played here to the end (90%, or ticked)
+              newest first: what a row lists, or starts from
               Trakt: read back until enough different titles, 1,000 entries at most
               MDBList: the newest 2,000 titles      here: the newest 300 plays
 downloads  := files fetched here and not played, last 180 days, newest 200
 interest   := watched ∪ downloads, newest first
-seen       := watched ∪ downloads                     (a title is matched by its TMDB id)
+seen       := every film and show Trakt has as watched (read once a day) ∪ watched ∪ everything ever finished here ∪ downloads
+              one set a person: whatever suggests something new leaves it out, when it is picked and when it is served
+              a title is matched by its IMDb id or its TMDB id (where only one is known the other is looked up)
+              − films marked unwatched in an app since
+              Trakt's lists not read yet: what is known so far; an account that never answered: the row waits
 started    := two minutes or more played here, or ticked
 dropped    := shows hidden or dropped on Trakt
 watchlist  := Trakt watchlist ∪ MDBList watchlist
@@ -58,9 +63,10 @@ Up Next             := Trakt?  Trakt's up next ∪ shows Trakt doesn't know of �
                        none?   shows whose newest episode is after the last one they finished
                                                                              ⟶ hub
 Recently Watched    := watched, newest first                                 ⟶ hub
-Recommended Movies  := TMDB's recommendations for their 10 newest seeds
+Recommended Movies  := TMDB's recommendations for their 10 newest seeds − dropped − left out ("Not from this title again")
 Recommended Shows      − seen − watchlist (first 100); one recommended by more seeds comes first; 60 at most, once a day
-                       Trakt?  mixed one for one with Trakt's own 50, those on both first
+                       Trakt?  mixed one for one with Trakt's own 50 − watchlist, those on both first
+                       − seen − dropped − left out, again when served
                        then turn                                             ⟶ hub
 My lists            := their Trakt ∪ MDBList lists, a folder each; 16 at most with Lists I liked
 Lists I liked       := lists they liked on either

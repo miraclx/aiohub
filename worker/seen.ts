@@ -1,0 +1,169 @@
+/* What a person has seen: the one set every row that suggests something new leaves out (foryou.ts, picking and serving; recs.ts).
+   Nothing else here works out its own.
+   Seen is what they watched, anywhere the hub can tell, or downloaded here: a title whole, never an episode of it (a show counts
+   from its first finished episode).
+   - Trakt, with theirs connected: every film and show it has as watched (/sync/watched/movies and /shows, a page of 100 at a time),
+     kept by hub and person (rows_cache, SEEN) as ids alone, and read again once a day at most, in the person's own turn in the cron
+     (refreshSeen: ahead of their For you pick, or of their Recommended rows), PAGES pages a run. (Level's reader of the same lists,
+     level.ts, takes neither pages nor shows without their seasons, and needs each episode: a show's id is enough here.)
+   - The rest is in this database already, so it is read as it stands when asked, never copied: their MDBList history (rows.ts,
+     mdb_history) and the pages of their Trakt history read since, every title they finished or ticked here however long ago (one row
+     a title, in SQL), and their downloads (rows.ts). A finish, a tick, an un-mark or an account change counts at once.
+   Reading it asks Trakt and MDBList nothing.
+   A title is known by its IMDb id and by its TMDB id with its type, whichever are known, and either is enough. One known only by its
+   IMDb id (most of what is played here with no Trakt) has its TMDB id found: where another source has both, in TMDB's answers kept
+   for the hub, else looked up, LOOKS of them a run (`tmdb`, 0 when TMDB has none), until every one is.
+   A film they marked unwatched in an app since it was watched is not seen (carry.ts, unmarks), whatever Trakt's or MDBList's older
+   history says of it.
+   `whole`: every account of theirs is in it. Trakt connected and its lists not read to the end yet, or an MDBList never read: it is
+   not, and a reader that must not list what they watched reads their history first, as it did before there was a set (foryou.ts,
+   served); it never takes it for nothing seen. */
+import type {Env} from './util';
+import {getSecret, now, plain, unseal} from './util';
+import {DONE, downloadsOf} from './rows';
+import type {Download} from './rows';
+import {LINK, readPages} from './trakt';
+import type {Link} from './trakt';
+import {unpacked} from './here';
+import {TMDB_OWNER, found} from './foryou';
+import type {Ask} from './foryou';
+
+export const SEEN = 'seen';
+// PAGES: Trakt pages a run reads at most. MOST: the longest page parsed, in bytes. LOOKS: TMDB look-ups a run makes beside them;
+// LOOKING: in a run of its own (lookMore). DUE: how old Trakt's lists are when read again (a little under a day, so a turn that
+// comes a few minutes earlier than yesterday's still reads them). A read that stops partway is begun again after a day.
+const PAGES = 8, PAGE = 100, MOST = 600_000, LOOKS = 8, LOOKING = 20, DAY = 86400, DUE = 20 * 3600, RETRY = 3600, HUB = '#hub';
+type Type = 'movie' | 'series';
+interface Ids {imdb?: string | null; tmdb?: number | null}
+interface Named {id: string; type: Type; tmdb?: number}
+/* Every key a title is known by: its IMDb id, and its type with its TMDB id. (Never a TMDB id alone: films and shows share numbers.) */
+export const seenKeys = (item: Named) => {
+  const tmdb = item.tmdb || Number(/^tmdb:(\d+)$/.exec(item.id)?.[1]) || 0;
+  return [...(/^tt\d+$/.test(item.id) ? [item.id] : []), ...(tmdb ? [`${item.type}:${tmdb}`] : [])];
+};
+export const isSeen = (seen: Set<string>, item: Named) => seenKeys(item).some(key => seen.has(key));
+/* Kept: `trakt`, a word a title ('m27205tt1375666', 's1396'), missing while never read whole; `read`, a read still under way; `tmdb`,
+   the TMDB ids looked up, by IMDb id; `left`, how many are still to look up; `tried`, when Trakt last did not answer. The row's own
+   time is when the Trakt lists kept were read (the read's start). */
+interface Kept {trakt?: string[]; read?: {list: 'movies' | 'shows'; page: number; ids: string[]; at: number}; tmdb: Record<string, number>; left?: number; tried?: number}
+const keptOf = (text: string | null | undefined): Kept => {try {const kept = JSON.parse(text ?? '') as Partial<Kept>; return {...kept, tmdb: kept.tmdb ?? {}};} catch {return {tmdb: {}};}};
+const word = (type: Type, ids: Ids | undefined) => {const tmdb = Number(ids?.tmdb) || 0, imdb = /^tt\d+$/.test(ids?.imdb ?? '') ? ids!.imdb! : ''; return tmdb || imdb ? `${type === 'movie' ? 'm' : 's'}${tmdb || ''}${imdb}` : '';};
+export interface Seen {
+  keys: Set<string>; whole: boolean;
+  // When a show was last watched, as far as is known here, by its keys (Pick back up: foryou.ts).
+  last: Map<string, number>;
+  // The titles known only by their IMDb id, not looked up yet.
+  apart: {id: string; type: Type}[]; kept: Kept; at: number; gone: Map<number, number>; trakt: boolean;
+}
+/* What it is read from, as statements to put in a batch a reader makes anyway (seenFrom takes their answers, in this order). */
+export const seenAsk = (env: Env, hub: string, person: string) => [
+  env.DB.prepare("SELECT kind, value FROM secrets WHERE hub = ? AND owner = ? AND kind IN (?, 'mdblist')").bind(hub, person, LINK),
+  env.DB.prepare('SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, SEEN),
+  // The kept pages, each title's ids and day alone.
+  env.DB.prepare(`SELECT kind, (SELECT json_group_array(json_array(json_extract(value, '$.id'), json_extract(value, '$.type'), json_extract(value, '$.tmdb'), json_extract(value, '$.at'))) FROM json_each(CASE WHEN json_valid(items) THEN items ELSE '[]' END)) AS items
+    FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'history' OR kind LIKE 'history.%' OR kind = 'mdb_history')`).bind(hub, person),
+  // Every title finished or ticked here, once: by what Trakt was told it is, and by its id on their own server (here.ts; an
+  // episode's carries its show's, and differs from the show's only in its kind and what follows the id).
+  env.DB.prepare(`SELECT CASE WHEN json_valid(ids) THEN coalesce(json_extract(ids, '$.movie.ids'), json_extract(ids, '$.show.ids')) END AS ids, CASE WHEN json_valid(ids) THEN json_type(ids, '$.movie') END AS movie,
+    substr(replace(lower(item), '-', ''), 1, 18) AS known, max(updated) AS at FROM plays WHERE hub = ? AND person = ? AND unwatched = 0 AND ${DONE} GROUP BY 1, 2, 3`).bind(hub, person),
+  downloadsOf(env, hub, person),
+  env.DB.prepare("SELECT kind, items FROM rows_cache WHERE hub = ? AND person = ? AND kind >= 'tmdb:find/' AND kind < 'tmdb:find0'").bind(hub, TMDB_OWNER),
+  // The films they marked unwatched in an app, and when.
+  env.DB.prepare("SELECT substr(play, 9) AS id, at FROM sent WHERE hub = ? AND person = ? AND place = 'here' AND play >= 'u:movie/' AND play < 'u:movie0'").bind(hub, person),
+];
+export async function seenFrom(env: Env, hub: string, person: string, got: D1Result[]): Promise<Seen> {
+  const rows = <T>(n: number) => got[n].results as T[], secret = <T>(kind: string) => unseal<T>(env, `${hub}/${person}/${kind}`, rows<{kind: string; value: string}>(0).find(row => row.kind === kind)?.value);
+  const link = env.TRAKT_CLIENT_ID ? await secret<Link>(LINK) : null, lists = !!(await secret<{key?: string}>('mdblist'))?.key;
+  const row = rows<{at: number; items: string}>(1)[0], kept = keptOf(row?.items), at = row?.at ?? 0, gone = new Map(rows<{id: string; at: number}>(6).map(item => [Number(item.id), item.at]));
+  // `when`: the watch an un-mark since undoes (none for what was finished here, which an un-mark ends by itself, or downloaded);
+  // `last`: when it was watched, where that is known.
+  const all: {type: Type; tmdb: number; imdb: string; when: number; last: number}[] = [], add = (type: Type, ids: Ids, when = Infinity, last = 0) => {
+    const tmdb = Number(ids.tmdb) || 0, imdb = /^tt\d+$/.test(ids.imdb ?? '') ? ids.imdb! : '';
+    if (tmdb || imdb) all.push({type, tmdb, imdb, when, last});
+  };
+  // Trakt's lists kept say nothing of when: one read before the un-mark gives way to it, and one read after had it taken out (refreshSeen).
+  if (link) for (const said of kept.trakt ?? []) {const part = /^([ms])(\d*)(tt\d+)?$/.exec(said); if (part) add(part[1] === 'm' ? 'movie' : 'series', {tmdb: Number(part[2]), imdb: part[3]}, at);}
+  let listed = false;
+  for (const page of rows<{kind: string; items: string | null}>(2)) {
+    const theirs = page.kind === 'mdb_history'; if (theirs) listed = true;
+    if (theirs ? !lists : !link) continue;
+    let items: [string | null, Type | null, number | null, number | null][] = []; try {items = JSON.parse(page.items ?? '[]') as typeof items;} catch {/* nothing in it */}
+    for (const [id, type, tmdb, when] of items) if (id && (type === 'movie' || type === 'series')) add(type, {imdb: id, tmdb: tmdb ?? (Number(/^tmdb:(\d+)$/.exec(id)?.[1]) || 0)}, when ?? 0, when ?? 0);
+  }
+  for (const play of rows<{ids: string | null; movie: string | null; known: string; at: number}>(3)) {
+    const known = unpacked(play.known.padEnd(32, '0')), told = keptIds(play.ids);
+    if (!told && !known) continue;
+    const type = told ? (play.movie ? 'movie' : 'series') : known!.type, same = known?.type === type ? known.id : '';
+    add(type, {imdb: told?.imdb ?? (same.startsWith('tt') ? same : ''), tmdb: told?.tmdb ?? (Number(/^tmdb:(\d+)$/.exec(same)?.[1]) || 0)}, Infinity, play.at);
+  }
+  for (const down of rows<Download>(4)) {const known = unpacked(down.item); if (known) add(known.type, {imdb: known.id, tmdb: Number(/^tmdb:(\d+)$/.exec(known.id)?.[1]) || 0});}
+  // Which TMDB id goes with an IMDb id: from whoever names both, what was looked up for them, or TMDB's answers kept for the hub.
+  const both = new Map(all.filter(item => item.tmdb && item.imdb).map(item => [`${item.type}${item.imdb}`, item.tmdb])), finds = new Map(rows<{kind: string; items: string}>(5).map(item => [/^tmdb:find\/(tt\d+)/.exec(item.kind)?.[1] ?? '', item.items]));
+  const found = (type: Type, imdb: string): number | undefined => both.get(`${type}${imdb}`) ?? kept.tmdb[imdb] ?? foundIn(finds.get(imdb), type);
+  const keys = new Set<string>(), last = new Map<string, number>(), apart = new Map<string, Type>();
+  for (const item of all) {
+    const tmdb = item.tmdb || (item.imdb ? found(item.type, item.imdb) : 0);
+    if (tmdb === undefined) apart.set(item.imdb, item.type);
+    if (tmdb && item.type === 'movie' && (gone.get(tmdb) ?? 0) >= item.when) continue;
+    for (const key of seenKeys({id: item.imdb, type: item.type, tmdb})) {keys.add(key); if (item.type === 'series' && item.last > (last.get(key) ?? 0)) last.set(key, item.last);}
+  }
+  return {keys, last, whole: (!link || !!link.again || !!kept.trakt) && (!lists || listed), apart: [...apart].map(([id, type]) => ({id, type})), kept, at, gone, trakt: !!link && !link.again};
+}
+const keptIds = (text: string | null): Ids | null => {try {const ids = JSON.parse(text ?? '') as Ids | null; return ids && (ids.imdb || ids.tmdb) ? ids : null;} catch {return null;}};
+const foundIn = (text: string | undefined, type: Type): number | undefined => {try {const at = JSON.parse(text ?? '') as {m?: number; s?: number}; return (type === 'movie' ? at.m : at.s) ?? 0;} catch {return undefined;}};
+export const seenOf = async (env: Env, hub: string, person: string): Promise<Seen> => seenFrom(env, hub, person, await env.DB.batch(seenAsk(env, hub, person)));
+
+/* ---------- the cron's part ---------- */
+const store = (env: Env, hub: string, person: string, at: number, kept: Kept) => env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub, person, SEEN, at, JSON.stringify(kept));
+/* The titles known only by their IMDb id, looked up with the hub's TMDB key, `most` of them, in `kept`. How many calls it took. One
+   TMDB did not answer for is left for the next day's turn (`left` counts only those not asked yet). */
+async function look(env: Env, hub: string, kept: Kept, apart: Seen['apart'], most: number, writes: D1PreparedStatement[]): Promise<number> {
+  const key = apart.length ? await getSecret<string>(env, hub, HUB, 'key:tmdb') : null, ask: Ask = {env, hub, key: key ?? '', held: new Map(), calls: {left: key ? most : 0}, writes};
+  for (const item of key ? apart.slice(0, most) : []) {const got = await found(ask, item.id); if (got) kept.tmdb[item.id] = item.type === 'movie' ? got.m : got.s;}
+  kept.left = key ? Math.max(0, apart.length - most) : 0;
+  return key ? Math.min(apart.length, most) : 0;
+}
+/* Someone's turn: their Trakt lists read again when due, and with them a few titles looked up (with nothing of Trakt's to read those
+   are left to lookMore, so nobody's pick waits for them). True when it asked anyone anything (a run's calls are then spent: what
+   their turn is for comes on the next run). Trakt not answering: what was kept stays, with what was
+   read so far, and it is tried again an hour later. */
+async function refreshSeen(env: Env, hub: string, person: string): Promise<boolean> {
+  const time = now(), was = await seenOf(env, hub, person), {kept, trakt, gone} = was;
+  if (!(time - was.at >= DUE || (trakt && (!kept.trakt || kept.read))) || (kept.tried ?? 0) > time - RETRY) return false;
+  let calls = 0, at = trakt ? was.at : time;
+  const writes: D1PreparedStatement[] = [];
+  delete kept.tried;
+  if (trakt) {
+    let read = kept.read && time - kept.read.at < DAY ? kept.read : {list: 'movies' as 'movies' | 'shows', page: 1, ids: [] as string[], at: time}, done = false;
+    const ids = new Set(read.ids);
+    while (calls < PAGES && !done) {
+      const films = read.list === 'movies', path = films ? '/sync/watched/movies' : '/sync/watched/shows?extended=noseasons', before = ids.size;
+      const got = await readPages<{last_watched_at?: string; movie?: {ids?: Ids}; show?: {ids?: Ids}}>(env, hub, person, path, {limit: PAGE, pages: 1, from: read.page, most: MOST}); calls++;
+      if (!got) {kept.tried = time; break;}
+      for (const entry of got.items) {
+        const of = films ? entry.movie?.ids : entry.show?.ids, said = word(films ? 'movie' : 'series', of);
+        // A film marked unwatched in an app after its last watch on Trakt: not seen.
+        if (said && !(films && (gone.get(Number(of?.tmdb)) ?? 0) >= (Math.floor(Date.parse(entry.last_watched_at ?? '') / 1000) || 1))) ids.add(said);
+      }
+      // (A page that adds nothing is the end: an answer with no pages comes whole each time.)
+      if (got.more && ids.size > before) read = {...read, page: read.page + 1}; else if (films) read = {...read, list: 'shows', page: 1}; else done = true;
+    }
+    if (done) {kept.trakt = [...ids]; at = read.at; delete kept.read;} else kept.read = {...read, ids: [...ids]};
+  } else {delete kept.trakt; delete kept.read;}
+  // (Not one Trakt has just named by both ids.)
+  const named = new Set((kept.trakt ?? []).flatMap(said => /^[ms]\d+(tt\d+)$/.exec(said)?.[1] ?? []));
+  const apart = kept.read ? [] : was.apart.filter(item => !named.has(item.id));
+  if (calls && !kept.read) calls += await look(env, hub, kept, apart, LOOKS, writes); else kept.left = apart.length;
+  await env.DB.batch([...writes, store(env, hub, person, at, kept)]);
+  return calls > 0;
+}
+/* Titles still to look up for anyone, in a run nobody is to be picked for (foryou.ts, forYou): one person a run, until done. */
+export async function lookMore(env: Env): Promise<boolean> {
+  const who = await env.DB.prepare("SELECT hub, person FROM rows_cache WHERE kind = ? AND json_extract(items, '$.left') > 0 ORDER BY hub, person LIMIT 1").bind(SEEN).first<{hub: string; person: string}>();
+  if (!who) return false;
+  const {kept, apart, at} = await seenOf(env, who.hub, who.person), writes: D1PreparedStatement[] = [], calls = await look(env, who.hub, kept, apart, LOOKING, writes);
+  await env.DB.batch([...writes, store(env, who.hub, who.person, at, kept)]);
+  return calls > 0;
+}
+/* Their turn, for a step whose run it is: a fault is logged, and the step goes on with what was kept. */
+export const seenTurn = (env: Env, hub: string, person: string) => refreshSeen(env, hub, person).catch(error => {console.error('seen', plain(error)); return false;});

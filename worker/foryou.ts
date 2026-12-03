@@ -21,6 +21,7 @@ import type {ForYouDetail, Limit, Row, Settings, Shown, Why} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now, plain} from './util';
 import {SEED_EPISODES, downloadsOf, hiddenShows, interestOf, keysOf as titleKeys, listedOf, upNextOf, watchedOf} from './rows';
+import {isSeen, lookMore, seenAsk, seenFrom, seenOf, seenTurn} from './seen';
 import type {Download, Interest, Item} from './rows';
 import {ratedBy, ratingsOf, wanting} from './limit';
 import {SETUPS_OWNER, SETUPS, SETUPS_VERSION, inStep, syncInTurn} from './native';
@@ -224,10 +225,9 @@ export async function limitOf(env: Env, hub: string, person: string): Promise<Li
   return settings(who.mine, 'settings').limit ?? settings(who.theirs, 'settings').limit ?? settings(who.top, 'defaults').limit ?? 'all';
 }
 type Watched = Set<string>;
-export const seenSet = (items: Item[]): Watched => new Set(items.flatMap(item => [item.id, ...(item.tmdb ? [`${item.type}:${item.tmdb}`] : [])]));
 export const unseen = (titles: Title[], type: 'movie' | 'series', seen: Watched) => titles.filter(title => !seen.has(`${type}:${title.id}`));
 const asItems = (titles: Title[], type: 'movie' | 'series'): Item[] => titles.map(title => ({id: `tmdb:${title.id}`, type, name: title.t}));
-/* The titles of a For you row the hub serves, from its catalog id alone, less what the person watched or downloaded. Under a
+/* The titles of a For you row the hub serves, from its catalog id alone, less what the person has seen (seen.ts). Under a
    content limit the list is filtered where every row is (rows.ts, rows: limit.ts, fitting). */
 export async function served(env: Env, hub: string, person: string, id: string, type: 'movie' | 'series'): Promise<Item[]> {
   const key = await getSecret<string>(env, hub, HUB, 'key:tmdb');
@@ -235,22 +235,22 @@ export async function served(env: Env, hub: string, person: string, id: string, 
   const [, kind, rest] = /^foryou_([a-z0-9]+)_(.+)$/.exec(id)!, top = kind === 'top10' ? rest.split('_') : null;
   // Only the answers this row reads, from what was kept today.
   const kinds = kind === 'because' ? [`tmdb:${rest[0] === 'm' ? 'movie' : 'tv'}/${rest.slice(1)}/recommendations?page=1`] : kind === 'series' ? [`tmdb:collection/${rest}`] : kind === 'before' ? [`tmdb:collection/${rest.split('_')[1]}`] : kind === 'person' ? [`tmdb:${starringPath(Number(rest.split('_')[2]))}`] : top ? [chartsKind(top[0])] : rest.split('-').map(show => `tmdb:tv/${show}`);
-  // With what they downloaded, and the TMDB ids found lately for titles known by IMDb ids (withTmdb), so a download known that way
-  // is left out too.
-  const [kept, downs, finds] = await env.DB.batch([env.DB.prepare(`SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (${kinds.map(() => '?').join(', ')})`).bind(hub, TMDB_OWNER, ...kinds), downloadsOf(env, hub, person),
-    env.DB.prepare("SELECT kind, items FROM rows_cache WHERE hub = ? AND person = ? AND kind LIKE 'tmdb:find/%'").bind(hub, TMDB_OWNER)]);
+  // With what they have seen (seen.ts), in the same trip.
+  const [kept, ...theirs] = await env.DB.batch([env.DB.prepare(`SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (${kinds.map(() => '?').join(', ')})`).bind(hub, TMDB_OWNER, ...kinds), ...seenAsk(env, hub, person)]);
   const ask: Ask = {env, hub, key, held: new Map((kept.results as {kind: string; at: number; body: string}[]).map(row => [row.kind, row])), calls: {left: 3}, writes: []};
   if (GOING.test(id)) {
     const list = asItems(await goingOn(ask, id, now()), 'movie');
     if (ask.writes.length) await env.DB.batch(ask.writes);
     return list;
   }
-  // An account of theirs that has never answered (rows.ts, watchedOf): what they watched is not known, so nothing is listed
+  let {keys: seen, whole} = await seenFrom(env, hub, person, theirs);
+  // Not all of it yet (an account just connected, or its whole history still to be read): what they watched is read as far as a row
+  // may (rows.ts, watchedOf). An account of theirs that has never answered: what they watched is not known, so nothing is listed
   // rather than titles they may have watched.
-  const watched = await watchedOf(env, hub, person);
-  if (!watched.known) return [];
-  const ids = new Map((finds.results as {kind: string; items: string}[]).map(row => [/^tmdb:find\/(tt\d+)/.exec(row.kind)?.[1] ?? '', read<{m?: number; s?: number}>(row.items, {})]));
-  const seen = seenSet([...watched.items, ...interestOf([], downs.results as Download[]).map(item => {const found = ids.get(item.id); const id = item.tmdb ?? (item.type === 'movie' ? found?.m : found?.s); return id ? {...item, tmdb: id} : item;})]);
+  if (!whole) {
+    if (!(await watchedOf(env, hub, person)).known) return [];
+    seen = (await seenOf(env, hub, person)).keys;
+  }
   let out: Item[] = [];
   if (kind === 'because') out = asItems(unseen(await recommended(ask, rest[0] === 'm' ? 'movie' : 'series', Number(rest.slice(1))) ?? [], type, seen), type);
   else if (kind === 'series') out = asItems(unseen((await series(ask, Number(rest)))?.parts.filter(part => part.d && part.d <= new Date().toISOString().slice(0, 10)) ?? [], 'movie', seen), 'movie');
@@ -326,7 +326,7 @@ const mean = (titles: Title[]) => titles.length ? titles.slice(0, 10).reduce((su
 const scoreOf = (item: Candidate, at: number) => (item.old ? OLD_CREDIT : item.seed ? Math.exp(-Math.max(0, at - item.seed) / DAY / 14) : 0) + Math.min(1, item.titles / 20) + item.quality;
 export const tagOf = (item: {type: 'movie' | 'series'; tmdb?: number}) => `${item.type === 'movie' ? 'm' : 's'}${item.tmdb}`;
 /* What a person's picks go on (gather, below). `interest`: what they watched and downloaded, newest first (rows.ts, interestOf);
-   `seen`: every title watched or downloaded, which no row the hub fills lists; `plays` and `next`, for Pick back up; `country`, a
+   `seen`: what they have seen (seen.ts), which no row that suggests something new lists; `plays` and `next`, for Pick back up; `country`, a
    two-letter code or ''; `saved`, their watchlist, read only when there is too little else; `rated`, under a content limit, what
    is known of each title's rating (limit.ts); `hidden`, with Trakt connected, the shows they dropped or hid there (rows.ts,
    hiddenShows); `moments`, what is going on (moments.ts). */
@@ -348,7 +348,7 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
   const fit = (titles: Title[], type: 'movie' | 'series') => their.rated ? titles.filter(title => their.rated!.pass({id: `tmdb:${title.id}`, type, tmdb: title.id}) === true) : titles;
   // A title known only by its IMDb id has its TMDB id looked up first (withTmdb), the newest SEED_LOOKUPS at most.
   const found = (await withTmdb(ask, their.interest.filter(item => item.at), SEED_LOOKUPS)).items, seeds = found.filter(item => !never.includes(tagOf(item))), films = seeds.filter(item => item.type === 'movie');
-  // A title known here only by its IMDb id (a download, most often) is left out by the TMDB id just found for it too.
+  // A title known here only by its IMDb id is left out by the TMDB id just found for it too.
   for (const item of found) seen.add(`${item.type}:${item.tmdb}`);
   const rated = (params: Record<string, string>) => limit === 'all' ? params : {...params, certification_country: 'US', certification: limit === 'kids' ? 'G|PG' : 'G|PG|PG-13'};
   const search = async (kind: string, key: string, name: string, type: 'movie' | 'series', params: Record<string, string>, extra: Partial<Candidate> = {}, about: Partial<Pick> = {}) => {
@@ -367,7 +367,7 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
   const picked: Interest[] = [...seeded.slice(0, newest), ...turn, ...seeded.slice(newest).filter(item => !turn.includes(item))].slice(0, 6);
   // Too little that seeds: titles on a watchlist, newest added first, make up the rest of four ("Because X is on your watchlist").
   if (open('because') && seeded.length < FEW) {
-    const saved = (await their.saved()).filter(item => !titleKeys(item).some(key => seen.has(key))).map(item => ({...item, at: item.at ?? 0, how: 'saved' as const}));
+    const saved = (await their.saved()).filter(item => !isSeen(seen, item)).map(item => ({...item, at: item.at ?? 0, how: 'saved' as const}));
     picked.push(...(await withTmdb(ask, saved.slice(0, SEED_LOOKUPS), SEED_LOOKUPS)).items.filter(item => !never.includes(tagOf(item)) && unhidden(item) && !picked.some(had => tagOf(had) === tagOf(item))).slice(0, FEW - seeded.length));
   }
   if (open('because')) for (const item of picked) {
@@ -534,8 +534,12 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
   const writes = idle.flatMap(item => [keep(item, {}), ...(changed(item, {}) ? [flag(env, item.hub)] : [])]);
   for (const item of fresh.slice(0, PASSED)) if (await again(env, item, time, writes, keep, changed)) return true;
   let next: Due | undefined, got: Awaited<ReturnType<typeof gather>> = null;
-  for (const item of waiting.slice(0, PASSED)) if ((got = await gather(env, item, time))) {next = item; break;}
-  if (!next || !got || got === 'reading') {if (writes.length) await env.DB.batch(writes); return writes.length > 0 || got === 'reading';}
+  for (const item of waiting.slice(0, PASSED)) {
+    // What they have seen is brought up to date first, once a day (seen.ts): a run that asked anyone for it leaves the pick to the next.
+    if (await seenTurn(env, item.hub, item.person)) {if (writes.length) await env.DB.batch(writes); return true;}
+    if ((got = await gather(env, item, time))) {next = item; break;}
+  }
+  if (!next || !got || got === 'reading') {if (writes.length) await env.DB.batch(writes); return writes.length > 0 || got === 'reading' || (!waiting.length && !fresh.length && await lookMore(env));}
   const {limit, forYouOrder: order} = next.settings, off = offOf(next.settings), {ask, found, none, never} = got;
   // Places kept from a Home stay as they are, whatever the day, while their pick may still be used there (a kind switched off, a
   // content limit or a title left out lets it go, and the place is picked for as any other).
@@ -664,7 +668,7 @@ async function gathered(env: Env, item: Due, time: number) {
   // minutes (rows.ts), counted against the run's calls.
   const saved = async () => {ask.calls.left -= 2; return listedOf(env, item.hub, item.person).catch(() => [] as Item[]);};
   const rated = limit === 'all' ? undefined : ratedBy(ratings.results as {kind: string; items: string}[], limit);
-  const their: Their = {interest, seen: seenSet([...watched, ...interest]), plays: played, next: following, country, saved, rated, hidden, moments: momentsOf((going.results[0] as {items?: string} | undefined)?.items)};
+  const their: Their = {interest, seen: (await seenOf(env, item.hub, item.person)).keys, plays: played, next: following, country, saved, rated, hidden, moments: momentsOf((going.results[0] as {items?: string} | undefined)?.items)};
   const {found, none} = await candidates(ask, their, limit, off, time, never).catch(error => {console.error('foryou', plain(error)); return {found: [] as Candidate[], none: {}};});
   // Titles not rated yet, for the cron step to look up (limit.ts, rate), written with the run's other writes.
   const want = rated && wanting(env, item.hub, item.person, rated.want);

@@ -12,6 +12,7 @@
 import {PAUSED_MOST} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now, putSecret, seal, unseal} from './util';
+import {SEEN} from './seen';
 
 export const LINK = 'trakt-scrobble', PENDING = 'trakt-scrobble-pending';
 // Workers Free allows about fifty database queries and fifty outside calls per run, so the cron takes a few at a time.
@@ -62,7 +63,8 @@ export async function keepLink(env: Env, hub: string, person: string, link: Link
   // one that cannot be told apart, starts now.
   const before = await getSecret<Link>(env, hub, person, LINK) ?? await getSecret<Was>(env, hub, person, WAS), same = sameAccount(before, link) && !!before?.since;
   await env.DB.batch([await putSecret(env, hub, person, LINK, {...link, since: link.since ?? (same ? before!.since : now())}), drop(env, hub, person, PENDING), drop(env, hub, person, WAS),
-    env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, EARLIER)]);
+    // What was kept of an account before this one (it may be another) is read anew: the offer (level.ts), and all they watched (seen.ts).
+    env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (?, ?)').bind(hub, person, EARLIER, SEEN)]);
 }
 /* Whether two connections are the same Trakt account: by slug (Trakt's own stable name for it) where the sign-in gave one both
    times, else by username (a connection made before slugs were kept has only that). */
