@@ -3086,6 +3086,14 @@ test('a change to someone’s places or kinds of pick is picked for on the next 
   await cron(day4); await cron(day4 + 5 * MIN); await settle(day4 + 10 * MIN);
   assert.deepEqual(sql('SELECT person, day FROM foryou ORDER BY person'), [{person: 'ada', day: '2026-12-04'}, {person: 'ben', day: '2026-12-04'}]);
 });
+test('Background work says how many Homes are picked for, from what is due, as the picking itself goes by', async () => {
+  const jobs = async () => (await owner('GET', '/api/state')).body.hub.jobs, was = sql('SELECT person, day, sig FROM foryou');
+  sql("UPDATE foryou SET day = strftime('%Y-%m-%d', 'now')");
+  const all = await jobs(); assert.ok(all.everyone > 1 && all.picked >= 1 && all.picked <= all.everyone, JSON.stringify(all));
+  // Someone's places changed (their sig no longer matches): one more still to do.
+  sql("UPDATE foryou SET sig = 'other' WHERE person = 'ada'"); assert.deepEqual([(await jobs()).picked, (await jobs()).everyone], [all.picked - 1, all.everyone]);
+  for (const row of was) sql(`UPDATE foryou SET day = '${row.day}', sig = '${row.sig.replaceAll("'", "''")}' WHERE person = '${row.person}'`);
+});
 test('older watching has its turn in because-you-watched: two titles from months ago, a different two each day, read from deeper in her Trakt history', async () => {
   const day5 = DEC + 4 * 86400e3, day6 = DEC + 5 * 86400e3, OLD = {680: 'Pulp Fiction', 13: 'Forrest Gump', 949: 'Heat'};
   // Her Trakt: four titles this week, thirty more in the weeks before (each a few times), and three films months ago, past the

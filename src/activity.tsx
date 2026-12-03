@@ -1,4 +1,5 @@
 import {Fragment, useEffect, useState} from 'react';
+import type {ReactNode} from 'react';
 import {FINISHED_AT, NEAR_END} from './data';
 import type {Hub, Play} from './data';
 import {picture} from './live';
@@ -102,10 +103,15 @@ function signedIn(row: SignedIn, now: number): Play | null {
 }
 /* Who, in a few words, each name in bold as a play's line has its person's: "Ada", "Ada and Ben", "Ada, Ben, Cy and Dev"; more
    than four, the first two and how many more. On one person's own Activity (`plain`) the names are not bold, as no line's is. */
-const Together = ({names, plain}: {names: string[]; plain?: boolean}) => {
-  const shown = names.length > 4 ? names.slice(0, 2) : names, more = names.length > 4 ? ` and ${names.length - 2} others` : '';
-  return <>{shown.map((who, at) => <Fragment key={at}>{at ? (at === shown.length - 1 && !more ? ' and ' : ', ') : ''}{plain ? who : <strong className="whose">{who}</strong>}</Fragment>)}{more}</>;
+const Together = ({people, name, plain}: {people: string[]; name: (id: string) => string; plain?: boolean}) => {
+  const shown = people.length > 4 ? people.slice(0, 2) : people, more = people.length > 4 ? ` and ${people.length - 2} others` : '';
+  return <>{shown.map((who, at) => <Fragment key={who}>{at ? (at === shown.length - 1 && !more ? ' and ' : ', ') : ''}{plain ? name(who) : <Whose id={who} name={name(who)}/>}</Fragment>)}{more}</>;
 };
+/* Whose line it is, on the hub's Activity and a group's: their name, and their picture beside it, open their own. The picture says the
+   same as the name, so a keyboard and a screen reader meet it once. On one person's own there is nowhere to go: no link (`alone`). */
+const ownOf = (id: string) => `#/person/${id}/activity`;
+const Whose = ({id, name}: {id: string; name: string}) => <a className="whose" href={ownOf(id)} aria-label={`${name}’s activity`}>{name}</a>;
+const Face = ({id, className, children}: {id: string; className?: string; children: ReactNode}) => <a className={`face${className ? ` ${className}` : ''}`} href={ownOf(id)} aria-hidden="true" tabIndex={-1}>{children}</a>;
 /* Parts are kept in the order they were first played since this deploy (front.ts); earlier sittings kept them in the order they
    sit in the title, so they are not numbered. A part played on from later keeps its first number. */
 const ORDERED = Date.UTC(2026, 10, 24, 16, 32) / 1000;
@@ -233,8 +239,10 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
      colour (sign-ins aside: their picture slot is the person already). Filtered to one person (their own view, or a group of
      one), both are left out: every line is theirs. */
   const alone = !!personId || (!!scope && hub.people.filter(item => item.groupId === scope).length === 1);
-  const text = (play: typeof plays[number]) => play.people ? <Together names={play.people.map(name)} plain={alone}/> : alone ? play.detail : <><strong className="whose">{name(play.personId)}</strong> · {play.detail}</>;
-  const badge = (play: typeof plays[number]) => !alone && !play.signin && <span className="whose-badge"><Avatar name={name(play.personId)} size={16}/></span>;
+  const text = (play: typeof plays[number]) => play.people ? <Together people={play.people} name={name} plain={alone}/> : alone ? play.detail : <><Whose id={play.personId} name={name(play.personId)}/> · {play.detail}</>;
+  const badge = (play: typeof plays[number]) => !alone && !play.signin && <Face id={play.personId} className="whose-badge"><Avatar name={name(play.personId)} size={16}/></Face>;
+  // A sign-in's picture is the person (several people's: nobody's in particular).
+  const face = (play: typeof plays[number]) => {const several = !!play.people && play.people.length > 1, tile = <Avatar name={several ? '' : name(play.personId)} size={30} tile/>; return alone || several ? tile : <Face id={play.personId}>{tile}</Face>;};
   const head = <div className="activity-bar">
     {/* Up to three groups fit as buttons; more go in a list, so Refresh always stays in view. */}
     {pick && hub.groups.length > 3 ? <select aria-label="Show" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">Everyone</option>{hub.groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select>
@@ -251,14 +259,14 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
     {days.map(day => {
       const items = plays.filter(play => play.day === day && !play.live);
       return items.length ? <div key={day}><h2 className="sub">{day}</h2><ul className="feed plays">{items.map(play => <li key={play.id}>
-        {/* The title's picture everywhere, with whose it is on its corner (badge, above). */}<span className="thumb">{play.signin ? <Avatar name={play.people && play.people.length > 1 ? '' : name(play.personId)} size={30} tile/> : play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}{badge(play)}</span>
+        {/* The title's picture everywhere, with whose it is on its corner (badge, above). */}<span className="thumb">{play.signin ? face(play) : play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}{badge(play)}</span>
         <div>{play.signin ? <strong className="title">{play.title}</strong> : <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button>}<small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<small className="on-device">{play.on}<Where where={play.where}/></small></div><time>{play.when}</time>{play.parts && <Bar play={play}/>}</li>)}</ul></div> : null;
     })}
     <p className="muted small foot">Each time a title is watched, it gets its own entry, with the parts played. Carrying on after half an hour away counts as another time.{plays.some(play => play.down) ? ' A title saved to a device to watch later shows as downloaded once the whole file was read, as a download started when the hub can’t see how far it got, and with where it stopped when it ended early.' : ''}</p>
     {title && <Sheet title={title} onClose={() => setTitle(null)}>
       <p className="muted sheet-lead">Who watched it</p>
-      <ul className="feed plays who">{all.filter(play => play.title === title).map(play => <li key={play.id}><span className="thumb"><Avatar name={name(play.personId)} size={30} tile/></span>
-        <div><strong className="title">{name(play.personId)}</strong><small>{play.live ? `${play.detail} · watching now, ${play.clock ? `at ${play.clock}` : `${play.progress}% in`}` : play.detail}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<small className="on-device">{play.on}<Where where={play.where}/></small></div>
+      <ul className="feed plays who">{all.filter(play => play.title === title).map(play => <li key={play.id}><span className="thumb">{personId ? <Avatar name={name(play.personId)} size={30} tile/> : <Face id={play.personId}><Avatar name={name(play.personId)} size={30} tile/></Face>}</span>
+        <div><strong className="title">{personId ? name(play.personId) : <Whose id={play.personId} name={name(play.personId)}/>}</strong><small>{play.live ? `${play.detail} · watching now, ${play.clock ? `at ${play.clock}` : `${play.progress}% in`}` : play.detail}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<small className="on-device">{play.on}<Where where={play.where}/></small></div>
         <time>{play.live || play.quiet || play.dated || play.day === 'Earlier this week' ? play.when : `${play.day}, ${play.when}`}</time>{(play.live || play.parts) && <Bar play={play}/>}</li>)}</ul>
     </Sheet>}
   </section>;

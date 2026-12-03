@@ -229,7 +229,7 @@ async function create(env: Env, hub: string, config: Stored, service: string): P
 }
 
 /* ---------- Home rows: the hub's own AIOMetadata setup ---------- */
-// Plain rows are TMDB catalogs. Collection rows (by Service, by Genre, Mixed) are folders over public lists that AIOMetadata can only
+// Plain rows are TMDB catalogs. Collection rows (Services, Genres, Mixed) are folders over public lists that AIOMetadata can only
 // read with an MDBList key, so they are sent only when the hub has one. Proven by script against a live server.
 const TMDB_ROW: Record<string, {id: string; type: string}> = {
   'trending-movies': {id: 'tmdb.trending', type: 'movie'}, 'trending-series': {id: 'tmdb.trending', type: 'series'},
