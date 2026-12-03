@@ -1,0 +1,251 @@
+# What happens, step by step
+
+[How it works](how-it-works.md) is the overview; [Rows](rows.md) is what each row is made of. Read from the code at `7462cc6`.
+
+[1 Home](#1-an-app-opens-home) · [2 Posters](#2-a-poster) · [3 Sign-in](#3-an-app-signs-in) · [4 Playing](#4-a-title-is-opened-and-played) ·
+[5 Finished, saved](#5-finished-ticked-saved-dropped-downloaded) · [6 Sync](#6-trakt-and-mdblist-side-by-side) ·
+[7 Changes](#7-someone-changes-a-setting-or-a-row) · [8 The day](#8-the-day) · [9 Picks](#9-a-for-you-or-right-now-pick) ·
+[10 Down](#10-something-is-down) · [11 Budget](#11-the-daily-budget) · [12 Limits](#12-content-limits)
+
+**Words.** *Here*: the hub's own database. *Setup*: a person's own AIOMetadata. *Trakt sync*, *MDBList sync*, *Sync my watchlist
+too*: a person's three switches, off until turned on. *Nearest level*: their own setting, else their group's, else the hub's. *A copy*: one running copy of the Worker; what it
+remembers is its own and goes when it stops.
+
+## 1. An app opens Home
+
+```mermaid
+sequenceDiagram
+  App->>Hub: views, rows (its token)
+  Hub->>Database: which hub, whose device
+  Hub->>Setup: the same request, as that person
+  Setup->>Hub: GET /api/rows/(token)/catalog (the rows the hub makes)
+  Hub->>Accounts: Trakt or MDBList, only a page out of date
+  Hub-->>Setup: 20 titles that pass the content limit
+  Setup-->>App: rows, through the hub
+```
+
+The hub swaps the app's token and user id for the setup's, and back. It keeps no Home answer. The setup fills
+[most rows](rows.md#1-where-titles-come-from) itself; the rows address is each person's own.
+
+**Rules:** hub lookup remembered 1 minute, then used up to 10 while read again beside the request. Sign-in remembered 20 seconds.
+Row age: Up Next, Recently Watched 5 minutes; Watchlist 10; Recommended, New for you, Trakt lists 15; For you 1 hour. The setup is told
+the same times. Long lists: 100 titles a read, 10 pages, 4 reads an ask. MDBList's watched list: 4 reads an ask, kept longer the more
+it took. A source that fails is asked again after 60 seconds.
+[Some rows turn](rows.md#2-words-used-below).
+
+**Kept:** row pages by hub, person and row, until read again (or Trakt is disconnected). Times above for the rest, in memory.
+
+## 2. A poster
+
+1. The app asks the hub for a picture. No sign-in is needed.
+2. An AIOMetadata id, written with dashes: 302 to the hub's own Home setup on AIOMetadata, never a person's.
+3. Any other picture: asked of the person's server (AIOStreams without a token). Its 302 to somewhere else is passed on.
+4. With Better Posters on, setups are given its address pattern and told to use AIOMetadata's poster proxy.
+
+**Rules:** apps may keep either 302 for a day. A copy remembers the second kind 1 hour, 5,000 at most.
+
+**Kept:** in memory for that hour, by hub and picture address.
+
+## 3. An app signs in
+
+1. **By name.** Capitals, spaces and punctuation do not matter. The hub checks the password.
+2. **Or Quick Connect.** The app gets a 6-digit code and a secret. Someone types the code on the site, signed in or with their name
+   and password, which sets whose it is. The app trades the secret in, once.
+3. The hub signs in to the setup if it has no kept sign-in (AIOStreams until a setup is made), and gives the app its own token.
+4. A kept sign-in the server later refuses is made again once.
+
+**Rules:** in 10 minutes: 8 wrong passwords a name, 40 an address; 8 wrong codes a person; 20 Quick Connect starts an address;
+2 new sign-ins a person to AIOStreams, 6 to AIOMetadata. Codes last 10 minutes. 30 devices a person. A pause, a removed device or a
+new limit reaches apps in about 20 seconds.
+
+**Kept:** by hub and person: devices (token hash, app, name, rough place, last seen) until signed out or removed; the setup sign-in, encrypted.
+
+## 4. A title is opened and played
+
+1. **Versions.** The app's question goes to the server. Beside it the hub looks up length, years and episode
+   names. Versions that look like another title go below the rest; none is removed. Two version ids may be exchanged so apps
+   play the new first one.
+2. **Subtitles.** Outside tracks that failed, or in other languages than the person's, are left out.
+3. **Skips.** For a film the server has none for, the hub asks IntroDB for its end credits, by IMDb id.
+4. **Stream.** A setup's streams come from the hub's one AIOStreams setup, through the person's variant when theirs differs. The
+   server's redirect is passed on, so video goes straight to the device.
+5. **Reports** go to the server, and are noted Here beside it.
+
+**Rules:** title facts: waited for 1.5 seconds beyond the server, kept 1 hour a copy. IntroDB: 2 seconds. Progress is noted once a minute, every 10 minutes while paused, at once for a pause or carrying on (and, with
+Trakt sync on, a jump of over a minute). A report within 30 minutes of the last, on the same device, is the same sitting. Finished is
+**90%**; for a file longer than listed, 95% of the furthest an earlier sitting got to.
+
+**Kept**, by hub and person: the title's last state until the person goes; each sitting 180 days; id exchange used 1 day, cleared
+after 7; version sizes 7 days; subtitle counts by hour, 90 days. IntroDB answers are by film alone, for everyone: 30 days found, 7
+none, 3 failed.
+
+## 5. Finished, ticked, saved, dropped, downloaded
+
+The app's request goes to the person's server. A tick, un-watch, save, drop or clear is noted only once taken; play reports
+either way. With MDBList sync on, the setup is told to pass plays and saves to MDBList; the hub makes no MDBList call for them.
+
+| What | Here | Trakt, only with Trakt sync on |
+|---|---|---|
+| Start, pause, carry on, jump | state, sitting | start or pause |
+| Stop | the same | stop, from 1% in; Trakt counts 80% as watched |
+| Under 2 minutes played (half of anything under 4) | sitting | a pause at its earlier spot, else 1%; never a watch |
+| Finish (90%) | [For you](#9-a-for-you-or-right-now-pick) may pick again; without Trakt sync, Up Next is due | the stop only |
+| Tick; season, show, "up to here" | watched, on Activity | one history add; none if told in the last 12 hours |
+| Un-watch | not counted | every play removed, 60 episodes a call; one play if the last thing was a tick the hub sent |
+| Save, un-save (film or show) | Activity | watchlist add or remove |
+| Drop, un-drop (show) | Activity | dropped shows; un-drop only if the hub sent the drop |
+| Clear from Continue Watching | Activity | that paused spot removed |
+| Download | interest, never watched | nothing |
+
+**The outbox** holds a call Trakt did not take:
+
+1. Trakt sync is checked when a call is made and when it is sent. Turning it off drops them all.
+2. Tries: about 3 and 6 seconds later, then in the [runs](#8-the-day) for **7 days**, then let go.
+3. A person's calls go in order, 1.1 seconds apart; like ones together (10 calls, 60 titles). A start over a minute old goes as the
+   title is now, or not at all.
+4. A wait Trakt asks for holds their whole line: up to 20 seconds is sat out in the request, 10 on later tries.
+
+**Rules:** a tick covers 3,000 episodes at most. A player silent **30 minutes** is stopped for Trakt.
+
+**Kept**, by hub and person: the outbox; what was sent (the ledger, flow 6) until the person goes; Activity's app lines and file
+fetches 180 days; notes of saves and drops until Trakt is disconnected.
+
+## 6. Trakt and MDBList, side by side
+
+**Home for progress** is MDBList with MDBList sync on, else their setup.
+
+1. **Trakt to home**, with Trakt sync on, about every 20 minutes. One read of what changed; only then plays and paused spots since
+   the last look (14 days, the first time), less the hub's own sends.
+2. **Level**, once, when Trakt or MDBList sync is turned on, older plays are agreed to, the setup moves server, or MDBList sync goes
+   off with Trakt sync on. Everything watched anywhere is worked out, and each place gets what it lacks. Plays from before Trakt
+   sync go to Trakt only if they say yes.
+3. **Drift**, daily, with both on: 14 days, less the last hour, play by play. Plays within 12 hours are one viewing. What one lacks is copied, after asking that side again.
+4. **MDBList catch-up**, daily, with MDBList sync on: what was played here and it lacks. The first look takes everything.
+5. **Trakt catch-up**, daily, with Trakt sync on and progress in their setup: plays that never reached Trakt.
+6. **Sync my watchlist too**, every 20 minutes: Trakt's watchlist saved on their setup. A save is taken back only if the hub saw the title on
+   Trakt's list before and has now read the whole list without it.
+7. **Saves and drops made on Trakt's or MDBList's own site**: only counted, unless the copy sets `LIST_MOVES` to `send`.
+
+**Why a deleted play stays deleted.** Passes only add. What was sent to a place is in the ledger, and never sent there again. So is
+a play drift saw on both sides; one Trakt was told of live counts too. Marking unwatched holds back every play dated before,
+and what they left out on their page stays out. Watching again is a new play.
+
+**Rules:** past four people, step 1 comes every 5 minutes times the people ([why](#8-the-day)). Drift is let go for the day after 12
+failed runs, and copies again after 30 minutes. While level is under way steps 3 and 4 wait, unless it has failed for a day. After no answer: level
+30 minutes, step 1 an hour or Trakt's own wait.
+
+**Kept**, by hub and person: the ledger and level's row until the person goes; stamps, drift and watchlist notes until Trakt is
+disconnected. Trakt's paused spots are reused 10 minutes, hidden shows a day.
+
+## 7. Someone changes a setting or a row
+
+```mermaid
+flowchart LR
+  A[Page saves] --> B[Version matches: stored]
+  B --> C[Page asks the hub to sync]
+  C --> D[One sync a hub at a time]
+  D --> E[AIOStreams setup] --> F[Each person's setup that changed]
+  D --> G[Hub and group Home setups]
+  F --> H[Apps see it when they next ask]
+```
+
+1. A save made over a newer one is refused, and the page reads again.
+2. Each setting is the nearest level's. A setup whose fingerprint changed is read, the hub's part replaced, and written back against
+   the version read.
+3. Opening the site syncs too. An account change is also flagged: 4 seconds later the hub syncs itself if the page did not.
+   A shared list or changed pick is flagged for the [next runs](#8-the-day).
+4. The manager's refresh address, if set, is called after a sync that wrote something and finished.
+
+**Rules:** 30 AIOMetadata calls a sync from a page, 16 from the hub itself; 2 setups at once; a page goes round 9 times at most. A page waits
+about 4 seconds for a sync under way, then goes ahead. After an update the cron resends one hub every other run. Refresh call:
+one per 5 minutes, 5 seconds, one retry.
+
+**Kept:** settings, and each setup's id, password (encrypted) and fingerprint, by hub, group or person, until removed; row previews 1 hour by hub, viewer and row.
+
+## 8. The day
+
+A run comes every 5 minutes. Steps go in this order, one after another. **A step that does real work, or fails, ends the run** for
+those below, except the ones marked *always*.
+
+| # | Step | When | Budget, beyond the first small reads |
+|---|---|---|---|
+| 1 | Outbox, silent players *(always)* | every run | 8 sends, 4 stops, 30 seconds of waiting |
+| 2 | Flagged hubs, else an update's resend | first try of each | one hub, 16 AIOMetadata calls |
+| 3 | Refresh call *(always)* | if one is due | 1 call |
+| 4 | Trakt to home, Trakt catch-up | each 20 minutes; catch-up from 04:00 | about 8 calls to their setup, or 5 MDBList titles |
+| 5 | Sync my watchlist too | each 20 minutes | 4 changes, 12 titles |
+| 6 | Drift | from 04:00, each person once | 6 calls, 10 Trakt pages in all; copying: 12 reads, 5 MDBList titles |
+| 7 | Right now, what is on | daily from 04:00, each hub, in two runs | 34 TMDB calls at most |
+| 8 | For you | from 05:00, each person once; new people and changed places at any hour | 22 calls |
+| 9 | MDBList catch-up | from 04:00, each person once | 8 titles |
+| 10 | Recommended, else Up Next and New for you | from 04:00, each person once | 16 TMDB calls; 10 for Up Next with Trakt |
+| 11 | Level | three runs in four | 30 calls; 250 plays to Trakt, 1,000 to MDBList |
+| 12 | Ready-made rows' titles | weekly, each hub | 20 TMDB calls, plus lists |
+| 13 | Ratings | when titles wait | 20 calls |
+| 14 | A short Trakt wait *(always, last)* | start, pause or stop due within 4 minutes | one person, 8 sends |
+
+For you first tries hubs whose first resend failed, then a person's lists rows (daily, 38 calls). Hours are UTC;
+`FORYOU_HOUR` and `RECS_HOUR` move For you and Recommended's.
+
+**Why one person a run.** Cloudflare Workers Free allows 50 outside requests and 50 database queries a run (a batch counts as one), and
+documents 10 ms of processor time. A pick has been measured at 45 to 111 ms, already over. So
+work is cut small, and the rest waits for the next run.
+
+**Kept:** a run count for the site, for good; unfinished work by hub or person, until done.
+
+## 9. A For you or Right now pick
+
+1. **Right now** is looked up for the hub: films, then people on the next run. [What it takes](rows.md#6-right-now-one-row-there-only-while-something-is-on).
+2. **Interest is read**: Trakt, MDBList, Here, downloads. An account that never answered: no pick, again in an hour. A long
+   MDBList list is read over several runs first.
+3. **Candidates** are worked out with TMDB, and **places filled** [in order](rows.md#5-for-you-three-rows-picked-each-day-for-each-person). Kept places stay. Ten other options are
+   kept for the Edit sheet.
+4. **If a pick changed, the hub is flagged** and its setups saved within the next runs. One flagged under 7 minutes ago waits for
+   anyone still to be picked for.
+5. **The app asks.** A pick is a search or chart the setup runs, or a row the hub serves by its id. No pick, or one the
+   [limit](#12-content-limits) bars: a stand-in, or no Right now row.
+6. **After a finish**, the lowest For you place not kept is picked again.
+
+**Rules:** 3 re-picks in 24 hours, each of the last 30 titles once. 2 people tried a run. 20 titles can be left out for good. A flag
+is tried 12 times. Right now is tried again in an hour if TMDB or Wikidata fails.
+
+**Kept:** picks, options and left-out titles by hub and person until replaced; TMDB answers by hub, used 1 day, deleted after 3; what is on, by hub, until it ends.
+
+## 10. Something is down
+
+| Down | What people see | What the hub does |
+|---|---|---|
+| **Trakt** | rows as last given | sends wait in the [outbox](#5-finished-ticked-saved-dropped-downloaded). After a 429, no reads for 30 seconds to 1 hour. Sign-in refused: asks for it again |
+| **MDBList** | its rows as last given | drift next run, level in 30 minutes, catch-up tomorrow |
+| **TMDB** | kept answers, else stand-ins; unrated titles left out under a limit | kept answers are used however old until deleted |
+| **AIOMetadata** | apps fail, Home and posters with them | no answer becomes a 502. A sync says so; a flagged one is tried again, a page's own only at the next sync |
+| **AIOStreams** | no streams; no sign-in without a setup | a sync stops before people's setups; the hub's Home goes on |
+
+**Rules:** a bad minute has 10 calls or more, a third failed (no answer, 5xx, over 10 seconds). Trouble shows
+from the second, until 10 minutes pass without one.
+
+**Kept:** bad minutes 1 hour, stretches of trouble 3 days, by hub and server. A failing sync and why, by hub and person.
+
+## 11. The daily budget
+
+1. Each request to the hub or its API is counted after it is answered: one in 20, as 20.
+2. The **budget** is `DAILY_REQUESTS` or the hub's own number, whichever is smaller.
+3. A **limit** is a share of it, from the nearest level; 0 is none. It is measured against that person's count.
+4. Past it, browsing works; each title offers one 8-second clip, named with when the limit ends. Downloads are refused. A paused person gets the same clip.
+
+**Rules:** 5% to 100%, in steps of 5. Under 2,000 it is counted to the request until reached. A copy re-reads a person's count
+every 20 seconds. The manager is warned past 60% of `DAILY_REQUESTS`. Days are UTC.
+
+**Kept:** counts by day, hub and app, and by day, hub and person, 7 days. See [limits](limits.md).
+
+## 12. Content limits
+
+1. The nearest level's limit is read for each row request.
+2. Rows the hub serves pass one filter on the way out: [every US rating must be allowed](rows.md#2-words-used-below). Nothing kept is filtered.
+3. A title with no known rating is left out and noted; a [run](#8-the-day) looks some up for whoever waited longest.
+4. The setup is sent an age rating (PG or PG-13; Kids also no unrated titles), and its searches ask for rated titles.
+5. Saves made from Trakt pass the same filter.
+
+**Rules:** 300 titles waiting a person. TMDB silent on one: not asked for a day. No TMDB key: 6 hours.
+
+**Kept:** ratings by hub and person, the newest 3,000 (and 800 with Recommended), until the person goes or their Trakt is disconnected.
