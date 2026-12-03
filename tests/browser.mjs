@@ -180,14 +180,14 @@ await work.getByText('The hub does these by itself for everyone, one person at a
 await work.locator('.background-state').getByText(/^All running\. Last ran at \d/).waitFor(); assert.equal(await work.locator('.needs').count(), 0); assert.equal(await work.locator('.levels').count(), 0);
 assert.deepEqual(await work.locator('.group-head h3').allTextContents(), ['Apps', 'Trakt and MDBList', 'Rows']);
 const states = await work.locator('.group-head p').allTextContents(); assert.equal(states.length, 3); assert.equal(states[1], 'Nobody has a sync on yet.'); assert.ok(states.every(line => /^[A-Z].*\.$/.test(line) && !/—|in step|ledger/.test(line)), JSON.stringify(states));
-assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When a Home changes, the apps show it within 10 minutes.', 'Calls your refresh address after Home changes. Off unless you set one under General.',
+assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When a Home changes, the apps show it within 10 minutes.', 'Calls your refresh address after Home changes. Off unless you set one under Servers.',
   'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', 'Every 20 minutes, brings in what you watched in other Trakt apps.',
   'Once a day, copies between Trakt and MDBList what one has and the other is missing.', 'Once a day, sends MDBList anything you watched here that it missed.',
   'Once, when you turn a sync on, copies your whole history so every place starts the same.', 'Keeps your apps in line with your Trakt watchlist.',
   'Picks your For you rows each day.', 'Updates your lists rows once a day, or when your lists change.', 'Works out your Recommended rows once a day.',
-  'Finds new episodes and films for these rows once a day.', 'Looks up ratings so Kids and Teens rows can show new titles.']);
+  'Finds new episodes and films for these rows once a day.', 'Looks up ratings so Kids and Teens rows can show new titles.', 'Learns which titles each ready-made row holds, so Add row can say “Because you watched …”.']);
 assert.deepEqual(await work.locator('.jobs .job h3').allTextContents(), ['Updating Home', 'Telling apps to refresh', 'Trakt sync: here to Trakt', 'Trakt sync: Trakt to here', 'Keeping Trakt and MDBList matched',
-  'Filling gaps in MDBList', 'Bringing in history', 'Syncing watchlists', 'For you picks', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits']);
+  'Filling gaps in MDBList', 'Bringing in history', 'Syncing watchlists', 'For you picks', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits', 'Ready-made rows']);
 assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).count(), 0, 'not until asked');
 // Someone whose history has not been able to come in for a while: named under Needs a look, in plain words, with a link to their
 // page, and their bar under Bringing in history. (Made here directly in the local database; nothing runs it.)
@@ -312,7 +312,10 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   // against today's budget. Estimates, said as about and rounded. 'site' is this site, an app not known is last, as Other.
   sqlLocal(`DELETE FROM requests; INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 1800), ('${day}', '${id}', 'other', 100), ('${day}', '${id}', 'site', 500), ('${day}', '', 'site', 900)`);
   await owner.goto(BASE + '/#/hub/general'); await owner.reload(); const today = owner.locator('section', {has: owner.getByRole('heading', {name: 'Daily budget'})}).locator('.today'); assert.equal(await work.locator('.today').count(), 0); await today.getByRole('heading', {name: 'Today', exact: true}).waitFor();
-  assert.equal(await today.locator('> p').innerText(), 'About 2,400 requests so far today, 24% of today’s budget.');
+  // The total is said once, on the Servers card, with a way down to this.
+  assert.equal(await today.locator('> p').count(), 0); assert.ok(!/so far today/.test(await owner.locator('main').innerText()));
+  const line = owner.locator('.servers-today'); assert.equal((await line.innerText()).trim(), 'Today: about 2,400 requests of 10,000. By app and person');
+  await line.getByRole('button', {name: 'By app and person'}).click(); await owner.waitForFunction(() => {const box = document.getElementById('today').getBoundingClientRect(); return box.top < innerHeight && box.bottom > 0;});
   const names = await today.locator('li .level-head > span:first-child').allInnerTexts(), counts = await today.locator('li .level-head > span:last-child').allInnerTexts();
   assert.deepEqual(names, ['Odin', 'This site', 'Other', 'Ada']);
   assert.match(counts[0], /^about 1,800 · 7[45]%$/); assert.equal(counts[3], 'about 1,000 of 1,000', 'a person against their own limit (10% of 10,000)'); await today.getByRole('progressbar', {name: 'Ada: 100% of their daily limit'}).waitFor();
@@ -366,7 +369,9 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
 }
 assert.deepEqual(await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`)), ['new-for-you', 'watchlist', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series',
   'for-you-2', 'movies-by-service', 'shows-by-service', 'movies-by-genre', 'shows-by-genre', 'for-you-3', 'mixed-genre', 'top-movies', 'top-series', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
-assert.deepEqual((await owner.locator('.rows .row h3').evaluateAll(items => items.map(item => item.firstChild?.textContent ?? ''))).slice(0, 7), ['New for you', 'Watchlist', 'For you', 'Recommended Movies', 'Recommended Shows', 'Trending Movies', 'Trending Shows']);
+// The player's own rows come first, fixed: a row like the others, greyed, with nothing to drag, switch or open.
+{const first = owner.locator('.rows > li').first(); assert.deepEqual(await first.locator('h3, p').allTextContents(), ['Continue watching and Upcoming', 'Always first. The player adds these itself.']); assert.equal(await first.locator('button, [role=switch]').count(), 0); assert.ok(Number(await first.evaluate(row => getComputedStyle(row).opacity)) < 1);}
+assert.deepEqual((await owner.locator('.rows .row:not(.fixed) h3').evaluateAll(items => items.map(item => item.firstChild?.textContent ?? ''))).slice(0, 7), ['New for you', 'Watchlist', 'For you', 'Recommended Movies', 'Recommended Shows', 'Trending Movies', 'Trending Shows']);
 await shot(owner, '5f-default-home');
 // (What follows was written against a Home as hubs made before that order have it saved: only the shared rows, a person's own
 // rows taking the places they are given when a Home does not hold them. It is saved so here, as a manager could.)
@@ -377,11 +382,15 @@ assert.equal(await owner.evaluate(async before => {const hub = (await (await fet
 await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.locator('.rows .row.later', {hasText: 'Watchlist'}).getByText('Appears once someone connects Trakt or MDBList. With both, it is one list').waitFor();
 await owner.locator('.rows .row.later', {hasText: 'Recommended Movies'}).getByText('Fills for each person from what they watch, and from Trakt').waitFor();
 await owner.locator('.rows .row.later', {hasText: 'Recently Watched'}).getByText('Fills for each person from Trakt, MDBList or what they play here').waitFor();
-// All six, Recently Watched among those on Home (it is on by default); the Not on Home ones keep Show at the right edge. The three
-// For you places are kept the same way (this Home was saved without any, so they take the places they are given).
+// All six, Recently Watched among those on Home (it is on by default); the ones off are at the top of Add row. The three For you
+// places are kept the same way (this Home was saved without any, so they take the places they are given).
 assert.deepEqual(await owner.locator('.rows .row.later h3').allTextContents(), ['Watchlist', 'Recommended Movies', 'Recommended Shows', 'Recently Watched', 'For you', 'For you', 'For you']);
-assert.deepEqual(await owner.locator('.off li.later h3').allTextContents(), ['Up Next', 'New for you']);
-await owner.locator('.off li.later', {hasText: 'New for you'}).getByText('Fills for each person from Trakt, or from what they watch here and their watchlist').waitFor();
+assert.equal(await owner.getByText('Not on Home').count(), 0); assert.equal(await owner.locator('.off').count(), 0, 'nothing of it on the page for someone who adds rows');
+await owner.getByRole('button', {name: '+ Add row'}).click(); const offSheet = owner.getByRole('dialog', {name: 'Add a row'}); await offSheet.locator('.switched-off li').first().waitFor();
+assert.equal(await offSheet.locator('.sheet-sub').first().textContent(), 'Switched off'); assert.deepEqual(await offSheet.locator('.switched-off strong').allTextContents(), ['Up Next', 'New for you', 'Popular Movies', 'Popular Shows']);
+await offSheet.locator('.switched-off li', {hasText: 'New for you'}).getByText('Fills for each person from Trakt, or from what they watch here and their watchlist').waitFor();
+if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await owner.setViewportSize({width, height}); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/home-1-switched-off-${width}.png`});}
+await owner.setViewportSize({width: 390, height: 844}); await offSheet.getByRole('button', {name: 'Close'}).click();
 // Any row can be renamed from its Edit sheet: only the name changes, and it can be put back.
 const rename = async (from, to) => {
   await owner.locator('.rows .row', {has: owner.locator('h3', {hasText: new RegExp(`^${from}$`)})}).getByRole('button', {name: 'Edit'}).click();
@@ -390,16 +399,6 @@ const rename = async (from, to) => {
   await owner.locator('.rows .row h3', {hasText: new RegExp(`^${to}$`)}).waitFor();
 };
 await rename('Top Rated Movies', 'Best Films'); await rename('Best Films', 'Top Rated Movies');
-// Not on Home is names only: no pictures beside any line, so places and plain rows start at the same edge.
-await owner.locator('.off').evaluate(list => {list.open = true;}); await owner.locator('.off li').first().waitFor(); assert.equal(await owner.locator('.off .posters, .off .covers').count(), 0);
-for (const width of [390, 1280]) {
-  await owner.setViewportSize({width, height: 900}); await owner.locator('.off summary').scrollIntoViewIfNeeded();
-  const edges = await owner.locator('.off li').evaluateAll(lines => lines.map(line => {const button = line.querySelector('button'); return Math.round(line.getBoundingClientRect().right - button.getBoundingClientRect().right);}));
-  assert.equal(new Set(edges).size, 1, `every Show sits at the same edge (${width}): ${edges}`);
-  const starts = await owner.locator('.off li h3').evaluateAll(names => names.map(name => Math.round(name.getBoundingClientRect().left)));
-  assert.equal(new Set(starts).size, 1, `every name starts at the same edge (${width}): ${starts}`);
-  if (shots) await owner.locator('.off').screenshot({path: `${shots}/real-5d-hub-not-on-home-${width}.png`});
-}
 await owner.setViewportSize({width: 390, height: 844}); await shot(owner, '5c-hub-home');
 await owner.goto(BASE + '/#/'); await owner.getByText('Add someone to Family').waitFor(); await shot(owner, '6-people');
 await credit(owner, true);
@@ -645,6 +644,9 @@ assert.deepEqual(await said(), ['Sync', ...TRAKT, LIST_ROW, SENTENCE.list]);
 await both(guest, 'simple-03b-trakt-only-watchlist-off', accountCards);
 // On, with titles she had saved that Trakt lacks (as the cron counted them): with Trakt sync off nothing is offered (adding them
 // writes to Trakt); with it on, offered once under the switch, in one line, to add or leave.
+// (Opening the page brings her setup in step, in as many passes as that takes: over before counting starts, or its last passes
+// would be counted as the switch's.)
+{let quiet = 0, last = -1; for (let i = 0; i < 120 && quiet < 8; i++) {quiet = synced_.length === last ? quiet + 1 : 0; last = synced_.length; await guest.waitForTimeout(250);} assert.equal(quiet, 8, `still syncing after ${last} calls`);}
 favExtra = 3; const before_ = synced_.length; await favs.click(); await toast(guest).filter({hasText: 'Your Trakt watchlist changes your apps too'}).waitFor(); assert.deepEqual(favAsked, [{on: true}]);
 await sync.getByRole('switch', {name: LIST_SYNC, checked: true}).waitFor(); await guest.waitForTimeout(600); assert.equal(synced_.length, before_, 'her setup does not change with it');
 assert.equal(await part.locator('.offer').count(), 0); favSync = true; await guest.reload(); await favs.waitFor();
@@ -666,8 +668,8 @@ await trakt.getByRole('button', {name: 'Disconnect it'}).click(); await toast(gu
 // Said as soon as the hub answers; the card follows a moment later.
 await trakt.getByText('Nothing uses it any more').waitFor({state: 'detached'}); await trakt.getByText('Connected as adatrakt').waitFor();
 await trakt.getByRole('button', {name: 'Manage Trakt'}).click(); await trakt.getByRole('button', {name: 'Disconnect', exact: true}).click(); await guest.getByRole('heading', {name: 'Disconnect Trakt?'}).waitFor(); await guest.getByRole('button', {name: 'Cancel'}).click(); await trakt.getByText('Connected as adatrakt').waitFor();
-// With Trakt connected, Recently Watched is on Home right after Watchlist. Switching it off keeps her following her group's Home.
-await guest.goto(BASE + '/#/me/home'); const onHome = guest.locator('.rows li h3');
+// With Trakt connected, Recently Watched is on Home right after Watchlist. Switching any row makes her Home her own.
+await guest.goto(BASE + '/#/me/home'); const onHome = guest.locator('.rows .row:not(.fixed) h3');
 // One rule for where a row comes from. A row from her own account or watching says so in a pill, and its line says only what
 // it holds; a row from a public source names it in plain text after its kind, and has no pill. Never both.
 assert.deepEqual((await onHome.allTextContents()).slice(0, 4), ['Watchlist', 'Recommended Movies', 'Recommended Shows', 'Recently Watched']); assert.deepEqual((await guest.locator('.rows li .whence').allTextContents()).slice(0, 4), ['Your Trakt', 'Your Trakt', 'Your Trakt', 'Your Trakt and watched here']);
@@ -685,15 +687,42 @@ if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await guest
 await closeSheet(); assert.equal(await aboutOf('Recommended Movies'), 'Movies Trakt recommends for you, mixed with movies like the ones you watched or downloaded lately. What both suggest comes first. What you watched, downloaded or have on a watchlist is left out.');
 await closeSheet(); // Her Trakt sync is off, so Trakt does not hear of what she watches here: the row says it takes both.
 assert.equal(await aboutOf('Recently Watched'), 'What you watched lately, newest first, each show once. From your Trakt history and what you finished here.'); await closeSheet();
-// The rows that start off (Up Next, New for you) have no Edit until they are on Home: under Not on Home each says the same line.
-// With her Trakt sync off, each also says what her watching here adds to Trakt's own.
-await guest.locator('.off').evaluate(list => {list.open = true;});
-assert.equal(await guest.locator('.off li', {hasText: 'New for you'}).locator('.about-row').textContent(), 'From your Trakt: new episodes of shows you watch and watchlist movies now out to stream, newest first. A title leaves once you start it. What only your watching here knows of is added, and shows you downloaded here, checked once a day.');
-assert.equal(await guest.locator('.off li', {hasText: 'Up Next'}).locator('.about-row').textContent(), 'From your Trakt: shows with an episode you haven’t watched yet, the ones you watched most lately first. Shows only your watching here knows of come after.');
-if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await guest.setViewportSize({width, height}); await guest.locator('.off').scrollIntoViewIfNeeded(); await guest.waitForTimeout(300); await guest.locator('.off').screenshot({path: `${shots}/real-sync-7b-not-on-home-about-${width < 600 ? 'phone' : 'wide'}.png`});} await guest.setViewportSize({width: 390, height: 844});
-await guest.getByRole('switch', {name: 'Show Recently Watched on Home'}).click(); await toast(guest).filter({hasText: '“Recently Watched” is off Home'}).waitFor();
-const followed = await guest.evaluate(async () => {for (let i = 0; i < 40; i++) {const me = (await (await fetch('/api/state')).json()).hub.people[0]; if (me.picks) return me; await new Promise(done => setTimeout(done, 250));} return null;});
-assert.equal(followed.rows, null, 'still following the group Home'); assert.deepEqual(followed.picks, {'recently-watched': false}); await shot(guest, '13d-recently-watched-off');
+// The rows that start off (Up Next, New for you) have no Edit until they are on Home: in Add row, switched off, each says the same
+// line. With her Trakt sync off, each also says what her watching here adds to Trakt's own.
+const addSheet = guest.getByRole('dialog', {name: 'Add a row'}), openAdd = async () => {await guest.getByRole('button', {name: '+ Add row'}).click(); await addSheet.waitFor();}, offRow = name => addSheet.locator('.switched-off li', {hasText: name});
+await openAdd();
+assert.equal(await offRow('New for you').locator('small').textContent(), 'From your Trakt: new episodes of shows you watch and watchlist movies now out to stream, newest first. A title leaves once you start it. What only your watching here knows of is added, and shows you downloaded here, checked once a day.');
+assert.equal(await offRow('Up Next').locator('small').textContent(), 'From your Trakt: shows with an episode you haven’t watched yet, the ones you watched most lately first. Shows only your watching here knows of come after.');
+if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await guest.setViewportSize({width, height}); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/home-2-switched-off-own-${width}.png`});} await guest.setViewportSize({width: 390, height: 844});
+await closeSheet();
+// A Home follows its group's until a change is made on it, and says nothing of its own until then.
+const savedMe = async (test, what) => {for (let i = 0; i < 60; i++) {const me = (await guest.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people[0])); if (test(me)) return me; await guest.waitForTimeout(250);} assert.fail(`not saved: ${what}`);};
+const ownNotice = guest.getByText('This Home has its own changes.', {exact: true}), toFamily = guest.getByRole('button', {name: 'Go back to Family’s Home'});
+assert.equal((await savedMe(() => true)).rows, null); assert.equal(await ownNotice.count(), 0);
+// Where a switch was kept on top of the group's Home instead (until 2026-12-03), it looks as it did, and says it has changes. The
+// next one makes it a Home of her own, with nothing kept the old way.
+sqlLocal("UPDATE people SET data = json_set(data, '$.picks', json('{\"recently-watched\":false}')), version = version + 1 WHERE id = 'ada'");
+await guest.reload(); await ownNotice.waitFor(); await toFamily.waitFor(); assert.deepEqual((await onHome.allTextContents()).slice(0, 3), ['Watchlist', 'Recommended Movies', 'Recommended Shows']); assert.ok(!(await onHome.allTextContents()).includes('Recently Watched'));
+await shot(guest, 'home-3-kept-choice');
+await guest.getByRole('switch', {name: 'Show Recommended Shows on Home'}).click(); await toast(guest).filter({hasText: '“Recommended Shows” is off Home'}).waitFor();
+const converted = await savedMe(me => me.rows, 'a Home of her own'); assert.equal(converted.picks, undefined); assert.deepEqual(converted.rows.filter(row => ['recently-watched', 'recommended-series'].includes(row.id)).map(row => row.on), [false, false]);
+// One tap in Add row puts it back where it was.
+await openAdd(); await offRow('Recommended Shows').getByRole('button').click(); await toast(guest).filter({hasText: '“Recommended Shows” is on Home'}).waitFor(); await addSheet.waitFor({state: 'detached'});
+assert.deepEqual((await onHome.allTextContents()).slice(0, 3), ['Watchlist', 'Recommended Movies', 'Recommended Shows']); await savedMe(me => me.rows?.find(row => row.id === 'recommended-series').on, 'back on');
+// Back to the group's Home, asked first: her own changes go, and what was kept the old way with them.
+await toFamily.click(); await guest.getByRole('heading', {name: 'Go back to Family’s Home?'}).waitFor(); await shot(guest, 'home-4-go-back'); await guest.getByRole('dialog').getByRole('button', {name: 'Go back to Family’s Home'}).click(); await toast(guest).filter({hasText: 'Back to Family’s Home'}).waitFor();
+assert.equal(await ownNotice.count(), 0); assert.equal((await savedMe(me => me.rows === null, 'following')).picks, undefined); assert.equal((await onHome.allTextContents())[3], 'Recently Watched');
+// Switching a single row is a change like any other.
+await guest.getByRole('switch', {name: 'Show Recently Watched on Home'}).click(); await toast(guest).filter({hasText: '“Recently Watched” is off Home'}).waitFor(); await ownNotice.waitFor();
+const changed = await savedMe(me => me.rows, 'her own'); assert.equal(changed.rows.find(row => row.id === 'recently-watched').on, false); assert.equal(changed.picks, undefined); await shot(guest, '13d-recently-watched-off');
+// Dragged to the top, a row lands under the fixed first one, and the rows that are off keep their places.
+await guest.setViewportSize({width: 390, height: 2000}); await guest.locator('.rows').evaluate(list => window.scrollTo(0, list.getBoundingClientRect().top + window.scrollY - 450));
+{const [from, to] = [await guest.getByRole('button', {name: 'Move Recommended Shows'}).boundingBox(), await guest.locator('.rows .row:not(.fixed)').first().boundingBox()];
+  await guest.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await guest.mouse.down();
+  for (let step = 1; step <= 12; step++) {await guest.mouse.move(from.x + from.width / 2, from.y + (to.y + 4 - from.y) * step / 12); await guest.waitForTimeout(30);}
+  await guest.mouse.up(); await toast(guest).filter({hasText: 'Order saved'}).waitFor();}
+const dragged = await savedMe(me => me.rows[0].id === 'recommended-series', 'dragged to the top'); assert.equal(dragged.rows.findIndex(row => row.id === 'recently-watched'), changed.rows.findIndex(row => row.id === 'recently-watched'));
+assert.deepEqual((await guest.locator('.rows .row h3').allTextContents()).slice(0, 4), ['Continue watching and Upcoming', 'Recommended Shows', 'Watchlist', 'Recommended Movies']); await guest.setViewportSize({width: 390, height: 844}); await shot(guest, 'home-5-dragged');
 // Add row on her own Home: her own Trakt lists first (five, then the rest on asking), then the ready-made rows in labelled sections.
 // Picking one makes it a row of her own.
 const adding = async (page, name, phone = true) => {
@@ -715,8 +744,8 @@ assert.deepEqual(await sheet.locator('.pick-section').nth(1).locator('li strong'
 await sheet.getByText(/more ready-made rows read MDBList lists/).waitFor();
 await sheet.getByRole('button', {name: /^Heist nights/}).click(); await toast(guest).filter({hasText: 'Added “Heist nights”'}).waitFor();
 // Her own Trakt list: the account pill, which wins over "Yours" (a row she added that is not from an account keeps that).
-assert.equal((await onHome.allTextContents())[0], 'Heist nights'); assert.equal(await guest.locator('.rows li').first().locator('.row-text p').textContent(), 'Your TraktList · 12 titles');
-const mine = await guest.evaluate(async () => {for (let i = 0; i < 40; i++) {const me = (await (await fetch('/api/state')).json()).hub.people[0]; if (me.rows) return me.rows[0]; await new Promise(done => setTimeout(done, 250));} return null;});
+assert.equal((await onHome.allTextContents())[0], 'Heist nights'); assert.equal(await guest.locator('.rows .row:not(.fixed)').first().locator('.row-text p').textContent(), 'Your TraktList · 12 titles');
+const mine = (await savedMe(me => me.rows?.[0].id === 'trakt-mine.501', 'her list')).rows[0];
 assert.deepEqual([mine.id, mine.origin], ['trakt-mine.501', 'own']);
 // Already on Home, it stays in its place, dimmed and saying so; so does a ready-made row once added.
 await guest.getByRole('button', {name: '+ Add row'}).click(); sheet = guest.getByRole('dialog', {name: 'Add a row'}); await sheet.getByRole('button', {name: /^Heist nights\s*Your Trakt\s*On Home$/}).and(guest.locator(':disabled')).waitFor();
@@ -746,28 +775,42 @@ assert.equal(await shareSheet.getByRole('switch').count(), 7, 'her own six lists
 await shareSheet.getByRole('switch', {name: 'Share Heist nights with the hub'}).click(); await toast(guest).filter({hasText: 'Shared “Heist nights” with the hub'}).waitFor();
 await shareSheet.getByRole('switch', {name: 'Share Heist nights with the hub', checked: true}).waitFor(); await shot(guest, '6e-share-lists');
 await shareSheet.getByRole('button', {name: 'Close'}).click(); await sharing.getByRole('button', {name: 'Shared with the hub: 1 list'}).waitFor();
-// Lu, someone else here (made through the API, removed after): on the manager's view of her Home, one row of what Ada shares,
-// off, and Add row offers it under Shared in this hub. Switched on there, it is her choice, as for one of her own rows.
+// Lu, someone else here (made through the API, removed after): on the manager's view of her Home nothing of it is listed, on or off;
+// Add row offers it under Shared in this hub, by who shared it: all of it as one row, or a list as a row of its own.
 assert.equal(await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return (await fetch('/api/people/lu', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({name: 'Lu', groupId: hub.groups[0].id, rows: null, settings: {}, can: {arrange: true, add: true, playback: false}, trakt: false, lists: false})})).status;}), 200);
 await owner.goto(BASE + '/#/person/lu/home'); await owner.reload();
-const sharedOff = owner.locator('.off li', {hasText: 'Shared by Ada'}); await sharedOff.waitFor(); await sharedOff.getByText('Collection · 1 list · Trakt', {exact: true}).waitFor();
-await sharedOff.getByText('Trakt lists someone here shared with the hub, a tile for each.', {exact: false}).waitFor(); assert.equal(await owner.locator('.rows .row', {hasText: 'Shared by Ada'}).count(), 0);
 await owner.getByRole('button', {name: '+ Add row'}).click(); const luSheet = owner.getByRole('dialog', {name: 'Add a row'}); await luSheet.getByRole('heading', {name: 'Shared in this hub'}).waitFor();
-await luSheet.getByRole('button', {name: /^Shared by Ada\s*1 list$/}).click(); await toast(owner).filter({hasText: '“Shared by Ada” is on Home'}).waitFor();
-await owner.locator('.rows .row', {hasText: 'Shared by Ada'}).waitFor(); assert.equal(await owner.locator('.rows .row', {hasText: 'Shared by Ada'}).locator('.row-art .covers span').count(), 1, 'a wide tile a list'); assert.equal(await owner.locator('.rows .row', {hasText: 'Shared by Ada'}).locator('.posters').count(), 0);
-await shot(owner, '6f-shared-row-on');
-const luPicks = await owner.evaluate(async () => {for (let i = 0; i < 40; i++) {const lu = (await (await fetch('/api/state')).json()).hub.people.find(person => person.id === 'lu'); if (lu.picks) return {picks: lu.picks, rows: lu.rows}; await new Promise(done => setTimeout(done, 250));} return null;});
-assert.equal(luPicks.rows, null, 'still following her group'); assert.deepEqual(Object.values(luPicks.picks), [true]); assert.match(Object.keys(luPicks.picks)[0], /^shared-by\.[a-f0-9]{12}$/);
+assert.equal(await owner.locator('.rows .row', {hasText: 'Shared by Ada'}).count(), 0); assert.equal(await luSheet.locator('.switched-off li', {hasText: 'Shared by'}).count(), 0);
+const ofAda = luSheet.locator('.pick-section', {has: owner.getByRole('heading', {name: 'Ada', exact: true})}); assert.deepEqual(await ofAda.locator('strong').allTextContents(), ['All of Ada’s lists, as a collection', 'Heist nights']);
+await ofAda.getByRole('button', {name: /^All of Ada’s lists, as a collection\s*1 list, a folder for each$/}).click(); await toast(owner).filter({hasText: 'Added “Shared by Ada”'}).waitFor();
+const luRow = owner.locator('.rows .row', {hasText: 'Shared by Ada'}); await luRow.waitFor(); assert.equal(await luRow.locator('.row-art .covers span').count(), 1, 'a wide tile a list'); assert.equal(await luRow.locator('.posters').count(), 0);
+assert.equal(await luRow.locator('.whence').count(), 0, 'not a row of her own making'); await shot(owner, '6f-shared-row-on');
+const luSaved = async (test, what) => {for (let i = 0; i < 60; i++) {const lu = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people.find(person => person.id === 'lu')); if (test(lu)) return lu; await owner.waitForTimeout(250);} assert.fail(`not saved: ${what}`);};
+const luHome = await luSaved(lu => lu.rows, 'a Home of her own'); assert.equal(luHome.picks, undefined); const sharedOf = (lu, start) => lu.rows?.find(row => row.id.startsWith(start));
+assert.match(sharedOf(luHome, 'shared-by.').id, /^shared-by\.[a-f0-9]{12}$/); assert.equal(sharedOf(luHome, 'shared-by.').core, undefined);
+// Her own rows that wait for an account are kept in what is saved, where her group's Home has them, though not shown yet.
+assert.equal(luHome.rows[0].id, 'watchlist'); assert.equal(await owner.locator('.rows .row:not(.fixed) h3').first().textContent(), 'Shared by Ada');
+await owner.getByRole('button', {name: 'Go back to Family’s Home'}).waitFor();
 // A second list she shares is a second tile of the same row; none on her own Home, which never offers her own.
 await sharing.locator('.share-open').click(); await shareSheet.getByRole('switch', {name: 'Share Sunday westerns with the hub'}).click(); await toast(guest).filter({hasText: 'Shared “Sunday westerns” with the hub'}).waitFor();
 await shareSheet.getByRole('button', {name: 'Close'}).click(); await sharing.getByRole('button', {name: 'Shared with the hub: 2 lists'}).waitFor();
-await owner.reload(); await owner.locator('.rows .row', {hasText: 'Shared by Ada'}).getByText('Collection · 2 lists · Trakt').waitFor();
-await guest.goto(BASE + '/#/me/home'); await guest.locator('.rows li').first().waitFor(); assert.equal(await guest.locator('.rows li, .off li', {hasText: 'Shared by'}).count(), 0);
-// She stops sharing both: the row leaves Lu's Home.
+await owner.reload(); await luRow.getByText('Collection · 2 lists · Trakt').waitFor();
+// Its folders can be hidden, renamed and put in order on her Home alone; a list can be a row of its own too.
+await luRow.getByRole('button', {name: 'Edit'}).click(); const luFolders = owner.getByRole('dialog', {name: 'Shared by Ada'}); assert.deepEqual(await luFolders.locator('.folders input').evaluateAll(all => all.map(one => one.value)), ['Heist nights', 'Sunday westerns']);
+await luFolders.getByRole('switch', {name: 'Show Sunday westerns in this row'}).click(); await toast(owner).filter({hasText: '“Sunday westerns” is hidden'}).waitFor();
+await luFolders.getByLabel('Name of Heist nights').fill('Capers'); await luFolders.getByLabel('Name of Heist nights').press('Enter'); await toast(owner).filter({hasText: 'Renamed'}).waitFor();
+if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await owner.setViewportSize({width, height}); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/home-6-shared-folders-${width}.png`});} await owner.setViewportSize({width: 390, height: 844});
+{const {tiles} = sharedOf(await luSaved(lu => sharedOf(lu, 'shared-by.').tiles?.[0]?.title === 'Capers', 'its folders'), 'shared-by.'); assert.deepEqual(tiles.map(({title, hidden}) => [title, hidden]), [['Capers', undefined], [undefined, true]]);}
+await luFolders.getByRole('button', {name: 'Close'}).click();
+await owner.getByRole('button', {name: '+ Add row'}).click(); await ofAda.getByRole('button', {name: /^All of Ada’s lists.*On Home$/}).and(owner.locator(':disabled')).waitFor(); await ofAda.scrollIntoViewIfNeeded(); await shot(owner, 'home-7-add-shared');
+await ofAda.getByRole('button', {name: /^Sunday westerns\s*List, as a row of its own$/}).click(); await toast(owner).filter({hasText: 'Added “Sunday westerns”'}).waitFor();
+const luList = owner.locator('.rows .row', {has: owner.locator('h3', {hasText: /^Sunday westerns$/})}); await luList.getByText('List · Shared by Ada', {exact: true}).waitFor(); assert.match(sharedOf(await luSaved(lu => sharedOf(lu, 'shared.'), 'the list'), 'shared.').id, /^shared\.[a-f0-9]{12}$/); await shot(owner, 'home-8-shared-list-row');
+await guest.goto(BASE + '/#/me/home'); await guest.locator('.rows li').first().waitFor(); assert.equal(await guest.locator('.rows li', {hasText: 'Shared by'}).count(), 0); await openAdd(); assert.equal(await addSheet.getByRole('heading', {name: 'Shared in this hub'}).count(), 0); await closeSheet();
+// She stops sharing both: the row and the list leave Lu's Home.
 await guest.goto(BASE + '/#/me/accounts'); await sharing.locator('.share-open').click();
 for (const name of ['Heist nights', 'Sunday westerns']) {await shareSheet.getByRole('switch', {name: `Share ${name} with the hub`}).click(); await toast(guest).filter({hasText: `Stopped sharing “${name}”`}).waitFor(); await shareSheet.getByRole('switch', {name: `Share ${name} with the hub`, checked: false}).waitFor();}
 await shareSheet.getByRole('button', {name: 'Close'}).click(); await sharing.getByRole('button', {name: 'Shared with the hub: None'}).waitFor();
-await owner.reload(); await owner.getByRole('button', {name: '+ Add row'}).waitFor(); assert.equal(await owner.getByText('Shared by Ada').count(), 0);
+await owner.reload(); await owner.getByRole('button', {name: '+ Add row'}).waitFor(); assert.equal(await owner.getByText('Shared by Ada').count(), 0); assert.equal(await luList.count(), 0);
 assert.equal(await owner.evaluate(async () => (await fetch('/api/people/lu', {method: 'DELETE'})).status), 200);
 await guest.goto(BASE + '/#/me/accounts'); await trakt.getByText('Connected as adatrakt').waitFor();
 // With sync off nothing is compared with Trakt or offered to add by hand: the switch is off, and the page asks the hub nothing more.
@@ -787,7 +830,7 @@ assert.deepEqual(await rows(), [TRAKT_SYNC, MDB_SYNC]); assert.deepEqual(await s
 await both(guest, 'simple-08a-both-connected-all-off', accountCards);
 // With Trakt and MDBList both connected there is still one Watchlist, and it says it comes from both.
 await guest.goto(BASE + '/#/me/home'); await guest.locator('.rows li', {hasText: 'Watchlist'}).getByText('Your Trakt and MDBList', {exact: true}).waitFor();
-assert.equal((await onHome.allTextContents()).filter(name => name.startsWith('Watchlist')).length, 1); assert.equal(await guest.locator('.off li', {has: guest.locator('h3', {hasText: /^Watchlist/})}).count(), 0);
+assert.equal((await onHome.allTextContents()).filter(name => name.startsWith('Watchlist')).length, 1); await openAdd(); assert.equal(await addSheet.locator('.switched-off strong', {hasText: /^Watchlist/}).count(), 0); await closeSheet();
 await both(guest, '12c-one-watchlist', guest.locator('.rows li', {hasText: 'Watchlist'}));
 await guest.goto(BASE + '/#/me/accounts');
 // Turning it on copies what was watched here that MDBList lacks, a pass at a time, then switches; meanwhile one calm line.
@@ -909,8 +952,8 @@ await owner.unroute('**/api/state', forChi); await owner.unroute('**/api/people/
 // The manager's view of her Home says why her own lists are not there.
 await owner.goto(BASE + '/#/person/ada/home'); await owner.reload();
 // Her manager's view of her rows says whose account each comes from in their words ("Their Trakt"), never "Your".
-await owner.locator('.rows .whence').filter({hasText: /^Their Trakt/}).first().waitFor(); assert.equal(await owner.locator('.rows .whence, .off h3 .tag').filter({hasText: /^(Your |What you)/}).count(), 0);
-const keyed = await adding(owner, '6e-add-row-with-key'), young = keyed.locator('details.pick-section');
+await owner.locator('.rows .whence').filter({hasText: /^Their Trakt/}).first().waitFor(); assert.equal(await owner.locator('.rows .whence').filter({hasText: /^(Your |What you)/}).count(), 0);
+const keyed = await adding(owner, '6e-add-row-with-key'), young = keyed.locator('details.pick-section'); assert.equal(await keyed.locator('.switched-off .tag').filter({hasText: /^(Your |What you)/}).count(), 0);
 assert.equal(await young.locator('summary').textContent(), 'For children 4'); assert.equal(await young.evaluate(fold => fold.open), false);
 assert.equal(await keyed.locator('.pick-section').last().locator('summary').count(), 1, 'for children comes last');
 await keyed.getByRole('button', {name: /^Star Wars/}).waitFor(); await keyed.getByText('Their own Trakt and MDBList lists stay private', {exact: false}).waitFor();
@@ -989,7 +1032,9 @@ const where = async page => {
   // seconds on, as a skip-ahead tap leaves, shown as part of it).
   assert.deepEqual(await page.locator('.bar .part').evaluateAll(parts => parts.map(part => part.dataset.time)), ['1st · 25:00–45:00', '2nd · 0:00–20:15']);
   assert.equal(await page.getByText('skipped', {exact: false}).count(), 1, 'no line for a play with nothing to say');
-  if (page === owner) {await page.getByText(/^3 episodes in a row (today|yesterday)$/).waitFor(); assert.match(await page.locator('.feed li', {hasText: 'Ada'}).first().textContent(), /6 titles · .* · pressed play 7 times/);}
+  // A person's own Activity opens with their week; the hub's is only the feed.
+  if (page === owner) {assert.equal(await page.getByRole('heading', {name: 'This week', exact: true}).count(), 0); assert.equal(await page.locator('.feed.week').count(), 0);}
+  else {await page.getByRole('heading', {name: 'This week', exact: true}).waitFor(); await page.getByText(/^3 episodes in a row (today|yesterday)$/).waitFor(); assert.match(await page.locator('.feed.week li').textContent(), /6 titles · .* · pressed play 7 times/);}
   assert.equal(await page.locator('.feed li', {hasText: 'Season 1 · Episode 1'}).count(), 2, 'each sitting is its own entry');
   const pin = page.getByRole('button', {name: 'Where'}), text = page.locator('.where-text');
   assert.equal(await pin.count(), 1, 'a pin only for the play with a place'); assert.equal(await pin.getAttribute('aria-expanded'), 'false');
@@ -1020,7 +1065,7 @@ assert.equal((await lineUp(owner)).wrapped, false, 'on a wide screen the place s
 // as above. The first got past the listed end, so nothing said where the end was: stopped. Of the later ones (which began knowing
 // the furthest point reached), one got near it (finished), one stopped halfway (stopped), and one sits paused now. Each bar is
 // drawn against the furthest point reached, where it is is a time, and one quiet line says the listing is short.
-const weekOf = async page => {const line = await page.locator('.feed li', {hasText: 'Ada'}).first().textContent(); return {titles: Number(/(\d+) titles?/.exec(line)?.[1] ?? 0), finished: Number(/(\d+) finished/.exec(line)?.[1] ?? 0)};};
+const weekOf = async page => {await page.goto(BASE + '/#/person/ada/activity'); const line = await page.locator('.feed.week li').textContent(); await page.goto(BASE + '/#/activity'); await page.locator('.plays li').first().waitFor(); return {titles: Number(/(\d+) titles?/.exec(line)?.[1] ?? 0), finished: Number(/(\d+) finished/.exec(line)?.[1] ?? 0)};};
 const weekBefore = await weekOf(owner), T = "CAST(strftime('%s', 'now') AS INTEGER)";
 sqlLocal(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, paused, since, updated, art, parts, over) SELECT id, 'ada', 'long-1', 'Tiny Tales', 'Season 1 · Episode 2', 755, 660, 'Strand · iPad', 1, 1, ${T} - 120, ${T}, '', '0-1041', 1041 FROM hubs;
   INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts, reached) SELECT id, 'ada', 'long-1', ${T} - 13000, 'Strand · iPad', 1041, 0, 0, ${T} - 11900, ${T} - 11900, '0-1041', 0 FROM hubs;
@@ -1038,6 +1083,10 @@ const past = await owner.locator('ul.plays li', {hasText: 'Tiny Tales'}).evaluat
 assert.deepEqual(past, [' · stopped at 8:40', ' · finished', ' · stopped at 17:21'], 'newest first: halfway, near the furthest point an earlier sitting reached, and the first to pass the listed end');
 // This week counts it once as a title, and as finished once (by the sitting that got near the end, not by 90% of the listed length).
 assert.deepEqual(await weekOf(owner), {titles: weekBefore.titles + 1, finished: weekBefore.finished + 1});
+// Their line on People says the same week in brief, after how lately they watched.
+await owner.goto(BASE + '/#/'); await owner.locator('.people li', {hasText: 'Ada'}).locator('.person-text small').filter({hasText: /^Watching now · (\d+ min|\d+ h) this week/}).waitFor(); await shot(owner, '16d-people-week');
+await owner.goto(BASE + '/#/person/ada/activity'); await owner.locator('.feed.week').waitFor(); await shot(owner, '16d-person-week');
+await owner.goto(BASE + '/#/activity'); await owner.getByText('Tiny Tales').first().waitFor();
 if (shots) {
   await pausedLong.scrollIntoViewIfNeeded(); await pausedLong.screenshot({path: `${shots}/real-16d-activity-longer-paused-wide.png`}); await shot(owner, '16d-activity-longer-page-wide');
   await owner.setViewportSize({width: 390, height: 844}); await owner.waitForTimeout(300); await pausedLong.scrollIntoViewIfNeeded(); await pausedLong.screenshot({path: `${shots}/real-16d-activity-longer-paused-phone.png`}); await shot(owner, '16d-activity-longer-page-phone');
@@ -1113,12 +1162,45 @@ if (shots) {
 }
 await credit(owner, true); assert.equal(await owner.getByText('Test build').count(), 0, 'no test-build banner');
 await owner.goto(BASE + '/#/hub/general'); await owner.getByRole('heading', {name: 'Background work'}).waitFor(); await shot(owner, '16c-general-wide');
-// The Servers card names this site's own servers as it is set up (the local stand-in here), and says what moving does.
+// The Servers card: a row each for the two servers and the refresh address, with its host and how it is doing, from the app calls
+// that passed through (worker/servers.ts; spans put in directly here). Pressed, a row opens to be changed in place, one at a time;
+// it names this site's own servers as it is set up (the local stand-in here), and says what moving does.
+const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRole('button', {name: new RegExp(`^${name}`)})}), openServer = async (page, name) => {const button = serverRow(page, name).getByRole('button').first(); await button.waitFor(); if (await button.getAttribute('aria-expanded') !== 'true') await button.click();};
 {
-  const card = owner.locator('section', {has: owner.getByRole('heading', {name: 'Servers', exact: true})}); if (shots) {await owner.locator('.toast').first().waitFor({state: 'detached', timeout: 8000}).catch(() => {}); await card.screenshot({path: `${shots}/real-16d-servers-card.png`});}
-  const text = await card.textContent(); assert.ok(text.includes('this site’s usual server (127.0.0.1)') && !text.includes('ForTheWeak'), text);
-  assert.equal(await card.getByLabel('AIOStreams address').getAttribute('placeholder'), UP); assert.equal(await card.getByLabel('AIOMetadata address').getAttribute('placeholder'), UP);
-  assert.ok(text.includes('removes the old setups, then makes new ones') && text.includes('Apps stay signed in') && !text.includes('stays behind'), text);
+  const card = owner.locator('section', {has: owner.getByRole('heading', {name: 'Servers', exact: true})}), state = name => serverRow(owner, name).locator('.status-line').innerText();
+  const snap = async name => {if (shots) {await owner.locator('.toast').first().waitFor({state: 'detached', timeout: 8000}).catch(() => {}); await card.screenshot({path: `${shots}/${name}.png`});}};
+  await serverRow(owner, 'Streams').getByText('AIOStreams · 127.0.0.1', {exact: true}).waitFor(); await serverRow(owner, 'Home and posters').getByText('AIOMetadata · 127.0.0.1', {exact: true}).waitFor();
+  sqlLocal('DELETE FROM server_trouble'); await owner.reload(); await serverRow(owner, 'Streams').waitFor();
+  assert.deepEqual([await state('Streams'), await state('Home and posters'), await state('Refresh address')], ['Working', 'Working', 'Not set']); assert.equal(await card.locator('input').count(), 0, 'no field until a row is pressed'); await snap('real-16d-servers-card');
+  // Trouble going on now: since when and how much of it, on the card and on top of People. It is the server's, nobody's here.
+  const minute = Math.floor(Date.now() / 60_000) * 60, at = s => owner.evaluate(ms => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), s * 1000);
+  sqlLocal(`INSERT INTO server_trouble (hub, server, started, ended, failed, total, minutes) SELECT id, 'aiometadata', ${minute - 1200}, ${minute}, 100, 300, 2 FROM hubs`);
+  // (One bad minute alone says nothing, of either server.)
+  sqlLocal(`INSERT INTO server_trouble (hub, server, started, ended, failed, total, minutes) SELECT id, 'aiostreams', ${minute - 60}, ${minute}, 12, 12, 1 FROM hubs`);
+  await owner.reload(); await serverRow(owner, 'Home and posters').getByText(`Having trouble since ${await at(minute - 1200)}: 1 in 3 app calls failing`, {exact: true}).waitFor(); assert.equal(await state('Streams'), 'Working'); await snap('real-16d-servers-trouble');
+  const line = `AIOMetadata’s server has been having trouble since ${await at(minute - 1200)}. Nothing to do on your side.`;
+  await owner.goto(BASE + '/#/'); await owner.locator('.card.needs.on-top').getByText(line, {exact: true}).waitFor(); if (shots) await owner.screenshot({path: `${shots}/real-16d-needs-servers.png`}); await owner.locator('.card.needs.on-top').getByRole('link', {name: 'Servers', exact: true}).click(); await serverRow(owner, 'Streams').waitFor();
+  // Over: when it was, for the rest of the day, and nothing on People. (Times said on the page's own clock, held at noon of a day.)
+  const noon = await owner.evaluate(() => {const day = new Date(); day.setHours(12, 0, 0, 0); return day.getTime() / 1000;});
+  sqlLocal(`UPDATE server_trouble SET started = ${noon - 7200}, ended = ${noon - 3600}`);
+  const held = await owner.context().newPage(); await held.setViewportSize({width: 1280, height: 900}); await held.clock.setFixedTime(noon * 1000); await held.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.trouble = [{server: 'aiometadata', since: noon - 7200, until: noon - 3600, failed: 100, total: 300}]; await route.fulfill({response: got, json: body});});
+  await held.goto(BASE + '/#/hub/general'); const [from, to] = [await at(noon - 7200), await at(noon - 3600)], short = from.replace(/\s*[ap]m$/i, '');
+  await serverRow(held, 'Home and posters').getByText(`Had trouble ${/am$/i.test(from) === /am$/i.test(to) ? short : from}–${to}`, {exact: true}).waitFor();
+  if (shots) await held.locator('section', {has: held.getByRole('heading', {name: 'Servers', exact: true})}).screenshot({path: `${shots}/real-16d-servers-had-trouble.png`});
+  await held.goto(BASE + '/#/'); await held.locator('ul.people li').first().waitFor(); assert.equal(await held.getByText('having trouble', {exact: false}).count(), 0); await held.close();
+  // Ten minutes after its last bad minute it stops being said, on a page left open too.
+  const left = await owner.context().newPage(); left.on('pageerror', error => errors.push(error.message)); await left.clock.install({time: noon * 1000}); await left.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.trouble = [{server: 'aiometadata', since: noon - 1200, until: noon - 540, failed: 100, total: 300}]; await route.fulfill({response: got, json: body});});
+  await left.goto(BASE + '/#/'); await left.getByText('has been having trouble since', {exact: false}).waitFor(); await left.clock.fastForward(91_000); await left.getByText('has been having trouble since', {exact: false}).waitFor({state: 'detached'}); await left.close(); sqlLocal('DELETE FROM server_trouble');
+  // Pressed, a row opens to be changed; pressing another closes it; pressing it again closes it.
+  await owner.reload(); await openServer(owner, 'Streams'); await owner.getByLabel('AIOStreams address').waitFor(); let text = await card.textContent();
+  assert.ok(text.includes('Leave it empty to use this site’s usual server (127.0.0.1).') && !text.includes('ForTheWeak'), text); assert.equal(await owner.getByLabel('AIOStreams address').getAttribute('placeholder'), UP);
+  assert.ok(text.includes('removes the old setups, then makes new ones') && text.includes('Apps stay signed in') && !text.includes('stays behind') && !/—|cloudflare/i.test(text), text);
+  const check = card.getByRole('button', {name: 'Check and save'}); assert.ok(await check.isDisabled(), 'nothing changed yet'); await snap('real-16d-servers-edit');
+  await owner.getByLabel('AIOStreams address').fill('http://streams.one.example'); await check.click(); await toast(owner).filter({hasText: 'The AIOStreams address must be a public https address'}).waitFor(); assert.equal(await owner.getByLabel('AIOStreams address').inputValue(), 'http://streams.one.example', 'what was typed stays to be mended');
+  await openServer(owner, 'Home and posters'); assert.equal(await owner.getByLabel('AIOMetadata address').getAttribute('placeholder'), UP); assert.equal(await owner.getByLabel('AIOStreams address').count(), 0, 'one at a time');
+  await serverRow(owner, 'Home and posters').getByRole('button').first().click(); assert.equal(await card.locator('input').count(), 0);
+  // On a phone the status drops under the name, and nothing runs off the side.
+  await owner.setViewportSize({width: 390, height: 844}); await openServer(owner, 'Streams'); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); await snap('real-16d-servers-phone'); await serverRow(owner, 'Streams').getByRole('button').first().click();
 }
 await owner.setViewportSize({width: 390, height: 844});
 // The address to call when Home changes (Hub, General): a plain field holding the saved address, for the manager, changed in place
@@ -1126,8 +1208,8 @@ await owner.setViewportSize({width: 390, height: 844});
 // removed, after asking. Background work says how the last call went, never the address. (.example names exist nowhere; nothing
 // is called.)
 {
-  const item = owner.locator('.accounts li', {hasText: 'Call this address when Home changes'}), noticeJob = owner.locator('.jobs li', {hasText: 'Telling apps to refresh'}), field = owner.getByLabel('Address to call when Home changes'), save = item.getByRole('button', {name: 'Save'});
-  await item.getByText('After a Home change has reached the apps, the hub sends an empty request here. Leave empty for nothing.', {exact: true}).waitFor();
+  const item = owner.locator('.server-field', {hasText: 'Call this address when Home changes'}), noticeJob = owner.locator('.jobs li', {hasText: 'Telling apps to refresh'}), field = owner.getByLabel('Address to call when Home changes'), save = item.getByRole('button', {name: 'Save'});
+  await openServer(owner, 'Refresh address'); await item.getByText('After a Home change has reached the apps, the hub sends an empty request here. Leave empty for nothing.', {exact: true}).waitFor();
   await noticeJob.getByText('Not set', {exact: true}).waitFor();
   // (How often it runs is said once asked.)
   const often = owner.getByRole('button', {name: 'How often each runs'}); if (await often.count()) await often.click();
@@ -1139,19 +1221,19 @@ await owner.setViewportSize({width: 390, height: 844});
   // Saved: the field holds the address itself, Save is gone, and it is still there after a reload. The Background work row has none of it.
   await save.waitFor({state: 'detached'}); assert.equal(await field.inputValue(), 'https://hooks.one.example/in/browser-token'); await noticeJob.getByText('Nothing sent yet', {exact: true}).waitFor();
   assert.equal(await item.getByText('is set', {exact: false}).count(), 0); assert.equal(await item.getByRole('button').count(), 0, 'no Replace or Remove'); assert.ok(!(await owner.locator('section.background').textContent()).includes('browser-token'), 'Background work does not say the address');
-  await owner.reload(); await item.waitFor(); assert.equal(await field.inputValue(), 'https://hooks.one.example/in/browser-token'); assert.equal(await save.count(), 0);
+  await owner.reload(); await openServer(owner, 'Refresh address'); await item.waitFor(); assert.equal(await field.inputValue(), 'https://hooks.one.example/in/browser-token'); assert.equal(await save.count(), 0);
   if (shots) {await item.scrollIntoViewIfNeeded(); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/real-16e-notice-set-phone.png`}); await item.screenshot({path: `${shots}/real-16e-notice-set-item-phone.png`}); await noticeJob.screenshot({path: `${shots}/real-16e-notice-job-phone.png`});}
   // Changed in place: Save comes with the first difference and goes when the text is back as kept. A long address scrolls inside
   // the field; nothing runs off the side of a phone.
   await field.fill('https://hooks.one.example/in/browser-token-2'); await save.waitFor(); await field.fill('https://hooks.one.example/in/browser-token'); await save.waitFor({state: 'detached'});
   const long = `https://other.two.example/x/browser-token/${'long-part-'.repeat(12)}end`; await field.fill(long); if (shots) await item.screenshot({path: `${shots}/real-16e-notice-replace-item-phone.png`});
-  const fits = async () => owner.evaluate(() => {const input = document.querySelector('[aria-label="Address to call when Home changes"]'), item = input.closest('li').getBoundingClientRect(), box = input.getBoundingClientRect(), button = input.parentElement.querySelector('button')?.getBoundingClientRect(); return {inside: box.left >= item.left && (button ?? box).right <= item.right + 0.5, scrolls: input.scrollWidth > input.clientWidth, page: document.documentElement.scrollWidth <= innerWidth};});
+  const fits = async () => owner.evaluate(() => {const input = document.querySelector('[aria-label="Address to call when Home changes"]'), item = input.closest('.server-field').getBoundingClientRect(), box = input.getBoundingClientRect(), button = input.parentElement.querySelector('button')?.getBoundingClientRect(); return {inside: box.left >= item.left && (button ?? box).right <= item.right + 0.5, scrolls: input.scrollWidth > input.clientWidth, page: document.documentElement.scrollWidth <= innerWidth};});
   assert.deepEqual(await fits(), {inside: true, scrolls: true, page: true});
   await save.click(); await toast(owner).filter({hasText: 'Address replaced'}).waitFor(); await save.waitFor({state: 'detached'}); assert.equal(await field.inputValue(), long); assert.deepEqual(await fits(), {inside: true, scrolls: true, page: true});
   if (shots) {await item.screenshot({path: `${shots}/real-16e-notice-long-item-phone.png`}); await owner.setViewportSize({width: 1280, height: 900}); await item.scrollIntoViewIfNeeded(); await owner.waitForTimeout(300); await item.screenshot({path: `${shots}/real-16e-notice-long-item-wide.png`}); await owner.setViewportSize({width: 390, height: 844});}
   // Emptied and saved: asked first. Cancel keeps it; Remove takes it away.
   await field.fill(''); await save.click(); const sure = owner.getByRole('dialog', {name: 'Remove the address?'}); await sure.getByText('The hub stops calling it when Home changes.', {exact: true}).waitFor();
-  await sure.getByRole('button', {name: 'Cancel'}).click(); await owner.reload(); await item.waitFor(); assert.equal(await field.inputValue(), long, 'still kept');
+  await sure.getByRole('button', {name: 'Cancel'}).click(); await owner.reload(); await openServer(owner, 'Refresh address'); await item.waitFor(); assert.equal(await field.inputValue(), long, 'still kept');
   await field.fill(''); await save.click(); await sure.getByRole('button', {name: 'Remove', exact: true}).click(); await toast(owner).filter({hasText: 'Address removed'}).waitFor(); await noticeJob.getByText('Not set', {exact: true}).waitFor(); assert.equal(await field.inputValue(), ''); assert.equal(await save.count(), 0);
 }
 
@@ -1159,7 +1241,7 @@ await owner.setViewportSize({width: 390, height: 844});
 // own, and the manager's view of it) a device whose app keeps its own copy of the Home rows gets one quiet line, which ends with a
 // link to that page once one is set. No line for any other app. (Two devices made here in the local database.)
 {
-  const item = owner.locator('.accounts li', {hasText: 'A page people can open to set this up'}), field = owner.getByLabel('Page people can open to set this up'), save = item.getByRole('button', {name: 'Save'}), PAGE = 'https://pages.three.example/set-up';
+  const item = owner.locator('.server-field', {hasText: 'A page people can open to set this up'}), field = owner.getByLabel('Page people can open to set this up'), save = item.getByRole('button', {name: 'Save'}), PAGE = 'https://pages.three.example/set-up';
   await item.getByText('If the address above belongs to something people sign up to themselves, put its page here. It is offered to people whose apps need it.', {exact: true}).waitFor();
   assert.equal(await field.inputValue(), ''); assert.equal(await item.getByRole('button').count(), 0);
   sqlLocal("INSERT INTO devices (id, ref, hub, person, device, app, name, seen, created) SELECT 'made-nv', 'made-nv', id, 'ada', 'made-nv', 'NUVIO', 'Hall TV', unixepoch(), unixepoch() FROM hubs; INSERT INTO devices (id, ref, hub, person, device, app, name, seen, created) SELECT 'made-st', 'made-st', id, 'ada', 'made-st', 'Strand', 'Desk Mac', unixepoch(), unixepoch() FROM hubs");
@@ -1174,7 +1256,7 @@ await owner.setViewportSize({width: 390, height: 844});
   };
   await seen(guest, '/#/me/devices', false); if (shots) {await line(guest, 'NUVIO').scrollIntoViewIfNeeded(); await guest.screenshot({path: `${shots}/real-16f-devices-line-phone.png`});}
   await seen(owner, '/#/person/ada/devices', false);
-  await owner.goto(BASE + '/#/hub/general'); await item.waitFor();
+  await owner.goto(BASE + '/#/hub/general'); await openServer(owner, 'Refresh address'); await item.waitFor();
   await field.fill('http://pages.three.example/set-up'); await save.click(); await toast(owner).filter({hasText: 'The address must start with https://.'}).waitFor();
   await field.fill(PAGE); await save.click(); await toast(owner).filter({hasText: 'Page saved'}).waitFor(); await save.waitFor({state: 'detached'}); assert.equal(await field.inputValue(), PAGE);
   assert.equal(await owner.getByLabel('Address to call when Home changes').inputValue(), '', 'the address is its own'); await owner.locator('.jobs li', {hasText: 'Telling apps to refresh'}).getByText('Not set', {exact: true}).waitFor();
@@ -1182,7 +1264,7 @@ await owner.setViewportSize({width: 390, height: 844});
   await seen(guest, '/#/me/devices', true); if (shots) {await line(guest, 'NUVIO').scrollIntoViewIfNeeded(); await guest.screenshot({path: `${shots}/real-16f-devices-link-phone.png`}); await guest.setViewportSize({width: 1280, height: 900}); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-16f-devices-link-wide.png`}); await guest.setViewportSize({width: 390, height: 844});}
   await seen(owner, '/#/person/ada/devices', true);
   // Replaced, then emptied and saved: asked first, and the line goes back to the sentence alone.
-  await owner.goto(BASE + '/#/hub/general'); await item.waitFor(); await field.fill(PAGE + '-2'); await save.click(); await toast(owner).filter({hasText: 'Page replaced'}).waitFor(); await save.waitFor({state: 'detached'});
+  await owner.goto(BASE + '/#/hub/general'); await openServer(owner, 'Refresh address'); await item.waitFor(); await field.fill(PAGE + '-2'); await save.click(); await toast(owner).filter({hasText: 'Page replaced'}).waitFor(); await save.waitFor({state: 'detached'});
   await field.fill(''); await save.click(); const sure = owner.getByRole('dialog', {name: 'Remove the page?'}); await sure.getByText('People are no longer offered it.', {exact: true}).waitFor();
   await sure.getByRole('button', {name: 'Remove', exact: true}).click(); await toast(owner).filter({hasText: 'Page removed'}).waitFor(); assert.equal(await field.inputValue(), '');
   await seen(guest, '/#/me/devices', false);
@@ -1231,7 +1313,7 @@ await owner.unroute('**/api/sync'); await apps.click(); assert.equal(await apps.
 await toggle('Add their own rows'); for (let i = 0; i < 40 && (await can()).add !== was.add; i++) await owner.waitForTimeout(150);
 assert.deepEqual(await can(), was);
 // For you rows: three on every Home. Add row offers another, saying how many are on Home. Someone who arranges but cannot add can
-// remove one and bring it back from Not on Home.
+// remove one and bring it back on the page, where the rows switched off are listed for them.
 await guest.reload(); const places = guest.locator('.rows .row', {has: guest.locator('h3', {hasText: /^For you$/})}); await places.first().waitFor(); assert.equal(await places.count(), 3);
 const offered = await adding(guest, '6f-add-row-for-you');
 await offered.getByRole('button', {name: /^Another For you row\s*Picked for you every day, from what you watch · 3 on Home$/}).waitFor(); await offered.getByRole('button', {name: 'Close'}).click();
@@ -1241,34 +1323,33 @@ const before = await adaV(); await places.first().getByRole('button', {name: /^(
 // (The removal is saved before it is shown again: the page sends a change a moment after it is made, and one undone within that
 // moment is no change at all, with nothing to save.)
 for (let i = 0; i < 40 && (await adaV()) <= before; i++) await guest.waitForTimeout(150); assert.ok((await adaV()) > before, 'the removal is saved');
-await guest.locator('.off').evaluate(list => {list.open = true;});
 // (Off Home it is listed by what it holds today, as the hub has picked for her by now; its line says it is a For you row.)
-const asleep = guest.locator('.off li', {has: guest.locator('p', {hasText: /^For you · /})}), holding = await asleep.locator('h3').textContent(); assert.ok(holding);
-await asleep.getByRole('button', {name: 'Show'}).click(); await toast(guest).filter({hasText: `“${holding}” is on Home`}).waitFor();
+const asleep = guest.locator('.off .switched-off li', {has: guest.locator('small', {hasText: /^For you · /})}), holding = await asleep.locator('strong').textContent(); assert.ok(holding);
+assert.equal(await guest.locator('.off h3').textContent(), 'Switched off'); await guest.locator('.off').scrollIntoViewIfNeeded(); await shot(guest, 'home-9-switched-off-page');
+await asleep.getByRole('button').click(); await toast(guest).filter({hasText: `“${holding}” is on Home`}).waitFor();
 assert.equal(await places.count(), 3); await guest.unroute('**/api/state');
 // Saved with all three on. Her saves moved her version on, so the manager's page reads it again before the next change.
 for (let i = 0; i < 40 && !(await placesSaved(before)); i++) await owner.waitForTimeout(150);
 assert.ok(await placesSaved(before), 'the place shown again is saved'); await owner.reload(); await owner.getByRole('switch', {name: 'Add their own rows'}).waitFor(); await toggle('Add their own rows'); for (let i = 0; i < 40 && !(await can()).add; i++) await owner.waitForTimeout(150);
 assert.deepEqual(await can(), was);
 // Someone with no account at all who has watched something here (the page is told so): Up Next and New for you are theirs too,
-// under Not on Home as they start, each saying it comes from what they watched here and how it is put together. With an MDBList
+// in Add row, switched off as they start, each saying it comes from what they watched here and how it is put together. With an MDBList
 // key, New for you says the watchlist counts too. The rows by service and by genre say what order their titles are in: the
 // most popular first (a few themed genre tiles keep their own), or under a content limit the most popular on TMDB.
 const plainly = (extra = {}) => async route => {const response = await route.fetch(), body = await response.json(), me = body.hub.people[0];
   Object.assign(me, {history: null, trakt: false, lists: false, listsKept: false, played: true, matching: null, hearts: null, rows: null, picks: {}, ...extra}); await route.fulfill({response, json: body}).catch(() => {});};
-const offRow = name => guest.locator('.off li', {hasText: name}), saidOff = async name => [await offRow(name).locator('h3 .tag').textContent(), await offRow(name).locator('.about-row').textContent()];
+const saidOff = async name => {await openAdd(); const got = [await offRow(name).locator('.tag').textContent(), await offRow(name).locator('small').textContent()]; await closeSheet(); return got;};
 const saidIn = async name => {await guest.locator('.rows li', {hasText: name}).first().getByRole('button', {name: 'Edit'}).click(); const text = await guest.locator('dialog.sheet .about-row').textContent(); await closeSheet(); return text;};
-await guest.route('**/api/state', plainly()); await guest.goto(BASE + '/#/me/home'); await guest.reload(); await guest.locator('.rows li').first().waitFor(); await guest.locator('.off').evaluate(list => {list.open = true;});
+await guest.route('**/api/state', plainly()); await guest.goto(BASE + '/#/me/home'); await guest.reload(); await guest.locator('.rows li').first().waitFor();
 assert.deepEqual(await saidOff('Up Next'), ['What you’ve watched here', 'Shows you watch here that have a next episode out, the ones you watched most lately first.']);
 assert.deepEqual(await saidOff('New for you'), ['What you’ve watched here', 'New episodes of shows you watch or download here, newest first, checked once a day. A show leaves once you start the new episode.']);
-if (shots) {await guest.locator('.off').scrollIntoViewIfNeeded(); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-21-no-account-rows-phone.png`});}
 assert.equal(await saidIn('Movies by Service'), 'A tile for each streaming service. Each opens what’s popular on that service now, most popular first.');
 assert.equal(await saidIn('Shows by Service'), 'A tile for each streaming service. Each opens what’s popular on that service now, most popular first.');
 assert.equal(await saidIn('Movies by Genre'), 'A tile for each genre. Each opens popular movies in that genre, most popular first. A few themed tiles keep their own order.');
 assert.equal(await saidIn('Shows by Genre'), 'A tile for each genre. Each opens popular shows in that genre, most popular first. A few themed tiles keep their own order.');
 assert.equal(await saidIn('Mixed Genre Collections'), 'A tile for each theme, each opening a public list of movies and shows on that theme, in that list’s own order.');
 if (shots) {await guest.locator('.rows li', {hasText: 'Movies by Service'}).first().getByRole('button', {name: 'Edit'}).click(); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-21b-by-service-about-phone.png`}); await closeSheet();}
-await guest.unroute('**/api/state'); await guest.route('**/api/state', plainly({listsKept: true, settings: {limit: 'teen'}})); await guest.reload(); await guest.locator('.rows li').first().waitFor(); await guest.locator('.off').evaluate(list => {list.open = true;});
+await guest.unroute('**/api/state'); await guest.route('**/api/state', plainly({listsKept: true, settings: {limit: 'teen'}})); await guest.reload(); await guest.locator('.rows li').first().waitFor();
 assert.deepEqual(await saidOff('New for you'), ['Your MDBList and watched here', 'New episodes of shows you watch or download here or have on your MDBList, and watchlist movies now out to stream. Newest first, checked once a day. A title leaves once you start it.']);
 assert.deepEqual(await saidOff('Up Next'), ['Your MDBList and watched here', 'Shows you watch here or on your MDBList that have a next episode out, the ones you watched most lately first.']);
 assert.equal(await saidIn('Movies by Service'), 'A tile for each streaming service. Each opens the movies on that service that fit the content limit, the most popular on TMDB first.');
@@ -1279,7 +1360,7 @@ await guest.unroute('**/api/state'); await guest.reload(); await guest.locator('
 // Each one's Edit sheet asks the hub for something now, answered here too. Nothing is saved while these made-up rows are shown.
 const hourAgo = Math.floor(Date.now() / 1000) - 3600, seen = Math.floor(Date.now() / 1000) - 2 * 86400, shelfRow = {id: 'trakt-lists', title: 'My Trakt lists', kind: 'Collection · 2 lists', source: 'Trakt · your lists', origin: 'own', on: true};
 // The lists she liked have a row of their own; each row shows its own lists' pictures. New for you is switched on here too.
-const likedRow = {id: 'trakt-liked-lists', title: 'Trakt lists I liked', kind: 'Collection · 1 list', source: 'Trakt · lists you liked', origin: 'own', on: true}, shelfTiles = [{title: 'Heist nights', image: '/covers/00.jpg'}, {title: 'Rainy days', image: '/covers/01.jpg'}, {title: 'Sunday westerns', image: '/covers/02.jpg', liked: true}];
+const likedRow = {id: 'trakt-liked-lists', title: 'Trakt lists I liked', kind: 'Collection · 1 list', source: 'Trakt · lists you liked', origin: 'own', on: true}, shelfTiles = [{id: 'trakt-mine.501', title: 'Heist nights', image: '/covers/00.jpg'}, {id: 'trakt-mine.502', title: 'Rainy days', image: '/covers/01.jpg'}, {id: 'trakt-liked.777', title: 'Sunday westerns', image: '/covers/02.jpg', liked: true}];
 // Her For you today, as the hub tells it: each place's pick and what it came from, six other options, two kinds with nothing.
 const forYouDetail = {places: {'for-you-1': {key: 'because:m27205', kind: 'because', name: 'Because you watched Inception', why: {title: 'Inception', seen}, seed: 'm27205'},
     'for-you-2': {key: 'series:263', kind: 'series', name: 'More from The Dark Knight', why: {title: 'The Dark Knight', seen, more: 2}, seed: 'm155', keep: true}, 'for-you-3': {key: 'popular:movie', kind: 'popular', name: 'Popular movies lately'}},
@@ -1347,6 +1428,13 @@ if (shots) {await guest.locator('.sheet-body').evaluate(element => {element.scro
 await placeSheet.getByRole('button', {name: 'Close'}).click(); forYouDetail.places['for-you-1'] = inception; await guest.reload();
 await rowOf('My lists').getByRole('button', {name: 'Edit'}).click(); await guest.getByRole('button', {name: 'Check my lists now'}).waitFor(); await shot(guest, '18c-check-lists');
 assert.equal(await guest.locator('dialog.sheet .about-row').textContent(), 'Your own Trakt lists, a tile for each. Opening a tile shows that list. Checked once a day.');
+// Its lists can be hidden and named too, known by the list (what is sent is caught here).
+{const sent = []; await guest.route('**/api/people/ada', route => {if (route.request().method() !== 'PUT') return route.fallback(); sent.push(route.request().postDataJSON()); return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({v: route.request().postDataJSON().v + 1})});});
+  const inside = guest.locator('dialog.sheet .folders'); assert.deepEqual(await inside.locator('input').evaluateAll(all => all.map(one => one.value)), ['Heist nights', 'Rainy days']);
+  await inside.getByRole('switch', {name: 'Show Rainy days in this row'}).click(); await toast(guest).filter({hasText: '“Rainy days” is hidden'}).waitFor(); // (Before it is sent: the made-up state read again after that has it shown.)
+  assert.equal(await rowOf('My lists').locator('.row-art .covers span').count(), 1); await inside.scrollIntoViewIfNeeded(); await shot(guest, 'home-10-my-lists-folders');
+  for (let i = 0; i < 40 && !sent.length; i++) await guest.waitForTimeout(150);
+  assert.deepEqual(sent.at(-1)?.rows.find(row => row.id === 'trakt-lists').tiles, [{id: 'trakt-mine.501'}, {id: 'trakt-mine.502', hidden: true}]);}
 await guest.getByRole('button', {name: 'Check my lists now'}).click(); await toast(guest).filter({hasText: 'Checking your lists. Your apps have them in a few minutes.'}).waitFor();
 assert.deepEqual(askedNow, [['/api/people/ada/foryou/for-you-1', {use: 'genres:18'}], ['/api/people/ada/foryou/for-you-1', {keep: true}], ['/api/people/ada/foryou/for-you-2', {never: true}], ['/api/people/ada/shelf', {}]]);
 await guest.unrouteAll({behavior: 'wait'}); await guest.reload(); await guest.locator('.rows li').first().waitFor(); assert.equal(await rowOf('My lists').count(), 0);
@@ -1562,30 +1650,31 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // have the green dot; Ben and Eve watched earlier (today, or yesterday when the run is near midnight).
   assert.deepEqual(await sample.locator('.group-head h2').allTextContents(), ['Family', 'Friends']); assert.deepEqual(await sample.locator('.people .person-text strong').allTextContents(), ['Ada', 'Ben', 'Chi', 'Add someone to Family', 'Dev', 'Eve', 'Add someone to Friends']);
   const lineOf = name => sample.locator('.people li', {hasText: name}).locator('.person-text small');
-  await lineOf('Ada').filter({hasText: /^Watching now( · personalized)?$/}).waitFor(); await sample.locator('.people li').filter({hasText: 'Chi'}).filter({hasNotText: 'Ada'}).locator('.person-text small').filter({hasText: /^Hasn’t watched anything yet$/}).waitFor(); await lineOf('Dev').filter({hasText: /^Watching now( · personalized)?$/}).waitFor();
-  for (const name of ['Ben', 'Eve']) assert.match(await lineOf(name).innerText(), /^Watched (today|yesterday)( · personalized)?$/, name);
+  await lineOf('Ada').filter({hasText: /^Watching now · \d+ (min|h) this week( · personalized)?$/}).waitFor(); await sample.locator('.people li').filter({hasText: 'Chi'}).filter({hasNotText: 'Ada'}).locator('.person-text small').filter({hasText: /^Hasn’t watched anything yet$/}).waitFor(); await lineOf('Dev').filter({hasText: /^Watching now · \d+ (min|h) this week( · personalized)?$/}).waitFor();
+  for (const name of ['Ben', 'Eve']) assert.match(await lineOf(name).innerText(), /^Watched (today|yesterday) · \d+ (min|h) this week( · personalized)?$/, name);
   // The dot says the same at a glance: green while watching, grey for anyone who watched today, none before that.
   const dotted = kind => sample.locator('.people li').evaluateAll((items, kind) => items.filter(item => item.querySelector(`.dot.${kind}`)).map(item => item.querySelector('strong').textContent), kind);
   assert.deepEqual(await dotted('ok'), ['Ada', 'Dev']);
   const today = []; for (const name of ['Ben', 'Eve']) if (/^Watched today/.test(await lineOf(name).innerText())) today.push(name);
   assert.deepEqual(await dotted('today'), today); await snap('people');
+  const colours = Object.fromEntries(await sample.locator('.people li a').evaluateAll(items => items.map(item => [item.querySelector('strong').textContent, item.querySelector('.avatar').style.background])));
   // (a) Activity draws the parts played, and pointing at one names its times; (f) a downloaded entry and a title marked unwatched are there too.
   await at('/activity'); await sample.getByRole('heading', {name: 'Watching now'}).waitFor();
   const part = sample.locator('.now .bar .part[data-time]').first(); assert.ok(await sample.locator('.bar .part[data-time]').count() > 5); assert.equal(await sample.locator('.now .bar .part[data-time]').count() >= 2, true, 'the title playing now was skipped through once, so it has two parts');
   await part.hover(); assert.match(await part.evaluate(node => getComputedStyle(node, '::after').content), /\d:\d\d–\d+:\d\d/, 'pointing at a part played shows its times'); await snap('activity');
   await sample.locator('.plays li', {hasText: 'started a download'}).first().waitFor(); await sample.locator('.plays li', {hasText: 'marked unwatched'}).waitFor();
   // (i) Whose line it is, at a glance: the person's initial on the poster's corner, in their own colour (the same as their avatar
-  // under This week), and their name leading the line in the text colour. Plays, downloads, watchlist lines and Watching now have
+  // on People), and their name leading the line in the text colour. Plays, downloads, watchlist lines and Watching now have
   // it; sign-ins (their picture is the person already) do not, though their names lead in bold as a play's does. Anchored on who did what in the recorded hub, then every line.
   const badgeOf = line => line.locator('.whose-badge .avatar').textContent();
   for (const [line, who] of [[sample.locator('ul.now li', {hasText: 'Harbor Lights'}), 'A'], [sample.locator('ul.now li', {hasText: 'The Quiet Orbit'}), 'D'], [sample.locator('.plays li', {hasText: 'Paper Kites'}).filter({hasText: 'finished'}), 'B'],
     [sample.locator('.plays li', {hasText: 'Paper Kites'}).filter({hasText: 'download'}), 'A'], [sample.locator('.plays li', {hasText: 'Small Engines'}).filter({hasText: 'added to watchlist'}), 'A'], [sample.locator('.plays li', {hasText: 'Glass Garden'}).filter({hasText: 'took off watchlist'}), 'B']]) assert.equal(await badgeOf(line), who);
-  const badges = await sample.locator('ul.now li, .plays li').evaluateAll(items => items.map(item => {
-    const badge = item.querySelector('.whose-badge .avatar'), whose = item.querySelector('small .whose'), mine = [...document.querySelectorAll('.feed:not(.plays) li')].find(row => row.querySelector('strong')?.textContent === whose?.textContent)?.querySelector('.avatar');
+  const badges = await sample.locator('ul.now li, .plays li').evaluateAll((items, colours) => items.map(item => {
+    const badge = item.querySelector('.whose-badge .avatar'), whose = item.querySelector('small .whose');
     const box = badge && item.querySelector('.thumb, .now-thumb').querySelector('.posters span').getBoundingClientRect(), at = badge?.getBoundingClientRect();
-    return {signin: /^Signed in/.test(item.querySelector('.title').textContent), badge: badge?.textContent, whose: whose?.textContent, colour: badge && badge.style.background === mine?.style.background, white: whose && getComputedStyle(whose).color === getComputedStyle(item.querySelector('.title')).color,
+    return {signin: /^Signed in/.test(item.querySelector('.title').textContent), badge: badge?.textContent, whose: whose?.textContent, colour: badge && badge.style.background === colours[whose?.textContent], white: whose && getComputedStyle(whose).color === getComputedStyle(item.querySelector('.title')).color,
       size: at && Math.round(at.width), corner: !!at && at.right > box.right && at.bottom > box.bottom && at.left < box.right && at.top < box.bottom};
-  }));
+  }), colours);
   for (const line of badges) if (line.signin) assert.deepEqual([line.badge, !!line.whose, line.white], [undefined, true, true], 'no badge on a sign-in, its names in bold'); else assert.ok(line.badge === line.whose?.[0] && line.colour && line.white && line.size === 16 && line.corner, JSON.stringify(line));
   assert.ok(new Set(badges.map(line => line.badge).filter(Boolean)).size >= 4, 'each person their own initial'); assert.ok(badges.some(line => line.signin));
   if (shots) {await sample.setViewportSize({width: 390, height: 844}); await sample.waitForTimeout(300); await sample.screenshot({path: `${shots}/preview-activity-badges-phone.png`, fullPage: true}); await sample.setViewportSize({width: 1280, height: 820}); await sample.waitForTimeout(300); await sample.screenshot({path: `${shots}/preview-activity-badges-wide.png`, fullPage: true});}
@@ -1611,7 +1700,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.ok(await sample.locator('.plays .whose-badge').count() > 0 && await sample.locator('.plays .whose').count() > 0);
   // (c) Hub, General has the sections the real page has, in the same order.
   await at('/hub/general'); await sample.getByRole('heading', {name: 'Background work'}).waitFor(); assert.deepEqual(await generalHeads(sample), realGeneral); await snap('hub-general');
-  await sample.locator('.job', {hasText: 'For you picks'}).getByText(/5 of 5 picked today/).waitFor(); assert.equal(await sample.getByLabel('Address to call when Home changes').inputValue(), 'https://example.com/hooks/home-changed');
+  await sample.locator('.job', {hasText: 'For you picks'}).getByText(/5 of 5 picked today/).waitFor(); await openServer(sample, 'Refresh address'); assert.equal(await sample.getByLabel('Address to call when Home changes').inputValue(), 'https://example.com/hooks/home-changed');
   const doors = sample.locator('section', {has: sample.getByRole('heading', {name: 'Advanced'})}); await doors.getByRole('button', {name: 'Show'}).click(); await doors.getByLabel('Your password').fill('anything'); await doors.getByRole('button', {name: 'Show'}).click(); await doors.getByRole('heading', {name: 'People'}).waitFor();
   // A link to a made-up address says so instead of opening it.
   await doors.getByRole('link', {name: 'Open AIOStreams'}).click(); await said('Preview: this opens another site on a real hub'); assert.equal(context.pages().length, 1);
@@ -1637,14 +1726,16 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await into('ben', 'Ben'); await sample.getByRole('button', {name: 'Back to manager'}).waitFor(); await credit(sample); await snap('person-home');
   // For you picks say why they were picked, and the title playing shows on their own Activity only.
   await sample.getByText(/^Today: /).first().waitFor(); assert.equal(await sample.locator('.preview-bar a').count(), 0, await sample.locator('.preview-bar').innerHTML());
-  await rowSwitch('Trending Movies').click(); await said('Trending Movies'); await sample.locator('.off li', {hasText: 'Trending Movies'}).waitFor(); await sample.waitForTimeout(700);
-  await sample.goto(`${BASE}/?sample#/me/activity`); await sample.getByText('Paper Kites').first().waitFor(); assert.equal(await sample.getByText('Harbor Lights').count(), 1, 'only their own watching'); assert.equal(await sample.getByRole('heading', {name: 'This week', exact: true}).count(), 0);
+  await rowSwitch('Trending Movies').click(); await said('Trending Movies'); const offNow = async name => {await sample.getByRole('button', {name: '+ Add row'}).click(); await sample.locator('.switched-off li', {hasText: name}).waitFor(); await sample.getByRole('dialog').getByRole('button', {name: 'Close'}).click();};
+  // Ben may not add rows: what is off is on his own page.
+  await sample.locator('.off .switched-off li', {hasText: 'Trending Movies'}).waitFor(); assert.equal(await sample.getByRole('button', {name: '+ Add row'}).count(), 0); await sample.waitForTimeout(700);
+  await sample.goto(`${BASE}/?sample#/me/activity`); await sample.getByText('Paper Kites').first().waitFor(); assert.equal(await sample.getByText('Harbor Lights').count(), 1, 'only their own watching'); assert.equal(await sample.getByRole('heading', {name: 'This week', exact: true}).count(), 1); assert.equal(await sample.locator('.feed.week li').count(), 1, 'their own week alone');
   // Connecting Trakt goes through the real page's steps, with Trakt itself pretended: connected, then asked about sync.
   await sample.goto(`${BASE}/?sample#/me/accounts`); await sample.locator('li', {has: sample.getByRole('heading', {name: 'Trakt Free'})}).getByRole('button', {name: 'Connect'}).click(); await said('Trakt connected as ben_watches');
   await sample.locator('.sync-card').getByText('Recommended').waitFor(); await sample.getByRole('switch', {name: 'Trakt sync'}).click(); await said('Trakt sync is on'); await sample.locator('.sync-card').getByText(/^Last checked /).waitFor();
   await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();
-  await at('/person/ben'); await sample.locator('.off li', {hasText: 'Trending Movies'}).waitFor(); assert.equal(await sample.locator('.rows').getByRole('switch', {name: 'Show Trending Movies on Home'}).count(), 0);
-  await sample.reload(); await sample.locator('.off li', {hasText: 'Trending Movies'}).waitFor(); await at('/person/ben/accounts'); await sample.locator('.who', {hasText: 'ben_watches'}).waitFor();
+  await at('/person/ben'); await sample.locator('.rows .row').first().waitFor(); await offNow('Trending Movies'); assert.equal(await sample.locator('.rows').getByRole('switch', {name: 'Show Trending Movies on Home'}).count(), 0);
+  await sample.reload(); await offNow('Trending Movies'); await at('/person/ben/accounts'); await sample.locator('.who', {hasText: 'ben_watches'}).waitFor();
   // The other way round: what the manager changes shows on the person's own page. Ben's name, and Eve allowed to change playback.
   await at('/person/ben/settings'); await sample.getByLabel('Name', {exact: true}).fill('Benji'); await sample.getByLabel('Name', {exact: true}).press('Enter'); await said('Renamed'); await sample.waitForTimeout(700);
   await sample.goto(`${BASE}/?sample#/join/sample-ben`); await throughGate('Benji'); await sample.getByRole('heading', {name: 'Benji', exact: true}).waitFor(); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();
@@ -1661,7 +1752,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // The manager's account: a passkey added as if this device had made one, recovery codes, the hub's address to call changed.
   await at('/account'); await sample.locator('li', {hasText: 'Add a passkey'}).getByRole('button', {name: 'Add'}).click(); await said('Passkey added'); assert.equal(await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 2);
   await sample.getByRole('button', {name: 'New codes'}).click(); await sample.locator('.codes li').first().waitFor(); assert.equal(await sample.locator('.codes li').count(), 10); await sample.keyboard.press('Escape');
-  await at('/hub/general'); const address = sample.getByLabel('Address to call when Home changes'); await address.fill('https://example.com/hooks/other'); await address.press('Enter'); await said('Address replaced'); await sample.locator('.job', {hasText: 'Telling apps to refresh'}).getByText('Nothing sent yet').waitFor();
+  await at('/hub/general'); await openServer(sample, 'Refresh address'); const address = sample.getByLabel('Address to call when Home changes'); await address.fill('https://example.com/hooks/other'); await address.press('Enter'); await said('Address replaced'); await sample.locator('.job', {hasText: 'Telling apps to refresh'}).getByText('Nothing sent yet').waitFor();
   // Signing out really signs out, here; any password signs back in to the same hub.
   await at('/account'); await sample.getByRole('button', {name: 'Sign out'}).click(); await sample.getByRole('heading', {name: 'Sign in'}).waitFor(); await sample.locator('.preview-bar').waitFor();
   await sample.getByLabel('Hub code').fill('k7m2x9'); await sample.getByLabel('Password').fill('anything'); await sample.getByRole('button', {name: 'Sign in', exact: true}).click(); await sample.getByText('Add someone to Family').waitFor();

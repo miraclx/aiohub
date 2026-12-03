@@ -35,7 +35,6 @@ main { display: block; }
 /* A quiet credit under every page. */
 /* A row of a person's own on a hub or group Home: a place kept for whoever can fill it. No pictures of its own. */
 .rows .row.later .row-art { display: none; }
-.off li.later { opacity: .75; }
 /* Hub, General: a row per background job: its name, one plain line of what it does, and when it ran and runs next. */
 .jobs .job { flex: 1; display: grid; gap: 4px; }
 .jobs .job > div { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: baseline; }
@@ -97,6 +96,8 @@ main { display: block; }
 .people a:hover, .add-person:hover { background: var(--raised); }
 .person-text { display: grid; flex: 1; min-width: 0; }
 .person-text small { color: var(--muted); font-size: 14px; }
+/* Under a name, always one line: how lately, then their week, then what else fits. */
+.people .person-text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .add-person strong { color: var(--muted); font-weight: 550; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
 .dot.ok { background: var(--ok); }
@@ -152,7 +153,7 @@ section + section { margin-top: 44px; }
 .row-text .whence { font-style: normal; font-weight: 600; }
 .row-text .whence::after { content: " · "; font-weight: 400; }
 .row-more { color: var(--muted); font-size: 18px; }
-.first-line { margin: 0 2px 8px; }
+.row.fixed { opacity: .55; }
 /* In a row's sheet: every picture, to scroll through sideways. */
 .strip { margin: 0 -20px 14px; }
 .strip :is(.posters, .covers) { overflow-x: auto; mask-image: none; -webkit-mask-image: none; padding: 0 20px 8px; scroll-snap-type: x proximity; scroll-padding: 20px; -webkit-overflow-scrolling: touch; }
@@ -180,16 +181,7 @@ section + section { margin-top: 44px; }
 .covers.dim span:nth-child(n+2) { display: none; }
 
 .off { margin-top: 18px; }
-.off summary { cursor: pointer; color: var(--muted); font-weight: 600; padding: 10px 2px; min-height: var(--tap); display: flex; align-items: center; gap: 8px; }
 .count { background: var(--raised); border-radius: 999px; padding: 1px 9px; font-size: 13px; }
-.off ul { list-style: none; margin: 4px 0 0; padding: 0; background: var(--surface); border-radius: var(--radius); }
-.off li { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
-.off li + li { border-top: 1px solid var(--line); }
-.off li > div { flex: 1; min-width: 0; }
-/* No poster strip here: every line is its name and what it holds, with Show at the right edge. */
-.off li > button { margin-left: auto; flex-shrink: 0; }
-.off li p { color: var(--muted); font-size: 14px; }
-.off li .about-row { margin-top: 2px; font-size: 13px; }
 
 /* switch, segments, chips */
 .switch { width: 50px; height: 30px; border-radius: 999px; background: var(--track); position: relative; flex-shrink: 0; transition: background .15s; }
@@ -323,7 +315,6 @@ input:not([type=range]):focus { outline: 2px solid var(--accent); outline-offset
 .now-thumb { display: block; flex: 0 0 56px; width: 56px; }
 .whose-badge { position: absolute; right: -5px; bottom: -4px; display: flex; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface); }
 .now-text small .whose, .feed small .whose { color: var(--text); font-weight: 500; }
-.week-more { margin: 8px 0 0 4px; }
 .foot { margin-top: 18px; }
 /* One quiet line on a Home tab, just above For you, saying what else shapes Home is under Playback. */
 .home-hint { margin: 26px 0 0; }
@@ -380,6 +371,9 @@ button.from.own:hover { text-decoration: underline; }
 .folders { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .folders li { display: flex; align-items: center; gap: 10px; background: var(--surface); border-radius: 12px; padding: 8px 12px 8px 2px; min-height: 56px; }
 .folders li.dragging { opacity: .6; }
+.folders li.hidden-folder > :not(.switch, .grip) { opacity: .45; }
+.folders input { flex: 1; min-width: 0; }
+.folders .switch { flex-shrink: 0; }
 .folders .grip { height: 40px; }
 .folder-art { width: 72px; aspect-ratio: 16 / 9; border-radius: 6px; background: var(--raised) center / cover; flex-shrink: 0; }
 .danger:disabled { opacity: .4; }
@@ -509,6 +503,18 @@ button.small { white-space: nowrap; flex-shrink: 0; }
 a.ghost { display: inline-flex; align-items: center; text-decoration: none; }
 a.primary.button { display: inline-flex; align-items: center; min-height: 34px; padding: 0 14px; border-radius: 10px; text-decoration: none; font-size: 14px; }
 .accounts li.stacked { flex-direction: column; align-items: stretch; gap: 10px; }
+/* Servers: a whole row is the button that opens it; its name, how it is doing, and what pressing does. */
+.servers .server-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; align-items: center; gap: 4px 16px; width: 100%; min-height: var(--tap); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.servers .server-row strong, .servers .server-row small { display: block; }
+.servers .server-row strong { font-weight: 600; }
+.servers .server-row small { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.servers .server-row > .link { min-width: 56px; text-align: right; }
+.servers .status-line .dot.bad { background: var(--danger); }
+.servers .server-edit { display: grid; gap: 18px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.servers .server-edit input { flex: 1; min-width: 0; }
+.servers .server-edit .field-row { margin: 8px 0; }
+.servers-today { margin-top: 10px; }
+@media (max-width: 520px) { .servers .server-row { grid-template-columns: minmax(0, 1fr) auto; } .servers .server-row .status-line { grid-column: 1 / -1; grid-row: 2; } .servers .server-edit .field-row:has(.primary) { flex-wrap: wrap; } .servers .server-edit .field-row:has(.primary) input { flex-basis: 100%; } }
 .link-back { gap: 8px; }
 .quiet-name input { min-height: 32px !important; border-color: transparent !important; background: transparent !important; font-weight: 600; padding: 0 6px !important; margin-left: -6px; }
 .quiet-name input:hover { background: var(--raised) !important; }

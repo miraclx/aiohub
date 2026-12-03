@@ -28,6 +28,7 @@ function client() {
 const films = (from, count, vote = 7.5) => Array.from({length: count}, (_, n) => ({id: from + n, title: `Title ${from + n}`, vote_average: vote, release_date: '2020-01-01'}));
 const NOLAN = [{id: 27205, title: 'Inception', vote_average: 8.4}, {id: 155, title: 'The Dark Knight', vote_average: 8.5}, {id: 157336, title: 'Interstellar', vote_average: 8.4}, {id: 1124, title: 'The Prestige', vote_average: 8.2}, {id: 77, title: 'Memento', vote_average: 8.2}, {id: 49026, title: 'The Dark Knight Rises', vote_average: 7.8}];
 const XMAS = films(8800, 12, 6.8);
+const SITE_LISTS = {};
 const TMDB = {
   'movie/27205/recommendations': {results: [{id: 550, title: 'Fight Club', vote_average: 8.4}, ...NOLAN.slice(1), ...films(7000, 6)]},
   'movie/155/recommendations': {results: [{id: 272, title: 'Batman Begins', vote_average: 7.7}, {id: 27205, title: 'Inception', vote_average: 8.4}, ...films(7100, 8)]},
@@ -65,6 +66,7 @@ const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`,
 // What Ada's own server holds: a film she watched, an episode she is partway through, one MDBList already has, and their show.
 const FILM = 'a1110100-0000-eaf7-78ff-ffffff050000', LEFT = 'a1110100-0000-eaf7-78ff-ffffff060000', EP3 = 'a1110100-0000-eaf7-78ff-ffffff070000';
 const MATRIX = 'a1120100-0000-0002-5bff-ffffff010000', OTHER = 'a1110100-0000-eaf7-78ff-ffffff080000';
+const GONE = 'a1110100-0000-eaf7-78ff-ffffff990000';
 const VIEW = 'b220f707-f7e5-0b8e-9314-1314e52c6304', EP = 'a1110100-0000-eaf7-78ff-ffffff020000', EP_HELD = 'a1110100-0000-eaf7-78ff-ffffff030000', SHOW = 'a1210200-0000-eaf7-78ff-ffffff040000';
 const HELD = {
   [ITEM]: {Id: ITEM, Type: 'Movie', Name: 'Meta Movie', ProviderIds: {Tmdb: '603', Imdb: 'tt0133093'}, UserData: {Played: true, LastPlayedDate: '2026-11-01T20:00:00.000Z'}},
@@ -320,6 +322,8 @@ http.createServer(async (request, answer) => {
   // TMDB's public lists, by number: one with titles, one empty.
   if (request.url.startsWith('/tmdb3/list/')) {const id = request.url.split('/')[3].split('?')[0]; return !request.url.includes('api_key=good-tmdb-key') ? send(401, {}) : id === '8300' ? send(200, {name: 'Festival picks', item_count: 14}) : id === '8301' ? send(200, {name: 'Empty', item_count: 0}) : send(404, {});}
   // TMDB for For you, and FlixPatrol's public charts. Every ask is noted (`fake.tmdb`).
+  // MDBList's public export of a list, by its user and name (no key): the ready-made rows' lists (worker/suggest.ts).
+  if (request.url.startsWith('/mdbsite/lists/')) {const slug = request.url.slice(15).split('/json')[0]; return SITE_LISTS[slug] ? send(200, SITE_LISTS[slug]) : send(404, {});}
   if (request.url.startsWith('/tmdb3/')) {
     const [where, query] = request.url.slice(7).split('?'), ask = new URLSearchParams(query ?? ''); fake.tmdb.push(where);
     if (ask.get('api_key') !== 'good-tmdb-key') return send(401, {});
@@ -415,7 +419,10 @@ http.createServer(async (request, answer) => {
       if (!home.config.jellyfinAppPassword || body.Pw !== home.config.jellyfinAppPassword) return send(401, {});
       fake.signIns++; return send(200, {AccessToken: `aiom-token-${uuid}`, ServerId: uuid, User: {Id: uuid, Name: home.config.jellyfinUserName, ServerId: uuid}, SessionInfo: {UserId: uuid, Id: uuid.replace(/-/g, '')}});
     }
+    // `lost`: the server answers "not found" to everything; a list under GONE is not found whatever else it answers.
+    if (fake.lost) return send(404, {});
     if (!(request.headers.authorization ?? '').includes(`Token="aiom-token-${uuid}"`)) return send(401, {});
+    if (rest.includes(GONE)) return send(404, {});
     if (rest === '/System/Info') return send(200, {Id: uuid, ServerName: 'AIOMetadata', LocalAddress: `${UP}/jellyfin/${uuid}`});
     if (rest === '/Users') return send(200, [{Id: uuid, Name: home.config.jellyfinUserName}]);
     if (rest.startsWith('/Sessions/Playing')) return send(204, {});
@@ -711,6 +718,75 @@ test('a person copies what they watched here to their MDBList, after seeing the 
   assert.equal(again.body.watched.length + again.body.partway.length, 0);
   await ada('POST', '/api/people/ada/carry', {}); assert.equal(fake.watched.length, 1); assert.equal(fake.pauses.length, 1);
 });
+// Trouble at a server (worker/servers.ts), from the app calls that pass through: a minute (x-test-ago says which) of at least ten,
+// a third or more failed, is a span. A minute is written by the first call after it; a clean one writes nothing.
+test('the rule for trouble at a server, over plain calls: an outage in bursts is one span; a busy evening with titles gone and a player reporting one for hours is none', {skip: !process.features.typescript}, async () => {
+  const {bad, joins, judge, settle, shown, spansOf, QUIET} = await import('../worker/servers.ts'), {TROUBLE_QUIET} = await import('../src/data.ts').catch(() => ({TROUBLE_QUIET: Number(/TROUBLE_QUIET = (\d+)/.exec(readFileSync('src/data.ts', 'utf8'))[1])}));
+  assert.equal(QUIET, TROUBLE_QUIET, 'the page and the Worker agree');
+  const how = (method, path, status = 404, ms = 15) => judge(method, path, status, ms);
+  // Sure routes, in any case, with the hub's address or not; a 404 by something in particular is put aside, an error of theirs is not.
+  for (const path of ['/UserViews', '/h/K7M2X9/UserViews?userId=u', '/Users/u/Views', '/Users/Me', '/Users/u', '/System/Info', '/System/Info/Public', '/Users/u/Items/Resume', '/UserItems/Resume', '/Items/Latest', '/Users/u/Items/Latest?Limit=20', '/Shows/NextUp']) {assert.equal(how('GET', path), 'failed', path); assert.equal(how('GET', path, 200), 'ok'); assert.equal(how('GET', path, 401), null);}
+  assert.deepEqual([how('GET', '/Shows/NextUp?SeriesId=s'), how('GET', '/Items/Latest?ParentId=p'), how('GET', '/Items/Latest?ParentId=p', 502)], ['aside', 'aside', 'failed']);
+  // Lists: a 404 aside, whatever they were asked for by; their own errors, no answer and over ten seconds are not.
+  assert.deepEqual([how('GET', '/Items'), how('GET', '/Users/u/Items?ParentId=p'), how('GET', '/Items', 500), how('GET', '/Items', 0), how('GET', '/Items', 200, 10_001), how('GET', '/Items', 200, 10_000), how('GET', '/Items', 400)], ['aside', 'aside', 'failed', 'failed', 'failed', 'ok', 'ok']);
+  // Every other route only ever beside sure failures; pictures, files and live connections never.
+  assert.deepEqual([how('GET', '/Items/x'), how('GET', '/Items/x/PlaybackInfo', 200, 25_000), how('POST', '/Sessions/Playing/Progress'), how('POST', '/UserViews'), how('POST', '/Sessions/Playing', 204)], ['aside', 'aside', 'aside', 'aside', 'ok']);
+  assert.deepEqual(['/Items/x/Images/Primary', '/Videos/x/stream', '/Items/x/Download', '/socket'].map(path => how('GET', path)), [null, null, null, null]);
+  assert.deepEqual([settle({calls: 4, failed: 1, aside: 20}), settle({calls: 4, failed: 2, aside: 20})], [{calls: 4, failed: 1}, {calls: 24, failed: 22}]);
+  assert.deepEqual([bad(9, 9), bad(10, 3), bad(10, 4), bad(12, 4)], [false, false, true, true]);
+  assert.deepEqual([joins({since: 0, until: 60}, 660), joins({since: 0, until: 60}, 720)], [true, false]); assert.deepEqual([shown({minutes: 1}), shown({minutes: 2})], [false, true]);
+  // An hour like 2 Dec: every ninth minute a burst nothing is found in, stalls between. One span. (Made-up calls.)
+  const T = Date.UTC(2026, 11, 2, 20, 3), call = (second, method, path, status = 200, ms = 15) => ({at: T + second * 1000, method, path, status, ms}), out = [];
+  for (let minute = 0; minute <= 54; minute += 9) for (let n = 0; n < 30; n++) out.push(call(minute * 60 + n, n % 2 ? 'POST' : 'GET', n % 2 ? '/Sessions/Playing/Progress' : n % 6 ? `/Users/u/Items?ParentId=${n}` : '/UserViews', 404));
+  for (let minute = 1; minute < 54; minute += 3) out.push(call(minute * 60, 'GET', '/UserViews', 200, 15_000));
+  const [span, ...rest] = spansOf(out.reverse()); assert.deepEqual([rest, span.since, span.until, span.failed, span.minutes], [[], T / 1000, T / 1000 + 55 * 60, 210, 7]);
+  // One bad minute alone is a span, and not one to say.
+  const alone = spansOf(Array.from({length: 12}, (_, n) => call(n, 'GET', '/UserViews', 404))); assert.deepEqual(alone.map(item => [item.minutes, shown(item)]), [[1, false]]);
+  // A busy evening: two thousand calls in two hours, 44 lists and 66 reports not found, close together, a lone error.
+  const evening = []; for (let n = 0; n < 1900; n++) evening.push(call(n * 3.8, n % 3 ? 'POST' : 'GET', n % 3 ? '/Sessions/Playing/Progress' : '/Users/u/Items/Resume'));
+  for (let n = 0; n < 66; n++) evening.push(call(1800 + n * 2, 'POST', '/Sessions/Playing/Progress', 404)); for (let n = 0; n < 44; n++) evening.push(call(4000 + n, 'GET', '/Items', 404)); evening.push(call(4010, 'GET', '/UserViews', 502));
+  assert.deepEqual(spansOf(evening), []);
+});
+test('a burst of “not found” from her AIOMetadata server is kept as a span of trouble, extended while it goes on, and shown to the manager alone; a title or a list that is gone and a few slips are not', async () => {
+  // Calls in one minute, then `lost` more of the first that the server answers with "not found" (all begun away from a minute's end).
+  const burst = async (ago, paths, lost = 0) => {
+    if (Date.now() % 60_000 > 45_000) await new Promise(done => setTimeout(done, 60_500 - Date.now() % 60_000));
+    const began = Math.floor((Date.now() - ago * 1000) / 60_000) * 60, ask = path => raw(path, token, {headers: {'x-test-ago': String(ago)}});
+    for (const path of paths) await ask(path);
+    fake.lost = true; try {for (let n = 0; n < lost; n++) assert.equal((await ask('/UserViews')).status, 404);} finally {fake.lost = false;}
+    await idle(); return began;
+  };
+  const many = (path, count) => Array(count).fill(path), later = () => burst(-60, ['/System/Info']), rows = text => query(text)[0].results, clear = () => query('DELETE FROM server_trouble; DELETE FROM server_minutes');
+  const spans = () => rows('SELECT server, started, ended, failed, total, minutes FROM server_trouble ORDER BY started'), minutes = () => rows('SELECT minute, calls, failed FROM server_minutes');
+  await burst(0, ['/System/Info']); clear();
+  // Gone: twelve of one title, and a list under something gone, beside lists that answer and (a minute after) alone.
+  assert.equal((await raw(`/Users/${jf}/Items?ParentId=${GONE}`, token)).status, 404);
+  await burst(3600, [...many(`/Users/${jf}/Items/${GONE}`, 12), ...many(`/Users/${jf}/Items?ParentId=${GONE}`, 12), '/UserViews']); await burst(3540, many(`/Users/${jf}/Items?ParentId=${GONE}`, 12));
+  // Two slips in a minute of twelve are written, and are no trouble.
+  const slips = await burst(3480, many('/UserViews', 10), 2); await later();
+  assert.deepEqual(spans(), []); assert.deepEqual(minutes(), [{minute: slips, calls: 12, failed: 2}]);
+  // A burst: nothing found, lists by what they are under among it. Four in twelve the minute after, and three clean minutes do not
+  // end it; more than ten do, and the next is a span of its own.
+  const first = await burst(1200, many(`/Users/${jf}/Items?ParentId=${GONE}`, 6), 8); await burst(1140, many('/UserViews', 8), 4); await burst(900, [], 10);
+  const second = await burst(60, [], 10); await later();
+  const kept = spans(); assert.deepEqual(kept, [{server: 'aiometadata', started: first, ended: kept[0]?.ended, failed: 28, total: 36, minutes: 3}, {server: 'aiometadata', started: second, ended: second + 60, failed: 10, total: 10, minutes: 1}]);
+  assert.ok(Math.abs(kept[0].ended - first - 360) <= 60, JSON.stringify(kept));
+  // Another running copy of the Worker saw the same minute: their counts add up in its row (the other's part put in directly).
+  clear(); const third = Math.floor(Date.now() / 60_000) * 60 - 600, hubId = rows('SELECT id FROM hubs')[0].id;
+  query(`INSERT INTO server_minutes (hub, server, minute, calls, failed) VALUES ('${hubId}', 'aiometadata', ${third}, 6, 3)`);
+  if (Date.now() % 60_000 > 45_000) await new Promise(done => setTimeout(done, 60_500 - Date.now() % 60_000));
+  const ago = Math.floor(Date.now() / 60_000) * 60 - third; assert.equal(await burst(ago, [], 5), third); await later();
+  assert.deepEqual(spans(), [{server: 'aiometadata', started: third, ended: third + 60, failed: 8, total: 11, minutes: 1}]);
+  // One bad minute says nothing. A second, and the span is sent, from the first. (More of a minute already bad is no second one.)
+  const sent = async () => (await owner('GET', '/api/state')).body.hub.trouble; assert.equal(await sent(), undefined);
+  if (Date.now() % 60_000 > 40_000) await new Promise(done => setTimeout(done, 60_500 - Date.now() % 60_000));
+  assert.equal(await burst(Math.floor(Date.now() / 60_000) * 60 - third, [], 2), third); await later(); assert.deepEqual(spans().map(span => [span.failed, span.minutes]), [[10, 1]]);
+  const last = await burst(Math.floor(Date.now() / 60_000) * 60 - third - 60, [], 10); await later();
+  // The manager is sent it; a person, signed in to the same hub, never.
+  assert.deepEqual(await sent(), [{server: 'aiometadata', since: third, until: last + 60, failed: 20, total: 23}]);
+  const hers = (await adaSite('GET', '/api/state')).body; assert.equal(hers.role, 'person'); assert.ok(!('trouble' in hers.hub));
+  clear(); assert.equal((await owner('GET', '/api/state')).body.hub.trouble, undefined);
+});
 test('watched titles asked for library by library come from everything watched, as in a real Jellyfin library', async () => {
   // Trakt's own Jellyfin sync asks this way. A library here is a catalog row, which only holds what it shows today.
   const asked = async query => JSON.parse((await raw(`/Items?${query}`, token)).text).Seen;
@@ -822,7 +898,8 @@ test('with Trakt connected to the hub, her setup reads her Trakt rows from the h
   assert.deepEqual(rowsOf(ben.config), []);
   // The address is made once: a second sync sends nothing.
   const version = ada.config.configVersion; assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(playerOf('Ada')[1].config.configVersion, version);
-  // Switching Recently Watched off keeps her following her group's Home: only that row changes, and a later save leaves it off.
+  // A row switched off on top of her group's Home, as it was kept until 2026-12-03 (the site makes it a Home of her own now): it is
+  // read as it was, only that row changes, and a save that says nothing of it leaves it off.
   const before = rowsOf(ada.config), put = async extra => {const me = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
     return owner('PUT', '/api/people/ada', {name: me.name, groupId: me.groupId, rows: me.rows, settings: me.settings, can: me.can, paused: me.paused, trakt: me.trakt, lists: me.lists, v: me.v, ...extra});};
   assert.equal((await put({picks: {'recently-watched': false, 'not-a-row': true}})).status, 200);
@@ -841,6 +918,9 @@ test('with Trakt connected to the hub, her setup reads her Trakt rows from the h
   assert.ok(!rowsOf(playerOf('Ada')[1].config).some(([id]) => /mdblist_watchlist|recently_aired/.test(id)), 'nothing is under an address from before');
   assert.equal((await put({picks: {'recently-watched': false}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
   assert.deepEqual(rowNow('custom.aiohub_rows.all.watchlist'), ['Watchlist', true]); assert.deepEqual(rowNow('custom.aiohub_rows.all.upnext_new'), ['New for you', false]);
+  // Said as gone (the site does, when she goes back to the group's Home), nothing of it is left; then as it was, for what comes next.
+  assert.equal((await put({picks: null})).status, 200); assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').picks, undefined); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(rowNow('custom.aiohub_rows.all.history'), ['Recently Watched', true]);
+  assert.equal((await put({picks: {'recently-watched': false}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
   // The manager places the Trakt rows in the hub's Home and sets how each starts: Watchlist after Trending Movies, New for you
   // on (kept here as a hub saved it before, as Recently Aired, next to an MDBList watchlist that was off). Ada follows that, with
   // her own choice on top; Ben, without Trakt, gets nothing of it. Each row from before turns into what it is now, where it was.
@@ -1600,12 +1680,12 @@ test('suggested rows reach the player apps: TMDB ones with the TMDB key alone, M
   // The rows for children Ben gets under the Kids limit are left aside here (see the Kids test below).
   const tabs = name => Object.fromEntries(collectionsOf(name).filter(item => item.id.startsWith('aiohub-') && !/sg-(kids-channels|animation-studios)$/.test(item.id)).map(item => [item.id, item.folders.map(folder => [folder.title, folder.sources[0].catalogId])]));
   assert.deepEqual(tabs('Ben'), {'aiohub-sg-wizarding-world': [['Harry Potter', 'tmdb.collection.1241'], ['Fantastic Beasts', 'tmdb.collection.435259']], 'aiohub-sg-mcu': [['Movies', 'tmdb.discover.movie.mcu.aiohub']]});
-  assert.deepEqual(tabs('Ada'), {'aiohub-sg-wizarding-world': [['Harry Potter', 'tmdb.collection.1241'], ['Fantastic Beasts', 'tmdb.collection.435259']], 'aiohub-sg-mcu': [['Movies', 'tmdb.discover.movie.mcu.aiohub'], ['Shows', 'mdblist.32047']], 'aiohub-sg-star-wars': [['Movies', 'mdblist.198749'], ['Shows', 'mdblist.202585']]});
+  assert.deepEqual(tabs('Ada'), {'aiohub-sg-wizarding-world': [['Harry Potter', 'tmdb.collection.1241'], ['Fantastic Beasts', 'tmdb.collection.435259']], 'aiohub-sg-mcu': [['Movies', 'tmdb.discover.movie.mcu.aiohub'], ['Shows', 'mdblist.32047']], 'aiohub-sg-star-wars': [['Movies', 'mdblist.198749'], ['Shows', 'mdblist.162861']]});
   // A tab's source is in the setup, on, and kept off Home; the search carries its params, the content limit applies as everywhere.
   const mcu = catalogsOf('Ben').find(item => item.id === 'tmdb.discover.movie.mcu.aiohub');
   assert.equal(mcu.enabled, true); assert.equal(mcu.showInHome, false); // Ben is under the Kids limit: TMDB itself is asked for rated titles only, so the tab comes full.
-  assert.deepEqual(mcu.metadata.discover.params, {with_keywords: '180547', sort_by: 'primary_release_date.asc', 'primary_release_date.lte': '__tmdb_date__:today:to', certification_country: 'US', certification: 'G|PG'});
-  assert.deepEqual(catalogsOf('Ada').find(item => item.id === 'tmdb.discover.movie.mcu.aiohub').metadata.discover.params, {with_keywords: '180547', sort_by: 'primary_release_date.asc', 'primary_release_date.lte': '__tmdb_date__:today:to'});
+  assert.deepEqual(mcu.metadata.discover.params, {with_keywords: '180547', sort_by: 'primary_release_date.asc', 'with_runtime.gte': '60', 'primary_release_date.lte': '__tmdb_date__:today:to', certification_country: 'US', certification: 'G|PG'});
+  assert.deepEqual(catalogsOf('Ada').find(item => item.id === 'tmdb.discover.movie.mcu.aiohub').metadata.discover.params, {with_keywords: '180547', sort_by: 'primary_release_date.asc', 'with_runtime.gte': '60', 'primary_release_date.lte': '__tmdb_date__:today:to'});
   assert.equal(catalogsOf('Ben').some(item => item.id.startsWith('mdblist.')), false, 'nothing that needs MDBList without a key');
   assert.ok(catalogsOf('Ada').some(item => item.id === 'mdblist.33459' && item.showInHome));
   // Taken off Home again: gone from both setups, and nothing else of theirs changed.
@@ -1645,8 +1725,22 @@ test('her own lists and what her watching suggests are hers alone, from her own 
   // Kept a while, for her alone: asking again reads neither service.
   const reads = trakt.reads.length; assert.deepEqual((await adaSite('GET', '/api/people/ada/lists')).body.lists, got); assert.equal(trakt.reads.length, reads);
   assert.deepEqual(sql("SELECT person FROM rows_cache WHERE kind = 'lists'"), [{person: 'ada'}]);
-  // "Because you watched": from her own Trakt pages and plays only. Ben watching Pixar never reaches her suggestions.
+  // "Because you watched": from her own Trakt pages and plays only. Ben watching Pixar never reaches her suggestions. Which titles
+  // each ready-made row holds is learnt first, once a week, from the rows' own sources: a TMDB collection, an MDBList list read by
+  // name with no key. Nothing is known before that.
   const id = sql('SELECT id FROM hubs')[0].id;
+  sql("DELETE FROM rows_cache WHERE kind = 'titles'"); assert.deepEqual((await adaSite('GET', '/api/people/ada/because')).body.because, {});
+  TMDB['collection/119'] = {parts: [{id: 120}, {id: 121}, {id: 122}]}; SITE_LISTS['mouad-alr-e76a0d/star-wars-movies-release-order'] = [{id: 11, imdb_id: 'tt0076759', mediatype: 'movie', title: 'Star Wars'}];
+  for (let n = 0; n < 15 && !sql("SELECT 1 FROM rows_cache WHERE kind = 'titles'").length; n++) await cron();
+  const learnt = JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'titles'")[0].items).rows;
+  assert.deepEqual([learnt['tt0076759'], learnt['m:11'], learnt['m:120'], learnt['m:122']], ['sg.star-wars', 'sg.star-wars', 'sg.middle-earth', 'sg.middle-earth']);
+  // The stand-ins hold only those two, so what else did not answer is asked for again within hours; a source gone quiet meanwhile
+  // loses nothing it gave before.
+  delete SITE_LISTS['mouad-alr-e76a0d/star-wars-movies-release-order']; sql("UPDATE rows_cache SET at = 1, items = json_set(items, '$.next', 0) WHERE kind = 'titles'");
+  for (let n = 0; n < 15 && sql("SELECT at FROM rows_cache WHERE kind = 'titles'")[0].at === 1; n++) await cron();
+  const again = JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'titles'")[0].items);
+  assert.equal(again.rows['tt0076759'], 'sg.star-wars'); assert.ok(again.next < Date.now() / 1000 + 7 * 3600, 'tried again within hours');
+  delete TMDB['collection/119'];
   sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${id}', 'ada', 'history.9', 0, '[{"id":"tt0076759","type":"movie","name":"Star Wars"},{"id":"tmdb:120","type":"movie","name":"The Fellowship of the Ring"}]'), ('${id}', 'ben', 'history', 0, '[{"id":"tt0114709","type":"movie","name":"Toy Story"}]')`);
   assert.deepEqual((await adaSite('GET', '/api/people/ada/because')).body.because, {'sg.star-wars': 'Star Wars', 'sg.middle-earth': 'The Fellowship of the Ring'});
   // Her private Trakt list on her Home: served by the hub through her own login, in the list's order, like her watchlist.
@@ -1698,7 +1792,17 @@ test('her own lists and what her watching suggests are hers alone, from her own 
   // A row she renamed keeps her name; the other, saved under its name from before, shows the one it has now.
   assert.equal(collectionsOf('Ada').find(item => item.id === 'aiohub-trakt-lists').title, 'Heists and more'); assert.equal(collectionsOf('Ada').find(item => item.id === 'aiohub-trakt-liked-lists').title, 'Lists I liked');
   // Her Home says which pictures are whose, so each row on the site shows its own.
-  assert.deepEqual((await adaSite('GET', '/api/state')).body.hub.people[0].shelfTiles, [{title: 'Liked one', image: 'https://image.tmdb.org/t/p/w780/bb-backdrop.jpg', liked: true}, {title: 'Liked there', image: 'https://image.tmdb.org/t/p/w780/bb-backdrop.jpg', liked: true}]);
+  assert.deepEqual((await adaSite('GET', '/api/state')).body.hub.people[0].shelfTiles, [{id: 'trakt-mine.501', title: 'Heist nights', image: ''}, {id: 'mdblist-mine.4242.movie', title: 'Award winners', image: ''}, {id: 'trakt-liked.777', title: 'Liked one', image: 'https://image.tmdb.org/t/p/w780/bb-backdrop.jpg', liked: true}, {id: 'mdblist-liked.6161.series', title: 'Liked there', image: 'https://image.tmdb.org/t/p/w780/bb-backdrop.jpg', liked: true}]);
+  // Her lists in the order and under the names she chose on this Home, one of them hidden: no tile, and no catalog for it. It is kept
+  // by the list, with one that is not among her lists just now; a list not named yet comes last, shown.
+  const choose = async chosen => {const me = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
+    assert.equal((await owner('PUT', '/api/people/ada', {...me, rows: me.rows.map(row => row.id === 'trakt-lists' ? {...row, tiles: chosen} : row)})).status, 200); await syncAll(); return tiles(collectionsOf('Ada').find(item => item.id === 'aiohub-trakt-lists'));};
+  const CHOSEN = [{id: 'trakt-mine.999', hidden: true}, {id: 'trakt-mine.501', hidden: true}, {id: 'mdblist-mine.4242.movie', title: 'Prize winners'}];
+  assert.deepEqual(await choose(CHOSEN), [['Prize winners', 'LANDSCAPE', '', 'mdblist.4242']]); assert.ok(!catalogsOf('Ada').some(item => item.id === 'custom.aiohub_rows.all.list_mine_501'));
+  assert.deepEqual((await adaSite('GET', '/api/state')).body.hub.people[0].rows.find(row => row.id === 'trakt-lists').tiles, CHOSEN);
+  assert.deepEqual(await choose([{id: 'mdblist-mine.4242.movie'}]), [MINE[1], MINE[0]], 'a list not named comes last, shown');
+  // All of them hidden: no row.
+  assert.equal(await choose([{id: 'trakt-mine.501', hidden: true}, {id: 'mdblist-mine.4242.movie', hidden: true}]), undefined); assert.deepEqual(await choose([]), MINE);
   // Asked again within the day, nothing is worked out again.
   const asked = fake.tmdb.length; await cron(); assert.equal(fake.tmdb.length, asked);
   // Her Home says when the row was last worked out. Her lists as Add row reads them are the same, so a visit leaves it be.
@@ -1738,7 +1842,7 @@ test('her own lists and what her watching suggests are hers alone, from her own 
   assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200); assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind NOT LIKE 'history%'"), []);
 });
 /* Lists shared with the hub (worker/shared.ts). Dot joins for it (and leaves after); Ben is the manager's to switch on for. */
-test('lists shared with the hub: hers alone to share, her own or ones she liked; everyone else gets one “Shared by Ada” row, a tile a list, off until switched on (by them, or for them by the manager); read with her login, one copy for all, under each one’s limit; never in another hub; gone as lists go', async () => {
+test('lists shared with the hub: hers alone to share, her own or ones she liked; on nobody’s Home until added (by them, or for them by the manager), as one “Shared by Ada” row with a tile a list or a list as a row of its own; read with her login, one copy for all, under each one’s limit; never in another hub; gone as lists go', async () => {
   trakt.expiresIn = 7 * 86400; await connect(); await syncAll();
   const hubId = sql('SELECT id FROM hubs')[0].id, shareAs = (who, person, list, on = true) => who('POST', `/api/people/${person}/share`, {list, on});
   // Hers alone, from her own page, and only her Trakt lists (her own, or ones she liked there): not an MDBList one, one she does
@@ -1766,10 +1870,10 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
   assert.deepEqual(await seen(dot), [{id: row, from: 'Ada', lists: tiles}]);
   assert.deepEqual(await seen(adaSite), [{id: row, from: 'Ada', by: 'ada', lists: tiles.map((tile, n) => ({...tile, list: ['trakt-mine.501', 'trakt-liked.777'][n]}))}]);
   assert.deepEqual(await seen(owner), [{id: row, from: 'Ada', by: 'ada', lists: tiles}]);
-  // Off until switched on: nobody's apps have it yet.
+  // On nobody's Home until added: nobody's apps have it yet.
   const home = name => [...fake.homes.values()].find(item => item.config.jellyfinUserName === name).config, shelfOf = name => home(name).collections?.find(item => item.id === `aiohub-${row.replace('.', '-')}`);
   for (const name of ['Ada', 'Ben', 'Dot']) assert.equal(shelfOf(name), undefined, name);
-  // Dot switches it on herself (she follows her group's Home, so it is her choice of it); the manager switches it on for Ben.
+  // Dot's and Ben's kept as a switch on top of their group's Home, as it was until 2026-12-03: it still shows.
   const me = (await dot('GET', '/api/state')).body.hub.people[0];
   assert.equal((await dot('PUT', '/api/people/dot', {name: me.name, groupId: me.groupId, rows: me.rows, picks: {[row]: true}, settings: me.settings, can: me.can, trakt: me.trakt, lists: me.lists, v: me.v})).status, 200);
   const ben = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
@@ -1780,8 +1884,24 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
   const FOLDERS = [['Heist nights', 'LANDSCAPE', '', `custom.aiohub_rows.all.list_shared_${mineId}`], ['Liked one', 'LANDSCAPE', tiles[1].cover, `custom.aiohub_rows.all.list_shared_${likedId}`]];
   for (const name of ['Ben', 'Dot']) {assert.equal(shelfOf(name)?.title, 'Shared by Ada', name); assert.deepEqual(folders(name), FOLDERS, name);}
   assert.equal(shelfOf('Ada'), undefined, 'her own is not offered back to her');
+  // Someone who may not add rows can still make a Home of their own with the row they had on; a list as a row would be adding.
+  {const may = async add => {const me = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'dot'); assert.equal((await owner('PUT', '/api/people/dot', {...me, can: {...me.can, add}})).status, 200);};
+    await may(false); const me = (await dot('GET', '/api/state')).body.hub.people[0], {[row]: kept_} = me.picks; assert.equal(kept_, true);
+    const had = {id: row, title: 'Shared by Ada', kind: 'Collection · 2 lists', source: 'Trakt', origin: 'own', on: true}, put = rows => dot('PUT', '/api/people/dot', {name: me.name, groupId: me.groupId, rows, picks: null, settings: me.settings, can: me.can, trakt: me.trakt, lists: me.lists, v: me.v});
+    assert.equal((await put([had, {id: `shared.${mineId}`, title: 'Heist nights', kind: 'List', source: 'Shared by Ada', origin: 'own', on: true}])).status, 403); assert.equal((await put([had])).status, 200); await may(true);}
+  // Dot makes it a Home of her own: the same row with one list hidden and the other named anew there, and the hidden one as a row of
+  // its own, opening the same list. Nothing is kept the old way. Her Home is hers: Ben's is as it was.
+  const listRow = id => home('Dot').catalogs.find(item => item.id === `custom.aiohub_rows.all.list_shared_${id}`), dotNow = (await dot('GET', '/api/state')).body.hub.people[0];
+  const dotRows = [{id: `shared.${mineId}`, title: 'Heist nights', kind: 'List', source: 'Shared by Ada', origin: 'own', on: true}, {id: row, title: 'Shared by Ada', kind: 'Collection · 2 lists', source: 'Trakt', origin: 'own', on: true, tiles: [{id: `shared.${likedId}`, title: 'Loved'}, {id: `shared.${mineId}`, hidden: true}]}];
+  assert.equal((await dot('PUT', '/api/people/dot', {name: dotNow.name, groupId: dotNow.groupId, rows: dotRows, picks: null, settings: dotNow.settings, can: dotNow.can, trakt: dotNow.trakt, lists: dotNow.lists, v: dotNow.v})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+  const dotKept = (await dot('GET', '/api/state')).body.hub.people[0]; assert.deepEqual(dotKept.rows, dotRows); assert.equal(dotKept.picks, undefined);
+  assert.deepEqual(folders('Dot'), [['Loved', 'LANDSCAPE', tiles[1].cover, FOLDERS[1][3]]]); assert.deepEqual(folders('Ben'), FOLDERS);
+  assert.deepEqual([listRow(mineId).name, listRow(mineId).enabled, listRow(mineId).showInHome], ['Heist nights', true, true]); assert.equal(listRow(likedId).showInHome, false);
+  // Off, it is not sent at all.
+  const toggled = async on => {const me = (await dot('GET', '/api/state')).body.hub.people[0]; assert.equal((await dot('PUT', '/api/people/dot', {name: me.name, groupId: me.groupId, rows: me.rows.map(item => item.id === `shared.${mineId}` ? {...item, on} : item), picks: null, settings: me.settings, can: me.can, trakt: me.trakt, lists: me.lists, v: me.v})).status, 200); await syncAll();};
+  await toggled(false); assert.equal(listRow(mineId), undefined); await toggled(true); assert.ok(listRow(mineId));
   const urlOf = (name, id) => home(name).catalogs.find(item => item.id === `custom.aiohub_rows.all.list_shared_${id}`).sourceUrl;
-  assert.equal(home('Dot').catalogs.find(item => item.id === `custom.aiohub_rows.all.list_shared_${mineId}`).showInHome, false);
+  assert.equal(home('Ben').catalogs.find(item => item.id === `custom.aiohub_rows.all.list_shared_${mineId}`).showInHome, false);
   // Read by the hub with Ada's login, though Dot has no Trakt; in each list's order (her own list, and the one she liked).
   const ids = async url => (await (await fetch(url)).json()).metas.map(item => item.id);
   sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind LIKE 'list\\_%' ESCAPE '\\'"); trakt.reads = [];
@@ -1814,11 +1934,14 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
     assert.deepEqual(await ids(urlOf('Dot', mineId).replace(mineId, 'abcdefabcdef')), []);
     assert.deepEqual((await sharedTo(dot)).map(item => item.id), [row]); assert.deepEqual((await sharedTo(owner)).map(item => item.id), [row]);
   } finally {await idle(); sql("DELETE FROM shared_lists WHERE hub = 'elsewhere'; DELETE FROM requests WHERE hub = 'elsewhere'; DELETE FROM requests_people WHERE hub = 'elsewhere'; DELETE FROM secrets WHERE hub = 'elsewhere'; DELETE FROM rows_keys WHERE hub = 'elsewhere'; DELETE FROM people WHERE hub = 'elsewhere'; DELETE FROM groups WHERE hub = 'elsewhere'; DELETE FROM hubs WHERE id = 'elsewhere'");}
+  // Renamed too on Dot's Home, where it was not given a name of its own.
+  await syncAll(); assert.equal(listRow(mineId).name, 'Heist nights, extended');
   // One list shared no more: its tile goes from everyone's row, and the hub's setups are due to be brought in step.
   sql('DELETE FROM foryou_sync'); assert.equal((await shareAs(adaSite, 'ada', 'trakt-mine.501', false)).status, 200);
   assert.deepEqual((await sharedTo(dot))[0].lists.map(list => list.title), ['Liked one']); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), [{hub: hubId}]);
   assert.deepEqual(await ids(urlOf('Ben', mineId)), []);
-  assert.deepEqual(await syncAll(), {state: 'ok'}); for (const name of ['Ben', 'Dot']) assert.deepEqual(folders(name).map(folder => folder[0]), ['Liked one'], name);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); for (const [name, title] of [['Ben', 'Liked one'], ['Dot', 'Loved']]) assert.deepEqual(folders(name).map(folder => folder[0]), [title], name);
+  assert.equal(listRow(mineId), undefined, 'and so does the row that was that list');
   // The one she liked made private (Trakt says it is not there), seen as it is read: gone, and with nothing shared the row goes.
   const likedWere = READS['/lists/777/items']; READS['/lists/777/items'] = undefined; sql("UPDATE rows_cache SET at = 0 WHERE person = 'ada' AND kind LIKE 'list\\_liked\\_777%' ESCAPE '\\'"); sql('DELETE FROM foryou_sync');
   assert.deepEqual(await ids(urlOf('Dot', likedId)), []); assert.deepEqual(sql('SELECT * FROM shared_lists'), []); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), [{hub: hubId}]);
@@ -2578,7 +2701,8 @@ test('under the Kids limit Trending asks TMDB for rated titles, and only the fol
   assert.deepEqual(trending, [['tmdb.discover.movie.trending-kids.aiohub', 'movie', 'Trending Movies', 'G|PG'], ['tmdb.discover.series.trending-kids.aiohub', 'series', 'Trending Shows', 'TV-Y|TV-Y7|TV-G|TV-PG']]);
   // Ada has no limit: Trakt's public Trending charts, read by AIOMetadata's own Trakt app (nobody's Trakt, no key of the hub's).
   assert.deepEqual(catalogsOf('Ada').filter(item => /trending/.test(item.id)).map(item => [item.id, item.source, item.metadata?.traktEndpoint]).sort(), [['trakt.trending.movies', 'trakt', 'trending/movies'], ['trakt.trending.shows', 'trakt', 'trending/shows']]);
-  // Ben gets the rows for children too, on, right after his own rows, without anyone adding them; switching one off is his choice.
+  // Ben gets the rows for children too, on, right after his own rows, without anyone adding them; switching one off is his choice (kept on top
+  // of his group's Home here, as it was until 2026-12-03; on a Home of his own, below).
   assert.deepEqual(collectionsOf('Ben').filter(item => /sg-(kids-channels|animation-studios)$/.test(item.id)).map(item => [item.title, item.folders.length]), [['Kids’ Channels', 9], ['Animation Studios', 8]]);
   // Each folder has its own tile: Kometa's art at a pinned commit, ours for CBBC; the art carries the name, so the title is hidden.
   const tiles = collectionsOf('Ben').filter(item => /sg-(kids-channels|animation-studios)$/.test(item.id)).flatMap(item => item.folders);
@@ -2591,6 +2715,14 @@ test('under the Kids limit Trending asks TMDB for rated titles, and only the fol
   await pick(false); assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben').rows, ben.rows, 'still following');
   assert.ok(!collectionsOf('Ben').some(item => /sg-kids-channels$/.test(item.id)));
   await pick(true); assert.ok(collectionsOf('Ben').some(item => /sg-kids-channels$/.test(item.id)));
+  // A Home of his own holds them like any row, their folders hidden, named and in the order chosen, each known by what fills it and
+  // keeping its id; on it a row for children it does not hold is off.
+  {const me = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben'), was = collectionsOf('Ben').find(item => /sg-kids-channels$/.test(item.id)).folders, {v, picks, rows, ...same} = me;
+    const save = async change => {const {v} = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben'); assert.equal((await owner('PUT', '/api/people/ben', {...same, ...change, v})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});};
+    await save({rows: [{id: 'sg.kids-channels', title: 'Channels', kind: 'Collection · 9 folders', source: 'TMDB', origin: 'hub', on: true, tiles: [{id: 'discover.network-166', title: 'Little ones'}, {id: 'discover.network-54', hidden: true}]}], picks: null});
+    const now = collectionsOf('Ben').find(item => /sg-kids-channels$/.test(item.id)); assert.equal(now.title, 'Channels'); assert.equal(now.folders.length, 8); assert.equal(now.folders[0].title, 'Little ones');
+    assert.equal(now.folders[0].id, was.find(folder => folder.title === 'CBeebies').id); assert.ok(!now.folders.some(folder => folder.title === 'Disney Channel')); assert.ok(!catalogsOf('Ben').some(item => item.id === 'tmdb.discover.series.network-54.aiohub'));
+    assert.ok(!collectionsOf('Ben').some(item => /sg-animation-studios$/.test(item.id))); await save({rows, picks: picks ?? null});}
   // Folders: with Ada under the Kids limit and her MDBList key reading the lists, only the children's folders come; a collection with
   // none of them (by service) does not come at all. Under Teen she keeps every folder but Adult Animation.
   const limitAda = async limit => {const me = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
@@ -3465,7 +3597,7 @@ test('Up Next and New for you for someone with no account at all: from what he f
   assert.equal(playerOf('Dee')[1].config.apiKeys.mdblist, 'ada-mdblist-key'); assert.ok(catalogsOf('Dee').some(item => item.id === 'mdblist.6161' && item.type === 'series' && item.source === 'mdblist' && !item.showInHome));
   assert.ok(!catalogsOf('Dee').some(item => /list_(mine|liked)_/.test(item.id)), 'nothing of Trakt’s');
   // His Home says they come from his MDBList, and shows the liked list's picture.
-  const dee = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'dee'); assert.deepEqual(dee.shelfTiles, [{title: 'Liked there', image: BB_ART, liked: true}]);
+  const dee = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'dee'); assert.deepEqual(dee.shelfTiles.filter(tile => tile.image), [{id: 'mdblist-liked.6161.series', title: 'Liked there', image: BB_ART, liked: true}]);
   // MDBList not answering for the lists he liked: his own are worked out all the same, and the liked ones kept stay.
   lists.noLiked = true; sql("UPDATE rows_cache SET at = 0 WHERE person = 'dee' AND kind = 'shelf'"); for (let n = 0; n < 12 && !(shelfOf()?.at > 0); n++) await cron();
   lists.noLiked = false; assert.deepEqual(JSON.parse(shelfOf().items), SHELF);

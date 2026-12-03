@@ -8,6 +8,7 @@ import {hearts} from './hearts';
 import {forYou, resend} from './foryou';
 import {due} from './notice';
 import {nightly} from './ahead';
+import {titles} from './suggest';
 import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
 import {count, pick} from './requests';
@@ -67,6 +68,8 @@ export default {
       // history going to someone's own server can take most of a day) never holds up anyone's Recommended, Up Next or ratings.
       .then(busy => busy || nightly(env, event.scheduledTime)).catch(error => {console.error('nightly', (error as Error).message); return true;})
       .then(busy => busy || (Math.floor(event.scheduledTime / 300_000) % 4 === 3 ? false : level(env))).catch(error => {console.error('level', (error as Error).message); return true;})
+      // Once a week a hub's ready-made rows have their titles learnt, for "Because you watched" (suggest.ts).
+      .then(busy => busy || titles(env)).catch(error => {console.error('titles', (error as Error).message); return true;})
       .then(busy => busy ? null : rate(env)).catch(error => console.error('rate', (error as Error).message))
       // Last, with everything else done: a start, pause or stop Trakt asked the hub to wait a few minutes with goes when that wait ends.
       .then(() => waitOut(env)).catch(error => console.error('wait out', (error as Error).message)));
