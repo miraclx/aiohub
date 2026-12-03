@@ -25,8 +25,9 @@ import type {Env} from './util';
 import {getSecret, now} from './util';
 import {LINK, read, traktWait} from './trakt';
 import type {Link, Target} from './trakt';
-import {NO_ANSWER, NO_SETUP, before, carry, history, ledger, mdblist, pointKey, remember, traktPoints, unmarks} from './carry';
+import {NO_ANSWER, NO_SETUP, before, carry, history, ledger, pointKey, remember, traktPoints, unmarks} from './carry';
 import type {Failed, Noted, TraktPoint} from './carry';
+import {mdblist} from './mdblist';
 import {SAME, mdblistPlays, skippedOf, traktPlays} from './drift';
 import {BUDGET, NEAR, SPAN, detail, fromPoint, lacking, listsPause, quiet, sentKey, tickHere, where} from './places';
 import type {Incoming} from './places';
@@ -93,20 +94,17 @@ async function intoHere(env: Env, hub: string, person: string, todo: Play[], bud
    page (drift.ts, skip), which stay out here too. */
 export async function toHome(env: Env, hub: string, person: string, since: {w: number | null; p: number | null}, lists: boolean, budget: number, skip: Set<string>, moved = 0): Promise<Into | (Failed & {calls: number})> {
   let calls = 0, more = false;
-  const titles: Parameters<typeof traktPlays>[6] = {}, plays: Play[] = [];
+  const titles: Parameters<typeof traktPlays>[5] = {}, plays: Play[] = [];
   const own = await ownSends(env, hub, person, Math.min(since.w ?? Infinity, since.p ?? Infinity) - SAME), ours = (key: string, at: number, slack: number) => (own.get(key) ?? []).some(sent => Math.abs(sent - at) <= slack);
   if (since.w != null) {
-    for (let page = 1; page <= 2; page++) {
-      const got = await traktPlays(env, hub, person, since.w - 60, now(), page, titles); calls++;
-      if (!got) return {...NO_ANSWER.trakt, calls};
-      for (const play of got.plays) {
+    const got = await traktPlays(env, hub, person, since.w - 60, now(), titles, {pages: 2}); calls += got?.more ? 2 : 1;
+    if (!got || got.failed) return {...NO_ANSWER.trakt, calls};
+    more = got.more;
+    for (const play of got.plays) {
         const title = titles[play.t], key = where(title.kind, title.tmdb, play.s, play.e);
         if (ours(key, play.at, SAME) || plays.some(item => item.key === `i:${key}`)) continue;
         plays.push({key: `i:${key}`, kind: title.kind, ids: {tmdb: title.tmdb, ...(title.imdb ? {imdb: title.imdb} : {})}, title: title.name || 'Untitled', ...(play.s != null ? {season: play.s, episode: play.e} : {}), at: new Date(play.at * 1000).toISOString()});
       }
-      if (!got.more) break;
-      more = page === 2;
-    }
   }
   if (since.p != null) {
     const got = await traktPoints(env, hub, person, moved); calls++;

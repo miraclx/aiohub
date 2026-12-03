@@ -1,6 +1,6 @@
 // The site's own API: managers' accounts, the hub they run, and what an invited person may change about themselves.
 // What reaches the streaming server goes through ./native.
-import {NO_ANSWER, carry, mdblist, plan, sendingSince, synced} from './carry';
+import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import {ACCENTS} from '../src/data';
 import {FOR_YOU_KINDS, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, STARTING_BUDGET, labelNamed, pickable, slug, traktRows} from '../src/data';
@@ -11,6 +11,7 @@ import {NOTICE, NOTICE_PAGE, cleanAddress, changed as homeChanged} from './notic
 import {forgetHub, forgetSeats} from './front';
 import {EARLIER, LINK, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, read, stopSending, syncOn, traktWait, waitingList} from './trakt';
 import type {Link} from './trakt';
+import {mdblist} from './mdblist';
 import {pass, turnEvery} from './sync';
 import {SUGGEST, offered, start as startLevel} from './level';
 import {clearFound, forgetHearts, foundOf, heartsOn, mayHeart, noteHearts, turnHearts} from './hearts';
@@ -19,7 +20,7 @@ import {PAIRS, copy, forgetShown, moving, saves, shown} from './places';
 import {forgetMarks, sendsMoves} from './listmoves';
 import {because} from './suggest';
 import {STAND_INS, detailOf, flag as setupsDue, kindsOf, namesOf, pickFromAgain, pickHour, placeAsked} from './foryou';
-import {LIKED_ROW, SHELF, SHELF_ROW, likedList, mdbLists, shelfFrom, shelfId, shelved, wantsShelf} from './shelf';
+import {LIKED_ROW, SHELF, SHELF_ROW, likedList, mdblistLists, shelfFrom, shelfId, shelved, traktLists, wantsShelf} from './shelf';
 import {MOST_SHARED, SHAREABLE, renamed, share, sharesFrom, sharesQuery, sharesShown, unshare, unshareGone} from './shared';
 import {budgetOf, busyOf, busyQuery, countAs, limitOf, pastOf, rateOf, rateQuery, shareOf, todayOf} from './requests';
 import type {CountRow} from './requests';
@@ -862,41 +863,43 @@ async function tvAs(request: Request, env: Env, body: Body) {
 
 /* A person's own lists: on their Trakt (theirs, and ones they liked) through the hub's Trakt connection, and on their MDBList
    (theirs, and ones they liked there) with their own key. Kept for a quarter of an hour, by hub and person, so opening Add row again asks neither. */
-const LISTS_KEPT = 900;
+// OWN_MOST: how many are offered (as many as are read of each account, put together, for all but a collector).
+const LISTS_KEPT = 900, OWN_MOST = 500;
 interface OwnList {id: string; title: string; kind: string; source: string}
 async function ownLists(env: Env, hub: string, id: string): Promise<{lists: OwnList[]; whole: boolean}> {
   const kept = await env.DB.prepare("SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = 'lists'").bind(hub, id).first<{at: number; items: string}>();
   if (kept && now() - kept.at < LISTS_KEPT) return {lists: JSON.parse(kept.items) as OwnList[], whole: true};
-  const out: OwnList[] = [], count = (n: unknown) => `List · ${Number(n) || 0} ${Number(n) === 1 ? 'title' : 'titles'}`, name = (text: unknown) => String(text ?? 'A list').slice(0, 80);
+  const out: OwnList[] = [], count = (n: unknown) => `List · ${Number(n) || 0} ${Number(n) === 1 ? 'title' : 'titles'}`;
   let whole = true;
   if (await tracked(env, hub, id)) {
-    type TraktList = {name?: string; item_count?: number; ids?: {trakt?: number}};
-    const mine = await read<TraktList[]>(env, hub, id, '/users/me/lists'), liked = await read<{list?: TraktList}[]>(env, hub, id, '/users/likes/lists?limit=50');
-    whole &&= Array.isArray(mine) && Array.isArray(liked);
-    for (const list of Array.isArray(mine) ? mine : []) if (Number.isInteger(list.ids?.trakt)) out.push({id: `trakt-mine.${list.ids!.trakt}`, title: name(list.name), kind: count(list.item_count), source: 'Trakt · your list'});
-    for (const like of Array.isArray(liked) ? liked : []) if (Number.isInteger(like.list?.ids?.trakt) && !out.some(item => item.id.endsWith(`.${like.list!.ids!.trakt}`))) out.push({id: `trakt-liked.${like.list!.ids!.trakt}`, title: name(like.list!.name), kind: count(like.list!.item_count), source: 'Trakt · liked'});
+    const trakt = await traktLists(env, hub, id);
+    whole &&= !!trakt;
+    for (const list of trakt?.mine ?? []) out.push({id: `trakt-mine.${list.id}`, title: list.name, kind: count(list.items), source: 'Trakt · your list'});
+    for (const list of trakt?.liked ?? []) out.push({id: `trakt-liked.${list.id}`, title: list.name, kind: count(list.items), source: 'Trakt · liked'});
     // The lists they shared with the hub follow their Trakt (shared.ts): one no longer there (deleted, no longer liked or made
     // private, or another Trakt account connected since) is shared no more, and the hub's setups are brought in step; one renamed
-    // there is renamed for everyone. Only from a whole answer: Trakt not answering is never a list gone.
-    if (Array.isArray(mine) && Array.isArray(liked)) {
-      const theirs = out.map(item => ({list: item.id, name: item.title})), [gone] = await env.DB.batch([unshareGone(env, hub, id, theirs.map(item => item.list)), renamed(env, hub, id, theirs)]);
-      if (gone.meta.changes) await setupsDue(env, hub).run();
+    // there is renamed for everyone. Only from a whole answer: Trakt not answering, or having more lists than were read, is never
+    // a list gone.
+    if (trakt) {
+      const theirs = out.map(item => ({list: item.id, name: item.title}));
+      await renamed(env, hub, id, theirs).run();
+      if (trakt.whole && (await unshareGone(env, hub, id, theirs.map(item => item.list)).run()).meta.changes) await setupsDue(env, hub).run();
     }
   }
   const lists = await getSecret<{key: string}>(env, hub, id, 'mdblist');
   if (lists?.key) {
     // The lists they liked are asked for apart (shelf.ts does the same): without them the rest still counts as whole.
-    const ask = mdblist(env, lists.key), got = await ask('/lists/user'), mine = got.status === 200 ? mdbLists(got.body) : null, liked = mine ? await ask('/lists/liked?limit=50') : null;
-    whole &&= !!mine;
-    for (const list of mine ?? []) out.push({id: `mdblist.${list.id}.${list.type}`, title: list.name, kind: count(list.items), source: 'MDBList · your list'});
-    for (const list of (liked?.status === 200 ? mdbLists(liked.body) : null) ?? []) if (!out.some(item => item.id.startsWith(`mdblist.${list.id}.`))) out.push({id: `mdblist.${list.id}.${list.type}`, title: list.name, kind: count(list.items), source: 'MDBList · liked'});
+    const theirs = await mdblistLists(mdblist(env, lists.key));
+    whole &&= !!theirs;
+    for (const list of theirs?.mine ?? []) out.push({id: `mdblist.${list.id}.${list.type}`, title: list.name, kind: count(list.items), source: 'MDBList · your list'});
+    for (const list of theirs?.liked ?? []) out.push({id: `mdblist.${list.id}.${list.type}`, title: list.name, kind: count(list.items), source: 'MDBList · liked'});
   }
   // Trakt or MDBList not answering (or asking the hub to wait) is never read as no lists: what was last kept stands in, however old.
   // (It goes when Trakt is disconnected or the key is removed.)
   if (!whole && kept) return {lists: JSON.parse(kept.items) as OwnList[], whole};
   // Only a complete answer is kept; one where Trakt or MDBList did not answer is asked again next time.
-  if (whole) await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, 'lists', ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items").bind(hub, id, now(), JSON.stringify(out.slice(0, 100))).run();
-  return {lists: out.slice(0, 100), whole};
+  if (whole) await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, 'lists', ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items").bind(hub, id, now(), JSON.stringify(out.slice(0, OWN_MOST))).run();
+  return {lists: out.slice(0, OWN_MOST), whole};
 }
 /* A My lists row to be worked out again on the next run (refreshShelf takes anything a day old): its time goes to 0, or one
    with nothing yet is made so. What it holds stays until then. */

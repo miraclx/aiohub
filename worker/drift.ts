@@ -10,8 +10,10 @@
    kept here in between (the drift table). */
 import type {Env} from './util';
 import {getSecret, now} from './util';
-import {LINK, deliver, read} from './trakt';
-import {NO_ANSWER, before, ledger, mdblist, remember, rememberAll, sendingSince, unmarks, watchedAll} from './carry';
+import {LINK, deliver, readPages} from './trakt';
+import {NO_ANSWER, before, ledger, remember, rememberAll, sendingSince, unmarks} from './carry';
+import {mdblist, watchedAll, watchedPage} from './mdblist';
+import type {Mdb} from './mdblist';
 import {levelling} from './level';
 import type {Link} from './trakt';
 
@@ -24,7 +26,8 @@ const FRESH = 3600, HOUR = 4, STEP = 6, TRIES = 12, PAGES = 10, KEPT = 200, AUTO
 type Kind = 'movie' | 'show';
 interface Title {kind: Kind; tmdb: number; imdb?: string; name: string}
 interface Play {t: string; s?: number; e?: number; at: number}
-interface Work {since: number; until: number; page: number; listed: boolean; tries: number; titles: Record<string, Title>; todo: string[]; skipped: string[]; trakt: Play[]; mdblist: Play[]}
+// oldest: how far back Trakt's plays were read, when that was not all of the window (PAGES).
+interface Work {oldest?: number; since: number; until: number; page: number; listed: boolean; tries: number; titles: Record<string, Title>; todo: string[]; skipped: string[]; trakt: Play[]; mdblist: Play[]}
 export interface Miss {kind: Kind; tmdb: number; imdb?: string; name: string; season?: number; episode?: number; at: number}
 export interface Found {since: number; trakt: number; mdblist: number; toMdblist: Miss[]; toTrakt: Miss[]}
 interface Media {title?: string; ids?: {tmdb?: number | null; imdb?: string | null}}
@@ -49,14 +52,16 @@ function fromTrakt(entry: Entry, titles: Record<string, Title>): Play | null {
   const {season, number} = entry.episode ?? {};
   return season == null || number == null ? null : {t, s: season, e: number, at};
 }
-/* Trakt's history between two moments, page by page. null when Trakt did not answer. */
-export async function traktPlays(env: Env, hub: string, person: string, from: number, to: number, page: number, titles: Record<string, Title>) {
-  const paging = {pages: 0}, got = await read<Entry[]>(env, hub, person, `/sync/history?start_at=${iso(from)}&end_at=${iso(to)}&page=${page}&limit=100`, paging);
-  if (!Array.isArray(got)) return null;
-  return {plays: got.map(entry => fromTrakt(entry, titles)).filter((play): play is Play => !!play), more: got.length > 0 && (!paging.pages || page < paging.pages)};
+/* Trakt's history between two moments, newest first: `pages` hundreds of it, from page `page`. null when Trakt did not answer.
+   `oldest`: how far back what was read reaches (all the way, `from`, unless there is more): nothing older can be said to be missing. */
+export async function traktPlays(env: Env, hub: string, person: string, from: number, to: number, titles: Record<string, Title>, {pages = 1, page = 1}: {pages?: number; page?: number} = {}) {
+  const got = await readPages<Entry>(env, hub, person, `/sync/history?start_at=${iso(from)}&end_at=${iso(to)}`, {limit: 100, pages, from: page});
+  if (!got) return null;
+  return {plays: got.items.map(entry => fromTrakt(entry, titles)).filter((play): play is Play => !!play), more: got.more, failed: !!got.failed,
+    oldest: got.more ? Math.min(to, ...got.items.map(entry => seconds(entry.watched_at)).filter(at => at > 0)) : from};
 }
 /* One title's plays on MDBList. null when MDBList did not answer; 'long' when it says it left some out. */
-export async function mdblistPlays(ask: ReturnType<typeof mdblist>, title: Title, t: string) {
+export async function mdblistPlays(ask: Mdb, title: Title, t: string) {
   const got = await ask(`/sync/history/${title.kind}/tmdb/${title.tmdb}`);
   if (got.status === 404) return [];
   const body = got.body as {plays?: {watched_at?: string; season_num?: number | null; episode_num?: number | null}[]; truncated?: boolean} | null;
@@ -68,7 +73,8 @@ export async function mdblistPlays(ask: ReturnType<typeof mdblist>, title: Title
 /* Plays of each title paired up across the two within twelve hours; what is left over on either side, in the window. */
 function compare(work: Work): Found & {both: {key: string; at: number}[]} {
   // Every play read is paired, but only those inside the window are reported: one just before or after it can still be a pair.
-  const skip = new Set(work.skipped), inside = (at: number) => at >= work.since && at <= work.until;
+  // Nor one so old that Trakt's side of it was not read (a window of more than PAGES pages): its pair may be there.
+  const skip = new Set(work.skipped), since = Math.max(work.since, (work.oldest ?? -Infinity) + SAME), inside = (at: number) => at >= since && at <= work.until;
   const group = (plays: Play[]) => {const out = new Map<string, number[]>(); for (const play of plays.filter(item => !skip.has(item.t))) out.set(keyOf(play), [...(out.get(keyOf(play)) ?? []), play.at]); return out;};
   const trakt = group(work.trakt), lists = group(work.mdblist), toMdblist: Miss[] = [], toTrakt: Miss[] = [], both: {key: string; at: number}[] = [];
   const miss = (key: string, at: number): Miss => {
@@ -126,8 +132,8 @@ export async function drift(env: Env, time: number): Promise<boolean> {
   const daily = who.daily ? JSON.parse(who.daily) as {w: number; p: number; at: number} : null, stamps = who.stamps ? JSON.parse(who.stamps) as {w: number; p: number} : null;
   const noted = () => env.DB.prepare('UPDATE sync SET daily = ? WHERE hub = ? AND person = ?').bind(JSON.stringify({...stamps, at: start}), hub, person);
   if (!who.work && daily && stamps && daily.w === stamps.w && daily.p === stamps.p) {
-    const got = await ask(`/sync/watched?since=${encodeURIComponent(iso(daily.at - SAME))}&limit=1`), body = got.body as Record<string, unknown[]> | null;
-    if (got.status === 200 && body && !Array.isArray(body) && !Object.values(body).some(list => Array.isArray(list) && list.length)) {
+    const got = await watchedPage(ask, {since: iso(daily.at - SAME), limit: 1});
+    if (got && !got.movies.length && !got.episodes.length && !got.marks && !got.next) {
       await env.DB.batch([env.DB.prepare("INSERT INTO drift (hub, person, day) VALUES (?1, ?2, ?3) ON CONFLICT (hub, person) DO UPDATE SET day = excluded.day").bind(hub, person, day), noted()]);
       return false;
     }
@@ -141,13 +147,14 @@ export async function drift(env: Env, time: number): Promise<boolean> {
   while (calls-- > 0 && !failed) {
     if (work.page) {
       // Trakt from twelve hours either side of the window, so a play just inside it can still find its pair.
-      const got = await traktPlays(env, hub, person, work.since - SAME, work.until + SAME, work.page, work.titles);
+      const got = await traktPlays(env, hub, person, work.since - SAME, work.until + SAME, work.titles, {page: work.page});
       if (!got) {failed = true; why = NO_ANSWER.trakt.error; break;}
-      work.trakt.push(...got.plays); work.page = got.more && work.page < PAGES ? work.page + 1 : 0;
+      work.trakt.push(...got.plays); if (got.more && work.page >= PAGES) work.oldest = got.oldest;
+      work.page = got.more && work.page < PAGES ? work.page + 1 : 0;
     } else if (!work.listed) {
       // What MDBList has had watched lately, so titles only it knows about are looked at too.
-      // (Every page of it: carry.ts, watchedAll. A long catch-up changes many entries at once.)
-      const body = await watchedAll<{last_watched_at?: string; movie?: Media}, {last_watched_at?: string; episode?: {show?: Media}}>(ask, `since=${encodeURIComponent(iso(work.since - SAME))}&limit=1000`, 10);
+      // (Every page of it: mdblist.ts, watchedAll. A long catch-up changes many entries at once.)
+      const body = await watchedAll<{last_watched_at?: string; movie?: Media}, {last_watched_at?: string; episode?: {show?: Media}}>(ask, {since: iso(work.since - SAME)}, 10);
       if (!body) {failed = true; break;}
       // MDBList's `since` is when an entry last changed; only what was watched in the window is looked at.
       const lately = (item: {last_watched_at?: string}) => !item.last_watched_at || seconds(item.last_watched_at) >= work.since - SAME;
@@ -259,12 +266,12 @@ async function fix(env: Env, hub: string, person: string): Promise<{trakt: numbe
   let toTrakt = found.toTrakt;
   if (toTrakt.length) {
     const from = Math.min(...toTrakt.map(miss => miss.at)) - SAME, to = Math.max(...toTrakt.map(miss => miss.at)) + SAME, have: Play[] = [];
-    for (let page = 1; page <= 3; page++) {
-      const got = await traktPlays(env, hub, person, from, to, page, titles);
-      if (!got) return {error: 'Trakt isn’t answering just now. Try again in a few minutes.'};
-      have.push(...got.plays); if (!got.more) break;
-    }
-    toTrakt = toTrakt.filter(miss => !near(have, miss));
+    // As far back as the look itself reads (PAGES). One older than what was read may be there already: it is not sent, and leaves
+    // the list; the next day's look finds it again if it is still missing.
+    const got = await traktPlays(env, hub, person, from, to, titles, {pages: PAGES});
+    if (!got || got.failed) return {error: 'Trakt isn’t answering just now. Try again in a few minutes.'};
+    have.push(...got.plays);
+    toTrakt = toTrakt.filter(miss => !near(have, miss) && (!got.more || miss.at - SAME >= got.oldest));
   }
   // MDBList is asked title by title, so a long list goes over a few clicks; the rest stays listed.
   const checked = [...new Set(found.toMdblist.map(miss => `${miss.kind}/${miss.tmdb}`))].slice(0, AUTO), have: Play[] = [];

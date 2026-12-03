@@ -14,8 +14,8 @@
    their watching here knows of added after (ahead.ts); without Trakt they come from the same list, looked up ahead (ahead.ts). */
 import type {Env} from './util';
 import {FINISHED, getSecret, newToken, now, putSecret, sha} from './util';
-import {LINK, read} from './trakt';
-import {mdblist} from './carry';
+import {LINK, read, readPages} from './trakt';
+import {mdblist, watchedAll, watchlistPage} from './mdblist';
 import {unpacked} from './here';
 import {FOR_YOU_SERVED, flag as setupsDue, limitOf, served as forYouServed} from './foryou';
 import {AHEAD, recommendedOf} from './recs';
@@ -50,7 +50,7 @@ const BEFORE: Record<string, Served> = {'all/mdblist_watchlist': MDB_WATCHLIST, 
    are read through their login, so a private list works too; a liked list is someone else's public one. In list order. */
 export const LIST_ROW = /^trakt-(mine|liked)\.(\d{1,12})$/;
 const listServed = (whose: string, id: string): Served => ({id: `list_${whose}_${id}`, type: 'all', name: 'Trakt list', ttl: 900, kind: 'list', cache: `list_${whose}_${id}`,
-  ask: whose === 'mine' ? `/users/me/lists/${id}/items?limit=100` : `/lists/${id}/items?limit=100`, list: `trakt-${whose}.${id}`});
+  ask: whose === 'mine' ? `/users/me/lists/${id}/items` : `/lists/${id}/items`, list: `trakt-${whose}.${id}`});
 /* A list someone else in the hub shared (shared.ts: a tile of their "Shared by" row), as the catalog `list_shared_<id>`. What fills
    it is found by the hub and that id together when it is asked for (fill, below): the id alone says nothing of whose it is or
    which list. */
@@ -123,12 +123,12 @@ const episodes = (a: number[] = [], b: number[] = []) => [...new Set([...a, ...b
 /* A show's episode, as one of its finished episodes (eps): none for a special or one not numbered. */
 const finishedEp = (item: Item | null, season?: number, episode?: number) => item && Number(season) > 0 && Number(episode) > 0 ? {...item, eps: [nth(Number(season), Number(episode))]} : item;
 // Long lists are read a hundred at a time, a further page only once someone scrolls that far, up to this many pages.
-const PAGES: Partial<Record<Kind, number>> = {watchlist: 10, history: 10, list: 10, mdb_watchlist: 10};
+const PAGE_OF = 100, PAGES: Partial<Record<Kind, number>> = {watchlist: 10, history: 10, list: 10, mdb_watchlist: 10};
 const ASK: Record<Exclude<Kind, 'list' | 'fresh' | 'mdb_watchlist' | 'mdb_history'>, string> = {
   // Newest first, as AIOMetadata's own Trakt watchlist row was set up. An episode or season on the list stands for its show.
-  watchlist: '/sync/watchlist/all/added/desc?limit=100',
+  watchlist: '/sync/watchlist/all/added/desc',
   // What was watched, newest first: a show once, where its latest episode puts it.
-  history: '/sync/history?limit=100',
+  history: '/sync/history',
   // Titles already on the watchlist or in the collection are left out: the watchlist has its own row.
   movies: '/recommendations/movies?limit=50&ignore_collected=true&ignore_watchlisted=true',
   shows: '/recommendations/shows?limit=50&ignore_collected=true&ignore_watchlisted=true',
@@ -184,7 +184,9 @@ const heldOf = (pages: {kind: string; at: number; items: string}[]) => new Map<s
 async function readPage(env: Env, hub: string, person: string, row: Served, page: number, kinds: string[], last?: Held, key = ''): Promise<Held & {ok: boolean; end: boolean} | null> {
   const next = kinds[page], got = await fetchPage(env, hub, person, row, page, key);
   if (!got && !last) return null;
-  const ok = !!got, at = ok ? now() : now() - row.ttl + RETRY, items = got ? got.items : last?.items ?? [];
+  // One that took several calls to read (MDBList's watched list) is kept that many times as long, so a long one asks no more of
+  // their daily allowance than a short one. (What they watch here is never waited for: it counts as it is played.)
+  const ok = !!got, at = ok ? now() + ((got.pages ?? 1) - 1) * row.ttl : now() - row.ttl + RETRY, items = got ? got.items : last?.items ?? [];
   const keep = (kind: string, list: Item[]) => env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items')
     .bind(hub, person, kind, at, JSON.stringify(list));
   // The last page: an empty one is kept after it. Otherwise any such end after it goes, so the list can grow.
@@ -194,46 +196,43 @@ async function readPage(env: Env, hub: string, person: string, row: Served, page
   return {at, items, ok, end};
 }
 /* A page as its service gives it: the titles, and whether it is the last. null when it did not answer. */
-async function fetchPage(env: Env, hub: string, person: string, row: Served, page: number, key: string): Promise<{items: Item[]; end: boolean} | null> {
+async function fetchPage(env: Env, hub: string, person: string, row: Served, page: number, key: string): Promise<{items: Item[]; end: boolean; pages?: number} | null> {
   if (row.kind === 'mdb_watchlist' || row.kind === 'mdb_history') return key ? fromMdblist(env, key, row.kind, page) : null;
-  const paging = {pages: 0, status: 0}, paged = !!PAGES[row.kind];
-  const ask = row.ask ?? ASK[row.kind as keyof typeof ASK], got = await read<Answer>(env, hub, person, paged ? `${ask}&page=${page}` : ask, paging);
+  const heard = {status: 0}, ask = row.ask ?? ASK[row.kind as keyof typeof ASK], part = PAGES[row.kind] ? await readPages<Answer[number]>(env, hub, person, ask, {limit: PAGE_OF, pages: 1, from: page}, heard) : null;
+  const got = PAGES[row.kind] ? part?.items : await read<Answer>(env, hub, person, ask);
   // One of their lists Trakt says is not there (deleted, or a liked list made private) is an empty list. If they shared it, it is
   // shared no more, and the hub's setups are brought in step so it leaves everyone's Home (shared.ts).
-  if (!Array.isArray(got) && row.list && paging.status === 404) {
+  if (!Array.isArray(got) && row.list && heard.status === 404) {
     if ((await unshare(env, hub, person, row.list).run()).meta.changes) await setupsDue(env, hub).run();
     return {items: [], end: true};
   }
   if (!Array.isArray(got)) return null;
   // Trakt says this is its last page.
-  return {items: ITEMS[row.kind as keyof typeof ITEMS](got), end: paging.pages > 0 && page >= paging.pages};
+  return {items: ITEMS[row.kind as keyof typeof ITEMS](got), end: !!part && !part.more};
 }
 
 /* ---------- reading MDBList, with the person's own key ---------- */
-// `watchlist_at`: when it was added to the watchlist, where MDBList says (merged, below, does without it).
-interface Listed {id?: number; mediatype?: string; imdb_id?: string | null; title?: string; ids?: {imdb?: string | null; tmdb?: number | null}; watchlist_at?: string; added_at?: string}
 interface Watched {last_watched_at?: string; movie?: Media; show?: Media; episode?: {season?: number; number?: number; show?: Media}}
 const MDB_PAGE = 100, MDB_KEPT = 300;
 /* Their watchlist, newest added first, a hundred at a time (a page short of that is the last); or what they watched, newest first,
    a show once where its latest episode puts it, with that episode (`ep`: Up Next goes by it, ahead.ts). MDBList lists what was
-   watched by kind, so it is read in one go and put in order here. */
-async function fromMdblist(env: Env, key: string, kind: 'mdb_watchlist' | 'mdb_history', page: number): Promise<{items: Item[]; end: boolean} | null> {
+   watched by kind, so every page of it is read (mdblist.ts, watchedAll) and put in order here. `pages`: how many that took. */
+async function fromMdblist(env: Env, key: string, kind: 'mdb_watchlist' | 'mdb_history', page: number): Promise<{items: Item[]; end: boolean; pages?: number} | null> {
   const ask = mdblist(env, key);
   if (kind === 'mdb_watchlist') {
-    const got = await ask(`/watchlist/items?unified=true&sort=added&order=desc&limit=${MDB_PAGE}&offset=${(page - 1) * MDB_PAGE}`), body = got.body as Listed[] | {movies?: Listed[]; shows?: Listed[]} | null;
-    if (got.status !== 200 || !body) return null;
-    const list = Array.isArray(body) ? body : [...(body.movies ?? []), ...(body.shows ?? [])];
-    return {items: once(list.map(item => itemOf({title: item.title, ids: {imdb: item.ids?.imdb ?? item.imdb_id, tmdb: item.ids?.tmdb ?? item.id}}, item.mediatype === 'movie' ? 'movie' : 'series', item.watchlist_at ?? item.added_at))), end: list.length < MDB_PAGE};
+    const got = await watchlistPage(ask, page - 1, MDB_PAGE);
+    if (!got) return null;
+    return {items: once(got.items.map(item => itemOf({title: item.title, ids: {imdb: item.ids?.imdb ?? item.imdb_id, tmdb: item.ids?.tmdb ?? item.id}}, item.mediatype === 'movie' ? 'movie' : 'series', item.watchlist_at ?? item.added_at))), end: !got.more};
   }
-  const got = await ask('/sync/watched?limit=1000'), body = got.body as {movies?: Watched[]; shows?: Watched[]; episodes?: Watched[]} | null;
-  if (got.status !== 200 || !body || Array.isArray(body)) return null;
-  const all = [...(body.movies ?? []).map(entry => ({at: entry.last_watched_at, item: itemOf(entry.movie, 'movie', entry.last_watched_at)})), ...(body.shows ?? []).map(entry => ({at: entry.last_watched_at, item: itemOf(entry.show, 'series', entry.last_watched_at)})),
-    ...(body.episodes ?? []).map(entry => {
+  const body = await watchedAll<Watched, Watched>(ask);
+  if (!body) return null;
+  const all = [...body.movies.map(entry => ({at: entry.last_watched_at, item: itemOf(entry.movie, 'movie', entry.last_watched_at)})), ...body.shows.map(entry => ({at: entry.last_watched_at, item: itemOf(entry.show, 'series', entry.last_watched_at)})),
+    ...body.episodes.map(entry => {
       const item = itemOf(entry.episode?.show, 'series', entry.last_watched_at), season = Number(entry.episode?.season) || 0;
       return {at: entry.last_watched_at, item: finishedEp(item && season > 0 ? {...item, ep: nth(season, Number(entry.episode?.number) || 0)} : item, season, entry.episode?.number)};
     })];
   const when = (at?: string) => Date.parse(at ?? '') || 0;
-  return {items: once(all.sort((a, b) => when(b.at) - when(a.at)).map(entry => entry.item)).slice(0, MDB_KEPT), end: true};
+  return {items: once(all.sort((a, b) => when(b.at) - when(a.at)).map(entry => entry.item)).slice(0, MDB_KEPT), end: true, pages: body.pages};
 }
 
 /* ---------- what they played here ---------- */
@@ -292,7 +291,8 @@ export const startedOf = async (env: Env, hub: string, person: string) => starte
      watched titles out must not take it for that (foryou.ts, served; recs.ts).
    - A title in more than one place is listed once, where its latest watch puts it, as Trakt names it, else MDBList, else here
      (Trakt names a title by its IMDb id and the others sometimes only by TMDB's, so both count). `by` says which have it.
-   - `since`: Trakt's history is read a page at a time and the others whole, so while Trakt has more to give than was read
+   - `since`: Trakt's history is read a page at a time, MDBList's every page of it (mdblist.ts, up to about 10,000 entries, the
+     newest MDB_KEPT titles kept) and what was played here from one read, so while Trakt has more to give than was read
      (fewer than `want` titles and no end yet), nothing older than this is in its place for sure (Recently Watched stops there). */
 export type Source = 'trakt' | 'mdblist' | 'here';
 export interface Seen extends Item {at: number; by: Source[]}
@@ -430,7 +430,7 @@ export const keysOf = (item: Item) => [item.id, ...(item.tmdb ? [`${item.type}:$
    Trakt has it watched (their plays since the earliest day read, the latest hundred, and up to PLAYS hundreds when more than one
    calendar is read). What left is remembered (`gone`) for as long as a
    calendar could bring it back. Shows they dropped or hid from their progress on Trakt never come (read once a day). */
-const NEW = 'new', HIDDEN = 'hidden', NEW_MOST = 50, WINDOW = 33, BACK = 3, PLAYS = 3, STARTED = 120, DAY = 86400;
+const NEW = 'new', HIDDEN = 'hidden', NEW_MOST = 50, WINDOW = 33, BACK = 3, PLAYS = 3, STARTED = 120, DAY = 86400, HIDDEN_PAGES = 8;
 export interface Fresh extends Item {at: number; season?: number; episode?: number}
 interface Kept {list: Fresh[]; gone: Record<string, number>; full?: number}
 interface Aired {first_aired?: string; released?: string; episode?: {season?: number; number?: number}; show?: Media; movie?: Media}
@@ -500,12 +500,9 @@ async function freshOf(env: Env, hub: string, person: string, row: Served): Prom
     return added(kept.list.filter(item => !startedIn(here, item)));
   }
   // What Trakt has them as having watched lately, and the shows they dropped or hid there.
-  const there: Started = {movies: new Set(), shows: new Map()}, since = new Date((time - months * WINDOW * DAY) * 1000).toISOString(), paging = {pages: 0};
-  for (let page = 1; page <= (months > 1 ? PLAYS : 1); page++) {
-    const watched = await read<Raw>(env, hub, person, `/sync/history?start_at=${encodeURIComponent(since)}&limit=100&page=${page}`, paging);
-    for (const entry of Array.isArray(watched) ? watched : []) if (entry.type === 'movie') note(there, 'movie', entry.movie?.ids); else note(there, 'series', entry.show?.ids, entry.episode?.season, entry.episode?.number);
-    if (!Array.isArray(watched) || page >= paging.pages) break;
-  }
+  const there: Started = {movies: new Set(), shows: new Map()}, since = new Date((time - months * WINDOW * DAY) * 1000).toISOString();
+  const watched = await readPages<Raw[number]>(env, hub, person, `/sync/history?start_at=${encodeURIComponent(since)}`, {limit: 100, pages: months > 1 ? PLAYS : 1});
+  for (const entry of watched?.items ?? []) if (entry.type === 'movie') note(there, 'movie', entry.movie?.ids); else note(there, 'series', entry.show?.ids, entry.episode?.season, entry.episode?.number);
   const hidden = new Set((await hiddenOf(env, hub, person, hid.results[0] as {at: number; items: string} | undefined, time)).keys);
   const gone = Object.fromEntries(Object.entries(kept.gone ?? {}).filter(([, at]) => at > time - (BACK * WINDOW + 7) * DAY));
   const list = [...found.values()].filter(item => {
@@ -520,15 +517,15 @@ async function freshOf(env: Env, hub: string, person: string, row: Served): Prom
 const store = (env: Env, hub: string, person: string, kind: string, at: number, value: unknown) => env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items')
   .bind(hub, person, kind, at, JSON.stringify(value));
 /* The shows they dropped, or hid from their progress, on Trakt (its two lists of them), by every id a title goes by here. Kept a
-   day by hub and person; while Trakt does not answer, what was kept, asked again in an hour. `known`: Trakt has answered at
+   day by hub and person; while Trakt does not answer for all of it, what it gave or what was kept, asked again in an hour. `known`: Trakt has answered at
    some time, so an empty list means none are hidden rather than nobody was asked (kept as null until it has). */
 async function hiddenOf(env: Env, hub: string, person: string, had: {at: number; items: string} | undefined, time: number): Promise<{keys: string[]; known: boolean}> {
   let before: string[] | null = null;
   try {before = had ? JSON.parse(had.items) as string[] | null : null;} catch {before = null;}
   if (had && time - had.at < DAY) return {keys: before ?? [], known: !!before};
-  const lists = [await read<{show?: Media}[]>(env, hub, person, '/users/hidden/progress_watched?type=show&limit=100'), await read<{show?: Media}[]>(env, hub, person, '/users/hidden/dropped?type=show&limit=100')];
-  const got = lists.some(Array.isArray), out = got ? [...new Set(lists.flatMap(list => Array.isArray(list) ? list : []).flatMap(entry => {const item = itemOf(entry.show, 'series'); return item ? keysOf(item) : [];}))] : before;
-  await store(env, hub, person, HIDDEN, got ? time : time - DAY + 3600, out).run();
+  const hidden = (list: string) => readPages<{show?: Media}>(env, hub, person, `/users/hidden/${list}?type=show`, {limit: 250, pages: HIDDEN_PAGES}), lists = [await hidden('progress_watched'), await hidden('dropped')];
+  const got = lists.some(Boolean), out = got ? [...new Set(lists.flatMap(list => list?.items ?? []).flatMap(entry => {const item = itemOf(entry.show, 'series'); return item ? keysOf(item) : [];}))] : before;
+  await store(env, hub, person, HIDDEN, lists.every(list => list && !list.failed) ? time : time - DAY + 3600, out).run();
   return {keys: out ?? [], known: !!out};
 }
 /* The same for ahead.ts (its Up Next leaves these shows alone), from the list New for you keeps: a show goes by its IMDb id, tmdb:<id>
