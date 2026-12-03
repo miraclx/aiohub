@@ -382,9 +382,12 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   // Folders can be put in another order and renamed; the ones the site does not mention keep their place after.
   const withLists = (await owner('GET', '/api/state')).body.hub, service = withLists.rows.find(row => row.id === 'movies-by-service');
   assert.equal(service.covers.length, 8);
-  assert.equal((await owner('PUT', '/api/hub', {...withLists, rows: withLists.rows.map(row => row.id === 'movies-by-service' ? {...row, covers: [{...row.covers[1], title: 'Red N'}, row.covers[0]]} : row.id === 'mixed-genre' ? {...row, on: false} : row)})).status, 200);
+  assert.equal((await owner('PUT', '/api/hub', {...withLists, rows: withLists.rows.map(row => row.id === 'movies-by-service' ? {...row, covers: [{...row.covers[1], title: 'Red N'}, row.covers[0], {...row.covers[3], hidden: true}]} : row.id === 'mixed-genre' ? {...row, on: false} : row)})).status, 200);
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
   const moved = hubHome().config.collections; assert.deepEqual(moved[0].folders.slice(0, 3).map(item => item.title), ['Red N', 'Apple TV', 'Disney+']); assert.equal(moved.length, 4);
+  // One hidden is kept as hidden and is not sent: neither its folder nor the list it opens.
+  assert.equal(moved[0].folders.length, 7); assert.ok(!moved[0].folders.some(item => item.title === service.covers[3].title)); assert.deepEqual((await owner('GET', '/api/state')).body.hub.rows.find(row => row.id === 'movies-by-service').covers[2], {...service.covers[3], hidden: true});
+  {const was = listed.collections[0].folders.find(item => item.title === service.covers[3].title).sources[0].catalogId, sent = hubHome().config; assert.ok(listed.catalogs.some(item => item.id === was)); assert.ok(!sent.catalogs.some(item => item.id === was), 'its list is not sent');}
   // A pasted MDBList link is looked up with the hub's key and becomes a plain row of its own.
   assert.equal((await owner('POST', '/api/lists', {link: 'https://example.com/nothing'})).status, 400); assert.equal((await owner('POST', '/api/lists', {link: 'https://mdblist.com/lists/someone/not-there'})).status, 404);
   const pick = (await owner('POST', '/api/lists', {link: 'https://mdblist.com/lists/someone/heist-nights'})).body; assert.deepEqual(pick, {id: 'mdblist.4242.movie', title: 'Heist Nights', kind: 'Movies', source: 'MDBList'});
