@@ -565,7 +565,7 @@ export const LANGUAGES: {name: string; asked: string[]; tracks: string[]}[] = [
   {name: 'Korean', asked: ['ko'], tracks: ['kor', 'ko']}, {name: 'Chinese', asked: ['zh-cn', 'zh-tw'], tracks: ['chi', 'zho', 'zh']},
 ];
 export const STARTING_BUDGET = 20000;
-/* How long after its last bad minute a server's trouble counts as still going, in seconds (worker/servers.ts, QUIET). */
+/* How long after its last bad minute a server's trouble counts as still going, in seconds (the same as worker/servers.ts, QUIET). */
 export const TROUBLE_QUIET = 300;
 /* The accent colours an account may pick (Account, Appearance; styles.css has each for dark and light). Violet is the default. */
 export const ACCENTS = ['violet', 'amber', 'sky', 'teal', 'rose'] as const;

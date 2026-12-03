@@ -1,52 +1,83 @@
 /* How the two outside servers behind a hub are doing, for the Servers card (Hub, General) and Needs a look (People): worked out
    from the app calls already passing through the hub (front.ts), never a call of its own to either server.
-   - Which server: the one the call went to. An app signed in to a person's own AIOMetadata setup goes to AIOMetadata; anything
-     else (an app whose person has no setup there yet, a request before sign-in) goes to AIOStreams.
-   - What counts: only app reads that every such server answers (STEADY: the libraries, a list of titles, Continue Watching, Next
-     Up, server and user info). One fails when the server answers "not found" (404) or with an error of its own (5xx), gives no
-     answer at all, or takes more than SLOW. A title's own route (it can be gone), a sign-in refused (401) and anything an app
-     writes are never counted. A list asked for by something in it (a show, a row, ids: NAMED) can be gone too, so its 404s are put
-     aside, and count only in a minute when the server failed at the rest as well.
-   - Each running copy of the Worker counts in memory, by hub, server and minute. When a minute is over (the copy's first call in
-     a later minute) it is written only if that copy saw at least WRITE_FROM failures in it (server_minutes,
-     migrations/0061_servers.sql, adding to what other copies wrote for the same minute). A clean minute writes nothing.
-   - A bad minute: at least CALLS calls passed on, a third or more of them failed. Each one starts a span of trouble or extends one
-     that ended less than QUIET before (server_trouble); a span is over once QUIET goes by with no bad minute.
+   Which server: the one the call went to. An app signed in to a person's own AIOMetadata setup goes to AIOMetadata; anything else
+   (an app whose person has no setup there yet, a request before sign-in) goes to AIOStreams.
+
+   The rule is plain functions over plain values, nothing read or kept, so saved traffic can be tried against it (spansOf):
+   - judge: how one call went. Pictures, video files and live connections are not looked at, nor a sign-in refused (401).
+     Sure routes are ones every such server answers with nothing that can be gone: the libraries, Continue Watching, the newest
+     added, Next Up, server and user info. "Not found" (404), an error of the server's own (5xx), no answer or more than SLOW fails.
+     Lists of titles fail the same way but for a 404. That 404, a sure route's 404 when it was asked for by something that can be
+     gone (NAMED: a show, a row), and any such failure on every other route (a title, its versions, a play report) is put aside: a
+     title can be gone, and a player can go on reporting one for hours. Any other answer is fine.
+   - settle: a minute's counts. What was put aside counts, as failures, only with SURE failures beside it in the minute.
+   - bad: a bad minute, at least CALLS calls passed on and a third or more of them failed.
+   - joins: a bad minute starts a span of trouble, or extends one that ended QUIET or less before it.
+
+   Each running copy of the Worker counts in memory, by hub, server and minute. When a minute is over (the copy's first call in a
+   later minute) it is written only if that copy saw at least SURE failures in it (server_minutes, migrations/0061_servers.sql,
+   adding to what other copies wrote for the same minute). A clean minute writes nothing.
    Writes: none on a clean day, one for each minute a copy saw two or more failures, and about three a copy for each bad minute (an
    hour of trouble, under 200). Kept: the minutes an hour, the spans three days. Counts and times only. */
-import {TROUBLE_QUIET as QUIET} from '../src/data';
 import type {Env} from './util';
 
 export type Server = 'aiostreams' | 'aiometadata';
-export const CALLS = 10, SLOW = 10_000, KEEP_SPANS = 3 * 86_400, KEEP_MINUTES = 3600, WRITE_FROM = 2;
-// App reads every such server answers, in lower case: see above. Never one title's own route.
-const STEADY = /^\/(system\/info(\/public)?|userviews|users\/[^/]+(\/views)?|(users\/[^/]+\/)?items(\/latest|\/resume)?|useritems\/resume|shows\/nextup)$/;
-const NAMED = new Set(['parentid', 'seriesid', 'seasonid', 'ids', 'personids', 'studioids', 'genreids', 'boxsetid']);
-/* Whether a list was asked for by something that can be gone, from the request's query. */
-export const named = (query: URLSearchParams) => [...query.keys()].some(key => NAMED.has(key.toLowerCase()));
-export const steady = (method: string, lower: string) => (method === 'GET' || method === 'HEAD') && STEADY.test(lower);
-/* How a call went, from its status (0 for no answer at all), how long it took and whether it was named (above). */
-export const went = (status: number, ms: number, byName: boolean) => status === 404 && byName && ms <= SLOW ? 'gone' : status === 0 || status === 404 || status >= 500 || ms > SLOW ? 'failed' : 'ok';
-/* Whether one minute's counts make it a bad one. */
-export const bad = (calls: number, failed: number) => calls >= CALLS && failed * 3 >= calls;
+export type Verdict = 'ok' | 'failed' | 'aside';
+export interface Tally {calls: number; failed: number; aside: number}
+export interface Span {since: number; until: number; failed: number; total: number}
+// QUIET is also the page's (src/data.ts, TROUBLE_QUIET): how long after its last bad minute trouble counts as still going.
+export const CALLS = 10, SURE = 2, SLOW = 10_000, QUIET = 300, KEEP_SPANS = 3 * 86_400, KEEP_MINUTES = 3600;
 
-// This copy's counts, by hub, server and minute (unix seconds at its start): `gone`, the 404s put aside. Each is let go once its
-// minute is over, written or not.
-interface Count {hub: string; server: Server; minute: number; calls: number; failed: number; gone: number}
-const counts = new Map<string, Count>();
-/* One call counted. `at`: when it was made (ms). Minutes now over are written, if they need to be: what is returned, to wait for
-   after the answer. Never throws, never slows the call. */
-export function tally(env: Env, hub: string, server: Server, at: number, answer: 'ok' | 'failed' | 'gone'): Promise<unknown> | null {
-  const minute = Math.floor(at / 60_000) * 60, key = `${hub}/${server}/${minute}`;
-  const over: Count[] = [];
-  for (const [name, kept] of counts) if (kept.minute < minute) {
-    counts.delete(name);
-    if (kept.failed) {kept.calls += kept.gone; kept.failed += kept.gone;}
-    if (kept.failed >= WRITE_FROM) over.push(kept);
+/* ---------- the rule ---------- */
+const SURE_ROUTES = /^\/(system\/info(\/public)?|userviews|users\/[^/]+(\/views)?|(users\/[^/]+\/)?items\/(latest|resume)|useritems\/resume|shows\/nextup)$/;
+const LISTS = /^\/(users\/[^/]+\/)?items$/, NAMED = /[?&](parentid|seriesid|seasonid|ids)=/;
+const UNSEEN = /\/images(\/|$)|^\/(videos|audio|socket|embywebsocket)(\/|$)|^\/items\/[^/]+\/(download|file)$/;
+/* How a call went: `path` as the app sent it, with the hub's own /h/<code> or not, with its query or not, in any case. `status`: 0
+   for no answer at all. `ms`: how long the answer took. null: not one that is looked at. */
+export function judge(method: string, path: string, status: number, ms: number): Verdict | null {
+  const asked = path.toLowerCase().replace(/^\/h\/[^/?]+/, ''), route = asked.split('?')[0].replace(/(.)\/+$/, '$1');
+  if (status === 401 || status === 101 || UNSEEN.test(route)) return null;
+  if (status !== 0 && status !== 404 && status < 500 && ms <= SLOW) return 'ok';
+  const reading = method === 'GET' || method === 'HEAD', sure = reading && SURE_ROUTES.test(route), list = reading && LISTS.test(route);
+  return (sure && !(status === 404 && NAMED.test(asked))) || (list && status !== 404) ? 'failed' : 'aside';
+}
+/* The minute (unix seconds at its start) a moment is in, and one call added to its counts. */
+export const minuteOf = (ms: number) => Math.floor(ms / 60_000) * 60;
+export const add = (minute: Tally, verdict: Verdict): Tally => ({calls: minute.calls + (verdict === 'aside' ? 0 : 1), failed: minute.failed + (verdict === 'failed' ? 1 : 0), aside: minute.aside + (verdict === 'aside' ? 1 : 0)});
+/* A minute's counts, as they stand when it is over. */
+export const settle = (minute: Tally) => minute.failed >= SURE ? {calls: minute.calls + minute.aside, failed: minute.failed + minute.aside} : {calls: minute.calls, failed: minute.failed};
+export const bad = (calls: number, failed: number) => calls >= CALLS && failed * 3 >= calls;
+/* Whether the bad minute that starts at `minute` (unix seconds) belongs to a span. */
+export const joins = (span: {since: number; until: number}, minute: number) => span.until >= minute - QUIET && span.since <= minute + 60 + QUIET;
+/* The spans of trouble in one server's calls, in any order, as one running copy would have kept them. `at`: when each was answered
+   (ms). The Worker never runs it: for saved traffic, and the tests. */
+export function spansOf(calls: {at: number; method: string; path: string; status: number; ms: number}[]): Span[] {
+  const minutes = new Map<number, Tally>(), spans: Span[] = [];
+  for (const call of calls) {
+    const verdict = judge(call.method, call.path, call.status, call.ms), minute = minuteOf(call.at);
+    if (verdict) minutes.set(minute, add(minutes.get(minute) ?? {calls: 0, failed: 0, aside: 0}, verdict));
   }
+  for (const [minute, counted] of [...minutes].sort((a, b) => a[0] - b[0])) {
+    const whole = settle(counted), last = spans[spans.length - 1];
+    if (!bad(whole.calls, whole.failed)) continue;
+    if (last && joins(last, minute)) {last.until = minute + 60; last.failed += whole.failed; last.total += whole.calls;}
+    else spans.push({since: minute, until: minute + 60, failed: whole.failed, total: whole.calls});
+  }
+  return spans;
+}
+
+/* ---------- keeping it ---------- */
+// This copy's counts. Each is let go once its minute is over, written or not.
+interface Count extends Tally {hub: string; server: Server; minute: number}
+const counts = new Map<string, Count>();
+/* One call counted. `at`: when it was answered (ms). Minutes now over are written, if they need to be: what is returned, to wait
+   for after the answer. Never throws, never slows the call. */
+export function tally(env: Env, hub: string, server: Server, at: number, verdict: Verdict): Promise<unknown> | null {
+  const minute = minuteOf(at), key = `${hub}/${server}/${minute}`, over: Count[] = [];
+  for (const [name, kept] of counts) if (kept.minute < minute) {counts.delete(name); if (kept.failed >= SURE) over.push({...kept, ...settle(kept)});}
   if (counts.size > 5000) counts.clear();
-  const count = counts.get(key) ?? {hub, server, minute, calls: 0, failed: 0, gone: 0}; counts.set(key, count);
-  if (answer === 'gone') count.gone++; else {count.calls++; if (answer === 'failed') count.failed++;}
+  const count = counts.get(key) ?? {hub, server, minute, calls: 0, failed: 0, aside: 0};
+  counts.set(key, {...count, ...add(count, verdict)});
   return over.length ? Promise.all(over.map(kept => write(env, kept).catch(error => console.error('servers', (error as Error).message)))) : null;
 }
 /* A minute over with failures in it: added to that minute's row, and if that makes it a bad one, to its span of trouble. What a
@@ -59,19 +90,19 @@ async function write(env: Env, count: Count) {
   ]);
   const whole = row.results[0] as {calls: number; failed: number} | undefined;
   if (!whole || !bad(whole.calls, whole.failed)) return;
-  const add = bad(whole.calls - count.calls, whole.failed - count.failed) ? count : whole, start = count.minute, end = count.minute + 60;
-  // The span this minute belongs to: the latest one that ended less than QUIET before it (or starts within QUIET after it).
+  const more = bad(whole.calls - count.calls, whole.failed - count.failed) ? count : whole, start = count.minute, end = count.minute + 60;
+  // The span this minute belongs to, as `joins` has it: the latest.
   const near = await env.DB.prepare(`UPDATE server_trouble SET started = min(started, ?3), ended = max(ended, ?4), failed = failed + ?5, total = total + ?6
     WHERE rowid = (SELECT rowid FROM server_trouble WHERE hub = ?1 AND server = ?2 AND ended >= ?3 - ?7 AND started <= ?4 + ?7 ORDER BY ended DESC LIMIT 1) RETURNING 1`)
-    .bind(count.hub, count.server, start, end, add.failed, add.calls, QUIET).first();
+    .bind(count.hub, count.server, start, end, more.failed, more.calls, QUIET).first();
   if (near) return;
   await env.DB.batch([
     env.DB.prepare('INSERT INTO server_trouble (hub, server, started, ended, failed, total) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (hub, server, started) DO UPDATE SET ended = max(server_trouble.ended, excluded.ended), failed = server_trouble.failed + excluded.failed, total = server_trouble.total + excluded.total')
-      .bind(count.hub, count.server, start, end, add.failed, add.calls),
+      .bind(count.hub, count.server, start, end, more.failed, more.calls),
     env.DB.prepare('DELETE FROM server_trouble WHERE ended < ?').bind(start - KEEP_SPANS),
   ]);
 }
 /* For the manager's page (api.ts, state): this hub's spans that ended in the last two days, oldest first. Whether one is still
    going is the page's to say (it is, until QUIET after it ended), in the viewer's own time. */
 export const troubleQuery = (env: Env, hub: string, at = Math.floor(Date.now() / 1000)) => env.DB.prepare('SELECT server, started AS since, ended AS until, failed, total FROM server_trouble WHERE hub = ? AND ended > ? ORDER BY started').bind(hub, at - 2 * 86_400);
-export type Trouble = {server: Server; since: number; until: number; failed: number; total: number};
+export type Trouble = Span & {server: Server};
