@@ -509,6 +509,17 @@ button.small { white-space: nowrap; flex-shrink: 0; }
 a.ghost { display: inline-flex; align-items: center; text-decoration: none; }
 a.primary.button { display: inline-flex; align-items: center; min-height: 34px; padding: 0 14px; border-radius: 10px; text-decoration: none; font-size: 14px; }
 .accounts li.stacked { flex-direction: column; align-items: stretch; gap: 10px; }
+/* Servers: a whole row is the button that opens it; its name, how it is doing, and what pressing does. */
+.servers .server-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; align-items: center; gap: 4px 16px; width: 100%; min-height: var(--tap); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.servers .server-row strong, .servers .server-row small { display: block; }
+.servers .server-row strong { font-weight: 600; }
+.servers .server-row small { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.servers .status-line .dot.bad { background: var(--danger); }
+.servers .server-edit { display: grid; gap: 18px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.servers .server-edit input { flex: 1; min-width: 0; }
+.servers .server-edit .field-row { margin: 8px 0; }
+.servers-today { margin-top: 10px; }
+@media (max-width: 520px) { .servers .server-row { grid-template-columns: minmax(0, 1fr) auto; } .servers .server-row .status-line { grid-column: 1 / -1; grid-row: 2; } .servers .server-edit .field-row:has(.primary) { flex-wrap: wrap; } .servers .server-edit .field-row:has(.primary) input { flex-basis: 100%; } }
 .link-back { gap: 8px; }
 .quiet-name input { min-height: 32px !important; border-color: transparent !important; background: transparent !important; font-weight: 600; padding: 0 6px !important; margin-left: -6px; }
 .quiet-name input:hover { background: var(--raised) !important; }

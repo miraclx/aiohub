@@ -65,6 +65,7 @@ const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`,
 // What Ada's own server holds: a film she watched, an episode she is partway through, one MDBList already has, and their show.
 const FILM = 'a1110100-0000-eaf7-78ff-ffffff050000', LEFT = 'a1110100-0000-eaf7-78ff-ffffff060000', EP3 = 'a1110100-0000-eaf7-78ff-ffffff070000';
 const MATRIX = 'a1120100-0000-0002-5bff-ffffff010000', OTHER = 'a1110100-0000-eaf7-78ff-ffffff080000';
+const GONE = 'a1110100-0000-eaf7-78ff-ffffff990000';
 const VIEW = 'b220f707-f7e5-0b8e-9314-1314e52c6304', EP = 'a1110100-0000-eaf7-78ff-ffffff020000', EP_HELD = 'a1110100-0000-eaf7-78ff-ffffff030000', SHOW = 'a1210200-0000-eaf7-78ff-ffffff040000';
 const HELD = {
   [ITEM]: {Id: ITEM, Type: 'Movie', Name: 'Meta Movie', ProviderIds: {Tmdb: '603', Imdb: 'tt0133093'}, UserData: {Played: true, LastPlayedDate: '2026-11-01T20:00:00.000Z'}},
@@ -411,7 +412,10 @@ http.createServer(async (request, answer) => {
       if (!home.config.jellyfinAppPassword || body.Pw !== home.config.jellyfinAppPassword) return send(401, {});
       fake.signIns++; return send(200, {AccessToken: `aiom-token-${uuid}`, ServerId: uuid, User: {Id: uuid, Name: home.config.jellyfinUserName, ServerId: uuid}, SessionInfo: {UserId: uuid, Id: uuid.replace(/-/g, '')}});
     }
+    // `lost`: the server answers "not found" to everything; a list under GONE is not found whatever else it answers.
+    if (fake.lost) return send(404, {});
     if (!(request.headers.authorization ?? '').includes(`Token="aiom-token-${uuid}"`)) return send(401, {});
+    if (rest.includes(GONE)) return send(404, {});
     if (rest === '/System/Info') return send(200, {Id: uuid, ServerName: 'AIOMetadata', LocalAddress: `${UP}/jellyfin/${uuid}`});
     if (rest === '/Users') return send(200, [{Id: uuid, Name: home.config.jellyfinUserName}]);
     if (rest.startsWith('/Sessions/Playing')) return send(204, {});
@@ -616,6 +620,36 @@ test('each app request from a signed-in person notes who it was in the log, by t
   let lines = noted(); for (let i = 0; i < 50 && !lines.length; i++) {await new Promise(done => setTimeout(done, 100)); lines = noted();}
   assert.ok(lines.length >= 1 && lines.every(line => line === '{"person":"ada"}'), JSON.stringify(lines));
   const all = readFileSync(log, 'utf8'); assert.ok(!all.includes(token), 'never the sign-in');
+});
+// Trouble at a server (worker/servers.ts), from the app calls that pass through: a minute (x-test-ago says which) of at least ten,
+// a third or more failed, is a span. A minute is written by the first call after it; a clean one writes nothing.
+test('a burst of “not found” from her AIOMetadata server is kept as a span of trouble, extended while it goes on, and shown to the manager alone; an item or a list that is gone, a refused sign-in and a few slips are not', async () => {
+  // (Every call of a burst in one minute.)
+  const burst = async (ago, paths, as = token) => {if (Date.now() % 60_000 > 50_000) await new Promise(done => setTimeout(done, 60_500 - Date.now() % 60_000)); const began = Math.floor((Date.now() - ago * 1000) / 60_000) * 60; for (const path of paths) await raw(path, as, {headers: {'x-test-ago': String(ago)}}); await idle(); return began;};
+  const many = (path, count) => Array(count).fill(path), later = async () => {await burst(-60, ['/System/Info']);}, spans = () => query('SELECT server, started, ended, failed, total FROM server_trouble ORDER BY started')[0].results, minutes = () => query('SELECT minute, calls, failed FROM server_minutes')[0].results;
+  await burst(0, ['/System/Info']); query('DELETE FROM server_trouble; DELETE FROM server_minutes');
+  // Gone: twelve of one title, and twelve of a list under something gone beside lists that answer. A sign-in that is no good.
+  assert.equal((await raw(`/Users/${jf}/Items?ParentId=${GONE}`, token)).status, 404);
+  await burst(3600, [...many(`/Users/${jf}/Items/${GONE}`, 12), ...many(`/Users/${jf}/Items?ParentId=${GONE}`, 12), '/UserViews', ...many('/UserViews', 2)]); await burst(3540, many('/UserViews', 12), 'nobody');
+  // Two slips in a minute of twelve are written, and are no trouble.
+  await burst(3480, many('/UserViews', 10)); fake.lost = true; const slips = await burst(3480, many('/UserViews', 2)); fake.lost = false; await later();
+  assert.deepEqual(spans(), []); assert.deepEqual(minutes(), [{minute: slips, calls: 12, failed: 2}]);
+  // A burst: every call not found, lists by what they are under among them. The minute after it goes on; a third of that one.
+  fake.lost = true; const first = await burst(1200, [...many('/UserViews', 8), ...many(`/Users/${jf}/Items?ParentId=${VIEW}`, 6)]); fake.lost = false;
+  await burst(1140, many('/UserViews', 8)); fake.lost = true; await burst(1140, many('/UserViews', 4)); fake.lost = false;
+  // Four clean minutes do not end it; more than five do, and the next is a span of its own.
+  fake.lost = true; await burst(900, many('/UserViews', 10)); const second = await burst(60, many('/UserViews', 10)); fake.lost = false; await later();
+  const kept = spans(); assert.deepEqual(kept, [{server: 'aiometadata', started: first, ended: kept[0].ended, failed: 28, total: 36}, {server: 'aiometadata', started: second, ended: second + 60, failed: 10, total: 10}]);
+  assert.ok(Math.abs(kept[0].ended - first - 360) <= 60, JSON.stringify(kept));
+  // Another running copy of the Worker saw the same minute: the copies' counts add up in its row (here its part put in directly).
+  query('DELETE FROM server_trouble; DELETE FROM server_minutes'); const third = Math.floor(Date.now() / 60_000) * 60 - 600, hubId = query('SELECT id FROM hubs')[0].results[0].id;
+  query(`INSERT INTO server_minutes (hub, server, minute, calls, failed) VALUES ('${hubId}', 'aiometadata', ${third}, 6, 3)`);
+  fake.lost = true; const shared = await burst(Math.round(Date.now() / 1000 - third - 30), many('/UserViews', 5)); fake.lost = false; await later();
+  assert.equal(shared, third); assert.deepEqual(spans(), [{server: 'aiometadata', started: third, ended: third + 60, failed: 8, total: 11}]);
+  // The manager is sent it; a person never. Old minutes go with the next written.
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.trouble, [{server: 'aiometadata', since: third, until: third + 60, failed: 8, total: 11}]);
+  const ada = client(); assert.equal((await ada('GET', '/api/state')).body?.hub?.trouble, undefined);
+  query('DELETE FROM server_trouble; DELETE FROM server_minutes'); assert.equal((await owner('GET', '/api/state')).body.hub.trouble, undefined);
 });
 // The right file first (worker/versions.ts, front.ts): the recorded cases, through the hub's player address as an app asks.
 test('the right file first: the versions likely to be another title go below the rest, nothing is removed, no right file moves down, the first keeps the title’s id, one look-up per show, and a version named later is the one played', async () => {
