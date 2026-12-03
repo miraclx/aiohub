@@ -57,7 +57,7 @@ function fromTrakt(entry: Entry, titles: Record<string, Title>): Play | null {
 export async function traktPlays(env: Env, hub: string, person: string, from: number, to: number, titles: Record<string, Title>, {pages = 1, page = 1}: {pages?: number; page?: number} = {}) {
   const got = await readPages<Entry>(env, hub, person, `/sync/history?start_at=${iso(from)}&end_at=${iso(to)}`, {limit: 100, pages, from: page});
   if (!got) return null;
-  return {plays: got.items.map(entry => fromTrakt(entry, titles)).filter((play): play is Play => !!play), more: got.more, failed: !!got.failed,
+  return {plays: got.items.map(entry => fromTrakt(entry, titles)).filter((play): play is Play => !!play), more: got.more, failed: !!got.failed, read: got.read,
     oldest: got.more ? Math.min(to, ...got.items.map(entry => seconds(entry.watched_at)).filter(at => at > 0)) : from};
 }
 /* One title's plays on MDBList. null when MDBList did not answer; 'long' when it says it left some out. */

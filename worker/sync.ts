@@ -97,7 +97,7 @@ export async function toHome(env: Env, hub: string, person: string, since: {w: n
   const titles: Parameters<typeof traktPlays>[5] = {}, plays: Play[] = [];
   const own = await ownSends(env, hub, person, Math.min(since.w ?? Infinity, since.p ?? Infinity) - SAME), ours = (key: string, at: number, slack: number) => (own.get(key) ?? []).some(sent => Math.abs(sent - at) <= slack);
   if (since.w != null) {
-    const got = await traktPlays(env, hub, person, since.w - 60, now(), titles, {pages: 2}); calls += got?.more ? 2 : 1;
+    const got = await traktPlays(env, hub, person, since.w - 60, now(), titles, {pages: 2}); calls += got?.read ?? 1;
     if (!got || got.failed) return {...NO_ANSWER.trakt, calls};
     more = got.more;
     for (const play of got.plays) {
