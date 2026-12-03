@@ -1341,12 +1341,12 @@ assert.deepEqual(await can(), was);
 const plainly = (extra = {}) => async route => {const response = await route.fetch(), body = await response.json(), me = body.hub.people[0];
   Object.assign(me, {history: null, trakt: false, lists: false, listsKept: false, played: true, matching: null, hearts: null, rows: null, picks: {}, ...extra}); await route.fulfill({response, json: body}).catch(() => {});};
 const saidOff = async name => {await openAdd(); const got = [await offRow(name).locator('.tag').textContent(), await offRow(name).locator('small').textContent()]; await closeSheet(); return got;};
-const GENRES_SAY = 'A tile for each genre or theme. Each opens popular movies and shows in it, in turn, in the order of the public lists they come from. A few have only movies, or only shows.';
+const GENRES_SAY = 'A tile for each genre or theme. Each opens the movies and shows in it, in turn, in the order their source has them: a public list’s, or TMDB’s most popular first. Some have only movies, or only shows.';
 const saidIn = async name => {await guest.locator('.rows li', {hasText: name}).first().getByRole('button', {name: 'Edit'}).click(); const text = await guest.locator('dialog.sheet .about-row').textContent(); await closeSheet(); return text;};
 await guest.route('**/api/state', plainly()); await guest.goto(BASE + '/#/me/home'); await guest.reload(); await guest.locator('.rows li').first().waitFor();
 assert.deepEqual(await saidOff('Up Next'), ['What you’ve watched here', 'Shows you watch here that have a next episode out, the ones you watched most lately first.']);
 assert.deepEqual(await saidOff('New for you'), ['What you’ve watched here', 'New episodes of shows you watch or download here, newest first, checked once a day. A show leaves once you start the new episode.']);
-assert.equal(await saidIn('Services'), 'A tile for each streaming service. Each opens what’s popular on that service now, movies and shows in turn, in the order of the public lists they come from.');
+assert.equal(await saidIn('Services'), 'A tile for each streaming service. Each opens what’s popular on that service now, movies and shows in turn, in the order their source has them: a public list’s, or TMDB’s most popular first.');
 assert.equal(await saidIn('Genres'), GENRES_SAY);
 assert.equal(await saidIn('Mixed Genre Collections'), 'A tile for each theme, each opening a public list of movies and shows on that theme, in that list’s own order.');
 if (shots) {await guest.locator('.rows li', {hasText: 'Services'}).first().getByRole('button', {name: 'Edit'}).click(); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-21b-by-service-about-phone.png`}); await closeSheet();}

@@ -7,6 +7,10 @@ Newest first. Dates are the commit dates on `main`.
 - Services is one row, and so is Genres: a folder opens its movies and its shows together, one of each in turn, instead of a row
   for movies and another for shows. Every Home keeps what it had: a row is on if either was, and a folder is hidden only if it was
   hidden in both. Under a content limit a folder opens only the kind that suits it.
+- Folders that hold what they say. Crime is crime, Anime is all of it, Creature Features has creatures, Animated Comedies is
+  comedies (and not anime), and Zombie shows has more than nine. HBO Max shows had one title: it is what HBO Max has in the US.
+  Arthouse Animation is called Stop Motion, which is what it holds, and Learning Corner is History, in order; both have pictures
+  without the old names. History, in order is no longer shown under the Kids limit, as it wasn't made for children.
 - Right now: a row on Home that holds something only while something big is going on in film, and is gone again after. It starts with
   "Before …", the earlier films of a series with a new one out soon. Two more kinds wait to be switched on, under For you: the films
   of someone who just died, and of an actor in the news. Public data only, never what anyone here watches.

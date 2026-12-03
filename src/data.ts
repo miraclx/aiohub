@@ -279,9 +279,9 @@ export function aboutRow(row: {id: string; source: string}, mine = true, limit: 
     // The shared rows of folders (worker/native.ts, homeOf): each folder is a public list of films and one of shows, taken in turn,
     // each asked for in the list's own order (sort 'default'), so the hub does not choose the order. Under a content limit a
     // service's folder is two TMDB searches instead, sorted by popularity (serviceOf, below).
-    case 'movies-by-service': return limit === 'all' ? 'A tile for each streaming service. Each opens what’s popular on that service now, movies and shows in turn, in the order of the public lists they come from.'
+    case 'movies-by-service': return limit === 'all' ? 'A tile for each streaming service. Each opens what’s popular on that service now, movies and shows in turn, in the order their source has them: a public list’s, or TMDB’s most popular first.'
       : 'A tile for each streaming service. Each opens the movies and shows on that service that fit the content limit, in turn, the most popular on TMDB first.';
-    case 'movies-by-genre': return 'A tile for each genre or theme. Each opens popular movies and shows in it, in turn, in the order of the public lists they come from. A few have only movies, or only shows.';
+    case 'movies-by-genre': return 'A tile for each genre or theme. Each opens the movies and shows in it, in turn, in the order their source has them: a public list’s, or TMDB’s most popular first. Some have only movies, or only shows.';
     // Themes rather than genres, movies and shows together: public lists too (Letterboxd's, and one of MDBList's), each as it comes.
     case 'mixed-genre': return 'A tile for each theme, each opening a public list of movies and shows on that theme, in that list’s own order.';
   }
@@ -436,14 +436,13 @@ export function withWaiting(rows: Row[], before: Row[]): Row[] {
 const FRK = 'https://raw.githubusercontent.com/itsrenoria/fusion-starter-kit/f2dfa43ed0b35394fe70a25b2b39349d582ba5d0/resources/widgets/genres/wide/dannyrutledge/';
 const KIDS_ONLY: Record<string, {[K in Kind]?: string[]}> = {
   'movies-by-genre': {movie: [`${FRK}kids-wide.png`, `${FRK}family-movie-night-wide.png`, `${FRK}favorite-cartoons-wide.png`, `${FRK}lovable-monsters-wide.png`, '/covers/20.jpg', '/covers/21.jpg'], series: [`${FRK}kids-wide.png`, `${FRK}nature-wide.png`]},
-  'mixed-genre': {all: ['/covers/33.jpg']},
 };
 const NOT_FOR_TEEN: Record<string, {[K in Kind]?: string[]}> = {'movies-by-genre': {movie: ['/covers/17.jpg']}};
 /* By-service folders under a limit come from TMDB's where-to-watch instead of the public lists, asking for rated films only (and
    for Kids, what is made for children): the lists let mature shows through. Shows TMDB cannot be asked to rate: AIOMetadata takes
    out what is rated above the limit (worker/native.ts). Provider ids and regions as AIOMetadata 4.1.0 uses them. */
 const SERVICES: Record<string, {provider: string; region: string}> = {
-  '/covers/00.jpg': {provider: '350', region: 'GB'}, '/covers/01.jpg': {provider: '8', region: 'GB'}, '/covers/02.jpg': {provider: '337', region: 'GB'}, '/covers/03.jpg': {provider: '1899', region: 'NL'}, '/covers/04.jpg': {provider: '9', region: 'US'}, '/covers/05.jpg': {provider: '2303', region: 'US'},
+  '/covers/00.jpg': {provider: '350', region: 'GB'}, '/covers/01.jpg': {provider: '8', region: 'GB'}, '/covers/02.jpg': {provider: '337', region: 'GB'}, '/covers/03.jpg': {provider: '1899', region: 'US'}, '/covers/04.jpg': {provider: '9', region: 'US'}, '/covers/05.jpg': {provider: '2303', region: 'US'},
 };
 /* The US ratings each content limit lets through, for movies and for shows: what a TMDB search for films is asked
    for under it (native.ts), and what a title the hub lists itself must be rated, film or show (worker/limit.ts). */
