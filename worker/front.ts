@@ -5,9 +5,10 @@
 // untouched, so video and artwork go straight from the device to where they are kept and never through here. (Some
 // poster links point at the AIOStreams host's public image cache; they carry no sign-in.)
 // Taking a token away (sign-out, pause) reaches every running copy of the Worker within about twenty seconds.
-import {LANGUAGES, slug} from '../src/data';
+import {FINISHED_AT, LANGUAGES, NEAR_END, PAUSED_MOST, slug} from '../src/data';
 import type {Env} from './util';
-import {FINISHED, NEAR_END, blocked, failed, getSecret, guesses, newId, newToken, now, pastListed, putSecret, same, sha, unseal} from './util';
+import {FINISHED} from './finished';
+import {blocked, failed, getSecret, guesses, logged, newId, newToken, now, pastListed, putSecret, same, sha, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon, syncOn} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
@@ -197,7 +198,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // not at all in the first sitting to pass the listed length, which cannot know where the end is.
   // The hub only learns a file is longer once someone plays past the listed end: until then, a stop between 90% and 100% of the
   // listed length still counts as finished.
-  const done = (length: number, at: number, art: string, over: number) => kind !== 'start' && kind !== 'mark' && (over ? reached > 0 && at >= reached * NEAR_END : length > 0 && at >= length * 0.9) ? art || item : '';
+  const done = (length: number, at: number, art: string, over: number) => kind !== 'start' && kind !== 'mark' && (over ? reached > 0 && at >= reached * NEAR_END : length > 0 && at >= length * FINISHED_AT) ? art || item : '';
   let ended = '';
   // Since when it has been as it is now: kept while a paused (or playing) title stays so, started again on any change.
   const pausedNow = kind === 'progress' && paused ? 1 : 0, since = known && kind === 'progress' && known.paused === pausedNow && known.since ? known.since : stamp;
@@ -269,7 +270,7 @@ function watched(row: Noted | null, kind: string, position: number, pausedNow: n
   const begun = `${Math.round(position)}-${Math.round(position)}`;
   if (!row) return {parts: begun, pauses: pausedNow, idle: 0};
   const whole = row.over || row.duration;
-  if (!own && kind === 'start' && ((whole > 0 && row.position >= whole * (row.over ? NEAR_END : 0.9) && position < whole * 0.1) || at - row.updated > WEEK)) return {parts: begun, pauses: 0, idle: 0};
+  if (!own && kind === 'start' && ((whole > 0 && row.position >= whole * (row.over ? NEAR_END : FINISHED_AT) && position < whole * 0.1) || at - row.updated > WEEK)) return {parts: begun, pauses: 0, idle: 0};
   // A title noted before parts were kept gets its start mark the next time it is started.
   if (kind === 'start' && !row.parts) return {parts: begun, pauses: row.pauses, idle: row.idle};
   let parts = row.parts.split(' ').map(part => part.split('-').map(Number)).filter(([a, b]) => b > a) as [number, number][];
@@ -393,7 +394,7 @@ async function scrobble(env: Env, hub: string, seat: Seat, kind: 'start' | 'prog
   // longer than listed (`over`) that is left as it is for a start and a stop: a stop past the listed length says 100, and Trakt
   // counts the listed episode as watched. Only its pause is held under 80% (as carry.ts does for a paused point), where Trakt
   // would take it for a watch: paused partway through a longer file is not one.
-  const said = want === 'paused' && row.over ? Math.min(79.99, progress) : progress;
+  const said = want === 'paused' && row.over ? Math.min(PAUSED_MOST, progress) : progress;
   const call = kind === 'mark' ? {kind, path: '/sync/history', body: history(target, new Date().toISOString())}
     : kind !== 'stop' || progress >= 1 ? {kind: want === 'playing' ? 'start' as const : want === 'paused' ? 'pause' as const : 'stop' as const, path: `/scrobble/${want === 'playing' ? 'start' : want === 'paused' ? 'pause' : 'stop'}`, body: {...target, progress: said}} : null;
   const got = call ? await deliver(env, hub, seat.person, item, call) : 'sent';
@@ -535,18 +536,18 @@ function userData(body: string | undefined): 'played' | 'unplayed' | 'clear' | n
      is one history add through the outbox, which sends a person's calls one at a time, a second apart.
    - one tick whose title is a Season or a Series: never one play of that title. Its episodes are asked of their server in one
      read (a season's own, or the whole show's) and each is noted as ticked, in two writes, with one history add for all of
-     them when Trakt sync is on. More than MARK_MOST episodes, or a show or season the server does not list episodes for:
-     nothing is noted (a Worker on the Free plan may do only so much a run; their server still holds the ticks).
+     them when Trakt sync is on. More than EPISODES_MOST, or a show or season the server does not list episodes for:
+     nothing is noted (their server still holds the ticks).
    An episode already finished here is left as it was, and so is one the hub itself ticked from Trakt (the `here` ledger): neither
    is new, and Trakt has both. Each episode noted keeps what Trakt knows it by and that Trakt was told (`ids`, `scrobbled`), as a
    single tick does, so a look at Trakt later never brings it back as something watched elsewhere. An episode un-ticked here
    afterwards stays un-ticked, and is un-watched on Trakt too (unmarked, below). */
-// UNMARK_MOST: an un-mark has no such limit in practice (it is noted in a handful of writes whatever its size, and its Trakt
-// removals are queued: unmarked, below); this only stops a listing no real show has from being worked through.
-const MARK_MOST = 60, UNMARK_MOST = 3000;
+// EPISODES_MOST: a tick or an un-mark is noted in a handful of writes whatever its size (and goes to Trakt as one add, or as removals
+// that are queued: unmarked, below), so this only stops a listing no real show has from being worked through.
+const EPISODES_MOST = 3000;
 /* The episodes a tick (or an un-mark) on a Season or a Series stands for, asked of their server in one read: by season and number,
-   each once; a season's takes only that season, whatever the server sent back. null for a tick on more than MARK_MOST (an
-   un-mark: UNMARK_MOST), or for a show or season the server lists none for. `keep`: only the episodes it says yes to count (a
+   each once; a season's takes only that season, whatever the server sent back. null for more than
+   EPISODES_MOST, or for a show or season the server lists none for. `keep`: only the episodes it says yes to count (a
    tick "up to here", below), before the limit is applied. */
 async function episodesOf(seat: Seat, item: string, about: About, what: 'mark' | 'unmark', keep: (episode: About) => boolean = () => true) {
   const type = about.Type, series = type === 'Series' ? item : String(about.SeriesId ?? ''), season = type === 'Season' ? about.IndexNumber : undefined;
@@ -556,7 +557,7 @@ async function episodesOf(seat: Seat, item: string, about: About, what: 'mark' |
   const taken = new Set<string>(), episodes = (listed?.Items ?? []).filter(episode => /^[\w-]{1,80}$/.test(episode.Id ?? '') && (episode.Type ?? 'Episode') === 'Episode' && Number.isInteger(episode.ParentIndexNumber) && Number.isInteger(episode.IndexNumber)
     && (season == null || episode.ParentIndexNumber === season) && keep(episode) && !taken.has(`${episode.ParentIndexNumber}:${episode.IndexNumber}`) && !!taken.add(`${episode.ParentIndexNumber}:${episode.IndexNumber}`));
   // Only how many is noted, never whose or what.
-  if (!episodes.length || episodes.length > (what === 'mark' ? MARK_MOST : UNMARK_MOST)) {if (episodes.length) console.error(what, 'too many episodes', episodes.length); return null;}
+  if (!episodes.length || episodes.length > EPISODES_MOST) {if (episodes.length) console.error(what, 'too many episodes', episodes.length); return null;}
   return {series, season, episodes};
 }
 /* `upTo`: "Up to Here Watched" on an episode (AIOStreams' own /AIOStreams/PlayedUpTo, which their server answers): that episode and
@@ -1172,17 +1173,17 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     // The gate's version played from an app still holding it after the pause (or the day) ended: the clip again, never their server.
     if (sameId(MEDIASOURCEID(url), GATE_ID) && FETCH.exec(lower)?.[1]) return new Response(null, {status: 302, headers: {...CORS, 'cache-control': 'no-store', location: url.origin + GATE_CLIP}});
     if (seat.kind === VIA && AIOM_PRIVATE.test(lower)) return json(403, {Message: 'Not available here'});
-    if (now() - seat.seen > SEEN_EVERY) {const where = whereOf(request, env); seat.seen = now(); ctx.waitUntil(env.DB.prepare('UPDATE devices SET seen = ?, place = ?, net = ? WHERE id = ?').bind(seat.seen, where.place, where.net, id).run());}
+    if (now() - seat.seen > SEEN_EVERY) {const where = whereOf(request, env); seat.seen = now(); ctx.waitUntil(logged('seen', env.DB.prepare('UPDATE devices SET seen = ?, place = ?, net = ? WHERE id = ?').bind(seat.seen, where.place, where.net, id).run()));}
   }
   let body = reading ? undefined : await request.text();
   if (seat && body && lower.startsWith('/sessions/playing') && ofGate(body)) return new Response(null, {status: 204, headers: CORS});
-  if (seat && body && REPORTS[lower]) ctx.waitUntil(listen(env, hub, seat, REPORTS[lower], body).catch(() => {}));
-  if (seat && request.method === 'POST' && /^\/items\/[^/]+\/playbackinfo$/.test(lower)) ctx.waitUntil(listen(env, hub, seat, 'playbackinfo', body ?? '', url.searchParams).catch(() => {}));
-  if (seat && body && REPORTS[lower]) ctx.waitUntil(note(env, hub, seat, REPORTS[lower], body, whereOf(request, env), url.origin, whenOf(request, env)).catch(() => {}));
+  if (seat && body && REPORTS[lower]) ctx.waitUntil(logged('listen', listen(env, hub, seat, REPORTS[lower], body)));
+  if (seat && request.method === 'POST' && /^\/items\/[^/]+\/playbackinfo$/.test(lower)) ctx.waitUntil(logged('listen', listen(env, hub, seat, 'playbackinfo', body ?? '', url.searchParams)));
+  if (seat && body && REPORTS[lower]) ctx.waitUntil(logged('note', note(env, hub, seat, REPORTS[lower], body, whereOf(request, env), url.origin, whenOf(request, env))));
   // The older reports, as the Sessions ones (see legacyReport).
   const legacy = seat && !reading ? LEGACY.exec(path) : null, older = legacy ? legacyReport(request.method, legacy, url, body) : null;
   if (seat && older && (ofGate(older.text) || sameId(MEDIASOURCEID(url), GATE_ID))) return new Response(null, {status: 204, headers: CORS});
-  if (seat && older) ctx.waitUntil(note(env, hub, seat, older.kind, older.text, whereOf(request, env), url.origin, whenOf(request, env)).catch(() => {}));
+  if (seat && older) ctx.waitUntil(logged('note', note(env, hub, seat, older.kind, older.text, whereOf(request, env), url.origin, whenOf(request, env))));
   const forward = legacy && seat?.kind === VIA ? path.replace(/^\/users\/[^/]+/i, '') : path;
   // AIOMetadata's libraries are its catalog rows, so "watched, in this library" only covers what the row shows today. In a real
   // Jellyfin server a library holds everything, which is what history readers (Trakt's own Jellyfin sync) rely on: they ask
@@ -1230,7 +1231,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const ask = (live: Seat | null) => {
     const answer = send(live), began = Date.now();
     const told = (status: number) => {const verdict = judge(request.method, path + url.search, status, Date.now() - began); return verdict && tally(env, hub, server, whenOf(request, env), verdict);};
-    ctx.waitUntil(answer.then(got => told(got.status), () => told(0)));
+    ctx.waitUntil(logged('servers', answer.then(got => told(got.status), () => told(0))));
     return answer;
   };
   let live = seat, upstream = await ask(live);
@@ -1249,8 +1250,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // Every such tap, for everyone, is also noted for Activity (see tapped).
   const favourite = live && upstream.ok && (request.method === 'POST' || request.method === 'DELETE') ? FAVOURITE.exec(path) : null;
   const heart = live && live.kind === VIA && live.trakt ? favourite : null;
-  if (live && heart) ctx.waitUntil(hearted(env, hub, live, heart[1], request.method === 'DELETE').catch(() => {}));
-  if (live && favourite) ctx.waitUntil(tapped(env, hub, live, favourite[1], request.method === 'DELETE', whenOf(request, env), whereOf(request, env)).catch(() => {}));
+  if (live && heart) ctx.waitUntil(logged('hearted', hearted(env, hub, live, heart[1], request.method === 'DELETE')));
+  if (live && favourite) ctx.waitUntil(logged('tapped', tapped(env, hub, live, favourite[1], request.method === 'DELETE', whenOf(request, env), whereOf(request, env))));
   // A tick taken away in an app (marked unwatched), once their own server took it: the hub's own record follows, and with their
   // Trakt sync on the title's plays leave their Trakt history (see unmarked). Only ever from here, for a request an app sent.
   // The same from an app's UserData (Played false), and ticks (Played true, or PlayedItems) and "Up to Here Watched": each once
@@ -1258,19 +1259,19 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // Continue Watching (see cleared).
   const stated = live && upstream.ok && request.method === 'POST' ? USERDATA.exec(path) : null, says_ = stated ? userData(body) : null;
   const unticked = live && upstream.ok && request.method === 'DELETE' ? PLAYED.exec(path) : says_ === 'unplayed' ? stated : null;
-  if (live && unticked) ctx.waitUntil(unmarked(env, hub, live, unticked[1], whenOf(request, env), whereOf(request, env)).catch(() => {}));
+  if (live && unticked) ctx.waitUntil(logged('unmarked', unmarked(env, hub, live, unticked[1], whenOf(request, env), whereOf(request, env))));
   const ticked = live && upstream.ok && request.method === 'POST' ? PLAYED.exec(path) ?? (says_ === 'played' ? stated : null) : null, upTo = live && upstream.ok && request.method === 'POST' ? UP_TO.exec(path) : null;
-  if (live && (ticked || upTo)) ctx.waitUntil(marked(env, hub, live, (ticked ?? upTo)![1], whereOf(request, env), url.origin, whenOf(request, env), !ticked).catch(() => {}));
-  if (live && stated && says_ === 'clear') ctx.waitUntil(cleared(env, hub, live, stated[1], whenOf(request, env), whereOf(request, env)).catch(() => {}));
+  if (live && (ticked || upTo)) ctx.waitUntil(logged('marked', marked(env, hub, live, (ticked ?? upTo)![1], whereOf(request, env), url.origin, whenOf(request, env), !ticked)));
+  if (live && stated && says_ === 'clear') ctx.waitUntil(logged('cleared', cleared(env, hub, live, stated[1], whenOf(request, env), whereOf(request, env))));
   // A show dropped or un-dropped in an app (see dropped).
   const rated = live && upstream.ok ? RATING.exec(path) : null, likes = [...url.searchParams].find(([name]) => name.toLowerCase() === 'likes')?.[1]?.toLowerCase();
   const drop = !rated ? null : request.method === 'DELETE' ? 'off' : request.method === 'POST' && likes === 'false' ? 'on' : request.method === 'POST' && likes === 'true' ? 'off' : null;
-  if (live && rated && drop) ctx.waitUntil(dropped(env, hub, live, rated[1], drop === 'off', whenOf(request, env), whereOf(request, env)).catch(() => {}));
+  if (live && rated && drop) ctx.waitUntil(logged('dropped', dropped(env, hub, live, rated[1], drop === 'off', whenOf(request, env), whereOf(request, env))));
   // A title's file handed over: noted, for the download lines on Activity (see fetched).
   const file = live && request.method === 'GET' && upstream.status < 400 ? FETCH.exec(lower) : null;
-  if (live && file && (file[2] || [...url.searchParams].some(([name, value]) => name.toLowerCase() === 'static' && value.toLowerCase() === 'true'))) ctx.waitUntil(fetched(env, hub, live, path.split('/')[2], !!file[2], whenOf(request, env), whereOf(request, env), request.headers.get('range'), [...url.searchParams].find(([name]) => name.toLowerCase() === 'mediasourceid')?.[1] ?? '').catch(() => {}));
+  if (live && file && (file[2] || [...url.searchParams].some(([name, value]) => name.toLowerCase() === 'static' && value.toLowerCase() === 'true'))) ctx.waitUntil(logged('fetched', fetched(env, hub, live, path.split('/')[2], !!file[2], whenOf(request, env), whereOf(request, env), request.headers.get('range'), [...url.searchParams].find(([name]) => name.toLowerCase() === 'mediasourceid')?.[1] ?? '')));
   const segments = live && request.method === 'GET' ? SEGMENTS.exec(lower) : null;
-  if (live && segments) ctx.waitUntil(opened(env, hub, live, segments[1], whenOf(request, env)).catch(() => {}));
+  if (live && segments) ctx.waitUntil(logged('opened', opened(env, hub, live, segments[1], whenOf(request, env))));
   const out = new Headers(CORS), type = upstream.headers.get('content-type') ?? '';
   if (type) out.set('content-type', type);
   for (const name of ['cache-control', 'etag', 'last-modified', 'content-range', 'accept-ranges']) {const value = upstream.headers.get(name); if (value) out.set(name, value);}
@@ -1303,9 +1304,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     const strip = (value: unknown): unknown => typeof value === 'string' ? (hosts.some(host => value.includes(host)) ? undefined : value) : Array.isArray(value) ? value.map(strip) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([name, item]) => [name, strip(item)])) : value;
     try {text = JSON.stringify(strip(JSON.parse(text)));} catch {/* leave as is */}
   }
-  if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts, asked[2]?.toLowerCase() === '/playbackinfo' ? got => ctx.waitUntil(noteSubtitles(env, live!.hub, live!.person, got).catch(() => {})) : undefined);
+  if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts, asked[2]?.toLowerCase() === '/playbackinfo' ? got => ctx.waitUntil(logged('noteSubtitles', noteSubtitles(env, live!.hub, live!.person, got))) : undefined);
   // Each version's size, as the app was given it, for how far a download of it got (see sized).
-  if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"Size"')) {const given = text; ctx.waitUntil(sized(env, live, asked[1], given).catch(() => {}));}
+  if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"Size"')) {const given = text; ctx.waitUntil(logged('sized', sized(env, live, asked[1], given)));}
   // A film's intro and credits times, when the server had none (see withSkips).
   if (segments && live && upstream.ok && type.includes('json')) {const filled = await withSkips(env, ctx, path.split('/')[2], url, text); if (filled !== text) {text = filled; out.delete('etag'); out.delete('last-modified');}}
   out.set('x-hub-total-ms', String(Date.now() - started));

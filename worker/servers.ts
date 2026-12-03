@@ -75,14 +75,15 @@ export function spansOf(calls: {at: number; method: string; path: string; status
 interface Count extends Tally {hub: string; server: Server; minute: number}
 const counts = new Map<string, Count>();
 /* One call counted. `at`: when it was answered (ms). Minutes now over are written, if they need to be: what is returned, to wait
-   for after the answer. Never throws, never slows the call. */
+   for after the answer, each written whatever becomes of the others (one that could not be is the caller's to log: front.ts, util.ts's
+   logged, as nothing here is read from another file). Never slows the call. */
 export function tally(env: Env, hub: string, server: Server, at: number, verdict: Verdict): Promise<unknown> | null {
   const minute = minuteOf(at), key = `${hub}/${server}/${minute}`, over: Count[] = [];
   for (const [name, kept] of counts) if (kept.minute < minute) {counts.delete(name); if (kept.failed >= SURE) over.push({...kept, ...settle(kept)});}
   if (counts.size > 5000) counts.clear();
   const count = counts.get(key) ?? {hub, server, minute, calls: 0, failed: 0, aside: 0};
   counts.set(key, {...count, ...add(count, verdict)});
-  return over.length ? Promise.all(over.map(kept => write(env, kept).catch(error => console.error('servers', (error as Error).message)))) : null;
+  return over.length ? Promise.allSettled(over.map(kept => write(env, kept))).then(all => {const lost = all.find(one => one.status === 'rejected'); if (lost) throw lost.reason;}) : null;
 }
 /* A minute over with failures in it: added to that minute's row, and if that makes it a bad one, to its span of trouble. What a
    span adds is this copy's own counts once the minute was already bad, else the minute's whole (it just turned bad with these). */

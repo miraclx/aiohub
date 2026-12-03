@@ -1,6 +1,6 @@
 // The site's own API: managers' accounts, the hub they run, and what an invited person may change about themselves.
 // What reaches the streaming server goes through ./native.
-import {NO_ANSWER, carry, mdblist, plan, sendingSince, synced} from './carry';
+import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import {ACCENTS} from '../src/data';
 import {FOR_YOU_KINDS, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, NOW, nowRow, STARTING_BUDGET, labelNamed, pickable, slug, traktRows} from '../src/data';
@@ -11,6 +11,8 @@ import {NOTICE, NOTICE_PAGE, cleanAddress, changed as homeChanged} from './notic
 import {forgetHub, forgetSeats} from './front';
 import {EARLIER, LINK, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, read, stopSending, syncOn, traktWait, waitingList} from './trakt';
 import type {Link} from './trakt';
+import {checkKey, mdblist} from './mdblist';
+import {dayHour} from './recs';
 import {pass, turnEvery} from './sync';
 import {SUGGEST, offered, start as startLevel} from './level';
 import {clearFound, forgetHearts, foundOf, heartsOn, mayHeart, noteHearts, turnHearts} from './hearts';
@@ -19,14 +21,14 @@ import {PAIRS, copy, forgetShown, moving, saves, shown} from './places';
 import {forgetMarks, sendsMoves} from './listmoves';
 import {because} from './suggest';
 import {STAND_INS, detailOf, flag as setupsDue, kindsOf, namesOf, pickFromAgain, pickHour, placeAsked} from './foryou';
-import {LIKED_ROW, SHELF, SHELF_ROW, likedList, mdbLists, shelfFrom, shelfId, shelved, wantsShelf} from './shelf';
+import {LIKED_ROW, SHELF, SHELF_ROW, likedList, mdblistLists, shelfFrom, shelfId, shelved, traktLists, wantsShelf} from './shelf';
 import {MOST_SHARED, SHAREABLE, renamed, share, sharesFrom, sharesQuery, sharesShown, unshare, unshareGone} from './shared';
 import type {Trouble} from './servers';
 import {troubleQuery} from './servers';
 import {budgetOf, busyOf, busyQuery, countAs, limitOf, pastOf, rateOf, rateQuery, shareOf, todayOf} from './requests';
 import type {CountRow} from './requests';
 import type {Env} from './util';
-import {TESTING, allowance, blocked, checkPassword, failed, getSecret, guesses, hashPassword, hosted, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
+import {DAILY_HOUR, TESTING, allowance, blocked, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
 
 const TAKEN = 'Someone in this hub already has that name';
 class Bad extends Error {constructor(public status: number, message: string, public until = 0) {super(message);}}
@@ -111,7 +113,7 @@ const cleanId = (value: string) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(value) ? val
 const cleanPassword = (value: unknown) => typeof value === 'string' && value.length >= 8 && value.length <= 200 ? value : bad(400, 'Use a password of at least 8 characters');
 
 /* ---------- rows as stored ---------- */
-interface HubData {host: string; hostUrl: string; serverName?: string; budget?: number; metaUrl?: string; missing?: string[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; order?: string[]}
+interface HubData {hostUrl: string; serverName?: string; budget?: number; metaUrl?: string; missing?: string[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; order?: string[]}
 interface GroupData {rows: Row[] | null; settings: Overrides; paused?: boolean}
 // picks: rows they switched on or off before any change made a Home of their own (see rowsOf in data.ts); read, and no longer made.
 interface PersonData {rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; trakt: boolean; lists: boolean}
@@ -197,7 +199,7 @@ async function newSession(env: Env, subject: {account: string} | {hub: string; p
 // change; only a manager's own session gets this at all), its host name, when it was last called and how that went, and whether
 // a call is waiting its turn (`again`: the one second try after a call that failed).
 // `updating`: the hub's setups are from before an update, and the cron is yet to save them again (foryou.ts, catchUp).
-const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, ...rest}: Record<string, unknown>, forYouHour: number, address: string) => ({...rest, syncEvery: turnEvery(Number(syncAll) || 0), forYouHour, updating: Number(setups ?? -1) !== SETUPS_VERSION,
+const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number}, address: string) => ({...rest, ...hours, updating: Number(setups ?? -1) !== SETUPS_VERSION,
   notice: typeof noticeHost === 'string' ? {address, host: noticeHost, at: Number(noticeAt) || 0, result: noticeResult ?? null, waiting: noticeWanted === 2, again: noticeWanted === 2 && noticeRetry === 1} : null}) as unknown as Hub['jobs'];
 /* A person's own theme and accent (You, Appearance). */
 const lookOf = (row: unknown) => {const {theme = 'auto', accent = 'violet'} = (row ?? {}) as {theme?: string; accent?: string}; return {theme, accent};};
@@ -299,7 +301,7 @@ async function state(env: Env, who: Who) {
   return {
     role: mine ? 'person' : 'owner', personId: mine ?? null,
     hub: {
-      name: '', serverName: data.serverName ?? '', code: hub.code, host: mine ? '' : data.host, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [], traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: data.addons, defaults: data.defaults, rows: data.rows, v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'), scrobble: !!env.TRAKT_CLIENT_ID, traktClient: env.TRAKT_CLIENT_ID ?? '',
+      name: '', serverName: data.serverName ?? '', code: hub.code, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [], traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: data.addons, defaults: data.defaults, rows: data.rows, v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'), scrobble: !!env.TRAKT_CLIENT_ID, traktClient: env.TRAKT_CLIENT_ID ?? '',
       // The web player the Devices page links to (WEB_PLAYER, util.ts), '' for none.
       webPlayer: webPlayer(env),
       // The two servers a hub uses unless it names its own (the site's settings), for the manager only, as the hub's own choice
@@ -309,7 +311,7 @@ async function state(env: Env, who: Who) {
       ...(mine ? {} : (busy => busy ? {busy} : {})(busyOf(env, counts.results as CountRow[], hub.id))),
       // The address called when Home changes is read from the vault for the manager's own session only: never for a person's,
       // the manager's view of a person's page included.
-      ...(mine ? {manager: !!who.manager} : {jobs: jobsOf(jobs.results[0] as Record<string, unknown>, pickHour(env), typeof (jobs.results[0] as {noticeHost?: unknown}).noticeHost === 'string' ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE) ?? '' : '')}),
+      ...(mine ? {manager: !!who.manager} : {jobs: jobsOf(jobs.results[0] as Record<string, unknown>, {forYouHour: pickHour(env), dailyHour: DAILY_HOUR, recsHour: dayHour(env)}, typeof (jobs.results[0] as {noticeHost?: unknown}).noticeHost === 'string' ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE) ?? '' : '')}),
       // The page the manager set for people to open (notice.ts, NOTICE_PAGE): a link meant for them, so everyone signed in to
       // this hub gets it.
       setupPage: keys.results.some(row => (row as {kind: string}).kind === NOTICE_PAGE) ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE_PAGE) ?? '' : '',
@@ -325,6 +327,8 @@ async function state(env: Env, who: Who) {
       ...(!mine && trouble.results.length ? {trouble: trouble.results as Trouble[]} : {}),
       // The UTC hour the day's For you picking starts, so a Home can say when the next picks come.
       forYouHour: pickHour(env),
+      // About how often each person's Trakt is looked at (sync.ts): the minutes only, never how many sync.
+      syncEvery: turnEvery(Number((jobs.results[0] as {syncAll?: number}).syncAll) || 0),
       // Who shared lists with the hub (shared.ts), when anyone has: to a person, each sharer's name and their lists' names and
       // pictures, and for their own which list each is; to the manager, whose each is too. Never a sharer's login.
       ...(shares.results.length ? {shared: sharesShown(sharesFrom(shares.results), mine ?? null)} : {}),
@@ -341,7 +345,7 @@ const versioned = (changes: number) => {if (!changes) bad(409, 'This changed som
 async function saveHub(env: Env, who: Who, body: Body) {
   const was = JSON.parse(who.hub.data) as HubData, data: HubData = {
     // Which servers the hub uses is changed on its own, after they have been checked; never as part of a page save.
-    host: was.host, hostUrl: was.hostUrl, metaUrl: was.metaUrl, missing: was.missing,
+    hostUrl: was.hostUrl, metaUrl: was.metaUrl, missing: was.missing,
     // Accounts are added and removed with their key, one at a time, never as part of a page save.
     services: was.services,
     // What apps and Trakt call the hub. Empty means the usual name.
@@ -534,10 +538,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
       // `reuse`: the key they saved before (kept while progress is Here) is taken up again, so nothing needs pasting.
       const before = body.reuse === true ? await getSecret<{key: string}>(env, hub, id, 'mdblist') : null;
       const key = before?.key ?? (text(body.key ?? '', 200, 'Key').trim() || bad(400, body.reuse === true ? 'There’s no MDBList key saved. Paste one.' : 'Paste the key'));
-      const answer = await fetch(`${env.MDBLIST_API ?? 'https://api.mdblist.com'}/user?apikey=${encodeURIComponent(key)}`, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}}).catch(() => null);
-      if (!answer || answer.status >= 500) bad(502, 'MDBList did not answer. Try again in a moment.');
-      if (answer!.status !== 200) bad(400, 'MDBList did not accept that key. Copy it from Preferences, API Access.');
-      const username = String(((await answer!.json().catch(() => null)) as {username?: string} | null)?.username ?? '').slice(0, 80);
+      const {username} = await mdblistKey(env, key);
       // MDBList's Sync switch (the page never says so, but it is where progress is kept), turned on by the person or their manager: the key is kept, and progress moves over only once
       // their plays have (the page copies them, places.ts, then switches). A key pasted without either, or a new key for someone
       // already on MDBList, takes effect at once.
@@ -871,41 +872,43 @@ async function tvAs(request: Request, env: Env, body: Body) {
 
 /* A person's own lists: on their Trakt (theirs, and ones they liked) through the hub's Trakt connection, and on their MDBList
    (theirs, and ones they liked there) with their own key. Kept for a quarter of an hour, by hub and person, so opening Add row again asks neither. */
-const LISTS_KEPT = 900;
+// OWN_MOST: how many are offered (as many as are read of each account, put together, for all but a collector).
+const LISTS_KEPT = 900, OWN_MOST = 500;
 interface OwnList {id: string; title: string; kind: string; source: string}
 async function ownLists(env: Env, hub: string, id: string): Promise<{lists: OwnList[]; whole: boolean}> {
   const kept = await env.DB.prepare("SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = 'lists'").bind(hub, id).first<{at: number; items: string}>();
   if (kept && now() - kept.at < LISTS_KEPT) return {lists: JSON.parse(kept.items) as OwnList[], whole: true};
-  const out: OwnList[] = [], count = (n: unknown) => `List · ${Number(n) || 0} ${Number(n) === 1 ? 'title' : 'titles'}`, name = (text: unknown) => String(text ?? 'A list').slice(0, 80);
+  const out: OwnList[] = [], count = (n: unknown) => `List · ${Number(n) || 0} ${Number(n) === 1 ? 'title' : 'titles'}`;
   let whole = true;
   if (await tracked(env, hub, id)) {
-    type TraktList = {name?: string; item_count?: number; ids?: {trakt?: number}};
-    const mine = await read<TraktList[]>(env, hub, id, '/users/me/lists'), liked = await read<{list?: TraktList}[]>(env, hub, id, '/users/likes/lists?limit=50');
-    whole &&= Array.isArray(mine) && Array.isArray(liked);
-    for (const list of Array.isArray(mine) ? mine : []) if (Number.isInteger(list.ids?.trakt)) out.push({id: `trakt-mine.${list.ids!.trakt}`, title: name(list.name), kind: count(list.item_count), source: 'Trakt · your list'});
-    for (const like of Array.isArray(liked) ? liked : []) if (Number.isInteger(like.list?.ids?.trakt) && !out.some(item => item.id.endsWith(`.${like.list!.ids!.trakt}`))) out.push({id: `trakt-liked.${like.list!.ids!.trakt}`, title: name(like.list!.name), kind: count(like.list!.item_count), source: 'Trakt · liked'});
+    const trakt = await traktLists(env, hub, id);
+    whole &&= !!trakt;
+    for (const list of trakt?.mine ?? []) out.push({id: `trakt-mine.${list.id}`, title: list.name, kind: count(list.items), source: 'Trakt · your list'});
+    for (const list of trakt?.liked ?? []) out.push({id: `trakt-liked.${list.id}`, title: list.name, kind: count(list.items), source: 'Trakt · liked'});
     // The lists they shared with the hub follow their Trakt (shared.ts): one no longer there (deleted, no longer liked or made
     // private, or another Trakt account connected since) is shared no more, and the hub's setups are brought in step; one renamed
-    // there is renamed for everyone. Only from a whole answer: Trakt not answering is never a list gone.
-    if (Array.isArray(mine) && Array.isArray(liked)) {
-      const theirs = out.map(item => ({list: item.id, name: item.title})), [gone] = await env.DB.batch([unshareGone(env, hub, id, theirs.map(item => item.list)), renamed(env, hub, id, theirs)]);
-      if (gone.meta.changes) await setupsDue(env, hub).run();
+    // there is renamed for everyone. Only from a whole answer: Trakt not answering, or having more lists than were read, is never
+    // a list gone.
+    if (trakt) {
+      const theirs = out.map(item => ({list: item.id, name: item.title}));
+      await renamed(env, hub, id, theirs).run();
+      if (trakt.whole && (await unshareGone(env, hub, id, theirs.map(item => item.list)).run()).meta.changes) await setupsDue(env, hub).run();
     }
   }
   const lists = await getSecret<{key: string}>(env, hub, id, 'mdblist');
   if (lists?.key) {
     // The lists they liked are asked for apart (shelf.ts does the same): without them the rest still counts as whole.
-    const ask = mdblist(env, lists.key), got = await ask('/lists/user'), mine = got.status === 200 ? mdbLists(got.body) : null, liked = mine ? await ask('/lists/liked?limit=50') : null;
-    whole &&= !!mine;
-    for (const list of mine ?? []) out.push({id: `mdblist.${list.id}.${list.type}`, title: list.name, kind: count(list.items), source: 'MDBList · your list'});
-    for (const list of (liked?.status === 200 ? mdbLists(liked.body) : null) ?? []) if (!out.some(item => item.id.startsWith(`mdblist.${list.id}.`))) out.push({id: `mdblist.${list.id}.${list.type}`, title: list.name, kind: count(list.items), source: 'MDBList · liked'});
+    const theirs = await mdblistLists(mdblist(env, lists.key));
+    whole &&= !!theirs;
+    for (const list of theirs?.mine ?? []) out.push({id: `mdblist.${list.id}.${list.type}`, title: list.name, kind: count(list.items), source: 'MDBList · your list'});
+    for (const list of theirs?.liked ?? []) out.push({id: `mdblist.${list.id}.${list.type}`, title: list.name, kind: count(list.items), source: 'MDBList · liked'});
   }
   // Trakt or MDBList not answering (or asking the hub to wait) is never read as no lists: what was last kept stands in, however old.
   // (It goes when Trakt is disconnected or the key is removed.)
   if (!whole && kept) return {lists: JSON.parse(kept.items) as OwnList[], whole};
   // Only a complete answer is kept; one where Trakt or MDBList did not answer is asked again next time.
-  if (whole) await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, 'lists', ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items").bind(hub, id, now(), JSON.stringify(out.slice(0, 100))).run();
-  return {lists: out.slice(0, 100), whole};
+  if (whole) await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, 'lists', ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items").bind(hub, id, now(), JSON.stringify(out.slice(0, OWN_MOST))).run();
+  return {lists: out.slice(0, OWN_MOST), whole};
 }
 /* A My lists row to be worked out again on the next run (refreshShelf takes anything a day old): its time goes to 0, or one
    with nothing yet is made so. What it holds stays until then. */
@@ -929,7 +932,7 @@ async function signUp(request: Request, env: Env, body: Body) {
   // Only a code the site itself issued is accepted back; nobody gets to choose theirs.
   if (body.hub !== undefined && !await same(String(body.proof ?? ''), await stamp(env, `hub:${String(body.hub)}`))) bad(400, 'That did not work. Refresh the page and try again.');
   const password = cleanPassword(body.password), id = newId(), hub = newId(), code = body.hub === undefined ? newCode() : String(body.hub);
-  const data: HubData = {host: 'ForTheWeak', hostUrl: '', budget: STARTING_BUDGET, services: [], addons: defaultAddons(), defaults: defaultSettings(), rows: defaultRows()};
+  const data: HubData = {hostUrl: '', budget: STARTING_BUDGET, services: [], addons: defaultAddons(), defaults: defaultSettings(), rows: defaultRows()};
   const pass = await hashPassword(password);
   await env.DB.batch([
     env.DB.prepare('INSERT INTO accounts (id, username, name, pass, created, theme, accent) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, code, '', pass, now(), 'auto', 'violet'),
@@ -1053,10 +1056,16 @@ async function service(request: Request, env: Env, who: Who, name: string, body:
    its service once, kept in the vault, and never sent back. */
 const KEYS: Record<string, {check?: (env: Env, key: string) => string; shape?: RegExp; refused: string}> = {
   tmdb: {check: (env, key) => `${env.TMDB_CHECK ?? 'https://api.themoviedb.org/3/configuration'}?api_key=${encodeURIComponent(key)}`, refused: 'TMDB did not accept that key. Copy the one labelled "API Key", not the long "Read Access Token".'},
-  mdblist: {check: (env, key) => `${env.MDBLIST_API ?? 'https://api.mdblist.com'}/user?apikey=${encodeURIComponent(key)}`, refused: 'MDBList did not accept that key. Copy it from Preferences, API Access.'},
+  mdblist: {refused: ''},
 };
+/* An MDBList key, a person's or the hub's, once MDBList takes it (mdblist.ts, checkKey): refused only when MDBList says so. */
+async function mdblistKey(env: Env, key: string): Promise<{username: string}> {
+  const got = await checkKey(env, key);
+  return got.state === 'ok' ? got : got.state === 'refused' ? bad(400, 'MDBList did not accept that key. Copy it from Preferences, API Access.') : bad(502, 'MDBList couldn’t check that key just now. Try again in a moment.');
+}
 async function catalogKey(env: Env, who: Who, name: string, body: Body) {
   const key = text(body.key, 200, 'Key').trim() || bad(400, 'Paste the key');
+  if (name === 'mdblist') await mdblistKey(env, key);
   if (KEYS[name].shape && !KEYS[name].shape!.test(key)) bad(400, KEYS[name].refused);
   const check = KEYS[name].check ? await fetch(KEYS[name].check!(env, key), {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}}).catch(() => null) : null;
   if (check && [400, 401, 403, 404].includes(check.status)) bad(400, KEYS[name].refused);
@@ -1135,7 +1144,7 @@ async function setHost(env: Env, who: Who, body: Body) {
     missing = Object.entries(STREAM_TYPES).filter(([, type]) => !offered.has(type)).map(([id]) => id);
   }
   if (meta && typeof (await ask(`${meta}/api/config`))?.addonVersion !== 'string') bad(400, 'That address did not answer as an AIOMetadata server');
-  const next: HubData = {...data, hostUrl: up, metaUrl: meta, missing, host: up ? new URL(up).hostname : 'ForTheWeak'};
+  const next: HubData = {...data, hostUrl: up, metaUrl: meta, missing};
   await env.DB.prepare('UPDATE hubs SET data = ?, version = version + 1 WHERE id = ?').bind(JSON.stringify(next), who.hub.id).run();
   return {v: who.hub.version + 1, missing};
 }
@@ -1298,7 +1307,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       if (got.state === 'ok' && !got.more) await env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(who.hub.id, at).run();
       // A change that reached the apps is told to the address the hub's manager set, if any (notice.ts), once the page has its
       // answer. Whether anything was written is the hub's own business, and no part of the answer.
-      const told = homeChanged(env, who.hub.id, {...got, changed});
+      const told = logged('notice', homeChanged(env, who.hub.id, {...got, changed}));
       if (ctx) ctx.waitUntil(told); else await told;
       return reply(got);
     }
@@ -1397,7 +1406,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       const done = await personAction(request, env, who, second, third, fourth, body, url.origin);
       if (ctx && method !== 'GET' && PUSHED.test([third, fourth].filter(Boolean).join('/'))) {
         const at = now(); await setupsDue(env, who.hub.id).run();
-        ctx.waitUntil(pushed(env, who.hub.id, url.origin, at).catch(error => console.error('push', (error as Error).message)));
+        ctx.waitUntil(logged('push', pushed(env, who.hub.id, url.origin, at)));
       }
       return reply(done);
     }
@@ -1421,7 +1430,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     return reply({message: 'Not found'}, 404);
   } catch (error) {
     if (error instanceof Bad) return reply({message: error.message, ...(error.until ? {until: error.until} : {})}, error.status);
-    console.error('api', url.pathname, (error as Error).message);
+    console.error('api', url.pathname, plain(error));
     return reply({message: 'Something went wrong on our side'}, 500);
   }
 }

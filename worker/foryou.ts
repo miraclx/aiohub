@@ -19,7 +19,7 @@
 import {FOR_YOU_KINDS, FOR_YOU_ORDER, NOW, fillOrder, isNowKind, isPlace, offOf, orderOf, rowsOf} from '../src/data';
 import type {ForYouDetail, Limit, Row, Settings, Shown, Why} from '../src/data';
 import type {Env} from './util';
-import {getSecret, now} from './util';
+import {getSecret, now, plain} from './util';
 import {SEED_EPISODES, downloadsOf, hiddenShows, interestOf, keysOf as titleKeys, listedOf, upNextOf, watchedOf} from './rows';
 import type {Download, Interest, Item} from './rows';
 import {ratedBy, ratingsOf, wanting} from './limit';
@@ -33,7 +33,7 @@ import type {Synced} from './native';
 export const TMDB_OWNER = '#tmdb';
 // SEED_LOOKUPS: how many titles known only by an IMDb id have their TMDB id looked up for one person's picks (withTmdb).
 // SEED_SHOWS: how many shows watched short of SEED_EPISODES have their number of episodes looked up (seeding).
-const DAY = 86400, HOUR = 5, CALLS = 22, SEED_LOOKUPS = 12, SEED_SHOWS = 4, DEEP = 60, HUB = '#hub', SYNC_TRIES = 12, SYNC_BUDGET = 16;
+const DAY = 86400, HOUR = 5, CALLS = 22, SEED_LOOKUPS = 12, SEED_SHOWS = 4, DEEP = 60, HUB = '#hub', SYNC_TRIES = 12, PASSED = 2, SYNC_BUDGET = 16;
 const TODAY = '__tmdb_date__:today:to';
 export interface Pick {
   kind: string; key: string; name: string; type: 'movie' | 'series';
@@ -500,16 +500,21 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
   if (await refreshShelf(env, people.results as {hub: string; id: string; data: string}[], hub => flag(env, hub))) return true;
   // Whoever has no place on is done at once; then one person a run is picked for; then, with nobody due, one person who just
   // finished something (finished, below).
-  const idle = due.filter(item => !item.places.length), next = due.find(item => item.places.length);
-  const fresh = next ? undefined : everyone.find(item => item.places.length && read<Fresh>(item.before?.fresh, {}).due);
+  // Someone whose watching cannot be read is passed over for the next one, PASSED of them a run, and tried again an hour later (noted
+  // by hub and person, as a run remembers nothing), so they never hold up whoever comes after them.
+  const over = new Set((await env.DB.prepare('SELECT hub, person FROM rows_cache WHERE kind = ? AND at > ?').bind(TRIED, now() - 3600).all<{hub: string; person: string}>()).results.map(row => `${row.hub}/${row.person}`)), open = (item: Due) => item.places.length > 0 && !over.has(`${item.hub}/${item.person}`);
+  const idle = due.filter(item => !item.places.length), waiting = due.filter(open);
+  const fresh = waiting.length ? [] : everyone.filter(item => open(item) && read<Fresh>(item.before?.fresh, {}).due);
   // The titles they left out for good are theirs to change, from their Home: never written here.
   const keep = (item: Due, picks: Record<string, Pick>, pool: Pool = {}, recent = lately(item.before, item.day)) => env.DB.prepare(`INSERT INTO foryou (hub, person, day, sig, picks, before, pool, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person) DO UPDATE SET
     day = excluded.day, sig = excluded.sig, picks = excluded.picks, before = excluded.before, pool = excluded.pool, at = excluded.at`).bind(item.hub, item.person, item.day, item.sig, JSON.stringify(picks), JSON.stringify(recent), JSON.stringify(pool), now());
   const changed = (item: Due, picks: Record<string, Pick>) => !same(JSON.parse(item.before?.picks ?? '{}'), picks);
   const writes = idle.flatMap(item => [keep(item, {}), ...(changed(item, {}) ? [flag(env, item.hub)] : [])]);
-  if (fresh) return again(env, fresh, time, writes, keep, changed);
-  if (!next) {if (writes.length) await env.DB.batch(writes); return writes.length > 0;}
-  const {limit, forYouOrder: order} = next.settings, off = offOf(next.settings), {ask, found, none, never} = await gather(env, next, time);
+  for (const item of fresh.slice(0, PASSED)) if (await again(env, item, time, writes, keep, changed)) return true;
+  let next: Due | undefined, got: Awaited<ReturnType<typeof gather>> = null;
+  for (const item of waiting.slice(0, PASSED)) if ((got = await gather(env, item, time))) {next = item; break;}
+  if (!next || !got || got === 'reading') {if (writes.length) await env.DB.batch(writes); return writes.length > 0 || got === 'reading';}
+  const {limit, forYouOrder: order} = next.settings, off = offOf(next.settings), {ask, found, none, never} = got;
   // Places kept from a Home stay as they are, whatever the day, while their pick may still be used there (a kind switched off, a
   // content limit or a title left out lets it go, and the place is picked for as any other).
   const held = read<Record<string, Pick>>(next.before?.picks, {});
@@ -520,7 +525,7 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
     // A finished watch noted before their watching was read is in these picks already.
     env.DB.prepare("UPDATE foryou SET fresh = json_set(fresh, '$.due', 0) WHERE hub = ? AND person = ? AND json_extract(fresh, '$.due') BETWEEN 1 AND ?").bind(next.hub, next.person, started),
     // Answers nobody has asked for in three days are let go.
-    env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(next.hub, TMDB_OWNER, now() - 3 * DAY)]);
+    env.DB.prepare('DELETE FROM rows_cache WHERE (hub = ? AND person = ? AND at < ?) OR (kind = ? AND at < ?)').bind(next.hub, TMDB_OWNER, now() - 3 * DAY, TRIED, now() - DAY)]);
   return true;
 }
 /* A hub whose setups are to be saved again (flag, below: its picks changed, an account was
@@ -547,7 +552,7 @@ export async function resend(env: Env, time: number, early: boolean): Promise<bo
   if (!got) return true;
   // A change that reached the apps is told to the address the hub's manager set, if any (notice.ts).
   if (pending.data) await homeChanged(env, pending.hub, got);
-  if (got.state !== 'ok') console.error('foryou sync', got.state, got.more ? 'more' : '');
+  if (got.state !== 'ok') console.error('foryou sync', got.state, got.more ? 'more' : '', plain((got as {message?: string}).message));
   // Still more to do (a few setups a run) is not a failed try; anything else short of done is, and is let go after a few. A flag
   // made again meanwhile (`at` moved on) stays for the next run.
   if (got.state === 'ok' || (!got.more && pending.tries + 1 >= SYNC_TRIES)) await env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at = ?').bind(pending.hub, pending.at).run();
@@ -581,7 +586,7 @@ async function catchUp(env: Env): Promise<boolean> {
   if (got.state === 'ok' || got.more) return true;
   const tries = (read<{tries?: number}>(hub.items || '{}', {}).tries ?? 0) + 1, over = got.state === 'needs-key' || got.state === 'stuck' || tries >= CATCH_TRIES;
   // Why, with any address or id taken out (as the site shows a setup error).
-  console.error('setups catch-up', got.state, over ? 'let go' : tries, String((got as {message?: string}).message ?? '').replace(/https?:\/\/\S+/g, 'a link').replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, 'an id').slice(0, 200));
+  console.error('setups catch-up', got.state, over ? 'let go' : tries, plain((got as {message?: string}).message));
   if (over) await inStep(env, hub.id).run();
   else await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, -1, ?4) ON CONFLICT (hub, person, kind) DO UPDATE SET items = excluded.items').bind(hub.id, SETUPS_OWNER, SETUPS, JSON.stringify({tries, next: at + CATCH_AGAIN})).run();
   return true;
@@ -602,8 +607,15 @@ async function dueHubs(env: Env, time: number): Promise<Set<string>> {
   return out;
 }
 /* What could fill someone's places now, worked out within the run's calls, and the titles they left out for good. Their downloads
-   and ratings are read with the run's other reads, in one batch. */
-async function gather(env: Env, item: Due, time: number) {
+   and ratings are read with the run's other reads, in one batch. null when what they watched could not be read, 'reading' while a long list of it still is (that reading is the run's work): they are
+   not picked for this run, rather than picked for as if they had watched nothing. */
+const TRIED = 'foryou_tried';
+const gather = (env: Env, item: Due, time: number) => gathered(env, item, time).catch(async error => {
+  console.error('foryou', plain(error));
+  await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, '[]') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at").bind(item.hub, item.person, TRIED, now()).run();
+  return null;
+});
+async function gathered(env: Env, item: Due, time: number) {
   const key = await getSecret<string>(env, item.hub, HUB, 'key:tmdb');
   const [cache, plays, downs, ratings, going] = await env.DB.batch([env.DB.prepare('SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND at > ?').bind(item.hub, TMDB_OWNER, now() - 3 * DAY),
     env.DB.prepare('SELECT item, ids, detail, place, updated FROM plays WHERE hub = ? AND person = ? AND unwatched = 0 ORDER BY updated DESC LIMIT 300').bind(item.hub, item.person),
@@ -617,17 +629,19 @@ async function gather(env: Env, item: Due, time: number) {
   const downloads = downs.results as Download[], codeOf = (place?: string) => /, ([A-Z]{2})$/.exec(place ?? '')?.[1];
   const country = codeOf(played.find(play => play.place)?.place) ?? codeOf(downloads.find(down => down.place)?.place) ?? '';
   const {limit} = item.settings, off = offOf(item.settings), never = read<{seed: string}[]>(item.before?.never, []).map(left => left.seed);
-  const following = new Set((!off.includes('pickup') ? await upNextOf(env, item.hub, item.person).catch(() => [] as Item[]) : []).map(show => show.tmdb ?? 0));
-  // Read as far back as DEEP titles, so older watching can seed a row too (a few pages of Trakt history; MDBList comes whole).
-  const watching = await watchedOf(env, item.hub, item.person, DEEP).catch(() => null), watched: Item[] = watching?.items ?? [], interest = interestOf(watched, downloads);
+  const following = new Set((!off.includes('pickup') ? await upNextOf(env, item.hub, item.person) : []).map(show => show.tmdb ?? 0));
+  // Read as far back as DEEP titles, so older watching can seed a row too (a few pages of Trakt history, and every page of MDBList's: rows.ts).
+  const watching = await watchedOf(env, item.hub, item.person, DEEP, undefined, ask.calls), watched: Item[] = watching.items, interest = interestOf(watched, downloads);
+  // A long MDBList list never read whole yet: the next runs read on, and they are picked for once it is (rows.ts, fromMdblist).
+  if (watching.unfinished) return 'reading' as const;
   // The shows they dropped or hid from their progress on Trakt, with Trakt connected (kept a day: rows.ts, hiddenShows).
-  const hidden = watching?.trakt ? await hiddenShows(env, item.hub, item.person).catch(() => null) ?? undefined : undefined;
+  const hidden = watching.trakt ? await hiddenShows(env, item.hub, item.person, ask.calls).catch(() => null) ?? undefined : undefined;
   // Their watchlist, only when there is too little else to go on: a page of each of Trakt's and MDBList's at most, kept ten
   // minutes (rows.ts), counted against the run's calls.
   const saved = async () => {ask.calls.left -= 2; return listedOf(env, item.hub, item.person).catch(() => [] as Item[]);};
   const rated = limit === 'all' ? undefined : ratedBy(ratings.results as {kind: string; items: string}[], limit);
   const their: Their = {interest, seen: seenSet([...watched, ...interest]), plays: played, next: following, country, saved, rated, hidden, moments: momentsOf((going.results[0] as {items?: string} | undefined)?.items)};
-  const {found, none} = await candidates(ask, their, limit, off, time, never).catch(error => {console.error('foryou', (error as Error).message); return {found: [] as Candidate[], none: {}};});
+  const {found, none} = await candidates(ask, their, limit, off, time, never).catch(error => {console.error('foryou', plain(error)); return {found: [] as Candidate[], none: {}};});
   // Titles not rated yet, for the cron step to look up (limit.ts, rate), written with the run's other writes.
   const want = rated && wanting(env, item.hub, item.person, rated.want);
   if (want) ask.writes.push(want);
@@ -658,14 +672,18 @@ export async function unfinished(env: Env, hub: string, person: string, title: s
 }
 /* The run's step for someone who finished something: the lowest of their places not kept is picked again by the same rule (the
    others stay and count as their kinds' picks), with what they just watched among the seeds. What it held counts as lately picked.
-   At most FRESH a day; past that, or with every place kept, the finish is let go. */
+   At most FRESH a day; past that, or with every place kept, the finish is let go. False when what they watched could not be read:
+   nothing is written, and they are looked at again the next run. */
 async function again(env: Env, item: Due, time: number, writes: D1PreparedStatement[], keep: (item: Due, picks: Record<string, Pick>, pool?: Pool, recent?: string[]) => D1PreparedStatement, changed: (item: Due, picks: Record<string, Pick>) => boolean): Promise<boolean> {
   const was = read<Fresh>(item.before!.fresh, {}), today = (was.at ?? []).filter(at => at > now() - DAY), held = read<Record<string, Pick>>(item.before!.picks, {});
   const {limit, forYouOrder: order} = item.settings, off = offOf(item.settings);
   const place = [...item.places].reverse().find(place => place !== NOW && held[place] && !(held[place].keep && allowed(held[place], limit, off))), go = !!place && today.length < FRESH;
   const done = env.DB.prepare('UPDATE foryou SET fresh = ? WHERE hub = ? AND person = ? AND fresh = ?').bind(JSON.stringify({...was, due: 0, at: go ? [now(), ...today] : today}), item.hub, item.person, item.before!.fresh);
   if (!go) {await env.DB.batch([...writes, done]); return true;}
-  const {ask, found, none} = await gather(env, item, time), recent = lately(item.before, item.day);
+  const got = await gather(env, item, time);
+  if (got === 'reading') {if (writes.length) await env.DB.batch(writes); return true;}
+  if (!got) return false;
+  const {ask, found, none} = got, recent = lately(item.before, item.day);
   const chosen = choose(found, [place!], recent, time, item.places.filter(other => other !== place && held[other]).map(other => held[other]), order);
   const pick = chosen.picks[place!], picks = pick ? {...held, [place!]: pick} : held, moved = !!pick && pick.key !== held[place!].key;
   await env.DB.batch([...writes, ...ask.writes, keep(item, picks, {options: chosen.pool, none}, moved ? [held[place!].key, ...recent.filter(key => key !== held[place!].key)].slice(0, REMEMBER) : recent), done, ...(changed(item, picks) ? [flag(env, item.hub)] : [])]);

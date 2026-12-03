@@ -1,4 +1,5 @@
 import {Fragment, useEffect, useState} from 'react';
+import {FINISHED_AT, NEAR_END} from './data';
 import type {Hub, Play} from './data';
 import {picture} from './live';
 import type {Live} from './live';
@@ -15,7 +16,7 @@ export interface Noted {art?: string; person: string; item: string; started: num
    to within 5% of where earlier sittings of it had (`reached`). The first sitting to pass the listed length cannot know where the
    end is: it reads as stopped. Until someone plays past the listed end, nothing here knows: a stop between 90% and 100% of the
    listed length reads as finished. */
-const NEAR_END = 0.95, ticked = (row: Noted) => !!row.parts?.split(' ').includes('marked');
+const ticked = (row: Noted) => !!row.parts?.split(' ').includes('marked');
 const finishedLong = (row: Noted) => (ticked(row) && partsOf(row).length > 0) || (!!row.reached && row.position >= row.reached * NEAR_END);
 /* A time of day, in this device's own zone. */
 const hm = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
@@ -59,7 +60,7 @@ function told(row: Noted, now: number, code: string): Play | null {
   const heard = heardNow(row, now), live = heard && !row.paused, whole = row.over || row.duration, share = whole ? Math.min(100, Math.round(row.position / whole * 100)) : 0;
   const quiet = !!row.playing && !heard;
   const end = live ? '' : row.paused && row.playing ? ` · paused${partsOf(row).length && !row.over ? '' : ` at ${clock(row.position)}`}${row.since ? heard ? ` for ${span(now - row.since)}` : row.updated - row.since < 300 ? '' : ` since ${dayHm(row.since, now)}` : ''}${row.reopened ? ` · opened again ${dayHm(row.reopened, now)}` : ''}` : row.over ? (ticked(row) && !partsOf(row).length ? ' · marked as watched' : finishedLong(row) ? ' · finished' : row.position ? ` · stopped at ${clock(row.position)}` : '')
-    : ticked(row) && Math.max(0, ...partsOf(row).map(([, b]) => b)) < row.duration * 0.9 ? ' · marked as watched' : share >= 90 ? ' · finished' : share ? ` · stopped at ${share}%` : '';
+    : ticked(row) && Math.max(0, ...partsOf(row).map(([, b]) => b)) < row.duration * FINISHED_AT ? ' · marked as watched' : share >= FINISHED_AT * 100 ? ' · finished' : share ? ` · stopped at ${share}%` : '';
   const when = ran(row, days, heard, quiet, now);
   const parts = joined(partsOf(row)), seen = whole && row.parts ? parts.map(([a, b]) => [a / whole * 100, (b - a) / whole * 100] as [number, number]) : undefined;
   return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${minutes(row.duration)} min)` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && (row.over ? !finishedLong(row) : share < 90)) ? share : undefined, on: row.device || 'A player app', where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
@@ -184,7 +185,7 @@ function weeks(rows: Noted[], now: number): Week[] {
   for (const row of rows) if (!row.undone && now - row.updated < 7 * 86400) by.set(row.person, [...(by.get(row.person) ?? []), row]);
   return [...by].map(([person, list]) => {
     const count = new Map<string, number>(); for (const row of list) count.set(row.device || 'A player app', (count.get(row.device || 'A player app') ?? 0) + 1);
-    const done = (row: Noted) => row.over ? finishedLong(row) : row.duration > 0 && row.position / row.duration >= 0.9;
+    const done = (row: Noted) => row.over ? finishedLong(row) : row.duration > 0 && row.position / row.duration >= FINISHED_AT;
     return {person, plays: list.length, when: partOf(list.map(row => row.started)), streak: inARow(list, now), titles: new Set(list.map(row => row.item)).size, finished: new Set(list.filter(done).map(row => row.item)).size, devices: count.size, mostly: [...count].sort((a, b) => b[1] - a[1])[0][0], last: Math.max(...list.map(row => row.updated)),
       seconds: list.reduce((sum, row) => sum + (row.parts ? played(partsOf(row)) : done(row) ? row.over || row.duration : row.duration && !row.over ? Math.min(row.position, row.duration) : row.position), 0)};
   }).sort((a, b) => b.seconds - a.seconds);

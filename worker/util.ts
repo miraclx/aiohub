@@ -88,11 +88,15 @@ export const now = () => Math.floor(Date.now() / 1000);
    end is, so it reads as stopped; and the furthest point reached is not always the end, so a sitting that gets as far as an
    earlier one that was given up partway reads as finished too. */
 export const pastListed = (length: number, at: number) => length > 0 && at > length + Math.max(30, length * 0.05);
-export const NEAR_END = 0.95;
-/* Whether a title (a row of `plays`, by that name) was finished, in SQL: played to 90% or more of its listed length, or, for one
-   that runs longer than listed, a sitting of it that got to within 5% of where earlier ones had. Never one marked unwatched in an
-   app since (plays.unwatched, front.ts). */
-export const FINISHED = `(plays.unwatched = 0 AND ((plays.over = 0 AND plays.duration > 0 AND plays.position >= plays.duration * 0.9) OR (plays.over > 0 AND EXISTS (SELECT 1 FROM sittings z WHERE z.hub = plays.hub AND z.person = plays.person AND z.item = plays.item AND z.reached > 0 AND z.position >= z.reached * ${NEAR_END}))))`;
+/* What went wrong, for the log: never an address, a key in one, or anyone's id. */
+export const plain = (error: unknown) => String((error as {message?: unknown} | null)?.message ?? error ?? '').replace(/https?:\/\/\S+/g, 'a link').replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, 'an id').slice(0, 200);
+/* Work done after the answer, which must never fail the request: what goes wrong in it is logged by what was being done, and
+   nothing that says for whom. */
+export const logged = (what: string, work: Promise<unknown>) => work.catch(error => console.error(what, plain(error)));
+/* The UTC hour from which the day's work is done, a person a run: Trakt and MDBList compared (drift.ts), what never reached either
+   sent (sync.ts), and Recommended rows, Up Next and New for you worked out (recs.ts, dayHour: RECS_HOUR moves those alone). The
+   For you picks have an hour of their own (foryou.ts, pickHour). */
+export const DAILY_HOUR = 4;
 export const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 export const unb64 = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 export const hex = (bytes: Uint8Array) => [...bytes].map(n => n.toString(16).padStart(2, '0')).join('');

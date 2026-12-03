@@ -5,7 +5,7 @@ import {CERTS, LANGUAGES, folderFits, isPlace, isShared, isSharedList, labelText
 import {start as startLevel} from './level';
 import type {Addon, Limit, Part, Row, Settings, Shared} from '../src/data';
 import type {Env} from './util';
-import {gate, getSecret, hosted, inTurn, newToken, now, putSecret, sha, unseal} from './util';
+import {gate, getSecret, hosted, inTurn, newToken, now, plain, putSecret, sha, unseal} from './util';
 import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouRow, hubMade, servedOf, sharedServed} from './rows';
 import {placePick} from './foryou';
 import type {Pick} from './foryou';
@@ -222,7 +222,7 @@ async function create(env: Env, hub: string, config: Stored, service: string): P
     const why = answer.status === 429 ? '' : ((await answer.json().catch(() => null)) as {error?: {message?: string}} | null)?.error?.message ?? '';
     if (answer.status === 429) return {state: 'error', message: 'AIOStreams is not taking new setups right now. Try again in an hour.'};
     if (/401|403|unauthori[sz]ed|forbidden/i.test(why)) return {state: 'error', message: `${service} did not accept the key. Replace it under Hub, Sources.`};
-    console.error('create refused', answer.status, why.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '<id>').slice(0, 200));
+    console.error('create refused', answer.status, plain(why));
     return {state: 'error', message: 'AIOStreams refused the setup. Nothing was created; it will be tried again on your next change.'};
   }
   return STUCK;
@@ -421,6 +421,7 @@ const SEARCH_SETUP = {language: 'en-US', search: {enabled: true, providers: {mov
 // A content limit, as the age rating AIOMetadata keeps a setup to.
 const RATING: Record<string, string> = {kids: 'PG', teen: 'PG-13'};
 // Better Posters (btttr.cc) draws the rating onto the poster. This is its standard style, the same address for everyone; Plain is the opt-out.
+// (There is no fallback: while btttr.cc does not answer, posters do not show.)
 const BETTER = 'https://btttr.cc/poster/imdb/poster-default/{imdb_id}.jpg';
 // With the age badge on, Better Posters' /poster-a/ adds the age rating (PG-13, TV-MA) to the corner. The rating stays Average (no rs).
 const art = (settings: Settings, pattern: string = settings.ageBadge ? BETTER.replace('/poster/', '/poster-a/') : BETTER) => settings.posters === 'better' ? {posterRatingProvider: 'custom', customPosterUrlPattern: pattern, usePosterProxy: true, enableRatingPostersForLibrary: true} : {posterRatingProvider: 'none', customPosterUrlPattern: '', usePosterProxy: false, enableRatingPostersForLibrary: false};

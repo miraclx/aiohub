@@ -29,7 +29,7 @@
 import {rowsOf} from '../src/data';
 import type {Row, Settings} from '../src/data';
 import type {Env} from './util';
-import {getSecret, now} from './util';
+import {getSecret, now, plain} from './util';
 import {downloadsOf, goneKey, hiddenShows, interestOf, keysOf, listedApart, nth, startedIn, startedOf, upNextOf, watchedOf} from './rows';
 import type {Download, Fresh, Item, Seen, Watching} from './rows';
 import {TMDB_OWNER, show, tmdb} from './foryou';
@@ -125,12 +125,14 @@ export async function ahead(env: Env, all: Scan): Promise<boolean> {
   const ask: Ask = {env, hub, key: key ?? '', held: new Map((cache.results as {kind: string; at: number; body: string}[]).map(row => [row.kind, row])), calls: {left: key ? CALLS : 0}, writes: []};
   const built = read((mine.results[0] as {items: string} | undefined)?.items);
   // What they watched, wherever it is known from. With Trakt connected: what Trakt knows of already is Trakt's to list.
-  const watched = await watchedOf(env, hub, person), trakt = watched.trakt, here = watched.here.started;
+  const watched = await watchedOf(env, hub, person, undefined, undefined, ask.calls), trakt = watched.trakt, here = watched.here.started;
+  // A long MDBList list never read whole yet: the next runs read on (rows.ts, fromMdblist), and look theirs up once it is.
+  if (watched.unfinished) return true;
   // With Trakt this run also reads Trakt's Up Next, what they hid there and both watchlists, so it asks TMDB less (a run may
   // make only about fifty calls and queries); what is left is looked up on the next runs, as ever.
   if (trakt) ask.calls.left = Math.min(ask.calls.left, CALLS_BESIDE);
-  const theirs = new Set(trakt ? [...watched.items.filter(item => item.by.includes('trakt')), ...await upNextOf(env, hub, person).catch(() => [] as Item[])].flatMap(keysOf) : []);
-  const hidden = trakt ? await hiddenShows(env, hub, person).catch(() => null) ?? new Set<string>() : new Set<string>();
+  const theirs = new Set(trakt ? [...watched.items.filter(item => item.by.includes('trakt')), ...await upNextOf(env, hub, person).catch(error => {console.error('ahead', plain(error)); return [] as Item[];})].flatMap(keysOf) : []);
+  const hidden = trakt ? await hiddenShows(env, hub, person, ask.calls).catch(() => null) ?? new Set<string>() : new Set<string>();
   const apart = (item: Item) => !keysOf(item).some(each => theirs.has(each) || hidden.has(each));
   // The shows they follow, the one watched most lately first: what they watched outside Trakt, and without Trakt every show
   // they played here (with it, only one whose finish Trakt was not told of); and every show they downloaded here (Trakt never

@@ -172,9 +172,10 @@ export interface Hub {
     /* For you (each person's apps on their own AIOMetadata only): people picked for today of everyone, the last pick, whether the
        hub's apps are waiting to be brought in step, and the UTC hour picking starts. */
     picked?: number; pickedAt?: number | null; everyone?: number; syncing?: number; syncingSince?: number | null; forYouHour?: number;
-    /* Trakt sync (worker/sync.ts): the last good pass for anyone here, how many have it on, and about how many minutes pass
-       between one person's turns (one person each run across the site). */
-    matched?: number | null; matching?: number; syncEvery?: number;
+    /* The UTC hour the day's other work starts (worker/util.ts, DAILY_HOUR), and the Recommended rows' own (recs.ts, dayHour). */
+    dailyHour?: number; recsHour?: number;
+    /* Trakt sync (worker/sync.ts): the last good pass for anyone here, and how many have it on. */
+    matched?: number | null; matching?: number;
     /* Bringing places level (worker/level.ts): the last step for anyone here, and for how many people it is under way. */
     levelAt?: number | null; levelling?: number;
     /* "Sync my watchlist too" (worker/hearts.ts): the last look that went well for anyone here, and how many have it on. */
@@ -187,7 +188,8 @@ export interface Hub {
   /* People here who shared lists with the hub (worker/shared.ts), the first to share first; missing when there are none. */
   shared?: Shared[];
   // forYouHour: the UTC hour the day's For you picking starts.
-  forYouHour?: number; v?: number; serverName?: string; tmdb?: boolean; mdblist?: boolean; scrobble?: boolean; webPlayer?: string; traktClient?: string; metaUrl?: string; missing?: string[]; traktLink?: string; name: string; code: string; host: string; hostUrl: string; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; groups: Group[]; people: Person[];
+  // syncEvery: about how many minutes pass between one person's looks at Trakt (worker/sync.ts, turnEvery).
+  forYouHour?: number; syncEvery?: number; v?: number; serverName?: string; tmdb?: boolean; mdblist?: boolean; scrobble?: boolean; webPlayer?: string; traktClient?: string; metaUrl?: string; missing?: string[]; traktLink?: string; name: string; code: string; hostUrl: string; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; groups: Group[]; people: Person[];
   me: {name: string; theme: 'dark' | 'light' | 'auto'; accent?: Accent; passkeys: {id: string; name: string; added: string}[]};
 }
 
@@ -584,10 +586,15 @@ export function suggestedFor(has: (id: string) => boolean, limit: Limit, lists: 
     // How many are held back only for want of an MDBList key.
     locked: lists ? 0 : SUGGESTED.filter(item => fits(item) && !has(item.id) && needsLists(item) === 'all').length};
 }
+/* When a title counts as finished, for the Worker and the site alike: played to FINISHED_AT of its listed length or, for a file
+   that runs longer than its listing, to NEAR_END of the furthest an earlier sitting of it had (worker/finished.ts). */
+export const FINISHED_AT = 0.9, NEAR_END = 0.95;
+/* The furthest a paused spot is sent as: Trakt and MDBList both take 80% for a watch. `spotAt`: how far in, as a spot to send. */
+export const PAUSED_MOST = 79.99;
+export const spotAt = (pct: number) => Math.min(PAUSED_MOST, Math.max(1, pct));
 // Where to get an account. The first two are the site owner's referral links.
 export const signUp: Record<string, string> = {'TorBox': 'https://torbox.app/subscription?referral=79f669d0-a38c-4d10-96d7-52864fea5f1e', 'Real-Debrid': 'http://real-debrid.com/?id=14676327', 'AllDebrid': 'https://alldebrid.com/', 'Premiumize': 'https://www.premiumize.me/', 'Debrid-Link': 'https://debrid-link.com/', 'EasyDebrid': 'https://easydebrid.com/'};
 export const allServices = ['TorBox', 'Real-Debrid', 'AllDebrid', 'Premiumize', 'Debrid-Link', 'EasyDebrid'];
-export const hosts = ['ForTheWeak', 'Midnight', 'ElfHosted', 'Your own'];
 // Which sources ship, and in what order, comes from a measurement on staging (40 titles, one host,
 // one debrid service). Only sources that work with no setup of their own are listed; anything else is added by its link.
 export const defaultAddons = (): Addon[] => [
@@ -678,7 +685,7 @@ export function newPerson(hub: Hub, name: string, groupId: string): Person {
   return {id, name, groupId, joined: false, trakt: false, lists: false, rows: null, settings: {}, can: {arrange: true, add: true, playback: true, limit: false}, pin: null, password: '', devices: []};
 }
 /* A hub with nothing in it yet: what first-time setup starts from, before the hub's own answer has come. */
-export const emptyHub = (): Hub => ({name: '', code: '', host: 'ForTheWeak', hostUrl: '', services: [], addons: defaultAddons(), defaults: defaultSettings(), rows: defaultRows(), groups: [], people: [], me: {name: '', theme: 'auto', passkeys: []}});
+export const emptyHub = (): Hub => ({name: '', code: '', hostUrl: '', services: [], addons: defaultAddons(), defaults: defaultSettings(), rows: defaultRows(), groups: [], people: [], me: {name: '', theme: 'auto', passkeys: []}});
 
 /* One entry on Activity, in the words the screen uses (src/activity.tsx). What a player last reported, not a full play-by-play log. */
 export interface Play {art?: string; id: string; personId: string; title: string; detail: string; when: string; dated?: boolean; live?: boolean; quiet?: boolean; day: 'Today' | 'Yesterday' | 'Earlier this week'; progress?: number; on: string; where?: string; parts?: [number, number][]; ranges?: string[]; mark?: number; line?: string; longer?: string; clock?: string; down?: boolean; signin?: boolean; people?: string[]; stamp?: number}
