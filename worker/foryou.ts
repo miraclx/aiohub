@@ -574,7 +574,7 @@ async function dueHubs(env: Env, time: number): Promise<Set<string>> {
   return out;
 }
 /* What could fill someone's places now, worked out within the run's calls, and the titles they left out for good. Their downloads
-   and ratings are read with the run's other reads, in one batch. null when what they watched could not be read at all: they are
+   and ratings are read with the run's other reads, in one batch. null when what they watched could not be read, or is still being read: they are
    not picked for this run, rather than picked for as if they had watched nothing. */
 const gather = (env: Env, item: Due, time: number) => gathered(env, item, time).catch(error => {console.error('foryou', plain(error)); return null;});
 async function gathered(env: Env, item: Due, time: number) {
@@ -593,9 +593,11 @@ async function gathered(env: Env, item: Due, time: number) {
   const {limit, forYouOff: off = []} = item.settings, never = read<{seed: string}[]>(item.before?.never, []).map(left => left.seed);
   const following = new Set((!off.includes('pickup') ? await upNextOf(env, item.hub, item.person) : []).map(show => show.tmdb ?? 0));
   // Read as far back as DEEP titles, so older watching can seed a row too (a few pages of Trakt history, and every page of MDBList's: rows.ts).
-  const watching = await watchedOf(env, item.hub, item.person, DEEP), watched: Item[] = watching.items, interest = interestOf(watched, downloads);
+  const watching = await watchedOf(env, item.hub, item.person, DEEP, undefined, ask.calls), watched: Item[] = watching.items, interest = interestOf(watched, downloads);
+  // A long MDBList list never read whole yet: the next runs read on, and they are picked for once it is (rows.ts, fromMdblist).
+  if (watching.unfinished) return null;
   // The shows they dropped or hid from their progress on Trakt, with Trakt connected (kept a day: rows.ts, hiddenShows).
-  const hidden = watching.trakt ? await hiddenShows(env, item.hub, item.person).catch(() => null) ?? undefined : undefined;
+  const hidden = watching.trakt ? await hiddenShows(env, item.hub, item.person, ask.calls).catch(() => null) ?? undefined : undefined;
   // Their watchlist, only when there is too little else to go on: a page of each of Trakt's and MDBList's at most, kept ten
   // minutes (rows.ts), counted against the run's calls.
   const saved = async () => {ask.calls.left -= 2; return listedOf(env, item.hub, item.person).catch(() => [] as Item[]);};

@@ -114,7 +114,10 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
   const ask: Ask = {env, hub, key: key ?? '', held: new Map((cache.results as {kind: string; at: number; body: string}[]).map(row => [row.kind, row])), calls: {left: key ? CALLS : 0}, writes: []};
   // What they watched (rows.ts, watchedOf). An account of theirs that has never answered: what is here is not all of it, so
   // nothing is worked out from it (what was kept stays) and it is tried again sooner. With it, what they downloaded.
-  const theirs = await watchedOf(env, hub, person).catch(() => null), watched: Item[] = theirs?.known ? theirs.items : [];
+  const theirs = await watchedOf(env, hub, person, undefined, undefined, ask.calls).catch(() => null);
+  // A long MDBList list never read whole yet: the next runs read on (rows.ts, fromMdblist), and theirs are worked out once it is.
+  if (theirs?.unfinished) return true;
+  const watched: Item[] = theirs?.known ? theirs.items : [];
   const interest: Interest[] = theirs?.known ? interestOf(watched, downs.results as Download[]) : [];
   // A title known only by its IMDb id has its TMDB id looked up (foryou.ts, withTmdb); one left for want of calls, on the next run.
   // The seeds are those of them that may seed (foryou.ts, seeding), as For you's Because you watched has them.

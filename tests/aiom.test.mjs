@@ -168,7 +168,7 @@ const MOVIE = {inception: {title: 'Inception', ids: {imdb: 'tt1375666', tmdb: 27
   gump: {title: 'Forrest Gump', ids: {imdb: 'tt0109830', tmdb: 13}}, knight: {title: 'The Dark Knight', ids: {imdb: 'tt0468569', tmdb: 155}}, heat: {title: 'Heat', ids: {imdb: 'tt0113277', tmdb: 949}}};
 const BB = {title: 'Breaking Bad', ids: {imdb: 'tt0903747', tmdb: 1396}};
 // `all`: every call made to MDBList, as its method and address without the key.
-const lists = {plays: {}, recent: {movies: [], shows: [], episodes: []}, second: null, refuse: false, playback: null, watchlist: [], reads: [], all: [], saved: [], activity: {}, dropped: []};
+const lists = {plays: {}, recent: {movies: [], shows: [], episodes: []}, second: null, more: [], refuse: false, playback: null, watchlist: [], reads: [], all: [], saved: [], activity: {}, dropped: []};
 const READS = {
   '/sync/watchlist/all/added/desc': () => trakt.watchlist ?? WATCHLIST,
   '/sync/history': () => trakt.history,
@@ -371,11 +371,12 @@ http.createServer(async (request, answer) => {
     const since = Date.parse(new URL(request.url, UP).searchParams.get('since') ?? '') || 0;
     return send(200, {shows: lists.dropped.filter(row => Date.parse(row.dropped_at) >= since), pagination: {offset: 0, limit: 100, has_more: false}});
   }
-  // MDBList's watched list in pages, as MDBList answers: `second`, when set, is a further page, asked for by the cursor the first gave.
+  // MDBList's watched list in pages, as MDBList answers: `second`, when set, and each of `more` is a further page, asked for by the
+  // cursor the page before it gave. (A cursor no page gave is turned away.)
   if (request.url.startsWith('/mdblist/sync/watched?') && request.method === 'GET') {
     lists.reads.push(request.url.split('?')[0]); const cursor = new URL(request.url, 'http://x').searchParams.get('cursor');
-    if (cursor === 'page-2' && lists.second) return send(200, {...lists.second, pagination: {has_more: false}});
-    return send(200, lists.second ? {...lists.recent, pagination: {has_more: true, next_cursor: 'page-2'}} : lists.recent);
+    const pages = [lists.recent, ...(lists.second ? [lists.second] : []), ...lists.more], n = cursor ? Number(/^page-(\d+)$/.exec(cursor)?.[1]) - 1 : 0; if (!pages[n]) return send(400, {});
+    return send(200, n + 1 < pages.length ? {...pages[n], pagination: {has_more: true, next_cursor: `page-${n + 2}`}} : pages.length > 1 ? {...pages[n], pagination: {has_more: false}} : pages[n]);
   }
   // Titles added to it, in one go; those it lists already it leaves as they are.
   if (request.url.startsWith('/mdblist/watchlist/items/add')) {lists.saved.push(body); return send(200, {added: {movies: body.movies.length, shows: body.shows.length}, existing: {movies: 0, shows: 0}});}
@@ -2368,20 +2369,23 @@ test('the daily look compares Trakt and MDBList only as far back as it read Trak
   // page. MDBList has every one, and a film from yesterday Trakt lacks.
   const times = Array.from({length: 1000}, (_, n) => ago(1 + n / 144)), deep = ago(10), near = ago(1.2);
   trakt.history = [...times.map(watched_at => ({watched_at, type: 'movie', movie: BUSY})), {watched_at: deep, type: 'movie', movie: DEEP}];
-  lists.recent = {movies: [{last_watched_at: times[0], movie: BUSY}, {last_watched_at: deep, movie: DEEP}, {last_watched_at: near, movie: NEAR}], shows: [], episodes: []};
+  // (MDBList's list of what was watched lately is nine pages, the film Trakt lacks on the last: a call a page, over as many runs as it takes.)
+  lists.recent = {movies: [{last_watched_at: times[0], movie: BUSY}, {last_watched_at: deep, movie: DEEP}], shows: [], episodes: []}; lists.more = [...Array.from({length: 7}, () => ({movies: [], shows: [], episodes: []})), {movies: [{last_watched_at: near, movie: NEAR}], shows: [], episodes: []}];
   lists.plays = {'movie/88301': times.map(watched_at => ({watched_at})), 'movie/88302': [{watched_at: deep}], 'movie/88303': [{watched_at: near}]};
   const listed = () => {const row = sql("SELECT day, work IS NULL AS done, result FROM drift WHERE person = 'ada'")[0]; return row?.done && row.result ? JSON.parse(row.result) : null;};
   try {
     trakt.reads = []; trakt.calls = []; const day = Date.UTC(2026, 5, 20, 12, 5);
-    for (let run = 0; run < 12 && !listed(); run++) await cron(day + run * 300e3);
+    const asked = () => trakt.reads.filter(read => read.where === '/sync/history').length + lists.reads.filter(where => where === '/mdblist/sync/watched').length; lists.reads = [];
+    for (let run = 0; run < 16 && !listed(); run++) {const had = asked(); await cron(day + run * 300e3); assert.ok(asked() - had <= 6, `${asked() - had} calls in a run`);}
+    assert.equal(lists.reads.filter(where => where === '/mdblist/sync/watched').length, 9);
     assert.equal(trakt.reads.filter(read => read.where === '/sync/history').length, 10, 'ten pages of her history');
     assert.deepEqual(listed().toTrakt.map(miss => miss.name), ['Near Film'], 'not the film on the page that was not read'); assert.deepEqual(listed().toMdblist, []);
     // Say an older look had listed the deep film too: Trakt is asked again as far back, and it is still not sent.
     const found = {...listed(), toTrakt: [...listed().toTrakt, {kind: 'movie', tmdb: 88302, name: 'Deep Film', at: Math.floor(Date.parse(deep) / 1000)}]};
-    sql(`UPDATE drift SET result = '${JSON.stringify(found)}', fixed = NULL WHERE person = 'ada'`); await cron(day + 13 * 300e3); await heard(1);
+    sql(`UPDATE drift SET result = '${JSON.stringify(found)}', fixed = NULL WHERE person = 'ada'`); await cron(day + 17 * 300e3); await heard(1);
     assert.deepEqual(trakt.calls.map(call => [call.path, call.body.movies?.map(movie => movie.ids.tmdb)]), [['/sync/history', [88303]]]); assert.deepEqual(listed().toTrakt, [], 'the next day’s look finds it again if Trakt lacks it');
   } finally {
-    trakt.history = was.history; lists.plays = was.plays; lists.recent = was.recent; trakt.added = trakt.added.filter(play => play.movie?.ids.tmdb !== 88303);
+    trakt.history = was.history; lists.plays = was.plays; lists.recent = was.recent; lists.more = []; trakt.added = trakt.added.filter(play => play.movie?.ids.tmdb !== 88303);
     sql("UPDATE sync SET earlier = 0 WHERE person = 'ada'; DELETE FROM sent WHERE person = 'ada' AND play LIKE '%movie/883%'; DELETE FROM drift WHERE person = 'ada'; DELETE FROM trakt_outbox WHERE person = 'ada'");
   }
 });
@@ -4557,7 +4561,16 @@ test('what she watched is one list: her Trakt, her MDBList and what she finished
     lists.second = {movies: [{last_watched_at: ago(0.2), movie: title('Epsilon', 7)}], shows: [], episodes: []}; forget(['mdb_history']);
     assert.deepEqual((await metas(watched)).map(item => item.name), ['Epsilon', 'Delta', 'Alpha', 'Beta', 'Shared', 'Gamma']); assert.equal(lists.reads.length, 4);
     const until = sql("SELECT at - unixepoch() AS ahead FROM rows_cache WHERE person = 'ada' AND kind = 'mdb_history'")[0].ahead; assert.ok(until > 280 && until <= 300, String(until));
-    lists.second = null; forget(['mdb_history']);
+    // A list of ten pages, never read whole: four a look, each carrying on where the last left off, and what there is of it shown
+    // meanwhile. It is kept as hers only once it is whole; read again, the one kept stands in until the new one is whole.
+    lists.second = null; lists.more = Array.from({length: 9}, (_, n) => ({movies: [{last_watched_at: ago(20 + n), movie: title(`Page ${n + 2}`, 20 + n)}], shows: [], episodes: []})); forget(['mdb_']); lists.reads = [];
+    const names = async () => (await metas(watched)).map(item => item.name), keptOf = () => sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind IN ('mdb_history', 'mdb_part')").map(row => row.kind).join(), pagesOf = list => list.filter(name => /^Page /.test(name)).length;
+    assert.equal(pagesOf(await names()), 3); assert.equal(lists.reads.length, 4); assert.equal(keptOf(), 'mdb_part');
+    assert.equal(pagesOf(await names()), 7); assert.equal(lists.reads.length, 8); assert.equal(keptOf(), 'mdb_part');
+    assert.equal(pagesOf(await names()), 9); assert.equal(lists.reads.length, 10); assert.equal(keptOf(), 'mdb_history'); assert.equal(pagesOf(await names()), 9); assert.equal(lists.reads.length, 10, 'kept as long as ten pages are worth');
+    lists.more = lists.more.map((page, n) => n === 8 ? {...page, movies: [{last_watched_at: ago(0.1), movie: title('Newest', 40)}]} : page); const passed = () => sql("UPDATE rows_cache SET at = at - 7200 WHERE person = 'ada' AND kind = 'mdb_history'");
+    passed(); assert.equal(pagesOf(await names()), 9); assert.equal(lists.reads.length, 14); passed(); assert.ok(!(await names()).includes('Newest')); passed(); assert.equal((await names())[0], 'Newest'); assert.equal(lists.reads.length, 20);
+    lists.more = []; forget(['mdb_']);
     // A For you row leaves out what she watched anywhere: Inception's recommendations hold 7003 and 7004. One she watched on
     // MDBList, the other here.
     lists.recent = {...lists.recent, movies: [...lists.recent.movies, {last_watched_at: ago(9), movie: {title: 'Title 7003', ids: {imdb: 'tt7007003', tmdb: 7003}}}]};

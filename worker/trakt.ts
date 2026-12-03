@@ -431,11 +431,12 @@ type Played = {id?: number; watched_at?: string; type?: string; movie?: {ids?: {
 async function ticked(env: Env, hub: string, person: string, target: Target, sent: number): Promise<number | null> {
   const day = (at: number) => encodeURIComponent(new Date(at * 1000).toISOString()), film = 'movie' in target, ids = film ? target.movie.ids : target.show.ids;
   // (Every page of it: a whole show ticked around then is that many plays at one moment.)
-  const read = await readPages<Played>(env, hub, person, `/sync/history/${film ? 'movies' : 'episodes'}?start_at=${day(sent - 90)}&end_at=${day(sent + 90)}`, {limit: 100, pages: 10}), got = read?.items;
+  const read = await readPages<Played>(env, hub, person, `/sync/history/${film ? 'movies' : 'episodes'}?start_at=${day(sent - 90)}&end_at=${day(sent + 90)}`, {limit: 100, pages: 4}), got = read?.items;
   if (!got || read.failed) return null;
   const same = (theirs?: {tmdb?: number | null; imdb?: string | null}) => (!!ids.tmdb && theirs?.tmdb === ids.tmdb) || (!!ids.imdb && theirs?.imdb === ids.imdb), off = (play: Played) => Math.abs(Date.parse(play.watched_at ?? '') / 1000 - sent);
   const plays = got.filter(play => Number.isSafeInteger(play.id) && off(play) <= TICK_NEAR && (film ? play.type === 'movie' && same(play.movie?.ids) : play.type === 'episode' && same(play.show?.ids) && play.episode?.season === target.episode.season && play.episode?.number === target.episode.number));
-  return plays.sort((a, b) => off(a) - off(b))[0]?.id ?? 0;
+  // (Not among those read, with more to read, is not known: asked again, as when Trakt does not answer.)
+  return plays.sort((a, b) => off(a) - off(b))[0]?.id ?? (read.more ? null : 0);
 }
 /* A line in their list of what was synced (the `sent` ledger, as carry.ts remembers one) for a tick taken back: r: its play was
    removed from Trakt, rn: Trakt had no such play so nothing was removed, rw: Trakt never answered, so nothing was removed. */

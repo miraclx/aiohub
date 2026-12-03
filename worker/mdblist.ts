@@ -23,7 +23,7 @@ export async function checkKey(env: Env, key: string): Promise<{state: 'ok'; use
 /* What they watched (/sync/watched) comes a page at a time: about 500 films and episodes however many are asked for (its shows and
    seasons count towards the limit too), with `pagination.has_more`, and a `next_cursor` given back as `cursor` for the next page.
    `since`: only entries changed since then. `watchedPage` reads one page (a reader that spreads its reading over runs keeps
-   `next` itself); `watchedAll` follows the cursor for up to `pages`, WATCHED_PAGES unless said (about 10,000 entries), and says
+   `next` itself: each page is a call, and a run may make only about fifty); `watchedAll` follows the cursor for up to `pages`, WATCHED_PAGES unless said (about 10,000 entries), and says
    whether there was more (and how many `pages` it read). null when MDBList did not answer. */
 export const WATCHED_PAGES = 20, WATCHED_LIMIT = 1000;
 type Watched<M, E> = {movies?: M[]; shows?: Whole[]; seasons?: unknown[]; episodes?: E[]; pagination?: {has_more?: boolean; next_cursor?: string}};
@@ -49,7 +49,7 @@ export async function watchedAll<M, E>(ask: Mdb, asked: Asked = {}, pages = WATC
 /* The lists they liked (/lists/liked), LIKED_PAGE at a time by offset while MDBList says there are more, for up to LIKED_PAGES
    pages. The answer is each page's own (a list, or {lists}), put together. null when MDBList did not answer. */
 const LIKED_PAGE = 50, LIKED_PAGES = 4;
-export async function likedLists(ask: Mdb): Promise<{lists: unknown[]; more: boolean} | null> {
+export async function likedLists(ask: Mdb): Promise<{lists: unknown[]; more: boolean; read: number} | null> {
   const lists: unknown[] = [];
   for (let page = 0; page < LIKED_PAGES; page++) {
     const got = await ask(`/lists/liked?limit=${LIKED_PAGE}&offset=${page * LIKED_PAGE}`), body = got.body as unknown[] | {lists?: unknown[]; pagination?: {has_more?: boolean}} | null;
@@ -57,9 +57,9 @@ export async function likedLists(ask: Mdb): Promise<{lists: unknown[]; more: boo
     const these = Array.isArray(body) ? body : Array.isArray(body.lists) ? body.lists : [];
     lists.push(...these);
     // An answer without MDBList's paging is all there is.
-    if (Array.isArray(body) ? these.length < LIKED_PAGE : !body.pagination?.has_more || !these.length) return {lists, more: false};
+    if (Array.isArray(body) ? these.length < LIKED_PAGE : !body.pagination?.has_more || !these.length) return {lists, more: false, read: page + 1};
   }
-  return {lists, more: true};
+  return {lists, more: true, read: LIKED_PAGES};
 }
 
 /* Their watchlist (/watchlist/items), newest added first, as one list of films and shows (unified), `limit` at a time by offset:

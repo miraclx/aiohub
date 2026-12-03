@@ -25,7 +25,7 @@ import type {Env} from './util';
 import {DAILY_HOUR, getSecret, now} from './util';
 import {LINK, read, traktWait} from './trakt';
 import type {Link, Target} from './trakt';
-import {NO_ANSWER, NO_SETUP, before, carry, history, ledger, listsPause, pointKey, remember, traktPoints, unmarks} from './carry';
+import {NO_ANSWER, NO_SETUP, POINTS_PAGE, before, carry, history, ledger, listsPause, pointKey, remember, traktPoints, unmarks} from './carry';
 import type {Failed, Noted, TraktPoint} from './carry';
 import {mdblist} from './mdblist';
 import {SAME, mdblistPlays, skippedOf, traktPlays} from './drift';
@@ -106,7 +106,7 @@ export async function toHome(env: Env, hub: string, person: string, since: {w: n
       }
   }
   if (since.p != null) {
-    const got = await traktPoints(env, hub, person, moved); calls++;
+    const got = await traktPoints(env, hub, person, moved); calls += Math.max(1, Math.ceil((got?.length ?? 0) / POINTS_PAGE));
     if (!Array.isArray(got)) return {...NO_ANSWER.trakt, calls};
     for (const point of got) {
       const at = secs(point.paused_at), key = pointKey(point), play = fromPoint(point);

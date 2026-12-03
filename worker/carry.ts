@@ -45,10 +45,11 @@ export const pointKey = (point: TraktPoint) => point.type === 'movie' && point.m
 /* A person's paused points on Trakt: read at most every ten minutes and kept by hub and person (Trakt often turns away the shared
    addresses Workers call from, and this list is asked for by every look). When Trakt does not answer, the last one read, if any.
    `after`: when Trakt says the points last changed; a list read before then is not used. */
+export const POINTS_PAGE = 250;
 export async function traktPoints(env: Env, hub: string, person: string, after = 0): Promise<TraktPoint[] | null> {
   const kept = await env.DB.prepare("SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = 'playback'").bind(hub, person).first<{at: number; items: string}>();
   if (kept && now() - kept.at < 600 && kept.at > after) return JSON.parse(kept.items) as TraktPoint[];
-  const read = await readPages<TraktPoint>(env, hub, person, '/sync/playback', {limit: 250, pages: 4}), got = read?.items;
+  const read = await readPages<TraktPoint>(env, hub, person, '/sync/playback', {limit: POINTS_PAGE, pages: 3}), got = read?.items;
   if (!got || read.failed) return kept && kept.at > after ? JSON.parse(kept.items) as TraktPoint[] : null;
   const slim = got.map(({type, progress, paused_at, movie, show, episode}) => ({type, progress, paused_at, ...(movie ? {movie: {title: movie.title, ids: {tmdb: movie.ids?.tmdb, imdb: movie.ids?.imdb}}} : {}), ...(show ? {show: {title: show.title, ids: {tmdb: show.ids?.tmdb, imdb: show.ids?.imdb}}} : {}), ...(episode ? {episode: {season: episode.season, number: episode.number}} : {})}));
   await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, 'playback', ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items").bind(hub, person, now(), JSON.stringify(slim)).run();
