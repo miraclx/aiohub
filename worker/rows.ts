@@ -13,7 +13,8 @@
    with the sharer's Trakt, not the reader's (shared.ts). Up Next and New for you are Trakt's when it is connected, with the shows only their MDBList or
    their watching here knows of added after (ahead.ts); without Trakt they come from the same list, looked up ahead (ahead.ts). */
 import type {Env} from './util';
-import {FINISHED, getSecret, newToken, now, putSecret, sha} from './util';
+import {FINISHED} from './finished';
+import {getSecret, newToken, now, putSecret, sha} from './util';
 import {LINK, read, readPages} from './trakt';
 import {mdblist, watchedPage, watchlistPage} from './mdblist';
 import {unpacked} from './here';
@@ -261,12 +262,12 @@ async function fromMdblist(env: Env, hub: string, person: string, key: string, k
 }
 
 /* ---------- what they played here ---------- */
-/* A title (a row of `plays`) finished here, in SQL: played to the end (util.ts, FINISHED), or ticked as watched in an app. */
+/* A title (a row of `plays`) finished here, in SQL: played to the end (finished.ts), or ticked as watched in an app. */
 const DONE = `(${FINISHED} OR EXISTS (SELECT 1 FROM sittings s WHERE s.hub = plays.hub AND s.person = plays.person AND s.item = plays.item AND s.parts LIKE '%marked%'))`;
 /* What someone played here, from one read of their latest 300 plays, less any marked unwatched in an app since (front.ts,
    unmarked). A title is known by what Trakt was told it is, or else by its id on their own server, which carries its IMDb or
    TMDB id (here.ts); a play on any other server that Trakt was never told about is left out.
-   - `watched`: what they finished (played to 90% or more, as Activity says finished; util.ts, FINISHED, for a file that runs
+   - `watched`: what they finished (played to 90% or more, as Activity says finished; finished.ts, for a file that runs
      longer than listed) or ticked as watched in an app, newest first, a show once where its latest episode puts it.
    - `shows`: the shows they played, the one played most lately first, each once: `at` when it was last played, `done` the episode
      finished most lately (a special never counts) as one number, -1 for none, `doneAt` when, and `told` whether Trakt was told

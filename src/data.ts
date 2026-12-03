@@ -526,7 +526,7 @@ export function suggestedFor(has: (id: string) => boolean, limit: Limit, lists: 
     locked: lists ? 0 : SUGGESTED.filter(item => fits(item) && !has(item.id) && needsLists(item) === 'all').length};
 }
 /* When a title counts as finished, for the Worker and the site alike: played to FINISHED_AT of its listed length or, for a file
-   that runs longer than its listing, to NEAR_END of the furthest an earlier sitting of it had (worker/util.ts, FINISHED). */
+   that runs longer than its listing, to NEAR_END of the furthest an earlier sitting of it had (worker/finished.ts). */
 export const FINISHED_AT = 0.9, NEAR_END = 0.95;
 /* The furthest a paused spot is sent as: Trakt and MDBList both take 80% for a watch. `spotAt`: how far in, as a spot to send. */
 export const PAUSED_MOST = 79.99;

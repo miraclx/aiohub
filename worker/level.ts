@@ -31,7 +31,8 @@
    Workers Free allows about fifty outside calls per run, shared with the steps before it (index.ts), so a run makes CALLS at
    most, one person a run, round in turn. One pass at a time per person (carry.ts, claim): never beside a page's own pass. */
 import type {Env} from './util';
-import {FINISHED, getSecret, now} from './util';
+import {FINISHED} from './finished';
+import {getSecret, now} from './util';
 import {EARLIER, LINK, deliver, read, readPages, traktWait} from './trakt';
 import type {Link} from './trakt';
 import {NO_ANSWER, before, claim, ledger, letGo, rememberAll, sendingSince, unmarks} from './carry';

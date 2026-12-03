@@ -1,5 +1,4 @@
 /// <reference types="@cloudflare/workers-types" />
-import {FINISHED_AT, NEAR_END} from '../src/data';
 export interface Env {
   ASSETS: Fetcher; DB: D1Database;
   // The AIOStreams server hubs use unless they choose their own. No default: it must be set. Set in wrangler.jsonc (setup.mjs --aiostreams).
@@ -88,10 +87,6 @@ export const plain = (error: unknown) => String((error as {message?: unknown} | 
    sent (sync.ts), and Recommended rows, Up Next and New for you worked out (recs.ts, dayHour: RECS_HOUR moves those alone). The
    For you picks have an hour of their own (foryou.ts, pickHour). */
 export const DAILY_HOUR = 4;
-/* Whether a title (a row of `plays`, by that name) was finished, in SQL: played to 90% or more of its listed length, or, for one
-   that runs longer than listed, a sitting of it that got to within 5% of where earlier ones had. Never one marked unwatched in an
-   app since (plays.unwatched, front.ts). */
-export const FINISHED = `(plays.unwatched = 0 AND ((plays.over = 0 AND plays.duration > 0 AND plays.position >= plays.duration * ${FINISHED_AT}) OR (plays.over > 0 AND EXISTS (SELECT 1 FROM sittings z WHERE z.hub = plays.hub AND z.person = plays.person AND z.item = plays.item AND z.reached > 0 AND z.position >= z.reached * ${NEAR_END}))))`;
 export const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 export const unb64 = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 export const hex = (bytes: Uint8Array) => [...bytes].map(n => n.toString(16).padStart(2, '0')).join('');
