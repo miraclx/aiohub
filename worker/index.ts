@@ -9,6 +9,7 @@ import {forYou, resend} from './foryou';
 import {due} from './notice';
 import {nightly} from './ahead';
 import {titles} from './suggest';
+import {moments} from './moments';
 import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
 import {count, pick} from './requests';
@@ -62,6 +63,8 @@ export default {
       .then(busy => busy || match(env, event.scheduledTime)).catch(error => {console.error('match', (error as Error).message); return true;})
       .then(busy => busy || hearts(env)).catch(error => {console.error('hearts', (error as Error).message); return true;})
       .then(busy => busy || drift(env, event.scheduledTime)).catch(error => {console.error('drift', (error as Error).message); return true;})
+      // Once a day what is going on in film is looked up, for Right now (moments.ts), ahead of the picks that take from it.
+      .then(busy => busy || moments(env)).catch(error => {console.error('moments', (error as Error).message); return true;})
       .then(busy => busy || forYou(env, event.scheduledTime)).catch(error => {console.error('foryou', (error as Error).message); return true;})
       .then(busy => busy || leftovers(env, event.scheduledTime)).catch(error => {console.error('leftovers', (error as Error).message); return true;})
       // The day's rows come before bringing places level (a few runs a day), and that sits out one run in four, so a long one (a big

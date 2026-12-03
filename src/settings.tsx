@@ -4,7 +4,7 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
 import {resetTime} from './live';
-import {FOR_YOU_KINDS, LABEL_EXAMPLES, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, fillOrder, labelKind, labelText, orderOf, shareLimit, signUp} from './data';
+import {FOR_YOU_KINDS, LABEL_EXAMPLES, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, fillOrder, labelKind, labelText, offOf, orderOf, shareLimit, signUp} from './data';
 import type {ForYouDetail, Hub, Label, Level, Resolved, Settings, Shown} from './data';
 import {Chips, Confirm, Segments, Setting, Switch, hash} from './ui';
 import type {Scope} from './ui';
@@ -224,6 +224,9 @@ const ABOUT: Record<string, (w: Words) => string> = {
   seasonal: () => 'Christmas or Halloween films, only in season.',
   top10: w => `What’s most watched on a streaming service where ${w.you} last played or downloaded something, or worldwide. A different service leads each day. Not from ${w.your} own watching.`,
   new: w => `Films out to stream or buy in the last month, where ${w.you} last played or downloaded something.`,
+  ahead: () => 'The earlier films of a series with a new one out in the next five weeks, or just out.',
+  remember: () => 'The films led by an actor who died in the last three weeks.',
+  talked: () => 'The newest and best films of an actor many more people than usual are reading about, with a film out lately or soon. It can be good or bad news.',
   different: w => `Well-rated films in a genre ${w.you} haven’t been watching, a different one each day.`,
 };
 /* One kind of pick in Kinds of pick: dragged into place, switched on or off, with what it picks. */
@@ -260,7 +263,7 @@ export function ForYouEditor({hub, resolved: {values, from}, scope, set, reset, 
   const [open, setOpen] = useState(false);
   const order = orderOf(values.forYouOrder), off = values.forYouOff ?? [], on = order.filter(id => !off.includes(id));
   // Two settings shown as one: it says the nearest level either was changed at, and Reset puts both back.
-  const keys = ['forYouOrder', 'forYouOff'] as const, rank: Record<Level, number> = {hub: 0, group: 1, own: 2};
+  const keys = ['forYouOrder', 'forYouOff', 'forYouOn'] as const, rank: Record<Level, number> = {hub: 0, group: 1, own: 2};
   const at = keys.map(key => from[key]).reduce((a, b) => rank[b ?? 'hub'] > rank[a ?? 'hub'] ? b : a, 'hub' as Level);
   const kind = (id: string) => FOR_YOU_KINDS.find(item => item.id === id)!;
   const words: Words = mine ? {you: 'you', your: 'your', youve: 'you’ve'} : {you: 'they', your: 'their', youve: 'they’ve'};
@@ -277,6 +280,13 @@ export function ForYouEditor({hub, resolved: {values, from}, scope, set, reset, 
           if (was >= 0 && was !== to) set('forYouOrder', moved(order, was, to), 'Order saved');
         }}><ol className="kinds">{order.map((id, index) => <KindLine key={id} id={id} title={kind(id).title} about={ABOUT[id](words)} index={index} on={!off.includes(id)}
           onSwitch={on => set('forYouOff', on ? off.filter(item => item !== id) : [...off, id], on ? `${kind(id).title} can be picked` : `${kind(id).title} won’t be picked`)}/>)}</ol></DragDropProvider>
+        <h4 className="kinds-now">Right now</h4>
+        <ul className="kinds">{FOR_YOU_KINDS.filter(item => item.now).map(item => {const on = !offOf(values).includes(item.id);
+          return <li key={item.id} className={on ? '' : 'dim'}><div><strong>{item.title}</strong><small>{ABOUT[item.id](words)}</small></div><Switch label={item.title} checked={on} onChange={next => {
+            const note = next ? `${item.title} can be picked` : `${item.title} won’t be picked`;
+            if (item.ask) set('forYouOn', next ? [...(values.forYouOn ?? []), item.id] : (values.forYouOn ?? []).filter(id => id !== item.id), note);
+            else set('forYouOff', next ? off.filter(id => id !== item.id) : [...off, item.id], note);
+          }}/></li>;})}</ul>
         {/* Worked out here as the order or a switch changes, from what the hub already has: nothing is asked of it. */}
         {shown && !!shown.length && <div className="if-now" aria-label="If picked now"><h4>If picked now</h4>
           <ol>{shown.map(({pick, kept}, n) => {const title = FOR_YOU_KINDS.find(item => item.id === pick?.kind)?.title ?? 'Popular';

@@ -2,7 +2,7 @@ import {useState} from 'react';
 import type React from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
-import {FOR_YOU_KINDS, SECTIONS, TRAKT_IDS, aboutRow, defaultRows, folderFits, fromShare, isPlace, isShared, isSharedList, nextPlace, partId, pillOf, sharedListRow, sharedRow, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
+import {FOR_YOU_KINDS, NOW, PLACE, SECTIONS, TRAKT_IDS, aboutRow, defaultRows, folderFits, fromShare, isNowKind, isPlace, isShared, isSharedList, nextPlace, partId, pillOf, sharedListRow, sharedRow, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
 import type {ForYouDetail, Level, Limit, Row, Shared, Shown} from './data';
 import {Art, Confirm, Covers, NameField, Sheet, Switch} from './ui';
 
@@ -17,7 +17,7 @@ const LATER: Record<string, string> = {
   'recommended-movies': 'Fills for each person from what they watch, and from Trakt', 'recommended-series': 'Fills for each person from what they watch, and from Trakt',
   'up-next': 'Fills for each person from Trakt, or from what they watch here', 'new-for-you': 'Fills for each person from Trakt, or from what they watch here and their watchlist',
 };
-const laterOf = (row: Row) => isPlace(row.id) ? 'For you · Picked daily for each person, from what they watch' : LATER[row.id] ?? `${row.source} · Appears once someone connects Trakt`;
+const laterOf = (row: Row) => row.id === NOW ? 'Right now · What’s going on in film, only while something is' : isPlace(row.id) ? 'For you · Picked daily for each person, from what they watch' : LATER[row.id] ?? `${row.source} · Appears once someone connects Trakt`;
 // On a hub or group Home a For you place is kept for each person too: what fills it is picked for them every day.
 /* On a real person's Home, when their rows that change on their own last did and next will: the UTC hour the day's For you
    picking starts, when they were last picked for, and when their My lists row was last worked out (0 while it waits to be
@@ -37,6 +37,7 @@ function nextOf(times?: Times) {
 }
 /* A place's line on a person's own Home, under "For you": today's pick, then when it changes, that it is kept, or why a stand-in. */
 function pickOf(name: string, kind: string, times?: Times, kept?: boolean) {
+  if (isNowKind(kind)) return name;
   const next = nextOf(times);
   return `Today: ${name} · ${kept ? 'kept' : kind === 'popular' ? 'until there’s more to go on' : next === undefined ? 'picks again each day' : next ? `picks again ${atOf(next)}` : 'picks again soon'}`;
 }
@@ -52,6 +53,7 @@ function seenOf(seconds?: number) {
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(seconds * 1000).setHours(0, 0, 0, 0)) / DAY_MS), at = new Date(seconds * 1000);
   return days <= 0 ? ' today' : days === 1 ? ' yesterday' : days < 7 ? ` on ${at.toLocaleDateString(undefined, {weekday: 'long'})}` : ` on ${at.toLocaleDateString(undefined, {day: 'numeric', month: 'short', ...(at.getFullYear() !== new Date().getFullYear() ? {year: 'numeric'} : {})})}`;
 }
+const dateOf = (seconds = 0) => new Date(seconds * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'long'});
 /* What a pick came from, in plain words, for whoever is looking (`mine`: their own page). The pick says the facts (foryou.ts);
    a pick made before it did says nothing, rather than its kind again. */
 function whyOf(pick: Shown, mine: boolean) {
@@ -70,6 +72,9 @@ function whyOf(pick: Shown, mine: boolean) {
     seasonal: 'In season now.',
     top10: `Most watched on ${who ?? 'Netflix'} in ${title} today.`,
     new: `Out to stream or buy in ${title} in the last month.`,
+    ahead: `${title} ${(seen ?? 0) * 1000 > Date.now() ? 'starts coming out' : 'came out'} on ${dateOf(seen)}. ${more} earlier films lead up to it.`,
+    remember: `${title} died on ${dateOf(seen)}.`,
+    talked: `${title}’s Wikipedia page lately had ${more} times its usual readers in a day.`,
   }[pick.kind] ?? '';
 }
 /* Why a kind has nothing today (foryou.ts): switched off, not under the content limit, too little watched, or nothing left. */
@@ -129,8 +134,8 @@ function RowCard({row, index, tag, pill, locked, later, person, limit = 'all', t
   // Rows that are always current (the watchlist, lists, Recently Watched) say nothing of times.
   // A For you place is headed "For you", as on a hub's Home, and says what it holds today: the pick is today's, not the row's.
   // A row whose account is said (pill) does not say it twice (lineOf).
-  const line = row.pick ? pickOf(row.title, row.pick, times, kept) : times && isPlace(row.id) && !times.pickedAt ? 'For you · Picked soon' : times && isShelf(row.id) ? `${pill ? '' : `${row.source.split(' · ')[0]} · `}${listsOf(times.shelfAt)}` : lineOf(row, limit, pill);
-  const said = later ? undefined : pill ?? tag, name = row.pick ? 'For you' : row.title;
+  const line = row.pick ? pickOf(row.title, row.pick, times, kept) : row.id === NOW && times ? 'Nothing big right now. It comes back when there is' : times && isPlace(row.id) && !times.pickedAt ? 'For you · Picked soon' : times && isShelf(row.id) ? `${pill ? '' : `${row.source.split(' · ')[0]} · `}${listsOf(times.shelfAt)}` : lineOf(row, limit, pill);
+  const said = later ? undefined : pill ?? tag, name = row.id === NOW ? 'Right now' : row.pick ? 'For you' : row.title;
   return <li ref={sortable.ref} className={`row${sortable.isDragging ? ' dragging' : ''}${locked ? ' locked' : ''}${later ? ' later' : ''}`}>
     {!locked && <Grip handleRef={sortable.handleRef} label={`Move ${row.title}`}/>}
     <button type="button" className="row-open" aria-label={`${locked ? 'About' : 'Edit'} ${row.title}`} onClick={onOpen}>
@@ -182,14 +187,14 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
   const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null);
   // A For you row switched off is listed among the switched off only for someone without Add row, who could not bring one back
   // otherwise; with Add row, "Another For you row" does that, and the For you rows already on Home say there are some.
-  const on = rows.filter(row => row.on), off = rows.filter(row => !row.on && !(isPlace(row.id) && canAdd));
+  const on = rows.filter(row => row.on), off = rows.filter(row => !row.on && !(PLACE.test(row.id) && canAdd));
   const set = (id: string, next: Partial<Row>, note: string) => onChange(rows.map(row => row.id === id ? {...row, ...next} : row), note);
   // Following the Home above again, or removing a row, throws work away: both ask first.
   const [following, setFollowing] = useState(false), [dropping, setDropping] = useState<Row | null>(null), [placeOpen, setPlaceOpen] = useState<string | null>(null);
   const place = rows.find(row => row.id === placeOpen), placeKind = FOR_YOU_KINDS.find(item => item.id === place?.pick), now = place && forYou?.places[place.id];
   const reason = place ? whyOf(now ?? {key: '', kind: place.pick ?? 'popular', name: place.title}, mine) : '';
   // The day's other options, never one on another of their places; and the kinds with nothing today.
-  const options = (forYou?.options ?? []).filter(option => !Object.values(forYou?.places ?? {}).some(pick => pick.key === option.key)).slice(0, 5), none = Object.entries(forYou?.none ?? {});
+  const options = (forYou?.options ?? []).filter(option => !Object.values(forYou?.places ?? {}).some(pick => pick.key === option.key) && isNowKind(option.kind) === (placeOpen === NOW)).slice(0, 5), none = Object.entries(forYou?.none ?? {}).filter(([kind]) => isNowKind(kind) === (placeOpen === NOW));
   const closing = (place: string, asked: {use?: string; keep?: boolean; never?: boolean}, note: string) => {setPlaceOpen(null); onPlace?.(place, asked, note);};
   const apps = mine ? 'Your apps have it in a few minutes.' : 'Their apps have it in a few minutes.';
   /* What a row of lists is made of, before this Home arranges it: someone's shared lists (or the one that is a row of its own), the
@@ -210,10 +215,10 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
   const theirs = mine ? lists : [], picked = suggestedFor(id => rows.some(row => row.id === id), limit, listsOk, new Date(), level === 'own' ? because : {});
   // What a row's sheet offers to take it off with. A For you place is one of several alike: removing it only switches it off, and it
   // can be brought back (that is arranging, so it needs no Add row). Other rows: only ones added at this level.
-  const removal = (row: Row) => !canArrange ? null : isPlace(row.id) ? <button type="button" className="ghost risky remove" onClick={() => {setPlaceOpen(null); setArranging(null); set(row.id, {on: false}, 'Removed a For you row');}}>Remove</button>
+  const removal = (row: Row) => !canArrange ? null : isPlace(row.id) ? <button type="button" className="ghost risky remove" onClick={() => {setPlaceOpen(null); setArranging(null); set(row.id, {on: false}, row.id === NOW ? 'Right now is off Home' : 'Removed a For you row');}}>Remove</button>
     : row.origin === level && !row.core ? <button type="button" className="ghost risky remove" onClick={() => {setArranging(null); setDropping(row);}}>Remove</button> : null;
   const strip = (row: Row) => !placeHeld(row, level) && !emptyOf(row, limit, listsOf(row)) && <div className="strip"><RowArt row={row} limit={limit} lists={listsOf(row)} person={person} all/></div>;
-  const folder = rows.find(row => row.id === arranging), inside = folder && foldersOf(folder, listsOf(folder)), placesOn = rows.filter(row => isPlace(row.id) && row.on).length;
+  const folder = rows.find(row => row.id === arranging), inside = folder && foldersOf(folder, listsOf(folder)), placesOn = rows.filter(row => PLACE.test(row.id) && row.on).length;
   // Under a content limit the rows for children come first, open; without one they wait folded at the end.
   const sections = [...SECTIONS].sort((a, b) => limit === 'all' ? 0 : Number(b.id === 'children') - Number(a.id === 'children'))
     .map(section => ({...section, items: picked.picks.filter(item => item.section === section.id)})).filter(section => section.items.length);
@@ -282,7 +287,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
       })}
       <h3 className="sheet-sub">For you</h3>
       {/* Never "On Home" like the rest: each tap adds one more, or brings back one that was removed. */}
-      <ul className="picks compact"><li><button type="button" onClick={() => {const asleep = rows.find(row => isPlace(row.id) && !row.on); if (asleep) set(asleep.id, {on: true}, `“${asleep.title}” is on Home`); else {const place = nextPlace(rows); onChange([{...place, origin: level}, ...rows], 'Added a For you row');} setAdding(false);}}>
+      <ul className="picks compact"><li><button type="button" onClick={() => {const asleep = rows.find(row => PLACE.test(row.id) && !row.on); if (asleep) set(asleep.id, {on: true}, `“${asleep.title}” is on Home`); else {const place = nextPlace(rows); onChange([{...place, origin: level}, ...rows], 'Added a For you row');} setAdding(false);}}>
         <span><strong>{placesOn ? 'Another For you row' : 'A For you row'}</strong><small>{mine ? 'Picked for you every day, from what you watch' : 'Picked for each person every day, from what they watch'}{placesOn ? ` · ${placesOn} on Home` : ''}</small></span></button></li></ul>
       <div className="muted small foot">
         {!!picked.locked && <p>{picked.locked} more ready-made {picked.locked === 1 ? 'row reads' : 'rows read'} MDBList lists, so {picked.locked === 1 ? 'it shows' : 'they show'} once there’s an MDBList key. {keyHint}</p>}
@@ -310,16 +315,16 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
       {canArrange && !isPlace(folder.id) && <div className="show-row"><strong>Show on Home</strong><Switch checked={folder.on} label={`Show ${folder.title} on Home`} onChange={on => set(folder.id, {on}, on ? `“${folder.title}” is on Home` : `“${folder.title}” is off Home`)}/></div>}
       {removal(folder)}
     </Sheet>}
-    {place && <Sheet title="For you" onClose={() => setPlaceOpen(null)}>
+    {place && <Sheet title={place.id === NOW ? 'Right now' : 'For you'} onClose={() => setPlaceOpen(null)}>
       {strip(place)}
       {/* Top to bottom: what the row does and holds today, why, when it picks again or that it is kept (and keeping it), what else
           there is today, what there isn't and why, and less like it. */}
       <div className="sheet-lead story">
-        <p>This row picks something new each day from the kinds {mine ? 'you' : 'they'} have on. Today it’s “{place.title}”.</p>
+        <p>{place.id === NOW ? <>This row is on Home only while something big is going on in film. Today it’s “{place.title}”.</> : <>This row picks something new each day from the kinds {mine ? 'you' : 'they'} have on. Today it’s “{place.title}”.</>}</p>
         {reason && <p className="muted">{reason}</p>}
-        <p className="muted">{now?.keep ? `Kept: it stays “${place.title}” until you let it change.` : againOf(times)}</p>
+        {place.id !== NOW && <p className="muted">{now?.keep ? `Kept: it stays “${place.title}” until you let it change.` : againOf(times)}</p>}
         {/* Kept, the place holds this pick at the daily pick until let go; a kind switched off or a content limit still lets it go. */}
-        {onPlace && <button type="button" className="ghost" onClick={() => closing(place.id, {keep: !now?.keep}, now?.keep ? 'It changes again from the next daily pick.' : 'Kept. It stays until you let it change.')}>{now?.keep ? 'Let it change again' : `Keep “${place.title}”`}</button>}
+        {onPlace && place.id !== NOW && <button type="button" className="ghost" onClick={() => closing(place.id, {keep: !now?.keep}, now?.keep ? 'It changes again from the next daily pick.' : 'Kept. It stays until you let it change.')}>{now?.keep ? 'Let it change again' : `Keep “${place.title}”`}</button>}
       </div>
       {onPlace && <><h3 className="sheet-sub">Today’s other options</h3>
         {/* Already worked out at the day's pick: one goes in at once, as often as wanted. */}
@@ -334,7 +339,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
         <div className="sheet-actions">
           {now?.seed && onPlace && <button type="button" className="ghost" onClick={() => closing(place.id, {never: true}, `Nothing more from “${now.why?.title ?? place.title}”. ${apps}`)}>Not from {now.why?.title ?? 'this title'} again</button>}
           {/* One step down their order of kinds; at the bottom already, it can only be switched off. */}
-          {placeKind && (order.indexOf(placeKind.id) < order.length - 1 && onLess ? <button type="button" className="ghost" onClick={() => {setPlaceOpen(null); onLess(placeKind.id);}}>Less “{placeKind.title}”</button>
+          {placeKind && (!placeKind.now && order.indexOf(placeKind.id) < order.length - 1 && onLess ? <button type="button" className="ghost" onClick={() => {setPlaceOpen(null); onLess(placeKind.id);}}>Less “{placeKind.title}”</button>
             : onMute && <button type="button" className="ghost" onClick={() => {setPlaceOpen(null); onMute(placeKind.id);}}>Don’t pick “{placeKind.title}”</button>)}
         </div></>}
       <p className="muted small note">The kinds of pick and their order are under For you, below the rows.</p>
