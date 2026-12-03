@@ -614,8 +614,11 @@ export const SETUPS_OWNER = NOBODY;
    default of a dropped design, never anyone's choice, so a hub still holding it is resent once with Standard.
    3: every AIOStreams setup gets year matching (with a TMDB key) and episode-title matching, and each ready-made label says when
    a file holds two episodes or more (2026-11-29).
-   4: how long to look stops at its cap even while the library has not answered (SEARCH, 2026-11-29). */
-export const SETUPS_VERSION = 6, SETUPS = 'setups';
+   4: how long to look stops at its cap even while the library has not answered (SEARCH, 2026-11-29).
+   5: the official OpenSubtitles add-on joins the plus one (2026-12-02).
+   6: the official OpenSubtitles add-on the hub put in is switched off again (2026-12-02).
+   7: better sources for some ready-made rows (Star Wars shows, Marvel films, Studio Ghibli; 2026-12-03). */
+export const SETUPS_VERSION = 7, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {

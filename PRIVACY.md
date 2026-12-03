@@ -85,7 +85,7 @@ Beside it the manager can enter a second address: a page people can open to set 
 
 ## Where it lives
 
-Everything is stored with Cloudflare (Workers and D1), which hosts the site. Title details and artwork come from TMDB and the hub's AIOMetadata, which are asked about titles, never about people.
+Everything is stored with Cloudflare (Workers and D1), which hosts the site. Title details and artwork come from TMDB and the hub's AIOMetadata, which are asked about titles, never about people. Once a week the hub also reads the public MDBList lists its ready-made rows use, from MDBList's site, with no key and nothing about anyone.
 
 When a film has no skip markers from your AIOMetadata, the hub asks IntroDB for them by the film's id. Nothing about who is watching is sent.
 

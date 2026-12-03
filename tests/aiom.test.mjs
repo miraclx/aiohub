@@ -28,6 +28,7 @@ function client() {
 const films = (from, count, vote = 7.5) => Array.from({length: count}, (_, n) => ({id: from + n, title: `Title ${from + n}`, vote_average: vote, release_date: '2020-01-01'}));
 const NOLAN = [{id: 27205, title: 'Inception', vote_average: 8.4}, {id: 155, title: 'The Dark Knight', vote_average: 8.5}, {id: 157336, title: 'Interstellar', vote_average: 8.4}, {id: 1124, title: 'The Prestige', vote_average: 8.2}, {id: 77, title: 'Memento', vote_average: 8.2}, {id: 49026, title: 'The Dark Knight Rises', vote_average: 7.8}];
 const XMAS = films(8800, 12, 6.8);
+const SITE_LISTS = {};
 const TMDB = {
   'movie/27205/recommendations': {results: [{id: 550, title: 'Fight Club', vote_average: 8.4}, ...NOLAN.slice(1), ...films(7000, 6)]},
   'movie/155/recommendations': {results: [{id: 272, title: 'Batman Begins', vote_average: 7.7}, {id: 27205, title: 'Inception', vote_average: 8.4}, ...films(7100, 8)]},
@@ -320,6 +321,8 @@ http.createServer(async (request, answer) => {
   // TMDB's public lists, by number: one with titles, one empty.
   if (request.url.startsWith('/tmdb3/list/')) {const id = request.url.split('/')[3].split('?')[0]; return !request.url.includes('api_key=good-tmdb-key') ? send(401, {}) : id === '8300' ? send(200, {name: 'Festival picks', item_count: 14}) : id === '8301' ? send(200, {name: 'Empty', item_count: 0}) : send(404, {});}
   // TMDB for For you, and FlixPatrol's public charts. Every ask is noted (`fake.tmdb`).
+  // MDBList's public export of a list, by its user and name (no key): the ready-made rows' lists (worker/suggest.ts).
+  if (request.url.startsWith('/mdbsite/lists/')) {const slug = request.url.slice(15).split('/json')[0]; return SITE_LISTS[slug] ? send(200, SITE_LISTS[slug]) : send(404, {});}
   if (request.url.startsWith('/tmdb3/')) {
     const [where, query] = request.url.slice(7).split('?'), ask = new URLSearchParams(query ?? ''); fake.tmdb.push(where);
     if (ask.get('api_key') !== 'good-tmdb-key') return send(401, {});
@@ -1596,12 +1599,12 @@ test('suggested rows reach the player apps: TMDB ones with the TMDB key alone, M
   // The rows for children Ben gets under the Kids limit are left aside here (see the Kids test below).
   const tabs = name => Object.fromEntries(collectionsOf(name).filter(item => item.id.startsWith('aiohub-') && !/sg-(kids-channels|animation-studios)$/.test(item.id)).map(item => [item.id, item.folders.map(folder => [folder.title, folder.sources[0].catalogId])]));
   assert.deepEqual(tabs('Ben'), {'aiohub-sg-wizarding-world': [['Harry Potter', 'tmdb.collection.1241'], ['Fantastic Beasts', 'tmdb.collection.435259']], 'aiohub-sg-mcu': [['Movies', 'tmdb.discover.movie.mcu.aiohub']]});
-  assert.deepEqual(tabs('Ada'), {'aiohub-sg-wizarding-world': [['Harry Potter', 'tmdb.collection.1241'], ['Fantastic Beasts', 'tmdb.collection.435259']], 'aiohub-sg-mcu': [['Movies', 'tmdb.discover.movie.mcu.aiohub'], ['Shows', 'mdblist.32047']], 'aiohub-sg-star-wars': [['Movies', 'mdblist.198749'], ['Shows', 'mdblist.202585']]});
+  assert.deepEqual(tabs('Ada'), {'aiohub-sg-wizarding-world': [['Harry Potter', 'tmdb.collection.1241'], ['Fantastic Beasts', 'tmdb.collection.435259']], 'aiohub-sg-mcu': [['Movies', 'tmdb.discover.movie.mcu.aiohub'], ['Shows', 'mdblist.32047']], 'aiohub-sg-star-wars': [['Movies', 'mdblist.198749'], ['Shows', 'mdblist.162861']]});
   // A tab's source is in the setup, on, and kept off Home; the search carries its params, the content limit applies as everywhere.
   const mcu = catalogsOf('Ben').find(item => item.id === 'tmdb.discover.movie.mcu.aiohub');
   assert.equal(mcu.enabled, true); assert.equal(mcu.showInHome, false); // Ben is under the Kids limit: TMDB itself is asked for rated titles only, so the tab comes full.
-  assert.deepEqual(mcu.metadata.discover.params, {with_keywords: '180547', sort_by: 'primary_release_date.asc', 'primary_release_date.lte': '__tmdb_date__:today:to', certification_country: 'US', certification: 'G|PG'});
-  assert.deepEqual(catalogsOf('Ada').find(item => item.id === 'tmdb.discover.movie.mcu.aiohub').metadata.discover.params, {with_keywords: '180547', sort_by: 'primary_release_date.asc', 'primary_release_date.lte': '__tmdb_date__:today:to'});
+  assert.deepEqual(mcu.metadata.discover.params, {with_keywords: '180547', sort_by: 'primary_release_date.asc', 'with_runtime.gte': '60', 'primary_release_date.lte': '__tmdb_date__:today:to', certification_country: 'US', certification: 'G|PG'});
+  assert.deepEqual(catalogsOf('Ada').find(item => item.id === 'tmdb.discover.movie.mcu.aiohub').metadata.discover.params, {with_keywords: '180547', sort_by: 'primary_release_date.asc', 'with_runtime.gte': '60', 'primary_release_date.lte': '__tmdb_date__:today:to'});
   assert.equal(catalogsOf('Ben').some(item => item.id.startsWith('mdblist.')), false, 'nothing that needs MDBList without a key');
   assert.ok(catalogsOf('Ada').some(item => item.id === 'mdblist.33459' && item.showInHome));
   // Taken off Home again: gone from both setups, and nothing else of theirs changed.
@@ -1641,8 +1644,22 @@ test('her own lists and what her watching suggests are hers alone, from her own 
   // Kept a while, for her alone: asking again reads neither service.
   const reads = trakt.reads.length; assert.deepEqual((await adaSite('GET', '/api/people/ada/lists')).body.lists, got); assert.equal(trakt.reads.length, reads);
   assert.deepEqual(sql("SELECT person FROM rows_cache WHERE kind = 'lists'"), [{person: 'ada'}]);
-  // "Because you watched": from her own Trakt pages and plays only. Ben watching Pixar never reaches her suggestions.
+  // "Because you watched": from her own Trakt pages and plays only. Ben watching Pixar never reaches her suggestions. Which titles
+  // each ready-made row holds is learnt first, once a week, from the rows' own sources: a TMDB collection, an MDBList list read by
+  // name with no key. Nothing is known before that.
   const id = sql('SELECT id FROM hubs')[0].id;
+  sql("DELETE FROM rows_cache WHERE kind = 'titles'"); assert.deepEqual((await adaSite('GET', '/api/people/ada/because')).body.because, {});
+  TMDB['collection/119'] = {parts: [{id: 120}, {id: 121}, {id: 122}]}; SITE_LISTS['mouad-alr-e76a0d/star-wars-movies-release-order'] = [{id: 11, imdb_id: 'tt0076759', mediatype: 'movie', title: 'Star Wars'}];
+  for (let n = 0; n < 15 && !sql("SELECT 1 FROM rows_cache WHERE kind = 'titles'").length; n++) await cron();
+  const learnt = JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'titles'")[0].items).rows;
+  assert.deepEqual([learnt['tt0076759'], learnt['m:11'], learnt['m:120'], learnt['m:122']], ['sg.star-wars', 'sg.star-wars', 'sg.middle-earth', 'sg.middle-earth']);
+  // The stand-ins hold only those two, so what else did not answer is asked for again within hours; a source gone quiet meanwhile
+  // loses nothing it gave before.
+  delete SITE_LISTS['mouad-alr-e76a0d/star-wars-movies-release-order']; sql("UPDATE rows_cache SET at = 1, items = json_set(items, '$.next', 0) WHERE kind = 'titles'");
+  for (let n = 0; n < 15 && sql("SELECT at FROM rows_cache WHERE kind = 'titles'")[0].at === 1; n++) await cron();
+  const again = JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'titles'")[0].items);
+  assert.equal(again.rows['tt0076759'], 'sg.star-wars'); assert.ok(again.next < Date.now() / 1000 + 7 * 3600, 'tried again within hours');
+  delete TMDB['collection/119'];
   sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${id}', 'ada', 'history.9', 0, '[{"id":"tt0076759","type":"movie","name":"Star Wars"},{"id":"tmdb:120","type":"movie","name":"The Fellowship of the Ring"}]'), ('${id}', 'ben', 'history', 0, '[{"id":"tt0114709","type":"movie","name":"Toy Story"}]')`);
   assert.deepEqual((await adaSite('GET', '/api/people/ada/because')).body.because, {'sg.star-wars': 'Star Wars', 'sg.middle-earth': 'The Fellowship of the Ring'});
   // Her private Trakt list on her Home: served by the hub through her own login, in the list's order, like her watchlist.
