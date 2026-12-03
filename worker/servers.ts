@@ -14,10 +14,11 @@
      that ended less than QUIET before (server_trouble); a span is over once QUIET goes by with no bad minute.
    Writes: none on a clean day, one for each minute a copy saw two or more failures, and about three a copy for each bad minute (an
    hour of trouble, under 200). Kept: the minutes an hour, the spans three days. Counts and times only. */
+import {TROUBLE_QUIET as QUIET} from '../src/data';
 import type {Env} from './util';
 
 export type Server = 'aiostreams' | 'aiometadata';
-export const CALLS = 10, QUIET = 5 * 60, SLOW = 10_000, KEEP_SPANS = 3 * 86_400, KEEP_MINUTES = 3600, WRITE_FROM = 2;
+export const CALLS = 10, SLOW = 10_000, KEEP_SPANS = 3 * 86_400, KEEP_MINUTES = 3600, WRITE_FROM = 2;
 // App reads every such server answers, in lower case: see above. Never one title's own route.
 const STEADY = /^\/(system\/info(\/public)?|userviews|users\/[^/]+(\/views)?|(users\/[^/]+\/)?items(\/latest|\/resume)?|useritems\/resume|shows\/nextup)$/;
 const NAMED = new Set(['parentid', 'seriesid', 'seasonid', 'ids', 'personids', 'studioids', 'genreids', 'boxsetid']);

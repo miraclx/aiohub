@@ -180,7 +180,7 @@ await work.getByText('The hub does these by itself for everyone, one person at a
 await work.locator('.background-state').getByText(/^All running\. Last ran at \d/).waitFor(); assert.equal(await work.locator('.needs').count(), 0); assert.equal(await work.locator('.levels').count(), 0);
 assert.deepEqual(await work.locator('.group-head h3').allTextContents(), ['Apps', 'Trakt and MDBList', 'Rows']);
 const states = await work.locator('.group-head p').allTextContents(); assert.equal(states.length, 3); assert.equal(states[1], 'Nobody has a sync on yet.'); assert.ok(states.every(line => /^[A-Z].*\.$/.test(line) && !/—|in step|ledger/.test(line)), JSON.stringify(states));
-assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When a Home changes, the apps show it within 10 minutes.', 'Calls your refresh address after Home changes. Off unless you set one under General.',
+assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When a Home changes, the apps show it within 10 minutes.', 'Calls your refresh address after Home changes. Off unless you set one under Servers.',
   'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', 'Every 20 minutes, brings in what you watched in other Trakt apps.',
   'Once a day, copies between Trakt and MDBList what one has and the other is missing.', 'Once a day, sends MDBList anything you watched here that it missed.',
   'Once, when you turn a sync on, copies your whole history so every place starts the same.', 'Keeps your apps in line with your Trakt watchlist.',
@@ -312,7 +312,10 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   // against today's budget. Estimates, said as about and rounded. 'site' is this site, an app not known is last, as Other.
   sqlLocal(`DELETE FROM requests; INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 1800), ('${day}', '${id}', 'other', 100), ('${day}', '${id}', 'site', 500), ('${day}', '', 'site', 900)`);
   await owner.goto(BASE + '/#/hub/general'); await owner.reload(); const today = owner.locator('section', {has: owner.getByRole('heading', {name: 'Daily budget'})}).locator('.today'); assert.equal(await work.locator('.today').count(), 0); await today.getByRole('heading', {name: 'Today', exact: true}).waitFor();
-  assert.equal(await today.locator('> p').innerText(), 'About 2,400 requests so far today, 24% of today’s budget.');
+  // The total is said once, on the Servers card, with a way down to this.
+  assert.equal(await today.locator('> p').count(), 0); assert.ok(!/so far today/.test(await owner.locator('main').innerText()));
+  const line = owner.locator('.servers-today'); assert.equal((await line.innerText()).trim(), 'Today: about 2,400 requests of 10,000. By app and person');
+  await line.getByRole('button', {name: 'By app and person'}).click(); await owner.waitForFunction(() => {const box = document.getElementById('today').getBoundingClientRect(); return box.top < innerHeight && box.bottom > 0;});
   const names = await today.locator('li .level-head > span:first-child').allInnerTexts(), counts = await today.locator('li .level-head > span:last-child').allInnerTexts();
   assert.deepEqual(names, ['Odin', 'This site', 'Other', 'Ada']);
   assert.match(counts[0], /^about 1,800 · 7[45]%$/); assert.equal(counts[3], 'about 1,000 of 1,000', 'a person against their own limit (10% of 10,000)'); await today.getByRole('progressbar', {name: 'Ada: 100% of their daily limit'}).waitFor();
@@ -1113,12 +1116,40 @@ if (shots) {
 }
 await credit(owner, true); assert.equal(await owner.getByText('Test build').count(), 0, 'no test-build banner');
 await owner.goto(BASE + '/#/hub/general'); await owner.getByRole('heading', {name: 'Background work'}).waitFor(); await shot(owner, '16c-general-wide');
-// The Servers card names this site's own servers as it is set up (the local stand-in here), and says what moving does.
+// The Servers card: a row each for the two servers and the refresh address, with its host and how it is doing, from the app calls
+// that passed through (worker/servers.ts; spans put in directly here). Pressed, a row opens to be changed in place, one at a time;
+// it names this site's own servers as it is set up (the local stand-in here), and says what moving does.
+const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRole('button', {name: new RegExp(`^${name}`)})}), openServer = async (page, name) => {const button = serverRow(page, name).getByRole('button').first(); await button.waitFor(); if (await button.getAttribute('aria-expanded') !== 'true') await button.click();};
 {
-  const card = owner.locator('section', {has: owner.getByRole('heading', {name: 'Servers', exact: true})}); if (shots) {await owner.locator('.toast').first().waitFor({state: 'detached', timeout: 8000}).catch(() => {}); await card.screenshot({path: `${shots}/real-16d-servers-card.png`});}
-  const text = await card.textContent(); assert.ok(text.includes('this site’s usual server (127.0.0.1)') && !text.includes('ForTheWeak'), text);
-  assert.equal(await card.getByLabel('AIOStreams address').getAttribute('placeholder'), UP); assert.equal(await card.getByLabel('AIOMetadata address').getAttribute('placeholder'), UP);
-  assert.ok(text.includes('removes the old setups, then makes new ones') && text.includes('Apps stay signed in') && !text.includes('stays behind'), text);
+  const card = owner.locator('section', {has: owner.getByRole('heading', {name: 'Servers', exact: true})}), state = name => serverRow(owner, name).locator('.status-line').innerText();
+  const snap = async name => {if (shots) {await owner.locator('.toast').first().waitFor({state: 'detached', timeout: 8000}).catch(() => {}); await card.screenshot({path: `${shots}/${name}.png`});}};
+  await serverRow(owner, 'Streams').getByText('AIOStreams · 127.0.0.1', {exact: true}).waitFor(); await serverRow(owner, 'Home and posters').getByText('AIOMetadata · 127.0.0.1', {exact: true}).waitFor();
+  sqlLocal('DELETE FROM server_trouble'); await owner.reload(); await serverRow(owner, 'Streams').waitFor();
+  assert.deepEqual([await state('Streams'), await state('Home and posters'), await state('Refresh address')], ['Working', 'Working', 'Not set']); assert.equal(await card.locator('input').count(), 0, 'no field until a row is pressed'); await snap('real-16d-servers-card');
+  // Trouble going on now: since when and how much of it, on the card and on top of People. It is the server's, nobody's here.
+  const minute = Math.floor(Date.now() / 60_000) * 60, at = s => owner.evaluate(ms => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), s * 1000);
+  sqlLocal(`INSERT INTO server_trouble (hub, server, started, ended, failed, total) SELECT id, 'aiometadata', ${minute - 1200}, ${minute}, 100, 300 FROM hubs`);
+  await owner.reload(); await serverRow(owner, 'Home and posters').getByText(`Having trouble since ${await at(minute - 1200)}: 1 in 3 app calls failing`, {exact: true}).waitFor(); assert.equal(await state('Streams'), 'Working'); await snap('real-16d-servers-trouble');
+  const line = `AIOMetadata’s server has been having trouble since ${await at(minute - 1200)}. Nothing to do on your side.`;
+  await owner.goto(BASE + '/#/'); await owner.locator('.card.needs.on-top').getByText(line, {exact: true}).waitFor(); if (shots) await owner.screenshot({path: `${shots}/real-16d-needs-servers.png`}); await owner.locator('.card.needs.on-top').getByRole('link', {name: 'Servers', exact: true}).click(); await serverRow(owner, 'Streams').waitFor();
+  // Over: when it was, for the rest of the day, and nothing on People. (Times said on the page's own clock, held at noon of a day.)
+  const noon = await owner.evaluate(() => {const day = new Date(); day.setHours(12, 0, 0, 0); return day.getTime() / 1000;});
+  sqlLocal(`UPDATE server_trouble SET started = ${noon - 7200}, ended = ${noon - 3600}`);
+  const held = await context.newPage(); await held.setViewportSize({width: 1280, height: 900}); await held.clock.setFixedTime(noon * 1000); await held.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.trouble = [{server: 'aiometadata', since: noon - 7200, until: noon - 3600, failed: 100, total: 300}]; await route.fulfill({response: got, json: body});});
+  await held.goto(BASE + '/#/hub/general'); const [from, to] = [await at(noon - 7200), await at(noon - 3600)], short = from.replace(/\s*[ap]m$/i, '');
+  await serverRow(held, 'Home and posters').getByText(`Had trouble ${/am$/i.test(from) === /am$/i.test(to) ? short : from}–${to}`, {exact: true}).waitFor();
+  if (shots) await held.locator('section', {has: held.getByRole('heading', {name: 'Servers', exact: true})}).screenshot({path: `${shots}/real-16d-servers-had-trouble.png`});
+  await held.goto(BASE + '/#/'); await held.locator('ul.people li').first().waitFor(); assert.equal(await held.getByText('having trouble', {exact: false}).count(), 0); await held.close(); sqlLocal('DELETE FROM server_trouble');
+  // Pressed, a row opens to be changed; pressing another closes it; pressing it again closes it.
+  await owner.reload(); await openServer(owner, 'Streams'); await owner.getByLabel('AIOStreams address').waitFor(); let text = await card.textContent();
+  assert.ok(text.includes('Leave it empty to use this site’s usual server (127.0.0.1).') && !text.includes('ForTheWeak'), text); assert.equal(await owner.getByLabel('AIOStreams address').getAttribute('placeholder'), UP);
+  assert.ok(text.includes('removes the old setups, then makes new ones') && text.includes('Apps stay signed in') && !text.includes('stays behind') && !/—|cloudflare/i.test(text), text);
+  const check = card.getByRole('button', {name: 'Check and save'}); assert.ok(await check.isDisabled(), 'nothing changed yet'); await snap('real-16d-servers-edit');
+  await owner.getByLabel('AIOStreams address').fill('http://streams.one.example'); await check.click(); await toast(owner).filter({hasText: 'The AIOStreams address must be a public https address'}).waitFor(); assert.equal(await owner.getByLabel('AIOStreams address').inputValue(), 'http://streams.one.example', 'what was typed stays to be mended');
+  await openServer(owner, 'Home and posters'); assert.equal(await owner.getByLabel('AIOMetadata address').getAttribute('placeholder'), UP); assert.equal(await owner.getByLabel('AIOStreams address').count(), 0, 'one at a time');
+  await serverRow(owner, 'Home and posters').getByRole('button').first().click(); assert.equal(await card.locator('input').count(), 0);
+  // On a phone the status drops under the name, and nothing runs off the side.
+  await owner.setViewportSize({width: 390, height: 844}); await openServer(owner, 'Streams'); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); await snap('real-16d-servers-phone'); await serverRow(owner, 'Streams').getByRole('button').first().click();
 }
 await owner.setViewportSize({width: 390, height: 844});
 // The address to call when Home changes (Hub, General): a plain field holding the saved address, for the manager, changed in place
@@ -1126,8 +1157,8 @@ await owner.setViewportSize({width: 390, height: 844});
 // removed, after asking. Background work says how the last call went, never the address. (.example names exist nowhere; nothing
 // is called.)
 {
-  const item = owner.locator('.accounts li', {hasText: 'Call this address when Home changes'}), noticeJob = owner.locator('.jobs li', {hasText: 'Telling apps to refresh'}), field = owner.getByLabel('Address to call when Home changes'), save = item.getByRole('button', {name: 'Save'});
-  await item.getByText('After a Home change has reached the apps, the hub sends an empty request here. Leave empty for nothing.', {exact: true}).waitFor();
+  const item = owner.locator('.server-field', {hasText: 'Call this address when Home changes'}), noticeJob = owner.locator('.jobs li', {hasText: 'Telling apps to refresh'}), field = owner.getByLabel('Address to call when Home changes'), save = item.getByRole('button', {name: 'Save'});
+  await openServer(owner, 'Refresh address'); await item.getByText('After a Home change has reached the apps, the hub sends an empty request here. Leave empty for nothing.', {exact: true}).waitFor();
   await noticeJob.getByText('Not set', {exact: true}).waitFor();
   // (How often it runs is said once asked.)
   const often = owner.getByRole('button', {name: 'How often each runs'}); if (await often.count()) await often.click();
@@ -1139,19 +1170,19 @@ await owner.setViewportSize({width: 390, height: 844});
   // Saved: the field holds the address itself, Save is gone, and it is still there after a reload. The Background work row has none of it.
   await save.waitFor({state: 'detached'}); assert.equal(await field.inputValue(), 'https://hooks.one.example/in/browser-token'); await noticeJob.getByText('Nothing sent yet', {exact: true}).waitFor();
   assert.equal(await item.getByText('is set', {exact: false}).count(), 0); assert.equal(await item.getByRole('button').count(), 0, 'no Replace or Remove'); assert.ok(!(await owner.locator('section.background').textContent()).includes('browser-token'), 'Background work does not say the address');
-  await owner.reload(); await item.waitFor(); assert.equal(await field.inputValue(), 'https://hooks.one.example/in/browser-token'); assert.equal(await save.count(), 0);
+  await owner.reload(); await openServer(owner, 'Refresh address'); await item.waitFor(); assert.equal(await field.inputValue(), 'https://hooks.one.example/in/browser-token'); assert.equal(await save.count(), 0);
   if (shots) {await item.scrollIntoViewIfNeeded(); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/real-16e-notice-set-phone.png`}); await item.screenshot({path: `${shots}/real-16e-notice-set-item-phone.png`}); await noticeJob.screenshot({path: `${shots}/real-16e-notice-job-phone.png`});}
   // Changed in place: Save comes with the first difference and goes when the text is back as kept. A long address scrolls inside
   // the field; nothing runs off the side of a phone.
   await field.fill('https://hooks.one.example/in/browser-token-2'); await save.waitFor(); await field.fill('https://hooks.one.example/in/browser-token'); await save.waitFor({state: 'detached'});
   const long = `https://other.two.example/x/browser-token/${'long-part-'.repeat(12)}end`; await field.fill(long); if (shots) await item.screenshot({path: `${shots}/real-16e-notice-replace-item-phone.png`});
-  const fits = async () => owner.evaluate(() => {const input = document.querySelector('[aria-label="Address to call when Home changes"]'), item = input.closest('li').getBoundingClientRect(), box = input.getBoundingClientRect(), button = input.parentElement.querySelector('button')?.getBoundingClientRect(); return {inside: box.left >= item.left && (button ?? box).right <= item.right + 0.5, scrolls: input.scrollWidth > input.clientWidth, page: document.documentElement.scrollWidth <= innerWidth};});
+  const fits = async () => owner.evaluate(() => {const input = document.querySelector('[aria-label="Address to call when Home changes"]'), item = input.closest('.server-field').getBoundingClientRect(), box = input.getBoundingClientRect(), button = input.parentElement.querySelector('button')?.getBoundingClientRect(); return {inside: box.left >= item.left && (button ?? box).right <= item.right + 0.5, scrolls: input.scrollWidth > input.clientWidth, page: document.documentElement.scrollWidth <= innerWidth};});
   assert.deepEqual(await fits(), {inside: true, scrolls: true, page: true});
   await save.click(); await toast(owner).filter({hasText: 'Address replaced'}).waitFor(); await save.waitFor({state: 'detached'}); assert.equal(await field.inputValue(), long); assert.deepEqual(await fits(), {inside: true, scrolls: true, page: true});
   if (shots) {await item.screenshot({path: `${shots}/real-16e-notice-long-item-phone.png`}); await owner.setViewportSize({width: 1280, height: 900}); await item.scrollIntoViewIfNeeded(); await owner.waitForTimeout(300); await item.screenshot({path: `${shots}/real-16e-notice-long-item-wide.png`}); await owner.setViewportSize({width: 390, height: 844});}
   // Emptied and saved: asked first. Cancel keeps it; Remove takes it away.
   await field.fill(''); await save.click(); const sure = owner.getByRole('dialog', {name: 'Remove the address?'}); await sure.getByText('The hub stops calling it when Home changes.', {exact: true}).waitFor();
-  await sure.getByRole('button', {name: 'Cancel'}).click(); await owner.reload(); await item.waitFor(); assert.equal(await field.inputValue(), long, 'still kept');
+  await sure.getByRole('button', {name: 'Cancel'}).click(); await owner.reload(); await openServer(owner, 'Refresh address'); await item.waitFor(); assert.equal(await field.inputValue(), long, 'still kept');
   await field.fill(''); await save.click(); await sure.getByRole('button', {name: 'Remove', exact: true}).click(); await toast(owner).filter({hasText: 'Address removed'}).waitFor(); await noticeJob.getByText('Not set', {exact: true}).waitFor(); assert.equal(await field.inputValue(), ''); assert.equal(await save.count(), 0);
 }
 
@@ -1159,7 +1190,7 @@ await owner.setViewportSize({width: 390, height: 844});
 // own, and the manager's view of it) a device whose app keeps its own copy of the Home rows gets one quiet line, which ends with a
 // link to that page once one is set. No line for any other app. (Two devices made here in the local database.)
 {
-  const item = owner.locator('.accounts li', {hasText: 'A page people can open to set this up'}), field = owner.getByLabel('Page people can open to set this up'), save = item.getByRole('button', {name: 'Save'}), PAGE = 'https://pages.three.example/set-up';
+  const item = owner.locator('.server-field', {hasText: 'A page people can open to set this up'}), field = owner.getByLabel('Page people can open to set this up'), save = item.getByRole('button', {name: 'Save'}), PAGE = 'https://pages.three.example/set-up';
   await item.getByText('If the address above belongs to something people sign up to themselves, put its page here. It is offered to people whose apps need it.', {exact: true}).waitFor();
   assert.equal(await field.inputValue(), ''); assert.equal(await item.getByRole('button').count(), 0);
   sqlLocal("INSERT INTO devices (id, ref, hub, person, device, app, name, seen, created) SELECT 'made-nv', 'made-nv', id, 'ada', 'made-nv', 'NUVIO', 'Hall TV', unixepoch(), unixepoch() FROM hubs; INSERT INTO devices (id, ref, hub, person, device, app, name, seen, created) SELECT 'made-st', 'made-st', id, 'ada', 'made-st', 'Strand', 'Desk Mac', unixepoch(), unixepoch() FROM hubs");
@@ -1174,7 +1205,7 @@ await owner.setViewportSize({width: 390, height: 844});
   };
   await seen(guest, '/#/me/devices', false); if (shots) {await line(guest, 'NUVIO').scrollIntoViewIfNeeded(); await guest.screenshot({path: `${shots}/real-16f-devices-line-phone.png`});}
   await seen(owner, '/#/person/ada/devices', false);
-  await owner.goto(BASE + '/#/hub/general'); await item.waitFor();
+  await owner.goto(BASE + '/#/hub/general'); await openServer(owner, 'Refresh address'); await item.waitFor();
   await field.fill('http://pages.three.example/set-up'); await save.click(); await toast(owner).filter({hasText: 'The address must start with https://.'}).waitFor();
   await field.fill(PAGE); await save.click(); await toast(owner).filter({hasText: 'Page saved'}).waitFor(); await save.waitFor({state: 'detached'}); assert.equal(await field.inputValue(), PAGE);
   assert.equal(await owner.getByLabel('Address to call when Home changes').inputValue(), '', 'the address is its own'); await owner.locator('.jobs li', {hasText: 'Telling apps to refresh'}).getByText('Not set', {exact: true}).waitFor();
@@ -1182,7 +1213,7 @@ await owner.setViewportSize({width: 390, height: 844});
   await seen(guest, '/#/me/devices', true); if (shots) {await line(guest, 'NUVIO').scrollIntoViewIfNeeded(); await guest.screenshot({path: `${shots}/real-16f-devices-link-phone.png`}); await guest.setViewportSize({width: 1280, height: 900}); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-16f-devices-link-wide.png`}); await guest.setViewportSize({width: 390, height: 844});}
   await seen(owner, '/#/person/ada/devices', true);
   // Replaced, then emptied and saved: asked first, and the line goes back to the sentence alone.
-  await owner.goto(BASE + '/#/hub/general'); await item.waitFor(); await field.fill(PAGE + '-2'); await save.click(); await toast(owner).filter({hasText: 'Page replaced'}).waitFor(); await save.waitFor({state: 'detached'});
+  await owner.goto(BASE + '/#/hub/general'); await openServer(owner, 'Refresh address'); await item.waitFor(); await field.fill(PAGE + '-2'); await save.click(); await toast(owner).filter({hasText: 'Page replaced'}).waitFor(); await save.waitFor({state: 'detached'});
   await field.fill(''); await save.click(); const sure = owner.getByRole('dialog', {name: 'Remove the page?'}); await sure.getByText('People are no longer offered it.', {exact: true}).waitFor();
   await sure.getByRole('button', {name: 'Remove', exact: true}).click(); await toast(owner).filter({hasText: 'Page removed'}).waitFor(); assert.equal(await field.inputValue(), '');
   await seen(guest, '/#/me/devices', false);
@@ -1611,7 +1642,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.ok(await sample.locator('.plays .whose-badge').count() > 0 && await sample.locator('.plays .whose').count() > 0);
   // (c) Hub, General has the sections the real page has, in the same order.
   await at('/hub/general'); await sample.getByRole('heading', {name: 'Background work'}).waitFor(); assert.deepEqual(await generalHeads(sample), realGeneral); await snap('hub-general');
-  await sample.locator('.job', {hasText: 'For you picks'}).getByText(/5 of 5 picked today/).waitFor(); assert.equal(await sample.getByLabel('Address to call when Home changes').inputValue(), 'https://example.com/hooks/home-changed');
+  await sample.locator('.job', {hasText: 'For you picks'}).getByText(/5 of 5 picked today/).waitFor(); await openServer(sample, 'Refresh address'); assert.equal(await sample.getByLabel('Address to call when Home changes').inputValue(), 'https://example.com/hooks/home-changed');
   const doors = sample.locator('section', {has: sample.getByRole('heading', {name: 'Advanced'})}); await doors.getByRole('button', {name: 'Show'}).click(); await doors.getByLabel('Your password').fill('anything'); await doors.getByRole('button', {name: 'Show'}).click(); await doors.getByRole('heading', {name: 'People'}).waitFor();
   // A link to a made-up address says so instead of opening it.
   await doors.getByRole('link', {name: 'Open AIOStreams'}).click(); await said('Preview: this opens another site on a real hub'); assert.equal(context.pages().length, 1);
