@@ -33,7 +33,7 @@ the same times. Long lists: 100 titles a read, 10 pages, 4 reads an ask. MDBList
 it took. A source that fails is asked again after 60 seconds.
 [Some rows turn](rows.md#2-words-used-below).
 
-**Kept:** row pages by hub, person and row, until read again (or Trakt is disconnected). Times above for the rest, in memory.
+**Kept:** row pages by hub, person and row, until read again (Trakt's, or Trakt is disconnected). Times above for the rest, in memory.
 
 ## 2. A poster
 
@@ -130,7 +130,8 @@ fetches 180 days; notes of saves and drops until Trakt is disconnected.
 a play drift saw on both sides; one Trakt was told of live counts too. Marking unwatched holds back every play dated before,
 and what they left out on their page stays out. Watching again is a new play.
 
-**Rules:** past four people, step 1 comes every 5 minutes times the people ([why](#8-the-day)). Drift is let go for the day after 12
+**Rules:** past four people, step 1 comes every 5 minutes times the people ([why](#8-the-day)). Step 3 passes over someone with a call in the
+outbox. Step 5 counts for the day only once a whole pass was made; failing, it waits for a good step 1. Drift is let go for the day after 12
 failed runs, and copies again after 30 minutes. While level is under way steps 3 and 4 wait, unless it has failed for a day. After no answer: level
 30 minutes, step 1 an hour or Trakt's own wait.
 
@@ -149,7 +150,8 @@ flowchart LR
   F --> H[Apps see it when they next ask]
 ```
 
-1. A save made over a newer one is refused, and the page reads again.
+1. A save made over a newer one is refused, and the page reads again. A save flags the hub; the page's sync lets the flag go, and what it
+   did not send (closed, or a server down) goes in the [next runs](#8-the-day).
 2. Each setting is the nearest level's. A setup whose fingerprint changed is read, the hub's part replaced, and written back against
    the version read.
 3. Opening the site syncs too. An account change is also flagged: 4 seconds later the hub syncs itself if the page did not.
@@ -165,7 +167,8 @@ one per 5 minutes, 5 seconds, one retry.
 ## 8. The day
 
 A run comes every 5 minutes. Steps go in this order, one after another. **A step that does real work, or fails, ends the run** for
-those below, except the ones marked *always*.
+those below, except the ones marked *always*. One that keeps failing is passed over for a while, from 10 minutes to 6 hours, so those
+below have the runs between.
 
 | # | Step | When | Budget, beyond the first small reads |
 |---|---|---|---|
@@ -219,7 +222,7 @@ is tried 12 times. Right now is tried again in an hour if TMDB or Wikidata fails
 | **Trakt** | rows as last given | sends wait in the [outbox](#5-finished-ticked-saved-dropped-downloaded). After a 429, no reads for 30 seconds to 1 hour. Sign-in refused: asks for it again |
 | **MDBList** | its rows as last given | drift next run, level in 30 minutes, catch-up tomorrow |
 | **TMDB** | kept answers, else stand-ins; unrated titles left out under a limit | kept answers are used however old until deleted |
-| **AIOMetadata** | apps fail, Home and posters with them | no answer becomes a 502. A sync says so; a flagged one is tried again, a page's own only at the next sync |
+| **AIOMetadata** | apps fail, Home and posters with them | no answer becomes a 502. A sync says so, and is tried again in the next runs |
 | **AIOStreams** | no streams; no sign-in without a setup | a sync stops before people's setups; the hub's Home goes on |
 
 **Rules:** a bad minute has 10 calls or more, a third failed (no answer, 5xx, over 10 seconds). Trouble shows
@@ -249,4 +252,4 @@ every 20 seconds. The manager is warned past 60% of `DAILY_REQUESTS`. Days are U
 
 **Rules:** 300 titles waiting a person. TMDB silent on one: not asked for a day. No TMDB key: 6 hours.
 
-**Kept:** ratings by hub and person, the newest 3,000 (and 800 with Recommended), until the person goes or their Trakt is disconnected.
+**Kept:** ratings by hub and person, the newest 3,000, until the person goes (and 800 with Recommended, until their Trakt is disconnected).

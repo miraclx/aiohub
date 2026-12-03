@@ -7,6 +7,11 @@ Newest first. Dates are the commit dates on `main`.
 - On Activity a person's name and picture open their own Activity, each of several's their own.
 - People says where someone is in plain words: "Hasn't joined yet", "Joined · no app yet", then "Nothing watched yet" until they
   play or download something. Their page says the same.
+- A change saved on the site reaches the apps even if the page was closed straight after or AIOMetadata was down: the hub sends it.
+- One job that keeps failing no longer holds up the hub's other background work, and one person's calls waiting for Trakt no longer hold
+  up the daily Trakt and MDBList check for everyone.
+- Disconnecting Trakt forgets only what came from Trakt: ratings for a content limit and MDBList's pages stay.
+- A tick your own server refuses isn't counted as sent, and the daily send to Trakt is tried again when it couldn't be finished.
 - A length of time is written one way everywhere: "45 min", "2 h", "3 days".
 - Background work says how far For you and Right now are while several people are being picked for ("4 of 11 Homes").
 - The hub's Home and a group's show Right now as most people will see it, with its posters, and say that each person's may differ.

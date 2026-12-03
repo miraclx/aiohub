@@ -43,6 +43,15 @@ export async function server(via: Via) {
   if (!signed?.AccessToken || !signed.User?.Id) return null;
   const token = signed.AccessToken, user = signed.User.Id, counter = {calls: 1};
   const ask = async <T>(path: string, init: RequestInit = {}): Promise<T | null> => {counter.calls++; return fetch(`${via.base}${path}`, {...init, headers: head(token)}).then(answer => answer.ok ? answer.json().catch(() => ({})) : null).catch(() => null) as Promise<T | null>;};
+  const ticked = async (id: string, at: string): Promise<'done' | 'no' | 'down'> => {
+    counter.calls++;
+    const answer = await fetch(`${via.base}/Users/${user}/PlayedItems/${encodeURIComponent(id)}?DatePlayed=${encodeURIComponent(at)}`, {method: 'POST', headers: head(token)}).catch(() => null);
+    await answer?.body?.cancel().catch(() => null);
+    if (!answer || answer.status >= 500) return 'down';
+    if (!answer.ok) return 'no';
+    const held = await ask<Item['UserData']>(`/Users/${user}/Items/${encodeURIComponent(id)}/UserData`);
+    return !held ? 'down' : held.Played ? 'done' : 'no';
+  };
   return {
     counter,
     /* Titles by id, a hundred at a time. Throws when the server does not answer, so nothing is taken as missing by mistake. */
@@ -67,10 +76,9 @@ export async function server(via: Via) {
        every episode of that season, all with this date (probed on AIOMetadata, 29 Nov). */
     tick: async (id: string, at: string) => !!await ask(`/Users/${user}/PlayedItems/${encodeURIComponent(id)}?DatePlayed=${encodeURIComponent(at)}`, {method: 'POST'}),
     /* Ticks a title as watched at that moment, then reads it back: true only when the server says it now holds it. */
-    mark: async (id: string, at: string) => {
-      if (!await ask(`/Users/${user}/PlayedItems/${encodeURIComponent(id)}?DatePlayed=${encodeURIComponent(at)}`, {method: 'POST'})) return false;
-      return !!(await ask<Item['UserData']>(`/Users/${user}/Items/${encodeURIComponent(id)}/UserData`))?.Played;
-    },
+    mark: async (id: string, at: string) => await ticked(id, at) === 'done',
+    /* The same, telling a server that refused it, or does not hold it after all ('no'), from one that did not answer ('down'). */
+    ticked,
     /* Keeps the spot in a title watched partway (ticks of 100 ns), in place of any it held, then reads it back: it counts only
        when the server now holds this spot (within a minute), since one it held before would read back as well. `at`: when it
        was left there, sent as the date last played (the server would say now), so Continue Watching, newest first, puts it
