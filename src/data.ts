@@ -351,7 +351,7 @@ export function rowsOf(own: Row[] | null, shared: Row[], has: Linked, picks?: Re
 /* Collection folders under a content limit, known by their row and cover. Kids get only the folders made for children: the others
    are filtered title by title after fetching, so they come thin, and shows with a rating read loosely slip through. Teen loses Adult
    Animation. The site shows the same folders the player apps get (native.ts). */
-const FRK = 'https://raw.githubusercontent.com/itsrenoria/fusion-starter-kit/refs/heads/main/resources/widgets/genres/wide/dannyrutledge/';
+const FRK = 'https://raw.githubusercontent.com/itsrenoria/fusion-starter-kit/f2dfa43ed0b35394fe70a25b2b39349d582ba5d0/resources/widgets/genres/wide/dannyrutledge/';
 const KIDS_ONLY: Record<string, string[]> = {
   'movies-by-genre': [`${FRK}kids-wide.png`, `${FRK}family-movie-night-wide.png`, `${FRK}favorite-cartoons-wide.png`, `${FRK}lovable-monsters-wide.png`, '/covers/20.jpg', '/covers/21.jpg'],
   'shows-by-genre': [`${FRK}kids-wide.png`, `${FRK}nature-wide.png`], 'mixed-genre': ['/covers/33.jpg'],
@@ -552,6 +552,15 @@ export function budgetOf(hub: Hub) {
 /* What a new hub starts with (worker/api.ts): a daily budget of 20,000 requests, and 40% of it for each person (defaultSettings),
    8,000 a day: about 13 hours of the busiest app's playback reports, so real watching never meets it and a player left running
    all day is stopped by evening. The manager changes either; a hub made before keeps what it had. */
+/* The languages a person can pick for audio and subtitles, in one place: the name the site shows and stores, the codes OpenSubtitles
+   is asked in (worker/native.ts), and the codes a subtitle track names its language by (ISO 639-2 and 639-1; worker/front.ts). */
+export const LANGUAGES: {name: string; asked: string[]; tracks: string[]}[] = [
+  {name: 'English', asked: ['en'], tracks: ['eng', 'en']}, {name: 'French', asked: ['fr'], tracks: ['fre', 'fra', 'fr']},
+  {name: 'Spanish', asked: ['es'], tracks: ['spa', 'es']}, {name: 'German', asked: ['de'], tracks: ['ger', 'deu', 'de']},
+  {name: 'Portuguese', asked: ['pt-pt', 'pt-br'], tracks: ['por', 'pob', 'pt']}, {name: 'Arabic', asked: ['ar'], tracks: ['ara', 'ar']},
+  {name: 'Hindi', asked: ['hi'], tracks: ['hin', 'hi']}, {name: 'Japanese', asked: ['ja'], tracks: ['jpn', 'ja']},
+  {name: 'Korean', asked: ['ko'], tracks: ['kor', 'ko']}, {name: 'Chinese', asked: ['zh-cn', 'zh-tw'], tracks: ['chi', 'zho', 'zh']},
+];
 export const STARTING_BUDGET = 20000;
 /* The accent colours an account may pick (Account, Appearance; styles.css has each for dark and light). Violet is the default. */
 export const ACCENTS = ['violet', 'amber', 'sky', 'teal', 'rose'] as const;

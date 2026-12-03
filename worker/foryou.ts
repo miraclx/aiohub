@@ -549,7 +549,8 @@ async function catchUp(env: Env): Promise<boolean> {
   await homeChanged(env, hub.id, got);
   if (got.state === 'ok' || got.more) return true;
   const tries = (read<{tries?: number}>(hub.items || '{}', {}).tries ?? 0) + 1, over = got.state === 'needs-key' || got.state === 'stuck' || tries >= CATCH_TRIES;
-  console.error('setups catch-up', got.state, over ? 'let go' : tries);
+  // Why, with any address or id taken out (as the site shows a setup error).
+  console.error('setups catch-up', got.state, over ? 'let go' : tries, String((got as {message?: string}).message ?? '').replace(/https?:\/\/\S+/g, 'a link').replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, 'an id').slice(0, 200));
   if (over) await inStep(env, hub.id).run();
   else await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, -1, ?4) ON CONFLICT (hub, person, kind) DO UPDATE SET items = excluded.items').bind(hub.id, SETUPS_OWNER, SETUPS, JSON.stringify({tries, next: at + CATCH_AGAIN})).run();
   return true;

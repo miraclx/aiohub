@@ -5,7 +5,7 @@
 // untouched, so video and artwork go straight from the device to where they are kept and never through here. (Some
 // poster links point at the AIOStreams host's public image cache; they carry no sign-in.)
 // Taking a token away (sign-out, pause) reaches every running copy of the Worker within about twenty seconds.
-import {slug} from '../src/data';
+import {LANGUAGES, slug} from '../src/data';
 import type {Env} from './util';
 import {FINISHED, NEAR_END, blocked, failed, getSecret, guesses, newId, newToken, now, pastListed, putSecret, same, sha, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
@@ -1011,10 +1011,9 @@ async function keepPair(env: Env, seat: Seat, item: string, pair: Pair | null) {
    languages for one film), and names a failed source with ❌ where the language goes. A file's own tracks are never touched,
    nor is any track's Index (the apps ask for a track by it). Languages are the person's subtitle languages (their own, their
    group's or the hub's); with none chosen, every language stays. */
-const LANGUAGES: Record<string, string[]> = {English: ['eng', 'en'], French: ['fre', 'fra', 'fr'], Spanish: ['spa', 'es'], German: ['ger', 'deu', 'de'], Portuguese: ['por', 'pob', 'pt'], Arabic: ['ara', 'ar'], Hindi: ['hin', 'hi'], Japanese: ['jpn', 'ja'], Korean: ['kor', 'ko'], Chinese: ['chi', 'zho', 'zh']};
 function languagesOf(saved: string | null): string[] {
   let names: unknown; try {names = saved ? JSON.parse(saved) : [];} catch {names = [];}
-  return Array.isArray(names) ? names.flatMap(name => LANGUAGES[String(name)] ?? []) : [];
+  return Array.isArray(names) ? names.flatMap(name => LANGUAGES.find(language => language.name === String(name))?.tracks ?? []) : [];
 }
 type Stream = {Type?: unknown; IsExternal?: unknown; Language?: unknown; Title?: unknown; DisplayTitle?: unknown};
 const failedTrack = (stream: Stream) => `${stream.Language ?? ''} ${stream.Title ?? ''} ${stream.DisplayTitle ?? ''}`.includes('\u274c');

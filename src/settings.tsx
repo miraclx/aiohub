@@ -4,7 +4,7 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
 import {resetTime} from './live';
-import {FOR_YOU_KINDS, LABEL_EXAMPLES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, fillOrder, labelKind, labelText, orderOf, shareLimit, signUp} from './data';
+import {FOR_YOU_KINDS, LABEL_EXAMPLES, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, fillOrder, labelKind, labelText, orderOf, shareLimit, signUp} from './data';
 import type {ForYouDetail, Hub, Label, Level, Resolved, Settings, Shown} from './data';
 import {Chips, Confirm, Segments, Setting, Switch, hash} from './ui';
 import type {Scope} from './ui';
@@ -22,7 +22,7 @@ export interface EditorProps {
   limitSet?: boolean;
 }
 // Names AIOStreams knows. (Yoruba is not one of them, so it cannot be offered for audio.)
-const languages = ['English', 'French', 'Spanish', 'German', 'Portuguese', 'Arabic', 'Hindi', 'Japanese', 'Korean', 'Chinese'];
+const languages = LANGUAGES.map(language => language.name);
 
 /* At the hub level, whether a value differs from the one this copy of the site ships with (defaultSettings), so it can be
    reset to it as a group's or person's can be to the level above. The debrid account is the hub's own pick, with no default. */
