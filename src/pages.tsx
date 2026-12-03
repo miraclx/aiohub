@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {ACCENTS, SAMPLE, FOR_YOU_KINDS, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, pickable, TRAKT_IDS, withKids, withForYou, personRows, currentPicks, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
+import {ACCENTS, SAMPLE, FOR_YOU_KINDS, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span} from './activity';
 import {GroupOrder, HomeEditor, moved} from './home';
@@ -54,7 +54,8 @@ function editor({hub, update, toast, live}: PageProps, group?: Group, person?: P
 function copyOf(hub: Hub, source: Person, name: string, groupId = source.groupId): Person {
   const copy = newPerson(hub, name, groupId);
   // Layout, settings and permissions come along. Connections, sign-in and devices never do.
-  copy.rows = source.rows ? source.rows.filter(row => !TRAKT_IDS.has(row.id) && !isTrakt(row) && !row.source.endsWith('your list')) : null;
+  const rows = source.rows ?? (hasOwnHome(source) ? personRows(hub, source) : null);
+  copy.rows = rows ? rows.filter(row => !TRAKT_IDS.has(row.id) && !isTrakt(row) && !row.source.endsWith('your list')) : null;
   copy.settings = structuredClone(source.settings); copy.can = {...source.can};
   return copy;
 }
@@ -145,7 +146,7 @@ export function PeoplePage(page: PageProps) {
         <ul className="people">{people.map(person => <li key={person.id}><a href={`#/person/${person.id}`}>
           <Avatar name={person.name}/>
           {(() => {const using = person.joined || person.devices.length > 0, now = !person.paused && !group.paused && using && seen ? lately(seen, person.id) : null; return <>
-            <span className="person-text"><strong>{person.name}</strong><small>{person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !using ? 'Link not opened yet' : !now ? (person.joined ? '\u00a0' : `Signed in on ${person.devices[0].app}`) : `${now.text}${person.rows || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
+            <span className="person-text"><strong>{person.name}</strong><small>{person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !using ? 'Link not opened yet' : !now ? (person.joined ? '\u00a0' : `Signed in on ${person.devices[0].app}`) : `${now.text}${hasOwnHome(person) || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
             {now?.dot && <span className={`dot ${now.dot}`} aria-hidden="true"/>}</>;})()}
         </a></li>)}
           <li><button type="button" className="add-person" onClick={() => {setAdding(group.id); setName(''); setFrom('');}}><span className="avatar plus" aria-hidden="true">+</span><span className="person-text"><strong>Add someone to {group.name}</strong></span></button></li>
@@ -776,23 +777,22 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       addHint={!mine || canAdd ? undefined : person.can.add ? 'Changing Home is turned off for you. Your manager can turn it on.' : 'Adding rows is turned off for you. Your manager can turn it on.'}
       // A row from their own account or watching says so in a pill (pillOf); "Yours" is for a row they added themselves, and
       // gives way to it (home.tsx, lineOf).
-      tag={row => row.origin === 'own' && !row.core ? (mine ? 'Yours' : 'Personal') : undefined} pill={row => pillOf(row, mine)}
+      tag={row => row.origin === 'own' && !row.core && !fromShare(row.id) ? (mine ? 'Yours' : 'Personal') : undefined} pill={row => pillOf(row, mine)}
       needs={needs} accounts={`#${base}/accounts`}
       lists={own.lists}
       because={own.because} limit={props.resolved.values.limit} listsOk={!!hub.mdblist || person.lists} keyHint={mine ? 'Your own MDBList key, under Accounts, works too.' : <>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>}
       onChange={(next: Row[], note) => edit(target => {
-        // Only a Trakt row (or a row for children) switched on or off while following the Home above: kept as their choice, so they still follow it.
-        const flipped = !target.rows && next.length === rows.length && next.every((row, at) => row.id === rows[at].id) ? next.filter((row, at) => row.on !== rows[at].on) : [];
-        if (flipped.length === 1 && pickable(flipped[0].id)) target.picks = {...currentPicks(target.picks, has), [flipped[0].id]: flipped[0].on}; else target.rows = next;
+        // Any change makes this Home their own, all of it as they see it (and as it would be with what they have yet to connect).
+        target.rows = withWaiting(next, target.rows ? current(target.rows) : placed(groupRows(hub, group))); delete target.picks;
       }, note)}
       onMute={kind => props.set('forYouOff', [...(props.resolved.values.forYouOff ?? []), kind], `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} won’t be picked`)}
       // "Less" from a For you row: that kind one step down their own order of kinds, so it is picked a little less from the next pick.
       order={order} onLess={kind => {const at = order.indexOf(kind); props.set('forYouOrder', moved(order, at, at + 1), `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} moves down. Picks change in a few minutes.`);}}
-      times={hub.forYouHour !== undefined ? {hour: hub.forYouHour, pickedAt: person.pickedAt, shelfAt: person.shelfAt, tiles: person.shelfTiles, shared: hub.shared} : undefined}
+      times={hub.forYouHour !== undefined ? {hour: hub.forYouHour, pickedAt: person.pickedAt, shelfAt: person.shelfAt, tiles: person.shelfTiles} : undefined} shared={sharedWith(hub.shared, person.id)}
       forYou={person.forYouDetail}
       onPlace={(place, asked, note) => void page.live.call('POST', `/api/people/${person.id}/foryou/${place}`, asked).then(() => toast(note), fail(toast)).then(() => page.live.reload())}
       onCheckLists={() => ask('shelf', mine ? 'Checking your lists. Your apps have them in a few minutes.' : 'Checking their lists. Their apps have them in a few minutes.')}
-      onFollow={person.rows && canArrange ? () => edit(target => {target.rows = null;}, `Following ${group.name} again`) : undefined} followLabel={`Follow ${group.name} again`}/>}
+      onFollow={hasOwnHome(person) && canArrange ? () => edit(target => {target.rows = null; delete target.picks;}, `Back to ${group.name}’s Home`) : undefined} followLabel={`Go back to ${group.name}’s Home`}/>}
     {tab === 'home' && <ForYouEditor {...props} never={person.forYouDetail?.never} preview={person.forYouDetail ? {detail: person.forYouDetail, places: rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)} : undefined}
       onForget={item => void page.live.call('POST', `/api/people/${person.id}/foryou/never`, {seed: item.seed}).then(() => toast(`“${item.title}” counts again from the next pick`), fail(toast)).then(() => page.live.reload())}/>}
     {tab === 'home' && (!mine || person.can.playback) && <HomeHint playback={`#${base}/playback`}/>}
@@ -870,7 +870,7 @@ export function GroupPage(page: PageProps & {id: string; tab: string}) {
   const group = hub.groups.find(item => item.id === id);
   if (!group) return <p className="empty">This group is gone. <a className="link" href="#/">Back to people</a></p>;
   const edit = (change: (group: Group) => void, note: string) => {update(next => change(next.groups.find(item => item.id === id)!)); toast(note);};
-  const members = hub.people.filter(person => person.groupId === id), custom = members.filter(person => person.rows || Object.keys(person.settings).length).length;
+  const members = hub.people.filter(person => person.groupId === id), custom = members.filter(person => hasOwnHome(person) || Object.keys(person.settings).length).length;
   const props = editor(page, group);
   return <GroupView {...page} group={group} members={members} custom={custom} props={props} removing={removing} setRemoving={setRemoving} edit={edit}/>;
 }

@@ -4,6 +4,16 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-03
 
+- A Home follows its group's until anything on it is changed, then it is its own copy. Switching a row on or off counts too: it
+  used to be kept apart, and the page went on saying the Home followed the group. Homes with such a choice look as they did,
+  and now say they have their own changes, with the way back to the group's Home.
+- Continue watching and Upcoming are the first row on Home, greyed: the player adds these itself.
+- Rows switched off are at the top of Add row, one tap from being back where they were (on the page itself, for someone who
+  can't add rows). Moving a row leaves the ones that are off where they were.
+- Lists shared with the hub wait in Add row instead of sitting on every Home: all of someone's lists as one row, or any list as
+  a row of its own. Ones already switched on stay.
+- Any folder can be hidden, on the rows by service and by genre, My lists and Lists I liked, lists shared with the hub and the
+  ready-made rows with folders. All of them can be put in order and renamed for that Home, and a new list comes last.
 - A hub carries up to 50 people (it was 20). The limit came from AIOStreams, which nobody signs in through any more; what
   really bounds a hub is how much its people watch in a day, which the daily request warning already watches.
 - The folder pictures for services and genres come from a fixed version of the art they're drawn from, so a change there
