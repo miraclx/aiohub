@@ -62,6 +62,8 @@ export interface Env {
   LIST_MOVES?: string;
   // 'off': nothing a Home is made of is answered from a kept copy, or kept (kept.ts). Unset: on. Set by whoever runs the site.
   KEPT?: string;
+  // The most all kept copies may take, in MB (kept.ts). Unset: 300, of the 500 MB a database holds on the Free plan.
+  KEPT_MB?: string;
   // '1': where a request came from, and when a playback report was made, are read from x-test-* headers (whereOf and whenOf in
   // front.ts), and the routes and stand-ins only the tests use are open (TESTING, below). Unset: none of that. Only the local
   // test run sets it (tests/run.sh); never set it on a real site.

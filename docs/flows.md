@@ -37,7 +37,7 @@ favourite, a title, a season, an episode or a stream, nor anything while paused 
 | What changes a Home | What a copy from before it is good for |
 |---|---|
 | 5 minutes pass | used at once, asked for again behind |
-| They watch (a stop, and once a minute while the spot moves), tick, un-tick, save, drop, clear, or change anything else from an app; the hub ticks, hearts or drops on their setup or adds to their MDBList | the app waits for the answer; only a stand-in. So is one asked for within a minute after |
+| They watch (a stop, and once a minute while the spot moves on a device), a call to Trakt goes through later, tick, un-tick, save, drop, clear, or change anything else from an app; the hub ticks, hearts or drops on their setup or adds to their MDBList | the app waits for the answer; only a stand-in. So is one asked for within a minute after |
 | Their setup is saved: a setting, a row, a pick of the day, an update, a server change | nothing; and for a minute after, nothing is kept, as AIOMetadata may still answer by the old one |
 | Their content limit changes (their own, their group's, the hub's, another group) | nothing, from the save itself |
 | A list is shared no more, Trakt or MDBList is disconnected | nothing: every copy it could be in is deleted |
@@ -56,7 +56,8 @@ it took. A source that fails is asked again after 60 seconds.
 [Some rows turn](rows.md#2-words-used-below).
 
 **Kept:** row pages by hub, person and row, until read again (Trakt's, or Trakt is disconnected). Copies by hub, person, request and app,
-3 days, 150 a person and 8 MB (a hub's 100 MB shared out when its people are many), 1.8 MB each at most, only for requests whose every name and
+3 days after an app last used them, 150 a person and 8 MB (less when many people use a hub: the site's 300 MB, `KEPT_MB`, shared among those
+who did something in 3 days), 1.8 MB each at most, only for requests whose every name and
 value is known, with marks where the hub's address and the person's id go. An empty answer, or fewer libraries, replaces one
 only when it comes again a minute later. Times above for the rest, in memory.
 
@@ -206,12 +207,12 @@ below have the runs between.
 | 6 | Drift | from 04:00, each person once | 6 calls, 10 Trakt pages in all; copying: 12 reads, 5 MDBList titles |
 | 7 | Right now, what is on | daily from 04:00, each hub, in two runs | 34 TMDB calls at most |
 | 8 | For you | from 05:00, each person once; new people and changed places at any hour | 22 calls |
-| 9 | Kept copies made again | when someone's watching or a saved setup has settled | 36 calls, 24 a person |
-| 10 | MDBList catch-up | from 04:00, each person once | 8 titles |
-| 11 | Recommended, else Up Next and New for you | from 04:00, each person once | 16 TMDB calls; 10 for Up Next with Trakt |
-| 12 | Level | three runs in four | 30 calls; 250 plays to Trakt, 1,000 to MDBList |
-| 13 | Services folders | daily from 01:00, each hub, about three runs; only services a Home without a limit shows | 36 calls, a service whole at a time |
-| 14 | Ready-made rows' titles | weekly, each hub | 20 TMDB calls, plus lists |
+| 9 | MDBList catch-up | from 04:00, each person once | 8 titles |
+| 10 | Recommended, else Up Next and New for you | from 04:00, each person once | 16 TMDB calls; 10 for Up Next with Trakt |
+| 11 | Level | three runs in four | 30 calls; 250 plays to Trakt, 1,000 to MDBList |
+| 12 | Services folders | daily from 01:00, each hub, about three runs; only services a Home without a limit shows | 36 calls, a service whole at a time |
+| 13 | Ready-made rows' titles | weekly, each hub | 20 TMDB calls, plus lists |
+| 14 | Kept copies made again | in a run nothing above needed, when someone's watching or a saved setup has settled | 36 calls, 24 a person |
 | 15 | Ratings | when titles wait | 20 calls |
 | 16 | A short Trakt wait *(always, last)* | start, pause or stop due within 4 minutes | one person, 8 sends |
 

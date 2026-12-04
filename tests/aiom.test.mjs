@@ -1258,8 +1258,8 @@ test('while Trakt keeps refusing, calls wait in order: a stop ends a waiting pau
   // time; the start from an hour ago, of a film not heard from since, would be wrong by now, so it is let go.
   sql("UPDATE trakt_outbox SET next = 0, made = made - 3600"); sql(`UPDATE plays SET updated = updated - 3600 WHERE item = '${LEFT}'`); trakt.refuse = 0;
   const ticked = JSON.parse(sql("SELECT body FROM trakt_outbox WHERE kind = 'mark'")[0].body);
-  await cron(); const sent = await heard(2);
-  assert.deepEqual(sent.map(call => call.path), ['/sync/history', '/sync/history']);
+  movedOnce(); await cron(); const sent = await heard(2);
+  assert.deepEqual(sent.map(call => call.path), ['/sync/history', '/sync/history']); await idle(); assert.ok(movedOnce(), 'taken later: her Home moved');
   assert.deepEqual(sent[0].body.movies.map(({ids}) => ids), [{tmdb: 27205, imdb: 'tt1375666'}]); assert.ok(Math.abs(Date.parse(sent[0].body.movies[0].watched_at) - (Date.now() - 3600_000)) < 120_000);
   assert.deepEqual(sent[1].body, ticked); assert.deepEqual(sent[1].body.shows[0].seasons, [{number: 1, episodes: [{number: 2, watched_at: ticked.shows[0].seasons[0].episodes[0].watched_at}]}]);
   assert.deepEqual(waiting(), []); await cron(); await pause(500); assert.equal(trakt.calls.length, 2);
@@ -5699,7 +5699,7 @@ const keptRows = (who = 'ada') => sql(`SELECT id, ask, app, own, at, body FROM k
 // As if this long had passed since the copies were made (and their last change).
 const later = ms => sql(`UPDATE kept SET at = at - ${ms}, doubt = CASE doubt WHEN 0 THEN 0 ELSE doubt - ${ms} END; UPDATE kept_people SET moved = max(0, moved - ${ms}), void = max(0, void - ${ms}), made = max(0, made - ${ms})`);
 const minute = 60_000, afresh = async () => {await idle(); sql('DELETE FROM kept; DELETE FROM kept_people'); Object.assign(fake, {home: homeOf, homeAsked: [], homeWait: 0, homeDown: null, edition: 1, views: 3, many: 1, empty: false, body: null, postWait: 0, homeClients: [], noLibrary: false, type: null, secret: false, ticked: false});};
-const signInAs = async name => JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', headers: app('', 'kept-copies'), body: JSON.stringify({Username: name, Pw: (await owner('GET', `/api/people/${name.toLowerCase()}/signin`)).body.password})})).text);
+const signInAs = async (name, device = 'kept-copies') => JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', headers: app('', device), body: JSON.stringify({Username: name, Pw: (await owner('GET', `/api/people/${name.toLowerCase()}/signin`)).body.password})})).text);
 let adaKept, benKept;
 test('a Home is there when the app opens: asked for once, then answered from its kept copy and asked for again behind', async () => {
   await afresh(); adaKept = await signInAs('Ada'); benKept = await signInAs('Ben');
@@ -5860,8 +5860,11 @@ test('while the database takes no writes a tick never looks undone: what moved i
     // Nobody else's either: what other running copies noted may be missing. They stand in all the same.
     assert.equal((await list(ben)).how, 'fresh'); fake.homeDown = 503; assert.match((await list(ben)).how, /^down/); fake.homeDown = null;
     // Eleven minutes on, writes still dead: hers waits for the answer, as her tick is remembered here; his is used again.
-    const on = {headers: {'x-test-later': String(11 * minute)}}; assert.equal((await ada(`/Items?ParentId=${LIB}`, on)).how, 'fresh'); assert.match((await ben(`/Items?ParentId=${LIB}`, on)).how, /^kept/);
+    const on = {headers: {'x-test-later': String(11 * minute)}}; assert.equal((await ada(`/Items?ParentId=${LIB}`, on)).how, 'fresh'); assert.equal((await ben(`/Items?ParentId=${LIB}`, on)).how, 'fresh', 'nor his, as writes are not taken');
   } finally {sql('DROP VIEW kept_people; ALTER TABLE kept_people_was RENAME TO kept_people'); fake.homeDown = null;}
+  // Writes taken again, her tick's lost: remembered here, so hers waits for the answer; his is used again.
+  // (Past the ten minutes the last try set: 11 minutes on was tried above.)
+  const after = {headers: {'x-test-later': String(22 * minute)}}; assert.equal((await ada(`/Items?ParentId=${LIB}`, after)).how, 'fresh'); assert.match((await ben(`/Items?ParentId=${LIB}`, after)).how, /^kept/);
   await idle(); settled(); await list(ada); await idle(); settled(); await list(ada); await idle(); assert.match((await list(ada)).how, /^kept/);
 });
 test('what a person’s apps may have kept is bounded: known names and values only, in copies and in bytes, seen to at every write', async () => {
@@ -5880,10 +5883,21 @@ test('what a person’s apps may have kept is bounded: known names and values on
     `/Items?userId=${me}&startIndex=0&limit=36&recursive=true&sortOrder=Ascending&parentId=${LIB}&fields=PrimaryImageAspectRatio&fields=SortName&includeItemTypes=Movie&includeItemTypes=Series&sortBy=SortName`]) {await ada(ask); await idle(); assert.match((await ada(ask)).how, /^kept/, ask);}
   // In bytes: a megabyte each, and never over eight.
   sql('DELETE FROM kept'); fake.many = 3000; const sizes = () => sql("SELECT count(*) AS n, sum(octet_length(body)) AS bytes, max(octet_length(body)) AS most FROM kept WHERE person = 'ada'")[0];
-  for (let n = 0; n < 12; n++) {await ada(`/Items?ParentId=${LIB}&Limit=${100 + n}`); await idle();} const held = sizes(); assert.ok(held.most > 800_000 && held.bytes <= 8_000_000 && held.n >= 6 && held.n < 12, JSON.stringify(held)); assert.ok(keptRows().some(row => row.ask.includes('Limit=111')) && !keptRows().some(row => row.ask.includes('Limit=100')), 'the ones used longest ago go');
-  // A hub of a hundred people shares a hundred megabytes.
+  for (let n = 0; n < 12; n++) {await ada(`/Items?ParentId=${LIB}&Limit=${100 + n}`); await idle();} const held = sizes(); assert.ok(held.most > 800_000 && held.bytes <= 8_000_000 && held.n >= 6 && held.n < 12, JSON.stringify(held)); assert.ok(keptRows().some(row => row.ask.includes('Limit=100&')) && !keptRows().some(row => row.ask.includes('Limit=111&')), 'within one Home being opened, what is kept stays');
+  sql(`UPDATE kept SET used = used - ${20 * minute}`); await ada(`/Items?ParentId=${LIB}&Limit=112`); await idle(); assert.ok(keptRows().some(row => row.ask.includes('Limit=112&')) && !keptRows().some(row => row.ask.includes('Limit=100&')), 'later, the ones used longest ago go'); assert.ok(sizes().bytes <= 8_000_000);
+  // The site's budget (KEPT_MB) is shared among the people who used the hub lately, not everyone on it: a hundred more on it change nothing.
+  const vars = set => fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)}), share = () => sql("SELECT octet_length(body) AS n FROM kept WHERE person = 'ada' AND ask LIKE '%Limit=5&%'")[0]?.n;
   sql(`INSERT INTO people (hub, id, grp, name, data, created, jf, invite, login) SELECT h.id, 'crowd' || j.value, 'mein', 'C', '{"rows":null,"settings":{},"can":{}}', 1, 'crowd' || j.value, 'crowd' || j.value, 'crowd' || j.value FROM hubs h, json_each('[${Array.from({length: 100}, (_, n) => n)}]') j`);
-  await ada(`/Items?ParentId=${LIB2}&Limit=5`); await idle(); assert.ok(sizes().bytes <= 1_000_000, JSON.stringify(sizes())); sql("DELETE FROM people WHERE id LIKE 'crowd%'");
+  await vars({KEPT_MB: '100'}); await ada(`/Items?ParentId=${LIB2}&Limit=5`); await idle(); assert.ok(sizes().bytes > 4_000_000, JSON.stringify(sizes()));
+  // A hundred of them active: a megabyte each. What a Home being opened now has used stays, and a new one waits for room;
+  sql(`INSERT INTO kept_people (hub, person, moved) SELECT h.id, 'crowd' || j.value, ${Date.now()} FROM hubs h, json_each('[${Array.from({length: 100}, (_, n) => n)}]') j`); later(6 * minute); fake.edition = 2;
+  await ada(`/Items?ParentId=${LIB2}&Limit=5`); await idle(); assert.ok(keptRows().some(row => row.body.includes('Ada 1')) && !keptRows().some(row => row.body.includes('Ada 2')), 'waits');
+  // used a while ago, they make room for it.
+  sql(`UPDATE kept SET used = used - ${20 * minute}`);
+  await ada(`/Items?ParentId=${LIB2}&Limit=5`); await idle(); assert.ok(sizes().bytes <= 1_000_000 && share() > 800_000, JSON.stringify(sizes())); assert.ok(keptRows()[0].body.includes('Ada 2'));
+  // An answer larger than a share: not kept, and the one from before goes rather than be shown for days.
+  fake.many = 4000; later(6 * minute); await ada(`/Items?ParentId=${LIB2}&Limit=5`); await idle(); assert.equal(share(), undefined); assert.deepEqual(keptRows(), []);
+  sql("DELETE FROM people WHERE id LIKE 'crowd%'; DELETE FROM kept_people WHERE person LIKE 'crowd%'"); await vars({});
   // In copies: 150.
   fake.many = 1; sql(`DELETE FROM kept; INSERT INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, body) SELECT h.id, 'ada', 'x' || j.value, '/Items', 'x', 0, 0, 'x', 'all', 2, 1, j.value, 'x', 0, '{}' FROM hubs h, json_each('[${Array.from({length: 170}, (_, n) => n)}]') j`);
   await ada(`/Items?ParentId=${LIB}`); await idle(); assert.equal(sizes().n, 150);
@@ -5898,7 +5912,7 @@ test('for a minute after a setup is saved nothing its server says is kept, as it
   assert.ok(sql("SELECT moved FROM kept_people WHERE person = 'ada'")[0].moved > 0);
 });
 test('made again behind, one row or one person never stops the rest, nor does an app’s odd name', async () => {
-  const [, ben] = await keptAnew(), odd = homeApp(adaKept.AccessToken, {client: 'Od%0Ain%22'}), runs = async () => {for (let n = 0; n < 8; n++) {await cron(); await idle();}}, due = async () => (await owner('GET', '/api/state')).body.hub.jobs.keptDue;
+  const [, ben] = await keptAnew(), odd = homeApp(adaKept.AccessToken, {client: 'Od%0Ain%22'}), runs = async () => {for (let n = 0; n < 30 && (n < 8 || await due()); n++) {await cron(); await idle();}}, due = async () => (await owner('GET', '/api/state')).body.hub.jobs.keptDue;
   const more = ['b2aa0000-0000-4000-8000-000000000004', 'b2aa0000-0000-4000-8000-000000000005', 'b2aa0000-0000-4000-8000-000000000006', 'b2aa0000-0000-4000-8000-000000000007'], rows = [LIB, LIB2, 'b2aa0000-0000-4000-8000-000000000003'];
   for (const id of [...more, LIB, ...rows.slice(1)]) await odd(`/Items?ParentId=${id}`); await odd(`/Items?ParentId=${adaKept.User.Id}`); await ben(`/Items?ParentId=${LIB}`); await idle();
   // (One kept before app names were made plain, its name as an app sent it.)
@@ -5963,6 +5977,46 @@ test('a copy that may not be used any more as the server gives up does not stand
   // Past their age they go in any run, whatever else it has to do.
   await list(); await idle(); await list(); await idle(); assert.equal(keptRows().length, 1); sql(`UPDATE kept SET at = at - ${4 * 86_400_000}; INSERT INTO foryou_sync (hub, at, tries) SELECT id, unixepoch() - 900, 0 FROM hubs WHERE true ON CONFLICT DO NOTHING`); await cron(Date.UTC(2026, 0, 1, 3)); await idle(); assert.deepEqual(keptRows(), []);
   assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync'); await afresh(); fake.home = null;
+});
+test('a running copy that wrote nothing lately finds out whether writes are taken before it answers from a copy at once', async () => {
+  const [ada, ben] = await keptAnew(), list = as => as(`/Items?ParentId=${LIB}`); for (const as of [ada, ben]) {await list(as); await idle(); assert.match((await list(as)).how, /^kept/);}
+  // As a copy of the Worker that has written nothing (what this one knows let go): what another copy failed to note it cannot know, so it tries.
+  sql('DELETE FROM kept WHERE 0'); sql('ALTER TABLE kept_people RENAME TO kept_people_was; CREATE VIEW kept_people AS SELECT * FROM kept_people_was');
+  try {assert.equal((await list(ben)).how, 'fresh'); fake.homeDown = 503; assert.match((await list(ben)).how, /^down/);}
+  finally {sql('DROP VIEW kept_people; ALTER TABLE kept_people_was RENAME TO kept_people'); fake.homeDown = null;}
+  // It tries again some minutes on, and they are taken.
+  assert.equal((await list(ben)).how, 'fresh'); assert.match((await ben(`/Items?ParentId=${LIB}`, {headers: {'x-test-later': String(11 * minute)}})).how, /^kept/);
+});
+test('copies are made again only in a run nothing else needed: a ready-made row due, someone’s copies due, the row first', async () => {
+  const [ada] = await keptAnew(); await ada(`/Items?ParentId=${LIB}`); await idle(); sql("UPDATE kept_people SET setup = 'x', moved = 1, made = 0; UPDATE kept SET at = at - 1000");
+  sql("INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, '#hub', 'titles', 1, '{\"next\":0}' FROM hubs WHERE true ON CONFLICT (hub, person, kind) DO UPDATE SET at = 1, items = '{\"next\":0}'"); const titlesAt = () => sql("SELECT at FROM rows_cache WHERE kind = 'titles'")[0].at;
+  fake.homeAsked = []; for (let n = 0; n < 10 && titlesAt() === 1; n++) {await cron(); await idle(); if (titlesAt() === 1) assert.deepEqual(fake.homeAsked, [], 'not before the row');}
+  assert.ok(titlesAt() > 1); for (let n = 0; n < 40 && !fake.homeAsked.length; n++) {await cron(); await idle();} assert.deepEqual(fake.homeAsked, [`/Items?ParentId=${LIB}`]);
+});
+test('copies go three days after they were last used, and what moved of someone with them; the libraries go by the same app’s whole list', async () => {
+  const [ada] = await keptAnew(), odin = homeApp(adaKept.AccessToken, {client: 'Odin'}); await ada('/UserViews'); await ada(`/Items?ParentId=${LIB}`); await idle(); assert.equal(sql("SELECT lib FROM kept WHERE ask LIKE '%ParentId%'")[0].lib, 1);
+  // Another app's own libraries say nothing of it: the same list from an app whose libraries were never asked for is not known to be one.
+  await odin(`/Items?ParentId=${LIB}`); await idle(); assert.equal(sql("SELECT lib FROM kept WHERE ask LIKE '%ParentId%' AND app = 'odin'")[0].lib, 0); sql("DELETE FROM kept WHERE app = 'odin'");
+  // Another app's libraries, or a page of them, without it: nothing is said by them.
+  fake.noLibrary = true; await odin('/UserViews'); await ada('/UserViews?Limit=1'); await idle(); fake.noLibrary = false; settled();
+  await ada(`/Users/${adaKept.User.Id}/PlayedItems/${ITEM}`, {method: 'POST'}); fake.homeDown = rest => rest.includes('ParentId') ? 404 : null; assert.match((await ada(`/Items?ParentId=${LIB}`)).how, /^down/); await idle(); assert.equal(keptRows().filter(row => row.ask.includes('ParentId')).length, 1); fake.homeDown = null;
+  // Asked for again and again behind, but by no app for three days: gone at the hour; and someone's line with nothing in three days.
+  settled(); sql(`UPDATE kept SET used = used - ${3 * 86_400_000 + minute}; UPDATE kept_people SET moved = ${Date.now() - 3 * 86_400_000 - minute}, made = 1 WHERE person = 'ada'`); await cron(Date.UTC(2026, 0, 1, 3)); await idle();
+  assert.deepEqual(keptRows(), []); assert.deepEqual(sql("SELECT person FROM kept_people WHERE person = 'ada'"), []);
+});
+test('all copies together keep within the site’s budget (KEPT_MB), the ones used longest ago going, whoever’s', async () => {
+  const [ada, ben] = await keptAnew(), vars = set => fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)}); fake.many = 2000;
+  for (const [n, as] of [ada, ben, ada].entries()) {await as(`/Items?ParentId=${LIB}&Limit=${50 + n}`); await idle(); sql(`UPDATE kept SET used = used - ${(3 - n) * minute} WHERE ask LIKE '%Limit=${50 + n}&%'`);}
+  const total = () => sql('SELECT sum(octet_length(body)) AS n FROM kept')[0].n ?? 0; assert.ok(total() > 1_000_000);
+  await vars({KEPT_MB: '1'}); await cron(Date.UTC(2026, 0, 1, 3)); await idle(); await vars({});
+  assert.ok(total() <= 1_000_000, `${total()}`); assert.deepEqual(sql('SELECT person, ask FROM kept').map(row => `${row.person} ${/Limit=(\d+)/.exec(row.ask)[1]}`), ['ada 52']); fake.many = 1;
+});
+test('two players standing still on two devices are nothing moving, however they take turns', async () => {
+  const [ada] = await keptAnew(), other = homeApp((await signInAs('Ada', 'kept-other')).AccessToken, {deviceId: 'kept-other'}), movedAt = () => sql("SELECT moved FROM kept_people WHERE person = 'ada'")[0]?.moved ?? 0;
+  const at = (as, ms, minutes) => as('/Sessions/Playing/Progress', {method: 'POST', headers: {'x-test-later': String(minutes * minute)}, body: JSON.stringify({ItemId: ITEM, PositionTicks: ms * 1e7, IsPaused: true})});
+  await at(ada, 100, 0); await at(other, 900, 1.1); await idle(); const still = movedAt(); assert.ok(still > 0);
+  for (let n = 2; n < 6; n++) {await at(n % 2 ? other : ada, n % 2 ? 900 : 100, n * 1.1); await idle();} assert.equal(movedAt(), still);
+  adaKept = await signInAs('Ada');
 });
 test('pictures go to the hub’s own Home setup, never to a person’s', async () => {
   const [home] = [...fake.homes.entries()].find(([, item]) => !item.config.jellyfinAppPassword);

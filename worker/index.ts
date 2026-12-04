@@ -49,14 +49,14 @@ export default {
   // and a few writes only when something did. A run that step left alone
   // hearts a few titles from one person's Trakt watchlist on their own server, if they turned that on (hearts.ts). A run that left alone too takes a step of the day's look at whether Trakt and MDBList
   // agree (drift.ts), each on its own so it never holds those up. A run those left alone takes a step of the day's For you picks
-  // (foryou.ts): each makes a few dozen calls, and a run may make only about fifty. A run with none of that to do makes a person's kept
-  // copies again (kept.ts), a few people at most, after something of theirs moved or their setup was saved. One with none of that to do sends one
+  // (foryou.ts): each makes a few dozen calls, and a run may make only about fifty. A run with none of that to do sends one
   // person's MDBList what was watched here and it lacks (sync.ts, leftovers), once a day each: after those, so it never holds a pick
   // up. A run with none of that to do works out one person's Recommended rows (recs.ts), once a day each, from 4:00 UTC,
   // or with none of those to do looks up one person's Up Next and New for you (ahead.ts: for someone without Trakt), once a day each.
   // Then a step of bringing one person's places level (level.ts: after a sync was turned on or their setup moved), a little each run
   // until it is done, three runs in four. Then the hub's Services folders (services.ts), from 1:00 UTC.
-  // A run with none of that either looks up the ratings a person's content limit is waiting for (limit.ts, rate), at any hour; and
+  // A run with none of that either makes a few people's kept copies again (kept.ts), after something of theirs moved or their
+  // setup was saved, or looks up the ratings a person's content limit is waiting for (limit.ts, rate), at any hour; and
   // one run in six does that ahead of the day's picks. A step that throws never holds the later ones up for good (step, below).
   async scheduled(event: ScheduledController, site: Env, ctx: ExecutionContext) {
     const env = named(site);
@@ -96,9 +96,6 @@ export default {
       // Once a day what is going on in film is looked up, for Right now (moments.ts), ahead of the picks that take from it.
       await step('moments', () => moments(env));
       await step('foryou', () => forYou(env, time));
-      // Someone's kept copies are made again behind (kept.ts) once their watching, or a setup just saved, has settled: after the picks
-      // that change those setups, so a morning's picks are in them.
-      await step('kept', () => remake(env));
       await step('leftovers', () => leftovers(env, time));
       // The day's rows come before bringing places level (a few runs a day), and that sits out one run in four, so a long one (a big
       // history going to someone's own server can take most of a day) never holds up anyone's Recommended, Up Next or ratings.
@@ -109,6 +106,9 @@ export default {
       await step('services', () => services(env));
       // Once a week a hub's ready-made rows have their titles learnt, for "Because you watched" (suggest.ts).
       await step('titles', () => titles(env));
+      // Someone's kept copies are made again behind (kept.ts) once their watching, or a setup just saved, has settled: only in a run
+      // nothing else needed, so it never holds up anyone's picks, rows or sync, however many are due.
+      await step('kept', () => remake(env));
       await step('rate', () => rate(env));
       // Last, with everything else done: a start, pause or stop Trakt asked the hub to wait a few minutes with goes when that wait ends.
       await waitOut(env).catch(loud('wait out'));
