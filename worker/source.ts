@@ -92,9 +92,9 @@ export async function get<A, T>(ctx: Ctx, source: Source<A, T>, of: A): Promise<
   if (again) ctx.writes.push(store(ctx, id, had!.recipe, time, had!.body));
   return last;
 }
-/* Answers past their source's keep go: one statement, for a batch a step makes anyway. (A name no source says, a person's too,
-   by the longest.) */
-export const pruned = (env: Env, hub: string) => env.DB.prepare("DELETE FROM answers WHERE hub = ?1 AND at < ?2 - coalesce((SELECT value FROM json_each(?3) WHERE key = substr(answers.id, 1, instr(answers.id, ':') - 1)), ?4)")
-  .bind(hub, now(), JSON.stringify(KEEPS), Math.max(0, ...Object.values(KEEPS)));
+/* Answers past their source's keep go, every hub's: one statement, once a day (forget.ts), never in a step that reads by key (it
+   reads the whole table). (A name no source says, a person's too, by the longest.) */
+export const pruned = (env: Env) => env.DB.prepare("DELETE FROM answers WHERE at < ?1 - coalesce((SELECT value FROM json_each(?2) WHERE key = substr(answers.id, 1, instr(answers.id, ':') - 1)), ?3)")
+  .bind(now(), JSON.stringify(KEEPS), Math.max(0, ...Object.values(KEEPS)));
 /* A person's answers, when they go. */
 export const forgetAnswers = (env: Env, hub: string, person: string) => env.DB.prepare('DELETE FROM answers WHERE hub = ? AND id >= ? AND id < ?').bind(hub, `${person}/`, `${person}0`);

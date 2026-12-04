@@ -20,7 +20,6 @@ import type {Limit} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now} from './util';
 import {FIND_OF, TMDB_OWNER, askFor, readAhead, found, limitOf, tagOf, tmdb} from './foryou';
-import {pruned} from './source';
 export {found};
 import type {Ask} from './foryou';
 
@@ -131,7 +130,7 @@ export async function rate(env: Env): Promise<boolean> {
   const lately = Object.fromEntries(Object.entries(kept.miss).filter(([, at]) => at > time - DAY));
   // What was looked up is kept, and what was dealt with leaves what waits, as it is in the database now: a row read meanwhile
   // may have added to it.
-  await env.DB.batch([...ask.writes, env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(hub, TMDB_OWNER, time - 3 * DAY), pruned(env, hub),
+  await env.DB.batch([...ask.writes, env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(hub, TMDB_OWNER, time - 3 * DAY),
     set(`at = ?, items = json_object('ran', ?, 'certs', json(?), 'ids', json(?), 'miss', json(?), 'want', (SELECT json_group_array(json(w.value)) FROM json_each(rows_cache.items, '$.want') w
       WHERE (json_extract(w.value, '$.type') || ':' || json_extract(w.value, '$.id')) NOT IN (SELECT value FROM json_each(?))))`, time, time, JSON.stringify(Object.fromEntries(Object.entries(kept.certs).slice(-KEPT))), JSON.stringify(Object.fromEntries(Object.entries(kept.ids).slice(-KEPT))), JSON.stringify(lately), JSON.stringify(done))]);
   return true;
