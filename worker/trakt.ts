@@ -183,7 +183,9 @@ const SHORT = 10, RUN_WAIT = 30, LIVES = 25;
 async function attempt(env: Env, hub: string, person: string, path: string, body: unknown, method = 'POST', patience?: Patience): Promise<{status: number | null; after: number; reply?: Response | null}> {
   let token = await access(env, hub, person);
   if (!token) return {status: token === null ? null : 0, after: 0};
-  const who = `${hub}/${person}`, write = async (from = 0) => {await turn(who, from); counted(hub); return post(env, path, body, token ?? '', method);};
+  // (The next write of theirs counts its second from this one's answer, by when Trakt has surely had it: counted from when it was
+  // sent, a write slow to arrive, as on a new connection, left the next one less than a second behind it there.)
+  const who = `${hub}/${person}`, write = async (from = 0) => {await turn(who, from); counted(hub); const got = await post(env, path, body, token ?? '', method); turns.set(who, Math.max(turns.get(who) ?? 0, Date.now() / 1000)); return got;};
   let answer = await write();
   if (answer?.status === 401) {token = await access(env, hub, person, token); if (!token) return {status: token === null ? null : 0, after: 0}; answer = await write();}
   const asked = (got: Response | null) => Math.min(3600, Number(got?.headers.get('retry-after')) || 0);

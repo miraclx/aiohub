@@ -131,7 +131,7 @@ either way. With MDBList sync on, the setup is told to pass plays and saves to M
 
 1. Trakt sync is checked when a call is made and when it is sent. Turning it off drops them all.
 2. Tries: about 3 and 6 seconds later, then in the [runs](#8-the-day) for **7 days**, then let go.
-3. A person's calls go in order, 1.1 seconds apart; like ones together (10 calls, 60 titles). A start over a minute old goes as the
+3. A person's calls go in order, each 1.1 seconds after the one before was answered (so at least a second apart at Trakt, however slow one was to arrive); like ones together (10 calls, 60 titles). A start over a minute old goes as the
    title is now, or not at all.
 4. A wait Trakt asks for holds their whole line: up to 20 seconds is sat out in the request, 10 on later tries.
 

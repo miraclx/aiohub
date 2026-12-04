@@ -307,6 +307,8 @@ function traktAnswer(request, path, body, send, answer) {
   // A list of hers, or one she liked, that is not there (deleted, or made private, on Trakt): 404, as Trakt answers.
   if (request.method === 'GET' && /^\/(users\/me\/)?lists\/\d+\/items$/.test(where)) {trakt.reads.push({where, query, auth}); return send(404, {});}
   if (trakt.refuse > 0) {trakt.refuse--; trakt.refused.push({path, body}); if (!trakt.retryAfter) return send(429, {}); answer.writeHead(429, {'content-type': 'application/json', 'retry-after': String(trakt.retryAfter)}); return answer.end('{}');}
+  // `hold`: the next history write is held that long before Trakt takes it, as one slow to arrive (a new connection, a busy line).
+  if (trakt.hold > 0 && path === '/sync/history') {const ms = trakt.hold; trakt.hold = 0; return new Promise(done => setTimeout(done, ms)).then(() => traktAnswer(request, path, body, send, answer));}
   if (trakt.pace && Date.now() - trakt.lastWrite < trakt.pace) {trakt.refused.push({path, body}); return send(429, {});}
   // (A removal by DELETE is kept with its method, as no other call here is one.)
   trakt.lastWrite = Date.now(); trakt.times.push(trakt.lastWrite); trakt.calls.push({path: request.method === 'DELETE' ? `DELETE ${path}` : path, body, auth});
@@ -4775,6 +4777,12 @@ test('with Trakt sync on: a season ticked whole is one history add for its episo
   assert.equal(marksOf('Burst Show'), 20);
   assert.deepEqual(episodesSent().sort(), Array.from({length: 20}, (_, n) => `1:${n + 1}`).sort(), 'each episode once'); assert.ok(historyCalls().length <= 4, String(historyCalls().length));
   assert.deepEqual(trakt.refused, [], 'none turned away'); assert.deepEqual(waiting(), []);
+  // A write slow to reach Trakt, and her next tick made just after it was answered: that one still reaches Trakt a second or more
+  // after the first did there, so it is taken too (trakt.ts, write: her next second counts from the answer).
+  const PACED = {id: pack('series', 'tt7620000'), imdb: 'tt7620000', tmdb: 7620}; hold(PACED, 'Paced Show', {1: 2}); trakt.calls.length = 0; trakt.hold = 150;
+  assert.equal((await tick(episodeOf(PACED, 1, 1))).status, 200); for (let n = 0; n < 100 && historyCalls().length < 1; n++) await pause(20); await pause(100);
+  assert.equal((await tick(episodeOf(PACED, 1, 2))).status, 200); for (let n = 0; n < 100 && historyCalls().length + trakt.refused.length < 2; n++) await pause(50); await idle();
+  assert.deepEqual(trakt.refused.map(call => call.path), [], 'the write after a slow one is not turned away'); assert.equal(historyCalls().length, 2);
   trakt.pace = 0; trakt.calls.length = 0; trakt.history = [];
 });
 /* ---------- marked unwatched in an app ---------- */
