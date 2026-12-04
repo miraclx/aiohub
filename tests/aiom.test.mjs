@@ -3474,7 +3474,7 @@ test('a director she watched, her genre, and a show she left: rows the hub fills
 test('Pick back up looks at every show she left, not only the first few: a show Trakt’s Up Next lists needs no lookup, and TMDB is asked about four of the others at most', async () => {
   // Six shows last watched six weeks ago and more, newest first: the first three she is caught up on (TMDB says the last episode
   // out is the one she played), the last three Trakt lists under Up Next. Fargo, from before, is the most recent of all.
-  const hubId = sql('SELECT id FROM hubs')[0].id, now_ = Math.floor(Date.now() / 1000), left = n => ({title: `Left Show ${n}`, ids: {imdb: `tt78000${n}`, tmdb: 7800 + n}});
+  const hubId = sql('SELECT id FROM hubs')[0].id, now_ = Math.floor(DEC / 1000), left = n => ({title: `Left Show ${n}`, ids: {imdb: `tt78000${n}`, tmdb: 7800 + n}});
   for (let n = 1; n <= 6; n++) sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ('${hubId}', 'ada', 'left-${n}', 'Left Show ${n}', 'Season 1 · Episode 1', ${now_ - (40 + n) * DAY}, 3000, 3000, '{"show":{"ids":{"tmdb":${7800 + n}}},"episode":{"season":1,"number":1}}')`);
   // Her Trakt connected for this (Up Next is Trakt's), and disconnected again after.
   trakt.expiresIn = 7 * 86400; await connect(); const history = trakt.history; trakt.history = [];
@@ -3599,8 +3599,9 @@ test('older watching has its turn in because-you-watched: two titles from months
   // Her Trakt: four titles this week, thirty more in the weeks before (each a few times), and three films months ago, past the
   // first hundred plays Trakt gives at once.
   trakt.expiresIn = 7 * 86400; await connect();
-  const play = (days, movie) => ({watched_at: ago(days), type: 'movie', movie});
-  trakt.history = [play(1, MOVIE.inception), play(2, MOVIE.knight), {watched_at: ago(4), type: 'episode', episode: {season: 1, number: 2}, show: BB}, play(6, MOVIE.fight),
+  // (Dated from day5, the time of the first pick: 'months ago' is against that.)
+  const dated = days => new Date(day5 - Math.round(days * DAY) * 1000).toISOString(), play = (days, movie) => ({watched_at: dated(days), type: 'movie', movie});
+  trakt.history = [play(1, MOVIE.inception), play(2, MOVIE.knight), {watched_at: dated(4), type: 'episode', episode: {season: 1, number: 2}, show: BB}, play(6, MOVIE.fight),
     ...Array.from({length: 120}, (_, n) => play(8 + Math.floor(n / 4) * 0.5, film(200 + Math.floor(n / 4)))), play(90, MOVIE.pulp), play(100, MOVIE.gump), play(120, MOVIE.heat)];
   const olderAsked = () => fake.tmdb.map(where => /^movie\/(\d+)\/recommendations$/.exec(where)?.[1]).filter(id => OLD[id]);
   const historyReads = () => trakt.reads.filter(read => read.where === '/sync/history' && !/start_at/.test(read.query ?? '')).length;
@@ -3972,7 +3973,7 @@ test('Recommended rows without Trakt: worked out once a day from what was watche
   // Ada, with her MDBList and no Trakt: a film she watched whose recommendations hold one already on her watchlist.
   await setPerson('ada', () => ({rows: null, picks: {}}));
   TMDB['movie/4242/recommendations'] = {results: [{id: 4243, title: 'On her list', vote_average: 7}, {id: 4244, title: 'Not on it', vote_average: 7}, {id: 4245, title: 'Adult', adult: true, vote_average: 7}]};
-  lists.recent = {movies: [{last_watched_at: ago(-30), movie: {title: 'Seed', ids: {imdb: 'tt4242000', tmdb: 4242}}}], shows: [], episodes: []}; lists.watchlist = [{id: 4243, mediatype: 'movie', imdb_id: 'tt4243000', title: 'On her list'}];
+  lists.recent = {movies: [{last_watched_at: new Date(NIGHT - DAY * 1000).toISOString(), movie: {title: 'Seed', ids: {imdb: 'tt4242000', tmdb: 4242}}}], shows: [], episodes: []}; lists.watchlist = [{id: 4243, mediatype: 'movie', imdb_id: 'tt4243000', title: 'On her list'}];
   sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'mdb%' OR kind = 'recs')");
   // Runs before the hour it starts at leave it be (the tests' own hour: RECS_HOUR in tests/run.sh; four in the morning otherwise).
   for (let n = 0; n < 30; n++) await cron(NIGHT + n * MIN);
@@ -4344,16 +4345,18 @@ test('a show seeds Because you watched and Recommended once three of its episode
   const before = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').settings.forYouOff;
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('because')}}));
   trakt.expiresIn = 7 * 86400; await connect();
-  trakt.history = [{watched_at: ago(0.01), type: 'movie', movie: FILM}, ...Object.entries(finished).flatMap(([key, count], n) => Array.from({length: count}, (_, e) => ({watched_at: ago(0.02 + n * 0.01 + e * 0.001), type: 'episode', episode: {season: 1, number: e + 1}, show: showOf(key)})))];
+  // (Her watching is dated from the day each pick is made, not the clock: 'six weeks ago' is before that pick whenever this runs.)
+  const [feb4, feb5, feb6] = [4, 5, 6].map(day => Date.UTC(2027, 1, day, 5, 5)), dated = (from, days) => new Date(from - Math.round(days * DAY) * 1000).toISOString();
+  trakt.history = [{watched_at: dated(feb4, 0.01), type: 'movie', movie: FILM}, ...Object.entries(finished).flatMap(([key, count], n) => Array.from({length: count}, (_, e) => ({watched_at: dated(feb4, 0.02 + n * 0.01 + e * 0.001), type: 'episode', episode: {season: 1, number: e + 1}, show: showOf(key)})))];
   sql("DELETE FROM rows_cache WHERE (person = 'ada' AND kind LIKE 'history%') OR person = '#tmdb'; DELETE FROM answers"); fake.tmdb = [];
-  await pickDay(Date.UTC(2027, 1, 4, 5, 5));
+  await pickDay(feb4);
   assert.ok(asked(7815) && asked(7813) && asked(7814), JSON.stringify(fake.tmdb)); assert.ok(!asked(7811) && !asked(7812), JSON.stringify(fake.tmdb));
   assert.ok(fake.tmdb.includes('tv/7814') && !fake.tmdb.includes('tv/7813'), JSON.stringify(fake.tmdb));
   const names = [...Object.values(picksOf('ada')), ...poolOf('ada').options].map(pick => pick.name);
   assert.ok(!names.some(name => /One Episode|Two Episodes/.test(name)), names.join(' / '));
   // A third episode of the second show, finished here: its episodes from her Trakt and from here count together, and it seeds.
-  sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ('${hubId}', 'ada', 'seed-two-3', 'Two Episodes', 'Season 1 · Episode 3', unixepoch(), 3000, 3000, '{"show":{"ids":{"tmdb":7812}},"episode":{"season":1,"number":3}}')`);
-  fake.tmdb = []; await pickDay(Date.UTC(2027, 1, 5, 5, 5));
+  sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ('${hubId}', 'ada', 'seed-two-3', 'Two Episodes', 'Season 1 · Episode 3', ${Math.floor(feb5 / 1000) - 60}, 3000, 3000, '{"show":{"ids":{"tmdb":7812}},"episode":{"season":1,"number":3}}')`);
+  fake.tmdb = []; await pickDay(feb5);
   assert.ok(asked(7812) && !asked(7811), JSON.stringify(fake.tmdb));
   sql("DELETE FROM plays WHERE person = 'ada' AND item = 'seed-two-3'"); sql("DELETE FROM trakt_outbox WHERE person = 'ada' AND item = 'seed-two-3'");
 
@@ -4361,13 +4364,13 @@ test('a show seeds Because you watched and Recommended once three of its episode
   // Lately: one dropped and one not, three episodes each. Six weeks ago: one hidden and one not, both on Trakt's Up Next.
   const extra = {dropped: [7816, 'Dropped Show'], kept: [7818, 'Kept Show'], hidden: [7817, 'Hidden Show'], left: [7819, 'Left Show']}, titleOf = ([id, title]) => ({title, ids: {imdb: `tt${id}000`, tmdb: id}});
   for (const [id] of Object.values(extra)) TMDB[`tv/${id}/recommendations`] = {results: films(id * 10, 6).map(({title, ...item}) => ({...item, name: title}))};
-  const episodes = (key, days) => Array.from({length: 3}, (_, e) => ({watched_at: ago(days + e * 0.001), type: 'episode', episode: {season: 1, number: e + 1}, show: titleOf(extra[key])}));
+  const episodes = (key, days) => Array.from({length: 3}, (_, e) => ({watched_at: dated(feb6, days + e * 0.001), type: 'episode', episode: {season: 1, number: e + 1}, show: titleOf(extra[key])}));
   trakt.history = [...episodes('dropped', 0.001), ...episodes('kept', 0.002), ...trakt.history, ...episodes('hidden', 40), ...episodes('left', 41)];
   const hiddenWas = trakt.hidden; trakt.hidden = {progress_watched: [{type: 'show', show: titleOf(extra.hidden)}], dropped: [{type: 'show', show: titleOf(extra.dropped)}]};
   trakt.upNext = ['hidden', 'left'].map(key => ({show: titleOf(extra[key]), progress: {aired: 10, completed: 3}}));
   sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'history%' OR kind LIKE 'next%' OR kind = 'hidden')");
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('because', 'pickup')}}));
-  fake.tmdb = []; await pickDay(Date.UTC(2027, 1, 6, 5, 5));
+  fake.tmdb = []; await pickDay(feb6);
   assert.ok(asked(7818) && !asked(7816), JSON.stringify(fake.tmdb));
   const day3 = [...Object.values(picksOf('ada')), ...poolOf('ada').options], pickup = day3.find(pick => pick.kind === 'pickup');
   assert.ok(pickup && /[_-]7819(-|$)/.test(pickup.serve) && !/[_-]7817(-|$)/.test(pickup.serve), JSON.stringify(day3));
