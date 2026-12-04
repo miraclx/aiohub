@@ -228,7 +228,8 @@ export async function goingHere(env: Env, hub: string, moments: Moment[], limit:
     ask.held.set(of, {...had, at: 0}); ask.calls.left = 1;
     const again = new Map((await goingOn(ask, pick.serve ?? '', time)).map(title => [title.id, title]));
     titles = titles.map(title => again.get(title.id) ?? title);
-    if (ask.writes.length) await env.DB.batch(ask.writes);
+    // Not answered: the try is noted on the kept answer, so a page open on the Home doesn't ask at every look.
+    await env.DB.batch(ask.writes.length ? ask.writes : [env.DB.prepare('UPDATE rows_cache SET at = ? WHERE hub = ? AND person = ? AND kind = ? AND at = ?').bind(time, hub, TMDB_OWNER, of, had.at)]);
   }
   return {pick, posters: titles.flatMap(title => title.p ? [`https://image.tmdb.org/t/p/w342${title.p}`] : []).slice(0, 20), barred: !pick && limit !== 'all'};
 }
