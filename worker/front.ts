@@ -25,7 +25,7 @@ import type {Facts, Kin, Listed, Pair, Source} from './versions';
 import {arranged, episodeFacts, exchanged, itemFacts, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
-import {WAIT as SEARCH_WAIT, askedOf, searchFor} from './search';
+import {GRACE, askedOf, forgetVocabulary, searchFor, warm} from './search';
 import type {Server} from './servers';
 import {judge, tally} from './servers';
 import type {Look} from './kept';
@@ -1345,14 +1345,17 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (report && report !== 'stop') {const work = playing(env, hub, seat.person, id, older?.text ?? body ?? '', Date.now() + later); if (work) ctx.waitUntil(logged('moved', work));}
     else await logged('moved', movedNow(env, hub, seat.person, Date.now() + later));
   };
-  // A search (search.ts): the hub's own answer is worked out beside their server's and sent when it is ready before theirs is due
-  // (their server's own answer, or WAIT after the request, whichever is later); else theirs, as before. Suggestions (/Search/Hints)
-  // have their server's own search asked at once beside, for when theirs has none (see hinted, below).
+  // A search (search.ts): the hub's own answer is worked out beside their server's and sent as soon as it is ready; once theirs has
+  // come, it is waited for GRACE more at most, then theirs is sent, as before. Suggestions (/Search/Hints) have their server's own
+  // search asked at once beside, for when theirs has none (see hinted, below). The words TMDB's search reads by are read behind a
+  // person's first request to this running copy, so no search waits for them. (The tests may ask for a copy that has none yet.)
+  if (seat?.kind === VIA && TESTING(env) && request.headers.get('x-test-cold')) forgetVocabulary();
+  if (seat?.kind === VIA) warm(env, ctx, hub);
   const sought = seat && !says && seat.kind === VIA && request.method === 'GET' && !ticket ? askedOf(url, lower) : null;
   const finding = seat && sought ? searchFor(env, ctx, {hub, person: seat.person, device: clientOf(request).device, ask: (at, signal) => fetch(seat.base + at, {headers: {accept: 'application/json', authorization: asPerson(seat)}, signal}).catch(() => null)}, sought, seat.upId).catch(() => null) : null;
   const askedAt = Date.now(), reaching = reach(seat), fill = seat && sought?.hints ? hintsAsked(url, seat.upId) : null, filling = seat && fill ? send(seat, fill).catch(() => null) : null;
   if (seat && sought && finding) {
-    const theirs = Promise.all([reaching.catch(() => null), filling]).then(() => pause(Math.max(0, started + SEARCH_WAIT - Date.now()))).then(() => null);
+    const theirs = Promise.all([reaching.catch(() => null), filling]).then(() => pause(GRACE)).then(() => null);
     const mine = await Promise.race([finding, theirs]);
     if (mine) {
       ctx.waitUntil(logged('search', Promise.all([reaching.then(got => got.upstream.body?.cancel(), () => undefined), filling?.then(got => got?.body?.cancel())])));
