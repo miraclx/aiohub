@@ -14,6 +14,7 @@ import {moments} from './moments';
 import {services} from './services';
 import {prune, remake} from './kept';
 import {forget} from './forget';
+import {leaving} from './native';
 import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
 import {count, pick} from './requests';
@@ -46,7 +47,7 @@ export default {
     }
   },
   // Every five minutes: Trakt calls still waiting are tried again, and plays whose player went quiet without saying stop are
-  // stopped on Trakt for it. Then a hub whose Home changes are waiting to reach the apps has its setups saved again (foryou.ts, resend):
+  // stopped on Trakt for it, and a few setups left on a server a hub moved away from are removed (native.ts, leaving). Then a hub whose Home changes are waiting to reach the apps has its setups saved again (foryou.ts, resend):
   // first of the steps that take a run to themselves, so none of them can hold it up. Then a hub whose manager set an address to call when Home changes, with a call waiting its turn, has it made (notice.ts, due): one call. Then one person's Trakt is synced with their progress (sync.ts): one cheap look at what changed,
   // and a few writes only when something did. A run that step left alone
   // hearts a few titles from one person's Trakt watchlist on their own server, if they turned that on (hearts.ts). A run that left alone too takes a step of the day's look at whether Trakt and MDBList
@@ -92,6 +93,9 @@ export default {
       await step('resend', () => resend(env, time, true));
       // (One call at most, so it shares the run with whatever follows.)
       await due(env).catch(loud('notice'));
+      // A setup left on a server the hub moved away from (native.ts, leaving): its removal asked again once a day, four at most a run, for up
+      // to thirty days. (A few calls, so it shares the run too.)
+      await leaving(env).catch(loud('leaving'));
       await step('match', () => match(env, time));
       await step('hearts', () => hearts(env));
       await step('drift', () => drift(env, time));

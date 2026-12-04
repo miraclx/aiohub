@@ -5,7 +5,7 @@ import {CERTS, LANGUAGES, POPULAR, current, folderFits, isPlace, isShared, isSha
 import {start as startLevel} from './level';
 import type {Addon, Kind, Limit, Part, Row, Settings, Shared} from '../src/data';
 import type {Env} from './util';
-import {gate, getSecret, hosted, inTurn, newToken, now, plain, putSecret, sha, unseal} from './util';
+import {MOUNT, gate, getSecret, hosted, inTurn, newToken, now, plain, putSecret, seal, sha, unseal} from './util';
 import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouRow, hubMade, servedOf, serviceRow, sharedServed} from './rows';
 import {SERVICES_ROUND, madeIn, serviceCatalog, serviceFor} from './services';
 import {goingHere, placePick} from './foryou';
@@ -200,13 +200,15 @@ function differences(above: Settings, own: Settings, keys: Map<string, string>, 
 }
 const fresh = (): Stored => ({addonName: 'AIOHub', excludedStreamTypes: ['p2p'], presets: []});
 
-async function create(env: Env, hub: string, config: Stored, service: string): Promise<Home | Synced> {
+/* `target`: whose setup the claim is for: the hub's own ('hub'), or on a move to another server `hub@<host>`, so a claim left on the
+   old one never stops it. `also`: written in the same batch as the setup made. */
+async function create(env: Env, hub: string, config: Stored, service: string, target = 'hub', also: D1PreparedStatement[] = []): Promise<Home | Synced> {
   // Claim the step first. Only the request that wins the claim creates; the password is in the vault before anything is sent.
-  const claim = await env.DB.prepare("INSERT INTO ops (hub, kind, target, state, created, updated) VALUES (?, 'create-players', 'hub', 'requested', ?, ?) ON CONFLICT DO NOTHING").bind(hub, now(), now()).run();
-  if (!claim.meta.changes) return await claimedLately(env, hub, 'create-players', 'hub') ? {state: 'partial', message: '', more: true} : STUCK;
+  const claim = await env.DB.prepare("INSERT INTO ops (hub, kind, target, state, created, updated) VALUES (?, 'create-players', ?, 'requested', ?, ?) ON CONFLICT DO NOTHING").bind(hub, target, now(), now()).run();
+  if (!claim.meta.changes) return await claimedLately(env, hub, 'create-players', target) ? {state: 'partial', message: '', more: true} : STUCK;
   const password = newToken('p');
   await (await putSecret(env, hub, HUB_OWNER, 'players-pending', {password})).run();
-  const release = () => env.DB.batch([env.DB.prepare("DELETE FROM ops WHERE hub = ? AND kind = 'create-players'").bind(hub), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = 'players-pending'").bind(hub, HUB_OWNER)]);
+  const release = () => env.DB.batch([env.DB.prepare("DELETE FROM ops WHERE hub = ? AND kind = 'create-players' AND target = ?").bind(hub, target), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = 'players-pending'").bind(hub, HUB_OWNER)]);
   let answer: Response;
   try {answer = await fetch(`${env.UP_ORIGIN}/api/v1/user`, {method: 'POST', headers: {'content-type': 'application/json', accept: 'application/json', origin: env.UP_ORIGIN, 'user-agent': 'AIOHub/1.0'}, body: JSON.stringify({config, password})});}
   catch {return STUCK;} // sent, no answer: it may or may not exist. The claim stays so nobody creates a second one.
@@ -214,7 +216,7 @@ async function create(env: Env, hub: string, config: Stored, service: string): P
     const uuid = ((await answer.json().catch(() => null)) as {data?: {uuid?: string}} | null)?.data?.uuid;
     if (!uuid) return STUCK;
     const home = {uuid, password, at: env.UP_ORIGIN};
-    await env.DB.batch([await putSecret(env, hub, HUB_OWNER, 'players', home), env.DB.prepare("UPDATE ops SET state = 'done', updated = ? WHERE hub = ? AND kind = 'create-players'").bind(now(), hub), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = 'players-pending'").bind(hub, HUB_OWNER)]);
+    await env.DB.batch([await putSecret(env, hub, HUB_OWNER, 'players', home), ...also, env.DB.prepare("UPDATE ops SET state = 'done', updated = ? WHERE hub = ? AND kind = 'create-players' AND target = ?").bind(now(), hub, target), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = 'players-pending'").bind(hub, HUB_OWNER)]);
     return home;
   }
   if ([400, 401, 403, 409, 422, 429].includes(answer.status)) {
@@ -249,7 +251,8 @@ const TRAKT_ROW: Record<string, Record<string, unknown> & {id: string; type: str
 };
 // `shape`: for each catalog sent, a short fingerprint of it and of the settings that change what it holds (see shapeOf).
 // `charts`: the FlixPatrol charts (a For you Top 10) the hub put in this setup, as type/id, so it can take them out again.
-interface Catalogs {uuid: string; password: string; v: number; sent: string; at?: string; client?: string; shape?: Record<string, string>; charts?: string[]}
+// `lost`: when its server first said it no longer holds it (syncHome).
+interface Catalogs {uuid: string; password: string; v: number; sent: string; at?: string; client?: string; shape?: Record<string, string>; charts?: string[]; lost?: number}
 /* Each person has an AIOMetadata setup of their own: their own Jellyfin server, which their player apps reach
    through the hub. It holds their Home, their Trakt and MDBList, and points at their own stream setup on AIOStreams. */
 export const PLAYER = 'aiom', VIA = 'upstream-aiom';
@@ -483,21 +486,59 @@ async function shapeOf(wanted: Wanted): Promise<Record<string, string>> {
 // How many AIOMetadata setups one sync works on at once, all kinds together. Each is a read then a write; AIOMetadata is shared,
 // so this stays small.
 const AIOM_AT_ONCE = 2;
-/* One Home setup on AIOMetadata: the hub's, or a group's or a person's own when theirs differs. Made once per owner, then kept in step. */
-async function syncHome(env: Env, vault: Vault, hub: string, owner: string, wanted: Wanted, keys: Keys, budget: Budget, kind = 'catalogs', keep: Record<string, unknown> = {}): Promise<{address: string; made: Catalogs} | {message: string; more?: boolean}> {
+/* ---------- moving to another server: make, check, switch, then remove ---------- */
+/* A move never takes anything away first. The new setup is made on the new server under a claim of its own (`create-<kind>`,
+   `<owner>@<host>`) and kept as `<kind>-new` until it is checked; then one batch switches to it, and the old one is left behind
+   (`left:<id>`, under the same owner) to be removed by the cron (leaving, below), once a day for up to LEAVE_FOR. So a server that
+   does not answer never stops a move, and at every moment between two calls each person has a setup and a sign-in that work: the
+   old ones until the switch, the new ones after. What was made and not yet switched to is always in the vault, never unknown.
+   The same happens when a server lost a setup (its load says 401 or 404 twice, LOST_AGAIN apart): it is made again there. */
+export interface Left {uuid: string; password: string; at: string; kind: string; since: number; next: number; tries: number; gaveUp?: number}
+interface Moving {password: string; at: string; made?: Catalogs}
+export const LEFT = 'left:', LEAVE_FOR = 30 * 86_400;
+const NEW = '-new', LEAVE_AFTER = 600, LOST_AGAIN = 600, CARRY_WAIT = 5000, AT_ONCE_WAIT = 8000;
+const hostOf = (origin: string) => {try {return new URL(origin).host;} catch {return origin;}};
+// Left behind, to be removed by the cron: not before LEAVE_AFTER, so another running copy still using it for a moment (front.ts, REMEMBER) is not cut off.
+const leftOf = (env: Env, hub: string, owner: string, setup: {uuid: string; password: string; at: string}, kind: string, time = now()) =>
+  putSecret(env, hub, owner, `${LEFT}${setup.uuid}`, {uuid: setup.uuid, password: setup.password, at: setup.at, kind, since: time, next: time + LEAVE_AFTER, tries: 0} satisfies Left);
+const MOVING = 'Moving everyone to the new AIOMetadata server. Everyone stays on the old one until theirs is ready.';
+const MOVE_LATER = 'The new AIOMetadata server did not answer, so some Homes are still on the old one. It will be tried again on your next change.';
+/* A setup's own fields with what the hub owns written over them: its rows and collections, its settings, the keys. Everything else
+   (a hand edit in Advanced) is left as found. `had`: the charts the hub put in it before. What it now holds of the hub's charts. */
+function ours(stored: Stored & {catalogs?: Catalog[]; collections?: {id: string}[]; apiKeys?: Record<string, string>}, rest: Record<string, unknown>, apiKeys: Record<string, string>, had: string[] = []) {
+  const own = new Set([...Object.values(TMDB_ROW).map(item => `${item.id}/${item.type}`), ...had]), folders = new Set([...COLLECTIONS.values()].flatMap(item => [item.id, ...item.was ?? []]));
+  const {catalogs, collections, ...settings} = rest, charts = (catalogs as Catalog[]).filter(item => item.id.startsWith('flixpatrol.')).map(item => `${item.id}/${item.type}`);
+  // A chart the hub sends replaces one of the same made by hand, rather than sitting beside it.
+  for (const chart of charts) own.add(chart);
+  Object.assign(stored, settings); stored.language ??= SEARCH_SETUP.language;
+  // Titles without a rating are left out only for the Kids limit; any other limit lets them back in (AIOMetadata's default).
+  if (!('allowUnratedContent' in settings) && stored.allowUnratedContent === false) delete stored.allowUnratedContent;
+  stored.search = searchOf(stored.search as Search | undefined);
+  // Every catalog and collection of the kinds the hub makes is the hub's: what the site no longer has goes.
+  stored.catalogs = [...catalogs as Catalog[], ...(stored.catalogs ?? []).filter(item => !own.has(`${item.id}/${item.type}`) && !/^(mdblist|letterboxd|trakt)\./.test(item.id) && !/^tmdb\.(collection|list)\./.test(item.id) && !/^tmdb\.discover\..*\.aiohub$/.test(item.id) && !CUSTOM.test(item.id))];
+  stored.collections = [...collections as {id: string}[], ...(stored.collections ?? []).filter(item => !folders.has(item.id) && !item.id.startsWith(MINE))];
+  const others = {...(stored.apiKeys ?? {})}; delete others.mdblist; delete others.traktTokenId;
+  stored.apiKeys = {...others, ...apiKeys};
+  return charts;
+}
+// What syncHome answers: the setup's address and what is kept of it, and for a person's own setup just switched to, the sign-in kept with it.
+type Homed = {address: string; made: Catalogs; via?: {user: string; pass: string; base: string; auth: string}} | {message: string; more?: boolean};
+/* One Home setup on AIOMetadata: the hub's, or a group's or a person's own when theirs differs. Made once per owner, then kept in step.
+   `jf`: a person's id as their apps know it, for the sign-in that checks a setup a move made. */
+async function syncHome(env: Env, vault: Vault, hub: string, owner: string, wanted: Wanted, keys: Keys, budget: Budget, kind = 'catalogs', keep: Record<string, unknown> = {}, jf = ''): Promise<Homed> {
   const {$trakt, $lists, $reads, ...rest} = wanted as Wanted & {$trakt?: string | null; $lists?: string | null; $reads?: string | null};
   const apiKeys = {tmdb: keys.tmdb, ...($lists || $reads || keys.mdblist ? {mdblist: ($lists || $reads || keys.mdblist) as string} : {}), ...($trakt ? {traktTokenId: $trakt} : {})}, sent = await sha(JSON.stringify([apiKeys, wanted]));
   let made = await held<Catalogs>(env, vault, hub, owner, kind);
-  // The hub moved to another AIOMetadata server: the setup on the old one is removed, and a new one is made here.
-  if (made?.at && made.at !== env.AIOM_ORIGIN) {
-    if ((budget.left -= 1) < 0 || !await dropHome({...env, AIOM_ORIGIN: made.at}, hub, owner, kind)) return {message: LATER, more: budget.left < 0};
-    made = null;
-    // A person's own setup, gone from the old server: none of their watched marks will be on the new one. What the hub ticked on
-    // the old one is let go (kept only for their list of what was synced, as x:, as an un-mark lets it go: carry.ts), and their
-    // places are brought level again (level.ts), which puts what they watched on the new one once it is made. Noted now, so a
-    // try that stops before the new setup is made loses nothing.
-    if (kind === PLAYER) await env.DB.batch([env.DB.prepare("UPDATE OR REPLACE sent SET play = 'x:' || play, item = NULL WHERE hub = ? AND person = ? AND place = 'here' AND play NOT LIKE 'u:%' AND play NOT LIKE 'x:%'").bind(hub, owner), startLevel(env, hub, owner, 'move')]);
+  const sending = {apiKeys, rest, wanted, sent, keep, jf}, origin = env.AIOM_ORIGIN!;
+  let moving = await held<Moving>(env, vault, hub, owner, `${kind}${NEW}`);
+  // One being made on a server the hub has since left again: it goes as any old one does, and its claim with it.
+  if (moving && moving.at !== origin) {
+    await env.DB.batch([...(moving.made ? [await leftOf(env, hub, owner, moving.made as Catalogs & {at: string}, kind)] : []), env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(hub, owner, `${kind}${NEW}`),
+      env.DB.prepare('DELETE FROM ops WHERE hub = ? AND kind = ? AND target = ?').bind(hub, `create-${kind}`, `${owner}@${hostOf(moving.at)}`)]);
+    vault.delete(`${owner}/${kind}${NEW}`); moving = null;
   }
+  // The hub moved to another AIOMetadata server, or one is being made again here: made there first (moveHome).
+  if (made && ((made.at ?? origin) !== origin || moving)) return await moveHome(env, vault, hub, owner, kind, made, moving, sending, budget);
   if (made?.sent === sent) {
     // Kept from before previews were reused row by row: the fingerprints are added once, with no call to AIOMetadata.
     if (!made.shape) {made = {...made, shape: await shapeOf(wanted)}; await (await putSecret(env, hub, owner, kind, made)).run();}
@@ -510,7 +551,7 @@ async function syncHome(env: Env, vault: Vault, hub: string, owner: string, want
     if (!claim.meta.changes) return await claimedLately(env, hub, `create-${kind}`, owner) ? {message: '', more: true} : {message: STUCK.message!};
     const password = newToken('c');
     await (await putSecret(env, hub, owner, `${kind}-pending`, {password})).run();
-    const answer = await fetch(`${env.AIOM_ORIGIN}/api/config/save`, {method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({config: {apiKeys, ...SEARCH_SETUP, ...rest}, password})}).catch(() => null);
+    const answer = await fetch(`${origin}/api/config/save`, {method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({config: {apiKeys, ...SEARCH_SETUP, ...rest}, password})}).catch(() => null);
     if (!answer) return {message: STUCK.message!};
     const body = await answer.json().catch(() => null) as {userUUID?: string} | null;
     if (answer.status !== 200 || !body?.userUUID) {
@@ -519,44 +560,108 @@ async function syncHome(env: Env, vault: Vault, hub: string, owner: string, want
       await env.DB.batch([env.DB.prepare('DELETE FROM ops WHERE hub = ? AND kind = ? AND target = ?').bind(hub, `create-${kind}`, owner), env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(hub, owner, `${kind}-pending`)]);
       return {message: 'AIOMetadata refused the Home setup. Check the TMDB and MDBList keys under Hub, Home.'};
     }
-    made = {uuid: body.userUUID, password, v: now(), sent, at: env.AIOM_ORIGIN, shape: await shapeOf(wanted), charts: (rest.catalogs as Catalog[]).filter(item => item.id.startsWith('flixpatrol.')).map(item => `${item.id}/${item.type}`), ...keep};
+    made = {uuid: body.userUUID, password, v: now(), sent, at: origin, shape: await shapeOf(wanted), charts: (rest.catalogs as Catalog[]).filter(item => item.id.startsWith('flixpatrol.')).map(item => `${item.id}/${item.type}`), ...keep};
     budget.wrote++;
     await env.DB.batch([await putSecret(env, hub, owner, kind, made), ...(kind === PLAYER ? saved(env, hub, owner) : []), env.DB.prepare("UPDATE ops SET state = 'done', updated = ? WHERE hub = ? AND kind = ? AND target = ?").bind(now(), hub, `create-${kind}`, owner), env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(hub, owner, `${kind}-pending`)]);
     return {address: address(env, made), made};
   }
   // Read, change only what the hub owns (its rows, its collections, its settings, the keys), write back against the version that was read.
-  const read = await fetch(`${env.AIOM_ORIGIN}/api/config/load/${made.uuid}`, {method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({password: made.password})}).catch(() => null);
-  const stored = read?.status === 200 ? ((await read.json().catch(() => null)) as {config?: {catalogs?: Catalog[]; collections?: {id: string}[]; apiKeys?: Record<string, string>; configVersion?: number; [key: string]: unknown}} | null)?.config : null;
+  const read = await fetch(`${origin}/api/config/load/${made.uuid}`, {method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({password: made.password})}).catch(() => null);
+  // Their server no longer holds it (401 or 404): once is noted; again LOST_AGAIN later, it is made again there, as a move would.
+  if ((read?.status === 401 || read?.status === 404) && made.lost && now() - made.lost >= LOST_AGAIN) {budget.left += 1; return await moveHome(env, vault, hub, owner, kind, made, null, sending, budget);}
+  if ((read?.status === 401 || read?.status === 404) && !made.lost) await (await putSecret(env, hub, owner, kind, {...made, lost: now()})).run();
+  const stored = read?.status === 200 ? ((await read.json().catch(() => null)) as {config?: Stored & {catalogs?: Catalog[]; collections?: {id: string}[]; apiKeys?: Record<string, string>; configVersion?: number}} | null)?.config : null;
   if (!stored) return {message: LATER};
-  const ours = new Set([...Object.values(TMDB_ROW).map(item => `${item.id}/${item.type}`), ...(made.charts ?? [])]), folders = new Set([...COLLECTIONS.values()].flatMap(item => [item.id, ...item.was ?? []]));
-  const {catalogs, collections, ...settings} = rest, charts = (catalogs as Catalog[]).filter(item => item.id.startsWith('flixpatrol.')).map(item => `${item.id}/${item.type}`);
-  // A chart the hub sends replaces one of the same made by hand, rather than sitting beside it.
-  for (const chart of charts) ours.add(chart);
-  Object.assign(stored, settings); stored.language ??= SEARCH_SETUP.language;
-  // Titles without a rating are left out only for the Kids limit; any other limit lets them back in (AIOMetadata's default).
-  if (!('allowUnratedContent' in settings) && stored.allowUnratedContent === false) delete stored.allowUnratedContent;
-  stored.search = searchOf(stored.search as Search | undefined);
-  // Every catalog and collection of the kinds the hub makes is the hub's: what the site no longer has goes.
-  stored.catalogs = [...catalogs, ...(stored.catalogs ?? []).filter(item => !ours.has(`${item.id}/${item.type}`) && !/^(mdblist|letterboxd|trakt)\./.test(item.id) && !/^tmdb\.(collection|list)\./.test(item.id) && !/^tmdb\.discover\..*\.aiohub$/.test(item.id) && !CUSTOM.test(item.id))];
-  stored.collections = [...collections, ...(stored.collections ?? []).filter(item => !folders.has(item.id) && !item.id.startsWith(MINE))];
-  const others = {...(stored.apiKeys ?? {})}; delete others.mdblist; delete others.traktTokenId;
-  stored.apiKeys = {...others, ...apiKeys};
-  const write = await fetch(`${env.AIOM_ORIGIN}/api/config/update/${made.uuid}`, {method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({config: stored, password: made.password, baseVersion: stored.configVersion})}).catch(() => null);
+  const charts = ours(stored, rest, apiKeys, made.charts);
+  const write = await fetch(`${origin}/api/config/update/${made.uuid}`, {method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({config: stored, password: made.password, baseVersion: stored.configVersion})}).catch(() => null);
   if (write?.status !== 200) return {message: LATER};
   budget.wrote++;
-  made = {...made, v: now() <= made.v ? made.v + 1 : now(), sent, shape: await shapeOf(wanted), charts, ...keep};
+  const {lost: _, ...still} = made;
+  made = {...still, v: now() <= made.v ? made.v + 1 : now(), sent, shape: await shapeOf(wanted), charts, ...keep};
   // (With it, so nothing their server says by the old one is kept under the new: kept.ts.)
   await env.DB.batch([await putSecret(env, hub, owner, kind, made), ...(kind === PLAYER ? saved(env, hub, owner) : [])]);
   return {address: address(env, made), made};
 }
-/* Removes one owner's Home setup from AIOMetadata. What the hub remembers of it goes only once AIOMetadata confirms. */
-async function dropHome(env: Env, hub: string, owner: string, kind = 'catalogs'): Promise<boolean> {
-  const made = await getSecret<Catalogs>(env, hub, owner, kind);
-  const status = made ? (await fetch(`${env.AIOM_ORIGIN}/api/config/delete-user/${made.uuid}`, {method: 'DELETE', headers: JSON_HEADERS, body: JSON.stringify({password: made.password})}).catch(() => null))?.status : 200;
-  if (status !== 200 && status !== 404) return false;
+/* The new setup for a move: made (two calls, the old one read for what to carry and the new one made), then checked (one call), then
+   switched to. Each step is written before the next call, so a pass that stops after any call leaves a state the next one carries on
+   from, and nobody without a setup or sign-in. */
+async function moveHome(env: Env, vault: Vault, hub: string, owner: string, kind: string, made: Catalogs, moving: Moving | null, sending: {apiKeys: Record<string, string>; rest: Record<string, unknown>; wanted: Wanted; sent: string; keep: Record<string, unknown>; jf: string}, budget: Budget): Promise<Homed> {
+  const origin = env.AIOM_ORIGIN!, op = `create-${kind}`, target = `${owner}@${hostOf(origin)}`, player = kind === PLAYER, {apiKeys, rest, wanted, sent, keep} = sending;
+  let next = moving;
+  if (!next?.made) {
+    if (budget.left < 1) {budget.left--; return {message: MOVING, more: true};}
+    const claim = await env.DB.prepare("INSERT INTO ops (hub, kind, target, state, created, updated) VALUES (?, ?, ?, 'requested', ?, ?) ON CONFLICT DO NOTHING").bind(hub, op, target, now(), now()).run();
+    if (!claim.meta.changes) {
+      if (await claimedLately(env, hub, op, target)) return {message: '', more: true};
+      // A make that never heard back: its claim is let go after LOST_AGAIN, and it is made again (the first may be left there, unknown,
+      // with nobody signed in to it).
+      const freed = await env.DB.prepare("UPDATE ops SET created = ?4, updated = ?4 WHERE hub = ?1 AND kind = ?2 AND target = ?3 AND state = 'requested' AND created <= ?4 - ?5").bind(hub, op, target, now(), LOST_AGAIN).run();
+      if (!freed.meta.changes) return {message: MOVING};
+    }
+    if (!next) {next = {password: newToken('c'), at: origin}; await (await putSecret(env, hub, owner, `${kind}${NEW}`, next)).run();}
+    // What the hub does not own of the old setup comes along, while its server answers; otherwise it is made from the hub's own fields,
+    // as it is with one call left in the pass, so a pass never ends having done nothing.
+    const carry = !!made.at && made.at !== origin && budget.left >= 2; budget.left -= carry ? 2 : 1;
+    const old = carry ? await fetch(`${made.at}/api/config/load/${made.uuid}`, {method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({password: made.password}), signal: AbortSignal.timeout(CARRY_WAIT)}).catch(() => null) : null;
+    const carried = old?.status === 200 ? ((await old.json().catch(() => null)) as {config?: Stored & {configVersion?: number}} | null)?.config ?? null : null;
+    let config: Record<string, unknown> = {apiKeys, ...SEARCH_SETUP, ...rest}, charts = (rest.catalogs as Catalog[]).filter(item => item.id.startsWith('flixpatrol.')).map(item => `${item.id}/${item.type}`);
+    if (carried) {delete carried.configVersion; charts = ours(carried, rest, apiKeys, made.charts); config = carried;}
+    const answer = await fetch(`${origin}/api/config/save`, {method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({config, password: next.password}), signal: AbortSignal.timeout(AT_ONCE_WAIT * 2)}).catch(() => null);
+    // No answer: it may or may not be there. The claim stays, and is let go after LOST_AGAIN.
+    if (!answer) return {message: MOVE_LATER};
+    const body = await answer.json().catch(() => null) as {userUUID?: string} | null;
+    if (answer.status !== 200 || !body?.userUUID) {
+      if (answer.status < 400 || answer.status >= 500 || answer.status === 429) {if (answer.status === 429) await env.DB.prepare('DELETE FROM ops WHERE hub = ? AND kind = ? AND target = ?').bind(hub, op, target).run(); return {message: MOVE_LATER};}
+      await env.DB.batch([env.DB.prepare('DELETE FROM ops WHERE hub = ? AND kind = ? AND target = ?').bind(hub, op, target), env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(hub, owner, `${kind}${NEW}`)]);
+      vault.delete(`${owner}/${kind}${NEW}`);
+      return {message: 'The new AIOMetadata server refused a Home setup, so everyone stays on the old one. It will be tried again on your next change.'};
+    }
+    next = {...next, made: {uuid: body.userUUID, password: next.password, v: now(), sent, at: origin, shape: await shapeOf(wanted), charts, ...keep}};
+    budget.wrote++;
+    await (await putSecret(env, hub, owner, `${kind}${NEW}`, next)).run();
+  }
+  // Checked before anything switches: a person's own by signing in as them (the sign-in their apps then use, so no app is turned away
+  // after the switch), any other by reading it back.
+  if ((budget.left -= 1) < 0) return {message: MOVING, more: true};
+  const fresh = next.made!, user = String(wanted.jellyfinUserName ?? ''), pass = String(keep.client ?? '');
+  const check = await (player ? fetch(`${origin}${MOUNT}/${fresh.uuid}/Users/AuthenticateByName`, {method: 'POST', headers: {...JSON_HEADERS, authorization: `MediaBrowser Client="AIOHub", Device="AIOHub", DeviceId="hub-${sending.jf}", Version="1"`}, body: JSON.stringify({Username: user, Pw: pass}), signal: AbortSignal.timeout(AT_ONCE_WAIT)})
+    : fetch(`${origin}/api/config/load/${fresh.uuid}`, {method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({password: fresh.password}), signal: AbortSignal.timeout(AT_ONCE_WAIT)})).catch(() => null);
+  // Not held there after all: it goes as any old one does (a 404 is done at once), and it is made again on the next pass.
+  if (check?.status === 401 || check?.status === 404) {
+    await env.DB.batch([await leftOf(env, hub, owner, fresh as Catalogs & {at: string}, kind), env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(hub, owner, `${kind}${NEW}`), env.DB.prepare('DELETE FROM ops WHERE hub = ? AND kind = ? AND target = ?').bind(hub, op, target)]);
+    vault.delete(`${owner}/${kind}${NEW}`);
+    return {message: MOVE_LATER};
+  }
+  const auth = check?.status === 200 ? await check.text() : '';
+  if (!auth) return {message: MOVE_LATER};
+  // The switch, in one batch: the new setup and its sign-in, the old one left behind, the claims let go. Their kept copies are told
+  // the new setup is theirs (they hold no address), so a Home is there at once on the new server too. A person's watched marks are
+  // brought level on the new one (level.ts): what the hub ticked on the old is let go (kept only for their list of what was synced,
+  // as x:, as an un-mark lets it go: carry.ts).
+  const sealed = await seal(env, `${hub}/${owner}/${kind}`, fresh), was = (vault.get(`${owner}/${kind}`) ?? '').slice(3, 19), now_ = sealed.slice(3, 19);
+  const via = player ? {user, pass, base: `${origin}${MOUNT}/${fresh.uuid}`, auth} : undefined;
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO secrets (hub, owner, kind, value) VALUES (?, ?, ?, ?) ON CONFLICT (hub, owner, kind) DO UPDATE SET value = excluded.value').bind(hub, owner, kind, sealed),
+    // (One its server lost is not left behind: there is nothing there to remove.)
+    ...(via ? [await putSecret(env, hub, owner, VIA, via)] : []), ...(made.lost ? [] : [await leftOf(env, hub, owner, {...made, at: made.at ?? origin}, kind)]),
+    env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind IN (?, ?)').bind(hub, owner, `${kind}${NEW}`, `${kind}-pending`),
+    env.DB.prepare('DELETE FROM ops WHERE hub = ? AND kind = ? AND target IN (?, ?)').bind(hub, op, owner, target),
+    ...(player ? [env.DB.prepare('UPDATE kept SET setup = ?3 WHERE hub = ?1 AND person = ?2 AND setup = ?4').bind(hub, owner, now_, was), env.DB.prepare('UPDATE kept_people SET setup = ?3 WHERE hub = ?1 AND person = ?2 AND setup = ?4').bind(hub, owner, now_, was),
+      env.DB.prepare("UPDATE OR REPLACE sent SET play = 'x:' || play, item = NULL WHERE hub = ? AND person = ? AND place = 'here' AND play NOT LIKE 'u:%' AND play NOT LIKE 'x:%'").bind(hub, owner), startLevel(env, hub, owner, 'move')] : []),
+  ]);
+  vault.set(`${owner}/${kind}`, sealed); vault.delete(`${owner}/${kind}${NEW}`);
+  return {address: address(env, fresh), made: fresh, ...(via ? {via} : {})};
+}
+/* Removes one owner's Home setup from AIOMetadata, wherever it is. Confirmed (or already gone there): what the hub kept of it goes. Not
+   confirmed: it is left behind (left:) to be removed by the cron, and goes from what the hub holds all the same, so nothing waits on a
+   server that does not answer. One a move was making goes the same way. */
+async function dropHome(env: Env, hub: string, owner: string, kind = 'catalogs'): Promise<void> {
+  const made = await getSecret<Catalogs>(env, hub, owner, kind), moving = await getSecret<Moving>(env, hub, owner, `${kind}${NEW}`), at = made?.at ?? env.AIOM_ORIGIN!;
+  const status = made ? (await fetch(`${at}/api/config/delete-user/${made.uuid}`, {method: 'DELETE', headers: JSON_HEADERS, body: JSON.stringify({password: made.password}), signal: AbortSignal.timeout(AT_ONCE_WAIT)}).catch(() => null))?.status : 200;
   // A person's own player setup also takes the sign-in the hub kept for it.
-  await env.DB.batch([env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind IN (?, ?, ?)').bind(hub, owner, kind, `${kind}-pending`, kind === PLAYER ? VIA : kind), env.DB.prepare('DELETE FROM ops WHERE hub = ? AND kind = ? AND target = ?').bind(hub, `create-${kind}`, owner)]);
-  return true;
+  await env.DB.batch([...(made && status !== 200 && status !== 404 ? [await leftOf(env, hub, owner, {...made, at}, kind)] : []), ...(moving?.made ? [await leftOf(env, hub, owner, moving.made as Catalogs & {at: string}, kind)] : []),
+    env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind IN (?, ?, ?, ?)').bind(hub, owner, kind, `${kind}-pending`, `${kind}${NEW}`, kind === PLAYER ? VIA : kind),
+    env.DB.prepare("DELETE FROM ops WHERE hub = ?1 AND kind = ?2 AND (target = ?3 OR substr(target, 1, length(?3) + 1) = ?3 || '@')").bind(hub, `create-${kind}`, owner)]);
 }
 
 /* What each Home row actually holds right now, for the site's own preview: the first few posters, exactly as a player app would get
@@ -700,7 +805,7 @@ interface Budget {left: number; wrote: number}
 async function setups(site: Env, hub: {id: string; data: string}, origin: string, budget: Budget): Promise<Synced> {
   const data = JSON.parse(hub.data) as HubData, service = data.defaults.debrid, env = hosted(site, data);
   // The vault, the groups and the people in one trip to the database: each trip costs as much as a call to AIOStreams.
-  const [secretRows, groupRows, personRows, playRows, pickRows, shelfRows, shareRows, serviceRows] = await env.DB.batch([env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, name, data FROM groups WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, grp, name, data FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
+  const [secretRows, groupRows, personRows, playRows, pickRows, shelfRows, shareRows, serviceRows] = await env.DB.batch([env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, name, data FROM groups WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, grp, name, data, jf FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     // Who played anything here (1), and who fetched a title's file here, played or downloaded (0).
     env.DB.prepare('SELECT DISTINCT person, 1 AS played FROM plays WHERE hub = ?1 UNION SELECT DISTINCT person, 0 FROM fetches WHERE hub = ?1 AND title IS NOT NULL').bind(hub.id), env.DB.prepare('SELECT person, picks FROM foryou WHERE hub = ?').bind(hub.id),
     env.DB.prepare('SELECT person, items FROM rows_cache WHERE hub = ? AND kind = ?').bind(hub.id, SHELF),
@@ -740,13 +845,13 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   }
   if (minted.length) await env.DB.batch(minted);
   const groups = (groupRows.results as {id: string; name: string; data: string}[]).map(row => {const own = JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>}; return {id: row.id, name: row.name, want: {rows: own.rows ?? top.rows, settings: {...top.settings, ...own.settings}} as Want};});
-  const people = (personRows.results as {id: string; grp: string; name: string; data: string}[]).map(row => {
+  const people = (personRows.results as {id: string; grp: string; name: string; data: string; jf: string}[]).map(row => {
     const own = JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>; trakt?: boolean; picks?: Record<string, boolean>; lists?: boolean}, group = groups.find(item => item.id === row.grp), above = group?.want ?? top;
     // Their key records and hides only while progress is kept in MDBList; with progress Here it is kept just to read their lists, on
     // their own setup.
     const at = served.get(row.id), hubTrakt = viaHub.has(row.id) && !!at, trakt = !hubTrakt && own.trakt ? linked.get(row.id) ?? null : null, lists = own.lists ? watching.get(row.id) ?? null : null, reads = own.lists ? null : watching.get(row.id) ?? null;
     // Someone with Trakt or MDBList connected and no Home of their own gets those rows above the shared ones.
-    return {id: row.id, name: row.name, want: {rows: rowsOf(own.rows, above.rows, {trakt: !!(trakt || hubTrakt), lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks, sharesFor(shares, row.id)), settings: {...above.settings, ...own.settings}, trakt, lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id), shares} as Want, tracks: !!lists};
+    return {id: row.id, name: row.name, want: {rows: rowsOf(own.rows, above.rows, {trakt: !!(trakt || hubTrakt), lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks, sharesFor(shares, row.id)), settings: {...above.settings, ...own.settings}, trakt, lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id), shares} as Want, tracks: !!lists, jf: row.jf};
   });
 
   // Home. The hub has one setup on AIOMetadata, the Home everyone starts from; each person's own is made further down (syncFronts).
@@ -791,14 +896,19 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   const moved = new Set([...vault.keys()].filter(name => name.endsWith(`/${VIA}`)).map(name => name.slice(0, -VIA.length - 1)));
   const staying = people.filter(person => !moved.has(person.id)).slice(0, PERSONAS);
   const signedUp = new Set<string>();
+  let streamsMoved = false;
   const streams = async (): Promise<Home | Synced> => {
     let players = await held<Home>(env, vault, hub.id, HUB_OWNER, 'players');
-    // The hub moved to another AIOStreams server: its setup on the old one is removed first, then a new one is made here.
+    // The hub moved to another AIOStreams server: a new setup is made there first, and the old one stays (players-was) while
+    // everyone's own setup still finds streams through it. Once a sync has brought every setup to the new one it is left behind
+    // (left:, below), to be removed by the cron. A server that does not answer stops nothing.
     if (players?.at && players.at !== env.UP_ORIGIN) {
-      if (!await removeSetup({...env, UP_ORIGIN: players.at}, players)) return {state: 'error', message: 'The old AIOStreams server did not confirm removing the hub’s setup, so nothing was moved. It will be tried again on your next change.'};
-      await env.DB.batch([env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND (kind = 'upstream' OR (owner = ? AND kind IN ('players', 'players-pending')))").bind(hub.id, HUB_OWNER), env.DB.prepare("DELETE FROM ops WHERE hub = ? AND kind = 'create-players'").bind(hub.id)]);
-      for (const name of [...vault.keys()]) if (name.endsWith('/upstream')) vault.delete(name);
-      players = null;
+      const first = fresh(); patch(first, data, key, staying, variants, known);
+      const was = await held<Home>(env, vault, hub.id, HUB_OWNER, 'players-was');
+      const made = await create(env, hub.id, first, service, `hub@${hostOf(env.UP_ORIGIN)}`, [await putSecret(env, hub.id, HUB_OWNER, 'players-was', players),
+        ...(was?.at ? [await leftOf(env, hub.id, HUB_OWNER, {...was, at: was.at}, 'players')] : []), env.DB.prepare("DELETE FROM ops WHERE hub = ? AND kind = 'create-players' AND target != ?").bind(hub.id, `hub@${hostOf(env.UP_ORIGIN)}`)]);
+      if ('state' in made) return made;
+      players = made; budget.wrote++; streamsMoved = true;
     }
     if (!players) {
       const first = fresh(); patch(first, data, key, staying, variants, known);
@@ -823,8 +933,9 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     // Only those without a setup of their own yet keep one; the rest sign in to their own AIOMetadata setup.
     const writes = [];
     for (const person of staying) {
-      const user = `${players.uuid}/${person.name}`, had = await held<{user: string; pass: string; auth?: string}>(env, vault, hub.id, person.id, 'upstream');
-      if (!had || had.user !== user || had.pass !== players.password) signedUp.add(person.id), writes.push(await putSecret(env, hub.id, person.id, 'upstream', {...(had?.user.split('/')[0] === players.uuid ? had : {}), user, pass: players.password}));
+      // With the server it is on (`base`), so a sign-in kept from before a move goes on working there until it is replaced.
+      const user = `${players.uuid}/${person.name}`, base = `${players.at ?? env.UP_ORIGIN}${MOUNT}`, had = await held<{user: string; pass: string; auth?: string; base?: string}>(env, vault, hub.id, person.id, 'upstream');
+      if (!had || had.user !== user || had.pass !== players.password || had.base !== base) signedUp.add(person.id), writes.push(await putSecret(env, hub.id, person.id, 'upstream', {...(had?.user.split('/')[0] === players.uuid ? had : {}), user, pass: players.password, base}));
     }
     if (writes.length) await env.DB.batch(writes);
     return players;
@@ -849,13 +960,17 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     if (people.some(person => both(person.id)) || [...vault.keys()].some(name => name.endsWith('/upstream') && both(name.slice(0, -9))))
       await env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND kind = 'upstream' AND owner IN (SELECT owner FROM secrets WHERE hub = ? AND kind = ?)").bind(hub.id, hub.id, VIA).run();
   }
-  return note || more ? {state: 'partial', message: note, ...(more ? {more: true} : {})} : {state: 'ok'};
+  if (note || more) return {state: 'partial', message: note, ...(more ? {more: true} : {})};
+  // Every setup is in step, so none finds streams through the AIOStreams setup the hub moved away from: it is left behind now.
+  const was = streamsMoved || vault.has(`${HUB_OWNER}/players-was`) ? await getSecret<Home>(env, hub.id, HUB_OWNER, 'players-was') : null;
+  if (was?.at) await env.DB.batch([await leftOf(env, hub.id, HUB_OWNER, {...was, at: was.at}, 'players'), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = 'players-was'").bind(hub.id, HUB_OWNER)]);
+  return {state: 'ok'};
 }
 
 /* Each person's own Jellyfin server on AIOMetadata. Worked out again on every sync from the hub, their group and themselves, and
    saved only when the result changed, so a change at the hub reaches everyone who has not changed that setting for themselves.
    Their streams come from the hub's one AIOStreams setup, through their own variant. */
-async function syncFronts(env: Env, vault: Vault, hub: string, people: {id: string; name: string; want: Want}[], players: Home, variants: Variant[], keys: Keys, budget: Budget, aiom: ReturnType<typeof gate>): Promise<{note: string; more: boolean; moved: Set<string>}> {
+async function syncFronts(env: Env, vault: Vault, hub: string, people: {id: string; name: string; want: Want; jf: string}[], players: Home, variants: Variant[], keys: Keys, budget: Budget, aiom: ReturnType<typeof gate>): Promise<{note: string; more: boolean; moved: Set<string>}> {
   let note = '', more = false, streams = players.enc ? players : null;
   if (!streams) {
     // The stream address carries AIOStreams' own form of the setup's password, which only AIOStreams can make. Asked for once.
@@ -874,14 +989,17 @@ async function syncFronts(env: Env, vault: Vault, hub: string, people: {id: stri
       ageRating: RATING[person.want.settings.limit] ?? 'None', jellyfinSkipSource: person.want.settings.skip ? 'auto' : 'off',
       // Kids: a title with no rating could be anything, so it is left out too. Only then is it set, so nobody else's setup changes.
       ...(person.want.settings.limit === 'kids' ? {allowUnratedContent: false} : {})};
-    const got = await aiom(() => syncHome(env, vault, hub, person.id, wanted, keys, budget, PLAYER, {client}));
+    const got = await aiom(() => syncHome(env, vault, hub, person.id, wanted, keys, budget, PLAYER, {client}, person.jf));
     if (!('made' in got)) return {person, got, write: null};
+    // Just moved: its sign-in was made, checked and kept with the switch (moveHome).
+    if (got.via) return {person, got, write: null, switched: true};
     const at = `${got.made.at ?? env.AIOM_ORIGIN}/jellyfin/${got.made.uuid}`, had = await held<{user: string; pass: string; base: string}>(env, vault, hub, person.id, VIA);
     return {person, got, write: !had || had.user !== person.name || had.pass !== client || had.base !== at ? await putSecret(env, hub, person.id, VIA, {user: person.name, pass: client, base: at}) : null};
   }), AIOM_AT_ONCE);
-  for (const {person, got, write} of done) {
+  for (const {person, got, write, switched} of done) {
     if (!('made' in got)) {note ||= got.message; more ||= !!got.more;}
     if (write) {writes.push(write); moved.add(person.id);}
+    if (switched) moved.add(person.id);
   }
   // A setup whose person is gone is removed.
   const here = new Set(people.map(person => person.id));
@@ -896,18 +1014,62 @@ async function syncFronts(env: Env, vault: Vault, hub: string, people: {id: stri
 /* Removes one setup from AIOStreams. AIOStreams answers 400 "invalid details" for a setup that is already gone (seen on staging), so a
    second try after a half-done removal can finish. Any other refusal means the setup may still be there. */
 async function removeSetup(env: Env, players: Home): Promise<boolean> {
-  const answer = await fetch(`${env.UP_ORIGIN}/api/v1/user`, {method: 'DELETE', headers: basic(players)}).catch(() => null);
+  const answer = await fetch(`${env.UP_ORIGIN}/api/v1/user`, {method: 'DELETE', headers: basic(players), signal: AbortSignal.timeout(AT_ONCE_WAIT)}).catch(() => null);
   if (answer?.status === 200 || answer?.status === 404) return true;
   return answer?.status === 400 && ((await answer.json().catch(() => null)) as {error?: {code?: string}} | null)?.error?.code === 'USER_INVALID_DETAILS';
 }
-/* Removes the hub's setups from AIOStreams and AIOMetadata, wherever each was made. True when all are gone (or were never made). */
-export async function removePlayers(site: Env, hub: {id: string; data: string}): Promise<boolean> {
-  const env = hosted(site, JSON.parse(hub.data) as HubData), players = await getSecret<Home>(env, hub.id, HUB_OWNER, 'players');
-  if (players && !await removeSetup({...env, UP_ORIGIN: players.at ?? env.UP_ORIGIN}, players)) return false;
-  const made = env.AIOM_ORIGIN ? (await env.DB.prepare("SELECT owner, kind FROM secrets WHERE hub = ? AND kind IN ('catalogs', ?)").bind(hub.id, PLAYER).all<{owner: string; kind: string}>()).results : [];
-  for (const row of made) {
-    const at = (await getSecret<Catalogs>(env, hub.id, row.owner, row.kind))?.at;
-    if (!await dropHome({...env, AIOM_ORIGIN: at ?? env.AIOM_ORIGIN}, hub.id, row.owner, row.kind)) return false;
+/* One setup of the hub's removed from its server, AIOStreams' or AIOMetadata's: true once it is gone there. */
+const removed = (env: Env, kind: string, setup: {uuid: string; password: string; at?: string}) => kind === 'players' ? removeSetup({...env, UP_ORIGIN: setup.at ?? env.UP_ORIGIN}, setup)
+  : fetch(`${setup.at ?? env.AIOM_ORIGIN}/api/config/delete-user/${setup.uuid}`, {method: 'DELETE', headers: JSON_HEADERS, body: JSON.stringify({password: setup.password}), signal: AbortSignal.timeout(AT_ONCE_WAIT)}).then(answer => answer.status === 200 || answer.status === 404, () => false);
+/* Every setup the hub has, made, being made or left behind (left:), with what kind of setup each is and the row it is kept in. */
+async function setupsOf(env: Env, hub: string, behind = false) {
+  const rows = (await env.DB.prepare(`SELECT owner, kind, value FROM secrets WHERE hub = ? AND (kind IN (${behind ? "'players-was'" : "'players', 'players-was', 'catalogs', 'aiom', 'catalogs-new', 'aiom-new'"}) OR substr(kind, 1, 5) = ?)`).bind(hub, LEFT).all<{owner: string; kind: string; value: string}>()).results;
+  const out: {owner: string; row: string; kind: string; setup: {uuid: string; password: string; at?: string} | null; at: string}[] = [];
+  for (const row of rows) {
+    const value = await unseal<Catalogs & Moving & Left>(env, `${hub}/${row.owner}/${row.kind}`, row.value), kind = row.kind.startsWith(LEFT) ? value?.kind ?? '' : row.kind.replace(/-(was|new)$/, '');
+    const setup = row.kind.endsWith(NEW) ? value?.made ?? null : value?.uuid && value.password ? value : null;
+    // One being made that never heard back holds nothing to remove; one given up on (gaveUp) holds no password, and stays where it is.
+    if (row.kind.endsWith(NEW) && !setup) continue;
+    out.push({owner: row.owner, row: row.kind, kind, setup, at: setup?.at ?? value?.at ?? (kind === 'players' ? env.UP_ORIGIN : env.AIOM_ORIGIN ?? '')});
   }
-  return true;
+  return out;
+}
+/* Removes the hub's setups from AIOStreams and AIOMetadata, wherever each is, a few at a time. Each one removed goes from what the hub
+   holds at once. What answers: the servers that did not confirm, by host, with how many setups stay on each. */
+export async function removePlayers(site: Env, hub: {id: string; data: string}): Promise<{host: string; count: number}[]> {
+  const env = hosted(site, JSON.parse(hub.data) as HubData), all = await setupsOf(env, hub.id);
+  const done = await inTurn(all.map(one => () => one.setup ? removed(env, one.kind, one.setup) : Promise.resolve(false)), 4);
+  const gone = all.filter((_, at) => done[at]), stays = new Map<string, number>();
+  for (const one of all.filter((_, at) => !done[at])) {const host = hostOf(one.at); stays.set(host, (stays.get(host) ?? 0) + 1);}
+  if (gone.length) await env.DB.batch(gone.map(one => env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind IN (?, ?, ?)').bind(hub.id, one.owner, one.row, `${one.row}-pending`, one.row === PLAYER ? VIA : one.row)));
+  return [...stays].map(([host, count]) => ({host, count}));
+}
+/* The setups left behind (left:), every hub's, removed by the cron: each once a day, LEAVING a run, and a 404 counts as gone. One its server
+   has not confirmed for LEAVE_FOR is given up on: only where it was and since when are kept (no password), so the Servers card can
+   say it stays there, and that goes LEAVE_FOR later. Answers whether it called anyone (the run's step: index.ts). */
+const LEAVING = 4;
+export async function leaving(env: Env, time = now()): Promise<boolean> {
+  const rows = (await env.DB.prepare('SELECT hub, owner, kind, value FROM secrets WHERE substr(kind, 1, 5) = ?').bind(LEFT).all<{hub: string; owner: string; kind: string; value: string}>()).results;
+  const due: {row: typeof rows[number]; left: Left}[] = [], writes: D1PreparedStatement[] = [];
+  for (const row of rows) {
+    const left = await unseal<Left>(env, `${row.hub}/${row.owner}/${row.kind}`, row.value), forget = env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(row.hub, row.owner, row.kind);
+    if (!left || (left.gaveUp && time - left.gaveUp > LEAVE_FOR)) writes.push(forget);
+    else if (!left.gaveUp && left.next <= time && due.length < LEAVING) due.push({row, left});
+  }
+  const done = await inTurn(due.map(({left}) => () => removed(env, left.kind, left)), 2);
+  for (const [at, {row, left}] of due.entries()) {
+    const where = [row.hub, row.owner, row.kind] as const;
+    if (done[at]) writes.push(env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(...where));
+    else writes.push(await putSecret(env, ...where, time - left.since >= LEAVE_FOR ? {uuid: '', password: '', at: left.at, kind: left.kind, since: left.since, next: 0, tries: left.tries + 1, gaveUp: time} : {...left, tries: left.tries + 1, next: time + 86_400}));
+  }
+  if (due.length) writes.push(env.DB.prepare("INSERT INTO runs (job, at, count) VALUES ('leaving', ?1, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1").bind(time));
+  if (writes.length) await env.DB.batch(writes);
+  return due.length > 0;
+}
+/* The setups left behind, for the manager (the Servers card, Background work): by server, how many are still to be removed and how many
+   were given up on; and the AIOStreams setup kept while a move finishes counts as one to be removed. Nothing but hosts and counts. */
+export async function leftShown(env: Env, hub: string) {
+  const by = new Map<string, {host: string; count: number; gaveUp: number}>(), all = await setupsOf(env, hub, true);
+  for (const one of all) {const host = hostOf(one.at), seen = by.get(host) ?? {host, count: 0, gaveUp: 0}; if (one.setup) seen.count++; else seen.gaveUp++; by.set(host, seen);}
+  return [...by.values()];
 }

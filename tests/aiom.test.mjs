@@ -1,7 +1,7 @@
 // Runs against `wrangler dev` with a throwaway local database. No real accounts or upstream calls.
 // Each person is served by their own AIOMetadata setup, which the hub makes, keeps in step and removes.
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createCipheriv, createDecipheriv, createHash, randomBytes} from 'node:crypto';
 import {beforeEach, test} from 'node:test';
 import labels from '../src/labels.json' with {type: 'json'};
 import http from 'node:http';
@@ -90,7 +90,7 @@ const TMDB = {
   'movie/7656/release_dates': {results: [{iso_3166_1: 'US', release_dates: [{certification: 'R'}]}]},
   'collection/2344': {name: 'The Matrix Collection', parts: [{id: 603, title: 'The Matrix', release_date: '1999-03-30', vote_average: 8.2}, {id: 604, title: 'The Matrix Reloaded', release_date: '2003-05-15', vote_average: 7.0}]},
 };
-const fake = {searched: [], wikipedia: [], idsAsked: [], wiki: [], died: {}, talk: {}, refuseTicks: new Set(), downTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], searches: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: []};
+const fake = {searched: [], wikipedia: [], idsAsked: [], wiki: [], died: {}, talk: {}, refuseTicks: new Set(), downTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], searches: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: [], dead: new Set(), asked: [], refuse: null};
 const notice = {calls: [], status: 204};
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
 // What Ada's own server holds: a film she watched, an episode she is partway through, one MDBList already has, and their show.
@@ -350,11 +350,21 @@ function traktAnswer(request, path, body, send, answer) {
   }
   return send(path === '/scrobble/stop' ? trakt.stop : 201, {});
 }
-http.createServer(async (request, answer) => {
+/* The stand-ins answer at two addresses (UP, and TWO below), as two servers of each kind would: a setup is kept on the one it was made
+   on, and only that one answers for it. `dead`: '<server>:aiom' or '<server>:aios', that server's AIOMetadata or AIOStreams answers
+   nothing (the connection is cut). `asked`: each call to either, as '<server>:<kind> <method> <path>'. `refuse`: {server, after, how},
+   that server's AIOMetadata makes `after` setups more, then answers every one after with `how` (0: the connection is cut). */
+const standIn = async (request, answer) => {
   const send = (status, body) => {answer.writeHead(status, {'content-type': 'application/json'}); answer.end(JSON.stringify(body));};
   let raw = ''; for await (const chunk of request) raw += chunk; const body = raw ? JSON.parse(raw) : {};
+  const on = request.socket.localPort === STANDIN ? 'one' : 'two', kind = /^\/(api\/config|api\/own-page|(jellyfin|stremio)\/[0-9a-f]{8}-)/.test(request.url) ? 'aiom' : /^\/(api\/v1|jellyfin|stremio)\//.test(request.url) ? 'aios' : '';
+  if (kind) fake.asked.push(`${on}:${kind} ${request.method} ${request.url.split('?')[0]}`);
+  if (kind && fake.dead.has(`${on}:${kind}`)) return request.socket.destroy();
+  // What a server says it is, as the hub asks before keeping its address (api.ts, setHost).
+  if (request.url === '/api/config' && request.method === 'GET') return send(200, {addonVersion: '4.2.3'});
+  if (request.url === '/api/v1/status') return send(200, {data: {settings: {protected: false, presets: ['custom', 'stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz'].map(ID => ({ID}))}}});
   const [id, pass] = request.headers.authorization?.startsWith('Basic ') ? atob(request.headers.authorization.slice(6)).split(':') : [];
-  const mine = () => fake.configs.get(id)?.password === pass ? fake.configs.get(id) : null;
+  const mine = () => fake.configs.get(id)?.password === pass && (fake.configs.get(id).server ?? 'one') === (request.socket.localPort === STANDIN ? 'one' : 'two') ? fake.configs.get(id) : null;
   // The address a hub calls when Home changes (worker/notice.ts; the test run sends every such call here, with the address's own
   // path). Each call is kept as it came. `status`: what it answers; 0 hangs up without answering; 302 sends it elsewhere.
   if (request.url.startsWith('/notice/')) {
@@ -456,12 +466,15 @@ http.createServer(async (request, answer) => {
   }
   if (request.url.startsWith('/mdblist/sync/watched')) {fake.watched.push(body); return send(200, {added: {movies: 1}, not_found: {movies: [], shows: [], episodes: []}});}
   if (request.url.startsWith('/mdblist/scrobble/pause')) {fake.pauses.push(body); return send(201, {action: 'pause'});}
-  if (request.url === '/api/config/save') {if (!body.config?.apiKeys?.tmdb) return send(400, {}); const uuid = uuidOf(++fake.made); fake.homes.set(uuid, {password: body.password, config: {...body.config, configVersion: 1}}); return send(200, {success: true, userUUID: uuid});}
+  if (request.url === '/api/config/save') {
+    if (fake.refuse?.server === on && fake.refuse.after-- <= 0) return fake.refuse.how ? send(fake.refuse.how, {}) : request.socket.destroy();
+    if (!body.config?.apiKeys?.tmdb) return send(400, {}); const uuid = uuidOf(++fake.made); fake.homes.set(uuid, {server: on, password: body.password, config: {...body.config, configVersion: 1}}); return send(200, {success: true, userUUID: uuid});
+  }
   if (/^\/api\/config\/(load|update)\//.test(request.url)) {fake.most = Math.max(fake.most, ++fake.busy); await new Promise(done => setTimeout(done, fake.slow)); fake.busy--;}
   // `setupsDown`: the setups cannot be read or written, as when AIOMetadata is down.
   if (fake.setupsDown && request.url.startsWith('/api/config/')) return send(503, {});
   if (request.url.startsWith('/api/config/')) {
-    const home = fake.homes.get(request.url.split('/').pop()); if (!home || home.password !== body.password) return send(401, {});
+    const home = fake.homes.get(request.url.split('/').pop()); if (!home || (home.server ?? 'one') !== on || home.password !== body.password) return send(401, {});
     if (request.url.includes('/load/')) return send(200, {success: true, config: {...home.config, keptByTheServer: true}});
     if (request.url.includes('/update/')) {if (body.baseVersion !== home.config.configVersion) return send(409, {}); home.config = {...body.config, configVersion: home.config.configVersion + 1}; return send(200, {success: true});}
     if (request.url.includes('/delete-user/')) {fake.homes.delete(request.url.split('/').pop()); return send(200, {success: true});}
@@ -471,16 +484,16 @@ http.createServer(async (request, answer) => {
   if (row) {fake.catalogs.push(`${row[1]}/${row[2]}/${row[3]}`); return send(200, {metas: [1, 2].map(n => ({poster: `https://img.test/${row[1]}/${row[3]}/${n}.jpg`}))});}
   if (request.url.startsWith('/stremio/')) return send(200, {metas: []});
   if (request.url.startsWith('/api/v1/user')) {
-    if (request.method === 'POST') {const uuid = `cfg-${fake.configs.size + 1}`; fake.configs.set(uuid, {password: body.password, config: body.config}); return send(201, {success: true, data: {uuid}});}
+    if (request.method === 'POST') {let n = fake.configs.size + 1; while (fake.configs.has(`cfg-${n}`)) n++; const uuid = `cfg-${n}`; fake.configs.set(uuid, {server: on, password: body.password, config: body.config}); return send(201, {success: true, data: {uuid}});}
     if (!mine()) return send(401, {});
     if (request.method === 'GET') return send(200, {success: true, data: {userData: {...mine().config}, encryptedPassword: 'enc+pw/1'}});
     if (request.method === 'PUT') {mine().config = body.config; return send(200, {success: true});}
     if (request.method === 'DELETE') {fake.configs.delete(id); return send(200, {success: true});}
   }
-  if (request.url === '/jellyfin/System/Info/Public') return send(200, {Id: 'aiosserverid', ServerName: 'AIOStreams'});
+  if (request.url === '/jellyfin/System/Info/Public') return send(200, {Id: on === 'one' ? 'aiosserverid' : 'aiosserverid2', ServerName: 'AIOStreams'});
   const jf = /^\/jellyfin\/([0-9a-f-]{36})(\/.*)$/.exec(request.url);
   if (jf) {
-    const [, uuid, rest] = jf, home = fake.homes.get(uuid); if (!home) return send(404, {});
+    const [, uuid, rest] = jf, home = fake.homes.get(uuid); if (!home || (home.server ?? 'one') !== on) return send(404, {});
     if (/^\/Items\/[^/]+\/Images\//.test(rest)) {answer.writeHead(200, {'content-type': 'image/jpeg'}); return answer.end('jpeg');}
     if (rest === '/Users/AuthenticateByName') {
       if (!home.config.jellyfinAppPassword || body.Pw !== home.config.jellyfinAppPassword) return send(401, {});
@@ -569,7 +582,11 @@ http.createServer(async (request, answer) => {
     return send(200, {Seen: rest});
   }
   send(404, {});
-}).listen(STANDIN, '127.0.0.1').unref();
+};
+http.createServer(standIn).listen(STANDIN, '127.0.0.1').unref();
+// The second of each server, for moving to (worker/native.ts, moveHome): the same stand-ins at another address.
+const second = http.createServer(standIn); await new Promise(done => second.listen(0, '127.0.0.1', done)); second.unref();
+const TWO = `http://127.0.0.1:${second.address().port}`;
 
 const owner = client(), at = () => `/h/${hub.code}`;
 let adaSite;
@@ -6515,9 +6532,132 @@ test('signing out and removing a person', async () => {
   assert.equal(playerOf('Ben'), undefined); assert.equal(fake.homes.size, 2);
   assert.ok(!players().variants.some(item => item.id === 'hub-c-ben'));
 });
-test('deleting the hub removes every setup', async () => {
+/* ---------- moving to another server (worker/native.ts, moveHome) ---------- */
+// The vault as the hub keeps it, opened and sealed with the test run's own key (tests/local.vars): a test sees every setup the hub knows,
+// and can put one in as the hub would.
+const VAULT = createHash('sha256').update('local-test-vault-key').digest();
+const opened = (where, text) => {
+  if (!text?.startsWith('v1.')) return null; const raw = Buffer.from(text.slice(3), 'base64url'), open = createDecipheriv('aes-256-gcm', VAULT, raw.subarray(0, 12));
+  open.setAAD(Buffer.from(where)); open.setAuthTag(raw.subarray(raw.length - 16)); return JSON.parse(Buffer.concat([open.update(raw.subarray(12, raw.length - 16)), open.final()]).toString());
+};
+const sealed = (where, value) => {const iv = randomBytes(12), shut = createCipheriv('aes-256-gcm', VAULT, iv); shut.setAAD(Buffer.from(where)); const data = Buffer.concat([shut.update(JSON.stringify(value)), shut.final()]); return `v1.${Buffer.concat([iv, data, shut.getAuthTag()]).toString('base64url')}`;};
+const vaultNow = () => sql('SELECT hub, owner, kind, value FROM secrets').map(row => ({owner: row.owner, kind: row.kind, value: opened(`${row.hub}/${row.owner}/${row.kind}`, row.value)}));
+const keepSecret = (owner, kind, value) => {const id = sql('SELECT id FROM hubs')[0].id; sql(`INSERT OR REPLACE INTO secrets (hub, owner, kind, value) VALUES ('${id}', '${owner}', '${kind}', '${sealed(`${id}/${owner}/${kind}`, value)}')`);};
+const leftNow = () => vaultNow().filter(row => row.kind.startsWith('left:'));
+// The setups left behind, made due at once (as a day later), and the cron run until it has nothing more to try.
+const leaveNow = async () => {for (const row of leftNow()) if (!row.value.gaveUp) keepSecret(row.owner, row.kind, {...row.value, next: 0}); for (let n = 0; n < 4; n++) {await cron(); await idle();}};
+const MOVERS = ['Ada', 'Cat', 'Dan', 'Eli'], tokens = {};
+const aiomOf = name => vaultNow().find(row => row.owner === name.toLowerCase() && row.kind === 'aiom')?.value;
+const unknownNow = () => {const rows = vaultNow(), known = new Set(rows.flatMap(row => [row.value?.uuid, row.value?.made?.uuid]).filter(Boolean)); return [...fake.homes.keys(), ...fake.configs.keys()].filter(uuid => !known.has(uuid));};
+let strays = [];
+/* What holds at every moment of a move: everyone has a setup and the sign-in for it, on a server that holds it; one claim at a time each;
+   and every setup on either server is one the hub knows. */
+function whole(what) {
+  const rows = vaultNow(), of = (owner, kind) => rows.find(row => row.owner === owner && row.kind === kind)?.value;
+  for (const name of MOVERS) {
+    const setup = of(name.toLowerCase(), 'aiom'), via = of(name.toLowerCase(), 'upstream-aiom'), there = setup && fake.homes.get(setup.uuid);
+    assert.ok(setup && via, `${what}: ${name} has a setup and a sign-in`);
+    assert.ok(via.base === `${setup.at}/jellyfin/${setup.uuid}` && there && (there.server ?? 'one') === (setup.at === TWO ? 'two' : 'one'), `${what}: ${name}’s sign-in is for her setup, on the server that holds it`);
+  }
+  const claims = sql("SELECT kind, target FROM ops WHERE state = 'requested'").map(row => `${row.kind} ${row.target.split('@')[0]}`);
+  assert.equal(new Set(claims).size, claims.length, `${what}: one claim at a time each (${claims})`);
+  assert.deepEqual(unknownNow().filter(uuid => !strays.includes(uuid)), [], `${what}: every setup on either server is one the hub knows`);
+}
+const turnedAway = async () => (await Promise.all(MOVERS.map(async name => [name, (await homeApp(tokens[name], {deviceId: `move-${name}`})('/UserViews')).status]))).filter(([, status]) => status === 401);
+// Passes of the sync stopped after 1, 2, 3, then 4 calls, in turn, until it is done: after each, all is whole and no app is turned away.
+// What each made of calls to either AIOMetadata server for a setup (made, read, written, removed, signed in to) is within what it was given.
+async function inSteps(what) {
+  for (let n = 0, most = 1; ; n++, most = most % 4 + 1) {
+    const asked = fake.asked.length, got = (await owner('POST', '/api/sync', {}, {'x-test-most': String(most)})).body;
+    whole(`${what}, pass ${n + 1} of ${most}`); assert.deepEqual(await turnedAway(), [], `${what}, pass ${n + 1}: no app is turned away`);
+    const calls = fake.asked.slice(asked).filter(call => /:aiom (POST|PUT|DELETE) /.test(call)); assert.ok(calls.length <= most, `${what}, pass ${n + 1}: ${calls.length} calls for ${most}: ${calls}`);
+    if (got.state === 'ok' && !got.more) return n + 1; assert.ok(n < 60, JSON.stringify(got));
+  }
+}
+test('moving to another AIOMetadata server: every setup is made there and checked before anyone is switched to it; with the old one silent and each pass stopped after any call, nobody is left without a setup, a sign-in or a Home, and no setup is one the hub does not know', async () => {
+  const person = {rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, trakt: false, lists: false};
+  for (const name of MOVERS.slice(1)) assert.equal((await owner('PUT', `/api/people/${name.toLowerCase()}`, {...person, name, groupId: 'mein'})).status, 200);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); await afresh(); strays = unknownNow();
+  for (const name of MOVERS) tokens[name] = (await signInAs(name, `move-${name}`)).AccessToken;
+  // Each app has its Home, and a copy of it is kept.
+  assert.deepEqual(await turnedAway(), []); await idle();
+  const before = new Set(vaultNow().filter(row => ['aiom', 'catalogs'].includes(row.kind)).map(row => row.value.uuid));
+  fake.dead.add('one:aiom');
+  assert.equal((await owner('PUT', '/api/host', {aiostreams: '', aiometadata: TWO})).status, 200);
+  await inSteps('the old server silent');
+  // Everyone is on the new server, signed in there already; each old setup is left behind, to be removed.
+  for (const name of MOVERS) assert.equal(aiomOf(name).at, TWO, name);
+  assert.deepEqual(new Set(leftNow().map(row => row.value.uuid)), before); assert.ok(leftNow().every(row => row.value.at === UP && row.value.next === row.value.since + 600), 'not tried for ten minutes');
+  // Their watched marks are brought level on the new server (level.ts).
+  const levelled = sql("SELECT person FROM level WHERE why = 'move'").map(row => row.person); assert.ok(MOVERS.every(name => levelled.includes(name.toLowerCase())), String(levelled));
+  // The apps' sign-ins are read anew in a moment (front.ts, REMEMBER): they go to the new server, signed in, never turned away.
+  await pause(21_000); const from = fake.asked.length; assert.deepEqual(await turnedAway(), []);
+  for (const name of MOVERS) assert.equal((await homeApp(tokens[name], {deviceId: `move-${name}`})('/System/Info')).status, 200, name);
+  assert.ok(fake.asked.slice(from).filter(call => /^two:aiom GET .*\/System\/Info$/.test(call)).length === MOVERS.length && !fake.asked.slice(from).some(call => call.startsWith('one:aiom')), fake.asked.slice(from).join('\n'));
+  // Her Home is kept as it was: her copy is still hers on the new setup, answered at once or, with the new server down too, standing in
+  // (it holds no address of either).
+  fake.dead.add('two:aiom'); const stood = await homeApp(tokens.Ada, {deviceId: 'move-Ada'})('/UserViews'); fake.dead.delete('two:aiom');
+  assert.equal(stood.status, 200); assert.match(stood.how ?? '', /^(kept|down) /); assert.ok(!stood.text.includes(UP) && !stood.text.includes(TWO));
+  // The manager is told what is still on the old server; the cron removes it once that answers, not while it is silent.
+  let shown = (await owner('GET', '/api/state')).body.hub;
+  assert.deepEqual(shown.leaving, [{host: new URL(UP).host, count: before.size, gaveUp: 0}]); assert.equal(shown.jobs.leftDue, before.size);
+  await leaveNow(); assert.equal(leftNow().length, before.size); assert.ok(leftNow().every(row => row.value.tries >= 1 && row.value.next > Date.now() / 1000 + 86_000));
+  fake.dead.delete('one:aiom'); await leaveNow();
+  assert.deepEqual(leftNow(), []); assert.ok([...before].every(uuid => !fake.homes.has(uuid)));
+  shown = (await owner('GET', '/api/state')).body.hub; assert.equal(shown.leaving, undefined); assert.equal(shown.jobs.leftDue, 0); assert.ok(shown.jobs.leftAt > 0);
+  // One not removed in thirty days is given up on: the card says it stays there, and that is let go thirty days on.
+  const ago = Math.floor(Date.now() / 1000) - 31 * 86_400; keepSecret('#hub', 'left:gone-1', {uuid: 'gone-1', password: 'p', at: 'http://127.0.0.1:9', kind: 'catalogs', since: ago, next: 0, tries: 29});
+  await leaveNow(); assert.deepEqual(leftNow().map(row => [row.value.gaveUp > 0, row.value.password]), [[true, '']]);
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.leaving, [{host: '127.0.0.1:9', count: 0, gaveUp: 1}]);
+  keepSecret('#hub', 'left:gone-1', {...leftNow()[0].value, gaveUp: ago}); await leaveNow(); assert.deepEqual(leftNow(), []);
+  whole('after');
+});
+test('the new server refusing midway (refused, too busy, no answer) leaves everyone on whichever server they are on, working, and a later pass finishes; what the hub does not own of a setup comes along while the old one answers', async () => {
+  const ada = aiomOf('Ada'); fake.homes.get(ada.uuid).config.byHand = 'set in Advanced';
+  assert.equal((await owner('PUT', '/api/host', {aiostreams: '', aiometadata: UP})).status, 200);
+  const onOne = () => vaultNow().filter(row => ['aiom', 'catalogs'].includes(row.kind) && row.value.at === UP).length;
+  // Two are made, then the third is refused outright: those two move, the rest stay where they are.
+  fake.refuse = {server: 'one', after: 2, how: 401}; let got = (await owner('POST', '/api/sync', {})).body;
+  assert.match(got.message, /refused/); whole('refused'); assert.deepEqual(await turnedAway(), []); assert.equal(onOne(), 2);
+  for (const how of [429, 0]) {fake.refuse = {server: 'one', after: 0, how}; got = (await owner('POST', '/api/sync', {})).body; assert.notEqual(got.state, 'ok'); whole(`refused with ${how || 'no answer'}`); assert.deepEqual(await turnedAway(), []); assert.equal(onOne(), 2);}
+  // A make that never heard back holds its claim for ten minutes (it may be there), then it is made again.
+  fake.refuse = null; assert.deepEqual(await syncAll(), null, 'still held'); sql("UPDATE ops SET created = created - 700 WHERE state = 'requested'");
+  assert.deepEqual(await syncAll(), {state: 'ok'}); whole('done'); assert.equal(aiomOf('Ada').at, UP);
+  assert.equal(fake.homes.get(aiomOf('Ada').uuid).config.byHand, 'set in Advanced', 'her hand edit came along');
+  await leaveNow(); assert.deepEqual(leftNow(), []);
+});
+test('moving both servers at once, the old ones silent: a new AIOStreams setup is made first, and the old one is kept until every Home finds its streams through the new one, then left to be removed', async () => {
+  fake.dead.add('one:aiom'); fake.dead.add('one:aios');
+  const streamsWere = vaultNow().find(row => row.owner === '#hub' && row.kind === 'players').value;
+  assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: TWO})).status, 200);
+  await inSteps('both silent');
+  const rows = vaultNow(), streams = rows.find(row => row.owner === '#hub' && row.kind === 'players').value;
+  assert.equal(streams.at, TWO); assert.equal(fake.configs.get(streams.uuid).server, 'two');
+  for (const name of MOVERS) {assert.equal(aiomOf(name).at, TWO); assert.ok(fake.homes.get(aiomOf(name).uuid).config.jellyfinStreamUrl.startsWith(`${TWO}/stremio/${streams.uuid}/`), name);}
+  // Kept while setups still found streams through it; once all did, left behind with the old AIOMetadata ones.
+  assert.ok(!rows.some(row => row.kind === 'players-was')); assert.deepEqual(leftNow().filter(row => row.value.kind === 'players').map(row => [row.value.uuid, row.value.at]), [[streamsWere.uuid, UP]]);
+  fake.dead.delete('one:aiom'); await leaveNow();
+  // The old AIOStreams is still silent: its setup waits (for the last test, which deletes the hub).
+  assert.deepEqual(leftNow().map(row => row.value.kind), ['players']); whole('both moved');
+});
+test('a setup its server lost is made again there, once: the first 401 is noted, the same ten minutes on makes it anew, and nobody is without a sign-in meanwhile', async () => {
+  const dan = aiomOf('Dan'), made = fake.made; fake.homes.delete(dan.uuid);
+  const hubNow = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...hubNow, defaults: {...hubNow.defaults, spoilers: !hubNow.defaults.spoilers}})).status, 200);
+  assert.equal((await owner('POST', '/api/sync', {})).body.state, 'partial'); assert.ok(aiomOf('Dan').lost > 0); assert.equal(fake.made, made);
+  keepSecret('dan', 'aiom', {...aiomOf('Dan'), lost: aiomOf('Dan').lost - 700});
+  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(fake.made, made + 1); assert.notEqual(aiomOf('Dan').uuid, dan.uuid); whole('made again');
+  assert.ok(!leftNow().some(row => row.value.uuid === dan.uuid), 'nothing to remove of one its server lost');
+  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(fake.made, made + 1, 'once');
+});
+test('deleting the hub removes every setup; one whose server does not answer is said once, with where it is, and Delete anyway leaves it there', async () => {
   const me = (await owner('GET', '/api/state')).body;
   sql("INSERT OR REPLACE INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, body) SELECT id, 'ada', 'x', '/UserViews', 'strand', 0, 1, 'x', 'all', 1, 1, 1, 'x', 1, '{}' FROM hubs; INSERT OR REPLACE INTO kept_people (hub, person, moved) SELECT id, 'ada', 1 FROM hubs");
-  const done = await owner('POST', '/api/hub/delete', {password: 'correct horse'});
-  assert.equal(done.status, 200, JSON.stringify(done.body)); assert.equal(fake.homes.size, 0); assert.equal(fake.configs.size, 0); assert.ok(me); assert.deepEqual(sql('SELECT person FROM kept UNION ALL SELECT person FROM kept_people'), []);
+  // The AIOStreams setup left on the first server (the moves above) is still to be removed, and that server is silent.
+  const refused = await owner('POST', '/api/hub/delete', {password: 'correct horse'});
+  assert.equal(refused.status, 409); assert.match(refused.body.message, new RegExp(`^One setup on ${new URL(UP).host} could not be removed`));
+  assert.equal(fake.homes.size, 0); assert.deepEqual([...fake.configs.values()].map(config => config.server ?? 'one'), ['one']); assert.equal((await owner('GET', '/api/state')).status, 200, 'nothing else was deleted');
+  const done = await owner('POST', '/api/hub/delete', {password: 'correct horse', anyway: true});
+  assert.equal(done.status, 200, JSON.stringify(done.body)); assert.deepEqual(done.body.stays, [{host: new URL(UP).host, count: 1}]); assert.equal(fake.configs.size, 1, 'that one stays there');
+  assert.ok(me); assert.deepEqual(sql('SELECT person FROM kept UNION ALL SELECT person FROM kept_people'), []); assert.deepEqual(sql('SELECT count(*) AS n FROM secrets'), [{n: 0}]);
+  fake.dead.clear();
 });
