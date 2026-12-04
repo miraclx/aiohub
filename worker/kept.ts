@@ -211,11 +211,12 @@ export function renewing(ticket: Ticket, time = Date.now()) {
    opens, and for the newest films and shows twice): one call to their server, its answer shared (docs/players.md). Never one begun
    before something of theirs moved here, as a tick could look undone. In this running copy of the Worker only. The call goes on
    if the app that asked first hangs up, and one that joins it asks on its own should it fail or take over PATIENCE. What is shared
-   is their server's answer as it came, so each app's own sign-in and address go into its own (front.ts). */
+   is their server's answer as it came, so each app's own sign-in and address go into its own (front.ts). A search's call for its
+   titles is shared the same way (search.ts, hydrated). */
 export interface Reached<L> {live: L; upstream: Response}
 interface Held {live: unknown; status: number; headers: [string, string][]; text: string}
 const flying = new Map<string, {began: number; answer: Promise<Held>}>(), BODILESS = new Set([204, 205, 304]);
-export function together<L>(ticket: Ticket, go: () => Promise<Reached<L>>, behind: (work: Promise<unknown>) => void): {reaching: Promise<Reached<L>>; joined: boolean} {
+export function together<L>(ticket: Pick<Ticket, 'hub' | 'person' | 'setup' | 'id'>, go: () => Promise<Reached<L>>, behind: (work: Promise<unknown>) => void): {reaching: Promise<Reached<L>>; joined: boolean} {
   const key = `${ticket.hub}/${ticket.person}/${ticket.setup}/${ticket.id}`, had = flying.get(key);
   const open = (held: Held): Reached<L> => ({live: held.live as L, upstream: new Response(BODILESS.has(held.status) ? null : held.text, {status: held.status, headers: held.headers})});
   if (had && had.began > (movedHere.get(`${ticket.hub}/${ticket.person}`)?.at ?? 0)) {

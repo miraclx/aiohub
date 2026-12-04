@@ -25,7 +25,7 @@ import type {Facts, Kin, Listed, Pair, Source} from './versions';
 import {arranged, episodeFacts, exchanged, itemFacts, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
-import {EMPTY, GRACE, askedOf, forgetVocabulary, searchFor, warm} from './search';
+import {HEDGE, askedOf, forgetSearch, searchFor, warm} from './search';
 import type {Server} from './servers';
 import {countStreams, judge, tally} from './servers';
 import type {Look} from './kept';
@@ -110,6 +110,9 @@ export function hintsAsked(url: URL, user: string): string | null {
   if (!term || !wanted.length) return null;
   return `/Users/${user}/Items?${new URLSearchParams({searchTerm: term, IncludeItemTypes: wanted.join(','), Recursive: 'true', Limit: String(Math.min(50, Math.max(1, Math.floor(Number(of.get('limit'))) || HINTS)))})}`;
 }
+// HINTLESS: how long a server whose suggestions came back empty while its own search found titles is taken to have none, by its
+// address, in this running copy (Odin asks for suggestions at every key or two: one call each, not two).
+const HINTLESS = 86_400_000, hintless = new Map<string, number>();
 const bare = (text: string) => {try {const had = (JSON.parse(text) as {SearchHints?: unknown[]}).SearchHints; return Array.isArray(had) && !had.length;} catch {return false;}};
 export function hinted(text: string): string | null {
   try {
@@ -1378,27 +1381,32 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (report && report !== 'stop') {const work = playing(env, hub, seat.person, id, older?.text ?? body ?? '', Date.now() + later); if (work) ctx.waitUntil(logged('moved', work));}
     else await logged('moved', movedNow(env, hub, seat.person, Date.now() + later));
   };
-  // A search (search.ts): the hub's own answer is worked out beside their server's and sent as soon as it is ready; once theirs has
-  // come, it is waited for GRACE more at most (EMPTY when theirs has nothing: an empty list never wins while the hub's is on its way),
-  // then theirs is sent, as before. Suggestions (/Search/Hints) have their server's own
-  // search asked at once beside, for when theirs has none (see hinted, below). The words TMDB's search reads by are read behind a
-  // person's first request to this running copy, so no search waits for them. (The tests may ask for a copy that has none yet.)
-  if (seat?.kind === VIA && TESTING(env) && request.headers.get('x-test-cold')) forgetVocabulary();
+  // A search (search.ts): the hub's answer when what TMDB said for the words has titles within the person's settings, else their
+  // server's, asked only then; one slower than HEDGE has theirs asked as well, and whichever comes first is sent. Suggestions
+  // (/Search/Hints) the same, in their shape; their server's, from a server seen to have none of its own, are its search's
+  // (see hinted, below). The words TMDB's search reads by are read behind a person's first request to this running copy, or by
+  // the first search that needs them. (The tests may ask for a copy that has read nothing yet.)
+  if (seat?.kind === VIA && TESTING(env) && request.headers.get('x-test-cold')) {forgetSearch(); hintless.clear();}
   if (seat?.kind === VIA) warm(env, ctx, hub);
   const sought = seat && !says && seat.kind === VIA && request.method === 'GET' && !ticket ? askedOf(url, lower) : null;
-  const finding = seat && sought ? searchFor(env, ctx, {hub, person: seat.person, device: clientOf(request).device, ask: (at, signal) => fetch(seat.base + at, {headers: {accept: 'application/json', authorization: asPerson(seat)}, signal}).catch(() => null)}, sought, seat.upId).catch(() => null) : null;
   // The same list asked for again while the first is on its way: one call, shared (kept.ts, together), with this app's own sign-in.
   const sharing = ticket && seat ? together(ticket, () => reach(seat), work => ctx.waitUntil(logged('kept', work))) : null, joined = !!sharing?.joined;
-  const askedAt = Date.now(), reaching = !sharing ? reach(seat) : !joined ? sharing.reaching : sharing.reaching.then(got => ({...got, live: got.live && seat ? {...seat, up: got.live.up, upId: got.live.upId} : got.live})), fill = seat && sought?.hints ? hintsAsked(url, seat.upId) : null, filling = seat && fill ? send(seat, fill).catch(() => null) : null;
-  if (seat && sought && finding) {
-    // (Theirs read from a copy: what is sent reads the answer itself. Suggestions are empty when the hints and the search beside are.)
-    const none = async (got: Response | null | undefined, list: 'Items' | 'SearchHints') => {if (!got?.ok) return false; try {const had = (await got.clone().json() as Record<string, unknown>)[list]; return Array.isArray(had) && !had.length;} catch {return false;}};
-    const theirs = Promise.all([reaching.catch(() => null), filling]).then(async ([got, fill]) => pause(await none(got?.upstream, sought.hints ? 'SearchHints' : 'Items') && (!sought.hints || await none(fill, 'Items')) ? EMPTY : GRACE)).then(() => null);
-    const mine = await Promise.race([finding, theirs]);
+  // Suggestions from a server seen to have none: not asked for (their search fills them, below).
+  const noHints = seat && !says && seat.kind === VIA && request.method === 'GET' && lower === '/search/hints' && (hintless.get(new URL(seat.base).origin) ?? 0) > Date.now() && hintsAsked(url, seat.upId) ? {live: seat, upstream: new Response(JSON.stringify({SearchHints: [], TotalRecordCount: 0}), {status: 200, headers: {'content-type': 'application/json'}})} : null;
+  // Their server is asked at once, but for a search: only when it is to answer.
+  const askedAt = Date.now();
+  type Reaching = Promise<{live: Seat | null; upstream: Response}>;
+  let reaching: Reaching | null = null;
+  const reachNow = () => reaching ??= noHints ? Promise.resolve(noHints) : !sharing ? reach(seat) : !joined ? sharing.reaching : sharing.reaching.then(got => ({...got, live: got.live && seat ? {...seat, up: got.live.up, upId: got.live.upId} : got.live}));
+  if (!sought) reachNow();
+  if (seat && sought) {
+    const finding = searchFor(env, ctx, {hub, person: seat.person, device: clientOf(request).device, ask: (at, signal) => fetch(seat.base + at, {headers: {accept: 'application/json', authorization: asPerson(seat)}, signal}).catch(() => null)}, sought, seat.upId).catch(() => null);
+    let mine = await Promise.race([finding, pause(HEDGE).then(() => undefined)]);
+    if (mine === undefined) mine = await Promise.race([finding, reachNow().then(() => null, () => null)]);
     if (mine) {
-      // (Its later pages are the hub's too, and only then: search.ts, sides.)
-      mine.took();
-      ctx.waitUntil(logged('search', Promise.all([reaching.then(got => got.upstream.body?.cancel(), () => undefined), filling?.then(got => got?.body?.cancel())])));
+      // (Their answer, if asked after HEDGE, is not read.)
+      const theirs = reaching as Reaching | null;
+      if (theirs) ctx.waitUntil(logged('search', theirs.then(got => got.upstream.body?.cancel(), () => undefined)));
       let text = sought.hints ? hinted(mine.text) ?? mine.text : mine.text;
       text = outward(swap(text, [[seat.base, base]]), seat.upId, seat.jf, await serverIdFor(env, hub), false);
       text = swap(text, [[seat.upId, seat.jf], [seat.up, token], [env.UP_ORIGIN + MOUNT, base]]);
@@ -1409,14 +1417,14 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   let reached: {live: Seat | null; upstream: Response} | null = null;
   if (ticket && was?.stands) {
     // Their server gets as long as it ever took; only when it does not answer at all does the copy stand in.
-    reached = await Promise.race([reaching.catch(() => null), new Promise<null>(done => setTimeout(() => done(null), PATIENCE))]);
+    reached = await Promise.race([reachNow().catch(() => null), new Promise<null>(done => setTimeout(() => done(null), PATIENCE))]);
     if (!reached || failing(reached.upstream)) {
       if (reached && refuses(reached.upstream.status)) await logged('missing', env.DB.batch(missing(env, ticket, askedAt)));
       const body = await standIn(env, ticket, was).catch(() => null);
       if (body !== null) {
         if (reached) ctx.waitUntil(logged('kept', Promise.resolve(reached.upstream.body?.cancel())));
         // An answer that comes after all is kept for next time.
-        else if (!joined) ctx.waitUntil(logged('kept', reaching.then(async got => {if (got.live && got.upstream.status === 200 && !failing(got.upstream)) await keeps(got.live, await got.upstream.text(), askedAt);}, () => undefined)));
+        else if (!joined) ctx.waitUntil(logged('kept', reachNow().then(async got => {if (got.live && got.upstream.status === 200 && !failing(got.upstream)) await keeps(got.live, await got.upstream.text(), askedAt);}, () => undefined)));
         ctx.waitUntil(logged('stood', Promise.resolve(stood(env, hub))));
         return copied(body, 'down', was.had!.at);
       }
@@ -1426,13 +1434,13 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // good answer stands in, by hub (publicKept); it says the hub's one server id either way (below).
   const open = !seat && PUBLIC.test(lower);
   if (open) {
-    reached = await Promise.race([reaching.catch(() => null), pause(PUBLIC_WAIT).then(() => null)]);
+    reached = await Promise.race([reachNow().catch(() => null), pause(PUBLIC_WAIT).then(() => null)]);
     if (!reached || reached.upstream.status !== 200) {
       const kept = await publicKept(env, hub, lower);
       if (kept) {if (reached) ctx.waitUntil(logged('public', Promise.resolve(reached.upstream.body?.cancel()))); return new Response(kept.text, {status: 200, headers: {...CORS, 'content-type': kept.type, 'cache-control': 'no-store', 'x-hub-kept': 'down'}});}
     }
   }
-  try {reached ??= await reaching;} catch (error) {await touch(); throw error;}
+  try {reached ??= await reachNow();} catch (error) {await touch(); throw error;}
   const {live, upstream} = reached;
   if (upstream.status === 101) return upstream;
   await touch(upstream.status);
@@ -1484,12 +1492,15 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (upstream.status === 200 && !failing(upstream) && !joined) ctx.waitUntil(logged('keep', keeps(live, text, askedAt)));
   }
   // Suggestions as someone types (/Search/Hints), which some apps search by alone: AIOMetadata has none unless its server has LumiereDB
-  // (4.2.3, jellyfin suggestHints), so an empty answer is filled from its own search (asked beside it, above, when the hub searched
-  // too), under their content limit like any other.
+  // (4.2.3, jellyfin suggestHints), so an empty answer is filled from its own search, under their content limit like any other.
+  // A server whose suggestions were empty where its search found titles is not asked for them again for HINTLESS (above).
   if (live?.kind === VIA && !says && request.method === 'GET' && lower === '/search/hints' && upstream.ok) {
     const asked = hintsAsked(url, live.upId);
-    if (asked && bare(text)) {const got = (live === seat ? await filling : null) ?? await send(live, asked).catch(() => null), found = got?.ok ? await got.text().catch(() => '') : ''; text = hinted(found) ?? text;}
-    else if (filling) ctx.waitUntil(logged('search', filling.then(got => got?.body?.cancel())));
+    if (asked && bare(text)) {
+      const got = await send(live, asked).catch(() => null), found = got?.ok ? await got.text().catch(() => '') : '', filled = hinted(found);
+      if (filled && !noHints && !bare(filled)) {if (hintless.size > 500) hintless.clear(); hintless.set(new URL(live.base).origin, Date.now() + HINTLESS);}
+      text = filled ?? text;
+    }
   }
   if (live) {
     if (live.kind === VIA) text = outward(swap(text, [[live.base, base]]), live.upId, live.jf, await serverIdFor(env, hub), lower.startsWith('/system/info'));

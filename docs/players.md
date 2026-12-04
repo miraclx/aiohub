@@ -36,17 +36,20 @@ What this means for the hub:
   those ready to play the same way, as AIOStreams, Comet and Umbrella put cached files first (one still to be fetched
   takes minutes). An app that plays the version under the title's own id (jellyfin-web) is given the new first under it.
 - **Search** (worker/search.ts): the hub reads what was typed with TMDB (a title, a theme, a person, a misspelling) and has
-  the person's own server answer for the titles it found, under the ids that server's own search uses. Its answer is sent as
-  soon as it is ready; once their server's has come it is waited for 300 ms more at most (1.5 s when theirs has no titles, so
-  an empty list never comes first), then their server's is sent, as
-  before. Fewer than five letters, or a search taken back a letter while typing, go to their server at once (unless the hub
-  holds an answer for them), so typing waits for nothing. What TMDB said is kept ten minutes in memory, for that person, so
-  Nuvio's four requests a key and Odin's suggestions then search cost one search. A newer search from the same device lets the
-  older one go, and the hub asks nothing for words until 250 ms pass with no newer search from that device (typing 9 letters
-  as Nuvio searches, 150 ms a key: 6 TMDB calls instead of 30; at the 900 ms a key players.mjs models for Nuvio it saves nothing). A later page
-  (StartIndex) is the hub's only when the first page of those words that device was sent was the
-  hub's, so an app never pages through two lists.
-  Measured on TEST with 9aeca41, which waited up to 1.5 s: Nuvio's search p50 425 to 647 ms, p90 829 to 1623 ms.
+  the person's own server answer for the titles it found, under the ids that server's own search uses. Who answers is decided
+  by the words, not by which answer comes first: the hub when TMDB's reading has titles within the person's settings, else
+  their server's own search, asked only then. Only a search the hub takes over 2 s on (HEDGE, their own search's p90) has
+  their server asked as well, whichever answer comes first sent. Every page of the same words is the same side's, on any
+  device (one past the end is an empty page with the hub's count), and so are suggestions and the search that follows.
+  Fewer than five letters go to their server at once. What TMDB said is kept ten minutes in memory, for that person, so
+  Nuvio's four requests a key and Odin's suggestions then search cost one reading; when the hub answers, their server is
+  asked once a kind for the titles (identical requests at once share one call) and never for its search; when it does not, each
+  request asks its search as before. A newer search from the same device lets the
+  older one go: it asks TMDB nothing more, nor their server for its titles (that request gets their search's answer). Wikipedia is asked only when TMDB found nothing at all and
+  the device has not searched again for 800 ms. Odin's suggestions: AIOMetadata has none, so on a server seen to give none
+  where its search found titles, only its search is asked (one call, not two).
+  Before (race at 9aeca41, which waited up to 1.5 s): Nuvio's search p50 425 to 647 ms, p90 829 to 1623 ms; the hub's list
+  reached the app on 6 of 16 first asks (TEST, 4 Dec).
 - **Lists as their server counts them** (worker/kept.ts, ended; measured with players.mjs on TEST, 4 Dec 2026): AIOMetadata
   (4.2.3, listTotal) counts a list as one page more than it has given, until the page it ends on, which says exactly where it
   ends. It gives 50 a page to an app that asks for more than 100 (Odin asks for 500, and asks once more from where the answer

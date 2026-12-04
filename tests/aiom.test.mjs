@@ -43,12 +43,13 @@ const FOUND = (where, ask) => ({
   'genre/movie/list': {genres: [{id: 27, name: 'Horror'}]}, 'genre/tv/list': {genres: [{id: 10765, name: 'Sci-Fi & Fantasy'}]}, 'configuration/languages': [{iso_639_1: 'ko', english_name: 'Korean'}],
   'configuration/countries': [{iso_3166_1: 'KR', english_name: 'South Korea'}], 'watch/providers/movie': {results: [{provider_id: 8, provider_name: 'Netflix'}]},
   'search/movie?metro land': {results: [{id: 9101, title: 'Metro Land', vote_count: 500, release_date: '2001-05-01'}, {id: 9102, title: 'Metro Land 2', vote_count: 300, release_date: MONTH_AGO}]},
+  'search/movie?metro land 2': {results: [{id: 9102, title: 'Metro Land 2', vote_count: 300, release_date: MONTH_AGO}, {id: 9101, title: 'Metro Land', vote_count: 500, release_date: '2001-05-01'}]},
   'search/tv?metro land': {results: [{id: 9103, name: 'Metro Land', vote_count: 50, first_air_date: '2010-01-01'}]}, 'search/movie?solo flight': {results: [{id: 9104, title: 'Solo Flight', vote_count: 40, release_date: '1999-01-01'}]},
   'search/keyword?zombie': {results: [{id: 12377, name: 'zombie'}]}, 'search/keyword?heist': {results: [{id: 10051, name: 'heist'}]},
   'discover/movie?12377': {total_results: 12, results: THEMED}, 'discover/movie?10051': {total_results: 12, results: THEMED}, 'discover/tv?12377': {total_results: 0, results: []}, 'discover/tv?10051': {total_results: 0, results: []},
   'search/person?jane roe': {results: [{id: 77, name: 'Jane Roe', popularity: 5, known_for_department: 'Directing'}]}, 'search/person?john roe': {results: [{id: 78, name: 'John Roe', popularity: 5, known_for_department: 'Directing'}]},
   'person/77/combined_credits': ROE(3), 'person/78/combined_credits': ROE(2),
-  // (Found while their server's search has nothing: search.ts, EMPTY.)
+  // (Found where their server's search would have had nothing.)
   'search/movie?dune': {results: [{id: 9131, title: 'Dune', vote_count: 900, release_date: '2021-09-15'}]}, 'search/movie?harbor lights': {results: [{id: 9132, title: 'Harbor Lights', vote_count: 400, release_date: '2001-01-01'}]},
 })[where.startsWith('search/') ? `${where}?${ask.get('query')?.toLowerCase()}` : where.startsWith('discover/') ? `${where}?${ask.get('with_keywords')}` : where];
 const TMDB = {
@@ -584,9 +585,13 @@ const standIn = async (request, answer) => {
       return send(200, {Items: Object.values(HELD).filter(item => (item.Type === 'Movie' || item.Type === 'Series') && (fake.unfiltered || favs.has(item.Id))).slice(0, limit).map(item => favs.has(item.Id) ? {...item, UserData: {...item.UserData, IsFavorite: true}} : item)});
     }
     if (rest.startsWith(`/Users/${uuid}/Items?Ids=`)) fake.idsAsked.push(Object.fromEntries(new URLSearchParams(rest.split('?')[1])));
+    // (`idsDown`: asked for titles by id, it fails.)
+    if (rest.startsWith(`/Users/${uuid}/Items?Ids=`) && fake.idsDown) return send(503, {});
     if (rest.startsWith(`/Users/${uuid}/Items?Ids=`)) return send(200, {Items: decodeURIComponent(rest.split('Ids=')[1].split('&')[0]).split(',').map(id => HELD[id]).filter(Boolean).map(item => favs.has(item.Id) ? {...item, UserData: {...item.UserData, IsFavorite: true}} : item)});
     if (rest.startsWith(`/Users/${uuid}/Items/`)) {const id = rest.split('/').pop().split('?')[0], {UserData, ...held} = HELD[id] ?? {}; return send(200, {Id: ITEM, Name: 'Meta Movie', ...held, RunTimeTicks: 6000e7, ServerId: uuid, UserData: {Key: uuid}, Poster: `${UP}/jellyfin/${uuid}/Items/${ITEM}/Images/Primary`});}
-    // No suggestions without LumiereDB, as on the servers in use; a search finds one film and one show, and says what it was asked.
+    // No suggestions without LumiereDB, as on the servers in use (`hintsAsked` counts the asks); a search finds one film and one
+    // show, and says what it was asked.
+    if (rest.startsWith('/Search/Hints')) fake.hintsAsked = (fake.hintsAsked ?? 0) + 1;
     if (rest.startsWith('/Search/Hints')) return send(200, {SearchHints: fake.hints ?? [], TotalRecordCount: fake.hints?.length ?? 0});
     if (rest.startsWith(`/Users/${uuid}/Items?searchTerm=`)) {fake.searched.push(Object.fromEntries(new URLSearchParams(rest.split('?')[1]))); if (fake.searchSlow) await new Promise(done => setTimeout(done, fake.searchSlow)); return fake.noSearch ? send(503, {}) : fake.searchEmpty ? send(200, {Items: [], TotalRecordCount: 0}) : send(200, {Items: [{Id: ITEM, ServerId: uuid, Name: 'Meta Movie', Type: 'Movie', ProductionYear: 2020, ImageTags: {Primary: 'x'}}, {Id: 'b'.repeat(32), Name: 'Meta Show', Type: 'Series'}], TotalRecordCount: 2});}
     return send(200, {Seen: rest});
@@ -727,21 +732,25 @@ test('an app signs in through the hub and never sees the setup, its address or i
   assert.equal((await raw('/Sessions/Playing', token, {method: 'POST', body: JSON.stringify({ItemId: ITEM, PositionTicks: 0})})).status, 204);
 });
 // Some apps search by suggestions alone, and AIOMetadata has none to give.
-test('suggestions as someone types come from their server’s own search where it has none, within the kinds and number the app asked for', async () => {
-  fake.searched = []; const hints = async query => JSON.parse((await raw(`/Search/Hints?${query}`, token)).text);
+test('suggestions as someone types come from their server’s own search where it has none, within the kinds and number the app asked for, and a server seen to have none is not asked for them again', async () => {
+  fake.searched = []; fake.hintsAsked = 0; const hints = async (query, headers = {}) => JSON.parse((await raw(`/Search/Hints?${query}`, token, {headers})).text);
+  // (A running copy that has seen no server's suggestions yet.)
+  fake.noSearch = true; await hints('searchTerm=me', {'x-test-cold': '1'}); fake.noSearch = false; fake.searched = []; fake.hintsAsked = 0;
   const got = await hints(`searchTerm=meta&IncludeItemTypes=Movie,Series&Limit=8&userId=${jf}`);
   assert.deepEqual(got.SearchHints.map(item => [item.ItemId, item.Id, item.Name, item.Type, item.ProductionYear, item.PrimaryImageTag, item.IsFolder]), [[ITEM, ITEM, 'Meta Movie', 'Movie', 2020, 'x', false], ['b'.repeat(32), 'b'.repeat(32), 'Meta Show', 'Series', undefined, undefined, true]]); assert.equal(got.TotalRecordCount, 2);
   assert.deepEqual(fake.searched, [{searchTerm: 'meta', IncludeItemTypes: 'Movie,Series', Recursive: 'true', Limit: '8'}]); assert.ok(!JSON.stringify(got).includes(uuid));
-  // All kinds when none are named; a kind it can't search, or nothing typed, asks nothing more.
-  await hints('SearchTerm=a%26b'); assert.deepEqual(fake.searched[1], {searchTerm: 'a&b', IncludeItemTypes: 'Movie,Series', Recursive: 'true', Limit: '20'});
+  // Its suggestions were empty where its search found titles: from now on it is not asked for them, its search alone is (one call,
+  // not two). All kinds when none are named; a kind it can't search, or nothing typed, asks nothing more.
+  assert.equal(fake.hintsAsked, 1);
+  await hints('SearchTerm=a%26b'); assert.deepEqual(fake.searched[1], {searchTerm: 'a&b', IncludeItemTypes: 'Movie,Series', Recursive: 'true', Limit: '20'}); assert.equal(fake.hintsAsked, 1);
   for (const query of ['searchTerm=meta&IncludeItemTypes=Person', 'searchTerm=%20']) assert.deepEqual(await hints(query), {SearchHints: [], TotalRecordCount: 0}); assert.equal(fake.searched.length, 2);
-  // A search that fails leaves them empty; a server with its own is passed on.
+  // A search that fails leaves them empty.
   fake.noSearch = true; assert.deepEqual(await hints('searchTerm=meta'), {SearchHints: [], TotalRecordCount: 0}); fake.noSearch = false;
-  // (Its own search is asked beside, all the same: search.ts.)
-  fake.hints = [{ItemId: ITEM, Name: 'Its own'}]; assert.deepEqual((await hints('searchTerm=meta')).SearchHints.map(item => item.Name), ['Its own']); assert.equal(fake.searched.length, 4); fake.hints = undefined;
+  // A server with its own is passed on, once a running copy has not seen it without (a new one, here).
+  fake.hints = [{ItemId: ITEM, Name: 'Its own'}]; assert.deepEqual((await hints('searchTerm=meta', {'x-test-cold': '1'})).SearchHints.map(item => item.Name), ['Its own']); assert.equal(fake.searched.length, 3); fake.hints = undefined;
 });
 // Search (worker/search.ts): what was typed is read with TMDB and their own server answers for the titles found.
-test('a search is the hub’s own when it is ready first: titles by name, a keyword’s titles that say it first, a director by three known titles, their server’s items under the ids its own search gives, within their limit and unreleased setting, the words kept nowhere', async () => {
+test('a search is the hub’s own when it has titles for the words: titles by name, a keyword’s titles that say it first, a director by three known titles, their server’s items under the ids its own search gives, within their limit and unreleased setting, their server’s search asked only when it answers, the words kept nowhere', async () => {
   const held = (kind, tmdb, Name, more = {}) => {const Id = packedId(kind, tmdb); HELD[Id] = {Id, Type: kind === 1 ? 'Movie' : 'Series', Name, ServerId: uuid, ...more};};
   held(1, 9101, 'Metro Land', {OfficialRating: 'PG', ProviderIds: {Tmdb: '9101', Imdb: 'tt0091010'}}); held(1, 9102, 'Metro Land 2', {OfficialRating: 'R'}); held(2, 9103, 'Metro Land', {ProviderIds: {Tmdb: '9103', Imdb: 'tt0091030'}});
   held(1, 9104, 'Solo Flight'); for (const [at, name] of ['Big Picture', 'Quiet Town', 'Zombie Night'].entries()) held(1, 9121 + at, name, {OfficialRating: 'PG'}); for (const at of [0, 1, 2]) held(1, 9111 + at, `Roe ${at + 1}`);
@@ -749,9 +758,8 @@ test('a search is the hub’s own when it is ready first: titles by name, a keyw
   const setAda = async change => {const me = (await owner('GET', '/api/state')).body.hub.people.find(item => item.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: me.name, groupId: me.groupId, rows: me.rows, settings: {...me.settings, ...change}, can: me.can, paused: me.paused, trakt: me.trakt, lists: me.lists, v: me.v})).status, 200);};
   // Titles by name, best first; the film out a month is left out ("Hide unreleased titles" is on to start with). Their server's
   // items, each under its IMDb id where it has one, so it is the same item their own search gives; nothing of the setup shows.
-  // TMDB's searches alone are counted (not its words, read behind: search.ts, warm). Their server's own search is slow where the
-  // hub's answer is expected, so how loaded the machine is never decides which comes first (GRACE). The words read first: a copy
-  // made to read them anew, then asked until it has them.
+  // TMDB's searches alone are counted (not its words, read behind: search.ts, warm). The words read first: a copy made to read
+  // them anew, then asked until it has them (they may not have been made yet).
   const searches = () => fake.tmdb.filter(where => /^(search|discover|person)\//.test(where)).length;
   fake.searchSlow = 2000; await find('searchTerm=solo%20flight', undefined, {'x-test-cold': '1'});
   for (let n = 0; n < 20 && (await find('searchTerm=solo%20flight')).how !== 'titles'; n++) await new Promise(done => setTimeout(done, 300));
@@ -761,15 +769,20 @@ test('a search is the hub’s own when it is ready first: titles by name, a keyw
   assert.deepEqual(metro.body.Items.map(item => item.Id), [packedId(1, 91010, 0xffff, 0xffff, 1), packedId(2, 91030, 0xffff, 0xffff, 1)]);
   assert.ok(!metro.text.includes(uuid) && !metro.text.includes(UP)); assert.equal(metro.body.Items[0].ServerId, 'aiosserverid');
   assert.deepEqual(fake.idsAsked.map(asked => [asked.Ids.split(',').length, asked.Fields]), [[2, 'Overview,ProviderIds']]);
-  // Found by name: Wikipedia is not asked, and TMDB a few times at most. Their own search was asked beside it.
-  assert.deepEqual(fake.wikipedia, []); assert.ok(searches() <= 16, fake.tmdb.join()); assert.equal(fake.searched.length, 1);
+  // Found by name: Wikipedia is not asked, and TMDB a few times at most. Their own search is not asked at all.
+  assert.deepEqual(fake.wikipedia, []); assert.ok(searches() <= 16, fake.tmdb.join()); assert.equal(fake.searched.length, 0);
   // Asked again, and as suggestions: TMDB is not asked again (ten minutes in memory). Only films, or a page further on.
   const asked = searches(), hints = await find('searchTerm=metro%20land&IncludeItemTypes=Movie,Series&Limit=8', '/Search/Hints');
   assert.deepEqual([hints.how, hints.body.SearchHints.map(item => [item.Name, item.Type])], ['titles', [['Metro Land', 'Movie'], ['Metro Land', 'Series']]]);
   assert.deepEqual((await find('searchTerm=metro%20land&IncludeItemTypes=Movie')).names, ['Metro Land']); assert.deepEqual((await find('searchTerm=metro%20land&StartIndex=1&Limit=1')).body.Items.map(item => item.Id), [packedId(2, 91030, 0xffff, 0xffff, 1)]);
   assert.equal(searches(), asked);
-  // Unreleased shown when she turns that off. Under a Kids limit only what the ratings kept for her let through (none kept: a title
-  // named as typed would be left out, so their server's own search answers; api.test.mjs has the rest).
+  // A title named just as typed is listed though not out yet (it is what she asked for), the hub's answer all the same.
+  assert.deepEqual(await find('searchTerm=metro%20land%202').then(got => [got.how, got.names]), ['titles', ['Metro Land 2', 'Metro Land']]);
+  // Every page is the hub's, on any device, with one count: the next one, one past the end (empty), another device's.
+  const pages = await Promise.all(['StartIndex=1&Limit=1', 'StartIndex=10&Limit=10'].map(page => find(`searchTerm=metro%20land&${page}`)).concat(find('searchTerm=metro%20land&StartIndex=1&Limit=1', undefined, app(token, 'phone-2'))));
+  assert.deepEqual(pages.map(got => [got.how, got.names, got.body.TotalRecordCount]), [['titles', ['Metro Land'], 2], ['titles', [], 2], ['titles', ['Metro Land'], 2]]); assert.equal(fake.searched.length, 0);
+  // Unreleased shown when she turns that off. Under a Kids limit only what the ratings kept for her let through (none kept, so
+  // nothing is left: their server's own search answers; api.test.mjs has the rest).
   await setAda({unreleased: false}); assert.deepEqual((await find('searchTerm=metro%20land')).names, ['Metro Land', 'Metro Land', 'Metro Land 2']);
   await setAda({limit: 'kids'}); assert.deepEqual(await find('searchTerm=metro%20land').then(got => [got.how, got.names]), [null, ['Meta Movie', 'Meta Show']]); await setAda({limit: 'all'});
   // One title alone is asked of their server beside another (one that does not exist), never alone.
@@ -787,25 +800,31 @@ test('a search is the hub’s own when it is ready first: titles by name, a keyw
   fake.searchSlow = 0; const before = searches();
   for (const query of ['searchTerm=m', 'searchTerm=metro&IncludeItemTypes=Person', 'searchTerm=metro&IncludeItemTypes=Movie,Episode', 'searchTerm=metro&ParentId=b2aa0000', 'searchTerm=metro&Filters=IsFavorite']) assert.equal((await find(query)).how, null, query);
   assert.equal(searches(), before);
-  // The hub's as soon as it is ready, their server slow or not; once theirs has come, the hub's a little later (GRACE: 300 ms), but
-  // no longer: theirs is sent.
+  // The hub's whatever their server would have taken, its search never asked. TMDB slower than HEDGE (2 s): their server's search
+  // is asked then, and its answer sent.
   fake.searchSlow = 3000; const quick = await find('searchTerm=metro%20land'); fake.searchSlow = 0; assert.equal(quick.how, 'titles'); assert.ok(quick.ms < 1000, `${quick.ms} ms`);
-  const lateAt = Date.now(); fake.findSlow = 4000; const late = await find('searchTerm=zombie%20films'); fake.findSlow = 0;
-  assert.deepEqual([late.how, late.names], [null, ['Meta Movie', 'Meta Show']]); assert.ok(late.ms < 3500, `${late.ms} ms`);
-  // Their server's answer has nothing while the hub's is on its way ("dune 2021" in Odin, 4 Dec): the hub's is waited for longer (search.ts,
-  // EMPTY), suggestions too, so an empty list never comes first.
+  fake.searched = []; const lateAt = Date.now(); fake.findSlow = 4000; const late = await find('searchTerm=zombie%20films'); fake.findSlow = 0;
+  assert.deepEqual([late.how, late.names, fake.searched.length], [null, ['Meta Movie', 'Meta Show'], 1]); assert.ok(late.ms >= 1900 && late.ms < 3500, `${late.ms} ms`);
+  // Their server's search would have had nothing ("dune 2021" in Odin, 4 Dec): the hub's answer, suggestions too.
   held(1, 9131, 'Dune'); held(1, 9132, 'Harbor Lights'); fake.searchEmpty = true; fake.findSlow = 600;
   assert.deepEqual(await find('searchTerm=dune%202021').then(got => [got.how, got.names]), ['titles', ['Dune']]);
   assert.deepEqual(await find('searchTerm=harbor%20lights&Limit=8', '/Search/Hints').then(got => [got.how, got.names]), ['titles', ['Harbor Lights']]);
   fake.searchEmpty = false; fake.findSlow = 0;
-  // A few letters, or a search taken back a letter while typing, are their server's at once and ask TMDB nothing, unless the hub
-  // holds an answer for those words already.
-  let asked2 = searches(); assert.equal((await find('searchTerm=heat')).how, null); assert.equal(searches(), asked2);
-  assert.equal((await find('searchTerm=metro%20landing')).how, null); fake.searchSlow = 2000; assert.equal((await find('searchTerm=metro%20land')).how, 'titles'); fake.searchSlow = 0;
-  asked2 = searches(); assert.equal((await find('searchTerm=metro%20lan')).how, null); assert.equal(searches(), asked2);
-  // A running copy that has not read TMDB's words yet: their server's at once, the words read behind, the hub's next time.
-  const cold = await find('searchTerm=heist%20films', undefined, {'x-test-cold': '1'}); assert.deepEqual([cold.how, cold.names], [null, ['Meta Movie', 'Meta Show']]);
-  fake.searchSlow = 2000; let warmed = null; for (let n = 0; n < 20 && warmed !== 'kw'; n++) {if (n) await new Promise(done => setTimeout(done, 300)); warmed = (await find('searchTerm=heist%20films')).how;} fake.searchSlow = 0; assert.equal(warmed, 'kw');
+  // A few letters are their server's at once and ask TMDB nothing. Words taken back a letter while typing are searched as any
+  // others: the same words, the same side.
+  const asked2 = searches(); assert.equal((await find('searchTerm=heat')).how, null); assert.equal(searches(), asked2);
+  assert.equal((await find('searchTerm=metro%20landing')).how, null); assert.equal((await find('searchTerm=metro%20land')).how, 'titles');
+  // Their server failing to give the titles: its own search's answer; failing that too, what it says, as without the hub.
+  fake.idsDown = true; fake.searched = []; assert.deepEqual(await find('searchTerm=metro%20land').then(got => [got.how, got.names, fake.searched.length]), [null, ['Meta Movie', 'Meta Show'], 1]);
+  fake.noSearch = true; assert.equal((await fetch(`${BASE}${at()}/Users/${jf}/Items?searchTerm=metro%20land`, {headers: app(token)})).status, 503); fake.noSearch = false; fake.idsDown = false;
+  // A running copy that has read nothing yet (TMDB's words, any plan) reads the words then, and the answer is the hub's at once.
+  const cold = await find('searchTerm=heist%20films', undefined, {'x-test-cold': '1'}); assert.deepEqual([cold.how, cold.names.slice(0, 3)], ['kw', ['Big Picture', 'Quiet Town', 'Zombie Night']]);
+  // Nuvio's four requests at once (films and shows, each twice) in a copy that has read nothing: one search of TMDB, their server
+  // asked for titles once a kind, its search never.
+  await find('searchTerm=me', undefined, {'x-test-cold': '1'}); fake.searched = []; fake.idsAsked = []; const titled = () => fake.tmdb.filter(where => where === 'search/movie').length, before4 = titled();
+  const nuvio = await Promise.all(['Movie', 'Movie', 'Series', 'Series'].map(kind => find(`searchTerm=metro%20land&IncludeItemTypes=${kind}`)));
+  assert.deepEqual(nuvio.map(got => [got.how, got.names]), [['titles', ['Metro Land', 'Metro Land 2']], ['titles', ['Metro Land', 'Metro Land 2']], ['titles', ['Metro Land']], ['titles', ['Metro Land']]]);
+  assert.deepEqual([titled() - before4, fake.idsAsked.length, fake.searched.length], [1, 2, 0]);
   // The words are kept nowhere: TMDB's words alone are, for the whole site.
   await new Promise(done => setTimeout(done, 300)); assert.deepEqual(sql("SELECT hub, person, kind FROM rows_cache WHERE hub = '#site'"), [{hub: '#site', person: '#tmdb', kind: 'search:words'}]);
   assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE kind LIKE '%metro%' OR items LIKE '%metro%' OR kind LIKE '%roe%' OR kind LIKE '%zombie%'"), []);
