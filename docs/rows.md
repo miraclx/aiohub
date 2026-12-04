@@ -193,7 +193,10 @@ Right now  := from what's going on      kinds  1 ahead    2 seasonal  3 new     
 each row  := the best of the next kind in its side's order that has something today, a kind with nothing skipped, then round again
              Right now's rows first, then For you's, in Home order
              a For you row with nothing of For you's takes Right now's next; still nothing: a stand-in
-             a Right now row with nothing holds nothing, and is on no Home in the apps
+             a Right now row with nothing holds nothing, and is on no Home in the apps; the site says so: on a person's Home
+                "empty" when no kind going on is left among their day's options, else "picked soon" (a row just added is picked
+                within a few runs: the places are in what a pick is made for); on a hub's or a group's by the rule below;
+                Add row says it before one is added, and the change says it after
              events (ahead, remember, talked) change places among themselves only: tier 2 someone who died, 1 a series this person
              has seen some of, 0 the rest; of the nearest of a kind usually a different one each week
              nothing on two rows; a Right now row never holds the film series a For you row holds

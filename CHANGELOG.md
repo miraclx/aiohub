@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- A Right now row that holds nothing says so. On a person's Home, one just added says it is picked soon while something going on
+  is held by none of their rows, and says it is empty when nothing else is going on; Add row says so before another is added, and
+  the change says it after. On a hub's or a group's Home the same, by what is going on.
+- Rows of shows say "Shows" under their name, as their name does, not "Series".
 - Download a backup: password managers no longer fill the hub code or password into the passphrase, or save it. The passphrase
   comes after the password, the words offered can be copied or replaced by your own, and the sheet says how the file is used:
   on a new copy of the site with no hub, Start from a backup on its first page, with this passphrase.
