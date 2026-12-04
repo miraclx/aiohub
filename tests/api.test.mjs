@@ -1183,14 +1183,14 @@ test('advanced: the way into the hub’s own setups is for the manager, behind t
   assert.equal((await owner('POST', '/api/hub/advanced', {password: 'not it'})).status, 403);
   const state = JSON.stringify((await owner('GET', '/api/state')).body), setup = [...fake.configs.entries()][0];
   assert.ok(!state.includes(setup[1].password) && !state.includes(`"${setup[0]}"`));
-  // A joined person's own setup holds their own accounts: listed, with no way in. One not joined yet keeps its keys for the manager.
+  // Every person's own setup comes with its way in, joined or not: whoever runs the hub keeps it working (PRIVACY.md says so).
   // One whose person is gone (removed, their setup not swept from AIOMetadata yet) is not listed at all.
   const own = () => owner('POST', '/api/hub/advanced', {password: 'correct horse'}).then(answer => answer.body.own.filter(door => !door.group));
   const setups = sql("SELECT s.owner, p.joined FROM secrets s JOIN people p ON p.hub = s.hub AND p.id = s.owner WHERE s.kind IN ('aiom', 'catalogs')");
   const joined = setups.find(row => row.joined), open = setups.find(row => !row.joined), name = id => sql(`SELECT name FROM people WHERE id = '${id}'`)[0].name;
   assert.ok(joined && open, JSON.stringify(setups)); const doors = await own();
-  assert.deepEqual(doors.find(door => door.name === name(joined.owner)), {name: name(joined.owner), group: false, player: true, joined: true});
-  const theirs = doors.find(door => door.name === name(open.owner)); assert.ok(theirs.id && theirs.password && theirs.open.includes(theirs.id), JSON.stringify(Object.keys(theirs)));
+  for (const who of [joined, open]) {const door = doors.find(item => item.name === name(who.owner)); assert.ok(door.id && door.password && door.open.includes(door.id) && !('joined' in door), JSON.stringify(Object.keys(door)));}
+  const theirs = doors.find(door => door.name === name(open.owner));
   const was = sql(`SELECT * FROM people WHERE id = '${open.owner}'`)[0]; sql(`DELETE FROM people WHERE id = '${open.owner}'`);
   try {const left = await own(); assert.equal(left.length, doors.length - 1); assert.ok(!JSON.stringify(left).includes(theirs.password));}
   finally {sql(`INSERT INTO people (${Object.keys(was).join(', ')}) VALUES (${Object.values(was).map(value => value === null ? 'NULL' : typeof value === 'number' ? value : `'${String(value).replaceAll("'", "''")}'`).join(', ')})`);}
@@ -2211,9 +2211,9 @@ test('a search leaves out by the rating kept and the day out at home before a pa
   const was = {fetch: globalThis.fetch, now: Date.now}; let time = Date.now(), tmdb = 0;
   const day = days => new Date(time + days * 864e5).toISOString().slice(0, 10);
   const METRO = [[9101, 'Metro Land', '2001-05-01', 500], [9102, 'Metro Land 2', day(-30), 300]];
-  const films = {'metro land': METRO, 'metro land 2': [...METRO].reverse(), 'baby girl': [[9302, 'Baby Girl', '2018-01-01', 50]], babygirl: [[9301, 'Babygirl', '2024-12-25', 900]], 'harbor lights': [[9201, 'Harbor Lights at Dawn', '2001-01-01', 900], [9202, 'Harbor Lights Again', '2002-01-01', 800], [9203, 'Harbor Lights Rising', '2003-01-01', 700]]};
+  const films = {'metro land': METRO, 'metro land 2': [...METRO].reverse(), 'harbor lights': [[9201, 'Harbor Lights at Dawn', '2001-01-01', 900], [9202, 'Harbor Lights Again', '2002-01-01', 800], [9203, 'Harbor Lights Rising', '2003-01-01', 700]]};
   const names = new Map(Object.values(films).flat().map(([id, name]) => [work.packed('movie', {tmdb: id}), name]));
-  globalThis.fetch = async input => {const url = new URL(String(input)); tmdb++; return new Response(JSON.stringify({results: /\/search\/(movie|multi)$/.test(url.pathname) ? (films[url.searchParams.get('query')] ?? []).filter(() => url.pathname.endsWith('movie') || !url.searchParams.get('query').includes(' ')).map(([id, title, release_date, vote_count]) => ({id, title, release_date, vote_count, media_type: 'movie'})) : []}));};
+  globalThis.fetch = async input => {const url = new URL(String(input)); tmdb++; return new Response(JSON.stringify({results: url.pathname.endsWith('/search/movie') ? (films[url.searchParams.get('query')] ?? []).map(([id, title, release_date, vote_count]) => ({id, title, release_date, vote_count})) : []}));};
   Date.now = () => time;
   try {
     Object.assign(env, {TMDB_API: 'https://tmdb.test/3', WIKIPEDIA: 'https://wiki.test'});
@@ -2247,8 +2247,12 @@ test('a search leaves out by the rating kept and the day out at home before a pa
     assert.equal(await search('q', 'searchTerm=harbor%20lights&StartIndex=1&Limit=1'), null);
     first.took(); assert.deepEqual((await search('q', 'searchTerm=harbor%20lights&StartIndex=1&Limit=1')).names, ['Harbor Lights Again']);
     assert.equal(await search('q', 'searchTerm=harbor%20lights&StartIndex=1&Limit=1', 'd2'), null);
-    // A title named as the words are with their spaces taken out is found and counts as named as typed: the best known first.
-    assert.deepEqual((await search('q', 'searchTerm=baby%20girl')).names, ['Babygirl', 'Baby Girl']);
+    // Typing a nine-letter word as Nuvio does (films and shows, each asked twice, at every key), 150 ms between keys as on a phone:
+    // the hub asks TMDB once, for the whole word, once typing has settled (search.ts, SETTLE). Without it, once a key from the fifth.
+    before = tmdb; await search('q', 'searchTerm=harborliz', 'd4'); const once = tmdb - before;
+    before = tmdb; const keys = [];
+    for (let n = 2; n <= 9; n++) {for (const kind of ['Movie', 'Series']) for (let i = 0; i < 2; i++) keys.push(search('q', `searchTerm=${'harborlig'.slice(0, n)}&IncludeItemTypes=${kind}`, 'd3')); await new Promise(done => setTimeout(done, 150));}
+    await Promise.all(keys); assert.ok(once > 0); assert.equal(tmdb - before, once);
     // Nothing of a search stays in memory once it is ten minutes old: the next search lets it go.
     assert.ok(work.searchMemory().plans >= 4); time += 11 * 60_000;
     await search('p', 'searchTerm=metro%20land'); assert.deepEqual(work.searchMemory(), {plans: 1, typed: 1, sides: 0});
