@@ -11,7 +11,7 @@
    Nothing at all while TRAKT_CLIENT_ID is unset. */
 import {PAUSED_MOST} from '../src/data';
 import type {Env} from './util';
-import {getSecret, now, putSecret, seal, unseal} from './util';
+import {WAITED, dayOf, getSecret, now, putSecret, seal, unseal} from './util';
 import {moved, voided} from './kept';
 import {SEEN} from './seen';
 
@@ -92,9 +92,15 @@ async function hold(env: Env, answer: Response): Promise<number> {
   clearAt = 0; pending = Math.max(pending, mine);
   // (`n`: how many in a row this one makes: the same while the last wait holds, one more within REPEAT of its end, else 1.)
   const n = 'CASE WHEN runs.at > ?2 THEN runs.count WHEN runs.at > ?2 - ?4 THEN runs.count + 1 ELSE 1 END';
-  const row = await env.DB.prepare(`INSERT INTO runs (job, at, count, since) VALUES (?1, ?2 + 1 + coalesce(nullif(?3, 0), ?6), 1, ?2) ON CONFLICT (job) DO UPDATE SET
+  // With it, the day's waited seconds (util.ts, WAITED): less the end of the wait before (or now, when none holds), plus its end after,
+  // in the same batch, so only what this refusal added is counted, never a wait twice when refusals overlap.
+  const waited = `${WAITED}${dayOf(time)}`;
+  const got = await env.DB.batch([env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, -max(?2, coalesce((SELECT at FROM runs WHERE job = ?3), 0))) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + excluded.count').bind(waited, time, PAUSE),
+    env.DB.prepare(`INSERT INTO runs (job, at, count, since) VALUES (?1, ?2 + 1 + coalesce(nullif(?3, 0), ?6), 1, ?2) ON CONFLICT (job) DO UPDATE SET
     at = max(runs.at, ?2 + 1 + coalesce(nullif(?3, 0), min(?5, ?6 << min(4, ${n} - 1)))), since = CASE WHEN runs.at > ?2 THEN runs.since ELSE ?2 END, count = ${n} RETURNING at`)
-    .bind(PAUSE, time, after, REPEAT, MOST, BASE).first<{at: number}>().catch(() => null);
+    .bind(PAUSE, time, after, REPEAT, MOST, BASE),
+    env.DB.prepare('UPDATE runs SET count = count + (SELECT at FROM runs WHERE job = ?2) WHERE job = ?1').bind(waited, PAUSE)]).catch(() => null);
+  const row = (got?.[1]?.results?.[0] ?? null) as {at: number} | null;
   if (!row) return pending;
   if (pending <= row.at) pending = 0;
   return Math.max(row.at, pending);

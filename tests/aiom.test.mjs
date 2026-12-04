@@ -1657,6 +1657,9 @@ test('told how long to wait (429 with Retry-After), new calls are kept untried, 
   // (Longer than the cron itself would wait out: trakt.ts, waitOut.)
   trakt.calls = []; trakt.refused = []; trakt.refuse = 1; trakt.retryAfter = 280;
   const time = Math.floor(Date.now() / 1000), held = () => sql("SELECT at, count FROM runs WHERE job = 'trakt-pause' AND at > unixepoch()");
+  // How long the waits held this copy today, for Background work (util.ts WAITED): only what each added, one row a day.
+  const today = new Date().toISOString().slice(0, 10), waited = () => sql(`SELECT count FROM runs WHERE job = 'trakt-waited:${today}'`)[0]?.count ?? 0;
+  sql("DELETE FROM runs WHERE job LIKE 'trakt-waited:%'");
   await say('/Sessions/Playing', {ItemId: FILM, PositionTicks: 0});
   for (let i = 0; i < 100 && !trakt.refused.length; i++) await pause(100);
   assert.deepEqual(trakt.refused.map(call => call.path), ['/scrobble/start']);
@@ -1665,6 +1668,8 @@ test('told how long to wait (429 with Retry-After), new calls are kept untried, 
   const told = (await owner('GET', '/api/state')).body.hub; assert.equal(told.people.find(person => person.id === 'ada').matching.until, held()[0].at);
   // Background work says it too, for the whole hub (the Trakt group's line: "Trakt asked us to wait until …").
   assert.equal(told.jobs.traktUntil, held()[0].at);
+  // As long as Trakt said, and the second: 281 s, from when it was heard.
+  const first = waited(); assert.ok(first >= 279 && first <= 283, String(first)); assert.equal(told.jobs.traktWaited, first);
   // Trakt would take calls again, but it said to wait: what she does meanwhile is kept, not tried. A pause takes the place of the
   // waiting start of the same film, as it always did; a start of another film goes behind it.
   trakt.refuse = 0;
@@ -1691,6 +1696,8 @@ test('told how long to wait (429 with Retry-After), new calls are kept untried, 
     sql("UPDATE runs SET at = unixepoch() - 60 WHERE job = 'trakt-pause'"); sql('UPDATE trakt_outbox SET next = 0'); trakt.refuse = 1; const again = Math.floor(Date.now() / 1000);
     await cron(); for (let i = 0; i < 100 && trakt.refused.length < 2; i++) await pause(100); await idle();
     assert.equal(trakt.refused.length, 2); assert.deepEqual(trakt.calls, []); assert.ok(held()[0].at >= again + 600 && held()[0].at <= again + 606, JSON.stringify(held())); assert.equal(held()[0].count, 2);
+    // Each wait counted once, for what it added after the one before had ended: 281 + 301 + 601 seconds, give or take a second each.
+    assert.ok(Math.abs(waited() - (first + 301 + 601)) <= 3, String(waited())); assert.equal((await owner('GET', '/api/state')).body.hub.jobs.traktWaited, waited());
   } finally {trakt.noRetryAfter = false; trakt.refuse = 0;}
   resumed(); await cron(); await heard(1); assert.deepEqual(waiting(), []);
 });
@@ -5762,6 +5769,25 @@ test('the one-person-a-run steps serve whoever waited longest, whatever their hu
     }
     assert.deepEqual(order, ['pia', 'fay', 'quin']);
   } finally {await idle(); sql(gone);}
+});
+// Background work's "needed 212 of 288 runs" (worker/index.ts, util.ts USED): every run counted for its UTC day, as used when some
+// step had work (it took the run, or threw), in one row a day; the days a week old go.
+test('each cron run is counted for its day, used only when some step had work: a run every step sat out is not, one whose step threw is; a day older than a week goes', async () => {
+  const STEPS = ['resend', 'changed', 'match', 'hearts', 'drift', 'rate', 'moments', 'foryou', 'leftovers', 'nightly', 'level', 'services', 'titles', 'lists', 'kept', 'history'];
+  const day = Date.UTC(2027, 4, 10, 3), used = () => sql("SELECT count, since FROM runs WHERE job = 'used:2027-05-10'")[0];
+  // Every step resting after six faults in a row (index.ts, RESTS): the run has nothing to do.
+  const rest = except => sql(`DELETE FROM runs WHERE job LIKE 'failed:%'; INSERT INTO runs (job, at, count) VALUES ${STEPS.filter(name => name !== except).map(name => `('failed:${name}', unixepoch(), 6)`).join(', ')}`);
+  sql("DELETE FROM runs WHERE job LIKE 'used:%'; INSERT INTO runs (job, at, count, since) VALUES ('used:2027-05-02', 0, 200, 288), ('used:2027-05-03', 0, 210, 288)");
+  try {
+    rest(''); await cron(day); await idle(); assert.deepEqual(used(), {count: 0, since: 1}, 'a run nothing needed');
+    await cron(day + 5 * 60_000); await idle(); assert.deepEqual(used(), {count: 0, since: 2});
+    // Only the first step may run, and it throws (what it reads is gone): the run is used.
+    rest('resend'); sql('ALTER TABLE foryou_sync RENAME TO foryou_sync_away');
+    try {await cron(day + 10 * 60_000); await idle();} finally {sql('ALTER TABLE foryou_sync_away RENAME TO foryou_sync');}
+    assert.deepEqual(used(), {count: 1, since: 3}, 'a run whose step threw');
+    // Kept a week: the 2nd's row went with the run of the 10th, the 3rd's stays.
+    assert.deepEqual(sql("SELECT job FROM runs WHERE job LIKE 'used:%' ORDER BY job").map(row => row.job), ['used:2027-05-03', 'used:2027-05-10']);
+  } finally {sql("DELETE FROM runs WHERE job LIKE 'failed:%' OR job LIKE 'used:%'");}
 });
 test('a content limit on every row the hub makes: Kids and Teens leave out what is rated above them and what has no rating, in the Watchlist, Recently Watched, Up Next, New for you and one of her Trakt lists; no limit changes nothing; a changed limit counts at the next read; ratings are looked up a few a run, never as a row is read', async () => {
   const address = playerOf('Ada')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.all.history').sourceUrl.split('/catalog/')[0], ids = async path => (await (await fetch(`${address}/catalog/${path}.json`)).json()).metas.map(item => item.id);

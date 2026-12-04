@@ -303,6 +303,25 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
   await vars({});
   await owner.goto(BASE + '/#/hub/general'); await owner.reload(); await work.locator('.background-state').waitFor();
 }
+// How much of its runs the background work needed, and how long Trakt held this copy today (worker/index.ts, trakt.ts: rows a day in
+// `runs`, made here). Yesterday's runs said plainly; over 70% on each of the last three days, a warning with what helps, never naming
+// the host; Trakt's wait from a minute, a warning past three hours.
+{
+  const day = back => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10), runs = (back, used) => `('used:${day(back)}', 0, ${used}, 288)`;
+  const line = work.locator('.background-runs'), trakt = work.locator('.background-trakt');
+  sqlLocal(`DELETE FROM runs WHERE job LIKE 'used:%' OR job LIKE 'trakt-waited:%'; INSERT INTO runs (job, at, count, since) VALUES ${runs(1, 212)}, ${runs(2, 150)}, ${runs(3, 260)}; INSERT INTO runs (job, at, count) VALUES ('trakt-waited:${day(0)}', 0, 7800)`);
+  await owner.reload(); await line.getByText('Yesterday the background work needed 212 of 288 runs.', {exact: true}).waitFor();
+  assert.equal(await line.evaluate(el => el.classList.contains('notice')), false, 'two days of three over 70%: no warning');
+  await trakt.getByText('Trakt made this copy wait 2 h today; plays reached Trakt late.', {exact: true}).waitFor();
+  assert.equal(await trakt.evaluate(el => el.classList.contains('notice')), false, 'under three hours: said, not warned');
+  sqlLocal(`UPDATE runs SET count = 220 WHERE job = 'used:${day(2)}'; UPDATE runs SET count = 11400 WHERE job = 'trakt-waited:${day(0)}'`);
+  await owner.reload(); await line.getByText(/^Yesterday the background work needed 212 of 288 runs\. It has needed over 70% of its runs for 3 days: this copy has more people than it keeps up with/).waitFor();
+  assert.ok(await line.evaluate(el => el.classList.contains('notice'))); assert.ok(!/cloudflare/i.test(await line.textContent()));
+  await trakt.getByText(/^Trakt made this copy wait 3 h today; plays reached Trakt late\. That is more than usual/).waitFor(); assert.ok(await trakt.evaluate(el => el.classList.contains('notice')));
+  await shot(owner, '5f-runs-and-trakt');
+  sqlLocal("DELETE FROM runs WHERE job LIKE 'used:%' OR job LIKE 'trakt-waited:%'"); await owner.reload(); await work.locator('.background-state').waitFor(); await owner.waitForLoadState('networkidle');
+  assert.equal(await line.count() + await trakt.count(), 0, 'nothing to say: nothing said');
+}
 // The daily limit, with Pause playing in a person's and a group's Settings and under the daily budget for the hub: a share of that
 // budget (Hub, General), on a slider in steps of 5% whose far left is no limit, saved when it is let go (never while it
 // moves). With no budget the slider cannot be moved and says why. Its words say what the share buys in hours of watching, follow
