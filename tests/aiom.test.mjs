@@ -3447,7 +3447,8 @@ test('a save no page sends (closed, or the servers not answering) is sent by the
   const now = await state(); assert.equal((await owner('PUT', '/api/hub', {...now, defaults: {...now.defaults, spoilers: !flip}})).status, 200); assert.equal(due(), 1); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(due(), 0); assert.equal(name(), !flip);
   // AIOMetadata down as the page sends it: still to be sent, and sent by the cron once it answers.
   const later = await state(); assert.equal((await owner('PUT', '/api/hub', {...later, defaults: {...later.defaults, spoilers: flip}})).status, 200); fake.setupsDown = true; try {assert.equal((await owner('POST', '/api/sync', {})).body.state, 'partial'); assert.equal(due(), 1); await cron(); assert.equal(due(), 1);} finally {fake.setupsDown = false;}
-  for (let n = 0; n < 8 && due(); n++) await cron(Date.UTC(2026, 0, 1, 3, n * 5)); assert.equal(due(), 0); assert.equal(name(), flip);
+  // (The cron's try failed too, so the hub rests ten minutes: they are let pass.)
+  sql("UPDATE rows_cache SET at = 0 WHERE kind = 'resend_rest'"); for (let n = 0; n < 8 && due(); n++) await cron(Date.UTC(2026, 0, 1, 3, n * 5)); assert.equal(due(), 0); assert.equal(name(), flip);
   const end = await state(); assert.equal((await owner('PUT', '/api/hub', {...end, defaults: {...end.defaults, spoilers: was.defaults.spoilers}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 test('older watching has its turn in because-you-watched: two titles from months ago, a different two each day, read from deeper in her Trakt history', async () => {
