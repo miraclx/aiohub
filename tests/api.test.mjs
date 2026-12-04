@@ -1712,12 +1712,14 @@ test('the lists under the ready-made folders and rows are checked once a week wi
     const step = async () => {counts.db = 0; asked.length = 0; const did = await work.listcheck(env); return {did, db: counts.db, out: asked.length};}, kept = () => JSON.parse(run("SELECT items FROM rows_cache WHERE kind = 'lists'", []).results[0]?.items ?? '{}');
     assert.deepEqual(await step(), {did: false, db: 1, out: 0}, 'no MDBList key: nothing asked');
     await (await work.putSecret(env, 'h', '#hub', 'key:mdblist', 'hub-key')).run();
-    // A run MDBList turns away (429) reads nothing more and carries on next time.
+    // A run MDBList turns away (429) reads nothing more, and the hub is left be for an hour, so other work has the runs meanwhile.
     said.busy = true; assert.deepEqual(await step(), {did: true, db: 3, out: 1}); assert.equal(kept().todo.length, ids.length); said.busy = false;
+    assert.deepEqual(await step(), {did: false, db: 1, out: 0}); time += 3_600_000;
     const runs = []; for (let n = 0; n < 10; n++) {const got = await step(); if (!got.did) break; runs.push(got);}
     assert.equal(runs.length, Math.ceil(ids.length / 25)); assert.ok(runs.every(got => got.out <= 25 && got.db <= 3), JSON.stringify(runs));
     assert.deepEqual(kept().bad, ['Genres: Anime (gone)', 'Star Wars: Movies (5 titles)']);
-    assert.equal(kept().todo, undefined); assert.equal(kept().next, time / 1000 + 7 * 86400);
+    // The one that did not answer is counted, so the round is not said to have found them all there.
+    assert.deepEqual([kept().todo, kept().unknown, kept().checked, kept().next], [undefined, 1, time / 1000, time / 1000 + 7 * 86400]);
     // A week on, all again.
     assert.equal((await step()).did, false); time += 7 * 86_400_000; assert.deepEqual(await step(), {did: true, db: 3, out: 25});
   } finally {globalThis.fetch = was.fetch; Date.now = was.now;}

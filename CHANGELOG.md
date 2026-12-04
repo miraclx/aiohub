@@ -4,6 +4,19 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- Advanced no longer hands the manager the keys to the own setup of someone who has joined: it is listed, and said to be theirs
+  alone, as it can hold their own Trakt and MDBList. A setup of someone removed is not listed at all.
+- What Activity noted of anyone's watching, downloads and watchlist taps goes once it is half a year old, checked once a day, so a
+  hub nobody plays on any more forgets too. Background work has a line for it, Clearing old activity.
+- Up Next goes by the furthest episode someone finished: watching an early episode again no longer takes a show back there.
+- New for you says that a Trakt user's films are their watchlist films out on disc or to stream, as Trakt dates them.
+- Under a content limit, a service's folder asks what is on it in the US, as every other Services folder does.
+- Background work names a list behind a ready-made folder or row that is gone or nearly empty (checked once a week with the
+  hub's MDBList key, with how many didn't answer), and the services the day's Services round made without every source
+  answering. A ready-made row's learnt titles are no longer wiped by a list that answers empty.
+- PRIVACY.md says what holds now: list changes made on Trakt's or MDBList's own site cross only where `LIST_MOVES` is `send`,
+  the real sizes of a whole season sent to Trakt, that Cloudflare blanks sign-ins in its log, the counts a pick keeps, the two
+  new subtitle counts, and the TMDB search kept three days to order a title's versions.
 - The right file first, by the versions study: a file named for another show whose longer name holds this one's ("Home
   Before Dark" when Dark is asked for) goes below the rest, and so do all of an episode's versions under another show's
   name when their lengths are all wrong. A length no longer counts against a film's other cut (Redux, Final Cut,
