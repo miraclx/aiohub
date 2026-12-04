@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {ACCENTS, SAMPLE, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isNowKind, isPlace, nowOrderOf, orderOf, ordersOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
+import {ACCENTS, SAMPLE, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isNowKind, isPlace, nowOrderOf, orderOf, ordersOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import type {Noted} from './activity';
@@ -633,8 +633,8 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
     : why ? {dot: 'wait', text: why}
     : null;
   const checked = on && !asking && !!matching?.on && !odd && !!matching.good ? `Last checked ${whenOf(matching.good * 1000)}` : '';
-  // Leaving watched titles out of rows takes two switches: MDBList sync (here), and Hide what's been watched (under Playback).
-  const hiding = resolve(hub, hub.groups.find(item => item.id === person.groupId), person).values.hideWatched, playback = mine ? '#/me/playback' : `#/person/${person.id}/playback`;
+  // Leaving watched titles out of every row takes two choices: MDBList sync (here), and Watched titles Left out everywhere (under Playback).
+  const hiding = watchedTitles(resolve(hub, hub.groups.find(item => item.id === person.groupId), person).values) !== 'suggestions', playback = mine ? '#/me/playback' : `#/person/${person.id}/playback`;
   // (Why catching up stopped is the hub's own words: only their first sentence is said here, to keep the line short.)
   // "Trakt watchlist in your apps" and its offer: saved once the hub answers. Their setup does not change with it.
   const ask = (path: string, body: unknown, note: (got: {added?: number; more?: boolean}) => string) => {setGoing(true); void live.call<{added?: number; more?: boolean}>('POST', `/api/people/${person.id}/favorites${path}`, body).then(got => {toast(note(got)); return live.reload();}, fail(toast)).finally(() => setGoing(false));};
@@ -664,7 +664,7 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
       {!person.lists && <p>What {you} do in {your} apps reaches MDBList, starting with what {you} watched and saved before.</p>}
       {copying ? <p className="status-line" role="status"><span className="dot wait" aria-hidden="true"/><span>Catching up. {keep}</span></p>
         : stopped ? <p className="status-line" role="status"><span className="dot off" aria-hidden="true"/><span>Catching up stopped. {/^[^.]*\./.exec(stopped)?.[0] ?? stopped} {sets && <button type="button" className="link small" onClick={() => void lists.move(person.moving === 'here' ? 'here' : 'mdblist')}>Try again</button>}</span></p>
-        : person.lists && !hiding ? <p className="quiet">Want watched titles left out of {your} rows? Turn it on under <a className="link" href={playback}>Playback</a>.</p> : null}
+        : person.lists && !hiding ? <p className="quiet">Want watched titles left out of every row? Choose Left out everywhere under <a className="link" href={playback}>Playback</a>.</p> : null}
     </div>
   </div>;
   return !hasTrakt && !hearts ? null : <div className="sync-card part">
@@ -831,7 +831,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
     {tab === 'home' && <ForYouEditor {...props} never={person.forYouDetail?.never} detail={person.forYouDetail} places={rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)}
       onForget={item => void page.live.call('POST', `/api/people/${person.id}/foryou/never`, {seed: item.seed}).then(() => toast(`“${item.title}” counts again from the next pick`), fail(toast)).then(() => page.live.reload())}/>}
     {tab === 'home' && (!mine || person.can.playback) && <HomeHint playback={`#${base}/playback`}/>}
-    {tab === 'playback' && <PlaybackEditor {...props} kept={!!person.lists} limitSet={mine && !person.can.limit}/>}
+    {tab === 'playback' && <PlaybackEditor {...props} kept={!!person.lists} reach={watchedReach(person)} limitSet={mine && !person.can.limit}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
     {tab === 'activity' && <Activity hub={hub} personId={person.id} toast={toast} live={page.live}/>}
     {tab === 'devices' && <Devices page={page} person={person} mine={mine}/>}
