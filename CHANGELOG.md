@@ -4,6 +4,7 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- Lists shared with the hub within a second of each other stay in the order they were shared.
 - "More from" rows of Harry Potter, Fantastic Beasts, The Lord of the Rings, The Hobbit and James Bond no longer fail for a day each week,
   nor does For you for someone whose newest films include one.
 - A Home is there when the app opens: the hub answers from the last good copy of it at once and asks for a fresh one behind. After you

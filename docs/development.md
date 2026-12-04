@@ -17,8 +17,8 @@ points at a stand-in on your own machine. If you keep a `.dev.vars` of your own,
 in it at `127.0.0.1:8798` is moved to each part's own stand-ins). It needs a Chromium binary because the walk-through
 drives one.
 
-A full run takes about 7 minutes. That is how long `aiom` takes; `api` takes about 30 seconds, `browser` about 2.5
-minutes and `sample` under 2. Each part prints its counts and any failures as it finishes. Its whole output is kept in
+A full run takes about 4 minutes. `aiom` runs in four pieces side by side (`aiom` to `aiom4`) and takes the longest; `api`
+takes under a minute, `browser` about 2.5 minutes and `sample` under 2. Each part prints its counts and any failures as it finishes. Its whole output is kept in
 `/tmp/aiohub-test/<part>.log`, and its Worker's in `<part>-dev.log` beside it. The full run is the one to pass before a
 deploy.
 

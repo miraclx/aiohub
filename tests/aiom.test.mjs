@@ -1920,11 +1920,11 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
   assert.equal((await shareAs(adaSite, 'ada', 'mdblist.4242.movie')).status, 400); assert.equal((await shareAs(adaSite, 'ada', 'trakt-mine.502')).status, 404);
   assert.deepEqual(sql('SELECT * FROM shared_lists'), []);
   for (const list of ['trakt-mine.501', 'trakt-liked.777']) assert.equal((await shareAs(adaSite, 'ada', list)).status, 200);
-  const kept = sql('SELECT list, id, sharer, name FROM shared_lists ORDER BY at, id'), byList = Object.fromEntries(kept.map(row => [row.list, row]));
+  const kept = sql('SELECT list, id, sharer, name FROM shared_lists ORDER BY at, rowid'), byList = Object.fromEntries(kept.map(row => [row.list, row]));
   assert.deepEqual(kept.map(row => [row.list, row.name]).sort(), [['trakt-liked.777', 'Liked one'], ['trakt-mine.501', 'Heist nights']]);
   assert.equal(new Set(kept.map(row => row.sharer)).size, 1, 'one id for her, whichever list'); assert.equal(new Set(kept.map(row => row.id)).size, 2);
   // Shared again, it is the same row under the same ids.
-  assert.equal((await shareAs(adaSite, 'ada', 'trakt-mine.501')).status, 200); assert.deepEqual(sql('SELECT list, id, sharer, name FROM shared_lists ORDER BY at, id'), kept);
+  assert.equal((await shareAs(adaSite, 'ada', 'trakt-mine.501')).status, 200); assert.deepEqual(sql('SELECT list, id, sharer, name FROM shared_lists ORDER BY at, rowid'), kept);
   const row = `shared-by.${kept[0].sharer}`, mineId = byList['trakt-mine.501'].id, likedId = byList['trakt-liked.777'].id;
   // Her lists' pictures are worked out ahead for her as a sharer, as for her own lists rows (she has neither on).
   for (let i = 0; i < 8 && !sql("SELECT 1 FROM rows_cache WHERE person = 'ada' AND kind = 'shelf'").length; i++) await cron();
@@ -1939,6 +1939,10 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
   assert.deepEqual(await seen(dot), [{id: row, from: 'Ada', lists: tiles}]);
   assert.deepEqual(await seen(adaSite), [{id: row, from: 'Ada', by: 'ada', lists: tiles.map((tile, n) => ({...tile, list: ['trakt-mine.501', 'trakt-liked.777'][n]}))}]);
   assert.deepEqual(await seen(owner), [{id: row, from: 'Ada', by: 'ada', lists: tiles}]);
+  // Two shared within a second: the one shared first stays first, whatever their ids (a mark of chance) are.
+  sql("UPDATE shared_lists SET at = 5, id = CASE list WHEN 'trakt-mine.501' THEN 'ffffffffffff' ELSE '000000000000' END");
+  assert.deepEqual((await sharedTo(owner))[0].lists.map(list => list.title), ['Heist nights', 'Liked one']);
+  for (const item of kept) sql(`UPDATE shared_lists SET id = '${item.id}' WHERE list = '${item.list}'`);
   // On nobody's Home until added: nobody's apps have it yet.
   const home = name => [...fake.homes.values()].find(item => item.config.jellyfinUserName === name).config, shelfOf = name => home(name).collections?.find(item => item.id === `aiohub-${row.replace('.', '-')}`);
   for (const name of ['Ada', 'Ben', 'Dot']) assert.equal(shelfOf(name), undefined, name);
@@ -2291,6 +2295,8 @@ test('the cron keeps her in sync: one cheap look a turn, real work only when Tra
   stamp(ago(0.001)); due(); await cron(); assert.deepEqual(ticks().slice(before), ['The Dark Knight', 'Alien'], 'deleted stays deleted');
   // A film the hub itself sent to Trakt as she watched it here: Trakt lists it, and it is not brought back (her server is not even
   // asked).
+  // (Played by a test before this one in a whole run; put there when this piece of the suite runs without it: tests/run.sh, piece.)
+  sql(`INSERT OR IGNORE INTO plays (hub, person, item, title, detail, ids, updated, position, duration) SELECT id, 'ada', '${FILM}', 'Scrobbled Movie', 'Movie', '${JSON.stringify({movie: {ids: {tmdb: 27205, imdb: 'tt1375666'}}})}', unixepoch(), 3720, 3720 FROM hubs`);
   sql(`UPDATE plays SET scrobbled_at = unixepoch() WHERE person = 'ada' AND item = '${FILM}'`); assert.ok(sql(`SELECT ids FROM plays WHERE person = 'ada' AND item = '${FILM}'`)[0].ids);
   trakt.history.unshift({watched_at: ago(0.0005), type: 'movie', movie: MOVIE.inception}); HELD[FILM].UserData = {}; stamp(ago(0.0005));
   const signIns = fake.signIns; due(); await cron(); assert.deepEqual(ticks().slice(before), ['The Dark Knight', 'Alien']); assert.equal(fake.signIns, signIns, 'her server not asked');
@@ -5543,7 +5549,7 @@ test('it is called once after a resend that changed a setup, from a page, from t
   // where there is one).
   assert.equal((await noticeOf()).address, ADDRESS);
   for (const got of [await adaSite('GET', '/api/state'), await owner('POST', '/api/sync', {})]) assert.ok(!JSON.stringify(got.body).includes(TOKEN));
-  const log = existsSync('/tmp/aiohub-dev.log') ? readFileSync('/tmp/aiohub-dev.log', 'utf8') : ''; assert.ok(!log.includes(TOKEN), 'not in the log'); assert.ok(!log.includes('hooks.one.example'), 'nor its host');
+  const at = process.env.AIOHUB_LOG ?? '', log = existsSync(at) ? readFileSync(at, 'utf8') : ''; assert.ok(!log.includes(TOKEN), 'not in the log'); assert.ok(!log.includes('hooks.one.example'), 'nor its host');
   // Removed: a change resent calls nothing. Her Home and her sync go back as they were.
   assert.equal((await owner('DELETE', '/api/notice')).status, 200); windowOver(); await change(); assert.deepEqual(await syncAll(), {state: 'ok'}); await cron(); await called(sofar + 8, 'removed, nothing is called');
   if (linked) await syncOn(); else assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200);

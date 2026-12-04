@@ -36,7 +36,7 @@ export const SHAREABLE = /^trakt-(mine|liked)\.(\d{1,12})$/;
    their lists rows keep them (shelf.ts), for the pictures: one statement, for a batch. */
 export const sharesQuery = (env: Env, hub: string) => env.DB.prepare(`SELECT s.id, s.sharer, s.person, s.list, s.name, p.name AS who, c.items AS shelf FROM shared_lists s
   JOIN people p ON p.hub = s.hub AND p.id = s.person LEFT JOIN rows_cache c ON c.hub = s.hub AND c.person = s.person AND c.kind = 'shelf'
-  WHERE s.hub = ? AND ? AND EXISTS (SELECT 1 FROM secrets k WHERE k.hub = s.hub AND k.owner = s.person AND k.kind = ?) ORDER BY s.at, s.id`).bind(hub, env.TRAKT_CLIENT_ID ? 1 : 0, LINK);
+  WHERE s.hub = ? AND ? AND EXISTS (SELECT 1 FROM secrets k WHERE k.hub = s.hub AND k.owner = s.person AND k.kind = ?) ORDER BY s.at, s.rowid`).bind(hub, env.TRAKT_CLIENT_ID ? 1 : 0, LINK);
 type ShareRow = {id: string; sharer: string; person: string; list: string; name: string; who: string; shelf: string | null};
 /* What that statement gave, a sharer at a time, in the order they first shared: everything, for the Worker. */
 export function sharesFrom(rows: unknown[]): Shared[] {
