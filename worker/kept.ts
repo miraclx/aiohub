@@ -44,7 +44,8 @@ const bareId = (id: string) => id.replace(/-/g, '').toLowerCase(), dashed = (id:
 
 /* ---------- which requests ---------- */
 // `parent`: the library or folder asked for, '' for none. `setup`: the setup's version as the sign-in asked with was read.
-export interface Ticket {hub: string; person: string; setup: string; id: string; ask: string; app: string; parent: string; own: boolean; views: boolean}
+// `deep`: a page past the first few (StartIndex over 200), never kept: only where its list ends is learnt from it (ended, below).
+export interface Ticket {hub: string; person: string; setup: string; id: string; ask: string; app: string; parent: string; own: boolean; views: boolean; deep: boolean}
 const ROUTE = /^\/(?:users\/([^/]+)\/(views|items|items\/latest)|(userviews|items|items\/latest|shows\/upcoming))$/;
 const ASKS: Record<string, string> = {views: '/UserViews', userviews: '/UserViews', items: '/Items', 'items/latest': '/Items/Latest', 'shows/upcoming': '/Shows/Upcoming'};
 // Said for the app's sake: AIOMetadata does not read them. (A key in the address is the sign-in.)
@@ -70,12 +71,12 @@ const NAMES: Record<string, (value: string) => string | null> = {
   fields: value => [...new Set(value.toLowerCase().split(',').map(word => word.trim()).filter(word => FIELDS.has(word)))].sort().join(','),
   sortby: list(set('sortname name seriessortname datecreated datelastcontentadded premieredate productionyear startdate communityrating criticrating officialrating runtime dateplayed playcount airtime indexnumber parentindexnumber isfolder studio default'), false, false),
   sortorder: list(set('ascending descending asc desc'), false, false), enableimagetypes: list(IMAGES), imagetypes: list(IMAGES), locationtypes: list(PLACES), excludelocationtypes: list(PLACES),
-  // AIOMetadata gives 500 at most, however many are asked for. Of a list's pages the first few.
-  limit: upTo(500, true), startindex: upTo(200), imagetypelimit: upTo(9),
+  // AIOMetadata gives 500 at most, however many are asked for. Of a list's pages the first few are kept (DEEP).
+  limit: upTo(500, true), startindex: upTo(99999), imagetypelimit: upTo(9),
   ...Object.fromEntries('recursive enableimages enableuserdata enabletotalrecordcount collapseboxsetitems groupitems includeexternalcontent includehidden ismissing isunaired isvirtualunaired isfolder'.split(' ').map(name => [name, yes])),
 };
 // Where the person's own id goes in a request (some apps ask for what is under it).
-const ME = 'aiohub-me';
+const ME = 'aiohub-me', DEEP = 200;
 /* The id AIOMetadata gives a catalog as a library (4.2.3, addon/lib/jellyfin/idsCodec.ts: the MD5 of view|type|id, its first byte 0xb2).
    Should a later version name them otherwise, their own lists are used from copies as any other row is. */
 export async function viewId(type: string, catalog: string) {
@@ -118,7 +119,7 @@ export async function ticketOf(env: Env, url: URL, lower: string, seat: {hub: st
   const path = ASKS[found[2] ?? found[3]], recursive = said.get('recursive')?.values[0].toLowerCase() === 'true';
   pairs.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
   const query = new URLSearchParams(pairs).toString(), ask = query ? `${path}?${query}` : path, app = appOf(client);
-  return {hub: seat.hub, person: seat.person, setup: seat.setup, id: (await sha(`${app}\n${ask}`)).slice(0, 32), ask, app, parent, own: !!parent && (await ownViews()).has(bareId(parent)), views: path === '/UserViews' || (path === '/Items' && !parent && !recursive)};
+  return {hub: seat.hub, person: seat.person, setup: seat.setup, id: (await sha(`${app}\n${ask}`)).slice(0, 32), ask, app, parent, own: !!parent && (await ownViews()).has(bareId(parent)), views: path === '/UserViews' || (path === '/Items' && !parent && !recursive), deep: Number(said.get('startindex')?.values[0] ?? 0) > DEEP};
 }
 
 /* ---------- the copy ---------- */
@@ -205,6 +206,79 @@ export function renewing(ticket: Ticket, time = Date.now()) {
   return (done: boolean) => {if (done) under.delete(key); else under.set(key, Date.now() + LIVES / 2);};
 }
 
+/* ---------- asked once at a time ---------- */
+/* The same request of a person's asked again while the first is on its way (Odin asks for the libraries two or three times as it
+   opens, and for the newest films and shows twice): one call to their server, its answer shared (docs/players.md). Never one begun
+   before something of theirs moved here, as a tick could look undone. In this running copy of the Worker only. The call goes on
+   if the app that asked first hangs up, and one that joins it asks on its own should it fail or take over PATIENCE. What is shared
+   is their server's answer as it came, so each app's own sign-in and address go into its own (front.ts). */
+export interface Reached<L> {live: L; upstream: Response}
+interface Held {live: unknown; status: number; headers: [string, string][]; text: string}
+const flying = new Map<string, {began: number; answer: Promise<Held>}>(), BODILESS = new Set([204, 205, 304]);
+export function together<L>(ticket: Ticket, go: () => Promise<Reached<L>>, behind: (work: Promise<unknown>) => void): {reaching: Promise<Reached<L>>; joined: boolean} {
+  const key = `${ticket.hub}/${ticket.person}/${ticket.setup}/${ticket.id}`, had = flying.get(key);
+  const open = (held: Held): Reached<L> => ({live: held.live as L, upstream: new Response(BODILESS.has(held.status) ? null : held.text, {status: held.status, headers: held.headers})});
+  if (had && had.began > (movedHere.get(`${ticket.hub}/${ticket.person}`)?.at ?? 0)) {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const late = new Promise<null>(done => {timer = setTimeout(() => done(null), PATIENCE);});
+    return {joined: true, reaching: Promise.race([had.answer, late]).then(held => held ? open(held) : go(), () => go()).finally(() => clearTimeout(timer))};
+  }
+  const answer: Promise<Held> = go().then(async ({live, upstream}) => ({live, status: upstream.status, headers: [...upstream.headers].filter(([name]) => !/^content-(encoding|length)$/i.test(name)), text: await upstream.text()}));
+  if (flying.size > 2000) flying.clear();
+  flying.set(key, {began: Date.now(), answer});
+  behind(answer.then(() => undefined, () => undefined).finally(() => {if (flying.get(key)?.answer === answer) flying.delete(key);}));
+  return {joined: false, reaching: answer.then(open)};
+}
+
+/* ---------- where a list ends ---------- */
+/* AIOMetadata (4.2.3, listTotal) counts a list (TotalRecordCount) as "one more page" on every page but the one it ends on, which
+   says exactly where it ends; and reads Limit=0, a count alone, as 1, so counts anything longer as 2 unless it knows the length.
+   An app that pages until a page comes back empty (Strand) asks once more past the end. Where a list ends, as their server said,
+   is remembered ENDS long in this running copy of the Worker, by person, setup, app and list (the request but for which page and
+   what each title carries, which AIOMetadata does not list by): a page past it is answered at once, and a count that says only that
+   more follow says where it ends. Not their own lists (they are asked for as ever), not once something of theirs moved here (a tick
+   can take a title out of a row), never from an empty page; a page that says otherwise wins. Read only where it can matter: a
+   count that says more follow, with nothing remembered, is passed on unread. */
+const ENDS = 10 * 60_000, PAGING = /^(startindex|limit|enabletotalrecordcount|fields|enableimages|enableimagetypes|imagetypes|imagetypelimit|enableuserdata)$/i;
+const ends = new Map<string, {end: number; at: number}>();
+const listOf = (ticket: Ticket) => {const [path, query = ''] = ticket.ask.split('?'); return `${ticket.hub}/${ticket.person}/${ticket.setup}/${ticket.app}\n${path}?${query.split('&').filter(pair => !PAGING.test(pair.split('=')[0])).join('&')}`;};
+// A list of titles (not the libraries, not their own lists); and the page asked for, as AIOMetadata reads it (more than 100 is 50).
+const paged = (ticket: Ticket) => ticket.ask.split('?')[0] === '/Items' && !ticket.views && !ticket.own;
+function pageOf(ticket: Ticket) {
+  const query = [...new URLSearchParams(ticket.ask.split('?')[1] ?? '')], get = (name: string) => query.find(([key]) => key.toLowerCase() === name)?.[1];
+  const asked = Math.min(Math.max(1, Number(get('limit') ?? 100)), 500);
+  return {start: Number(get('startindex') ?? 0), size: asked > 100 ? 50 : asked};
+}
+function endOf(ticket: Ticket, time: number) {
+  const key = listOf(ticket), had = ends.get(key);
+  if (had && (time - had.at > ENDS || had.at <= (movedHere.get(`${ticket.hub}/${ticket.person}`)?.at ?? 0))) {ends.delete(key); return null;}
+  return had?.end ?? null;
+}
+/* A page past where its list ends, as it is answered; null: one to ask for. */
+export function pastEnd(ticket: Ticket, time = Date.now()) {
+  if (!paged(ticket)) return null;
+  const {start} = pageOf(ticket), end = endOf(ticket, time);
+  return end !== null && start >= end ? JSON.stringify({Items: [], TotalRecordCount: end, StartIndex: start}) : null;
+}
+/* A page as the app gets it (fresh or a copy): where its list ends learnt from it, or its count made that. */
+export function ended(ticket: Ticket, text: string, time = Date.now()) {
+  if (!paged(ticket)) return text;
+  const at = text.lastIndexOf('"TotalRecordCount":'), said = at < 0 ? null : /^"TotalRecordCount":(\d+)/.exec(text.slice(at, at + 40));
+  if (!said) return text;
+  const total = Number(said[1]), {start, size} = pageOf(ticket), end = endOf(ticket, time);
+  if (total === end || (end === null && total > start + size)) return text;
+  let count: number;
+  try {const items = (JSON.parse(text) as {Items?: unknown}).Items; if (!Array.isArray(items)) return text; count = items.length;} catch {return text;}
+  if (count && total === start + count) {
+    if (ends.size > 5000) ends.clear();
+    ends.set(listOf(ticket), {end: total, at: time}); return text;
+  }
+  if (end === null || total <= start + count) return text;
+  // Longer than it was: what is remembered is let go.
+  if (end < start + count) {ends.delete(listOf(ticket)); return text;}
+  return text.slice(0, at) + `"TotalRecordCount":${end}` + text.slice(at + said[0].length);
+}
+
 /* ---------- what empties it ---------- */
 // Someone's line, for a person (or the hub, '') that is still here: a request answered as they are removed leaves none behind.
 const line = (field: string) => `INSERT INTO kept_people (hub, person, ${field}) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM hubs WHERE id = ?1) AND (?2 = '' OR EXISTS (SELECT 1 FROM people WHERE hub = ?1 AND id = ?2)) ON CONFLICT (hub, person) DO UPDATE SET ${field} = max(kept_people.${field}, excluded.${field})`;
@@ -267,7 +341,7 @@ export function stood(env: Env, hub: string) {
   noted.set(hub, time); return env.DB.prepare(line('stood')).bind(hub, '', now()).run();
 }
 /* The tests change the database behind the Worker's back (tests/entry.ts). */
-export const forgetKept = () => {under.clear(); told.clear(); spots.clear(); noted.clear(); movedHere.clear(); deadUntil = 0; wroteAt = 0;};
+export const forgetKept = () => {under.clear(); told.clear(); spots.clear(); noted.clear(); movedHere.clear(); flying.clear(); ends.clear(); deadUntil = 0; wroteAt = 0;};
 
 /* ---------- made again behind: a cron step ---------- */
 /* Whose copies are due: something of theirs moved, or their setup was saved, since they were last made again (kept_people.made,
@@ -306,7 +380,7 @@ export async function remake(env: Env): Promise<boolean> {
     await inTurn(rows.map(row => async () => {
       // A row that does not answer is that row's; three and nothing yet, and it is their server's.
       if (refused || (!came && failed >= TRIES)) return;
-      const [app, tv] = row.app.split('|'), asked = Date.now(), ticket: Ticket = {hub, person, setup, id: row.id, ask: row.ask, app: row.app, parent: /[?&]ParentId=([0-9a-f-]{36})/.exec(row.ask)?.[1] ?? '', own: false, views: !!row.views}; calls++;
+      const [app, tv] = row.app.split('|'), asked = Date.now(), ticket: Ticket = {hub, person, setup, id: row.id, ask: row.ask, app: row.app, parent: /[?&]ParentId=([0-9a-f-]{36})/.exec(row.ask)?.[1] ?? '', own: false, views: !!row.views, deep: false}; calls++;
       try {
         const got = await fetch(seat.base + row.ask.replace(`ParentId=${ME}`, `ParentId=${encodeURIComponent(seat.upId)}`), {headers: {accept: 'application/json', authorization: `MediaBrowser Client="${app.replace(/[^a-z0-9 ._+()-]/g, '')}", Device="${tv ? 'Apple TV' : 'AIOHub'}", DeviceId="hub-${who.jf}", Version="1", Token="${seat.up}"`}, signal: AbortSignal.timeout(PATIENCE)});
         if (got.status === 401) {refused = true; await got.body?.cancel(); return;}
