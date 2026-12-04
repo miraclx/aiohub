@@ -25,6 +25,7 @@ import type {Facts, Kin, Listed, Pair, Source} from './versions';
 import {arranged, episodeFacts, exchanged, itemFacts, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
+import {WAIT as SEARCH_WAIT, askedOf, searchFor} from './search';
 import type {Server} from './servers';
 import {judge, tally} from './servers';
 import type {Look} from './kept';
@@ -1344,7 +1345,24 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (report && report !== 'stop') {const work = playing(env, hub, seat.person, id, older?.text ?? body ?? '', Date.now() + later); if (work) ctx.waitUntil(logged('moved', work));}
     else await logged('moved', movedNow(env, hub, seat.person, Date.now() + later));
   };
-  const askedAt = Date.now(), reaching = reach(seat);
+  // A search (search.ts): the hub's own answer is worked out beside their server's and sent when it is ready before theirs is due
+  // (their server's own answer, or WAIT after the request, whichever is later); else theirs, as before. Suggestions (/Search/Hints)
+  // have their server's own search asked at once beside, for when theirs has none (see hinted, below).
+  const sought = seat && !says && seat.kind === VIA && request.method === 'GET' && !ticket ? askedOf(url, lower) : null;
+  const finding = seat && sought ? searchFor(env, ctx, {hub, person: seat.person, device: clientOf(request).device, ask: (at, signal) => fetch(seat.base + at, {headers: {accept: 'application/json', authorization: asPerson(seat)}, signal}).catch(() => null)}, sought, seat.upId).catch(() => null) : null;
+  const askedAt = Date.now(), reaching = reach(seat), fill = seat && sought?.hints ? hintsAsked(url, seat.upId) : null, filling = seat && fill ? send(seat, fill).catch(() => null) : null;
+  if (seat && sought && finding) {
+    const theirs = Promise.all([reaching.catch(() => null), filling]).then(() => pause(Math.max(0, started + SEARCH_WAIT - Date.now()))).then(() => null);
+    const mine = await Promise.race([finding, theirs]);
+    if (mine) {
+      ctx.waitUntil(logged('search', Promise.all([reaching.then(got => got.upstream.body?.cancel(), () => undefined), filling?.then(got => got?.body?.cancel())])));
+      let text = sought.hints ? hinted(mine.text) ?? mine.text : mine.text;
+      text = outward(swap(text, [[seat.base, base]]), seat.upId, seat.jf, await serverIdOf(env.UP_ORIGIN), false);
+      text = swap(text, [[seat.upId, seat.jf], [seat.up, token], [env.UP_ORIGIN + MOUNT, base]]);
+      // x-hub-search: which way the words were read ('titles', 'kw', 'person', 'genre+lang'...), never the words.
+      return new Response(text, {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-search': mine.how, 'x-hub-total-ms': String(Date.now() - started)}});
+    }
+  }
   let reached: {live: Seat | null; upstream: Response} | null = null;
   if (ticket && was?.stands) {
     // Their server gets as long as it ever took; only when it does not answer at all does the copy stand in.
@@ -1413,10 +1431,12 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (upstream.status === 200 && !failing(upstream)) ctx.waitUntil(logged('keep', keeps(live, text, askedAt)));
   }
   // Suggestions as someone types (/Search/Hints), which some apps search by alone: AIOMetadata has none unless its server has LumiereDB
-  // (4.2.3, jellyfin suggestHints), so an empty answer is filled from its own search, under their content limit like any other.
+  // (4.2.3, jellyfin suggestHints), so an empty answer is filled from its own search (asked beside it, above, when the hub searched
+  // too), under their content limit like any other.
   if (live?.kind === VIA && !says && request.method === 'GET' && lower === '/search/hints' && upstream.ok) {
     const asked = hintsAsked(url, live.upId);
-    if (asked && bare(text)) {const got = await send(live, asked).catch(() => null), found = got?.ok ? await got.text().catch(() => '') : ''; text = hinted(found) ?? text;}
+    if (asked && bare(text)) {const got = (live === seat ? await filling : null) ?? await send(live, asked).catch(() => null), found = got?.ok ? await got.text().catch(() => '') : ''; text = hinted(found) ?? text;}
+    else if (filling) ctx.waitUntil(logged('search', filling.then(got => got?.body?.cancel())));
   }
   if (live) {
     if (live.kind === VIA) text = outward(swap(text, [[live.base, base]]), live.upId, live.jf, await serverIdOf(env.UP_ORIGIN), lower.startsWith('/system/info'));

@@ -16,6 +16,7 @@ What each app was seen doing through the hub, from its request logs and from wat
 | After a long pause | reports can stop, with no stop sent; the finish arrives as a tick (`PlayedItems`) | keeps reporting | | | |
 | Skip credits on a film | its own button; asked the hub for no markers on the one film tried | asks `MediaSegments` as the film opens | | | |
 | Next episode | a 30 s countdown that starts the next one, with its own preload | | | | |
+| Search | `/Users/{u}/Items` for films, shows, videos and music videos, 20, at each key from the second letter, dropping the one before | `/Search/Hints` (8) at each key, then `/Items` (30) | `/Items` for films and for shows apart (30), each sent twice, at each key from the second letter | | |
 | Watched state | can keep its own, apart from the server, when its own tracking is on | | | | |
 
 What this means for the hub:
@@ -34,5 +35,10 @@ What this means for the hub:
   title below the rest, then one the person can follow first (their audio, or a subtitle in their languages), among
   those ready to play the same way, as AIOStreams, Comet and Umbrella put cached files first (one still to be fetched
   takes minutes). An app that plays the version under the title's own id (jellyfin-web) is given the new first under it.
+- **Search** (worker/search.ts): the hub reads what was typed with TMDB (a title, a theme, a person, a misspelling) and has
+  the person's own server answer for the titles it found, under the ids that server's own search uses. Its answer is sent when
+  ready before their server's is due (that server's own answer, or 1.5 s, whichever is later); otherwise their server's, as
+  before. What TMDB said is kept ten minutes in memory, so Nuvio's four requests a key and Odin's suggestions then search cost
+  one search. A newer search from the same device lets the older one go.
 - **Watched marks:** AIOMetadata marks MDBList watched at the first progress report at 80% or more. The hub sends Trakt
   start, pause and stop, and Trakt marks it watched at stop.

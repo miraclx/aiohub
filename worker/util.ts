@@ -17,6 +17,10 @@ export interface Env {
   TMDB_CHECK?: string;
   // Where TMDB is read. Unset: https://api.themoviedb.org/3. Only the local test run sets it.
   TMDB_API?: string;
+  // Where TMDB's daily export files are read (its TV networks, for search: search.ts). Unset: https://files.tmdb.org. Only the local test run sets it.
+  TMDB_FILES?: string;
+  // Where Wikipedia is asked what a search's words may have meant (search.ts). Unset: https://en.wikipedia.org. Only the local test run sets it.
+  WIKIPEDIA?: string;
   // Where IntroDB is asked for a film's skip markers (skips.ts). Unset: https://api.introdb.app. Only the local test run sets it.
   INTRODB_API?: string;
   // Where the streaming charts are read. Unset: the public catalogs FLIX names in foryou.ts. Only the local test run sets it.

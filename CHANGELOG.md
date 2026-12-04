@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- Search understands what was typed: a title even misspelt or with its year, a theme ("zombie films", "korean thrillers",
+  "90s", "like Arrival"), a person, a company or a TV network. The hub reads it with TMDB and the person's own server answers
+  for the titles found, so posters, watched ticks and ids are theirs as before; within their content limit and "Hide unreleased
+  titles". When the hub is not sure, or not quick enough, the search's answer is AIOMetadata's own, as before.
 - Advanced no longer hands the manager the keys to the own setup of someone who has joined: it is listed, and said to be theirs
   alone, as it can hold their own Trakt and MDBList. A setup of someone removed is not listed at all.
 - What Activity noted of anyone's watching, downloads and watchlist taps goes once it is half a year old, checked once a day, so a
