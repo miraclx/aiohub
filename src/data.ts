@@ -168,7 +168,9 @@ export interface Hub {
     /* Up Next and New for you looked up by the hub for people without Trakt (worker/ahead.ts): the same three. */
     aheadAt?: number | null; aheads?: number; aheadDue?: number | null;
     /* Ratings looked up for content limits (worker/limit.ts): the last look for anyone here, and how many titles wait for one. */
-    ratedAt?: number | null; titlesAt?: number | null; momentsAt?: number | null; rating?: number; last: number | null; runs: number | null; since: number | null; ran: number | null; waiting: number; checked: string | null; people: number; checking: number;
+    ratedAt?: number | null; titlesAt?: number | null; momentsAt?: number | null;
+    /* The Services folders (worker/services.ts): the last run of it, how many services a day's round is for, and how many are left of it. */
+    servicesAt?: number | null; servicesOf?: number | null; servicesLeft?: number | null; rating?: number; last: number | null; runs: number | null; since: number | null; ran: number | null; waiting: number; checked: string | null; people: number; checking: number;
     /* For you (each person's apps on their own AIOMetadata only): people picked for today of everyone, the last pick, whether the
        hub's apps are waiting to be brought in step, and the UTC hour picking starts. */
     picked?: number; pickedAt?: number | null; everyone?: number; syncing?: number; syncingSince?: number | null; forYouHour?: number;
@@ -279,7 +281,7 @@ export function aboutRow(row: {id: string; source: string}, mine = true, limit: 
     // The shared rows of folders (worker/native.ts, homeOf): each folder is a public list of films and one of shows, taken in turn,
     // each asked for in the list's own order (sort 'default'), so the hub does not choose the order. Under a content limit a
     // service's folder is two TMDB searches instead, sorted by popularity (serviceOf, below).
-    case 'movies-by-service': return limit === 'all' ? 'A tile for each streaming service. Each opens what’s popular on that service now, movies and shows in turn, in the order their source has them: a public list’s, or TMDB’s most popular first.'
+    case 'movies-by-service': return limit === 'all' ? 'A tile for each streaming service, movies and shows in turn. Most start with what’s on top on it in the US, worked out once a day: its Top 10, its most popular and well rated, what’s new on it and what’s trending. The rest, and what comes after, is a public list in its own order, or TMDB’s most popular first.'
       : 'A tile for each streaming service. Each opens the movies and shows on that service that fit the content limit, in turn, the most popular on TMDB first.';
     case 'movies-by-genre': return 'A tile for each genre or theme. Each opens the movies and shows in it, in turn, in the order their source has them: a public list’s, or TMDB’s most popular first. Some have only movies, or only shows.';
     // Themes rather than genres, movies and shows together: public lists too (Letterboxd's, and one of MDBList's), each as it comes.

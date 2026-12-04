@@ -1746,6 +1746,175 @@ test('folders hold what they say: where each is filled from, and what a Home kep
   assert.deepEqual(kept('mixed-genre', cover => cover).covers.map(cover => cover.title), ['Historical Blockbusters', 'History, in order', 'Myths and Legends', 'Techno Thrillers', 'Whodunits']);
   assert.ok(!kept('mixed-genre', cover => cover).covers.some(cover => folderFits('mixed-genre', cover.image, 'kids'))); assert.deepEqual(homeOf([oldRow('mixed-genre')], true, false, null, 'kids').collections, []);
 });
+/* The Services folders (worker/services.ts, worker/blend.ts). tests/service-blends.json: for the ten kinds made, what each list said in the US
+   on 3 December 2026 and the sixty that came out of it, as measured then. */
+const BLENDS = JSON.parse(readFileSync('tests/service-blends.json', 'utf8')), kindOf = name => name.endsWith('/tv') ? 'series' : 'movie', BLENDED = {netflix: 8, prime: 9, disney: 337, apple: 350, hbo: 1899, crunchyroll: 283, discovery: 520};
+test('a service’s folder starts with the list that was measured: the same titles, in the same order', async () => {
+  const {blend, followed, inTurns, legOf, unsure} = await import('../worker/blend.ts');
+  const legs = (name, change = {}) => {const of = BLENDS.blends[name], kind = kindOf(name), leg = list => list.map(([id, ok, g]) => legOf(kind, {id, title: `T${id}`, genre_ids: (g ?? '').split(',').filter(Boolean).map(Number), poster_path: ok ? '/p.jpg' : null})), chart = list => list.map(([id, d]) => ({id, d, t: `T${id}`}));
+    return {kind, day: BLENDS.day, reality: name.startsWith('discovery'), has: of.has, chart: chart(of.chart), world: chart(of.world), popular: leg(of.popular), fresh: leg(of.fresh), trending: BLENDS.trending[name.split('/')[1]], placed: id => of.placed[id], ...change};}, ids = list => list?.map(item => item.id);
+  for (const [name, of] of Object.entries(BLENDS.blends)) assert.deepEqual(ids(blend(legs(name))), of.want, name);
+  // Only a Top 10's titles no list has, and of those only what is old, or a show that may be reality, is looked up.
+  assert.deepEqual(Object.keys(BLENDS.blends).map(name => unsure(legs(name)).length), [2, 4, 3, 5, 4, 2, 6, 7, 0, 5]);
+  // A leg that is missing doesn't count; with neither a Top 10 nor what is popular there is no list.
+  const some = blend(legs('netflix/movie', {chart: null})); assert.equal(some.length, 60); assert.notDeepEqual(ids(some), BLENDS.blends['netflix/movie'].want); assert.equal(blend(legs('netflix/movie', {popular: null}))?.length > 20, true); assert.equal(blend(legs('netflix/movie', {fresh: null, trending: null})).length, 45);
+  assert.equal(blend(legs('netflix/movie', {chart: null, popular: null})), null); assert.equal(blend(legs('netflix/movie', {chart: [], world: [], popular: []})), null);
+  // An old title of a Top 10 that TMDB does not place there is out; one it says nothing of stays; so does a new one. Reality is out of a Top 10,
+  // but on a service for it, where talk on one stays too, as it was measured.
+  const charted = (d, placed, name = 'netflix/movie') => ids(blend(legs(name, {chart: [{id: 1, d, t: 'X'}], placed: () => placed}))).includes(1);
+  assert.deepEqual([charted('2004-01-01', {d: '2004-01-01', g: [], on: [337]}), charted('2004-01-01', undefined), charted('2004-01-01', {d: '2004-01-01', g: [], on: [8]}), charted('2026-11-20', {d: '2026-11-20', g: [], on: []}), charted('', {d: '', g: [], on: []})], [false, true, true, true, false]);
+  assert.deepEqual([charted('2026-11-20', {d: '2026-11-20', g: [10764], on: [337]}, 'disney/tv'), charted('2026-11-20', {d: '2026-11-20', g: [10767], on: [337]}, 'disney/tv'), charted('2026-11-20', {d: '2026-11-20', g: [10764], on: [520]}, 'discovery/tv')], [false, true, true]);
+  // The world's Top 10 stands in only for titles the service has here, and counts half as much.
+  const world = blend(legs('netflix/movie', {chart: [], world: [{id: 1, d: '2026-11-20', t: 'X'}, ...legs('netflix/movie').popular.slice(30, 31)]})); assert.ok(!ids(world).includes(1)); assert.ok(ids(world).indexOf(BLENDS.blends['netflix/movie'].popular[30][0]) < ids(some).indexOf(BLENDS.blends['netflix/movie'].popular[30][0]));
+  assert.deepEqual(followed([{id: 1}, {id: 2}], [{id: 2}, {id: 3}, {id: 1}, {id: 3}]).map(item => item.id), [1, 2, 3]); assert.deepEqual(inTurns([1, 2, 3], ['a']), [1, 'a', 2, 3]);
+});
+/* The step itself on a database of its own (SQLite, through the calls D1 takes), counting every trip to it and every call outside. */
+async function servicesBench() {
+  const {DatabaseSync} = await import('node:sqlite'), db = new DatabaseSync(':memory:'), counts = {db: 0, written: 0, out: []};
+  for (const file of readdirSync('migrations').sort()) db.exec(readFileSync(`migrations/${file}`, 'utf8'));
+  // (Numbered parameters as D1 takes them, written out.)
+  const run = (text, given) => {const args = /\?\d/.test(text) ? [] : given, sql = text.replace(/\?(\d+)/g, (_, n) => {args.push(given[n - 1]); return '?';}), stmt = db.prepare(sql); if (/^\s*(select|with)/i.test(sql)) return {results: stmt.all(...args), meta: {changes: 0}}; const {changes} = stmt.run(...args); counts.written += Number(changes); return {results: [], meta: {changes: Number(changes)}};};
+  const prepared = (sql, args = []) => ({sql, args, bind: (...more) => prepared(sql, more), first: async () => {counts.db++; return run(sql, args).results[0] ?? null;}, all: async () => {counts.db++; return run(sql, args);}, run: async () => {counts.db++; return run(sql, args);}});
+  const env = {VAULT_KEY: 'x'.repeat(48), DB: {prepare: sql => prepared(sql), batch: async list => {counts.db++; return list.map(one => run(one.sql, one.args));}}};
+  const work = await bundled("export {isService, madeIn, serviceCatalog, serviceTitles, services} from './worker/services'; export {homeOf} from './worker/native'; export {putSecret} from './worker/util'; export {current} from './src/data';");
+  // What the outside says: the lists of 3 December, MDBList's lists of 200 that share titles with them, and what a test changes.
+  const said = {tmdb: true, flix: true, mdb: true, scraped: '2026-12-02T13:26:06+00:00', searches: true}, titles = (kind, from, n) => Array.from({length: n}, (_, at) => ({id: from + at, mediatype: kind, title: `L${from + at}`}));
+  const json = body => new Response(JSON.stringify(body), {status: body ? 200 : 503});
+  const fetched = async input => {
+    const url = new URL(String(input)), at = url.pathname.replace('/3/', ''), ask = url.searchParams; counts.out.push(`${at}${url.search}`);
+    if (url.hostname === 'raw.githubusercontent.com') {
+      if (!said.flix) return json(null);
+      const charts = [], flix = {netflix: 'netflix', prime: 'amazon-prime', disney: 'disney', apple: 'apple-tv', hbo: 'hbo-max', crunchyroll: 'crunchyroll', discovery: 'discovery-plus'};
+      for (const [name, of] of Object.entries(BLENDS.blends)) {const [id, type] = name.split('/'), over = ['crunchyroll', 'discovery'].includes(id); if (of.chart.length) charts.push({catalog_id: `${flix[id]}.${over ? 'overall' : type === 'tv' ? 'series' : 'movies'}`, entries: of.chart.map(([one, d]) => ({title: `T${one}`, tmdb: {id: one, media_type: type, release_date: d}}))});}
+      return json({date: 'December 2, 2026', scraped_at_utc: said.scraped, charts});
+    }
+    if (url.hostname === 'mdblist.com') return json(said.mdb ? [...titles(/movies|amazon-prime-top-10-shows/.test(at) ? 'movie' : 'show', 900000, 200)].map((item, n) => n < 10 && at.includes('netflix-top-10-movies') ? {...item, id: BLENDS.blends['netflix/movie'].want[n * 5]} : item) : null);
+    if (!said.tmdb) return json(null);
+    const page = Number(ask.get('page') ?? 1), slice = (list, size = 20) => ({results: list.slice((page - 1) * size, page * size), total_pages: Math.max(1, Math.ceil(list.length / size))});
+    const trend = /^trending\/(movie|tv)\/week$/.exec(at); if (trend) return json(slice(BLENDS.trending[trend[1]].map(id => ({id}))));
+    const search = /^discover\/(movie|tv)$/.exec(at);
+    if (search) {
+      if (!said.searches) return json(null);
+      if (ask.get('vote_count.gte') === '10') return json(slice(Array.from({length: 300}, (_, n) => ({id: 950000 + n, name: `S${n}`}))));
+      const id = Object.keys(BLENDED).find(one => String(BLENDED[one]) === ask.get('with_watch_providers')), of = BLENDS.blends[`${id}/${search[1]}`]; assert.ok(of, `${id} ${search[1]} is not asked for`); assert.deepEqual([ask.get('watch_region'), ask.get('with_watch_monetization_types'), ask.get('vote_average.gte'), ask.get('without_genres')], ['US', 'flatrate', '6', search[1] === 'tv' ? '10767,10763,10766' : null]);
+      const newer = ask.get('primary_release_date.gte') ?? ask.get('first_air_date.gte');
+      assert.deepEqual([ask.get('vote_count.gte'), newer], newer ? [search[1] === 'tv' ? '20' : '50', new Date(Date.now() - (search[1] === 'tv' ? 1826 : 730) * 864e5).toISOString().slice(0, 10)] : [search[1] === 'tv' ? '50' : '100', null]);
+      return json(slice(of[newer ? 'fresh' : 'popular'].map(([one, ok, g]) => ({id: one, title: `T${one}`, poster_path: ok ? '/p.jpg' : null, genre_ids: (g ?? '').split(',').filter(Boolean).map(Number)}))));
+    }
+    const one = /^(movie|tv)\/(\d+)$/.exec(at), had = Object.entries(BLENDS.blends).filter(([name]) => name.endsWith(one[1])).map(([, of]) => of.placed[one[2]]).find(Boolean);
+    return json({release_date: had.d, first_air_date: had.d, genres: had.g.map(id => ({id})), 'watch/providers': {results: {US: {flatrate: had.on.map(provider_id => ({provider_id}))}}}});
+  };
+  const rows = work.current([oldRow('movies-by-service'), oldRow('shows-by-service')]), was = {fetch: globalThis.fetch, now: Date.now};
+  let time = Date.parse('2026-12-03T02:00:00Z'); globalThis.fetch = fetched; Date.now = () => time;
+  const home = (data, hub = 'h') => {db.exec('DELETE FROM hubs; DELETE FROM groups; DELETE FROM people'); run('INSERT INTO hubs (id, code, owner, data, created) VALUES (?, ?, ?, ?, 1)', [hub, 'c', 'o', JSON.stringify({rows, defaults: {limit: 'all'}, ...data.hub})]); run('INSERT INTO groups (hub, id, name, data, created) VALUES (?, ?, ?, ?, 1)', [hub, 'g', 'G', JSON.stringify({rows: null, settings: {}, ...data.group})]);
+    run("INSERT INTO people (hub, id, grp, name, data, created, jf, invite) VALUES (?, 'p', 'g', 'P', ?, 1, 'j', 'i')", [hub, JSON.stringify({rows: null, settings: {}, can: {}, ...data.person})]);};
+  const step = async () => {counts.db = 0; counts.written = 0; counts.out = []; const did = await work.services(env); return {did, db: counts.db, written: counts.written, out: counts.out.length};};
+  return {...work, env, db, run, said, counts, home, rows, step, go: to => {time = Date.parse(to);}, round: () => JSON.parse(run("SELECT items FROM rows_cache WHERE kind = 'services'", []).results[0]?.items ?? '{}'), kept: id => JSON.parse(run('SELECT items FROM rows_cache WHERE kind = ?', [`service:US:${id}`]).results[0]?.items ?? '{}'),
+    day: async () => {const runs = []; for (let n = 0; n < 20; n++) {const got = await step(); if (!got.did) break; runs.push(got);} return runs;}, over: () => {globalThis.fetch = was.fetch; Date.now = was.now; db.close();}};
+}
+/* AIOMetadata's reading of a folder whose sources come one after another (4.2.3, jellyfin/collections.ts, boxSetMembers, and items.ts,
+   fetchWindow): in pages of 20, each title once, a list of another addon read for any kind and filtered, the others passed by when they
+   cannot hold what is asked for. `hub`: what the hub's answers at a place, or null where it does not answer. */
+function walked(sources, {hub, lists, types = ['movie', 'series'], size = 50, most = 2000}) {
+  const seen = new Set(), pages = []; let page = [], reads = 0;
+  for (const source of sources) {
+    const ours = source.catalogId.startsWith('custom.');
+    if (!ours && source.type !== 'all' && !types.includes(source.type)) continue;
+    for (let at = 0; seen.size < most; at += 20) {
+      const got = ours ? hub(at) : lists[source.catalogId].slice(at, at + 20); reads++;
+      if (!got?.length) break;
+      for (const item of got) {if (!types.includes(item.type) || seen.has(`${item.type}${item.id}`)) continue; seen.add(`${item.type}${item.id}`); page.push(item); if (page.length === size) {pages.push(page); page = [];}}
+      if (got.length < 20) break;
+    }
+  }
+  return {pages: page.length ? [...pages, page] : pages, reads, all: [...pages.flat(), ...page]};
+}
+test('the Services folders: made once a day for the hub, a few services a run, only those some Home without a limit shows', async () => {
+  const bench = await servicesBench();
+  try {
+    const {env, home, run, said, counts, round, kept, step, day, go} = bench;
+    // Nobody to make them for: under a limit (the hub's, a group's, their own), the row off, every folder hidden, no MDBList key to read the row with, no
+    // TMDB key, or no one at all. Nothing is asked, the run is not taken, and it is looked at again tomorrow.
+    const key = (owner, kind) => env && bench.putSecret(env, 'h', owner, kind, 'k'), quiet = async why => {run("DELETE FROM rows_cache", []); const got = await step(); assert.deepEqual([got.did, got.out, round().of, round().next], [false, 0, 0, Date.parse('2026-12-04T01:00:00Z') / 1000], why);};
+    const off = rows => rows.map(row => ({...row, on: false})), hide = rows => rows.map(row => ({...row, covers: row.covers.map(cover => ({...cover, hidden: true}))}));
+    home({}); await quiet('no TMDB key'); await (await key('#hub', 'key:tmdb')).run(); await quiet('no MDBList key'); await (await key('#hub', 'key:mdblist')).run();
+    for (const [why, data] of Object.entries({hub: {hub: {defaults: {limit: 'teen'}}}, group: {group: {settings: {limit: 'kids'}}}, theirs: {person: {settings: {limit: 'teen'}}}, off: {person: {rows: off(bench.rows)}}, 'off at the group': {group: {rows: off(bench.rows)}}, hidden: {person: {rows: hide(bench.rows)}}})) {home(data); await quiet(why);}
+    home({}); bench.db.exec('DELETE FROM people'); await quiet('no one');
+    assert.deepEqual((await step()), {did: false, db: 1, written: 0, out: 0}, 'one look a run after that');
+    // One folder hidden by all is not made.
+    home({person: {rows: bench.rows.map(row => ({...row, covers: row.covers.map(cover => cover.title === 'Netflix' ? cover : {...cover, hidden: true})}))}}); run('DELETE FROM rows_cache', []); await day(); assert.deepEqual([round().of, round().made], [1, ['netflix']]); assert.ok(!counts.out.some(path => /with_watch_providers=9&/.test(path)));
+    // All of them: at most 40 calls outside and a handful of trips to the database a run, as many runs as it takes, each carrying on.
+    home({}); run('DELETE FROM rows_cache', []); const first = await day(), all = runs => runs.reduce((sum, one) => sum + one.out, 0);
+    assert.ok(first.every(one => one.out <= 36 && one.db <= 7), JSON.stringify(first)); assert.deepEqual([round().of, round().todo, round().short, round().shared, round().next], [7, [], [], undefined, Date.parse('2026-12-04T01:00:00Z') / 1000]);
+    assert.deepEqual([...round().made].sort(), ['apple', 'crunchyroll', 'discovery', 'disney', 'hbo', 'netflix', 'prime']); assert.ok(first.length > 2 && first.length < 9, `${first.length} runs`);
+    // The setups are asked to be brought in step once they are made, and the titles are the measured ones, then the list, repeats left out.
+    assert.equal(run('SELECT count(*) AS n FROM foryou_sync', []).results[0].n, 1);
+    for (const name of Object.keys(BLENDS.blends)) assert.deepEqual(kept(name.split('/')[0])[kindOf(name)].b.of.map(([id]) => id), BLENDS.blends[name].want, name);
+    const titles = async id => bench.serviceTitles(env, 'h', bench.serviceCatalog(id)), before = counts.db, netflix = await titles('netflix'); assert.equal(counts.db, before + 1, 'one read a page');
+    const films = netflix.filter(item => item.type === 'movie').map(item => item.id); assert.deepEqual(films.slice(0, 60), BLENDS.blends['netflix/movie'].want.map(id => `tmdb:${id}`)); assert.equal(films.length, 250); assert.equal(new Set(films).size, 250);
+    // In turn, films first, as the folder has them; its shows are the list as it is.
+    assert.deepEqual(netflix.slice(0, 8).map(item => item.type), ['movie', 'series', 'movie', 'series', 'movie', 'series', 'movie', 'series']); assert.deepEqual(netflix.filter(item => item.type === 'series').slice(0, 2).map(item => item.name), ['L900000', 'L900001']); assert.equal(netflix.length, 450);
+    assert.ok((await titles('discovery')).every(item => item.type === 'series'));
+    // The next day: the Top 10's older titles are known already, so fewer calls; nothing new, so no setup is written.
+    run('DELETE FROM foryou_sync', []); go('2026-12-04T00:30:00Z'); assert.equal((await step()).did, false, 'not yet'); said.searches = true;
+    go('2026-12-03T23:00:00Z'); run("UPDATE rows_cache SET items = json_set(items, '$.next', 0) WHERE kind = 'services'", []); const second = await day();
+    assert.ok(all(second) < all(first) - 25 && second.every(one => one.out <= 36), `${all(second)} of ${all(first)}`); assert.equal(run('SELECT count(*) AS n FROM foryou_sync', []).results[0].n, 0);
+  } finally {bench.over();}
+});
+test('a Services folder rests on no one thing: the blend, the last good one, today’s list, then AIOMetadata’s own', async () => {
+  const bench = await servicesBench();
+  try {
+    const {env, home, run, said, round, kept, day, go} = bench, again = () => run("UPDATE rows_cache SET items = json_set(json_remove(items, '$.todo', '$.shared'), '$.next', 0) WHERE kind = 'services'", []), ids = async id => (await bench.serviceTitles(env, 'h', bench.serviceCatalog(id))).filter(item => item.type === 'movie').map(item => Number(item.id.slice(5)));
+    for (const kind of ['key:tmdb', 'key:mdblist']) await (await bench.putSecret(env, 'h', '#hub', kind, 'k')).run();
+    home({}); await day(); const want = BLENDS.blends['netflix/movie'].want;
+    // TMDB down: tried again in an hour, three times at most that day; what was made stands. FlixPatrol's and MDBList's lists too.
+    said.tmdb = said.mdb = said.flix = false; again(); await day(); assert.deepEqual([round().todo.length, round().tries, round().next], [7, 1, Date.parse('2026-12-03T03:00:00Z') / 1000]); assert.deepEqual((await ids('netflix')).slice(0, 60), want); assert.equal((await ids('netflix')).length, 250);
+    for (const hour of ['03', '04', '05']) {go(`2026-12-03T${hour}:00:01Z`); await day();} assert.deepEqual([round().todo, round().next], [[], Date.parse('2026-12-04T01:00:00Z') / 1000]);
+    // Back: the same day's list without a Top 10 it can't have: a file four days old counts as none, by its own day.
+    said.tmdb = said.mdb = said.flix = true; said.scraped = '2026-11-28T01:00:00+00:00'; again(); await day(); const without = kept('netflix').movie.b.of.map(([id]) => id); assert.equal(without.length, 60); assert.notDeepEqual(without, want);
+    assert.deepEqual(round().short, []); said.flix = false; again(); await day(); assert.deepEqual(kept('netflix').movie.b.of.map(([id]) => id), without); assert.equal(round().todo.length, 7, 'no answer is asked for again'); said.flix = true; said.scraped = '2026-12-02T13:26:06+00:00';
+    // Six days on, what is popular gone with the Top 10: the last good blend. Eight days on: today's list alone, as just read.
+    said.searches = false; said.flix = false; go('2026-12-09T02:00:00Z'); again(); await day(); assert.deepEqual((await ids('netflix')).slice(0, 60), without);
+    go('2026-12-11T06:00:00Z'); again(); await day(); assert.deepEqual(await ids('netflix'), kept('netflix').movie.l.of.map(([id]) => id)); assert.deepEqual([(await ids('netflix'))[10], (await ids('netflix')).length], [900010, 200]); assert.ok(bench.madeIn(JSON.stringify(round())).has('netflix'));
+    // HBO Max's shows are a search of TMDB's, so with nothing of theirs recent the service is not handed out, and the setups are told.
+    run('DELETE FROM foryou_sync', []); again(); await day(); assert.ok(!bench.madeIn(JSON.stringify(round())).has('hbo'));
+    // Nothing at all for a week: empty, so the folder is AIOMetadata's own lists.
+    said.mdb = false; go('2026-12-20T02:00:00Z'); again(); await day(); assert.deepEqual(await ids('netflix'), []); assert.deepEqual(round().made, []);
+    run("UPDATE rows_cache SET items = 'broken' WHERE kind LIKE 'service:%' OR kind = 'services'", []); assert.deepEqual(await ids('netflix'), []); assert.equal(bench.madeIn('broken').size, 0);
+    said.tmdb = said.mdb = said.flix = said.searches = true; go('2026-12-03T02:00:00Z'); await day(); assert.equal(round().made.length, 7, 'a broken row is made again');
+    for (const id of ['service_us_constructor', 'service_us_paramount', 'service_us_netflix.json', 'service_netflix']) assert.equal(bench.isService(id), false, id);
+  } finally {bench.over();}
+});
+test('what a Services folder is sent: the hub’s list first and the old ones after, for a Home without a limit alone; pages neither repeat nor skip, for either kind', async () => {
+  const bench = await servicesBench();
+  try {
+    const {env, home, rows, homeOf} = bench, served = services => ({at: 'https://hub.example/api/rows/r', trakt: false, lists: true, services: new Set(services)});
+    const folder = (got, title) => got.collections[0].folders.find(item => item.title === title), tell = item => [item.sources.map(source => `${source.type} ${source.catalogId}`), item.mergeMode];
+    const plain = homeOf(rows, true, false, served([]), 'all'), made = homeOf(rows, true, false, served(['netflix', 'hbo', 'discovery', 'paramount']), 'all');
+    assert.deepEqual(tell(folder(plain, 'Netflix')), [['movie mdblist.86628', 'series mdblist.86620'], 'interleaved']);
+    assert.deepEqual(tell(folder(made, 'Netflix')), [['all custom.aiohub_rows.all.service_us_netflix', 'movie mdblist.86628', 'series mdblist.86620'], undefined]); assert.deepEqual(tell(folder(made, 'Discovery+')), [['all custom.aiohub_rows.all.service_us_discovery', 'series mdblist.16592'], undefined]);
+    for (const title of ['Apple TV', 'Paramount+', 'K-Drama+']) assert.deepEqual(tell(folder(made, title)), tell(folder(plain, title)), title);
+    // What it reads is there, off Home, and its id says none of the words that keep watched titles in a row.
+    const ours = made.catalogs.find(item => item.id === 'custom.aiohub_rows.all.service_us_netflix'); assert.deepEqual([ours.type, ours.enabled, ours.showInHome, ours.sourceUrl, ours.metadata], ['all', true, false, 'https://hub.example/api/rows/r/catalog/all/service_us_netflix.json', undefined]); assert.ok(!/watchlist|favorites|upnext|up_next|completed|history/.test(ours.id));
+    for (const source of made.collections[0].folders.flatMap(item => item.sources)) assert.ok(made.catalogs.some(item => item.id === source.catalogId && item.type === source.type));
+    // Under a limit, and on the hub's and a group's Home (no rows address): to the byte as without.
+    for (const limit of ['teen', 'kids']) assert.deepEqual(homeOf(rows, true, false, served(['netflix', 'hbo']), limit), homeOf(rows, true, false, served([]), limit)); assert.deepEqual(homeOf(rows, true, false, null, 'all'), {...plain});
+    // Read as AIOMetadata reads it.
+    for (const kind of ['key:tmdb', 'key:mdblist']) await (await bench.putSecret(env, 'h', '#hub', kind, 'k')).run();
+    home({}); await bench.day();
+    for (const [title, id] of [['Netflix', 'netflix'], ['HBO Max', 'hbo'], ['Prime Video', 'prime'], ['Discovery+', 'discovery']]) {
+      const all = await bench.serviceTitles(env, 'h', bench.serviceCatalog(id)), hub = at => all.slice(at, at + 20), sources = folder(homeOf(rows, true, false, served(['netflix', 'hbo', 'prime', 'discovery']), 'all'), title).sources, kept = bench.kept(id);
+      const lists = Object.fromEntries(sources.slice(1).map(source => [source.catalogId, (kept[source.type].l.of).map(([n, t]) => ({id: `tmdb:${n}`, type: source.type, name: t}))])), today = Object.values(lists).flat();
+      const open = walked(sources, {hub, lists}), shown = open.all.map(item => item.type + item.id); assert.equal(new Set(shown).size, shown.length, `${title} repeats`); assert.deepEqual(shown, all.map(item => item.type + item.id), `${title} in order, whole, with nothing left for the lists`);
+      assert.ok(today.every(item => shown.includes(item.type + item.id)), `${title} is no shorter`); assert.ok(open.pages.slice(0, -1).every(page => page.length === 50));
+      // Movies only, shows only: whole pages, in the same order.
+      for (const type of ['movie', 'series']) {const one = walked(sources, {hub, lists, types: [type]}), want = all.filter(item => item.type === type); assert.deepEqual(one.all.map(item => item.id), want.map(item => item.id)); assert.ok(one.pages.slice(0, -1).every(page => page.length === 50)); assert.ok(!want.length || one.pages[0].length === 50);}
+      // The hub not answering, from the start or partway: the old lists, nothing twice.
+      const down = walked(sources, {hub: () => null, lists}); assert.deepEqual(down.all.map(item => item.id), today.map(item => item.id));
+      const part = walked(sources, {hub: at => at < 40 ? hub(at) : null, lists}).all.map(item => item.type + item.id); assert.equal(new Set(part).size, part.length); assert.ok(today.every(item => part.includes(item.type + item.id)));
+    }
+  } finally {bench.over();}
+});
 test('a length of time is written one way on the site: “45 min”, “2 h”, “3 days”', async () => {
   const {span} = await bundled("export {span} from './src/activity';");
   assert.deepEqual([20, 2700, 3590, 7200, 23 * 3600, 86400, 3 * 86400].map(seconds => span(seconds)), ['1 min', '45 min', '1 h', '2 h', '23 h', '1 day', '3 days']);

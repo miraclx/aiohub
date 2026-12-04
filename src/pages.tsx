@@ -1073,6 +1073,10 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // Once a day, what is going on in film (worker/moments.ts), for everyone's Right now row: TMDB with the hub's key, Wikidata and
     // Wikipedia's page counts with none. Nothing anyone watches is read or sent.
     {name: 'Right now', line: 'Looks up what’s going on in film, for the Right now row.', every: 'Once a day, from public pages.', last: `${ran(jobs.momentsAt ?? null)}${picks?.busy && jobs.momentsAt ? ` · on ${farOf(jobs)}` : ''}`, next: !hub.tmdb ? 'once the hub has a TMDB key' : picks?.busy && jobs.momentsAt ? 'being picked for' : undefined},
+    // Once a day, what each service's folder lists (worker/services.ts), from TMDB with the hub's key and public charts and lists: a
+    // few services a run, only those some Home shows.
+    {name: 'Services', line: 'Works out what’s on top on each streaming service, for the folders of the Services row.', every: 'Once a day, a few services at a time, from public pages.', last: `${ran(jobs.servicesAt ?? null)}${jobs.servicesOf ? ` · ${jobs.servicesOf - Math.min(jobs.servicesOf, jobs.servicesLeft ?? 0)} of ${jobs.servicesOf} done` : ''}`,
+      next: !hub.tmdb ? 'once the hub has a TMDB key' : jobs.servicesOf === 0 ? 'once the row is on for someone without a content limit' : jobs.servicesLeft ? 'under way' : undefined},
     {name: 'Ready-made rows', line: 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.', every: 'Once a week.', last: ran(jobs.titlesAt ?? null)},
   ];
   const needs = hub.people.flatMap(person => {const why = lookFor(person, now, time); return why.length ? [{person, why}] : [];}), levels = hub.people.filter(person => person.level);

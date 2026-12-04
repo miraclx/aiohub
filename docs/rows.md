@@ -17,7 +17,7 @@ How each Home row gets its titles, as short formulas. Read the first two parts o
 | **Trakt** | history, watchlist, lists, up next, recommendations, calendars | the hub, with the person's Trakt sign-in |
 | **MDBList** | history, watchlist, lists (own, liked, and ready-made ones) | the hub with the person's key; AIOMetadata with theirs, else the hub's |
 | **TMDB** | recommendations, film series, searches, ratings, popularity | the hub and AIOMetadata, with the hub's key |
-| **FlixPatrol** | Top 10 by service and country, through a public copy on GitHub | the hub and AIOMetadata, no key |
+| **FlixPatrol** | Top 10 by service and country, one file a country, through a public copy on GitHub | the hub and AIOMetadata, no key |
 | **Letterboxd** | a few genre lists | AIOMetadata |
 | **Wikidata, Wikipedia** | a death date, and how many people read a page | the hub, no key, never with anything about a person here |
 
@@ -98,11 +98,27 @@ Trending            := no limit:  Trakt's trending list
 Top Rated           := TMDB's top rated                                      ⟶ AIOMetadata
 Popular (off)       := TMDB by popularity; films of the last 180 days, shows aired in the last month
                                                                              ⟶ AIOMetadata
-Services            := per service: its films ⇄ its shows, each an MDBList list in its own order
+Services            := per service: its films ⇄ its shows; each its list: an MDBList list in its own order (HBO Max shows: a TMDB search)
+                       no limit:  some kinds start with the hub's blend of 60, then their list − those, once a day for the hub:
+                                  films of Netflix, Prime Video, Disney+, Apple TV, HBO Max, Crunchyroll;
+                                  shows of Prime Video, Disney+, HBO Max, Discovery+            ⟶ hub
+                                  then AIOMetadata's own two lists, films after films, shows after shows: nothing more while the
+                                  hub's is whole; all of the folder while it is empty or does not answer
+                       watched titles stay, as for any everybody's row
 Genres              := per genre or theme: its films ⇄ its shows (or the one there is), each a list (MDBList or Letterboxd) in its own order
 Mixed Genre         := one list per theme, films and shows as it has them
                        TMDB searches, by popularity, instead of a list: HBO Max shows (US); Anime films; Creature Features;
                        Animated Comedies (no anime); Zombie shows (no anime)
+  blend := sum of weight ÷ (20 + place) over:                                          the US's, 40 titles at most of each
+             the service's Top 10 (FlixPatrol), 2; none: the world's, those on the service there, 1
+           ∪ popular on it: TMDB, in the subscription, rated 6 or more, 100 votes (shows 50), 1
+           ∪ new on it: the same, films of 2 years and 50 votes, shows first aired within 5 years and 20 votes, 1
+           ∪ TMDB's trending of the week, its first 100, only titles another has, 1
+           − no picture − talk, news, soap (in popular and new) − reality (but Discovery+)
+           − a Top 10's title over 60 days old that TMDB does not place on the service
+           a list that did not answer, or a Top 10 over 4 days old, doesn't count; without both the Top 10 and popular, no blend
+  a kind is the first of: today's blend, the last good one (7 days at most), its list as the hub last read it (7 days at most)
+  a service goes to Homes while each of its kinds has one of those; else its folder is as it always was
                        limit: a few services become TMDB searches; the rest only where made for it, by kind
                        (a folder with only its films let in opens those)
                                                                              ⟶ AIOMetadata
@@ -175,7 +191,7 @@ Right now := first of   2  someone who died this week          (off until a mana
 | **Particular titles** | **none** | |
 | Film series, by TMDB id | 5: Harry Potter, Fantastic Beasts, The Lord of the Rings, The Hobbit, James Bond | `src/data.ts` |
 | Lists made by other people | 14 ready-made MDBList lists; 84 MDBList or Letterboxd lists behind the service and genre folders | `src/data.ts`, `worker/collections.json` |
-| Studios, networks, streaming services, genres, keywords | TMDB ids | `src/data.ts`, `worker/foryou.ts` |
+| Studios, networks, streaming services, genres, keywords | TMDB ids | `src/data.ts`, `worker/foryou.ts`, `worker/services.ts` |
 | Season dates | Christmas and Halloween | `src/data.ts`, `worker/foryou.ts` |
 | Folder pictures | files in two public art collections | `worker/collections.json`, `src/data.ts` |
 | Numbers (how many, how long) | every one above | beside the code that uses it |

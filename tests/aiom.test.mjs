@@ -2802,6 +2802,17 @@ test('under the Kids limit Trending asks TMDB for rated titles, and only the fol
   assert.deepEqual(teen.Genres, all.Genres.filter(title => title !== 'Adult Animation')); assert.deepEqual(teen.Services, all.Services);
   assert.equal(collectionsOf('Ada').find(item => item.title === 'Services').folders.find(folder => folder.title === 'Crunchyroll').sources.find(source => source.type === 'series').catalogId, 'mdblist.99202', 'a service TMDB has no place for keeps its list');
   await limitAda('all');
+  // A service the hub made (worker/services.ts): its list first, read at her rows address a page at a time, and the old ones after. Under a limit none
+  // of it, and what is handed out at the address is only what is rated for it.
+  const folder = () => collectionsOf('Ada').find(item => item.title === 'Services').folders.find(item => item.title === 'Netflix'), before = folder(), row = (from, n) => Array.from({length: n}, (_, at) => [from + at, `Title ${from + at}`]), now = Math.floor(Date.now() / 1000);
+  const keep = (kind, value) => sql(`INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, '#hub', '${kind}', 0, '${JSON.stringify(value)}' FROM hubs`);
+  keep('services', {next: 9999999999, made: ['netflix'], ran: now - 600, of: 7, todo: ['hbo', 'prime']}); keep('service:US:netflix', {movie: {b: {at: now, of: row(71000, 30)}, l: {at: now, of: [...row(71020, 10), ...row(72000, 10)]}}, series: {l: {at: now, of: row(73000, 25)}}});
+  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(before.sources.map(source => source.catalogId), ['mdblist.86628', 'mdblist.86620']); assert.deepEqual([folder().sources.map(source => source.catalogId), folder().mergeMode, before.mergeMode], [['custom.aiohub_rows.all.service_us_netflix', 'mdblist.86628', 'mdblist.86620'], undefined, 'interleaved']);
+  const at = catalogsOf('Ada').find(item => item.id === 'custom.aiohub_rows.all.service_us_netflix').sourceUrl, page = async skip => (await (await fetch(skip ? at.replace('.json', `/skip=${skip}.json`) : at)).json()).metas.map(item => item.id), ids = (from, n) => row(from, n).map(([id]) => `tmdb:${id}`);
+  const got = [await page(0), await page(20), await page(40), await page(60), await page(80)]; assert.deepEqual(got.map(one => one.length), [20, 20, 20, 5, 0]); assert.deepEqual(got[0].slice(0, 4), ['tmdb:71000', 'tmdb:73000', 'tmdb:71001', 'tmdb:73001']); assert.deepEqual(got.flat().filter(id => /^tmdb:7[12]/.test(id)), [...ids(71000, 30), ...ids(72000, 10)]); assert.equal(new Set(got.flat()).size, 65);
+  assert.deepEqual((({servicesAt, servicesOf, servicesLeft}) => [servicesAt, servicesOf, servicesLeft])((await owner('GET', '/api/state')).body.hub.jobs), [now - 600, 7, 2]);
+  await limitAda('teen'); assert.ok(!folder().sources.some(source => source.catalogId.startsWith('custom.'))); assert.deepEqual(await page(0), [], 'nothing rated yet');
+  sql("DELETE FROM rows_cache WHERE kind IN ('services', 'service:US:netflix')"); await limitAda('all'); assert.deepEqual(folder(), before);
 });
 test('a Home kept as two rows of folders, films and shows, reaches the apps as one of both, the hub’s, a group’s and a person’s; what the hub made before goes', async () => {
   const was = sql('SELECT id, data FROM hubs')[0], ada = sql("SELECT data FROM people WHERE id = 'ada'")[0].data, q = value => `'${JSON.stringify(value).replaceAll("'", "''")}'`, set = (table, where, data) => sql(`UPDATE ${table} SET data = ${q(data)}, version = version + 1 WHERE ${where}`);
@@ -5568,6 +5579,14 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
   await settle(() => !now().length); assert.deepEqual(now(), []); assert.deepEqual(await home(), [null, undefined, undefined]);
   assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, defaults: {...hubNow.defaults, forYouOn: []}})).status, 200); sql("DELETE FROM rows_cache WHERE kind = 'moments'"); sql("DELETE FROM plays WHERE title IN ('Sand 5003', 'Sand 5004')");
   assert.deepEqual(await syncAll(), {state: 'ok'});
+});
+test('the Services folders are worked out in the hub’s own runs, after everything that is someone’s', async () => {
+  const round = () => {const row = sql("SELECT items FROM rows_cache WHERE kind = 'services'")[0]; return row && JSON.parse(row.items);}, flix = fake.flix.length, tmdb = fake.tmdb.length;
+  // Nothing by itself here (SERVICES is off in the local run); asked for, a run takes it.
+  assert.equal(round(), undefined); sql("INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, '#hub', 'services', 0, '{\"next\":0}' FROM hubs");
+  for (let n = 0; n < 30 && !round().ran; n++) {await cron(); await idle();}
+  assert.ok(round().ran > Date.now() / 1000 - 120 && round().of > 0, JSON.stringify(round())); assert.ok(fake.flix.slice(flix).includes('united-states') && fake.tmdb.slice(tmdb).includes('trending/movie/week')); assert.ok(sql("SELECT kind FROM rows_cache WHERE person = '#hub' AND kind LIKE 'service:US:%'").length > 0);
+  fake.flix.length = flix; fake.tmdb.length = tmdb; sql("DELETE FROM rows_cache WHERE kind = 'services' OR kind LIKE 'service:%'"); assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync');
 });
 test('pictures go to the hub’s own Home setup, never to a person’s', async () => {
   const [home] = [...fake.homes.entries()].find(([, item]) => !item.config.jellyfinAppPassword);

@@ -183,9 +183,10 @@ below have the runs between.
 | 9 | MDBList catch-up | from 04:00, each person once | 8 titles |
 | 10 | Recommended, else Up Next and New for you | from 04:00, each person once | 16 TMDB calls; 10 for Up Next with Trakt |
 | 11 | Level | three runs in four | 30 calls; 250 plays to Trakt, 1,000 to MDBList |
-| 12 | Ready-made rows' titles | weekly, each hub | 20 TMDB calls, plus lists |
-| 13 | Ratings | when titles wait | 20 calls |
-| 14 | A short Trakt wait *(always, last)* | start, pause or stop due within 4 minutes | one person, 8 sends |
+| 12 | Services folders | daily from 01:00, each hub, about three runs; only services a Home without a limit shows | 36 calls, a service whole at a time |
+| 13 | Ready-made rows' titles | weekly, each hub | 20 TMDB calls, plus lists |
+| 14 | Ratings | when titles wait | 20 calls |
+| 15 | A short Trakt wait *(always, last)* | start, pause or stop due within 4 minutes | one person, 8 sends |
 
 For you first tries hubs whose first resend failed, then a person's lists rows (daily, 38 calls). Hours are UTC;
 `FORYOU_HOUR` and `RECS_HOUR` move For you and Recommended's.
@@ -211,16 +212,17 @@ work is cut small, and the rest waits for the next run.
 6. **After a finish**, the lowest For you place not kept is picked again.
 
 **Rules:** 3 re-picks in 24 hours, each of the last 30 titles once. 2 people tried a run. 20 titles can be left out for good. A flag
-is tried 12 times. Right now is tried again in an hour if TMDB or Wikidata fails.
+is tried 12 times. Right now is tried again in an hour if TMDB or Wikidata fails; a Services round, for the services something was missing for, three times a day at most.
 
-**Kept:** picks, options and left-out titles by hub and person until replaced; TMDB answers by hub, used 1 day, deleted after 3; what is on, by hub, until it ends.
+**Kept:** picks, options and left-out titles by hub and person until replaced; TMDB answers by hub, used 1 day, deleted after 3; what is on, by hub, until it ends;
+each service's titles, by hub and country, used 7 days, until made again.
 
 ## 10. Something is down
 
 | Down | What people see | What the hub does |
 |---|---|---|
 | **Trakt** | rows as last given | sends wait in the [outbox](#5-finished-ticked-saved-dropped-downloaded). After a 429, no reads for 30 seconds to 1 hour. Sign-in refused: asks for it again |
-| **MDBList** | its rows as last given | drift next run, level in 30 minutes, catch-up tomorrow |
+| **MDBList** | its rows as last given; a Services folder the hub makes, from its last reading of the list | drift next run, level in 30 minutes, catch-up tomorrow |
 | **TMDB** | kept answers, else stand-ins; unrated titles left out under a limit | kept answers are used however old until deleted |
 | **AIOMetadata** | apps fail, Home and posters with them | no answer becomes a 502. A sync says so, and is tried again in the next runs |
 | **AIOStreams** | no streams; no sign-in without a setup | a sync stops before people's setups; the hub's Home goes on |

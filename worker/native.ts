@@ -6,7 +6,8 @@ import {start as startLevel} from './level';
 import type {Addon, Kind, Limit, Part, Row, Settings, Shared} from '../src/data';
 import type {Env} from './util';
 import {gate, getSecret, hosted, inTurn, newToken, now, plain, putSecret, sha, unseal} from './util';
-import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouRow, hubMade, servedOf, sharedServed} from './rows';
+import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouRow, hubMade, servedOf, serviceRow, sharedServed} from './rows';
+import {SERVICES_ROUND, madeIn, serviceCatalog, serviceFor} from './services';
 import {goingHere, placePick} from './foryou';
 import type {Pick} from './foryou';
 import {MOMENTS, momentsOf} from './moments';
@@ -297,8 +298,9 @@ const TRENDING_RATED: Record<string, Extract<Part, {discover: string}>> = {
 };
 /* A person's rows address on the hub, and whether the hub reads their Trakt and has their MDBList key (else it serves only the
    rows that need neither: fills in rows.ts). `own`: their setup carries their own MDBList key (never while only the hub's
-   shared key reads lists for it), so it can open their own MDBList lists. */
-interface Served {at: string; trakt: boolean; lists?: boolean; own?: boolean}
+   shared key reads lists for it), so it can open their own MDBList lists. `services`: the Services folders the hub has made
+   (services.ts). */
+interface Served {at: string; trakt: boolean; lists?: boolean; own?: boolean; services?: Set<string>}
 /* A Home row that is one catalog: its catalog, or null when it is not one (a collection, or a row this Home cannot fill). `lists`:
    MDBList can be read for this Home; `trakt`: AIOMetadata's own Trakt fills the Trakt rows; `served`: the hub serves its rows. */
 function plainOf(row: Row, lists: boolean, trakt: boolean, served: Served | null, limit: Limit = 'all', picks?: Record<string, Pick>, off?: string[]): Catalog | null {
@@ -375,12 +377,22 @@ export function homeOf(rows: Row[], lists: boolean, trakt = false, served: Serve
         const catalog = !on ? partOf((opens as Extract<Opens, {part: Part}>).part, (opens as {name: string}).name, limit) : partOf({discover: `service-${on.provider}-${on.region.toLowerCase()}-${limit}`, type, params: {with_watch_providers: on.provider, watch_region: on.region, with_watch_monetization_types: 'flatrate', sort_by: 'popularity.desc', 'vote_count.gte': '10',
           ...(limit === 'kids' ? {with_genres: type === 'movie' ? '16|10751' : '16|10751|10762'} : {})}}, `${row.title}: ${title}`, limit);
         return {catalog, source: {name: catalog.name as string, type, genre: 'None', baseType: type, catalogId: catalog.id}};
-      })})).filter(({parts}) => parts.length);
+      })})).filter(({parts}) => parts.length).map(item => {
+        /* A service the hub made: its list first (films and shows in turn), then the folder's own sources, one after another. AIOMetadata
+           leaves out what it has shown (4.2.3, collections.ts, firstSight: both are named by the same TMDB id), so those come to nothing
+           more while the hub's has all of theirs, and are the whole folder when the hub's is empty or does not answer. One list of both
+           kinds, as a list of another addon is read for either kind asked for (items.ts, catalogCannotServe): two, one a kind, would
+           have a request for films alone walk the shows, and hold its page there. */
+        const id = limit === 'all' && served ? serviceFor(row.id, item.folder.image, served.services) : undefined;
+        if (!id) return {...item, turns: item.parts.length > 1};
+        const of = serviceRow(serviceCatalog(id), 'all')!, name = `${row.title}: ${item.title}`;
+        return {...item, turns: false, parts: [{catalog: catalogFor(served!.at, of, name, true) as Catalog, source: {name, type: 'all', genre: 'None', baseType: 'all', catalogId: customId(of)} as Record<string, string>}, ...item.parts]};
+      });
       if (!made.length) continue;
       // Films and shows in one folder are taken in turn (AIOMetadata 4.2.3, collections.ts: `mergeMode`; without it, or before 3.9, all of
       // one and then all of the other).
       collections.push({kind: 'collection', id: item.id, title: row.title, hideTitle: false, backdropImageUrl: '', pinToTop: false, viewMode: item.viewMode, showAllTab: true, focusGlowEnabled: true, ...(above ? {after: above} : {}),
-        folders: made.map(({folder, title, parts}) => ({id: folder.id, title, shape: folder.shape, hideTitle: folder.hideTitle, coverImageUrl: folder.cover, coverEmoji: '', sources: parts.map(({source}) => source), ...(parts.length > 1 ? {mergeMode: 'interleaved'} : {})}))});
+        folders: made.map(({folder, title, parts, turns}) => ({id: folder.id, title, shape: folder.shape, hideTitle: folder.hideTitle, coverImageUrl: folder.cover, coverEmoji: '', sources: parts.map(({source}) => source), ...(turns ? {mergeMode: 'interleaved'} : {})}))});
       for (const {parts} of made) for (const {catalog} of parts) sources.set(`${catalog.id}/${catalog.type}`, {...catalog, enabled: true, showInHome: false});
     } else if ((row.id === SHELF_ROW || row.id === LIKED_ROW) && row.on && served && shelf.length) {
       // The lists they made, or the ones they liked (shelf.ts): a wide tile for each, pictured by its best-known title. A Trakt
@@ -669,13 +681,14 @@ interface Budget {left: number; wrote: number}
 async function setups(site: Env, hub: {id: string; data: string}, origin: string, budget: Budget): Promise<Synced> {
   const data = JSON.parse(hub.data) as HubData, service = data.defaults.debrid, env = hosted(site, data);
   // The vault, the groups and the people in one trip to the database: each trip costs as much as a call to AIOStreams.
-  const [secretRows, groupRows, personRows, playRows, pickRows, shelfRows, shareRows] = await env.DB.batch([env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, name, data FROM groups WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, grp, name, data FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
+  const [secretRows, groupRows, personRows, playRows, pickRows, shelfRows, shareRows, serviceRows] = await env.DB.batch([env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, name, data FROM groups WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, grp, name, data FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     // Who played anything here (1), and who fetched a title's file here, played or downloaded (0).
     env.DB.prepare('SELECT DISTINCT person, 1 AS played FROM plays WHERE hub = ?1 UNION SELECT DISTINCT person, 0 FROM fetches WHERE hub = ?1 AND title IS NOT NULL').bind(hub.id), env.DB.prepare('SELECT person, picks FROM foryou WHERE hub = ?').bind(hub.id),
     env.DB.prepare('SELECT person, items FROM rows_cache WHERE hub = ? AND kind = ?').bind(hub.id, SHELF),
     // The lists people here shared with the hub (shared.ts): a row for each sharer on everyone else's Home, off until switched on.
-    sharesQuery(env, hub.id)]);
-  const shares = sharesFrom(shareRows.results);
+    sharesQuery(env, hub.id),
+    env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub.id, HUB_OWNER, SERVICES_ROUND)]);
+  const shares = sharesFrom(shareRows.results), services = madeIn((serviceRows.results[0] as {items: string} | undefined)?.items);
   // Each person's Trakt lists as the cron last worked them out (shelf.ts), for their My lists row.
   const shelves = new Map((shelfRows.results as {person: string; items: string}[]).map(row => [row.person, shelfFrom(row.items)]));
   // What fills each person's For you places today (foryou.ts): only what was picked and kept, so every sync writes the same.
@@ -714,7 +727,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     // their own setup.
     const at = served.get(row.id), hubTrakt = viaHub.has(row.id) && !!at, trakt = !hubTrakt && own.trakt ? linked.get(row.id) ?? null : null, lists = own.lists ? watching.get(row.id) ?? null : null, reads = own.lists ? null : watching.get(row.id) ?? null;
     // Someone with Trakt or MDBList connected and no Home of their own gets those rows above the shared ones.
-    return {id: row.id, name: row.name, want: {rows: rowsOf(own.rows, above.rows, {trakt: !!(trakt || hubTrakt), lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks, sharesFor(shares, row.id)), settings: {...above.settings, ...own.settings}, trakt, lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads)} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id), shares} as Want, tracks: !!lists};
+    return {id: row.id, name: row.name, want: {rows: rowsOf(own.rows, above.rows, {trakt: !!(trakt || hubTrakt), lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks, sharesFor(shares, row.id)), settings: {...above.settings, ...own.settings}, trakt, lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id), shares} as Want, tracks: !!lists};
   });
 
   // Home. The hub has one setup on AIOMetadata, the Home everyone starts from; each person's own is made further down (syncFronts).

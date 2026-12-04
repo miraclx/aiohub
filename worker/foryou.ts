@@ -126,6 +126,8 @@ async function cached<T>(ask: Ask, kind: string, url: () => string, trim: (body:
   ask.writes.push(ask.env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(ask.hub, TMDB_OWNER, kind, at, kept));
   return JSON.parse(kept) as T;
 }
+/* A FlixPatrol file (a country's, or 'global'), kept as `kind`. */
+export const flix = <T>(ask: Ask, slug: string, kind: string, trim: (body: unknown) => T) => cached(ask, kind, () => `${FLIX(ask.env)}/${slug}.json`, trim);
 const tmdbUrl = (ask: Ask, path: string) => `${tmdbBase(ask.env)}/${path}${path.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(ask.key)}`;
 export const tmdb = <T>(ask: Ask, path: string, trim: (body: unknown) => T) => cached(ask, `tmdb:${path}`, () => tmdbUrl(ask, path), trim);
 /* The film or show TMDB has under an IMDb id. */
@@ -274,7 +276,7 @@ const concrete = (params: Record<string, string>, day: string) => Object.fromEnt
   if (bound === 'from') {to.setUTCDate(to.getUTCDate() - days); to.setUTCFullYear(to.getUTCFullYear() - years);}
   return [[key, to.toISOString().slice(0, 10)]];
 }));
-const searchPath = (type: 'movie' | 'series', params: Record<string, string>, day: string) => `discover/${type === 'movie' ? 'movie' : 'tv'}?${new URLSearchParams(concrete(params, day)).toString()}`;
+export const searchPath = (type: 'movie' | 'series', params: Record<string, string>, day: string) => `discover/${type === 'movie' ? 'movie' : 'tv'}?${new URLSearchParams(concrete(params, day)).toString()}`;
 const discover = (ask: Ask, type: 'movie' | 'series', params: Record<string, string>, day: string) => tmdb(ask, searchPath(type, params, day), listed);
 
 /* ---------- suggestions: a TMDB search, or a director's films, served by the hub ---------- */
@@ -403,7 +405,7 @@ const chartsKind = (slug: string) => `top10:${slug}`;
 const SERVICES: Record<string, string> = {netflix: 'Netflix', disney: 'Disney+', 'hbo-max': 'HBO Max', 'amazon-prime': 'Prime Video', 'apple-tv': 'Apple TV+', paramount: 'Paramount+', hulu: 'Hulu', peacock: 'Peacock'};
 const serviceName = (id: string) => SERVICES[id] ?? id.split('-').map(word => word[0].toUpperCase() + word.slice(1)).join(' ');
 /* A country's charts, kept a day per hub with TMDB's answers (one file a day: the world's is global.json). */
-const chartsOf = (ask: Ask, slug: string) => cached(ask, chartsKind(slug), () => `${FLIX(ask.env)}/${slug === 'world' ? 'global' : slug}.json`, body => ((body as {charts?: {catalog_id?: string; platform?: string; entries?: {tmdb?: {id?: number} | null; title?: string}[]}[]}).charts ?? [])
+const chartsOf = (ask: Ask, slug: string) => flix(ask, slug === 'world' ? 'global' : slug, chartsKind(slug), body => ((body as {charts?: {catalog_id?: string; platform?: string; entries?: {tmdb?: {id?: number} | null; title?: string}[]}[]}).charts ?? [])
   .filter(chart => CHART.test(chart.catalog_id ?? '')).map((chart): Chart => ({id: chart.catalog_id!, n: String(chart.platform ?? '').slice(0, 40) || serviceName(chart.catalog_id!.split('.')[0]),
     e: (chart.entries ?? []).filter(entry => Number(entry.tmdb?.id) > 0).slice(0, 10).map(entry => ({id: Number(entry.tmdb!.id), t: String(entry.title ?? '').slice(0, 120), v: 0, d: ''}))})));
 

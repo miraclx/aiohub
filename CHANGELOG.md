@@ -2,6 +2,15 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-04
+
+- A service's folder starts with what's on top there: its Top 10 in the US, its most popular and well rated, what's new on it and what's
+  trending, put together once a day, and then goes on with the list it had. So for the movies of Netflix, Prime Video, Disney+,
+  Apple TV, HBO Max and Crunchyroll, and the shows of Prime Video, Disney+, HBO Max and Discovery+; the rest are as they were, where
+  this was no better. Movies and shows still come in turn. Under a content limit nothing changes. If TMDB, the charts or the lists are
+  down the folder keeps its last titles, and after a week, or if the hub can't answer, is the list it always was.
+- Background work has a Services line, with how many are done.
+
 ## 2026-12-03
 
 - On Activity a person's name and picture open their own Activity, each of several's their own.

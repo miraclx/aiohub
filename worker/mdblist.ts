@@ -90,11 +90,11 @@ export async function droppedSince<T>(ask: Mdb, since: string, limit: number) {
   return got.status === 200 && Array.isArray(body?.shows) ? {shows: body.shows, more: !!body.pagination?.has_more} : null;
 }
 
-/* A public list by its name (<user>/<list>), from MDBList's site with no key: its first PUBLIC_MOST titles (it gives no pages), and
+/* A public list by its name (<user>/<list>), from MDBList's site with no key: its first `most` titles (it gives no pages), and
    whether there may be more. null when it did not answer. */
 const PUBLIC_MOST = 5000;
-export async function publicList(env: Env, slug: string) {
-  const got = await fetch(`${env.MDBLIST_SITE ?? 'https://mdblist.com'}/lists/${slug}/json?limit=${PUBLIC_MOST}`, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}}).catch(() => null);
-  const items = got?.status === 200 ? await got.json().catch(() => null) as {id?: number; imdb_id?: string; mediatype?: string}[] | null : null;
-  return Array.isArray(items) ? {items, more: items.length >= PUBLIC_MOST} : null;
+export async function publicList(env: Env, slug: string, most = PUBLIC_MOST) {
+  const got = await fetch(`${env.MDBLIST_SITE ?? 'https://mdblist.com'}/lists/${slug}/json?limit=${most}`, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}}).catch(() => null);
+  const items = got?.status === 200 ? await got.json().catch(() => null) as {id?: number; imdb_id?: string; mediatype?: string; title?: string}[] | null : null;
+  return Array.isArray(items) ? {items, more: items.length >= most} : null;
 }
