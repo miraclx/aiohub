@@ -1655,6 +1655,62 @@ test('Today, under Background work: this hub’s requests so far by app (one lin
   const theirs = (await guest('GET', '/api/state')).body.hub; assert.equal(theirs.today, undefined);
   sql(`DELETE FROM requests; DELETE FROM requests_people; DELETE FROM rows_keys WHERE hub = '${id}' AND person = 'ada' AND id = '${createHash('sha256').update(token).digest('hex')}'`);
 });
+/* As on prod (4 Dec): Homes kept from before the folder pictures were pinned to one version of their art (25c62e0) name them at
+   refs/heads/main. The hub's: Services and Genres two rows each (8, 9, 50 and 18 folders, 3, 41 and 9 at that address). The owner's own
+   person's: one row each, read as one while those addresses were unknown, so every old picture and the pinned one beside it, 12 and 97.
+   Adding a Right now row there was answered 400, "Folders are not valid" (over 80), the manager's save and their own alike. */
+const PINNED = '/fusion-starter-kit/f2dfa43ed0b35394fe70a25b2b39349d582ba5d0/', UNPINNED = '/fusion-starter-kit/refs/heads/main/';
+test('a Home kept with folder pictures from before they were pinned saves with a Right now row added, the manager’s, their own and the hub’s; a row kept with more folders than may be sent saves as it is', async () => {
+  const {current, withNow, nextNow} = await bundled("export {current, withNow, nextNow} from './src/data';");
+  const unpinned = id => {const row = oldRow(id); return {...row, covers: row.covers.map(cover => ({...cover, image: cover.image.replace(PINNED, UNPINNED)}))};};
+  // (Read as one as src/data.ts together did with those addresses unknown: the films' folders, those of films it lacked, the shows', those of shows it lacked.)
+  const asOne = (id, shows) => {
+    const known = SHIPPED.find(item => item.row === id).folders, at = cover => ({title: cover.title, image: known.find(folder => folder.image === cover.image || folder.was?.includes(cover.image))?.image ?? cover.image}), more = kind => known.filter(folder => folder.kinds.includes(kind)).map(at);
+    const all = [...unpinned(id).covers.map(at), ...more('movie'), ...unpinned(shows).covers.map(at), ...more('series')]; return {...unpinned(id), covers: all.filter((cover, n) => all.findIndex(other => other.image === cover.image) === n)};
+  };
+  const q = value => `'${JSON.stringify(value).replaceAll("'", "''")}'`, hubWas = sql('SELECT data FROM hubs')[0].data, adaWas = sql("SELECT data FROM people WHERE id = 'ada'")[0].data, grp = sql("SELECT grp FROM people WHERE id = 'ada'")[0].grp, groupWas = sql(`SELECT data FROM groups WHERE id = '${grp}'`)[0].data;
+  const folders = /^(movies|shows)-by-(service|genre)$|^mixed-genre$/, shared = JSON.parse(hubWas).rows;
+  sql(`UPDATE hubs SET data = ${q({...JSON.parse(hubWas), rows: [...shared.filter(row => !folders.test(row.id)), ...['movies-by-service', 'shows-by-service', 'movies-by-genre', 'shows-by-genre', 'mixed-genre'].map(unpinned)]})}, version = version + 1`);
+  const theirs = shared.filter(row => !/^shows-by-/.test(row.id)).map(row => row.id === 'movies-by-service' ? asOne(row.id, 'shows-by-service') : row.id === 'movies-by-genre' ? asOne(row.id, 'shows-by-genre') : row.id === 'mixed-genre' ? unpinned(row.id) : row);
+  assert.deepEqual(['movies-by-service', 'movies-by-genre'].map(id => theirs.find(row => row.id === id).covers.length), [12, 97], 'as on prod');
+  sql(`UPDATE people SET data = ${q({...JSON.parse(adaWas), rows: theirs, can: {arrange: true, add: true, playback: true, limit: false}})}, version = version + 1 WHERE id = 'ada'`);
+  // The tap in Add row (src/home.tsx, withOne) on Home as the page reads it (current): Right now where Home shows it (withNow), and one more at the top.
+  const adding = (rows, origin) => {const shown = withNow(current(rows)); return [{...nextNow(shown), origin}, ...shown];};
+  const personBody = (p, rows) => ({name: p.name, groupId: p.groupId, rows, picks: p.picks ?? null, settings: p.settings, can: p.can, paused: !!p.paused, trakt: p.trakt, lists: p.lists, v: p.v});
+  const genres = rows => rows.find(row => row.id === 'movies-by-genre').covers, stored = () => JSON.parse(sql("SELECT data FROM people WHERE id = 'ada'")[0].data).rows;
+  const managed = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
+  assert.deepEqual(await owner('PUT', '/api/people/ada', personBody(managed, adding(managed.rows, 'own'))), {status: 200, body: {v: managed.v + 1}});
+  // Kept as read now: each folder once, at its pinned address, in the order they had, and what was on Home before still is.
+  const kept = stored(), names = genres(kept).map(cover => cover.title);
+  assert.equal(genres(kept).length, SHIPPED.find(item => item.row === 'movies-by-genre').folders.length); assert.equal(new Set(names).size, names.length); assert.ok(!JSON.stringify(kept).includes(UNPINNED));
+  assert.deepEqual(names.slice(0, 3), genres(theirs).slice(0, 3).map(cover => cover.title)); assert.deepEqual(kept.find(row => row.id === 'movies-by-service').covers.length, 9);
+  assert.deepEqual(kept.map(row => row.id).filter(id => /^right-now/.test(id)), ['right-now-2', 'right-now']); assert.deepEqual(kept.filter(row => row.on && !/^right-now/.test(row.id)).map(row => row.id), current(theirs).filter(row => row.on).map(row => row.id));
+  // Their own, from a Home kept as it was.
+  sql(`UPDATE people SET data = json_set(data, '$.rows', json(${q(theirs)})), version = version + 1 WHERE id = 'ada'`);
+  const me = (await guest('GET', '/api/state')).body.hub.people[0];
+  assert.deepEqual(await guest('PUT', '/api/people/ada', personBody(me, adding(me.rows, 'own'))), {status: 200, body: {v: me.v + 1}}); assert.equal(genres(stored()).length, 53);
+  // A page loaded before this change reads Genres as kept, all 97, and sends them so: taken too (worker/api.ts, cleanRows, kept), and kept as read now.
+  sql(`UPDATE people SET data = json_set(data, '$.rows', json(${q(theirs)})), version = version + 1 WHERE id = 'ada'`);
+  const stale = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
+  assert.deepEqual(await owner('PUT', '/api/people/ada', personBody(stale, [{...nextNow(theirs), origin: 'own'}, ...theirs])), {status: 200, body: {v: stale.v + 1}}); assert.equal(genres(stored()).length, 53);
+  // The hub's Home, two rows each as kept there.
+  const hub = (await owner('GET', '/api/state')).body.hub, rows = adding(hub.rows, 'hub');
+  assert.equal(genres(current(hub.rows)).length, 53); assert.deepEqual((await owner('PUT', '/api/hub', {...hub, rows})).status, 200);
+  assert.ok(!sql('SELECT data FROM hubs')[0].data.includes(UNPINNED));
+  // A row kept with more folders than one may send (80) is let through as long as it holds no more than it did; a new one never.
+  const many = (n, id = 'kept-folders') => ({id, title: 'Kept folders', kind: 'Collection', source: `${n} folders`, origin: 'own', on: true, covers: Array.from({length: n}, (_, at) => ({title: `Folder ${at}`, image: `/covers/kept-${at}.jpg`}))});
+  sql(`UPDATE people SET data = json_set(data, '$.rows', json(${q([many(90), ...theirs])})), version = version + 1 WHERE id = 'ada'`);
+  const own = async change => {const p = (await guest('GET', '/api/state')).body.hub.people[0]; return guest('PUT', '/api/people/ada', personBody(p, change(p.rows)));};
+  assert.equal((await own(rows => rows)).status, 200); assert.equal((await own(rows => rows.map(row => row.id === 'kept-folders' ? {...row, covers: row.covers.slice(1)} : row))).status, 200);
+  assert.deepEqual(await own(rows => rows.map(row => row.id === 'kept-folders' ? many(90) : row)), {status: 400, body: {message: 'Folders are not valid'}}, 'never more than it holds');
+  assert.deepEqual(await own(rows => [many(81, 'new-folders'), ...rows]), {status: 400, body: {message: 'Folders are not valid'}});
+  sql(`UPDATE groups SET data = json_set(data, '$.rows', json(${q([many(90)])})), version = version + 1 WHERE id = '${grp}'`);
+  const group = (await owner('GET', '/api/state')).body.hub.groups.find(item => item.id === grp);
+  assert.equal((await owner('PUT', `/api/groups/${grp}`, {name: group.name, rows: group.rows, settings: group.settings, paused: !!group.paused, v: group.v})).status, 200);
+  const hubNow = (await owner('GET', '/api/state')).body.hub; sql(`UPDATE hubs SET data = json_set(data, '$.rows', json(${q([many(90), ...hubNow.rows])})), version = version + 1`);
+  assert.equal((await owner('PUT', '/api/hub', {...hubNow, rows: [many(90), ...hubNow.rows], v: hubNow.v + 1})).status, 200);
+  sql(`UPDATE hubs SET data = ${q(JSON.parse(hubWas))}, version = version + 1; UPDATE people SET data = ${q(JSON.parse(adaWas))}, version = version + 1 WHERE id = 'ada'; UPDATE groups SET data = ${q(JSON.parse(groupWas))}, version = version + 1 WHERE id = '${grp}'`);
+});
 test('removing a person removes their sign-in', async () => {
   const theirs = () => sql("SELECT (SELECT count(*) FROM sittings WHERE person = 'ada') + (SELECT count(*) FROM fetches WHERE person = 'ada') + (SELECT count(*) FROM watchlist_taps WHERE person = 'ada') AS n")[0].n;
   assert.ok(theirs() > 0); assert.equal((await owner('DELETE', '/api/people/ada')).status, 200); assert.equal(theirs(), 0, 'and what they watched');
