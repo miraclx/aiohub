@@ -103,7 +103,9 @@ For anyone you do not know well, send them the Deploy button instead.
   a debrid account behind it.
 - **Content limits rely on ratings.** They use US ratings from TMDB. A title with no rating is left out under Kids, and under
   Teens too in the rows the hub makes itself. A newly limited person's own rows can look short for up to an hour while
-  ratings are looked up.
+  ratings are looked up. A search the hub answers goes by the same ratings, those already looked up for that person's rows
+  (it looks none up itself): under a limit it lists only titles rated for it, and when that leaves out a title named as
+  typed, or leaves nothing, their AIOMetadata's own search answers, which applies the limit its own way.
 - **Real-Debrid allows one IP at a time.** People watching from different places can trip that. A proxy set in
   AIOStreams avoids it.
 - **Unwatching on Trakt's own site does not reach the hub.** Unwatching in an app does reach Trakt.
