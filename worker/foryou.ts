@@ -210,7 +210,7 @@ async function goingFrom(ask: Ask, moments: Moment[], open: (item: Moment) => bo
 }
 /* Right now as a hub's or a group's Home shows it on the site: what is going on is the hub's, so this is what most people will see
    (someone's own row may differ: a series they have seen some of comes first, and their own limit counts). The same choice as at a
-   person's pick, from what is kept alone: nothing is asked. Under a limit, by the ratings kept for the first few people of the
+   person's pick, from what is kept: TMDB is asked only for pictures a kept answer lacks. Under a limit, by the ratings kept for the first few people of the
    hub or group. `barred`: something is on, and none of it fits. */
 export async function goingHere(env: Env, hub: string, moments: Moment[], limit: Limit, off: string[], group?: string, time = now()): Promise<{pick: Pick | null; posters: string[]; barred: boolean}> {
   const open = (item: Moment) => !off.includes(item.kind), on = moments.filter(open), kinds = [...new Set(on.flatMap(item => goingKind(item.serve ?? '')))];
@@ -220,8 +220,17 @@ export async function goingHere(env: Env, hub: string, moments: Moment[], limit:
   const ask: Ask = {env, hub, key: '', held: new Map((kept.results as {kind: string; at: number; body: string}[]).map(row => [row.kind, row])), calls: {left: 0}, writes: []};
   const certs: Record<string, string> = Object.assign({}, ...(rated?.results ?? []).map(row => read<{certs?: Record<string, string>}>((row as {items: string}).items, {}).certs ?? {}));
   const found = await goingFrom(ask, on, open, titles => limit === 'all' ? titles : titles.filter(title => passes('movie', certs[tagOf({type: 'movie', tmdb: title.id})], limit)), new Set(), time);
-  const pick = choose(found, [NOW], [], time * 1000).picks[NOW] ?? null;
-  return {pick, posters: (found.find(item => item.pick.key === pick?.key)?.shown ?? []).flatMap(title => title.p ? [`https://image.tmdb.org/t/p/w342${title.p}`] : []).slice(0, 20), barred: !pick && limit !== 'all'};
+  const pick = choose(found, [NOW], [], time * 1000).picks[NOW] ?? null, of = goingKind(pick?.serve ?? '')[0], had = of ? ask.held.get(of) : undefined;
+  let titles = found.find(item => item.pick.key === pick?.key)?.shown ?? [];
+  // A kept answer with no pictures at all was kept by a version of the site that did not read them: asked for again, at most once an
+  // hour. Its titles stay shown, from what was kept, when asking fails.
+  if (pick && had && time - had.at > 3600 && !titles.some(title => title.p) && (ask.key = await getSecret<string>(env, hub, HUB, 'key:tmdb') ?? '')) {
+    ask.held.set(of, {...had, at: 0}); ask.calls.left = 1;
+    const again = new Map((await goingOn(ask, pick.serve ?? '', time)).map(title => [title.id, title]));
+    titles = titles.map(title => again.get(title.id) ?? title);
+    if (ask.writes.length) await env.DB.batch(ask.writes);
+  }
+  return {pick, posters: titles.flatMap(title => title.p ? [`https://image.tmdb.org/t/p/w342${title.p}`] : []).slice(0, 20), barred: !pick && limit !== 'all'};
 }
 // `a`: the day its newest episode came out; `n`: the next one to come, with its day (ahead.ts reads both); `e`: how many episodes
 // it has (seeding). An answer kept from before they were has none of them, for the day it is kept.
