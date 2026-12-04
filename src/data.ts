@@ -162,8 +162,8 @@ export interface Hub {
   usual?: {aiostreams: string; aiometadata: string};
   /* A busy day (worker/requests.ts; manager only, and only past 60% of the site's daily allowance, DAILY_REQUESTS): today's
      estimate in whole percent, the app this hub's requests came from most ('site' for this site, '' when not known), and the copy's
-     other hubs together, when there are any. */
-  busy?: {share: number; top: string; others?: number};
+     other hubs together, when there are any. `assumed`: the allowance taken as the Free plan's, DAILY_REQUESTS being unset. */
+  busy?: {share: number; top: string; others?: number; assumed?: number};
   /* Requests per hour of watching on this hub over its last seven days (worker/requests.ts, rateOf; 400 with too little watching
      to go on), for what a daily limit buys. */
   perHour?: number;

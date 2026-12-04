@@ -52,7 +52,8 @@ config = /"database_id"/.test(config) ? config.replace(/"database_id":\s*"[^"]*"
 if (arg('aiostreams')) config = config.replace(/"(?:AIOSTREAMS_ORIGIN|UP_ORIGIN)":\s*"[^"]*"/, `"AIOSTREAMS_ORIGIN": "${arg('aiostreams').replace(/\/+$/, '')}"`);
 if (arg('aiometadata')) config = config.replace(/"(?:AIOMETADATA_ORIGIN|AIOM_ORIGIN)":\s*"[^"]*"/, `"AIOMETADATA_ORIGIN": "${arg('aiometadata').replace(/\/+$/, '')}"`);
 // The site's daily allowance (DAILY_REQUESTS, worker/util.ts): the hub's manager is warned once a day passes 60% of it. Asked
-// once, kept in wrangler.jsonc's vars. Enter, or no terminal to ask in, leaves it unlimited, and nothing about requests is shown.
+// once, kept in wrangler.jsonc's vars. Enter, or no terminal to ask in, leaves it unset: no limit, and the warning takes the Free
+// plan's 100000 (worker/util.ts, warnedAt).
 const daily = arg('daily-requests') ?? (/"DAILY_REQUESTS"/.test(config) || !process.stdin.isTTY ? undefined : await (async () => {
   const prompt = createInterface({input: process.stdin, output: process.stdout});
   console.log('\nHow many requests a day does your Cloudflare plan allow? The hub warns its manager before they run out.');

@@ -291,7 +291,7 @@ back, counts by hub and day, 14 days.
 4. Past it, browsing works; each title offers one 8-second clip, named with when the limit ends. Downloads are refused. A paused person gets the same clip.
 
 **Rules:** 5% to 100%, in steps of 5. Under 2,000 it is counted to the request until reached. A copy re-reads a person's count
-every 20 seconds. The manager is warned past 60% of `DAILY_REQUESTS`. Days are UTC.
+every 20 seconds. The manager is warned past 60% of `DAILY_REQUESTS` (unset: of 100,000, the Free plan's; `0`: never). Days are UTC.
 
 A poster asked for without a sign-in counts to the app its user agent names, among the apps signed in to the hub; else to Other.
 

@@ -269,9 +269,12 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
 // away on this browser until the next UTC day. It says when the day starts again (00:00 UTC) in this browser's own time.
 {
   const {id} = sqlLocal('SELECT id FROM hubs LIMIT 1')[0].results[0], day = new Date().toISOString().slice(0, 10);
-  // With no allowance set, nothing is said, however busy the day.
+  // With DAILY_REQUESTS set to 0, nothing is said, however busy the day. Unset, the free plan's 100,000 is taken, and the line says so.
+  await vars({DAILY_REQUESTS: '0'});
   sqlLocal(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 90000) ON CONFLICT (day, hub, app) DO UPDATE SET count = 90000`);
   await owner.reload(); await work.locator('.background-state').waitFor(); await owner.waitForLoadState('networkidle'); assert.equal(await work.locator('.background-busy').count(), 0);
+  await vars({});
+  await owner.reload(); await work.locator('.background-busy').getByText(/^Busy day: about 90% of the 100,000 requests a day the free plan allows is used, mostly by Odin\. If it runs out, apps stop until /).waitFor();
   await vars({DAILY_REQUESTS: '100000'});
   sqlLocal(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 63000) ON CONFLICT (day, hub, app) DO UPDATE SET count = 63000`);
   const reset = await owner.evaluate(() => {const at = new Date(); return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1)).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});});

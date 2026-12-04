@@ -1,8 +1,8 @@
 /* Counting the Worker's own requests: so a hub's manager hears about a busy day before an allowance runs out, and so a daily limit
    set in Settings (for a person or a group; under General for the whole hub) can hold.
    The site's allowance is whatever its plan answers in a day, every hub on this copy together, said by whoever runs it
-   (DAILY_REQUESTS, util.ts; Cloudflare's Free plan: 100,000, starting again at 00:00 UTC). Unset, it is unlimited and nothing about
-   requests is shown. The Worker cannot read its plan or its own count (docs/limits.md), so it keeps its own estimate:
+   (DAILY_REQUESTS, util.ts; Cloudflare's Free plan: 100,000, starting again at 00:00 UTC). Unset, nobody is limited by it (no
+   budget, no limit), but the busy-day warning still takes the Free plan's 100,000 (util.ts, warnedAt); set to 0, no warning. The Worker cannot read its plan or its own count (docs/limits.md), so it keeps its own estimate:
    - Per app: one request in twenty, picked at random, adds twenty to a row for the UTC day, the hub and the app that asked
      (migrations/0042_requests.sql). The day's total for the copy is measured against the allowance. A request no hub is known
      for (a sign-in page before anyone signs in) goes on a row with no hub, in the copy's total only; AIOMetadata reading a
@@ -17,7 +17,7 @@
    anything watched. At 11% of the Free plan's allowance that is about 550 sampled writes a day, at 60% about 3,000; a small limit
    adds at most its own size a day for each person it covers. */
 import type {Env} from './util';
-import {TESTING, allowance} from './util';
+import {TESTING, allowance, warnedAt} from './util';
 
 export const WARN_FROM = 0.6, EXACT_UNDER = 2000;
 /* One request in EVERY is counted, as EVERY. The test run counts every one, as one, unless a test says otherwise: x-test-every for
@@ -126,18 +126,19 @@ export async function count(env: Env, request: Request) {
 /* For a hub's manager (api.ts, state): today's rows, the copy's per app and this hub's per person. */
 export const busyQuery = (env: Env, hub: string) => env.DB.prepare("SELECT hub, app, count, '' AS person FROM requests WHERE day = ?1 UNION ALL SELECT hub, '', count, person FROM requests_people WHERE day = ?1 AND hub = ?2").bind(today(), hub);
 export type CountRow = {hub: string; app: string; count: number; person: string};
-/* A busy day, once the copy's total passes 60% of the site's allowance (DAILY_REQUESTS). `share`: of the allowance, in whole
-   percent. `top`: the app this hub's own requests came from most ('site' for this site's pages, '' when not known). `others`: the
-   other hubs on this copy together, in whole percent, only when there are some. Nothing at all below 60%, or with no allowance
-   set. (A daily limit is each person's own, so it has no busy day: People says who is past theirs.) */
+/* A busy day, once the copy's total passes 60% of the site's allowance (DAILY_REQUESTS; unset, the Free plan's 100,000, and then
+   `assumed` says so: util.ts, warnedAt). `share`: of the allowance, in whole percent. `top`: the app this hub's own requests came
+   from most ('site' for this site's pages, '' when not known). `others`: the other hubs on this copy together, in whole percent,
+   only when there are some. Nothing at all below 60%, or with DAILY_REQUESTS set to 0. (A daily limit is each person's own, so it
+   has no busy day: People says who is past theirs.) */
 export function busyOf(env: Env, rows: CountRow[], hub: string) {
-  const site = allowance(env), apps = rows.filter(row => !row.person), total = apps.reduce((sum, row) => sum + row.count, 0);
+  const {at: site, assumed} = warnedAt(env), apps = rows.filter(row => !row.person), total = apps.reduce((sum, row) => sum + row.count, 0);
   if (!site || total / site <= WARN_FROM) return null;
   const by = new Map<string, number>();
   for (const row of apps) if (row.hub === hub && row.app) by.set(row.app, (by.get(row.app) ?? 0) + row.count);
   const most = [...by].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '', top = most === 'other' ? '' : most;
   const others = apps.filter(row => row.hub && row.hub !== hub).reduce((sum, row) => sum + row.count, 0);
-  return {share: Math.round(total / site * 100), top, ...(others ? {others: Math.round(others / site * 100)} : {})};
+  return {share: Math.round(total / site * 100), top, ...(others ? {others: Math.round(others / site * 100)} : {}), ...(assumed ? {assumed: site} : {})};
 }
 /* Today on this hub so far, for the manager's Today card (Hub, General, Background work), from the same rows: the hub's own
    requests by app (one line for each app name, however many rows it came in) and by person (only people still on the hub), each

@@ -35,8 +35,9 @@ a week), about 50 rows written a day, and one row read each time a folder is ope
 All daily counts start again at midnight UTC. If a copy ever passed one, the apps and the site would get errors until
 then, and nothing would be lost.
 
-Cloudflare does not warn you before the daily limit. Set `DAILY_REQUESTS` to `100000` (`setup.mjs` asks) and the hub warns
-its manager once a day passes about 60% of the requests. Without it the hub assumes no limit and says nothing.
+Cloudflare does not warn you before the daily limit, so the hub does: its manager is warned once a day passes about 60% of
+`DAILY_REQUESTS`, or of the Free plan's `100000` while it is unset (the line then says it took the free plan's number). On a
+paid plan set it to what the plan allows (`setup.mjs` asks); `0` turns the warning off. Unset, nobody is limited by it.
 
 ### Daily limits for people
 

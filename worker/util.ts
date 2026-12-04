@@ -84,8 +84,17 @@ export interface Env {
 export const named = (env: Env): Env => ({...env, UP_ORIGIN: env.AIOSTREAMS_ORIGIN || env.UP_ORIGIN, AIOM_ORIGIN: env.AIOMETADATA_ORIGIN || env.AIOM_ORIGIN});
 /* Whether this is the local test run. What only the tests use (routes in api.ts, the notice stand-in) is closed without it. */
 export const TESTING = (env: Env) => env.TEST_WHERE === '1';
-/* The site's daily allowance (DAILY_REQUESTS), 0 for unlimited. */
+/* The site's daily allowance (DAILY_REQUESTS), 0 for unlimited. The daily budget goes by it (requests.ts, budgetOf: no budget, no
+   limit), so nothing is assumed here. */
 export const allowance = (env: Env) => {const value = Number((env.DAILY_REQUESTS ?? '').trim()); return Number.isInteger(value) && value > 0 ? value : 0;};
+/* What the busy-day warning measures against (requests.ts, busyOf): the allowance when it is set; unset (or not a whole number),
+   the Free plan's FREE_PLAN, so a manager hears of a busy day without anyone setting it; 0 set on purpose, nothing (no warning).
+   `assumed`: FREE_PLAN taken for want of a setting. Only the warning: never a limit. */
+export const FREE_PLAN = 100_000;
+export const warnedAt = (env: Env): {at: number; assumed: boolean} => {
+  const set = allowance(env); if (set) return {at: set, assumed: false};
+  return (env.DAILY_REQUESTS ?? '').trim() === '0' ? {at: 0, assumed: false} : {at: FREE_PLAN, assumed: true};
+};
 /* The web player's address, '' for none: only an http(s) address is ever handed to a page. */
 export const WEB_PLAYER = 'https://web.aiostreams.org';
 export const webPlayer = (env: Env) => {const at = (env.WEB_PLAYER ?? WEB_PLAYER).trim().replace(/\/+$/, ''); return /^https?:\/\/\S+$/i.test(at) ? at : '';};

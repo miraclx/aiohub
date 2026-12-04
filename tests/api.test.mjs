@@ -1414,7 +1414,7 @@ test('a person served by their own AIOMetadata setup never sees its id, its addr
   // Before anyone signs in the app asks the hub's AIOStreams server, which is whose id every server answer carries. It signed nobody in.
   assert.equal((await raw('/System/Info/Public')).text.includes('aiosserverid'), true); assert.equal(fake.upSignIns, before);
 });
-test('requests are counted per day, hub and app, and per person, never what; the manager hears past 60% of the site’s allowance (DAILY_REQUESTS), and nothing without it', async () => {
+test('requests are counted per day, hub and app, and per person, never what; the manager hears past 60% of the site’s allowance (DAILY_REQUESTS; unset, the free plan’s 100,000, said as such), and nothing with it set to 0', async () => {
   // The test run counts every request, as one (worker/requests.ts); a real site counts one in twenty, as twenty.
   sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});
   const day = new Date().toISOString().slice(0, 10), daysAgo = n => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
@@ -1444,9 +1444,14 @@ test('requests are counted per day, hub and app, and per person, never what; the
   // A count that cannot be written never fails or holds up the request it is for.
   sql('ALTER TABLE requests RENAME TO requests_away');
   try {assert.equal((await owner('GET', '/api/activity')).status, 200); assert.equal((await stranger('GET', `${at}/System/Info`, undefined, odin(signed.body.AccessToken))).status, 200); await idle();} finally {sql('ALTER TABLE requests_away RENAME TO requests');}
-  // No allowance set and no daily limit: nothing is said, however busy the day.
-  sql(`UPDATE requests SET count = 90000 WHERE day = '${day}' AND hub = '${id}' AND app = 'Odin'`);
+  // No allowance set: the warning takes the free plan's 100,000, and says it did. Up to 60% nothing; past it, said.
+  sql(`UPDATE requests SET count = 59000 WHERE day = '${day}' AND hub = '${id}' AND app = 'Odin'`);
   assert.equal((await owner('GET', '/api/state')).body.hub.busy, undefined);
+  sql(`UPDATE requests SET count = 90000 WHERE day = '${day}' AND hub = '${id}' AND app = 'Odin'`);
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.busy, {share: 90, top: 'Odin', assumed: 100000});
+  // Set to 0 on purpose: nothing, however busy the day. Nor is anyone limited by the assumed one (the next test: no budget, no limit).
+  await vars({DAILY_REQUESTS: '0'}); assert.equal((await owner('GET', '/api/state')).body.hub.busy, undefined);
+  assert.equal((await owner('GET', '/api/state')).body.hub.allowance, 0);
   // The Free plan's 100000 set: up to 60% nothing. Past it, the manager's state says how much (in whole percent) and the app this
   // hub's requests came from most; never a person's, the manager looking at a person's page included.
   await vars({DAILY_REQUESTS: '100000'});
@@ -1464,13 +1469,13 @@ test('requests are counted per day, hub and app, and per person, never what; the
   sql(`UPDATE requests SET count = 40000 WHERE day = '${day}' AND hub = 'another-hub' AND app = 'Infuse'`);
   assert.ok((await owner('GET', '/api/state')).body.hub.busy.share > 100); await idle();
   assert.ok((await owner('GET', '/api/state')).body.hub.busy.share > 100);
-  // Anything but a whole number above 0 is no allowance.
-  await vars({DAILY_REQUESTS: 'lots'}); assert.equal((await owner('GET', '/api/state')).body.hub.busy, undefined);
+  // Anything but a whole number above 0 is no allowance: as unset, the free plan's is taken for the warning; 0 says nothing.
+  await vars({DAILY_REQUESTS: 'lots'}); assert.equal((await owner('GET', '/api/state')).body.hub.busy.assumed, 100000); assert.equal((await owner('GET', '/api/state')).body.hub.allowance, 0);
   await vars({DAILY_REQUESTS: '0'}); assert.equal((await owner('GET', '/api/state')).body.hub.busy, undefined);
   // A daily limit on the hub is each person's own, so it makes no busy day: with no allowance set, nothing is said however far
   // people are past theirs; the people past it are named on People (the next test). Here everyone's share is all of a budget of
-  // 1,000 the hub set itself.
-  await vars({});
+  // 1,000 the hub set itself. (The apps' own requests of the day are let go first: past the assumed 100,000 they would say one.)
+  await vars({}); sql('DELETE FROM requests');
   const everyone = async (dailyShare, budget) => {const h = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...h, budget, defaults: {...h.defaults, dailyShare}, order: h.groups.map(group => group.id), v: h.v})).status, 200);};
   await everyone(100, 1000);
   sql(`DELETE FROM requests_people; INSERT INTO requests_people (day, hub, person, count) VALUES ('${day}', '${id}', 'ben', 900), ('${day}', '${id}', 'ada', 2000)`);
