@@ -3326,7 +3326,8 @@ test('a director she watched, her genre, and a show she left: rows the hub fills
 // Watched titles (src/data.ts, watchedTitles): kept as the switch it grew from (false, true) with 'shown' beside it; a choice sent by
 // its name is kept so too. Each value against what each kind of row is for, for Ada (MDBList sync on) and Ben (no account, Kids).
 test('Watched titles, one choice: left out of what suggests, left out everywhere (AIOMetadata leaves out the rest, by her MDBList), or shown everywhere (what suggests lists it after the rest, and is still picked for what is new); a series to finish stays whole whatever it is', async () => {
-  const series = fyOf('Ada').find(item => /foryou_series_263$/.test(item.id)), at = kind => series.sourceUrl.replace(/foryou_series_263\.json$/, `${kind}.json`);
+  // (A row's address is read by its id alone, whatever is picked today: hers, from her own rows' address.)
+  const own = catalogsOf('Ada').find(item => item.id === 'custom.aiohub_rows.all.history'), at = kind => own.sourceUrl.replace('/catalog/all/history.json', `/catalog/movie/${kind}.json`);
   const ids = async kind => (await (await fetch(at(kind))).json()).metas.map(item => item.id), names = async kind => (await (await fetch(at(kind))).json()).metas.map(item => item.name);
   const stored = id => (sql(`SELECT data FROM people WHERE id = '${id}'`)[0] ? JSON.parse(sql(`SELECT data FROM people WHERE id = '${id}'`)[0].data).settings.hideWatched : undefined);
   const as = async (value, who = 'ada') => {await setPerson(who, me => ({settings: {...me.settings, hideWatched: value}})); assert.deepEqual(await syncAll(), {state: 'ok'});};
@@ -3355,6 +3356,11 @@ test('Watched titles, one choice: left out of what suggests, left out everywhere
   for (const who of ['ada', 'ben']) await setPerson(who, me => {const {hideWatched: _, ...settings} = me.settings; return {settings};});
   assert.deepEqual(await syncAll(), {state: 'ok'});
 });
+  // As each level has it, read where the row is served (seen.ts, watchedAsk): the hub's Shown everywhere with hers unset; hers over it.
+  const was = (await owner('GET', '/api/state')).body.hub.defaults.hideWatched ?? false, top = async value => {const hub = (await owner('GET', '/api/state')).body.hub; return owner('PUT', '/api/hub', {...hub, defaults: {...hub.defaults, hideWatched: value}});};
+  await setPerson('ada', me => {const {hideWatched: _, ...settings} = me.settings; return {settings};}); assert.equal((await top('shown')).status, 200);
+  assert.ok((await ids('foryou_because_m27205')).length > because.length, 'the hub’s, followed'); await as(false);
+  assert.equal((await ids('foryou_because_m27205')).length, because.length, 'hers, over the hub’s'); assert.equal((await top(was)).status, 200);
   fake.searches = []; assert.equal((await page(drama)).length, 20); assert.deepEqual(fake.searches, [{with_genres: '18', sort_by: 'vote_average.desc', 'vote_count.gte': '500', 'primary_release_date.lte': new Date().toISOString().slice(0, 10), page: '2'}]);
   sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ('${hubId}', 'ada', 'seen-1124', 'The Prestige', 'Movie', unixepoch() - 400 * 86400, 3000, 3000, '{"movie":{"ids":{"tmdb":1124}}}'), ('${hubId}', 'ada', 'seen-8002', 'Title 8002', 'Movie', unixepoch() - 400 * 86400, 3000, 3000, '{"movie":{"ids":{"tmdb":8002}}}')`);
   fake.tmdb = []; assert.deepEqual(await page(nolan), ['tmdb:157336', 'tmdb:77', 'tmdb:49026']); assert.deepEqual([...await page(drama), ...await page(drama, 20)], [...films(8000, 20), ...films(8100, 20)].filter(item => item.id !== 8002).map(item => `tmdb:${item.id}`)); assert.deepEqual(fake.tmdb, []);
@@ -4094,6 +4100,12 @@ test('Recommended and Because you watched show a different block of their first 
   assert.deepEqual([...leads].sort((a, b) => a - b), [0, 7, 14]);
   // Rows in an order of their own never turn: Recently Watched, Pick back up, More from a series (release order), a Top 10, New
   // for you (eight shows, as the day's run keeps them for someone with no account: ahead.ts), and the Watchlist (eight titles on
+  // Watched titles: one she finishes after the day's run is gone at once; with Shown everywhere it stays, after the rest.
+  sql(`INSERT INTO plays (hub, person, item, title, detail, ids, updated, position, duration) VALUES ('${hubId}', 'tia', 'Rec 5003', 'Rec 5003', 'Movie', '{"movie":{"ids":{"tmdb":5003}}}', unixepoch(), 3000, 3000)`);
+  const every = async () => [...await ids(movies), ...await ids(second), ...await ids(movies.replace(/\.json$/, '/skip=40.json'))];
+  assert.deepEqual(await every(), titles(5000, 45).map(item => item.id).filter(id => id !== 'tmdb:5003'));
+  await setPerson('tia', me => ({settings: {...me.settings, hideWatched: 'shown'}})); assert.deepEqual(await every(), [...titles(5000, 45).map(item => item.id).filter(id => id !== 'tmdb:5003'), 'tmdb:5003']);
+  await setPerson('tia', me => {const {hideWatched: _, ...settings} = me.settings; return {settings};}); sql("DELETE FROM plays WHERE person = 'tia' AND item = 'Rec 5003'");
   // an MDBList watchlist, with her own key).
   sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'tia', 'ahead', unixepoch(), '${JSON.stringify({fresh: Array.from({length: 8}, (_, n) => ({id: `tmdb:${6200 + n}`, type: 'series', name: `New ${n}`, tmdb: 6200 + n, at: now_ - 3600 * (n + 1), season: 1, episode: 2}))})}')`);
   const listed = lists.watchlist; lists.watchlist = Array.from({length: 8}, (_, n) => ({id: 6300 + n, mediatype: 'movie', imdb_id: `tt63000${n}`, title: `Saved ${n}`, watchlist_at: ago(n + 1)}));

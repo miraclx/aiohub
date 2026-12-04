@@ -1144,6 +1144,9 @@ test('Trakt: a checked connection gives that person their own rows, and only a d
   const ben = await find();
   assert.equal((await owner('PUT', '/api/people/ben', {name: ben.name, groupId: ben.groupId, rows: ben.rows, settings: {...ben.settings, hideWatched: true}, can: ben.can, trakt: false, lists: false, v: ben.v})).status, 200);
   assert.equal((await find()).trakt, true); assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(mine().config.hideWatchedTrakt, true);
+  // Watched titles Shown everywhere hides nothing there either (src/data.ts, watchedTitles).
+  const again = await find(); assert.equal((await owner('PUT', '/api/people/ben', {name: again.name, groupId: again.groupId, rows: again.rows, settings: {...again.settings, hideWatched: 'shown'}, can: again.can, trakt: false, lists: false, v: again.v})).status, 200);
+  assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(mine().config.hideWatchedTrakt, false);
   assert.equal((await owner('DELETE', '/api/people/ben/trakt')).status, 200); assert.equal((await find()).trakt, false);
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(mine(), undefined);
 });
