@@ -295,3 +295,18 @@ A poster asked for without a sign-in counts to the app its user agent names, amo
 **Rules:** 300 titles waiting a person. TMDB silent on one: not asked for a day. No TMDB key: 6 hours.
 
 **Kept:** ratings by hub and person, the newest 3,000, until the person goes (and 800 with Recommended, until their Trakt is disconnected).
+
+## 13. A backup
+
+1. **Made** by the manager, with their password again, under Hub, General (and offered before Delete this hub). The page reads the hub
+   a table at a time, 1,000 rows a page, and locks the file in the browser with a passphrase the site never sees (PBKDF2, 600,000 rounds;
+   AES-GCM). What only a person may see (their sign-in to the site, MDBList key and own setup, what was synced, saved or dropped for them,
+   titles never to pick) is in it locked with this copy's own key. Trakt sign-ins are never in it.
+2. **Restored** only into a copy with no hub, from first-time setup, behind its setup code: opened in the browser, then put back a page at a
+   time, the hub itself last, under a new password. The code stays. What is locked opens only with the same key; elsewhere it is left out
+   and those people join again. Setups are made anew, nobody's Trakt or MDBList sync is on and Trakt is connected again, so a restored hub
+   sends nothing anywhere until someone turns a sync on. Invites are new; apps and passkeys sign in again.
+
+**Rules:** a page's stamp lasts 10 minutes, a restore's an hour. A restore broken off is begun again from the start with the same file.
+
+**Kept:** when the last backup was made, by hub. Nothing of the file.

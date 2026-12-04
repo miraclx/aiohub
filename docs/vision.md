@@ -12,10 +12,10 @@ This page says where AIOHub is going; not all of it is built.
 - **Built:** a Home is there when the app opens (kept copies, which also stand in while AIOMetadata is down); one set of what
   each person has seen, and one choice, Watched titles, for what is done with it everywhere; For you and Right now, picked by one
   engine; Services, and the Genres folders with a TMDB theme, made from several sources, each with a stand-in;
-  a hub can move to another AIOMetadata server; Background work says how far each job is, and names a ready-made list gone or
+  a hub can move to another AIOMetadata or AIOStreams server, even one that is down, and a backup of it can start a new copy; Background work says how far each job is, and names a ready-made list gone or
   nearly empty.
 - **Not built yet:** the source graph under "How it works inside" (rows are still made the way each was first written); a second
-  AIOStreams or AIOMetadata server standing by; moving a person or a whole hub to another hub, and backups; a stand-in for every
+  AIOStreams or AIOMetadata server standing by; moving a person, or a live hub, to another hub; a stand-in for every
   list (the ready-made rows, and the Genres folders with no TMDB theme or a list the hub can't read, still rest on one list each,
   now checked weekly).
 
