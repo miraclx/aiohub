@@ -389,12 +389,14 @@ async function wishesOf(env: Env, hub: string, person: string) {
   return {limit: settings.limit, unreleased: settings.unreleased !== false, ratings};
 }
 /* The hub's TMDB key, read ten minutes per running copy. */
-const keys = new Map<string, {at: number; key: string}>();
-async function keyOf(env: Env, hub: string) {
+const keys = new Map<string, {at: number; key: Promise<string>}>();
+function keyOf(env: Env, hub: string) {
   const known = keys.get(hub);
   if (known && Date.now() - known.at < KEEP) return known.key;
-  const key = await getSecret<string>(env, hub, '#hub', 'key:tmdb') ?? '';
   if (keys.size > 500) keys.clear();
+  const key = getSecret<string>(env, hub, '#hub', 'key:tmdb').then(got => got ?? '');
+  // (One that could not be read is read again next time.)
+  key.catch(() => {if (keys.get(hub)?.key === key) keys.delete(hub);});
   keys.set(hub, {at: Date.now(), key}); return key;
 }
 
@@ -421,15 +423,16 @@ export interface Searcher {hub: string; person: string; device: string; ask: (pa
    suggestions, are the same side's. */
 export async function searchFor(env: Env, ctx: ExecutionContext, who: Searcher, asked: Asked, user: string): Promise<{text: string; how: string} | null> {
   const n = ++asks, time = Date.now(), words = fold(asked.term);
-  warm(env, ctx, who.hub);
+  // The hub's key read from the first request on (a few letters too), so the first search to need it does not wait for it.
+  warm(env, ctx, who.hub); const keyed = keyOf(env, who.hub).catch(() => '');
   const id = await sha(`${who.hub}\n${who.person}\n${words}`), asking = `${who.hub}/${who.person}/${who.device}/${asked.hints ? 'h' : 'i'}`;
   for (const map of [plans, newest] as Map<string, {at: number}>[]) for (const [at, one] of map) {if (time - one.at <= KEEP) break; map.delete(at);}
   if ((newest.get(asking)?.n ?? 0) < n) renewed(newest, asking, {id, n, at: time});
   if (newest.size > 5000) newest.clear();
   // (A few letters are a newer search too, so they let an older one go.)
   if (words.replace(/ /g, '').length < SHORT) return null;
-  const wanted = (plan: Plan) => [...plan.waiting].some(at => newest.get(at)?.id === id);
-  const key = await keyOf(env, who.hub);
+  const wanted = (plan: Plan) => [...plan.waiting].some(at => newest.get(at)?.id === id), wishing = wishesOf(env, who.hub, who.person).catch(() => null);
+  const key = await keyed;
   if (!key) return null;
   // A running copy that has not read TMDB's words yet reads them now (one read of the database), rather than give up.
   if (!vocabulary) await wordsKept(env);
@@ -451,7 +454,7 @@ export async function searchFor(env: Env, ctx: ExecutionContext, who: Searcher, 
     if (plans.size > 500) plans.clear();
     renewed(plans, id, made);
   } else kept.waiting.add(asking);
-  const [plan, wish] = await Promise.all([kept.plan, wishesOf(env, who.hub, who.person).catch(() => null)]);
+  const [plan, wish] = await Promise.all([kept.plan, wishing]);
   if (!plan || !wish) return null;
   // Not out yet, with "Hide unreleased titles" on: a film of the last UNRELEASED days counts as out once the day it came out to
   // watch at home has come, as the hub keeps it (ahead.ts; read for those alone, never asked for here).
@@ -475,21 +478,36 @@ export async function searchFor(env: Env, ctx: ExecutionContext, who: Searcher, 
   return items && answer(items);
 }
 type Item = Record<string, unknown> & {Id?: string; Type?: string; ProviderIds?: Record<string, string>};
+/* A page's ids in PART-sized parts, PARTS at most, asked of their server at once: AIOMetadata (4.2.3, itemsForIds) makes one
+   request's titles four at a time (JELLYFIN_SHELF_META_CONCURRENCY), so a page of titles it has not made lately takes a turn
+   for each four (a second page of 20 took 815 ms on TEST, 4 Dec; Nuvio asks for 30 a kind). In parts each takes about one
+   turn; the titles made are the same. Never one id alone in a part (their server reads that as a lookup). */
+const PART = 4, PARTS = 8;
+export function partsOf(ids: string[]) {
+  const count = Math.max(1, Math.min(PARTS, Math.ceil(ids.length / PART), Math.floor(ids.length / 2))), out: string[][] = [];
+  for (let at = 0, n = 0; n < count; n++) {const size = Math.floor(ids.length / count) + (n < ids.length % count ? 1 : 0); out.push(ids.slice(at, at += size));}
+  return out;
+}
 /* Their server's own items for a page of titles, in its order, each under the id their server's own search gives it (the IMDb one
    where there is one, so a title is the same item whichever way it was found). Never one id alone: asked for with the next title,
-   or one that does not exist, beside it. The same asked again while it is on its way (Nuvio sends each search twice) is one call,
-   shared (kept.ts, together). null when their server did not answer in time. */
+   or one that does not exist, beside it. Asked in parts at once (partsOf). The same asked again while it is on its way (Nuvio
+   sends each search twice) is one call a part, shared (kept.ts, together). null when their server did not answer in time. */
 async function hydrated(ctx: ExecutionContext, who: Searcher, user: string, page: Title[], asked: Asked, next?: Title): Promise<Item[] | null> {
   const kind = (x: Title) => x.k === 'movie' ? 'movie' as const : 'series' as const;
   const ids = page.map(x => packed(kind(x), {tmdb: x.id})!);
   const extra = page.length === 1 ? [next ? packed(kind(next), {tmdb: next.id})! : packed('movie', {tmdb: 999999999})!] : [];
   const fields = new Set([...(asked.shown.find(([name]) => name === 'fields')?.[1] ?? '').split(',').map(field => field.trim()).filter(Boolean), 'ProviderIds']);
-  const params = new URLSearchParams([['Ids', [...ids, ...extra].join(',')], ...asked.shown.filter(([name]) => name !== 'fields'), ['Fields', [...fields].join(',')]]);
-  const path = `/Users/${user}/Items?${params}`;
-  const got = await together({hub: who.hub, person: who.person, setup: user, id: `search:${path}`}, async () => ({live: null, upstream: await who.ask(path, AbortSignal.timeout(HYDRATE)) ?? new Response(null, {status: 504})}), work => ctx.waitUntil(work)).reaching.then(got => got.upstream, () => null);
-  const body = got?.ok ? await got.json().catch(() => null) as {Items?: Item[]} | null : (await got?.body?.cancel(), null);
-  if (!body || !Array.isArray(body.Items)) return null;
-  const by = new Map(body.Items.filter(item => typeof item?.Id === 'string').map(item => [item.Id!.toLowerCase().replace(/-/g, ''), item]));
+  const all = [...ids, ...extra], parts = partsOf(all);
+  const asking = async (part: string[]) => {
+    const path = `/Users/${user}/Items?${new URLSearchParams([['Ids', part.join(',')], ...asked.shown.filter(([name]) => name !== 'fields'), ['Fields', [...fields].join(',')]])}`;
+    const got = await together({hub: who.hub, person: who.person, setup: user, id: `search:${path}`}, async () => ({live: null, upstream: await who.ask(path, AbortSignal.timeout(HYDRATE)) ?? new Response(null, {status: 504})}), work => ctx.waitUntil(work)).reaching.then(got => got.upstream, () => null);
+    const body = got?.ok ? await got.json().catch(() => null) as {Items?: Item[]} | null : (await got?.body?.cancel(), null);
+    return body && Array.isArray(body.Items) ? body.Items : null;
+  };
+  // Every part or none: a page with titles missing would be neither side's list.
+  const got = await Promise.all(parts.map(asking));
+  if (got.some(items => !items)) return null;
+  const by = new Map(got.flat().filter(item => typeof item?.Id === 'string').map(item => [item!.Id!.toLowerCase().replace(/-/g, ''), item!]));
   const out: Item[] = [], had = new Set<string>();
   for (const [at, x] of page.entries()) {
     const item = by.get(ids[at].replace(/-/g, ''));

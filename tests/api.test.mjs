@@ -2232,10 +2232,10 @@ test('a search is decided by its words: within the rating kept and the day out a
     const as = (person, settings = {}) => run("INSERT INTO people (hub, id, grp, name, data, created, jf, invite, login) VALUES ('h', ?1, 'g', ?1, ?2, 1, 'j' || ?1, 'i' || ?1, ?1) ON CONFLICT (hub, id) DO UPDATE SET data = excluded.data", [person, JSON.stringify({rows: null, settings})]);
     as('p'); as('q'); await (await work.putSecret(env, 'h', '#hub', 'key:tmdb', 'k')).run();
     run("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('#site', '#tmdb', 'search:words', 0, ?)", [JSON.stringify({at: Math.floor(time / 1000), gm: [], gt: [], langs: [], countries: [], providers: [], networks: []})]);
-    const waited = [], ctx = {waitUntil: work => {waited.push(work);}}, hydrations = [];
+    const waited = [], ctx = {waitUntil: work => {waited.push(work);}}, hydrations = [], failing = new Set();
     // A running copy that has read nothing yet: the first search reads TMDB's words (one read), rather than give up.
     const search = async (person, query, device = 'd1') => {
-      const got = await work.searchFor(env, ctx, {hub: 'h', person, device, ask: async path => {const ids = new URL(path, 'https://x').searchParams.get('Ids').split(','); hydrations.push(ids.length); await new Promise(done => setTimeout(done, 30)); return new Response(JSON.stringify({Items: ids.filter(id => names.has(id)).map(Id => ({Id, Type: 'Movie', Name: names.get(Id), OfficialRating: 'PG'}))}));}}, work.askedOf(new URL(`https://x/Users/j/Items?${query}`), '/users/j/items'), 'j');
+      const got = await work.searchFor(env, ctx, {hub: 'h', person, device, ask: async path => {const ids = new URL(path, 'https://x').searchParams.get('Ids').split(','); hydrations.push(ids.length); await new Promise(done => setTimeout(done, 30)); if (ids.some(id => failing.has(id))) return new Response('{}', {status: 503}); return new Response(JSON.stringify({Items: ids.filter(id => names.has(id)).map(Id => ({Id, Type: 'Movie', Name: names.get(Id), OfficialRating: 'PG'}))}));}}, work.askedOf(new URL(`https://x/Users/j/Items?${query}`), '/users/j/items'), 'j');
       return got && {...got, names: JSON.parse(got.text).Items.map(item => item.Name), ids: JSON.parse(got.text).Items.map(item => item.Id), total: JSON.parse(got.text).TotalRecordCount};
     };
     const home = out => run("INSERT INTO answers (hub, id, recipe, at, body) VALUES ('h', 'home:movie/9102?append_to_response=release_dates', 1, ?1, ?2) ON CONFLICT (hub, id) DO UPDATE SET body = excluded.body", [Math.floor(time / 1000), JSON.stringify({d: day(-30), out})]);
@@ -2283,7 +2283,11 @@ test('a search is decided by its words: within the rating kept and the day out a
     slow.set('quiet theme', 200); before = tmdb.length; const halfway = search('q', 'searchTerm=quiet%20theme&IncludeItemTypes=Movie', 'd7');
     await new Promise(done => setTimeout(done, 50)); await search('q', 'searchTerm=harbor%20lights', 'd7'); assert.equal(await halfway, null); slow.clear();
     assert.deepEqual(tmdb.slice(before).filter(ask => ask.startsWith('discover/')), []);
-    const whole = await search('q', 'searchTerm=quiet%20theme&IncludeItemTypes=Movie', 'd7'); assert.deepEqual([whole.how, whole.names.slice(0, 2), whole.total], ['kw', ['Quiet 1', 'Quiet 2'], 12]);
+    hydrations.length = 0; const whole = await search('q', 'searchTerm=quiet%20theme&IncludeItemTypes=Movie', 'd7'); assert.deepEqual([whole.how, whole.names.slice(0, 2), whole.total], ['kw', ['Quiet 1', 'Quiet 2'], 12]);
+    // Their server is asked for a page's titles in parts of four at once (it makes four at a time), the list in its order; one
+    // part failing is their server's own search (null), never a page with titles missing.
+    assert.deepEqual([hydrations, whole.names], [[4, 4, 4], THEME.map(([, name]) => name)]);
+    failing.add(work.packed('movie', {tmdb: 9409})); assert.equal(await search('q', 'searchTerm=quiet%20theme&IncludeItemTypes=Movie', 'd7'), null); failing.clear();
     assert.ok(tmdb.slice(before).some(ask => ask.startsWith('discover/movie')));
     // Typing a nine-letter word TMDB finds nothing for, as Nuvio does (films and shows, each asked twice, at every key), 150 ms between
     // keys as on a phone: from the fifth letter one search a key, the four requests sharing it; nothing more for words typed on, and

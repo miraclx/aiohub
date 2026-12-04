@@ -43,8 +43,9 @@ What this means for the hub:
   device (one past the end is an empty page with the hub's count), and so are suggestions and the search that follows.
   Fewer than five letters go to their server at once. What TMDB said is kept ten minutes in memory, for that person, so
   Nuvio's four requests a key and Odin's suggestions then search cost one reading; when the hub answers, their server is
-  asked once a kind for the titles (identical requests at once share one call) and never for its search; when it does not, each
-  request asks its search as before. A newer search from the same device lets the
+  asked for the titles once a kind, in parts of four at once (it makes a request's titles four at a time, so a page of 30 it had
+  not made lately took eight turns, past 2 s), identical requests at once sharing each part, and never for its search; when the
+  hub does not answer, each request asks its search as before. A newer search from the same device lets the
   older one go: it asks TMDB nothing more, nor their server for its titles (that request gets their search's answer). Wikipedia is asked only when TMDB found nothing at all and
   the device has not searched again for 800 ms. Odin's suggestions: AIOMetadata has none, so on a server seen to give none
   where its search found titles, only its search is asked (one call, not two).
