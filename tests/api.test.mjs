@@ -2275,3 +2275,32 @@ test('the services round is one run’s at a time: a run that starts while anoth
     assert.ok(counts.out.length > 0); assert.equal(await bench.services(env), true);
   } finally {bench.over();}
 });
+/* What a request spends of the Worker's CPU (Workers Free: 10 ms a request) on two things measured on 4 Dec 2026: a running copy's
+   first read of search's words (worker/search.ts, warm: parsing the kept row and making the vocabulary, behind its first request),
+   at TMDB's real sizes (about 8,000 TV networks, 250 countries, 190 languages, 300 US services) with the real demonyms; and reading
+   what someone with a long history has seen (worker/seen.ts, seenFrom: what a served suggestion row does with seenAsk's answers;
+   the SQL itself runs in the database, not the Worker): 4,500 titles from Trakt, 3,000 in history pages, 3,000 played here, 200
+   downloads. Each the median of five after a first (cold) one, both said in the test's output. */
+test('a running copy’s first read of search’s words, and reading a long history of what was seen, each take a few milliseconds', async t => {
+  const work = await bundled("export {vocabularyOf} from './worker/search'; export {seenFrom} from './worker/seen'; export {LINK} from './worker/trakt'; export {packed} from './worker/here'; export {putSecret} from './worker/util';");
+  const timed = async make => {const all = []; for (let n = 0; n < 6; n++) {const began = performance.now(); await make(); all.push(performance.now() - began);} const rest = all.slice(1).sort((a, b) => a - b); return {first: Math.round(all[0] * 10) / 10, median: Math.round(rest[2] * 10) / 10};};
+  const name = n => `Network ${n.toString(36)} ${['Kanal', 'Télé', 'TV', 'Channel'][n % 4]}`;
+  const text = JSON.stringify({at: 1, gm: Array.from({length: 19}, (_, n) => ({id: n, name: `Genre ${n}`})), gt: Array.from({length: 16}, (_, n) => ({id: 100 + n, name: `Show & Genre ${n}`})),
+    langs: Array.from({length: 190}, (_, n) => ({iso_639_1: n.toString(36).padStart(2, 'a'), english_name: `Language ${n}; Tongue ${n}`})), countries: Array.from({length: 250}, (_, n) => ({iso_3166_1: n.toString(36).padStart(2, 'a').toUpperCase(), english_name: `Country ${n}`})),
+    providers: Array.from({length: 300}, (_, n) => ({provider_id: n, provider_name: `Service ${n}+`})), networks: Array.from({length: 8000}, (_, n) => [name(n).toLowerCase(), [n + 1]])});
+  const words = await timed(() => work.vocabularyOf(JSON.parse(text)));
+  const {env} = await memoryDb(); env.TRAKT_CLIENT_ID = 'x';
+  const sealed = async (kind, value) => (await work.putSecret(env, 'h', 'p', kind, value)).args[3];
+  const tt = n => `tt${String(1000000 + n)}`, secrets = {results: [{kind: work.LINK, value: await sealed(work.LINK, {access: 'a', refresh: 'r', expires: 9e9})}, {kind: 'mdblist', value: await sealed('mdblist', {key: 'k'})}]};
+  const trakt = Array.from({length: 4500}, (_, n) => n % 3 === 2 ? `s${50000 + n}` : `m${n + 1}${tt(n)}`);
+  const pages = [...Array.from({length: 10}, (_, page) => ({kind: page ? `history.${page}` : 'history', items: JSON.stringify(Array.from({length: 100}, (_, n) => [tt(page * 100 + n), n % 4 ? 'movie' : 'series', page * 100 + n + 1, 1700000000 + n])), })),
+    {kind: 'mdb_history', items: JSON.stringify(Array.from({length: 2000}, (_, n) => [tt(3000 + n), n % 5 ? 'movie' : 'series', 3001 + n, 1700000000 + n]))}];
+  const plays = Array.from({length: 3000}, (_, n) => ({ids: JSON.stringify({imdb: tt(6000 + n), tmdb: 6001 + n}), movie: n % 3 ? 'object' : null, known: work.packed(n % 3 ? 'movie' : 'series', {tmdb: 6001 + n}).replace(/-/g, '').slice(0, 18), at: 1700000000 + n}));
+  const downs = Array.from({length: 200}, (_, n) => ({item: work.packed('movie', {tmdb: 9001 + n}), title: `D${n}`, detail: '', at: 1700000000 + n, place: null}));
+  const got = [secrets, {results: [{at: 1700000000, items: JSON.stringify({trakt, tmdb: {}})}]}, {results: pages}, {results: plays}, {results: downs}, {results: []}];
+  let seen = null; const read = await timed(async () => {seen = await work.seenFrom(env, 'h', 'p', got);});
+  t.diagnostic(`search's words, first read: ${words.first} ms cold, ${words.median} ms after; a long history of seen: ${read.first} ms cold, ${read.median} ms after (${seen.keys.size} keys)`);
+  assert.ok(seen.keys.size > 10000, String(seen.keys.size));
+  // Bounds well over what was measured (the machine running the tests is often loaded), to catch a change that multiplies it.
+  assert.ok(words.median < 40 && read.median < 80, JSON.stringify({words, read}));
+});
