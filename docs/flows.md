@@ -37,15 +37,17 @@ favourite, a title, a season, an episode or a stream, nor anything while paused 
 | What changes a Home | What a copy from before it is good for |
 |---|---|
 | 5 minutes pass | used at once, asked for again behind |
-| They watch (a stop, and once a minute while playing), tick, un-tick, save, drop, clear, or change anything else from an app; the hub ticks, hearts or drops on their setup or adds to their MDBList | the app waits for the answer; only a stand-in. So is one asked for within a minute after |
-| Their setup is saved: a setting, a row, a pick of the day, an update, a server change | nothing |
+| They watch (a stop, and once a minute while the spot moves), tick, un-tick, save, drop, clear, or change anything else from an app; the hub ticks, hearts or drops on their setup or adds to their MDBList | the app waits for the answer; only a stand-in. So is one asked for within a minute after |
+| Their setup is saved: a setting, a row, a pick of the day, an update, a server change | nothing; and for a minute after, nothing is kept, as AIOMetadata may still answer by the old one |
 | Their content limit changes (their own, their group's, the hub's, another group) | nothing, from the save itself |
 | A list is shared no more, Trakt or MDBList is disconnected | nothing: every copy it could be in is deleted |
 | The content of the Services, Right now, Recommended and Trakt list rows, or anything done on Trakt's or MDBList's own site, until the hub brings it in | as 5 minutes pass |
 | The Watchlist, Recently Watched, Up Next, New for you | always asked for; a copy is only a stand-in |
-| The server does not answer (nothing in 20 seconds, an error, too many requests) | stands in, up to 3 days old |
+| The server does not answer (nothing in 20 seconds, an error of any kind, a 404 too, or no list) | stands in, up to 3 days old |
+| Only this row is a 404: its library left their libraries since, or again 3 hours later while the libraries answer | nothing |
+| The database takes no writes | only a stand-in, for 10 minutes after each try |
 
-Once watching, or a saved setup, has settled for 3 minutes, a person's copies used in the last 2 days are made again [in a run](#8-the-day).
+Once watching, or a saved setup, has settled for 3 minutes, a person's copies used in the last 2 days are made again [in a run](#8-the-day). Someone none of whose copies answered is passed over for 30 minutes.
 
 **Rules:** hub lookup remembered 1 minute, then used up to 10 while read again beside the request. Sign-in remembered 20 seconds.
 Row age: Up Next, Recently Watched 5 minutes; Watchlist 10; Recommended, New for you, Trakt lists 15; For you 1 hour. The setup is told
@@ -54,7 +56,8 @@ it took. A source that fails is asked again after 60 seconds.
 [Some rows turn](rows.md#2-words-used-below).
 
 **Kept:** row pages by hub, person and row, until read again (Trakt's, or Trakt is disconnected). Copies by hub, person, request and app,
-3 days, 150 a person, 1.8 MB each at most, with marks where the hub's address and the person's id go. An empty answer, or fewer libraries, replaces one
+3 days, 150 a person and 8 MB (a hub's 100 MB shared out when its people are many), 1.8 MB each at most, only for requests whose every name and
+value is known, with marks where the hub's address and the person's id go. An empty answer, or fewer libraries, replaces one
 only when it comes again a minute later. Times above for the rest, in memory.
 
 ## 2. A poster

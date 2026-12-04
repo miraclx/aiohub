@@ -8,7 +8,7 @@
 import {FINISHED_AT, LANGUAGES, NEAR_END, PAUSED_HEARD, PAUSED_MOST, slug} from '../src/data';
 import type {Env} from './util';
 import {FINISHED} from './finished';
-import {MOUNT, blocked, failed, getSecret, guesses, logged, newId, newToken, now, outward, pastListed, putSecret, same, serverIdOf, sha, swap, unseal} from './util';
+import {MOUNT, TESTING, blocked, failed, getSecret, guesses, logged, newId, newToken, now, outward, pastListed, putSecret, same, serverIdOf, sha, swap, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon, syncOn} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
@@ -28,11 +28,12 @@ import {unpacked} from './here';
 import type {Server} from './servers';
 import {judge, tally} from './servers';
 import type {Look} from './kept';
-import {FRESH, PATIENCE, bared, failing, filled, keep, look, moved, playing, renewing, standIn, stood, ticketOf} from './kept';
+import {FRESH, PATIENCE, WAIT, bared, failing, filled, keep, listed, look, missing, movedNow, playing, refuses, renewing, standIn, stood, ticketOf, unwritten} from './kept';
 
 const SEEN_EVERY = 600, REMEMBER = 20_000, MOST_DEVICES = 30;
 // The headers are named one by one: in a browser, `*` does not cover Authorization.
 const CORS = {'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, accept, range, x-emby-authorization, x-emby-token, x-mediabrowser-token, x-aiostreams-client, x-aiostreams-device, x-aiostreams-platform, x-aiostreams-network, x-aiostreams-purpose', 'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS', 'access-control-max-age': '86400'};
+const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json', ...CORS}});
 const AUTH_HEADERS = ['authorization', 'x-emby-authorization', 'x-emby-token', 'x-mediabrowser-token'];
 function tokenOf(request: Request, url: URL) {
@@ -63,7 +64,7 @@ interface Answer {AccessToken: string; User: {Id: string; Name?: string}; Sessio
 // too, so what they play is passed on to Trakt (see scrobble, below, which asks again each time).
 // limit: the daily limit that applies to them, 0 for none (requests.ts: their share of the hub's budget; read with the seat, so a change reaches their apps
 // within twenty seconds, as a pause does).
-interface Seat {limit: number; hub: string; person: string; subs: string[]; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean}
+interface Seat {setup: string; limit: number; hub: string; person: string; subs: string[]; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean}
 // Kept for a few seconds per running copy of the Worker, so a page of posters is one lookup, not fifty.
 interface Found {id: string; up: string; at: number; pictures: string; name: string}
 const hubs = new Map<string, Found>(), seats = new Map<string, Seat>();
@@ -142,15 +143,15 @@ async function mint(env: Env, hub: string, person: string, jf: string, upstream:
 }
 async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
   const known = seats.get(id); if (known && known.hub === hub && Date.now() - known.at < REMEMBER) return known;
-  const row = await env.DB.prepare("SELECT d.person, d.seen, d.app, d.name, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, p.paused OR coalesce(json_extract(g.data, '$.paused'), 0) AS paused, p.jf, s.value, m.value AS via, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ?")
-    .bind(LINK, VIA, id, hub).first<{person: string; seen: number; app: string; name: string; own: number | null; shared: number | null; whole: number | null; budget: number | null; subs: string | null; paused: number; jf: string; value: string | null; via: string | null; trakt: number; synced: number}>();
+  const row = await env.DB.prepare("SELECT d.person, d.seen, d.app, d.name, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, p.paused OR coalesce(json_extract(g.data, '$.paused'), 0) AS paused, p.jf, s.value, m.value AS via, (SELECT substr(q.value, 4, 16) FROM secrets q WHERE q.hub = d.hub AND q.owner = d.person AND q.kind = 'aiom') AS setup, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ?")
+    .bind(LINK, VIA, id, hub).first<{person: string; seen: number; app: string; name: string; own: number | null; shared: number | null; whole: number | null; budget: number | null; subs: string | null; paused: number; jf: string; value: string | null; via: string | null; setup: string | null; trakt: number; synced: number}>();
   seats.delete(id); if (!row) return null;
   // A device signed in before its person's sign-in changed (moved to their own AIOMetadata setup, renamed) has no session there
   // yet: one is made now, so the app carries on without being signed out.
   const kind = row.via ? VIA : 'upstream', upstream = await unseal<Upstream>(env, `${hub}/${row.person}/${kind}`, row.via ?? row.value);
   const answer = upstream?.auth ? JSON.parse(upstream.auth) as Answer : upstream ? await mint(env, hub, row.person, row.jf, upstream, kind) : null;
   if (!answer) return null;
-  const seat = {limit: limitOf(shareOf(row.own, row.shared, row.whole), budgetOf(env, row.budget)), hub, person: row.person, subs: languagesOf(row.subs), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
+  const seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budgetOf(env, row.budget)), hub, person: row.person, subs: languagesOf(row.subs), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
   if (seats.size > 2000) seats.clear(); seats.set(id, seat); return seat;
 }
 /* Activity: players report what they are playing and how far in. The hub notes the latest state per person and title as those
@@ -1275,29 +1276,39 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // What a Home is made of, from its kept copy (kept.ts): at once when it may be, asked for again behind when it is a few minutes old.
   // `keeps`: an answer put away for next time, asked for at `at`. Nothing of it is used while paused or past the day's limit.
   const ticket = seat && !says && seat.kind === VIA && request.method === 'GET' ? await ticketOf(env, url, lower, seat, clientOf(request)) : null;
-  const was: Look | null = ticket ? await look(env, ticket).catch(() => null) : null;
-  const keeps = async (live: Seat, text: string | null, at: number) => {
-    const server = text === null ? 'none' : await serverIdOf(env.UP_ORIGIN);
-    const writes = ticket && was && server ? await keep(env, ticket, was, at, text === null ? null : bared(text, ticket, live, server, env.UP_ORIGIN), true) : [];
-    if (writes.length) await env.DB.batch(writes);
+  // (The test run may say the database is that slow to answer, or that it is that much later: x-test-slow, x-test-later, in ms.)
+  const slow = Number(TESTING(env) && request.headers.get('x-test-slow')) || 0, later = Number(TESTING(env) && request.headers.get('x-test-later')) || 0;
+  const heard = ticket ? await Promise.race([(slow ? pause(slow).then(() => look(env, ticket, Date.now() + later)) : look(env, ticket, Date.now() + later)).catch(() => null), pause(WAIT).then(() => null)]) : null;
+  // Their setup was saved since the sign-in was read: it is read anew for the next request, and nothing of this one is kept.
+  if (heard === 'old') seats.delete(id);
+  const was: Look | null = heard === 'old' ? null : heard;
+  const keeps = async (live: Seat, text: string, at: number) => {
+    const server = await serverIdOf(env.UP_ORIGIN);
+    const writes = ticket && was && server ? await keep(env, ticket, was, at, bared(text, ticket, live, server, env.UP_ORIGIN), true) : [];
+    if (writes.length) await env.DB.batch(writes).catch(error => {unwritten(); throw error;});
   };
   const copied = (body: string, how: string, at: number) => new Response(filled(body, base, seat!.jf), {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-kept': `${how} ${Math.max(0, Math.round((Date.now() - at) / 1000))}`, 'x-hub-total-ms': String(Date.now() - started)}});
   if (ticket && was?.had && was.body !== null) {
     const over = Date.now() - was.had.at > FRESH ? renewing(ticket) : null;
     if (over) ctx.waitUntil(logged('kept', (async () => {
       const at = Date.now(), got = await reach(seat).catch(() => null);
-      if (!got?.live || failing(got.upstream)) {await got?.upstream.body?.cancel(); over(false); await stood(env, hub); return;}
-      await keeps(got.live, got.upstream.status === 200 ? await got.upstream.text() : null, at); over(got.upstream.status === 200);
+      if (!got?.live || got.upstream.status !== 200 || failing(got.upstream)) {
+        await got?.upstream.body?.cancel(); over(false);
+        if (got && refuses(got.upstream.status)) await env.DB.batch(missing(env, ticket, at));
+        await stood(env, hub); return;
+      }
+      await keeps(got.live, await got.upstream.text(), at); over(true);
     })()));
     return copied(was.body, 'kept', was.had.at);
   }
   // A change made from an app (a mark, a save, a drop, a stop): what was kept of theirs waits for a fresh answer from now on, noted
   // before the app has its answer, so nothing it asks for next can look undone. While something plays, now and then.
   const touching = seat && !reading && !QUIET_POSTS.test(lower), report = REPORTS[lower] ?? older?.kind;
-  const touch = async () => {
-    if (!seat || !touching) return;
-    if (report && report !== 'stop') {const work = playing(env, hub, seat.person); if (work) ctx.waitUntil(logged('moved', work));}
-    else await logged('moved', moved(env, hub, seat.person).run());
+  // (A route their server does not have changed nothing.)
+  const touch = async (status = 0) => {
+    if (!seat || !touching || status === 404 || status === 405) return;
+    if (report && report !== 'stop') {const work = playing(env, hub, seat.person, older?.text ?? body ?? '', Date.now() + later); if (work) ctx.waitUntil(logged('moved', work));}
+    else await logged('moved', movedNow(env, hub, seat.person, Date.now() + later));
   };
   const askedAt = Date.now(), reaching = reach(seat);
   let reached: {live: Seat | null; upstream: Response} | null = null;
@@ -1305,7 +1316,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     // Their server gets as long as it ever took; only when it does not answer at all does the copy stand in.
     reached = await Promise.race([reaching.catch(() => null), new Promise<null>(done => setTimeout(() => done(null), PATIENCE))]);
     if (!reached || failing(reached.upstream)) {
-      const body = await standIn(env, ticket).catch(() => null);
+      if (reached && refuses(reached.upstream.status)) await logged('missing', env.DB.batch(missing(env, ticket, askedAt)));
+      const body = await standIn(env, ticket, was).catch(() => null);
       if (body !== null) {
         if (reached) ctx.waitUntil(logged('kept', Promise.resolve(reached.upstream.body?.cancel())));
         // An answer that comes after all is kept for next time.
@@ -1318,7 +1330,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   try {reached ??= await reaching;} catch (error) {await touch(); throw error;}
   const {live, upstream} = reached;
   if (upstream.status === 101) return upstream;
-  await touch();
+  await touch(upstream.status);
   // A heart made or taken away in an app, once their own server took it (2xx): passed on to their Trakt watchlist if they
   // turned that on (see hearted). Only ever from here, after the answer, for a request an app sent.
   // Every such tap, for everyone, is also noted for Activity (see tapped).
@@ -1361,8 +1373,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
 
   let text = await upstream.text();
   if (ticket && live) {
+    // Not a list, said as if all were well (an error in a 200).
+    if (was?.stands && upstream.status === 200 && !listed(text)) {const body = await standIn(env, ticket, was).catch(() => null); if (body !== null) {ctx.waitUntil(logged('stood', Promise.resolve(stood(env, hub)))); return copied(body, 'down', was.had!.at);}}
     out.set('x-hub-kept', 'fresh');
-    if (upstream.status === 200) ctx.waitUntil(logged('keep', keeps(live, failing(upstream) ? null : text, askedAt)));
+    if (upstream.status === 200 && !failing(upstream)) ctx.waitUntil(logged('keep', keeps(live, text, askedAt)));
   }
   // Suggestions as someone types (/Search/Hints), which some apps search by alone: AIOMetadata has none unless its server has LumiereDB
   // (4.2.3, jellyfin suggestHints), so an empty answer is filled from its own search, under their content limit like any other.
