@@ -75,7 +75,7 @@ New for you         := Trakt?  new episodes and releases of what they follow, la
                                 − started − watched − downloaded episodes
                        newest 50                                             ⟶ hub
 Up Next             := Trakt?  Trakt's up next ∪ shows Trakt doesn't know of − dropped
-                       none?   shows whose newest episode is after the last one they finished
+                       none?   shows whose newest episode is after the furthest one they finished
                                                                              ⟶ hub
 Recently Watched    := watched, newest first                                 ⟶ hub
 Recommended Movies  := TMDB's recommendations for their 10 newest seeds − dropped − left out ("Not from this title again")
@@ -120,7 +120,8 @@ Mixed Genre         := one list per theme, films and shows as it has them
            a list that did not answer, or a Top 10 over 4 days old, doesn't count; without both the Top 10 and popular, no blend
   a kind is the first of: today's blend, the last good one (7 days at most), its list as the hub last read it (7 days at most)
   a service goes to Homes while each of its kinds has one of those; else its folder is as it always was
-                       limit: a few services become TMDB searches; the rest only where made for it, by kind
+  a service still short of a source after the day's last try ⟶ named under Background work
+                       limit: a few services become TMDB searches in the US, as the blend's; the rest only where made for it, by kind
                        (a folder with only its films let in opens those)
                                                                              ⟶ AIOMetadata
 A Home saved while there was a row of films and one of shows is read as the one row: on if either was, where the first was;
@@ -130,7 +131,10 @@ rated above the limit after, and under Kids the search is kept to what is made f
 Add row's ready-made rows := an MDBList list (its order) or a TMDB series (release order) or a TMDB search
                                                                              ⟶ AIOMetadata
   "Because you watched or saved" in Add row := ready-made world and studio rows | they watched or saved something in it
-                                      (which titles each holds is learnt from the row itself, once a week)
+                                      (which titles each holds is learnt from the row itself, once a week; an empty answer
+                                       keeps what was learnt, and is asked again in six hours)
+The MDBList lists under them and under the folders := asked with the hub's MDBList key, once a week, 25 a run
+                                      gone (404, 403) or under 10 titles ⟶ named under Background work
 ```
 
 ## 5. For you and Right now, picked each day for each person
@@ -201,7 +205,7 @@ a show's genre counts as a film's: Action & Adventure as Action, Sci-Fi & Fantas
 |---|---|---|
 | **Particular titles** | **none** | |
 | Film series, by TMDB id | 5: Harry Potter, Fantastic Beasts, The Lord of the Rings, The Hobbit, James Bond | `src/data.ts` |
-| Lists made by other people | 14 ready-made MDBList lists; 83 MDBList or Letterboxd lists behind the service and genre folders | `src/data.ts`, `worker/collections.json` |
+| Lists made by other people | 14 ready-made MDBList lists; 83 MDBList or Letterboxd lists behind the service and genre folders; the MDBList ones checked weekly (`worker/listcheck.ts`) | `src/data.ts`, `worker/collections.json` |
 | Studios, networks, streaming services, genres, keywords | TMDB ids | `src/data.ts`, `worker/foryou.ts`, `worker/services.ts` |
 | Season dates | Christmas and Halloween | `src/data.ts`, `worker/foryou.ts` |
 | Folder pictures | files in two public art collections | `worker/collections.json`, `src/data.ts` |

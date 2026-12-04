@@ -189,14 +189,14 @@ await work.getByText('The hub does these by itself for everyone, one person at a
 await work.locator('.background-state').getByText(/^All running\. Last ran at \d/).waitFor(); assert.equal(await work.locator('.needs').count(), 0); assert.equal(await work.locator('.levels').count(), 0);
 assert.deepEqual(await work.locator('.group-head h3').allTextContents(), ['Apps', 'Trakt and MDBList', 'Rows']);
 const states = await work.locator('.group-head p').allTextContents(); assert.equal(states.length, 3); assert.equal(states[1], 'Nobody has a sync on yet.'); assert.ok(states.every(line => /^[A-Z].*\.$/.test(line) && !/—|in step|ledger/.test(line)), JSON.stringify(states));
-assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When a Home changes, the apps show it within 10 minutes.', 'Makes a fresh copy of a Home after something on it changes, so it’s there when an app opens.', 'Calls your refresh address after Home changes. Off unless you set one under Servers.',
+assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When a Home changes, the apps show it within 10 minutes.', 'Makes a fresh copy of a Home after something on it changes, so it’s there when an app opens.', 'Calls your refresh address after Home changes. Off unless you set one under Servers.', 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old.',
   'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', 'Every 20 minutes, brings in what you watched in other Trakt apps.',
   'Once a day, copies between Trakt and MDBList what one has and the other is missing.', 'Once a day, sends MDBList anything you watched here that it missed.',
   'Once, when you turn a sync on, copies your whole history so every place starts the same.', 'Keeps your apps in line with your Trakt watchlist.',
   'Picks your For you and Right now rows each day, after reading all you’ve watched.', 'Updates your lists rows once a day, or when your lists change.', 'Works out your Recommended rows once a day.',
-  'Finds new episodes and films for these rows once a day.', 'Looks up ratings so Kids and Teens rows can show new titles.', 'Looks up what’s going on in film, for the Right now rows.', 'Works out what’s on top on each streaming service, for the folders of the Services row.', 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.']);
-assert.deepEqual(await work.locator('.jobs .job h3').allTextContents(), ['Updating Home', 'Homes kept ready', 'Telling apps to refresh', 'Trakt sync: here to Trakt', 'Trakt sync: Trakt to here', 'Keeping Trakt and MDBList matched',
-  'Filling gaps in MDBList', 'Bringing in history', 'Syncing watchlists', 'For you and Right now', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits', 'Right now', 'Services', 'Ready-made rows']);
+  'Finds new episodes and films for these rows once a day.', 'Looks up ratings so Kids and Teens rows can show new titles.', 'Looks up what’s going on in film, for the Right now rows.', 'Works out what’s on top on each streaming service, for the folders of the Services row.', 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.', 'Checks that the lists behind the ready-made folders and rows are still there and not nearly empty.']);
+assert.deepEqual(await work.locator('.jobs .job h3').allTextContents(), ['Updating Home', 'Homes kept ready', 'Telling apps to refresh', 'Clearing old activity', 'Trakt sync: here to Trakt', 'Trakt sync: Trakt to here', 'Keeping Trakt and MDBList matched',
+  'Filling gaps in MDBList', 'Bringing in history', 'Syncing watchlists', 'For you and Right now', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits', 'Right now', 'Services', 'Ready-made rows', 'Ready-made lists']);
 assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).count(), 0, 'not until asked');
 // Someone whose history has not been able to come in for a day: named under Needs a look, in plain words, each line a link to where
 // it is put right, and their bar under Bringing in history. (Made here directly in the local database; nothing runs it.)
@@ -378,12 +378,35 @@ await job('Keeping Trakt and MDBList matched').getByText(/^Every day at \d[^;]+\
 // Recommended rows the hub works out itself: from four (UTC), so this run before then left it be.
 await job('Recommended rows').getByText(/^Every day from \d[^;]+\.$/).waitFor(); await job('Recommended rows').getByText('Not run yet').waitFor(); await job('Recommended rows').getByText(/^next run in \d min$/).waitFor();
 await work.scrollIntoViewIfNeeded(); await shot(owner, '5b-background');
+// The cron run cleared what Activity noted half a year ago. Lists behind the ready-made folders that are gone or nearly empty, and
+// services a source did not answer for, are named (made so here in the answer: nothing reads MDBList or TMDB in this part).
+await job('Clearing old activity').getByText(/^Ran (today|yesterday) at \d/).waitFor();
+{
+  const named = async route => {const got = await route.fetch(), body = await got.json(); Object.assign(body.hub.jobs, {listsAt: Math.floor(Date.now() / 1000) - 3600, listsBad: ['Genres: Anime (gone)', 'Star Wars: Movies (5 titles)'], servicesAt: Math.floor(Date.now() / 1000) - 600, servicesMissed: ['Netflix', 'Prime Video']}); await route.fulfill({response: got, json: body});};
+  await owner.route('**/api/state', named); await owner.reload();
+  await job('Ready-made lists').getByText(/ · 2 gone or nearly empty: Genres: Anime \(gone\), Star Wars: Movies \(5 titles\)$/).waitFor();
+  await job('Services').getByText(/ · not every source answered for Netflix and Prime Video$/).waitFor();
+  for (const size of SIZES) await looked(owner, '5b-background-lists', ...size, job('Ready-made lists'));
+  await owner.unroute('**/api/state', named); await owner.reload();
+}
 // Advanced: behind the password again, then one line a setup, grouped, its keys folded away until asked for.
 const advanced = owner.locator('section', {has: owner.getByRole('heading', {name: 'Advanced'})});
 await advanced.getByRole('button', {name: 'Show'}).click(); await advanced.getByLabel('Your password').fill('correct horse'); await advanced.getByRole('button', {name: 'Show'}).click();
 await advanced.getByRole('heading', {name: 'Shared'}).waitFor(); assert.equal(await advanced.locator('.creds code').count(), 0, 'keys start folded');
 if (await advanced.getByRole('button', {name: 'Keys'}).count()) {await advanced.getByRole('button', {name: 'Keys'}).first().click(); await advanced.locator('.creds code').first().waitFor();}
 await advanced.scrollIntoViewIfNeeded(); await shot(owner, '5e-advanced');
+// Someone who has joined: their own setup is listed with no way in, and why; one who has not keeps theirs for the manager. (The setups
+// are made so here in the answer: no player setups are made in this part.)
+{
+  const own = async route => {const got = await route.fetch(), body = await got.json(); body.own = [{name: 'Ada', group: false, player: true, joined: true}, {name: 'Ben', group: false, player: true, open: 'https://aiometadata.example/stremio/00000000-0000-4000-8000-000000000001/configure', id: '00000000-0000-4000-8000-000000000001', password: 'not-a-real-one'}]; await route.fulfill({response: got, json: body});};
+  // (Hidden again, the password is asked for at once.)
+  await owner.route('**/api/hub/advanced', own); await advanced.getByRole('button', {name: 'Hide'}).click();
+  await advanced.getByLabel('Your password').fill('correct horse'); await advanced.getByRole('button', {name: 'Show'}).click();
+  await advanced.getByText('Theirs alone since they joined, so it isn’t opened from here.', {exact: true}).waitFor(); await advanced.getByText(/ Once someone has joined, theirs is for them alone: it can hold their own Trakt and MDBList\.$/).waitFor();
+  assert.deepEqual(await advanced.getByRole('link', {name: /^Open (Ada|Ben)$/}).evaluateAll(all => all.map(one => one.getAttribute('aria-label'))), ['Open Ben']);
+  for (const size of SIZES) await looked(owner, '5e-advanced-joined', ...size, advanced);
+  await owner.unroute('**/api/hub/advanced', own); await advanced.getByRole('button', {name: 'Hide'}).click();
+}
 // The Home a new hub starts with, top to bottom: act on it tonight (New for you, on, then the Watchlist), chosen for you, what's
 // popular, browse, evergreen, look back, with the three For you places among them; Up Next and the Popular rows off at the end.
 await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().waitFor();
@@ -736,7 +759,7 @@ assert.equal(await aboutOf('Recently Watched'), 'What you watched lately, newest
 // line. With her Trakt sync off, each also says what her watching here adds to Trakt's own.
 const addSheet = guest.getByRole('dialog', {name: 'Add a row'}), openAdd = async () => {await guest.getByRole('button', {name: '+ Add row'}).click(); await addSheet.waitFor();}, offRow = name => addSheet.locator('.switched-off li', {hasText: name});
 await openAdd();
-assert.equal(await offRow('New for you').locator('small').textContent(), 'From your Trakt: new episodes of shows you watch and watchlist movies now out to stream, newest first. A title leaves once you start it. What only your watching here knows of is added, and shows you downloaded here, checked once a day.');
+assert.equal(await offRow('New for you').locator('small').textContent(), 'From your Trakt: new episodes of shows you watch and watchlist movies out on disc or to stream, as Trakt dates them, newest first. A title leaves once you start it. What only your watching here knows of is added, and shows you downloaded here, checked once a day.');
 assert.equal(await offRow('Up Next').locator('small').textContent(), 'From your Trakt: shows with an episode you haven’t watched yet, the ones you watched most lately first. Shows only your watching here knows of come after.');
 if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await guest.setViewportSize({width, height}); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/home-2-switched-off-own-${width}.png`});} await guest.setViewportSize({width: 390, height: 844});
 await closeSheet();

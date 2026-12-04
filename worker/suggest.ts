@@ -31,11 +31,14 @@ async function keysOf(ask: Ask, part: Part): Promise<string[] | null> {
       // Past 100 titles the rest are left out, and said, so the limit is raised rather than met quietly.
       if (page === PAGES) console.error('titles', part.discover, `${got.pages} pages, ${PAGES} read`);
     }
-    return out;
+    // Nothing at all is taken for no answer (below).
+    return out.length ? out : null;
   }
   if (!part.slug) return [];
+  // An empty list is taken for no answer: what the row was learnt to hold stays, rather than being wiped by one bad read (a list gone
+  // or emptied for good is named under Background work: listcheck.ts).
   const got = await publicList(ask.env, part.slug);
-  if (!got) return null;
+  if (!got?.items.length) return null;
   if (got.more) console.error('titles', part.slug, `${got.items.length} titles, more not read`);
   return got.items.flatMap(item => [...(item.id ? [`${item.mediatype === 'show' ? 's' : 'm'}:${item.id}`] : []), ...(item.imdb_id ? [item.imdb_id] : [])]);
 }

@@ -1180,6 +1180,17 @@ test('advanced: the way into the hub’s own setups is for the manager, behind t
   assert.equal((await owner('POST', '/api/hub/advanced', {password: 'not it'})).status, 403);
   const state = JSON.stringify((await owner('GET', '/api/state')).body), setup = [...fake.configs.entries()][0];
   assert.ok(!state.includes(setup[1].password) && !state.includes(`"${setup[0]}"`));
+  // A joined person's own setup holds their own accounts: listed, with no way in. One not joined yet keeps its keys for the manager.
+  // One whose person is gone (removed, their setup not swept from AIOMetadata yet) is not listed at all.
+  const own = () => owner('POST', '/api/hub/advanced', {password: 'correct horse'}).then(answer => answer.body.own.filter(door => !door.group));
+  const setups = sql("SELECT s.owner, p.joined FROM secrets s JOIN people p ON p.hub = s.hub AND p.id = s.owner WHERE s.kind IN ('aiom', 'catalogs')");
+  const joined = setups.find(row => row.joined), open = setups.find(row => !row.joined), name = id => sql(`SELECT name FROM people WHERE id = '${id}'`)[0].name;
+  assert.ok(joined && open, JSON.stringify(setups)); const doors = await own();
+  assert.deepEqual(doors.find(door => door.name === name(joined.owner)), {name: name(joined.owner), group: false, player: true, joined: true});
+  const theirs = doors.find(door => door.name === name(open.owner)); assert.ok(theirs.id && theirs.password && theirs.open.includes(theirs.id), JSON.stringify(Object.keys(theirs)));
+  const was = sql(`SELECT * FROM people WHERE id = '${open.owner}'`)[0]; sql(`DELETE FROM people WHERE id = '${open.owner}'`);
+  try {const left = await own(); assert.equal(left.length, doors.length - 1); assert.ok(!JSON.stringify(left).includes(theirs.password));}
+  finally {sql(`INSERT INTO people (${Object.keys(was).join(', ')}) VALUES (${Object.values(was).map(value => value === null ? 'NULL' : typeof value === 'number' ? value : `'${String(value).replaceAll("'", "''")}'`).join(', ')})`);}
 });
 
 test('a passkey signs the manager in with no hub code or password', async () => {
@@ -1685,6 +1696,83 @@ test('the Watchlist says Trakt and MDBList only where both fill it, and a season
   try {for (const zone of ['Pacific/Auckland', 'America/Los_Angeles']) {process.env.TZ = zone; assert.deepEqual([on('2026-09-30T23:30:00Z'), on('2026-10-01T00:30:00Z'), on('2026-11-01T23:30:00Z'), on('2026-11-02T00:30:00Z')], [false, true, true, false], zone);}}
   finally {if (was === undefined) delete process.env.TZ; else process.env.TZ = was;}
 });
+test('the lists under the ready-made folders and rows are checked once a week with the hub’s MDBList key, a few a run, and those gone or nearly empty are named', {skip: !process.features.typescript}, async () => {
+  const {env, run, counts} = await memoryDb(), work = await bundled("export {listcheck, CURATED} from './worker/listcheck'; export {putSecret} from './worker/util';"), was = {fetch: globalThis.fetch, now: Date.now};
+  const ids = [...work.CURATED.keys()], gone = 91390, small = 198749, asked = [], said = {busy: false};
+  assert.ok(ids.length > 90 && ids.includes(gone) && ids.includes(small) && ids.includes(86628), `${ids.length} lists`);
+  // MDBList: the Anime shows' list gone, the Star Wars films' down to 5, and one fault on its side (which names nothing).
+  globalThis.fetch = async input => {
+    const url = new URL(String(input)), id = Number(url.pathname.split('/').pop()); asked.push(id); assert.equal(url.searchParams.get('apikey'), 'hub-key');
+    if (said.busy) return new Response('{}', {status: 429});
+    return id === gone ? new Response('{}', {status: 404}) : id === 86628 ? new Response('', {status: 503}) : new Response(JSON.stringify([{id, name: 'L', items: id === small ? 5 : 100}]));
+  };
+  let time = Date.parse('2026-12-04T03:00:00Z'); Date.now = () => time;
+  try {
+    Object.assign(env, {MDBLIST_API: 'https://mdblist.test'}); run("INSERT INTO hubs (id, code, owner, data, created) VALUES ('h', 'c', 'o', '{}', 1)", []);
+    const step = async () => {counts.db = 0; asked.length = 0; const did = await work.listcheck(env); return {did, db: counts.db, out: asked.length};}, kept = () => JSON.parse(run("SELECT items FROM rows_cache WHERE kind = 'lists'", []).results[0]?.items ?? '{}');
+    assert.deepEqual(await step(), {did: false, db: 1, out: 0}, 'no MDBList key: nothing asked');
+    await (await work.putSecret(env, 'h', '#hub', 'key:mdblist', 'hub-key')).run();
+    // A run MDBList turns away (429) reads nothing more and carries on next time.
+    said.busy = true; assert.deepEqual(await step(), {did: true, db: 3, out: 1}); assert.equal(kept().todo.length, ids.length); said.busy = false;
+    const runs = []; for (let n = 0; n < 10; n++) {const got = await step(); if (!got.did) break; runs.push(got);}
+    assert.equal(runs.length, Math.ceil(ids.length / 25)); assert.ok(runs.every(got => got.out <= 25 && got.db <= 3), JSON.stringify(runs));
+    assert.deepEqual(kept().bad, ['Genres: Anime (gone)', 'Star Wars: Movies (5 titles)']);
+    assert.equal(kept().todo, undefined); assert.equal(kept().next, time / 1000 + 7 * 86400);
+    // A week on, all again.
+    assert.equal((await step()).did, false); time += 7 * 86_400_000; assert.deepEqual(await step(), {did: true, db: 3, out: 25});
+  } finally {globalThis.fetch = was.fetch; Date.now = was.now;}
+});
+test('a ready-made row’s learnt titles stay when its list answers empty, and are read again in six hours', {skip: !process.features.typescript}, async () => {
+  const {env, run} = await memoryDb(), {titles} = await bundled("export {titles} from './worker/suggest';"), was = {fetch: globalThis.fetch, now: Date.now}, at = Date.parse('2026-12-04T03:00:00Z');
+  globalThis.fetch = async input => new Response(JSON.stringify(String(input).includes('star-wars-movies') ? [] : [{id: 7, mediatype: 'movie', imdb_id: 'tt0000007'}]));
+  Date.now = () => at;
+  try {
+    run("INSERT INTO hubs (id, code, owner, data, created) VALUES ('h', 'c', 'o', '{}', 1)", []); run("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('h', '#hub', 'titles', 1, ?)", [JSON.stringify({next: 0, rows: {'m:11': 'sg.star-wars', 'm:12': 'gone.row'}})]);
+    assert.equal(await titles(env), true); const kept = JSON.parse(run("SELECT items FROM rows_cache WHERE kind = 'titles'", []).results[0].items);
+    assert.deepEqual([kept.rows['m:11'], kept.rows['m:7'] !== undefined, kept.next], ['sg.star-wars', true, at / 1000 + 6 * 3600]);
+  } finally {globalThis.fetch = was.fetch; Date.now = was.now;}
+});
+test('what Activity noted goes after half a year, once a day from the cron, on a hub nobody plays on too', {skip: !process.features.typescript}, async () => {
+  const {env, run, counts} = await memoryDb(), {forget} = await bundled("export {forget} from './worker/forget';"), was = Date.now, at = Date.parse('2026-12-04T03:00:00Z');
+  try {
+    Date.now = () => at; const days = n => at / 1000 - n * 86400;
+    run("INSERT INTO hubs (id, code, owner, data, created) VALUES ('h', 'c', 'o', '{}', 1)", []);
+    for (const [n, item] of [[181, 'old'], [179, 'kept']]) {
+      run('INSERT INTO sittings (hub, person, item, started, updated) VALUES (?, ?, ?, ?, ?)', ['h', 'p', item, days(n), days(n)]); run('INSERT INTO starts (hub, person, item, at) VALUES (?, ?, ?, ?)', ['h', 'p', item, days(n)]);
+      run('INSERT INTO fetches (hub, person, item, at, last) VALUES (?, ?, ?, ?, ?)', ['h', 'p', item, days(n), days(n)]); run('INSERT INTO watchlist_taps (hub, person, item, at) VALUES (?, ?, ?, ?)', ['h', 'p', item, days(n)]);
+    }
+    const left = () => ['sittings', 'starts', 'fetches', 'watchlist_taps'].map(table => run(`SELECT group_concat(item) AS items FROM (SELECT item FROM ${table} ORDER BY item)`, []).results[0].items);
+    // Not in the run that starts an hour: nothing is asked.
+    counts.db = 0; await forget(env, at + 600_000); assert.deepEqual([counts.db, left()], [0, Array(4).fill('kept,old')]);
+    await forget(env, at); assert.deepEqual(left(), Array(4).fill('kept')); const ran = run("SELECT at, count FROM runs WHERE job = 'forget'", []).results[0]; assert.deepEqual([ran.at, ran.count], [at / 1000, 1]);
+    // Once a day: the next hours look, and do nothing until the day is over.
+    counts.db = 0; Date.now = () => at + 3_600_000; await forget(env, at + 3_600_000); assert.equal(counts.db, 1);
+    Date.now = () => at + 86_400_000; await forget(env, at + 86_400_000); assert.equal(run("SELECT count FROM runs WHERE job = 'forget'", []).results[0].count, 2);
+  } finally {Date.now = was;}
+});
+test('a service’s folder under a content limit asks for what is on it in the one country every Services folder goes by, the US', {skip: !process.features.typescript}, async () => {
+  const {serviceOf} = await bundled("export {serviceOf} from './src/data';"), images = [0, 1, 2, 3, 4, 5].map(n => `/covers/0${n}.jpg`);
+  for (const limit of ['kids', 'teen']) assert.deepEqual(images.map(image => serviceOf('movies-by-service', image, limit)), ['350', '8', '337', '1899', '9', '2303'].map(provider => ({provider, region: 'US'})), limit);
+  assert.equal(serviceOf('movies-by-service', '/covers/01.jpg', 'all'), null);
+});
+test('Up Next goes by the furthest episode finished: a rewatch of an early one, here, on MDBList or across the two, never takes it back', {skip: !process.features.typescript}, async () => {
+  const {env, run} = await memoryDb(), work = await bundled("export {watchedOf} from './worker/rows'; export {putSecret} from './worker/util';"), was = globalThis.fetch;
+  const show = (tmdb, title) => ({title, ids: {tmdb}}), episode = (tmdb, title, season, number, day) => ({last_watched_at: `2026-11-${day}T20:00:00Z`, episode: {season, number, show: show(tmdb, title)}});
+  // On MDBList: Harbor Lights' first episode watched again after its third season's fifth; Tide Lines' first, after what was watched here.
+  const mdb = {movies: [], shows: [], episodes: [episode(501, 'Harbor Lights', 1, 1, 20), episode(502, 'Tide Lines', 1, 1, 19), episode(501, 'Harbor Lights', 3, 5, 10)], pagination: {has_more: false}};
+  globalThis.fetch = async input => String(input).includes('/sync/watched') ? new Response(JSON.stringify(mdb)) : new Response('{}', {status: 404});
+  try {
+    Object.assign(env, {MDBLIST_API: 'https://mdblist.test'}); await (await work.putSecret(env, 'h', 'p', 'mdblist', {key: 'k'})).run();
+    // Here: Salt Roads' fifth episode of the third season, then its first again; Tide Lines' fifth of the third, before MDBList's rewatch.
+    const day = n => Date.parse(`2026-11-${n}T21:00:00Z`) / 1000, play = (tmdb, title, season, number, at) => run('INSERT INTO plays (hub, person, item, title, detail, position, duration, updated, ids) VALUES (?, ?, ?, ?, ?, 3000, 3000, ?, ?)', ['h', 'p', `${tmdb}-${season}-${number}`, title, `Season ${season} · Episode ${number}`, at, JSON.stringify({show: {ids: {tmdb}}, episode: {season, number}})]);
+    play(503, 'Salt Roads', 3, 5, day(11)); play(503, 'Salt Roads', 1, 1, day(21)); play(502, 'Tide Lines', 3, 5, day(12));
+    const watched = await work.watchedOf(env, 'h', 'p', 50, null), of = tmdb => watched.items.find(item => item.tmdb === tmdb);
+    assert.deepEqual([501, 502, 503].map(tmdb => of(tmdb)?.ep), [30005, 30005, 30005], JSON.stringify(watched.items));
+    // When an episode was last finished still orders them: the rewatch.
+    assert.deepEqual([501, 502, 503].map(tmdb => of(tmdb).epAt ?? of(tmdb).at), [Date.parse('2026-11-20T20:00:00Z') / 1000, Date.parse('2026-11-19T20:00:00Z') / 1000, day(21)]);
+    assert.deepEqual(watched.here.shows.map(item => [item.done, item.doneAt]), [[30005, day(21)], [30005, day(12)]]);
+  } finally {globalThis.fetch = was;}
+});
 test('For you and Right now: an order saved before the two sides carries over, each side in its own; each row takes the next kind with something, Right now’s events by how near they are, nothing twice, an empty For you row from Right now', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
@@ -1835,13 +1923,19 @@ test('a service’s folder starts with the list that was measured: the same titl
   assert.deepEqual(followed([{id: 1}, {id: 2}], [{id: 2}, {id: 3}, {id: 1}, {id: 3}]).map(item => item.id), [1, 2, 3]); assert.deepEqual(inTurns([1, 2, 3], ['a']), [1, 'a', 2, 3]);
 });
 /* The step itself on a database of its own (SQLite, through the calls D1 takes), counting every trip to it and every call outside. */
-async function servicesBench() {
+/* A database in memory with every migration, as a Worker's env.DB (each trip to it counted, and the rows written), for what is tried
+   without a Worker. */
+async function memoryDb() {
   const {DatabaseSync} = await import('node:sqlite'), db = new DatabaseSync(':memory:'), counts = {db: 0, written: 0, out: []};
   for (const file of readdirSync('migrations').sort()) db.exec(readFileSync(`migrations/${file}`, 'utf8'));
   // (Numbered parameters as D1 takes them, written out.)
   const run = (text, given) => {const args = /\?\d/.test(text) ? [] : given, sql = text.replace(/\?(\d+)/g, (_, n) => {args.push(given[n - 1]); return '?';}), stmt = db.prepare(sql); if (/^\s*(select|with)/i.test(sql)) return {results: stmt.all(...args), meta: {changes: 0}}; const {changes} = stmt.run(...args); counts.written += Number(changes); return {results: [], meta: {changes: Number(changes)}};};
   const prepared = (sql, args = []) => ({sql, args, bind: (...more) => prepared(sql, more), first: async () => {counts.db++; return run(sql, args).results[0] ?? null;}, all: async () => {counts.db++; return run(sql, args);}, run: async () => {counts.db++; return run(sql, args);}});
   const env = {VAULT_KEY: 'x'.repeat(48), DB: {prepare: sql => prepared(sql), batch: async list => {counts.db++; return list.map(one => run(one.sql, one.args));}}};
+  return {db, run, counts, env};
+}
+async function servicesBench() {
+  const {db, run, counts, env} = await memoryDb();
   const work = await bundled("export {isService, madeIn, serviceCatalog, serviceTitles, services} from './worker/services'; export {homeOf} from './worker/native'; export {putSecret} from './worker/util'; export {current} from './src/data';");
   // What the outside says: the lists of 3 December, MDBList's lists of 200 that share titles with them, and what a test changes.
   const said = {tmdb: true, flix: true, mdb: true, scraped: '2026-12-02T13:26:06+00:00', searches: true}, titles = (kind, from, n) => Array.from({length: n}, (_, at) => ({id: from + at, mediatype: kind, title: `L${from + at}`}));
@@ -1936,9 +2030,11 @@ test('a Services folder rests on no one thing: the blend, the last good one, tod
     // TMDB down: tried again in an hour, three times at most that day; what was made stands. FlixPatrol's and MDBList's lists too.
     said.tmdb = said.mdb = said.flix = false; again(); await day(); assert.deepEqual([round().todo.length, round().tries, round().next], [7, 1, Date.parse('2026-12-03T03:00:00Z') / 1000]); assert.deepEqual((await ids('netflix')).slice(0, 60), want); assert.equal((await ids('netflix')).length, 250);
     for (const hour of ['03', '04', '05']) {go(`2026-12-03T${hour}:00:01Z`); await day();} assert.deepEqual([round().todo, round().next], [[], Date.parse('2026-12-04T01:00:00Z') / 1000]);
+    // Still short after the last try: named, for Background work, by their folders' names.
+    assert.deepEqual([...round().missed].sort(), ['Apple TV', 'Crunchyroll', 'Discovery+', 'Disney+', 'HBO Max', 'Netflix', 'Prime Video']);
     // Back: the same day's list without a Top 10 it can't have: a file four days old counts as none, by its own day.
     said.tmdb = said.mdb = said.flix = true; said.scraped = '2026-11-28T01:00:00+00:00'; again(); await day(); const without = kept('netflix').movie.b.of.map(([id]) => id); assert.equal(without.length, 60); assert.notDeepEqual(without, want);
-    assert.deepEqual(round().short, []); said.flix = false; again(); await day(); assert.deepEqual(kept('netflix').movie.b.of.map(([id]) => id), without); assert.equal(round().todo.length, 7, 'no answer is asked for again'); said.flix = true; said.scraped = '2026-12-02T13:26:06+00:00';
+    assert.deepEqual([round().short, round().missed], [[], []]); said.flix = false; again(); await day(); assert.deepEqual(kept('netflix').movie.b.of.map(([id]) => id), without); assert.equal(round().todo.length, 7, 'no answer is asked for again'); said.flix = true; said.scraped = '2026-12-02T13:26:06+00:00';
     // Six days on, what is popular gone with the Top 10: the last good blend. Eight days on: today's list alone, as just read.
     said.searches = false; said.flix = false; go('2026-12-09T02:00:00Z'); again(); await day(); assert.deepEqual((await ids('netflix')).slice(0, 60), without);
     go('2026-12-11T06:00:00Z'); again(); await day(); assert.deepEqual(await ids('netflix'), kept('netflix').movie.l.of.map(([id]) => id)); assert.deepEqual([(await ids('netflix'))[10], (await ids('netflix')).length], [900010, 200]); assert.ok(bench.madeIn(JSON.stringify(round())).has('netflix'));
