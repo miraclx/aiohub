@@ -3,7 +3,7 @@
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import {ACCENTS} from '../src/data';
-import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, NOW, nowRow, STARTING_BUDGET, labelNamed, pickable, slug, traktRows} from '../src/data';
+import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isNow, isPlace, nowRow, STARTING_BUDGET, labelNamed, pickable, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, signed} from './passkeys';
 import {HUB_OWNER, SETUPS, SETUPS_OWNER, SETUPS_VERSION, previews, removePlayers, syncInTurn} from './native';
@@ -67,7 +67,7 @@ function cleanRows(value: unknown): Row[] | null {
   return currentRows((value as Record<string, unknown>[]).map(item => {
     const id = text(item?.id, 120, 'Row'); if (seen.has(id)) bad(400, 'A row is listed twice'); seen.add(id);
     // A For you place is named by what is picked for it each day, never by a name saved with it.
-    const row: Row = {id, title: id === NOW ? nowRow().title : isPlace(id) ? 'For you' : text(item.title, 160, 'Row title'), kind: text(item.kind, 80, 'Row'), source: id === NOW ? nowRow().source : isPlace(id) ? 'Picked daily' : text(item.source, 400, 'Row'), origin: oneOf(item.origin, ['hub', 'group', 'own'] as const, 'Row'), on: flag(item.on)};
+    const row: Row = {id, title: isNow(id) ? nowRow().title : isPlace(id) ? 'For you' : text(item.title, 160, 'Row title'), kind: text(item.kind, 80, 'Row'), source: isNow(id) ? nowRow().source : isPlace(id) ? 'Picked daily' : text(item.source, 400, 'Row'), origin: oneOf(item.origin, ['hub', 'group', 'own'] as const, 'Row'), on: flag(item.on)};
     if (item.core === true) row.core = true;
     if (item.covers !== undefined) row.covers = Array.isArray(item.covers) && item.covers.length <= 80 ? (item.covers as Record<string, unknown>[]).map(cover => ({title: text(cover?.title, 120, 'Folder name'), image: text(cover.image, 400, 'Folder'), ...(cover.hidden === true ? {hidden: true} : {})})) : bad(400, 'Folders are not valid');
     if (item.tiles !== undefined) row.tiles = Array.isArray(item.tiles) && item.tiles.length <= 80 ? (item.tiles as Record<string, unknown>[]).map(tile => ({id: text(tile?.id, 120, 'Folder'), ...(tile.title !== undefined ? {title: text(tile.title, 120, 'Folder name')} : {}), ...(tile.hidden === true ? {hidden: true} : {})})) : bad(400, 'Folders are not valid');

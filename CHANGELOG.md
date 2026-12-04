@@ -4,6 +4,15 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- For you and Right now are two stories. For you comes from what someone watches: a series, because you watched, a show to pick
+  back up, a director, their genres, something different. Right now comes from what's going on: a big release, the season, what's
+  new to stream, a Top 10, and someone remembered or in the news once a manager asks. Each row takes the next kind in its order
+  with something today, and a For you row with nothing of the person's own takes Right now's next, so a newcomer's rows are never
+  empty. Orders and switches saved before carry over, each side in its own order. Nothing is on two rows.
+- Right now can have more than one row: Add row offers another, like For you's.
+- Under the rows, Kinds of pick is two cards, For you and Right now, each one list: what each kind gives today, which rows it is
+  on, and what it is on a tap. Dragging or switching shows the rows at once. On the hub's and a group's page, Right now's kinds
+  say what is going on there, and For you's that they are each person's.
 - A daily limit is set beside Pause playing, in a person's or a group's Settings, and the hub's under its daily budget. People
   see theirs under You, whether or not Playback is theirs to change.
 - Needs a look lists only what someone can do something about, the same on People and under Background work, and each line opens

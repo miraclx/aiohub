@@ -17,10 +17,12 @@
   watched or downloaded, putting first what more of their latest titles point to. With Trakt connected, Trakt's
   recommendations are mixed in: titles both suggest come first, then one from each in turn. Anything the hub knows they
   watched, downloaded or saved is left out of Trakt's, so what they watch here counts even with Trakt sync off.
-- **For you rows.** Places on Home the hub fills once a day for each person: because you watched (or downloaded), more
-  films from a series, a show to pick back up, more from a director, their genres, something different, a seasonal set, a
-  Top 10 from any streaming service charted in their country, and films new to stream there. Under a content limit every
-  kind can be picked, showing only titles rated for it.
+- **For you and Right now rows.** Places on Home the hub fills once a day for each person. For you comes from what they
+  watch: because you watched (or downloaded), more films from a series, a show to pick back up, more from a director, their
+  genres, something different. Right now comes from what's going on: the earlier films before a big release, a seasonal set,
+  films new to stream in their country, a Top 10 from any streaming service charted there, and, once a manager asks, someone
+  remembered or in the news. Each row takes the next kind in its order with something today; a For you row with nothing of
+  the person's own takes Right now's next. Under a content limit every kind can be picked, showing only titles rated for it.
   Each pick says why it was made. A person can keep a pick, swap it for one of the day's other options, or ask never
   to be picked for from a title again.
   Recommended and Because-you-watched rows show a different part of their first page four times a day; nothing is removed.

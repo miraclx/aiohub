@@ -10,7 +10,7 @@ import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouR
 import {SERVICES_ROUND, madeIn, serviceCatalog, serviceFor} from './services';
 import {goingHere, placePick} from './foryou';
 import {saved} from './kept';
-import type {Pick} from './foryou';
+import type {Going, Pick} from './foryou';
 import {MOMENTS, momentsOf} from './moments';
 import {LINK} from './trakt';
 import {sharesFrom, sharesQuery} from './shared';
@@ -560,7 +560,10 @@ async function dropHome(env: Env, hub: string, owner: string, kind = 'catalogs')
    them from the setup they are on (so with its poster settings applied). Kept per hub, per person (the hub's own page as the hub) and
    per row, with the fingerprint of what that row was last sent as: a save that changes one row asks AIOMetadata for that row only. */
 const PREVIEW_KEEP = 3600, PREVIEW_WAIT = 8000, PREVIEWS_AT_ONCE = 4, PREVIEW = 'preview:';
-export interface Previews {rows: Record<string, string[]>; now?: {name: string; kind: string; key: string; why?: Pick['why']; posters: string[]} | null; barred?: boolean}
+/* `now`: what the hub's or a group's first Right now row holds, as most people will see it; `going`: everything going on, in the
+   order the rows take it (foryou.ts, goingHere), for its other Right now rows and its kinds of pick. */
+type Said = {name: string; kind: string; key: string; why?: Pick['why']; tier?: number; each?: true; posters: string[]};
+export interface Previews {rows: Record<string, string[]>; now?: Said | null; going?: Said[]; barred?: boolean}
 export async function previews(site: Env, hub: {id: string; data: string}, person?: string, group?: string): Promise<Previews> {
   const data = JSON.parse(hub.data) as HubData, env = hosted(site, data);
   if (!env.AIOM_ORIGIN) return {rows: {}};
@@ -608,8 +611,10 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
   let shownNow: Omit<Previews, 'rows'> = {};
   if (!person) {
     if (!theirs) {limit = data.defaults.limit ?? 'all'; off = offOf(data.defaults);}
-    const got = await goingHere(env, hub.id, momentsOf((going.results[0] as {items?: string} | undefined)?.items), limit, off, theirs ? group : undefined);
-    shownNow = {now: got.pick && {name: got.pick.name, kind: got.pick.kind, key: got.pick.key, why: got.pick.why, posters: got.posters}, ...(got.barred ? {barred: true} : {})};
+    const order = (theirs ? {...data.defaults, ...(JSON.parse(theirs.data) as {settings?: Partial<Settings>}).settings} : data.defaults).forYouOrder;
+    const got = await goingHere(env, hub.id, momentsOf((going.results[0] as {items?: string} | undefined)?.items), limit, off, order, theirs ? group : undefined);
+    const said = (pick: Going): Said => ({name: pick.name, kind: pick.kind, key: pick.key, ...(pick.why ? {why: pick.why} : {}), ...(pick.tier ? {tier: pick.tier} : {}), ...(pick.each ? {each: true} : {}), posters: pick.posters});
+    shownNow = {now: got.pick && said(got.pick), going: got.going.map(said), ...(got.barred ? {barred: true} : {})};
   }
   // A person's rows are on their own setup.
   let made: Catalogs | null = person ? await held<Catalogs>(env, vault, hub.id, person, PLAYER) : null;

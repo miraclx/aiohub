@@ -51,13 +51,14 @@ turn       := the first page moves on every 6 hours, so the same titles don't al
 **What leaves out what they've seen goes by what a row is for:**
 
 ```
-suggests something new   − seen          For you's because, crew, genres, different, new and stand-ins; Recommended
+suggests something new   − seen          For you's because, crew, genres, different and stand-ins; Right now's new; Recommended
                                          (Pick back up and New for you keep their own rule, below)
 finishes a series        everything      For you's series: what is left first, then what they have seen; gone once they have seen it all
-an occasion, or a chart  everything      seasonal, top10, Right now
+an occasion, or a chart  everything      Right now's ahead, remember, talked, seasonal, top10
 everybody's              everything      unless "Hide what's been watched" is on: AIOMetadata then leaves out what MDBList has as
                                          watched, in every row but those whose id says watchlist, up next or history
-                                         (so never the Watchlist, Up Next, New for you, Recently Watched, Right now, Pick back up),
+                                         (so never the Watchlist, Up Next, New for you, Recently Watched, Pick back up, nor Right
+                                         now's ahead, remember, talked),
                                          and never series, seasonal or top10, which say so themselves
 ```
 
@@ -132,17 +133,28 @@ Add row's ready-made rows := an MDBList list (its order) or a TMDB series (relea
                                       (which titles each holds is learnt from the row itself, once a week)
 ```
 
-## 5. For you: three rows, picked each day for each person
+## 5. For you and Right now, picked each day for each person
 
 ```
-For you := for each place in turn: the best pick of the next KIND, in this order, then round again
-           1 series   2 because   3 seasonal   4 new   5 pickup   6 crew   7 top10   8 genres   9 different
-           (a kind with nothing is skipped; the order and each kind can be changed)
+For you    := from what they watch      kinds  1 series   2 because   3 pickup   4 crew   5 genres   6 different
+Right now  := from what's going on      kinds  1 ahead    2 seasonal  3 new      4 top10  5 remember 6 talked   (5, 6 off until a manager turns them on)
+              (an order saved before the two sides keeps each side's kinds in their order; Before a big release, which none held, first)
+
+each row  := the best of the next kind in its side's order that has something today, a kind with nothing skipped, then round again
+             Right now's rows first, then For you's, in Home order
+             a For you row with nothing of For you's takes Right now's next; still nothing: a stand-in
+             a Right now row with nothing holds nothing, and is on no Home in the apps
+             events (ahead, remember, talked) change places among themselves only: tier 2 someone who died, 1 a series this person
+             has seen some of, 0 the rest; of the nearest of a kind usually a different one each week
+             nothing on two rows; a Right now row never holds the film series a For you row holds
+             the order and each kind can be changed; Right now rows are added like For you's (right-now, right-now-2, …)
 
   within a kind, the best :=  not shown in the last 12 picks first
                               then score = how lately it was watched + how much is in it + how well rated
-  still nothing             := a stand-in: Popular films, Popular shows (as the rows), films of the last 5 years best rated − seen
-                               (the first three places)
+  stand-in                := Popular films, Popular shows (as the rows), films of the last 5 years best rated − seen
+                               (the first three For you places)
+  kept for the site       := each place's pick and every other option, 3 of a kind at most: the page lays them out again by
+                             another order with the same rule, asking nothing
 ```
 
 | Kind | What it is | Needs | Filled by |
@@ -153,6 +165,8 @@ For you := for each place in turn: the best pick of the next KIND, in this order
 | **crew** · More from a director | films the directors of their 2 newest films directed, by popularity − seen | 4 left | hub, or * |
 | **genres** · Your genres | the genre most of their 4 newest films share, best rated − seen | 4 left | hub, or * |
 | **different** | a genre they haven't been watching, a different one each day, best rated − seen | 4 left | hub, or * |
+| *Right now's:* | | | |
+| **ahead**, **remember**, **talked** | what is going on: below | 1 left (ahead), 4 | hub |
 | **new** · New to stream | out to stream or buy in the last month, in their country, by popularity − seen | 4 left | hub, or * |
 | **seasonal** | TMDB's Christmas (15 Nov to 31 Dec) or Halloween (1 Oct to 1 Nov) keyword, by popularity | 4 | AIOMetadata |
 | **top10** | FlixPatrol's Top 10 for a service, in the country they last played from, else the world | 4 | AIOMetadata; limit: hub |
@@ -164,24 +178,21 @@ hub   TMDB's search, two pages, the first 40 left (crew: TMDB's credits, job Dir
 a show's genre counts as a film's: Action & Adventure as Action, Sci-Fi & Fantasy as Sci-fi, War & Politics as War, Kids as Family
 ```
 
-## 6. Right now: one row, there only while something is on
+## 6. Right now: from what's going on
 
 ```
-Right now := first of   2  someone who died this week          (off until a manager turns it on)
-                        1  a series this person has seen some of, with a new film out
-                        0  any other such series, or someone in the news    (the news: off)
-             several in the first lot: usually a different one each week
-             nothing on: no row
-
   before X   := the earlier films of a series whose new film is out in the next 14 days or the last 21
                 the new film is one of the 12 most popular; two earlier films with 2,000 votes or more on TMDB
   remember X := an actor among TMDB's most popular, up 1.8 times or new there; died within 7 days by TMDB and Wikidata;
                 Wikipedia readers 8 times usual and 500,000 in a day; 6 films or more
                 someone in the news who dies: at once, by TMDB and Wikidata alone, and in the news no more
   news X     := the same, 50,000 readers, and a film within 120 days
-  a hub's or a group's Home on the site shows it as most people will see it: the same choice with nobody's watching in it, under that
-                level's limit and kinds, from what is kept (no call); or says that nothing is on, or that nothing on fits
-  watched titles stay in the row: it is an occasion. A new film it comes from is not in it.
+  seasonal, new, top10 := as in the table above
+  a hub's or a group's Home on the site shows its Right now rows as most people will see them: the same rule with nobody's watching
+                in it, under that level's limit, kinds and order, from what is kept (no call); New to stream and Top 10 said as
+                kinds, as they go by where each person watches; or that nothing is on, or that nothing on fits
+  watched titles stay in an event's row and the season's and a Top 10's: they are occasions. New to stream suggests, so − seen.
+  A new film a Before row comes from is not in it.
 ```
 
 ## 7. What is hand-kept

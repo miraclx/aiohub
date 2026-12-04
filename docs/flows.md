@@ -227,12 +227,12 @@ work is cut small, and the rest waits for the next run.
 
 ## 9. A For you or Right now pick
 
-1. **Right now** is looked up for the hub: films, then people on the next run. The hub's and a group's Home on the site show it
-   from what is kept. [What it takes](rows.md#6-right-now-one-row-there-only-while-something-is-on).
+1. **What is going on** is looked up for the hub: films, then people on the next run. The hub's and a group's Home on the site show
+   their Right now rows and kinds from what is kept. [What it takes](rows.md#6-right-now-from-whats-going-on).
 2. **Interest is read**: Trakt, MDBList, Here, downloads. An account that never answered: no pick, again in an hour. A long
    MDBList list is read over several runs first.
-3. **Candidates** are worked out with TMDB, and **places filled** [in order](rows.md#5-for-you-three-rows-picked-each-day-for-each-person). Kept places stay. Ten other options are
-   kept for the Edit sheet.
+3. **Candidates** are worked out with TMDB, and **places filled** [by one rule](rows.md#5-for-you-and-right-now-picked-each-day-for-each-person). Kept places stay. Every other
+   option (three of a kind at most) is kept, for the Edit sheet and for the page to lay out again by another order.
 4. **If a pick changed, the hub is flagged** and its setups saved within the next runs. One flagged under 7 minutes ago waits for
    anyone still to be picked for.
 5. **The app asks.** A pick is a search or chart the setup runs, or a row the hub serves by its id. No pick, or one the

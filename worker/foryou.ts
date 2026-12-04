@@ -20,7 +20,7 @@
    fitting), so only those count when picking, and a title not rated yet is noted for the cron step to look up.
    TMDB is asked with the hub's own key, and its answers are kept a day per hub (rows_cache, person '#tmdb'): they are not personal.
    Workers Free allows about fifty outside calls and database queries per run, so a person's picking makes at most CALLS of them. */
-import {FOR_YOU_KINDS, FOR_YOU_ORDER, NOW, POPULAR, fillOrder, isNowKind, isPlace, offOf, orderOf, rowsOf} from '../src/data';
+import {FOR_YOU_KINDS, FOR_YOU_ORDER, NOW, NOW_ORDER, PLACE, POPULAR, fillPlaces, isEvent, isNow, isNowKind, isPlace, nowOrderOf, offOf, orderOf, rowsOf} from '../src/data';
 import type {ForYouDetail, Limit, Row, Settings, Shown, Why} from '../src/data';
 import type {Env} from './util';
 import {TESTING, getSecret, now, plain} from './util';
@@ -45,8 +45,9 @@ export interface Pick {
   // What fills it: a TMDB search (AIOMetadata), a FlixPatrol chart (AIOMetadata), or a catalog id the hub serves (rows.ts).
   params?: Record<string, string>; chart?: {service: string; cc: string; slug: string}; serve?: string; score?: number;
   // What it came from, for the site to word (data.ts), and the title it was worked out from ('m27205', 's1396'), which the person
-  // can leave out for good. `keep`: asked from a Home to stay in its place at the daily pick, until let go.
-  why?: Why; seed?: string; keep?: boolean;
+  // can leave out for good. `keep`: asked from a Home to stay in its place at the daily pick, until let go. `tier`: an event's, how
+  // near it is to the person (fillPlaces in data.ts).
+  why?: Why; seed?: string; keep?: boolean; tier?: number;
 }
 /* The day's other options, in the order the places filled in (the places' own picks are not among them), and the kinds with
    nothing today and why: 'off', 'watching' (nothing watched to go on yet), 'none'
@@ -68,7 +69,7 @@ export const namesOf = (text: string): Record<string, string> => {
   try {return Object.fromEntries(Object.entries(JSON.parse(text) as Record<string, Pick>).map(([place, pick]) => [place, pick.name]));} catch {return {};}
 };
 /* What the site is told of a person's For you today (data.ts, ForYouDetail): never the searches or ids that fill a row. */
-const shown = (pick: Pick): Shown => ({key: pick.key, kind: pick.kind, name: pick.name, ...(pick.why ? {why: pick.why} : {}), ...(pick.seed ? {seed: pick.seed} : {}), ...(pick.keep ? {keep: true} : {})});
+const shown = (pick: Pick): Shown => ({key: pick.key, kind: pick.kind, name: pick.name, ...(pick.why ? {why: pick.why} : {}), ...(pick.seed ? {seed: pick.seed} : {}), ...(pick.keep ? {keep: true} : {}), ...(pick.tier ? {tier: pick.tier} : {})});
 export function detailOf(picks: string, pool: string, never: string): ForYouDetail {
   const placed = read<Record<string, Pick>>(picks, {}), {options = [], none = {}} = read<Pool>(pool, {}), on = new Set(Object.values(placed).map(pick => pick.key));
   return {places: Object.fromEntries(Object.entries(placed).map(([place, pick]) => [place, shown(pick)])), options: options.filter(pick => !on.has(pick.key)).map(shown), none, never: read(never, [])};
@@ -99,12 +100,12 @@ export function allowed(pick: Pick, limit: Limit, off: string[] = []): boolean {
   if (limit === 'all') return true;
   return !!pick.serve || (!!pick.params && pick.type === 'movie');
 }
-/* What a place holds at a sync: its pick if it may be used, else its fallback. */
+/* What a place holds at a sync: its pick if it may be used, else a For you place's stand-in. A Right now place has none: it holds
+   nothing. */
 export function placePick(place: string, picks: Record<string, Pick> | undefined, limit: Limit, off: string[] = []): Pick | null {
   const pick = picks?.[place];
   if (pick && allowed(pick, limit, off)) return pick;
-  const n = Number(/(\d+)$/.exec(place)?.[1] ?? 0);
-  return FALLBACKS[n - 1] ?? null;
+  return FALLBACKS[Number(PLACE.exec(place)?.[1] ?? 0) - 1] ?? null;
 }
 
 /* ---------- TMDB, kept a day per hub ---------- */
@@ -246,23 +247,33 @@ async function goingFrom(ask: Ask, moments: Moment[], open: (item: Moment) => bo
   }
   return out;
 }
-/* Right now as a hub's or a group's Home shows it on the site: what is going on is the hub's, so this is what most people will see
-   (someone's own row may differ: a series they have seen some of comes first, and their own limit counts). The same choice as at a
-   person's pick, from what is kept: TMDB is asked only for an answer an older version of the hub kept, at most once an hour. Under a limit, by the ratings kept for the first few people of the
-   hub or group. `barred`: something is on, and none of it fits. */
-export async function goingHere(env: Env, hub: string, moments: Moment[], limit: Limit, off: string[], group?: string, time = now()): Promise<{pick: Pick | null; posters: string[]; barred: boolean}> {
-  const open = (item: Moment) => !off.includes(item.kind), on = moments.filter(open), kinds = [...new Set(on.flatMap(item => goingKind(item.serve ?? '')))];
-  if (!kinds.length) return {pick: null, posters: [], barred: false};
-  const [kept, rated] = await env.DB.batch([env.DB.prepare(`SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (${kinds.map(() => '?').join(', ')})`).bind(hub, TMDB_OWNER, ...kinds),
-    ...(limit !== 'all' ? [env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ?1 AND kind IN (?2, ?3) AND person IN (SELECT id FROM people WHERE hub = ?1 AND (?4 IS NULL OR grp = ?4) ORDER BY created, id LIMIT 4)').bind(hub, RATINGS, RECS, group ?? null)] : [])]);
-  const rows = kept.results as {kind: string; at: number; body: string}[], old = rows.some(row => recipeOf(row.body) < RECIPE && time - row.at > RENEW_AFTER);
+/* Right now as a hub's or a group's Home shows it on the site, in the hub's or the group's order of kinds: what is going on is the
+   hub's, so this is what most people will see (someone's own rows may differ: a series they have seen some of comes first, and
+   their own limit and order count). The same choice as at a person's pick (choose), from what is kept: TMDB is asked only for an
+   answer an older version of the hub kept, at most once an hour. Under a limit, by the ratings kept for the first few people of the
+   hub or group. The season is said by its name, with its posters once someone's pick today has looked it up. New to stream and a
+   Top 10 go by where each person watches, so they are said as kinds (`each`). `going`: everything on, in the order the rows take
+   it (data.ts, fillPlaces); `pick`: the first. `barred`: something is going on, and none of it fits. */
+export type Going = Pick & {posters: string[]; each?: true};
+export async function goingHere(env: Env, hub: string, moments: Moment[], limit: Limit, off: string[], order?: string[], group?: string, time = now()): Promise<{pick: Going | null; going: Going[]; barred: boolean}> {
+  const open = (item: Moment) => !off.includes(item.kind), on = moments.filter(open), day = new Date(time * 1000).toISOString().slice(0, 10), season = !off.includes('seasonal') ? seasonOf(day.slice(5)) : undefined;
+  const searched = season && searchPath('movie', ratedFor(seasonSearch(season), limit), day), kinds = [...new Set(on.flatMap(item => goingKind(item.serve ?? ''))), ...(searched ? [`tmdb:${searched}`] : [])];
+  const [kept, rated] = kinds.length ? await env.DB.batch([env.DB.prepare(`SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (${kinds.map(() => '?').join(', ')})`).bind(hub, TMDB_OWNER, ...kinds),
+    ...(limit !== 'all' ? [env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ?1 AND kind IN (?2, ?3) AND person IN (SELECT id FROM people WHERE hub = ?1 AND (?4 IS NULL OR grp = ?4) ORDER BY created, id LIMIT 4)').bind(hub, RATINGS, RECS, group ?? null)] : [])]) : [];
+  const rows = (kept?.results ?? []) as {kind: string; at: number; body: string}[], old = rows.some(row => recipeOf(row.body) < RECIPE && time - row.at > RENEW_AFTER);
   const ask: Ask = {env, hub, key: old ? await getSecret<string>(env, hub, HUB, 'key:tmdb') ?? '' : '', held: new Map(rows.map(row => [row.kind, row])), calls: {left: 0}, writes: []};
   if (ask.key) ask.renew = {left: RENEWS};
   const certs: Record<string, string> = Object.assign({}, ...(rated?.results ?? []).map(row => read<{certs?: Record<string, string>}>((row as {items: string}).items, {}).certs ?? {}));
-  const found = await goingFrom(ask, on, open, titles => limit === 'all' ? titles : titles.filter(title => passes('movie', certs[tagOf({type: 'movie', tmdb: title.id})], limit)), new Set(), time);
-  const pick = choose(found, [NOW], [], time * 1000).picks[NOW] ?? null, titles = found.find(item => item.pick.key === pick?.key)?.shown ?? [];
+  const found: (Candidate & {shown: Title[]; each?: true})[] = await goingFrom(ask, on, open, titles => limit === 'all' ? titles : titles.filter(title => passes('movie', certs[tagOf({type: 'movie', tmdb: title.id})], limit)), new Set(), time);
+  const listed = searched ? await discover(ask, 'movie', ratedFor(seasonSearch(season), limit), day) : null;
+  if (season && (!listed || listed.length >= ENOUGH)) found.push({pick: {kind: 'seasonal', key: `seasonal:${season.id}`, name: season.name, type: 'movie'}, titles: listed?.length ?? 0, quality: 0, shown: listed ?? []});
+  for (const kind of ['new', 'top10']) if (!off.includes(kind)) found.push({pick: {kind, key: `${kind}:each`, name: FOR_YOU_KINDS.find(item => item.id === kind)!.title, type: 'movie'}, titles: 0, quality: 0, shown: [], each: true});
+  const chosen = choose(found, [NOW], [], time * 1000, [], order), going = [...Object.values(chosen.picks), ...chosen.pool].map(pick => {
+    const item = found.find(each => each.pick.key === pick.key)!;
+    return {...pick, posters: item.shown.flatMap(title => title.p ? [`https://image.tmdb.org/t/p/w342${title.p}`] : []).slice(0, 20), ...(item.each ? {each: true as const} : {})};
+  });
   if (ask.writes.length) await env.DB.batch(ask.writes);
-  return {pick, posters: titles.flatMap(title => title.p ? [`https://image.tmdb.org/t/p/w342${title.p}`] : []).slice(0, 20), barred: !pick && limit !== 'all'};
+  return {pick: going[0] ?? null, going, barred: !!on.length && !found.some(item => isEvent(item.pick.kind)) && limit !== 'all'};
 }
 // `a`: the day its newest episode came out; `n`: the next one to come, with its day (ahead.ts reads both); `e`: how many episodes
 // it has (seeding). An answer kept from before they were has none of them, for the day it is kept.
@@ -441,6 +452,11 @@ const chartsOf = (ask: Ask, slug: string) => flix(ask, slug === 'world' ? 'globa
 /* ---------- picking ---------- */
 // Seasons (MM-DD, inclusive) and the TMDB keyword behind each, checked on themoviedb.org on 2026-11-22.
 const SEASONS = [{id: 'christmas', name: 'Christmas movies', from: '11-15', to: '12-31', keyword: '207317'}, {id: 'halloween', name: 'Halloween movies', from: '10-01', to: '11-01', keyword: '3335'}];
+type Season = typeof SEASONS[number];
+const seasonOf = (mmdd: string) => SEASONS.find(item => mmdd >= item.from && mmdd <= item.to);
+const seasonSearch = (season: Season): Record<string, string> => ({with_keywords: season.keyword, sort_by: 'popularity.desc', 'vote_count.gte': '50', 'primary_release_date.lte': TODAY});
+// A TMDB search for films as AIOMetadata will run it under a content limit: rated ones only.
+const ratedFor = (params: Record<string, string>, limit: Limit) => limit === 'all' ? params : {...params, certification_country: 'US', certification: limit === 'kids' ? 'G|PG' : 'G|PG|PG-13'};
 const GENRES: Record<number, string> = {28: 'Action', 12: 'Adventure', 16: 'Animated', 35: 'Comedy', 80: 'Crime', 99: 'Documentary', 18: 'Drama', 10751: 'Family', 14: 'Fantasy', 36: 'History', 27: 'Horror', 10402: 'Music', 9648: 'Mystery',
   10749: 'Romance', 878: 'Sci-fi', 53: 'Thriller', 10752: 'War', 37: 'Western'};
 // TMDB's genres for shows alone, as the film genre each is nearest to: the rows are of films.
@@ -455,10 +471,10 @@ const GENRES_FOR: Partial<Record<Limit, number[]>> = {kids: [16, 12, 35, 10751, 
 const ENOUGH = 4, LEFT = 21 * DAY;
 // Watching older than this is "older" for because-you-watched, and counts this much for how recent it is (fresh watching counts up to 1).
 const OLD = 60 * DAY, OLD_CREDIT = 0.5;
-// How many of the latest days' picks come after the rest (by key, newest first): enough for three days of most Homes. How many other
-// options a day's pick keeps, how many titles someone can leave out for good (the oldest goes first), and how many of one kind
-// a day's pick may hold, places and options together (the best of it after rotation: the rest wait for another day).
-const REMEMBER = 12, POOL = 10, NEVER = 20, PER_KIND = 3;
+// How many of the latest days' picks come after the rest (by key, newest first): enough for three days of most Homes. How many
+// titles someone can leave out for good (the oldest goes first), and how many of one kind a day's pick may hold, places and options
+// together (the best of it after rotation: the rest wait for another day).
+const REMEMBER = 12, NEVER = 20, PER_KIND = 3;
 // Films out to stream or buy at home (TMDB's release types: 4 digital, 5 physical), and too few titles to go on before titles
 // on a watchlist seed "Because X is on your watchlist".
 const HOME_RELEASE = '4|5', FEW = 4;
@@ -493,7 +509,7 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
   const found = (await withTmdb(ask, their.interest.filter(item => item.at), SEED_LOOKUPS)).items, seeds = found.filter(item => !never.includes(tagOf(item))), films = seeds.filter(item => item.type === 'movie');
   // A title known here only by its IMDb id is left out by the TMDB id just found for it too.
   for (const item of found) seen.add(`${item.type}:${item.tmdb}`);
-  const rated = (params: Record<string, string>) => limit === 'all' ? params : {...params, certification_country: 'US', certification: limit === 'kids' ? 'G|PG' : 'G|PG|PG-13'};
+  const rated = (params: Record<string, string>) => ratedFor(params, limit);
   // A search AIOMetadata runs (the season; under a limit every suggestion), asked as it will ask it (rated, under a limit): one that
   // leaves too little to show is not a pick. The season shows everything, so counts everything.
   const search = async (kind: string, key: string, name: string, type: 'movie' | 'series', params: Record<string, string>, extra: Partial<Candidate> = {}, about: Partial<Pick> = {}) => {
@@ -567,8 +583,8 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
   // watching to tell it from; worked out before the season and Top 10, so a run short of calls still has it.
   const other = (GENRES_FOR[limit] ?? FILM_GENRES).filter(genre => !genres.has(genre)), fresh = other[nth % Math.max(1, other.length)];
   if (open('different') && genres.size && fresh) await suggest('different', String(fresh), `different:${fresh}`, `Something different: ${GENRES[fresh]} movies`, {}, {why: {title: GENRES[fresh]}});
-  const season = SEASONS.find(item => mmdd >= item.from && mmdd <= item.to);
-  if (open('seasonal') && season) await search('seasonal', `seasonal:${season.id}`, season.name, 'movie', {with_keywords: season.keyword, sort_by: 'popularity.desc', 'vote_count.gte': '50', 'primary_release_date.lte': TODAY});
+  const season = seasonOf(mmdd);
+  if (open('seasonal') && season) await search('seasonal', `seasonal:${season.id}`, season.name, 'movie', seasonSearch(season));
   // What is going on, for Right now: as worked out for the hub (moments.ts), each where enough of it is within this person's limit.
   for (const {shown: _, ...item} of await goingFrom(ask, their.moments, item => open(item.kind) && !(item.seed && never.includes(item.seed)), fit, seen, at)) out.push(item);
   const {slug, cc, place} = countryOf(their.country);
@@ -597,37 +613,36 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
   // Each kind with nothing today, and why: switched off, nothing watched or downloaded to go on (for Because you watched, nothing
   // that seeds it), or nothing left today.
   const none = Object.fromEntries(FOR_YOU_KINDS.filter(kind => !out.some(item => item.pick.kind === kind.id)).map(kind =>
-    [kind.id, off.includes(kind.id) ? 'off' : !(kind.id === 'because' ? seeded : seeds).length && !['seasonal', 'top10', 'new'].includes(kind.id) && !kind.now ? 'watching' : 'none']));
+    [kind.id, off.includes(kind.id) ? 'off' : !(kind.id === 'because' ? seeded : seeds).length && !kind.now ? 'watching' : 'none']));
   return {found: out, none};
 }
-/* The picks for the places, in place order, by the order of the kinds (fillOrder in data.ts): within each kind the best first, and
-   what filled a place in the last few days comes after what did not, the one shown longest ago first (by its place in `before`,
-   newest first), so a kind moves on through its titles rather than show the same one each day, or two in turn. Of each kind only the best PER_KIND count today
-   (a kept pick among them). The stand-ins fill what is left. `kept`: picks staying where they are (kept from a Home), each its
-   kind's pick in its round. `pool`: what comes next, as the day's other options. */
-export function choose(found: Candidate[], places: string[], before: string[], time: number, kept: Pick[] = [], order = FOR_YOU_ORDER): {picks: Record<string, Pick>; pool: Pick[]} {
-  const at = Math.floor(time / 1000), ranked = found.map(item => ({...item.pick, score: Math.round(scoreOf(item, at) * 100) / 100}));
-  const held = new Set(kept.map(pick => pick.key)), count = new Map<string, number>();
+/* The picks for the places, by the one rule (fillPlaces in data.ts): within each kind the best first, and what filled a place in the
+   last few days after what did not, the one shown longest ago first (by its place in `before`, newest first), so a kind moves on
+   through its titles rather than show the same one each day, or two in turn. Of each kind only the best PER_KIND count today (a kept
+   pick among them). Right now's events go by how near they are to the person (`tier`), then as moments.ts gave them; of the nearest
+   of a kind usually a different one each week (sooner when what is going on changes), not each day, so the row holds still long
+   enough to be used. The stand-ins fill For you rows left empty. `kept`: picks staying where they are (kept from a Home, or other
+   rows when one is picked again), each its kind's pick in its round. `pool`: every other option today, in the order they would come,
+   so the site can lay them out again by another order (data.ts, fillPlaces) and the Edit sheet offers them. */
+export function choose(found: Candidate[], places: string[], before: string[], time: number, kept: Pick[] = [], order?: string[]): {picks: Record<string, Pick>; pool: Pick[]} {
+  const at = Math.floor(time / 1000), ranked = found.map(item => ({...item.pick, score: Math.round(scoreOf(item, at) * 100) / 100, ...(item.tier ? {tier: item.tier} : {})}));
+  const held = new Set(kept.map(pick => pick.key)), count = new Map<string, number>(), given = found.map(item => item.pick.key), week = Math.floor(at / DAY / 7);
   for (const pick of kept) count.set(pick.kind, (count.get(pick.kind) ?? 0) + 1);
   // What was not shown in the last days first, the best of it first; then what was, the one shown longest ago first. (By score alone
   // one fresh title came back every day once the others had had their turn.)
   const ago = (pick: Pick) => {const n = before.indexOf(pick.key); return n < 0 ? Infinity : n;};
-  const best = ranked.sort((a, b) => ago(a) === ago(b) ? b.score - a.score : ago(a) < ago(b) ? 1 : -1).filter(pick => {
+  const events = ranked.filter(pick => isEvent(pick.kind)).sort((a, b) => (b.tier ?? 0) - (a.tier ?? 0) || given.indexOf(a.key) - given.indexOf(b.key));
+  for (const kind of new Set(events.map(pick => pick.kind))) {
+    const first = events.filter(pick => pick.kind === kind && (pick.tier ?? 0) === (events.find(item => item.kind === kind)!.tier ?? 0)), turn = first[week % first.length];
+    const lead = events.indexOf(first[0]); events.splice(events.indexOf(turn), 1); events.splice(lead, 0, turn);
+  }
+  const best = [...ranked.filter(pick => !isEvent(pick.kind)).sort((a, b) => ago(a) === ago(b) ? b.score - a.score : ago(a) < ago(b) ? 1 : -1), ...events].filter(pick => {
     if (held.has(pick.key)) return false;
     const n = count.get(pick.kind) ?? 0; count.set(pick.kind, n + 1);
     return n < PER_KIND;
   });
-  // Right now takes the first of its own kinds, never a series a For you place holds already, and no other place takes one.
-  const own = places.filter(place => place !== NOW), all = fillOrder(best, orderOf(order), kept.filter(pick => !isNowKind(pick.kind)), FALLBACKS);
-  const picks: Record<string, Pick> = Object.fromEntries(own.flatMap((place, n) => all[n] ? [[place, all[n]]] : [])), filled = new Set([...Object.values(picks), ...kept].flatMap(pick => pick.serve ?? []));
-  const going = best.filter(pick => isNowKind(pick.kind) && !(pick.serve && filled.has(pick.serve.replace(/_before_upnext_(\d+)_\d+$/, '_series_$1'))));
-  // Who just died first, then a series this person has watched some of, then the rest; usually a different one of the first lot each week
-  // (sooner when what is going on changes), not each day, so the row holds still long enough to be used.
-  const tier = new Map(found.map(item => [item.pick.key, item.tier ?? 0])), rank = (pick: Pick) => tier.get(pick.key) ?? 0, given = found.map(item => item.pick.key);
-  going.sort((a, b) => rank(b) - rank(a) || given.indexOf(a.key) - given.indexOf(b.key));
-  const first = going.filter(pick => rank(pick) === rank(going[0])), turn = first[Math.floor(at / DAY / 7) % first.length];
-  if (places.includes(NOW) && turn) picks[NOW] = going.splice(going.indexOf(turn), 1)[0];
-  return {picks, pool: [...all.slice(own.length, own.length + POOL), ...going.slice(0, PER_KIND)]};
+  const {picks, left} = fillPlaces(best, places, order, kept, FALLBACKS);
+  return {picks, pool: left};
 }
 
 /* ---------- the daily step ---------- */
@@ -636,8 +651,9 @@ interface PersonData {rows: Row[] | null; picks?: Record<string, boolean>; setti
    changed, so a sig kept from before it could be still matches. */
 export function placesOf(own: PersonData, shared: Row[], settings: Settings) {
   const places = rowsOf(own.rows, shared, {trakt: false, lists: false, watched: false, kids: settings.limit === 'kids'}, own.picks).filter(row => row.on && isPlace(row.id)).map(row => row.id);
-  // ('lately' stands where the retired forYouBecause was, so a sig kept from before still matches.)
-  const order = orderOf(settings.forYouOrder), changed = order.join() !== FOR_YOU_ORDER.join();
+  // ('lately' stands where the retired forYouBecause was, so a sig kept from before still matches. Both sides' orders, only once
+  // either is changed, so nobody who left them alone is picked for again when the kinds went to two sides.)
+  const order = [...orderOf(settings.forYouOrder), ...nowOrderOf(settings.forYouOrder)], changed = order.join() !== [...FOR_YOU_ORDER, ...NOW_ORDER].join();
   return {places, sig: JSON.stringify([settings.limit, [...(settings.forYouOff ?? [])].sort(), places, ...(settings.forYouOn?.length ? [[...settings.forYouOn].sort().join()] : []), ...(changed ? [order, 'lately'] : [])])};
 }
 // Only what fills the places counts: a score, a reason or a place kept changes nothing in the apps.
@@ -868,7 +884,7 @@ export async function unfinished(env: Env, hub: string, person: string, title: s
 async function again(env: Env, item: Due, time: number, writes: D1PreparedStatement[], keep: (item: Due, picks: Record<string, Pick>, pool?: Pool, recent?: string[]) => D1PreparedStatement, changed: (item: Due, picks: Record<string, Pick>) => boolean): Promise<boolean> {
   const was = read<Fresh>(item.before!.fresh, {}), today = (was.at ?? []).filter(at => at > now() - DAY), held = read<Record<string, Pick>>(item.before!.picks, {});
   const {limit, forYouOrder: order} = item.settings, off = offOf(item.settings);
-  const place = [...item.places].reverse().find(place => place !== NOW && held[place] && !(held[place].keep && allowed(held[place], limit, off))), go = !!place && today.length < FRESH;
+  const place = [...item.places].reverse().find(place => !isNow(place) && held[place] && !(held[place].keep && allowed(held[place], limit, off))), go = !!place && today.length < FRESH;
   const done = env.DB.prepare('UPDATE foryou SET fresh = ? WHERE hub = ? AND person = ? AND fresh = ?').bind(JSON.stringify({...was, due: 0, at: go ? [now(), ...today] : today}), item.hub, item.person, item.before!.fresh);
   if (!go) {await env.DB.batch([...writes, done]); return true;}
   const got = await gather(env, item, time);
@@ -904,13 +920,14 @@ export async function placeAsked(env: Env, hub: string, person: string, place: s
   if (!row || !pick) return 'Nothing is picked here yet.';
   const elsewhere = (key: string) => Object.entries(picks).some(([other, item]) => other !== place && item.key === key);
   let never = read<{seed: string; title: string}[]>(row.never, []), next: Pick | undefined = pick, rest = options;
-  if (asked.keep !== undefined && place === NOW) return 'This row changes by itself.';
+  if (asked.keep !== undefined && isNow(place)) return 'This row changes by itself.';
   if (asked.keep !== undefined) {const {keep: _, ...bare} = pick; next = asked.keep ? {...bare, keep: true} : bare;}
   else if (asked.use !== undefined) {
     const option = options.find(item => item.key === asked.use);
     if (!option) return 'That option is gone. The page has been refreshed.';
-    if (isNowKind(option.kind) !== (place === NOW)) return 'That one is for another row.';
-    if (elsewhere(option.key)) return 'That one is on another For you row already.';
+    // A Right now row takes only what is going on; a For you row anything, as it takes Right now's next when it has nothing of its own.
+    if (isNow(place) && !isNowKind(option.kind)) return 'That one is for another row.';
+    if (elsewhere(option.key)) return 'That one is on another row already.';
     // A place kept stays kept with what it holds now.
     next = {...option, ...(pick.keep ? {keep: true} : {})}; rest = options.filter(item => item.key !== option.key);
   } else if (asked.never) {
@@ -918,7 +935,7 @@ export async function placeAsked(env: Env, hub: string, person: string, place: s
     never = [{seed: pick.seed, title: pick.why?.title ?? pick.name}, ...never.filter(item => item.seed !== pick.seed)].slice(0, NEVER);
     rest = options.filter(item => item.seed !== pick.seed);
     // The best option left; with none, the place holds its stand-in (placePick) until the next pick.
-    next = rest.find(item => !elsewhere(item.key) && isNowKind(item.kind) === (place === NOW)); rest = rest.filter(item => item !== next);
+    next = rest.find(item => !elsewhere(item.key) && (!isNow(place) || isNowKind(item.kind))); rest = rest.filter(item => item !== next);
   }
   // What a place held goes back among the options, first (it came before them in the day's order), unless it is not to be picked
   // from again.

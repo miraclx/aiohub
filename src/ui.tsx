@@ -24,14 +24,15 @@ let ownFor = '';
 export const addReal = (rows: Record<string, string[]>, person: string) => {own.clear(); ownFor = person; for (const [id, posters] of Object.entries(rows)) own.set(id, posters);};
 /* Both forgotten when someone else is signed in, in this tab. */
 export const forgetReal = () => {real.clear(); own.clear(); goings.clear(); ownFor = '';};
-/* Right now as the hub's Home (under '') or a group's ('#g:' and its id) shows it: what is going on, as most people will see it (worker/foryou.ts,
-   goingHere), null for nothing, `barred` when none of it fits the content limit there. Its posters are kept under NOW_ART, so a
-   person's own row never shows them. */
-export interface Going {now?: (Shown & {posters: string[]}) | null; barred?: boolean}
-export const NOW_ART = '#now';
+/* Right now as the hub's Home (under '') or a group's ('#g:' and its id) shows it: everything going on, in the order its rows take it,
+   as most people will see it (worker/foryou.ts, goingHere); `barred` when something is on and none of it fits the content limit
+   there. Each one's posters are kept under goingArt, so a person's own row never shows them. */
+export type Said = Shown & {posters: string[]; each?: true};
+export interface Going {now?: Said | null; going?: Said[]; barred?: boolean}
+export const goingArt = (key: string) => `#now:${key}`;
 const goings = new Map<string, Going>();
 export const goingOf = (home: string): Going => goings.get(home) ?? {};
-export const showGoing = (home: string, {now, barred}: Going) => {goings.set(home, {now, barred}); (home ? own : real).set(NOW_ART, now?.posters ?? []);};
+export const showGoing = (home: string, {now, going, barred}: Going) => {goings.set(home, {now, going, barred}); for (const item of going ?? []) (home ? own : real).set(goingArt(item.key), item.posters);};
 // `blank`: only blanks, for a row that holds nothing until someone connects an account.
 export function Posters({seed, dim, person, blank}: {seed: string; dim?: boolean; person?: string; blank?: boolean}) {
   return <div className={`posters${dim ? ' dim' : ''}`} aria-hidden="true">{((blank ? null : (person && person === ownFor ? own.get(seed) : null) ?? real.get(seed)) ?? Array<string>(7).fill('')).map((poster, i) => <span key={i} className={poster ? '' : 'blank'} style={poster ? {backgroundImage: `url(${JSON.stringify(poster)})`} : undefined}/>)}</div>;
@@ -85,14 +86,17 @@ export function Tabs({base, tabs, tab}: {base: string; tabs: readonly (readonly 
 /* A setting line. Below the hub level it says quietly where the value comes from, and offers a way back; at the hub level, a
    way back to the default when it was changed. */
 export interface Scope {level: Level; names: {hub: string; group: string}}
-export function Setting({title, hint, column, from, scope, onReset, changed, children}: {title: string; hint?: ReactNode; column?: boolean; from?: Level; scope?: Scope; onReset?: () => void; changed?: boolean; children: ReactNode}) {
+/* Where a setting's value comes from, beside its name: the level above's name, or "Changed · reset" where it was changed here. */
+export function FromPill({title, from, scope, onReset, changed}: {title: string; from?: Level; scope?: Scope; onReset?: () => void; changed?: boolean}) {
   const parent = scope?.level === 'own' ? scope.names.group : scope?.names.hub;
   // At the hub level: a value changed from the default this site ships with can go back to it (`changed`, settings.tsx).
-  const pill = scope?.level === 'hub' ? changed && onReset ? <button type="button" className="from own" onClick={onReset} aria-label={`Reset ${title} to default`}>Changed · reset</button> : null
+  return scope?.level === 'hub' ? changed && onReset ? <button type="button" className="from own" onClick={onReset} aria-label={`Reset ${title} to default`}>Changed · reset</button> : null
     : !scope || !from ? null
     : from === scope.level ? <button type="button" className="from own" onClick={onReset} aria-label={`Reset ${title} to ${parent}`}>Changed · reset</button>
     : <span className="from">{from === 'group' ? scope.names.group : scope.names.hub}</span>;
-  return <div className={`setting${column ? ' column' : ''}`}><div><h3>{title}{pill}</h3>{hint && <p>{hint}</p>}</div>{children}</div>;
+}
+export function Setting({title, hint, column, from, scope, onReset, changed, children}: {title: string; hint?: ReactNode; column?: boolean; from?: Level; scope?: Scope; onReset?: () => void; changed?: boolean; children: ReactNode}) {
+  return <div className={`setting${column ? ' column' : ''}`}><div><h3>{title}<FromPill title={title} from={from} scope={scope} onReset={onReset} changed={changed}/></h3>{hint && <p>{hint}</p>}</div>{children}</div>;
 }
 export function Secret({value, label, onCopy}: {value: string; label: string; onCopy: () => void}) {
   const [shown, setShown] = useState(false);
