@@ -5519,6 +5519,12 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
   // The hub's Home shows it before anyone is picked for, and so does a group's, with its posters: from what is kept, nothing asked.
   const home = async group => {const {now, barred} = (await owner('GET', `/api/previews${group ? `?group=${group}` : ''}`)).body; return [now && now.name, now?.posters, barred];}, SAND = ['https://image.tmdb.org/t/p/w342/sand.jpg', 'https://image.tmdb.org/t/p/w342/sand2.jpg'];
   {const tmdb = fake.tmdb.length, wiki = fake.wiki.length; assert.deepEqual(await home(), ['Before Sand: Part Three', SAND, undefined]); assert.deepEqual(await home('mein'), ['Before Sand: Part Three', SAND, undefined]); assert.equal(fake.tmdb.length, tmdb); assert.equal(fake.wiki.length, wiki);}
+  // An answer kept before pictures were read is asked for again, once, so the row never sits blank for the day it is kept; and when
+  // asking fails the row is still named from it.
+  {const bare = at => sql(`UPDATE rows_cache SET at = ${at}, items = replace(items, '"p":', '"q":') WHERE kind = 'tmdb:collection/5100'`), asks = () => fake.tmdb.filter(path => path.startsWith('collection/5100')).length, had = sql("SELECT at, items FROM rows_cache WHERE kind = 'tmdb:collection/5100'")[0];
+    assert.match(had.items, /"p":/); bare('unixepoch() - 7200'); let n = asks(); assert.deepEqual(await home(), ['Before Sand: Part Three', SAND, undefined]); assert.equal(asks(), n + 1); assert.deepEqual(await home(), ['Before Sand: Part Three', SAND, undefined]); assert.equal(asks(), n + 1);
+    bare('unixepoch()'); n = asks(); assert.deepEqual(await home(), ['Before Sand: Part Three', [], undefined]); assert.equal(asks(), n, 'not again within the hour');
+    sql(`UPDATE rows_cache SET at = ${had.at}, items = replace(items, '"q":', '"p":') WHERE kind = 'tmdb:collection/5100'`);}
   // Under a group's content limit only what fits, by the ratings kept for its people: none known, so nothing does; then one film of it.
   assert.equal((await owner('PUT', '/api/groups/nowteen', {name: 'Now teen', rows: null, settings: {limit: 'teen'}, paused: false})).status, 200); assert.deepEqual(await home('nowteen'), [null, undefined, true]);
   sql(`INSERT INTO people (hub, id, grp, name, data, created, jf, invite) SELECT id, 'nowy', 'nowteen', 'Nowy', '{"rows":null,"settings":{},"can":{}}', 1, 'nowy', 'nowy' FROM hubs; INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, 'nowy', 'certs', 0, '{"certs":{"m5003":"PG-13","m5004":"R"}}' FROM hubs`);
