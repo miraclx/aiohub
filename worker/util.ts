@@ -127,6 +127,9 @@ export const enc = new TextEncoder(), dec = new TextDecoder();
 /* The same settings, pointed at the servers this hub uses. A hub that has not chosen its own uses the site's. */
 export const hosted = (env: Env, data: {hostUrl?: string; metaUrl?: string}): Env => ({...env, UP_ORIGIN: data.hostUrl || env.UP_ORIGIN, AIOM_ORIGIN: data.metaUrl || env.AIOM_ORIGIN});
 export const now = () => Math.floor(Date.now() / 1000);
+/* Steps of the five-minute run that threw when last tried (runs, by `failed:` and the step: index.ts): when, and how many times in a
+   row. Such a step is passed over for RESTS seconds, by how many. */
+export const FAILED = 'failed:', RESTS = [0, 600, 1800, 3600, 10800, 21600];
 /* A title whose file runs longer than its listing (a cartoon episode listed at 11 minutes whose file holds two segments). The
    listed length comes from the server once (front.ts, note); a report whose position passes it by more than 30 seconds, or 5% of
    it for anything longer than ten minutes, says the listing is wrong for this title: plays.over then keeps the furthest second

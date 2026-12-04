@@ -92,6 +92,18 @@ export interface Shown {key: string; kind: string; name: string; why?: Why; seed
 /* A person's For you today (foryou.ts): each place's pick, the other options from the day's pick, the kinds with nothing today and
    why ('off', 'watching', 'none'), and the titles they never want picked from again. */
 export interface ForYouDetail {places: Record<string, Shown>; options: Shown[]; none: Record<string, string>; never: {seed: string; title: string}[]}
+/* A pick after a change (worker/foryou.ts, pickingOf), for their own Home: the cron runs every PICK_RUN seconds, and a change to their
+   For you or Right now rows is picked in the first run that has nothing owed to go first, oldest change first, one person a run.
+   PICK_MARGIN: how long after its run's time a pick is on the site. A run starts at its time or moments after, and a pick's reads and
+   its few dozen calls take seconds; two minutes leaves room for a slow one, and being under a run, a time names one run.
+   `due`: a change of theirs waits for its pick, ready by `at` (unix seconds); `late`: that is later than first said (a run that
+   failed, a rest, someone's watching that could not be read). Not due: `at` is when a change made now would be ready, `now` the same
+   for a Right now row when what is going on is still to be looked up today. `places`: the places their last pick was made for, so a
+   row the pick left empty is told from one it has yet to see. */
+export interface Picking {due?: boolean; at: number; now?: number; late?: boolean; places: string[]}
+export const PICK_RUN = 300, PICK_MARGIN = 120;
+// The first run after a time (unix seconds), and the first at it or after it.
+export const runAfter = (at: number) => Math.floor(at / PICK_RUN) * PICK_RUN + PICK_RUN, runFrom = (at: number) => Math.ceil(at / PICK_RUN) * PICK_RUN;
 /* pickedAt: when their For you places were last picked (unix seconds); shelfAt: when their Trakt lists rows were last worked out,
    0 while they wait to be again; shelfTiles: each list's name and picture (`liked`: one they liked, not their own). */
 /* Whether their Trakt sync is on (worker/sync.ts: off, nothing of their watching moves either way), and how that stands: `ask` while they have yet to answer,
@@ -113,7 +125,7 @@ export interface Levelling {total: number; done: number; home: number; suggest: 
    seconds; manager only). */
 /* historyOwed: since when (unix seconds) the copy of their history kept by the hub has been owed to their setup, made again, that has not
    taken it in (worker/history.ts), once that is over a day; the hub keeps sending it by itself. */
-export interface Person {historyOwed?: number; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; aiomTrakt?: boolean; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
+export interface Person {historyOwed?: number; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; aiomTrakt?: boolean; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
