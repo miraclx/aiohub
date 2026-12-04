@@ -6,6 +6,9 @@ Newest first. Dates are the commit dates on `main`.
 
 - A save the hub refuses, or anything else that fails on the site, now says so until its Close is pressed: the message used to
   fade after under three seconds, so a refused change to a Home could go unseen. What went well still fades.
+- The manager hears of a busy day without anyone setting how many requests the plan allows: unset, the hub takes the free
+  plan's 100,000 and says so ("about 70% of the 100,000 requests a day the free plan allows"). Nobody is limited by it: daily
+  limits still need a budget. Set to 0, there is no warning.
 
 ## 2026-12-04
 

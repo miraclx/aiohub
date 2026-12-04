@@ -182,7 +182,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Activity**, for the whole hub or a group: who is watching what right now, and what was watched before. A name or picture
   opens that person's own Activity.
 - **Daily budget**, under Hub, General: today's requests by app and by person against the budget, and when it starts again. With
-  `DAILY_REQUESTS` set, a busy day is said on People once it passes about 60%.
+  A busy day is said on People once it passes about 60% of `DAILY_REQUESTS`, or of the free plan's 100,000 while it is unset.
 - **Debrid accounts.** The hub holds several, and each group or person uses the one picked for them. Nobody else sees the keys.
 - **Advanced**, under Hub, General, lists every person's own setup with its way in, joined or not, as whoever runs the hub keeps
   them working. Each person sees only their own.

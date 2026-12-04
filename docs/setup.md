@@ -19,7 +19,7 @@ creates your hub.
 4. Press Deploy. When it finishes, open `https://<your site>/#/setup/<your claim code>`.
 5. Optional: to be warned before a day's requests run out, add one more secret, the same way as the two above, under
    your Worker's Settings, Variables and Secrets: `DAILY_REQUESTS` with the requests a day your plan allows, `100000`
-   on the Free plan. Leave it out for no limit and no warning. Add it as a secret: a plain variable added there is
+   on the Free plan. Left out, nobody is limited and the warning takes the Free plan's `100000`. Add it as a secret: a plain variable added there is
    replaced at the next deploy.
 
 ### From a terminal
