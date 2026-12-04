@@ -1,6 +1,6 @@
-/* "Right now": what is going on in film, for the one row on each person's Home that holds something only while something is
-   (data.ts, NOW_ROW). Worked out once a day per hub from public data alone, never from what anyone here watches, and kept in
-   rows_cache (hub, '#hub', 'moments'); each person's daily pick (foryou.ts) then takes from it, so it costs them no calls.
+/* What is going on in film, for Right now's events (data.ts, FOR_YOU_KINDS): a big release, someone remembered, someone in the news.
+   Worked out once a day per hub from public data alone, never from what anyone here watches, and kept in rows_cache (hub, '#hub',
+   'moments'); each person's daily pick (foryou.ts) then takes from it, so it costs them no calls.
    Three kinds:
    - ahead: a film from a series, out in the next two weeks or the last three: "Before Dune: Part Three", the series' earlier films.
      (Reading about the earlier films of nine such series rose two weeks before, was 9 to 25 times the usual in the week of the

@@ -206,7 +206,7 @@ below have the runs between.
 | 5 | Sync my watchlist too | each 20 minutes | 4 changes, 12 titles |
 | 6 | Drift | from 04:00, each person once | 6 calls, 10 Trakt pages in all; copying: 12 reads, 5 MDBList titles |
 | 7 | Right now, what is on | daily from 04:00, each hub, in two runs | 34 TMDB calls at most |
-| 8 | For you | from 05:00, each person once; new people and changed places at any hour | 22 calls |
+| 8 | For you and Right now | from 05:00, each person once; new people and changed places at any hour | 22 calls |
 | 9 | MDBList catch-up | from 04:00, each person once | 8 titles |
 | 10 | Recommended, else Up Next and New for you | from 04:00, each person once | 16 TMDB calls; 10 for Up Next with Trakt |
 | 11 | Level | three runs in four | 30 calls; 250 plays to Trakt, 1,000 to MDBList |
