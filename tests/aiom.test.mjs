@@ -6712,6 +6712,45 @@ test('a setup its server lost is made again there, once: the first 401 is noted,
   assert.ok(!leftNow().some(row => row.value.uuid === dan.uuid), 'nothing to remove of one its server lost');
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(fake.made, made + 1, 'once');
 });
+/* ---------- a backup (worker/backup.ts; sealed and opened as the page does, src/backup.ts) ---------- */
+const PHRASE = 'amber anchor apple arrow aspen badge bamboo basil', PLANTED = 'planted-9f3a';
+let backupFile = '';
+// Made as the page makes it (src/pages.tsx, BackupSheet): begun with the password, then each page of each table read.
+async function backupNow(password = 'correct horse') {
+  const start = await owner('POST', '/api/backup', {password}); assert.equal(start.status, 200, JSON.stringify(start.body));
+  const {stamp, tables: names, ...head} = start.body, tables = {}, counts = {};
+  for (const table of names) for (let after = 0; ;) {
+    const got = await owner('GET', `/api/backup/${encodeURIComponent(table)}?after=${after}&stamp=${encodeURIComponent(stamp)}`), into = tables[table] ??= {}; assert.equal(got.status, 200, table);
+    if (got.body.rows) (into.rows ??= []).push(...got.body.rows); if (got.body.locked) (into.locked ??= []).push(got.body.locked); counts[table] = (counts[table] ?? 0) + got.body.count; if (got.body.next === null) break; after = got.body.next;
+  }
+  return {...head, tables, counts};
+}
+test('every table of the database is placed in a backup: in it, locked in it, or left out and why (a migration that adds one says where)', async () => {
+  const source = readFileSync('worker/backup.ts', 'utf8'), block = /export const PLACES[^{]*\{([\s\S]*?)\n\};/.exec(source)[1], placed = new Set([...block.matchAll(/(\w+): '/g)].map(match => match[1]));
+  const own = new RegExp(/export const OWN_TABLES = \/(.*)\/;/.exec(source)[1]), tables = sql("SELECT name FROM sqlite_master WHERE type = 'table'").map(row => row.name).filter(name => !own.test(name));
+  assert.deepEqual(tables.filter(name => !placed.has(name)), [], 'tables no backup places (worker/backup.ts, PLACES)'); assert.deepEqual([...placed].filter(name => !tables.includes(name)), [], 'places for tables that are not there');
+});
+test('a backup: the manager’s part holds the hub, and what only a person may see is locked inside it, opened only with this copy’s key; no Trakt sign-in, MDBList key, own setup, password or synced title is in what the manager can open; the passphrase alone opens the file', {skip: !process.features.typescript}, async () => {
+  const {seal, open, offered, strong} = await import('../src/backup.ts');
+  // Planted: Ada joined, with a password of her own, her MDBList key, a Trakt sign-in and a title in what was synced for her.
+  sql(`UPDATE people SET joined = 1, pass = 'pbkdf2.50000.${PLANTED}.hash' WHERE id = 'ada'; INSERT OR REPLACE INTO sent (hub, person, place, play, at, title) SELECT id, 'ada', 'trakt', 'p-${PLANTED}', 1, 'Title ${PLANTED}' FROM hubs`);
+  keepSecret('ada', 'mdblist', {key: `${PLANTED}-mdblist`}); keepSecret('ada', 'trakt-scrobble', {access: `${PLANTED}-trakt`, refresh: `${PLANTED}-trakt-refresh`, name: 'Ada'});
+  assert.equal((await owner('POST', '/api/backup', {password: 'not it'})).status, 403);
+  const backup = await backupNow(), own = aiomOf('Ada'), seen = JSON.stringify({...backup, tables: Object.fromEntries(Object.entries(backup.tables).map(([name, part]) => [name, part.rows ?? []]))});
+  for (const secret of [PLANTED, own.password, own.uuid]) assert.ok(!seen.includes(secret), `${secret} is not in the manager’s part`);
+  assert.ok(Object.values(backup.tables).flatMap(part => part.locked ?? []).every(page => page.startsWith('b1.') && !page.includes(PLANTED)));
+  assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined)); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0067'));
+  assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
+  // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
+  const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));
+  assert.deepEqual(await open(PHRASE, file), backup);
+  await assert.rejects(open(`${PHRASE}x`, file), /does not open/); await assert.rejects(open(PHRASE, JSON.stringify({...sealed, data: `${sealed.data[0] === 'A' ? 'B' : 'A'}${sealed.data.slice(1)}`})), /does not open/);
+  await assert.rejects(open(PHRASE, file.slice(0, file.length / 2)), /not a backup/); await assert.rejects(open(PHRASE, JSON.stringify({...sealed, version: 2})), /newer version/);
+  await assert.rejects(open(PHRASE, JSON.stringify({...sealed, rounds: sealed.rounds - 1})), /does not open/, 'the header is part of what is sealed');
+  assert.ok(strong(offered()) && offered().split(' ').length === 8 && !strong('eleven char'));
+  backupFile = file;
+});
 test('deleting the hub removes every setup; one whose server does not answer is said once, with where it is, and Delete anyway leaves it there', async () => {
   const me = (await owner('GET', '/api/state')).body;
   sql("INSERT OR REPLACE INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, body) SELECT id, 'ada', 'x', '/UserViews', 'strand', 0, 1, 'x', 'all', 1, 1, 1, 'x', 1, '{}' FROM hubs; INSERT OR REPLACE INTO kept_people (hub, person, moved) SELECT id, 'ada', 1 FROM hubs");
@@ -6723,4 +6762,39 @@ test('deleting the hub removes every setup; one whose server does not answer is 
   assert.equal(done.status, 200, JSON.stringify(done.body)); assert.deepEqual(done.body.stays, [{host: new URL(UP).host, count: 1}]); assert.equal(fake.configs.size, 1, 'that one stays there');
   assert.ok(me); assert.deepEqual(sql('SELECT person FROM kept UNION ALL SELECT person FROM kept_people'), []); assert.deepEqual(sql('SELECT count(*) AS n FROM secrets'), [{n: 0}]);
   fake.dead.clear();
+});
+test('a backup restores only into a copy with no hub: as it was, its code kept, a new password, what only a person may see opened with this copy’s key; nobody’s sync on, no Trakt, and nothing sent to Trakt or MDBList in its first hour', {skip: !process.features.typescript}, async () => {
+  const {open} = await import('../src/backup.ts'), backup = await open(PHRASE, backupFile), back = client(), hub = {id: backup.hub.id, code: backup.hub.code};
+  assert.equal((await back('POST', '/api/restore', {code: 'not it', version: 1, hub})).status, 403); assert.equal((await back('POST', '/api/restore', {code: 'local-claim', version: 2, hub})).status, 400);
+  const pages = async (stamp, only) => {
+    for (const [table, part] of Object.entries(backup.tables).filter(([table]) => !only || only.includes(table))) {
+      for (let at = 0; at < (part.rows?.length ?? 0); at += 500) assert.equal((await back('POST', `/api/restore/${encodeURIComponent(table)}`, {stamp, hub, rows: part.rows.slice(at, at + 500)})).status, 200, table);
+      for (const locked of part.locked ?? []) assert.equal((await back('POST', `/api/restore/${encodeURIComponent(table)}`, {stamp, hub, locked})).body.skipped, undefined, table);
+    }
+  };
+  // Broken off after a few pages, then begun again from the start with the same file: one hub, every row once.
+  let {stamp} = (await back('POST', '/api/restore', {code: 'local-claim', version: 1, hub})).body; await pages(stamp, ['groups', 'people', 'plays']);
+  assert.equal((await back('GET', '/api/state')).status, 401, 'no hub until it is done'); stamp = (await back('POST', '/api/restore', {code: 'local-claim', version: 1, hub})).body.stamp; await pages(stamp);
+  // A page locked with another copy's key (as one is, a byte changed) is left out, and said.
+  const other = backup.tables['secrets:own'].locked[0]; assert.equal((await back('POST', '/api/restore/secrets:own', {stamp, hub, locked: `${other.slice(0, 10)}${other[10] === 'A' ? 'B' : 'A'}${other.slice(11)}`})).body.skipped, true);
+  const done = await back('POST', '/api/restore/done', {stamp, hub: backup.hub, password: 'restored horse'});
+  assert.equal(done.status, 200, JSON.stringify(done.body)); assert.equal(done.body.code, backup.hub.code); assert.equal(done.body.people, backup.counts.people); assert.equal(done.body.plays, backup.counts.plays); assert.equal(done.body.joined, 1);
+  assert.equal((await client()('POST', '/api/restore', {code: 'local-claim', version: 1, hub})).status, 403, 'nothing over a hub');
+  // As it was: its people and groups, under its code, signed in with the new password.
+  const state = (await back('GET', '/api/state')).body.hub; assert.equal(state.code, backup.hub.code);
+  assert.deepEqual(state.people.map(person => person.name).sort(), backup.tables.people.rows.map(row => row.name).sort()); assert.deepEqual(state.groups.map(group => group.id).sort(), backup.tables.groups.rows.map(row => row.id).sort());
+  assert.equal((await client()('POST', '/api/signin', {username: backup.hub.code, password: 'restored horse'})).status, 200);
+  // Her own sign-in opened here, and her MDBList key, sealed again for here; no Trakt sign-in, no setup (made anew), nobody's sync on.
+  assert.deepEqual(sql("SELECT joined, substr(pass, 1, 24) AS pass FROM people WHERE id = 'ada'"), [{joined: 1, pass: `pbkdf2.50000.${PLANTED}`.slice(0, 24)}]);
+  const rows = vaultNow(); assert.equal(rows.find(row => row.owner === 'ada' && row.kind === 'mdblist').value.key, `${PLANTED}-mdblist`);
+  assert.deepEqual(rows.filter(row => /^(trakt|aiom|catalogs|players|upstream|left:)/.test(row.kind)).map(row => row.kind), []);
+  assert.ok(state.people.every(person => !person.trakt && !person.lists), 'nobody’s sync is on');
+  // Its first hour: its setups made anew, an app signed in and playing, the cron run: nothing reaches Trakt or MDBList.
+  const before = [trakt.calls.length, trakt.refreshed.length, lists.all.filter(call => !call.startsWith('GET ')).length, fake.watched.length, fake.pauses.length, lists.saved.length];
+  for (let n = 0; n < 4 && (await back('POST', '/api/sync', {})).body.more; n++);
+  const pass = (await back('GET', '/api/people/ada/signin')).body.password, signed = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', headers: app('', 'restored'), body: JSON.stringify({Username: 'Ada', Pw: pass})})).text);
+  const ada = homeApp(signed.AccessToken, {deviceId: 'restored'}); assert.equal(signed.ServerId, 'aiosserverid', 'the server apps know, the same');
+  await ada('/Sessions/Playing', {method: 'POST', body: JSON.stringify({ItemId: ITEM, PositionTicks: 0})}); await ada('/Sessions/Playing/Stopped', {method: 'POST', body: JSON.stringify({ItemId: ITEM, PositionTicks: 60e8})});
+  for (let n = 0; n < 3; n++) {await cron(); await idle();}
+  assert.deepEqual([trakt.calls.length, trakt.refreshed.length, lists.all.filter(call => !call.startsWith('GET ')).length, fake.watched.length, fake.pauses.length, lists.saved.length], before);
 });

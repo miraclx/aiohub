@@ -82,6 +82,10 @@ await owner.getByRole('link', {name: 'Create a hub'}).click(); await owner.getBy
 const shownCode = await owner.getByLabel('Hub code').inputValue(); assert.match(shownCode, /^[a-z0-9]{6}$/);
 await owner.getByLabel('Password').fill('correct horse'); await owner.getByLabel('Setup code').fill('wrong');
 await owner.getByRole('button', {name: 'Continue'}).click(); await toast(owner).filter({hasText: 'setup code'}).waitFor();
+// A copy with no hub can start from a backup instead (src/pages.tsx, RestoreForm): the file and its passphrase first; Back returns.
+await owner.goto(BASE + '/#/setup/local-claim'); await owner.getByRole('button', {name: 'Start from a backup'}).click(); await owner.getByRole('heading', {name: 'Start from a backup'}).waitFor();
+assert.ok(await owner.getByRole('button', {name: 'Open it'}).isDisabled()); for (const [theme, width, height] of SIZES) await looked(owner, 'b24-restore', theme, width, height);
+await owner.getByRole('button', {name: 'Back', exact: true}).click(); await owner.getByRole('heading', {name: 'Create your hub'}).waitFor();
 await owner.goto(BASE + '/#/setup/local-claim'); assert.equal(await owner.getByLabel('Setup code').count(), 0); await owner.getByRole('button', {name: 'Continue'}).click();
 // The servers come first, before anything is set up on one: the site's own two, filled in and marked as recommended, by the
 // addresses this site is set up with (the local stand-ins here), never a name written into the page.
@@ -1321,6 +1325,24 @@ const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRo
   await serverRow(owner, 'Home and posters').getByRole('button').first().click(); assert.equal(await card.locator('input').count(), 0);
   // On a phone the status drops under the name, and nothing runs off the side.
   await owner.setViewportSize({width: 390, height: 844}); await openServer(owner, 'Streams'); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); await snap('real-16d-servers-phone'); await serverRow(owner, 'Streams').getByRole('button').first().click();
+}
+// A backup (src/pages.tsx, BackupCard, BackupSheet): under General, begun with the password again and a passphrase offered as eight words
+// (or one of their own, 12 characters or more); offered again before Delete this hub. Made and restored in tests/aiom.test.mjs.
+{
+  await owner.goto(BASE + '/#/hub/general'); const card = owner.locator('section', {has: owner.getByRole('heading', {name: 'Backup', exact: true})});
+  await card.getByText('None made yet.').waitFor(); for (const [theme, width, height] of SIZES) await looked(owner, 'b24-backup-card', theme, width, height, card);
+  await card.getByRole('button', {name: 'Download'}).click(); const sheet = owner.getByRole('dialog', {name: 'Download a backup'}), phrase = sheet.getByLabel('Passphrase');
+  assert.equal((await phrase.inputValue()).split(' ').length, 8); assert.ok(await sheet.getByRole('button', {name: 'Download'}).isDisabled(), 'not without the password');
+  await phrase.fill('too short'); await sheet.getByText('Use at least 12 characters.', {exact: false}).waitFor();
+  await sheet.getByRole('button', {name: 'New words'}).click(); assert.equal((await phrase.inputValue()).split(' ').length, 8);
+  for (const [theme, width, height] of SIZES) await looked(owner, 'b24-backup-sheet', theme, width, height);
+  await sheet.getByRole('button', {name: 'Close'}).click();
+  await owner.goto(BASE + '/#/account'); await owner.getByRole('button', {name: 'Delete', exact: true}).click(); const ending = owner.getByRole('dialog', {name: 'Delete this hub?'});
+  await ending.getByRole('button', {name: 'Download a backup first'}).waitFor(); for (const [theme, width, height] of SIZES) await looked(owner, 'b24-delete-sheet', theme, width, height);
+  await ending.getByRole('button', {name: 'Download a backup first'}).click(); await owner.getByRole('dialog', {name: 'Download a backup'}).getByLabel('Passphrase').waitFor();
+  await owner.getByRole('dialog', {name: 'Download a backup'}).getByRole('button', {name: 'Close'}).click();
+  // (Back where the walk-through goes on.)
+  await owner.goto(BASE + '/#/hub/general'); await owner.locator('.servers li').first().waitFor();
 }
 await owner.setViewportSize({width: 390, height: 844});
 // The address to call when Home changes (Hub, General): a plain field holding the saved address, for the manager, changed in place

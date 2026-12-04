@@ -1,4 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
+import {WORDS} from '../src/backup.ts';
 export interface Env {
   ASSETS: Fetcher; DB: D1Database;
   // The AIOStreams server hubs use unless they choose their own. No default: it must be set. Set in wrangler.jsonc (setup.mjs --aiostreams).
@@ -144,7 +145,8 @@ export const logged = (what: string, work: Promise<unknown>) => work.catch(error
    sent (sync.ts), and Recommended rows, Up Next and New for you worked out (recs.ts, dayHour: RECS_HOUR moves those alone). The
    For you picks have an hour of their own (foryou.ts, pickHour). */
 export const DAILY_HOUR = 4;
-export const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+// (A chunk at a time: spread whole, a large value, a backup's page, is more arguments than a call takes.)
+export const b64 = (bytes: Uint8Array) => {let text = ''; for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000)); return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');};
 export const unb64 = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 export const hex = (bytes: Uint8Array) => [...bytes].map(n => n.toString(16).padStart(2, '0')).join('');
 export const random = (bytes: number) => crypto.getRandomValues(new Uint8Array(bytes));
@@ -221,8 +223,8 @@ export const failed = (env: Env, keys: [string, number][]) => env.DB.batch(keys.
   'INSERT INTO attempts (key, count, reset) VALUES (?1, 1, ?2 + ?3) ON CONFLICT (key) DO UPDATE SET count = CASE WHEN reset <= ?2 THEN 1 ELSE count + 1 END, reset = CASE WHEN reset <= ?2 THEN ?2 + ?3 ELSE reset END').bind(key, now(), WINDOW)));
 export const guesses = (request: Request, name: string): [string, number][] => [[name, 8], [`ip:${request.headers.get('cf-connecting-ip') ?? 'local'}`, 40]];
 
-/* Sign-in details people can type on a TV remote. */
-const WORDS = 'amber anchor apple arrow aspen badge bamboo basil beacon birch breeze bridge butter cactus candle canyon cedar cherry cider cliff clover cobalt comet copper coral cotton crane daisy delta ember falcon fern field flint forest garnet ginger glade harbor hazel heron island ivory jasper juniper kettle lagoon lantern lemon linen maple marble meadow mellow mint nectar olive orchid otter pebble pepper pine plum quartz raven reef river saffron sage shell silver spruce summit thistle timber tulip velvet walnut willow winter'.split(' ');
+/* Sign-in details people can type on a TV remote, from words easy to say and spell (WORDS, src/backup.ts: a backup's passphrase is offered
+   from them too). */
 const pick = (count: number) => {const span = Math.floor(0x100000000 / count) * count, box = new Uint32Array(1); do crypto.getRandomValues(box); while (box[0] >= span); return box[0] % count;};
 export const newPassword = () => `${WORDS[pick(WORDS.length)]}-${WORDS[pick(WORDS.length)]}-${WORDS[pick(WORDS.length)]}-${10 + pick(90)}`;
 /* Recovery codes are words only, so they do not look like (or get mixed up with) a player password. */

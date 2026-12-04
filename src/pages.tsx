@@ -10,6 +10,8 @@ import {Catalogs, DailyLimit, ForYouEditor, HomeHint, NumberField, PlaybackEdito
 import type {EditorProps} from './settings';
 import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs, outside, passkeyOffer, resetTime, usePasskey} from './live';
 import type {Live} from './live';
+import {offered, open as openBackup, seal as sealBackup, strong} from './backup';
+import type {Backup} from './backup';
 import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, goingOf, showGoing} from './ui';
 import type {Going} from './ui';
 
@@ -955,7 +957,7 @@ export function HubPage(page: PageProps & {tab: string}) {
     {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(hub.rows))} order={props.resolved.values.forYouOrder} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props} going={goingOf('').going} goingOff={goingOf('').off} places={withForYou(placed(hub.rows)).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback="#/hub/playback"/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
-    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><Servers hub={hub} live={page.live} toast={toast}/><DailyBudget props={props}/><Advanced live={page.live} toast={toast}/><Background hub={hub} live={page.live}/></>}
+    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><Servers hub={hub} live={page.live} toast={toast}/><DailyBudget props={props}/><Advanced live={page.live} toast={toast}/><BackupCard hub={hub} live={page.live} toast={toast}/><Background hub={hub} live={page.live}/></>}
   </>;
 }
 
@@ -997,6 +999,81 @@ function Advanced({live, toast}: {live: Live; toast: (text: string) => void}) {
       <div className="card settings door-note"><Setting column title="Managed by the hub" hint={`The hub rewrites the things it manages each time you change something here: debrid account, the sources it lists, quality and size, languages, the stream label, people, Home rows and collections. Anything else you add there is left alone. Each person’s Home lives on their own AIOMetadata setup, listed above.`}><button type="button" className="ghost small" onClick={() => setDoors(null)}>Hide</button></Setting></div>
     </>}
   </section>;
+}
+/* ---------- a backup (worker/backup.ts reads and writes it; src/backup.ts seals and opens it, here in the browser) ---------- */
+// What each part of a backup is, as the page says how far it has got.
+const BACKUP_PARTS: Record<string, string> = {groups: 'groups', people: 'people', 'people:own': 'people', secrets: 'keys', 'secrets:own': 'keys', plays: 'Activity', sittings: 'Activity', fetches: 'Activity',
+  watchlist_taps: 'Activity', sent: 'what was synced', hearts: 'what was synced', drops: 'what was synced', shared_lists: 'shared lists', 'foryou:never': 'For you'};
+const saveFile = (text: string, name: string) => {const url = URL.createObjectURL(new Blob([text], {type: 'application/octet-stream'})), link = document.createElement('a'); link.href = url; link.download = name; document.body.append(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 10_000);};
+/* Hub, General: when the last one was made, and a way to make one. */
+function BackupCard({hub, live, toast}: {hub: Hub; live: Live; toast: (text: string) => void}) {
+  const [making, setMaking] = useState(false), at = hub.jobs?.backupAt, days = at ? daysAgo(new Date(at * 1000), Date.now() / 1000) : null;
+  return <section>
+    <div className="section-head"><div><h2>Backup</h2><p className="muted">The whole hub in one file, locked with a passphrase only you know. A new copy of this site can start from it.</p></div></div>
+    <div className="card settings"><Setting title="Download a backup" hint={days === null ? 'None made yet.' : `Last one made ${days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`}.`}><button type="button" className="ghost small" onClick={() => setMaking(true)}>Download</button></Setting></div>
+    {making && <BackupSheet live={live} toast={toast} onClose={() => setMaking(false)}/>}
+  </section>;
+}
+/* Making one: the manager's password again (it holds the hub's keys and everyone's app passwords) and a passphrase the site never sees,
+   eight words offered or one of their own; then every page is read and the file locked here, and saved. */
+function BackupSheet({live, toast, onClose}: {live: Live; toast: (text: string) => void; onClose: () => void}) {
+  const [pass, setPass] = useState(''), [phrase, setPhrase] = useState(offered), [busy, setBusy] = useState('');
+  const make = async () => {
+    const start = await live.call<Omit<Backup, 'tables' | 'counts'> & {stamp: string; tables: string[]}>('POST', '/api/backup', {password: pass}), {stamp, tables: names, ...head} = start;
+    const tables: Backup['tables'] = {}, counts: Backup['counts'] = {};
+    for (const table of names) {
+      setBusy(`Reading ${BACKUP_PARTS[table] ?? table}…`);
+      for (let after = 0; ;) {
+        const got = await live.call<{rows?: Record<string, unknown>[]; locked?: string; count: number; next: number | null}>('GET', `/api/backup/${encodeURIComponent(table)}?after=${after}&stamp=${encodeURIComponent(stamp)}`), into = tables[table] ??= {};
+        if (got.rows) (into.rows ??= []).push(...got.rows); if (got.locked) (into.locked ??= []).push(got.locked); counts[table] = (counts[table] ?? 0) + got.count;
+        if (got.next === null) break; after = got.next;
+      }
+    }
+    setBusy('Locking it…');
+    saveFile(await sealBackup(phrase.trim(), {...head, tables, counts}), `aiohub-${head.hub.code}-${new Date().toISOString().slice(0, 10)}.aiohub`);
+  };
+  return <Sheet title="Download a backup" onClose={onClose}><form className="stack" onSubmit={event => {event.preventDefault(); if (busy) return; setBusy('Starting…'); void make().then(() => {toast('Backup downloaded'); onClose();}, (error: Error) => {toast(error.message); setBusy('');});}}>
+    <p className="muted sheet-lead">People, groups, settings, the keys the hub holds, app passwords and Activity. What only a person may see is locked inside it with this site’s own key, and Trakt sign-ins are never in it.</p>
+    <label htmlFor="backup-phrase">Passphrase</label>
+    <div className="field-row"><input id="backup-phrase" value={phrase} onChange={event => setPhrase(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}/><button type="button" className="ghost small" onClick={() => setPhrase(offered())}>New words</button></div>
+    <p className={`small ${phrase && !strong(phrase) ? 'warn' : 'muted'}`}>{phrase && !strong(phrase) ? 'Use at least 12 characters. ' : ''}Keep it in a password manager or write it down: without it the file can’t be opened, and nobody can get it back for you.</p>
+    <label htmlFor="backup-pass">Your password</label><input id="backup-pass" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete="current-password"/>
+    <button className="primary" disabled={!!busy || !pass || !strong(phrase)}>{busy || 'Download'}</button>
+  </form></Sheet>;
+}
+/* Starting this copy from one (first-time setup): the file opened here with its passphrase, what is in it and what does not come said, then
+   put back page by page under a new password; the hub keeps its code. Only while the site has no hub (worker/api.ts, restore). */
+function RestoreForm({live, toast, needCode, linkCode, onBack}: {live: Live; toast: (text: string) => void; needCode?: boolean; linkCode?: string; onBack: () => void}) {
+  const [file, setFile] = useState(''), [phrase, setPhrase] = useState(''), [backup, setBackup] = useState<Backup | null>(null), [pass, setPass] = useState(''), [typed, setTyped] = useState(''), [busy, setBusy] = useState(''), code = linkCode || typed;
+  const restore = async (from: Backup) => {
+    const hub = {id: from.hub.id, code: from.hub.code}, {stamp} = await live.call<{stamp: string}>('POST', '/api/restore', {code, version: from.version, hub});
+    let skipped = false;
+    for (const [table, part] of Object.entries(from.tables)) {
+      setBusy(`Putting back ${BACKUP_PARTS[table] ?? table}…`);
+      for (let at = 0; at < (part.rows?.length ?? 0); at += 500) await live.call('POST', `/api/restore/${encodeURIComponent(table)}`, {stamp, hub, rows: part.rows!.slice(at, at + 500)});
+      for (const locked of part.locked ?? []) skipped = !!(await live.call<{skipped?: boolean}>('POST', `/api/restore/${encodeURIComponent(table)}`, {stamp, hub, locked})).skipped || skipped;
+    }
+    setBusy('Finishing…'); await live.call('POST', '/api/restore/done', {stamp, hub: from.hub, password: pass}); hubCode.set(from.hub.code);
+    toast(skipped ? 'Restored. What only each person may see was locked with another site’s key and is left out: those people join again with a new link.' : 'Restored');
+  };
+  const counted = (name: string) => backup?.counts[name] ?? 0, made = backup ? new Date(backup.made * 1000) : null;
+  return <form className="stack" onSubmit={event => {event.preventDefault(); if (busy) return;
+    if (!backup) {setBusy('Opening…'); void openBackup(phrase, file).then(setBackup, (error: Error) => toast(error.message)).finally(() => setBusy('')); return;}
+    setBusy('Starting…'); void restore(backup).then(() => live.reload(), (error: Error) => {toast(error.message); setBusy('');});}}>
+    <h1>Start from a backup</h1>
+    {!backup ? <><p className="muted">A backup downloaded from a hub, and the passphrase it was made with. Everything is opened here, in this browser.</p>
+      <label htmlFor="restore-file">Backup file</label><input id="restore-file" type="file" accept=".aiohub,application/octet-stream" onChange={event => {const chosen = event.target.files?.[0]; if (chosen) void chosen.text().then(setFile);}}/>
+      <label htmlFor="restore-phrase">Passphrase</label><input id="restore-phrase" value={phrase} onChange={event => setPhrase(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}/>
+      <button className="primary big" disabled={!!busy || !file || !phrase.trim()}>{busy || 'Open it'}</button></>
+    : <><div className="card restore-what"><p><strong>{backup.hub.name || 'AIOHub'}</strong>, made {made!.toLocaleDateString(undefined, {day: 'numeric', month: 'short', year: 'numeric'})} on {hostOf(backup.from) || 'another site'}.</p>
+        <p className="muted small">{counted('people')} {counted('people') === 1 ? 'person' : 'people'}, {counted('groups')} {counted('groups') === 1 ? 'group' : 'groups'}, {counted('plays')} {counted('plays') === 1 ? 'title' : 'titles'} in Activity. The hub code stays <strong>{backup.hub.code}</strong>.</p></div>
+      <p className="muted small">What doesn’t come: {backup.without.join('; ')}. What only a person may see opens only on a site with the same key as the one it came from; elsewhere it’s left out, and those people join again with a new link.</p>
+      <label htmlFor="restore-pass">Your new password</label><input id="restore-pass" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete="new-password"/>
+      {needCode && !linkCode && <><label htmlFor="restore-code">Setup code</label><input id="restore-code" value={typed} onChange={event => setTyped(event.target.value)} autoComplete="off"/></>}
+      <p className="muted small">Use at least 8 characters for the password. You sign in with it and the hub code.</p>
+      <button className="primary big" disabled={!!busy || pass.length < 8 || (needCode && !code.trim())}>{busy || 'Restore'}</button></>}
+    <button type="button" className="link center-text" disabled={!!busy} onClick={onBack}>Back</button>
+  </form>;
 }
 /* What the hub does on its own. On top, one line with how it stands. Then, only when there is something to
    do, Needs a look (People has the same on top). Then a bar for each person whose history is being brought in
@@ -1326,6 +1403,7 @@ export function AccountPage({hub, update, toast, go, live}: PageProps) {
   const [codes, setCodes] = useState<string[] | null>(null), [changing, setChanging] = useState(false), [ending, setEnding] = useState(false), [pass, setPass] = useState(''), [busy, setBusy] = useState(false);
   // What stays on a server that did not confirm removing its setups, as the hub said it (removeHub): then the button deletes anyway.
   const [stays, setStays] = useState('');
+  const [backing, setBacking] = useState(false);
   return <>
     <div className="person-head"><Avatar name={hub.me.name} size={64}/><div><h1>Your account</h1><p className="muted">You run this hub.</p></div></div>
     <h3 className="sub first">Sign-in</h3>
@@ -1340,10 +1418,13 @@ export function AccountPage({hub, update, toast, go, live}: PageProps) {
     {codes && <Sheet title="Recovery codes" onClose={() => setCodes(null)}><p className="muted sheet-lead">Any one of these, with your hub code, gets you back in. Each works once. Save them now: they are not shown again.</p><ul className="codes">{codes.map(code => <li key={code}><code>{code}</code></li>)}</ul></Sheet>}
     {changing && <PasswordSheet toast={toast} onClose={() => setChanging(false)} onSave={(old, password) => live.call('POST', '/api/account/password', {old, password})}/>}
     <h3 className="sub">Danger</h3><div className="card settings"><Setting title="Delete this hub" hint="Removes the hub, everyone in it and its setup on the streaming server. There is no undo."><button type="button" className="ghost small risky" onClick={() => {setEnding(true); setPass('');}}>Delete</button></Setting></div>
+    {backing && <BackupSheet live={live} toast={toast} onClose={() => setBacking(false)}/>}
     {ending && <Sheet title="Delete this hub?" onClose={() => {setEnding(false); setStays('');}}><form className="stack" onSubmit={event => {event.preventDefault(); setBusy(true);
       // A server that did not confirm removing its setups is said once (409), and Delete anyway then leaves them there (worker/api.ts, removeHub).
       void live.call('POST', '/api/hub/delete', {password: pass, ...(stays ? {anyway: true} : {})}).then(() => {hubCode.forget(); go('/'); return live.reload();}, (error: Error & {status?: number}) => {if (error.status === 409) setStays(error.message); else fail(toast)(error); setBusy(false);});}}>
       <p className="muted sheet-lead">Everyone is signed out of their apps and their sign-ins stop working. Type your password to confirm.</p>
+      {/* Delete removes everyone's setups on both servers, so a backup made before it is the only way back. Never required. */}
+      <p className="small">This also removes everyone’s setups on the servers, with what they watched there. A backup made now is the only way to start this hub again. <button type="button" className="link small" onClick={() => {setEnding(false); setBacking(true);}}>Download a backup first</button></p>
       <label htmlFor="end-pass">Password</label><input id="end-pass" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete="current-password" autoFocus/>
       {stays && <div className="notice" role="status"><span>{stays}</span></div>}
       <button className="primary danger-fill" disabled={busy || !pass}>{busy ? 'Deleting…' : stays ? 'Delete anyway' : 'Delete everything'}</button>
@@ -1370,6 +1451,9 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
   const ownUp = own(up, usual.aiostreams), ownMeta = own(meta, usual.aiometadata);
   // The keys get a step each: what plays the streams, then what fills Home.
   const names = ['You', 'Servers', 'Streams', 'Home', 'Quality', 'First person'], at = names[step];
+  // Or the hub from a backup, while this copy of the site has none (offered with the first step).
+  const [restoring, setRestoring] = useState(false);
+  if (restoring) return <div className="setup"><RestoreForm live={live} toast={toast} needCode={needCode} linkCode={linkCode} onBack={() => setRestoring(false)}/></div>;
   return <div className="setup">
     <ol className="steps" aria-label="Progress">{names.map((label, index) => <li key={label} className={index === step ? 'on' : index < step ? 'done' : ''}>{label}</li>)}</ol>
     {at === 'You' && <form className="stack" onSubmit={event => {event.preventDefault(); work(live.call('POST', '/api/signup', {password: pass, code, hub: mine, proof}).then(() => {hubCode.set(mine); return live.reload();}), () => setStep(1));}}>
@@ -1382,6 +1466,7 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
       <p className="muted small">Use at least 8 characters for the password.</p>
       <button className="primary big" disabled={busy || pass.length < 8 || (needCode && !code.trim())}>Continue</button>
       <a className="link center-text" href="#/">I already have an account</a>
+      <button type="button" className="link center-text" onClick={() => setRestoring(true)}>Start from a backup</button>
     </form>}
     {at === 'Servers' && <form className="stack" onSubmit={event => {
       event.preventDefault();

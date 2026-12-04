@@ -26,6 +26,8 @@ import {MOST_SHARED, SHAREABLE, renamed, share, sharesFrom, sharesQuery, sharesS
 import type {Trouble} from './servers';
 import {QUIET, streamsQuery, troubleQuery} from './servers';
 import {dueQuery, keeping, voided} from './kept';
+import {BACKUP_TABLES, backupHeader, backupPage, restoreHub, restorePage, stampFor, stamped, unrestored} from './backup';
+import {FORMAT, VERSION} from '../src/backup';
 import {forgetAnswers} from './source';
 import {budgetOf, busyOf, busyQuery, countAs, limitOf, pastOf, rateOf, rateQuery, shareOf, todayOf} from './requests';
 import type {CountRow} from './requests';
@@ -204,9 +206,11 @@ async function newSession(env: Env, subject: {account: string} | {hub: string; p
 // `updating`: the hub's setups are from before an update, and the cron is yet to save them again (foryou.ts, catchUp).
 // `listsBad`, `servicesMissed`: names (of public lists, of services) as JSON text, from SQL.
 const names = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]')) as unknown; return Array.isArray(got) ? got.map(String) : [];} catch {return [];}};
-const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number}, address: string) => ({...rest, ...hours,
+const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number}, address: string) => ({...rest, ...hours,
   // Setups left on a server the hub moved away from (native.ts, leaving): only once there ever were any.
-  ...(Number(leftDue) || leftAt ? {leftAt: leftAt ?? null, leftDue: Number(leftDue) || 0} : {}), updating: Number(setups ?? -1) !== SETUPS_VERSION, listsBad: names(listsBad), servicesMissed: names(servicesMissed),
+  ...(Number(leftDue) || leftAt ? {leftAt: leftAt ?? null, leftDue: Number(leftDue) || 0} : {}),
+  // When the last backup was begun (backup.ts), once there was one.
+  ...(backupAt ? {backupAt} : {}), updating: Number(setups ?? -1) !== SETUPS_VERSION, listsBad: names(listsBad), servicesMissed: names(servicesMissed),
   notice: typeof noticeHost === 'string' ? {address, host: noticeHost, at: Number(noticeAt) || 0, result: noticeResult ?? null, waiting: noticeWanted === 2, again: noticeWanted === 2 && noticeRetry === 1} : null}) as unknown as Hub['jobs'];
 /* A person's own theme and accent (You, Appearance). */
 const lookOf = (row: unknown) => {const {theme = 'auto', accent = 'violet'} = (row ?? {}) as {theme?: string; accent?: string}; return {theme, accent};};
@@ -233,7 +237,8 @@ async function state(env: Env, who: Who) {
       (SELECT max(day) FROM drift WHERE hub = ?1 AND work IS NULL) AS checked, (SELECT count(*) FROM drift WHERE hub = ?1 AND day = (SELECT max(day) FROM drift WHERE hub = ?1) AND work IS NULL) AS people, (SELECT count(*) FROM drift WHERE hub = ?1 AND work IS NOT NULL) AS checking,
       (SELECT max(at) FROM foryou WHERE hub = ?1) AS pickedAt, (SELECT count(*) FROM foryou_sync WHERE hub = ?1) AS syncing, (SELECT min(at) FROM foryou_sync WHERE hub = ?1) AS syncingSince, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = ?4 AND kind = ?5) AS setups, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recsAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recs, (SELECT min(at) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recsDue, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheadAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheads, (SELECT min(at) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheadDue, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'certs') AS ratedAt, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'titles') AS titlesAt, (SELECT at FROM runs WHERE job = 'forget') AS forgotAt, (SELECT json_extract(items, '$.ran') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsAt, (SELECT json_extract(items, '$.bad') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsBad, (SELECT json_extract(items, '$.unknown') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsUnknown, (SELECT json_extract(items, '$.checked') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsChecked, (SELECT json_array_length(items, '$.todo') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsLeft, (SELECT json_extract(items, '$.missed') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesMissed, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'moments') AS momentsAt, (SELECT json_extract(items, '$.ran') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesAt, (SELECT json_extract(items, '$.of') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesOf, (SELECT json_array_length(items, '$.todo') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesLeft, (SELECT coalesce(sum(json_array_length(items, '$.want')), 0) FROM rows_cache WHERE hub = ?1 AND kind = 'certs') AS rating, (SELECT max(at) FROM rows_cache WHERE hub = ?1 AND kind = 'shelf') AS shelved, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'shelf') AS shelves, (SELECT max(good) FROM sync WHERE hub = ?1 AND matching = 1) AS matched, (SELECT count(*) FROM sync WHERE hub = ?1 AND matching = 1) AS matching, (SELECT max(good) FROM favs WHERE hub = ?1) AS hearted, (SELECT count(*) FROM favs f WHERE f.hub = ?1 AND EXISTS (SELECT 1 FROM secrets s WHERE s.hub = f.hub AND s.owner = f.person AND s.kind = ?3)) AS hearting, (SELECT count(*) FROM sync y JOIN secrets s ON s.hub = y.hub AND s.owner = y.person AND s.kind = ?3 WHERE y.matching = 1) AS syncAll, (SELECT max(lists_at) FROM drift WHERE hub = ?1) AS listed, (SELECT count(*) FROM people p JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'mdblist' WHERE p.hub = ?1 AND json_extract(p.data, '$.lists') = 1) AS listers, (SELECT max(at) FROM level WHERE hub = ?1) AS levelAt, (SELECT count(*) FROM level WHERE hub = ?1 AND work IS NOT NULL) AS levelling, (SELECT min(c.at) FROM rows_cache c JOIN people p ON p.hub = c.hub AND p.id = c.person WHERE c.hub = ?1 AND c.kind = 'shelf' AND EXISTS (SELECT 1 FROM json_each(p.data, '$.rows') r WHERE json_extract(r.value, '$.id') IN ('trakt-lists', 'trakt-liked-lists') AND json_extract(r.value, '$.on') = 1)) AS shelfDue,
       (SELECT host FROM notices WHERE hub = ?1) AS noticeHost, (SELECT called FROM notices WHERE hub = ?1) AS noticeAt, (SELECT result FROM notices WHERE hub = ?1) AS noticeResult, (SELECT wanted FROM notices WHERE hub = ?1) AS noticeWanted, (SELECT retry FROM notices WHERE hub = ?1) AS noticeRetry,
-      (SELECT at FROM runs WHERE job = 'leaving') AS leftAt, (SELECT count(*) FROM secrets WHERE hub = ?1 AND (kind = 'players-was' OR substr(kind, 1, 5) = 'left:')) AS leftDue`).bind(hub.id, new Date().toISOString().slice(0, 10), LINK, SETUPS_OWNER, SETUPS),
+      (SELECT at FROM runs WHERE job = 'leaving') AS leftAt, (SELECT count(*) FROM secrets WHERE hub = ?1 AND (kind = 'players-was' OR substr(kind, 1, 5) = 'left:')) AS leftDue,
+      (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'backup') AS backupAt`).bind(hub.id, new Date().toISOString().slice(0, 10), LINK, SETUPS_OWNER, SETUPS),
     // Who has played something here: their Recently Watched has something in it even without Trakt or MDBList. One look per
     // person (the first of their plays by the table's own key), not a read of every play the hub ever had.
     // And who fetched a title's file here, played or downloaded (`fetched`: Recommended and New for you go on downloads too).
@@ -1239,6 +1244,41 @@ async function ownDoors(env: Env, hub: string) {
   }
   return doors;
 }
+/* ---------- backups (backup.ts) ---------- */
+/* A backup is begun with the manager's password again, as Advanced is: it holds the hub's keys and everyone's app passwords. It answers
+   what it starts with and a stamp for its pages (GET /api/backup/<table>), each read on its own; the page seals the file. When the last
+   one was begun is kept, for General to say. */
+async function startBackup(request: Request, env: Env, who: Who, body: Body, url: URL) {
+  const key = guesses(request, `site:${who.account!.username}`), stored = await env.DB.prepare('SELECT pass FROM accounts WHERE id = ?').bind(who.account!.id).first<{pass: string}>();
+  if (await blocked(env, key)) bad(429, 'Too many tries. Wait ten minutes.');
+  if (!await checkPassword(String(body.password ?? ''), stored!.pass)) {await failed(env, key); bad(403, 'That is not your password');}
+  await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, '#hub', 'backup', ?, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at").bind(who.hub.id, now()).run();
+  return {format: FORMAT, version: VERSION, tables: BACKUP_TABLES, stamp: await stampFor(env, 'backup', who.hub.id), ...await backupHeader(env, who.hub, url.origin)};
+}
+/* A restore, in steps: begun (the setup code, if the site has one, as for a new hub; anything a restore broken off left of this hub is
+   cleared), each page of the file put back, then the hub itself with the manager's new password, signed in. Only while this copy has no
+   hub at all, every step. */
+async function restore(request: Request, env: Env, step: string, body: Body): Promise<{answer: unknown; account?: string}> {
+  if (await hubCount(env) > 0) bad(403, 'This site already has a hub. A backup goes only into a copy of the site with none yet.');
+  const given = (body.hub && typeof body.hub === 'object' ? body.hub : {}) as Record<string, unknown>, unread = () => bad(400, 'That backup is not one this site can read');
+  const id = /^[0-9a-f]{32}$/.test(String(given.id)) ? String(given.id) : unread(), code = /^[a-z0-9]{3,16}$/.test(String(given.code)) ? String(given.code) : unread();
+  if (!step) {
+    if (!(Number(body.version) <= VERSION)) bad(400, 'That backup was made by a newer version of AIOHub. Update this site first.');
+    const key = guesses(request, 'claim');
+    if (env.CLAIM_CODE) {
+      if (await blocked(env, key)) bad(429, 'Too many tries. Wait ten minutes.');
+      if (!await same(String(body.code ?? ''), env.CLAIM_CODE)) {await failed(env, key); bad(403, 'That setup code is not right');}
+    }
+    await env.DB.batch(unrestored(env, id));
+    return {answer: {stamp: await stampFor(env, 'restore', id, now() + 3600)}};
+  }
+  if (!await stamped(env, 'restore', id, body.stamp)) bad(403, 'That took too long. Start the restore again.');
+  if (step !== 'done') return {answer: await restorePage(env, id, step, body)};
+  const account = newId(), pass = await hashPassword(cleanPassword(body.password));
+  await env.DB.batch(await restoreHub(env, {id, code, data: String(given.data ?? '{}'), server: String(given.server ?? ''), theme: String(given.theme ?? ''), accent: String(given.accent ?? '')}, account, pass)).catch(() => bad(409, 'That did not work. Try again.'));
+  const [counts] = await env.DB.batch([env.DB.prepare('SELECT (SELECT count(*) FROM groups WHERE hub = ?1) AS groups, (SELECT count(*) FROM people WHERE hub = ?1) AS people, (SELECT count(*) FROM people WHERE hub = ?1 AND joined = 1) AS joined, (SELECT count(*) FROM plays WHERE hub = ?1) AS plays').bind(id)]);
+  return {answer: {code, ...counts.results[0] as Record<string, number>}, account};
+}
 async function removeHub(request: Request, env: Env, who: Who, body: Body) {
   const key = guesses(request, `site:${who.account!.username}`), stored = await env.DB.prepare('SELECT pass FROM accounts WHERE id = ?').bind(who.account!.id).first<{pass: string}>();
   if (await blocked(env, key)) bad(429, 'Too many tries. Wait ten minutes.');
@@ -1311,6 +1351,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     // A person's Trakt rows, read by their AIOMetadata setup. The token in the address is the only key (see rows.ts).
     // Counted as the hub's whose rows they are, under AIOMetadata, which reads them (requests.ts): never as no hub's.
     if (first === 'rows' && method === 'GET') return await rows(env, path.slice(1), request.headers.get('x-test-ago'), hub => countAs(request, hub, 'AIOMetadata'));
+    // Starting a copy with no hub from a backup (backup.ts): behind the same setup code a new hub needs, and only into an empty copy.
+    if (first === 'restore' && method === 'POST') {const got = await restore(request, env, second ?? '', body); return reply(got.answer, 200, got.account ? await startSession(env, {account: got.account}) : {});}
     const who = await whoIs(request, env);
     // A request counted for the busy-day warning (requests.ts) is the signed-in hub's; its app stays this site.
     if (who) countAs(request, who.hub.id);
@@ -1462,6 +1504,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     if (first === 'hub' && method === 'POST' && second === 'advanced') return reply(await advanced(request, env, who, body));
     if (first === 'host' && method === 'PUT') return await saved(setHost(env, who, body));
     if (first === 'hub' && method === 'POST' && second === 'delete') return reply(await removeHub(request, env, who, body), 200, cookie('', 0));
+    if (first === 'backup' && method === 'POST' && !second) return reply(await startBackup(request, env, who, body, url));
+    if (first === 'backup' && method === 'GET' && second) return reply(await stamped(env, 'backup', who.hub.id, url.searchParams.get('stamp')) ? await backupPage(env, who.hub.id, second, Number(url.searchParams.get('after')) || 0) ?? bad(404, 'Not found') : bad(403, 'That took too long. Start the backup again.'));
     if (first === 'groups' && second && method === 'PUT') return await saved(saveGroup(env, who, second, body));
     if (first === 'groups' && second && method === 'DELETE') return await saved(removeGroup(env, who, second));
     if (first === 'people' && second && method === 'DELETE') return await saved(removePerson(env, who, second));

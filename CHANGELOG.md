@@ -10,6 +10,19 @@ Newest first. Dates are the commit dates on `main`.
   their AIOMetadata's search answers instead. An app paging through results gets every page from the same side.
 - Search no longer shows an empty list when AIOMetadata finds nothing a moment before the hub does: the hub's answer is waited
   for a little longer then. Words typed with a space also find the title written without one ("baby girl" finds Babygirl).
+- Moving the hub to another AIOMetadata or AIOStreams server no longer depends on the old one: each setup is made on the new
+  server and checked before anyone is switched to it, so apps stay signed in and nobody is left without a Home, even if the
+  old server is down. The old setups are removed afterwards, once a day for up to 30 days; Servers says what is still there,
+  and Background work has a Leaving old servers line. A setup a server lost is made again there.
+- Before the hub moves to another AIOMetadata server, the site tries it: one that takes no new setups or doesn't speak to
+  player apps is refused in plain words, and nothing changes.
+- The server apps see stays the same through a move, and an app that checks the server is there without signing in gets
+  its last answer while AIOStreams doesn't answer.
+- Delete this hub says which server didn't confirm removing its setups, and Delete anyway leaves them there.
+- Servers counts what came back when titles were asked to play: how many got nothing from AIOStreams, and how many
+  little-known titles simply had none.
+- Backups: under Hub, General, a manager can download the whole hub as one file, locked with a passphrase only they know (and
+  is offered one before deleting the hub). A new copy of the site can start from it, on its first-time setup page.
 - What's been watched is one choice, Watched titles, under Playback (the hub's, a group's or someone's own): left out of
   suggestions (as before), left out everywhere (what "Hide what's been watched" did), or shown everywhere, where For you's
   suggestions and Recommended list what was watched after what's new. The hint says what each does and which rows never leave
