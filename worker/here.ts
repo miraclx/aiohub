@@ -26,11 +26,11 @@ export function packed(kind: keyof typeof KIND, ids: Ids, season?: number, episo
 /* The other way: the film or show an id on their own server stands for (an episode, its show), as a row lists it. null for any other id. */
 export function unpacked(id: string): {id: string; type: 'movie' | 'series'} | null {
   // With dashes or without: Strand sends ids without them.
-  const hex = /^([0-9a-f]{8})-?([0-9a-f]{4})-?([0-9a-f]{4})-?([0-9a-f]{4})-?([0-9a-f]{12})$/.exec(id.toLowerCase());
-  if (!hex) return null;
-  const bytes = hex.slice(1).join('').match(/../g)!.map(pair => parseInt(pair, 16)), kind = bytes[1] >> 4, from = bytes[1] & 15;
-  if (bytes[0] !== 0xa1 || (kind !== 1 && kind !== 2 && kind !== 4) || (from !== 1 && from !== 2)) return null;
-  const numeric = bytes.slice(3, 9).reduce((total, byte) => total * 256 + byte, 0);
+  // (Read straight from the text, with no list made on the way: seen.ts reads thousands at a time.)
+  if (!/^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i.test(id)) return null;
+  const hex = id.length === 32 ? id : id.replace(/-/g, ''), byte = (at: number) => parseInt(hex.slice(at * 2, at * 2 + 2), 16), kind = byte(1) >> 4, from = byte(1) & 15;
+  if (byte(0) !== 0xa1 || (kind !== 1 && kind !== 2 && kind !== 4) || (from !== 1 && from !== 2)) return null;
+  const numeric = parseInt(hex.slice(6, 18), 16);
   if (!(numeric > 0)) return null;
   return {id: from === 1 ? `tt${String(numeric).padStart(7, '0')}` : `tmdb:${numeric}`, type: kind === 1 ? 'movie' : 'series'};
 }

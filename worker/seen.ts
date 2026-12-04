@@ -39,8 +39,10 @@ interface Ids {imdb?: string | null; tmdb?: number | null}
 interface Named {id: string; type: Type; tmdb?: number}
 /* Every key a title is known by: its IMDb id, and its type with its TMDB id. (Never a TMDB id alone: films and shows share numbers.) */
 export const seenKeys = (item: Named) => {
-  const tmdb = item.tmdb || Number(/^tmdb:(\d+)$/.exec(item.id)?.[1]) || 0;
-  return [...(/^tt\d+$/.test(item.id) ? [item.id] : []), ...(tmdb ? [`${item.type}:${tmdb}`] : [])];
+  const tmdb = item.tmdb || (item.id.startsWith('tmdb:') && /^tmdb:\d+$/.test(item.id) ? Number(item.id.slice(5)) : 0), keys: string[] = [];
+  if (item.id.startsWith('tt') && /^tt\d+$/.test(item.id)) keys.push(item.id);
+  if (tmdb) keys.push(`${item.type}:${tmdb}`);
+  return keys;
 };
 export const isSeen = (seen: Set<string>, item: Named) => seenKeys(item).some(key => seen.has(key));
 /* Their "Watched titles" as it stands now (src/data.ts, watchedTitles): their own, else their group's, else the hub's, as one statement to put
