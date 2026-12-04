@@ -112,8 +112,9 @@ signed out.
   limit of requests (past it, a title offers "Today's limit is reached. Back at 1:00 AM." until midnight UTC, in local
   time; see [Cost and limits](limits.md#daily-limits-for-people)), sign a device out, reset a forgotten
   password, and choose how stream names are labelled in the apps.
-- **Needs a look.** On top of People, only when something is wrong: whose sync isn't going through, and any player left
-  paused for three hours or more, by device (a paused player still uses up requests).
+- **Needs a look.** On top of People and under Background work, only when there is something to do: whose sync isn't going
+  through, whose profile no app can sign in to yet, and any player left paused that has used 1,000 requests or more and goes
+  on, by device. Each line opens the page where it is put right. A server having trouble has a line of its own on People.
 - **Background work.** Under Hub, General: how it all stands, anyone whose sync needs a look, whose history is being
   brought in, and every job the hub runs by itself in three groups, when each last ran and when it runs next.
 - **A safe account.** Passkeys (sign in with a fingerprint or face) and one-time recovery codes for the manager.

@@ -27,7 +27,7 @@ const languages = LANGUAGES.map(language => language.name);
 /* At the hub level, whether a value differs from the one this copy of the site ships with (defaultSettings), so it can be
    reset to it as a group's or person's can be to the level above. The debrid account is the hub's own pick, with no default. */
 const fromDefault = (values: Settings, key: keyof Settings, scope: Scope) => scope.level === 'hub' && key !== 'debrid' && JSON.stringify(values[key] ?? null) !== JSON.stringify(defaultSettings()[key] ?? null);
-export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset, mine, kept, limitSet}: EditorProps) {
+export function PlaybackEditor({resolved: {values, from}, scope, set, reset, mine, kept, limitSet}: EditorProps) {
   const unkept = scope.level === 'own' && !kept;
   const line = (key: keyof Settings) => ({from: from[key], scope, onReset: () => reset(key), changed: fromDefault(values, key, scope)});
   const who = scope.level === 'hub' ? 'Everyone starts with these.' : scope.level === 'group' ? `Everyone in ${scope.names.group} starts with these.` : mine ? 'Yours. Anything you have not changed follows the group.' : 'Anything not changed here follows the group.';
@@ -49,7 +49,6 @@ export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset
       <Setting column title="Subtitles" hint="Found on OpenSubtitles in these languages and offered in the player. Tracks inside the file are always offered too." {...line('subtitles')}><Chips all={languages} value={values.subtitles} onChange={value => set('subtitles', value)}/></Setting>
       {/* AIOStreams holds this once for the whole setup, so it is a Defaults-only switch. */}
       {scope.level === 'hub' && <Setting title="Skip buttons" hint="Skip intro, recap and credits, where the title has them marked." {...line('skip')}><Switch label="Skip buttons" checked={values.skip} onChange={value => set('skip', value)}/></Setting>}
-      <DailyLimit values={values} from={from.dailyShare} scope={scope} mine={mine} line={line('dailyShare')} perHour={hub.perHour} budget={budgetOf(hub)} onSave={value => set('dailyShare', value, value ? 'Daily limit saved' : 'No daily limit')}/>
     </div>
     <h3 className="sub">What shows up</h3>
     <div className="card settings">
@@ -69,11 +68,13 @@ export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset
 }
 
 /* The daily limit (worker/requests.ts): a share of the hub's daily budget, in steps of 5%; set on a group or the hub, each person
-   in it gets that share, measured against their own count. The manager sets it at any level, with a slider whose far left is no
+   in it gets that share, measured against their own count. With Pause playing in a person's and a group's Settings, under the
+   daily budget for the hub, and on a person's own page under You. The manager sets it at any level, with a slider whose far left is no
    limit; a person sees the one that applies to them, if any, and never changes it. With no budget (none set under General and no
    allowance for the site) the slider is shown but cannot be moved, and nothing is limited. The hint says what the share buys in
    hours of watching, as the slider moves; the time is when the count starts again (00:00 UTC), in this device's own time. */
-function DailyLimit({values, from, scope, mine, line, perHour, budget, onSave}: {values: Settings; from: Level; scope: Scope; mine?: boolean; line: {from: Level; scope: Scope; onReset: () => void}; perHour?: number; budget: number; onSave: (value: number) => void}) {
+export function DailyLimit({hub, resolved: {values, from: levels}, scope, set, reset, mine}: EditorProps) {
+  const from = levels.dailyShare, line = {from, scope, onReset: () => reset('dailyShare'), changed: fromDefault(values, 'dailyShare', scope)}, perHour = hub.perHour, budget = budgetOf(hub), onSave = (value: number) => set('dailyShare', value, value ? 'Daily limit saved' : 'No daily limit');
   const saved = values.dailyShare ?? 0, [share, setShare] = useState(saved);
   useEffect(() => setShare(saved), [saved]);
   const after = `Past it, nothing new plays until ${resetTime()}; browsing still works.`, buys = `${share}% · ${watchingFor(shareLimit(share, budget), perHour)}.`;

@@ -44,16 +44,25 @@ main { display: block; }
 .background-state { margin: 0 0 14px; font-weight: 600; }
 .background-busy { margin: 0 0 8px; color: var(--accent); font-size: 14px; }
 .card.needs, .background .levels, .card.today { padding: 14px 16px; margin-bottom: 14px; }
-.card.needs h3, .background .levels h3, .card.today h3 { margin: 0 0 8px; font-size: 15px; }
-.card.needs ul, .background .levels ul, .card.today ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-/* On top of People: each person's lines under their name. */
-.card.needs.on-top { margin-bottom: 26px; }
-.card.needs.on-top li { display: block; }
-.card.needs.on-top p { margin-top: 2px; font-size: 14px; color: var(--muted); }
-.card.needs li { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+/* Needs a look: each line is a link, the whole width of the card. */
+.card.needs { padding-bottom: 0; overflow: hidden; margin-bottom: 22px; }
+.card.needs ul { list-style: none; margin: 0 -16px; padding: 0; }
+.card.needs li { border-top: 1px solid var(--line); }
+.card.needs a { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 16px; min-height: var(--tap); }
+.card.needs a:hover { background: var(--raised); }
+.card.needs a::after { content: ''; flex: none; width: 7px; height: 7px; margin-right: 3px; border: solid var(--muted); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+.card.needs strong, .card.needs small { display: block; }
+.card.needs strong { font-weight: 600; }
+.card.needs small { margin-top: 1px; font-size: 14px; color: var(--muted); }
+/* A server having trouble, above the list of people. */
+.server-trouble { display: flex; align-items: baseline; gap: 10px; margin: 0 0 18px; font-size: 14px; color: var(--muted); }
+.server-trouble .dot { flex: none; width: 8px; height: 8px; background: var(--danger); }
+.card.needs h3, .background .levels h3, .card.today > h3 { margin: 0 0 8px; font-size: 15px; }
+.background .levels ul, .card.today ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .background .levels .level-head, .card.today .level-head { display: flex; justify-content: space-between; gap: 12px; }
 .card.today { margin-top: 14px; }
-.card.today > p { margin: 0 0 10px; }
+.card.today > p { margin: 8px 0 0; }
+.card.today li > p { margin: 4px 0 0; }
 .card.today h4 { margin: 12px 0 6px; font-size: 13px; font-weight: 600; }
 .share-field { display: flex; align-items: center; gap: 10px; max-width: 420px; }
 .share-field input[type=range] { flex: 1; width: auto; }
@@ -516,7 +525,6 @@ a.primary.button { display: inline-flex; align-items: center; min-height: 34px; 
 .servers .server-edit { display: grid; gap: 18px; padding-top: 12px; border-top: 1px dashed var(--line); }
 .servers .server-edit input { flex: 1; min-width: 0; }
 .servers .server-edit .field-row { margin: 8px 0; }
-.servers-today { margin-top: 10px; }
 @media (max-width: 520px) { .servers .server-row { grid-template-columns: minmax(0, 1fr) auto; } .servers .server-row .status-line { grid-column: 1 / -1; grid-row: 2; } .servers .server-edit .field-row:has(.primary) { flex-wrap: wrap; } .servers .server-edit .field-row:has(.primary) input { flex-basis: 100%; } }
 .link-back { gap: 8px; }
 .quiet-name input { min-height: 32px !important; border-color: transparent !important; background: transparent !important; font-weight: 600; padding: 0 6px !important; margin-left: -6px; }

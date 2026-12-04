@@ -6,9 +6,9 @@ import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import type {Noted} from './activity';
 import {GroupOrder, HomeEditor, moved} from './home';
-import {Catalogs, ForYouEditor, HomeHint, NumberField, PlaybackEditor, SourcesEditor} from './settings';
+import {Catalogs, DailyLimit, ForYouEditor, HomeHint, NumberField, PlaybackEditor, SourcesEditor} from './settings';
 import type {EditorProps} from './settings';
-import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs, outside, passkeyOffer, usePasskey} from './live';
+import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs, outside, passkeyOffer, resetTime, usePasskey} from './live';
 import type {Live} from './live';
 import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, showGoing} from './ui';
 import type {Going} from './ui';
@@ -100,7 +100,7 @@ function BusyBar({hub}: {hub: Hub}) {
 /* Under each name, how lately they used the hub, and a dot that says the same at a glance: green while they watch, grey when they
    watched or downloaded something today, none before that. The words say what: watching now, watched or downloaded (whichever was
    later) today, yesterday, a number of days up to 30, or longer ago; then how long they watched this week, if at all. Days are this device's own (as on Activity). */
-type Seen = {now: number; watching: Set<string>; paused: Map<string, number>; left: {person: string; device: string; since: number}[]; last: Record<string, number>; down: Record<string, number>; week: Record<string, string>};
+type Seen = {now: number; watching: Set<string>; paused: Map<string, number>; left: {person: string; device: string; since: number; used: number; now: number}[]; last: Record<string, number>; down: Record<string, number>; week: Record<string, string>};
 function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'} {
   if (seen.watching.has(id)) return {text: 'Watching now', dot: 'ok'};
   // A player left paused, still on (as Activity says it: paused for so long), is not someone watching.
@@ -111,42 +111,64 @@ function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'
   const days = daysAgo(new Date(at * 1000), seen.now);
   return {text: days <= 0 ? `${did} today` : days === 1 ? `${did} yesterday` : days <= 30 ? `${last} ${span(days * 86400)} ago` : `${last} over a month ago`, dot: days <= 0 ? 'today' : ''};
 }
-/* Needs a look, on top of People and only when something is wrong: each person whose sync it is wrong for (lookFor, as Background
-   work says it), and each player left paused for hours. A paused player keeps reporting, and every report counts towards the day
-   (docs/players.md), so it says which device to close; never what was playing. And a server having trouble (Servers). */
-const LEFT_AFTER = 3 * 3600;
-function NeedsALook({hub, seen}: {hub: Hub; seen: Seen | null}) {
-  const now = seen ? seen.now * 1000 : Date.now(), time = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
-  const found = hub.people.flatMap(person => {
-    const why = lookFor(person, now, time), left = (seen?.left ?? []).filter(item => item.person === person.id).map(item => `${item.device || 'A player app'} has been paused for ${span(seen!.now - item.since)}. It uses up their requests until it’s closed.`);
-    return why.length || left.length ? [{person, to: `#/person/${person.id}${why.length ? '/accounts' : ''}`, lines: [...why, ...left]}] : [];
+/* Needs a look: what someone can do something about, on top of People and under Background work alike, and nothing at all when
+   there is none. A line for each thing, and each line is the way to where it is put right: their accounts (Trakt, MDBList, their
+   history), or their devices (a profile no app can sign in to yet, a player left paused). What waits by itself (Trakt asked for
+   time, changes on their way to it, a server having trouble) is not here. */
+interface Need {person: Person; text: string; to: string}
+/* How long each is let be before it is said: a sync that fails (their own page waits as long), a history that has stopped (it
+   tries again by itself, so only once it has not managed for a day), a profile still being set up after it was made. */
+const LOOK_AFTER = 3600, STOPPED_AFTER = 86400;
+/* `left`: the paused players still using up requests (worker/api.ts, `used`), by device; never what was playing. */
+function needsOf(hub: Hub, left: Seen['left'], now: number): Need[] {
+  const time = now / 1000;
+  return hub.people.flatMap(person => {
+    const out: Need[] = [], matching = person.matching, on = !!matching?.on, failing = on && matching?.failing ? matching.failing : 0;
+    const add = (tab: string, text: string) => out.push({person, text, to: `#/person/${person.id}/${tab}`});
+    // (Trakt having asked the hub to wait, calls that fail say nothing more.)
+    if (person.history?.again) add('accounts', 'Trakt needs them to sign in again.');
+    else if (failing && (matching!.why ?? '').startsWith('MDBList')) add('accounts', 'MDBList isn’t accepting their key.');
+    else if (failing && time - failing > LOOK_AFTER && (matching!.until ?? 0) <= time) add('accounts', 'Their Trakt sync isn’t going through.');
+    if (person.level?.failing && person.level.why && !person.history?.again && time - person.level.failing > STOPPED_AFTER) add('accounts', 'Bringing in their history has stopped for now. It tries again by itself.');
+    if (person.ready === false && person.made && time - person.made > LOOK_AFTER) add('devices', 'Their profile can’t sign in to an app yet.');
+    for (const item of left) if (item.person === person.id) add('devices', `${item.device ? item.device.replace(' · ', ' on ') : 'A player app'} has been paused for ${span(item.now - item.since)} and has used about ${roughly(item.used)} requests.`);
+    return out;
   });
-  // A server having trouble right now (worker/servers.ts): the hub's, so it comes first, and says nobody here needs to act. On a clock
-  // of its own, so it stops being said on a page left open too.
-  const [tick, setTick] = useState(Date.now()); useEffect(() => {const timer = window.setInterval(() => setTick(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
-  const servers = (['aiostreams', 'aiometadata'] as const).flatMap(id => {const span = troubleOf(hub, id, tick); return span?.on ? [`${SERVER_NAMES[id]}’s server has been having trouble since ${time(span.since * 1000)}. Nothing to do on your side.`] : [];});
-  if (!found.length && !servers.length) return null;
-  return <div className="card needs on-top"><h3>Needs a look</h3><ul>{servers.length > 0 && <li><a className="link" href="#/hub/general">Servers</a><div>{servers.map(line => <p key={line}>{line}</p>)}</div></li>}{found.map(({person, to, lines}) => <li key={person.id}><a className="link" href={to}>{person.name}</a><div>{lines.map((line, n) => <p key={n}>{line}</p>)}</div></li>)}</ul></div>;
+}
+function NeedsLook({needs}: {needs: Need[]}) {
+  if (!needs.length) return null;
+  return <div className="card needs"><h3>Needs a look</h3><ul>{needs.map(need => <li key={need.person.id + need.text}><a href={need.to}><span><strong>{need.person.name}</strong><small>{need.text}</small></span></a></li>)}</ul></div>;
+}
+/* A server having trouble right now (worker/servers.ts), said plainly above the list of people: nobody here needs to act. On a
+   clock of its own, so it stops being said on a page left open too. */
+function ServerTrouble({hub}: {hub: Hub}) {
+  const [now, setNow] = useState(Date.now()); useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
+  return <>{(['aiostreams', 'aiometadata'] as const).map(id => {const span = troubleOf(hub, id, now); return span?.on && <p key={id} className="server-trouble" role="status"><span className="dot bad" aria-hidden="true"/><span>{SERVER_NAMES[id]}’s server has been having trouble since {clock(span.since * 1000)}.</span></p>;})}</>;
 }
 // Whether they ever played or downloaded anything, as far as the hub noted it.
 const lastOf = (seen: Seen | null, id: string) => seen?.last[id] || seen?.down[id] || seen?.watching.has(id) || seen?.paused.has(id);
+/* How lately each person used the hub (lately, above), from the same answer Activity reads: watching now (playing, and still on as
+   Activity counts it), paused with the player still on, or when they last played or downloaded (`last` and `down`, worker/api.ts).
+   Until it comes, the line is left blank rather than saying they never watched. With it, the paused players Needs a look says. */
+function useSeen(live: Live, v: number | undefined): Seen | null {
+  const [seen, setSeen] = useState<Seen | null>(null);
+  useEffect(() => {void live.call<{now: number; sittings: Noted[]; last?: Record<string, number>; down?: Record<string, number>}>('GET', '/api/activity').then(found => {
+    // A pause under ten minutes is a short break: still watching.
+    const on = found.sittings.filter(play => heardNow(play, found.now, found.sittings)), held = (play: typeof on[number]) => !!play.paused && found.now - (play.since ?? found.now) >= 600, watching = new Set(on.filter(play => !held(play)).map(play => play.person));
+    setSeen({now: found.now, watching, paused: new Map(on.filter(play => held(play) && !watching.has(play.person)).map(play => [play.person, play.since ?? 0])), left: on.flatMap(play => play.used && play.since ? [{person: play.person, device: play.device, since: play.since, used: play.used, now: found.now}] : []), last: found.last ?? {}, down: found.down ?? {}, week: weeksInBrief(found.sittings, found.now)});
+  }, () => {});}, [live, v]);
+  return seen;
+}
 export function PeoplePage(page: PageProps) {
   const {hub, go, update, toast} = page;
   const [adding, setAdding] = useState<string | null>(null), [name, setName] = useState(''), [from, setFrom] = useState(''), [grouping, setGrouping] = useState(false), [ordering, setOrdering] = useState(false);
-  // How lately each person used the hub (lately, above), from the same answer Activity reads: watching now (playing, and still
-  // on as Activity counts it), paused with the player still on, or when they last played or downloaded (`last` and `down`,
-  // worker/api.ts). Until it comes, the line is left blank rather than saying they never watched.
-  const [seen, setSeen] = useState<Seen | null>(null);
-  useEffect(() => {void page.live.call<{now: number; sittings: Noted[]; last?: Record<string, number>; down?: Record<string, number>}>('GET', '/api/activity').then(found => {
-    // A pause under ten minutes is a short break: still watching.
-    const on = found.sittings.filter(play => heardNow(play, found.now)), held = (play: typeof on[number]) => !!play.paused && found.now - (play.since ?? found.now) >= 600, watching = new Set(on.filter(play => !held(play)).map(play => play.person));
-    setSeen({now: found.now, watching, paused: new Map(on.filter(play => held(play) && !watching.has(play.person)).map(play => [play.person, play.since ?? 0])), left: on.filter(play => !!play.paused && !!play.since && found.now - play.since >= LEFT_AFTER).map(play => ({person: play.person, device: play.device, since: play.since!})), last: found.last ?? {}, down: found.down ?? {}, week: weeksInBrief(found.sittings, found.now)});
-  }, () => {});}, [hub.v]);
+  const seen = useSeen(page.live, hub.v), needs = needsOf(hub, seen?.left ?? [], seen ? seen.now * 1000 : Date.now());
   return <>
     <BusyBar hub={hub}/>
     <PasskeyOffer page={page}/>
     <div className="page-head"><div className="title-row"><h1>People</h1>{hub.groups.length > 1 && <button type="button" className="link" onClick={() => setOrdering(true)}>Reorder groups</button>}</div><p className="muted">Everyone you share streaming with. Each person gets their own Home.</p></div>
-    <NeedsALook hub={hub} seen={seen}/>
+    <NeedsLook needs={needs}/>
+    <ServerTrouble hub={hub}/>
     {hub.groups.map(group => {
       const people = hub.people.filter(person => person.groupId === group.id);
       return <section key={group.id} className="group">
@@ -857,6 +879,7 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
         {person.joined && <Setting title="Forgotten password" hint={`Lets ${person.name} choose a new password for their page through the invite link.${person.passkeys ? ` Their ${person.passkeys === 1 ? 'passkey is' : `${person.passkeys} passkeys are`} removed too.` : ''} Their apps stay signed in.`}><button type="button" className="ghost small" onClick={() => void live.call('POST', `/api/people/${id}/reset`, {}).then(() => live.reload()).then(() => toast('They can choose a new password with their link'), fail(toast))}>Reset</button></Setting>}
         <Setting title="Make a copy" hint="A new person with the same Home, playback and permissions. Accounts and devices are not copied."><button type="button" className="ghost small" onClick={() => {setCopying(true); setName('');}}>Copy</button></Setting>
         <Setting title="Pause playing" hint={group.paused && !person.paused ? `All of ${group.name} is paused, ${person.name} with them. Turn it off in the group’s settings.` : person.paused ? `${person.name} can browse and search, but nothing plays. Something already playing runs to its end.` : 'They can still browse and search, but nothing new plays. Their history, settings and devices stay as they are.'}><Switch label="Pause playing" checked={!!person.paused} onChange={value => edit(target => {target.paused = value;}, value ? `${person.name} is paused` : `${person.name} can play again`)}/></Setting>
+        <DailyLimit {...editor(page, group, person)}/>
       </div>
       <button type="button" className="danger" onClick={() => setRemoving(true)}>Remove {person.name}</button>
     </section>}
@@ -905,6 +928,7 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
       <div className="card settings">
         <Setting title="Name"><NameField label="Group name" value={group.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
         <Setting title="Pause playing" hint={group.paused ? `Nobody in ${group.name} can start anything. They can still browse and search. Something already playing runs to its end.` : 'Everyone in this group can still browse and search, but nothing new plays. Their history, settings and devices stay as they are.'}><Switch label="Pause playing for the group" checked={!!group.paused} onChange={value => edit(target => {target.paused = value;}, value ? `${group.name} is paused` : `${group.name} can play again`)}/></Setting>
+        <DailyLimit {...props}/>
         <Setting title="Make a copy" hint="A new group with the same Home, playback and sources. No people."><button type="button" className="ghost small" onClick={() => {let next = slug(`${group.name} copy`); while (hub.groups.some(item => item.id === next)) next += '-2'; update(draft => {draft.groups.push({id: next, name: `${group.name} copy`, rows: structuredClone(group.rows), settings: structuredClone(group.settings)});}); toast('Group copied'); go(`/group/${next}/settings`);}}>Copy</button></Setting>
       </div>
       <button type="button" className="danger" disabled={!!members.length || hub.groups.length < 2} onClick={() => setRemoving(true)}>Remove this group</button>
@@ -927,7 +951,7 @@ export function HubPage(page: PageProps & {tab: string}) {
     {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(hub.rows))} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props}/><HomeHint playback="#/hub/playback"/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
-    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><Servers hub={hub} live={page.live} toast={toast}/><DailyBudget hub={hub} update={update} toast={toast}/><Advanced live={page.live} toast={toast}/><Background hub={hub} live={page.live}/></>}
+    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><Servers hub={hub} live={page.live} toast={toast}/><DailyBudget props={props}/><Advanced live={page.live} toast={toast}/><Background hub={hub} live={page.live}/></>}
   </>;
 }
 
@@ -969,9 +993,8 @@ function Advanced({live, toast}: {live: Live; toast: (text: string) => void}) {
     </>}
   </section>;
 }
-/* What the hub does on its own. On top, one line with how it stands. Then, only when something is wrong, Needs a look (People has it on top too): each person
-   it is wrong for, in plain words, with a link to their page (their Trakt sync failing, their MDBList key refused, Trakt wanting
-   them to sign in again, or Trakt asking the hub to wait). Then a bar for each person whose history is being brought in
+/* What the hub does on its own. On top, one line with how it stands. Then, only when there is something to
+   do, Needs a look (People has the same on top). Then a bar for each person whose history is being brought in
    (worker/level.ts). Then the jobs in three groups (the apps; Trakt and MDBList; the rows), each with one line for how the group
    stands and a compact row for every job: when it last ran and when it runs next. How often each runs is behind one button.
    Every cron job has a row here (worker/index.ts). Each runs for everyone in the hub, one person at a time; a play, a change or a
@@ -988,21 +1011,10 @@ function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: numbe
   return {name: 'For you picks', line: 'Picks your For you rows each day, after reading all you’ve watched.', every: `Every day at ${time(start)}, and for one person when they change their rows or finish something.`, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
     next: waiting ? 'under way' : jobs.syncing ? 'updating apps' : `next run ${day(done || now >= start ? start + DAY_MS : start)}`, busy: waiting};
 }
-/* Why a person's sync needs a look, in plain words, or '' when nothing is wrong. `stuck`: how long a failing sync is let be before
-   it is said (their own page waits as long). */
-const LOOK_AFTER = 3600;
-function lookFor(person: Person, now: number, clock: (ms: number) => string): string[] {
-  const out: string[] = [], matching = person.matching, time = now / 1000;
-  if (person.history?.again) out.push('Trakt needs them to sign in again.');
-  else if (matching?.on && (matching.until ?? 0) > time) out.push(matching.queued ? `${matching.queued} ${matching.queued === 1 ? 'change' : 'changes'} waiting for Trakt, going at ${clock(matching.until! * 1000)}.` : `Trakt asked us to wait until ${clock(matching.until! * 1000)}.`);
-  else if (matching?.on && matching.failing && (matching.why ?? '').startsWith('MDBList')) out.push('MDBList isn’t accepting their key.');
-  else if (matching?.on && matching.failing && time - matching.failing > LOOK_AFTER) out.push('Their Trakt sync isn’t going through.');
-  if (person.level?.failing && person.level.why && !person.history?.again && time - person.level.failing > LOOK_AFTER) out.push('Bringing in their history has stopped for now. It tries again by itself.');
-  return out;
-}
 function Background({hub, live}: {hub: Hub; live: Live}) {
   const jobs = hub.jobs, [now, setNow] = useState(Date.now()), [often, setOften] = useState(false);
   useCatchingUp(hub, live);
+  const seen = useSeen(live, hub.v);
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
   if (!jobs) return null;
   const time = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
@@ -1082,20 +1094,19 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
       next: !hub.tmdb ? 'once the hub has a TMDB key' : jobs.servicesOf === 0 ? 'once the row is on for someone without a content limit' : jobs.servicesLeft ? 'under way' : undefined},
     {name: 'Ready-made rows', line: 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.', every: 'Once a week.', last: ran(jobs.titlesAt ?? null)},
   ];
-  const needs = hub.people.flatMap(person => {const why = lookFor(person, now, time); return why.length ? [{person, why}] : [];}), levels = hub.people.filter(person => person.level);
+  const needs = needsOf(hub, seen?.left ?? [], now), look = new Set(needs.map(need => need.person.id)).size, levels = hub.people.filter(person => person.level);
   const groups = [
     {name: 'Apps', state: jobs.syncing || jobs.updating ? 'Changes are on their way to the apps.' : 'The apps are up to date.', rows: apps},
     {name: 'Trakt and MDBList', state: levels.length ? `Bringing in history for ${levels.length} ${levels.length === 1 ? 'person' : 'people'}.` : jobs.waiting ? `${jobs.waiting} waiting to send to Trakt.` : jobs.matching || jobs.listers ? 'Everything is up to date.' : 'Nobody has a sync on yet.', rows: syncing},
     {name: 'Rows', state: picks?.busy ? `For you rows: ${farOf(jobs)}.` : 'Everyone’s rows are up to date.', rows},
   ];
-  const top = !jobs.last ? 'The hub hasn’t run yet. It runs every 5 minutes once it’s live.' : needs.length ? `Running. ${needs.length} ${needs.length === 1 ? 'person needs' : 'people need'} a look. Last ran at ${time(jobs.last * 1000)}.` : `All running. Last ran at ${time(jobs.last * 1000)}.`;
+  const top = !jobs.last ? 'The hub hasn’t run yet. It runs every 5 minutes once it’s live.' : look ? `Running. ${look} ${look === 1 ? 'person needs' : 'people need'} a look. Last ran at ${time(jobs.last * 1000)}.` : `All running. Last ran at ${time(jobs.last * 1000)}.`;
   const count = (n: number) => n.toLocaleString();
   return <section className="background">
     <div className="section-head"><div><h2>Background work</h2><p className="muted">The hub does these by itself for everyone, one person at a time. Buttons on a person’s own page act for that person only, right away.</p></div></div>
     {hub.busy && <p className="background-busy">{busyLine(hub.busy)}{hub.busy.others !== undefined && <> Other hubs on this site: {hub.busy.others}%.</>}</p>}
     <p className="background-state" role="status">{top}</p>
-    {needs.length > 0 && <div className="card needs"><h3>Needs a look</h3>
-      <ul>{needs.map(({person, why}) => <li key={person.id}><a className="link" href={`#/person/${person.id}/accounts`}>{person.name}</a> <span>{why.join(' ')}</span></li>)}</ul></div>}
+    <NeedsLook needs={needs}/>
     {levels.length > 0 && <div className="card levels"><h3>Bringing in history</h3>
       <ul>{levels.map(person => {const level = person.level!, share = level.total ? Math.min(100, Math.round(level.done / level.total * 100)) : 0;
         return <li key={person.id}><div className="level-head"><span>{person.name}</span><span className="muted small">{level.total ? `${count(level.done)} of ${count(level.total)}` : 'Getting started'}</span></div>
@@ -1112,9 +1123,9 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     <button type="button" className="link small" aria-expanded={often} onClick={() => setOften(!often)}>{often ? 'Hide how often each runs' : 'How often each runs'}</button>
   </section>;
 }
-/* Today (the manager's only): this hub's requests so far today (worker/requests.ts, todayOf), by app with each one's part of the
-   whole as a bar and a percent, and by person against their own daily limit. The total is on the Servers card. The counts are
-   estimates (one request in twenty, above a small daily limit), so each is said as about, rounded to two figures. */
+/* Today (the manager's only): this hub's requests so far today (worker/requests.ts, todayOf): in all, against the daily budget when
+   there is one, then by app, each with its part of the whole as a bar and a percent, and by person against their own daily limit.
+   The counts are estimates (one request in twenty, above a small daily limit), so each is said as about, rounded to two figures. */
 const roughly = (count: number) => (count < 100 ? count : Number(count.toPrecision(2))).toLocaleString();
 const APP_NAMES: Record<string, string> = {site: 'This site', other: 'Other'};
 function Today({hub}: {hub: Hub}) {
@@ -1123,30 +1134,36 @@ function Today({hub}: {hub: Hub}) {
   // Each person's own daily limit (their share, as it comes down from the hub and their group, of the budget): their line is
   // measured against it. With none, how many they made and no bar.
   const limitFor = (id: string) => {const person = hub.people.find(item => item.id === id); return person ? shareLimit(resolve(hub, hub.groups.find(group => group.id === person.groupId), person).values.dailyShare ?? 0, budget) : 0;};
-  const line = (key: string, name: ReactNode, label: string, count: number, whole: number) => {const share = whole ? Math.round(count / whole * 100) : 0;
+  const line = (key: string, name: ReactNode, label: string, count: number, whole: number, hint?: string) => {const share = whole ? Math.round(count / whole * 100) : 0;
     return <li key={key}><div className="level-head"><span>{name}</span><span className="muted small">about {roughly(count)} · {share}%</span></div>
-      <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${label}: ${share}%`}><i style={{width: `${share}%`}}/></span></li>;};
-  return <div className="card today" id="today"><h3>Today</h3>
-    {!apps.length && !people.length && <p className="muted small">Nothing counted yet today.</p>}
-    {apps.length > 0 && <><h4>By app</h4><ul>{apps.map(app => {const name = APP_NAMES[app.app] ?? app.app; return line(app.app, name, name, app.count, total);})}</ul></>}
+      <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${label}: ${share}%`}><i style={{width: `${share}%`}}/></span>{hint && <p className="muted small">{hint}</p>}</li>;};
+  // Those whose apps have made too few for one to be among the one in twenty counted.
+  const uncounted = hub.people.length > people.length, share = budget ? Math.min(100, Math.round(total / budget * 100)) : 0;
+  return <div className="card today">
+    <h3>{total ? `About ${roughly(total)}${budget ? ` of ${budget.toLocaleString()} used` : ''} today` : 'Nothing counted yet today'}</h3>
+    {budget > 0 && total > 0 && <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${share}% of today’s budget used`}><i style={{width: `${share}%`}}/></span>}
+    <p className="muted small">Starts again at {resetTime()}.</p>
+    {apps.length > 0 && <><h4>By app</h4><ul>{apps.map(app => {const name = APP_NAMES[app.app] ?? app.app; return line(app.app, name, name, app.count, total, app.app === 'other' ? 'Posters and the like, asked for by apps that don’t say which they are.' : undefined);})}</ul></>}
     {people.length > 0 && <><h4>By person</h4><ul>{people.map(person => {
       const name = names.get(person.id) ?? person.id, link = <a className="link" href={`#/person/${person.id}`}>{name}</a>, cap = limitFor(person.id);
       if (!cap) return <li key={person.id}><div className="level-head"><span>{link}</span><span className="muted small">about {roughly(person.count)} · no limit</span></div></li>;
       const used = Math.min(100, Math.round(person.count / cap * 100));
       return <li key={person.id}><div className="level-head"><span>{link}</span><span className="muted small">about {roughly(person.count)} of {cap.toLocaleString()}</span></div>
-        <span className="bar" role="progressbar" aria-valuenow={used} aria-valuemin={0} aria-valuemax={100} aria-label={`${name}: ${used}% of their daily limit`}><i style={{width: `${used}%`}}/></span></li>;})}</ul></>}
+        <span className="bar" role="progressbar" aria-valuenow={used} aria-valuemin={0} aria-valuemax={100} aria-label={`${name}: ${used}% of their daily limit`}><i style={{width: `${used}%`}}/></span></li>;})}{uncounted && <li className="muted small">Others: too few to count yet</li>}</ul></>}
   </div>;
 }
-/* The hub's daily budget (worker/requests.ts, budgetOf): what each daily limit under Playback is a share of. The site's allowance
+/* The hub's daily budget (worker/requests.ts, budgetOf): what each daily limit is a share of. The site's allowance
    (DAILY_REQUESTS), when it has one, is the budget unless a smaller number is set here. With neither, nothing is limited. Under it,
-   Today: what was used of it so far, by app and by person. */
-function DailyBudget({hub, update, toast}: {hub: Hub; update: PageProps['update']; toast: (text: string) => void}) {
+   the daily limit each person starts with, then Today: what was used so far, by app and by person. */
+function DailyBudget({props}: {props: EditorProps}) {
+  const {hub, update, toast} = props;
   const site = hub.allowance ?? 0, now = budgetOf(hub);
   return <section>
-    <div className="section-head"><div><h2>Daily budget</h2><p className="muted">The requests this hub may use in a day. Each daily limit under Playback is a share of it.</p></div></div>
+    <div className="section-head"><div><h2>Daily budget</h2><p className="muted">The requests this hub may use in a day. A daily limit is a person’s share of it.</p></div></div>
     <div className="card settings">
       <Setting title="Daily budget" hint={`${site ? `This site allows ${site.toLocaleString()} a day. A smaller number here counts instead.` : 'Empty for no budget.'} ${now ? `Now ${now.toLocaleString()} requests a day.` : 'With no budget, nothing is limited.'}`}>
         <NumberField value={hub.budget ?? 0} label="Daily budget in requests" empty={site ? site.toLocaleString() : 'No budget'} onSave={value => {update(next => {next.budget = value;}); toast(value ? 'Daily budget saved' : 'No daily budget');}}/></Setting>
+      <DailyLimit {...props}/>
     </div>
     {hub.today && <Today hub={hub}/>}
   </section>;
@@ -1197,7 +1214,7 @@ const hostOf = (address: string | undefined) => {try {return new URL(address ?? 
 const MOVING_HINT = 'Moving removes the old setups, then makes new ones on the new server. Apps stay signed in, and everything set here carries over, Trakt and MDBList connections too. Watched marks are kept on the AIOMetadata server. With MDBList sync on, they come back at once. Otherwise the hub puts them back by itself, a little at a time, from what was watched here and, with Trakt sync on, from Trakt.';
 /* The servers the hub depends on (manager only): the two its setups live on, and the address it calls when Home changes. Each is a
    row: its short name and host, and how it is doing, from the app calls that pass through the hub (worker/servers.ts). Pressed, it
-   opens to be changed in place, one at a time. Under them, today's requests against the daily budget; by whom is under Today. */
+   opens to be changed in place, one at a time. */
 const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
 const SERVER_NAMES = {aiostreams: 'AIOStreams', aiometadata: 'AIOMetadata'} as const;
 /* A server's trouble as it stands: the span still going (until TROUBLE_QUIET after its last bad minute), else the last one that
@@ -1226,7 +1243,7 @@ function lastCall(notice: NonNullable<Hub['jobs']>['notice'], now: number) {
 function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: (text: string) => void}) {
   const [open, setOpen] = useState<string | null>(null), [now, setNow] = useState(Date.now());
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
-  const notice = hub.jobs?.notice ?? null, total = hub.today?.apps.reduce((sum, app) => sum + app.count, 0) ?? 0, budget = budgetOf(hub);
+  const notice = hub.jobs?.notice ?? null;
   // A render function, not a component: a row keeps what is typed in it as the page ticks.
   const row = (id: string, name: string, what: string, state: {dot: string; text: string}, edit: ReactNode) => <li key={id} className="stacked">
     <button type="button" className="server-row" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>
@@ -1247,7 +1264,6 @@ function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: (text: string
       {server('aiometadata', 'Home and posters')}
       {row('notice', 'Refresh address', notice ? notice.host : 'Called when Home changes', {dot: !notice ? 'off' : notice.result === 'ok' ? 'ok' : notice.result ? 'bad' : 'wait', text: lastCall(notice, now)}, <Notice hub={hub} live={live} toast={toast}/>)}
     </ul>
-    <p className="muted small servers-today">{total ? `Today: about ${roughly(total)} requests${budget ? ` of ${budget.toLocaleString()}` : ''}.` : 'Today: no requests counted yet.'} {total > 0 && <button type="button" className="link small" onClick={() => document.getElementById('today')?.scrollIntoView({behavior: 'smooth', block: 'center'})}>By app and person</button>}</p>
   </section>;
 }
 /* One of the two servers' address, changed in place: checked by the site before it is kept, the other server's left as it is. */
@@ -1421,6 +1437,7 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
       <div className="card settings">
         <Setting title="Name"><NameField label="Your name" value={person.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
         <Setting title="Password" hint="For this page. Player apps use their own password, under Devices."><button type="button" className="ghost small" onClick={() => setChanging(true)}>Change</button></Setting>
+        <DailyLimit {...editor(page, hub.groups.find(item => item.id === person.groupId), person, true)}/>
       </div>
       {/* Their own to add and remove, wherever they are signed in as themselves (every such sign-in took their password or passkey). */}
       <Passkeys page={page} person={id}/>

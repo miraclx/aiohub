@@ -24,6 +24,7 @@ What this means for the hub:
   shows what it heard (when it was paused) and the tick as a line of its own; it never makes up the minutes between.
 - **Requests:** about 350 an hour of watching on Strand or Nuvio, about 620 on Odin. A player left open and paused keeps
   sending reports: an Odin left overnight sent about 2,600. The hub answers them, so they count towards the day's requests.
+  One on a sleeping Mac reports only as the Mac wakes, every 16 to 17 minutes (seen 2026-12-04): nothing to speak of.
 - **Downloads:** a fetch counts as one when the app asks for it (`/Download`, `/File`), reads from the start of the file
   (no Range, `bytes=0-`, or a first read of 8 MB or more), or reads ten times or more. Short peeks from the start are not
   downloads.

@@ -532,6 +532,25 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   for (let i = 0; i < 30 && sql("SELECT position FROM plays WHERE item = 'film-9'")[0].position !== 100; i++) await new Promise(done => setTimeout(done, 100));
   assert.equal(sql("SELECT position FROM plays WHERE item = 'film-9'")[0].position, 100, 'the title itself took the stop');
   assert.deepEqual([(await sittings()).length, (await film()).position], [3, 1800]);
+  // A player left paused that reports every two seconds, from a little after now (a test header may say a report is still to come):
+  // noted once in ten minutes, with every report counted. From a thousand, and while it still reports often, the manager's Activity
+  // says how many this pause has used (Needs a look says it); a person's own never does.
+  const tick = async (paused, seconds) => {const sent = await ago('/Sessions/Playing/Progress', {ItemId: 'film-9', PositionTicks: 1900e7, IsPaused: paused}, seconds); assert.equal(sent.status, 204);};
+  const used = async who => (await who('GET', '/api/activity')).body.sittings.find(row => row.item === 'film-9' && row.paused)?.used;
+  await tick(false, -100); await noted('/Sessions/Playing/Progress', {PositionTicks: 1900e7, IsPaused: true}, -102);
+  for (let n = 1; n <= 1004; n++) await tick(true, -102 - 2 * n);
+  await idle(); const left = await film(); assert.equal(left.paused, 1); assert.ok(left.reports >= 800 && left.reports <= 1005, `${left.reports} counted`);
+  // The rest come with the next note: all of them, whichever copy of the Worker took them.
+  await noted('/Sessions/Playing/Progress', {PositionTicks: 1900e7, IsPaused: true}, -2720); assert.equal((await film()).reports, 1006); assert.ok((await film()).pace > 100);
+  assert.equal(await used(owner), 1006); assert.equal(await used(guest), undefined, 'the manager’s alone');
+  // Asleep, as a Mac is, it wakes to report every 17 minutes: no longer using requests, so not said, and the same pause all the
+  // while, missed wakes too (33 minutes), with its count.
+  const asleep = await noted('/Sessions/Playing/Progress', {PositionTicks: 1900e7, IsPaused: true}, -3740); assert.equal(await used(owner), undefined);
+  const missed = await noted('/Sessions/Playing/Progress', {PositionTicks: 1900e7, IsPaused: true}, -5760);
+  assert.deepEqual([asleep.started, missed.started, missed.since, missed.reports], [left.started, left.started, left.since, 1008]); assert.ok(missed.pace < 2);
+  // Carrying on, the count goes; a stop, and the sitting is over.
+  assert.deepEqual([(await noted('/Sessions/Playing/Progress', {PositionTicks: 1900e7}, -5770)).reports, (await film()).pace], [0, 0]);
+  sql(`DELETE FROM sittings WHERE item = 'film-9' AND started = ${left.started}`);
   // For one week only (front.ts, HEARD_UNTIL): the shape of each kind of report, per app. Names, and only two values.
   if (Date.now() < Date.UTC(2026, 11, 9)) {
     // And what an app's PlaybackInfo says it plays without help, and whether it names a bitrate cap (right pick).
@@ -1227,7 +1246,8 @@ test('a person’s own passkeys: added, used and removed by them alone, and neve
   assert.equal((await view('GET', '/api/state')).body.role, 'person'); assert.equal((await view('GET', '/api/state')).body.hub.manager, true); assert.equal((await view('POST', `${mine}/options`, {})).status, 200);
   assert.equal((await browser('GET', '/api/state')).body.role, 'owner', 'the manager is still signed in');
   // What the device files it under says nothing of the hub or of them.
-  const start = (await guest('POST', `${mine}/options`, {})).body; assert.match(start.user, /^[\w-]{40,64}$/); assert.ok(!start.user.includes(hub.code) && !start.user.toLowerCase().includes('ada')); assert.deepEqual(start.exclude, []);
+  const start = (await guest('POST', `${mine}/options`, {})).body; assert.match(start.user, /^[\w-]{40,64}$/); assert.ok(!Buffer.from(start.user, 'base64url').includes(hub.code) && !Buffer.from(start.user, 'base64url').includes('ada'), 'random, not their names');
+  // (Its text may hold any three letters: 'ada' in a random one, once a run in eight hundred, is chance, not her name.) assert.deepEqual(start.exclude, []);
   assert.equal((await guest('POST', mine, {id: one.id, key: one.key, alg: -7, clientData: Buffer.from(JSON.stringify({type: 'webauthn.create', challenge: Buffer.from(start.challenge).toString('base64url'), origin: 'https://elsewhere.example'})).toString('base64url'), challenge: start.challenge, proof: start.proof})).status, 400);
   assert.equal((await one.add(guest, mine, 'Phone · Chrome')).status, 200);
   // Theirs to see, by name, wherever they are signed in. Their manager's own view gets how many, and nothing else.
@@ -1602,6 +1622,12 @@ test('Today, under Background work: this hub’s requests so far by app (one lin
   sql(`INSERT INTO rows_keys (id, hub, person) VALUES ('${createHash('sha256').update(token).digest('hex')}', '${id}', 'ada')`);
   assert.equal((await stranger('GET', `/api/rows/${token}/manifest.json`)).status, 200); await idle();
   assert.deepEqual(sql(`SELECT hub, app, count FROM requests WHERE day = '${day}'`), [{hub: id, app: 'AIOMetadata', count: 1}]);
+  // A poster asked for with no sign-in is the app's its user agent names, by the names of the apps signed in to this hub; a library
+  // or a browser names none of them, and stays Other. (Strand and Odin here; the user agents as they came on 4 Dec.)
+  sql(`INSERT INTO devices (id, ref, hub, person, app, name, seen, created) VALUES ('ua-1', 'ua-1', '${id}', 'ada', 'Strand', 'Mac', 0, 0), ('ua-2', 'ua-2', '${id}', 'ada', 'Odin', 'Mac', 0, 0)`);
+  for (const agent of ['Strand%20Mac%20Lab/122 CFNetwork/3860.700.1 Darwin/25.6.0', 'OdinApp/1.0', 'Odin/1.2026.329 CFNetwork/3896.100.1.1.1 Darwin/27.0.0', 'okhttp/5.1.0', 'Strands/1.0', 'Mozilla/5.0 (Apple TV; CPU OS 18_0 like Mac OS X)']) await fetch(`${BASE}/h/${hub.code}/Items/${AIOM_ITEM}/Images/Primary`, {headers: {'user-agent': agent}, redirect: 'manual'});
+  await idle(); assert.deepEqual(sql(`SELECT app, count FROM requests WHERE day = '${day}' AND app != 'AIOMetadata' ORDER BY app`), [{app: 'Odin', count: 2}, {app: 'Strand', count: 1}, {app: 'other', count: 3}]);
+  sql("DELETE FROM devices WHERE id LIKE 'ua-%'; DELETE FROM requests WHERE app != 'AIOMetadata'");
   // The rest as counted: this site's own pages (and before anyone signed in, no hub's), apps, another hub, and people.
   sql(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 2400), ('${day}', '${id}', 'other', 3000), ('${day}', '${id}', 'site', 300), ('${day}', '', 'site', 500), ('${day}', 'another-hub', 'Infuse', 9000);
     INSERT INTO requests_people (day, hub, person, count) VALUES ('${day}', '${id}', 'ada', 1800), ('${day}', '${id}', 'ben', 900), ('${day}', '${id}', 'someone-gone', 40), ('${day}', 'another-hub', 'cy', 700)`);

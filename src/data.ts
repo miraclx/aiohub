@@ -99,8 +99,9 @@ export interface Matching {on: boolean; earlier: boolean; passed?: boolean; ask:
    are done, how many are still to go to their own server (`suggest`: enough that MDBList would be quicker), and since when it
    has not been able to go on, and why. */
 export interface Levelling {total: number; done: number; home: number; suggest: boolean; failing: number | null; why: string | null}
-/* over: past the daily limit that applies to them today (worker/requests.ts; manager only). */
-export interface Person {over?: boolean; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; aiomTrakt?: boolean; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
+/* over: past the daily limit that applies to them today (worker/requests.ts; manager only). made: when they were added (unix
+   seconds; manager only). */
+export interface Person {over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; aiomTrakt?: boolean; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
@@ -643,6 +644,11 @@ export function suggestedFor(has: (id: string) => boolean, limit: Limit, lists: 
 /* When a title counts as finished, for the Worker and the site alike: played to FINISHED_AT of its listed length or, for a file
    that runs longer than its listing, to NEAR_END of the furthest an earlier sitting of it had (worker/finished.ts). */
 export const FINISHED_AT = 0.9, NEAR_END = 0.95;
+/* How long after a player was last heard from it still counts as on (Activity's Watching now, People's dot; worker/api.ts), in
+   seconds. Playing, it reports every few seconds and is noted once a minute. Paused, it is noted once in ten minutes while it is
+   awake; one on a sleeping Mac reports only as the Mac wakes, every 16 to 17 minutes (prod, 4 Dec 2026). 45 minutes lets one such
+   wake be missed (33 minutes) and leaves room, so a paused player never comes and goes between two of them. */
+export const PLAYING_HEARD = 180, PAUSED_HEARD = 2700;
 /* The furthest a paused spot is sent as: Trakt and MDBList both take 80% for a watch. `spotAt`: how far in, as a spot to send. */
 export const PAUSED_MOST = 79.99;
 export const spotAt = (pct: number) => Math.min(PAUSED_MOST, Math.max(1, pct));

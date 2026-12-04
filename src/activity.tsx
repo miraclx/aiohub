@@ -1,6 +1,6 @@
 import {Fragment, useEffect, useState} from 'react';
 import type {ReactNode} from 'react';
-import {FINISHED_AT, NEAR_END} from './data';
+import {FINISHED_AT, NEAR_END, PAUSED_HEARD, PLAYING_HEARD} from './data';
 import type {Hub, Play} from './data';
 import {picture} from './live';
 import type {Live} from './live';
@@ -9,6 +9,8 @@ import {Avatar, Posters, Segments, Sheet} from './ui';
 /* What the hub noted as players reported it, put into the words the screen uses: one entry each time someone sat down to watch a
    title (a sitting, front.ts). Times are shown in this device's own time zone. */
 export interface Noted {art?: string; person: string; item: string; started: number; title: string; detail: string; position: number; duration: number; device: string; playing: number; paused?: number; since?: number; updated: number; place?: string | null; net?: string | null; parts?: string; pauses?: number; idle?: number; over?: number; reached?: number;
+  /* Paused and still reporting often: how many requests this pause has used so far (worker/api.ts; the manager's only). */
+  used?: number;
   /* A line of its own for a title marked unwatched after it was played here (worker/front.ts, unmarked): nothing was played in it. */
   undone?: number; reopened?: number}
 /* A title whose file runs longer than its listing (`over`: the furthest second any report of it reached; worker/util.ts): its
@@ -24,8 +26,8 @@ const hm = (seconds: number) => new Date(seconds * 1000).toLocaleTimeString(unde
 /* A moment said with its day when it was not today (in this device's zone): "7:21 AM", "yesterday 7:21 AM", "Monday 7:21 AM". */
 const dayHm = (seconds: number, now: number) => {const days = daysAgo(new Date(seconds * 1000), now); return days <= 0 ? hm(seconds) : `${days === 1 ? 'yesterday' : new Date(seconds * 1000).toLocaleDateString(undefined, {weekday: 'long'})} ${hm(seconds)}`;};
 /* When a play ran, as a span from when it started to when its player was last heard: "3:12 PM to 3:50 PM"; "Since 3:12 PM"
-   while it is on; "3:12 PM, last heard 3:50 PM" for one that went quiet today without saying it stopped; and, before yesterday,
-   the weekday first. One time only (the end) for a moment: a tick in an app (nothing played), or a start and end within the same
+   while it is on; "3:12 PM, last heard 3:50 PM" for one that went quiet today without saying it stopped, or was left paused on any
+   day; and, before yesterday, the weekday first. One time only (the end) for a moment: a tick in an app (nothing played), or a start and end within the same
    minute.
    A sitting that ran past midnight began on an earlier day than the one it is listed under, so its start says which:
    "Yesterday 11:40 PM to 12:20 AM" or "Yesterday 11:40 PM, last heard 12:20 AM" under Today, and both weekdays under an earlier
@@ -36,19 +38,22 @@ function ran(row: Noted, days: number, heard: boolean, quiet: boolean, now: numb
   // Still on since an earlier day: that day is said ("Since Sunday 11:19 PM").
   if (heard) {const back = daysAgo(new Date(row.started * 1000), now); return back > 0 ? {text: `Since ${back === 1 ? 'yesterday' : weekday(new Date(row.started * 1000))} ${from}`, dated: true} : {text: `Since ${from}`};}
   const apart = began.toDateString() !== at.toDateString(), moment = !!row.undone || (ticked(row) && !partsOf(row).length) || (!apart && from === to);
+  const left = quiet && (days === 0 || !!row.paused);
   if (apart && !moment) {
     const start = `${days === 0 && daysAgo(began, now) === 1 ? 'Yesterday' : weekday(began)} ${from}`;
-    return {text: quiet && days === 0 ? `${start}, last heard ${to}` : `${start} to ${days === 0 ? to : `${weekday(at)} ${to}`}`, dated: true};
+    return {text: `${start}${left ? ', last heard' : ' to'} ${days === 0 ? to : `${weekday(at)} ${to}`}`, dated: true};
   }
-  if (quiet && days === 0) return {text: moment ? `Last heard ${to}` : `${from}, last heard ${to}`};
+  if (left) {const day = days > 1 ? `${weekday(at)}, ` : ''; return {text: !moment ? `${day}${from}, last heard ${to}` : day ? `${day}last heard ${to}` : `Last heard ${to}`};}
   return {text: `${days > 1 ? `${weekday(at)}, ` : ''}${moment ? to : `${from} to ${to}`}`};
 }
 /* How many days before today (in this device's zone) a moment was. */
 export const daysAgo = (at: Date, now: number) => {const today = new Date(now * 1000); return Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / 86400000);};
-/* Whether a player is still on, as "Watching now" counts it: it is playing and still reporting. A paused player is noted once in
-   ten minutes (front.ts), so it counts as heard for fifteen. The People page's green dot is this too. */
-export const heardNow = (row: {playing: number; paused?: number; updated: number; undone?: number}, now: number) => !row.undone && !!row.playing && now - row.updated < (row.paused ? 900 : 180);
-function told(row: Noted, now: number, code: string): Play | null {
+/* Whether a player is still on, as "Watching now" counts it and the People page's dot: one playing was heard in the last three
+   minutes, one paused in the last 45 (src/data.ts, PAUSED_HEARD). One paused gives way, sooner than that, to something else begun
+   on the same device since it was last heard: an app that moved on without saying it stopped. */
+export const heardNow = (row: Noted, now: number, all: Noted[]) => !row.undone && !!row.playing && now - row.updated < (row.paused ? PAUSED_HEARD : PLAYING_HEARD)
+  && !(row.paused && all.some(other => other.person === row.person && other.device === row.device && other.item !== row.item && other.started > row.updated));
+function told(row: Noted, now: number, code: string, all: Noted[]): Play | null {
   const days = daysAgo(new Date(row.updated * 1000), now);
   if (days > 6) return null;
   // Marked unwatched in an app, after it was played here: said quietly, with the device and time, like a tick as watched.
@@ -58,7 +63,7 @@ function told(row: Noted, now: number, code: string): Play | null {
   // without saying it stopped is shown with when it was last heard, and, if it sat paused, when that pause began. Where it was
   // paused is said only when there is no bar of parts played to show it (its mark, and the times on hover); since when, only
   // when that was a while before it was last heard (otherwise "last heard" says it).
-  const heard = heardNow(row, now), live = heard && !row.paused, whole = row.over || row.duration, share = whole ? Math.min(100, Math.round(row.position / whole * 100)) : 0;
+  const heard = heardNow(row, now, all), live = heard && !row.paused, whole = row.over || row.duration, share = whole ? Math.min(100, Math.round(row.position / whole * 100)) : 0;
   const quiet = !!row.playing && !heard;
   const end = live ? '' : row.paused && row.playing ? ` · paused${partsOf(row).length && !row.over ? '' : ` at ${clock(row.position)}`}${row.since ? heard ? ` for ${span(now - row.since)}` : row.updated - row.since < 300 ? '' : ` since ${dayHm(row.since, now)}` : ''}${row.reopened ? ` · opened again ${dayHm(row.reopened, now)}` : ''}` : row.over ? (ticked(row) && !partsOf(row).length ? ' · marked as watched' : finishedLong(row) ? ' · finished' : row.position ? ` · stopped at ${clock(row.position)}` : '')
     : ticked(row) && Math.max(0, ...partsOf(row).map(([, b]) => b)) < row.duration * FINISHED_AT ? ' · marked as watched' : share >= FINISHED_AT * 100 ? ' · finished' : share ? ` · stopped at ${share}%` : '';
@@ -222,7 +227,7 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
   const [filter, setFilter] = useState('all'), [title, setTitle] = useState<string | null>(null), [real, setReal] = useState<Play[]>([]), [turn, setTurn] = useState(0), [noted, setNoted] = useState<{now: number; sittings: Noted[]}>({now: 0, sittings: []});
   useEffect(() => {
     let on = true;
-    void live.call<{now: number; sittings: Noted[]; downloads?: Fetched[]; watchlist?: Tapped[]; signins?: SignedIn[]}>('GET', '/api/activity').then(found => {if (on) {setNoted(found); setReal([...found.sittings.map(row => told(row, found.now, hub.code)), ...(found.downloads ?? []).map(row => downloaded(row, found.now, hub.code)), ...(found.watchlist ?? []).map(row => tappedLine(row, found.now, hub.code)), ...(found.signins ?? []).map(row => signedIn(row, found.now))].filter((play): play is Play => !!play).sort((a, b) => (b.stamp ?? 0) - (a.stamp ?? 0))); if (turn) toast('Up to date');}}, (error: Error) => toast(error.message));
+    void live.call<{now: number; sittings: Noted[]; downloads?: Fetched[]; watchlist?: Tapped[]; signins?: SignedIn[]}>('GET', '/api/activity').then(found => {if (on) {setNoted(found); setReal([...found.sittings.map(row => told(row, found.now, hub.code, found.sittings)), ...(found.downloads ?? []).map(row => downloaded(row, found.now, hub.code)), ...(found.watchlist ?? []).map(row => tappedLine(row, found.now, hub.code)), ...(found.signins ?? []).map(row => signedIn(row, found.now))].filter((play): play is Play => !!play).sort((a, b) => (b.stamp ?? 0) - (a.stamp ?? 0))); if (turn) toast('Up to date');}}, (error: Error) => toast(error.message));
     return () => {on = false;};
   }, [live, turn]);
   const scope = groupId ?? (filter === 'all' ? undefined : filter);

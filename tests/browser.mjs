@@ -12,6 +12,15 @@ const browser = await chromium.launch({executablePath: process.argv[2]}), errors
 const open = async () => {const context = await browser.newContext({viewport: {width: 390, height: 844}, colorScheme: 'dark'}), page = await context.newPage(); page.on('pageerror', error => errors.push(error.message)); return page;};
 const shot = async (page, name) => {if (shots) await page.screenshot({path: `${shots}/real-${name}.png`, fullPage: true});};
 const toast = page => page.locator('.toast span');
+/* A page, or one part of it, as it looks at a size in a theme (screenshots only); then as it was. */
+const SIZES = [['dark', 390, 844], ['light', 390, 844], ['dark', 1280, 900], ['light', 1280, 900]];
+async function looked(page, name, theme, width, height, part) {
+  if (!shots) return;
+  const was = page.viewportSize(), had = await page.evaluate(theme => {const was = document.documentElement.dataset.theme; document.documentElement.dataset.theme = theme; return was;}, theme), quiet = await page.addStyleTag({content: '.toast { visibility: hidden !important; }'});
+  await page.setViewportSize({width, height}); await page.waitForTimeout(250); if (part) await part.scrollIntoViewIfNeeded();
+  await (part ?? page).screenshot({path: `${shots}/${name}-${width}-${theme}.png`});
+  await quiet.evaluate(tag => tag.remove()); await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, had); await page.setViewportSize(was);
+}
 const sqlLocal = command => query(command);
 // The Worker's DAILY_REQUESTS for what follows ({} for unset), through the test Worker's own route (tests/entry.ts).
 const vars = async set => assert.equal((await fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)})).status, 200);
@@ -189,25 +198,39 @@ assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When 
 assert.deepEqual(await work.locator('.jobs .job h3').allTextContents(), ['Updating Home', 'Homes kept ready', 'Telling apps to refresh', 'Trakt sync: here to Trakt', 'Trakt sync: Trakt to here', 'Keeping Trakt and MDBList matched',
   'Filling gaps in MDBList', 'Bringing in history', 'Syncing watchlists', 'For you picks', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits', 'Right now', 'Services', 'Ready-made rows']);
 assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).count(), 0, 'not until asked');
-// Someone whose history has not been able to come in for a while: named under Needs a look, in plain words, with a link to their
-// page, and their bar under Bringing in history. (Made here directly in the local database; nothing runs it.)
+// Someone whose history has not been able to come in for a day: named under Needs a look, in plain words, each line a link to where
+// it is put right, and their bar under Bringing in history. (Made here directly in the local database; nothing runs it.)
 {
   const who = sqlLocal('SELECT id, name FROM people ORDER BY created LIMIT 1')[0].results[0];
   sqlLocal(`INSERT INTO level (hub, person, why, work, total, done, at, next, failing, fault) SELECT hub, id, 'trakt', '{}', 40, 10, 0, 9000000000, unixepoch() - 7200, 'Trakt didn’t answer just now.' FROM people WHERE id = '${who.id}'`);
-  await owner.reload(); const needs = work.locator('.needs');
-  await needs.getByText('Bringing in their history has stopped for now. It tries again by itself.', {exact: true}).waitFor();
-  assert.equal(await needs.getByRole('link', {name: who.name}).getAttribute('href'), `#/person/${who.id}/accounts`);
+  // (It tries again by itself: two hours of it is nothing to say.)
+  await owner.reload(); const needs = work.locator('.needs'), STOPPED = 'Bringing in their history has stopped for now. It tries again by itself.';
+  await work.locator('.levels').waitFor(); assert.equal(await needs.count(), 0); await work.locator('.background-state').getByText(/^All running\./).waitFor();
+  sqlLocal(`UPDATE level SET failing = unixepoch() - 90000 WHERE person = '${who.id}'`); await owner.reload(); await needs.getByText(STOPPED, {exact: true}).waitFor();
+  assert.equal(await needs.getByRole('link', {name: `${who.name} ${STOPPED}`}).getAttribute('href'), `#/person/${who.id}/accounts`);
   await work.locator('.background-state').getByText(/^Running\. 1 person needs a look\. Last ran at \d/).waitFor();
   assert.equal(await work.locator('.levels').getByRole('progressbar').getAttribute('aria-valuenow'), '25'); await shot(owner, '5c-background-needs-a-look');
-  // People, the first page the manager sees, says it on top too, and a player left paused for hours by its device, never its title.
-  const paused = (device, hours, heard) => sqlLocal(`INSERT INTO sittings (hub, person, item, started, device, playing, paused, since, updated) SELECT hub, id, 'left-${device}', unixepoch() - 40000, '${device}', 1, 1, unixepoch() - ${hours * 3600}, unixepoch() - ${heard} FROM people WHERE id = '${who.id}'`);
-  sqlLocal(`INSERT OR IGNORE INTO plays (hub, person, item, title, updated) SELECT hub, id, 'left-' || d, 'A Title Not Said', 0 FROM people, (SELECT 'Den TV' AS d UNION SELECT 'Kitchen' UNION SELECT 'Bus') WHERE id = '${who.id}'`);
-  paused('Den TV', 5, 60); paused('Kitchen', 2, 60); paused('Bus', 5, 4000);
-  await owner.goto(BASE + '/#/'); await owner.reload(); const look = owner.locator('.card.needs');
-  await look.getByText('Den TV has been paused for 5 h. It uses up their requests until it’s closed.', {exact: true}).waitFor();
-  assert.equal(await look.locator('li').count(), 1, 'one person, one name'); assert.equal(await look.locator('li p').count(), 2, 'a short pause, or a player gone quiet, is not said'); assert.ok(!(await look.textContent()).includes('A Title Not Said'));
-  await look.getByText('Bringing in their history has stopped for now. It tries again by itself.', {exact: true}).waitFor(); await shot(owner, '5c-people-needs-a-look');
-  sqlLocal(`DELETE FROM sittings WHERE item LIKE 'left-%'`); sqlLocal(`DELETE FROM plays WHERE item LIKE 'left-%'`);
+  // People, the first page the manager sees, says the same on top, and a player left paused that has used a thousand requests and
+  // still does, by its device, never its title (api.test.mjs: which). Every line is its own link. A profile no app can sign in to an
+  // hour after it was made is said too (answered so here); what waits by itself, as Trakt asking for time does, is not.
+  const paused = (device, hours, heard, reports, pace) => sqlLocal(`INSERT INTO sittings (hub, person, item, started, device, playing, paused, since, updated, reports, pace, parts) SELECT hub, id, 'left-${device}', unixepoch() - 40000, '${device}', 1, 1, unixepoch() - ${hours * 3600}, unixepoch() - ${heard}, ${reports}, ${pace}, '0-900' FROM people WHERE id = '${who.id}'`);
+  sqlLocal(`INSERT OR IGNORE INTO plays (hub, person, item, title, updated) SELECT hub, id, 'left-' || d, 'A Title Not Said', 0 FROM people, (SELECT 'Strand · Mac' AS d UNION SELECT 'Kitchen' UNION SELECT 'Bus') WHERE id = '${who.id}'`);
+  paused('Strand · Mac', 4, 60, 1440, 90); paused('Kitchen', 2, 60, 700, 90); paused('Bus', 5, 300, 1800, 1);
+  let until = 600, why = 'Trakt didn’t answer';
+  const waits = async route => {const got = await route.fetch(), body = await got.json(), one = body.hub.people.find(person => person.id === who.id), time = Math.floor(Date.now() / 1000); Object.assign(one, {ready: false, made: time - 4000, matching: {on: true, earlier: false, ask: false, good: 0, failing: time - 9000, why, waiting: time - 9000, queued: 3, until: time + until}}); await route.fulfill({response: got, json: body});};
+  await owner.route('**/api/state', waits); await owner.goto(BASE + '/#/'); await owner.reload(); const look = owner.locator('.card.needs'), to = `#/person/${who.id}`;
+  await look.getByText('Strand on Mac has been paused for 4 h and has used about 1,400 requests.', {exact: true}).waitFor();
+  const lines = () => look.locator('li a').evaluateAll(all => all.map(one => [one.querySelector('small').textContent, one.getAttribute('href')])), said = [[STOPPED, `${to}/accounts`], ['Their profile can’t sign in to an app yet.', `${to}/devices`], ['Strand on Mac has been paused for 4 h and has used about 1,400 requests.', `${to}/devices`]];
+  assert.deepEqual(await lines(), said, 'too few yet, one that only wakes, and a wait for Trakt are not said'); assert.ok(!(await look.textContent()).includes('A Title Not Said'));
+  await owner.locator('ul.people li', {hasText: who.name}).getByText(/^Paused for \d h/).waitFor();
+  for (const size of SIZES) await looked(owner, '5c-people-needs-a-look', ...size);
+  // The same list under Background work, and how many people it is about.
+  await owner.goto(BASE + '/#/hub/general'); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual(await lines(), said); await work.locator('.background-state').getByText(/^Running\. 1 person needs a look\./).waitFor();
+  for (const size of SIZES) await looked(owner, '5c-background-needs-a-look', ...size, work);
+  // Told to wait no longer, the sync that still fails is said; a key MDBList refuses, whatever Trakt says.
+  until = -60; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual((await lines())[0], ['Their Trakt sync isn’t going through.', `${to}/accounts`]);
+  until = 600; why = 'MDBList said no'; await owner.reload(); await needs.getByText(said[2][0], {exact: true}).waitFor(); assert.deepEqual((await lines())[0], ['MDBList isn’t accepting their key.', `${to}/accounts`]);
+  await owner.unroute('**/api/state', waits); sqlLocal(`DELETE FROM sittings WHERE item LIKE 'left-%'`); sqlLocal(`DELETE FROM plays WHERE item LIKE 'left-%'`);
   await owner.goto(BASE + '/#/hub/general'); await owner.reload(); await needs.waitFor();
   // While it runs, the page reads the hub again every 30 seconds, so the bar moves without a reload; never while the page is
   // hidden, and no more once nothing runs. (A page of its own, on a clock the test moves on.)
@@ -265,8 +288,8 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   await vars({});
   await owner.goto(BASE + '/#/hub/general'); await owner.reload(); await work.locator('.background-state').waitFor();
 }
-// The daily limit, under Playback with the other settings that pass from the hub to a group to a person: a share of the hub's
-// daily budget (Hub, General), on a slider in steps of 5% whose far left is no limit, saved when it is let go (never while it
+// The daily limit, with Pause playing in a person's and a group's Settings and under the daily budget for the hub: a share of that
+// budget (Hub, General), on a slider in steps of 5% whose far left is no limit, saved when it is let go (never while it
 // moves). With no budget the slider cannot be moved and says why. Its words say what the share buys in hours of watching, follow
 // where it comes from, and say when it starts again (00:00 UTC) in this browser's own time. Then Today, under Background work.
 {
@@ -282,7 +305,8 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   assert.deepEqual(await saved(), [20000, 40, undefined, undefined]);
   sqlLocal(`UPDATE hubs SET data = json_set(data, '$.budget', 0, '$.defaults.dailyShare', 0), version = version + 1 WHERE id = '${id}'`);
   // No budget yet (none set, and no allowance for the site): shown, not movable, and why.
-  await owner.goto(BASE + '/#/hub/playback'); await owner.reload(); await slider.waitFor(); assert.ok(await slider.isDisabled());
+  await owner.goto(BASE + '/#/hub/playback'); await owner.reload(); await owner.getByRole('heading', {name: 'Picking a stream'}).waitFor(); assert.equal(await slider.count(), 0, 'no longer under Playback');
+  await owner.goto(BASE + '/#/hub/general'); await slider.waitFor(); assert.ok(await slider.isDisabled());
   // Changed from the default this site ships with (40%): the hub's own line offers the way back, as a group's or person's does.
   await row.getByRole('button', {name: 'Reset Daily limit to default'}).waitFor(); assert.equal(await hint(), 'Set a daily budget for the hub first.');
   assert.equal(await row.locator('output').innerText(), 'No limit');
@@ -291,31 +315,32 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   await budget.fill('10000'); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [0, 0, undefined, undefined], 'nothing saved while typing');
   await budget.press('Enter'); await toast(owner).filter({hasText: 'Daily budget saved'}).waitFor(); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 0, undefined, undefined]);
   // 40% for everyone: 4,000 requests a day each, about 10 hours at 400 an hour. Nothing is saved while it moves.
-  await owner.goto(BASE + '/#/hub/playback'); await slider.waitFor(); assert.ok(await slider.isEnabled()); assert.equal(await hint(), none('each person on this hub'));
+  await slider.waitFor(); assert.ok(await slider.isEnabled()); assert.equal(await hint(), none('each person on this hub'));
   await slider.fill('40'); assert.equal(await hint(), `40% · about 10 hours of watching a day. A share of the hub’s daily budget for each person on this hub, counted on their own. ${after}`);
   await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 0, undefined, undefined], 'nothing saved while it moves');
   await slider.blur(); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor(); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, undefined]); assert.equal(await row.getByRole('button', {name: 'Reset Daily limit to default'}).count(), 0, 'back at the default, nothing to reset');
   await owner.reload(); await slider.waitFor(); assert.equal(await slider.inputValue(), '40'); assert.equal(await row.locator('output').innerText(), '40%');
   // A group follows the hub's, said as the hub's.
-  await owner.goto(BASE + '/#/group/family/playback'); await slider.waitFor(); assert.equal(await slider.inputValue(), '40');
+  await owner.goto(BASE + '/#/group/family/settings'); await slider.waitFor(); assert.equal(await slider.inputValue(), '40'); assert.deepEqual(await owner.locator('.settings').first().locator('h3').evaluateAll(all => all.map(one => one.firstChild.textContent)), ['Name', 'Pause playing', 'Daily limit', 'Make a copy']);
   assert.equal(await hint(), `40% · about 10 hours of watching a day. A share of the hub’s daily budget for each person on the hub, counted on their own. ${after}`); await row.locator('.from').getByText('Everyone', {exact: true}).waitFor();
   // A person's own: theirs alone, here moved with the keyboard (each key a step of 5%). No limit is the far left, on purpose, and
   // reset follows the group again.
-  await owner.goto(BASE + '/#/person/ada/playback'); await slider.waitFor(); await slider.fill('5'); await slider.blur(); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor();
+  await owner.goto(BASE + '/#/person/ada/settings'); await slider.waitFor(); assert.match(await row.evaluate(one => one.previousElementSibling.textContent), /^Pause playing/); await slider.fill('5'); await slider.blur(); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor();
   assert.equal(await hint(), `5% · about 1 hour of watching a day. A share of the hub’s daily budget for this person, counted on their own. ${after}`); await row.getByRole('button', {name: 'Reset Daily limit to Family'}).waitFor(); await shot(owner, '5f-daily-limit');
   await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, 5]);
   await slider.focus(); await owner.keyboard.press('ArrowRight'); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, 10]);
+  for (const size of SIZES) await looked(owner, '5f-daily-limit', ...size);
   // Past it: People says so under their name. A daily limit is each person's own, so it makes no busy line, however far past.
   sqlLocal(`INSERT INTO requests_people (day, hub, person, count) VALUES ('${day}', '${id}', 'ada', 1000)`);
   await owner.goto(BASE + '/#/'); await owner.reload(); const ada = owner.locator('ul.people li', {hasText: 'Ada'}); await ada.getByText('Past today’s limit', {exact: true}).waitFor(); assert.equal(await owner.locator('.notice.busy').count(), 0);
-  // Today, under Daily budget: this hub's requests so far by app, each with its part of the whole, and by person against their own limit, and the total
-  // against today's budget. Estimates, said as about and rounded. 'site' is this site, an app not known is last, as Other.
+  // Under Daily budget: what is used of it today, when it starts again, then this hub's requests so far by app, each with its part
+  // of the whole, and by person against their own limit. Estimates, said as about and rounded. 'site' is this site; an app not known
+  // is last, as Other, with what it is; people with no count yet are not left out without a word.
   sqlLocal(`DELETE FROM requests; INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 1800), ('${day}', '${id}', 'other', 100), ('${day}', '${id}', 'site', 500), ('${day}', '', 'site', 900)`);
-  await owner.goto(BASE + '/#/hub/general'); await owner.reload(); const today = owner.locator('section', {has: owner.getByRole('heading', {name: 'Daily budget'})}).locator('.today'); assert.equal(await work.locator('.today').count(), 0); await today.getByRole('heading', {name: 'Today', exact: true}).waitFor();
-  // The total is said once, on the Servers card, with a way down to this.
-  assert.equal(await today.locator('> p').count(), 0); assert.ok(!/so far today/.test(await owner.locator('main').innerText()));
-  const line = owner.locator('.servers-today'); assert.equal((await line.innerText()).trim(), 'Today: about 2,400 requests of 10,000. By app and person');
-  await line.getByRole('button', {name: 'By app and person'}).click(); await owner.waitForFunction(() => {const box = document.getElementById('today').getBoundingClientRect(); return box.top < innerHeight && box.bottom > 0;});
+  await owner.goto(BASE + '/#/hub/general'); await owner.reload(); const today = owner.locator('section', {has: owner.getByRole('heading', {name: 'Daily budget'})}).locator('.today'); assert.equal(await work.locator('.today').count(), 0); await today.getByRole('heading', {name: 'About 2,400 of 10,000 used today', exact: true}).waitFor();
+  await today.getByRole('progressbar', {name: '24% of today’s budget used'}).waitFor(); await today.getByText(`Starts again at ${reset}.`, {exact: true}).waitFor(); assert.equal(await owner.getByText('requests of 10,000').count(), 0, 'said once');
+  assert.equal(await today.locator('li', {hasText: 'Other'}).first().locator('p').innerText(), 'Posters and the like, asked for by apps that don’t say which they are.'); const everyone = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people.length); assert.equal((await today.locator('ul').last().locator('li').last().innerText()).trim(), everyone > 1 ? 'Others: too few to count yet' : 'Ada\nabout 1,000 of 1,000', `${everyone} people`);
+  for (const size of SIZES) await looked(owner, '5g-today', ...size, today.locator('xpath=..'));
   const names = await today.locator('li .level-head > span:first-child').allInnerTexts(), counts = await today.locator('li .level-head > span:last-child').allInnerTexts();
   assert.deepEqual(names, ['Odin', 'This site', 'Other', 'Ada']);
   assert.match(counts[0], /^about 1,800 · 7[45]%$/); assert.equal(counts[3], 'about 1,000 of 1,000', 'a person against their own limit (10% of 10,000)'); await today.getByRole('progressbar', {name: 'Ada: 100% of their daily limit'}).waitFor();
@@ -323,10 +348,10 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   assert.equal(await today.getByRole('link', {name: 'Ada', exact: true}).getAttribute('href'), '#/person/ada');
   assert.ok(!/—|cloudflare/i.test(await today.innerText())); await shot(owner, '5g-today');
   // Back to no limit: Ada's own far left, then reset to the group's; the hub's far left; the budget emptied.
-  await owner.goto(BASE + '/#/person/ada/playback'); await slider.waitFor(); await slider.fill('0'); await slider.blur(); await toast(owner).filter({hasText: 'No daily limit'}).waitFor();
+  await owner.goto(BASE + '/#/person/ada/settings'); await slider.waitFor(); await slider.fill('0'); await slider.blur(); await toast(owner).filter({hasText: 'No daily limit'}).waitFor();
   assert.equal(await hint(), none('this person')); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, 0]);
   await row.getByRole('button', {name: 'Reset Daily limit to Family'}).click(); await owner.waitForTimeout(1200); assert.equal(await slider.inputValue(), '40'); assert.deepEqual(await saved(), [10000, 40, undefined, undefined]);
-  await owner.goto(BASE + '/#/hub/playback'); await slider.waitFor(); await slider.fill('0'); await slider.blur(); await toast(owner).filter({hasText: 'No daily limit'}).waitFor(); await owner.waitForTimeout(1200);
+  await owner.goto(BASE + '/#/hub/general'); await slider.waitFor(); await slider.fill('0'); await slider.blur(); await toast(owner).filter({hasText: 'No daily limit'}).waitFor(); await owner.waitForTimeout(1200);
   await owner.goto(BASE + '/#/hub/general'); await budget.waitFor(); await budget.fill(''); await budget.press('Enter'); await toast(owner).filter({hasText: 'No daily budget'}).waitFor(); await owner.waitForTimeout(1200);
   assert.deepEqual(await saved(), [0, 0, undefined, undefined]); sqlLocal("DELETE FROM requests_people; DELETE FROM requests WHERE app <> 'site'");
   await owner.reload(); await work.locator('.background-state').waitFor();
@@ -763,6 +788,15 @@ await sheet.getByRole('button', {name: /^Pixar/}).click(); await toast(guest).fi
 await guest.getByRole('button', {name: '+ Add row'}).click(); await sheet.getByRole('button', {name: /^Pixar\s*On Home$/}).and(guest.locator(':disabled')).waitFor();
 assert.deepEqual(await sheet.locator('.pick-section').nth(1).locator('li strong').allTextContents(), ['Pixar', 'Studio Ghibli', 'Kids’ Channels', 'Animation Studios'], 'nothing shifts');
 await sheet.getByRole('button', {name: 'Close'}).click();
+// On her own page her daily limit is under You, whether Playback is hers to change or not: hers to read, never to move.
+{
+  const was = sqlLocal("SELECT data FROM hubs LIMIT 1")[0].results[0].data;
+  sqlLocal("UPDATE hubs SET data = json_set(data, '$.budget', 10000, '$.defaults.dailyShare', 10), version = version + 1"); await guest.goto(BASE + '/#/me/you'); await guest.reload();
+  const own = guest.locator('.setting', {has: guest.getByRole('heading', {name: 'Daily limit'})}); await own.getByText('10% of the hub’s budget', {exact: true}).waitFor(); assert.equal(await guest.locator('input[type=range]').count(), 0);
+  assert.match(await own.locator('p').innerText(), /^10% · about 3 hours of watching a day\. Set by whoever runs the hub\./);
+  for (const size of SIZES) await looked(guest, '5h-own-daily-limit', ...size);
+  sqlLocal(`UPDATE hubs SET data = '${was.replace(/'/g, "''")}', version = version + 1`);
+}
 // Hers alone: the hub's Home, her group's and the manager's view of her own Home never list her lists.
 for (const where of ['/#/hub', '/#/group/family', '/#/person/ada/home']) {
   await owner.goto(BASE + where); await owner.reload();
@@ -1188,8 +1222,8 @@ const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRo
   // (One bad minute alone says nothing, of either server.)
   sqlLocal(`INSERT INTO server_trouble (hub, server, started, ended, failed, total, minutes) SELECT id, 'aiostreams', ${minute - 60}, ${minute}, 12, 12, 1 FROM hubs`);
   await owner.reload(); await serverRow(owner, 'Home and posters').getByText(`Having trouble since ${await at(minute - 1200)}: 1 in 3 app calls failing`, {exact: true}).waitFor(); assert.equal(await state('Streams'), 'Working'); await snap('real-16d-servers-trouble');
-  const line = `AIOMetadata’s server has been having trouble since ${await at(minute - 1200)}. Nothing to do on your side.`;
-  await owner.goto(BASE + '/#/'); await owner.locator('.card.needs.on-top').getByText(line, {exact: true}).waitFor(); if (shots) await owner.screenshot({path: `${shots}/real-16d-needs-servers.png`}); await owner.locator('.card.needs.on-top').getByRole('link', {name: 'Servers', exact: true}).click(); await serverRow(owner, 'Streams').waitFor();
+  const line = `AIOMetadata’s server has been having trouble since ${await at(minute - 1200)}.`;
+  await owner.goto(BASE + '/#/'); await owner.locator('.server-trouble').getByText(line, {exact: true}).waitFor(); assert.equal(await owner.getByText('Needs a look').count(), 0, 'nobody here can do anything about it'); for (const size of SIZES) await looked(owner, '16d-people-server-trouble', ...size); await owner.goto(BASE + '/#/hub/general'); await serverRow(owner, 'Streams').waitFor();
   // Over: when it was, for the rest of the day, and nothing on People. (Times said on the page's own clock, held at noon of a day.)
   const noon = await owner.evaluate(() => {const day = new Date(); day.setHours(12, 0, 0, 0); return day.getTime() / 1000;});
   sqlLocal(`UPDATE server_trouble SET started = ${noon - 7200}, ended = ${noon - 3600}`);
