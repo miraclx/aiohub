@@ -504,6 +504,11 @@ assert.equal(await wanting.locator('li.needs button').count(), 0); assert.ok(Num
 if (shots) {await wanting.locator('li.needs').first().scrollIntoViewIfNeeded(); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-sync-8-add-row-about-phone.png`}); await guest.setViewportSize({width: 1280, height: 900}); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-sync-8-add-row-about-wide.png`}); await guest.setViewportSize({width: 390, height: 844});}
 await wanting.locator('li.needs', {hasText: 'Watchlist'}).getByRole('link', {name: 'Connect Trakt or MDBList, for Watchlist'}).click(); await guest.getByRole('heading', {name: 'Trakt Free', exact: true}).waitFor();
 await guest.goto(BASE + '/#/me/playback'); await guest.getByText('Set for you by whoever runs the hub.').waitFor();
+// Left out everywhere with no MDBList sync: her page says how far it goes for her, rather than do half of it quietly.
+{const everywhere = async route => {const response = await route.fetch(), body = await response.json(); body.hub.people[0].settings = {...body.hub.people[0].settings, hideWatched: true}; return route.fulfill({response, json: body});};
+  await guest.route('**/api/state', everywhere); await guest.reload(); const row = guest.locator('.setting', {has: guest.getByRole('heading', {name: 'Watched titles'})});
+  await row.getByText('Every row leaves out what you’ve watched, but the Watchlist, Up Next, New for you, Recently Watched, Pick back up, a film series to finish, and Right now’s rows other than New to stream. Beyond the rows that suggest something new, that goes by what MDBList has as watched, so it needs MDBList sync. Without MDBList sync, only the rows that suggest something new leave it out for you: turn it on under Accounts.', {exact: true}).waitFor();
+  await both(guest, '15w-watched-titles-own-no-mdblist', row); await guest.unroute('**/api/state', everywhere);}
 await guest.goto(BASE + '/#/me/devices'); await guest.locator('.creds code').filter({hasText: /^Ada$/}).waitFor(); await guest.getByRole('button', {name: 'Show'}).click();
 await guest.getByLabel('Password', {exact: true}).filter({hasText: password}).waitFor(); // the player password, not the one just chosen
 await guest.goto(BASE + '/#/me/you'); await guest.getByRole('button', {name: 'Sign out'}).click(); await guest.getByRole('heading', {name: 'Sign in'}).waitFor();
@@ -1086,7 +1091,23 @@ await owner.getByRole('link', {name: 'Open link'}).click(); await owner.getByTex
 assert.equal(await owner.evaluate(async () => (await fetch('/api/people/kit', {method: 'DELETE'})).status), 200); await owner.goto(BASE + '/#/'); await owner.reload(); await owner.getByText('Add someone to Family').waitFor();
 // Her rows' posters stay on her page: the hub's Home shows only blanks where her Trakt rows would go.
 await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row.later').first().waitFor(); assert.equal(await owner.locator('.rows .row.later .posters span:not(.blank)').count(), 0);
-await owner.goto(BASE + '/#/hub/playback'); await owner.getByText('Needs MDBList sync. Leaves what MDBList has as watched out of every row but the Watchlist, Up Next, New for you, Recently Watched, Pick back up, and Right now’s rows other than New to stream. Rows that suggest something new leave out what each person has seen either way.', {exact: true}).waitFor();
+// Watched titles, one choice of three, each saying what it does and what never leaves anything out (docs/rows.md). The hub's is
+// as it was kept (the switch off: suggestions); the others as the page would have them, its answer changed on the way.
+const WATCHED_SAYS = {
+  false: 'Rows that suggest something new (For you, New to stream, Recommended) leave out what each person has watched. Every other row shows everything.',
+  true: 'Every row leaves out what each person has watched, but the Watchlist, Up Next, New for you, Recently Watched, Pick back up, a film series to finish, and Right now’s rows other than New to stream. Beyond the rows that suggest something new, that goes by what MDBList has as watched, so it needs MDBList sync.',
+  shown: 'No row leaves out what each person has watched. Rows that suggest something new list it after what’s new, and are still picked for what’s new.'};
+await owner.goto(BASE + '/#/hub/playback'); const watchedRow = owner.locator('.setting', {has: owner.getByRole('heading', {name: 'Watched titles'})});
+await watchedRow.getByText(WATCHED_SAYS.false, {exact: true}).waitFor(); assert.equal(await watchedRow.getByRole('radio', {name: 'Left out of suggestions'}).getAttribute('aria-checked'), 'true');
+assert.deepEqual(await watchedRow.getByRole('radio').allTextContents(), ['Left out of suggestions', 'Left out everywhere', 'Shown everywhere']);
+await both(owner, '15w-watched-titles-dark', watchedRow); await owner.emulateMedia({colorScheme: 'light'}); await both(owner, '15w-watched-titles-light', watchedRow);
+for (const [kept, label] of [[true, 'Left out everywhere'], ['shown', 'Shown everywhere']]) {
+  const keeps = async route => {const response = await route.fetch(), body = await response.json(); body.hub.defaults = {...body.hub.defaults, hideWatched: kept}; return route.fulfill({response, json: body});};
+  await owner.route('**/api/state', keeps); await owner.reload(); await watchedRow.getByText(WATCHED_SAYS[kept], {exact: true}).waitFor();
+  assert.equal(await watchedRow.getByRole('radio', {name: label}).getAttribute('aria-checked'), 'true'); await both(owner, `15w-watched-titles-${kept === true ? 'everywhere' : 'shown'}-light`, watchedRow);
+  await owner.unroute('**/api/state', keeps);
+}
+await owner.emulateMedia({colorScheme: 'dark'}); await owner.reload(); await watchedRow.getByText(WATCHED_SAYS.false, {exact: true}).waitFor();
 
 // Activity keeps where each play was reported from behind a small pin: folded until pressed, and absent when unknown.
 // (Plays made here directly in the local database, one sitting each: one with a made-up place, one without, one playing now with a

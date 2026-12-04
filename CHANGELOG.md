@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- What's been watched is one choice, Watched titles, under Playback (the hub's, a group's or someone's own): left out of
+  suggestions (as before), left out everywhere (what "Hide what's been watched" did), or shown everywhere, where For you's
+  suggestions and Recommended list what was watched after what's new. The hint says what each does and which rows never leave
+  anything out; someone's own page says when left out everywhere can't reach every row for them, and why.
+- A new For you pick no longer misses the apps when it comes in the same second as a save after an account change.
 - When TMDB doesn't answer, For you, Right now, Recommended, Up Next and the Services folders go on its last answers, up to a
   month old (a search made yesterday too), rather than three days at most. The hub asks TMDB about 40% less: each
   answer is kept as long as it is good (a film's series and directors a month, recommendations three days, searches a day).

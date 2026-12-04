@@ -1681,6 +1681,31 @@ test('wrong passkeys are cut off the same way', async () => {
   const tries = []; for (let i = 0; i < 41; i++) tries.push((await adaKey.use()).status);
   const cut = tries.indexOf(429); assert.ok(cut > 0, String(tries)); assert.ok(tries.slice(0, cut).every(status => status === 403) && tries.slice(cut).every(status => status === 429));
 });
+/* Watched titles as kept (src/data.ts): every stored shape at each level, as the site and the Worker read it. */
+test('Watched titles: every stored shape at the hub, a group and a person reads as one of three, the nearest level that has one winning, the switch it grew from as before; how far Left out everywhere reaches for each kind of account', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {defaultSettings, newPerson, resolve, storedWatched, watchedReach, watchedTitles} = await import('../src/data.ts'); hooks.deregister();
+  // What each shape means: nothing and false are as before (suggestions), true is the switch on (everywhere), 'shown' the one new value.
+  const MEANS = [[undefined, 'suggestions'], [false, 'suggestions'], [true, 'everywhere'], ['shown', 'shown'], ['everywhere', 'everywhere'], ['suggestions', 'suggestions'], [1, 'suggestions'], ['x', 'suggestions']];
+  for (const [kept, means] of MEANS) assert.equal(watchedTitles({hideWatched: kept}), means, String(kept));
+  for (const value of ['suggestions', 'everywhere', 'shown']) assert.equal(watchedTitles({hideWatched: storedWatched(value)}), value);
+  assert.deepEqual(['suggestions', 'everywhere', 'shown'].map(storedWatched), [false, true, 'shown']); assert.equal(defaultSettings().hideWatched, false);
+  // Hub × group × person, each with no value or one of the shapes kept: the person's own wins, else the group's, else the hub's.
+  const SHAPES = [undefined, false, true, 'shown'], at = value => value === undefined ? {} : {hideWatched: value};
+  for (const top of SHAPES) for (const theirs of SHAPES) for (const own of SHAPES) {
+    const group = {id: 'g', name: 'G', rows: null, settings: at(theirs)}, hub = {defaults: {...defaultSettings(), ...at(top)}, groups: [group], people: []}, person = {...newPerson(hub, 'Ada', 'g'), settings: at(own)};
+    const {values, from} = resolve(hub, group, person), nearest = own !== undefined ? own : theirs !== undefined ? theirs : top ?? false;
+    assert.equal(watchedTitles(values), watchedTitles({hideWatched: nearest}), JSON.stringify([top, theirs, own]));
+    assert.equal(from.hideWatched, own !== undefined ? 'own' : theirs !== undefined ? 'group' : 'hub');
+  }
+  // How far it reaches (worker/native.ts sends AIOMetadata the flag for her MDBList with MDBList sync on, for Trakt only with the
+  // older link made there): MDBList alone, whole; MDBList with Trakt on the hub, a watch only Trakt has stays; the older link alone;
+  // nothing else at all, Trakt on the hub included (AIOMetadata has no Trakt of hers then).
+  const hub = {defaults: defaultSettings(), groups: [{id: 'g', name: 'G', rows: null, settings: {}}], people: []}, who = extra => ({...newPerson(hub, 'Ada', 'g'), ...extra}), linked = {username: 'a', again: false};
+  for (const [extra, reach] of [[{lists: true}, 'whole'], [{lists: true, history: linked}, 'mdblist'], [{lists: true, trakt: true, aiomTrakt: true}, 'whole'], [{trakt: true, aiomTrakt: true}, 'trakt'], [{trakt: true, aiomTrakt: true, history: linked}, 'none'],
+    [{history: linked}, 'none'], [{history: {...linked, again: true}, trakt: true, aiomTrakt: true}, 'trakt'], [{listsKept: true}, 'none'], [{}, 'none']]) assert.equal(watchedReach(who(extra)), reach, JSON.stringify(extra));
+});
 /* What the site works out for itself (src/data.ts), read as it is. */
 test('the Watchlist says Trakt and MDBList only where both fill it, and a season’s rows are offered by the day in UTC', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');

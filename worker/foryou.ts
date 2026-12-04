@@ -11,7 +11,8 @@
    One rule by purpose. A row that SUGGESTS something new leaves out what they have seen (seen.ts), so the hub serves it: because you
    watched, a series, a director, a genre, something different, new to stream, and the stand-ins (Pick back up by its own meaning). A
    row for an OCCASION, or a chart, lists everything, watched or not: the season, a Top 10, a big release, someone remembered or in
-   the news.
+   the news. Their Watched titles Shown everywhere: a row that suggests lists what they have seen too, after the rest; it is still
+   picked by what they have not seen (a row is never named as new for what they watched).
    Under a content limit a director, a genre, something different, new to stream and the stand-ins are searches AIOMetadata runs
    instead: TMDB is asked for rated titles, where the hub's own ratings arrive a few at a time (limit.ts). A director's search then
    finds any film they worked on: TMDB's has no other.
@@ -31,7 +32,7 @@ import {TESTING, getSecret, now, plain} from './util';
 import {RENEW_AFTER, TMDB_OWNER, fresh, get, keyOf, peek, read as readAnswers, source, undated} from './source';
 import type {Ctx, Source} from './source';
 import {SEED_EPISODES, downloadsOf, hiddenShows, interestOf, keysOf as titleKeys, listedOf, upNextOf, watchedOf} from './rows';
-import {isSeen, lookMore, seenAsk, seenFrom, seenOf, seenTurn} from './seen';
+import {isSeen, lookMore, seenAsk, seenFrom, seenLast, seenOf, seenTurn, watchedAsk, watchedIn} from './seen';
 import type {Download, Interest, Item} from './rows';
 import {RATINGS, RECS, passes, ratedBy, ratingsOf, wanting} from './limit';
 import {SETUPS_OWNER, SETUPS, SETUPS_VERSION, inStep, syncInTurn} from './native';
@@ -400,15 +401,16 @@ export async function limitOf(env: Env, hub: string, person: string): Promise<Li
 type Watched = Set<string>;
 export const unseen = (titles: Title[], type: 'movie' | 'series', seen: Watched) => titles.filter(title => !seen.has(`${type}:${title.id}`));
 const asItems = (titles: Title[], type: 'movie' | 'series'): Item[] => titles.map(title => ({id: `tmdb:${title.id}`, type, name: title.t}));
-/* The titles of a For you row the hub serves, from its catalog id alone, less what the person has seen (seen.ts). Under a
-   content limit the list is filtered where every row is (rows.ts, rows: limit.ts, fitting). */
+/* The titles of a For you row the hub serves, from its catalog id alone, less what the person has seen (seen.ts), or with "Watched
+   titles" Shown everywhere what they have seen after the rest (seen.ts, seenLast). Under a content limit the list is filtered where
+   every row is (rows.ts, rows: limit.ts, fitting). */
 export async function served(env: Env, hub: string, person: string, id: string, type: 'movie' | 'series'): Promise<Item[]> {
   const key = await getSecret<string>(env, hub, HUB, 'key:tmdb');
   if (!key) return [];
   const [, kind, rest] = /^foryou_([a-z0-9]+)_(.+)$/.exec(id)!, top = kind === 'top10' ? rest.split('_') : null;
-  // Only the answers this row reads, by key; with what they have seen (seen.ts), in the same trip, for a row that leaves it out.
+  // Only the answers this row reads, by key; with what they have seen and their Watched titles (seen.ts), in the same trip, for a row that leaves it out.
   const wants = kind === 'because' ? [RECS_OF(rest[0] === 'm' ? 'movie' : 'series', Number(rest.slice(1)))] : kind === 'series' ? [SERIES_OF(Number(rest))] : GOING.test(id) ? goingKind(id) : top ? [TOP10_OF(top[0])] : SUGGESTS.test(id) ? suggestKinds(id) : rest.split('-').map(show => SHOW_OF(Number(show)));
-  const ask = askFor(env, hub, key, 3), theirs = await readAhead(ask, wants, GOING.test(id) || top ? [] : seenAsk(env, hub, person));
+  const ask = askFor(env, hub, key, 3), theirs = await readAhead(ask, wants, GOING.test(id) || top ? [] : [...seenAsk(env, hub, person), watchedAsk(env, hub, person)]);
   // Right now and a Top 10 list everything, watched or not.
   if (GOING.test(id) || top) {
     const chart = top ? (await chartsOf(ask, top[0]))?.find(item => item.id === `${top[1]}.${top[2]}`) : undefined;
@@ -417,6 +419,7 @@ export async function served(env: Env, hub: string, person: string, id: string, 
     return list;
   }
   let {keys: seen, last, whole} = await seenFrom(env, hub, person, theirs);
+  const watched = watchedIn(theirs[6]), left = (titles: Title[], type: 'movie' | 'series') => seenLast(titles, title => seen.has(`${type}:${title.id}`), watched);
   // Not all of it yet (an account just connected, or its whole history still to be read): what they watched is read as far as a row
   // may (rows.ts, watchedOf). An account of theirs that has never answered: what they watched is not known, so a row made from it
   // lists nothing rather than titles they may have watched. One that is not (a search, a stand-in) leaves out what is known, so a
@@ -427,7 +430,7 @@ export async function served(env: Env, hub: string, person: string, id: string, 
     ({keys: seen, last} = await seenOf(env, hub, person));
   }
   let out: Item[] = [];
-  if (kind === 'because') out = asItems(unseen(await recommended(ask, rest[0] === 'm' ? 'movie' : 'series', Number(rest.slice(1))) ?? [], type, seen), type);
+  if (kind === 'because') out = asItems(left(await recommended(ask, rest[0] === 'm' ? 'movie' : 'series', Number(rest.slice(1))) ?? [], type), type);
   // A series is a set to finish: all of it that is out, what is left of it first, in order, then what they have seen. (Only one they
   // have seen some of, with some left, is picked; it stays whole until the next pick, so it is never empty.)
   else if (kind === 'series') {
@@ -437,7 +440,7 @@ export async function served(env: Env, hub: string, person: string, id: string, 
   else if (SUGGESTS.test(id)) {
     const day = new Date().toISOString().slice(0, 10), titles: Title[] = [];
     for (let page = 1; page <= PAGES; page++) titles.push(...await suggestion(ask, id, page, day));
-    out = kind === 'crew' || SEARCHES[kind](rest).type === type ? asItems(unseen(onceEach(titles), type, seen).slice(0, SHOWN), type) : [];
+    out = kind === 'crew' || SEARCHES[kind](rest).type === type ? asItems(left(onceEach(titles), type).slice(0, SHOWN), type) : [];
   }
   // Pick back up: less a show watched again since it was picked (it was three weeks at least then).
   else if (kind === 'upnext') out = rest.split('-').map(Number).filter(show => (last.get(`series:${show}`) ?? 0) < now() - LEFT).map(show => ({id: `tmdb:${show}`, type: 'series' as const, name: peekAnswer<Show>(ask, ...SHOW_OF(show))?.t ?? ''}));
