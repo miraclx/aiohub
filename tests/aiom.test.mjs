@@ -3243,6 +3243,10 @@ test('a group that differs from the hub has a setup of its own, used by no app, 
 });
 /* ---------- For you ---------- */
 const DEC = Date.UTC(2026, 11, 1, 5, 5), MIN = 60e3;
+// Watching the picks below go on is dated from DEC, the clock their runs use, not the wall clock: how lately a title was watched
+// orders its row (foryou.ts, scoreOf), so dated by the wall clock the order moved with the hour of the run (a title watched after
+// DEC counts as just watched).
+const decAgo = days => new Date(DEC - Math.round(days * DAY) * 1000).toISOString();
 const fyOf = name => catalogsOf(name).filter(item => /\.fy-|foryou_|^flixpatrol\./.test(item.id));
 const picksOf = person => JSON.parse(sql(`SELECT picks FROM foryou WHERE person = '${person}'`)[0]?.picks ?? 'null');
 const settle = async time => {for (let n = 0; n < 6 && (sql('SELECT hub FROM foryou_sync').length || n === 0); n++) await cron(time + n * 5 * MIN); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), []);};
@@ -3288,10 +3292,10 @@ test('For you: three places through each person’s Home, on their own setups on
 test('once a day after five (UTC) each person is picked for, one a run, and then a run of its own brings their setups in step', async () => {
   // What Ada watched (MDBList): Inception yesterday, The Dark Knight, three episodes of Breaking Bad (enough for it to seed Because
   // you watched: foryou.ts, seeding), Fight Club; and here, Fargo a month ago.
-  lists.recent = {movies: [{last_watched_at: ago(1), movie: MOVIE.inception}, {last_watched_at: ago(2), movie: MOVIE.knight}, {last_watched_at: ago(6), movie: MOVIE.fight}], shows: [],
-    episodes: [{last_watched_at: ago(4), episode: {season: 1, number: 2, show: BB}}, {last_watched_at: ago(4.1), episode: {season: 1, number: 1, show: BB}}, {last_watched_at: ago(4.2), episode: {season: 1, number: 3, show: BB}}]};
+  lists.recent = {movies: [{last_watched_at: decAgo(1), movie: MOVIE.inception}, {last_watched_at: decAgo(2), movie: MOVIE.knight}, {last_watched_at: decAgo(6), movie: MOVIE.fight}], shows: [],
+    episodes: [{last_watched_at: decAgo(4), episode: {season: 1, number: 2, show: BB}}, {last_watched_at: decAgo(4.1), episode: {season: 1, number: 1, show: BB}}, {last_watched_at: decAgo(4.2), episode: {season: 1, number: 3, show: BB}}]};
   sql("DELETE FROM rows_cache WHERE kind LIKE 'mdb_history%'"); sql("DELETE FROM plays WHERE person = 'ada'"); const hubId = sql('SELECT id FROM hubs')[0].id;
-  sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ('${hubId}', 'ada', 'fargo-s1e3', 'Fargo', 'Season 1 · Episode 3', ${Math.floor(Date.now() / 1000) - 30 * DAY}, 3000, 3000, '{"show":{"ids":{"tmdb":60622}},"episode":{"season":1,"number":3}}')`);
+  sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ('${hubId}', 'ada', 'fargo-s1e3', 'Fargo', 'Season 1 · Episode 3', ${Math.floor(DEC / 1000) - 30 * DAY}, 3000, 3000, '{"show":{"ids":{"tmdb":60622}},"episode":{"season":1,"number":3}}')`);
   const versions = () => playerOf('Ada')[1].config.configVersion;
   // Someone picked for before waits for five; someone never picked for (just added) is picked at any hour.
   await cron(DEC - 40 * MIN); assert.deepEqual(sql('SELECT person, day FROM foryou ORDER BY person'), [{person: 'ada', day: '2000-01-01'}, {person: 'ben', day: '2000-01-01'}], 'nothing before five');
