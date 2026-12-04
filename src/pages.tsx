@@ -167,8 +167,8 @@ export function PeoplePage(page: PageProps) {
     <BusyBar hub={hub}/>
     <PasskeyOffer page={page}/>
     <div className="page-head"><div className="title-row"><h1>People</h1>{hub.groups.length > 1 && <button type="button" className="link" onClick={() => setOrdering(true)}>Reorder groups</button>}</div><p className="muted">Everyone you share streaming with. Each person gets their own Home.</p></div>
-    <NeedsLook needs={needs}/>
     <ServerTrouble hub={hub}/>
+    <NeedsLook needs={needs}/>
     {hub.groups.map(group => {
       const people = hub.people.filter(person => person.groupId === group.id);
       return <section key={group.id} className="group">

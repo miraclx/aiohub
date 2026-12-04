@@ -78,7 +78,7 @@ export function DailyLimit({hub, resolved: {values, from: levels}, scope, set, r
   const saved = values.dailyShare ?? 0, [share, setShare] = useState(saved);
   useEffect(() => setShare(saved), [saved]);
   const after = `Past it, nothing new plays until ${resetTime()}; browsing still works.`, buys = `${share}% · ${watchingFor(shareLimit(share, budget), perHour)}.`;
-  if (mine) return saved && budget ? <Setting title="Daily limit" hint={`${buys} Set by whoever runs the hub. ${after}`}><span className="muted">{saved}% of the hub’s budget</span></Setting> : null;
+  if (mine) return saved && budget ? <Setting title="Daily limit" hint={`${buys} Set by whoever runs the hub. ${after}`}><span className="muted nowrap">{saved}% of the hub’s budget</span></Setting> : null;
   const at = share ? (share === saved ? from : scope.level) : scope.level;
   const who = at === 'own' ? 'this person' : at === 'group' ? `each person in ${scope.level === 'group' ? 'this group' : scope.names.group}` : `each person on ${scope.level === 'hub' ? 'this hub' : 'the hub'}`;
   const hint = !budget ? 'Set a daily budget for the hub first.' : share ? `${buys} A share of the hub’s daily budget for ${who}, counted on their own. ${after}` : `No limit for ${who}. Move the slider to give a share of the hub’s daily budget.`;
