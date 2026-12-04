@@ -7,7 +7,7 @@ import labels from '../src/labels.json' with {type: 'json'};
 import http from 'node:http';
 import {PORT, STANDIN, UP, idle, query} from './local.mjs';
 import {existsSync, readFileSync} from 'node:fs';
-import {gunzipSync} from 'node:zlib';
+import {gunzipSync, gzipSync} from 'node:zlib';
 const BASE = process.env.BASE ?? `http://127.0.0.1:${PORT}`;
 // When a change to someone's accounts was last made: the hub saves the setups again by itself a few seconds after one, if no page
 // has (worker/api.ts, pushed). A test begun meanwhile waits for that to be over first (below, beforeEach).
@@ -34,6 +34,21 @@ const inDays = days => new Date(Date.now() + days * 86400000).toISOString().slic
 // What Right now looks at (worker/moments.ts): a film from a series out in two weeks and one from none; popular people.
 const COMING = () => [{id: 5001, title: 'Sand: Part Three', release_date: inDays(15)}, {id: 5002, title: 'On Its Own', release_date: inDays(5)}, {id: 5005, title: 'Small Series 9', release_date: inDays(6)}];
 const person = (id, name, popularity, extra = {}) => ({id, name, popularity, known_for_department: 'Acting', ...extra});
+// What TMDB says for the searches the search test makes (worker/search.ts): its vocabulary, titles named alike (one a month old), a
+// keyword whose three films (of twelve) say it in name or overview, two or one ("heist": none), a director with eleven titles,
+// three of 100 votes or more, and one with two of those. undefined: not one of these (the rest of the fake answers).
+const MONTH_AGO = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10), THEMED = [{id: 9121, title: 'Big Picture', overview: 'Nothing to say.', vote_count: 900}, {id: 9122, title: 'Quiet Town', overview: 'A zombie outbreak.', vote_count: 500}, {id: 9123, title: 'Zombie Night', overview: '', vote_count: 100}];
+const ROE = n => ({cast: [], crew: [300, 200, n === 3 ? 100 : 50, ...Array(8).fill(20)].map((votes, at) => ({id: at < 3 ? 9111 + at : 9140 + at, media_type: 'movie', title: `Roe ${at + 1}`, job: 'Director', department: 'Directing', vote_count: votes, release_date: '2005-01-01'}))});
+const FOUND = (where, ask) => ({
+  'genre/movie/list': {genres: [{id: 27, name: 'Horror'}]}, 'genre/tv/list': {genres: [{id: 10765, name: 'Sci-Fi & Fantasy'}]}, 'configuration/languages': [{iso_639_1: 'ko', english_name: 'Korean'}],
+  'configuration/countries': [{iso_3166_1: 'KR', english_name: 'South Korea'}], 'watch/providers/movie': {results: [{provider_id: 8, provider_name: 'Netflix'}]},
+  'search/movie?metro land': {results: [{id: 9101, title: 'Metro Land', vote_count: 500, release_date: '2001-05-01'}, {id: 9102, title: 'Metro Land 2', vote_count: 300, release_date: MONTH_AGO}]},
+  'search/tv?metro land': {results: [{id: 9103, name: 'Metro Land', vote_count: 50, first_air_date: '2010-01-01'}]}, 'search/movie?solo flight': {results: [{id: 9104, title: 'Solo Flight', vote_count: 40, release_date: '1999-01-01'}]},
+  'search/keyword?zombie': {results: [{id: 12377, name: 'zombie'}]}, 'search/keyword?heist': {results: [{id: 10051, name: 'heist'}]},
+  'discover/movie?12377': {total_results: 12, results: THEMED}, 'discover/movie?10051': {total_results: 12, results: THEMED}, 'discover/tv?12377': {total_results: 0, results: []}, 'discover/tv?10051': {total_results: 0, results: []},
+  'search/person?jane roe': {results: [{id: 77, name: 'Jane Roe', popularity: 5, known_for_department: 'Directing'}]}, 'search/person?john roe': {results: [{id: 78, name: 'John Roe', popularity: 5, known_for_department: 'Directing'}]},
+  'person/77/combined_credits': ROE(3), 'person/78/combined_credits': ROE(2),
+})[where.startsWith('search/') ? `${where}?${ask.get('query')?.toLowerCase()}` : where.startsWith('discover/') ? `${where}?${ask.get('with_keywords')}` : where];
 const TMDB = {
   'movie/5001': {belongs_to_collection: {id: 5100}}, 'movie/5002': {belongs_to_collection: null}, 'movie/5005': {belongs_to_collection: {id: 5200}}, 'collection/5200': {name: 'Small Series', parts: [{id: 5006, title: 'Small 7', release_date: '2020-01-01', vote_count: 90}, {id: 5007, title: 'Small 8', release_date: '2022-01-01', vote_count: 80}]},
   'collection/5100': {name: 'Sand Collection', parts: [{id: 5003, title: 'Sand', release_date: '2021-09-15', vote_average: 8, vote_count: 12000, poster_path: '/sand.jpg'}, {id: 5004, title: 'Sand: Part Two', release_date: '2024-02-27', vote_average: 8.2, vote_count: 9000, poster_path: '/sand2.jpg'}, {id: 5001, title: 'Sand: Part Three', release_date: '2099-12-18'}]},
@@ -75,7 +90,7 @@ const TMDB = {
   'movie/7656/release_dates': {results: [{iso_3166_1: 'US', release_dates: [{certification: 'R'}]}]},
   'collection/2344': {name: 'The Matrix Collection', parts: [{id: 603, title: 'The Matrix', release_date: '1999-03-30', vote_average: 8.2}, {id: 604, title: 'The Matrix Reloaded', release_date: '2003-05-15', vote_average: 7.0}]},
 };
-const fake = {searched: [], wiki: [], died: {}, talk: {}, refuseTicks: new Set(), downTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], searches: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: []};
+const fake = {searched: [], wikipedia: [], idsAsked: [], wiki: [], died: {}, talk: {}, refuseTicks: new Set(), downTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], searches: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: []};
 const notice = {calls: [], status: 204};
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
 // What Ada's own server holds: a film she watched, an episode she is partway through, one MDBList already has, and their show.
@@ -362,6 +377,14 @@ http.createServer(async (request, answer) => {
   }
   const views = /^\/wikimedia\/.*\/Page_(Q\d+)\/daily\//.exec(request.url);
   if (views) {fake.wiki.push(views[1]); return send(200, {items: [...Array(36).fill(9000), ...(fake.talk[views[1]] ?? [9000, 9100])].map(views => ({views}))});}
+  // Search (worker/search.ts): TMDB's export of its TV networks, Wikipedia's suggestions (none), and what TMDB says for a few searches
+  // (FOUND, below), `findSlow` ms late when set.
+  if (request.url.startsWith('/tmdbfiles/p/exports/tv_network_ids_')) {answer.writeHead(200, {'content-type': 'application/octet-stream'}); answer.end(gzipSync('{"id":49,"name":"HBO"}\n{"id":2,"name":"ABC"}\n')); return;}
+  if (request.url.startsWith('/wikipedia/')) {const ask = new URL(request.url, 'http://x').searchParams; fake.wikipedia.push({search: ask.get('search'), agent: request.headers['user-agent']}); return send(200, [ask.get('search'), [], [], []]);}
+  if (request.url.startsWith('/tmdb3/')) {
+    const [where, query] = request.url.slice(7).split('?'), ask = new URLSearchParams(query ?? ''), found = FOUND(where, ask);
+    if (found !== undefined) {fake.tmdb.push(where); if (fake.findSlow && !/^(genre|configuration|watch)\//.test(where)) await new Promise(done => setTimeout(done, fake.findSlow)); return found ? send(200, found) : send(404, {});}
+  }
   if (request.url.startsWith('/tmdb3/')) {
     const [where, query] = request.url.slice(7).split('?'), ask = new URLSearchParams(query ?? ''); fake.tmdb.push(where); if (where.startsWith('discover/')) fake.searches.push(Object.fromEntries([...ask].filter(([name]) => name !== 'api_key')));
     if (ask.get('api_key') !== 'good-tmdb-key') return send(401, {});
@@ -535,11 +558,12 @@ http.createServer(async (request, answer) => {
       fake.favReads++; const limit = Number(new URLSearchParams(rest.split('?')[1]).get('Limit')) || 100;
       return send(200, {Items: Object.values(HELD).filter(item => (item.Type === 'Movie' || item.Type === 'Series') && (fake.unfiltered || favs.has(item.Id))).slice(0, limit).map(item => favs.has(item.Id) ? {...item, UserData: {...item.UserData, IsFavorite: true}} : item)});
     }
+    if (rest.startsWith(`/Users/${uuid}/Items?Ids=`)) fake.idsAsked.push(Object.fromEntries(new URLSearchParams(rest.split('?')[1])));
     if (rest.startsWith(`/Users/${uuid}/Items?Ids=`)) return send(200, {Items: decodeURIComponent(rest.split('Ids=')[1].split('&')[0]).split(',').map(id => HELD[id]).filter(Boolean).map(item => favs.has(item.Id) ? {...item, UserData: {...item.UserData, IsFavorite: true}} : item)});
     if (rest.startsWith(`/Users/${uuid}/Items/`)) {const id = rest.split('/').pop().split('?')[0], {UserData, ...held} = HELD[id] ?? {}; return send(200, {Id: ITEM, Name: 'Meta Movie', ...held, RunTimeTicks: 6000e7, ServerId: uuid, UserData: {Key: uuid}, Poster: `${UP}/jellyfin/${uuid}/Items/${ITEM}/Images/Primary`});}
     // No suggestions without LumiereDB, as on the servers in use; a search finds one film and one show, and says what it was asked.
     if (rest.startsWith('/Search/Hints')) return send(200, {SearchHints: fake.hints ?? [], TotalRecordCount: fake.hints?.length ?? 0});
-    if (rest.startsWith(`/Users/${uuid}/Items?searchTerm=`)) {fake.searched.push(Object.fromEntries(new URLSearchParams(rest.split('?')[1]))); return fake.noSearch ? send(503, {}) : send(200, {Items: [{Id: ITEM, ServerId: uuid, Name: 'Meta Movie', Type: 'Movie', ProductionYear: 2020, ImageTags: {Primary: 'x'}}, {Id: 'b'.repeat(32), Name: 'Meta Show', Type: 'Series'}], TotalRecordCount: 2});}
+    if (rest.startsWith(`/Users/${uuid}/Items?searchTerm=`)) {fake.searched.push(Object.fromEntries(new URLSearchParams(rest.split('?')[1]))); if (fake.searchSlow) await new Promise(done => setTimeout(done, fake.searchSlow)); return fake.noSearch ? send(503, {}) : send(200, {Items: [{Id: ITEM, ServerId: uuid, Name: 'Meta Movie', Type: 'Movie', ProductionYear: 2020, ImageTags: {Primary: 'x'}}, {Id: 'b'.repeat(32), Name: 'Meta Show', Type: 'Series'}], TotalRecordCount: 2});}
     return send(200, {Seen: rest});
   }
   send(404, {});
@@ -684,7 +708,58 @@ test('suggestions as someone types come from their server’s own search where i
   for (const query of ['searchTerm=meta&IncludeItemTypes=Person', 'searchTerm=%20']) assert.deepEqual(await hints(query), {SearchHints: [], TotalRecordCount: 0}); assert.equal(fake.searched.length, 2);
   // A search that fails leaves them empty; a server with its own is passed on.
   fake.noSearch = true; assert.deepEqual(await hints('searchTerm=meta'), {SearchHints: [], TotalRecordCount: 0}); fake.noSearch = false;
-  fake.hints = [{ItemId: ITEM, Name: 'Its own'}]; assert.deepEqual((await hints('searchTerm=meta')).SearchHints.map(item => item.Name), ['Its own']); assert.equal(fake.searched.length, 3); fake.hints = undefined;
+  // (Its own search is asked beside, all the same: search.ts.)
+  fake.hints = [{ItemId: ITEM, Name: 'Its own'}]; assert.deepEqual((await hints('searchTerm=meta')).SearchHints.map(item => item.Name), ['Its own']); assert.equal(fake.searched.length, 4); fake.hints = undefined;
+});
+// Search (worker/search.ts): what was typed is read with TMDB and their own server answers for the titles found.
+test('a search is the hub’s own when it is ready first: titles by name, a keyword’s titles that say it first, a director by three known titles, their server’s items under the ids its own search gives, within their limit and unreleased setting, the words kept nowhere', async () => {
+  const held = (kind, tmdb, Name, more = {}) => {const Id = packedId(kind, tmdb); HELD[Id] = {Id, Type: kind === 1 ? 'Movie' : 'Series', Name, ServerId: uuid, ...more};};
+  held(1, 9101, 'Metro Land', {OfficialRating: 'PG', ProviderIds: {Tmdb: '9101', Imdb: 'tt0091010'}}); held(1, 9102, 'Metro Land 2', {OfficialRating: 'R'}); held(2, 9103, 'Metro Land', {ProviderIds: {Tmdb: '9103', Imdb: 'tt0091030'}});
+  held(1, 9104, 'Solo Flight'); for (const [at, name] of ['Big Picture', 'Quiet Town', 'Zombie Night'].entries()) held(1, 9121 + at, name, {OfficialRating: 'PG'}); for (const at of [0, 1, 2]) held(1, 9111 + at, `Roe ${at + 1}`);
+  const find = async (query, path = `/Users/${jf}/Items`) => {const began = Date.now(), answer = await fetch(`${BASE}${at()}${path}?${query}`, {headers: app(token)}), body = await answer.json(); return {how: answer.headers.get('x-hub-search'), ms: Date.now() - began, body, names: (body.Items ?? body.SearchHints ?? []).map(item => item.Name), text: JSON.stringify(body)};};
+  const setAda = async change => {const me = (await owner('GET', '/api/state')).body.hub.people.find(item => item.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: me.name, groupId: me.groupId, rows: me.rows, settings: {...me.settings, ...change}, can: me.can, paused: me.paused, trakt: me.trakt, lists: me.lists, v: me.v})).status, 200);};
+  // Titles by name, best first; the film out a month is left out ("Hide unreleased titles" is on to start with). Their server's
+  // items, each under its IMDb id where it has one, so it is the same item their own search gives; nothing of the setup shows.
+  await setAda({unreleased: true, limit: 'all'}); fake.tmdb = []; fake.idsAsked = []; fake.wikipedia = []; fake.searched = [];
+  const metro = await find('searchTerm=Metro%20Land&IncludeItemTypes=Movie,Series&Recursive=true&Limit=20&Fields=Overview');
+  assert.deepEqual([metro.how, metro.names, metro.body.TotalRecordCount], ['titles', ['Metro Land', 'Metro Land'], 2]);
+  assert.deepEqual(metro.body.Items.map(item => item.Id), [packedId(1, 91010, 0xffff, 0xffff, 1), packedId(2, 91030, 0xffff, 0xffff, 1)]);
+  assert.ok(!metro.text.includes(uuid) && !metro.text.includes(UP)); assert.equal(metro.body.Items[0].ServerId, 'aiosserverid');
+  assert.deepEqual(fake.idsAsked.map(asked => [asked.Ids.split(',').length, asked.Fields]), [[2, 'Overview,ProviderIds']]);
+  // Found by name: Wikipedia is not asked, and TMDB a few times at most. Their own search was asked beside it.
+  assert.deepEqual(fake.wikipedia, []); assert.ok(fake.tmdb.filter(where => /^(search|discover|person)\//.test(where)).length <= 16, fake.tmdb.join()); assert.equal(fake.searched.length, 1);
+  // Asked again, and as suggestions: TMDB is not asked again (ten minutes in memory). Only films, or a page further on.
+  const asked = fake.tmdb.length, hints = await find('searchTerm=metro%20land&IncludeItemTypes=Movie,Series&Limit=8', '/Search/Hints');
+  assert.deepEqual([hints.how, hints.body.SearchHints.map(item => [item.Name, item.Type])], ['titles', [['Metro Land', 'Movie'], ['Metro Land', 'Series']]]);
+  assert.deepEqual((await find('searchTerm=metro%20land&IncludeItemTypes=Movie')).names, ['Metro Land']); assert.deepEqual((await find('searchTerm=metro%20land&StartIndex=1&Limit=1')).body.Items.map(item => item.Id), [packedId(2, 91030, 0xffff, 0xffff, 1)]);
+  assert.equal(fake.tmdb.length, asked);
+  // Unreleased shown when she turns that off; under a Kids limit only what their server rates for it (no rating: left out).
+  await setAda({unreleased: false}); assert.deepEqual((await find('searchTerm=metro%20land')).names, ['Metro Land', 'Metro Land', 'Metro Land 2']);
+  await setAda({limit: 'kids'}); assert.deepEqual((await find('searchTerm=metro%20land')).body.Items.map(item => item.Type), ['Movie']); await setAda({limit: 'all'});
+  // One title alone is asked of their server beside another (one that does not exist), never alone.
+  fake.idsAsked = []; assert.deepEqual((await find('searchTerm=solo%20flight')).names, ['Solo Flight']); assert.deepEqual(fake.idsAsked.map(asked => asked.Ids.split(',').length), [2]);
+  // A keyword: its titles that say it first, by votes. One whose titles never say it is a theme all the same (the guard is off:
+  // search.ts, GUARD).
+  assert.deepEqual(await find('searchTerm=zombie').then(got => [got.how, got.names.slice(0, 3)]), ['kw', ['Quiet Town', 'Zombie Night', 'Big Picture']]);
+  assert.deepEqual(await find('searchTerm=heist%20movies').then(got => [got.how, got.names.slice(0, 3)]), ['kw', ['Big Picture', 'Quiet Town', 'Zombie Night']]);
+  // A director by name, when three of their titles have 100 votes or more; with two, not a person, nothing found: Wikipedia is
+  // asked what it may have meant (saying who asks), and with nothing there their own search's answer is sent.
+  assert.deepEqual(await find('searchTerm=Jane%20Roe').then(got => [got.how, got.names]), ['person', ['Roe 1', 'Roe 2', 'Roe 3']]);
+  fake.wikipedia = []; assert.deepEqual(await find('searchTerm=John%20Roe').then(got => [got.how, got.names]), [null, ['Meta Movie', 'Meta Show']]);
+  assert.deepEqual(fake.wikipedia.map(asked => asked.search), ['John Roe']); assert.match(fake.wikipedia[0].agent, /^AIOHub\/1\.0 \(.+https:\/\/\S+\)$/);
+  // Not the hub's: one letter, people or episodes, a search inside a library or among favourites. TMDB is not asked.
+  const before = fake.tmdb.length;
+  for (const query of ['searchTerm=m', 'searchTerm=metro&IncludeItemTypes=Person', 'searchTerm=metro&IncludeItemTypes=Movie,Episode', 'searchTerm=metro&ParentId=b2aa0000', 'searchTerm=metro&Filters=IsFavorite']) assert.equal((await find(query)).how, null, query);
+  assert.equal(fake.tmdb.length, before);
+  // Their server's answer when the hub's is not ready by then (WAIT after the request, or their server's own, if later); the hub's
+  // when theirs is slow.
+  fake.findSlow = 2500; const late = await find('searchTerm=zombie%20films'); fake.findSlow = 0;
+  assert.deepEqual([late.how, late.names], [null, ['Meta Movie', 'Meta Show']]); assert.ok(late.ms >= 1400 && late.ms < 2400, `${late.ms} ms`);
+  fake.searchSlow = 3000; const quick = await find('searchTerm=metro%20land'); fake.searchSlow = 0; assert.equal(quick.how, 'titles'); assert.ok(quick.ms < 2500, `${quick.ms} ms`);
+  // The words are kept nowhere: TMDB's words alone are, for the whole site.
+  await new Promise(done => setTimeout(done, 300)); assert.deepEqual(sql("SELECT hub, person, kind FROM rows_cache WHERE hub = '#site'"), [{hub: '#site', person: '#tmdb', kind: 'search:words'}]);
+  assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE kind LIKE '%metro%' OR items LIKE '%metro%' OR kind LIKE '%roe%' OR kind LIKE '%zombie%'"), []);
+  assert.ok(JSON.parse(sql("SELECT items FROM rows_cache WHERE hub = '#site'")[0].items).networks.some(([name]) => name === 'hbo'));
 });
 test('a Home searches TMDB by title and person alone, unless someone chose otherwise on AIOMetadata', async () => {
   const [, home] = playerOf('Ada'), off = {'tmdb.search': true, 'mal.search.series': false, 'mal.search.movie': false, 'tvdb.collections.search': false}, providers = {movie: 'tmdb.search', series: 'tmdb.search', anime_series: 'mal.search.series', anime_movie: 'mal.search.movie'};
