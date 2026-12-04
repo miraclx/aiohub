@@ -46,7 +46,10 @@ import demonyms from './demonyms.json';
 // "friends" and "community" lost their title's first place.
 // EMPTY: how long the hub's answer is waited for instead when AIOMetadata's has no titles (front.ts): an empty list sent first was
 // what Odin showed for "dune 2021" on TEST (4 Dec), the hub's answer coming a moment later.
-export const CALLS = 16, GRACE = 300, EMPTY = 1500;
+// SETTLE: how long a device's words wait, with no newer search from it, before the hub asks anything for them (ms): an app that
+// searches at every key (Nuvio asks films and shows, each twice, at each; Strand at each) starts a whole search per key otherwise.
+// Their server's answer is not held up; the hub's comes this much later.
+export const CALLS = 16, GRACE = 300, EMPTY = 1500, SETTLE = 250;
 const LEFT = 6, SHORT = 5, TYPING = 10_000, MOST = 60, MORE = 200, KEEP = 600_000, HYDRATE = 2500, ASK = 4000, WEEK = 7 * 86400, UNRELEASED = 120, GUARD = 0;
 const SITE = '#site', WORDS = 'search:words';
 const e = encodeURIComponent;
@@ -113,11 +116,10 @@ const results = (body: unknown): Raw[] => ((body as {results?: Raw[]} | null)?.r
 const one = (x: Raw, k: 'movie' | 'tv'): Title => {const d = String(x.release_date ?? x.first_air_date ?? ''); return {key: k + x.id, k, id: Number(x.id), t: String(x.title ?? x.name ?? ''), o: String(x.original_title ?? x.original_name ?? ''), ov: String(x.overview ?? ''), y: +d.slice(0, 4) || 0, d, v: Number(x.vote_count) || 0, p: Number(x.popularity) || 0};};
 const zip = <T>(A: T[], B: T[]) => {const o: T[] = []; for (let i = 0; i < Math.max(A.length, B.length); i++) {if (A[i]) o.push(A[i]); if (B[i]) o.push(B[i]);} return o;};
 const strip = (f: string) => f.replace(/^(the|a|an) /, '');
-/* 3: the name is the words, or is them with the spaces taken out or put in ("baby girl" and Babygirl); 2: it starts with them; 1: it
-   holds each word (the last as a word's start); 0: none of that. */
+/* 3: the name is the words; 2: it starts with them; 1: it holds each word (the last as a word's start); 0: none of that. */
 function grade(x: Title, f: string) {
-  const s = [fold(x.t), fold(x.o)].flatMap(t => [t, strip(t)]), g = strip(f), joined = [f, g].map(t => t.replace(/ /g, ''));
-  if (s.some(t => t === f || t === g || joined.includes(t.replace(/ /g, '')))) return 3;
+  const s = [fold(x.t), fold(x.o)].flatMap(t => [t, strip(t)]), g = strip(f);
+  if (s.some(t => t === f || t === g)) return 3;
   if (s.some(t => t.startsWith(f) || t.startsWith(g))) return 2;
   const w = f.split(' ');
   return s.some(t => w.every((y, i) => i < w.length - 1 ? ` ${t} `.includes(` ${y} `) : ` ${t}`.includes(` ${y}`))) ? 1 : 0;
@@ -142,14 +144,11 @@ export function askerOf(fetcher: (url: string) => Promise<unknown>, base: string
   };
 }
 
-const multi = (r: Raw[]) => r.filter(x => x.media_type === 'movie' || x.media_type === 'tv').map(x => one(x, x.media_type as 'movie' | 'tv'));
 async function titles(s: Asker, q: string, how: 'two' | 'multi' = 'two') {
-  if (how === 'multi') {const r = results(await s.tmdb(`search/multi?query=${e(q)}`)); return {list: multi(r), people: r.filter(x => x.media_type === 'person')};}
-  // (The study asked search/person here too, as the meaning's own ask: its answer was never used.) Words with a space are asked
-  // joined too, films and shows in one call: TMDB finds Babygirl for "babygirl", not for "baby girl" (grade counts it exact).
-  const joined = fold(q).includes(' ') ? fold(q).replace(/ /g, '') : '';
-  const [a, b, c] = await Promise.all([s.tmdb(`search/movie?query=${e(q)}`), s.tmdb(`search/tv?query=${e(q)}`), joined ? s.tmdb(`search/multi?query=${e(joined)}`) : null]);
-  return {list: uniq([...zip(results(a).map(x => one(x, 'movie')), results(b).map(x => one(x, 'tv'))), ...multi(results(c))]), people: [] as Raw[]};
+  if (how === 'multi') {const r = results(await s.tmdb(`search/multi?query=${e(q)}`)); return {list: r.filter(x => x.media_type === 'movie' || x.media_type === 'tv').map(x => one(x, x.media_type as 'movie' | 'tv')), people: r.filter(x => x.media_type === 'person')};}
+  // (The study asked search/person here too, as the meaning's own ask: its answer was never used.)
+  const [a, b] = await Promise.all([s.tmdb(`search/movie?query=${e(q)}`), s.tmdb(`search/tv?query=${e(q)}`)]);
+  return {list: zip(results(a).map(x => one(x, 'movie')), results(b).map(x => one(x, 'tv'))), people: [] as Raw[]};
 }
 type Leg = Title[] & {total?: number};
 /* TMDB's discover, for one kind, by the vocabulary's names, keywords and the years said. */
@@ -426,7 +425,13 @@ export async function searchFor(env: Env, ctx: ExecutionContext, who: Searcher, 
   if (!key) return null;
   if (!kept || time - kept.at > KEEP) {
     if (!vocabulary) return null;
-    const made: NonNullable<typeof kept> = kept = {at: time, plan: understood(askerOf(getJson, tmdbBase(env), key, env.WIKIPEDIA ?? 'https://en.wikipedia.org', vocabulary.voc), asked.term).catch(() => null)};
+    // Made once typing has settled (SETTLE): a newer search from the device by then lets it go, having asked nothing, and it is not
+    // kept. The device's other requests for these words meanwhile (films and shows apart) wait for the same one.
+    const voc = vocabulary.voc, made: NonNullable<typeof kept> = kept = {at: time, plan: new Promise(done => setTimeout(done, SETTLE)).then(() => {
+      if (newest.get(asking) === id) return understood(askerOf(getJson, tmdbBase(env), key, env.WIKIPEDIA ?? 'https://en.wikipedia.org', voc), asked.term);
+      if (plans.get(id) === made) plans.delete(id);
+      return null;
+    }).catch(() => null)};
     // Kept going after this request (an app that stopped waiting, or their server's answer sent first), so the next search of
     // these words has it.
     ctx.waitUntil(made.plan.then(() => {made.done = true;}));

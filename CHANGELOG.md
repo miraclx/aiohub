@@ -9,7 +9,8 @@ Newest first. Dates are the commit dates on `main`.
   listed once it is out to watch at home, where the hub knows that day. A title named exactly as typed is never left out:
   their AIOMetadata's search answers instead. An app paging through results gets every page from the same side.
 - Search no longer shows an empty list when AIOMetadata finds nothing a moment before the hub does: the hub's answer is waited
-  for a little longer then. Words typed with a space also find the title written without one ("baby girl" finds Babygirl).
+  for a little longer then. In apps that search at every key, the hub waits for a pause in typing before it searches, so a word
+  typed quickly is one search, not one a letter.
 - Moving the hub to another AIOMetadata or AIOStreams server no longer depends on the old one: each setup is made on the new
   server and checked before anyone is switched to it, so apps stay signed in and nobody is left without a Home, even if the
   old server is down. The old setups are removed afterwards, once a day for up to 30 days; Servers says what is still there,
