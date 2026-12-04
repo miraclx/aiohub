@@ -40,7 +40,7 @@ import shipped from './collections.json';
 
 const HUB = '#hub', ROUND = 'services', ROW = 'movies-by-service', GENRES = 'movies-by-genre', COUNTRY = SERVICE_COUNTRY, SLUG = 'united-states', DAY = 86400;
 // HOUR: when a day's round begins (UTC): hours before the day's other work (4:00), so it meets nothing it would wait behind.
-const CALLS = 36, HOUR = 1, KEEP = 7 * DAY, CHARTED = 4 * DAY, PLACED = 7 * DAY, NOT_PLACED = 20 * 3600, AGAIN = 3600, TRIES = 3;
+const CALLS = 36, CLAIM = 600, HOUR = 1, KEEP = 7 * DAY, CHARTED = 4 * DAY, PLACED = 7 * DAY, NOT_PLACED = 20 * 3600, AGAIN = 3600, TRIES = 3;
 // PAGES: of popular and of new, each. TREND: of the week's trending. LIST: how much of today's list is kept; SEARCH: its pages, where it is a search.
 // A genre's: THEMED pages of its theme (its first sixty count), DEEP of a search (its first two hundred, as the study read them).
 // WEEK: a genre's TMDB answers are asked again after it, and used up to LATE old meanwhile. THEME: how many titles a theme needs.
@@ -256,6 +256,12 @@ export async function services(env: Env): Promise<boolean> {
   const at = now(), due = await env.DB.prepare(`SELECT h.id, h.data, c.items FROM hubs h LEFT JOIN rows_cache c ON c.hub = h.id AND c.person = ?1 AND c.kind = ?2
     WHERE coalesce(json_extract(CASE WHEN json_valid(c.items) THEN c.items END, '$.next'), ?4) <= ?3 ORDER BY coalesce(c.at, 0), h.created, h.id LIMIT 1`).bind(HUB, ROUND, at, env.SERVICES === 'off' ? at + 1 : 0).first<{id: string; data: string; items: string | null}>();
   if (!due) return false;
+  // The round is this run's (CLAIM seconds at most: a run that ends early writes its own next), so a run that starts while another is
+  // still at it never does the same work, and calls, again.
+  const claimed = await env.DB.prepare(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, 0, json_object('next', ?5))
+    ON CONFLICT (hub, person, kind) DO UPDATE SET items = CASE WHEN json_valid(rows_cache.items) THEN json_set(rows_cache.items, '$.next', ?5) ELSE excluded.items END
+    WHERE coalesce(json_extract(CASE WHEN json_valid(rows_cache.items) THEN rows_cache.items END, '$.next'), 0) <= ?4`).bind(due.id, HUB, ROUND, at, at + CLAIM).run();
+  if (!claimed.meta.changes) return false;
   const day = Math.floor(at / DAY) * DAY, tomorrow = day + HOUR * 3600 > at ? day + HOUR * 3600 : day + DAY + HOUR * 3600, round = read<Round>(due.items, {}), secret = await getSecret<string>(env, due.id, HUB, 'key:tmdb');
   const store = (kind: string, value: unknown) => env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(due.id, HUB, kind, at, JSON.stringify(value));
   if (!round.todo?.length) {

@@ -2055,7 +2055,7 @@ test('the Services folders: made once a day for the hub, a few services a run, o
     home({person: {rows: bench.rows.map(row => ({...row, covers: row.covers.map(cover => cover.title === 'Netflix' ? cover : {...cover, hidden: true})}))}}); run('DELETE FROM rows_cache', []); await day(); assert.deepEqual([round().of, round().made], [1, ['netflix']]); assert.ok(!counts.out.some(path => /with_watch_providers=9&/.test(path)));
     // All of them: at most 40 calls outside and a handful of trips to the database a run, as many runs as it takes, each carrying on.
     home({}); run('DELETE FROM rows_cache', []); const first = await day(), all = runs => runs.reduce((sum, one) => sum + one.out, 0);
-    assert.ok(first.every(one => one.out <= 36 && one.db <= 7), JSON.stringify(first)); assert.deepEqual([round().of, round().todo, round().short, round().shared, round().next], [7, [], [], undefined, Date.parse('2026-12-04T01:00:00Z') / 1000]);
+    assert.ok(first.every(one => one.out <= 36 && one.db <= 8), JSON.stringify(first)); assert.deepEqual([round().of, round().todo, round().short, round().shared, round().next], [7, [], [], undefined, Date.parse('2026-12-04T01:00:00Z') / 1000]);
     assert.deepEqual([...round().made].sort(), ['apple', 'crunchyroll', 'discovery', 'disney', 'hbo', 'netflix', 'prime']); assert.ok(first.length > 2 && first.length < 9, `${first.length} runs`);
     // The setups are asked to be brought in step once they are made, and the titles are the measured ones, then the list, repeats left out.
     assert.equal(run('SELECT count(*) AS n FROM foryou_sync', []).results[0].n, 1);
@@ -2152,7 +2152,7 @@ test('the Genres folders: made once a day with the Services, their TMDB answers 
     const {env, home, run, said, counts, round, day, go, homeOf, rows} = bench, kept = id => JSON.parse(run('SELECT items FROM rows_cache WHERE kind = ?', [`genre:${id}`]).results[0]?.items ?? '{}');
     for (const kind of ['key:tmdb', 'key:mdblist']) await (await bench.putSecret(env, 'h', '#hub', kind, 'k')).run();
     home({}); const first = await day(), all = runs => runs.reduce((sum, one) => sum + one.out, 0);
-    assert.ok(first.every(one => one.out <= 36 && one.db <= 6), JSON.stringify(first)); assert.equal(round().todo.length, 0);
+    assert.ok(first.every(one => one.out <= 36 && one.db <= 7), JSON.stringify(first)); assert.equal(round().todo.length, 0);
     // Made: every folder with a theme that counts. Not: those whose theme has under 30 rated titles (High Seas Heroics, International,
     // Robots and AI, Tearjerkers, VHS-Era Frightmares), and none of those the study judged better as they are (no theme), nor a
     // Letterboxd list's.
@@ -2251,4 +2251,25 @@ test('a search leaves out by the rating kept and the day out at home before a pa
     assert.ok(work.searchMemory().plans >= 4); time += 11 * 60_000;
     await search('p', 'searchTerm=metro%20land'); assert.deepEqual(work.searchMemory(), {plans: 1, typed: 1, sides: 0});
   } finally {globalThis.fetch = was.fetch; Date.now = was.now;}
+});
+
+/* What a cron run asks outside never holds it up for good, and no two runs do the same round (worker/foryou.ts, mdblist.ts, services.ts). */
+test('an outside answer kept for the hub, and a public MDBList list, are waited for four seconds at most', async () => {
+  const work = await bundled("export {askFor, tmdb} from './worker/foryou'; export {publicList} from './worker/mdblist';"), {env} = await memoryDb(), was = globalThis.fetch, signals = [];
+  // An answer that never comes, unless the call is given up.
+  globalThis.fetch = async (input, init) => {signals.push(init?.signal); return new Promise((done, fail) => init?.signal?.addEventListener('abort', () => fail(init.signal.reason)));};
+  try {
+    const began = Date.now(), late = new Promise((done, fail) => setTimeout(() => fail(new Error('still waiting after 6 s')), 6000).unref());
+    const got = await Promise.race([Promise.all([work.tmdb(work.askFor(env, 'h', 'k', 1), 'show', 'tv/1', body => body), work.publicList(env, 'someone/a-list')]), late]);
+    assert.deepEqual([got, signals.length], [[null, null], 2]); assert.ok(Date.now() - began >= 3900, `${Date.now() - began} ms`);
+  } finally {globalThis.fetch = was;}
+});
+test('the services round is one run’s at a time: a run that starts while another is at it does other work', async () => {
+  const bench = await servicesBench();
+  try {
+    const {env, home, counts} = bench; home({}); for (const kind of ['key:tmdb', 'key:mdblist']) await (await bench.putSecret(env, 'h', '#hub', kind, 'k')).run();
+    counts.out = []; assert.deepEqual((await Promise.all([bench.services(env), bench.services(env)])).sort(), [false, true]);
+    // The run that had it wrote when it is next due (now, with more to make): the next run carries on.
+    assert.ok(counts.out.length > 0); assert.equal(await bench.services(env), true);
+  } finally {bench.over();}
 });

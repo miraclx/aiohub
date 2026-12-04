@@ -123,7 +123,8 @@ export interface Ask extends Ctx {key: string}
    something more, or differently. Kept under rows_cache it was that many line ends after the answer's JSON, read there still.
    1: a film series' and a person's films with their pictures and votes (kept without until 4 Dec 2026).
    2: one shape a key (SHAPES; until 4 Dec 2026 a film series was also kept as a list of ids by suggest.ts). */
-const RECIPE = 2, RENEWS = 3;
+// OUTSIDE: how long an outside answer is waited for (ms), so one that never comes cannot hold a run up to its end.
+const RECIPE = 2, RENEWS = 3, OUTSIDE = 4000;
 const tmdbBase = (env: Env) => env.TMDB_API ?? 'https://api.themoviedb.org/3';
 const FLIX = (env: Env) => env.FLIXPATROL_API ?? 'https://raw.githubusercontent.com/0xConstant1/fp-crawler/main/catalogs';
 /* Every shape an answer is kept in, by name (its Source's), and the one place that says so: `of`, the paths it is asked by (or what it
@@ -182,7 +183,7 @@ for (const shape of Object.keys(SHAPES)) sourceOf(shape);
 async function cached<T>(ask: Ask, shape: string, what: string, url: () => string, trim: (body: unknown) => T): Promise<T | null> {
   if (TESTING(ask.env) && (!SHAPES[shape].of.test(what) || Object.values(SHAPES).filter(item => !item.named && item.of.test(what)).length !== 1)) throw new Error(`kept in two shapes, or none: ${shape} ${what}`);
   return (await get(ask, sourceOf(shape, async () => {
-    const got = await fetch(url(), {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}}).catch(() => null), body = got?.status === 200 ? await got.json().catch(() => null) : null;
+    const got = await fetch(url(), {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, signal: AbortSignal.timeout(OUTSIDE)}).catch(() => null), body = got?.status === 200 ? await got.json().catch(() => null) : null;
     return body ? trim(body) : null;
   }), what)).value;
 }

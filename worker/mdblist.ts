@@ -91,10 +91,10 @@ export async function droppedSince<T>(ask: Mdb, since: string, limit: number) {
 }
 
 /* A public list by its name (<user>/<list>), from MDBList's site with no key: its first `most` titles (it gives no pages), and
-   whether there may be more. null when it did not answer. */
-const PUBLIC_MOST = 5000;
+   whether there may be more. null when it did not answer, within PUBLIC_WAIT (ms). */
+const PUBLIC_MOST = 5000, PUBLIC_WAIT = 4000;
 export async function publicList(env: Env, slug: string, most = PUBLIC_MOST) {
-  const got = await fetch(`${env.MDBLIST_SITE ?? 'https://mdblist.com'}/lists/${slug}/json?limit=${most}`, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}}).catch(() => null);
+  const got = await fetch(`${env.MDBLIST_SITE ?? 'https://mdblist.com'}/lists/${slug}/json?limit=${most}`, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, signal: AbortSignal.timeout(PUBLIC_WAIT)}).catch(() => null);
   const items = got?.status === 200 ? await got.json().catch(() => null) as {id?: number; imdb_id?: string; mediatype?: string; title?: string}[] | null : null;
   return Array.isArray(items) ? {items, more: items.length >= most} : null;
 }
