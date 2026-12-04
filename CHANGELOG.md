@@ -8,6 +8,8 @@ Newest first. Dates are the commit dates on `main`.
   leaves the rest to their AIOMetadata's own search. With "Hide unreleased titles" on, a film from the last few months is
   listed once it is out to watch at home, where the hub knows that day. A title named exactly as typed is never left out:
   their AIOMetadata's search answers instead. An app paging through results gets every page from the same side.
+- Search no longer shows an empty list when AIOMetadata finds nothing a moment before the hub does: the hub's answer is waited
+  for a little longer then. Words typed with a space also find the title written without one ("baby girl" finds Babygirl).
 - What's been watched is one choice, Watched titles, under Playback (the hub's, a group's or someone's own): left out of
   suggestions (as before), left out everywhere (what "Hide what's been watched" did), or shown everywhere, where For you's
   suggestions and Recommended list what was watched after what's new. The hint says what each does and which rows never leave

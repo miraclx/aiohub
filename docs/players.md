@@ -37,7 +37,8 @@ What this means for the hub:
   takes minutes). An app that plays the version under the title's own id (jellyfin-web) is given the new first under it.
 - **Search** (worker/search.ts): the hub reads what was typed with TMDB (a title, a theme, a person, a misspelling) and has
   the person's own server answer for the titles it found, under the ids that server's own search uses. Its answer is sent as
-  soon as it is ready; once their server's has come it is waited for 300 ms more at most, then their server's is sent, as
+  soon as it is ready; once their server's has come it is waited for 300 ms more at most (1.5 s when theirs has no titles, so
+  an empty list never comes first), then their server's is sent, as
   before. Fewer than five letters, or a search taken back a letter while typing, go to their server at once (unless the hub
   holds an answer for them), so typing waits for nothing. What TMDB said is kept ten minutes in memory, for that person, so
   Nuvio's four requests a key and Odin's suggestions then search cost one search. A newer search from the same device lets the

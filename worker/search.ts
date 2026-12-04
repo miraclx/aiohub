@@ -44,7 +44,9 @@ import demonyms from './demonyms.json';
 // answer. Off (0): tuned on the study's tuning set it chose 4, but on a third set of 40 keywords (4 Dec, blind judge, top 10) the
 // 18 searches it handed to AIOMetadata were worse there (75 fit, 9 did not, of 142 shown) than the hub's (117, 26, of 180), and
 // "friends" and "community" lost their title's first place.
-export const CALLS = 16, GRACE = 300;
+// EMPTY: how long the hub's answer is waited for instead when AIOMetadata's has no titles (front.ts): an empty list sent first was
+// what Odin showed for "dune 2021" on TEST (4 Dec), the hub's answer coming a moment later.
+export const CALLS = 16, GRACE = 300, EMPTY = 1500;
 const LEFT = 6, SHORT = 5, TYPING = 10_000, MOST = 60, MORE = 200, KEEP = 600_000, HYDRATE = 2500, ASK = 4000, WEEK = 7 * 86400, UNRELEASED = 120, GUARD = 0;
 const SITE = '#site', WORDS = 'search:words';
 const e = encodeURIComponent;
@@ -111,10 +113,11 @@ const results = (body: unknown): Raw[] => ((body as {results?: Raw[]} | null)?.r
 const one = (x: Raw, k: 'movie' | 'tv'): Title => {const d = String(x.release_date ?? x.first_air_date ?? ''); return {key: k + x.id, k, id: Number(x.id), t: String(x.title ?? x.name ?? ''), o: String(x.original_title ?? x.original_name ?? ''), ov: String(x.overview ?? ''), y: +d.slice(0, 4) || 0, d, v: Number(x.vote_count) || 0, p: Number(x.popularity) || 0};};
 const zip = <T>(A: T[], B: T[]) => {const o: T[] = []; for (let i = 0; i < Math.max(A.length, B.length); i++) {if (A[i]) o.push(A[i]); if (B[i]) o.push(B[i]);} return o;};
 const strip = (f: string) => f.replace(/^(the|a|an) /, '');
-/* 3: the name is the words; 2: it starts with them; 1: it holds each word (the last as a word's start); 0: none of that. */
+/* 3: the name is the words, or is them with the spaces taken out or put in ("baby girl" and Babygirl); 2: it starts with them; 1: it
+   holds each word (the last as a word's start); 0: none of that. */
 function grade(x: Title, f: string) {
-  const s = [fold(x.t), fold(x.o)].flatMap(t => [t, strip(t)]), g = strip(f);
-  if (s.some(t => t === f || t === g)) return 3;
+  const s = [fold(x.t), fold(x.o)].flatMap(t => [t, strip(t)]), g = strip(f), joined = [f, g].map(t => t.replace(/ /g, ''));
+  if (s.some(t => t === f || t === g || joined.includes(t.replace(/ /g, '')))) return 3;
   if (s.some(t => t.startsWith(f) || t.startsWith(g))) return 2;
   const w = f.split(' ');
   return s.some(t => w.every((y, i) => i < w.length - 1 ? ` ${t} `.includes(` ${y} `) : ` ${t}`.includes(` ${y}`))) ? 1 : 0;
@@ -139,11 +142,14 @@ export function askerOf(fetcher: (url: string) => Promise<unknown>, base: string
   };
 }
 
+const multi = (r: Raw[]) => r.filter(x => x.media_type === 'movie' || x.media_type === 'tv').map(x => one(x, x.media_type as 'movie' | 'tv'));
 async function titles(s: Asker, q: string, how: 'two' | 'multi' = 'two') {
-  if (how === 'multi') {const r = results(await s.tmdb(`search/multi?query=${e(q)}`)); return {list: r.filter(x => x.media_type === 'movie' || x.media_type === 'tv').map(x => one(x, x.media_type as 'movie' | 'tv')), people: r.filter(x => x.media_type === 'person')};}
-  // (The study asked search/person here too, as the meaning's own ask: its answer was never used.)
-  const [a, b] = await Promise.all([s.tmdb(`search/movie?query=${e(q)}`), s.tmdb(`search/tv?query=${e(q)}`)]);
-  return {list: zip(results(a).map(x => one(x, 'movie')), results(b).map(x => one(x, 'tv'))), people: [] as Raw[]};
+  if (how === 'multi') {const r = results(await s.tmdb(`search/multi?query=${e(q)}`)); return {list: multi(r), people: r.filter(x => x.media_type === 'person')};}
+  // (The study asked search/person here too, as the meaning's own ask: its answer was never used.) Words with a space are asked
+  // joined too, films and shows in one call: TMDB finds Babygirl for "babygirl", not for "baby girl" (grade counts it exact).
+  const joined = fold(q).includes(' ') ? fold(q).replace(/ /g, '') : '';
+  const [a, b, c] = await Promise.all([s.tmdb(`search/movie?query=${e(q)}`), s.tmdb(`search/tv?query=${e(q)}`), joined ? s.tmdb(`search/multi?query=${e(joined)}`) : null]);
+  return {list: uniq([...zip(results(a).map(x => one(x, 'movie')), results(b).map(x => one(x, 'tv'))), ...multi(results(c))]), people: [] as Raw[]};
 }
 type Leg = Title[] & {total?: number};
 /* TMDB's discover, for one kind, by the vocabulary's names, keywords and the years said. */

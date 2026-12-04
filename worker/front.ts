@@ -25,7 +25,7 @@ import type {Facts, Kin, Listed, Pair, Source} from './versions';
 import {arranged, episodeFacts, exchanged, itemFacts, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
-import {GRACE, askedOf, forgetVocabulary, searchFor, warm} from './search';
+import {EMPTY, GRACE, askedOf, forgetVocabulary, searchFor, warm} from './search';
 import type {Server} from './servers';
 import {countStreams, judge, tally} from './servers';
 import type {Look} from './kept';
@@ -1379,7 +1379,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     else await logged('moved', movedNow(env, hub, seat.person, Date.now() + later));
   };
   // A search (search.ts): the hub's own answer is worked out beside their server's and sent as soon as it is ready; once theirs has
-  // come, it is waited for GRACE more at most, then theirs is sent, as before. Suggestions (/Search/Hints) have their server's own
+  // come, it is waited for GRACE more at most (EMPTY when theirs has nothing: an empty list never wins while the hub's is on its way),
+  // then theirs is sent, as before. Suggestions (/Search/Hints) have their server's own
   // search asked at once beside, for when theirs has none (see hinted, below). The words TMDB's search reads by are read behind a
   // person's first request to this running copy, so no search waits for them. (The tests may ask for a copy that has none yet.)
   if (seat?.kind === VIA && TESTING(env) && request.headers.get('x-test-cold')) forgetVocabulary();
@@ -1390,7 +1391,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const sharing = ticket && seat ? together(ticket, () => reach(seat), work => ctx.waitUntil(logged('kept', work))) : null, joined = !!sharing?.joined;
   const askedAt = Date.now(), reaching = !sharing ? reach(seat) : !joined ? sharing.reaching : sharing.reaching.then(got => ({...got, live: got.live && seat ? {...seat, up: got.live.up, upId: got.live.upId} : got.live})), fill = seat && sought?.hints ? hintsAsked(url, seat.upId) : null, filling = seat && fill ? send(seat, fill).catch(() => null) : null;
   if (seat && sought && finding) {
-    const theirs = Promise.all([reaching.catch(() => null), filling]).then(() => pause(GRACE)).then(() => null);
+    // (Theirs read from a copy: what is sent reads the answer itself. Suggestions are empty when the hints and the search beside are.)
+    const none = async (got: Response | null | undefined, list: 'Items' | 'SearchHints') => {if (!got?.ok) return false; try {const had = (await got.clone().json() as Record<string, unknown>)[list]; return Array.isArray(had) && !had.length;} catch {return false;}};
+    const theirs = Promise.all([reaching.catch(() => null), filling]).then(async ([got, fill]) => pause(await none(got?.upstream, sought.hints ? 'SearchHints' : 'Items') && (!sought.hints || await none(fill, 'Items')) ? EMPTY : GRACE)).then(() => null);
     const mine = await Promise.race([finding, theirs]);
     if (mine) {
       // (Its later pages are the hub's too, and only then: search.ts, sides.)
