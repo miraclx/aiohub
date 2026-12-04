@@ -12,7 +12,7 @@
    MDBList's addresses are as its public API reference gives them (api.mdblist.com/docs, read 2026-11-27): GET /lists/user,
    GET /lists/liked and GET /lists/{id}/items. */
 import type {Env} from './util';
-import {getSecret, now} from './util';
+import {getSecret, now, oldestFirst} from './util';
 import {LINK, read, readPages} from './trakt';
 import {likedLists, mdblist} from './mdblist';
 import type {Mdb} from './mdblist';
@@ -162,10 +162,11 @@ export async function refreshShelf(env: Env, people: {hub: string; id: string; d
   const [kept, sharing] = await env.DB.batch([env.DB.prepare('SELECT hub, person, at, items FROM rows_cache WHERE kind = ?').bind(SHELF), env.DB.prepare('SELECT DISTINCT hub, person FROM shared_lists')]);
   const held = new Map((kept.results as {hub: string; person: string; at: number; items: string}[]).map(row => [`${row.hub}/${row.person}`, row])), time = now();
   const shares = new Set((sharing.results as {hub: string; person: string}[]).map(row => `${row.hub}/${row.person}`));
-  const next = people.find(row => {
+  // Whoever's lists were worked out longest ago first (never: first), whatever their hub (util.ts, oldestFirst).
+  const [next] = oldestFirst(people.filter(row => {
     let rows: {id: string; on: boolean}[] | null = null; try {rows = (JSON.parse(row.data) as {rows?: {id: string; on: boolean}[] | null}).rows ?? null;} catch {rows = null;}
     return (wantsShelf(rows) || shares.has(`${row.hub}/${row.id}`)) && time - (held.get(`${row.hub}/${row.id}`)?.at ?? 0) >= DAY;
-  });
+  }), row => held.get(`${row.hub}/${row.id}`)?.at ?? 0);
   if (!next) return false;
   const before = shelfFrom(held.get(`${next.hub}/${next.id}`)?.items), got = await shelfOf(env, next.hub, next.id, before).catch(() => null);
   const shelf = got?.shelf ?? before, changed = !!got && JSON.stringify(got.shelf) !== JSON.stringify(before);

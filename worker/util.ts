@@ -82,6 +82,10 @@ export interface Env {
 /* The settings as the rest of the code reads them: the two servers under their earlier names, from the new names when those are
    set. Called once where the settings arrive (index.ts), so a site set up under either name keeps working; the new name wins. */
 export const named = (env: Env): Env => ({...env, UP_ORIGIN: env.AIOSTREAMS_ORIGIN || env.UP_ORIGIN, AIOM_ORIGIN: env.AIOMETADATA_ORIGIN || env.AIOM_ORIGIN});
+/* Fair order for the cron's one-person-a-run steps: whoever was served longest ago first (`last`: when their step was last done for
+   them, 0 for never), whatever their hub; ties keep the order given (hub, then who was added first). So on a day with more to do
+   than runs, everyone slips a little rather than the last people (and the last hub) being left out every day. */
+export const oldestFirst = <T>(items: T[], last: (item: T) => number): T[] => items.map((item, n) => ({item, n, at: last(item)})).sort((a, b) => a.at - b.at || a.n - b.n).map(one => one.item);
 /* Whether this is the local test run. What only the tests use (routes in api.ts, the notice stand-in) is closed without it. */
 export const TESTING = (env: Env) => env.TEST_WHERE === '1';
 /* The site's daily allowance (DAILY_REQUESTS), 0 for unlimited. The daily budget goes by it (requests.ts, budgetOf: no budget, no
