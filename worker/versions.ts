@@ -5,21 +5,44 @@
    show's file or another numbering's file used to be offered first (the 2026-11-29 study of recorded lists: Dark Matter 2024 and
    2015, Phineas and Ferb, One Piece, Shōgun, Frieren, The Diplomat).
    A version is suspect when any of these holds:
-   - length: its measured length is more than 15% and more than 6 minutes off the title's running time. A version with no
-     measured length is not judged on this, nor a film whose name says it is another cut (extended, director's cut, uncut,
-     unrated, special or ultimate edition, theatrical, IMAX), which runs longer or shorter by design.
+   - length: its measured length is more than 15% and more than 6 minutes off the title's running time. "Measured": its length
+     is not the title's own (a version the server could not measure is given the title's). Not judged on this: a film whose
+     name says it is another cut (extended, director's cut, uncut, unrated, special or ultimate edition, theatrical, IMAX, final
+     cut, redux, roadshow, remastered, recut, assembly, DC...), an episode named extended or uncut, a measured length under a
+     minute on a file over 100 MB (a length the server misread), and an episode none of whose measured versions fits the stated
+     time while two or more under the show's own name agree with each other (the stated time is wrong: Columbo, Fauda, Star
+     Trek), unless TMDB has another work of the same name.
    - year: a year in its file or folder name (the title's own name taken out first) lies more than a year outside the years the
      show aired, or more than a year from the film's.
-   - title: its name carries the title of another episode of the same show, and not this episode's.
+   - title: its name carries the title of another episode of the same show, and not this episode's. Not when this episode's own
+     number follows it straight away: that is the show's or the season's name, as anime releases name a season before the
+     number ("Hajime no Ippo New Challenger - 15", where New Challenger is also the title of the season's last episode).
    - episodes: its file name holds two to four episodes in one (S01E07-08, S01E01E02, S01E01-E02, E01 + E02).
    - sample: its file name, or a folder in its link, has "sample" as a word of its own (.sample.mkv, -sample, Sample/), whatever
      its length (most samples state none).
+   - kin: its file name carries a longer name that holds the title's own, of another work TMDB finds under the title's name (3
+     votes or more), then perhaps a year or a country, then a season or episode tag ("Home Before Dark S01E04" for Dark), and
+     not this episode's own title.
+   - group: an episode's versions AIOStreams read the same name from, a name that is not the show's and does not hold it, all
+     go down together when every measured one of them is too long or too short (as above): the other show's whole lot.
+   A version that is only suspect for a length not judged (above) is not suspect at all. When every version is suspect, none moves.
+   Kin, group and the length exceptions are the 4 Dec 2026 study's (recorded lists of 114 titles, then 65 fresh ones chosen in
+   advance: no right file moved down that was not before, and none of the fresh titles newly opened on a wrong one), ported
+   as its code ran, but for TMDB's first page alone (one call; the second page found one more wrong file, Home Before Dark).
    Everything here is worked out from what the person's own server says (the title's running time, years and episode titles,
-   one look-up kept per title) and what each version already carries (its link's file name and its measured length). */
+   one look-up kept per title), one TMDB search of the title's own name kept by hub and title (front.ts, kinOf), and what each
+   version already carries (its link's file name, its measured length, and the name AIOStreams read from it, in its label).
+   The first version is also one the person can follow (languageFirst, below). */
 
 /* What is known of the title asked for. `runtime` in minutes (0: not known); `years` the first and last year it aired (a film: its
-   year twice); `name` the show's or film's name, `own` this episode's title, `others` the show's other episode titles, all plain. */
-export interface Facts {runtime: number; years: [number, number] | null; name: string; own: string; others: string[]; film?: boolean}
+   year twice); `name` the show's or film's name, `own` this episode's title, `others` the show's other episode titles, all plain.
+   `number` this episode's number in its season, `episode` its title in words (brackets kept), `title` the name as it came. */
+export interface Facts {runtime: number; years: [number, number] | null; name: string; own: string; others: string[]; film?: boolean; number?: number; episode?: string; title?: string}
+/* What TMDB has under the title's own name (front.ts, kinOf): `title` the show's or film's own name on the person's server (its
+   item, not an episode's SeriesName, which can carry a year or a country), `names` its own names on TMDB (name and original),
+   `others` the other works its first page lists with 3 votes or more (null: TMDB did not answer). */
+export interface Work {name: string; original?: string; votes: number}
+export interface Kin {title: string; names: string[]; others: Work[] | null}
 export interface Source {Id?: string; Name?: string; Path?: string; RunTimeTicks?: number; [field: string]: unknown}
 export interface Listed {Id?: string; Type?: string; Name?: string; SeriesName?: string; ParentIndexNumber?: number; IndexNumber?: number; RunTimeTicks?: number; PremiereDate?: string; ProductionYear?: number}
 
@@ -41,13 +64,13 @@ export function episodeFacts(items: Listed[], item: string, show = ''): Facts | 
   const mine = titled(own.Name), name = plain(own.SeriesName || show);
   // Titles of six letters or more, none that is part of the show's own name, and none the same as this one.
   const others = [...new Set(items.filter(episode => episode !== own).map(episode => titled(episode.Name)))].filter(other => other.trim().length >= 6 && other !== mine && !name.includes(other));
-  return {runtime: minutes(own.RunTimeTicks), years: aired.length ? [Math.min(...aired), Math.max(...aired)] : null, name, own: mine, others};
+  return {runtime: minutes(own.RunTimeTicks), years: aired.length ? [Math.min(...aired), Math.max(...aired)] : null, name, own: mine, others, number: Number(own.IndexNumber) || 0, episode: plain(own.Name ?? ''), title: own.SeriesName || show};
 }
 /* A title's facts from its own details: a film's running time, year and name. An episode seen alone has no show years or other
    titles here (they need its show's list), so only its length and title are judged. */
 export function itemFacts(item: Listed): Facts | null {
-  if (item.Type === 'Movie') {const year = yearOf(item); return {runtime: minutes(item.RunTimeTicks), years: year > 1900 ? [year, year] : null, name: plain(item.Name ?? ''), own: '', others: [], film: true};}
-  if (item.Type === 'Episode') return {runtime: minutes(item.RunTimeTicks), years: null, name: plain(item.SeriesName ?? ''), own: titled(item.Name), others: []};
+  if (item.Type === 'Movie') {const year = yearOf(item); return {runtime: minutes(item.RunTimeTicks), years: year > 1900 ? [year, year] : null, name: plain(item.Name ?? ''), own: '', others: [], film: true, title: item.Name ?? ''};}
+  if (item.Type === 'Episode') return {runtime: minutes(item.RunTimeTicks), years: null, name: plain(item.SeriesName ?? ''), own: titled(item.Name), others: [], number: Number(item.IndexNumber) || 0, episode: plain(item.Name ?? ''), title: item.SeriesName ?? ''};
   return null;
 }
 
@@ -101,25 +124,113 @@ export function suspect(source: Source, facts: Facts): '' | 'length' | 'year' | 
   if (facts.others.length) {
     let text = `${inFile}${inFolder}`;
     if (facts.name.trim()) text = text.split(facts.name).join(' ');
-    if ((!facts.own.trim() || !text.includes(facts.own)) && facts.others.some(other => text.includes(other))) return 'title';
+    // Another title straight before this episode's own number names the show or its season (see above), not an episode. (Words
+    // only, so nothing in them needs escaping.)
+    const named = (other: string) => facts.number ? text.replace(new RegExp(`${other}0*${facts.number} `, 'g'), ' ') : text;
+    if ((!facts.own.trim() || !text.includes(facts.own)) && facts.others.some(other => named(other).includes(other))) return 'title';
   }
   if (file && episodesIn(file) > 1) return 'episodes';
   return '';
+}
+
+/* A name compared whole, as the study compared them: letters and digits of any script run together, lower case, a few spellings
+   made one (ae, oe, ue, aa; ß, ø, ł...): "Doctor Who" and "doctor-who" are one name. */
+const SPELLED: Record<string, string> = {ß: 'ss', ı: 'i', ø: 'o', Ø: 'O', ł: 'l', Ł: 'L', đ: 'd', æ: 'ae', Æ: 'AE', œ: 'oe'};
+export const oneName = (text = '') => [['ae', 'a'], ['oe', 'o'], ['ue', 'u'], ['aa', 'a']].reduce((name, [from, to]) => name.split(from).join(to),
+  text.replace(/[ßıøØłŁđæÆœ]/g, letter => SPELLED[letter]).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/&/g, 'and').replace(/[^\p{L}\p{N}+]/gu, '').toLowerCase());
+/* The name AIOStreams read from a version's file, as its label shows it: the 🎬 line of the Standard and Full labels, without its
+   year or episode. '' when the label shows none (Compact, most made-up labels): then the parts that need it (an episode's stated
+   time found wrong, group) judge nothing. */
+export function readName(label: unknown): string {
+  const line = /🎬 *([^\n]*)/u.exec(typeof label === 'string' ? label : '')?.[1] ?? '';
+  const name = line.split('🍂')[0].split(' · ')[0].trim();
+  return /^S\d|^E\d|^Season/.test(name) ? '' : name.replace(/\((\d{4}(?:-\d{4})?)\)$/, '').trim();
+}
+// A film's other cuts besides CUTS (in words, see plain), and an episode's.
+const MORE = / (final cut|redux|roadshow|montaje|version ext|extendida|remastered|recut|assembly|directors|dc) /, LONGER = / (extended|uncut|extended cut) /;
+// An episode title that names nothing (Episode 3, Pilot, Part 2...), in words.
+const GENERIC = /^ (episode|chapter|part|capitulo|episodio|folge|pilot|tba|finale|series \d+ episode) ?\d* ?$/;
+export type Reason = ReturnType<typeof suspect> | 'kin' | 'group';
+/* Why each version is probably not the title asked for (see the top of this file), '' for none. `kin`: TMDB's answer (null or
+   missing: none, so the kin part judges nothing and the length exception for a stated time found wrong is made as if TMDB knew
+   of no same-name work). */
+export function reasons(sources: Source[], facts: Facts, kin?: Kin | null): Reason[] {
+  const runtime = facts.runtime, title = kin?.title || facts.title || '';
+  const read = sources.map(source => {const {file, folder} = namesOf(source.Path); return {why: suspect(source, facts), text: plain(file || folder), length: minutes(source.RunTimeTicks), size: Number(source.Size) || 0, name: readName(source.Name)};});
+  type Read = typeof read[number];
+  const measured = (version: Read) => version.length > 0 && version.length !== runtime, off = (version: Read) => measured(version) && !!runtime && Math.abs(version.length - runtime) > Math.max(6, runtime * 0.15);
+  // The title's own names: in words, as it is and without a year in brackets ("Doctor Who (2005)"), and whole (oneName).
+  const own = [...new Set([plain(title), plain(title.replace(/\s*\((?:19|20)\d\d\)/g, ''))])].filter(words => words.trim()), whole = new Set([...(kin?.names ?? []), title].map(oneName));
+  const others = (kin?.others ?? []).filter(work => work.votes >= 3), twin = others.some(work => own.includes(plain(work.name)) || own.includes(plain(work.original ?? '')));
+  // An episode's stated time is wrong when no measured version fits it and two or more under the show's own name agree.
+  const wrongTime = (() => {
+    if (facts.film || !runtime || read.some(version => measured(version) && !off(version))) return false;
+    const times = read.filter(version => measured(version) && version.length >= 3 && whole.has(oneName(version.name))).map(version => version.length).sort((a, b) => a - b);
+    if (times.length < 2) return false;
+    const middle = times[Math.floor(times.length / 2)];
+    return times.every(time => Math.abs(time - middle) <= Math.max(3, middle * 0.1));
+  })();
+  const otherCut = (version: Read) => (facts.film ? MORE : LONGER).test(version.text) || (version.length < 1 && version.size > 1e8);
+  // The length exceptions (twin: TMDB has a same-name work, so agreeing versions may be that one's). Group judges a length the
+  // way the study's code did, without the same-name check (the two never differed on its lists).
+  const excused = (version: Read) => version.why === 'length' && ((wrongTime && !twin) || otherCut(version)), tooLong = (version: Read) => version.why === 'length' && !wrongTime && !otherCut(version);
+  const why: Reason[] = read.map(version => excused(version) ? '' : version.why);
+  // Kin: longer names that hold the title's own, followed by a season or episode tag.
+  const longer = [...new Set(others.flatMap(work => [plain(work.name), plain(work.original ?? '')]).filter(words => own.some(name => words.includes(name) && words !== name)))].map(words => new RegExp(`${words}((?:19|20)\\d\\d )?((us|uk|au) )?(s\\d|season|\\d+x\\d|e\\d)`));
+  const episode = facts.episode ?? '', mine = episode.trim().length >= 6 && !GENERIC.test(episode);
+  read.forEach((version, at) => {if (!why[at] && !(mine && version.text.includes(episode)) && longer.some(name => name.test(version.text))) why[at] = 'kin';});
+  // Group: an episode's versions by the name read from them, in the order they came.
+  if (!facts.film) {
+    const groups = new Map<string, number[]>();
+    read.forEach((version, at) => {const key = oneName(version.name); groups.set(key, [...(groups.get(key) ?? []), at]);});
+    for (const [key, at] of groups) {
+      if (!key || whole.has(key) || own.some(name => plain(read[at[0]].name).includes(name))) continue;
+      const sized = at.filter(n => measured(read[n]));
+      if (sized.length && sized.every(n => tooLong(read[n]))) for (const n of at) if (!why[n]) why[n] = 'group';
+    }
+  }
+  return why;
+}
+
+/* Who a list is arranged for: their audio languages and subtitle languages, as the codes a track names its language by (src/data.ts,
+   LANGUAGES), and the marks a label's first line starts with for ready to play, to be fetched and in the library (MARKS). */
+export interface Reader {audio: string[]; subtitles: string[]; marks: string[]}
+type Track = {Type?: unknown; Language?: unknown; IsExternal?: unknown; IsForced?: unknown; Title?: unknown; DisplayTitle?: unknown};
+const tracksOf = (source: Source, type: string) => (Array.isArray(source.MediaStreams) ? source.MediaStreams as Track[] : []).filter(track => track?.Type === type);
+const codeOf = (track: Track) => String(track.Language ?? '').toLowerCase().split(/[-_]/)[0];
+/* The audio languages a version names (none: not known), and whether the person can follow it: audio in one of their languages,
+   or a subtitle in one of theirs (the file's own, not one only for foreign lines, or one from a subtitle source that did not fail). */
+const heardIn = (source: Source) => tracksOf(source, 'Audio').map(codeOf).filter(code => code && code !== 'und');
+const followed = (source: Source, reader: Reader) => heardIn(source).some(code => reader.audio.includes(code))
+  || tracksOf(source, 'Subtitle').some(track => reader.subtitles.includes(codeOf(track)) && (track.IsExternal === true ? !`${track.Language ?? ''} ${track.Title ?? ''} ${track.DisplayTitle ?? ''}`.includes('❌') : track.IsForced !== true));
+const markOf = (source: Source, reader: Reader) => {const line = String(source.Name ?? '').split('\n')[0]; return reader.marks.find(mark => line.includes(mark)) ?? '';};
+/* The first version is one the person can follow. When it names its audio and none of it is theirs, and it has no subtitle of
+   theirs, the first version after it with the same mark (ready to play stays ready to play: one to be fetched takes minutes) that
+   is not suspect and has their audio or a subtitle of theirs goes first in its place. A version that names no audio is never
+   moved. Cached first stays (AIOStreams, Comet and Umbrella default to it). From the 4 Dec 2026 study of 54 titles' first
+   versions: it moves 2 (Babylon Berlin and 100 Days of Deception opened on a Russian dub with no English subtitles). */
+function languageFirst(order: Source[], why: Map<Source, Reason>, reader: Reader): Source[] {
+  const first = order[0];
+  if (!first || !heardIn(first).length || followed(first, reader)) return order;
+  const mark = markOf(first, reader), better = order.find(source => source !== first && !why.get(source) && markOf(source, reader) === mark && followed(source, reader));
+  return better ? [better, ...order.filter(source => source !== better)] : order;
 }
 
 /* Two Ids exchanged in what apps see: `held` is the server's id of the version that carries the title's own id, `other` the
    server's id of the version moved first in its place. The same exchange turns an app's id back into the server's. */
 export interface Pair {held: string; other: string}
 export const exchanged = (pair: Pair | null, id: string) => !pair ? id : sameId(id, pair.held) ? pair.other : id === pair.other ? pair.held : id;
-/* The versions with the suspect ones moved below the rest, each group in the order it came. Some apps play the version whose Id
-   is the title's own (jellyfin-web), and the server gives that Id to the version it lists first: when another version now comes
-   first, the two exchange Ids, so those apps play the one now first. `pair` says which two, null when none did. */
-export function arranged(sources: Source[], facts: Facts, item: string): {sources: Source[]; pair: Pair | null; moved: number} {
-  const marks = sources.map(source => !!suspect(source, facts)), moved = marks.filter(Boolean).length;
-  if (!moved || moved === sources.length) return {sources, pair: null, moved: 0};
-  const order = [...sources.filter((_, at) => !marks[at]), ...sources.filter((_, at) => marks[at])];
+/* The versions with the suspect ones moved below the rest, each group in the order it came, then one the person can follow first
+   (languageFirst). Some apps play the version whose Id is the title's own (jellyfin-web), and the server gives that Id to the
+   version it lists first: when another version now comes first, the two exchange Ids, so those apps play the one now first.
+   `pair` says which two, null when none did; `moved` how many went down; `language` whether one came first for its language. */
+export function arranged(sources: Source[], facts: Facts, item: string, kin?: Kin | null, reader?: Reader): {sources: Source[]; pair: Pair | null; moved: number; language: boolean} {
+  const why = reasons(sources, facts, kin), marked = why.filter(Boolean).length, moved = marked === sources.length ? 0 : marked;
+  const down = moved ? [...sources.filter((_, at) => !why[at]), ...sources.filter((_, at) => why[at])] : sources;
+  const order = reader ? languageFirst(down, new Map(sources.map((source, at) => [source, moved ? why[at] : ''])), reader) : down, language = order[0] !== down[0];
+  if (!moved && !language) return {sources, pair: null, moved: 0, language};
   const holder = sources.find(source => sameId(source.Id, item));
-  if (!holder || holder === order[0] || typeof order[0].Id !== 'string') return {sources: order, pair: null, moved};
+  if (!holder || holder === order[0] || typeof order[0].Id !== 'string') return {sources: order, pair: null, moved, language};
   const pair = {held: holder.Id as string, other: order[0].Id};
-  return {sources: order.map(source => source === holder ? {...source, Id: pair.other} : source === order[0] ? {...source, Id: pair.held} : source), pair, moved};
+  return {sources: order.map(source => source === holder ? {...source, Id: pair.other} : source === order[0] ? {...source, Id: pair.held} : source), pair, moved, language};
 }

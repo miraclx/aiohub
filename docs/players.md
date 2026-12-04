@@ -30,5 +30,9 @@ What this means for the hub:
   downloads.
 - **The gate:** a paused person, or one past today's limit, is offered one version named with the message. No app shows a
   refusal well (one shows no versions, one says no streams, one crashes), so playing it plays an 8 s clip of the message.
+- **The first version plays by itself** in most apps, so the hub orders versions (worker/versions.ts): probably another
+  title below the rest, then one the person can follow first (their audio, or a subtitle in their languages), among
+  those ready to play the same way, as AIOStreams, Comet and Umbrella put cached files first (one still to be fetched
+  takes minutes). An app that plays the version under the title's own id (jellyfin-web) is given the new first under it.
 - **Watched marks:** AIOMetadata marks MDBList watched at the first progress report at 80% or more. The hub sends Trakt
   start, pause and stop, and Trakt marks it watched at stop.

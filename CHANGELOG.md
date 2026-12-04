@@ -4,6 +4,16 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- The right file first, by the versions study: a file named for another show whose longer name holds this one's ("Home
+  Before Dark" when Dark is asked for) goes below the rest, and so do all of an episode's versions under another show's
+  name when their lengths are all wrong. A length no longer counts against a film's other cut (Redux, Final Cut,
+  remastered and the like), an extended episode, a length the server misread, or an episode whose stated running time
+  every version disagrees with while its own versions agree (Columbo, Fauda, Star Trek). Six right files of one anime
+  that names its season before the episode number are no longer moved down.
+- The first version is one the person can follow: one whose audio is known and not in their languages, with no
+  subtitle in theirs, gives its place to the next one ready to play the same way that they can follow.
+- Subtitle counts also say when the first version's own tracks hold the person's language, and when there were no
+  versions at all.
 - Needs a look names a person once, with each of their lines beneath it, each its own link.
 - For you and Right now are two stories. For you comes from what someone watches: a series, because you watched, a show to pick
   back up, a director, their genres, something different. Right now comes from what's going on: a big release, the season, what's
