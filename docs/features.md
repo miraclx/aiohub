@@ -2,141 +2,187 @@
 
 ![The manager's People page](images/people.png)
 
-## Each person
+## What the hub adds on top of the servers
 
-### Home
+AIOStreams finds what plays. AIOMetadata builds the rows and answers the player apps. Trakt and MDBList remember what was watched.
+TMDB, MDBList, FlixPatrol, Wikipedia, IntroDB and OpenSubtitles know about titles. Each of them serves one setup at a time.
 
-- **Their own rows.** Trending, popular and top rated rows, collections by streaming service (starting with what's on top there today) and by genre, and any
-  list added by its link. Each row can be renamed, reordered or switched off.
-- **Rows from their own watching.** A Watchlist, Recommended Movies and Recommended Shows, Recently Watched, Up Next
-  (shows with a next episode out) and New for you (new episodes of shows they watch, and watchlist movies that are now
-  out to stream). These work with whatever the person has. Without any account, the hub works them out from what they
-  watched or downloaded here. Only the Watchlist needs an account, Trakt or MDBList. A download counts as interest, never
-  as watched: nothing downloaded is marked watched or sent to Trakt or MDBList.
-- **Recommended uses both.** The hub works out its own Recommended Movies and Shows once a day from what the person
-  watched or downloaded, putting first what more of their latest titles point to. With Trakt connected, Trakt's
-  recommendations are mixed in: titles both suggest come first, then one from each in turn. Anything the hub knows they
-  watched, downloaded or saved is left out of Trakt's, so what they watch here counts even with Trakt sync off.
-- **For you and Right now rows.** Places on Home the hub fills once a day for each person. For you comes from what they
-  watch: because you watched (or downloaded), more films from a series, a show to pick back up, more from a director, their
-  genres, something different. Right now comes from what's going on: the earlier films before a big release, a seasonal set,
-  films new to stream in their country, a Top 10 from any streaming service charted there, and, once a manager asks, someone
-  remembered or in the news. Each row takes the next kind in its order with something today; a For you row with nothing of
-  the person's own takes Right now's next. Under a content limit every kind can be picked, showing only titles rated for it.
-  Each pick says why it was made. A person can keep a pick, swap it for one of the day's other options, or ask never
-  to be picked for from a title again.
-  Recommended and Because-you-watched rows show a different part of their first page four times a day; nothing is removed.
-- **Their lists.** Their own lists and the lists they liked, from Trakt and MDBList together, as rows with a tile per
-  list.
-- **Lists shared with the hub.** A person can share any of their own Trakt lists, and any list they liked on Trakt,
-  with everyone in their hub: one line on the Trakt card of their Accounts page, "Shared with the hub", with a switch per
-  list behind Change. Everyone else gets one row for that person, "Shared by Ada", with a wide tile for each list, off
-  until they switch it on (a manager can switch it on for the people they manage). The hub reads the lists with the
-  sharer's Trakt, so they work for people without Trakt and for private lists; each viewer's content limit still
-  applies. A list shared later is a new tile, one unshared goes, and with nothing shared the row goes. Lists also go
-  when the sharer disconnects Trakt, deletes a list or makes it private, or leaves the hub. MDBList lists can't be
-  shared yet.
-- **Search that understands what was typed.** In the apps' own search, the hub reads the words with TMDB: a title, even
-  misspelt, or with its year; a theme ("zombie films", "korean thrillers", "90s", "like Arrival"); a person; a company,
-  network or streaming service. It lists the titles that fit, as the person's own AIOMetadata shows them (their posters,
-  their watched ticks), within their content limit and "Hide unreleased titles" (a title named exactly as typed is listed
-  even before it is out). When the hub finds nothing that fits, their AIOMetadata's own search answers, as before; the same
-  words always get the same answer, page after page. The hub never writes the words down or logs them: they are kept in
-  memory for ten minutes, so asking again searches nothing.
+AIOHub puts a household or a group of friends on one address that any Jellyfin player app can sign in to. It gives each person a
+setup of their own on those servers and keeps every one of them matching what is chosen on a small website. On top of what the
+servers do, it adds rows and daily picks they don't make, one meaning of "watched" across every row and account, the right file
+first, a Home that opens even while a server is down, servers that can be changed without anyone noticing, and a site where one
+manager sees and runs it all.
 
-### Trakt and MDBList
+Most of it works with no account at all. Where something is off until switched on, or set by whoever runs the copy of the site,
+it says so. Settings written `LIKE_THIS` are in [Settings](configuration.md).
 
-Both are services that keep a record of what you watch, plus watchlists and lists. A person can connect either, both
-or neither.
+## Home and rows
 
-Why connect one: it knows what you watched everywhere, not only here, so rows and recommendations start out right. It
-also keeps your history in a place of your own, whatever happens to the hub.
+![A person's Home on the hub's website](images/home.png)
 
-- **Connect** only reads. It fills the person's rows and sends nothing.
-- **Sync** is three switches, each off until the person turns it on:
-  - **Trakt sync:** what you do in your apps reaches Trakt.
-  - **MDBList sync:** what you do in your apps reaches MDBList, starting with what you watched and saved before.
-  - **Sync my watchlist too:** the one extra, since it writes into the person's own setup. People who had
-    the older Watchlist switch on have this on.
+- **A Home of their own.** Rows they can rename, reorder, switch off or add, on the Home tab of their page. A person's Home
+  follows their group's, and a group's the hub's, until something on it is changed; it then says so, with the way back.
+- **Opens at once.** The hub answers an app from the last good copy of that person's Home and asks for a fresh one behind it.
+  After they watch, tick, save, drop or change a setting, the app waits for the new answer, so nothing looks undone.
+- **There while AIOMetadata is down.** The last good copy stands in, up to three days old, and the Servers card says so.
+  Background work has a line, Homes kept ready. (`KEPT` set to `off` turns kept copies off.)
+- **Their own rows.** Watchlist (Trakt, MDBList or both), Recently Watched, Up Next, New for you, Recommended Movies and Shows,
+  My lists and Lists I liked. All but the Watchlist work with no account, from what they watch and download here.
+- **Up Next** goes by the furthest episode they finished, so watching an early one again doesn't take a show back.
+- **Recommended** is the hub's own, worked out daily from what they watched, mixed one for one with Trakt's where Trakt is
+  connected; titles both suggest come first.
+- **One meaning of seen.** Every film and show Trakt has them as watching, their MDBList, everything finished here, and their
+  downloads, as one set per person. A title is known by its IMDb or its TMDB id, so one watched here counts everywhere.
+- **Watched titles** is one choice under Playback (the hub's, a group's or their own): left out of suggestions, left out
+  everywhere, or shown everywhere. Rows for an occasion or a chart (a season, a Top 10, Right now) always show everything.
+- **For you.** Rows the hub picks daily for each person from what they watch: More from a film series, Because you watched or
+  downloaded, Pick back up, More from a director, Your genres, Something different. Each says why it was picked.
+- **Right now.** Rows picked daily from what is going on in film: Before a big release, the season, New to stream, a Top 10 from
+  the streaming services charted where they watch. A Home can have several, added from Add row like For you's.
+- **Remembering someone** and **Someone in the news** are Right now kinds about an actor, from public data only. Off until
+  switched on under Kinds of pick.
+- **Kinds of pick.** Two cards under the rows, For you and Right now: each kind in order, what it gives today and which row
+  holds it. Drag to reorder, switch a kind off. A For you row with nothing of the person's own takes Right now's next.
+- **A pick is theirs to change.** Keep it, swap it for one of the day's other options, or ask never to be picked for from a
+  title again. A Right now row with nothing going on says so, on the site and in Add row before it is added.
+- **Rows that turn.** Recommended and Because you watched show a different part of their first page four times a day, so the
+  same titles don't always lead. Nothing is added or removed.
+- **Services.** One row, a folder per streaming service, films and shows in turn. Many folders start with what is on top there,
+  blended daily from its Top 10, its popular and well rated, what is new on it and what is trending, then the list it had.
+- **Genres.** One row, a folder per genre or theme. Most rest on two sources: their public list and TMDB's popular, well rated
+  titles of that theme, blended daily. Under a content limit both rows stay as they were.
+- **Folders.** On Services, Genres, My lists, Lists I liked, shared lists and the ready-made rows, any folder can be hidden,
+  renamed or moved, for that Home.
+- **Ready-made rows.** Add row offers rows for film series, studios, seasons and more, and marks "Because you watched or saved"
+  those holding something the person watched or saved.
+- **Lists shared with the hub.** A person can share their own Trakt lists, and lists they liked there, from their Accounts page.
+  Others add them from Add row ("Shared by Ada"), read with the sharer's Trakt and under the viewer's content limit.
+- **The hub's and a group's Home** show Right now as most people will see it, with its posters, and say each person's may differ.
 
-  Turning a sync on also brings in their whole history once, in the background: every place they have connected ends up
-  with everything they watched in any of them. Their page shows how far it has got. It only ever adds.
+## Search
 
-What a person can rely on:
+- **Understands what was typed.** In the apps' own search: a title even misspelt or with its year, a theme ("zombie films",
+  "korean thrillers", "90s", "like Arrival"), a person, a company or a TV network. The hub reads it with TMDB.
+- **Their own titles.** What it finds is shown by the person's own AIOMetadata (their posters, their watched ticks), within their
+  content limit and Hide unreleased titles. A title named exactly as typed is listed even before it is out.
+- **One answer for the same words.** When the hub finds nothing that fits, or takes over two seconds, their AIOMetadata's own
+  search answers, every page and suggestion from the same side. Words under five letters go straight to it.
+- **Suggestions in Odin**, and in any app that searches by suggestions, come from the hub, as AIOMetadata gives none.
+- **The words stay private.** They go to TMDB (and to Wikipedia's suggestions only when TMDB finds nothing), are held in memory
+  for ten minutes and written nowhere by the hub. The site's request log, if kept, holds them: see [Privacy](../PRIVACY.md).
 
-- Watch, mark watched or unwatched, add to or take off your watchlist, drop or un-drop a show, or clear something from
-  Continue Watching in any app: Trakt and MDBList both get it (each while its sync is on).
-- What you watch elsewhere and record on Trakt shows as watched in your apps within about 20 minutes while you're using them,
-  and within about an hour otherwise.
-- With the watchlist option on, what you add to your Trakt watchlist appears in your apps.
+## Playing
 
-Not synced, on purpose: changes made directly on Trakt's own site stay there, apart from new watches and, if you turned it
-on, your Trakt watchlist. Finding removals would mean reading whole histories again and again, which is costly, and one
-short read would look like a mass un-watching. (With MDBList sync on, the apps read MDBList directly, so what changes there
-shows in the apps.) [Privacy](../PRIVACY.md) has every detail of what is read and sent.
+- **The right file first**, so auto-play can stay on. Versions that are probably another title go below the rest, never out:
+  a length far from the title's, a year from another time, another episode's title, two episodes in one file, a sample.
+- **Another show's files** go down too: a file named for a show whose longer name holds this one's ("Home Before Dark" for
+  Dark), and all of an episode's versions under another show's name when their lengths are all wrong.
+- **Lengths judged fairly.** A length doesn't count against a film's other cut, an extended episode, a length the server misread,
+  or an episode whose stated running time every version disagrees with while they agree with each other.
+- **A first version they can follow.** When its audio is known and not in their languages, and it has no subtitle in theirs,
+  the next version that plays as soon and that they can follow takes its place.
+- **Subtitles** from OpenSubtitles in their languages only, beside the file's own tracks. A source that failed is not shown.
+- **Skip credits on films.** When their AIOMetadata has no markers for a film, the hub asks IntroDB for its end credits. The
+  server's own markers always win, and shows are left to it.
+- **Playback settings**, under Playback: Quality (Data saver, Balanced, Best), Largest file, Audio languages, Instant streams
+  first, How long to look, Subtitles, Hide episode spoilers, Hide unreleased titles, Posters (Better Posters, an age rating).
+- **Skip buttons** for intros, recaps and credits where marked: one switch for the whole hub, under the hub's Playback.
+- **Stream labels**, under Sources: Standard, Full or Compact, each shown with example streams, or Custom on the hub or a group.
+  Standard and Compact start with how soon it plays (⚡ ⏳ ☁️) and the picture (🔥 4K to 💩 below 720p).
+- **Play reports kept going.** When the person's server fails or is slow to take an app's report (started, playing, stopped),
+  the hub answers as Jellyfin would and sends it once more two seconds later, so the app goes on reporting.
+- **Watch in a browser.** A link on their Devices page opens a web player (`WEB_PLAYER`; `off` hides it).
 
-### Signing in
+## History and tracking
 
-- **Phones and laptops:** the hub address, their name and an app password, all shown on their Devices page.
-- **TVs:** Quick Connect, the Jellyfin way to sign in without typing on a remote. The TV shows a six-digit code and
-  they approve it from their page.
-- **In a browser:** a link on their Devices page opens a web player.
-- **On the site:** their name and password, or a passkey (fingerprint, face or screen lock).
+- **Activity** shows what was watched: how far in, which parts were played, on which device and roughly where. Also downloads
+  ("download stopped at about 40%"), watchlist adds, drops and clears made in the apps. Notes go after half a year.
+- **Downloads count as interest**, never as watched: they seed For you and Recommended, and nothing downloaded is marked watched
+  or sent to Trakt or MDBList.
+- **Connect** Trakt or MDBList, on the Accounts page, and the hub only reads: it fills their rows and sends nothing.
+  (Trakt is offered only where the copy has its own Trakt app, `TRAKT_CLIENT_ID`.)
+- **Sync** is three switches, each off until the person turns it on: Trakt sync, MDBList sync, and Sync my watchlist too
+  (their Trakt watchlist shows as saved in their apps).
+- **What syncs.** Watch, mark watched or unwatched, save or un-save, drop or un-drop a show, or clear Continue Watching in any
+  app, and each account whose sync is on gets it. A tick reaches Trakt only once their own server has taken it.
+- **Bringing in their history.** Turning a sync on, or a server move, brings every connected place level once, in the
+  background, with a bar on their page. It only adds. Earlier plays go to Trakt only if they say Add them.
+- **From Trakt.** What they watch in other Trakt apps reaches their apps within about 20 minutes while they are using them or
+  something of theirs changed lately, and within about an hour otherwise.
+- **A deleted play stays deleted.** The hub remembers what it sent where, and never sends it again.
+- **Changes on Trakt's or MDBList's own site.** A show dropped on Trakt, and, with both syncs on, a title saved or a show
+  dropped on MDBList, reach the other side. Only where the copy sets `LIST_MOVES` to `send`; otherwise nothing crosses.
+- **Not followed, on purpose:** removals made on Trakt's own site (an un-watch, an un-drop). Finding them would mean reading whole
+  histories again and again, and one short read would look like a mass un-watching.
+- **Trakt's wait.** When Trakt asks the hub to wait, nothing goes to Trakt from the whole site until it ends, as a call during the
+  wait makes it longer. What anyone does meanwhile waits and goes in order. Their page and Background work say until when.
+- **Kind to Trakt.** A person's changes go a second apart, alike ones together in one call, so a burst of ticks or hearts in an
+  app is never turned away. The Sync line says how many are waiting and when they go; Show them lists them.
+- **What was synced** and **What sync does**, at the foot of Accounts, list what crossed and say plainly what crosses from each
+  site and what stays there. [Privacy](../PRIVACY.md) has every detail.
 
-### Playback
-
-Quality (Data saver, Balanced or Best), a size limit, audio languages, subtitles, skipping intros and credits where a
-title has them marked, and hiding what they have already watched.
-
-Films get a skip-credits button from IntroDB when their AIOMetadata has no markers for them. Their own server's markers
-always win, and shows are left to it.
-
-The first version an app offers is meant to be the right file, so auto-play can stay on. Versions that are probably
-another title go below the rest, never out of the list: a length far from the title's running time, a year in the name
-from another time, another episode's title in the name, two episodes in one file, a sample, another show's longer name
-that holds this one's ("Home Before Dark" for Dark, one TMDB search a show, kept), or every version AIOStreams read
-another show's name from when the measured ones are all the wrong length. A length is not held against another cut of a
-film, an extended episode, or an episode whose stated running time no version fits while its own versions agree. Then
-the first version is one the person can follow: when it names its audio and none of it is in their languages, and it
-has no subtitle in theirs, the next one ready to play the same way that they can follow takes its place. A file that
-holds two episodes says so at the end of its first line ("Episodes 7 and 8") in every ready-made label.
-
-### Devices
-
-Every signed-in app is listed with its name, when it was last seen and roughly where. Any of them can be renamed or
-signed out.
-
-## The manager
+## People and limits
 
 ![Activity: who is watching what, and which parts were played](images/activity.png)
 
-- **Invites.** Add a person, then send them a link or let them scan a code. They choose their own password. To set a page up for someone yourself, open the link and choose the password.
-- **Groups.** Put people in groups such as Family or Friends. Settings and Home rows flow from the hub to a group to a
-  person, and each level can change anything for itself.
-- **Content limits.** Set a person or a group to Kids or Teens. Their rows then show only titles with a rating that
-  fits, and Kids get rows and folders made for children. The manager decides whether a person may change their own
-  limit.
-- **Activity.** Who is watching what right now, and what was watched before: how far in, which parts were played, on
-  which device and from roughly where. Titles saved to a device show as downloaded, as stopped partway ("download
-  stopped at about 40%"), or as started when the hub can't see the end. Titles added to or taken off a watchlist in an
-  app have a line of their own, and so do shows dropped or un-dropped and titles cleared from Continue Watching there.
-  Each person's week is on their own Activity, and in brief under their name on People.
-- **Debrid accounts.** The hub can hold several, and each group or person uses the one you pick for them.
-- **Control.** Pause playing for a person or a whole group (they can still browse; a title offers one version, "Not
-  playing right now. Try again later.", which plays a short clip saying so), give a person, a group or the hub a daily
-  limit of requests (past it, a title offers "Today's limit is reached. Back at 1:00 AM." until midnight UTC, in local
-  time; see [Cost and limits](limits.md#daily-limits-for-people)), sign a device out, reset a forgotten
-  password, and choose how stream names are labelled in the apps.
-- **Needs a look.** On top of People and under Background work, only when there is something to do: whose sync isn't going
-  through, whose profile no app can sign in to yet, and any player left paused that has used 1,000 requests or more and goes
-  on, by device. Each line opens the page where it is put right. A server having trouble has a line of its own on People.
-- **Background work.** Under Hub, General: how it all stands, anyone whose sync needs a look, whose history is being
-  brought in, and every job the hub runs by itself in three groups, when each last ran and when it runs next.
-- **A safe account.** Passkeys (sign in with a fingerprint or face) and one-time recovery codes for the manager.
+- **Invites.** Add a person, then send them a link or a code to scan. They choose their own password. To set a page up for a
+  child or a shared TV, Open link on their Invite card and choose it yourself.
+- **Groups.** Family, Friends, anything. Settings and Home rows pass from the hub to a group to a person, and each level can
+  change anything for itself. A person or a group can be copied with Make a copy. A hub has no set number of people.
+- **Signing in.** Phones and laptops: the hub address, their name and an app password, on their Devices page. TVs: Quick Connect,
+  a six-digit code they approve on the site. The site: their password, or a passkey (fingerprint, face, screen lock).
+- **Their page is theirs.** A person's page always asks for their own password or passkey, the manager's browser included. Once
+  they have joined, only they connect or disconnect their accounts and turn their syncs on.
+- **Devices.** Every signed-in app with its name, when it was last seen and roughly where. Rename one or sign it out.
+- **Content limits.** Kids or Teens for a person or a group. Rows, folders and search then show only titles rated for it, and
+  Kids get rows and folders made for children. The manager decides whether a person may change their own.
+- **Pause playing**, in a person's or a group's Settings. They can still browse; each title offers one version, "Not playing
+  right now. Try again later.", which plays a short clip saying so.
+- **Daily limits.** A share of the hub's daily budget, beside Pause playing (the hub's under Daily budget), saying what it buys
+  ("40% · about 4 hours of watching a day"). Past it, each title says when it's back. A new hub starts at 40% of 20,000.
+- **People** says where each person is in plain words ("Hasn't joined yet", "Watched today · 6 h this week", "Past today's
+  limit"), with a green dot while they are watching. Each person's own Activity opens with their week.
+- **Theme and accent.** Each person picks their own, under You.
 
-### A call when Home changes
+## Servers and safety
 
-Optional, under Hub, General. Enter a web address, and the hub sends it one empty request after a Home change has
-reached the apps, at most once every five minutes. It is there for apps that only look for new rows when told to.
-Beside it you can put a page people can open to set the same thing up themselves; it shows as a link on their Devices
-page.
+- **Servers card**, under Hub, General: the AIOStreams server, the AIOMetadata server and the refresh address, each with how it
+  is doing. A server that stops answering the apps properly is said, with since when, here and on People.
+- **Another server, safely.** The hub tries a new AIOMetadata server first and refuses one that can't take setups. Each setup is
+  made there and checked before anyone is switched, so apps stay signed in, even when the old server is down.
+- **Old setups cleared.** Setups left on the old server are removed in the background, once a day for up to 30 days. Servers
+  says what is still there; Background work has a line, Leaving old servers. A setup a server lost is made again.
+- **One server for the apps.** The server the apps see stays the same through a move, and an app that checks the server is
+  there gets its last answer while AIOStreams doesn't answer.
+- **History taken along.** For someone without MDBList sync, a move takes what they watched, where they stopped, and what they
+  saved, dropped and rated, from the old setup or from a locked copy the hub keeps (below). Nobody is switched until it's in.
+- **A kept copy of each history.** For the same people, made at most once a day after something of theirs changed, locked with
+  the site's own key. Sent again by itself if a new setup didn't take it. Background work: Keeping history safe.
+- **When TMDB is down**, For you, Right now, Recommended, Up Next and the Services folders go on its last answers, up to a month
+  old. Each answer is kept as long as it is good, so TMDB is asked far less.
+- **Changes always land.** A change saved on the site reaches the apps even if the page was closed or AIOMetadata was down: the
+  hub sends it, trying again less often while it can't. After an update, setups are brought up to date by themselves.
+- **What plays brought back.** Servers counts how many titles got nothing from AIOStreams, apart from little-known titles that
+  simply had none. Subtitle counts (no titles) are kept too, for whoever runs the copy; no page shows them.
+- **Backups.** Download a backup, under Hub, General: the whole hub as one file, locked with a passphrase only the manager
+  knows. A new copy of the site starts from it with Start from a backup, on its first page, with every sync off.
+- **Delete this hub** offers a backup first, says which server didn't confirm removing its setups, and Delete anyway leaves
+  them there.
+
+## For the manager
+
+- **Needs a look**, on top of People and under Background work, only when there is something to do: Trakt or MDBList to sign in
+  to again, a sync not going through, history not in for a day, a profile no app can sign in to, a paused player using requests.
+- **Background work**, under Hub, General: how it all stands, and every job the hub runs by itself in three groups, each with
+  when it last ran, when it runs next and how far it is ("4 of 11 Homes"). It names a ready-made list gone or nearly empty.
+- **Activity**, for the whole hub or a group: who is watching what right now, and what was watched before. A name or picture
+  opens that person's own Activity.
+- **Daily budget**, under Hub, General: today's requests by app and by person against the budget, and when it starts again. With
+  `DAILY_REQUESTS` set, a busy day is said on People once it passes about 60%.
+- **Debrid accounts.** The hub holds several, and each group or person uses the one picked for them. Nobody else sees the keys.
+- **Advanced**, under Hub, General, lists every person's own setup with its way in, joined or not, as whoever runs the hub keeps
+  them working. Each person sees only their own.
+- **A call when Home changes.** On the Servers card, an address the hub sends one empty request after a Home change reached the
+  apps, at most every five minutes, for apps that look for new rows only when told. Off unless set.
+- **A safe account.** Passkeys and one-time recovery codes for the manager.
+- **The preview.** `/?sample` is the whole site on made-up data, kept only in that browser.
