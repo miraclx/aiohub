@@ -310,3 +310,25 @@ A poster asked for without a sign-in counts to the app its user agent names, amo
 **Rules:** a page's stamp lasts 10 minutes, a restore's an hour. A restore broken off is begun again from the start with the same file.
 
 **Kept:** when the last backup was made, by hub. Nothing of the file.
+
+## 14. A person's history, kept and taken along
+
+For someone without MDBList sync on (with it, their MDBList holds what matters), whose own AIOMetadata setup is the only place their saves,
+drops, ratings and paused spots are (worker/history.ts).
+
+1. **Kept:** after something of theirs changed (`kept_people.changed`: watched, ticked, saved, dropped or rated, from an app or by the hub;
+   not a save of their setup) and half an hour passed, at most once a day: a session on their own page there by the setup's password, and
+   the whole history as their server exports it (2 calls, AIOMetadata 4.2.3). Compressed and locked with the copy's key for this hub and
+   person, one row a person, replaced. The same history again (the file but for the moment it was made) is not written: only its date
+   moves on. Over 1.8 MB locked: none is kept, and Background work says so. No answer: tried again six hours later. One person a run,
+   in a run nothing else needed.
+2. **Taken along** when their setup is made again (a move to another server, or one its server lost): after the new setup is made and
+   before anyone is switched to it, the old setup's history is read (2 calls), or with the old server silent or the setup lost there,
+   the kept copy; it is sent to the new setup as a job there (2 calls) and the switch waits until it is done (1 call a pass). Refused,
+   failed, or not done in half an hour: the switch goes ahead without it. Either way, bringing their places level (level.ts) then adds
+   what the hub knows was watched since.
+
+**Rules:** the import only adds (the newer state of a title wins, a viewing is never added twice) and sends nothing to Trakt or MDBList.
+The copy is never shown, never in a backup, never sent anywhere but their own new setup.
+
+**Kept:** `server_history`, a row a person; it goes with the person, with MDBList sync turned on, and with the hub.

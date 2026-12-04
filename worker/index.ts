@@ -13,6 +13,7 @@ import {listcheck} from './listcheck';
 import {moments} from './moments';
 import {services} from './services';
 import {prune, remake} from './kept';
+import {copies} from './history';
 import {forget} from './forget';
 import {leaving} from './native';
 import {rate} from './limit';
@@ -60,7 +61,8 @@ export default {
   // until it is done, three runs in four. Then the hub's Services folders (services.ts), from 1:00 UTC. Then, once a week, the ready-made
   // rows' titles (suggest.ts) and whether the lists under the ready-made folders are still there (listcheck.ts).
   // A run with none of that either makes a few people's kept copies again (kept.ts), after something of theirs moved or their
-  // setup was saved, or looks up the ratings a person's content limit is waiting for (limit.ts, rate), at any hour; and
+  // setup was saved, or copies one person's history on their own server (history.ts), or looks up the ratings a person's content limit
+  // is waiting for (limit.ts, rate), at any hour; and
   // one run in six does that ahead of the day's picks. A step that throws never holds the later ones up for good (step, below).
   async scheduled(event: ScheduledController, site: Env, ctx: ExecutionContext) {
     const env = named(site);
@@ -120,6 +122,9 @@ export default {
       // Someone's kept copies are made again behind (kept.ts) once their watching, or a setup just saved, has settled: only in a run
       // nothing else needed, so it never holds up anyone's picks, rows or sync, however many are due.
       await step('kept', () => remake(env));
+      // Then one person's history on their own server copied here (history.ts), for someone without MDBList sync: at most once a day each,
+      // after something of theirs changed. Two calls.
+      await step('history', () => copies(env));
       await step('rate', () => rate(env));
       // Last, with everything else done: a start, pause or stop Trakt asked the hub to wait a few minutes with goes when that wait ends.
       await waitOut(env).catch(loud('wait out'));

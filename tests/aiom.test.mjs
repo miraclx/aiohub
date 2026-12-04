@@ -93,7 +93,7 @@ const TMDB = {
   'movie/7656/release_dates': {results: [{iso_3166_1: 'US', release_dates: [{certification: 'R'}]}]},
   'collection/2344': {name: 'The Matrix Collection', parts: [{id: 603, title: 'The Matrix', release_date: '1999-03-30', vote_average: 8.2}, {id: 604, title: 'The Matrix Reloaded', release_date: '2003-05-15', vote_average: 7.0}]},
 };
-const fake = {searched: [], wikipedia: [], idsAsked: [], wiki: [], died: {}, talk: {}, refuseTicks: new Set(), downTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], searches: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: [], dead: new Set(), asked: [], refuse: null};
+const fake = {pages: [], searched: [], wikipedia: [], idsAsked: [], wiki: [], died: {}, talk: {}, refuseTicks: new Set(), downTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], searches: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: [], dead: new Set(), asked: [], refuse: null};
 const notice = {calls: [], status: 204};
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
 // What Ada's own server holds: a film she watched, an episode she is partway through, one MDBList already has, and their show.
@@ -362,13 +362,39 @@ function traktAnswer(request, path, body, send, answer) {
 const standIn = async (request, answer) => {
   const send = (status, body) => {answer.writeHead(status, {'content-type': 'application/json'}); answer.end(JSON.stringify(body));};
   let raw = ''; for await (const chunk of request) raw += chunk; const body = raw ? JSON.parse(raw) : {};
-  const on = request.socket.localPort === STANDIN ? 'one' : 'two', kind = /^\/(api\/config|api\/own-page|(jellyfin|stremio)\/[0-9a-f]{8}-)/.test(request.url) ? 'aiom' : /^\/(api\/v1|jellyfin|stremio)\//.test(request.url) ? 'aios' : '';
+  const on = request.socket.localPort === STANDIN ? 'one' : 'two', kind = /^\/(api\/config|api\/own-page|api\/dashboard|(jellyfin|stremio)\/[0-9a-f]{8}-)/.test(request.url) ? 'aiom' : /^\/(api\/v1|jellyfin|stremio)\//.test(request.url) ? 'aios' : '';
   if (kind) fake.asked.push(`${on}:${kind} ${request.method} ${request.url.split('?')[0]}`);
   if (kind && fake.dead.has(`${on}:${kind}`)) return request.socket.destroy();
   // What a server says it is, as the hub asks before keeping its address (api.ts, setHost).
   if (request.url === '/api/config' && request.method === 'GET') return send(200, {addonVersion: '4.2.3'});
   // Whether people's own pages are on there (`ownPages` false: off), as AIOMetadata 4.2.3 says it (ownPage.ts, ownPageStatus).
   if (request.url === '/api/own-page/status') return send(200, {enabled: fake.ownPages !== false, hours: 12});
+  // A setup's own page and its history, as AIOMetadata 4.2.3 has them (ownPage.ts, historyTransfer.ts; shapes as the server gave them, 4 Dec):
+  // a session by the setup's password, the whole history as one file, and a file taken in as a job (202), its state asked after. The
+  // history is the setup's own (`history` on it), what the server holds for that person; an import adds only, the newer state of a title
+  // winning and a viewing never twice. Each call is noted in `fake.pages` ('<server> <what> <setup>'). `importAs`: the state a job is
+  // left in ('running', 'failed'); `importRefuse`: what an import answers instead.
+  const own = /^\/api\/own-page\/([0-9a-f-]{36})\/session$/.exec(request.url), board = /^\/api\/dashboard\/jellyfin\/([0-9a-f-]{36})\/(export|import)(\?apply=1)?$/.exec(request.url);
+  if (own || board) {
+    const uuid = (own ?? board)[1], home = fake.homes.get(uuid), what = own ? 'session' : `${request.method === 'GET' && board[2] === 'import' ? 'state' : board[2]}${board?.[3] ? '+apply' : ''}`; fake.pages.push(`${on} ${what} ${uuid}`);
+    if (fake.ownPages === false) return send(own ? 404 : 401, {error: 'Personal Jellyfin pages are off on this server'});
+    if (!home || (home.server ?? 'one') !== on) return send(own ? 401 : 404, {});
+    if (own) return home.password === body.password ? send(200, {token: `page-${uuid}`, profiles: [{key: '', name: 'Main', locked: false, open: true}]}) : send(401, {});
+    if (request.headers['x-own-page'] !== `page-${uuid}`) return send(401, {error: 'Sign in again'});
+    if (board[2] === 'export') return send(200, {format: 'aiometadata-history', version: 1, exportedAt: new Date().toISOString(), profiles: [{key: '', name: 'Main'}], ...structuredClone(home.history ?? {playstate: [], watches: [], ratings: [], watchlist: [], dropped: []}), matches: [], playlists: []});
+    if (request.method === 'GET') return send(200, {job: home.job ?? null});
+    if (fake.importRefuse) return send(fake.importRefuse, {error: 'refused'});
+    if (request.headers['content-type'] !== 'application/octet-stream' || body.format !== 'aiometadata-history') return send(400, {error: 'This is not a watch history export'});
+    const held = home.history ??= {playstate: [], watches: [], ratings: [], watchlist: [], dropped: []};
+    const keyOf = {playstate: row => row.videoId, watches: row => `${row.videoId}@${row.watchedAt}`, ratings: row => row.metaId, watchlist: row => row.metaId, dropped: row => row.metaId};
+    let writes = 0;
+    for (const [section, key] of Object.entries(keyOf)) for (const row of body[section] ?? []) {
+      const at = held[section].findIndex(mine => key(mine) === key(row));
+      if (at < 0) {held[section].push(row); writes++;} else if (section !== 'watches' && Date.parse(row.updatedAt) > Date.parse(held[section][at].updatedAt)) {held[section][at] = row; writes++;}
+    }
+    if (!board[3]) return send(200, {writes});
+    home.job = {status: fake.importAs ?? 'done', done: writes, total: writes}; return send(202, {writes, job: {status: 'running'}});
+  }
   if (request.url === '/api/v1/status') return send(200, {data: {settings: {protected: false, presets: ['custom', 'stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz'].map(ID => ({ID}))}}});
   const [id, pass] = request.headers.authorization?.startsWith('Basic ') ? atob(request.headers.authorization.slice(6)).split(':') : [];
   const mine = () => fake.configs.get(id)?.password === pass && (fake.configs.get(id).server ?? 'one') === (request.socket.localPort === STANDIN ? 'one' : 'two') ? fake.configs.get(id) : null;
@@ -6739,6 +6765,125 @@ test('a setup its server lost is made again there, once: the first 401 is noted,
   assert.ok(!leftNow().some(row => row.value.uuid === dan.uuid), 'nothing to remove of one its server lost');
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(fake.made, made + 1, 'once');
 });
+/* ---------- a person's history, taken along and kept (worker/history.ts) ---------- */
+// What a server holds of someone's history (`n` makes it theirs): a tick, a dated episode, a pause, a save, a drop and a rating, in the
+// shapes AIOMetadata 4.2.3 exports them (seen on the server, 4 Dec).
+const HISTORY = n => ({
+  playstate: [{profile: '', videoId: `tt013309${n}`, positionMs: 0, runtimeMs: 8160000, played: true, playCount: 1, lastPlayedAt: '2026-12-01T20:00:00.000Z', lastPlayedKind: 'mark', updatedAt: '2026-12-01T20:00:00.000Z', origin: 'server'},
+    {profile: '', videoId: 'tt1375666', positionMs: 2400000, runtimeMs: 8880000, played: false, playCount: 0, lastPlayedAt: '2026-12-03T21:30:00.000Z', lastPlayedKind: 'viewing', updatedAt: '2026-12-03T21:30:00.000Z', origin: 'server'}],
+  watches: [{profile: '', videoId: `tt013309${n}`, watchedAt: '2026-12-01T20:00:00.000Z', origin: 'server'}, {profile: '', videoId: 'tt0903747:1:2', watchedAt: '2026-11-20T20:00:00.000Z', origin: 'server'}],
+  ratings: [{profile: '', metaId: `tt013309${n}`, rating: 8, metaType: 'movie', updatedAt: '2026-12-01T20:01:00.000Z'}],
+  watchlist: [{profile: '', metaId: 'tt15239678', mediaType: 'movie', metaType: 'movie', listed: true, updatedAt: '2026-12-02T10:00:00.000Z'}],
+  dropped: [{profile: '', metaId: 'tt0411008', updatedAt: '2026-12-02T11:00:00.000Z'}],
+});
+const historyOf = name => fake.homes.get(aiomOf(name).uuid)?.history;
+// Eli has MDBList sync on for these tests: her key kept and the switch on.
+const listing = on => {sql(`UPDATE people SET data = json_set(data, '$.lists', json('${on}')) WHERE id = 'eli'`); if (on) keepSecret('eli', 'mdblist', {key: 'eli-mdblist-key'}); else sql("DELETE FROM secrets WHERE owner = 'eli' AND kind = 'mdblist'");};
+// What was sent to a tracker: Trakt's writes, MDBList's.
+const tracked = () => [trakt.calls.length, lists.all.filter(call => !call.startsWith('GET')).length, fake.watched.length, fake.pauses.length];
+// Whether someone has MDBList sync on (the tests before may have turned it on for some).
+const synced = name => sql(`SELECT 1 AS y FROM people p WHERE id = '${name.toLowerCase()}' AND json_extract(p.data, '$.lists') = 1 AND EXISTS (SELECT 1 FROM secrets WHERE owner = p.id AND kind = 'mdblist')`).length > 0;
+const imports = (from, uuid) => fake.pages.slice(from).filter(call => call.endsWith(` import+apply ${uuid}`)).length;
+test('a move takes each person’s history along before they are switched: a tick, a dated episode, a pause, a save, a drop and a rating, read from the old setup; nothing reaches a tracker; someone with MDBList sync is left to it', async () => {
+  // Everyone is on the second servers (the moves above); AIOStreams stays there (the first is silent).
+  listing(true);
+  try {
+    const carried = MOVERS.filter(name => !synced(name)), left = MOVERS.filter(synced); assert.ok(carried.length >= 2 && left.includes('Eli'), String(carried));
+    for (const [n, name] of MOVERS.entries()) fake.homes.get(aiomOf(name).uuid).history = HISTORY(n);
+    const sent = tracked(), from = fake.pages.length, were = Object.fromEntries(MOVERS.map(name => [name, aiomOf(name).uuid])), nth = name => MOVERS.indexOf(name);
+    // The new server takes its time: nobody is switched before it has their history.
+    fake.importAs = 'running';
+    assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: UP})).status, 200);
+    assert.equal(await syncAll(), null, 'still waiting');
+    assert.deepEqual(vaultNow().filter(row => row.kind === 'aiom-new').map(row => [row.owner, row.value.history]).sort(), carried.map(name => [name.toLowerCase(), 'sent']));
+    for (const name of carried) assert.equal(aiomOf(name).at, TWO, `${name} waits`);
+    for (const name of left) assert.equal(aiomOf(name).at, UP, `${name} (MDBList) is not waited for`); whole('waiting for history'); assert.deepEqual(await turnedAway(), []);
+    fake.importAs = undefined; for (const home of fake.homes.values()) if (home.job) home.job.status = 'done';
+    await inSteps('history along');
+    for (const name of carried) {assert.equal(aiomOf(name).at, UP); assert.deepEqual(historyOf(name), HISTORY(nth(name)), name); assert.equal(imports(from, aiomOf(name).uuid), 1, `${name}: once`); assert.ok(fake.pages.slice(from).includes(`two export ${were[name]}`), name);}
+    // Someone with MDBList sync: neither read nor sent (their MDBList holds it).
+    for (const name of left) {assert.equal(historyOf(name), undefined); assert.ok(!fake.pages.slice(from).some(call => call.endsWith(were[name]) || call.endsWith(aiomOf(name).uuid)), name);}
+    assert.deepEqual(tracked(), sent, 'nothing sent to Trakt or MDBList');
+    // And back again, the old answering: the same history, nothing twice, a later change kept.
+    const [first, ...rest] = carried, n = nth(first); fake.homes.get(aiomOf(first).uuid).history.ratings[0] = {...HISTORY(n).ratings[0], rating: 9, updatedAt: '2026-12-04T09:00:00.000Z'};
+    const back = fake.pages.length;
+    assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: TWO})).status, 200); await inSteps('and back');
+    assert.deepEqual(historyOf(first), {...HISTORY(n), ratings: [{...HISTORY(n).ratings[0], rating: 9, updatedAt: '2026-12-04T09:00:00.000Z'}]});
+    for (const name of rest) {assert.deepEqual(historyOf(name), HISTORY(nth(name)), name); assert.equal(imports(back, aiomOf(name).uuid), 1);}
+    // Refused there: the switch goes ahead without it, as before.
+    fake.importRefuse = 403; assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: UP})).status, 200); await inSteps('refused');
+    for (const name of MOVERS) {assert.equal(aiomOf(name).at, UP); assert.equal(historyOf(name), undefined, name);}
+    assert.deepEqual(tracked(), sent, 'nothing sent to Trakt or MDBList');
+  } finally {listing(false); fake.importAs = undefined; fake.importRefuse = 0;}
+  await leaveNow(); assert.deepEqual(leftNow().filter(row => row.value.kind !== 'players'), [], 'the old AIOStreams one waits for the last test');
+});
+// The cron run until it asked a server for someone's history (or six runs): what it asked of the servers' pages.
+const copyRuns = async () => {const from = fake.pages.length; for (let n = 0; n < 6 && !fake.pages.slice(from).some(call => call.includes(' export ')); n++) {await cron(); await idle();} return fake.pages.slice(from);};
+const copyOf = who => sql(`SELECT at, hash, size, hex(body) AS body, tried FROM server_history WHERE person = '${who}'`)[0];
+// Something of theirs changed this long ago (milliseconds), as an app or the hub would have noted it.
+const changedAgo = (who, ms) => sql(`INSERT INTO kept_people (hub, person, moved, changed) SELECT id, '${who}', 0, ${Date.now() - ms} FROM hubs WHERE true ON CONFLICT (hub, person) DO UPDATE SET changed = excluded.changed`);
+// A kept copy opened as the hub would, for that hub and person: the file as their server exported it.
+const openedCopy = (body, where) => {const raw = Buffer.from(body, 'hex'), open = createDecipheriv('aes-256-gcm', VAULT, raw.subarray(0, 12)); open.setAAD(Buffer.from(where)); open.setAuthTag(raw.subarray(raw.length - 16)); return JSON.parse(gunzipSync(Buffer.concat([open.update(raw.subarray(12, raw.length - 16)), open.final()])));};
+test('a copy of each person’s history is kept here: only after something of theirs changed, at most once a day, the same history never written again, never for someone with MDBList sync, gone with the person', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id; await cron(); await idle(); sql('DELETE FROM server_history');
+  // A save of her setup is no change of her history; a tick from her app is.
+  const changed = () => sql("SELECT changed FROM kept_people WHERE person = 'ada'")[0]?.changed ?? 0, before = changed();
+  const hubNow = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...hubNow, defaults: {...hubNow.defaults, spoilers: !hubNow.defaults.spoilers}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+  assert.equal(changed(), before, 'a setup saved');
+  const me = await signInAs('Ada', 'history-tick'); assert.equal((await homeApp(me.AccessToken, {deviceId: 'history-tick'})(`/Users/${me.User.Id}/PlayedItems/${pack('movie', 'tt0209144')}`, {method: 'POST'})).status, 200); await idle();
+  assert.ok(changed() > before, 'a tick from her app');
+  // Not before it settles. Cat's (no MDBList sync) once it has: copied, locked for this hub and person, and it opens as the file her server gave.
+  assert.deepEqual((await copyRuns()).filter(call => call.includes(' export ')), [], 'not while it settles'); assert.ok(!synced('Cat'));
+  fake.homes.get(aiomOf('Cat').uuid).history = HISTORY(0); changedAgo('cat', 31 * minute);
+  assert.deepEqual((await copyRuns()).filter(call => call.includes(' export ')), [`one export ${aiomOf('Cat').uuid}`]);
+  const first = copyOf('cat'); assert.ok(first.body && first.size > 0 && first.at > Date.now() - 60_000, JSON.stringify(first));
+  const file = openedCopy(first.body, `${hubId}/cat/history`); assert.equal(file.format, 'aiometadata-history'); for (const section of Object.keys(HISTORY(0))) assert.deepEqual(file[section], HISTORY(0)[section], section);
+  assert.throws(() => openedCopy(first.body, `another/cat/history`), 'it opens for no other hub'); assert.throws(() => openedCopy(first.body, `${hubId}/dan/history`), 'nor anyone else');
+  // Changed again within the day: not asked. A day on, the same history: asked, and not written again (only its date moves on).
+  sql(`UPDATE server_history SET at = at - 3600000 WHERE person = 'cat'`); changedAgo('cat', 31 * minute); assert.deepEqual((await copyRuns()).filter(call => call.includes(' export ')), [], 'once a day');
+  sql(`UPDATE server_history SET at = at - 86400000 WHERE person = 'cat'`); const was = copyOf('cat').at; changedAgo('cat', 31 * minute);
+  assert.equal((await copyRuns()).filter(call => call.includes(' export ')).length, 1);
+  const same = copyOf('cat'); assert.equal(same.body, first.body, 'not written again'); assert.equal(same.hash, first.hash); assert.ok(same.at > was, 'its date moved on');
+  assert.deepEqual((await copyRuns()).filter(call => call.includes(' export ')), [], 'and not asked again');
+  // Something new there, a day on: the copy is replaced, one row still.
+  fake.homes.get(aiomOf('Cat').uuid).history.ratings.push({profile: '', metaId: 'tt0411008', rating: 3, metaType: 'series', updatedAt: '2026-12-04T10:00:00.000Z'});
+  sql(`UPDATE server_history SET at = at - ${86_400_000 + 3_600_000} WHERE person = 'cat'`); changedAgo('cat', 31 * minute); await copyRuns();
+  const next = copyOf('cat'); assert.notEqual(next.hash, first.hash); assert.equal(openedCopy(next.body, `${hubId}/cat/history`).ratings.length, 2); assert.deepEqual(sql("SELECT count(*) AS n FROM server_history WHERE person = 'cat'"), [{n: 1}]);
+  // Her server not answering: tried again hours later, not every run.
+  const knocked = () => fake.asked.filter(call => call === `one:aiom POST /api/own-page/${aiomOf('Dan').uuid}/session`).length, knocks = knocked();
+  fake.dead.add('one:aiom'); changedAgo('dan', 31 * minute); await copyRuns(); fake.dead.delete('one:aiom');
+  assert.ok(copyOf('dan').tried > 0 && !copyOf('dan').body); assert.equal(knocked(), knocks + 1); await copyRuns(); assert.equal(knocked(), knocks + 1, 'not again for hours');
+  // Someone with MDBList sync on: never asked, and one kept from before goes.
+  listing(true);
+  try {
+    sql(`INSERT INTO server_history (hub, person, at, hash, size, body) SELECT hub, 'eli', at, hash, size, body FROM server_history WHERE person = 'cat'`); changedAgo('eli', 31 * minute);
+    const asked = await copyRuns(); assert.ok(!asked.some(call => call.endsWith(aiomOf('Eli').uuid))); assert.equal(copyOf('eli'), undefined);
+  } finally {listing(false); sql("UPDATE kept_people SET changed = 0 WHERE person = 'eli'");}
+  // Gone with the person.
+  const person = {rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, trakt: false, lists: false};
+  assert.equal((await owner('PUT', '/api/people/fay', {...person, name: 'Fay', groupId: 'mein'})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+  await signInAs('Fay', 'fay'); assert.deepEqual(await syncAll(), {state: 'ok'});
+  changedAgo('fay', 31 * minute); await copyRuns(); assert.ok(copyOf('fay')?.body, 'hers kept');
+  assert.equal((await owner('DELETE', '/api/people/fay')).status, 200); assert.equal(copyOf('fay'), undefined); assert.deepEqual(await syncAll(), {state: 'ok'});
+});
+// Her setup gone from its server, and seen so twice, ten minutes apart (as the test of that, above).
+async function lose(name) {
+  fake.homes.delete(aiomOf(name).uuid);
+  const hubNow = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...hubNow, defaults: {...hubNow.defaults, spoilers: !hubNow.defaults.spoilers}})).status, 200);
+  assert.equal((await owner('POST', '/api/sync', {})).body.state, 'partial'); keepSecret(name.toLowerCase(), 'aiom', {...aiomOf(name), lost: aiomOf(name).lost - 700});
+  const sent = tracked(); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(tracked(), sent, 'nothing sent to Trakt or MDBList'); whole(`${name} made again`);
+}
+test('a setup its server lost is made again with the history kept here, and only this hub’s copy of that person’s: another hub’s, with the same person, is never theirs', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id; sql("DELETE FROM server_history WHERE person = 'dan'");
+  fake.homes.get(aiomOf('Dan').uuid).history = HISTORY(2); changedAgo('dan', 31 * minute); await copyRuns(); assert.ok(copyOf('dan')?.body);
+  // The copy under another hub, with the same person: nothing is sent.
+  sql(`UPDATE server_history SET hub = 'another' WHERE person = 'dan'`); let from = fake.pages.length;
+  await lose('Dan'); assert.equal(historyOf('Dan'), undefined); assert.equal(imports(from, aiomOf('Dan').uuid), 0);
+  // Hers again: it comes back on the setup made again, as it was.
+  sql(`UPDATE server_history SET hub = '${hubId}' WHERE person = 'dan'`); from = fake.pages.length;
+  await lose('Dan'); assert.deepEqual(historyOf('Dan'), HISTORY(2)); assert.equal(imports(from, aiomOf('Dan').uuid), 1);
+  assert.ok(!fake.pages.slice(from).some(call => call.includes(' export ')), 'from the copy: the lost setup is not asked');
+});
 /* ---------- a backup (worker/backup.ts; sealed and opened as the page does, src/backup.ts) ---------- */
 const PHRASE = 'amber anchor apple arrow aspen badge bamboo basil', PLANTED = 'planted-9f3a';
 let backupFile = '';
@@ -6767,7 +6912,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   for (const secret of [PLANTED, own.password, own.uuid]) assert.ok(!seen.includes(secret), `${secret} is not in the manager’s part`);
   assert.ok(Object.values(backup.tables).flatMap(part => part.locked ?? []).every(page => page.startsWith('b1.') && !page.includes(PLANTED)));
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined)); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0067'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0068'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));
@@ -6780,14 +6925,14 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
 });
 test('deleting the hub removes every setup; one whose server does not answer is said once, with where it is, and Delete anyway leaves it there', async () => {
   const me = (await owner('GET', '/api/state')).body;
-  sql("INSERT OR REPLACE INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, body) SELECT id, 'ada', 'x', '/UserViews', 'strand', 0, 1, 'x', 'all', 1, 1, 1, 'x', 1, '{}' FROM hubs; INSERT OR REPLACE INTO kept_people (hub, person, moved) SELECT id, 'ada', 1 FROM hubs");
+  sql("INSERT OR REPLACE INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, body) SELECT id, 'ada', 'x', '/UserViews', 'strand', 0, 1, 'x', 'all', 1, 1, 1, 'x', 1, '{}' FROM hubs; INSERT OR REPLACE INTO server_history (hub, person, at, hash, size) SELECT id, 'ada', 1, 'x', 1 FROM hubs; INSERT OR REPLACE INTO kept_people (hub, person, moved) SELECT id, 'ada', 1 FROM hubs");
   // The AIOStreams setup left on the first server (the moves above) is still to be removed, and that server is silent.
   const refused = await owner('POST', '/api/hub/delete', {password: 'correct horse'});
   assert.equal(refused.status, 409); assert.match(refused.body.message, new RegExp(`^One setup on ${new URL(UP).host} could not be removed`));
   assert.equal(fake.homes.size, 0); assert.deepEqual([...fake.configs.values()].map(config => config.server ?? 'one'), ['one']); assert.equal((await owner('GET', '/api/state')).status, 200, 'nothing else was deleted');
   const done = await owner('POST', '/api/hub/delete', {password: 'correct horse', anyway: true});
   assert.equal(done.status, 200, JSON.stringify(done.body)); assert.deepEqual(done.body.stays, [{host: new URL(UP).host, count: 1}]); assert.equal(fake.configs.size, 1, 'that one stays there');
-  assert.ok(me); assert.deepEqual(sql('SELECT person FROM kept UNION ALL SELECT person FROM kept_people'), []); assert.deepEqual(sql('SELECT count(*) AS n FROM secrets'), [{n: 0}]);
+  assert.ok(me); assert.deepEqual(sql('SELECT person FROM kept UNION ALL SELECT person FROM kept_people UNION ALL SELECT person FROM server_history'), []); assert.deepEqual(sql('SELECT count(*) AS n FROM secrets'), [{n: 0}]);
   fake.dead.clear();
 });
 test('a backup restores only into a copy with no hub: as it was, its code kept, a new password, what only a person may see opened with this copy’s key; nobody’s sync on, no Trakt, and nothing sent to Trakt or MDBList in its first hour', {skip: !process.features.typescript}, async () => {

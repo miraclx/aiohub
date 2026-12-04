@@ -195,13 +195,18 @@ function vaultKey(env: Env) {
   if (!vault || vaultFor !== env.VAULT_KEY) {vaultFor = env.VAULT_KEY; vault = crypto.subtle.digest('SHA-256', enc.encode(env.VAULT_KEY)).then(raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']));}
   return vault;
 }
-export async function seal(env: Env, where: string, value: unknown) {
-  const iv = random(12), data = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv, additionalData: enc.encode(where)}, await vaultKey(env), enc.encode(JSON.stringify(value))));
-  const out = new Uint8Array(12 + data.length); out.set(iv); out.set(data, 12); return 'v1.' + b64(out);
+/* Bytes sealed as they are (the IV, then what was sealed), for what is kept as bytes: a copy of someone's history (history.ts). */
+export async function sealBytes(env: Env, where: string, bytes: Uint8Array) {
+  const iv = random(12), data = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv, additionalData: enc.encode(where)}, await vaultKey(env), bytes));
+  const out = new Uint8Array(12 + data.length); out.set(iv); out.set(data, 12); return out;
 }
+export async function unsealBytes(env: Env, where: string, raw: Uint8Array): Promise<Uint8Array | null> {
+  try {return new Uint8Array(await crypto.subtle.decrypt({name: 'AES-GCM', iv: raw.subarray(0, 12), additionalData: enc.encode(where)}, await vaultKey(env), raw.subarray(12)));} catch {return null;}
+}
+export const seal = async (env: Env, where: string, value: unknown) => 'v1.' + b64(await sealBytes(env, where, enc.encode(JSON.stringify(value))));
 export async function unseal<T>(env: Env, where: string, text: string | null | undefined): Promise<T | null> {
   if (!text?.startsWith('v1.')) return null;
-  try {const raw = unb64(text.slice(3)); return JSON.parse(dec.decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: raw.slice(0, 12), additionalData: enc.encode(where)}, await vaultKey(env), raw.slice(12))));} catch {return null;}
+  try {const opened = await unsealBytes(env, where, unb64(text.slice(3))); return opened ? JSON.parse(dec.decode(opened)) : null;} catch {return null;}
 }
 export const getSecret = async <T>(env: Env, hub: string, owner: string, kind: string) =>
   unseal<T>(env, `${hub}/${owner}/${kind}`, (await env.DB.prepare('SELECT value FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(hub, owner, kind).first<{value: string}>())?.value);
