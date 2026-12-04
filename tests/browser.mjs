@@ -207,7 +207,7 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   await owner.reload(); const needs = work.locator('.needs'), STOPPED = 'Bringing in their history has stopped for now. It tries again by itself.';
   await work.locator('.levels').waitFor(); assert.equal(await needs.count(), 0); await work.locator('.background-state').getByText(/^All running\./).waitFor();
   sqlLocal(`UPDATE level SET failing = unixepoch() - 90000 WHERE person = '${who.id}'`); await owner.reload(); await needs.getByText(STOPPED, {exact: true}).waitFor();
-  assert.equal(await needs.getByRole('link', {name: `${who.name} ${STOPPED}`}).getAttribute('href'), `#/person/${who.id}/accounts`);
+  assert.equal(await needs.getByRole('link', {name: STOPPED}).getAttribute('href'), `#/person/${who.id}/accounts`); await needs.locator('strong', {hasText: who.name}).waitFor();
   await work.locator('.background-state').getByText(/^Running\. 1 person needs a look\. Last ran at \d/).waitFor();
   assert.equal(await work.locator('.levels').getByRole('progressbar').getAttribute('aria-valuenow'), '25'); await shot(owner, '5c-background-needs-a-look');
   // People, the first page the manager sees, says the same on top, and a player left paused that has used a thousand requests and
@@ -220,8 +220,10 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   const waits = async route => {const got = await route.fetch(), body = await got.json(), one = body.hub.people.find(person => person.id === who.id), time = Math.floor(Date.now() / 1000); Object.assign(one, {ready: false, made: time - 4000, matching: {on: true, earlier: false, ask: false, good: 0, failing: time - 9000, why, waiting: time - 9000, queued: 3, until: time + until}}); await route.fulfill({response: got, json: body});};
   await owner.route('**/api/state', waits); await owner.goto(BASE + '/#/'); await owner.reload(); const look = owner.locator('.card.needs'), to = `#/person/${who.id}`;
   await look.getByText('Strand on Mac has been paused for 4 h and has used about 1,400 requests.', {exact: true}).waitFor();
-  const lines = () => look.locator('li a').evaluateAll(all => all.map(one => [one.querySelector('small').textContent, one.getAttribute('href')])), said = [[STOPPED, `${to}/accounts`], ['Their profile can’t sign in to an app yet.', `${to}/devices`], ['Strand on Mac has been paused for 4 h and has used about 1,400 requests.', `${to}/devices`]];
+  const lines = () => look.locator('li a').evaluateAll(all => all.map(one => [one.textContent, one.getAttribute('href')])), said = [[STOPPED, `${to}/accounts`], ['Their profile can’t sign in to an app yet.', `${to}/devices`], ['Strand on Mac has been paused for 4 h and has used about 1,400 requests.', `${to}/devices`]];
   assert.deepEqual(await lines(), said, 'too few yet, one that only wakes, and a wait for Trakt are not said'); assert.ok(!(await look.textContent()).includes('A Title Not Said'));
+  // Their name once, each of their lines beneath it.
+  assert.deepEqual(await look.locator(':scope > ul > li > strong').allTextContents(), [who.name]);
   await owner.locator('ul.people li', {hasText: who.name}).getByText(/^Paused for \d h/).waitFor();
   for (const size of SIZES) await looked(owner, '5c-people-needs-a-look', ...size);
   // The same list under Background work, and how many people it is about.

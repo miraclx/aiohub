@@ -4,6 +4,7 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- Needs a look names a person once, with each of their lines beneath it, each its own link.
 - For you and Right now are two stories. For you comes from what someone watches: a series, because you watched, a show to pick
   back up, a director, their genres, something different. Right now comes from what's going on: a big release, the season, what's
   new to stream, a Top 10, and someone remembered or in the news once a manager asks. Each row takes the next kind in its order

@@ -135,9 +135,12 @@ function needsOf(hub: Hub, left: Seen['left'], now: number): Need[] {
     return out;
   });
 }
+/* A person's name once, with each of their lines beneath it, each its own link. */
 function NeedsLook({needs}: {needs: Need[]}) {
   if (!needs.length) return null;
-  return <div className="card needs"><h3>Needs a look</h3><ul>{needs.map(need => <li key={need.person.id + need.text}><a href={need.to}><span><strong>{need.person.name}</strong><small>{need.text}</small></span></a></li>)}</ul></div>;
+  const people = [...new Map(needs.map(need => [need.person.id, need.person])).values()];
+  return <div className="card needs"><h3>Needs a look</h3><ul>{people.map(person => <li key={person.id}><strong>{person.name}</strong>
+    <ul>{needs.filter(need => need.person.id === person.id).map(need => <li key={need.text}><a href={need.to}>{need.text}</a></li>)}</ul></li>)}</ul></div>;
 }
 /* A server having trouble right now (worker/servers.ts), said plainly above the list of people: nobody here needs to act. On a
    clock of its own, so it stops being said on a page left open too. */

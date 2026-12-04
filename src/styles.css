@@ -47,13 +47,12 @@ main { display: block; }
 /* Needs a look: each line is a link, the whole width of the card. */
 .card.needs { padding-bottom: 0; overflow: hidden; margin-bottom: 22px; }
 .card.needs ul { list-style: none; margin: 0 -16px; padding: 0; }
-.card.needs li { border-top: 1px solid var(--line); }
-.card.needs a { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 16px; min-height: var(--tap); }
-.card.needs a:hover { background: var(--raised); }
+.card.needs > ul > li { border-top: 1px solid var(--line); padding-top: 10px; }
+.card.needs > ul > li > strong { display: block; padding: 0 16px 2px; font-weight: 600; }
+.card.needs li ul { margin: 0; }
+.card.needs a { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 8px 16px; min-height: var(--tap); font-size: 14px; color: var(--muted); }
+.card.needs a:hover { background: var(--raised); color: var(--text); }
 .card.needs a::after { content: ''; flex: none; width: 7px; height: 7px; margin-right: 3px; border: solid var(--muted); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
-.card.needs strong, .card.needs small { display: block; }
-.card.needs strong { font-weight: 600; }
-.card.needs small { margin-top: 1px; font-size: 14px; color: var(--muted); }
 /* A server having trouble, above the list of people. */
 .nowrap { white-space: nowrap; }
 .server-trouble { display: flex; align-items: baseline; gap: 10px; margin: 0 0 18px; font-size: 14px; color: var(--muted); }
