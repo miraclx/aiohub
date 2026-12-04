@@ -104,6 +104,22 @@ export async function serverIdOf(origin: string) {
   const info = await fetch(`${origin}${MOUNT}/System/Info/Public`, {headers: {accept: 'application/json'}}).then(answer => answer.ok ? answer.json() : null).catch(() => null) as {Id?: string} | null;
   const id = String(info?.Id ?? ''); if (id) servers.set(origin, {id, at: Date.now()}); return id;
 }
+/* The server id a hub's apps know it by: the first AIOStreams server id it was seen with, kept by hub (rows_cache, SERVER_ID), so it is one
+   value through a move of either server, and while AIOStreams does not answer. A hub from before it was kept keeps what its apps
+   already have: the id of the server it is on when first asked. '' only until one was ever seen. Read once a running copy. */
+const SERVER_ID = 'server-id', frozen = new Map<string, string>();
+export async function serverIdFor(env: Env, hub: string): Promise<string> {
+  const known = frozen.get(hub); if (known) return known;
+  if (frozen.size > 5000) frozen.clear();
+  const kept = (await env.DB.prepare("SELECT items FROM rows_cache WHERE hub = ? AND person = '#hub' AND kind = ?").bind(hub, SERVER_ID).first<{items: string}>())?.items;
+  if (kept) {frozen.set(hub, kept); return kept;}
+  const id = await serverIdOf(env.UP_ORIGIN); if (!id) return '';
+  // (Two copies at once: the first one kept is the one.)
+  const won = (await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, '#hub', ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET items = rows_cache.items RETURNING items").bind(hub, SERVER_ID, now(), id).first<{items: string}>())?.items || id;
+  frozen.set(hub, won); return won;
+}
+/* What this running copy remembers of server ids, let go (the tests, as a copy just started would be). */
+export const forgetServerIds = () => {frozen.clear(); servers.clear();};
 export const enc = new TextEncoder(), dec = new TextDecoder();
 /* The same settings, pointed at the servers this hub uses. A hub that has not chosen its own uses the site's. */
 export const hosted = (env: Env, data: {hostUrl?: string; metaUrl?: string}): Env => ({...env, UP_ORIGIN: data.hostUrl || env.UP_ORIGIN, AIOM_ORIGIN: data.metaUrl || env.AIOM_ORIGIN});

@@ -1287,7 +1287,7 @@ function ServerAddress({id, hub, kept, live, toast, onDone}: {id: keyof typeof S
   const [draft, setDraft] = useState(kept), [busy, setBusy] = useState(false), usual = hub.usual?.[id] ?? '', addresses = {aiostreams: hub.hostUrl, aiometadata: hub.metaUrl ?? ''};
   return <form onSubmit={event => {
     event.preventDefault(); if (busy || draft.trim() === kept) return; setBusy(true);
-    void live.call<{missing: string[]}>('PUT', '/api/host', {...addresses, [id]: draft}).then(answer => {toast(answer.missing.length ? 'Saved. Some sources are not offered there and are off.' : 'Saved'); live.apps(); onDone(); return live.reload();}, (error: Error) => toast(error.message)).finally(() => setBusy(false));
+    void live.call<{missing: string[]; warning?: string}>('PUT', '/api/host', {...addresses, [id]: draft}).then(answer => {toast(answer.warning ?? (answer.missing.length ? 'Saved. Some sources are not offered there and are off.' : 'Saved')); live.apps(); onDone(); return live.reload();}, (error: Error) => toast(error.message)).finally(() => setBusy(false));
   }}>
     <p>{SERVER_DOES[id]}{usual ? ` Leave it empty to use this site’s usual server (${hostOf(usual)}).` : ''}</p>
     <div className="field-row"><input type="text" aria-label={`${SERVER_NAMES[id]} address`} placeholder={usual} value={draft} onChange={event => setDraft(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/><button className="primary" disabled={busy || draft.trim() === kept}>{busy ? 'Checking…' : 'Check and save'}</button></div>

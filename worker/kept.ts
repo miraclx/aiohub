@@ -26,7 +26,7 @@
 
    `at` is when the answer was asked for, so one under way when something moves is never taken for newer than it is. */
 import type {Env} from './util';
-import {MOUNT, hex, inTurn, now, outward, serverIdOf, sha, swap, unseal} from './util';
+import {MOUNT, hex, inTurn, now, outward, serverIdFor, sha, swap, unseal} from './util';
 import {OWN_LISTS, customId} from './rows';
 
 /* RECIPE: raised when what is kept, or how it is made from an answer, changes: a copy from before is asked for anew, never used.
@@ -372,7 +372,7 @@ export async function remake(env: Env): Promise<boolean> {
     const via = await unseal<{auth?: string; base?: string}>(env, `${hub}/${person}/upstream-aiom`, who.via), auth = via?.auth ? JSON.parse(via.auth) as {AccessToken: string; User: {Id: string}} : null;
     const rows = (await env.DB.prepare("SELECT id, ask, app, views, setup = ?4 AND lim = ?5 AND v = ?6 AS same, at, hash, titles, doubt, used FROM kept WHERE hub = ?1 AND person = ?2 AND own = 0 AND used > ?3 AND ask NOT LIKE '%StartIndex=%' ORDER BY used DESC LIMIT ?7")
       .bind(hub, person, time - USED, setup, lim, RECIPE, EACH).all<{id: string; ask: string; app: string; views: number; same: number; at: number; hash: string; titles: number; doubt: number; used: number}>()).results;
-    const server = auth && via?.base && rows.length ? await serverIdOf(streams) : '';
+    const server = auth && via?.base && rows.length ? await serverIdFor({...env, UP_ORIGIN: streams}, hub) : '';
     // Not signed in there (an app's next request does it), or nothing to make: looked at again when something moves.
     if (!auth || !via?.base || !server) {await done.run(); continue;}
     const seat = {base: via.base, upId: auth.User.Id, up: auth.AccessToken}, later = env.DB.prepare(line('again')).bind(hub, person, start + BACK), writes: D1PreparedStatement[] = [];
