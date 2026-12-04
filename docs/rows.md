@@ -35,6 +35,7 @@ downloads  := files fetched here and not played, last 180 days, newest 200
 interest   := watched ∪ downloads, newest first
 seen       := every film and show Trakt has as watched (read once a day; an hour after a refusal) ∪ watched ∪ everything ever finished here ∪ downloads
               one set a person: whatever suggests something new leaves it out, when it is picked and when it is served
+              (with Watched titles Shown everywhere it is served after the rest instead)
               a title is matched by its IMDb id or its TMDB id (where only one is known the other is looked up)
               − films marked unwatched in an app since
               Trakt's lists not read yet: what is known so far; an account that never answered: the row waits
@@ -48,18 +49,31 @@ seeds      := films in interest ∪ shows in interest | 3 episodes finished, or 
 turn       := the first page moves on every 6 hours, so the same titles don't always lead
 ```
 
-**What leaves out what they've seen goes by what a row is for:**
+**What leaves out what they've seen goes by what a row is for, and by one choice, Watched titles (theirs, else their group's, else
+the hub's; kept as the switch it grew from: off or none = suggestions, on = everywhere, and 'shown'):**
 
 ```
-suggests something new   − seen          For you's because, crew, genres, different and stand-ins; Right now's new; Recommended
-                                         (Pick back up and New for you keep their own rule, below)
-finishes a series        everything      For you's series: what is left first, then what they have seen; gone once they have seen it all
-an occasion, or a chart  everything      Right now's ahead, remember, talked, seasonal, top10
-everybody's              everything      unless "Hide what's been watched" is on: AIOMetadata then leaves out what MDBList has as
-                                         watched, in every row but those whose id says watchlist, up next or history
-                                         (so never the Watchlist, Up Next, New for you, Recently Watched, Pick back up, nor Right
-                                         now's ahead, remember, talked),
-                                         and never series, seasonal or top10, which say so themselves
+                         suggestions (default)   everywhere                      shown
+suggests something new   − seen                  − seen                          seen after the rest
+everybody's              everything              − what AIOMetadata reads        everything
+an occasion, or a chart  everything              everything                      everything
+finishes a series        everything              everything                      everything
+their own                their own rule          their own rule                  their own rule
+
+suggests something new := For you's because, crew, genres, different and stand-ins; Right now's new; Recommended
+                          picked by what they have not seen whatever the choice (4 left), so a row is never named as new for
+                          titles they have watched; with shown, served with what they have seen after the rest
+                          (a pick under a limit is AIOMetadata's search: not − seen; everywhere: − what AIOMetadata reads)
+everybody's            := Trending, Top Rated, Popular, Services, Genres, Mixed Genre, Add row's ready-made rows, lists
+what AIOMetadata reads := MDBList sync on: what their MDBList has as watched (what they play here goes there)
+                          else Trakt connected through AIOMetadata (the older link): what that Trakt has
+                          neither: nothing, and their page says so; MDBList sync with Trakt connected to the hub: a watch only
+                          Trakt has stays (their page says so)
+                          in every row but those whose id says watchlist, up next or history (AIOMetadata 4.2.3,
+                          catalogFilters.ts) and those that say so themselves (series, seasonal, top10)
+an occasion, a chart   := Right now's ahead, remember, talked, seasonal, top10
+finishes a series      := For you's series: what is left first, then what they have seen; gone once they have seen it all
+their own              := Watchlist, Up Next, New for you, Recently Watched, Pick back up (each below)
 ```
 
 ## 3. Their own rows
@@ -227,7 +241,8 @@ a show's genre counts as a film's: Action & Adventure as Action, Sci-Fi & Fantas
   a hub's or a group's Home on the site shows its Right now rows as most people will see them: the same rule with nobody's watching
                 in it, under that level's limit, kinds and order, from what is kept (no call); New to stream and Top 10 said as
                 kinds, as they go by where each person watches; or that nothing is on, or that nothing on fits
-  watched titles stay in an event's row and the season's and a Top 10's: they are occasions. New to stream suggests, so − seen.
+  watched titles stay in an event's row and the season's and a Top 10's: they are occasions. New to stream suggests, so − seen
+                (Shown everywhere: after the rest).
   A new film a Before row comes from is not in it.
 ```
 

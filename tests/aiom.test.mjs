@@ -3323,6 +3323,38 @@ test('a director she watched, her genre, and a show she left: rows the hub fills
   fake.tmdb = []; assert.deepEqual(await page(nolan), ['tmdb:157336', 'tmdb:1124', 'tmdb:77', 'tmdb:49026']); assert.deepEqual(fake.tmdb, []);
   // Her genre: the two pages of TMDB's search, the second asked the first time the row is, then both kept for the day.
   const drama = rows['Drama movies for you']; assert.equal(drama.id, 'custom.aiohub_rows.movie.foryou_genres_18');
+// Watched titles (src/data.ts, watchedTitles): kept as the switch it grew from (false, true) with 'shown' beside it; a choice sent by
+// its name is kept so too. Each value against what each kind of row is for, for Ada (MDBList sync on) and Ben (no account, Kids).
+test('Watched titles, one choice: left out of what suggests, left out everywhere (AIOMetadata leaves out the rest, by her MDBList), or shown everywhere (what suggests lists it after the rest, and is still picked for what is new); a series to finish stays whole whatever it is', async () => {
+  const series = fyOf('Ada').find(item => /foryou_series_263$/.test(item.id)), at = kind => series.sourceUrl.replace(/foryou_series_263\.json$/, `${kind}.json`);
+  const ids = async kind => (await (await fetch(at(kind))).json()).metas.map(item => item.id), names = async kind => (await (await fetch(at(kind))).json()).metas.map(item => item.name);
+  const stored = id => (sql(`SELECT data FROM people WHERE id = '${id}'`)[0] ? JSON.parse(sql(`SELECT data FROM people WHERE id = '${id}'`)[0].data).settings.hideWatched : undefined);
+  const as = async (value, who = 'ada') => {await setPerson(who, me => ({settings: {...me.settings, hideWatched: value}})); assert.deepEqual(await syncAll(), {state: 'ok'});};
+  const flags = name => {const config = playerOf(name)[1].config; return [config.hideWatchedMdblist, config.hideWatchedTrakt];};
+  assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').lists, true, 'her MDBList sync is on');
+  const seen = ['tmdb:550', 'tmdb:155', 'tmdb:27205'], nolan = ['tmdb:27205', 'tmdb:155'];
+  await as(false); const because = await ids('foryou_because_m27205'), crew = await ids('foryou_crew_525');
+  assert.ok(because.length && !because.some(id => seen.includes(id)) && crew.length && !crew.some(id => nolan.includes(id)), 'what suggests leaves out what she has seen');
+  for (const [value, kept, hides] of [[false, false, false], [true, true, true], ['shown', 'shown', false], ['everywhere', true, true], ['suggestions', false, false]]) {
+    await as(value); assert.equal(stored('ada'), kept, `${value} is kept as ${kept}`);
+    // AIOMetadata leaves out what her MDBList has as watched only with Left out everywhere; never Trakt's, which is the hub's for her.
+    assert.deepEqual(flags('Ada'), [hides, false], String(value));
+    assert.ok(fyOf('Ada').filter(item => /foryou_series_/.test(item.id)).every(item => item.metadata.hideWatchedMdblist === false), 'a series to finish says so itself');
+    // What suggests: less what she has seen, or with Shown everywhere what she has seen after the rest, the rest as it was.
+    const shown = value === 'shown', mine = await ids('foryou_because_m27205'), his = await ids('foryou_crew_525');
+    assert.deepEqual(mine.slice(0, because.length), because); assert.deepEqual(his.slice(0, crew.length), crew);
+    if (shown) {assert.ok(mine.length > because.length && mine.slice(because.length).every(id => seen.includes(id)), JSON.stringify(mine)); assert.deepEqual([...his.slice(crew.length)].sort(), [...nolan].sort());}
+    else {assert.equal(mine.length, because.length); assert.equal(his.length, crew.length);}
+    assert.deepEqual(await names('foryou_series_263'), ['Batman Begins', 'The Dark Knight Rises', 'The Dark Knight'], 'a series to finish, whatever the choice');
+  }
+  // Someone with no account and a content limit: nothing hides in AIOMetadata whatever the choice, as nothing there could tell.
+  for (const value of [true, 'shown', false]) {await as(value, 'ben'); assert.deepEqual(flags('Ben'), [false, false], String(value));}
+  // Anything else is refused, and nothing is saved.
+  const ada = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
+  assert.equal((await owner('PUT', '/api/people/ada', {name: ada.name, groupId: ada.groupId, rows: ada.rows, picks: ada.picks, settings: {...ada.settings, hideWatched: 'sometimes'}, can: ada.can, paused: ada.paused, trakt: ada.trakt, lists: ada.lists, v: ada.v})).status, 400);
+  for (const who of ['ada', 'ben']) await setPerson(who, me => {const {hideWatched: _, ...settings} = me.settings; return {settings};});
+  assert.deepEqual(await syncAll(), {state: 'ok'});
+});
   fake.searches = []; assert.equal((await page(drama)).length, 20); assert.deepEqual(fake.searches, [{with_genres: '18', sort_by: 'vote_average.desc', 'vote_count.gte': '500', 'primary_release_date.lte': new Date().toISOString().slice(0, 10), page: '2'}]);
   sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ('${hubId}', 'ada', 'seen-1124', 'The Prestige', 'Movie', unixepoch() - 400 * 86400, 3000, 3000, '{"movie":{"ids":{"tmdb":1124}}}'), ('${hubId}', 'ada', 'seen-8002', 'Title 8002', 'Movie', unixepoch() - 400 * 86400, 3000, 3000, '{"movie":{"ids":{"tmdb":8002}}}')`);
   fake.tmdb = []; assert.deepEqual(await page(nolan), ['tmdb:157336', 'tmdb:77', 'tmdb:49026']); assert.deepEqual([...await page(drama), ...await page(drama, 20)], [...films(8000, 20), ...films(8100, 20)].filter(item => item.id !== 8002).map(item => `tmdb:${item.id}`)); assert.deepEqual(fake.tmdb, []);

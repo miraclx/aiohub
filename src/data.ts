@@ -50,10 +50,20 @@ export const labelKind = (value: Label | undefined): LabelKind | 'custom' => !va
   : !value.custom && value.name === labels.fullWas.name && value.description === labels.fullWas.description ? 'standard' : 'custom';
 /* The text AIOStreams is given for a label. */
 export const labelText = (value: Label | undefined): Template => {const kind = labelKind(value); return kind === 'custom' ? {name: (value as Template).name, description: (value as Template).description} : LABELS[kind];};
+/* What they've watched is one choice ("Watched titles", under Playback), inherited like the rest: left out of the rows that suggest
+   something new ('suggestions', the default), left out everywhere ('everywhere'), or shown everywhere ('shown'). Kept as the switch
+   it grew from was, so nothing saved before changes and anything that read the switch still reads it right: false (or nothing) is
+   'suggestions', true 'everywhere', and the one new value is kept as 'shown' (storedWatched). Where AIOMetadata fills a row,
+   'everywhere' goes by what it reads (their MDBList, with MDBList sync on; their Trakt where it is connected there), never by the
+   hub's seen (worker/native.ts): watchedReach says how far that goes for someone. */
+export const WATCHED = ['suggestions', 'everywhere', 'shown'] as const;
+export type Watched = typeof WATCHED[number];
+export const watchedTitles = (settings: {hideWatched?: unknown}): Watched => settings.hideWatched === true || settings.hideWatched === 'everywhere' ? 'everywhere' : settings.hideWatched === 'shown' ? 'shown' : 'suggestions';
+export const storedWatched = (value: Watched): boolean | 'shown' => value === 'shown' ? 'shown' : value === 'everywhere';
 export interface Settings {
   quality: 'saver' | 'balanced' | 'best'; maxSizeGb: number; languages: string[]; cachedFirst: boolean; search: 'fast' | 'balanced' | 'thorough';
   subtitles: string[]; skip: boolean;
-  limit: 'all' | 'teen' | 'kids'; hideWatched: boolean; spoilers: boolean; unreleased: boolean; posters: 'better' | 'plain'; ageBadge?: boolean;
+  limit: 'all' | 'teen' | 'kids'; hideWatched: boolean | 'shown'; spoilers: boolean; unreleased: boolean; posters: 'better' | 'plain'; ageBadge?: boolean;
   debrid: string; sources: string[]; formatter: Label;
   // The daily limit: a share of the hub's daily budget (Hub's dailyBudget), in whole percent from 5 to 100 in steps of 5
   // (worker/requests.ts), inherited like the rest: set on a group or the hub, each person in it gets that share of requests a day
@@ -767,6 +777,13 @@ export const feedOf = (person: Person) => {
   return trakt ? (lists ? (here ? ALL_THREE : 'Trakt and MDBList') : here ? TRAKT_AND_HERE : 'Trakt') : lists ? (here ? HERE_AND_LISTS : 'MDBList') : 'Played here';
 };
 export const fedBy = (source: string) => ({trakt: /^Trakt\b/.test(source), lists: /\bMDBList\b/.test(source), here: /layed here$/.test(source)});
+/* How far Watched titles "Left out everywhere" reaches for someone (worker/native.ts, wantedOf). The rows the hub serves go by the
+   hub's own seen; every other AIOMetadata leaves it out of by what it reads: their MDBList with MDBList sync on (what they play here
+   goes there), else their Trakt where it is connected through AIOMetadata (the older link; what they play here does not reach it).
+   'whole': MDBList sync on and Trakt not connected to the hub; 'mdblist': MDBList sync on and Trakt connected to the hub (a watch only
+   Trakt has stays in those rows); 'trakt': the older Trakt link alone; 'none': neither, so only the rows that suggest leave it out. */
+export type Reach = 'whole' | 'mdblist' | 'trakt' | 'none';
+export const watchedReach = (person: Person): Reach => person.lists ? (hubTrakt(person) ? 'mdblist' : 'whole') : person.trakt && person.aiomTrakt && !hubTrakt(person) ? 'trakt' : 'none';
 /* What can be filled for a person, from their accounts and their watching. */
 export const linkedOf = (hub: Hub, person: Person): Linked => ({trakt: hasTrakt(person), lists: hasLists(person), watched: hasLists(person) || !!person.history && !person.history.again || !!person.played, interest: !!person.fetched,
   kids: resolve(hub, hub.groups.find(item => item.id === person.groupId), person).values.limit === 'kids'});

@@ -1,5 +1,5 @@
-/* What a person has seen: the one set every row that suggests something new leaves out (foryou.ts, picking and serving; recs.ts).
-   Nothing else here works out its own.
+/* What a person has seen: the one set every row that suggests something new leaves out (foryou.ts, picking and serving; recs.ts), or,
+   with their Watched titles Shown everywhere, lists after the rest (watchedAsk, below). Nothing else here works out its own.
    Seen is what they watched, anywhere the hub can tell, or downloaded here: a title whole, never an episode of it (a show counts
    from its first finished episode).
    - Trakt, with theirs connected: every film and show it has as watched (/sync/watched/movies and /shows, a page of 100 at a time),
@@ -18,6 +18,8 @@
    `whole`: every account of theirs is in it. Trakt connected and its lists not read to the end yet, or an MDBList never read: it is
    not, and a reader that must not list what they watched reads their history first, as it did before there was a set (foryou.ts,
    served); it never takes it for nothing seen. */
+import {watchedTitles} from '../src/data';
+import type {Watched} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now, plain, unseal} from './util';
 import {DONE, downloadsOf} from './rows';
@@ -41,6 +43,16 @@ export const seenKeys = (item: Named) => {
   return [...(/^tt\d+$/.test(item.id) ? [item.id] : []), ...(tmdb ? [`${item.type}:${tmdb}`] : [])];
 };
 export const isSeen = (seen: Set<string>, item: Named) => seenKeys(item).some(key => seen.has(key));
+/* Their "Watched titles" as it stands now (src/data.ts, watchedTitles): their own, else their group's, else the hub's, as one statement to put
+   in a batch a reader makes anyway (the three values alone, never the rest of what is kept for them). With 'shown' a row that suggests
+   lists what they have seen too, after what they have not (seenLast); the rows are picked by what they have not seen either way, so a
+   row is never named as something new for titles they have watched (foryou.ts, candidates). */
+export const watchedAsk = (env: Env, hub: string, person: string) => env.DB.prepare(`SELECT json_extract(p.data, '$.settings.hideWatched') AS mine, json_extract(g.data, '$.settings.hideWatched') AS theirs,
+  json_extract(h.data, '$.defaults.hideWatched') AS top FROM people p JOIN groups g ON g.hub = p.hub AND g.id = p.grp JOIN hubs h ON h.id = p.hub WHERE p.hub = ? AND p.id = ?`).bind(hub, person);
+// (A switch saved as true or false comes back from SQL as 1 or 0.)
+export const watchedIn = (got: D1Result): Watched => {const row = got.results[0] as {mine?: unknown; theirs?: unknown; top?: unknown} | undefined, said = [row?.mine, row?.theirs, row?.top].find(value => value !== null && value !== undefined); return watchedTitles({hideWatched: said === 1 ? true : said === 0 ? false : said});};
+/* A suggestion's titles as they are listed: less what they have seen, or with 'shown' what they have seen after the rest. */
+export const seenLast = <T>(titles: T[], seen: (title: T) => boolean, watched: Watched) => watched === 'shown' ? [...titles.filter(title => !seen(title)), ...titles.filter(seen)] : titles.filter(title => !seen(title));
 /* Kept: `trakt`, a word a title ('m27205tt1375666', 's1396'), missing while never read whole; `read`, a read still under way; `tmdb`,
    the TMDB ids looked up, by IMDb id; `left`, how many are still to look up; `tried`, when Trakt last did not answer. The row's own
    time is when the Trakt lists kept were read (the read's start). */

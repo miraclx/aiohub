@@ -3,7 +3,7 @@
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import {ACCENTS} from '../src/data';
-import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isNow, isPlace, nowRow, STARTING_BUDGET, labelNamed, pickable, slug, traktRows} from '../src/data';
+import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isNow, isPlace, nowRow, STARTING_BUDGET, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, signed} from './passkeys';
 import {HUB_OWNER, SETUPS, SETUPS_OWNER, SETUPS_VERSION, previews, removePlayers, syncInTurn} from './native';
@@ -82,7 +82,9 @@ const CHECK: {[K in keyof Settings]-?: (value: unknown) => Settings[K]} = {
   search: value => oneOf(value, ['fast', 'balanced', 'thorough'] as const, 'Search'),
   subtitles: value => list(value, 30, 40, 'Subtitles'), skip: flag,
   limit: value => oneOf(value, ['all', 'teen', 'kids'] as const, 'Content limit'),
-  hideWatched: flag, spoilers: flag, unreleased: flag,
+  // Watched titles: kept as the switch it grew from, with 'shown' beside it (data.ts, storedWatched); a choice sent by its name is kept so too.
+  hideWatched: value => typeof value === 'boolean' || value === 'shown' ? value : storedWatched(oneOf(value, WATCHED, 'Watched titles')),
+  spoilers: flag, unreleased: flag,
   posters: value => oneOf(value, ['better', 'plain'] as const, 'Posters'),
   ageBadge: flag,
   // A share of the hub's daily budget, in whole percent in steps of 5 (requests.ts); 0 for no limit, set on purpose.

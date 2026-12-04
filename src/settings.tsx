@@ -4,8 +4,8 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
 import {resetTime} from './live';
-import {FOR_YOU_KINDS, LABEL_EXAMPLES, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, fillPlaces, isNow, labelKind, labelText, nowOrderOf, offOf, orderOf, ordersOf, said, shareLimit, signUp} from './data';
-import type {ForYouDetail, Hub, Label, Level, Resolved, Settings, Shown} from './data';
+import {FOR_YOU_KINDS, LABEL_EXAMPLES, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, fillPlaces, isNow, labelKind, labelText, nowOrderOf, offOf, orderOf, ordersOf, said, shareLimit, signUp, storedWatched, watchedTitles} from './data';
+import type {ForYouDetail, Hub, Label, Level, Reach, Resolved, Settings, Shown, Watched} from './data';
 import {Chips, Confirm, FromPill, Segments, Setting, Switch, hash} from './ui';
 import type {Scope} from './ui';
 import {Grip, moved} from './home';
@@ -16,8 +16,9 @@ export interface EditorProps {
   reset: (key: keyof Settings) => void;
   update: (change: (hub: Hub) => void) => void; toast: (text: string) => void;
   live: Live;
-  /* On a person's own page: whether their MDBList sync is on, which hiding what's been watched needs. */
-  kept?: boolean;
+  /* On a person's own page: whether their MDBList sync is on, which Watched titles' "Left out everywhere" goes by beyond the rows
+     that suggest; `reach`, how far it goes for them (data.ts, watchedReach), where the page says (else from `kept` alone). */
+  kept?: boolean; reach?: Reach;
   /* On a person's own page: the content limit is set for them, so it is shown but not changed here. */
   limitSet?: boolean;
 }
@@ -27,8 +28,20 @@ const languages = LANGUAGES.map(language => language.name);
 /* At the hub level, whether a value differs from the one this copy of the site ships with (defaultSettings), so it can be
    reset to it as a group's or person's can be to the level above. The debrid account is the hub's own pick, with no default. */
 const fromDefault = (values: Settings, key: keyof Settings, scope: Scope) => scope.level === 'hub' && key !== 'debrid' && JSON.stringify(values[key] ?? null) !== JSON.stringify(defaultSettings()[key] ?? null);
-export function PlaybackEditor({resolved: {values, from}, scope, set, reset, mine, kept, limitSet}: EditorProps) {
-  const unkept = scope.level === 'own' && !kept;
+/* Watched titles (data.ts, watchedTitles): what each choice does, and the rows that never leave anything out, as docs/rows.md has them by
+   what each row is for. "Left out everywhere" leaves it out of the rest where AIOMetadata fills them, by what MDBList has as watched;
+   on someone's own page it says how far that reaches for them (data.ts, watchedReach), rather than do half of it quietly. */
+const STAY = 'the Watchlist, Up Next, New for you, Recently Watched, Pick back up, a film series to finish, and Right now’s rows other than New to stream';
+function watchedHint(value: Watched, scope: Scope, mine?: boolean, reach?: Reach) {
+  const what = `what ${scope.level !== 'own' ? 'each person has' : mine ? 'you’ve' : 'they’ve'} watched`, you = mine ? 'you' : 'they', your = mine ? 'your' : 'their';
+  if (value === 'shown') return `No row leaves out ${what}. Rows that suggest something new list it after what’s new, and are still picked for what’s new.`;
+  if (value === 'suggestions') return `Rows that suggest something new (For you, New to stream, Recommended) leave out ${what}. Every other row shows everything.`;
+  const own = scope.level !== 'own' ? '' : reach === 'none' ? ` Without MDBList sync, only the rows that suggest something new leave it out for ${mine ? 'you: turn it on under Accounts' : 'them'}.`
+    : reach === 'mdblist' ? ` For ${mine ? 'you' : 'them'} that goes by ${your} MDBList: something ${you} watched that only Trakt has stays in the other rows.`
+    : reach === 'trakt' ? ` For ${mine ? 'you' : 'them'} that goes by ${your} older Trakt link: what ${you} play here stays in the other rows.` : '';
+  return `Every row leaves out ${what}, but ${STAY}. Beyond the rows that suggest something new, that goes by what MDBList has as watched, so it needs MDBList sync.${own}`;
+}
+export function PlaybackEditor({resolved: {values, from}, scope, set, reset, mine, kept, reach = kept ? 'whole' : 'none', limitSet}: EditorProps) {
   const line = (key: keyof Settings) => ({from: from[key], scope, onReset: () => reset(key), changed: fromDefault(values, key, scope)});
   const who = scope.level === 'hub' ? 'Everyone starts with these.' : scope.level === 'group' ? `Everyone in ${scope.names.group} starts with these.` : mine ? 'Yours. Anything you have not changed follows the group.' : 'Anything not changed here follows the group.';
   return <section>
@@ -54,10 +67,11 @@ export function PlaybackEditor({resolved: {values, from}, scope, set, reset, min
     <div className="card settings">
       {limitSet ? <Setting title="Content limit" hint="Set for you by whoever runs the hub."><span className="muted">{values.limit === 'kids' ? 'Kids' : values.limit === 'teen' ? 'Teens' : 'Everything'}</span></Setting> : <Setting title="Content limit" hint={values.limit === 'kids' ? 'Only titles rated PG or lower, in rows and in search. Anything without a rating is left out as well, so some rows come up shorter.' : values.limit === 'teen' ? 'Nothing rated above PG-13, in rows or in search.' : 'No limit on ratings.'} {...line('limit')}>
         <Segments label="Content limit" value={values.limit} onChange={value => set('limit', value)} options={[{value: 'kids', label: 'Kids'}, {value: 'teen', label: 'Teens'}, {value: 'all', label: 'Everything'}]}/></Setting>}
- {/* AIOMetadata does this, from their MDBList, so only with MDBList sync on (native.ts, hideWatchedMdblist): in every catalog but
-    those whose id says watchlist, up next or history (its catalogFilters.ts, 4.2.3) and those that say not to (native.ts,
-    EVERYTHING). The rows that suggest something new leave out what they have seen either way (seen.ts). */}
- {<Setting title="Hide what’s been watched" hint={`Needs MDBList sync. Leaves what MDBList has as watched out of every row but the Watchlist, Up Next, New for you, Recently Watched, Pick back up, and Right now’s rows other than New to stream. ${scope.level !== 'own' ? 'Rows that suggest something new leave out what each person has seen either way.' : mine ? 'Rows that suggest something new leave out what you’ve seen either way.' : 'Rows that suggest something new leave out what they’ve seen either way.'}`} {...line('hideWatched')}><Switch label="Hide watched" checked={values.hideWatched && !unkept} disabled={unkept} onChange={value => set('hideWatched', value)}/></Setting>}
+      {/* "Left out everywhere": AIOMetadata leaves it out, from their MDBList (native.ts, hideWatchedMdblist), of every catalog but those
+          whose id says watchlist, up next or history (its catalogFilters.ts, 4.2.3) and those that say not to (native.ts, EVERYTHING).
+          The rows that suggest something new leave out what they have seen by the hub's own rule (seen.ts), unless Shown everywhere. */}
+      <Setting column title="Watched titles" hint={watchedHint(watchedTitles(values), scope, mine, reach)} {...line('hideWatched')}>
+        <Segments label="Watched titles" value={watchedTitles(values)} onChange={value => set('hideWatched', storedWatched(value))} options={[{value: 'suggestions', label: 'Left out of suggestions'}, {value: 'everywhere', label: 'Left out everywhere'}, {value: 'shown', label: 'Shown everywhere'}]}/></Setting>
       <Setting title="Hide episode spoilers" hint="Blurs the pictures of episodes not watched yet." {...line('spoilers')}><Switch label="Hide episode spoilers" checked={values.spoilers} onChange={value => set('spoilers', value)}/></Setting>
       <Setting title="Hide unreleased titles" hint="Nothing that cannot be watched yet." {...line('unreleased')}><Switch label="Hide unreleased titles" checked={values.unreleased} onChange={value => set('unreleased', value)}/></Setting>
       {<Setting title="Posters" hint={values.posters === 'better' ? 'Better Posters: clean art with the rating on it.' : 'Standard art, nothing added.'} {...line('posters')}>

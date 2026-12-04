@@ -1,7 +1,7 @@
 // The hub's own setup on the streaming server (AIOStreams): created once per hub, then kept in step with what the site holds.
 // The hub only ever talks to a setup it created itself, whose id and password it keeps in the vault. Nothing here names an id in an
 // error or a log line. Each request shape was proven by script against a live server first.
-import {CERTS, LANGUAGES, POPULAR, current, folderFits, isPlace, isShared, isSharedList, labelText, offOf, partId, rowsOf, serviceOf, sharesFor, suggestionOf, tilesOf, withKids} from '../src/data';
+import {CERTS, LANGUAGES, POPULAR, current, folderFits, isPlace, isShared, isSharedList, labelText, offOf, partId, rowsOf, serviceOf, sharesFor, suggestionOf, tilesOf, watchedTitles, withKids} from '../src/data';
 import {start as startLevel} from './level';
 import type {Addon, Kind, Limit, Part, Row, Settings, Shared} from '../src/data';
 import type {Env} from './util';
@@ -451,11 +451,14 @@ const BETTER = 'https://btttr.cc/poster/imdb/poster-default/{imdb_id}.jpg';
 // With the age badge on, Better Posters' /poster-a/ adds the age rating (PG-13, TV-MA) to the corner. The rating stays Average (no rs).
 const art = (settings: Settings, pattern: string = settings.ageBadge ? BETTER.replace('/poster/', '/poster-a/') : BETTER) => settings.posters === 'better' ? {posterRatingProvider: 'custom', customPosterUrlPattern: pattern, usePosterProxy: true, enableRatingPostersForLibrary: true} : {posterRatingProvider: 'none', customPosterUrlPattern: '', usePosterProxy: false, enableRatingPostersForLibrary: false};
 // `$trakt` is the person's Trakt connection on AIOMetadata; it travels with the keys, not as a setting. Hiding what's been watched
-// reads from it. `served` is their rows address on the hub; when the hub reads their Trakt, AIOMetadata has no Trakt at all.
+// reads from it. Hiding is Watched titles Left out everywhere alone (src/data.ts, watchedTitles: a switch saved as true is that too); the
+// rows that suggest leave out what they have seen by the hub's own rule either way (seen.ts), and Shown everywhere hides nothing here.
+// `served` is their rows address on the hub; when the hub reads their Trakt, AIOMetadata has no Trakt at all.
 // `$lists` is the person's own MDBList key. With it, what they play is recorded to their MDBList and can be hidden from rows;
 // without it nothing is recorded anywhere (the hub's shared key is one account, so it is never used for that).
 // `$reads` is their MDBList key kept while progress is Here: it only reads their lists, and records and hides nothing.
-const wantedOf = (want: Want, keys: Keys, limit: Limit = 'all'): Wanted => ({...homeOf(want.rows, !!(keys.mdblist || want.lists || want.reads), !!want.trakt, want.served ?? null, limit, want.picks, offOf(want.settings), want.shelf, want.shares), ...looks(want.settings), ...art(want.settings), hideWatchedTrakt: !!want.trakt && want.settings.hideWatched, $trakt: want.trakt ?? null,
+const everywhere = (settings: Settings) => watchedTitles(settings) === 'everywhere';
+const wantedOf = (want: Want, keys: Keys, limit: Limit = 'all'): Wanted => ({...homeOf(want.rows, !!(keys.mdblist || want.lists || want.reads), !!want.trakt, want.served ?? null, limit, want.picks, offOf(want.settings), want.shelf, want.shares), ...looks(want.settings), ...art(want.settings), hideWatchedTrakt: !!want.trakt && everywhere(want.settings), $trakt: want.trakt ?? null,
   // A save (a favourite, the heart in some apps) is, to AIOMetadata, a watchlist add on every account its setup holds a key for,
   // and its saved list is read from there. One rule for everyone, MDBList sync: on (`lists`, a key of their own), ['mdblist'], so
   // their server passes each save and un-save on to their own MDBList watchlist and reads their saves from it ("What you do in
@@ -463,7 +466,7 @@ const wantedOf = (want: Want, keys: Keys, limit: Limit = 'all'): Wanted => ({...
   // MDBList key. Trakt is the hub's to tell (front.ts, hearted), with Trakt sync on; "Sync my watchlist too"
   // (hearts.ts) writes the other way, onto their server, and with MDBList sync on their server passes those on too.
   jellyfinWatchlistServices: want.lists ? ['mdblist'] : ['server'],
-  playbackReporting: !!want.lists, mdblistWatchTracking: !!want.lists, hideWatchedMdblist: !!want.lists && want.settings.hideWatched, $lists: want.lists ?? null, ...(want.reads ? {$reads: want.reads} : {})});
+  playbackReporting: !!want.lists, mdblistWatchTracking: !!want.lists, hideWatchedMdblist: !!want.lists && everywhere(want.settings), $lists: want.lists ?? null, ...(want.reads ? {$reads: want.reads} : {})});
 const LATER = 'AIOMetadata did not answer, so Home rows in the player apps were not updated. It will be tried again on your next change.';
 
 /* Everything the hub keeps in the vault, read in one go: a sync touches many records, and a Worker may only ask the database so often. */
