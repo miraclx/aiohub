@@ -5986,7 +5986,7 @@ test('each shape TMDB’s answers are kept in has one name, said in one place, a
   assert.deepEqual([...all.matchAll(/(?:\btmdb(?:<\w+>)?|\bcached|\bpaged)\(ask, (?!'(\w+)'|shape|kind\.split)[^)]{0,40}/g)].map(match => match[0]), [], 'every answer kept says its shape');
 });
 /* ---------- kept copies (worker/kept.ts) ---------- */
-// A Home's answers as a setup gives them, through the stand-in (fake.home): a list of films under each library, told apart by setup and
+// A Home's answers as a setup gives them, through the stand-in (fake.home): a list of films under each library (its count says more follow), told apart by setup and
 // by `fake.edition`, with the setup's id and address where AIOMetadata puts them.
 const LIB = 'b2aa0000-0000-4000-8000-000000000001', LIB2 = 'b2aa0000-0000-4000-8000-000000000002';
 const viewOf = (type, catalog) => {const hash = createHash('md5').update(`view|${type}|${catalog}`).digest(); hash[0] = 0xb2; return hash.toString('hex');};
@@ -5997,7 +5997,7 @@ const homeOf = (rest, uuid, headers) => {
   if (low === '/userviews' || /^\/users\/[^/]+\/views$/.test(low)) return {Items: Array.from({length: fake.views ?? 3}, (_, n) => n + (fake.noLibrary ? 5 : 0)).map(n => ({Name: `Library ${n} ${fake.edition}`, ServerId: uuid, Id: `b2aa0000-0000-4000-8000-00000000000${n}`, Type: 'CollectionFolder'})), TotalRecordCount: fake.views ?? 3};
   if (/\/items\/latest$/.test(low)) return fake.empty ? [] : [homeItem(uuid, `${name} latest`)];
   if (low === '/shows/upcoming') return {Items: [homeItem(uuid, `${name} upcoming`, {Type: 'Episode'})], TotalRecordCount: 1};
-  if (/^(\/users\/[^/]+)?\/items$/.test(low)) return fake.empty ? {Items: [], TotalRecordCount: 0, StartIndex: 0} : {Items: Array.from({length: fake.many ?? 1}, (_, n) => homeItem(uuid, `${name} ${ask.get('ParentId') ?? 'all'} ${ask.get('StartIndex') ?? 0} ${client} ${n}`, {...(fake.type ? {Type: fake.type} : {}), ...(fake.secret ? {Path: `http://x/?t=aiom-token-${uuid}`} : {})})), TotalRecordCount: 1, StartIndex: 0};
+  if (/^(\/users\/[^/]+)?\/items$/.test(low)) return fake.empty ? {Items: [], TotalRecordCount: 0, StartIndex: 0} : {Items: Array.from({length: fake.many ?? 1}, (_, n) => homeItem(uuid, `${name} ${ask.get('ParentId') ?? 'all'} ${ask.get('StartIndex') ?? 0} ${client} ${n}`, {...(fake.type ? {Type: fake.type} : {}), ...(fake.secret ? {Path: `http://x/?t=aiom-token-${uuid}`} : {})})), TotalRecordCount: (Number(ask.get('StartIndex')) || 0) + (fake.many ?? 1) + 50, StartIndex: 0};
   return undefined;
 };
 const homeApp = (who, as = {}) => {const {client = 'Strand', device = 'Mac', deviceId = 'd1'} = as; return async (path, init = {}) => {
@@ -6326,6 +6326,57 @@ test('two players standing still on two devices are nothing moving, however they
   await at(ada, 100, 0); await at(other, 900, 1.1); await idle(); const still = movedAt(); assert.ok(still > 0);
   for (let n = 2; n < 6; n++) {await at(n % 2 ? other : ada, n % 2 ? 900 : 100, n * 1.1); await idle();} assert.equal(movedAt(), still);
   adaKept = await signInAs('Ada');
+});
+test('the same list asked for again while the first is on its way is one call to their server, each app with its own sign-in; never across something they did, and the call goes on when the first app hangs up', async () => {
+  const [ada] = await keptAnew(), twin = await signInAs('Ada', 'kept-twin'), there = BASE.replace('127.0.0.1', 'localhost'), other = homeApp(twin.AccessToken, {deviceId: 'kept-twin', base: there}), me = adaKept.User.Id, list = `/Items?ParentId=${LIB}&Limit=20`;
+  // Odin asks for the libraries and the newest titles twice as it opens: one call, and each answer is its own app's (the hub's address as it
+  // asked). (Answers that hold a sign-in, so none is kept and each goes to their server.)
+  fake.homeWait = 800; fake.secret = true;
+  const three = await Promise.all([ada(list), ada(list), other(list)]); assert.deepEqual(three.map(got => [got.status, got.how]), [[200, 'fresh'], [200, 'fresh'], [200, 'fresh']]); assert.equal(fake.homeAsked.length, 1, 'one call');
+  assert.ok(three[0].text.includes(BASE + at()) && !three[0].text.includes(there), 'her own'); assert.ok(three[2].text.includes(there + at()) && !three[2].text.includes(BASE), 'the other app’s own');
+  // A tick while the first is on its way: the next asks anew.
+  await idle(); fake.homeAsked = []; const first = ada(list); await pause(300); assert.ok((await ada(`/Users/${me}/PlayedItems/${ITEM}`, {method: 'POST'})).status < 300); const second = ada(list);
+  assert.deepEqual((await Promise.all([first, second])).map(got => got.status), [200, 200]); assert.equal(fake.homeAsked.length, 2, 'not joined across a tick');
+  // The first app hangs up: the one that joined still has the answer, from the one call.
+  await idle(); fake.homeAsked = []; const quit = new AbortController(), gone = ada(list, {signal: quit.signal}).catch(() => null); await pause(300); const joined = other(list); await pause(100); quit.abort();
+  const late = await joined; await gone; assert.equal(late.status, 200); assert.ok(late.name.startsWith('Ada'), late.name); assert.equal(fake.homeAsked.length, 1, 'the call went on');
+  // The first call fails: the one that joined asks on its own.
+  await idle(); fake.homeAsked = []; let cuts = 1; fake.homeDown = () => cuts-- > 0 ? 'cut' : null; const [, own] = await Promise.all([ada(list).catch(() => null), pause(200).then(() => other(list))]);
+  assert.equal(own.status, 200); assert.ok(own.name.startsWith('Ada'), own.name); assert.equal(fake.homeAsked.length, 2); Object.assign(fake, {homeDown: null, homeWait: 0, secret: false}); await idle();
+  adaKept = await signInAs('Ada');
+});
+test('where a list ends, once their server said so: a page past it is answered at once, and a count that only says more follow says where it ends, until something moves', async () => {
+  const [ada] = await keptAnew(), me = adaKept.User.Id, LONG = 230, idOf = n => `a1110100-0000-0000-0100-${String(n).padStart(12, '0')}`, calls = () => fake.homeAsked.filter(ask => ask.includes(LIB2)).length;
+  // As AIOMetadata 4.2.3 pages (listTotal): more than 100 asked for is 50, 0 is 1, and "one more page" until the page it ends on.
+  fake.home = (rest, uuid, headers) => {
+    const [path, query = ''] = rest.split('?'), ask = new URLSearchParams(query); if (!/\/items$/i.test(path) || ask.get('ParentId') !== LIB2) return homeOf(rest, uuid, headers);
+    const start = Number(ask.get('StartIndex') ?? 0), asked = Math.min(Math.max(1, Number(ask.get('Limit') ?? 100)), 500), size = asked > 100 ? 50 : asked, shown = Math.max(0, Math.min(size, LONG - start));
+    return {Items: Array.from({length: shown}, (_, n) => homeItem(uuid, `Long ${start + n}`, {Id: idOf(start + n)})), TotalRecordCount: start + shown < LONG ? start + shown + size : start + shown, StartIndex: start};
+  };
+  const page = async (ask, as = ada) => {const got = await as(ask); return {...JSON.parse(got.text), how: got.how};}, strand = start => page(`/Users/${me}/Items?ParentId=${LIB2}&Limit=100&StartIndex=${start}&EnableTotalRecordCount=false&Fields=ProviderIds`);
+  const count = (more = '') => page(`/Items?ParentId=${LIB2}${more}&Limit=0&EnableTotalRecordCount=true&EnableImages=false`);
+  // Nothing known yet: as their server says (a count alone says 2).
+  assert.equal((await count('&IncludeItemTypes=Movie')).TotalRecordCount, 2);
+  // Strand pages until a page comes back empty: the one past the end is answered at once.
+  const totals = []; for (const start of [0, 100, 200]) totals.push((await strand(start)).TotalRecordCount); assert.deepEqual(totals, [200, 300, 230]); assert.equal(calls(), 4);
+  const beyond = await strand(230); assert.deepEqual(beyond, {Items: [], TotalRecordCount: 230, StartIndex: 230, how: 'end'}); assert.equal(calls(), 4, 'not asked');
+  // Opened again: its count says where it ends, from its copy as fresh; so does a count alone, and Odin's 500 (50 a page).
+  const again = await strand(0); assert.deepEqual([again.Items.length, again.TotalRecordCount], [100, 230]); assert.equal((await count()).TotalRecordCount, 230);
+  assert.deepEqual(await page(`/Items?ParentId=${LIB2}&Limit=500`).then(got => [got.Items.length, got.TotalRecordCount]), [50, 230]);
+  // Another list, another app: their own.
+  assert.equal((await count('&IncludeItemTypes=Movie')).TotalRecordCount, 2); assert.equal((await page(`/Items?ParentId=${LIB2}&Limit=0`, homeApp(adaKept.AccessToken, {client: 'Odin'}))).TotalRecordCount, 2);
+  // Something of theirs moved: asked for again.
+  await pause(5); assert.ok((await ada(`/Users/${me}/PlayedItems/${ITEM}`, {method: 'POST'})).status < 300); const asked = calls(), after = await strand(230); assert.deepEqual([after.Items.length, after.TotalRecordCount], [0, 230]); assert.notEqual(after.how, 'end'); assert.equal(calls(), asked + 1);
+  fake.home = homeOf; await idle();
+});
+test('unwatched across every library leaves out what is ticked and what came twice, as their server does not', async () => {
+  const [ada] = await keptAnew(), me = adaKept.User.Id, idOf = n => `a1110100-0000-0000-0100-${String(n).padStart(12, '0')}`;
+  fake.home = (rest, uuid, headers) => !/\/items$/i.test(rest.split('?')[0]) ? homeOf(rest, uuid, headers) : {Items: [0, 1, 2, 1, 3, 4].map(n => homeItem(uuid, `Pick ${n}`, {Id: idOf(n), UserData: {Played: n === 2 || n === 4}})), TotalRecordCount: 6, StartIndex: 0};
+  const odin = `/Users/${me}/Items?IncludeItemTypes=Movie,Series&Recursive=true&Filters=IsUnplayed&ImageTypes=Primary&SortBy=Random&SortOrder=Ascending&EnableUserData=true&EnableTotalRecordCount=true&IsMissing=false&Limit=240&StartIndex=0`, names = async ask => {const got = JSON.parse((await ada(ask)).text); return [got.Items.map(item => item.Name), got.TotalRecordCount];};
+  for (const ask of [odin, odin.replace('Filters=IsUnplayed', 'IsPlayed=false')]) assert.deepEqual(await names(ask), [['Pick 0', 'Pick 1', 'Pick 3'], 3], ask);
+  // Anything else, and within a library (where their server reads it): as it came.
+  for (const ask of [odin.replace('Filters=IsUnplayed&', ''), `${odin}&ParentId=${LIB}`]) assert.equal((await names(ask))[0].length, 6, ask);
+  fake.home = homeOf; await idle();
 });
 test('pictures go to the hub’s own Home setup, never to a person’s', async () => {
   const [home] = [...fake.homes.entries()].find(([, item]) => !item.config.jellyfinAppPassword);

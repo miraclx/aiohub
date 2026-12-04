@@ -42,5 +42,20 @@ What this means for the hub:
   holds an answer for them), so typing waits for nothing. What TMDB said is kept ten minutes in memory, so Nuvio's four
   requests a key and Odin's suggestions then search cost one search. A newer search from the same device lets the older one go.
   Measured on TEST with 9aeca41, which waited up to 1.5 s: Nuvio's search p50 425 to 647 ms, p90 829 to 1623 ms.
+- **Lists as their server counts them** (worker/kept.ts, ended; measured with players.mjs on TEST, 4 Dec 2026): AIOMetadata
+  (4.2.3, listTotal) counts a list as one page more than it has given, until the page it ends on, which says exactly where it
+  ends. It gives 50 a page to an app that asks for more than 100 (Odin asks for 500, and asks once more from where the answer
+  ended, never a third time: so 100 of a library), and reads `Limit=0`, Odin's count under a folder's tile, as 1, so counts
+  anything longer as 2 unless it knows the length. The hub corrects only what their server said: once a list's last page has
+  said where it ends, a page asked for past it (Strand pages until one comes back empty) is answered at once, and a count that
+  only said more follow says where it ends, for ten minutes, until something of theirs moves. A count is never lowered on a
+  page their server says goes on: Odin would then stop at 50. A tile's count stays as their server says until the hub has
+  seen that list's end, which Odin's three covers show only for a folder of three or fewer.
+- **Asked twice at once:** Odin asks for its libraries two or three times as it opens, and for the newest films and shows
+  twice. While the first is on its way, the same request of the same person is one call to their server (kept.ts,
+  together), each app given the answer with its own sign-in and address; never across something they did meanwhile.
+- **Unwatched across every library** (Odin's random unwatched row of 240): AIOMetadata reads "unwatched" only within a
+  library, so 8 of 240 came ticked, 6 of them twice. The hub leaves out what is ticked and what came twice (front.ts,
+  unwatchedOnly).
 - **Watched marks:** AIOMetadata marks MDBList watched at the first progress report at 80% or more. The hub sends Trakt
   start, pause and stop, and Trakt marks it watched at stop.

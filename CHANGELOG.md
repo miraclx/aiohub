@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- Odin's random unwatched row no longer holds titles already watched, or the same title twice.
+- A list's count says where it ends once its last page has said so, and an app that asks for a page past the end (Strand
+  does, at the end of every folder) is answered at once. A count is never cut short while more is still to come.
+- The same list asked for twice at once (Odin, as it opens) is one request to the person's own server.
 - Search no longer makes typing wait: the hub's answer comes as soon as it is ready, and once AIOMetadata's own has come
   it waits only a moment more for the hub's. A few letters, or a search taken back a letter while typing, are AIOMetadata's at once.
 - Most Genres folders now rest on two sources: on a Home without a content limit they start with their public list mixed

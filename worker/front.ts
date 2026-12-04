@@ -29,7 +29,7 @@ import {GRACE, askedOf, forgetVocabulary, searchFor, warm} from './search';
 import type {Server} from './servers';
 import {judge, tally} from './servers';
 import type {Look} from './kept';
-import {FRESH, PATIENCE, WAIT, writable, wrote, bared, failing, filled, keep, listed, look, missing, movedNow, playing, refuses, renewing, standIn, stood, ticketOf, unwritten} from './kept';
+import {FRESH, PATIENCE, WAIT, writable, wrote, bared, ended, failing, filled, keep, listed, look, missing, movedNow, pastEnd, playing, refuses, renewing, standIn, stood, ticketOf, together, unwritten} from './kept';
 
 const SEEN_EVERY = 600, REMEMBER = 20_000, MOST_DEVICES = 30;
 // The headers are named one by one: in a browser, `*` does not cover Authorization.
@@ -103,6 +103,22 @@ export function hinted(text: string): string | null {
     const items = (JSON.parse(text) as {Items?: {Id: string; Name?: string; Type?: string; MediaType?: string; ProductionYear?: number; ImageTags?: Record<string, string>; BackdropImageTags?: string[]; PrimaryImageAspectRatio?: number; RunTimeTicks?: number}[]}).Items ?? [];
     return JSON.stringify({SearchHints: items.map(item => ({ItemId: item.Id, Id: item.Id, Name: item.Name, Type: item.Type, MediaType: item.MediaType ?? 'Video', ProductionYear: item.ProductionYear, PrimaryImageTag: item.ImageTags?.Primary, ...(item.BackdropImageTags?.[0] ? {BackdropImageTag: item.BackdropImageTags[0], BackdropImageItemId: item.Id} : {}), PrimaryImageAspectRatio: item.PrimaryImageAspectRatio, RunTimeTicks: item.RunTimeTicks, IsFolder: item.Type === 'Series', Artists: []})), TotalRecordCount: items.length});
   } catch {return null;}
+}
+/* Unwatched titles across every library (Odin's random unwatched row): AIOMetadata (4.2.3) reads "unwatched" only within a library,
+   and walks every catalog for these as for any other, so some came ticked (8 of 240 on TEST, 4 Dec 2026) and a title in two catalogs
+   came twice. Those are left out here, and the count goes down by as many: only for this request, read once, as the app asked. */
+export function unwatchedAcross(url: URL, lower: string) {
+  if (!/^\/(users\/[^/]+\/)?items$/.test(lower)) return false;
+  const of = new Map([...url.searchParams].map(([key, value]) => [key.toLowerCase(), value.toLowerCase()]));
+  return !of.get('parentid') && !of.get('searchterm') && !of.get('ids') && of.get('recursive') === 'true' && ((of.get('filters') ?? '').split(',').some(filter => filter.trim() === 'isunplayed') || of.get('isplayed') === 'false');
+}
+export function unwatchedOnly(text: string): string {
+  let answer: {Items?: {Id?: unknown; UserData?: {Played?: unknown}}[]; TotalRecordCount?: unknown};
+  try {answer = JSON.parse(text);} catch {return text;}
+  if (!Array.isArray(answer?.Items)) return text;
+  const ids = new Set<unknown>(), items = answer.Items.filter(item => {if (item?.UserData?.Played === true || (item?.Id && ids.has(item.Id))) return false; ids.add(item?.Id); return true;}), out = answer.Items.length - items.length;
+  if (!out) return text;
+  return JSON.stringify({...answer, Items: items, ...(typeof answer.TotalRecordCount === 'number' ? {TotalRecordCount: Math.max(0, answer.TotalRecordCount - out)} : {})});
 }
 const AIOM_PRIVATE = /^\/aiostreams\/(users|activity|history)/;
 // What apps and Trakt call the hub. They read it before anyone signs in, so it is the hub's, set under Hub, General.
@@ -1310,7 +1326,11 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   };
   // What a Home is made of, from its kept copy (kept.ts): at once when it may be, asked for again behind when it is a few minutes old.
   // `keeps`: an answer put away for next time, asked for at `at`. Nothing of it is used while paused or past the day's limit.
-  const ticket = seat && !says && seat.kind === VIA && request.method === 'GET' ? await ticketOf(env, url, lower, seat, clientOf(request)) : null;
+  // `paged`: the same for a page past the first few, which is never kept; only where its list ends is learnt from it (kept.ts, ended).
+  const paged = seat && !says && seat.kind === VIA && request.method === 'GET' ? await ticketOf(env, url, lower, seat, clientOf(request)) : null, ticket = paged?.deep ? null : paged;
+  // A page past where its list ends, as their server said a moment ago: answered at once.
+  const beyond = paged ? pastEnd(paged) : null;
+  if (beyond !== null) return new Response(beyond, {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-kept': 'end', 'x-hub-total-ms': String(Date.now() - started)}});
   // (The test run may say the database is that slow to answer, or that it is that much later: x-test-slow, x-test-later, in ms.)
   const slow = Number(TESTING(env) && request.headers.get('x-test-slow')) || 0, later = Number(TESTING(env) && request.headers.get('x-test-later')) || 0;
   const heard = ticket ? await Promise.race([(slow ? pause(slow).then(() => look(env, ticket, Date.now() + later)) : look(env, ticket, Date.now() + later)).catch(() => null), pause(WAIT).then(() => null)]) : null;
@@ -1322,7 +1342,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     const writes = ticket && was && server ? await keep(env, ticket, was, at, bared(text, ticket, live, server, env.UP_ORIGIN), true) : [];
     if (writes.length) await env.DB.batch(writes).then(wrote, error => {unwritten(); throw error;});
   };
-  const copied = (body: string, how: string, at: number) => new Response(filled(body, base, seat!.jf), {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-kept': `${how} ${Math.max(0, Math.round((Date.now() - at) / 1000))}`, 'x-hub-total-ms': String(Date.now() - started)}});
+  const copied = (body: string, how: string, at: number) => new Response(ended(ticket!, filled(body, base, seat!.jf)), {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-kept': `${how} ${Math.max(0, Math.round((Date.now() - at) / 1000))}`, 'x-hub-total-ms': String(Date.now() - started)}});
   if (ticket && was?.had && was.body !== null && await writable(env, hub, Date.now() + later)) {
     const over = Date.now() - was.had.at > FRESH ? renewing(ticket) : null;
     if (over) ctx.waitUntil(logged('kept', (async () => {
@@ -1353,7 +1373,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (seat?.kind === VIA) warm(env, ctx, hub);
   const sought = seat && !says && seat.kind === VIA && request.method === 'GET' && !ticket ? askedOf(url, lower) : null;
   const finding = seat && sought ? searchFor(env, ctx, {hub, person: seat.person, device: clientOf(request).device, ask: (at, signal) => fetch(seat.base + at, {headers: {accept: 'application/json', authorization: asPerson(seat)}, signal}).catch(() => null)}, sought, seat.upId).catch(() => null) : null;
-  const askedAt = Date.now(), reaching = reach(seat), fill = seat && sought?.hints ? hintsAsked(url, seat.upId) : null, filling = seat && fill ? send(seat, fill).catch(() => null) : null;
+  // The same list asked for again while the first is on its way: one call, shared (kept.ts, together), with this app's own sign-in.
+  const sharing = ticket && seat ? together(ticket, () => reach(seat), work => ctx.waitUntil(logged('kept', work))) : null, joined = !!sharing?.joined;
+  const askedAt = Date.now(), reaching = !sharing ? reach(seat) : !joined ? sharing.reaching : sharing.reaching.then(got => ({...got, live: got.live && seat ? {...seat, up: got.live.up, upId: got.live.upId} : got.live})), fill = seat && sought?.hints ? hintsAsked(url, seat.upId) : null, filling = seat && fill ? send(seat, fill).catch(() => null) : null;
   if (seat && sought && finding) {
     const theirs = Promise.all([reaching.catch(() => null), filling]).then(() => pause(GRACE)).then(() => null);
     const mine = await Promise.race([finding, theirs]);
@@ -1376,7 +1398,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       if (body !== null) {
         if (reached) ctx.waitUntil(logged('kept', Promise.resolve(reached.upstream.body?.cancel())));
         // An answer that comes after all is kept for next time.
-        else ctx.waitUntil(logged('kept', reaching.then(async got => {if (got.live && got.upstream.status === 200 && !failing(got.upstream)) await keeps(got.live, await got.upstream.text(), askedAt);}, () => undefined)));
+        else if (!joined) ctx.waitUntil(logged('kept', reaching.then(async got => {if (got.live && got.upstream.status === 200 && !failing(got.upstream)) await keeps(got.live, await got.upstream.text(), askedAt);}, () => undefined)));
         ctx.waitUntil(logged('stood', Promise.resolve(stood(env, hub))));
         return copied(body, 'down', was.had!.at);
       }
@@ -1431,7 +1453,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     // Not a list, said as if all were well (an error in a 200).
     if (was?.stands && upstream.status === 200 && !listed(text)) {const body = await standIn(env, ticket, was).catch(() => null); if (body !== null) {ctx.waitUntil(logged('stood', Promise.resolve(stood(env, hub)))); return copied(body, 'down', was.had!.at);}}
     out.set('x-hub-kept', 'fresh');
-    if (upstream.status === 200 && !failing(upstream)) ctx.waitUntil(logged('keep', keeps(live, text, askedAt)));
+    if (upstream.status === 200 && !failing(upstream) && !joined) ctx.waitUntil(logged('keep', keeps(live, text, askedAt)));
   }
   // Suggestions as someone types (/Search/Hints), which some apps search by alone: AIOMetadata has none unless its server has LumiereDB
   // (4.2.3, jellyfin suggestHints), so an empty answer is filled from its own search (asked beside it, above, when the hub searched
@@ -1464,6 +1486,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"Size"')) {const given = text; ctx.waitUntil(logged('sized', sized(env, live, asked[1], given)));}
   // A film's intro and credits times, when the server had none (see withSkips).
   if (segments && live && upstream.ok && type.includes('json')) {const filled = await withSkips(env, ctx, path.split('/')[2], url, text); if (filled !== text) {text = filled; out.delete('etag'); out.delete('last-modified');}}
+  // Where a list ends (kept.ts, ended); and unwatched across every library as asked (unwatchedOnly).
+  if (paged && live && upstream.status === 200 && type.includes('json')) text = ended(paged, text);
+  if (live?.kind === VIA && request.method === 'GET' && upstream.status === 200 && type.includes('json') && unwatchedAcross(url, lower)) text = unwatchedOnly(text);
   out.set('x-hub-total-ms', String(Date.now() - started));
   return new Response(text, {status: upstream.status, headers: out});
 }
