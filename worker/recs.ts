@@ -21,7 +21,7 @@
    ahead, one person a run and once a day each (with Trakt connected or not), from dayHour (UTC) like the day's other work, and keeps
    it by hub and person (rows_cache, RECS): the two lists, what was on a watchlist as the step saw it (`listed`),
    the limit they were made under, and each rating looked up, so a rating is asked for once. TMDB is asked with that hub's own
-   key only, and its answers are kept a day per hub with For you's (they are not personal). A run makes at most CALLS calls;
+   key only, and its answers are kept per hub with For you's (source.ts; they are not personal). A run makes at most CALLS calls;
    under a limit what is left to look up is done on the next runs. */
 import {rowsOf} from '../src/data';
 import type {Limit, Row, Settings} from '../src/data';
@@ -30,9 +30,10 @@ import {DAILY_HOUR, getSecret, now, plain} from './util';
 import {INTEREST, downloadRule, downloadsOf, hiddenIn, hiddenKept, hiddenShows, interestOf, keysOf, listedOf, watchedOf} from './rows';
 import type {Download, Interest} from './rows';
 import type {Item} from './rows';
-import {TMDB_OWNER, recommended, seeding, tagOf, unseen, withTmdb} from './foryou';
+import {FIND_OF, RECS_OF, SHOW_OF, TMDB_OWNER, askFor, readAhead, recommended, seeding, tagOf, unseen, withTmdb} from './foryou';
+import {pruned} from './source';
 import {isSeen, seenAsk, seenFrom, seenKeys, seenOf, seenTurn} from './seen';
-import {RECS, certOf} from './limit';
+import {CERT_OF, RECS, certOf} from './limit';
 import {LINK} from './trakt';
 import type {Ask} from './foryou';
 import {blended, mixed} from './mix';
@@ -111,13 +112,13 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
   // What they have seen is brought up to date first, once a day (seen.ts): a run that asked anyone for it leaves the rows to the next.
   if (await seenTurn(env, hub, person)) return true;
   const key = await getSecret<string>(env, hub, HUB, 'key:tmdb');
-  const [cache, mine, downs, left] = await env.DB.batch([env.DB.prepare('SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND at > ?').bind(hub, TMDB_OWNER, time - 3 * DAY),
+  const [mine, downs, left] = await env.DB.batch([
     // What was kept for them before (its ratings stay), and Trakt's own recommendations as last read, to rate under a limit.
     env.DB.prepare("SELECT kind, items FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (?, 'movies', 'shows')").bind(hub, person, RECS),
     // What they downloaded (rows.ts, downloadsOf), in the same batch.
     downloadsOf(env, hub, person, time), neverOf(env, hub, person)]);
   const of = (kind: string) => (mine.results as {kind: string; items: string}[]).find(row => row.kind === kind)?.items, before = read(of(RECS));
-  const ask: Ask = {env, hub, key: key ?? '', held: new Map((cache.results as {kind: string; at: number; body: string}[]).map(row => [row.kind, row])), calls: {left: key ? CALLS : 0}, writes: []};
+  const ask = askFor(env, hub, key, CALLS);
   // What they watched (rows.ts, watchedOf). An account of theirs that has never answered: what is here is not all of it, so
   // nothing is worked out from it (what was kept stays) and it is tried again sooner. With it, what they downloaded.
   const theirs = await watchedOf(env, hub, person, undefined, undefined, ask.calls).catch(error => {console.error('recs', plain(error)); return null;});
@@ -129,11 +130,15 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
   // The seeds are those of them that may seed (foryou.ts, seeding), as For you's Because you watched has them.
   // None is a show they dropped or hid on Trakt, or a title they said not to pick from, as there.
   const hidden = theirs?.known && theirs.trakt ? await hiddenShows(env, hub, person, ask.calls).catch(() => null) ?? new Set<string>() : new Set<string>(), never = neverIn(left.results[0]);
+  // TMDB's answers for the newest titles, read by key in one wave (never all that is kept: source.ts).
+  await readAhead(ask, [...interest.slice(0, SEEDS * 2).flatMap(item => item.tmdb ? [RECS_OF(item.type, item.tmdb), ...(item.type === 'series' ? [SHOW_OF(item.tmdb)] : [])] : []),
+    ...interest.slice(0, SEEDS * 3).filter(item => !item.tmdb && /^tt\d+$/.test(item.id)).slice(0, SEEDS).map(item => FIND_OF(item.id))]);
   const looked = await withTmdb(ask, interest.slice(0, SEEDS * 3), SEEDS), seeds = (await seeding(ask, looked.items.filter(item => !never.has(tagOf(item)) && !keysOf(item).some(key => hidden.has(key))))).slice(0, SEEDS), short = looked.short;
   // Left out: what they have seen, and what is on their watchlist already.
   // (A seed known here only by its IMDb id counts by the TMDB id just found for it too.)
   const listed = new Set((seeds.length ? await listedOf(env, hub, person).catch(() => [] as Item[]) : []).flatMap(seenKeys)), seen = new Set([...(seeds.length ? (await seenOf(env, hub, person)).keys : []), ...looked.items.flatMap(seenKeys), ...listed]);
   const lists: Record<'movie' | 'series', Item[][]> = {movie: [], series: []};
+  await readAhead(ask, seeds.map(seed => RECS_OF(seed.type, seed.tmdb!)));
   for (const seed of seeds) lists[seed.type].push(unseen(await recommended(ask, seed.type, seed.tmdb!) ?? [], seed.type, seen).map(title => ({id: `tmdb:${title.id}`, type: seed.type, name: title.t, tmdb: title.id})));
   // A title more seeds suggest first; as often, a title from each in turn (the newest watched or downloaded first), each once.
   // What was on a watchlist is kept too, for Trakt's list as the rows are read (recommendedOf).
@@ -144,6 +149,7 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
     // turn so neither row waits for the other.
     const trakt = (kind: string, type: 'movie' | 'series') => {try {return (JSON.parse(of(kind) ?? '[]') as Item[]).map(item => ({...item, type})).filter(item => !isSeen(seen, item));} catch {return [] as Item[];}};
     const films = mixed(trakt('movies', 'movie'), built.movie).filter(item => item.tmdb), shows = mixed(trakt('shows', 'series'), built.series).filter(item => item.tmdb);
+    await readAhead(ask, [...films.slice(0, CALLS * 2), ...shows.slice(0, CALLS * 2)].filter(item => built.certs[tagOf({type: item.type, tmdb: item.tmdb})] === undefined).slice(0, CALLS * 2).map(item => CERT_OF(item.type, item.tmdb!)));
     for (let n = 0; n < Math.max(films.length, shows.length) && !more; n++) for (const item of [films[n], shows[n]]) {
       const tag = item ? tagOf({type: item.type, tmdb: item.tmdb}) : '';
       if (!item || built.certs[tag] !== undefined) continue;
@@ -157,6 +163,6 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
   }
   // Nothing to go on yet is looked at again sooner than a day; ratings left to look up, on the next runs.
   const at = more ? time - DAY + SOON : seeds.length && key ? time : time - DAY + RETRY;
-  await env.DB.batch([...ask.writes, env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(hub, TMDB_OWNER, time - 3 * DAY), env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub, person, RECS, at, JSON.stringify(built))]);
+  await env.DB.batch([...ask.writes, env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(hub, TMDB_OWNER, time - 3 * DAY), pruned(env, hub), env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub, person, RECS, at, JSON.stringify(built))]);
   return true;
 }

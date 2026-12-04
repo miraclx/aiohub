@@ -21,12 +21,15 @@
    of it when it has fewer (seeding, below); a film once it is watched. With fewer than four titles to go on, titles on their
    watchlist seed "Because X is on your watchlist". Under a content limit every kind may be picked: a row the hub fills lists only titles rated for the limit (limit.ts,
    fitting), so only those count when picking, and a title not rated yet is noted for the cron step to look up.
-   TMDB is asked with the hub's own key, and its answers are kept a day per hub (rows_cache, person '#tmdb'): they are not personal.
+   TMDB is asked with the hub's own key, and its answers are kept per hub, each as long as it is good (answers: source.ts, and SHAPES
+   below): they are not personal.
    Workers Free allows about fifty outside calls and database queries per run, so a person's picking makes at most CALLS of them. */
 import {FOR_YOU_KINDS, FOR_YOU_ORDER, NOW, NOW_ORDER, PLACE, POPULAR, fillPlaces, isEvent, isNow, isNowKind, isPlace, nowOrderOf, offOf, orderOf, rowsOf} from '../src/data';
 import type {ForYouDetail, Limit, Row, Settings, Shown, Why} from '../src/data';
 import type {Env} from './util';
 import {TESTING, getSecret, now, plain} from './util';
+import {RENEW_AFTER, TMDB_OWNER, fresh, get, keyOf, peek, pruned, read as readAnswers, source, undated} from './source';
+import type {Ctx, Source} from './source';
 import {SEED_EPISODES, downloadsOf, hiddenShows, interestOf, keysOf as titleKeys, listedOf, upNextOf, watchedOf} from './rows';
 import {isSeen, lookMore, seenAsk, seenFrom, seenOf, seenTurn} from './seen';
 import type {Download, Interest, Item} from './rows';
@@ -38,7 +41,7 @@ import {MOMENTS, momentsOf} from './moments';
 import type {Moment} from './moments';
 import type {Synced} from './native';
 
-export const TMDB_OWNER = '#tmdb';
+export {TMDB_OWNER};
 // SEED_LOOKUPS: how many titles known only by an IMDb id have their TMDB id looked up for one person's picks (withTmdb).
 // SEED_SHOWS: how many shows watched short of SEED_EPISODES have their number of episodes looked up (seeding).
 const DAY = 86400, HOUR = 5, CALLS = 22, SEED_LOOKUPS = 12, SEED_SHOWS = 4, DEEP = 60, HUB = '#hub', SYNC_TRIES = 12, PASSED = 2, SYNC_BUDGET = 16;
@@ -112,72 +115,100 @@ export function placePick(place: string, picks: Record<string, Pick> | undefined
   return FALLBACKS[Number(PLACE.exec(place)?.[1] ?? 0) - 1] ?? null;
 }
 
-/* ---------- TMDB, kept a day per hub ---------- */
-type Held = Map<string, {at: number; body: string}>;
-/* `renew`: a page that asks nothing of TMDB may still ask this many times for an answer an older version of the hub kept. */
-export interface Ask {env: Env; hub: string; key: string; held: Held; calls: {left: number}; writes: D1PreparedStatement[]; renew?: {left: number}}
-/* The version of what is kept of TMDB's answers. Raise it when a trim below (a function given to `cached`) keeps something more, or
-   differently: what an older version kept is then asked for again, and used as it is only when asking fails or may not be done.
-   It is kept as that many line ends after the answer's JSON, which every version of the hub reads past, so going back a version
-   reads today's answers, and one from before this was kept has none.
+/* ---------- TMDB, kept per hub (source.ts) ---------- */
+/* `key`: the hub's TMDB key. */
+export interface Ask extends Ctx {key: string}
+/* The version of what is kept of TMDB's answers (source.ts, `recipe`). Raise it when a trim below (a function given to `tmdb`) keeps
+   something more, or differently. Kept under rows_cache it was that many line ends after the answer's JSON, read there still.
    1: a film series' and a person's films with their pictures and votes (kept without until 4 Dec 2026).
    2: one shape a key (SHAPES; until 4 Dec 2026 a film series was also kept as a list of ids by suggest.ts). */
-const RECIPE = 2, RENEW_AFTER = 3600, RENEWS = 3;
-const recipeOf = (body: string) => body.length - body.trimEnd().length;
-/* Whether a kept answer may be used without asking: from today, by this version. */
-export const current = (had: {at: number; body: string} | undefined, time = now()) => !!had && time - had.at < DAY && recipeOf(had.body) >= RECIPE;
+const RECIPE = 2, RENEWS = 3;
 const tmdbBase = (env: Env) => env.TMDB_API ?? 'https://api.themoviedb.org/3';
 const FLIX = (env: Env) => env.FLIXPATROL_API ?? 'https://raw.githubusercontent.com/0xConstant1/fp-crawler/main/catalogs';
-/* Every shape an answer is kept in, by name, and the one place that says so: `of`, the paths it is asked by (or what it is kept as, for
-   what isn't TMDB's); `like`, what it is: a list, a text, or an object with these. A name is used by one caller (tests), and `of`s don't
-   overlap, so no answer is ever kept in two shapes under one key. Paths that several keep in shapes of their own (TMDB's search) are
-   `named`: kept under their name too. A kept answer not like its shape is as none at all. */
-const SHAPES: Record<string, {of: RegExp; like: 'list' | 'text' | string[]; named?: true}> = {
-  find: {of: /^find\/tt\d+\?/, like: ['m', 's']}, recommended: {of: /^(movie|tv)\/\d+\/recommendations\?/, like: 'list'}, film: {of: /^movie\/\d+\?append_to_response=credits$/, like: ['c', 'g']}, series: {of: /^collection\/\d+$/, like: ['n', 'parts']},
-  credits: {of: /^person\/\d+\/movie_credits$/, like: 'list'}, directed: {of: /^person\/\d+\/movie_credits\?/, like: 'list'}, show: {of: /^tv\/\d+$/, like: ['t', 'g']}, search: {of: /^discover\//, like: 'list'}, suggestion: {of: /^foryou_/, like: 'list'}, top10: {of: /^top10:/, like: 'list'},
+/* Every shape an answer is kept in, by name (its Source's), and the one place that says so: `of`, the paths it is asked by (or what it
+   is kept as, for what isn't TMDB's); `like`, what it is: a list, a text, or an object with these. A name is used by one caller (tests),
+   and `of`s don't overlap. The name is in the key, so no answer is ever kept in two shapes under one key; those several keep from one
+   path in shapes of their own (TMDB's search) were `named`, kept under their name too, before (rows_cache).
+   `age`: how long it is good; `keep`: how long the last good one stands in when asking fails or may not be done (TMDB allows six
+   months). By how often TMDB changes what is kept of it, measured where kept copies allow (two copies of 935 films and 2,834 shows'
+   details, 14 to 18 hours apart, the Services study's, 3 Dec 2026): a film's series, genres and day: none of 935 changed; a show's
+   newest episode: 2.8%, its next 1.7%, its genres 0.0%; votes moved in most, and nothing here keeps them but a series' parts' (for
+   their order). Not measured, and why each is what it is:
+   - an id (find) never changes: 90 days; a rating (filmCert, showCert) all but never: 30.
+   - a film's series, genres and directors (film, inSeries): 30 days; a series' parts (series): two weeks, as a new part is announced
+     some months ahead, and its day is read against today when listed.
+   - someone's films (credits, directed): 3 days, for a new film of theirs; recommendations: 3 days (TMDB's change slowly; the owner's
+     call).
+   - a show: until the day of its next episode, a day at least and three at most (`aired`), else a day.
+   - what is asked once a day (searches, a Top 10 file, what is coming, who is popular, where a title streams): DAILY, under a day, so
+     a step that runs at the same hour each day asks anew each day (one whole day would be good still, seconds short of it); the
+     week's trending: 12 hours, so a round's tries again an hour apart go on it, and the next day's asks anew. */
+const DAILY = 20 * 3600, WEEKS = 14 * DAY, MONTH = 30 * DAY, LONG = 90 * DAY;
+// The day a show's next episode comes, as kept (show, below).
+const aired = (kept: {n?: [number, number, string] | null}, at: number) => {const next = Date.parse(`${kept.n?.[2] ?? ''}T00:00:00Z`) / 1000; return next > at ? Math.min(3 * DAY, Math.max(DAY, next - at)) : DAY;};
+const SHAPES: Record<string, {of: RegExp; like: 'list' | 'text' | string[]; named?: true; age: number | ((kept: never, at: number) => number); keep: number}> = {
+  find: {of: /^find\/tt\d+\?/, like: ['m', 's'], age: LONG, keep: LONG}, recommended: {of: /^(movie|tv)\/\d+\/recommendations\?/, like: 'list', age: 3 * DAY, keep: MONTH},
+  film: {of: /^movie\/\d+\?append_to_response=credits$/, like: ['c', 'g'], age: MONTH, keep: LONG}, series: {of: /^collection\/\d+$/, like: ['n', 'parts'], age: WEEKS, keep: MONTH},
+  credits: {of: /^person\/\d+\/movie_credits$/, like: 'list', age: 3 * DAY, keep: MONTH}, directed: {of: /^person\/\d+\/movie_credits\?/, like: 'list', age: 3 * DAY, keep: MONTH},
+  show: {of: /^tv\/\d+$/, like: ['t', 'g'], age: aired, keep: MONTH}, search: {of: /^discover\//, like: 'list', age: DAILY, keep: MONTH}, suggestion: {of: /^foryou_/, like: 'list', age: DAILY, keep: MONTH},
+  // A Top 10 older than four days is none (services.ts, CHARTED).
+  top10: {of: /^top10:/, like: 'list', age: DAILY, keep: 4 * DAY},
   // limit.ts, ahead.ts.
-  filmCert: {of: /^movie\/\d+\/release_dates$/, like: 'text'}, showCert: {of: /^tv\/\d+\/content_ratings$/, like: 'text'}, home: {of: /^movie\/\d+\?append_to_response=release_dates$/, like: ['d', 'out']},
-  // moments.ts.
-  coming: {of: /^discover\//, like: 'list', named: true}, inSeries: {of: /^movie\/\d+$/, like: ['c']}, popular: {of: /^person\/popular\?/, like: 'list'}, person: {of: /^person\/\d+\?append_to_response=external_ids$/, like: ['died', 'wiki']},
-  // suggest.ts, services.ts (`theme`: a genre's, its theme or its search).
-  learnt: {of: /^discover\//, like: ['ids', 'pages'], named: true}, leg: {of: /^discover\//, like: ['of', 'pages'], named: true}, whole: {of: /^discover\//, like: ['of', 'pages'], named: true}, theme: {of: /^discover\//, like: ['of', 'pages', 'n'], named: true}, trending: {of: /^trending\//, like: ['of', 'pages']},
-  placed: {of: /^(movie|tv)\/\d+\?append_to_response=watch\/providers$/, like: ['d', 'g', 'on']}, charts: {of: /^charts:/, like: ['at', 'of']},
+  filmCert: {of: /^movie\/\d+\/release_dates$/, like: 'text', age: MONTH, keep: LONG}, showCert: {of: /^tv\/\d+\/content_ratings$/, like: 'text', age: MONTH, keep: LONG},
+  home: {of: /^movie\/\d+\?append_to_response=release_dates$/, like: ['d', 'out'], age: DAILY, keep: MONTH},
+  // moments.ts (who is popular, only while it is of the last days).
+  coming: {of: /^discover\//, like: 'list', named: true, age: DAILY, keep: MONTH}, inSeries: {of: /^movie\/\d+$/, like: ['c'], age: MONTH, keep: LONG}, popular: {of: /^person\/popular\?/, like: 'list', age: DAILY, keep: 2 * DAY},
+  person: {of: /^person\/\d+\?append_to_response=external_ids$/, like: ['died', 'wiki'], age: DAILY, keep: MONTH},
+  // suggest.ts, services.ts (`theme`: a genre's, its theme or its search; a service's lists stand in a week, a genre's two: services.ts).
+  learnt: {of: /^discover\//, like: ['ids', 'pages'], named: true, age: DAILY, keep: MONTH}, leg: {of: /^discover\//, like: ['of', 'pages'], named: true, age: DAILY, keep: 7 * DAY},
+  whole: {of: /^discover\//, like: ['of', 'pages'], named: true, age: DAILY, keep: 7 * DAY}, theme: {of: /^discover\//, like: ['of', 'pages', 'n'], named: true, age: DAILY, keep: WEEKS},
+  trending: {of: /^trending\//, like: ['of', 'pages'], age: 12 * 3600, keep: 7 * DAY}, placed: {of: /^(movie|tv)\/\d+\?append_to_response=watch\/providers$/, like: ['d', 'g', 'on'], age: DAILY, keep: 7 * DAY},
+  charts: {of: /^charts:/, like: ['at', 'of'], age: DAILY, keep: 4 * DAY},
 };
 // What isn't TMDB's path: kept as it is.
 const URLISH = /^(foryou_|top10:|charts:)/;
 const alike = (kept: unknown, like: 'list' | 'text' | string[]) => like === 'list' ? Array.isArray(kept) : like === 'text' ? typeof kept === 'string' : !!kept && typeof kept === 'object' && !Array.isArray(kept) && like.every(name => name in kept);
-/* An answer, from what was kept today, else asked for (when the run has calls left) and kept trimmed by `trim`. A kept answer
-   older than a day, or kept by an older version, is still used when asking fails or may not be done. null when there is nothing. */
-async function cached<T>(ask: Ask, shape: string, what: string, url: () => string, trim: (body: unknown) => T): Promise<T | null> {
-  const {of, like, named} = SHAPES[shape], kind = `${URLISH.test(what) ? '' : 'tmdb:'}${what}${named ? `#${shape}` : ''}`, row = ask.held.get(kind);
-  if (TESTING(ask.env) && (!of.test(what) || Object.values(SHAPES).filter(item => !item.named && item.of.test(what)).length !== 1)) throw new Error(`kept in two shapes, or none: ${shape} ${what}`);
-  const kept = row ? JSON.parse(row.body) as T : null, had = alike(kept, like) ? row : undefined;
-  if (current(had)) return kept;
-  const again = !!had && recipeOf(had.body) < RECIPE && now() - had.at > RENEW_AFTER && (ask.renew?.left ?? 0) > 0;
-  if (ask.calls.left-- <= 0 && !(again && ask.renew!.left--)) return had ? kept : null;
-  const got = await fetch(url(), {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}}).catch(() => null);
-  const body = got?.status === 200 ? await got.json().catch(() => null) : null;
-  if (!body) {
-    // Not answered: the try is noted on the kept answer, so a page that stays open doesn't ask at every look.
-    if (again) ask.writes.push(ask.env.DB.prepare('UPDATE rows_cache SET at = ? WHERE hub = ? AND person = ? AND kind = ? AND at = ?').bind(now(), ask.hub, TMDB_OWNER, kind, had.at));
-    return had ? kept : null;
-  }
-  const text = JSON.stringify(trim(body)) + '\n'.repeat(RECIPE), at = now();
-  ask.held.set(kind, {at, body: text});
-  ask.writes.push(ask.env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(ask.hub, TMDB_OWNER, kind, at, text));
-  return JSON.parse(text) as T;
+/* Each shape's Source: its id is what it is asked by, undated; what it was kept as before, TMDB's path (or what it is) with today's
+   dates. Its one way is the caller's (`answer`: the outside answer, trimmed; none where it is only read). */
+function sourceOf<T>(shape: string, answer?: () => Promise<T | null>): Source<string, T> {
+  const {like, named, age, keep} = SHAPES[shape];
+  return source<string, T>({name: shape, id: what => undated(what), scope: 'hub', recipe: RECIPE, age: age as Source<string, T>['age'], keep, like: kept => alike(kept, like),
+    was: what => `${URLISH.test(what) ? '' : 'tmdb:'}${what}${named ? `#${shape}` : ''}`, ways: answer ? [{name: shape === 'charts' || shape === 'top10' ? 'flixpatrol' : 'tmdb', make: () => answer()}] : []});
 }
+for (const shape of Object.keys(SHAPES)) sourceOf(shape);
+/* An answer by its shape, kept (source.ts, get), else asked for (when the run has calls left) and kept trimmed by `trim`. The last good
+   one is used when asking fails or may not be done. null when there is nothing. `url`: what is asked, where it isn't `what`. */
+async function cached<T>(ask: Ask, shape: string, what: string, url: () => string, trim: (body: unknown) => T): Promise<T | null> {
+  if (TESTING(ask.env) && (!SHAPES[shape].of.test(what) || Object.values(SHAPES).filter(item => !item.named && item.of.test(what)).length !== 1)) throw new Error(`kept in two shapes, or none: ${shape} ${what}`);
+  return (await get(ask, sourceOf(shape, async () => {
+    const got = await fetch(url(), {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}}).catch(() => null), body = got?.status === 200 ? await got.json().catch(() => null) : null;
+    return body ? trim(body) : null;
+  }), what)).value;
+}
+/* Answers read together, by shape and what is asked (cached), in one query (source.ts, read): what a step will want, before it asks. */
+export const readAhead = (ask: Ask, wants: (readonly [string, string])[], also: D1PreparedStatement[] = []) => readAnswers(ask, wants.map(([shape, what]) => {const one = sourceOf(shape); return [keyOf(ask, one, one.id(what)), one.was!(what)] as const;}), also);
+/* What each getter below asks, as [shape, path], for `ahead`. */
+type Want = readonly [string, string];
+export const RECS_OF = (type: 'movie' | 'series', id: number): Want => ['recommended', `${type === 'movie' ? 'movie' : 'tv'}/${id}/recommendations?page=1`];
+const FILM_OF = (id: number): Want => ['film', `movie/${id}?append_to_response=credits`];
+export const SERIES_OF = (id: number): Want => ['series', `collection/${id}`];
+export const SHOW_OF = (id: number): Want => ['show', `tv/${id}`], FIND_OF = (imdb: string): Want => ['find', `find/${imdb}?external_source=imdb_id`];
+/* Whether an answer can be had without a call; an answer as held, good or not, without asking. */
+export const answered = (ask: Ask, shape: string, what: string) => fresh(ask, sourceOf(shape), what);
+export const peekAnswer = <T>(ask: Ask, shape: string, what: string) => peek(ask, sourceOf<T>(shape), what);
+/* A run's Ask: what it reads TMDB with (its key, '' for none), the calls it may make. */
+export const askFor = (env: Env, hub: string, key: string | null | undefined, calls: number, writes: D1PreparedStatement[] = []): Ask => ({env, hub, key: key ?? '', held: new Map(), calls: {left: key ? calls : 0}, writes});
 /* A FlixPatrol file (a country's, or 'global'), kept as `kind`. */
 export const flix = <T>(ask: Ask, slug: string, kind: string, trim: (body: unknown) => T) => cached(ask, kind.split(':')[0], kind, () => `${FLIX(ask.env)}/${slug}.json`, trim);
 const tmdbUrl = (ask: Ask, path: string) => `${tmdbBase(ask.env)}/${path}${path.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(ask.key)}`;
 export const tmdb = <T>(ask: Ask, shape: string, path: string, trim: (body: unknown) => T) => cached(ask, shape, path, () => tmdbUrl(ask, path), trim);
 /* The film or show TMDB has under an IMDb id. */
-export const found = (ask: Ask, imdb: string) => tmdb(ask, 'find', `find/${imdb}?external_source=imdb_id`, body => {
+export const found = (ask: Ask, imdb: string) => tmdb(ask, ...FIND_OF(imdb), body => {
   const b = body as {movie_results?: {id?: number}[]; tv_results?: {id?: number}[]};
   return {m: Number(b.movie_results?.[0]?.id) || 0, s: Number(b.tv_results?.[0]?.id) || 0};
 });
 /* The titles that have a TMDB id, in their order. One known only by its IMDb id (what someone played in an app that names titles
-   that way, with no Trakt or MDBList to say more) has its TMDB id looked up, `most` of them at most, each kept a day per hub with
+   that way, with no Trakt or MDBList to say more) has its TMDB id looked up, `most` of them at most, each kept per hub with
    TMDB's other answers. `short`: a look-up was left for want of calls, so there may be more next time. */
 export async function withTmdb<T extends Item>(ask: Ask, items: T[], most: number): Promise<{items: T[]; short: boolean}> {
   const out: T[] = [];
@@ -198,16 +229,16 @@ const titlesIn = (body: unknown): Title[] => ((body as {results?: {id?: number; 
   .filter(item => Number(item.id) > 0 && !item.adult).map(item => ({id: Number(item.id), t: String(item.title ?? item.name ?? '').slice(0, 120), v: Number(item.vote_average) || 0, d: String(item.release_date ?? item.first_air_date ?? '')}));
 // A page of TMDB's, twenty of them.
 const listed = (body: unknown) => titlesIn(body).slice(0, 20);
-export const recommended = (ask: Ask, type: 'movie' | 'series', id: number) => tmdb(ask, 'recommended', `${type === 'movie' ? 'movie' : 'tv'}/${id}/recommendations?page=1`, listed);
+export const recommended = (ask: Ask, type: 'movie' | 'series', id: number) => tmdb(ask, ...RECS_OF(type, id), listed);
 // A film's series, genres and directors, in one call (its credits come with it).
 interface Film {c: [number, string] | null; g: number[]; d: [number, string][]}
-const film = (ask: Ask, id: number) => tmdb<Film>(ask, 'film', `movie/${id}?append_to_response=credits`, body => {
+const film = (ask: Ask, id: number) => tmdb<Film>(ask, ...FILM_OF(id), body => {
   const b = body as {belongs_to_collection?: {id?: number; name?: string} | null; genres?: {id: number}[]; credits?: {crew?: {id?: number; name?: string; job?: string}[]}};
   return {c: b.belongs_to_collection?.id ? [b.belongs_to_collection.id, String(b.belongs_to_collection.name ?? '').slice(0, 120)] : null, g: (b.genres ?? []).map(g => g.id),
     d: (b.credits?.crew ?? []).filter(item => item.job === 'Director' && Number(item.id) > 0).slice(0, 2).map(item => [Number(item.id), String(item.name ?? '').slice(0, 80)])};
 });
 interface Series {n: string; parts: Title[]}
-export const series = (ask: Ask, id: number) => tmdb<Series>(ask, 'series', `collection/${id}`, body => {
+export const series = (ask: Ask, id: number) => tmdb<Series>(ask, ...SERIES_OF(id), body => {
   const b = body as {name?: string; parts?: Part[]}, of = new Map((b.parts ?? []).map(part => [Number(part.id), part]));
   return {n: String(b.name ?? '').slice(0, 120), parts: titlesIn({results: b.parts ?? []}).map(title => ({...title, n: Number(of.get(title.id)?.vote_count) || 0, ...posterOf(of.get(title.id))})).sort((a, b) => a.d.localeCompare(b.d))};
 });
@@ -218,7 +249,8 @@ const posterOf = (part?: Part) => /^\/[\w-]+\.\w+$/.test(part?.poster_path ?? ''
 const BILLED = 3, VOTES = 150, MIDDLE = 6.2, WEIGHT = 1000, LESSER = 1;
 interface Part {id?: number; title?: string; release_date?: string; vote_average?: number; vote_count?: number; order?: number; adult?: boolean; poster_path?: string | null; character?: string; genre_ids?: number[]}
 const starringPath = (id: number) => `person/${id}/movie_credits`;
-export const creditsOf = (ask: Ask, id: number) => tmdb(ask, 'credits', starringPath(id), body => {
+export const CREDITS_OF = (id: number): Want => ['credits', starringPath(id)];
+export const creditsOf = (ask: Ask, id: number) => tmdb(ask, ...CREDITS_OF(id), body => {
   const of = ((body as {cast?: Part[]}).cast ?? []).filter(part => Number(part.id) > 0 && !part.adult && (part.order ?? 99) <= BILLED && part.release_date && !part.genre_ids?.includes(99) && !/^(self|himself|herself)\b/i.test(part.character ?? '')), votes = (part: Part) => Number(part.vote_count) || 0;
   return of.filter(part => votes(part) >= VOTES || Date.now() - Date.parse(part.release_date!) < 400 * DAY * 1000).map(part => ({id: Number(part.id), t: String(part.title ?? '').slice(0, 120), d: part.release_date!, n: votes(part),
     v: Math.round(((votes(part) * (Number(part.vote_average) || 0) + WEIGHT * MIDDLE) / (votes(part) + WEIGHT)) * 100) / 100, o: part.order ?? 0, ...posterOf(part)}));
@@ -240,7 +272,7 @@ async function goingOn(ask: Ask, id: string, at: number): Promise<Title[]> {
   return starring(await creditsOf(ask, Number(n)) ?? [], of.slice(7), at);
 }
 /* The kept answer a Right now row is listed from, by its catalog id. */
-const goingKind = (id: string) => {const [, of, n] = GOING.exec(id) ?? []; return !of ? [] : [`tmdb:${of === 'before' ? `collection/${n}` : starringPath(Number(n))}`];};
+const goingKind = (id: string): Want[] => {const [, of, n] = GOING.exec(id) ?? []; return !of ? [] : [of === 'before' ? SERIES_OF(Number(n)) : CREDITS_OF(Number(n))];};
 /* What is going on (moments.ts) that a row may be made of: each where enough of it is within the limit (`fit`), one this person has
    seen some of ahead of the rest. */
 async function goingFrom(ask: Ask, moments: Moment[], open: (item: Moment) => boolean, fit: (titles: Title[], type: 'movie') => Title[], seen: Watched, at: number): Promise<(Candidate & {shown: Title[]})[]> {
@@ -261,12 +293,10 @@ async function goingFrom(ask: Ask, moments: Moment[], open: (item: Moment) => bo
 export type Going = Pick & {posters: string[]; each?: true};
 export async function goingHere(env: Env, hub: string, moments: Moment[], limit: Limit, off: string[], order?: string[], group?: string, time = now()): Promise<{pick: Going | null; going: Going[]; barred: boolean}> {
   const open = (item: Moment) => !off.includes(item.kind), on = moments.filter(open), day = new Date(time * 1000).toISOString().slice(0, 10), season = !off.includes('seasonal') ? seasonOf(day.slice(5)) : undefined;
-  const searched = season && searchPath('movie', ratedFor(seasonSearch(season), limit), day), kinds = [...new Set(on.flatMap(item => goingKind(item.serve ?? ''))), ...(searched ? [`tmdb:${searched}`] : [])];
-  const [kept, rated] = kinds.length ? await env.DB.batch([env.DB.prepare(`SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (${kinds.map(() => '?').join(', ')})`).bind(hub, TMDB_OWNER, ...kinds),
-    ...(limit !== 'all' ? [env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ?1 AND kind IN (?2, ?3) AND person IN (SELECT id FROM people WHERE hub = ?1 AND (?4 IS NULL OR grp = ?4) ORDER BY created, id LIMIT 4)').bind(hub, RATINGS, RECS, group ?? null)] : [])]) : [];
-  const rows = (kept?.results ?? []) as {kind: string; at: number; body: string}[], old = rows.some(row => recipeOf(row.body) < RECIPE && time - row.at > RENEW_AFTER);
-  const ask: Ask = {env, hub, key: old ? await getSecret<string>(env, hub, HUB, 'key:tmdb') ?? '' : '', held: new Map(rows.map(row => [row.kind, row])), calls: {left: 0}, writes: []};
-  if (ask.key) ask.renew = {left: RENEWS};
+  const searched = season && searchPath('movie', ratedFor(seasonSearch(season), limit), day), wants = [...on.flatMap(item => goingKind(item.serve ?? '')), ...(season ? [SEARCH_OF('movie', ratedFor(seasonSearch(season), limit), day)] : [])];
+  const ask = askFor(env, hub, '', 0), [rated] = wants.length ? await readAhead(ask, wants, limit !== 'all' ? [env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ?1 AND kind IN (?2, ?3) AND person IN (SELECT id FROM people WHERE hub = ?1 AND (?4 IS NULL OR grp = ?4) ORDER BY created, id LIMIT 4)').bind(hub, RATINGS, RECS, group ?? null)] : []) : [];
+  // Only an answer an older version of the hub kept is asked for again, at most once an hour.
+  if ([...ask.held.values()].some(row => row && row.recipe < RECIPE && time - row.at > RENEW_AFTER)) {ask.key = await getSecret<string>(env, hub, HUB, 'key:tmdb') ?? ''; if (ask.key) ask.renew = {left: RENEWS};}
   const certs: Record<string, string> = Object.assign({}, ...(rated?.results ?? []).map(row => read<{certs?: Record<string, string>}>((row as {items: string}).items, {}).certs ?? {}));
   const found: (Candidate & {shown: Title[]; each?: true})[] = await goingFrom(ask, on, open, titles => limit === 'all' ? titles : titles.filter(title => passes('movie', certs[tagOf({type: 'movie', tmdb: title.id})], limit)), new Set(), time);
   const listed = searched ? await discover(ask, 'movie', ratedFor(seasonSearch(season), limit), day) : null;
@@ -283,7 +313,7 @@ export async function goingHere(env: Env, hub: string, moments: Moment[], limit:
 // it has (seeding). An answer kept from before they were has none of them, for the day it is kept.
 export interface Show {t: string; g: number[]; last: [number, number] | null; a?: string; n?: [number, number, string] | null; e?: number}
 type Episode = {season_number?: number; episode_number?: number; air_date?: string | null} | null;
-export const show = (ask: Ask, id: number) => tmdb<Show>(ask, 'show', `tv/${id}`, body => {
+export const show = (ask: Ask, id: number) => tmdb<Show>(ask, ...SHOW_OF(id), body => {
   const b = body as {name?: string; genres?: {id: number}[]; last_episode_to_air?: Episode; next_episode_to_air?: Episode; number_of_episodes?: number}, day = (episode: Episode | undefined) => /^\d{4}-\d\d-\d\d$/.test(episode?.air_date ?? '') ? episode!.air_date! : '';
   return {t: String(b.name ?? '').slice(0, 120), g: (b.genres ?? []).map(g => g.id), last: b.last_episode_to_air ? [Number(b.last_episode_to_air.season_number), Number(b.last_episode_to_air.episode_number)] : null,
     a: day(b.last_episode_to_air), n: b.next_episode_to_air && day(b.next_episode_to_air) ? [Number(b.next_episode_to_air.season_number), Number(b.next_episode_to_air.episode_number), day(b.next_episode_to_air)] : null,
@@ -321,7 +351,8 @@ const concrete = (params: Record<string, string>, day: string) => Object.fromEnt
   return [[key, to.toISOString().slice(0, 10)]];
 }));
 export const searchPath = (type: 'movie' | 'series', params: Record<string, string>, day: string) => `discover/${type === 'movie' ? 'movie' : 'tv'}?${new URLSearchParams(concrete(params, day)).toString()}`;
-const discover = (ask: Ask, type: 'movie' | 'series', params: Record<string, string>, day: string) => tmdb(ask, 'search', searchPath(type, params, day), listed);
+const SEARCH_OF = (type: 'movie' | 'series', params: Record<string, string>, day: string): Want => ['search', searchPath(type, params, day)];
+const discover = (ask: Ask, type: 'movie' | 'series', params: Record<string, string>, day: string) => tmdb(ask, ...SEARCH_OF(type, params, day), listed);
 
 /* ---------- suggestions: a TMDB search, or a director's films, served by the hub ---------- */
 /* What each asks, from its catalog id alone: the same when it is picked, when it is served, and (but a director's) where AIOMetadata
@@ -342,18 +373,19 @@ const PAGES = 2, SHOWN = 40;
 /* The films someone directed (TMDB's credits, their job Director), out and voted on fifty times or more, the most popular first. The
    path is not creditsOf's: the same answer, of which each keeps its own part. */
 const directedPath = (id: string) => `person/${id}/movie_credits?language=en-US`;
-const directed = (ask: Ask, id: string) => tmdb(ask, 'directed', directedPath(id), body => {
+const DIRECTED_OF = (id: string): Want => ['directed', directedPath(id)], SUGGESTION_OF = (id: string, page: number): Want => ['suggestion', `${id}.${page}`];
+const directed = (ask: Ask, id: string) => tmdb(ask, ...DIRECTED_OF(id), body => {
   const films = ((body as {crew?: (Part & {job?: string; popularity?: number})[]}).crew ?? []).filter(part => part.job === 'Director' && Number(part.id) > 0 && !part.adult && part.release_date && Number(part.vote_count) >= 50);
   return [...new Map(films.map(part => [part.id, part])).values()].sort((a, b) => (Number(b.popularity) || 0) - (Number(a.popularity) || 0)).slice(0, 100).map((part): Title => ({id: Number(part.id), t: String(part.title ?? '').slice(0, 120), v: Number(part.vote_average) || 0, d: part.release_date!}));
 });
 /* A page of one, kept by the row and the page (so a feed finds what the pick asked for today, and yesterday's while TMDB does not
    answer). `suggestKinds`: what it is kept as. */
-const suggestKinds = (id: string) => {const [, kind, of] = SUGGESTS.exec(id)!; return kind === 'crew' ? [`tmdb:${directedPath(of)}`] : Array.from({length: PAGES}, (_, n) => `${id}.${n + 1}`);};
+const suggestKinds = (id: string): Want[] => {const [, kind, of] = SUGGESTS.exec(id)!; return kind === 'crew' ? [DIRECTED_OF(of)] : Array.from({length: PAGES}, (_, n) => SUGGESTION_OF(id, n + 1));};
 async function suggestion(ask: Ask, id: string, page: number, day: string): Promise<Title[]> {
   const [, kind, of] = SUGGESTS.exec(id)!;
   if (kind === 'crew') return page > 1 ? [] : (await directed(ask, of) ?? []).filter(title => title.d <= day);
   const {type, params} = SEARCHES[kind](of);
-  return await cached(ask, 'suggestion', `${id}.${page}`, () => tmdbUrl(ask, searchPath(type, {...params, page: String(page)}, day)), listed) ?? [];
+  return await cached(ask, ...SUGGESTION_OF(id, page), () => tmdbUrl(ask, searchPath(type, {...params, page: String(page)}, day)), listed) ?? [];
 }
 const onceEach = (titles: Title[]) => [...new Map(titles.map(title => [title.id, title])).values()];
 
@@ -374,11 +406,9 @@ export async function served(env: Env, hub: string, person: string, id: string, 
   const key = await getSecret<string>(env, hub, HUB, 'key:tmdb');
   if (!key) return [];
   const [, kind, rest] = /^foryou_([a-z0-9]+)_(.+)$/.exec(id)!, top = kind === 'top10' ? rest.split('_') : null;
-  // Only the answers this row reads, from what was kept today.
-  const kinds = kind === 'because' ? [`tmdb:${rest[0] === 'm' ? 'movie' : 'tv'}/${rest.slice(1)}/recommendations?page=1`] : kind === 'series' ? [`tmdb:collection/${rest}`] : GOING.test(id) ? goingKind(id) : top ? [chartsKind(top[0])] : SUGGESTS.test(id) ? suggestKinds(id) : rest.split('-').map(show => `tmdb:tv/${show}`);
-  // With what they have seen (seen.ts), in the same trip, for a row that leaves it out.
-  const [kept, ...theirs] = await env.DB.batch([env.DB.prepare(`SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (${kinds.map(() => '?').join(', ')})`).bind(hub, TMDB_OWNER, ...kinds), ...(GOING.test(id) || top ? [] : seenAsk(env, hub, person))]);
-  const ask: Ask = {env, hub, key, held: new Map((kept.results as {kind: string; at: number; body: string}[]).map(row => [row.kind, row])), calls: {left: 3}, writes: []};
+  // Only the answers this row reads, by key; with what they have seen (seen.ts), in the same trip, for a row that leaves it out.
+  const wants = kind === 'because' ? [RECS_OF(rest[0] === 'm' ? 'movie' : 'series', Number(rest.slice(1)))] : kind === 'series' ? [SERIES_OF(Number(rest))] : GOING.test(id) ? goingKind(id) : top ? [TOP10_OF(top[0])] : SUGGESTS.test(id) ? suggestKinds(id) : rest.split('-').map(show => SHOW_OF(Number(show)));
+  const ask = askFor(env, hub, key, 3), theirs = await readAhead(ask, wants, GOING.test(id) || top ? [] : seenAsk(env, hub, person));
   // Right now and a Top 10 list everything, watched or not.
   if (GOING.test(id) || top) {
     const chart = top ? (await chartsOf(ask, top[0]))?.find(item => item.id === `${top[1]}.${top[2]}`) : undefined;
@@ -410,7 +440,7 @@ export async function served(env: Env, hub: string, person: string, id: string, 
     out = kind === 'crew' || SEARCHES[kind](rest).type === type ? asItems(unseen(onceEach(titles), type, seen).slice(0, SHOWN), type) : [];
   }
   // Pick back up: less a show watched again since it was picked (it was three weeks at least then).
-  else if (kind === 'upnext') out = rest.split('-').map(Number).filter(show => (last.get(`series:${show}`) ?? 0) < now() - LEFT).map(show => ({id: `tmdb:${show}`, type: 'series' as const, name: (JSON.parse(ask.held.get(`tmdb:tv/${show}`)?.body ?? '{}') as {t?: string}).t ?? ''}));
+  else if (kind === 'upnext') out = rest.split('-').map(Number).filter(show => (last.get(`series:${show}`) ?? 0) < now() - LEFT).map(show => ({id: `tmdb:${show}`, type: 'series' as const, name: peekAnswer<Show>(ask, ...SHOW_OF(show))?.t ?? ''}));
   if (ask.writes.length) await env.DB.batch(ask.writes);
   return out;
 }
@@ -443,12 +473,13 @@ export function countryOf(code: string): {slug: string; cc: string; place: strin
 interface Chart {id: string; n: string; e: Title[]}
 const CHART = /^([a-z0-9-]{1,40})\.(movies|series|kids-movies|kids-tv-shows)$/;
 export const typeOf = (category: string): 'movie' | 'series' => category === 'movies' || category === 'kids-movies' ? 'movie' : 'series';
-const chartsKind = (slug: string) => `top10:${slug}`;
+const chartsKind = (slug: string) => `top10:${slug}`, TOP10_OF = (slug: string): Want => ['top10', chartsKind(slug)];
+export const CHARTS_OF = (slug: string): Want => ['charts', `charts:${slug}`];
 /* A service's name where a file does not give one (as AIOMetadata 4.2.1 names them, configure/src/data/flixpatrol.ts), else its id
    in words. */
 const SERVICES: Record<string, string> = {netflix: 'Netflix', disney: 'Disney+', 'hbo-max': 'HBO Max', 'amazon-prime': 'Prime Video', 'apple-tv': 'Apple TV+', paramount: 'Paramount+', hulu: 'Hulu', peacock: 'Peacock'};
 const serviceName = (id: string) => SERVICES[id] ?? id.split('-').map(word => word[0].toUpperCase() + word.slice(1)).join(' ');
-/* A country's charts, kept a day per hub with TMDB's answers (one file a day: the world's is global.json). */
+/* A country's charts, kept per hub with TMDB's answers (one file a day: the world's is global.json). */
 const chartsOf = (ask: Ask, slug: string) => flix(ask, slug === 'world' ? 'global' : slug, chartsKind(slug), body => ((body as {charts?: {catalog_id?: string; platform?: string; entries?: {tmdb?: {id?: number} | null; title?: string}[]}[]}).charts ?? [])
   .filter(chart => CHART.test(chart.catalog_id ?? '')).map((chart): Chart => ({id: chart.catalog_id!, n: String(chart.platform ?? '').slice(0, 40) || serviceName(chart.catalog_id!.split('.')[0]),
     e: (chart.entries ?? []).filter(entry => Number(entry.tmdb?.id) > 0).slice(0, 10).map(entry => ({id: Number(entry.tmdb!.id), t: String(entry.title ?? '').slice(0, 120), v: 0, d: ''}))})));
@@ -509,11 +540,20 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
   // Under a content limit a row the hub fills lists only titles rated for it (limit.ts, fitting), so only those count; one not
   // rated yet is noted for the cron step to look up (rate), and can count at a later pick.
   const fit = (titles: Title[], type: 'movie' | 'series') => their.rated ? titles.filter(title => their.rated!.pass({id: `tmdb:${title.id}`, type, tmdb: title.id}) === true) : titles;
+  const rated = (params: Record<string, string>) => ratedFor(params, limit), season = seasonOf(mmdd), {slug, cc, place} = countryOf(their.country);
+  // What a suggestion asks (suggest, below): the hub's own pages, or the search AIOMetadata runs under a limit.
+  const asks = (kind: string, of: string): Want[] => {const {type, params} = SEARCHES[kind](of); return limit === 'all' ? suggestKinds(`foryou_${kind}_${of}`) : [SEARCH_OF(type, rated(params), day)];};
+  // TMDB's answers are read by key, a wave at a time, before they are asked for (never all that is kept: source.ts): first what the
+  // latest titles, their country, the day and what is going on tell; then the newest seeds' (only what that left); then their films'
+  // series and directors; then the genres' searches.
+  const lately = their.interest.filter(item => item.at), forSeeds = (items: Item[]) => items.slice(0, 12).flatMap(item => item.tmdb ? [RECS_OF(item.type, item.tmdb), item.type === 'movie' ? FILM_OF(item.tmdb) : SHOW_OF(item.tmdb)] : []);
+  await readAhead(ask, [...forSeeds(lately), ...lately.filter(item => !item.tmdb && /^tt\d+$/.test(item.id)).slice(0, SEED_LOOKUPS).map(item => FIND_OF(item.id)), ...(open('top10') ? [TOP10_OF(slug)] : []), ...(open('new') ? asks('new', cc) : []),
+    ...(open('seasonal') && season ? [SEARCH_OF('movie', rated(seasonSearch(season)), day)] : []), ...their.moments.filter(item => open(item.kind)).flatMap(item => goingKind(item.serve ?? ''))]);
   // A title known only by its IMDb id has its TMDB id looked up first (withTmdb), the newest SEED_LOOKUPS at most.
-  const found = (await withTmdb(ask, their.interest.filter(item => item.at), SEED_LOOKUPS)).items, seeds = found.filter(item => !never.includes(tagOf(item))), films = seeds.filter(item => item.type === 'movie');
+  const found = (await withTmdb(ask, lately, SEED_LOOKUPS)).items, seeds = found.filter(item => !never.includes(tagOf(item))), films = seeds.filter(item => item.type === 'movie');
   // A title known here only by its IMDb id is left out by the TMDB id just found for it too.
   for (const item of found) seen.add(`${item.type}:${item.tmdb}`);
-  const rated = (params: Record<string, string>) => ratedFor(params, limit);
+  await readAhead(ask, forSeeds(seeds));
   // A search AIOMetadata runs (the season; under a limit every suggestion), asked as it will ask it (rated, under a limit): one that
   // leaves too little to show is not a pick. The season shows everything, so counts everything.
   const search = async (kind: string, key: string, name: string, type: 'movie' | 'series', params: Record<string, string>, extra: Partial<Candidate> = {}, about: Partial<Pick> = {}) => {
@@ -545,13 +585,17 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
     const saved = (await their.saved()).filter(item => !isSeen(seen, item)).map(item => ({...item, at: item.at ?? 0, how: 'saved' as const}));
     picked.push(...(await withTmdb(ask, saved.slice(0, SEED_LOOKUPS), SEED_LOOKUPS)).items.filter(item => !never.includes(tagOf(item)) && unhidden(item) && !picked.some(had => tagOf(had) === tagOf(item))).slice(0, FEW - seeded.length));
   }
+  await readAhead(ask, open('because') ? picked.map(item => RECS_OF(item.type, item.tmdb!)) : []);
   if (open('because')) for (const item of picked) {
     const titles = await recommended(ask, item.type, item.tmdb!), left = fit(unseen(titles ?? [], item.type, seen), item.type), tag = tagOf(item);
     if (left.length >= ENOUGH) out.push({pick: {kind: 'because', key: `because:${tag}`, name: because(item), type: item.type, serve: `foryou_because_${tag}`, why: {title: item.name, seen: item.at, ...how(item)}, seed: tag}, seed: item.at, old: turn.includes(item), titles: left.length, quality: mean(left)});
   }
-  const genres = new Map<number, number>(), collections = new Set<number>();
-  for (const item of films.slice(0, 4)) {
-    const about = await film(ask, item.tmdb!);
+  const genres = new Map<number, number>(), collections = new Set<number>(), abouts: (Film | null)[] = [];
+  for (const item of films.slice(0, 4)) abouts.push(await film(ask, item.tmdb!));
+  // Their series, and the directors of the newest two, in one wave.
+  await readAhead(ask, [...(open('series') ? abouts.flatMap(about => about?.c ? [SERIES_OF(about.c[0])] : []) : []), ...(open('crew') ? abouts.slice(0, 2).flatMap(about => about?.d[0] ? asks('crew', String(about.d[0][0])) : []) : [])]);
+  for (const [n, item] of films.slice(0, 4).entries()) {
+    const about = abouts[n];
     for (const genre of genresOf(about?.g)) genres.set(genre, (genres.get(genre) ?? 0) + 1);
     // At most two series a day, the newest first: a third rarely gets a place, and the calls are worth more elsewhere.
     if (!open('series') || !about?.c || collections.has(about.c[0]) || collections.size >= 2) continue;
@@ -565,8 +609,9 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
     // Trakt lists needs no call at all, and only the others are asked of TMDB, four of them a day at most (the cap is for the
     // calls, never for how many shows can be in the row). Only a show that was looked up counts towards her genres. What they
     // watched alone: a show downloaded is not one they left partway.
-    const left: Item[] = []; let looked = 0;
-    for (const item of seeds.filter(item => !item.how && item.type === 'series' && unhidden(item) && at - item.at > LEFT && at - item.at < 365 * DAY)) {
+    const left: Item[] = [], shows = seeds.filter(item => !item.how && item.type === 'series' && unhidden(item) && at - item.at > LEFT && at - item.at < 365 * DAY); let looked = 0;
+    await readAhead(ask, shows.filter(item => !their.next.has(item.tmdb!)).slice(0, 4).map(item => SHOW_OF(item.tmdb!)));
+    for (const item of shows) {
       if (their.next.has(item.tmdb!)) {left.push(item); continue;}
       if (looked >= 4) continue;
       looked++;
@@ -577,21 +622,21 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
     const shown = their.rated ? left.filter(item => their.rated!.pass(item) === true) : left;
     if (shown.length) out.push({pick: {kind: 'pickup', key: 'pickup', name: 'Pick back up', type: 'series', serve: `foryou_upnext_${left.slice(0, 20).map(item => item.tmdb).join('-')}`, why: {title: shown[0].name, more: shown.length - 1}}, titles: shown.length * 4, quality: 0.6});
   }
-  if (open('crew')) for (const item of films.slice(0, 2)) {
-    const [who] = (await film(ask, item.tmdb!))?.d ?? [];
+  if (open('crew')) for (const [n, item] of films.slice(0, 2).entries()) {
+    const [who] = abouts[n]?.d ?? [];
     if (who) await suggest('crew', String(who[0]), `crew:${who[0]}`, `More from ${who[1]}`, {seed: item.at}, {why: {title: item.name, seen: item.at, who: who[1], ...how(item)}, seed: tagOf(item)});
   }
-  const [favourite] = [...genres].sort((a, b) => b[1] - a[1]);
-  if (open('genres') && favourite && GENRES[favourite[0]] && favourite[1] >= 2) await suggest('genres', String(favourite[0]), `genres:${favourite[0]}`, `${GENRES[favourite[0]]} movies for you`, {}, {why: {title: GENRES[favourite[0]]}});
   // Something different: a well-liked movie genre none of their latest watching is in, a different one each day. Only once there is
-  // watching to tell it from; worked out before the season and Top 10, so a run short of calls still has it.
-  const other = (GENRES_FOR[limit] ?? FILM_GENRES).filter(genre => !genres.has(genre)), fresh = other[nth % Math.max(1, other.length)];
-  if (open('different') && genres.size && fresh) await suggest('different', String(fresh), `different:${fresh}`, `Something different: ${GENRES[fresh]} movies`, {}, {why: {title: GENRES[fresh]}});
-  const season = seasonOf(mmdd);
+  // watching to tell it from; worked out before the season and Top 10, so a run short of calls still has it. Both genres' searches
+  // are read in one wave.
+  const [favourite] = [...genres].sort((a, b) => b[1] - a[1]), other = (GENRES_FOR[limit] ?? FILM_GENRES).filter(genre => !genres.has(genre)), fresh = other[nth % Math.max(1, other.length)];
+  const liked = open('genres') && favourite && GENRES[favourite[0]] && favourite[1] >= 2, different = open('different') && genres.size && fresh;
+  await readAhead(ask, [...(liked ? asks('genres', String(favourite[0])) : []), ...(different ? asks('different', String(fresh)) : [])]);
+  if (liked) await suggest('genres', String(favourite[0]), `genres:${favourite[0]}`, `${GENRES[favourite[0]]} movies for you`, {}, {why: {title: GENRES[favourite[0]]}});
+  if (different) await suggest('different', String(fresh), `different:${fresh}`, `Something different: ${GENRES[fresh]} movies`, {}, {why: {title: GENRES[fresh]}});
   if (open('seasonal') && season) await search('seasonal', `seasonal:${season.id}`, season.name, 'movie', seasonSearch(season));
   // What is going on, for Right now: as worked out for the hub (moments.ts), each where enough of it is within this person's limit.
   for (const {shown: _, ...item} of await goingFrom(ask, their.moments, item => open(item.kind) && !(item.seed && never.includes(item.seed)), fit, seen, at)) out.push(item);
-  const {slug, cc, place} = countryOf(their.country);
   if (open('new')) await suggest('new', cc, `new:${cc}`, 'New to stream', {}, {why: {title: place}});
   if (open('top10')) {
     // Every service with a chart of films or of shows in their country is a candidate, a different one first each day (the score
@@ -733,8 +778,8 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
   await env.DB.batch([...writes, ...ask.writes, keep(next, picks, {options: chosen.pool, none, went}), ...(changed(next, picks) ? [flag(env, next.hub)] : []),
     // A finished watch noted before their watching was read is in these picks already.
     env.DB.prepare("UPDATE foryou SET fresh = json_set(fresh, '$.due', 0) WHERE hub = ? AND person = ? AND json_extract(fresh, '$.due') BETWEEN 1 AND ?").bind(next.hub, next.person, started),
-    // Answers nobody has asked for in three days are let go.
-    env.DB.prepare('DELETE FROM rows_cache WHERE (hub = ? AND person = ? AND at < ?) OR (kind = ? AND at < ?)').bind(next.hub, TMDB_OWNER, now() - 3 * DAY, TRIED, now() - DAY)]);
+    // Answers past their keep are let go (source.ts), and those kept before it after three days.
+    env.DB.prepare('DELETE FROM rows_cache WHERE (hub = ? AND person = ? AND at < ?) OR (kind = ? AND at < ?)').bind(next.hub, TMDB_OWNER, now() - 3 * DAY, TRIED, now() - DAY), pruned(env, next.hub)]);
   return true;
 }
 /* A hub whose setups are to be saved again (flag, below: its picks changed, an account was
@@ -834,10 +879,10 @@ const gather = (env: Env, item: Due, time: number) => gathered(env, item, time).
 });
 async function gathered(env: Env, item: Due, time: number) {
   const key = await getSecret<string>(env, item.hub, HUB, 'key:tmdb');
-  const [cache, plays, downs, ratings, going] = await env.DB.batch([env.DB.prepare('SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND at > ?').bind(item.hub, TMDB_OWNER, now() - 3 * DAY),
-    env.DB.prepare('SELECT item, ids, detail, place, updated FROM plays WHERE hub = ? AND person = ? AND unwatched = 0 ORDER BY updated DESC LIMIT 300').bind(item.hub, item.person),
+  // (TMDB's answers are read by key as the pick comes to them, a few waves of them: candidates.)
+  const [plays, downs, ratings, going] = await env.DB.batch([env.DB.prepare('SELECT item, ids, detail, place, updated FROM plays WHERE hub = ? AND person = ? AND unwatched = 0 ORDER BY updated DESC LIMIT 300').bind(item.hub, item.person),
     downloadsOf(env, item.hub, item.person), ratingsOf(env, item.hub, item.person), env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(item.hub, HUB, MOMENTS)]);
-  const ask: Ask = {env, hub: item.hub, key: key ?? '', held: new Map((cache.results as {kind: string; at: number; body: string}[]).map(row => [row.kind, row])), calls: {left: key ? CALLS : 0}, writes: []};
+  const ask = askFor(env, item.hub, key, CALLS);
   const played = (plays.results as {item: string; ids: string | null; detail: string; place: string | null; updated: number}[]).map(play => {
     let ids: {show?: {ids?: {tmdb?: number}}} | null = null; try {ids = play.ids ? JSON.parse(play.ids) : null;} catch {ids = null;}
     return {item: ids?.show?.ids?.tmdb ? `tmdb:${ids.show.ids.tmdb}` : play.item, detail: play.detail, at: play.updated, place: play.place ?? ''};

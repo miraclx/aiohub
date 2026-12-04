@@ -26,6 +26,7 @@ import {MOST_SHARED, SHAREABLE, renamed, share, sharesFrom, sharesQuery, sharesS
 import type {Trouble} from './servers';
 import {QUIET, troubleQuery} from './servers';
 import {dueQuery, keeping, voided} from './kept';
+import {forgetAnswers} from './source';
 import {budgetOf, busyOf, busyQuery, countAs, limitOf, pastOf, rateOf, rateQuery, shareOf, todayOf} from './requests';
 import type {CountRow} from './requests';
 import type {Env} from './util';
@@ -440,7 +441,7 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
   const done = await env.DB.prepare('UPDATE people SET name = ?, login = ?, grp = ?, data = ?, paused = ?, version = version + 1 WHERE hub = ? AND id = ? AND version = ?').bind(name, slug(name), grp, JSON.stringify(data), flag(body.paused) ? 1 : 0, hub, id, Number(body.v)).run().catch(() => bad(409, TAKEN));
   versioned(done.meta.changes); return {v: Number(body.v) + 1};
 }
-const forget = (env: Env, hub: string, id: string) => [
+const forget = (env: Env, hub: string, id: string) => [forgetAnswers(env, hub, id),
   env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare('DELETE FROM sessions WHERE hub = ? AND person = ?').bind(hub, id),
   env.DB.prepare('DELETE FROM person_passkeys WHERE hub = ? AND person = ?').bind(hub, id),
 ];
@@ -1225,7 +1226,7 @@ async function removeHub(request: Request, env: Env, who: Who, body: Body) {
   if (!await checkPassword(String(body.password ?? ''), stored!.pass)) {await failed(env, key); bad(403, 'That is not your password');}
   if (!await removePlayers(env, who.hub)) bad(502, 'The streaming server did not confirm the removal, so nothing was deleted. Try again in a moment.');
   const hub = who.hub.id;
-  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'notices', 'person_passkeys', 'requests_people', 'server_minutes', 'server_trouble', 'shared_lists', 'kept', 'kept_people', 'people', 'groups', 'ops'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
+  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'notices', 'person_passkeys', 'requests_people', 'server_minutes', 'server_trouble', 'shared_lists', 'kept', 'kept_people', 'answers', 'people', 'groups', 'ops'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
     env.DB.prepare('DELETE FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('DELETE FROM passkeys WHERE account = ?').bind(who.account!.id), env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(who.account!.id)]);
   // Player apps stop reaching it at once, not when this copy of the Worker next looks the hub up.
   forgetHub(who.hub.code);

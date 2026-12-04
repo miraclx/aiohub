@@ -208,7 +208,7 @@ each row  := the best of the next kind in its side's order that has something to
 | **top10** | FlixPatrol's Top 10 for a service, in the country they last played from, else the world | 4 | AIOMetadata; limit: hub |
 
 ```
-hub   TMDB's search, two pages, the first 40 left (crew: TMDB's credits, job Director), kept a day per hub
+hub   TMDB's search, two pages, the first 40 left (crew: TMDB's credits, job Director), kept per hub: good 20 h (credits 3 days)
 *     under a limit, a search AIOMetadata runs: TMDB is asked for rated films; not − seen, and crew is any job
       (the hub's own ratings are looked up a few at a time, so its rows would start out short)
 a show's genre counts as a film's: Action & Adventure as Action, Sci-Fi & Fantasy as Sci-fi, War & Politics as War, Kids as Family

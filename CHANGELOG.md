@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- When TMDB doesn't answer, For you, Right now, Recommended, Up Next and the Services folders go on its last answers, up to a
+  month old (a search made yesterday too), rather than three days at most. The hub asks TMDB about 40% less: each
+  answer is kept as long as it is good (a film's series and directors a month, recommendations three days, searches a day).
+- A hub whose Home changes can't reach the apps (AIOMetadata down, or no debrid key yet) is tried again after 10 minutes,
+  then less often, up to every 6 hours, rather than taking a run every few minutes.
 - Odin's random unwatched row no longer holds titles already watched, or the same title twice.
 - A list's count says where it ends once its last page has said so, and an app that asks for a page past the end (Strand
   does, at the end of every folder) is answered at once. A count is never cut short while more is still to come.

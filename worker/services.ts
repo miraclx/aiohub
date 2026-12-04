@@ -32,7 +32,7 @@ import {SERVICE_COUNTRY, current, rowsOf} from '../src/data';
 import type {Limit, Row, Settings} from '../src/data';
 import {blend, followed, inTurns, legOf, themed, unsure} from './blend';
 import type {Charted, Kind, Leg, Placed} from './blend';
-import {flag, flix, searchPath, tmdb} from './foryou';
+import {CHARTS_OF, askFor, flag, flix, readAhead, searchPath, tmdb} from './foryou';
 import type {Ask} from './foryou';
 import {publicList} from './mdblist';
 import type {Item} from './rows';
@@ -126,15 +126,18 @@ async function wanted(env: Env, hub: string, data: string): Promise<string[]> {
 }
 
 /* ---------- what is asked ---------- */
-const iso = (at: number) => new Date(at * 1000).toISOString().slice(0, 10);
+const iso = (at: number) => new Date(at * 1000).toISOString().slice(0, 10), TRENDING = (kind: Kind) => `trending/${kind === 'movie' ? 'movie' : 'tv'}/week`;
 type Found = Parameters<typeof legOf>[1];
 const resultsOf = (body: unknown) => {const b = body as {results?: Found[]; total_pages?: number; total_results?: number}; return {of: (b.results ?? []).filter(item => Number(item.id) > 0), pages: Number(b.total_pages) || 1, n: Number(b.total_results) || 0};};
 /* `most` pages of a TMDB path, until it has no more. null when its first does not answer; a later one that does not is done without.
    `told.n`: how many titles TMDB has for it in all. */
+const pageOf = (path: string, page: number) => `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams({page: String(page)})}`;
+/* Every page `paged` may ask, as kept answers to read by key in one wave before it does (foryou.ts, readAhead). */
+const pagesOf = (shape: string, path: string, most: number) => Array.from({length: most}, (_, n) => [shape, pageOf(path, n + 1)] as const);
 async function paged<T>(ask: Ask, shape: string, path: string, most: number, take: (item: Found) => T, told = {n: 0}): Promise<T[] | null> {
   const out: T[] = [];
   for (let page = 1; page <= most; page++) {
-    const got = await tmdb(ask, shape, `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams({page: String(page)})}`, body => {const {of, pages, n} = resultsOf(body); return {of: of.map(take), pages, n};});
+    const got = await tmdb(ask, shape, pageOf(path, page), body => {const {of, pages, n} = resultsOf(body); return {of: of.map(take), pages, n};});
     if (!got) return page > 1 ? out : null;
     if (page === 1) told.n = Number(got.n) || 0;
     out.push(...got.of); if (page >= got.pages) break;
@@ -150,7 +153,7 @@ function legPath(kind: Kind, ask: string, newer: boolean, at: number) {
 /* A country's Top 10s (`slug`: 'global' for the world's), those of the services asked for and nothing more; null when it does not answer
    (`down`) or is too old (by the older of the two days it gives). */
 async function charts(ask: Ask, slug: string, ids: string[], at: number): Promise<{of: Record<string, Charted[]> | null; down: boolean}> {
-  const got = await flix(ask, slug, `charts:${slug}`, body => {
+  const got = await flix(ask, slug, CHARTS_OF(slug)[1], body => {
     const b = body as {date?: string; scraped_at_utc?: string; charts?: {catalog_id?: string; entries?: {title?: string; tmdb?: {id?: number; media_type?: string; release_date?: string} | null}[]}[]};
     const days = [b.scraped_at_utc, b.date].map(day => Date.parse(`${day ?? ''}`)).filter(day => day > 0), of: Record<string, Charted[]> = {};
     for (const chart of b.charts ?? []) {
@@ -192,6 +195,9 @@ function costOf(id: string, round: Round, at: number): number {
   const service = SERVICES[id];
   return [...partsOf(id)].reduce((sum, [kind, part]) => sum + (part.part ? SEARCH : 1) + (service.blend.includes(kind) ? 2 * PAGES + (chartIn(round.shared!.chart, service, kind) ?? []).filter(item => !knows(round.placed?.[key(kind, item.id)], service.has, at)).length : 0), 0);
 }
+/* What a service asks TMDB for its searches, as kept answers to read ahead (pagesOf). */
+const wantsOf = (id: string, at: number) => [...partsOf(id)].flatMap(([kind, part]) => [...(part.part ? pagesOf('whole', searchPath(kind, part.part.params, iso(at)), SEARCH) : []),
+  ...(SERVICES[id].blend.includes(kind) ? [false, true].flatMap(newer => pagesOf('leg', legPath(kind, SERVICES[id].ask, newer, at), PAGES)) : [])]);
 /* One service made again, from what answers: a kind with nothing new keeps what it had. `short`: something it goes on did not answer. */
 async function make(ask: Ask, id: string, round: Round, before: Kept, at: number): Promise<{kept: Kept; short: boolean; made: boolean}> {
   const service = SERVICES[id], kept: Kept = {...before}, shared = round.shared!, placed = round.placed ??= {};
@@ -261,28 +267,33 @@ export async function services(env: Env): Promise<boolean> {
     Object.assign(round, {of: round.todo.length, short: [], tries: 0, shared: undefined});
   }
   if (!secret) {await store(ROUND, {...round, next: tomorrow, missed: []}).run(); return false;}
-  const ask: Ask = {env, hub: due.id, key: secret, held: new Map(), calls: {left: CALLS}, writes: []}, todo = round.todo.filter(id => SERVICES[id] || isGenre(id));
+  // (No answer is read on its own: what a run wants is read in its waves, below, and anything else is asked as before.)
+  const ask = {...askFor(env, due.id, secret, CALLS), reads: {left: 0}}, todo = round.todo.filter(id => SERVICES[id] || isGenre(id));
   // What was found of a title goes with its days, and when a genre's answer was asked with it; what the round shares is read at its
   // start, and a try again reads only the part of it that did not answer.
   round.placed = Object.fromEntries(Object.entries(round.placed ?? {}).filter(([, item]) => at - item.at < PLACED));
   round.asked = Object.fromEntries(Object.entries(round.asked ?? {}).filter(([, when]) => at - when < LATE));
   if (!round.shared || round.shared.again) {
     // (Nothing of it for a round of genres alone.)
-    const was = round.shared, of = todo.filter(id => SERVICES[id]).map(id => SERVICES[id]), ids = of.map(item => item.flix), chart = was?.chart ? {of: was.chart, down: false} : of.length ? await charts(ask, SLUG, ids, at) : {of: null, down: false};
+    const was = round.shared, of = todo.filter(id => SERVICES[id]).map(id => SERVICES[id]), ids = of.map(item => item.flix);
+    await readAhead(ask, of.length ? [CHARTS_OF(SLUG), CHARTS_OF('global'), ...KINDS.flatMap(kind => pagesOf('trending', TRENDING(kind), TREND))] : []);
+    const chart = was?.chart ? {of: was.chart, down: false} : of.length ? await charts(ask, SLUG, ids, at) : {of: null, down: false};
     const world = was?.world ? {of: was.world, down: false} : of.some(item => !item.overall && item.blend.some(kind => !chartIn(chart.of, item, kind)?.length)) ? await charts(ask, 'global', ids, at) : null;
     round.shared = {chart: chart.of, world: world?.of ?? null, trending: {...was?.trending}, down: chart.down || !!world?.down};
     for (const kind of KINDS) if (!round.shared.trending[kind] && of.some(item => item.blend.includes(kind))) {
-      const got = await paged(ask, 'trending', `trending/${kind === 'movie' ? 'movie' : 'tv'}/week`, TREND, item => Number(item.id));
+      const got = await paged(ask, 'trending', TRENDING(kind), TREND, item => Number(item.id));
       if (got) round.shared.trending[kind] = got; else round.shared.down = true;
     }
   }
   // Read in one trip: every service still to make, the genres this run can take after them by the most each could cost (one at
-  // least, GENRES_RUN at most: what is read stays small), and those genres' TMDB answers kept.
+  // least, GENRES_RUN at most: what is read stays small), those genres' TMDB answers kept, and the TMDB answers the services' searches
+  // and the genres' due ones were kept as (by key: source.ts; where a title streams is asked as before, by what the round knows).
   const genres: string[] = [];
   for (let left = ask.calls.left, n = 0; n < todo.length && genres.length < GENRES_RUN; n++) {const cost = costOf(todo[n], round, at); if (isGenre(todo[n])) {if (cost > left && (genres.length || left < ask.calls.left)) break; genres.push(todo[n]);} left -= cost;}
   const paths = [...new Set(genres.flatMap(id => asksOf(id, at).map(item => item.path)))];
-  const kinds = [...todo.filter(id => SERVICES[id]), ...genres].map(id => keptAs(COUNTRY, id)), rows = (await env.DB.prepare(`SELECT kind, items FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (${[...kinds, ...paths].map(() => '?').join(', ')})`)
-    .bind(due.id, HUB, ...kinds, ...paths.map(path => `leg:${path}`)).all<{kind: string; items: string}>()).results;
+  const kinds = [...todo.filter(id => SERVICES[id]), ...genres].map(id => keptAs(COUNTRY, id)), [trip] = await readAhead(ask, [...todo.filter(id => SERVICES[id]).flatMap(id => wantsOf(id, at)),
+    ...genres.flatMap(id => asksOf(id, at)).filter(item => !(at - (round.asked?.[item.path] ?? 0) < WEEK)).flatMap(item => pagesOf('theme', item.path, item.pages))],
+  [env.DB.prepare(`SELECT kind, items FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (${[...kinds, ...paths].map(() => '?').join(', ')})`).bind(due.id, HUB, ...kinds, ...paths.map(path => `leg:${path}`))]), rows = trip.results as {kind: string; items: string}[];
   const before = new Map(rows.map(row => [row.kind, read<Kept>(row.items, {})])), writes: D1PreparedStatement[] = [], made = new Set(round.made ?? []);
   const legs = new Map(rows.filter(row => row.kind.startsWith('leg:')).map(row => [row.kind.slice(4), read<Asked | null>(row.items, null)] as const).filter((item): item is [string, Asked] => !!item[1]?.of));
   let changed = false;

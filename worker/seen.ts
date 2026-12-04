@@ -25,8 +25,7 @@ import type {Download} from './rows';
 import {LINK, readPages} from './trakt';
 import type {Link} from './trakt';
 import {unpacked} from './here';
-import {TMDB_OWNER, found} from './foryou';
-import type {Ask} from './foryou';
+import {FIND_OF, askFor, found, peekAnswer, readAhead} from './foryou';
 
 export const SEEN = 'seen';
 // PAGES: Trakt pages a run reads at most. MOST: the longest page parsed, in bytes. LOOKS: TMDB look-ups a run makes beside them;
@@ -67,14 +66,13 @@ export const seenAsk = (env: Env, hub: string, person: string) => [
   env.DB.prepare(`SELECT CASE WHEN json_valid(ids) THEN coalesce(json_extract(ids, '$.movie.ids'), json_extract(ids, '$.show.ids')) END AS ids, CASE WHEN json_valid(ids) THEN json_type(ids, '$.movie') END AS movie,
     substr(replace(lower(item), '-', ''), 1, 18) AS known, max(updated) AS at FROM plays WHERE hub = ? AND person = ? AND unwatched = 0 AND ${DONE} GROUP BY 1, 2, 3`).bind(hub, person),
   downloadsOf(env, hub, person),
-  env.DB.prepare("SELECT kind, items FROM rows_cache WHERE hub = ? AND person = ? AND kind >= 'tmdb:find/' AND kind < 'tmdb:find0'").bind(hub, TMDB_OWNER),
   // The films they marked unwatched in an app, and when.
   env.DB.prepare("SELECT substr(play, 9) AS id, at FROM sent WHERE hub = ? AND person = ? AND place = 'here' AND play >= 'u:movie/' AND play < 'u:movie0'").bind(hub, person),
 ];
 export async function seenFrom(env: Env, hub: string, person: string, got: D1Result[]): Promise<Seen> {
   const rows = <T>(n: number) => got[n].results as T[], secret = <T>(kind: string) => unseal<T>(env, `${hub}/${person}/${kind}`, rows<{kind: string; value: string}>(0).find(row => row.kind === kind)?.value);
   const link = env.TRAKT_CLIENT_ID ? await secret<Link>(LINK) : null, lists = !!(await secret<{key?: string}>('mdblist'))?.key;
-  const row = rows<{at: number; items: string}>(1)[0], kept = keptOf(row?.items), at = row?.at ?? 0, gone = new Map(rows<{id: string; at: number}>(6).map(item => [Number(item.id), item.at]));
+  const row = rows<{at: number; items: string}>(1)[0], kept = keptOf(row?.items), at = row?.at ?? 0, gone = new Map(rows<{id: string; at: number}>(5).map(item => [Number(item.id), item.at]));
   // `when`: the watch an un-mark since undoes (none for what was finished here, which an un-mark ends by itself, or downloaded);
   // `last`: when it was watched, where that is known.
   const all: {type: Type; tmdb: number; imdb: string; when: number; last: number}[] = [], add = (type: Type, ids: Ids, when = Infinity, last = 0) => {
@@ -97,9 +95,11 @@ export async function seenFrom(env: Env, hub: string, person: string, got: D1Res
     add(type, {imdb: told?.imdb ?? (same.startsWith('tt') ? same : ''), tmdb: told?.tmdb ?? (Number(/^tmdb:(\d+)$/.exec(same)?.[1]) || 0)}, Infinity, play.at);
   }
   for (const down of rows<Download>(4)) {const known = unpacked(down.item); if (known) add(known.type, {imdb: known.id, tmdb: Number(/^tmdb:(\d+)$/.exec(known.id)?.[1]) || 0});}
-  // Which TMDB id goes with an IMDb id: from whoever names both, what was looked up for them, or TMDB's answers kept for the hub.
-  const both = new Map(all.filter(item => item.tmdb && item.imdb).map(item => [`${item.type}${item.imdb}`, item.tmdb])), finds = new Map(rows<{kind: string; items: string}>(5).map(item => [/^tmdb:find\/(tt\d+)/.exec(item.kind)?.[1] ?? '', item.items]));
-  const found = (type: Type, imdb: string): number | undefined => both.get(`${type}${imdb}`) ?? kept.tmdb[imdb] ?? foundIn(finds.get(imdb), type);
+  // Which TMDB id goes with an IMDb id: from whoever names both, what was looked up for them, or TMDB's answers kept for the hub, read
+  // by key for those alone (one query, only when there are any: never every answer kept).
+  const both = new Map(all.filter(item => item.tmdb && item.imdb).map(item => [`${item.type}${item.imdb}`, item.tmdb])), ask = askFor(env, hub, '', 0);
+  await readAhead(ask, [...new Set(all.filter(item => !item.tmdb && item.imdb && both.get(`${item.type}${item.imdb}`) === undefined && kept.tmdb[item.imdb] === undefined).map(item => item.imdb))].map(FIND_OF));
+  const found = (type: Type, imdb: string): number | undefined => both.get(`${type}${imdb}`) ?? kept.tmdb[imdb] ?? foundIn(peekAnswer<{m?: number; s?: number}>(ask, ...FIND_OF(imdb)), type);
   const keys = new Set<string>(), last = new Map<string, number>(), apart = new Map<string, Type>();
   for (const item of all) {
     const tmdb = item.tmdb || (item.imdb ? found(item.type, item.imdb) : 0);
@@ -110,7 +110,7 @@ export async function seenFrom(env: Env, hub: string, person: string, got: D1Res
   return {keys, last, whole: (!link || !!link.again || !!kept.trakt) && (!lists || listed), apart: [...apart].map(([id, type]) => ({id, type})), kept, at, gone, trakt: !!link && !link.again};
 }
 const keptIds = (text: string | null): Ids | null => {try {const ids = JSON.parse(text ?? '') as Ids | null; return ids && (ids.imdb || ids.tmdb) ? ids : null;} catch {return null;}};
-const foundIn = (text: string | undefined, type: Type): number | undefined => {try {const at = JSON.parse(text ?? '') as {m?: number; s?: number}; return (type === 'movie' ? at.m : at.s) ?? 0;} catch {return undefined;}};
+const foundIn = (at: {m?: number; s?: number} | null, type: Type): number | undefined => at ? (type === 'movie' ? at.m : at.s) ?? 0 : undefined;
 export const seenOf = async (env: Env, hub: string, person: string): Promise<Seen> => seenFrom(env, hub, person, await env.DB.batch(seenAsk(env, hub, person)));
 
 /* ---------- the cron's part ---------- */
@@ -118,7 +118,8 @@ const store = (env: Env, hub: string, person: string, at: number, kept: Kept) =>
 /* The titles known only by their IMDb id, looked up with the hub's TMDB key, `most` of them, in `kept`. How many calls it took. One
    TMDB did not answer for is left for the next day's turn (`left` counts only those not asked yet). */
 async function look(env: Env, hub: string, kept: Kept, apart: Seen['apart'], most: number, writes: D1PreparedStatement[]): Promise<number> {
-  const key = apart.length ? await getSecret<string>(env, hub, HUB, 'key:tmdb') : null, ask: Ask = {env, hub, key: key ?? '', held: new Map(), calls: {left: key ? most : 0}, writes};
+  const key = apart.length ? await getSecret<string>(env, hub, HUB, 'key:tmdb') : null, ask = askFor(env, hub, key, most, writes);
+  await readAhead(ask, key ? apart.slice(0, most).map(item => FIND_OF(item.id)) : []);
   for (const item of key ? apart.slice(0, most) : []) {const got = await found(ask, item.id); if (got) kept.tmdb[item.id] = item.type === 'movie' ? got.m : got.s;}
   kept.left = key ? Math.max(0, apart.length - most) : 0;
   return key ? Math.min(apart.length, most) : 0;
