@@ -7,6 +7,7 @@ import labels from '../src/labels.json' with {type: 'json'};
 import http from 'node:http';
 import {PORT, STANDIN, UP, idle, query} from './local.mjs';
 import {existsSync, readFileSync} from 'node:fs';
+import {gunzipSync} from 'node:zlib';
 const BASE = process.env.BASE ?? `http://127.0.0.1:${PORT}`;
 // When a change to someone's accounts was last made: the hub saves the setups again by itself a few seconds after one, if no page
 // has (worker/api.ts, pushed). A test begun meanwhile waits for that to be over first (below, beforeEach).
@@ -100,8 +101,8 @@ const HELD = {
    dates inside the years the show ran. Each version: its file, its measured length in minutes (0: none), whether it is the right
    file (true), the wrong one (false) or cannot be told (null), and `by` 'name' for a link that carries the file in its
    torrent_name value with the show's name in `name`, as many sources' links do. `first`: the version that should come first. */
-const packedId = (kind, tmdb, season = 0xffff, episode = 0xffff) => {
-  const bytes = new Uint8Array(16); bytes[0] = 0xa1; bytes[1] = (kind << 4) | 2; bytes[2] = kind === 1 ? 1 : 2;
+const packedId = (kind, tmdb, season = 0xffff, episode = 0xffff, from = 2) => {
+  const bytes = new Uint8Array(16); bytes[0] = 0xa1; bytes[1] = (kind << 4) | from; bytes[2] = kind === 1 ? 1 : 2;
   for (let at = 8, rest = tmdb; at >= 3; at--, rest = Math.floor(rest / 256)) bytes[at] = rest % 256;
   bytes[9] = season >> 8; bytes[10] = season & 255; bytes[11] = episode >> 8; bytes[12] = episode & 255; bytes[13] = 1;
   const hex = [...bytes].map(n => n.toString(16).padStart(2, '0')).join('');
@@ -155,6 +156,20 @@ for (const [title, show] of Object.entries(SHOWS)) {
   show.id = id; show.title = title;
 }
 for (const one of VERSION_CASES) one.id = packedId(4, SHOWS[one.show].tmdb, one.season, one.episode);
+// Shows packed by their IMDb id, as AIOMetadata packs most titles (here.ts, `from` 1), whose episodes name the show with a year or
+// a country where the show's own item does not: the hub searches TMDB by the item's name (front.ts, kinOf). TMDB lists another
+// show under Dark's name (the stand-in below); Bridge's answer is kept already; TMDB has nothing for Kingdom's search. Each is
+// asked for S1E2, with versions as AIOStreams gives them: `audio` their audio languages.
+const KIN_SHOWS = {Dark: {imdb: 5753856, tmdb: 70523, series: 'Dark (2017)', versions: [['Home.Before.Dark.S01E02.1080p.WEB.mkv', 50, ['eng']], ['Dark.S01E02.German.1080p.WEB.mkv', 52, ['ger']], ['Dark.S01E02.1080p.NF.WEB-DL.mkv', 52, ['ger', 'eng']]]},
+  'The Bridge': {imdb: 1733785, tmdb: 45016, series: 'The Bridge (2011)', versions: [['Under.the.Bridge.S01E02.1080p.mkv', 58, ['eng']], ['The.Bridge.S01E02.1080p.mkv', 58, ['swe']], ['The.Bridge.S01E02.720p.mkv', 58, ['swe', 'eng']]]},
+  Kingdom: {imdb: 6611916, tmdb: 70593, series: 'Kingdom (2019)', versions: [['Kingdom.S01E02.1080p.mkv', 50, ['kor']], ['Kingdom.S01E02.720p.mkv', 51, ['kor']]]}};
+for (const [name, show] of Object.entries(KIN_SHOWS)) {
+  Object.assign(show, {id: packedId(2, show.imdb, 0xffff, 0xffff, 1), episode: packedId(4, show.imdb, 1, 2, 1)});
+  SHOWS[name] = {tmdb: show.tmdb, name: show.series, runtime: 52, years: [2017, 2020], seasons: [['Secrets', 'Lies', 'Past and Present']], id: show.id, title: name};
+  SHOW_LISTS.set(show.id, ['Secrets', 'Lies', 'Past and Present'].map((title, n) => ({Id: packedId(4, show.imdb, 1, n + 1, 1), Type: 'Episode', Name: title, SeriesName: show.series, SeriesId: show.id, ParentIndexNumber: 1, IndexNumber: n + 1, RunTimeTicks: 52 * 6e8, PremiereDate: '2017-12-01T00:00:00.0000000Z'})));
+  HELD[show.id] = {Id: show.id, Type: 'Series', Name: name, ProviderIds: {Tmdb: String(show.tmdb), Imdb: `tt${String(show.imdb).padStart(7, '0')}`}};
+  VERSIONS.set(show.episode, {item: {id: show.episode, show: name, season: 1, episode: 2}, sources: show.versions.map(([file, length, audio], n) => ({Id: n === 0 ? show.episode : `ms${n}${show.episode.slice(-6)}`, Name: `⚡ 🚀 1080p\n🎬 ${name} · S01 E02`, Path: `https://addon.test/play/k1/${file}`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', RunTimeTicks: length * 6e8, MediaStreams: audio.map((Language, Index) => ({Type: 'Audio', Index, Codec: 'eac3', Language}))}))});
+}
 for (const item of [...VERSION_CASES, FILM_CASE]) {
   VERSIONS.set(item.id, {item, sources: item.versions.map((version, n) => ({Id: n === 0 ? item.id : `ms${String(n).padStart(3, '0')}${item.id.slice(-6)}`, Name: `Version ${n + 1}`, Path: linkOf(version), Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', ...(version[1] ? {RunTimeTicks: version[1] * 6e8} : {})}))});
 }
@@ -350,6 +365,8 @@ http.createServer(async (request, answer) => {
   if (request.url.startsWith('/tmdb3/')) {
     const [where, query] = request.url.slice(7).split('?'), ask = new URLSearchParams(query ?? ''); fake.tmdb.push(where); if (where.startsWith('discover/')) fake.searches.push(Object.fromEntries([...ask].filter(([name]) => name !== 'api_key')));
     if (ask.get('api_key') !== 'good-tmdb-key') return send(401, {});
+    // A search by a show's name (front.ts, kinOf): Dark's own entry, a longer name that holds it, and one with too few votes.
+    if (where === 'search/tv') return ask.get('query') !== 'Dark' ? send(404, {}) : send(200, {page: 1, total_pages: 1, results: [{id: 70523, name: 'Dark', original_name: 'Dark', vote_count: 6400}, {id: 97175, name: 'Home Before Dark', original_name: 'Home Before Dark', vote_count: 250}, {id: 97176, name: 'Dark Winds', original_name: 'Dark Winds', vote_count: 2}]});
     // Under a limit no director here has a rated film.
     const answer = TMDB[where] ?? (where === 'discover/movie' ? {results: ask.get('with_crew') && ask.get('certification') ? [] : ask.get('with_crew') === '525' ? NOLAN : ask.get('with_cast') ? films(60000 + Number(ask.get('with_cast')) * 100, 12) : (ask.get('primary_release_date.lte') ?? '').startsWith('20') && ask.get('primary_release_date.gte')?.startsWith('20') && !ask.get('vote_count.gte') ? COMING() : ask.get('with_keywords') === '207317' ? XMAS : films(8000 + 100 * ((Number(ask.get('page')) || 1) - 1), 20)} : where === 'discover/tv' ? {results: films(8500, 20)} : /^person\/\d+\/movie_credits$/.test(where) && ask.has('language') ? {crew: films(8200, 8).map(item => ({...item, job: 'Director', vote_count: 900, popularity: 5}))} : null);
     return answer ? send(200, answer) : send(404, {});
@@ -729,23 +746,147 @@ test('the right file first: the versions likely to be another title go below the
 });
 // What the apps are offered for subtitles when they ask to play (front.ts, subtitlesOf): counted by hub, person and hour, counts
 // only, so a subtitle source that stops working shows, and since when. A title's details alone are not a play and count nothing.
-test('subtitles offered at each play: only her languages from the subtitle sources reach the app, a failed one never does, a file’s own tracks all stay; counted, never named: one in her language that came back, one marked as failed, none at all, and a first version whose own tracks name no language', async () => {
-  const sum = () => sql("SELECT coalesce(sum(asked), 0) AS asked, coalesce(sum(found), 0) AS found, coalesce(sum(failed), 0) AS failed, coalesce(sum(none), 0) AS none, coalesce(sum(unlabelled), 0) AS unlabelled FROM subtitles WHERE person = 'ada'")[0];
+test('subtitles offered at each play: only her languages from the subtitle sources reach the app, a failed one never does, a file’s own tracks all stay; counted, never named: one in her language that came back, one marked as failed, none at all, a first version whose own tracks name no language, one whose own tracks hold her language, and no versions at all', async () => {
+  const sum = () => sql("SELECT coalesce(sum(asked), 0) AS asked, coalesce(sum(found), 0) AS found, coalesce(sum(failed), 0) AS failed, coalesce(sum(none), 0) AS none, coalesce(sum(unlabelled), 0) AS unlabelled, coalesce(sum(itself), 0) AS itself, coalesce(sum(empty), 0) AS empty FROM subtitles WHERE person = 'ada'")[0];
   const sub = (fields) => ({Type: 'Subtitle', Codec: 'subrip', IsTextSubtitleStream: true, IsExternal: false, ...fields});
   const film = (tmdb, streams) => {const id = packedId(1, tmdb); VERSIONS.set(id, {item: {id, name: 'Subtitled', year: 2026, runtime: 100}, sources: streams.map((MediaStreams, n) => ({Id: n === 0 ? id : `ms${n}${id.slice(-6)}`, Name: `Version ${n + 1}`, Path: `https://files.example/sub-${tmdb}-${n}.mkv`, Protocol: 'Http', IsRemote: true, Container: 'mkv', MediaStreams}))}); return id;};
   const mixed = film(990301, [[sub({Index: 2}), sub({Index: 3})], [sub({Index: 2, Language: 'eng', DisplayTitle: 'English subrip'}), sub({Index: 3, Codec: 'webvtt', IsExternal: true, Language: '[\u274c] [\u274c] opensubtitles ', Title: '[\u274c] [\u274c] OpenSubtitles - fetch failed'})], [sub({Index: 2, Codec: 'webvtt', IsExternal: true, Language: 'eng', Title: 'Subtitled.2026.en'}), sub({Index: 3, Codec: 'webvtt', IsExternal: true, Language: 'tur', Title: 'Subtitled.2026.tr'}), sub({Index: 4, Language: 'tur'})]]);
   const bare = film(990302, [[{Type: 'Video', Codec: 'h264'}, {Type: 'Audio', Codec: 'aac', Language: 'eng'}], [sub({Index: 2, Language: 'fre'})]]);
+  // A first version whose own tracks hold English (not only for foreign lines), and a title with no versions at all.
+  const own = film(990303, [[sub({Index: 2, Language: 'eng', IsForced: false}), sub({Index: 3, Language: 'fre', IsForced: true})], [sub({Index: 2, Language: 'eng'})]]), empty = film(990304, []);
   const before = sum(), play = id => raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})});
-  const got = await play(mixed); assert.equal(got.status, 200); assert.equal((await play(bare)).status, 200);
+  const got = await play(mixed); assert.equal(got.status, 200); assert.equal((await play(bare)).status, 200); assert.equal((await play(own)).status, 200);
+  const nothing = await play(empty); assert.equal(nothing.status, 200); assert.deepEqual(JSON.parse(nothing.text).MediaSources, []);
   // Her languages are the hub's English: the Turkish one from a subtitle source and the failed one are left out; the file's own
   // Turkish track and the unnamed ones stay, each with its own Index.
   assert.deepEqual(JSON.parse(got.text).MediaSources.map(source => source.MediaStreams.map(stream => [stream.Index, stream.Language ?? '', stream.IsExternal])), [[[2, '', false], [3, '', false]], [[2, 'eng', false]], [[2, 'eng', true], [4, 'tur', false]]]);
   assert.equal((await raw(`/Users/${jf}/Items/${mixed}`, token)).status, 200);
-  let after = sum(); for (let i = 0; i < 50 && after.asked < before.asked + 2; i++) {await new Promise(done => setTimeout(done, 100)); after = sum();}
-  assert.deepEqual(Object.fromEntries(Object.keys(before).map(key => [key, after[key] - before[key]])), {asked: 2, found: 1, failed: 1, none: 1, unlabelled: 1});
+  let after = sum(); for (let i = 0; i < 50 && after.asked < before.asked + 4; i++) {await new Promise(done => setTimeout(done, 100)); after = sum();}
+  assert.deepEqual(Object.fromEntries(Object.keys(before).map(key => [key, after[key] - before[key]])), {asked: 4, found: 1, failed: 1, none: 2, unlabelled: 1, itself: 1, empty: 1});
   // Counts only: the table holds no title, item or track.
-  assert.deepEqual(sql("SELECT name FROM pragma_table_info('subtitles')").map(row => row.name), ['hub', 'person', 'hour', 'asked', 'found', 'failed', 'none', 'unlabelled']);
-  VERSIONS.delete(mixed); VERSIONS.delete(bare);
+  assert.deepEqual(sql("SELECT name FROM pragma_table_info('subtitles')").map(row => row.name), ['hub', 'person', 'hour', 'asked', 'found', 'failed', 'none', 'unlabelled', 'itself', 'empty']);
+  VERSIONS.delete(mixed); VERSIONS.delete(bare); VERSIONS.delete(own); VERSIONS.delete(empty);
+});
+// The right file first, with what TMDB lists under the show's own name and her languages (front.ts, kinOf; versions.ts): one TMDB
+// search a show, asked when it is first opened and kept by hub and show, so no later play asks TMDB.
+test('the right file first, with TMDB and her languages: another show’s longer name goes down, a version she can follow comes first under the title’s id, one TMDB search a show is kept by hub with no person in it, a kept one is used without asking, and a search that fails moves nothing', async () => {
+  const searches = () => fake.tmdb.filter(where => where.startsWith('search/')).length, before = searches(), kinRow = show => sql(`SELECT hub, person, items FROM rows_cache WHERE kind = 'kin:${show.id.replace(/-/g, '')}'`);
+  const offered = async id => {const got = await raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})}); assert.equal(got.status, 200, got.text); return JSON.parse(got.text).MediaSources;};
+  const settle = async check => {for (let i = 0; i < 50 && !check(); i++) await new Promise(done => setTimeout(done, 100));};
+  // Dark S1E2, opened (its details), then played twice. TMDB is searched once, for "Dark" (the show's item; its episodes say
+  // "Dark (2017)"): Home Before Dark goes down; the German-only version (Ada's languages are English) gives its place to the next
+  // one ready to play with English audio, which takes the episode's own id.
+  const dark = KIN_SHOWS.Dark;
+  assert.equal((await raw(`/Users/${jf}/Items/${dark.episode}`, token)).status, 200); await settle(() => kinRow(dark).length);
+  for (const time of [1, 2]) {
+    const sources = await offered(dark.episode);
+    assert.deepEqual(sources.map(source => fileOf(source.Path)), ['Dark.S01E02.1080p.NF.WEB-DL.mkv', 'Dark.S01E02.German.1080p.WEB.mkv', 'Home.Before.Dark.S01E02.1080p.WEB.mkv'], `play ${time}`);
+    assert.equal(sources[0].Id, dark.episode); assert.equal(new Set(sources.map(source => source.Id)).size, 3);
+  }
+  assert.equal(searches() - before, 1);
+  const [kept] = kinRow(dark);
+  assert.deepEqual([kept.hub, kept.person, JSON.parse(kept.items)], [sql('SELECT id FROM hubs')[0].id, '#tmdb', {title: 'Dark', names: ['Dark', 'Dark'], others: [{name: 'Home Before Dark', original: 'Home Before Dark', votes: 250}]}]);
+  // The Bridge's answer is kept already (another person opened it): it is used, and TMDB is not asked.
+  const bridge = KIN_SHOWS['The Bridge'];
+  sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${kept.hub}', '#tmdb', 'kin:${bridge.id.replace(/-/g, '')}', ${Math.floor(Date.now() / 1000)}, '${JSON.stringify({title: 'The Bridge', names: ['The Bridge', 'Bron/Broen'], others: [{name: 'Under the Bridge', original: 'Under the Bridge', votes: 90}]})}')`);
+  assert.deepEqual((await offered(bridge.episode)).map(source => fileOf(source.Path)), ['The.Bridge.S01E02.720p.mkv', 'The.Bridge.S01E02.1080p.mkv', 'Under.the.Bridge.S01E02.1080p.mkv']);
+  assert.equal(searches() - before, 1);
+  // TMDB has nothing for Kingdom: its versions come as they were sent (Korean audio, and nothing she can follow to put first), and
+  // nothing is kept, so it is asked again another time.
+  const kingdom = KIN_SHOWS.Kingdom;
+  assert.deepEqual(await offered(kingdom.episode), VERSIONS.get(kingdom.episode).sources); await settle(() => searches() - before === 2);
+  assert.equal(searches() - before, 2); assert.deepEqual(kinRow(kingdom), []);
+});
+/* The right file first, by the 4 Dec 2026 versions study (worker/versions.ts, reasons): its recorded lists, as its own code read
+   them (tests/versions-study.json.gz: the 114 titles it was worked out on, the 65 fresh ones it was checked on, and the 54 titles
+   of the subtitles study). No hub is needed: these call versions.ts as it is. */
+const STUDY = JSON.parse(gunzipSync(readFileSync(new URL('./versions-study.json.gz', import.meta.url))).toString());
+const {arranged, reasons, suspect} = await import('../worker/versions.ts');
+// A recorded version as an app is sent it: its names in its link (as the study rebuilt them), its measured length, its size and
+// the label's 🎬 line under a first line.
+const studied = list => list.versions.map(([file, folder, route, ticks, size, line]) => {
+  const at = new URL(`https://files.example/${route ? 'sample/' : ''}play`); at.searchParams.set('filename', file); if (folder) at.searchParams.set('torrent_name', folder);
+  return {Path: at.href, RunTimeTicks: ticks, Size: size, Name: `⚡ 🚀 1080p\n${line}`};
+});
+const kinOf = list => ({title: list.kin.title, names: list.kin.names, others: list.kin.others.map(([name, original, votes]) => ({name, original, votes}))});
+const movedOf = why => why.filter(Boolean).length === why.length ? [] : why.flatMap((reason, at) => reason ? [at] : []);
+const CHALLENGER = /New.Challenger.?.?.?15/;
+test('the right file first, by the versions study: on all 179 recorded lists the hub moves exactly what the study’s code moved, and its rules of before say what they said, but for six right files of one show its title rule wrongly moved', () => {
+  let versions = 0, took = 0, moved = 0;
+  for (const [name, lists, total] of [['fifth', STUDY.fifth, 165], ['eleventh', STUDY.eleventh, 39]]) {
+    let count = 0;
+    for (const list of lists) {
+      const sources = studied(list), today = sources.map(source => suspect(source, list.facts));
+      // Fighting Spirit S2E15: "New Challenger" is the title of the season's last episode and the season's own name, which these
+      // files carry before the episode's number: they are the right episode (see versions.ts, title).
+      const freed = today.flatMap((reason, at) => reason !== list.today[at] ? [list.versions[at][0]] : []);
+      if (list.what.startsWith('Fighting Spirit')) assert.ok(freed.length === 6 && freed.every(file => CHALLENGER.test(file)) && list.today.filter(Boolean).length === 6, list.what);
+      else assert.deepEqual(freed, [], `${name} ${list.what}: the rules of before say what they said`);
+      const started = performance.now(), why = reasons(sources, list.facts, kinOf(list)); took += performance.now() - started;
+      assert.deepEqual(movedOf(why), list.what.startsWith('Fighting Spirit') ? [] : list.moved, `${name} ${list.what}: ${why.map(reason => reason || '-').join(' ')}`);
+      count += movedOf(why).length; versions += sources.length;
+    }
+    assert.equal(count, total, name); moved += count;
+  }
+  // Small: all 3,422 versions of the 179 lists are worked out in well under a second (about 0.1 s on a laptop).
+  assert.equal(versions, 3422); assert.equal(moved, 204); assert.ok(took < 1500, `${took} ms`);
+});
+// Each rule on its own, as small cases that show what it is for. Names are made up; lengths in minutes.
+const version = (file, length = 0, name = '', size = 2e9) => ({Path: `https://files.example/play/${encodeURIComponent(file)}`, RunTimeTicks: length * 6e8, Size: size, Name: `⚡ 🚀 1080p${name ? `\n🎬 ${name} · S01 E04` : ''}`});
+const episode = (name, runtime, extra = {}) => ({runtime, years: [2017, 2020], name: ` ${name.toLowerCase()} `, own: ' the past and the present ', others: [], number: 4, episode: ' the past and the present ', title: name, ...extra});
+const why = (sources, facts, kin) => reasons(sources, facts, kin).map(reason => reason || '-').join(' ');
+test('the right file first, by the versions study: a length is not judged on another cut, a misread length or a stated time every version disagrees with; a longer name of another work before a season tag goes down; an episode’s versions under another show’s name go down together', () => {
+  const none = {title: 'Dark', names: ['Dark'], others: []};
+  // Length: a film's other cuts by name, an episode named extended, a length under a minute on a big file: not judged.
+  const film = {runtime: 147, years: [1979, 1979], name: ' apocalypse now ', own: '', others: [], film: true, title: 'Apocalypse Now'};
+  assert.equal(why([version('Apocalypse.Now.1979.Redux.1080p.mkv', 202), version('Apocalypse.Now.1979.Final.Cut.mkv', 183), version('Apocalypse.Now.1979.1080p.mkv', 60)], film, null), '- - length');
+  assert.equal(why([version('Dark.S01E04.Extended.1080p.mkv', 80), version('Dark.S01E04.1080p.mkv', 0.5, '', 3e9), version('Dark.S01E04.720p.mkv', 0.5, '', 5e7), version('Dark.S01E04.mkv', 52)], episode('Dark', 52), none), '- - length -');
+  // A stated time every measured version disagrees with, and two or more under the show's own name agree: the time is wrong, so
+  // nothing goes down for its length (Columbo's episodes run 75 to 98 minutes; one server states 45)...
+  const columbo = [version('Columbo.S01E04.mkv', 74, 'Columbo'), version('Columbo.S01E04.DVDRip.mkv', 75, 'Columbo'), version('Columbo.S01E04.WEB.mkv', 0)];
+  assert.equal(why(columbo, episode('Columbo', 45), {title: 'Columbo', names: ['Columbo'], others: []}), '- - -');
+  assert.equal(why(columbo, episode('Columbo', 45), null), '- - -', 'TMDB did not answer: the same');
+  // ... unless TMDB has another work of the same name (the agreeing ones may be that one's), or one measured version fits.
+  assert.equal(why(columbo, episode('Columbo', 45), {title: 'Columbo', names: ['Columbo'], others: [{name: 'Columbo', original: 'Columbo', votes: 12}]}), 'length length -');
+  assert.equal(why([...columbo, version('Columbo.S01E04.HDTV.mkv', 46, 'Columbo')], episode('Columbo', 45), null), 'length length - -');
+  // Kin: another work's longer name that holds the title's own, then a season or episode tag, goes down: not with 2 votes, not
+  // without a tag, not when the file carries this episode's own title.
+  const kin = {title: 'Dark', names: ['Dark'], others: [{name: 'Home Before Dark', original: 'Home Before Dark', votes: 210}, {name: 'Dark Winds', original: 'Dark Winds', votes: 2}]};
+  assert.equal(why([version('Home.Before.Dark.S01E04.1080p.mkv', 50), version('Dark.S01E04.1080p.mkv', 52), version('Home.Before.Dark.2020.US.S01E04.mkv'), version('Dark.Winds.S01E04.mkv'), version('Home.Before.Dark.1080p.mkv'), version('Home.Before.Dark.S01E04.The.Past.and.the.Present.mkv')], episode('Dark', 52), kin), 'kin - kin - - -');
+  assert.equal(why([version('Home.Before.Dark.S01E04.1080p.mkv', 50), version('Dark.S01E04.1080p.mkv', 52)], episode('Dark', 52), {...kin, others: null}), '- -', 'TMDB did not answer: no kin');
+  // Group: AIOStreams read another show's name from these (not this show's, not holding it), and every measured one is far too
+  // long: all of them go down, the unmeasured one too. Not when one measured fits, and never for a film.
+  const nocturne = [version('Lazarus.S01E04.1080p.mkv', 24, 'Lazarus'), version('Lazarus.S01E04.720p.mkv', 0, 'Lazarus'), version('Nocturne.S01E04.mkv', 45, 'Nocturne'), version('Nocturne.S01E04.720p.mkv', 0, 'Nocturne')];
+  assert.equal(why(nocturne, episode('Nocturne', 45), null), 'length group - -');
+  assert.equal(why([...nocturne, version('Lazarus.S01E04.WEB.mkv', 44, 'Lazarus')], episode('Nocturne', 45), null), 'length - - - -');
+  assert.equal(why(nocturne.map(source => ({...source, Name: source.Name.split('\n')[0]})), episode('Nocturne', 45), null), 'length - - -', 'a label that shows no name: no group');
+  // Title: another episode's title straight before this episode's number is the season's name; elsewhere it still goes down.
+  const ippo = episode('Fighting Spirit', 25, {number: 15, own: ' itagakis debut fight ', episode: ' itagaki s debut fight ', others: [' new challenger ', ' the first step ']});
+  assert.equal(why([version('Hajime no Ippo - New Challenger - 15.mkv', 23), version('[SZN] Hajime no Ippo New Challenger - 015 [720p].mkv'), version('Hajime.no.Ippo.S02E15.New.Challenger.mkv'), version('Hajime no Ippo - The First Step - 15.mkv')], ippo, null), '- - title -');
+});
+test('the right file first, the person’s language: a first version whose audio is known and not theirs, with no subtitle of theirs, gives its place to the next unsuspected one ready the same way that they can follow; on the 54 titles of the subtitles study that moves two', () => {
+  const reader = {audio: ['eng', 'en'], subtitles: ['eng', 'en'], marks: ['⚡', '⏳', '☁️']}, facts = {runtime: 0, years: null, name: '', own: '', others: []};
+  const sources = versions => versions.map(([mark, audio, own, ext], at) => ({Id: `v${at}`, Name: `${mark} 🚀 1080p`, MediaStreams: [...audio.map(Language => ({Type: 'Audio', Language})), ...own.map(([Language, forced]) => ({Type: 'Subtitle', Language, IsExternal: false, IsForced: !!forced})), ...ext.map(([Language, failed]) => ({Type: 'Subtitle', Language, IsExternal: true, Title: failed ? '[❌] OpenSubtitles' : 'OpenSubtitles'}))]}));
+  const moved = STUDY.languages.flatMap(title => {const got = arranged(sources(title.versions), facts, 'v0', null, reader); return got.language ? [[title.what, got.sources.map(source => source.Id).slice(0, 2), got.pair]] : [];});
+  // Babylon Berlin S5E4 and 100 Days of Deception opened on a Russian dub with no English subtitles; the one moved first takes the
+  // title's own id (the same exchange as a version moved down).
+  assert.deepEqual(moved, [['Babylon Berlin', ['v0', 'v5'], {held: 'v0', other: 'v5'}], ['100 Days of Deception', ['v0', 'v1'], {held: 'v0', other: 'v1'}]]);
+  const made = (...list) => sources(list);
+  // Only one ready the same way (a file to be fetched takes minutes): the ready one with English subtitles is taken over the English
+  // one still to be fetched before it. Not one that is suspect. Never a first whose audio is not known. Nothing for someone with
+  // no audio languages saved; their subtitles count, not a forced one or one that failed.
+  assert.deepEqual(arranged(made(['⚡', ['rus'], [], []], ['⏳', ['eng'], [], []], ['⚡', ['ger'], [['eng', 0]], []]), facts, 'v0', null, reader).sources.map(source => source.Id), ['v0', 'v2', 'v1']);
+  assert.deepEqual(arranged(made(['⚡', ['rus'], [], []], ['⏳', ['eng'], [], []], ['⚡', ['ger'], [], []]), facts, 'v0', null, reader).sources.map(source => source.Id), ['v0', 'v1', 'v2']);
+  assert.deepEqual(arranged(made(['⚡', ['rus'], [], []], ['⚡', ['eng'], [], []]), facts, 'v0', null, reader).pair, {held: 'v0', other: 'v1'});
+  assert.equal(arranged(made(['⚡', ['rus'], [], []], ['⏳', ['eng'], [], []]), facts, 'v0', null, reader).language, false);
+  assert.equal(arranged(made(['⚡', ['rus'], [['eng', 1]], []], ['⚡', ['eng'], [], []]), facts, 'v0', null, reader).language, true, 'a forced subtitle alone is not one to follow');
+  assert.equal(arranged(made(['⚡', ['rus'], [], [['eng', 1]]], ['⚡', ['eng'], [], []]), facts, 'v0', null, reader).language, true, 'nor one that failed');
+  assert.equal(arranged(made(['⚡', ['rus'], [], [['eng', 0]]], ['⚡', ['eng'], [], []]), facts, 'v0', null, reader).language, false);
+  assert.equal(arranged(made(['⚡', ['und'], [], []], ['⚡', ['eng'], [], []]), facts, 'v0', null, reader).language, false, 'audio not known: never moved');
+  assert.equal(arranged(made(['⚡', ['rus'], [], []], ['⚡', ['eng'], [], []]), facts, 'v0', null, undefined).language, false);
+  const sample = made(['⚡', ['rus'], [], []], ['⚡', ['eng'], [], []], ['⚡', ['ger'], [], [['eng', 0]]]); sample[1].Path = 'https://files.example/play/Film.2024.sample.mkv'; sample[0].Path = 'https://files.example/play/Film.2024.mkv'; sample[2].Path = 'https://files.example/play/Film.2024.720p.mkv';
+  assert.deepEqual(arranged(sample, {...facts, film: true}, 'v0', null, reader).sources.map(source => source.Id), ['v0', 'v2', 'v1'], 'the sample goes down and is not taken: the next one is, under the title’s id');
+  assert.equal(arranged(sample, {...facts, film: true}, 'v0', null, reader).pair.other, 'v2');
 });
 test('an app signed in before its person’s sign-in changed carries on without signing in again', async () => {
   const rename = async name => {const ada = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name, groupId: ada.groupId, rows: ada.rows, settings: ada.settings, can: ada.can, trakt: ada.trakt, lists: ada.lists, v: ada.v})).status, 200); await syncAll();};

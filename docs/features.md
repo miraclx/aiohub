@@ -85,8 +85,13 @@ always win, and shows are left to it.
 
 The first version an app offers is meant to be the right file, so auto-play can stay on. Versions that are probably
 another title go below the rest, never out of the list: a length far from the title's running time, a year in the name
-from another time, another episode's title in the name, two episodes in one file, or a sample. A file that holds two
-episodes says so at the end of its first line ("Episodes 7 and 8") in every ready-made label.
+from another time, another episode's title in the name, two episodes in one file, a sample, another show's longer name
+that holds this one's ("Home Before Dark" for Dark, one TMDB search a show, kept), or every version AIOStreams read
+another show's name from when the measured ones are all the wrong length. A length is not held against another cut of a
+film, an extended episode, or an episode whose stated running time no version fits while its own versions agree. Then
+the first version is one the person can follow: when it names its audio and none of it is in their languages, and it
+has no subtitle in theirs, the next one ready to play the same way that they can follow takes its place. A file that
+holds two episodes says so at the end of its first line ("Episodes 7 and 8") in every ready-made label.
 
 ### Devices
 
