@@ -2,7 +2,7 @@
    Both follow the shows a person watches, from the one list of what they watched (rows.ts, watchedOf: their Trakt, their
    MDBList, what they finished here):
    - Without Trakt, all of both rows. Up Next: each show they finished an episode of (here, or as their MDBList has it; never one
-     marked unwatched here since), when TMDB says an episode after the one they finished most lately has come out, the show
+     marked unwatched here since), when TMDB says an episode after the furthest one they finished has come out, the show
      watched most lately first. New for you: those shows, the shows they played or downloaded here (rows.ts, interestOf: a
      download is interest, never watched, so it is never in Up Next) and the titles on their watchlist, where
      TMDB says an episode, or the film to watch at home (a digital, disc or TV release, the US one where there is one), came out
@@ -55,7 +55,7 @@ const idOf = (kept: Built, item: Item) => item.tmdb ?? kept.ids[item.id] ?? 0;
 const dayAt = (day: string | undefined) => Math.floor(Date.parse(`${day ?? ''}T00:00:00Z`) / 1000) || 0;
 
 /* ---------- serving the two rows (rows.ts) ---------- */
-/* The shows Up Next goes by, of what they watched: each with the episode finished most lately, the one watched most lately
+/* The shows Up Next goes by, of what they watched: each with the furthest episode finished, the one watched most lately
    first. With Trakt connected only those Trakt does not know of (see the top). */
 const beyond = (item: Seen, trakt: boolean) => !trakt || (!item.by.includes('trakt') && !(item.by.includes('here') && item.told));
 const following = (watched: Watching) => watched.items.filter(item => item.type === 'series' && item.ep !== undefined && beyond(item, watched.trakt)).sort((a, b) => (b.epAt ?? b.at) - (a.epAt ?? a.at));

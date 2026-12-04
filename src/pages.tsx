@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {ACCENTS, SAMPLE, TROUBLE_QUIET, FOR_YOU_KINDS, budgetOf, shareLimit, KEEPS_ROWS, isNowKind, isPlace, nowOrderOf, orderOf, ordersOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
+import {ACCENTS, SAMPLE, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isNowKind, isPlace, nowOrderOf, orderOf, ordersOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import type {Noted} from './activity';
@@ -962,14 +962,15 @@ export function HubPage(page: PageProps & {tab: string}) {
 /* Which AIOStreams and AIOMetadata servers the hub's setups live on. The site checks an address before keeping it. */
 /* The way into the hub's own setups on AIOStreams and AIOMetadata, behind the manager's password. */
 interface Door {open: string; id: string; password: string}
-interface Doors {aiostreams: Door | null; aiometadata: Door | null; own?: (Door & {name: string; group: boolean; player?: boolean})[]}
+// A joined person's own setup comes with no way in (`joined`): its keys are theirs alone (worker/api.ts, ownDoors).
+interface Doors {aiostreams: Door | null; aiometadata: Door | null; own?: (Partial<Door> & {name: string; group: boolean; player?: boolean; joined?: true})[]}
 function Advanced({live, toast}: {live: Live; toast: (text: string) => void}) {
   const [asking, setAsking] = useState(false), [pass, setPass] = useState(''), [busy, setBusy] = useState(false), [doors, setDoors] = useState<Doors | null>(null);
   const copy = (text: string) => () => {void navigator.clipboard?.writeText(text).catch(() => {}); toast('Copied');};
   // One line a setup: what it is and a way in, its keys folded away until asked for.
   const [keys, setKeys] = useState<string | null>(null);
-  const door = (key: string, title: string, found: Door | null, note: string) => <Fragment key={key}>
-    <Setting title={title} hint={found ? note || undefined : 'Not made yet. It appears once the hub has its keys.'}>
+  const door = (key: string, title: string, found: Door | null, note: string, closed = 'Not made yet. It appears once the hub has its keys.') => <Fragment key={key}>
+    <Setting title={title} hint={found ? note || undefined : closed}>
       {found && <div className="door-actions"><button type="button" className="ghost small" aria-expanded={keys === key} onClick={() => setKeys(keys === key ? null : key)}>{keys === key ? 'Hide keys' : 'Keys'}</button>
         <a className="ghost small button" href={found.open} target="_blank" rel="noreferrer" aria-label={`Open ${title}`}>Open</a></div>}</Setting>
     {found && keys === key && <dl className="creds inner door-keys"><div><dt>ID</dt><dd><code>{found.id}</code><button type="button" className="ghost small" onClick={copy(found.id)}>Copy</button></dd></div>
@@ -990,9 +991,9 @@ function Advanced({live, toast}: {live: Live; toast: (text: string) => void}) {
       </div>
       {/* What a group's or a person's setup is, said once above them rather than on every line. */}
       {!!groupsOwn.length && <><h3 className="sub">Groups</h3><p className="muted small door-about">Made on AIOMetadata while a group’s Home or looks differ from the hub’s, and removed once they don’t.</p><div className="card settings">
-        {groupsOwn.map(found => door(`g:${found.name}`, found.name, found, ''))}</div></>}
-      {!!peopleOwn.length && <><h3 className="sub">People</h3><p className="muted small door-about">{peopleOwn.every(found => found.player) ? 'Each person’s own setup on AIOMetadata: their Home, looks, accounts and what they’ve watched. Their apps reach it through the hub.' : 'Made on AIOMetadata while someone’s Home or looks differ from their group’s, and removed once they don’t.'}</p><div className="card settings">
-        {peopleOwn.map(found => door(`p:${found.name}`, found.name, found, ''))}</div></>}
+        {groupsOwn.map(found => door(`g:${found.name}`, found.name, found as Door, ''))}</div></>}
+      {!!peopleOwn.length && <><h3 className="sub">People</h3><p className="muted small door-about">{peopleOwn.every(found => found.player) ? 'Each person’s own setup on AIOMetadata: their Home, looks, accounts and what they’ve watched. Their apps reach it through the hub.' : 'Made on AIOMetadata while someone’s Home or looks differ from their group’s, and removed once they don’t.'}{peopleOwn.some(found => found.joined) ? ' Once someone has joined, theirs is for them alone: it can hold their own Trakt and MDBList.' : ''}</p><div className="card settings">
+        {peopleOwn.map(found => found.joined ? door(`p:${found.name}`, found.name, null, '', 'Theirs alone since they joined, so it isn’t opened from here.') : door(`p:${found.name}`, found.name, found as Door, ''))}</div></>}
       <div className="card settings door-note"><Setting column title="Managed by the hub" hint={`The hub rewrites the things it manages each time you change something here: debrid account, the sources it lists, quality and size, languages, the stream label, people, Home rows and collections. Anything else you add there is left alone. Each person’s Home lives on their own AIOMetadata setup, listed above.`}><button type="button" className="ghost small" onClick={() => setDoors(null)}>Hide</button></Setting></div>
     </>}
   </section>;
@@ -1043,6 +1044,8 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
         last: lastCall(notice, now),
         next: !notice ? 'once an address is set' : notice.waiting ? `${notice.again ? 'one more try' : 'next one'} in ${span(Math.ceil((turn - now) / 60_000) * 60)}` : 'when a Home changes'};
     })(jobs.notice ?? null),
+    // What Activity noted of anyone's watching (worker/forget.ts): for every hub at once.
+    {name: 'Clearing old activity', line: 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old.', every: 'Once a day.', last: ran(jobs.forgotAt ?? null)},
   ];
   const syncing = [
     // As each person plays (worker/front.ts, through the outbox, which every run sends on), and once a day what never got there
@@ -1094,9 +1097,13 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     {name: 'Right now', line: 'Looks up what’s going on in film, for the Right now rows.', every: 'Once a day, from public pages.', last: `${ran(jobs.momentsAt ?? null)}${picks?.busy && jobs.momentsAt ? ` · on ${farOf(jobs)}` : ''}`, next: !hub.tmdb ? 'once the hub has a TMDB key' : picks?.busy && jobs.momentsAt ? 'being picked for' : undefined},
     // Once a day, what each service's folder lists (worker/services.ts), from TMDB with the hub's key and public charts and lists: a
     // few services a run, only those some Home shows.
-    {name: 'Services', line: 'Works out what’s on top on each streaming service, for the folders of the Services row.', every: 'Once a day, a few services at a time, from public pages.', last: `${ran(jobs.servicesAt ?? null)}${jobs.servicesOf ? ` · ${jobs.servicesOf - Math.min(jobs.servicesOf, jobs.servicesLeft ?? 0)} of ${jobs.servicesOf} done` : ''}`,
+    // With the services the last day's round made without every source answering (worker/services.ts, `missed`).
+    {name: 'Services', line: 'Works out what’s on top on each streaming service, for the folders of the Services row.', every: 'Once a day, a few services at a time, from public pages.', last: `${ran(jobs.servicesAt ?? null)}${jobs.servicesOf ? ` · ${jobs.servicesOf - Math.min(jobs.servicesOf, jobs.servicesLeft ?? 0)} of ${jobs.servicesOf} done` : ''}${jobs.servicesMissed?.length ? ` · not every source answered for ${said(jobs.servicesMissed)}` : ''}`,
       next: !hub.tmdb ? 'once the hub has a TMDB key' : jobs.servicesOf === 0 ? 'once the row is on for someone without a content limit' : jobs.servicesLeft ? 'under way' : undefined},
     {name: 'Ready-made rows', line: 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.', every: 'Once a week.', last: ran(jobs.titlesAt ?? null)},
+    // Whether the lists under the ready-made folders and rows are still there and hold something (worker/listcheck.ts): those that aren't, named.
+    {name: 'Ready-made lists', line: 'Checks that the lists behind the ready-made folders and rows are still there and not nearly empty.', every: 'Once a week, a few lists at a time, with the hub’s MDBList key.',
+      last: `${ran(jobs.listsAt ?? null)}${jobs.listsBad?.length ? ` · ${jobs.listsBad.length} gone or nearly empty: ${jobs.listsBad.join(', ')}` : jobs.listsAt ? ' · all there' : ''}`, next: !hub.mdblist ? 'once the hub has an MDBList key' : jobs.listsLeft ? 'under way' : undefined},
   ];
   const needs = needsOf(hub, seen?.left ?? [], now), look = new Set(needs.map(need => need.person.id)).size, levels = hub.people.filter(person => person.level);
   const groups = [

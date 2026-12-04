@@ -53,8 +53,10 @@ export interface Pick {
   why?: Why; seed?: string; keep?: boolean; tier?: number;
 }
 /* Every other option of the day, three of a kind at most, in the order they would come (the places' own picks are not among them),
-   and the kinds with nothing today and why: 'off', 'watching' (nothing watched to go on yet), 'none' (nothing left today). */
-interface Pool {options?: Pick[]; none?: Record<string, string>}
+   and the kinds with nothing today and why: 'off', 'watching' (nothing watched to go on yet), 'none' (nothing left today).
+   `went`: what the pick knew of what they had seen, as counts only (seen.ts: how many keys, and whether every account of theirs was in
+   it), so an odd pick can be explained afterwards. Never a title. */
+interface Pool {options?: Pick[]; none?: Record<string, string>; went?: {seen: number; whole: boolean}}
 const read = <T>(text: string | null | undefined, or: T): T => {try {return (JSON.parse(text ?? '') as T) ?? or;} catch {return or;}};
 /* The catalogs the hub serves for For you: foryou_because_m<TMDB film> or _s<show>, foryou_series_<TMDB collection>,
    foryou_crew_<TMDB person>, foryou_genres_<TMDB genre> and foryou_different_<genre>, foryou_new_<country, or world>, the stand-ins
@@ -721,14 +723,14 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
     if ((got = await gather(env, item, time))) {next = item; break;}
   }
   if (!next || !got || got === 'reading') {if (writes.length) await env.DB.batch(writes); return writes.length > 0 || got === 'reading' || (!waiting.length && !fresh.length && await lookMore(env));}
-  const {limit, forYouOrder: order} = next.settings, off = offOf(next.settings), {ask, found, none, never} = got;
+  const {limit, forYouOrder: order} = next.settings, off = offOf(next.settings), {ask, found, none, never, went} = got;
   // Places kept from a Home stay as they are, whatever the day, while their pick may still be used there (a kind switched off, a
   // content limit or a title left out lets it go, and the place is picked for as any other).
   const held = read<Record<string, Pick>>(next.before?.picks, {});
   const stay = Object.fromEntries(next.places.flatMap(place => {const pick = held[place]; return pick?.keep && allowed(pick, limit, off) && !(pick.seed && never.includes(pick.seed)) ? [[place, pick]] : [];}));
   const chosen = choose(found, next.places.filter(place => !stay[place]), lately(next.before, next.day), time, Object.values(stay), order);
   const picks: Record<string, Pick> = Object.fromEntries(next.places.flatMap(place => {const pick = stay[place] ?? chosen.picks[place]; return pick ? [[place, pick]] : [];}));
-  await env.DB.batch([...writes, ...ask.writes, keep(next, picks, {options: chosen.pool, none}), ...(changed(next, picks) ? [flag(env, next.hub)] : []),
+  await env.DB.batch([...writes, ...ask.writes, keep(next, picks, {options: chosen.pool, none, went}), ...(changed(next, picks) ? [flag(env, next.hub)] : []),
     // A finished watch noted before their watching was read is in these picks already.
     env.DB.prepare("UPDATE foryou SET fresh = json_set(fresh, '$.due', 0) WHERE hub = ? AND person = ? AND json_extract(fresh, '$.due') BETWEEN 1 AND ?").bind(next.hub, next.person, started),
     // Answers nobody has asked for in three days are let go.
@@ -849,12 +851,13 @@ async function gathered(env: Env, item: Due, time: number) {
   // minutes (rows.ts), counted against the run's calls.
   const saved = async () => {ask.calls.left -= 2; return listedOf(env, item.hub, item.person).catch(() => [] as Item[]);};
   const rated = limit === 'all' ? undefined : ratedBy(ratings.results as {kind: string; items: string}[], limit);
-  const their: Their = {interest, seen: (await seenOf(env, item.hub, item.person)).keys, plays: played, next: following, country, saved, rated, hidden, moments: momentsOf((going.results[0] as {items?: string} | undefined)?.items)};
+  const seen = await seenOf(env, item.hub, item.person), went = {seen: seen.keys.size, whole: seen.whole};
+  const their: Their = {interest, seen: seen.keys, plays: played, next: following, country, saved, rated, hidden, moments: momentsOf((going.results[0] as {items?: string} | undefined)?.items)};
   const {found, none} = await candidates(ask, their, limit, off, time, never).catch(error => {console.error('foryou', plain(error)); return {found: [] as Candidate[], none: {}};});
   // Titles not rated yet, for the cron step to look up (limit.ts, rate), written with the run's other writes.
   const want = rated && wanting(env, item.hub, item.person, rated.want);
   if (want) ask.writes.push(want);
-  return {ask, found, none, never};
+  return {ask, found, none, never, went};
 }
 
 /* ---------- after a finished watch ---------- */
@@ -892,10 +895,10 @@ async function again(env: Env, item: Due, time: number, writes: D1PreparedStatem
   const got = await gather(env, item, time);
   if (got === 'reading') {if (writes.length) await env.DB.batch(writes); return true;}
   if (!got) return false;
-  const {ask, found, none} = got, recent = lately(item.before, item.day);
+  const {ask, found, none, went} = got, recent = lately(item.before, item.day);
   const chosen = choose(found, [place!], recent, time, item.places.filter(other => other !== place && held[other]).map(other => held[other]), order);
   const pick = chosen.picks[place!], picks = pick ? {...held, [place!]: pick} : held, moved = !!pick && pick.key !== held[place!].key;
-  await env.DB.batch([...writes, ...ask.writes, keep(item, picks, {options: chosen.pool, none}, moved ? [held[place!].key, ...recent.filter(key => key !== held[place!].key)].slice(0, REMEMBER) : recent), done, ...(changed(item, picks) ? [flag(env, item.hub)] : [])]);
+  await env.DB.batch([...writes, ...ask.writes, keep(item, picks, {options: chosen.pool, none, went}, moved ? [held[place!].key, ...recent.filter(key => key !== held[place!].key)].slice(0, REMEMBER) : recent), done, ...(changed(item, picks) ? [flag(env, item.hub)] : [])]);
   return true;
 }
 const keysOf = (picks: string) => Object.values(read<Record<string, Pick>>(picks, {})).map(pick => pick.key);

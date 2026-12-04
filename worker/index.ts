@@ -9,9 +9,11 @@ import {forYou, resend} from './foryou';
 import {due} from './notice';
 import {nightly} from './ahead';
 import {titles} from './suggest';
+import {listcheck} from './listcheck';
 import {moments} from './moments';
 import {services} from './services';
 import {prune, remake} from './kept';
+import {forget} from './forget';
 import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
 import {count, pick} from './requests';
@@ -54,7 +56,8 @@ export default {
   // up. A run with none of that to do works out one person's Recommended rows (recs.ts), once a day each, from 4:00 UTC,
   // or with none of those to do looks up one person's Up Next and New for you (ahead.ts: for someone without Trakt), once a day each.
   // Then a step of bringing one person's places level (level.ts: after a sync was turned on or their setup moved), a little each run
-  // until it is done, three runs in four. Then the hub's Services folders (services.ts), from 1:00 UTC.
+  // until it is done, three runs in four. Then the hub's Services folders (services.ts), from 1:00 UTC. Then, once a week, the ready-made
+  // rows' titles (suggest.ts) and whether the lists under the ready-made folders are still there (listcheck.ts).
   // A run with none of that either makes a few people's kept copies again (kept.ts), after something of theirs moved or their
   // setup was saved, or looks up the ratings a person's content limit is waiting for (limit.ts, rate), at any hour; and
   // one run in six does that ahead of the day's picks. A step that throws never holds the later ones up for good (step, below).
@@ -84,6 +87,8 @@ export default {
       const time = event.scheduledTime, run = Math.floor(time / 300_000);
       await sweep(env).catch(loud('sweep'));
       await prune(env, time).catch(loud('prune'));
+      // Once a day what Activity noted over half a year ago goes (forget.ts), beside the kept copies past their age.
+      await forget(env, time).catch(loud('forget'));
       await step('resend', () => resend(env, time, true));
       // (One call at most, so it shares the run with whatever follows.)
       await due(env).catch(loud('notice'));
@@ -106,6 +111,8 @@ export default {
       await step('services', () => services(env));
       // Once a week a hub's ready-made rows have their titles learnt, for "Because you watched" (suggest.ts).
       await step('titles', () => titles(env));
+      // Once a week, whether the lists the ready-made folders and rows rest on are still there and hold something (listcheck.ts).
+      await step('lists', () => listcheck(env));
       // Someone's kept copies are made again behind (kept.ts) once their watching, or a setup just saved, has settled: only in a run
       // nothing else needed, so it never holds up anyone's picks, rows or sync, however many are due.
       await step('kept', () => remake(env));

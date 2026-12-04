@@ -9,15 +9,15 @@
    homeOf): they take over when the hub's is empty or does not answer. A list one leg is missing from is made without it; a Top 10 older
    than CHARTED counts as missing. A hub no service was ever made for has the folders as they always were (`made`).
    Nobody who is under a content limit gets any of it: their folders are TMDB's rated searches, as they were (data.ts, serviceOf).
-   One country for a hub, and no hub has one of its own (Top 10 and New to stream go by where each person plays; only a limit's searches
-   name one, a service at a time), so it is COUNTRY, as HBO Max's shows already were.
+   One country for a hub, and no hub has one of its own (Top 10 and New to stream go by where each person plays), so it is COUNTRY
+   (data.ts, SERVICE_COUNTRY), the one a limit's searches ask for too.
    From the cron (index.ts), after the picks, the day's rows and bringing places level: CALLS outside calls a run at most, a service
    whole at a time, the rest on the next run. What all services share (the Top 10 file, the week's trending) is read once a round and
    kept in the round's own row (rows_cache, 'services'), with what TMDB said of a Top 10's older titles (PLACED; a no, NOT_PLACED).
    Nothing is asked for a service no Home without a limit shows. */
 import type {Env} from './util';
 import {getSecret, now} from './util';
-import {current, rowsOf} from '../src/data';
+import {SERVICE_COUNTRY, current, rowsOf} from '../src/data';
 import type {Limit, Row, Settings} from '../src/data';
 import {blend, followed, inTurns, legOf, unsure} from './blend';
 import type {Charted, Kind, Leg, Placed} from './blend';
@@ -27,7 +27,7 @@ import {publicList} from './mdblist';
 import type {Item} from './rows';
 import shipped from './collections.json';
 
-const HUB = '#hub', ROUND = 'services', ROW = 'movies-by-service', COUNTRY = 'US', SLUG = 'united-states', DAY = 86400;
+const HUB = '#hub', ROUND = 'services', ROW = 'movies-by-service', COUNTRY = SERVICE_COUNTRY, SLUG = 'united-states', DAY = 86400;
 // HOUR: when a day's round begins (UTC): hours before the day's other work (4:00), so it meets nothing it would wait behind.
 const CALLS = 36, HOUR = 1, KEEP = 7 * DAY, CHARTED = 4 * DAY, PLACED = 7 * DAY, NOT_PLACED = 20 * 3600, AGAIN = 3600, TRIES = 3;
 // PAGES: of popular and of new, each. TREND: of the week's trending. LIST: how much of today's list is kept; SEARCH: its pages, where it is a search.
@@ -46,7 +46,7 @@ const SERVICES: Record<string, Service> = {
   discovery: {image: 'https://raw.githubusercontent.com/itsrenoria/fusion-starter-kit/f2dfa43ed0b35394fe70a25b2b39349d582ba5d0/resources/widgets/streaming/wide/rdnoni/tinted/discoveryplus-wide-tinted.png', ask: '520', has: [520, 584], flix: 'discovery-plus', blend: ['series'], overall: true, reality: true},
 };
 interface Opened {catalog?: {type: string}; slug?: string; part?: {type: string; params: Record<string, string>}}
-interface Folder {image: string; parts: Opened[]}
+interface Folder {image: string; title: string; parts: Opened[]}
 const folderOf = (id: string) => (shipped as unknown as {row: string; folders: Folder[]}[]).find(item => item.row === ROW)!.folders.find(folder => folder.image === SERVICES[id].image)!;
 const partsOf = (id: string) => new Map(folderOf(id).parts.map(part => [(part.part ?? part.catalog)!.type as Kind, part]));
 
@@ -73,7 +73,8 @@ export async function serviceTitles(env: Env, hub: string, catalog: string, at =
    in an hour, TRIES times), `made` the services there to be handed out, `shared` what all of them take from (`down`: part of it did not
    answer). */
 interface Shared {chart: Record<string, Charted[]> | null; world: Record<string, Charted[]> | null; trending: Partial<Record<Kind, number[]>>; down?: boolean}
-interface Round {next?: number; todo?: string[]; of?: number; short?: string[]; tries?: number; made?: string[]; shared?: Shared; placed?: Record<string, Placed & {at: number}>; ran?: number}
+// `missed`: the services the last whole round left short after its last try, by their folders' names (Background work says them).
+interface Round {next?: number; todo?: string[]; of?: number; short?: string[]; missed?: string[]; tries?: number; made?: string[]; shared?: Shared; placed?: Record<string, Placed & {at: number}>; ran?: number}
 export const SERVICES_ROUND = ROUND;
 export const madeIn = (text: string | null | undefined) => new Set(read<Round>(text, {}).made ?? []);
 
@@ -214,6 +215,7 @@ export async function services(env: Env): Promise<boolean> {
   if (!todo.length) {
     const again = round.short?.length && (round.tries ?? 0) < TRIES ? round.short : [];
     todo.push(...again); next = again.length ? at + AGAIN : tomorrow;
+    if (!again.length) round.missed = (round.short ?? []).map(id => folderOf(id).title);
     Object.assign(round, {short: [], tries: again.length ? (round.tries ?? 0) + 1 : 0, shared: undefined});
   }
   // One made for the first time, or not to be had any more, changes what Homes are sent (native.ts): the next sync is asked for.

@@ -105,8 +105,8 @@ export async function addressOf(env: Env, hub: string, person: string, origin: s
 
 /* ---------- reading Trakt ---------- */
 // `tmdb` and `at` (when it was watched, for what was watched) are kept for For you (foryou.ts); a row lists only id, type and name.
-// For a show someone watched outside Trakt: `ep`, the episode they finished most lately as one number (nth, below), and `epAt`,
-// when (else `at`). `told`: Trakt was told of that finish as it happened here.
+// For a show someone watched outside Trakt: `ep`, the furthest episode they finished as one number (nth, below), and `epAt`,
+// when they last finished one (else `at`). `told`: Trakt was told of that furthest finish as it happened here.
 // `eps`, for a show in what they watched: the distinct episodes of it they finished (a special never counts), each as one number
 // (nth), SEED_EPISODES at most, which is as many as anything asks (foryou.ts, seeding).
 export interface Item {id: string; type: 'movie' | 'series'; name: string; tmdb?: number; at?: number; ep?: number; epAt?: number; told?: boolean; eps?: number[]}
@@ -115,13 +115,15 @@ const itemOf = (media: Media | undefined, type: Item['type'], when?: string): It
   const ids = media?.ids ?? {}, id = /^tt\d+$/.test(ids.imdb ?? '') ? ids.imdb! : Number(ids.tmdb) > 0 ? `tmdb:${ids.tmdb}` : '', at = Math.floor(Date.parse(when ?? '') / 1000);
   return id ? {id, type, name: String(media?.title ?? '').slice(0, 200), ...(Number(ids.tmdb) > 0 ? {tmdb: Number(ids.tmdb)} : {}), ...(at > 0 ? {at} : {})} : null;
 };
-/* Each title once, where it first comes; a show's finished episodes from every place it comes (eps). */
+/* Each title once, where it first comes; a show's finished episodes from every place it comes (eps), and the furthest of them (ep). */
 const once = (items: (Item | null)[]) => {
   const out: Item[] = [], where = new Map<string, number>();
   for (const item of items) {
     if (!item) continue;
     const n = where.get(item.id);
-    if (n === undefined) {where.set(item.id, out.length); out.push(item);} else if (item.eps) out[n] = {...out[n], eps: episodes(out[n].eps, item.eps)};
+    if (n === undefined) {where.set(item.id, out.length); out.push(item); continue;}
+    const had = out[n];
+    out[n] = {...had, ...(item.eps ? {eps: episodes(had.eps, item.eps)} : {}), ...(item.ep !== undefined && item.ep > (had.ep ?? -1) ? {ep: item.ep} : {})};
   }
   return out;
 };
@@ -277,9 +279,9 @@ export const DONE = `(${FINISHED} OR EXISTS (SELECT 1 FROM sittings s WHERE s.hu
    TMDB id (here.ts); a play on any other server that Trakt was never told about is left out.
    - `watched`: what they finished (played to 90% or more, as Activity says finished; finished.ts, for a file that runs
      longer than listed) or ticked as watched in an app, newest first, a show once where its latest episode puts it.
-   - `shows`: the shows they played, the one played most lately first, each once: `at` when it was last played, `done` the episode
-     finished most lately (a special never counts) as one number, -1 for none, `doneAt` when, and `told` whether Trakt was told
-     of that finish as it happened.
+   - `shows`: the shows they played, the one played most lately first, each once: `at` when it was last played, `done` the furthest
+     episode finished (a special never counts) as one number, -1 for none, `doneAt` when an episode was last finished, and `told`
+     whether Trakt was told of the furthest one's finish as it happened.
    - `started`: what they started (startedHere, below). */
 export interface Followed extends Item {at: number; done: number; doneAt: number; told: boolean}
 export interface Here {watched: Item[]; shows: Followed[]; started: Started}
@@ -296,7 +298,8 @@ function hereOf(plays: Play[]): Here {
     if (title.type === 'movie') {if (play.done && !had.has(title.id)) {had.add(title.id); films.push({...title, at: play.updated});} continue;}
     const entry = shows.get(title.id) ?? {...title, at: play.updated, done: -1, doneAt: 0, told: false, seen: 0}, season = Number(target?.episode?.season ?? said?.[1] ?? 0), episode = Number(target?.episode?.number ?? said?.[2] ?? 0);
     if (play.done && !entry.seen) entry.seen = play.updated;
-    if (play.done && season > 0 && entry.done < 0) {entry.done = nth(season, episode); entry.doneAt = play.updated; entry.told = play.scrobbled === 'watched' || play.scrobbled === 'held-watched';}
+    // The furthest episode finished, so a rewatch of an early one never takes Up Next back there; `doneAt` stays the latest finish, for order.
+    if (play.done && season > 0) {entry.doneAt ||= play.updated; if (nth(season, episode) > entry.done) {entry.done = nth(season, episode); entry.told = play.scrobbled === 'watched' || play.scrobbled === 'held-watched';}}
     if (play.done && season > 0 && episode > 0) entry.eps = episodes(entry.eps, [nth(season, episode)]);
     shows.set(title.id, entry);
   }
@@ -351,7 +354,9 @@ function stream(lists: [Source, Item[]][]): Seen[] {
   for (const {item, by, rank, at} of all) {
     const keys = keysOf(item), n = keys.map(key => where.get(key)).find(found => found !== undefined);
     if (n === undefined) {for (const key of keys) where.set(key, out.length); out.push({...item, at, by: [by], rank}); continue;}
-    const had = out[n], episode = had.ep !== undefined ? {ep: had.ep, epAt: had.epAt ?? had.at, told: had.told} : item.ep !== undefined ? {ep: item.ep, epAt: item.epAt ?? at, told: item.told} : {};
+    // The furthest episode any list has finished (with whether Trakt was told of it), and when one was last finished.
+    const had = out[n], further = item.ep !== undefined && (had.ep === undefined || item.ep > had.ep), epAt = Math.max(had.ep !== undefined ? had.epAt ?? had.at : 0, item.ep !== undefined ? item.epAt ?? at : 0);
+    const episode = further ? {ep: item.ep, epAt, told: item.told} : had.ep !== undefined ? {ep: had.ep, epAt, told: had.told} : {};
     // Its finished episodes, from every list that has it: one in two lists counts once.
     const eps = had.eps || item.eps ? {eps: episodes(had.eps, item.eps)} : {};
     out[n] = {...(rank < had.rank ? item : had), at: had.at, by: had.by.includes(by) ? had.by : [...had.by, by], rank: Math.min(rank, had.rank), ...episode, ...eps};

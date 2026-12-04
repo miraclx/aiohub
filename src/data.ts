@@ -171,6 +171,13 @@ export interface Hub {
     aheadAt?: number | null; aheads?: number; aheadDue?: number | null;
     /* Ratings looked up for content limits (worker/limit.ts): the last look for anyone here, and how many titles wait for one. */
     ratedAt?: number | null; titlesAt?: number | null; momentsAt?: number | null;
+    /* When Activity's notes older than half a year last went, for every hub at once (worker/forget.ts). */
+    forgotAt?: number | null;
+    /* The lists under the ready-made folders and rows (worker/listcheck.ts): the last run, what the last whole check found gone or nearly
+       empty (by where each shows, and why), and how many are left of the one under way. */
+    listsAt?: number | null; listsBad?: string[]; listsLeft?: number | null;
+    /* The Services folders the last day's round made without everything they go on answering (worker/services.ts), by name. */
+    servicesMissed?: string[];
     /* The Services folders (worker/services.ts): the last run of it, how many services a day's round is for, and how many are left of it. */
     keptAt?: number | null; keptDue?: number; servicesAt?: number | null; servicesOf?: number | null; servicesLeft?: number | null; rating?: number; last: number | null; runs: number | null; since: number | null; ran: number | null; waiting: number; checked: string | null; people: number; checking: number;
     /* For you (each person's apps on their own AIOMetadata only): people picked for today of everyone, the last pick, whether the
@@ -270,7 +277,7 @@ export function aboutRow(row: {id: string; source: string}, mine = true, limit: 
     // Shows they downloaded here count as followed too (ahead.ts), as interest: never as watched.
     case 'new-for-you': return !from.trakt ? (from.lists ? `New episodes of shows ${you} ${from.here ? 'watch or download here' : 'download here'} or have on ${your} MDBList, and watchlist movies now out to stream. Newest first, checked once a day. A title leaves once ${you} start it.`
         : `New episodes of shows ${you} watch or download here, newest first, checked once a day. A show leaves once ${you} start the new episode.`)
-      : `From ${your} Trakt: new episodes of shows ${you} watch and watchlist movies now out to stream, newest first. A title leaves once ${you} start it.${beyond ? ` What only ${beyond} knows of is added, and shows ${you} downloaded here, checked once a day.` : ` Shows ${you} downloaded here are added, checked once a day.`}`;
+      : `From ${your} Trakt: new episodes of shows ${you} watch and watchlist movies out on disc or to stream, as Trakt dates them, newest first. A title leaves once ${you} start it.${beyond ? ` What only ${beyond} knows of is added, and shows ${you} downloaded here, checked once a day.` : ` Shows ${you} downloaded here are added, checked once a day.`}`;
     case 'recommended-movies': case 'recommended-series': return row.source !== 'Trakt'
       ? `${kind} like the ones ${you} watched or downloaded lately, a few from each in turn, worked out once a day. What ${you} watched, downloaded or have on a watchlist is left out.`
       : `${kind} Trakt recommends for ${mine ? 'you' : 'them'}, mixed with ${kind.toLowerCase()} like the ones ${you} watched or downloaded lately. What both suggest comes first. What ${you} watched, downloaded or have on a watchlist is left out.`;
@@ -444,10 +451,10 @@ const KIDS_ONLY: Record<string, {[K in Kind]?: string[]}> = {
 const NOT_FOR_TEEN: Record<string, {[K in Kind]?: string[]}> = {'movies-by-genre': {movie: ['/covers/17.jpg']}};
 /* By-service folders under a limit come from TMDB's where-to-watch instead of the public lists, asking for rated films only (and
    for Kids, what is made for children): the lists let mature shows through. Shows TMDB cannot be asked to rate: AIOMetadata takes
-   out what is rated above the limit (worker/native.ts). Provider ids and regions as AIOMetadata 4.1.0 uses them. */
-const SERVICES: Record<string, {provider: string; region: string}> = {
-  '/covers/00.jpg': {provider: '350', region: 'GB'}, '/covers/01.jpg': {provider: '8', region: 'GB'}, '/covers/02.jpg': {provider: '337', region: 'GB'}, '/covers/03.jpg': {provider: '1899', region: 'US'}, '/covers/04.jpg': {provider: '9', region: 'US'}, '/covers/05.jpg': {provider: '2303', region: 'US'},
-};
+   out what is rated above the limit (worker/native.ts). Provider ids as AIOMetadata 4.1.0 uses them, each asked for in the one country
+   the Services folders go by for everyone (SERVICE_COUNTRY; worker/services.ts): all six are there. */
+export const SERVICE_COUNTRY = 'US';
+const SERVICES: Record<string, {provider: string; region: string}> = Object.fromEntries(Object.entries({'/covers/00.jpg': '350', '/covers/01.jpg': '8', '/covers/02.jpg': '337', '/covers/03.jpg': '1899', '/covers/04.jpg': '9', '/covers/05.jpg': '2303'}).map(([image, provider]) => [image, {provider, region: SERVICE_COUNTRY}]));
 /* The US ratings each content limit lets through, for movies and for shows: what a TMDB search for films is asked
    for under it (native.ts), and what a title the hub lists itself must be rated, film or show (worker/limit.ts). */
 export const CERTS: Record<string, Record<'movie' | 'series', string>> = {kids: {movie: 'G|PG', series: 'TV-Y|TV-Y7|TV-G|TV-PG'}, teen: {movie: 'G|PG|PG-13', series: 'TV-Y|TV-Y7|TV-G|TV-PG|TV-14'}};

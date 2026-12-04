@@ -2840,8 +2840,8 @@ test('under the Kids limit Trending asks TMDB for rated titles, and only the fol
   assert.deepEqual(['Animated Comedies', 'Animation', 'Kids', 'Nature'].map(opens), ['movie', 'movie', 'movie series', 'series']);
   // A service's folder is TMDB's where-to-watch for it, rated and made for children, never the public list.
   const netflix = collectionsOf('Ada').find(item => item.title === 'Services').folders.find(folder => folder.title === 'Netflix').sources.find(source => source.type === 'series').catalogId, search = catalogsOf('Ada').find(item => item.id === netflix);
-  assert.equal(netflix, 'tmdb.discover.series.service-8-gb-kids.aiohub');
-  assert.deepEqual(search.metadata.discover.params, {with_watch_providers: '8', watch_region: 'GB', with_watch_monetization_types: 'flatrate', sort_by: 'popularity.desc', 'vote_count.gte': '10', with_genres: '16|10751|10762'});
+  assert.equal(netflix, 'tmdb.discover.series.service-8-us-kids.aiohub');
+  assert.deepEqual(search.metadata.discover.params, {with_watch_providers: '8', watch_region: 'US', with_watch_monetization_types: 'flatrate', sort_by: 'popularity.desc', 'vote_count.gte': '10', with_genres: '16|10751|10762'});
   const teen = await limitAda('teen');
   assert.deepEqual(teen.Genres, all.Genres.filter(title => title !== 'Adult Animation')); assert.deepEqual(teen.Services, all.Services);
   assert.equal(collectionsOf('Ada').find(item => item.title === 'Services').folders.find(folder => folder.title === 'Crunchyroll').sources.find(source => source.type === 'series').catalogId, 'mdblist.99202', 'a service TMDB has no place for keeps its list');
@@ -3300,6 +3300,8 @@ test('each pick keeps what it came from, and the day’s pick keeps its other op
     assert.deepEqual(firsts, order.filter(kind => firsts.includes(kind)), kinds.join());
   }
   assert.equal(pool.none.pickup, 'none', JSON.stringify(pool.none));
+  // What it knew of what she has seen, as counts alone, so an odd pick can be explained later.
+  assert.deepEqual(Object.keys(pool.went), ['seen', 'whole']); assert.ok(pool.went.seen > 0 && typeof pool.went.whole === 'boolean', JSON.stringify(pool.went));
   // The site is told the names, kinds and reasons, never what fills a row.
   const detail = await detailOf(adaSite);
   assert.deepEqual(Object.keys(detail.places), Object.keys(picks)); assert.deepEqual(detail.options.map(pick => pick.key), pool.options.map(pick => pick.key)); assert.deepEqual(detail.never, []);
