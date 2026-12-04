@@ -748,10 +748,15 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
      a day's picks reach the apps in one go; any other is seen to now. So a flagged hub is in step by the next run or the one
      after, whoever is still to be picked for.
    - With no flagged hub to see to, the early step takes a hub whose setups are from before an update instead (catchUp, below).
+   - A try that fails (AIOMetadata down, no debrid key yet) rests the hub, longer each time it fails in a row (RESTS, as a step that
+     throws does: index.ts), whatever flags it meanwhile: a flag made again sets `tries` back, so the rest is kept beside it
+     (rows_cache, SETUPS_OWNER, RESTING: when it may be tried again, and how many failed). Until 4 Dec 2026 such a hub took a run every
+     time it came round, about thirty a day. A sync from the site is never held back by it.
    True when it did (it then had the run to itself). */
-const WAITS = 420;
+const WAITS = 420, RESTS = [600, 1800, 3600, 10800, 21600], RESTING = 'resend_rest';
 export async function resend(env: Env, time: number, early: boolean): Promise<boolean> {
-  const waiting = (await env.DB.prepare(`SELECT s.hub, s.tries, s.at, h.data FROM foryou_sync s LEFT JOIN hubs h ON h.id = s.hub${early ? ' WHERE s.tries = 0' : ''} ORDER BY s.at`).all<{hub: string; tries: number; at: number; data: string | null}>()).results;
+  const waiting = (await env.DB.prepare(`SELECT s.hub, s.tries, s.at, h.data, r.items AS rest FROM foryou_sync s LEFT JOIN hubs h ON h.id = s.hub LEFT JOIN rows_cache r ON r.hub = s.hub AND r.person = ?1 AND r.kind = ?2
+    WHERE coalesce(r.at, 0) <= ?3${early ? ' AND s.tries = 0' : ''} ORDER BY s.at`).bind(SETUPS_OWNER, RESTING, now()).all<{hub: string; tries: number; at: number; data: string | null; rest: string | null}>()).results;
   if (!waiting.length) return early && await catchUp(env);
   const lately = waiting.filter(row => now() - row.at < WAITS), picking = lately.length ? await dueHubs(env, time) : new Set<string>();
   const pending = waiting.find(row => !(now() - row.at < WAITS && picking.has(row.hub)));
@@ -764,8 +769,11 @@ export async function resend(env: Env, time: number, early: boolean): Promise<bo
   if (got.state !== 'ok') console.error('foryou sync', got.state, got.more ? 'more' : '', plain((got as {message?: string}).message));
   // Still more to do (a few setups a run) is not a failed try; anything else short of done is, and is let go after a few. A flag
   // made again meanwhile (`at` moved on) stays for the next run.
-  if (got.state === 'ok' || (!got.more && pending.tries + 1 >= SYNC_TRIES)) await env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at = ?').bind(pending.hub, pending.at).run();
-  else await env.DB.prepare('UPDATE foryou_sync SET tries = tries + ? WHERE hub = ? AND at = ?').bind(got.more ? 0 : 1, pending.hub, pending.at).run();
+  const failed = got.state !== 'ok' && !got.more, rests = failed ? Math.min(RESTS.length, read<{n?: number}>(pending.rest, {}).n ?? 0) + 1 : 0;
+  await env.DB.batch([got.state === 'ok' || (failed && pending.tries + 1 >= SYNC_TRIES) ? env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at = ?').bind(pending.hub, pending.at)
+    : env.DB.prepare('UPDATE foryou_sync SET tries = tries + ? WHERE hub = ? AND at = ?').bind(failed ? 1 : 0, pending.hub, pending.at),
+  failed ? env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(pending.hub, SETUPS_OWNER, RESTING, now() + RESTS[rests - 1], JSON.stringify({n: rests}))
+    : env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(pending.hub, SETUPS_OWNER, RESTING)]);
   return true;
 }
 /* Setups catch up by themselves after an update. A new version can change what the hub writes to people's setups with nobody's

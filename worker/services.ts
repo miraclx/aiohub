@@ -99,7 +99,8 @@ export async function serviceTitles(env: Env, hub: string, catalog: string, at =
 /* The round: `todo` is what is left of it, `of` how many folders it is for, `short` those something did not answer for (tried again
    in an hour, TRIES times), `made` the folders there to be handed out, `shared` what all services take from (`down`: part of it did not
    answer), `asked` when each of a genre's TMDB answers kept was asked. */
-interface Shared {chart: Record<string, Charted[]> | null; world: Record<string, Charted[]> | null; trending: Partial<Record<Kind, number[]>>; down?: boolean}
+// `again`: kept from the try before, for a try again, which reads only what is missing from it.
+interface Shared {chart: Record<string, Charted[]> | null; world: Record<string, Charted[]> | null; trending: Partial<Record<Kind, number[]>>; down?: boolean; again?: true}
 // `missed`: the services the last whole round left short after its last try, by their folders' names (Background work says them).
 interface Round {next?: number; todo?: string[]; of?: number; short?: string[]; missed?: string[]; tries?: number; made?: string[]; shared?: Shared; placed?: Record<string, Placed & {at: number}>; asked?: Record<string, number>; ran?: number}
 export const SERVICES_ROUND = ROUND;
@@ -261,15 +262,16 @@ export async function services(env: Env): Promise<boolean> {
   }
   if (!secret) {await store(ROUND, {...round, next: tomorrow, missed: []}).run(); return false;}
   const ask: Ask = {env, hub: due.id, key: secret, held: new Map(), calls: {left: CALLS}, writes: []}, todo = round.todo.filter(id => SERVICES[id] || isGenre(id));
-  // What was found of a title goes with its days, and when a genre's answer was asked with it; what the round shares is read at its start.
+  // What was found of a title goes with its days, and when a genre's answer was asked with it; what the round shares is read at its
+  // start, and a try again reads only the part of it that did not answer.
   round.placed = Object.fromEntries(Object.entries(round.placed ?? {}).filter(([, item]) => at - item.at < PLACED));
   round.asked = Object.fromEntries(Object.entries(round.asked ?? {}).filter(([, when]) => at - when < LATE));
-  if (!round.shared) {
+  if (!round.shared || round.shared.again) {
     // (Nothing of it for a round of genres alone.)
-    const of = todo.filter(id => SERVICES[id]).map(id => SERVICES[id]), ids = of.map(item => item.flix), chart = of.length ? await charts(ask, SLUG, ids, at) : {of: null, down: false};
-    const world = of.some(item => !item.overall && item.blend.some(kind => !chartIn(chart.of, item, kind)?.length)) ? await charts(ask, 'global', ids, at) : null;
-    round.shared = {chart: chart.of, world: world?.of ?? null, trending: {}, down: chart.down || !!world?.down};
-    for (const kind of KINDS) if (of.some(item => item.blend.includes(kind))) {
+    const was = round.shared, of = todo.filter(id => SERVICES[id]).map(id => SERVICES[id]), ids = of.map(item => item.flix), chart = was?.chart ? {of: was.chart, down: false} : of.length ? await charts(ask, SLUG, ids, at) : {of: null, down: false};
+    const world = was?.world ? {of: was.world, down: false} : of.some(item => !item.overall && item.blend.some(kind => !chartIn(chart.of, item, kind)?.length)) ? await charts(ask, 'global', ids, at) : null;
+    round.shared = {chart: chart.of, world: world?.of ?? null, trending: {...was?.trending}, down: chart.down || !!world?.down};
+    for (const kind of KINDS) if (!round.shared.trending[kind] && of.some(item => item.blend.includes(kind))) {
       const got = await paged(ask, 'trending', `trending/${kind === 'movie' ? 'movie' : 'tv'}/week`, TREND, item => Number(item.id));
       if (got) round.shared.trending[kind] = got; else round.shared.down = true;
     }
@@ -293,12 +295,14 @@ export async function services(env: Env): Promise<boolean> {
   // A genre's TMDB answers asked in this run, each once whoever asked.
   for (const [path, leg] of legs) if (leg.at === at) writes.push(store(`leg:${path}`, leg));
   // Done: those something was missing for are tried again in an hour, a few times; then tomorrow.
+  // A try again goes on what the round shares as it was read, all but what did not answer (until 4 Dec 2026 each try read it all
+  // again: one list missing took the week's trending 40 times a day).
   let next = at;
   if (!todo.length) {
     const again = round.short?.length && (round.tries ?? 0) < TRIES ? round.short : [];
     todo.push(...again); next = again.length ? at + AGAIN : tomorrow;
     if (!again.length) round.missed = (round.short ?? []).map(id => folderOf(id).title);
-    Object.assign(round, {short: [], tries: again.length ? (round.tries ?? 0) + 1 : 0, shared: undefined});
+    Object.assign(round, {short: [], tries: again.length ? (round.tries ?? 0) + 1 : 0, shared: again.length ? {...round.shared, again: true} : undefined});
   }
   // One made for the first time, or not to be had any more, changes what Homes are sent (native.ts): the next sync is asked for.
   await env.DB.batch([...writes, store(ROUND, {...round, todo, next, made: [...made], ran: at}), ...(changed ? [flag(env, due.id)] : [])]);
