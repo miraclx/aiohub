@@ -68,7 +68,7 @@ http.createServer(async (request, answer) => {
   if (request.url.startsWith('/mdblist/lists/')) return request.url.includes('/someone/heist-nights?apikey=good-mdblist-key') ? send(200, [{id: 4242, name: 'Heist Nights', mediatype: 'movie'}]) : send(404, {});
   // (A key MDBList will not check just now: too many calls, or a fault on its side.)
   if (request.url.startsWith('/mdblist/user') && request.url.includes('apikey=busy-mdblist-key')) return send(429, {}); if (request.url.startsWith('/mdblist/user') && request.url.includes('apikey=down-mdblist-key')) return send(503, {});
-  if (request.url.startsWith('/mdblist/user')) return request.url.includes('apikey=bens-own-mdblist-key') ? send(200, {username: 'benlists'}) : send(request.url.includes('apikey=good-mdblist-key') ? 200 : 403, {});
+  if (request.url.startsWith('/mdblist/user')) return request.url.includes('apikey=bens-own-mdblist-key') ? send(200, {username: 'benlists'}) : send(request.url.includes('apikey=good-mdblist-key') ? 200 : 403, {username: 'hublists'});
   // AIOMetadata's setups: refused without a TMDB key, changed only against the version that was read.
   if (request.url === '/api/config/save') {
     if (!body.config?.apiKeys?.tmdb || (fake.refusePlayers && body.config.jellyfinUserName)) return send(400, {missingKeys: ['tmdb']});
@@ -374,6 +374,8 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   for (const key of ['busy-mdblist-key', 'down-mdblist-key']) assert.equal((await owner('PUT', '/api/keys/mdblist', {key})).status, 502); assert.equal((await owner('GET', '/api/state')).body.hub.mdblist, false);
   assert.equal((await owner('PUT', '/api/keys/mdblist', {key: 'good-mdblist-key'})).status, 200);
   const keyed = (await owner('GET', '/api/state')).body; assert.equal(keyed.hub.mdblist, true); assert.ok(!JSON.stringify(keyed).includes('good-mdblist-key'));
+  // The key is kept with whose it is, and the manager's page says so.
+  assert.equal(keyed.hub.mdblistAccount, 'hublists');
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
   const listed = hubHome().config; assert.equal(listed.apiKeys.mdblist, 'good-mdblist-key'); assert.equal(listed.apiKeys.tmdb, 'good-tmdb-key');
   assert.deepEqual(listed.collections.map(item => item.title), ['Services', 'Genres', 'Mixed Genre Collections']);
@@ -1806,6 +1808,32 @@ test('the lists under the ready-made folders and rows are checked once a week wi
     assert.deepEqual([kept().todo, kept().unknown, kept().checked, kept().next], [undefined, 1, time / 1000, time / 1000 + 7 * 86400]);
     // A week on, all again.
     assert.equal((await step()).did, false); time += 7 * 86_400_000; assert.deepEqual(await step(), {did: true, db: 3, out: 25});
+  } finally {globalThis.fetch = was.fetch; Date.now = was.now;}
+});
+test('the hub’s MDBList key says whose it is: kept with it when saved, asked of MDBList once for one kept alone, and said plainly when MDBList won’t say; every reader takes both', {skip: !process.features.typescript}, async () => {
+  const {env, run} = await memoryDb(), work = await bundled("export {hubAccount, keyOf} from './worker/mdblist'; export {listcheck} from './worker/listcheck'; export {getSecret, putSecret} from './worker/util';"), was = {fetch: globalThis.fetch, now: Date.now};
+  const said = {status: 200}, asked = [];
+  globalThis.fetch = async input => {const url = new URL(String(input)); asked.push(`${url.pathname} ${url.searchParams.get('apikey')}`); return url.pathname === '/user' ? new Response(JSON.stringify({username: 'hublists'}), {status: said.status}) : new Response(JSON.stringify([{id: 1, name: 'L', items: 100}]));};
+  let time = Date.parse('2026-12-04T03:00:00Z'); Date.now = () => time;
+  try {
+    Object.assign(env, {MDBLIST_API: 'https://mdblist.test'}); run("INSERT INTO hubs (id, code, owner, data, created) VALUES ('h', 'c', 'o', '{}', 1)", []);
+    const account = () => work.hubAccount(env, 'h', run("SELECT value FROM secrets WHERE kind = 'key:mdblist'", []).results[0]?.value), alone = async () => (await work.putSecret(env, 'h', '#hub', 'key:mdblist', 'hub-key')).run();
+    assert.equal(await account(), null); assert.deepEqual(asked, []);
+    // Both shapes give the key: the key alone (kept before 4 Dec 2026), and the key with its account.
+    assert.deepEqual([work.keyOf('hub-key'), work.keyOf({key: 'hub-key', username: 'hublists'}), work.keyOf(null)], ['hub-key', 'hub-key', null]);
+    // A key kept alone is asked about once, and its account kept with it.
+    await alone(); assert.equal(await account(), 'hublists'); assert.deepEqual(asked, ['/user hub-key']);
+    assert.deepEqual(await work.getSecret(env, 'h', '#hub', 'key:mdblist'), {key: 'hub-key', username: 'hublists'});
+    asked.length = 0; assert.equal(await account(), 'hublists'); assert.deepEqual(asked, []);
+    // The weekly list check reads the key in its new shape.
+    assert.equal(await work.listcheck(env), true); assert.ok(asked.length && asked.every(call => call.endsWith(' hub-key')), asked.join());
+    // MDBList refusing it or not answering: '' (the page says MDBList didn't say), asked again only a day later.
+    for (const status of [403, 503]) {
+      await alone(); said.status = status; asked.length = 0;
+      assert.equal(await account(), ''); assert.equal(await account(), ''); assert.deepEqual(asked, ['/user hub-key'], String(status));
+      assert.equal(work.keyOf(await work.getSecret(env, 'h', '#hub', 'key:mdblist')), 'hub-key');
+      time += 86_401_000; said.status = 200; assert.equal(await account(), 'hublists'); assert.equal(asked.length, 2);
+    }
   } finally {globalThis.fetch = was.fetch; Date.now = was.now;}
 });
 test('a ready-made row’s learnt titles stay when its list answers empty, and are read again in six hours', {skip: !process.features.typescript}, async () => {

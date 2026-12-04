@@ -11,7 +11,7 @@ import {NOTICE, NOTICE_PAGE, cleanAddress, changed as homeChanged} from './notic
 import {forgetHub, forgetSeats} from './front';
 import {EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
-import {checkKey, mdblist} from './mdblist';
+import {checkKey, hubAccount, keyOf, mdblist, type HubKey} from './mdblist';
 import {dayHour} from './recs';
 import {pass, turnEvery} from './sync';
 import {SUGGEST, offered, start as startLevel} from './level';
@@ -228,7 +228,7 @@ async function state(env: Env, who: Who) {
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
     env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(hub.owner),
     env.DB.prepare("SELECT owner, kind FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
-    env.DB.prepare("SELECT kind FROM secrets WHERE hub = ? AND owner = ? AND kind IN ('key:tmdb', 'key:mdblist', 'key:posters', ?)").bind(hub.id, HUB_OWNER, NOTICE_PAGE),
+    env.DB.prepare("SELECT kind, CASE WHEN kind = 'key:mdblist' THEN value END AS value FROM secrets WHERE hub = ? AND owner = ? AND kind IN ('key:tmdb', 'key:mdblist', 'key:posters', ?)").bind(hub.id, HUB_OWNER, NOTICE_PAGE),
     // The passkeys of whoever is signed in: the manager's own, or a person's own (theirs however that tab signed in as them: it
     // took their password or passkey). A manager's own view is given how many each person has (below), nothing more.
     who.account ? env.DB.prepare('SELECT substr(id, 1, 16) AS id, name, created FROM passkeys WHERE account = ? ORDER BY created').bind(who.account.id)
@@ -318,6 +318,8 @@ async function state(env: Env, who: Who) {
   };
   const linked = new Set((ready.results as {owner: string}[]).map(row => row.owner)), playedHere = new Set((plays.results as {person: string; played: number}[]).filter(row => row.played).map(row => row.person)), fetchedHere = new Set((plays.results as {person: string}[]).map(row => row.person));
   const persons = people.results as unknown as PersonRow[];
+  // Whose the hub's MDBList key is, for the manager only (mdblist.ts, hubAccount): '' when MDBList hasn't said, null with no key.
+  const account = mine ? null : await hubAccount(env, hub.id, (keys.results as {kind: string; value: string | null}[]).find(row => row.kind === 'key:mdblist')?.value ?? undefined);
   if (mine && !persons.length) return null;
   // An invited person gets themselves, their group and the defaults. Never the other people, the server choice or the manager's account.
   const rank = (id: string) => {const at = data.order?.indexOf(id) ?? -1; return at < 0 ? Infinity : at;};
@@ -329,7 +331,8 @@ async function state(env: Env, who: Who) {
   return {
     role: mine ? 'person' : 'owner', personId: mine ?? null,
     hub: {
-      name: '', serverName: data.serverName ?? '', code: hub.code, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [], traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: data.addons, defaults: data.defaults, rows: data.rows, v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'), scrobble: !!env.TRAKT_CLIENT_ID, traktClient: env.TRAKT_CLIENT_ID ?? '',
+      name: '', serverName: data.serverName ?? '', code: hub.code, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [], traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: data.addons, defaults: data.defaults, rows: data.rows, v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'),
+      ...(account === null ? {} : {mdblistAccount: account}), scrobble: !!env.TRAKT_CLIENT_ID, traktClient: env.TRAKT_CLIENT_ID ?? '',
       // The web player the Devices page links to (WEB_PLAYER, util.ts), '' for none.
       webPlayer: webPlayer(env),
       // The two servers a hub uses unless it names its own (the site's settings), for the manager only, as the hub's own choice
@@ -1098,11 +1101,12 @@ async function mdblistKey(env: Env, key: string): Promise<{username: string}> {
 }
 async function catalogKey(env: Env, who: Who, name: string, body: Body) {
   const key = text(body.key, 200, 'Key').trim() || bad(400, 'Paste the key');
-  if (name === 'mdblist') await mdblistKey(env, key);
+  // MDBList's key is kept with the account it belongs to, so the manager can see whose it is (mdblist.ts, HubKey).
+  const username = name === 'mdblist' ? (await mdblistKey(env, key)).username : null;
   if (KEYS[name].shape && !KEYS[name].shape!.test(key)) bad(400, KEYS[name].refused);
   const check = KEYS[name].check ? await fetch(KEYS[name].check!(env, key), {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}}).catch(() => null) : null;
   if (check && [400, 401, 403, 404].includes(check.status)) bad(400, KEYS[name].refused);
-  await (await putSecret(env, who.hub.id, HUB_OWNER, `key:${name}`, key)).run();
+  await (await putSecret(env, who.hub.id, HUB_OWNER, `key:${name}`, username === null ? key : {key, username})).run();
   return {};
 }
 /* A list someone pastes the link of, checked with the service it is on, so it can be a Home row. MDBList with the hub's MDBList key
@@ -1115,7 +1119,7 @@ async function findList(env: Env, who: Who, body: Body) {
   const ask = async (url: string, init: RequestInit = {}) => {const answer = await fetch(url, {...init, headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0', ...(init.headers ?? {})}}).catch(() => null); return {status: answer?.status ?? 0, body: answer?.ok ? await answer.json().catch(() => null) as Record<string, any> | Record<string, any>[] | null : null};};
   const mdb = /mdblist\.com\/lists\/([\w.-]+)\/([\w.-]+)/.exec(link);
   if (mdb) {
-    const key = await getSecret<string>(env, who.hub.id, HUB_OWNER, 'key:mdblist') ?? (who.person ? (await getSecret<{key: string}>(env, who.hub.id, who.person, 'mdblist'))?.key : null) ?? bad(400, 'MDBList lists need the hub’s MDBList key first. It goes under Hub, Home.');
+    const key = keyOf(await getSecret<HubKey>(env, who.hub.id, HUB_OWNER, 'key:mdblist')) ?? (who.person ? (await getSecret<{key: string}>(env, who.hub.id, who.person, 'mdblist'))?.key : null) ?? bad(400, 'MDBList lists need the hub’s MDBList key first. It goes under Hub, Home.');
     const got = await ask(`${env.MDBLIST_API ?? 'https://api.mdblist.com'}/lists/${mdb[1]}/${mdb[2]}?apikey=${encodeURIComponent(key)}`), list = Array.isArray(got.body) ? got.body[0] : got.body;
     if (got.status >= 500 || !got.status) bad(502, 'MDBList isn’t answering just now. Try again in a moment.');
     if (!list || !Number.isInteger(list.id)) bad(404, 'MDBList has no public list at that link.');

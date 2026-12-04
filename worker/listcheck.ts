@@ -10,7 +10,7 @@
    said to have found them all there. Too many calls (429) ends the run there, and the rest is read an hour later (BACK). */
 import type {Env} from './util';
 import {getSecret, now} from './util';
-import {mdblist} from './mdblist';
+import {keyOf, mdblist, type HubKey} from './mdblist';
 import {SUGGESTED} from '../src/data';
 import shipped from './collections.json';
 
@@ -31,7 +31,7 @@ export async function listcheck(env: Env): Promise<boolean> {
   const at = now(), due = await env.DB.prepare(`SELECT h.id, c.items FROM hubs h JOIN secrets s ON s.hub = h.id AND s.owner = ?1 AND s.kind = 'key:mdblist' LEFT JOIN rows_cache c ON c.hub = h.id AND c.person = ?1 AND c.kind = ?2
     WHERE coalesce(json_extract(CASE WHEN json_valid(c.items) THEN c.items END, '$.next'), 0) <= ?3 ORDER BY coalesce(c.at, 0), h.id LIMIT 1`).bind(HUB, KIND, at).first<{id: string; items: string | null}>();
   if (!due) return false;
-  const round = read(due.items), key = await getSecret<string>(env, due.id, HUB, 'key:mdblist');
+  const round = read(due.items), key = keyOf(await getSecret<HubKey>(env, due.id, HUB, 'key:mdblist'));
   if (!round.todo?.length) Object.assign(round, {todo: [...CURATED.keys()], found: [], missing: 0});
   const ask = mdblist(env, key ?? ''), todo = round.todo!, found = round.found ??= [];
   let busy = false;

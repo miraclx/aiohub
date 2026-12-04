@@ -1948,6 +1948,8 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const doors = sample.locator('section', {has: sample.getByRole('heading', {name: 'Advanced'})}); await doors.getByRole('button', {name: 'Show'}).click(); await doors.getByLabel('Your password').fill('anything'); await doors.getByRole('button', {name: 'Show'}).click(); await doors.getByRole('heading', {name: 'People'}).waitFor();
   // A link to a made-up address says so instead of opening it.
   await doors.getByRole('link', {name: 'Open AIOStreams'}).click(); await said('Preview: this opens another site on a real hub'); assert.equal(context.pages().length, 1);
+  // Hub, Home's Catalogs say whose the hub's MDBList key is.
+  await at('/hub'); await sample.locator('.accounts.catalogs li', {hasText: 'MDBList'}).getByText('Account: ourplace', {exact: true}).waitFor();
   await at('/hub/sources'); await sample.getByText('Real-Debrid').first().waitFor(); assert.deepEqual(await sample.locator('.accounts').first().locator('li > div > h3').allTextContents(), ['TorBox', 'Real-Debrid', 'AllDebrid']);
   // (b) A person's Settings tab is the real one: no Advanced section. (e) Their devices are named by the apps that signed in.
   await at('/person/ada/settings'); await sample.getByRole('heading', {name: 'Profile'}).waitFor(); assert.equal(await sample.getByRole('heading', {name: 'Advanced'}).count(), 0); assert.equal(await sample.getByText('Open in AIOMetadata').count(), 0);

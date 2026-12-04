@@ -6,6 +6,7 @@ import {start as startLevel} from './level';
 import type {Addon, Kind, Limit, Part, Row, Settings, Shared} from '../src/data';
 import type {Env} from './util';
 import {MOUNT, gate, getSecret, hosted, inTurn, newToken, now, plain, putSecret, seal, sha, unseal} from './util';
+import {keyOf, type HubKey} from './mdblist';
 import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouRow, hubMade, servedOf, serviceRow, sharedServed} from './rows';
 import {SERVICES_ROUND, madeIn, serviceCatalog, serviceFor} from './services';
 import {goingHere, placePick} from './foryou';
@@ -887,7 +888,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   // Home. The hub has one setup on AIOMetadata, the Home everyone starts from; each person's own is made further down (syncFronts).
   const known = await held<string>(env, vault, hub.id, HUB_OWNER, 'key:tmdb'), tmdb = env.AIOM_ORIGIN ? known : null;
   let note = !env.AIOM_ORIGIN ? 'Home rows are not set up on this site.' : !tmdb ? 'Add a TMDB key under Hub, Home, so Home has rows in the player apps.' : '', more = false;
-  const keys: Keys | null = tmdb ? {tmdb, mdblist: await held<string>(env, vault, hub.id, HUB_OWNER, 'key:mdblist')} : null;
+  const keys: Keys | null = tmdb ? {tmdb, mdblist: keyOf(await held<HubKey>(env, vault, hub.id, HUB_OWNER, 'key:mdblist'))} : null;
   // The hub's own Home setup is brought in step. Nothing below waits for it, so it runs beside the AIOStreams step.
   const aiom = gate(AIOM_AT_ONCE);
   const homes = async () => {
