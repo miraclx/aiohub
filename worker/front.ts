@@ -8,7 +8,7 @@
 import {FINISHED_AT, LANGUAGES, NEAR_END, PAUSED_MOST, slug} from '../src/data';
 import type {Env} from './util';
 import {FINISHED} from './finished';
-import {blocked, failed, getSecret, guesses, logged, newId, newToken, now, pastListed, putSecret, same, sha, unseal} from './util';
+import {MOUNT, blocked, failed, getSecret, guesses, logged, newId, newToken, now, outward, pastListed, putSecret, same, serverIdOf, sha, swap, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon, syncOn} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
@@ -27,12 +27,13 @@ import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
 import type {Server} from './servers';
 import {judge, tally} from './servers';
+import type {Look} from './kept';
+import {FRESH, PATIENCE, bared, failing, filled, keep, look, moved, playing, renewing, standIn, stood, ticketOf} from './kept';
 
-const MOUNT = '/jellyfin', SEEN_EVERY = 600, REMEMBER = 20_000, MOST_DEVICES = 30;
+const SEEN_EVERY = 600, REMEMBER = 20_000, MOST_DEVICES = 30;
 // The headers are named one by one: in a browser, `*` does not cover Authorization.
 const CORS = {'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, accept, range, x-emby-authorization, x-emby-token, x-mediabrowser-token, x-aiostreams-client, x-aiostreams-device, x-aiostreams-platform, x-aiostreams-network, x-aiostreams-purpose', 'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS', 'access-control-max-age': '86400'};
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json', ...CORS}});
-const swap = (text: string, pairs: [string, string][]) => {for (const [a, b] of pairs) if (a) text = text.split(a).join(b); return text;};
 const AUTH_HEADERS = ['authorization', 'x-emby-authorization', 'x-emby-token', 'x-mediabrowser-token'];
 function tokenOf(request: Request, url: URL) {
   for (const name of AUTH_HEADERS.slice(0, 2)) {const found = /Token="?([^",\s]+)"?/i.exec(request.headers.get(name) ?? ''); if (found) return found[1];}
@@ -101,21 +102,7 @@ export function hinted(text: string): string | null {
     return JSON.stringify({SearchHints: items.map(item => ({ItemId: item.Id, Id: item.Id, Name: item.Name, Type: item.Type, MediaType: item.MediaType ?? 'Video', ProductionYear: item.ProductionYear, PrimaryImageTag: item.ImageTags?.Primary, ...(item.BackdropImageTags?.[0] ? {BackdropImageTag: item.BackdropImageTags[0], BackdropImageItemId: item.Id} : {}), PrimaryImageAspectRatio: item.PrimaryImageAspectRatio, RunTimeTicks: item.RunTimeTicks, IsFolder: item.Type === 'Series', Artists: []})), TotalRecordCount: items.length});
   } catch {return null;}
 }
-const AIOM_PRIVATE = /^\/aiostreams\/(users|activity|history)/, servers = new Map<string, {id: string; at: number}>();
-async function serverIdOf(env: Env) {
-  const known = servers.get(env.UP_ORIGIN); if (known && Date.now() - known.at < 3_600_000) return known.id;
-  const info = await fetch(`${env.UP_ORIGIN}${MOUNT}/System/Info/Public`, {headers: {accept: 'application/json'}}).then(answer => answer.ok ? answer.json() : null).catch(() => null) as {Id?: string} | null;
-  const id = String(info?.Id ?? ''); if (id) servers.set(env.UP_ORIGIN, {id, at: Date.now()}); return id;
-}
-/* The config id, as the app should see it: the server's id where it names the server, the person's id everywhere else. */
-function outward(text: string, upId: string, jf: string, server: string, info: boolean) {
-  if (!server || !upId) return text;
-  text = text.split(`"ServerId":"${upId}"`).join(`"ServerId":"${server}"`);
-  if (info) text = text.split(`"Id":"${upId}"`).join(`"Id":"${server}"`);
-  // A session's id is the config id without its dashes.
-  return upId.includes('-') ? text.split(upId.replace(/-/g, '')).join(jf) : text;
-}
-
+const AIOM_PRIVATE = /^\/aiostreams\/(users|activity|history)/;
 // What apps and Trakt call the hub. They read it before anyone signs in, so it is the hub's, set under Hub, General.
 const DEFAULT_NAME = 'AIOHub';
 /* A saved hub is looked up again on its next request here; other running copies catch up within the minute. */
@@ -169,6 +156,8 @@ async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
 /* Activity: players report what they are playing and how far in. The hub notes the latest state per person and title as those
    reports pass through: on start, on stop, and at most once a minute in between (once in ten minutes while it sits paused).
    Nothing is sent on a person's behalf unless their Trakt is connected and they turned its sync on (scrobble, below). */
+/* Sent by apps all the time, and changing nothing a Home shows. */
+const QUIET_POSTS = /^\/(sessions\/(capabilities|playing\/ping|viewing|logout)|clientlog|displaypreferences|livestreams|syncplay|quickconnect|items\/[^/]+\/playbackinfo|users\/authenticate)/;
 const REPORTS: Record<string, 'start' | 'progress' | 'stop'> = {'/sessions/playing': 'start', '/sessions/playing/progress': 'progress', '/sessions/playing/stopped': 'stop'};
 /* The older way of reporting the same (Jellyfin's PlayingItems, with or without /Users/{id} in front): POST to start, POST
    /Progress, DELETE to stop, the title in the address and the rest in the body or the address's query. None was seen from any
@@ -1123,7 +1112,7 @@ async function letIn(env: Env, hub: string, person: {id: string; jf: string; nam
   const up = answer.AccessToken, upId = answer.User.Id;
   answer.User.Name = person.name;
   if (answer.SessionInfo) Object.assign(answer.SessionInfo, {DeviceId: client.device, DeviceName: client.name, Client: client.app, UserName: person.name});
-  const text = outward(JSON.stringify(answer), upId, person.jf, via ? await serverIdOf(env) : '', false);
+  const text = outward(JSON.stringify(answer), upId, person.jf, via ? await serverIdOf(env.UP_ORIGIN) : '', false);
   return new Response(swap(text, [[upstream.base ?? env.UP_ORIGIN + MOUNT, base], [up, token], [upId, person.jf]]), {status: 200, headers: {'content-type': 'application/json', ...CORS}});
 }
 
@@ -1258,17 +1247,67 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     ctx.waitUntil(logged('servers', answer.then(got => told(got.status), () => told(0))));
     return answer;
   };
-  let live = seat, upstream = await ask(live);
-  if (upstream.status === 101) return upstream;
-  if (live && upstream.status === 401) {
-    // AIOStreams no longer accepts the kept sign-in (its password or PIN changed). Sign in again once and retry.
-    // Another request may already have done so; only sign in again if the kept one is the one that was just refused.
-    seats.delete(id);
-    const kept = await getSecret<Upstream>(env, hub, live.person, live.kind);
-    let fresh = kept?.auth ? JSON.parse(kept.auth) as Answer : null;
-    if (kept && (!fresh || fresh.AccessToken === live.up)) fresh = await mint(env, hub, live.person, live.jf, kept, live.kind);
-    if (fresh && fresh.AccessToken !== live.up) {live = {...live, up: fresh.AccessToken, upId: fresh.User.Id}; upstream = await ask(live);}
+  // Asked for, and once more signed in anew when the sign-in is refused.
+  const reach = async (from: Seat | null): Promise<{live: Seat | null; upstream: Response}> => {
+    let live = from, upstream = await ask(live);
+    if (live && upstream.status === 401) {
+      // AIOStreams no longer accepts the kept sign-in (its password or PIN changed). Sign in again once and retry.
+      // Another request may already have done so; only sign in again if the kept one is the one that was just refused.
+      seats.delete(id);
+      const kept = await getSecret<Upstream>(env, hub, live.person, live.kind);
+      let fresh = kept?.auth ? JSON.parse(kept.auth) as Answer : null;
+      if (kept && (!fresh || fresh.AccessToken === live.up)) fresh = await mint(env, hub, live.person, live.jf, kept, live.kind);
+      if (fresh && fresh.AccessToken !== live.up) {live = {...live, up: fresh.AccessToken, upId: fresh.User.Id}; upstream = await ask(live);}
+    }
+    return {live, upstream};
+  };
+  // What a Home is made of, from its kept copy (kept.ts): at once when it may be, asked for again behind when it is a few minutes old.
+  // `keeps`: an answer put away for next time, asked for at `at`. Nothing of it is used while paused or past the day's limit.
+  const ticket = seat && !says && seat.kind === VIA && request.method === 'GET' ? await ticketOf(env, url, lower, seat, clientOf(request)) : null;
+  const was: Look | null = ticket ? await look(env, ticket).catch(() => null) : null;
+  const keeps = async (live: Seat, text: string | null, at: number) => {
+    const server = text === null ? 'none' : await serverIdOf(env.UP_ORIGIN);
+    const writes = ticket && was && server ? await keep(env, ticket, was, at, text === null ? null : bared(text, ticket, live, server, env.UP_ORIGIN), true) : [];
+    if (writes.length) await env.DB.batch(writes);
+  };
+  const copied = (body: string, how: string, at: number) => new Response(filled(body, base, seat!.jf), {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-kept': `${how} ${Math.max(0, Math.round((Date.now() - at) / 1000))}`, 'x-hub-total-ms': String(Date.now() - started)}});
+  if (ticket && was?.had && was.body !== null) {
+    const over = Date.now() - was.had.at > FRESH ? renewing(ticket) : null;
+    if (over) ctx.waitUntil(logged('kept', (async () => {
+      const at = Date.now(), got = await reach(seat).catch(() => null);
+      if (!got?.live || failing(got.upstream)) {await got?.upstream.body?.cancel(); over(false); await stood(env, hub); return;}
+      await keeps(got.live, got.upstream.status === 200 ? await got.upstream.text() : null, at); over(got.upstream.status === 200);
+    })()));
+    return copied(was.body, 'kept', was.had.at);
   }
+  // A change made from an app (a mark, a save, a drop, a stop): what was kept of theirs waits for a fresh answer from now on, noted
+  // before the app has its answer, so nothing it asks for next can look undone. While something plays, now and then.
+  const touching = seat && !reading && !QUIET_POSTS.test(lower), report = REPORTS[lower] ?? older?.kind;
+  const touch = async () => {
+    if (!seat || !touching) return;
+    if (report && report !== 'stop') {const work = playing(env, hub, seat.person); if (work) ctx.waitUntil(logged('moved', work));}
+    else await logged('moved', moved(env, hub, seat.person).run());
+  };
+  const askedAt = Date.now(), reaching = reach(seat);
+  let reached: {live: Seat | null; upstream: Response} | null = null;
+  if (ticket && was?.stands) {
+    // Their server gets as long as it ever took; only when it does not answer at all does the copy stand in.
+    reached = await Promise.race([reaching.catch(() => null), new Promise<null>(done => setTimeout(() => done(null), PATIENCE))]);
+    if (!reached || failing(reached.upstream)) {
+      const body = await standIn(env, ticket).catch(() => null);
+      if (body !== null) {
+        if (reached) ctx.waitUntil(logged('kept', Promise.resolve(reached.upstream.body?.cancel())));
+        // An answer that comes after all is kept for next time.
+        else ctx.waitUntil(logged('kept', reaching.then(async got => {if (got.live && got.upstream.status === 200 && !failing(got.upstream)) await keeps(got.live, await got.upstream.text(), askedAt);}, () => undefined)));
+        ctx.waitUntil(logged('stood', Promise.resolve(stood(env, hub))));
+        return copied(body, 'down', was.had!.at);
+      }
+    }
+  }
+  try {reached ??= await reaching;} catch (error) {await touch(); throw error;}
+  const {live, upstream} = reached;
+  if (upstream.status === 101) return upstream;
+  await touch();
   // A heart made or taken away in an app, once their own server took it (2xx): passed on to their Trakt watchlist if they
   // turned that on (see hearted). Only ever from here, after the answer, for a request an app sent.
   // Every such tap, for everyone, is also noted for Activity (see tapped).
@@ -1310,6 +1349,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (!/json|text/.test(type)) return new Response(upstream.body, {status: upstream.status, headers: out});
 
   let text = await upstream.text();
+  if (ticket && live) {
+    out.set('x-hub-kept', 'fresh');
+    if (upstream.status === 200) ctx.waitUntil(logged('keep', keeps(live, failing(upstream) ? null : text, askedAt)));
+  }
   // Suggestions as someone types (/Search/Hints), which some apps search by alone: AIOMetadata has none unless its server has LumiereDB
   // (4.2.3, jellyfin suggestHints), so an empty answer is filled from its own search, under their content limit like any other.
   if (live?.kind === VIA && !says && request.method === 'GET' && lower === '/search/hints' && upstream.ok) {
@@ -1317,7 +1360,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (asked && bare(text)) {const got = await send(live, asked).catch(() => null), found = got?.ok ? await got.text().catch(() => '') : ''; text = hinted(found) ?? text;}
   }
   if (live) {
-    if (live.kind === VIA) text = outward(swap(text, [[live.base, base]]), live.upId, live.jf, await serverIdOf(env), lower.startsWith('/system/info'));
+    if (live.kind === VIA) text = outward(swap(text, [[live.base, base]]), live.upId, live.jf, await serverIdOf(env.UP_ORIGIN), lower.startsWith('/system/info'));
     text = swap(text, [[live.upId, live.jf], [live.up, token]]);
     // Only ever show a person themselves, never the rest of the household.
     if (lower === '/users' || lower === '/aiostreams/users') {try {const users = JSON.parse(text) as {Id: string}[]; text = JSON.stringify(users.filter(user => user.Id === live!.jf));} catch {/* leave as is */}}

@@ -12,6 +12,7 @@
 import {PAUSED_MOST} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now, putSecret, seal, unseal} from './util';
+import {voided} from './kept';
 import {SEEN} from './seen';
 
 export const LINK = 'trakt-scrobble', PENDING = 'trakt-scrobble-pending';
@@ -110,7 +111,8 @@ export async function disconnect(env: Env, hub: string, person: string) {
    (`shared_lists`: shared.ts) are shared no more, so they leave everyone's Home. */
 // `only`: Trakt alone went. What is kept for their rows goes but for what never came from it: ratings, MDBList's pages, versions' sizes.
 const NOT_TRAKTS = "(kind = 'certs' OR kind LIKE 'mdb\\_%' ESCAPE '\\' OR kind LIKE 'size:%' OR kind LIKE 'first:%')";
-export const forgetTrakt = (env: Env, hub: string, person: string, only = false) => ['trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'shared_lists'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ? AND person = ?${only && table === 'rows_cache' ? ` AND NOT ${NOT_TRAKTS}` : ''}`).bind(hub, person));
+// (Every kept copy in the hub goes with it: the lists they shared stood on other people's Homes: kept.ts.)
+export const forgetTrakt = (env: Env, hub: string, person: string, only = false) => ['trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'shared_lists'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ? AND person = ?${only && table === 'rows_cache' ? ` AND NOT ${NOT_TRAKTS}` : ''}`).bind(hub, person)).concat(voided(env, hub));
 /* What the page shows: connected as whom, or that Trakt wants connecting again. `since`: since when what is watched here goes to
    Trakt by itself (when sync was last turned on, else when it was connected), which is what tells one set of earlier plays
    from another (api.ts). */

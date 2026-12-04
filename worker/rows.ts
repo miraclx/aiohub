@@ -19,6 +19,7 @@ import {getSecret, newToken, now, putSecret, sha} from './util';
 import {LINK, read, readPages} from './trakt';
 import {mdblist, watchedPage, watchlistPage} from './mdblist';
 import {unpacked} from './here';
+import {voided} from './kept';
 import {FOR_YOU_SERVED, flag as setupsDue, limitOf, served as forYouServed} from './foryou';
 import {AHEAD, recommendedOf} from './recs';
 import {fitting} from './limit';
@@ -44,6 +45,8 @@ export const SERVED: Record<string, Served> = {
   'up-next': {id: 'up_next', type: 'series', name: 'Up Next', ttl: 300, kind: 'next'},
   'new-for-you': {id: 'upnext_new', type: 'all', name: 'New for you', ttl: 900, kind: 'fresh'},
 };
+/* Their own lists: what fills these moves by itself, so they are never answered from a copy while their server answers (kept.ts). */
+export const OWN_LISTS = ['watchlist', 'recently-watched', 'up-next', 'new-for-you'].map(id => SERVED[id]);
 // Their MDBList watchlist on its own: one side of the Watchlist, kept apart from Trakt's pages.
 const MDB_WATCHLIST: Served = {id: 'mdblist_watchlist', type: 'all', name: 'Watchlist', ttl: 600, kind: 'mdb_watchlist'};
 /* Addresses from before the MDBList watchlist joined the Watchlist and Recently Aired became New for you (its shows). A setup
@@ -213,7 +216,7 @@ async function fetchPage(env: Env, hub: string, person: string, row: Served, pag
   // One of their lists Trakt says is not there (deleted, or a liked list made private) is an empty list. If they shared it, it is
   // shared no more, and the hub's setups are brought in step so it leaves everyone's Home (shared.ts).
   if (!Array.isArray(got) && row.list && heard.status === 404) {
-    if ((await unshare(env, hub, person, row.list).run()).meta.changes) await setupsDue(env, hub).run();
+    if ((await unshare(env, hub, person, row.list).run()).meta.changes) await env.DB.batch([setupsDue(env, hub), ...voided(env, hub)]);
     return {items: [], end: true};
   }
   if (!Array.isArray(got)) return null;

@@ -35,7 +35,7 @@ import {FINISHED} from './finished';
 import {getSecret, now} from './util';
 import {EARLIER, LINK, deliver, read, readPages, traktWait} from './trakt';
 import type {Link} from './trakt';
-import {NO_ANSWER, before, claim, ledger, letGo, rememberAll, sendingSince, unmarks} from './carry';
+import {NO_ANSWER, before, claim, ledger, letGo, moves, rememberAll, sendingSince, unmarks} from './carry';
 import {mdblist, watchedPage} from './mdblist';
 import type {Noted} from './carry';
 import {skippedOf} from './drift';
@@ -406,7 +406,7 @@ async function step(env: Env, hub: string, person: string, work: Work, row: {tot
   if (work.step === 'write' && !fault && !planned) {
     const todo = work.todo!, writes: D1PreparedStatement[] = [];
     // What was just sent, noted at once with how far it has got, so a run cut short after it never sends it again.
-    const sentNow = (place: 'trakt' | 'mdblist', plays: Noted[]) => env.DB.batch([rememberAll(env, hub, person, place, plays),
+    const sentNow = (place: 'trakt' | 'mdblist', plays: Noted[]) => env.DB.batch([rememberAll(env, hub, person, place, plays), ...moves(env, hub, person, place),
       keep('work = ?, total = ?, done = ?, home = ?, at = ?', JSON.stringify(work), Math.max(total, done), done, todo.here.length, at)]);
     // A place that went away meanwhile gets nothing more (Trakt sync off, MDBList sync off: not theirs to write to now). MDBList
     // sync turned on starts this again (start), so the rest goes there.
@@ -434,7 +434,7 @@ async function step(env: Env, hub: string, person: string, work: Work, row: {tot
     if (todo.here.length && !fault && CALLS - calls > 4) {
       const got = await intoServer(env, hub, person, work, CALLS - calls); calls += got.calls;
       if (got.settled.length) {const settled = new Set(got.settled); todo.here = todo.here.filter(key => !settled.has(key)); done += got.settled.length;}
-      if (got.noted.length) writes.push(rememberAll(env, hub, person, 'here', got.noted));
+      if (got.noted.length) writes.push(rememberAll(env, hub, person, 'here', got.noted), ...moves(env, hub, person, 'here'));
       if (got.fault) fault = got.fault;
       else if (got.wait && !todo.trakt.length && !todo.lists.length) until = at + AGAIN;
     }

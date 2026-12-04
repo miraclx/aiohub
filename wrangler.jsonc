@@ -9,6 +9,7 @@
   // MAX_HUBS: how many hubs this copy of the site will carry. AIOSTREAMS_ORIGIN and AIOMETADATA_ORIGIN: the AIOStreams and AIOMetadata servers hubs use unless they choose their own
   // (their earlier names, UP_ORIGIN and AIOM_ORIGIN, still work).
   // Optional: WEB_PLAYER, the web player the Devices page links to (https://web.aiostreams.org when unset; "off" for no link).
+  // Optional: KEPT, "off" for no kept copies of Homes (worker/kept.ts).
   // Optional: DAILY_REQUESTS, the requests a day your plan allows (100000 on the Free plan), so the hub warns its manager before they
   // run out; unset, no limit and no warning. setup.mjs asks for it.
   // Secrets: VAULT_KEY, CLAIM_CODE; TRAKT_CLIENT_ID turns on Trakt history. Every setting is listed in worker/util.ts (Env).

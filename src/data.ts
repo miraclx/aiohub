@@ -151,8 +151,9 @@ export interface Hub {
      'other' for an app not known, last) and by person, most first. Estimates. */
   today?: {apps: {app: string; count: number}[]; people: {id: string; count: number}[]};
   /* Manager only, when there was any: spans of trouble at the hub's two servers in the last two days (worker/servers.ts), from the
-     app calls that passed through the hub: when each started and last saw trouble (unix seconds), its calls and failures. */
-  trouble?: {server: 'aiostreams' | 'aiometadata'; since: number; until: number; failed: number; total: number}[];
+     app calls that passed through the hub: when each started and last saw trouble (unix seconds), its calls and failures. `stood`: kept
+     copies of Homes stood in (worker/kept.ts). */
+  trouble?: {server: 'aiostreams' | 'aiometadata'; since: number; until: number; failed: number; total: number; stood?: boolean}[];
   // The five-minute background work (manager only): last run (unix seconds), runs counted, calls waiting for Trakt, the last day the
   // Trakt/MDBList check finished, for how many people, and how many are part way through.
   jobs?: {shelved?: number | null; shelves?: number; shelfDue?: number | null;
@@ -170,7 +171,7 @@ export interface Hub {
     /* Ratings looked up for content limits (worker/limit.ts): the last look for anyone here, and how many titles wait for one. */
     ratedAt?: number | null; titlesAt?: number | null; momentsAt?: number | null;
     /* The Services folders (worker/services.ts): the last run of it, how many services a day's round is for, and how many are left of it. */
-    servicesAt?: number | null; servicesOf?: number | null; servicesLeft?: number | null; rating?: number; last: number | null; runs: number | null; since: number | null; ran: number | null; waiting: number; checked: string | null; people: number; checking: number;
+    keptAt?: number | null; keptDue?: number; servicesAt?: number | null; servicesOf?: number | null; servicesLeft?: number | null; rating?: number; last: number | null; runs: number | null; since: number | null; ran: number | null; waiting: number; checked: string | null; people: number; checking: number;
     /* For you (each person's apps on their own AIOMetadata only): people picked for today of everyone, the last pick, whether the
        hub's apps are waiting to be brought in step, and the UTC hour picking starts. */
     picked?: number; pickedAt?: number | null; everyone?: number; syncing?: number; syncingSince?: number | null; forYouHour?: number;
