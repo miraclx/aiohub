@@ -8,7 +8,9 @@
    that is for it (`reality`); and a Top 10's title older than sixty days that TMDB does not place on the service there (charts name a
    few wrongly). What nobody could say of a title never leaves it out.
    This is the formula measured against the rest on 2026-12-03 (JustWatch's weekly lists, sixteen days of charts) and its answers of
-   that day are pinned (tests/service-blends.json). No module is imported here (a type is not), so the tests read it as it is. */
+   that day are pinned (tests/service-blends.json).
+   A genre's folder (themed, below) is the same sum over two lists. No module is imported here (a type is not), so the tests read it
+   as it is. */
 export type Kind = 'movie' | 'series';
 // `ok`: has a picture, is not adult, and (a show) is not talk, news or soap.
 export interface Leg {id: number; t: string; g: number[]; ok: boolean}
@@ -25,11 +27,18 @@ const K = 20, DEEP = 40, TRENDING = 100, MOST = 60, OLD = 60, REALITY = 10764, T
 const days = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 const isOld = (d: string, day: string) => !(days(d, day) <= OLD);
 const once = <T extends {id: number}>(list: T[]): T[] => {const had = new Set<number>(); return list.filter(item => !had.has(item.id) && had.add(item.id));};
-/* A title of TMDB's search, as a leg takes it. */
-export const legOf = (kind: Kind, item: {id?: number; title?: string; name?: string; adult?: boolean; poster_path?: string | null; genre_ids?: number[]}): Leg => {
+/* A title of TMDB's search, as a leg takes it. `out`: genres it may not have (a genre's search says its own in what it asks). */
+export const legOf = (kind: Kind, item: {id?: number; title?: string; name?: string; adult?: boolean; poster_path?: string | null; genre_ids?: number[]}, out = kind === 'series' ? TALK : []): Leg => {
   const g = (item.genre_ids ?? []).map(Number);
-  return {id: Number(item.id) || 0, t: String(item.title ?? item.name ?? '').slice(0, 120), g, ok: !item.adult && !!item.poster_path && !(kind === 'series' && g.some(one => TALK.includes(one)))};
+  return {id: Number(item.id) || 0, t: String(item.title ?? item.name ?? '').slice(0, 120), g, ok: !item.adult && !!item.poster_path && !g.some(one => out.includes(one))};
 };
+/* The sum, over lists, of weight / (K + place): best first. (In the lists' order: titles that come out even stay as they are first
+   named.) */
+function summed(lists: [number[], number][]): number[] {
+  const score = new Map<number, number>();
+  for (const [ids, worth] of lists) ids.forEach((id, n) => score.set(id, (score.get(id) ?? 0) + worth / (K + n + 1)));
+  return [...score].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+}
 /* The Top 10's titles something is still to be asked of: one no list has, that is old (is it there at all?) or a show (is it reality?). */
 export function unsure({kind, day, reality, chart, popular, fresh}: Pick<Legs, 'kind' | 'day' | 'reality' | 'chart' | 'popular' | 'fresh'>): Charted[] {
   const known = new Set([...popular ?? [], ...fresh ?? []].map(item => item.id));
@@ -45,12 +54,16 @@ export function blend(of: Legs): {id: number; t: string}[] | null {
   if (!chart.length && !of.popular?.length) return null;
   const among = new Set([...held, ...chart.map(item => item.id)]), trending = [...new Set(of.trending ?? [])].slice(0, TRENDING).filter(id => among.has(id));
   const real = (id: number) => of.kind === 'series' && !of.reality && (raw.get(id)?.g ?? of.placed(id)?.g ?? []).includes(REALITY);
-  const score = new Map<number, number>(), name = new Map<number, string>([...chart, ...popular, ...fresh].map(item => [item.id, item.t]));
-  // (In this order: titles that come out even stay as the lists first name them.)
-  for (const [ids, worth] of [[chart.map(item => item.id), weight], [popular.map(item => item.id), 1], [fresh.map(item => item.id), 1], [trending, 1]] as [number[], number][])
-    ids.filter(id => !real(id)).forEach((id, n) => score.set(id, (score.get(id) ?? 0) + worth / (K + n + 1)));
-  return [...score].sort((a, b) => b[1] - a[1]).slice(0, MOST).map(([id]) => ({id, t: name.get(id) ?? ''}));
+  const name = new Map<number, string>([...chart, ...popular, ...fresh].map(item => [item.id, item.t])), ids = (list: number[]) => list.filter(id => !real(id));
+  return summed([[ids(chart.map(item => item.id)), weight], [ids(popular.map(item => item.id)), 1], [ids(fresh.map(item => item.id)), 1], [ids(trending), 1]]).slice(0, MOST).map(id => ({id, t: name.get(id) ?? ''}));
 }
+/* What a genre's folder opens with: today's list counted twice, its first LISTED, and TMDB's most popular of the genre or theme,
+   rated 6 or more, once, its first THEMED (in what it asks: services.ts). Either alone when the other has nothing. This is the
+   genres study's (2026-12-04: today's list and a TMDB search for the theme, against public lists found by rule, each alone and other
+   weights, judged on held-out folders by Wikipedia's own categories and a blind look), pinned on its saved answers
+   (tests/genre-blends.json). Twice keeps today's first twenty within the first forty, and less of what is new above it. */
+const LISTED = 100, THEMED = 60;
+export const themed = (list: number[], theme: number[]): number[] => summed([[[...new Set(list)].slice(0, LISTED), 2], [[...new Set(theme)].slice(0, THEMED), 1]]);
 /* A kind's titles as its folder has them: the sixty, then today's list without those. */
 export const followed = <T extends {id: number}>(first: T[], list: T[]): T[] => once([...first, ...list]);
 /* Films and shows in turn, one of each, the rest of the longer after. */

@@ -107,6 +107,38 @@ Services            := per service: its films ⇄ its shows; each its list: an M
                                   hub's is whole; all of the folder while it is empty or does not answer
                        watched titles stay, as for any everybody's row
 Genres              := per genre or theme: its films ⇄ its shows (or the one there is), each a list (MDBList or Letterboxd) in its own order
+                       no limit:  a kind with a theme starts with the hub's themed, then its list − those, once a day for the hub ⟶ hub
+                                  (37 folders, those below); then AIOMetadata's own lists, as for Services
+                       limit, and a folder the hub does not make: as it always was                  ⟶ AIOMetadata
+  themed := sum of weight ÷ (20 + place) over:
+              today's list (read from MDBList's site, daily), its first 100, 2
+            ∪ TMDB's most popular of the theme, rated 6 or more, its first 60, 1           (asked weekly)
+  theme  := the folder's TMDB genre (both, when every word is one: Action Adventures, Action Thrillers),
+            else the keyword that is the theme's own name; 100 votes (shows 50), keyword 50 (shows 20); shows without talk, news, soap
+            (but Kids, Reality)
+            counts only with 30 rated titles or more                     ⟶ none: High Seas Heroics, International, Robots and AI,
+                                                                            Tearjerkers, VHS-Era Frightmares (rule; so none: Classics, Independent)
+  a list the hub can't read (Letterboxd: Frontier Grit, Myths and Legends) ⟶ the folder as it is
+  Zombie-O-Rama films := its search's 200, then the plain zombie search's (no rating), − those          (both weekly)
+  a kind is: themed of today's list (else the list last read, 7 days at most; else none: the theme alone);
+             no theme (TMDB down over 2 weeks, or under 30): its list alone; a folder with no theme at all is as it always was
+  a TMDB answer is kept by what was asked: folders asking the same (Kids, Family Movie Night films) ask once
+  study: genres-20261204 (held-out .470 today ⟶ .531; equal weights .565, but fewer of today's first 20 kept)
+
+  Judged no better with a theme (left as they are):
+  | Folder, kind            | Why                                                                     |
+  |-------------------------|-------------------------------------------------------------------------|
+  | Short Films             | the theme's titles and the list share nothing                           |
+  | Favorite Cartoons       | the list and the theme mean different things                            |
+  | Lovable Monsters        | the list and the theme mean different things                            |
+  | Nature (shows)          | wrong titles went from 0 of 8 to 3 of 14                                |
+  | Dark Fantasy            | worse on every measure                                                  |
+  | Romance (shows)         | the theme brings in shows that aren't romance (The Legend of Korra)     |
+  | War Stories (shows)     | wrong either way (TMDB's genre is War & Politics); kept as it is        |
+  | Creature Features       | a search already; its theme ("monster") gives Monsters, Inc.            |
+  | Anime (films)           | a search already, of that very theme                                    |
+  | Animated Comedies       | a search already, of that very theme                                    |
+  | Zombie-O-Rama (shows)   | a search already, of that very theme                                    |
 Mixed Genre         := one list per theme, films and shows as it has them
                        TMDB searches, by popularity, instead of a list: HBO Max shows (US); Anime films; Creature Features;
                        Animated Comedies (no anime); Zombie shows (no anime); Zombie movies (horror)
