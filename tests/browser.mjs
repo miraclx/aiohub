@@ -1314,7 +1314,7 @@ const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRo
   // Pressed, a row opens to be changed; pressing another closes it; pressing it again closes it.
   await owner.reload(); await openServer(owner, 'Streams'); await owner.getByLabel('AIOStreams address').waitFor(); let text = await card.textContent();
   assert.ok(text.includes('Leave it empty to use this site’s usual server (127.0.0.1).') && !text.includes('ForTheWeak'), text); assert.equal(await owner.getByLabel('AIOStreams address').getAttribute('placeholder'), UP);
-  assert.ok(text.includes('removes the old setups, then makes new ones') && text.includes('Apps stay signed in') && !text.includes('stays behind') && !/—|cloudflare/i.test(text), text);
+  assert.ok(text.includes('makes everyone’s setups on the new server and checks each one before anyone is switched to it') && text.includes('apps stay signed in') && text.includes('even if that server is down') && !text.includes('stays behind') && !/—|cloudflare/i.test(text), text);
   const check = card.getByRole('button', {name: 'Check and save'}); assert.ok(await check.isDisabled(), 'nothing changed yet'); await snap('real-16d-servers-edit');
   await owner.getByLabel('AIOStreams address').fill('http://streams.one.example'); await check.click(); await toast(owner).filter({hasText: 'The AIOStreams address must be a public https address'}).waitFor(); assert.equal(await owner.getByLabel('AIOStreams address').inputValue(), 'http://streams.one.example', 'what was typed stays to be mended');
   await openServer(owner, 'Home and posters'); assert.equal(await owner.getByLabel('AIOMetadata address').getAttribute('placeholder'), UP); assert.equal(await owner.getByLabel('AIOStreams address').count(), 0, 'one at a time');

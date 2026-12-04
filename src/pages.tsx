@@ -1046,6 +1046,9 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     })(jobs.notice ?? null),
     // What Activity noted of anyone's watching (worker/forget.ts): for every hub at once.
     {name: 'Clearing old activity', line: 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old.', every: 'Once a day.', last: ran(jobs.forgotAt ?? null)},
+    // The setups left on a server the hub moved away from (worker/native.ts, leaving): only once there were any.
+    ...(jobs.leftDue === undefined ? [] : [{name: 'Leaving old servers', line: 'Removes the setups left on a server the hub moved away from.', every: 'Once a day for each, for up to 30 days.', last: ran(jobs.leftAt ?? null),
+      next: jobs.leftDue ? `${jobs.leftDue} to remove · ${soon}` : 'after a move'}]),
   ];
   const syncing = [
     // As each person plays (worker/front.ts, through the outbox, which every run sends on), and once a day what never got there
@@ -1216,13 +1219,13 @@ function ServerName({hub, update, toast}: {hub: Hub; update: PageProps['update']
 const SERVER_DOES = {aiostreams: 'Finds the streams and is what the player apps talk to behind your hub’s address.', aiometadata: 'Builds the Home rows, collections and search.'};
 /* An address as its host name, to name a server by ('' when it is not an address). */
 const hostOf = (address: string | undefined) => {try {return new URL(address ?? '').hostname;} catch {return '';}};
-/* What moving to another server does, as the Worker does it (worker/native.ts: the old setup is removed first, and only once the
-   old server confirms; the new one is made after; an app that asks in between is turned away with a 401, worker/front.ts, and
-   carries on with the same sign-in once the new setup is there). Watched marks are kept by the server each person's apps sign in to: their
-   own AIOMetadata setup. With MDBList sync on, the new setup reads
-   what was watched from their MDBList. Otherwise the hub puts them back itself, a little each run (worker/level.ts): what was
-   watched here, and with Trakt sync on what Trakt has. */
-const MOVING_HINT = 'Moving removes the old setups, then makes new ones on the new server. Apps stay signed in, and everything set here carries over, Trakt and MDBList connections too. Watched marks are kept on the AIOMetadata server. With MDBList sync on, they come back at once. Otherwise the hub puts them back by itself, a little at a time, from what was watched here and, with Trakt sync on, from Trakt.';
+/* What moving to another server does, as the Worker does it (worker/native.ts, moveHome): each setup is made on the new server and
+   checked (a person's by signing in as them) before anyone is switched to it, in one step with the sign-in their apps then use, so no
+   app is turned away and nobody is without a Home in between. The old setups are left behind and removed by the hub afterwards (leaving),
+   once a day for up to 30 days, so a server that is down stops nothing. Watched marks are kept by the server each person's apps sign
+   in to: their own AIOMetadata setup. With MDBList sync on, the new setup reads what was watched from their MDBList. Otherwise the hub
+   puts them back itself, a little each run (worker/level.ts): what was watched here, and with Trakt sync on what Trakt has. */
+const MOVING_HINT = 'Moving makes everyone’s setups on the new server and checks each one before anyone is switched to it, so apps stay signed in and nobody is left without a Home. The old setups are removed afterwards, even if that server is down: the hub keeps trying for 30 days. Everything set here carries over, Trakt and MDBList connections too. Watched marks are kept on the AIOMetadata server. With MDBList sync on, they come back at once. Otherwise the hub puts them back by itself, a little at a time, from what was watched here and, with Trakt sync on, from Trakt.';
 /* The servers the hub depends on (manager only): the two its setups live on, and the address it calls when Home changes. Each is a
    row: its short name and host, and how it is doing, from the app calls that pass through the hub (worker/servers.ts). Pressed, it
    opens to be changed in place, one at a time. */
@@ -1275,6 +1278,8 @@ function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: (text: string
       {server('aiometadata', 'Home and posters')}
       {row('notice', 'Refresh address', notice ? notice.host : 'Called when Home changes', {dot: !notice ? 'off' : notice.result === 'ok' ? 'ok' : notice.result ? 'bad' : 'wait', text: lastCall(notice, now)}, <Notice hub={hub} live={live} toast={toast}/>)}
     </ul>
+    {/* Setups left on a server the hub moved away from (worker/native.ts, leaving): what is still to be removed, and what stays there. */}
+    {!!hub.leaving?.length && <p className="muted small foot">{hub.leaving.map(one => [one.count ? `${one.count} old ${one.count === 1 ? 'setup' : 'setups'} on ${one.host} still to be removed.` : '', one.gaveUp ? `${one.gaveUp} old ${one.gaveUp === 1 ? 'setup' : 'setups'} on ${one.host} could not be removed and ${one.gaveUp === 1 ? 'stays' : 'stay'} there.` : ''].filter(Boolean).join(' ')).join(' ')}</p>}
   </section>;
 }
 /* One of the two servers' address, changed in place: checked by the site before it is kept, the other server's left as it is. */
@@ -1317,6 +1322,8 @@ function AddressField({kept, label, at, said, ask, live, toast}: {kept: string; 
 /* ---------- the manager's own account ---------- */
 export function AccountPage({hub, update, toast, go, live}: PageProps) {
   const [codes, setCodes] = useState<string[] | null>(null), [changing, setChanging] = useState(false), [ending, setEnding] = useState(false), [pass, setPass] = useState(''), [busy, setBusy] = useState(false);
+  // What stays on a server that did not confirm removing its setups, as the hub said it (removeHub): then the button deletes anyway.
+  const [stays, setStays] = useState('');
   return <>
     <div className="person-head"><Avatar name={hub.me.name} size={64}/><div><h1>Your account</h1><p className="muted">You run this hub.</p></div></div>
     <h3 className="sub first">Sign-in</h3>
@@ -1331,10 +1338,13 @@ export function AccountPage({hub, update, toast, go, live}: PageProps) {
     {codes && <Sheet title="Recovery codes" onClose={() => setCodes(null)}><p className="muted sheet-lead">Any one of these, with your hub code, gets you back in. Each works once. Save them now: they are not shown again.</p><ul className="codes">{codes.map(code => <li key={code}><code>{code}</code></li>)}</ul></Sheet>}
     {changing && <PasswordSheet toast={toast} onClose={() => setChanging(false)} onSave={(old, password) => live.call('POST', '/api/account/password', {old, password})}/>}
     <h3 className="sub">Danger</h3><div className="card settings"><Setting title="Delete this hub" hint="Removes the hub, everyone in it and its setup on the streaming server. There is no undo."><button type="button" className="ghost small risky" onClick={() => {setEnding(true); setPass('');}}>Delete</button></Setting></div>
-    {ending && <Sheet title="Delete this hub?" onClose={() => setEnding(false)}><form className="stack" onSubmit={event => {event.preventDefault(); setBusy(true); void live.call('POST', '/api/hub/delete', {password: pass}).then(() => {hubCode.forget(); go('/'); return live.reload();}, error => {fail(toast)(error); setBusy(false);});}}>
+    {ending && <Sheet title="Delete this hub?" onClose={() => {setEnding(false); setStays('');}}><form className="stack" onSubmit={event => {event.preventDefault(); setBusy(true);
+      // A server that did not confirm removing its setups is said once (409), and Delete anyway then leaves them there (worker/api.ts, removeHub).
+      void live.call('POST', '/api/hub/delete', {password: pass, ...(stays ? {anyway: true} : {})}).then(() => {hubCode.forget(); go('/'); return live.reload();}, (error: Error & {status?: number}) => {if (error.status === 409) setStays(error.message); else fail(toast)(error); setBusy(false);});}}>
       <p className="muted sheet-lead">Everyone is signed out of their apps and their sign-ins stop working. Type your password to confirm.</p>
       <label htmlFor="end-pass">Password</label><input id="end-pass" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete="current-password" autoFocus/>
-      <button className="primary danger-fill" disabled={busy || !pass}>{busy ? 'Deleting…' : 'Delete everything'}</button>
+      {stays && <div className="notice" role="status"><span>{stays}</span></div>}
+      <button className="primary danger-fill" disabled={busy || !pass}>{busy ? 'Deleting…' : stays ? 'Delete anyway' : 'Delete everything'}</button>
     </form></Sheet>}
   </>;
 }

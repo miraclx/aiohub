@@ -165,6 +165,9 @@ export interface Hub {
      app calls that passed through the hub: when each started and last saw trouble (unix seconds), its calls and failures. `stood`: kept
      copies of Homes stood in (worker/kept.ts). */
   trouble?: {server: 'aiostreams' | 'aiometadata'; since: number; until: number; failed: number; total: number; stood?: boolean}[];
+  /* Manager only, while there are any: setups left on servers the hub moved away from (worker/native.ts, leftShown), by server: how
+     many are still to be removed, and how many could not be and stay there. */
+  leaving?: {host: string; count: number; gaveUp: number}[];
   // The five-minute background work (manager only): last run (unix seconds), runs counted, calls waiting for Trakt, the last day the
   // Trakt/MDBList check finished, for how many people, and how many are part way through.
   jobs?: {shelved?: number | null; shelves?: number; shelfDue?: number | null;
@@ -183,6 +186,8 @@ export interface Hub {
     ratedAt?: number | null; titlesAt?: number | null; momentsAt?: number | null;
     /* When Activity's notes older than half a year last went, for every hub at once (worker/forget.ts). */
     forgotAt?: number | null;
+    // When setups left on an old server were last removed, and how many of this hub's wait (worker/native.ts, leaving): only once there were any.
+    leftAt?: number | null; leftDue?: number;
     /* The lists under the ready-made folders and rows (worker/listcheck.ts): the last run, what the last whole check found gone or nearly
        empty (by where each shows, and why), how many did not answer in it, when it ended, and how many are left of the one under way. */
     listsAt?: number | null; listsBad?: string[]; listsUnknown?: number | null; listsChecked?: number | null; listsLeft?: number | null;

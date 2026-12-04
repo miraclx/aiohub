@@ -184,12 +184,18 @@ flowchart LR
 3. Opening the site syncs too. An account change is also flagged: 4 seconds later the hub syncs itself if the page did not.
    A shared list or changed pick is flagged for the [next runs](#8-the-day).
 4. The manager's refresh address, if set, is called after a sync that wrote something and finished.
+5. **Another server.** Each setup is made there and checked (a person's by signing in as them), then one write switches to it with its
+   sign-in, so no app is turned away. The old one is left behind and removed by the [runs](#8-the-day), once a day for 30 days, even while
+   its server is down. The old AIOStreams setup stays until every Home finds its streams through the new one. A setup its server lost
+   (401 or 404 twice, 10 minutes apart) is made again the same way. Deleting the hub names a server that did not confirm; Delete anyway
+   leaves its setups there.
 
-**Rules:** 30 AIOMetadata calls a sync from a page, 16 from the hub itself; 2 setups at once; a page goes round 9 times at most. A page waits
+**Rules:** 30 AIOMetadata calls a sync from a page, 16 from the hub itself (a move: 3 a setup); 2 setups at once; a page goes round 9 times at most. A page waits
 about 4 seconds for a sync under way, then goes ahead. After an update the cron resends one hub every other run. Refresh call:
 one per 5 minutes, 5 seconds, one retry.
 
 **Kept:** settings, and each setup's id, password (encrypted) and fingerprint, by hub, group or person, until removed; row previews 1 hour by hub, viewer and row.
+A setup left behind: its server, id and password (encrypted), 30 days; then only its server and since when, 30 days more.
 
 ## 8. The day
 
