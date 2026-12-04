@@ -27,7 +27,7 @@ import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
 import {GRACE, askedOf, forgetVocabulary, searchFor, warm} from './search';
 import type {Server} from './servers';
-import {judge, tally} from './servers';
+import {countStreams, judge, tally} from './servers';
 import type {Look} from './kept';
 import {FRESH, PATIENCE, WAIT, writable, wrote, bared, ended, failing, filled, keep, listed, look, missing, movedNow, pastEnd, playing, refuses, renewing, standIn, stood, ticketOf, together, unwritten} from './kept';
 
@@ -1506,6 +1506,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     const strip = (value: unknown): unknown => typeof value === 'string' ? (hosts.some(host => value.includes(host)) ? undefined : value) : Array.isArray(value) ? value.map(strip) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([name, item]) => [name, strip(item)])) : value;
     try {text = JSON.stringify(strip(JSON.parse(text)));} catch {/* leave as is */}
   }
+  // The versions AIOStreams gave through their own setup, counted for the Servers card (servers.ts, countStreams), as they came.
+  if (asked && live?.kind === VIA && !says && request.method !== 'HEAD' && asked[2]?.toLowerCase() === '/playbackinfo' && upstream.status === 200 && type.includes('json')) ctx.waitUntil(logged('streamed', countStreams(env, hub, asked[1], text)));
   if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts, kin, asked[2]?.toLowerCase() === '/playbackinfo' ? got => ctx.waitUntil(logged('noteSubtitles', noteSubtitles(env, live!.hub, live!.person, got))) : undefined);
   // Each version's size, as the app was given it, for how far a download of it got (see sized).
   if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"Size"')) {const given = text; ctx.waitUntil(logged('sized', sized(env, live, asked[1], given)));}

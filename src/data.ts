@@ -168,6 +168,9 @@ export interface Hub {
   /* Manager only, while there are any: setups left on servers the hub moved away from (worker/native.ts, leftShown), by server: how
      many are still to be removed, and how many could not be and stay there. */
   leaving?: {host: string; count: number; gaveUp: number}[];
+  /* Manager only, once any title was asked to play: what came back from AIOStreams through people's own setups, the last two weeks
+     (worker/servers.ts, countStreams): asked, none because AIOStreams failed, none for a title nobody here has played; since (UTC day). */
+  streams?: {asked: number; failed: number; none: number; since: string};
   // The five-minute background work (manager only): last run (unix seconds), runs counted, calls waiting for Trakt, the last day the
   // Trakt/MDBList check finished, for how many people, and how many are part way through.
   jobs?: {shelved?: number | null; shelves?: number; shelfDue?: number | null;
