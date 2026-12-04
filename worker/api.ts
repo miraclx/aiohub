@@ -33,7 +33,7 @@ import {forgetAnswers} from './source';
 import {budgetOf, busyOf, busyQuery, countAs, limitOf, pastOf, rateOf, rateQuery, shareOf, todayOf} from './requests';
 import type {CountRow} from './requests';
 import type {Env} from './util';
-import {DAILY_HOUR, TESTING, allowance, blocked, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
+import {DAILY_HOUR, TESTING, USED, WAITED, allowance, blocked, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
 
 const TAKEN = 'Someone in this hub already has that name';
 class Bad extends Error {constructor(public status: number, message: string, public until = 0) {super(message);}}
@@ -210,7 +210,11 @@ async function newSession(env: Env, subject: {account: string} | {hub: string; p
 // `updating`: the hub's setups are from before an update, and the cron is yet to save them again (foryou.ts, catchUp).
 // `listsBad`, `servicesMissed`: names (of public lists, of services) as JSON text, from SQL.
 const names = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]')) as unknown; return Array.isArray(got) ? got.map(String) : [];} catch {return [];}};
-const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number}, address: string) => ({...rest, ...hours,
+// `used`: the background work's runs on each whole day before today, newest first (util.ts, USED), as [day, runs with work, runs].
+// `traktWaited`: the seconds Trakt held this copy today (WAITED). Both for the whole copy, every hub together.
+const usedOf = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]')) as unknown; return Array.isArray(got) ? got.filter((row): row is [string, number, number] => Array.isArray(row) && typeof row[0] === 'string').map(([day, used, runs]) => ({day, used: Number(used) || 0, runs: Number(runs) || 0})) : [];} catch {return [];}};
+const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, used, traktWaited, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number}, address: string) => ({...rest, ...hours,
+  used: usedOf(used), traktWaited: Math.max(0, Number(traktWaited) || 0),
   // Copies of people's history on their own servers (history.ts): only once there is one.
   ...(historyAt ? {historyAt: Math.floor(Number(historyAt)), historyKept: Number(historyKept) || 0, historyBig: Number(historyBig) || 0} : {}),
   // Setups left on a server the hub moved away from (native.ts, leaving): only once there ever were any.
@@ -245,7 +249,9 @@ async function state(env: Env, who: Who) {
       (SELECT host FROM notices WHERE hub = ?1) AS noticeHost, (SELECT called FROM notices WHERE hub = ?1) AS noticeAt, (SELECT result FROM notices WHERE hub = ?1) AS noticeResult, (SELECT wanted FROM notices WHERE hub = ?1) AS noticeWanted, (SELECT retry FROM notices WHERE hub = ?1) AS noticeRetry,
       (SELECT at FROM runs WHERE job = 'leaving') AS leftAt, (SELECT count(*) FROM secrets WHERE hub = ?1 AND (kind = 'players-was' OR substr(kind, 1, 5) = 'left:')) AS leftDue,
       (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'backup') AS backupAt,
-      (SELECT max(at) / 1000 FROM server_history WHERE hub = ?1) AS historyAt, (SELECT count(*) FROM server_history WHERE hub = ?1 AND body IS NOT NULL) AS historyKept, (SELECT count(*) FROM server_history WHERE hub = ?1 AND big > 0) AS historyBig`).bind(hub.id, new Date().toISOString().slice(0, 10), LINK, SETUPS_OWNER, SETUPS),
+      (SELECT max(at) / 1000 FROM server_history WHERE hub = ?1) AS historyAt, (SELECT count(*) FROM server_history WHERE hub = ?1 AND body IS NOT NULL) AS historyKept, (SELECT count(*) FROM server_history WHERE hub = ?1 AND big > 0) AS historyBig,
+      (SELECT json_group_array(json_array(substr(job, ${USED.length + 1}), count, coalesce(since, 0))) FROM (SELECT job, count, since FROM runs WHERE job > '${USED}' AND job < '${USED}' || ?2 ORDER BY job DESC)) AS used,
+      (SELECT count FROM runs WHERE job = '${WAITED}' || ?2) AS traktWaited`).bind(hub.id, new Date().toISOString().slice(0, 10), LINK, SETUPS_OWNER, SETUPS),
     // Who has played something here: their Recently Watched has something in it even without Trakt or MDBList. One look per
     // person (the first of their plays by the table's own key), not a read of every play the hub ever had.
     // And who fetched a title's file here, played or downloaded (`fetched`: Recommended and New for you go on downloads too).

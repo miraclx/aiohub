@@ -14,6 +14,10 @@ Newest first. Dates are the commit dates on `main`.
   longest ago, whatever their hub, where it used to go by hub and by who was added first. On a day with more to do than the
   background work has time for, everyone's rows come a little later, rather than the last people, and the last hub, missing out
   every day.
+- Background work says how much of its time the hub's work in the background needed ("Yesterday the background work needed 212
+  of 288 runs") and, after three days over 70%, that this copy has more people than it keeps up with, so rows and syncs come
+  later; and how long Trakt made it wait today, with a warning past three hours ("Trakt made this copy wait 2 h today;
+  plays reached Trakt late").
 
 ## 2026-12-04
 

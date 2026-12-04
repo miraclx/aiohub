@@ -188,6 +188,9 @@ export interface Hub {
   // The five-minute background work (manager only): last run (unix seconds), runs counted, calls waiting for Trakt, the last day the
   // Trakt/MDBList check finished, for how many people, and how many are part way through.
   jobs?: {shelved?: number | null; shelves?: number; shelfDue?: number | null;
+    /* The whole copy's background work (worker/index.ts, util.ts USED): each whole UTC day before today, newest first, the runs in
+       which some step had work against the runs made; and the seconds Trakt made this copy wait today (worker/trakt.ts, hold). */
+    used?: {day: string; used: number; runs: number}[]; traktWaited?: number;
     /* The hub's setups are from before an update, and the hub is yet to save them again by itself (worker/foryou.ts, catchUp). */
     updating?: boolean;
     /* The address called when Home changes (worker/notice.ts), as a manager is shown it: its host name, when it was last called

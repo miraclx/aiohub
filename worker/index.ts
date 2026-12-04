@@ -20,7 +20,7 @@ import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
 import {count, pick} from './requests';
 import type {Env} from './util';
-import {FAILED, RESTS, logged, named, now, plain} from './util';
+import {FAILED, KEEP_DAYS, RESTS, USED, WAITED, dayOf, logged, named, now, plain} from './util';
 import {GATE_CLIP, gateClip} from './front';
 
 export default {
@@ -44,7 +44,7 @@ export default {
       ctx.waitUntil(logged('count', count(env, request)));
     }
   },
-  // Every five minutes: Trakt calls still waiting are tried again, and plays whose player went quiet without saying stop are
+  // Every five minutes (each run counted for the day, and whether it had work: util.ts, USED): Trakt calls still waiting are tried again, and plays whose player went quiet without saying stop are
   // stopped on Trakt for it, and a few setups left on a server a hub moved away from are removed (native.ts, leaving). Then a hub whose Home changes are waiting to reach the apps has its setups saved again (foryou.ts, resend):
   // first of the steps that take a run to themselves, so none of them can hold it up. Then a hub whose manager set an address to call when Home changes, with a call waiting its turn, has it made (notice.ts, due): one call.
   // Then the oldest change to someone's For you or Right now rows is picked for (foryou.ts, pickChanged), so it is ready by the time
@@ -132,6 +132,11 @@ export default {
       await step('rate', () => rate(env));
       // Last, with everything else done: a start, pause or stop Trakt asked the hub to wait a few minutes with goes when that wait ends.
       await waitOut(env).catch(loud('wait out'));
+      // The run counted for the day (util.ts, USED), used if some step had work, for Background work's "needed 212 of 288 runs"; the
+      // days older than a week go with it (WAITED's too). One batch.
+      const day = dayOf(time / 1000), old = dayOf(time / 1000 - KEEP_DAYS * 86_400);
+      await env.DB.batch([env.DB.prepare('INSERT INTO runs (job, at, count, since) VALUES (?1, ?2, ?3, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + excluded.count, since = coalesce(runs.since, 0) + 1').bind(`${USED}${day}`, now(), busy ? 1 : 0),
+        env.DB.prepare('DELETE FROM runs WHERE (job >= ?1 AND job < ?2) OR (job >= ?3 AND job < ?4)').bind(USED, `${USED}${old}`, WAITED, `${WAITED}${old}`)]).catch(loud('used'));
     })());
   },
 } satisfies ExportedHandler<Env>;

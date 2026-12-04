@@ -249,7 +249,10 @@ For you first tries hubs whose first resend failed, then a person's lists rows (
 documents 10 ms of processor time. A pick has been measured at 45 to 111 ms, already over. So
 work is cut small, and the rest waits for the next run.
 
-**Kept:** a run count for the site, for good; unfinished work by hub or person, until done.
+**Kept:** a run count for the site, for good; for each UTC day, a week, the runs made and those some step had work in, and the
+seconds Trakt's waits held the site (only what each wait added past the one before); unfinished work by hub or person, until done.
+Background work says yesterday's runs ("needed 212 of 288 runs"), warns past 70% three days running, and says Trakt's wait today,
+warning past three hours. Each run still does one person's step, whatever the plan, so more runs come only from a second copy.
 
 ## 9. A For you or Right now pick
 

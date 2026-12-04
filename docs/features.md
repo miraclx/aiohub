@@ -179,6 +179,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   to again, a sync not going through, history not in for a day, a profile no app can sign in to, a paused player using requests.
 - **Background work**, under Hub, General: how it all stands, and every job the hub runs by itself in three groups, each with
   when it last ran, when it runs next and how far it is ("4 of 11 Homes"). It names a ready-made list gone or nearly empty.
+  Above the jobs, for the whole copy: how many of yesterday's runs the background work needed ("212 of 288"), with a warning and
+  what helps once it needed over 70% three days running (more people than one copy keeps up with: a second copy for some of
+  them); and how long Trakt made this copy wait today, with a warning past three hours.
 - **Activity**, for the whole hub or a group: who is watching what right now, and what was watched before. A name or picture
   opens that person's own Activity.
 - **Daily budget**, under Hub, General: today's requests by app and by person against the budget, and when it starts again. With

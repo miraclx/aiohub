@@ -143,6 +143,11 @@ export const now = () => Math.floor(Date.now() / 1000);
 /* Steps of the five-minute run that threw when last tried (runs, by `failed:` and the step: index.ts): when, and how many times in a
    row. Such a step is passed over for RESTS seconds, by how many. */
 export const FAILED = 'failed:', RESTS = [0, 600, 1800, 3600, 10800, 21600];
+/* How the background work and Trakt's wait went each UTC day, for Background work (api.ts): a row a day each in `runs`, kept a week.
+   USED + day: `count`, the runs in which some step had work (it took the run, or threw); `since`, the runs made that day. WAITED + day:
+   `count`, the seconds Trakt's waits held this copy that day (trakt.ts, hold: only what each wait added past the one before). */
+export const USED = 'used:', WAITED = 'trakt-waited:', KEEP_DAYS = 7;
+export const dayOf = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
 /* A title whose file runs longer than its listing (a cartoon episode listed at 11 minutes whose file holds two segments). The
    listed length comes from the server once (front.ts, note); a report whose position passes it by more than 30 seconds, or 5% of
    it for anything longer than ten minutes, says the listing is wrong for this title: plays.over then keeps the furthest second

@@ -1095,6 +1095,20 @@ function RestoreForm({live, toast, needCode, linkCode, onBack}: {live: Live; toa
    Every cron job has a row here (worker/index.ts). Each runs for everyone in the hub, one person at a time; a play, a change or a
    press runs it for one person. Times are the viewer's own. The manager gets counts and states only, never what anyone watched. */
 const FIVE = 300_000, DAY_MS = 86_400_000;
+/* How much of its runs the background work needed (worker/index.ts: a run used is one where some step had work), for the whole copy:
+   yesterday's, said plainly, and a warning once it passed BUSY_RUNS on each of the last BUSY_DAYS days, with what helps. More people
+   than one copy keeps up with: each run does one person's step, whatever the plan, so a second copy is what adds runs. */
+const BUSY_RUNS = 0.7, BUSY_DAYS = 3;
+export function runsOf(used: NonNullable<Hub['jobs']>['used'], now: number) {
+  const day = (back: number) => new Date(now - back * DAY_MS).toISOString().slice(0, 10), of = (back: number) => used?.find(row => row.day === day(back));
+  const yesterday = of(1), full = [1, 2, 3].slice(0, BUSY_DAYS).map(of);
+  return {line: yesterday?.runs ? `Yesterday the background work needed ${yesterday.used.toLocaleString()} of ${yesterday.runs.toLocaleString()} runs.` : '',
+    warn: full.every(row => row && row.runs > 0 && row.used / row.runs > BUSY_RUNS)};
+}
+/* What Trakt's waits cost today (worker/trakt.ts: the whole copy is held while Trakt asks it to wait), said from a minute in the
+   site's one way of writing a length (activity.tsx, span: "45 min", "2 h"), and a warning past TRAKT_LONG. */
+const TRAKT_LONG = 3 * 3600;
+export const waitedOf = (seconds = 0) => seconds < 60 ? null : {line: `Trakt made this copy wait ${span(seconds, 'h')} today; plays reached Trakt late.`, warn: seconds > TRAKT_LONG};
 /* For you: one person a five-minute run from its hour (UTC), then the hub's apps are brought in step. Someone just added, or
    whose places, kinds of pick or limit changed, is picked for at any hour, and one row of someone who just finished something. */
 // How far the picks are while several Homes are being done ("4 of 11 Homes").
@@ -1210,11 +1224,14 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     {name: 'Rows', state: picks?.busy ? `For you and Right now rows: ${farOf(jobs)}.` : 'Everyone’s rows are up to date.', rows},
   ];
   const top = !jobs.last ? 'The hub hasn’t run yet. It runs every 5 minutes once it’s live.' : look ? `Running. ${look} ${look === 1 ? 'person needs' : 'people need'} a look. Last ran at ${time(jobs.last * 1000)}.` : `All running. Last ran at ${time(jobs.last * 1000)}.`;
-  const count = (n: number) => n.toLocaleString();
+  const count = (n: number) => n.toLocaleString(), runs = runsOf(jobs.used, now), waited = waitedOf(jobs.traktWaited);
   return <section className="background">
     <div className="section-head"><div><h2>Background work</h2><p className="muted">The hub does these by itself for everyone, one person at a time. Buttons on a person’s own page act for that person only, right away.</p></div></div>
     {hub.busy && <p className="background-busy">{busyLine(hub.busy)}{hub.busy.others !== undefined && <> Other hubs on this site: {hub.busy.others}%.</>}</p>}
     <p className="background-state" role="status">{top}</p>
+    {runs.warn ? <p className="notice background-runs" role="status"><span>{runs.line} It has needed over {Math.round(BUSY_RUNS * 100)}% of its runs for {BUSY_DAYS} days: this copy has more people than it keeps up with, so rows and syncs come later than they should. Moving some people to a hub on a second copy of the site would help.</span></p>
+      : runs.line && <p className="muted small background-runs">{runs.line}</p>}
+    {waited && <p className={waited.warn ? 'notice background-trakt' : 'muted small background-trakt'} role="status">{waited.warn ? <span>{waited.line} That is more than usual: until each wait ends nothing goes to Trakt.</span> : waited.line}</p>}
     <NeedsLook needs={needs}/>
     {levels.length > 0 && <div className="card levels"><h3>Bringing in history</h3>
       <ul>{levels.map(person => {const level = person.level!, share = level.total ? Math.min(100, Math.round(level.done / level.total * 100)) : 0;
