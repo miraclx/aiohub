@@ -83,6 +83,9 @@ const retryOf = (answer: Response) => {
   const said = (answer.headers.get('retry-after') ?? '').trim(), seconds = /^\d+$/.test(said) ? Number(said) : (Date.parse(said) - Date.now()) / 1000;
   return Number.isFinite(seconds) && seconds > 0 ? Math.min(LONGEST, Math.ceil(seconds)) : 0;
 };
+/* What a call comes to when the wait began between its first look at it and its sending (a renewal turned away, or a write
+   waiting its turn): nothing sent. Told apart from Trakt's own 429 by being this very answer. */
+const HELD = new Response(null, {status: 429});
 /* A 429 from Trakt, whoever's call it was: the wait starts (or goes on), for everyone. Until when. */
 async function hold(env: Env, answer: Response): Promise<number> {
   const time = now(), after = retryOf(answer), mine = time + (after || BASE) + 1;
@@ -259,9 +262,11 @@ async function attempt(env: Env, hub: string, person: string, path: string, body
   if (!token) return {status: token === null ? null : 0, after: 0};
   // (The next write of theirs counts its second from this one's answer, by when Trakt has surely had it: counted from when it was
   // sent, a write slow to arrive, as on a new connection, left the next one less than a second behind it there.)
-  const who = `${hub}/${person}`, write = async () => {await turn(who); counted(hub); const got = await post(env, path, body, token ?? '', method); turns.set(who, Math.max(turns.get(who) ?? 0, Date.now() / 1000)); return got;};
+  // (The wait is asked again just before sending: it may have begun while the login was renewed or the write waited its turn.)
+  const who = `${hub}/${person}`, write = async () => {await turn(who); if (await traktPause(env)) return HELD; counted(hub); const got = await post(env, path, body, token ?? '', method); turns.set(who, Math.max(turns.get(who) ?? 0, Date.now() / 1000)); return got;};
   let answer = await write();
   if (answer?.status === 401) {token = await access(env, hub, person, token); if (!token) return {status: token === null ? null : 0, after: 0}; answer = await write();}
+  if (answer === HELD) return {status: 429, after: await paused()};
   if (answer?.status === 429) {
     refused(method, path, answer, hub);
     const until = await hold(env, answer), left = until - Date.now() / 1000;
@@ -269,11 +274,11 @@ async function attempt(env: Env, hub: string, person: string, path: string, body
       patience.left -= Math.max(0, left); patience.calls++;
       await sleep(Math.max(0, left) + 0.5);
       // (Another refusal meanwhile, here or in another running copy, made the wait longer: not tried.)
-      if (!await traktPause(env)) {answer = await write(); if (answer?.status === 429) {refused(method, path, answer, hub); await hold(env, answer);}}
+      if (!await traktPause(env)) {answer = await write(); if (answer !== HELD && answer?.status === 429) {refused(method, path, answer, hub); await hold(env, answer);}}
     }
   }
   // Only the path and Trakt's answer are noted, never who or what.
-  if (!taken(answer?.status ?? 0)) console.error('trakt send', path, answer?.status ?? 0, answer?.headers.get('retry-after') ?? '');
+  if (answer !== HELD && !taken(answer?.status ?? 0)) console.error('trakt send', path, answer?.status ?? 0, answer?.headers.get('retry-after') ?? '');
   return {status: answer?.status ?? 0, after: answer?.status === 429 ? await paused() : 0, reply: answer};
 }
 export const send = async (env: Env, hub: string, person: string, path: string, body: unknown) => (await attempt(env, hub, person, path, body)).status;
@@ -307,9 +312,10 @@ async function reads<T>(env: Env, hub: string, person: string, path: string, pag
   if (await traktPause(env)) {paging.status = 429; return null;}
   let token = await access(env, hub, person);
   if (!token) return null;
-  const get = (access: string) => {counted(hub); return fetch(api(env) + path, {headers: head(env, access)}).catch(() => null);};
+  const get = async (access: string) => {if (await traktPause(env)) return HELD; counted(hub); return fetch(api(env) + path, {headers: head(env, access)}).catch(() => null);};
   let answer = await get(token);
   if (answer?.status === 401) {token = await access(env, hub, person, token); if (!token) return null; answer = await get(token);}
+  if (answer === HELD) {paging.status = 429; return null;}
   paging.status = answer?.status ?? 0;
   if (!answer?.ok) console.error('trakt read', path.split('?')[0].replace(/^\/shows\/[^/]+/, '/shows/:id'), answer?.status ?? 0, answer?.headers.get('x-ratelimit') ?? '', answer?.headers.get('retry-after') ?? '');
   // Told to wait: nothing more goes to Trakt before then, of anyone's (traktPause).
