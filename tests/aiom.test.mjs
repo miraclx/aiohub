@@ -362,6 +362,8 @@ const standIn = async (request, answer) => {
   if (kind && fake.dead.has(`${on}:${kind}`)) return request.socket.destroy();
   // What a server says it is, as the hub asks before keeping its address (api.ts, setHost).
   if (request.url === '/api/config' && request.method === 'GET') return send(200, {addonVersion: '4.2.3'});
+  // Whether people's own pages are on there (`ownPages` false: off), as AIOMetadata 4.2.3 says it (ownPage.ts, ownPageStatus).
+  if (request.url === '/api/own-page/status') return send(200, {enabled: fake.ownPages !== false, hours: 12});
   if (request.url === '/api/v1/status') return send(200, {data: {settings: {protected: false, presets: ['custom', 'stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz'].map(ID => ({ID}))}}});
   const [id, pass] = request.headers.authorization?.startsWith('Basic ') ? atob(request.headers.authorization.slice(6)).split(':') : [];
   const mine = () => fake.configs.get(id)?.password === pass && (fake.configs.get(id).server ?? 'one') === (request.socket.localPort === STANDIN ? 'one' : 'two') ? fake.configs.get(id) : null;
@@ -490,11 +492,14 @@ const standIn = async (request, answer) => {
     if (request.method === 'PUT') {mine().config = body.config; return send(200, {success: true});}
     if (request.method === 'DELETE') {fake.configs.delete(id); return send(200, {success: true});}
   }
+  if (request.url === '/jellyfin/System/Ping') {answer.writeHead(200, {'content-type': 'text/plain'}); return answer.end('Jellyfin Server');}
   if (request.url === '/jellyfin/System/Info/Public') return send(200, {Id: on === 'one' ? 'aiosserverid' : 'aiosserverid2', ServerName: 'AIOStreams'});
   const jf = /^\/jellyfin\/([0-9a-f-]{36})(\/.*)$/.exec(request.url);
   if (jf) {
     const [, uuid, rest] = jf, home = fake.homes.get(uuid); if (!home || (home.server ?? 'one') !== on) return send(404, {});
     if (/^\/Items\/[^/]+\/Images\//.test(rest)) {answer.writeHead(200, {'content-type': 'image/jpeg'}); return answer.end('jpeg');}
+    // What a player app asks first, with no sign-in (`noPlayers`: a server whose Jellyfin part is off).
+    if (rest === '/System/Info/Public') return fake.noPlayers ? send(404, {}) : send(200, {Id: uuid, ServerName: 'AIOMetadata', Version: '10.10.7'});
     if (rest === '/Users/AuthenticateByName') {
       if (!home.config.jellyfinAppPassword || body.Pw !== home.config.jellyfinAppPassword) return send(401, {});
       fake.signIns++; return send(200, {AccessToken: `aiom-token-${uuid}`, ServerId: uuid, User: {Id: uuid, Name: home.config.jellyfinUserName, ServerId: uuid}, SessionInfo: {UserId: uuid, Id: uuid.replace(/-/g, '')}});
@@ -6574,6 +6579,21 @@ async function inSteps(what) {
     if (got.state === 'ok' && !got.more) return n + 1; assert.ok(n < 60, JSON.stringify(got));
   }
 }
+test('another AIOMetadata server is tried before the hub moves there, by doing: one that takes no new setups, or does not speak to player apps, is refused in words of its own and nothing is saved; one that cannot take history along is taken with a warning; the setup tried is always removed', async () => {
+  const metaNow = async () => (await owner('GET', '/api/state')).body.hub.metaUrl, homes = new Set(fake.homes.keys()), asked = fake.asked.length;
+  const tried = async () => {const got = await owner('PUT', '/api/host', {aiostreams: '', aiometadata: TWO}); assert.deepEqual([...fake.homes.keys()].filter(uuid => !homes.has(uuid)), [], 'the setup tried is removed'); return got;};
+  fake.refuse = {server: 'two', after: 0, how: 403}; let got = await tried(); fake.refuse = null;
+  assert.equal(got.status, 400); assert.match(got.body.message, /^That AIOMetadata server doesn’t allow new setups/); assert.equal(await metaNow(), '');
+  fake.noPlayers = true; got = await tried(); fake.noPlayers = false;
+  assert.equal(got.status, 400); assert.match(got.body.message, /^That AIOMetadata server doesn’t speak to player apps/); assert.equal(await metaNow(), '');
+  fake.ownPages = false; got = await tried(); fake.ownPages = true;
+  assert.equal(got.status, 200); assert.match(got.body.warning, /^Saved. That server can’t take people’s history along/); assert.equal(await metaNow(), TWO);
+  // Four calls a try (made, asked, asked, removed) after the address is asked what it is, all to the new server; and back as it was,
+  // which is tried the same way.
+  assert.equal(fake.asked.slice(asked).filter(call => call.startsWith('two:aiom')).length, (1 + 1) + (1 + 4) + (1 + 4)); assert.ok(!fake.asked.slice(asked).some(call => call.startsWith('one:')));
+  got = await owner('PUT', '/api/host', {aiostreams: '', aiometadata: ''}); assert.deepEqual([got.status, got.body.warning, await metaNow()], [200, undefined, '']);
+  assert.deepEqual([...fake.homes.keys()].filter(uuid => !homes.has(uuid)), []);
+});
 test('moving to another AIOMetadata server: every setup is made there and checked before anyone is switched to it; with the old one silent and each pass stopped after any call, nobody is left without a setup, a sign-in or a Home, and no setup is one the hub does not know', async () => {
   const person = {rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, trakt: false, lists: false};
   for (const name of MOVERS.slice(1)) assert.equal((await owner('PUT', `/api/people/${name.toLowerCase()}`, {...person, name, groupId: 'mein'})).status, 200);
@@ -6627,8 +6647,15 @@ test('the new server refusing midway (refused, too busy, no answer) leaves every
   await leaveNow(); assert.deepEqual(leftNow(), []);
 });
 test('moving both servers at once, the old ones silent: a new AIOStreams setup is made first, and the old one is kept until every Home finds its streams through the new one, then left to be removed', async () => {
-  fake.dead.add('one:aiom'); fake.dead.add('one:aios');
   const streamsWere = vaultNow().find(row => row.owner === '#hub' && row.kind === 'players').value;
+  // The server id apps know the hub by, before: the first AIOStreams server's.
+  const ids = async (what, signedIn = true) => {
+    const info = JSON.parse((await raw('/System/Info/Public')).text).Id, signed = signedIn ? await signInAs('Ada', 'server-id') : null, app = signed && homeApp(signed.AccessToken, {deviceId: 'server-id'});
+    const shown = app ? [signed.ServerId, JSON.parse((await app('/System/Info')).text).Id, JSON.parse((await app(`/Users/${signed.User.Id}/Items/${ITEM}`)).text).ServerId] : [];
+    assert.deepEqual([info, ...shown], Array(1 + shown.length).fill('aiosserverid'), what);
+  };
+  await ids('before'); assert.equal((await raw('/System/Ping')).status, 200);
+  fake.dead.add('one:aiom'); fake.dead.add('one:aios');
   assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: TWO})).status, 200);
   await inSteps('both silent');
   const rows = vaultNow(), streams = rows.find(row => row.owner === '#hub' && row.kind === 'players').value;
@@ -6639,6 +6666,11 @@ test('moving both servers at once, the old ones silent: a new AIOStreams setup i
   fake.dead.delete('one:aiom'); await leaveNow();
   // The old AIOStreams is still silent: its setup waits (for the last test, which deletes the hub).
   assert.deepEqual(leftNow().map(row => row.value.kind), ['players']); whole('both moved');
+  // The server id is the same one on the new server (which says it is another), and with that one silent too and this copy of the
+  // Worker as if just started: its public info stands in, by the hub's one id.
+  await ids('moved'); assert.equal((await raw('/System/Ping')).status, 200); fake.dead.add('two:aios'); sql('UPDATE hubs SET version = version WHERE 0');
+  const down = await raw('/System/Info/Public'); assert.equal(down.status, 200); assert.equal(JSON.parse(down.text).ServerName, 'AIOHub'); await ids('down, a copy just started');
+  assert.equal((await raw('/System/Ping')).status, 200); fake.dead.delete('two:aios');
 });
 test('a setup its server lost is made again there, once: the first 401 is noted, the same ten minutes on makes it anew, and nobody is without a sign-in meanwhile', async () => {
   const dan = aiomOf('Dan'), made = fake.made; fake.homes.delete(dan.uuid);

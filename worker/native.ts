@@ -1011,6 +1011,22 @@ async function syncFronts(env: Env, vault: Vault, hub: string, people: {id: stri
   return {note, more: more || budget.left < 0, moved};
 }
 
+/* Another AIOMetadata server is tried before the hub's setups move there (api.ts, setHost), by doing what a move does: a setup made
+   there (with the hub's TMDB key, nobody's account), asked for its server's public info as a player app would, the server asked whether
+   people's pages are on (their history is taken along through them), and the setup removed. Four calls. What answers: why it will not do,
+   or what it will not do, in words. The setup tried is always removed, or left behind (left:) for the cron to remove. */
+export async function tryServer(site: Env, hub: {id: string; data: string}, origin: string): Promise<{refused?: string; warning?: string}> {
+  const env = hosted(site, JSON.parse(hub.data) as HubData), tmdb = await getSecret<string>(env, hub.id, HUB_OWNER, 'key:tmdb'), password = newToken('t');
+  const made = await fetch(`${origin}/api/config/save`, {method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({config: {apiKeys: {tmdb}, ...SEARCH_SETUP, catalogs: [], collections: [], jellyfinUserName: 'AIOHub', jellyfinAppPassword: newToken('a')}, password}), signal: AbortSignal.timeout(AT_ONCE_WAIT * 2)}).catch(() => null);
+  const uuid = made?.status === 200 ? ((await made.json().catch(() => null)) as {userUUID?: string} | null)?.userUUID : null;
+  if (!uuid) return {refused: made?.status === 401 || made?.status === 403 ? 'That AIOMetadata server doesn’t allow new setups, so the hub can’t move there. Nothing was changed.' : 'That AIOMetadata server didn’t make a setup when asked, so nothing was changed. Try again in a moment.'};
+  const ask = (path: string) => fetch(`${origin}${path}`, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, signal: AbortSignal.timeout(AT_ONCE_WAIT)}).then(answer => answer.status === 200 ? answer.json() : null, () => null) as Promise<Record<string, unknown> | null>;
+  const [info, pages] = await Promise.all([ask(`${MOUNT}/${uuid}/System/Info/Public`), ask('/api/own-page/status')]);
+  const setup = {uuid, password, at: origin};
+  if (!await removed(env, 'catalogs', setup)) await (await leftOf(env, hub.id, HUB_OWNER, setup, 'catalogs')).run();
+  if (typeof info?.Id !== 'string') return {refused: 'That AIOMetadata server doesn’t speak to player apps, so the hub can’t move there. Nothing was changed.'};
+  return pages?.enabled === true ? {} : {warning: 'Saved. That server can’t take people’s history along, so what they watched comes back a little at a time.'};
+}
 /* Removes one setup from AIOStreams. AIOStreams answers 400 "invalid details" for a setup that is already gone (seen on staging), so a
    second try after a half-done removal can finish. Any other refusal means the setup may still be there. */
 async function removeSetup(env: Env, players: Home): Promise<boolean> {

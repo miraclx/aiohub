@@ -11,6 +11,7 @@ import type {Env} from '../worker/util';
 import {forgetTallies} from '../worker/requests';
 import {forgetKept} from '../worker/kept';
 import {tally} from '../worker/source';
+import {forgetServerIds} from '../worker/util';
 // The settings a test set (/api/__test/vars), over the ones the run started the Worker with. Only these names.
 const SETTABLE = new Set(['DAILY_REQUESTS', 'KEPT', 'KEPT_MB']);
 let vars: {DAILY_REQUESTS?: string; KEPT?: string; KEPT_MB?: string} = {};
@@ -61,10 +62,10 @@ export default {
     }
     if (url.pathname !== '/api/__test/sql' || request.method !== 'POST') return new Response('Not found', {status: 404});
     // A change made here, behind the Worker's back, is read again: the daily counts each running copy keeps (worker/requests.ts),
-    // and which kept copies are being asked for again (worker/kept.ts).
+    // which kept copies are being asked for again (worker/kept.ts), and the server ids it knows (worker/util.ts), as a copy just started.
     const sql = statements(await request.text());
     // (A change of the tables themselves, making one read-only and back, is not a change of what is in them: kept copies' tests.)
-    if (sql.some(text => !/^(select|alter table \w+ rename to|create view|drop view)\b/i.test(text))) {forgetTallies(); forgetKept();}
+    if (sql.some(text => !/^(select|alter table \w+ rename to|create view|drop view)\b/i.test(text))) {forgetTallies(); forgetKept(); forgetServerIds();}
     // All the statements in one batch, and each one's rows back, as `wrangler d1 execute --json` gives them.
     try {
       const done = await env.DB.batch(sql.map(text => env.DB.prepare(text)));

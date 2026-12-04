@@ -79,12 +79,15 @@ only when it comes again a minute later. Times above for the rest, in memory.
    and password, which sets whose it is. The app trades the secret in, once.
 3. The hub signs in to the setup if it has no kept sign-in (AIOStreams until a setup is made), and gives the app its own token.
 4. A kept sign-in the server later refuses is made again once.
+5. **The server id** apps see is the hub's own: the first AIOStreams server id it was seen with, the same through a move of either
+   server. Asked with no sign-in (System/Info/Public, System/Ping), the last good answer stands in when AIOStreams is silent 3 seconds.
 
 **Rules:** in 10 minutes: 8 wrong passwords a name, 40 an address; 8 wrong codes a person; 20 Quick Connect starts an address;
 2 new sign-ins a person to AIOStreams, 6 to AIOMetadata. Codes last 10 minutes. 30 devices a person. A pause, a removed device or a
 new limit reaches apps in about 20 seconds.
 
 **Kept:** by hub and person: devices (token hash, app, name, rough place, last seen) until signed out or removed; the setup sign-in, encrypted.
+By hub: its server id, and the last public answer, until the hub goes.
 
 ## 4. A title is opened and played
 

@@ -6,7 +6,7 @@ import {ACCENTS} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isNow, isPlace, nowRow, STARTING_BUDGET, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, signed} from './passkeys';
-import {HUB_OWNER, SETUPS, SETUPS_OWNER, SETUPS_VERSION, leftShown, previews, removePlayers, syncInTurn} from './native';
+import {HUB_OWNER, SETUPS, SETUPS_OWNER, SETUPS_VERSION, leftShown, previews, removePlayers, syncInTurn, tryServer} from './native';
 import {NOTICE, NOTICE_PAGE, cleanAddress, changed as homeChanged} from './notice';
 import {forgetHub, forgetSeats} from './front';
 import {EARLIER, LINK, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, read, stopSending, syncOn, traktWait, waitingList} from './trakt';
@@ -1159,9 +1159,14 @@ async function setHost(env: Env, who: Who, body: Body) {
     missing = Object.entries(STREAM_TYPES).filter(([, type]) => !offered.has(type)).map(([id]) => id);
   }
   if (meta && typeof (await ask(`${meta}/api/config`))?.addonVersion !== 'string') bad(400, 'That address did not answer as an AIOMetadata server');
+  // Moving the hub's setups to another AIOMetadata server (it has some, and the address it would use changes): that server is tried first,
+  // by doing (native.ts, tryServer). One that will not take setups, or will not speak to player apps, keeps everything as it was.
+  const there = meta || env.AIOM_ORIGIN || '', moving = !!there && there !== (data.metaUrl || env.AIOM_ORIGIN) && !!await env.DB.prepare("SELECT 1 FROM secrets WHERE hub = ? AND kind IN ('catalogs', 'aiom') LIMIT 1").bind(who.hub.id).first();
+  const tried = moving ? await tryServer(env, who.hub, there) : {};
+  if (tried.refused) bad(400, tried.refused);
   const next: HubData = {...data, hostUrl: up, metaUrl: meta, missing};
   await env.DB.prepare('UPDATE hubs SET data = ?, version = version + 1 WHERE id = ?').bind(JSON.stringify(next), who.hub.id).run();
-  return {v: who.hub.version + 1, missing};
+  return {v: who.hub.version + 1, missing, ...(tried.warning ? {warning: tried.warning} : {})};
 }
 /* The address the hub calls after a Home change has reached the apps (notice.ts). It carries a token, so it goes into the vault
    and is never logged; it is sent back only to the manager's own session, with the page (state, above), never in this answer. Nothing is asked of it when it is saved. A new

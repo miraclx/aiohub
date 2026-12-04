@@ -8,7 +8,7 @@
 import {FINISHED_AT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, slug} from '../src/data';
 import type {Env} from './util';
 import {FINISHED} from './finished';
-import {MOUNT, TESTING, blocked, failed, getSecret, guesses, logged, newId, newToken, now, outward, pastListed, putSecret, same, serverIdOf, sha, swap, unseal} from './util';
+import {MOUNT, TESTING, blocked, failed, getSecret, guesses, logged, newId, newToken, now, outward, pastListed, putSecret, same, serverIdFor, sha, swap, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon, syncOn} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
@@ -35,6 +35,19 @@ const SEEN_EVERY = 600, REMEMBER = 20_000, MOST_DEVICES = 30;
 // The headers are named one by one: in a browser, `*` does not cover Authorization.
 const CORS = {'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, accept, range, x-emby-authorization, x-emby-token, x-mediabrowser-token, x-aiostreams-client, x-aiostreams-device, x-aiostreams-platform, x-aiostreams-network, x-aiostreams-purpose', 'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS', 'access-control-max-age': '86400'};
 const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
+/* What a hub's server says of itself with no sign-in (System/Info/Public, System/Ping), as last answered: by hub (rows_cache, `public:`),
+   written only when it changed. It stands in while AIOStreams does not answer within PUBLIC_WAIT (front, below). */
+const PUBLIC = /^\/system\/(info\/public|ping)$/, PUBLIC_WAIT = 3000, publics = new Map<string, {text: string; type: string}>();
+async function publicKept(env: Env, hub: string, lower: string) {
+  const key = `${hub}${lower}`, known = publics.get(key); if (known) return known;
+  const row = await env.DB.prepare("SELECT items FROM rows_cache WHERE hub = ? AND person = '#hub' AND kind = ?").bind(hub, `public:${lower}`).first<{items: string}>().catch(() => null);
+  return row ? JSON.parse(row.items) as {text: string; type: string} : null;
+}
+async function keepPublic(env: Env, hub: string, lower: string, text: string, type: string) {
+  const key = `${hub}${lower}`, known = publics.get(key); if (known?.text === text && known.type === type) return;
+  if (publics.size > 5000) publics.clear(); publics.set(key, {text, type});
+  await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, '#hub', ?2, ?3, ?4) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items WHERE rows_cache.items != excluded.items").bind(hub, `public:${lower}`, now(), JSON.stringify({text, type})).run();
+}
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json', ...CORS}});
 const AUTH_HEADERS = ['authorization', 'x-emby-authorization', 'x-emby-token', 'x-mediabrowser-token'];
 function tokenOf(request: Request, url: URL) {
@@ -1174,7 +1187,7 @@ async function letIn(env: Env, hub: string, person: {id: string; jf: string; nam
   const up = answer.AccessToken, upId = answer.User.Id;
   answer.User.Name = person.name;
   if (answer.SessionInfo) Object.assign(answer.SessionInfo, {DeviceId: client.device, DeviceName: client.name, Client: client.app, UserName: person.name});
-  const text = outward(JSON.stringify(answer), upId, person.jf, via ? await serverIdOf(env.UP_ORIGIN) : '', false);
+  const text = outward(JSON.stringify(answer), upId, person.jf, via ? await serverIdFor(env, hub) : '', false);
   return new Response(swap(text, [[upstream.base ?? env.UP_ORIGIN + MOUNT, base], [up, token], [upId, person.jf]]), {status: 200, headers: {'content-type': 'application/json', ...CORS}});
 }
 
@@ -1338,7 +1351,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (heard === 'old') seats.delete(id);
   const was: Look | null = heard === 'old' ? null : heard;
   const keeps = async (live: Seat, text: string, at: number) => {
-    const server = await serverIdOf(env.UP_ORIGIN);
+    const server = await serverIdFor(env, hub);
     const writes = ticket && was && server ? await keep(env, ticket, was, at, bared(text, ticket, live, server, env.UP_ORIGIN), true) : [];
     if (writes.length) await env.DB.batch(writes).then(wrote, error => {unwritten(); throw error;});
   };
@@ -1382,7 +1395,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (mine) {
       ctx.waitUntil(logged('search', Promise.all([reaching.then(got => got.upstream.body?.cancel(), () => undefined), filling?.then(got => got?.body?.cancel())])));
       let text = sought.hints ? hinted(mine.text) ?? mine.text : mine.text;
-      text = outward(swap(text, [[seat.base, base]]), seat.upId, seat.jf, await serverIdOf(env.UP_ORIGIN), false);
+      text = outward(swap(text, [[seat.base, base]]), seat.upId, seat.jf, await serverIdFor(env, hub), false);
       text = swap(text, [[seat.upId, seat.jf], [seat.up, token], [env.UP_ORIGIN + MOUNT, base]]);
       // x-hub-search: which way the words were read ('titles', 'kw', 'person', 'genre+lang'...), never the words.
       return new Response(text, {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-search': mine.how, 'x-hub-total-ms': String(Date.now() - started)}});
@@ -1402,6 +1415,16 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
         ctx.waitUntil(logged('stood', Promise.resolve(stood(env, hub))));
         return copied(body, 'down', was.had!.at);
       }
+    }
+  }
+  // Asked with no sign-in (how some apps tell a server is there at all): while AIOStreams does not answer within PUBLIC_WAIT, the last
+  // good answer stands in, by hub (publicKept); it says the hub's one server id either way (below).
+  const open = !seat && PUBLIC.test(lower);
+  if (open) {
+    reached = await Promise.race([reaching.catch(() => null), pause(PUBLIC_WAIT).then(() => null)]);
+    if (!reached || reached.upstream.status !== 200) {
+      const kept = await publicKept(env, hub, lower);
+      if (kept) {if (reached) ctx.waitUntil(logged('public', Promise.resolve(reached.upstream.body?.cancel()))); return new Response(kept.text, {status: 200, headers: {...CORS, 'content-type': kept.type, 'cache-control': 'no-store', 'x-hub-kept': 'down'}});}
     }
   }
   try {reached ??= await reaching;} catch (error) {await touch(); throw error;}
@@ -1464,7 +1487,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     else if (filling) ctx.waitUntil(logged('search', filling.then(got => got?.body?.cancel())));
   }
   if (live) {
-    if (live.kind === VIA) text = outward(swap(text, [[live.base, base]]), live.upId, live.jf, await serverIdOf(env.UP_ORIGIN), lower.startsWith('/system/info'));
+    if (live.kind === VIA) text = outward(swap(text, [[live.base, base]]), live.upId, live.jf, await serverIdFor(env, hub), lower.startsWith('/system/info'));
     text = swap(text, [[live.upId, live.jf], [live.up, token]]);
     // Only ever show a person themselves, never the rest of the household.
     if (lower === '/users' || lower === '/aiostreams/users') {try {const users = JSON.parse(text) as {Id: string}[]; text = JSON.stringify(users.filter(user => user.Id === live!.jf));} catch {/* leave as is */}}
@@ -1474,8 +1497,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // Server info also names the AIOStreams host in a couple of extra fields. Drop any that still do.
   // And it must not say sign-in is by a setup's id: here people sign in with their own name.
   if (lower.startsWith('/system/info') && text.includes('configSignIn')) {try {const info = JSON.parse(text) as {aiostreams?: {features?: Record<string, unknown>}}; if (info.aiostreams?.features) delete info.aiostreams.features.configSignIn; text = JSON.stringify(info);} catch {/* leave as is */}}
-  // The app names the server after what it says it is: here that is the hub, whichever setup answered.
-  if (lower.startsWith('/system/info') && type.includes('json')) {try {const info = JSON.parse(text) as {ServerName?: string}; if ('ServerName' in info) {info.ServerName = found.name; text = JSON.stringify(info);}} catch {/* leave as is */}}
+  // The app names the server after what it says it is: here that is the hub, whichever setup answered; and with no sign-in, by the hub's
+  // one server id, as signed in (outward, above).
+  const hubId = open && lower === '/system/info/public' ? await serverIdFor(env, hub) : '';
+  if (lower.startsWith('/system/info') && type.includes('json')) {try {const info = JSON.parse(text) as {ServerName?: string; Id?: string}; if ('ServerName' in info) {info.ServerName = found.name; if (hubId && 'Id' in info) info.Id = hubId; text = JSON.stringify(info);}} catch {/* leave as is */}}
   const hosts = [env.UP_ORIGIN, ...(live?.kind === VIA ? [new URL(live.base).origin] : [])];
   if (lower.startsWith('/system/info') && hosts.some(host => text.includes(host))) {
     const strip = (value: unknown): unknown => typeof value === 'string' ? (hosts.some(host => value.includes(host)) ? undefined : value) : Array.isArray(value) ? value.map(strip) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([name, item]) => [name, strip(item)])) : value;
@@ -1489,6 +1514,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // Where a list ends (kept.ts, ended); and unwatched across every library as asked (unwatchedOnly).
   if (paged && live && upstream.status === 200 && type.includes('json')) text = ended(paged, text);
   if (live?.kind === VIA && request.method === 'GET' && upstream.status === 200 && type.includes('json') && unwatchedAcross(url, lower)) text = unwatchedOnly(text);
+  if (open && upstream.status === 200) ctx.waitUntil(logged('public', keepPublic(env, hub, lower, text, type)));
   out.set('x-hub-total-ms', String(Date.now() - started));
   return new Response(text, {status: upstream.status, headers: out});
 }
