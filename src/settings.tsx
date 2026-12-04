@@ -7,14 +7,14 @@ import {resetTime} from './live';
 import {FOR_YOU_KINDS, LABEL_EXAMPLES, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, fillPlaces, isNow, labelKind, labelText, nowOrderOf, offOf, orderOf, ordersOf, said, shareLimit, signUp, storedWatched, watchedTitles} from './data';
 import type {ForYouDetail, Hub, Label, Level, Reach, Resolved, Settings, Shown, Watched} from './data';
 import {Chips, Confirm, FromPill, Segments, Setting, Switch, hash} from './ui';
-import type {Scope} from './ui';
+import type {Scope, Toast} from './ui';
 import {Grip, moved} from './home';
 
 export interface EditorProps {
   hub: Hub; resolved: Resolved; scope: Scope; mine?: boolean;
   set: <K extends keyof Settings>(key: K, value: Settings[K], note?: string) => void;
   reset: (key: keyof Settings) => void;
-  update: (change: (hub: Hub) => void) => void; toast: (text: string) => void;
+  update: (change: (hub: Hub) => void) => void; toast: Toast;
   live: Live;
   /* On a person's own page: whether their MDBList sync is on, which Watched titles' "Left out everywhere" goes by beyond the rows
      that suggest; `reach`, how far it goes for them (data.ts, watchedReach), where the page says (else from `kept` alone). */
@@ -161,7 +161,7 @@ function StreamLabel({value, canWrite, mine, editor, onSave}: {value: Label; can
 }
 
 export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset, update, toast, live, mine}: EditorProps) {
-  const service_ = (method: string, name: string, body: unknown, note: string) => void live.call(method, `/api/services/${encodeURIComponent(name)}`, body).then(() => {toast(note); live.apps(); return live.reload();}, (error: Error) => toast(error.message));
+  const service_ = (method: string, name: string, body: unknown, note: string) => void live.call(method, `/api/services/${encodeURIComponent(name)}`, body).then(() => {toast(note); live.apps(); return live.reload();}, (error: Error) => toast(error.message, true));
   const line = (key: keyof Settings) => ({from: from[key], scope, onReset: () => reset(key), changed: fromDefault(values, key, scope)});
   const [service, setService] = useState(''), [key, setKey] = useState(''), [link, setLink] = useState(''), [replacing, setReplacing] = useState(''), [fresh, setFresh] = useState('');
   const free = allServices.filter(item => !hub.services.includes(item)), shipped = defaultAddons(); // the wording of a built-in source's note is the site's, not what a hub happened to save
@@ -209,10 +209,10 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
 
 /* The hub's two catalog keys, on Hub, Home above the rows they build: laid out like the debrid accounts under Sources (what it
    does, then Replace key once it is connected). */
-export function Catalogs({hub, live, toast}: {hub: Hub; live: Live; toast: (text: string) => void}) {
+export function Catalogs({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   const [tmdb, setTmdb] = useState(''), [lists, setLists] = useState(''), [replacing, setReplacing] = useState('');
   const [ask, setAsk] = useState(false);
-  const done = (note: string) => {toast(note); live.apps(); return live.reload();}, failed = (error: Error) => toast(error.message);
+  const done = (note: string) => {toast(note); live.apps(); return live.reload();}, failed = (error: Error) => toast(error.message, true);
   return <section>
     {ask && <Confirm title="Remove the hub’s MDBList key?" body="The collections and lists that read MDBList leave everyone’s Home, except for people who connected their own MDBList." action="Remove" onYes={() => {setAsk(false); void live.call('DELETE', '/api/keys/mdblist').then(() => done('MDBList key removed'), failed);}} onClose={() => setAsk(false)}/>}
     <div className="section-head"><div><h2>Catalogs</h2><p className="muted">Where the Home rows come from. Both keys are free.</p></div></div>

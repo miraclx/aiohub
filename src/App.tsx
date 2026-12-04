@@ -8,17 +8,24 @@ import type {Live, Refused} from './live';
 import {AccountPage, GroupPage, HubPage, JoinGate, JoinPage, PeoplePage, PersonPage, SetupPage, SignInPage, TvGate, backFromTrakt, lostTrakt} from './pages';
 import type {PageProps} from './pages';
 import {Avatar, forgetReal, showGoing, showReal, useRoute} from './ui';
-import type {Going} from './ui';
+import type {Going, Toast} from './ui';
 
 /* How bringing the player apps in step is going, after a save: under way, done, or what got in the way. */
 export type AppsState = {phase: 'busy' | 'done'} | {phase: 'note'; text: string} | null;
+/* The toast (ui.tsx, Toast): a note that fades after 2.6 s, and above it an error, which stays until its Close is pressed or another
+   error takes its place. A note that comes meanwhile shows beside it and fades as ever. */
 function useToast(apps: AppsState = null, onClear?: () => void) {
-  const [note, setNote] = useState<{text: string; key: number} | null>(null), timer = useRef<number | undefined>(undefined), box = useRef<HTMLDivElement>(null);
-  const toast = useMemo(() => (text: string) => {setNote({text, key: Date.now()}); clearTimeout(timer.current); timer.current = window.setTimeout(() => setNote(null), 2600);}, []);
+  const [note, setNote] = useState<{text: string; key: number} | null>(null), [wrong, setWrong] = useState<{text: string; key: number} | null>(null), timer = useRef<number | undefined>(undefined), box = useRef<HTMLDivElement>(null);
+  const toast = useMemo<Toast>(() => (text, error) => {
+    if (error) {setWrong({text, key: Date.now()}); return;}
+    setNote({text, key: Date.now()}); clearTimeout(timer.current); timer.current = window.setTimeout(() => setNote(null), 2600);
+  }, []);
   // An open sheet sits above the whole page, dimming and blurring it. Re-raising the toast each time puts it above the sheet too, so it stays readable.
-  useEffect(() => {const el = box.current; if (!el?.showPopover) return; try {if (el.matches(':popover-open')) el.hidePopover(); if (note || apps) el.showPopover();} catch {/* older browser: stays where it was */}}, [note, apps]);
+  useEffect(() => {const el = box.current; if (!el?.showPopover) return; try {if (el.matches(':popover-open')) el.hidePopover(); if (note || wrong || apps) el.showPopover();} catch {/* older browser: stays where it was */}}, [note, wrong, apps]);
   const line = apps?.phase === 'busy' ? 'Apps catching up…' : apps?.phase === 'done' ? 'Apps up to date' : apps?.phase === 'note' ? apps.text : '';
-  return [toast, <div className="toast" popover="manual" ref={box} role="status" aria-live="polite">{note && <span key={note.key}>{note.text}</span>}
+  return [toast, <div className="toast" popover="manual" ref={box} role="status" aria-live="polite">
+    {wrong && <span key={wrong.key} className="error" role="alert">{wrong.text}<button type="button" className="close" onClick={() => setWrong(null)}>Close</button></span>}
+    {note && <span key={note.key}>{note.text}</span>}
     {apps && <button type="button" className={`apps ${apps.phase}`} data-apps={apps.phase} title={apps.phase === 'note' ? 'Hide' : undefined} onClick={apps.phase === 'note' ? onClear : undefined}>{line}</button>}</div>] as const;
 }
 /* The frame around every page: the top bar, the page, the toast. `mine` is an invited person's own view. `sponsor`: the signed-in
@@ -82,7 +89,7 @@ function Hubbed() {
       } catch (error) {
         // Today's allowance used up before anything was shown: said on the page itself, in place of Loading.
         if ((error as Refused).spent && !shown.current) {setSpent((error as Error).message); return;}
-        if ((error as Refused).status !== 401) {toast((error as Error).message); return;}
+        if ((error as Refused).status !== 401) {toast((error as Error).message, true); return;}
         if (!asWho()) managed.set(false); saved.current = null; forgetReal(); seenAs.current = ''; show(null); setPhase('out'); setOpen(await call<{signup: boolean; code: boolean; hub?: string; proof?: string}>('GET', '/api/open').catch(() => null));
       }
     };
@@ -129,7 +136,7 @@ function Hubbed() {
             const answer = await call<{v?: number}>(job.method, job.path, job.body);
             settle(saved.current, job, answer.v, sending);
             if (shown.current) {const next = structuredClone(shown.current); settle(next, job, answer.v); show(next);}
-          } catch (error) {toast((error as Error).message); await load(true); return;}
+          } catch (error) {toast((error as Error).message, true); await load(true); return;}
         }
       }
       // Saved. The apps follow in the background; the next change does not wait for them.

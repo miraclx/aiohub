@@ -12,15 +12,14 @@ import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs
 import type {Live} from './live';
 import {offered, open as openBackup, seal as sealBackup, strong} from './backup';
 import type {Backup} from './backup';
-import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, goingOf, showGoing} from './ui';
-import type {Going} from './ui';
+import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, fail, goingOf, showGoing} from './ui';
+import type {Going, Toast} from './ui';
 
 /* `live`: the hub behind the page (src/live.ts). */
-export interface PageProps {hub: Hub; go: (to: string) => void; update: (change: (hub: Hub) => void) => void; toast: (text: string) => void; live: Live}
+export interface PageProps {hub: Hub; go: (to: string) => void; update: (change: (hub: Hub) => void) => void; toast: Toast; live: Live}
 const HUB = 'Everyone';
 /* A content limit as Playback names it. */
 const LIMIT_NAMES: Record<Settings['limit'], string> = {kids: 'Kids', teen: 'Teens', all: 'Everything'};
-const fail = (toast: (text: string) => void) => (error: Error) => toast(error.message);
 
 /* A person's sign-in details, fetched for one person at a time, only when a page shows them. */
 interface Creds {password: string; pin: string | null; link: string}
@@ -34,7 +33,7 @@ function useCreds({live}: PageProps, person: Person): [Creds | null, () => void]
   }, [live, person.id, turn]);
   return [creds?.id === person.id ? creds.creds : null, () => setTurn(turn + 1)];
 }
-function PasswordSheet({onClose, onSave, toast}: {onClose: () => void; onSave: (old: string, next: string) => Promise<unknown>; toast: (text: string) => void}) {
+function PasswordSheet({onClose, onSave, toast}: {onClose: () => void; onSave: (old: string, next: string) => Promise<unknown>; toast: Toast}) {
   const [old, setOld] = useState(''), [next, setNext] = useState(''), [busy, setBusy] = useState(false);
   return <Sheet title="Change password" onClose={onClose}><form className="stack" onSubmit={event => {event.preventDefault(); if (next.length < 8) return toast('The new password needs at least 8 characters'); if (busy) return; setBusy(true); void onSave(old, next).then(() => {toast('Password changed'); onClose();}, error => {fail(toast)(error); setBusy(false);});}}>
     <label htmlFor="pw-old">Current password</label><input id="pw-old" type="password" value={old} onChange={event => setOld(event.target.value)} autoComplete="current-password" autoFocus/>
@@ -422,7 +421,7 @@ function SharedLists({page, person}: {page: PageProps; person: Person}) {
   const {hub, toast, live} = page, [open, setOpen] = useState(false), [lists, setLists] = useState<Found[] | null>(null), [late, setLate] = useState<number | null>(null), [busy, setBusy] = useState('');
   const shared = new Set((hub.shared ?? []).find(item => item.by === person.id)?.lists.flatMap(list => list.list ? [list.list] : []) ?? []);
   // (Opened again, what was read last shows while it is read afresh.)
-  const show = () => {setOpen(true); void live.call<{lists: Found[]; partial?: boolean; until?: number}>('GET', `/api/people/${person.id}/lists`).then(got => {setLate(got.partial ? got.until ?? 0 : null); setLists(got.lists.filter(item => /^trakt-(mine|liked)\./.test(item.id)));}, error => {setOpen(false); toast((error as Error).message);});};
+  const show = () => {setOpen(true); void live.call<{lists: Found[]; partial?: boolean; until?: number}>('GET', `/api/people/${person.id}/lists`).then(got => {setLate(got.partial ? got.until ?? 0 : null); setLists(got.lists.filter(item => /^trakt-(mine|liked)\./.test(item.id)));}, error => {setOpen(false); toast((error as Error).message, true);});};
   const flip = (item: Found, on: boolean) => {
     setBusy(item.id);
     void live.call('POST', `/api/people/${person.id}/share`, {list: item.id, on}).then(() => {toast(on ? `Shared “${item.title}” with the hub` : `Stopped sharing “${item.title}”`); return live.reload();}, fail(toast)).finally(() => setBusy(''));
@@ -478,7 +477,7 @@ function useTraktSync(page: PageProps, person: Person, mine: boolean) {
         if (!got.more) break;
       }
       if (loud) toast(sent ? `Added ${things(sent)} to Trakt` : 'Nothing needed adding');
-    } catch (error) {const until = (error as {until?: number}).until ?? 0; if (loud) toast(until ? toldToWait(until) : (error as Error).message);} finally {running.current = false; setCatching(null); await live.reload();}
+    } catch (error) {const until = (error as {until?: number}).until ?? 0; if (loud) toast(until ? toldToWait(until) : (error as Error).message, true);} finally {running.current = false; setCatching(null); await live.reload();}
   };
   // On their own page, with sync on: one round of catching up when the page opens or it is turned on, unless one just ran or Trakt
   // has asked the hub to wait.
@@ -489,7 +488,7 @@ function useTraktSync(page: PageProps, person: Person, mine: boolean) {
     const was = !!matching?.on, agreed = yes && add ? found?.n ?? 0 : 0;
     setBusy(true);
     // Once agreed to, earlier plays stay agreed to while sync stays on.
-    try {await live.call('POST', `/api/people/${person.id}/matching`, {on: yes, earlier: yes && (add || (was && !!matching?.earlier))});} catch (error) {setBusy(false); return toast((error as Error).message);}
+    try {await live.call('POST', `/api/people/${person.id}/matching`, {on: yes, earlier: yes && (add || (was && !!matching?.earlier))});} catch (error) {setBusy(false); return toast((error as Error).message, true);}
     setBusy(false);
     // Not now, at the question after connecting; or turned off, which stops both directions at once.
     if (!yes) {toast(was ? 'Trakt sync is off. Nothing is sent to Trakt and nothing comes back.' : 'Trakt sync is off. You can turn it on here any time.'); return void live.reload();}
@@ -971,7 +970,7 @@ export function HubPage(page: PageProps & {tab: string}) {
 interface Door {open: string; id: string; password: string}
 // Every person's own setup comes with its way in, joined or not: whoever runs the hub keeps it working (worker/api.ts, ownDoors).
 interface Doors {aiostreams: Door | null; aiometadata: Door | null; own?: (Partial<Door> & {name: string; group: boolean; player?: boolean})[]}
-function Advanced({live, toast}: {live: Live; toast: (text: string) => void}) {
+function Advanced({live, toast}: {live: Live; toast: Toast}) {
   const [asking, setAsking] = useState(false), [pass, setPass] = useState(''), [busy, setBusy] = useState(false), [doors, setDoors] = useState<Doors | null>(null);
   const copy = (text: string) => () => {void navigator.clipboard?.writeText(text).catch(() => {}); toast('Copied');};
   // One line a setup: what it is and a way in, its keys folded away until asked for.
@@ -987,7 +986,7 @@ function Advanced({live, toast}: {live: Live; toast: (text: string) => void}) {
   return <section>
     <div className="section-head"><div><h2>Advanced</h2><p className="muted">Step into the setups behind your hub, on AIOStreams and AIOMetadata themselves, for anything this site doesn’t offer.</p></div></div>
     {!doors ? <div className="card settings"><Setting column title="Open the setups" hint="These are the real keys to your hub’s setups, so your password is asked for again. Anyone holding them can change the setups directly.">
-      {asking ? <form className="field-row" onSubmit={event => {event.preventDefault(); setBusy(true); void live.call<Doors>('POST', '/api/hub/advanced', {password: pass}).then(found => {setDoors(found); setPass('');}, (error: Error) => toast(error.message)).finally(() => setBusy(false));}}>
+      {asking ? <form className="field-row" onSubmit={event => {event.preventDefault(); setBusy(true); void live.call<Doors>('POST', '/api/hub/advanced', {password: pass}).then(found => {setDoors(found); setPass('');}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));}}>
         <input type="password" aria-label="Your password" placeholder="Your password" autoComplete="current-password" autoFocus value={pass} onChange={event => setPass(event.target.value)}/><button className="primary" disabled={busy || !pass}>Show</button></form>
         : <button type="button" className="ghost small" onClick={() => setAsking(true)}>Show</button>}</Setting></div>
     : <>
@@ -1011,7 +1010,7 @@ const BACKUP_PARTS: Record<string, string> = {groups: 'groups', people: 'people'
   watchlist_taps: 'Activity', sent: 'what was synced', hearts: 'what was synced', drops: 'what was synced', shared_lists: 'shared lists', 'foryou:never': 'For you'};
 const saveFile = (text: string, name: string) => {const url = URL.createObjectURL(new Blob([text], {type: 'application/octet-stream'})), link = document.createElement('a'); link.href = url; link.download = name; document.body.append(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 10_000);};
 /* Hub, General: when the last one was made, and a way to make one. */
-function BackupCard({hub, live, toast}: {hub: Hub; live: Live; toast: (text: string) => void}) {
+function BackupCard({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   const [making, setMaking] = useState(false), at = hub.jobs?.backupAt, days = at ? daysAgo(new Date(at * 1000), Date.now() / 1000) : null;
   return <section>
     <div className="section-head"><div><h2>Backup</h2><p className="muted">The whole hub in one file, locked with a passphrase only you know. A new copy of this site can start from it.</p></div></div>
@@ -1025,7 +1024,7 @@ function BackupCard({hub, live, toast}: {hub: Hub; live: Live; toast: (text: str
    "leave this alone"), and the form it is in names the login beside it (a username out of sight), so the hub code and password go
    where they belong and never into it. */
 const NOT_A_LOGIN = {name: 'backup-words', autoComplete: 'off', autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false, 'data-1p-ignore': '', 'data-lpignore': 'true', 'data-bwignore': 'true', 'data-form-type': 'other'} as const;
-function BackupSheet({code, live, toast, onClose}: {code: string; live: Live; toast: (text: string) => void; onClose: () => void}) {
+function BackupSheet({code, live, toast, onClose}: {code: string; live: Live; toast: Toast; onClose: () => void}) {
   const [pass, setPass] = useState(''), [phrase, setPhrase] = useState(offered), [busy, setBusy] = useState('');
   const make = async () => {
     const start = await live.call<Omit<Backup, 'tables' | 'counts'> & {stamp: string; tables: string[]}>('POST', '/api/backup', {password: pass}), {stamp, tables: names, ...head} = start;
@@ -1041,7 +1040,7 @@ function BackupSheet({code, live, toast, onClose}: {code: string; live: Live; to
     setBusy('Locking it…');
     saveFile(await sealBackup(phrase.trim(), {...head, tables, counts}), `aiohub-${head.hub.code}-${new Date().toISOString().slice(0, 10)}.aiohub`);
   };
-  return <Sheet title="Download a backup" onClose={onClose}><form className="stack" onSubmit={event => {event.preventDefault(); if (busy) return; setBusy('Starting…'); void make().then(() => {toast('Backup downloaded'); onClose();}, (error: Error) => {toast(error.message); setBusy('');});}}>
+  return <Sheet title="Download a backup" onClose={onClose}><form className="stack" onSubmit={event => {event.preventDefault(); if (busy) return; setBusy('Starting…'); void make().then(() => {toast('Backup downloaded'); onClose();}, (error: Error) => {toast(error.message, true); setBusy('');});}}>
     <p className="muted sheet-lead">People, groups, settings, the keys the hub holds, app passwords and Activity. What only a person may see is locked inside it with this site’s own key, and Trakt sign-ins are never in it.</p>
     <input className="out-of-sight" aria-hidden="true" name="username" value={code} readOnly tabIndex={-1} autoComplete="username"/>
     <label htmlFor="backup-pass">Your password</label><input id="backup-pass" name="password" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete="current-password"/>
@@ -1055,7 +1054,7 @@ function BackupSheet({code, live, toast, onClose}: {code: string; live: Live; to
 }
 /* Starting this copy from one (first-time setup): the file opened here with its passphrase, what is in it and what does not come said, then
    put back page by page under a new password; the hub keeps its code. Only while the site has no hub (worker/api.ts, restore). */
-function RestoreForm({live, toast, needCode, linkCode, onBack}: {live: Live; toast: (text: string) => void; needCode?: boolean; linkCode?: string; onBack: () => void}) {
+function RestoreForm({live, toast, needCode, linkCode, onBack}: {live: Live; toast: Toast; needCode?: boolean; linkCode?: string; onBack: () => void}) {
   const [file, setFile] = useState(''), [phrase, setPhrase] = useState(''), [backup, setBackup] = useState<Backup | null>(null), [pass, setPass] = useState(''), [typed, setTyped] = useState(''), [busy, setBusy] = useState(''), code = linkCode || typed;
   const restore = async (from: Backup) => {
     const hub = {id: from.hub.id, code: from.hub.code}, {stamp} = await live.call<{stamp: string}>('POST', '/api/restore', {code, version: from.version, hub});
@@ -1070,8 +1069,8 @@ function RestoreForm({live, toast, needCode, linkCode, onBack}: {live: Live; toa
   };
   const counted = (name: string) => backup?.counts[name] ?? 0, made = backup ? new Date(backup.made * 1000) : null;
   return <form className="stack" onSubmit={event => {event.preventDefault(); if (busy) return;
-    if (!backup) {setBusy('Opening…'); void openBackup(phrase, file).then(setBackup, (error: Error) => toast(error.message)).finally(() => setBusy('')); return;}
-    setBusy('Starting…'); void restore(backup).then(() => live.reload(), (error: Error) => {toast(error.message); setBusy('');});}}>
+    if (!backup) {setBusy('Opening…'); void openBackup(phrase, file).then(setBackup, (error: Error) => toast(error.message, true)).finally(() => setBusy('')); return;}
+    setBusy('Starting…'); void restore(backup).then(() => live.reload(), (error: Error) => {toast(error.message, true); setBusy('');});}}>
     <h1>Start from a backup</h1>
     {!backup ? <><p className="muted">A backup downloaded from a hub, and the passphrase it was made with. Everything is opened here, in this browser.</p>
       <label htmlFor="restore-file">Backup file</label><input id="restore-file" type="file" accept=".aiohub,application/octet-stream" onChange={event => {const chosen = event.target.files?.[0]; if (chosen) void chosen.text().then(setFile);}}/>
@@ -1301,7 +1300,7 @@ function Appearance({hub, update}: {hub: Hub; update: PageProps['update']}) {
   </>;
 }
 /* The name player apps and Trakt show for this hub. */
-function ServerName({hub, update, toast}: {hub: Hub; update: PageProps['update']; toast: (text: string) => void}) {
+function ServerName({hub, update, toast}: {hub: Hub; update: PageProps['update']; toast: Toast}) {
   const shown = hub.serverName || 'AIOHub', [draft, setDraft] = useState(shown);
   return <section>
     <div className="section-head"><div><h2>Name</h2><p className="muted">What player apps and Trakt call this hub. It’s the same for everyone, because apps read it before anyone signs in.</p></div></div>
@@ -1351,7 +1350,7 @@ function lastCall(notice: NonNullable<Hub['jobs']>['notice'], now: number) {
   const at = new Date(notice.at * 1000), days = daysAgo(at, now / 1000), when = days === 0 ? clock(+at) : `${days === 1 ? 'yesterday' : at.toLocaleDateString(undefined, {day: 'numeric', month: 'short'})} at ${clock(+at)}`;
   return notice.result === 'ok' ? `Sent ${when}` : notice.result === 'none' ? `No answer · ${when}` : `Refused (${notice.result}) · ${when}`;
 }
-function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: (text: string) => void}) {
+function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   const [open, setOpen] = useState<string | null>(null), [now, setNow] = useState(Date.now());
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
   const notice = hub.jobs?.notice ?? null;
@@ -1382,11 +1381,11 @@ function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: (text: string
   </section>;
 }
 /* One of the two servers' address, changed in place: checked by the site before it is kept, the other server's left as it is. */
-function ServerAddress({id, hub, kept, live, toast, onDone}: {id: keyof typeof SERVER_NAMES; hub: Hub; kept: string; live: Live; toast: (text: string) => void; onDone: () => void}) {
+function ServerAddress({id, hub, kept, live, toast, onDone}: {id: keyof typeof SERVER_NAMES; hub: Hub; kept: string; live: Live; toast: Toast; onDone: () => void}) {
   const [draft, setDraft] = useState(kept), [busy, setBusy] = useState(false), usual = hub.usual?.[id] ?? '', addresses = {aiostreams: hub.hostUrl, aiometadata: hub.metaUrl ?? ''};
   return <form onSubmit={event => {
     event.preventDefault(); if (busy || draft.trim() === kept) return; setBusy(true);
-    void live.call<{missing: string[]; warning?: string}>('PUT', '/api/host', {...addresses, [id]: draft}).then(answer => {toast(answer.warning ?? (answer.missing.length ? 'Saved. Some sources are not offered there and are off.' : 'Saved')); live.apps(); onDone(); return live.reload();}, (error: Error) => toast(error.message)).finally(() => setBusy(false));
+    void live.call<{missing: string[]; warning?: string}>('PUT', '/api/host', {...addresses, [id]: draft}).then(answer => {toast(answer.warning ?? (answer.missing.length ? 'Saved. Some sources are not offered there and are off.' : 'Saved')); live.apps(); onDone(); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));
   }}>
     <p>{SERVER_DOES[id]}{usual ? ` Leave it empty to use this site’s usual server (${hostOf(usual)}).` : ''}</p>
     <div className="field-row"><input type="text" aria-label={`${SERVER_NAMES[id]} address`} placeholder={usual} value={draft} onChange={event => setDraft(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/><button className="primary" disabled={busy || draft.trim() === kept}>{busy ? 'Checking…' : 'Check and save'}</button></div>
@@ -1397,7 +1396,7 @@ function ServerAddress({id, hub, kept, live, toast, onDone}: {id: keyof typeof S
 /* An address the hub calls after a Home change has reached the apps (worker/notice.ts): optional, the manager's to set. Only
    the manager is sent it, and it sits in a plain field, changed in place the way a name is: Save appears once the text differs
    from what is kept. Emptied and saved, it is removed, after asking. Under it, a page about it for the hub's people. */
-function Notice({hub, live, toast}: {hub: Hub; live: Live; toast: (text: string) => void}) {
+function Notice({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   // Always one under the other: beside a button the words have no room on a phone.
   return <>
     <div className="server-field"><h3>Call this address when Home changes</h3><p>After a Home change has reached the apps, the hub sends an empty request here. Leave empty for nothing.</p>
@@ -1408,12 +1407,12 @@ function Notice({hub, live, toast}: {hub: Hub; live: Live; toast: (text: string)
 }
 /* One of the two: the kept address in a plain field. Save shows while the text differs from what is kept; saved empty, it is
    removed, after asking. A long address scrolls inside the field. */
-function AddressField({kept, label, at, said, ask, live, toast}: {kept: string; label: string; at: string; said: [string, string, string]; ask: [string, string]; live: Live; toast: (text: string) => void}) {
+function AddressField({kept, label, at, said, ask, live, toast}: {kept: string; label: string; at: string; said: [string, string, string]; ask: [string, string]; live: Live; toast: Toast}) {
   const [draft, setDraft] = useState(kept), [busy, setBusy] = useState(false), [asking, setAsking] = useState(false);
   useEffect(() => setDraft(kept), [kept]);
-  const save = () => {if (!draft.trim()) return setAsking(true); setBusy(true); void live.call('PUT', at, {address: draft}).then(() => {toast(kept ? said[1] : said[0]); return live.reload();}, (error: Error) => toast(error.message)).finally(() => setBusy(false));};
+  const save = () => {if (!draft.trim()) return setAsking(true); setBusy(true); void live.call('PUT', at, {address: draft}).then(() => {toast(kept ? said[1] : said[0]); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
   return <>
-    {asking && <Confirm title={ask[0]} body={ask[1]} action="Remove" onClose={() => setAsking(false)} onYes={() => {setAsking(false); void live.call('DELETE', at).then(() => {toast(said[2]); return live.reload();}, (error: Error) => toast(error.message));}}/>}
+    {asking && <Confirm title={ask[0]} body={ask[1]} action="Remove" onClose={() => setAsking(false)} onYes={() => {setAsking(false); void live.call('DELETE', at).then(() => {toast(said[2]); return live.reload();}, (error: Error) => toast(error.message, true));}}/>}
     <form className="field-row" onSubmit={event => {event.preventDefault(); if (draft.trim() !== kept) save();}}><input type="text" inputMode="url" aria-label={label} placeholder="https://" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={draft} onChange={event => setDraft(event.target.value)}/>{draft.trim() !== kept && <button className="ghost small" disabled={busy}>Save</button>}</form>
   </>;
 }
@@ -1582,7 +1581,7 @@ interface Asked {name: string; username: string; owner: string; joined: boolean}
    too; on a link nobody has used yet, whoever opens it chooses the password. `beside`: the hub's manager is signed in here and
    stays so: this tab becomes the person's (beAs), other tabs stay the manager's. `manager` without it: another hub's manager is
    signed in here, and this sign-in takes that one's place. (The preview takes any password, an empty one too: SAMPLE.) */
-export function JoinGate({token, live, toast, manager, signedAs, onIn}: {token: string; live: Live; toast: (text: string) => void; manager: boolean; signedAs?: string; onIn: () => void}) {
+export function JoinGate({token, live, toast, manager, signedAs, onIn}: {token: string; live: Live; toast: Toast; manager: boolean; signedAs?: string; onIn: () => void}) {
   const [info, setInfo] = useState<Asked | 'gone' | null>(null), [beside, setBeside] = useState(false), [pass, setPass] = useState(''), [busy, setBusy] = useState(false);
   useEffect(() => {void live.call<{gone?: boolean; ok?: boolean; ask?: Asked; beside?: boolean}>('POST', '/api/join', {token}).then(found => {
     if (found.ok) return onIn();
@@ -1602,7 +1601,7 @@ export function JoinGate({token, live, toast, manager, signedAs, onIn}: {token: 
     {SAMPLE && <p className="muted small">Preview: any password works. You can leave it empty.</p>}
     <button className="primary big" disabled={busy || pass.length < least}>Continue</button>
     {/* Only once they have joined: a passkey is added from their own page, after a password. Only their own opens this link. */}
-    {info.joined && canPasskey() && <button type="button" className="ghost big" disabled={busy} onClick={() => {setBusy(true); void usePasskey(token).then(who => {passkeyOffer.signed('passkey', who); onIn();}, (error: Error) => toast(error.name === 'NotAllowedError' ? 'No passkey was used' : error.message)).finally(() => setBusy(false));}}>Use a passkey</button>}
+    {info.joined && canPasskey() && <button type="button" className="ghost big" disabled={busy} onClick={() => {setBusy(true); void usePasskey(token).then(who => {passkeyOffer.signed('passkey', who); onIn();}, (error: Error) => toast(error.name === 'NotAllowedError' ? 'No passkey was used' : error.message, true)).finally(() => setBusy(false));}}>Use a passkey</button>}
     <p className="muted small center-text">{info.joined ? 'Forgot it? Whoever invited you can let you choose a new one.' : 'Player apps get their own password, which you’ll find inside.'}</p>
     {/* The hub's manager is signed in on this browser: back to their own view, as from any person's page. */}
     {beside && <a className="link center-text" href="#/">Back to People</a>}
@@ -1613,7 +1612,7 @@ export function JoinGate({token, live, toast, manager, signedAs, onIn}: {token: 
    without a tap, and the TV always becomes someone in the hub, named on the Approve button: the manager picks who (never
    themselves); a person approves it as themselves, or as someone else with that person's password for this site; with nobody
    signed in, a person gives their name and password, or the manager signs in first. `tv`: the hub the TV asked. */
-export function TvGate({live, toast, hub, person, tv, given}: {live: Live; toast: (text: string) => void; hub: Hub | null; person?: Person; tv: string; given: string}) {
+export function TvGate({live, toast, hub, person, tv, given}: {live: Live; toast: Toast; hub: Hub | null; person?: Person; tv: string; given: string}) {
   const [code, setCode] = useState(/^\d{6}$/.test(given) ? given : ''), [typed, setTyped] = useState(''), [pick, setPick] = useState(''), [other, setOther] = useState(false);
   const [name, setName] = useState(''), [pass, setPass] = useState(''), [busy, setBusy] = useState(false), [done, setDone] = useState(''), [error, setError] = useState(''), [signing, setSigning] = useState(false);
   const here = !!hub && (!tv || hub.code === tv), chosen = hub?.people.find(item => item.id === pick);
@@ -1654,7 +1653,7 @@ export function TvGate({live, toast, hub, person, tv, given}: {live: Live; toast
       : !hub && <button type="button" className="link center-text" onClick={() => setSigning(true)}>Run this hub? Sign in</button>}
   </form>;
 }
-export function SignInPage({live, toast, canCreate}: {live: Live; toast: (text: string) => void; canCreate: boolean}) {
+export function SignInPage({live, toast, canCreate}: {live: Live; toast: Toast; canCreate: boolean}) {
   // This browser remembers the last hub code used on it, so signing out never loses it.
   const [user, setUser] = useState(() => hubCode.get()), [pass, setPass] = useState(''), [code, setCode] = useState(''), [lost, setLost] = useState(false), [busy, setBusy] = useState(false);
   return <form className="setup stack gate" onSubmit={event => {event.preventDefault(); setBusy(true); void live.call('POST', '/api/signin', lost ? {username: user, recovery: code, password: pass} : {username: user, password: pass}).then(() => {passkeyOffer.signed('password', ''); hubCode.set(user.trim().toLowerCase()); return live.reload();}, fail(toast)).finally(() => setBusy(false));}}>
@@ -1664,7 +1663,7 @@ export function SignInPage({live, toast, canCreate}: {live: Live; toast: (text: 
     {lost && <><label htmlFor="in-code">Recovery code</label><input id="in-code" value={code} onChange={event => setCode(event.target.value)} autoComplete="off"/></>}
     <label htmlFor="in-pass">{lost ? 'New password' : 'Password'}</label><input id="in-pass" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete={lost ? 'new-password' : 'current-password'} placeholder={lost ? 'At least 8 characters' : ''}/>
     <button className="primary big" disabled={busy || !user.trim() || !pass || (lost && (!code.trim() || pass.length < 8))}>{lost ? 'Set password and sign in' : 'Sign in'}</button>
-    {!lost && canPasskey() && <button type="button" className="ghost big" disabled={busy} onClick={() => {setBusy(true); void usePasskey().then(who => {passkeyOffer.signed('passkey', who); return live.reload();}, (error: Error) => toast(error.name === 'NotAllowedError' ? 'No passkey was used' : error.message)).finally(() => setBusy(false));}}>Use a passkey</button>}
+    {!lost && canPasskey() && <button type="button" className="ghost big" disabled={busy} onClick={() => {setBusy(true); void usePasskey().then(who => {passkeyOffer.signed('passkey', who); return live.reload();}, (error: Error) => toast(error.name === 'NotAllowedError' ? 'No passkey was used' : error.message, true)).finally(() => setBusy(false));}}>Use a passkey</button>}
     <button type="button" className="link center-text" onClick={() => setLost(!lost)}>{lost ? 'Back to sign in' : 'Forgot your password?'}</button>
     {canCreate ? <a className="link center-text" href="#/setup">Create a hub</a> : <p className="muted small center-text">This site isn’t taking new hubs right now.</p>}
   </form>;
