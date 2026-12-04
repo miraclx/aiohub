@@ -40,17 +40,31 @@ const counted = (ctx: ExecutionContext): ExecutionContext => ({
   passThroughOnException: () => ctx.passThroughOnException(),
 } as ExecutionContext);
 const sleep = (ms: number) => new Promise(done => setTimeout(done, ms));
+// The run as if made TEST_SHIFT days later (AIOHUB_TEST_SHIFT, tests/run.sh): the Worker's clock and the database's (unixepoch(), 'now') move
+// on together, with the tests' own (tests/local.mjs), while the times a test gives its cron runs stay as written. So a test whose
+// stand-in data is dated by the clock but read at a fixed time is seen to fail now, not on the day it would. Unset, nothing changes.
+let shift = 0;
+function shifted(env: Env): Env {
+  const days = Number((env as Env & {TEST_SHIFT?: string}).TEST_SHIFT) || 0;
+  if (!days) return env;
+  if (!shift) {
+    shift = days * 86_400_000; const Real = Date;
+    globalThis.Date = class extends Real {constructor(...args: unknown[]) {if (args.length) super(...(args as [number])); else super(Real.now() + shift);} static now() {return Real.now() + shift;}} as DateConstructor;
+  }
+  const late = (sql: string) => sql.replaceAll('unixepoch()', `(unixepoch() + ${shift / 1000})`).replaceAll("'now'", `'now', '+${shift / 1000} seconds'`), db = env.DB;
+  return {...env, DB: new Proxy(db, {get: (target, name) => name === 'prepare' ? (sql: string) => target.prepare(late(sql)) : name === 'exec' ? (sql: string) => target.exec(late(sql)) : Reflect.get(target, name).bind?.(target) ?? Reflect.get(target, name)})};
+}
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const url = new URL(request.url);
+    env = shifted(env); const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/__test/')) return worker.fetch(request, {...env, ...vars}, counted(ctx));
     if (env.TEST_WHERE !== '1' || !['127.0.0.1', 'localhost'].includes(url.hostname)) return new Response('Not found', {status: 404});
     // Waits for the work under way to be over, up to `most` milliseconds (30 s), and says how long it waited; 503 if it was not.
     if (url.pathname === '/api/__test/idle' && request.method === 'GET') {
       const began = Date.now(), most = Number(url.searchParams.get('most')) || 30_000;
       while (busy > 0 && Date.now() - began < most) await sleep(20);
-      return Response.json({waited: Date.now() - began, busy}, {status: busy > 0 ? 503 : 200});
+      return Response.json({waited: Date.now() - began, busy, now: Date.now()}, {status: busy > 0 ? 503 : 200});
     }
     // How many kept answers the Worker has read since it started, and in how many queries (worker/source.ts).
     if (url.pathname === '/api/__test/tally' && request.method === 'GET') return Response.json(tally);
@@ -73,5 +87,5 @@ export default {
         .map(([key, value]) => [key, Array.isArray(value) ? `[${value.join(', ')}]` : value])))})));
     } catch (error) {return new Response((error as Error).message, {status: 500});}
   },
-  scheduled: (event: ScheduledController, env: Env, ctx: ExecutionContext) => worker.scheduled(event, {...env, ...vars}, counted(ctx)),
+  scheduled: (event: ScheduledController, env: Env, ctx: ExecutionContext) => worker.scheduled(event, {...shifted(env), ...vars}, counted(ctx)),
 } satisfies ExportedHandler<Env>;
