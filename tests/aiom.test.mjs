@@ -524,6 +524,9 @@ const standIn = async (request, answer) => {
     // The right file first: a title's versions (PlaybackInfo, MediaSources) and its details with them, as AIOStreams answers them:
     // one asked for by its own id comes alone; otherwise all of them, the first under the title's own id. A play from the stream
     // address goes to the version named (the first for the title's own id or none). And her show lists, each one asked noted.
+    // `playback`: what a title's versions come back as, by its id (undefined: as below).
+    const playing_ = /^\/Items\/([^/?]+)\/PlaybackInfo/.exec(rest), given = playing_ && fake.playback?.(decodeURIComponent(playing_[1]));
+    if (given) return send(200, given);
     const offered = /^\/Items\/([^/?]+)\/(PlaybackInfo|MediaSources)(?:\?|$)/.exec(rest) ?? /^\/Users\/[^/]+\/Items\/([^/?]+)(?:\?|$)/.exec(rest), versioned = offered && VERSIONS.get(decodeURIComponent(offered[1]));
     if (versioned) {
       const query = new URLSearchParams(rest.split('?')[1] ?? ''), named = query.get('MediaSourceId') ?? (typeof body.MediaSourceId === 'string' ? body.MediaSourceId : '');
@@ -6536,6 +6539,25 @@ test('signing out and removing a person', async () => {
   assert.deepEqual(await syncAll(), {state: 'ok'});
   assert.equal(playerOf('Ben'), undefined); assert.equal(fake.homes.size, 2);
   assert.ok(!players().variants.some(item => item.id === 'hub-c-ben'));
+});
+test('what came back when a title was asked to play is counted for the Servers card: none for a title someone here has played, or AIOMetadata saying AIOStreams did not answer, is AIOStreams’ failure; none for a title nobody here has played is counted apart; a version is fine', {skip: !process.features.typescript}, async () => {
+  const {judge, streamed} = await import('../worker/servers.ts'), held = name => ({Id: 'p1', Type: 'Placeholder', Path: '/jellyfin/placeholder.mp4', Name: name}), of = sources => JSON.stringify({MediaSources: sources});
+  assert.equal(streamed(of([held('Load the stream list'), {Id: 'v1', Type: 'Default', Path: 'https://files.test/v.mkv'}])), 'found');
+  assert.equal(streamed(JSON.stringify({MediaSources: [], ErrorCode: 'NoCompatibleStream'})), 'empty'); assert.equal(streamed('<html>'), null);
+  // What AIOMetadata 4.2.3 says when AIOStreams fails (streams.ts, fetchStreams), and what it says otherwise.
+  for (const name of ['Stream addon not reachable', 'Stream addon did not answer within 15s', 'Stream addon answered 503: the addon is having trouble', 'Stream addon answered 429: too many requests, try again later']) assert.equal(streamed(of([held(name)])), 'failed', name);
+  for (const name of ['No streams found for this title', 'No playable stream for this title', 'Stream addon answered 401: check the UUID and password in the addon URL', '[x] Torrentio timed out']) assert.equal(streamed(of([held(name)])), 'empty', name);
+  // Through the hub, from her app: a title she played, one nobody here has, one AIOMetadata says AIOStreams did not answer for, one found.
+  const PLAYED = 'a1110100-0000-eaf7-78ff-ffffff510000', OBSCURE = 'a1110100-0000-eaf7-78ff-ffffff520000', SAID = 'a1110100-0000-eaf7-78ff-ffffff530000', FOUND = 'a1110100-0000-eaf7-78ff-ffffff540000';
+  sql(`DELETE FROM stream_counts; INSERT OR REPLACE INTO plays (hub, person, item, title, updated) SELECT id, 'ben', '${PLAYED}', 'Played Before', 1 FROM hubs`);
+  fake.playback = id => ({[PLAYED]: {MediaSources: [], ErrorCode: 'NoCompatibleStream'}, [OBSCURE]: {MediaSources: [], ErrorCode: 'NoCompatibleStream'}, [SAID]: {MediaSources: [held('Stream addon not reachable')]}, [FOUND]: {MediaSources: [{Id: 'v1', Type: 'Default', Path: 'https://files.test/v.mkv'}]}})[id];
+  const signed = await signInAs('Ada', 'streams'), app = homeApp(signed.AccessToken, {deviceId: 'streams'});
+  try {for (const id of [PLAYED, OBSCURE, SAID, FOUND]) assert.equal((await app(`/Items/${id}/PlaybackInfo`, {method: 'POST', body: '{}'})).status, 200, id);} finally {fake.playback = null;}
+  await idle(); assert.deepEqual(sql('SELECT asked, failed, none FROM stream_counts'), [{asked: 4, failed: 2, none: 1}]);
+  const shown = (await owner('GET', '/api/state')).body.hub.streams; assert.deepEqual(shown, {asked: 4, failed: 2, none: 1, since: new Date().toISOString().slice(0, 10)});
+  // Not AIOMetadata's trouble: it answered every one, and a 200 is fine by the rule for its calls.
+  assert.equal(judge('POST', `/Items/${PLAYED}/PlaybackInfo`, 200, 300), 'ok');
+  sql("DELETE FROM stream_counts; DELETE FROM plays WHERE item = '" + PLAYED + "'");
 });
 /* ---------- moving to another server (worker/native.ts, moveHome) ---------- */
 // The vault as the hub keeps it, opened and sealed with the test run's own key (tests/local.vars): a test sees every setup the hub knows,

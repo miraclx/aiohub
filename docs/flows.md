@@ -262,12 +262,13 @@ each service's and genre's titles, by hub (and country), used 7 days, until made
 | **MDBList** | its rows as last given; a Services or Genres folder the hub makes, from its last reading of the list (a genre's, 7 days; then TMDB's part alone) | drift next run, level in 30 minutes, catch-up tomorrow |
 | **TMDB** | kept answers, else stand-ins; unrated titles left out under a limit | kept answers are used however old until deleted |
 | **AIOMetadata** | Home from its [kept copies](#1-an-app-opens-home); everything else fails, posters with it | no answer with no copy becomes a 502. A sync says so, and is tried again in the next runs |
-| **AIOStreams** | no streams; no sign-in without a setup | a sync stops before people's setups; the hub's Home goes on |
+| **AIOStreams** | no streams; no sign-in without a setup | a sync stops before people's setups; the hub's Home goes on. Its failures behind people's own setups are counted from what PlaybackInfo brings back (none for a title someone here has played, or AIOMetadata saying it did not answer), apart from little-known titles with none |
 
 **Rules:** a bad minute has 10 calls or more, a third failed (no answer, 5xx, over 10 seconds). Trouble shows
 from the second, until 10 minutes pass without one.
 
-**Kept:** bad minutes 1 hour, stretches of trouble 3 days, by hub and server. A failing sync and why, by hub and person.
+**Kept:** bad minutes 1 hour, stretches of trouble 3 days, by hub and server. A failing sync and why, by hub and person. What PlaybackInfo brought
+back, counts by hub and day, 14 days.
 
 ## 11. The daily budget
 

@@ -1278,6 +1278,8 @@ function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: (text: string
       {server('aiometadata', 'Home and posters')}
       {row('notice', 'Refresh address', notice ? notice.host : 'Called when Home changes', {dot: !notice ? 'off' : notice.result === 'ok' ? 'ok' : notice.result ? 'bad' : 'wait', text: lastCall(notice, now)}, <Notice hub={hub} live={live} toast={toast}/>)}
     </ul>
+    {/* What AIOStreams gave when titles were asked to play (worker/servers.ts, countStreams): its trouble never shows as app calls. */}
+    {hub.streams && <p className="muted small foot">Streams, since {new Date(`${hub.streams.since}T12:00:00Z`).toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}: {hub.streams.asked} {hub.streams.asked === 1 ? 'title' : 'titles'} asked to play, {hub.streams.failed} got nothing from AIOStreams{hub.streams.none ? `, and ${hub.streams.none} little-known ${hub.streams.none === 1 ? 'title' : 'titles'} had none` : ''}.</p>}
     {/* Setups left on a server the hub moved away from (worker/native.ts, leaving): what is still to be removed, and what stays there. */}
     {!!hub.leaving?.length && <p className="muted small foot">{hub.leaving.map(one => [one.count ? `${one.count} old ${one.count === 1 ? 'setup' : 'setups'} on ${one.host} still to be removed.` : '', one.gaveUp ? `${one.gaveUp} old ${one.gaveUp === 1 ? 'setup' : 'setups'} on ${one.host} could not be removed and ${one.gaveUp === 1 ? 'stays' : 'stay'} there.` : ''].filter(Boolean).join(' ')).join(' ')}</p>}
   </section>;

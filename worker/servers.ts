@@ -111,3 +111,35 @@ async function write(env: Env, count: Count) {
    going is the page's to say (it is, until QUIET after it ended), in the viewer's own time. */
 export const troubleQuery = (env: Env, hub: string, at = Math.floor(Date.now() / 1000)) => env.DB.prepare('SELECT server, started AS since, ended AS until, failed, total FROM server_trouble WHERE hub = ? AND ended > ? AND minutes >= ? ORDER BY started').bind(hub, at - 2 * 86_400, SAID);
 export type Trouble = Omit<Span, 'minutes'> & {server: Server};
+
+/* ---------- AIOStreams, counted from what plays ---------- */
+/* Each person's apps reach AIOStreams only through their own AIOMetadata setup, so the rule above never sees it fail: the app's versions
+   (PlaybackInfo) come back a 200 with none in them (AIOMetadata 4.2.3, jellyfin index.ts, playbackHandler: MediaSources [] with
+   NoCompatibleStream), the reason being said only on a title's details, as a placeholder ("Stream addon not reachable", "did not answer
+   within", "answered 5xx" or 429: streams.ts, fetchStreams), which is read here too should one come. So what each such answer
+   held is counted, a day at a time by hub (stream_counts, migrations/0067): a version to play ('found'); none, AIOStreams' failure
+   ('failed': said so, or a title someone here has played, which has versions); none for a title nobody here has played ('none': an obscure
+   title may truly have none, so it is counted apart, never as trouble). A title's other placeholders ("No streams found", one of
+   AIOStreams' own notices) say nothing of AIOStreams being down. Two weeks of counts decide whether a second AIOStreams is worth it. */
+export const STREAMS_KEEP = 14;
+const PLACEHOLDER = /\/jellyfin\/placeholder\.mp4$/, DOWN = /^stream addon (not reachable|did not answer|answered (5\d\d|429)\b)/i;
+/* What one PlaybackInfo answer held: 'found', 'failed', or 'empty' (none, and nothing said of why: whether the title is known decides). */
+export function streamed(text: string): 'found' | 'failed' | 'empty' | null {
+  let sources: {Type?: string; Path?: string; Name?: string}[];
+  try {sources = (JSON.parse(text) as {MediaSources?: typeof sources}).MediaSources ?? [];} catch {return null;}
+  if (!Array.isArray(sources)) return null;
+  const real = sources.filter(source => source.Type !== 'Placeholder' && !PLACEHOLDER.test(source.Path ?? ''));
+  return real.length ? 'found' : sources.some(source => DOWN.test(String(source.Name ?? '').trim())) ? 'failed' : 'empty';
+}
+/* One answer counted, after it was given: an empty one is AIOStreams' failure when someone in the hub played or downloaded the title. */
+export async function countStreams(env: Env, hub: string, item: string, text: string, at = Date.now()) {
+  const got = streamed(text); if (!got) return;
+  const known = got === 'empty' && !!await env.DB.prepare('SELECT 1 FROM plays WHERE hub = ?1 AND item = ?2 UNION ALL SELECT 1 FROM fetches WHERE hub = ?1 AND item = ?2 LIMIT 1').bind(hub, item).first();
+  const failed = got === 'failed' || known ? 1 : 0, none = got === 'empty' && !known ? 1 : 0, day = new Date(at).toISOString().slice(0, 10);
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO stream_counts (hub, day, asked, failed, none) VALUES (?, ?, 1, ?, ?) ON CONFLICT (hub, day) DO UPDATE SET asked = asked + 1, failed = failed + excluded.failed, none = none + excluded.none').bind(hub, day, failed, none),
+    env.DB.prepare('DELETE FROM stream_counts WHERE hub = ? AND day < ?').bind(hub, new Date(at - STREAMS_KEEP * 86_400_000).toISOString().slice(0, 10)),
+  ]);
+}
+/* For the manager's page (api.ts, state): the last two weeks' counts, together. */
+export const streamsQuery = (env: Env, hub: string) => env.DB.prepare('SELECT coalesce(sum(asked), 0) AS asked, coalesce(sum(failed), 0) AS failed, coalesce(sum(none), 0) AS none, min(day) AS since FROM stream_counts WHERE hub = ?').bind(hub);
