@@ -10,11 +10,11 @@ TMDB, MDBList, FlixPatrol, Wikipedia, IntroDB and OpenSubtitles know about title
 AIOHub puts a household or a group of friends on one address that any Jellyfin player app can sign in to. It gives each person a
 setup of their own on those servers and keeps every one of them matching what is chosen on a small website. On top of what the
 servers do, it adds rows and daily picks they don't make, one meaning of "watched" across every row and account, the right file
-first, a Home that opens even while a server is down, servers that can be changed without anyone noticing, and a site where one
-manager sees and runs it all.
+first, a Home that opens even while a server is down, servers that can be changed while apps stay signed in, and a site where
+one manager sees and runs it all.
 
 Most of it works with no account at all. Where something is off until switched on, or set by whoever runs the copy of the site,
-it says so. Settings written `LIKE_THIS` are in [Settings](configuration.md).
+it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](configuration.md) and [Privacy](../PRIVACY.md).
 
 ## Home and rows
 
@@ -26,16 +26,16 @@ it says so. Settings written `LIKE_THIS` are in [Settings](configuration.md).
   After they watch, tick, save, drop or change a setting, the app waits for the new answer, so nothing looks undone.
 - **There while AIOMetadata is down.** The last good copy stands in, up to three days old, and the Servers card says so.
   Background work has a line, Homes kept ready. (`KEPT` set to `off` turns kept copies off.)
-- **Their own rows.** Watchlist (Trakt, MDBList or both), Recently Watched, Up Next, New for you, Recommended Movies and Shows,
-  My lists and Lists I liked. All but the Watchlist work with no account, from what they watch and download here.
+- **Their own rows.** Recently Watched, Up Next, New for you, Recommended Movies and Shows work with no account, from what they
+  watch and download here. The Watchlist (Trakt, MDBList or both), My lists and Lists I liked need Trakt or MDBList.
 - **Up Next** goes by the furthest episode they finished, so watching an early one again doesn't take a show back.
 - **Recommended** is the hub's own, worked out daily from what they watched, mixed one for one with Trakt's where Trakt is
   connected; titles both suggest come first.
-- **One meaning of seen.** Every film and show Trakt has them as watching, their MDBList, everything finished here, and their
-  downloads, as one set per person. A title is known by its IMDb or its TMDB id, so one watched here counts everywhere.
+- **One meaning of seen.** Every film and show Trakt has them as watched, their MDBList, everything finished here and their
+  downloads, as one set per person that every row suggesting something new leaves out. Known by IMDb or TMDB id alike.
 - **Watched titles** is one choice under Playback (the hub's, a group's or their own): left out of suggestions, left out
   everywhere, or shown everywhere. Rows for an occasion or a chart (a season, a Top 10, Right now) always show everything.
-- **For you.** Rows the hub picks daily for each person from what they watch: More from a film series, Because you watched or
+- **For you.** Rows the hub picks daily for each person from what they watch: More from a movie series, Because you watched or
   downloaded, Pick back up, More from a director, Your genres, Something different. Each says why it was picked.
 - **Right now.** Rows picked daily from what is going on in film: Before a big release, the season, New to stream, a Top 10 from
   the streaming services charted where they watch. A Home can have several, added from Add row like For you's.
@@ -62,14 +62,14 @@ it says so. Settings written `LIKE_THIS` are in [Settings](configuration.md).
 ## Search
 
 - **Understands what was typed.** In the apps' own search: a title even misspelt or with its year, a theme ("zombie films",
-  "korean thrillers", "90s", "like Arrival"), a person, a company or a TV network. The hub reads it with TMDB.
+  "korean thrillers", "90s", "like Arrival"), a person, a company, a TV network or a streaming service. The hub reads it with TMDB.
 - **Their own titles.** What it finds is shown by the person's own AIOMetadata (their posters, their watched ticks), within their
   content limit and Hide unreleased titles. A title named exactly as typed is listed even before it is out.
 - **One answer for the same words.** When the hub finds nothing that fits, or takes over two seconds, their AIOMetadata's own
-  search answers, every page and suggestion from the same side. Words under five letters go straight to it.
+  search answers, every page and suggestion from the same side. A search of under five letters goes straight to it.
 - **Suggestions in Odin**, and in any app that searches by suggestions, come from the hub, as AIOMetadata gives none.
-- **The words stay private.** They go to TMDB (and to Wikipedia's suggestions only when TMDB finds nothing), are held in memory
-  for ten minutes and written nowhere by the hub. The site's request log, if kept, holds them: see [Privacy](../PRIVACY.md).
+- **Where the words go.** To TMDB, and to Wikipedia's suggestions only when TMDB finds nothing. The hub holds them in memory ten
+  minutes and writes them nowhere; the site's request log, if kept, does hold them ([Privacy](../PRIVACY.md)).
 
 ## Playing
 
@@ -107,8 +107,8 @@ it says so. Settings written `LIKE_THIS` are in [Settings](configuration.md).
   app, and each account whose sync is on gets it. A tick reaches Trakt only once their own server has taken it.
 - **Bringing in their history.** Turning a sync on, or a server move, brings every connected place level once, in the
   background, with a bar on their page. It only adds. Earlier plays go to Trakt only if they say Add them.
-- **From Trakt.** What they watch in other Trakt apps reaches their apps within about 20 minutes while they are using them or
-  something of theirs changed lately, and within about an hour otherwise.
+- **From Trakt**, with Trakt sync on: what they watch in other Trakt apps reaches their apps within about 20 minutes while they
+  are using them or something of theirs changed lately, and within about an hour otherwise.
 - **A deleted play stays deleted.** The hub remembers what it sent where, and never sends it again.
 - **Changes on Trakt's or MDBList's own site.** A show dropped on Trakt, and, with both syncs on, a title saved or a show
   dropped on MDBList, reach the other side. Only where the copy sets `LIST_MOVES` to `send`; otherwise nothing crosses.
@@ -133,6 +133,7 @@ it says so. Settings written `LIKE_THIS` are in [Settings](configuration.md).
   a six-digit code they approve on the site. The site: their password, or a passkey (fingerprint, face, screen lock).
 - **Their page is theirs.** A person's page always asks for their own password or passkey, the manager's browser included. Once
   they have joined, only they connect or disconnect their accounts and turn their syncs on.
+- **Forgotten password.** The manager can reset a person's password (and passkeys) from their Settings.
 - **Devices.** Every signed-in app with its name, when it was last seen and roughly where. Rename one or sign it out.
 - **Content limits.** Kids or Teens for a person or a group. Rows, folders and search then show only titles rated for it, and
   Kids get rows and folders made for children. The manager decides whether a person may change their own.
@@ -155,9 +156,9 @@ it says so. Settings written `LIKE_THIS` are in [Settings](configuration.md).
 - **One server for the apps.** The server the apps see stays the same through a move, and an app that checks the server is
   there gets its last answer while AIOStreams doesn't answer.
 - **History taken along.** For someone without MDBList sync, a move takes what they watched, where they stopped, and what they
-  saved, dropped and rated, from the old setup or from a locked copy the hub keeps (below). Nobody is switched until it's in.
+  saved, dropped and rated, from the old setup or from a locked copy the hub keeps (below), waiting up to half an hour for it.
 - **A kept copy of each history.** For the same people, made at most once a day after something of theirs changed, locked with
-  the site's own key. Sent again by itself if a new setup didn't take it. Background work: Keeping history safe.
+  the site's own key. If a new setup didn't take it in, it is sent again by itself. Background work: Keeping history safe.
 - **When TMDB is down**, For you, Right now, Recommended, Up Next and the Services folders go on its last answers, up to a month
   old. Each answer is kept as long as it is good, so TMDB is asked far less.
 - **Changes always land.** A change saved on the site reaches the apps even if the page was closed or AIOMetadata was down: the
