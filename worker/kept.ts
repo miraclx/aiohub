@@ -31,12 +31,15 @@ import {OWN_LISTS, customId} from './rows';
 
 /* RECIPE: raised when what is kept, or how it is made from an answer, changes: a copy from before is asked for anew, never used.
    Times in milliseconds. MOST: the most bytes of one answer (a row of the database holds 2 MB, and AIOMetadata gives 50 titles
-   of a list asked for in hundreds, 500 at most of all films and shows). COPIES, EACH_PERSON, EACH_HUB: the most one person may have kept,
-   in copies and bytes (a hub's bytes shared out among its people when they are many), seen to as each is written. WAIT: how long a
+   of a list asked for in hundreds, 500 at most of all films and shows). COPIES, EACH_PERSON: the most one person may have kept, in copies
+   and bytes, seen to as each is written; less when a hub has many people using it: SITE (siteOf) shared out among those who did something in
+   the last AGE (kept_people). SITE is also the most the whole site keeps, seen to once an hour (prune): the database holds 500 MB. WAIT: how long a
    request waits to hear of a copy. */
 export const RECIPE = 2, FRESH = 5 * 60_000, AGE = 3 * 86_400_000, SETTLE = 60_000, PATIENCE = 20_000, MOST = 1_800_000, WAIT = 1000;
-const BASE = '{{aiohub:base}}', PERSON = '{{aiohub:person}}', LIVES = 60_000, COPIES = 150, EACH_PERSON = 8_000_000, EACH_HUB = 100_000_000, GONE = 3 * 3_600_000, DEAD = 600_000;
+const BASE = '{{aiohub:base}}', PERSON = '{{aiohub:person}}', LIVES = 60_000, COPIES = 150, EACH_PERSON = 8_000_000, GONE = 3 * 3_600_000, DEAD = 600_000, RECENT = 15 * 60_000;
 export const keeping = (env: Env) => env.KEPT !== 'off';
+/* SITE: the most the whole site keeps (KEPT_MB, else 300 MB of the database's 500). */
+const siteOf = (env: Env) => (Number(env.KEPT_MB) > 0 ? Number(env.KEPT_MB) : 300) * 1_000_000;
 const bareId = (id: string) => id.replace(/-/g, '').toLowerCase(), dashed = (id: string) => id.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
 
 /* ---------- which requests ---------- */
@@ -173,19 +176,22 @@ export async function keep(env: Env, ticket: Ticket, was: Look, asked: number, t
   const hash = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).slice(0, 32), at = used ? asked : had?.used ?? asked;
   if (had && was.same && had.hash === hash) return [env.DB.prepare('UPDATE kept SET at = max(at, ?4), used = max(used, ?5), doubt = 0, gone = 0 WHERE hub = ?1 AND person = ?2 AND id = ?3 AND setup = ?6 AND lim = ?7 AND hash = ?8').bind(hub, person, id, asked, at, was.setup, was.lim, hash)];
   // Not when the setup was saved meanwhile, or a list went (void), or they left; and never over one asked for later.
-  return [env.DB.prepare(`INSERT INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, doubt, body, lib) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 0, ?15, ?16 != '' AND EXISTS (SELECT 1 FROM kept v WHERE v.hub = ?1 AND v.person = ?2 AND v.views = 1 AND instr(v.body, ?16) > 0)
-      WHERE EXISTS (SELECT 1 FROM people WHERE hub = ?1 AND id = ?2) AND EXISTS (SELECT 1 FROM secrets s WHERE s.hub = ?1 AND s.owner = ?2 AND s.kind = 'aiom' AND ${SETUP} = ?8) AND NOT EXISTS (SELECT 1 FROM kept_people WHERE hub = ?1 AND person IN (?2, '') AND void >= ?11)
+  return [env.DB.prepare(`INSERT INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, doubt, body, lib) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 0, ?15, ?16 != '' AND EXISTS (SELECT 1 FROM kept v WHERE v.hub = ?1 AND v.person = ?2 AND v.views = 1 AND v.app = ?5 AND v.ask NOT LIKE '%Limit=%' AND v.ask NOT LIKE '%StartIndex=%' AND instr(v.body, ?16) > 0)
+      WHERE octet_length(?15) <= min(?17, ?18 / max(1, (SELECT count(*) FROM kept_people WHERE hub = ?1 AND person != '' AND max(moved, made) > ?19))) AND EXISTS (SELECT 1 FROM people WHERE hub = ?1 AND id = ?2) AND EXISTS (SELECT 1 FROM secrets s WHERE s.hub = ?1 AND s.owner = ?2 AND s.kind = 'aiom' AND ${SETUP} = ?8) AND NOT EXISTS (SELECT 1 FROM kept_people WHERE hub = ?1 AND person IN (?2, '') AND void >= ?11)
       ON CONFLICT (hub, person, id) DO UPDATE SET setup = excluded.setup, lim = excluded.lim, v = excluded.v, at = excluded.at, used = max(kept.used, excluded.used), hash = excluded.hash, titles = excluded.titles, doubt = 0, body = excluded.body, lib = excluded.lib, gone = 0 WHERE excluded.at >= kept.at`)
-    .bind(hub, person, id, ticket.ask, ticket.app, ticket.own ? 1 : 0, ticket.views ? 1 : 0, was.setup, was.lim, RECIPE, asked, at, hash, titles, text, ticket.parent),
-    // The ones used longest ago, past the most one person's apps may keep.
-    env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND id IN (SELECT id FROM (SELECT id, row_number() OVER (ORDER BY used DESC, at DESC, id) AS n, sum(size) OVER (ORDER BY used DESC, at DESC, id ROWS UNBOUNDED PRECEDING) AS total
-      FROM (SELECT id, used, at, octet_length(body) AS size FROM kept WHERE hub = ?1 AND person = ?2)) WHERE n > ?3 OR total > min(?4, ?5 / max(1, (SELECT count(*) FROM people WHERE hub = ?1))))`).bind(hub, person, COPIES, EACH_PERSON, EACH_HUB)];
+    .bind(hub, person, id, ticket.ask, ticket.app, ticket.own ? 1 : 0, ticket.views ? 1 : 0, was.setup, was.lim, RECIPE, asked, at, hash, titles, text, ticket.parent, EACH_PERSON, siteOf(env), Date.now() - AGE),
+    // Larger than their share: not kept, and one from before goes rather than be shown for days. Else the ones used longest ago, past the
+    // most they may keep: never one used in the last RECENT (a Home being opened now) for this one, which then waits for room. (A Home
+    // larger than their share is then kept as far as it fits, not lost whole each time it is opened, as it would be in order of use.)
+    env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND id = ?3 AND at < ?4 AND ?5 > min(?6, ?7 / max(1, (SELECT count(*) FROM kept_people WHERE hub = ?1 AND person != '' AND max(moved, made) > ?8)))`).bind(hub, person, id, asked, bytes.byteLength, EACH_PERSON, siteOf(env), Date.now() - AGE),
+    env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND id IN (SELECT id FROM (SELECT id, row_number() OVER w AS n, sum(size) OVER (w ROWS UNBOUNDED PRECEDING) AS total
+      FROM (SELECT id, used, at, octet_length(body) AS size, CASE WHEN id = ?6 THEN 1 WHEN used > ?8 THEN 0 ELSE 2 END AS rank FROM kept WHERE hub = ?1 AND person = ?2) WINDOW w AS (ORDER BY rank, used DESC, at DESC, id)) WHERE (n > ?3 OR total > min(?4, ?5 / max(1, (SELECT count(*) FROM kept_people WHERE hub = ?1 AND person != '' AND max(moved, made) > ?7)))))`).bind(hub, person, COPIES, EACH_PERSON, siteOf(env), id, Date.now() - AGE, Date.now() - RECENT)];
 }
 /* Their server says there is no such thing (a 404, as it does of every row in some of its outages) of something kept: noted, and the
    copy stands in. Let go once it is gone for good: a library no longer among their libraries, as they answered since it was kept; or
    said again GONE later while the libraries answer. */
 export const missing = (env: Env, ticket: Ticket, asked: number) => [env.DB.prepare('UPDATE kept SET gone = ?4 WHERE hub = ?1 AND person = ?2 AND id = ?3 AND gone = 0').bind(ticket.hub, ticket.person, ticket.id, asked),
-  env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND id = ?3 AND gone > 0 AND views = 0 AND ((lib = 1 AND ?5 != '' AND EXISTS (SELECT 1 FROM kept v WHERE v.hub = ?1 AND v.person = ?2 AND v.views = 1 AND v.setup = kept.setup AND v.at > kept.at AND instr(v.body, ?5) = 0) AND NOT EXISTS (SELECT 1 FROM kept v WHERE v.hub = ?1 AND v.person = ?2 AND v.views = 1 AND v.at > kept.at AND instr(v.body, ?5) > 0))
+  env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND id = ?3 AND gone > 0 AND views = 0 AND ((lib = 1 AND ?5 != '' AND EXISTS (SELECT 1 FROM kept v WHERE v.hub = ?1 AND v.person = ?2 AND v.views = 1 AND v.app = kept.app AND v.ask NOT LIKE '%Limit=%' AND v.ask NOT LIKE '%StartIndex=%' AND v.setup = kept.setup AND v.at > kept.at AND instr(v.body, ?5) = 0) AND NOT EXISTS (SELECT 1 FROM kept v WHERE v.hub = ?1 AND v.person = ?2 AND v.views = 1 AND v.at > kept.at AND instr(v.body, ?5) > 0))
     OR (gone < ?4 - ?6 AND EXISTS (SELECT 1 FROM kept v WHERE v.hub = ?1 AND v.person = ?2 AND v.views = 1 AND v.setup = kept.setup AND v.at > ?4 - ?7)))`).bind(ticket.hub, ticket.person, ticket.id, asked, ticket.parent, GONE, FRESH)];
 export const refuses = (status: number) => status >= 400 && status < 500 && status !== 401 && status !== 429;
 /* Asked for again behind, once at a time in this running copy of the Worker, and not again for a while after a try that failed. (No
@@ -210,27 +216,41 @@ export const saved = (env: Env, hub: string, person: string, at = Date.now()) =>
 /* What moved, as this running copy of the Worker knows it, whether or not it could be written: the last time, and the write of it. And
    until when no copy is answered from at once here: a write failed, so what other running copies noted may be missing. */
 const movedHere = new Map<string, {at: number; write: Promise<unknown>; wrote: number}>();
-let deadUntil = 0;
+let deadUntil = 0, wroteAt = 0;
+export {wrote};
 export const unwritten = () => {deadUntil = Date.now() + DEAD;};
+const wrote = () => {wroteAt = Date.now();};
+/* Whether a copy may be used at once here: writes are taken. Another running copy may have failed to note something moved; this one
+   finds out by writing (one row) when it has written nothing for PROBE. (The Cache API, to tell every copy, does nothing on a
+   workers.dev address; a running copy can learn only by trying.) */
+const PROBE = 5 * 60_000;
+export async function writable(env: Env, hub: string, time = Date.now()) {
+  if (time < deadUntil) return false;
+  if (time - wroteAt < PROBE) return true;
+  const tried = await Promise.race([env.DB.prepare(line('stood')).bind(hub, '', 0).run().then(() => true, () => false), new Promise<boolean>(done => setTimeout(() => done(false), WAIT))]);
+  if (tried) wroteAt = time; else deadUntil = time + DEAD;
+  return tried;
+}
 /* Something of theirs moved, from an app: written once a second at most. */
 export async function movedNow(env: Env, hub: string, person: string, time = Date.now()) {
   const key = `${hub}/${person}`, had = movedHere.get(key);
   if (had && time - had.wrote < 1000) {had.at = time; return had.write;}
   if (movedHere.size > 5000) movedHere.clear();
-  const write = moved(env, hub, person, time).run().catch(error => {unwritten(); const here = movedHere.get(key); if (here) here.wrote = 0; throw error;});
+  const write = moved(env, hub, person, time).run().then(wrote).catch(error => {unwritten(); const here = movedHere.get(key); if (here) here.wrote = 0; throw error;});
   movedHere.set(key, {at: time, write, wrote: time});
   return write;
 }
 /* While something plays, at most once a minute (a copy of the Worker): an app that is closed never says it stopped. Not while it stands
    still: paused, or left open. */
 const told = new Map<string, number>(), spots = new Map<string, string>();
-export function playing(env: Env, hub: string, person: string, text: string, time = Date.now()) {
-  const key = `${hub}/${person}`;
+export function playing(env: Env, hub: string, person: string, device: string, text: string, time = Date.now()) {
+  const key = `${hub}/${person}`, where = `${key}/${device}`;
   let spot = '';
   try {const report = JSON.parse(text) as {ItemId?: unknown; PositionTicks?: unknown}; spot = `${report.ItemId} ${Math.floor((Number(report.PositionTicks) || 0) / 1e7)}`;} catch {spot = '';}
-  if (spot && spots.get(key) === spot) return null;
+  // (By device: two players standing still are two things standing still.)
+  if (spot && spots.get(where) === spot) return null;
   if (spots.size > 2000) spots.clear();
-  spots.set(key, spot);
+  spots.set(where, spot);
   if (time - (told.get(key) ?? 0) < LIVES) return null;
   if (told.size > 2000) told.clear();
   told.set(key, time); return movedNow(env, hub, person, time);
@@ -247,7 +267,7 @@ export function stood(env: Env, hub: string) {
   noted.set(hub, time); return env.DB.prepare(line('stood')).bind(hub, '', now()).run();
 }
 /* The tests change the database behind the Worker's back (tests/entry.ts). */
-export const forgetKept = () => {under.clear(); told.clear(); spots.clear(); noted.clear(); movedHere.clear(); deadUntil = 0;};
+export const forgetKept = () => {under.clear(); told.clear(); spots.clear(); noted.clear(); movedHere.clear(); deadUntil = 0; wroteAt = 0;};
 
 /* ---------- made again behind: a cron step ---------- */
 /* Whose copies are due: something of theirs moved, or their setup was saved, since they were last made again (kept_people.made,
@@ -257,7 +277,15 @@ const DUE = `FROM people p JOIN hubs h ON h.id = p.hub JOIN secrets s ON s.hub =
   WHERE p.paused = 0 AND coalesce(json_extract(g.data, '$.paused'), 0) = 0 AND (coalesce(m.moved, 0) > coalesce(m.made, 0) OR coalesce(m.setup, '') != ${SETUP}) AND coalesce(m.moved, 0) < ?1 AND coalesce(m.again, 0) < ?1 + ${QUIET} AND EXISTS (SELECT 1 FROM kept k WHERE k.hub = p.hub AND k.person = p.id AND k.used > ?2)`;
 export const dueQuery = (env: Env, hub: string, time = Date.now()) => env.DB.prepare(`SELECT (SELECT max(made) FROM kept_people WHERE hub = ?3) AS made, (SELECT stood FROM kept_people WHERE hub = ?3 AND person = '') AS stood, (SELECT count(*) ${DUE} AND p.hub = ?3) AS due`).bind(time - QUIET, time - USED, hub);
 /* Copies past their age go, whosever they are, once an hour: in every run of the cron, whatever else it has to do. */
-export const prune = async (env: Env, at: number) => {if (at % 3_600_000 < 300_000) await env.DB.prepare('DELETE FROM kept WHERE at < ?').bind(Date.now() - AGE).run();};
+export async function prune(env: Env, at: number) {
+  if (at % 3_600_000 >= 300_000) return;
+  const old = Date.now() - AGE;
+  await env.DB.batch([env.DB.prepare('DELETE FROM kept WHERE at < ?1 OR used < ?1').bind(old),
+    // What moved of someone long since: nothing to go by any more.
+    env.DB.prepare("DELETE FROM kept_people WHERE person != '' AND max(moved, made, void, again) < ?").bind(old),
+    // The whole site past SITE: the ones used longest ago, whosever.
+    env.DB.prepare('DELETE FROM kept WHERE rowid IN (SELECT rowid FROM (SELECT rowid, sum(size) OVER (ORDER BY used DESC, rowid ROWS UNBOUNDED PRECEDING) AS total FROM (SELECT rowid, used, octet_length(body) AS size FROM kept)) WHERE total > ?)').bind(siteOf(env))]);
+}
 export async function remake(env: Env): Promise<boolean> {
   const time = Date.now();
   if (!keeping(env)) return false;

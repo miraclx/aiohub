@@ -28,7 +28,7 @@ import {unpacked} from './here';
 import type {Server} from './servers';
 import {judge, tally} from './servers';
 import type {Look} from './kept';
-import {FRESH, PATIENCE, WAIT, bared, failing, filled, keep, listed, look, missing, movedNow, playing, refuses, renewing, standIn, stood, ticketOf, unwritten} from './kept';
+import {FRESH, PATIENCE, WAIT, writable, wrote, bared, failing, filled, keep, listed, look, missing, movedNow, playing, refuses, renewing, standIn, stood, ticketOf, unwritten} from './kept';
 
 const SEEN_EVERY = 600, REMEMBER = 20_000, MOST_DEVICES = 30;
 // The headers are named one by one: in a browser, `*` does not cover Authorization.
@@ -1285,10 +1285,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const keeps = async (live: Seat, text: string, at: number) => {
     const server = await serverIdOf(env.UP_ORIGIN);
     const writes = ticket && was && server ? await keep(env, ticket, was, at, bared(text, ticket, live, server, env.UP_ORIGIN), true) : [];
-    if (writes.length) await env.DB.batch(writes).catch(error => {unwritten(); throw error;});
+    if (writes.length) await env.DB.batch(writes).then(wrote, error => {unwritten(); throw error;});
   };
   const copied = (body: string, how: string, at: number) => new Response(filled(body, base, seat!.jf), {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-kept': `${how} ${Math.max(0, Math.round((Date.now() - at) / 1000))}`, 'x-hub-total-ms': String(Date.now() - started)}});
-  if (ticket && was?.had && was.body !== null) {
+  if (ticket && was?.had && was.body !== null && await writable(env, hub, Date.now() + later)) {
     const over = Date.now() - was.had.at > FRESH ? renewing(ticket) : null;
     if (over) ctx.waitUntil(logged('kept', (async () => {
       const at = Date.now(), got = await reach(seat).catch(() => null);
@@ -1307,7 +1307,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // (A route their server does not have changed nothing.)
   const touch = async (status = 0) => {
     if (!seat || !touching || status === 404 || status === 405) return;
-    if (report && report !== 'stop') {const work = playing(env, hub, seat.person, older?.text ?? body ?? '', Date.now() + later); if (work) ctx.waitUntil(logged('moved', work));}
+    if (report && report !== 'stop') {const work = playing(env, hub, seat.person, id, older?.text ?? body ?? '', Date.now() + later); if (work) ctx.waitUntil(logged('moved', work));}
     else await logged('moved', movedNow(env, hub, seat.person, Date.now() + later));
   };
   const askedAt = Date.now(), reaching = reach(seat);

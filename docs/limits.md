@@ -18,7 +18,8 @@ Measured on the author's hub over one busy day: 11 people, 22 signed-in devices.
 
 A quiet day on the same hub was about 2,000 requests. Kept copies of Homes (since 4 December) are not in it: worked out from the same hub's traffic, about 1,700 reads a day come to
 some 250,000 rows read at most and 3,000 written, what is watched and made again behind to another 2,500 written, and 8 MB a person kept
-at the most (a hub 100 MB, however many people).
+at the most, less when many people use the hub: all copies together never pass 300 MB (`KEPT_MB`) of the database's 500, the ones
+used longest ago going first.
 The rows-read figure is that day's number of database reads at the rate
 measured after a later fix made each read lighter; on the day itself it was 1.2 million.
 

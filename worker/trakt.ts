@@ -12,7 +12,7 @@
 import {PAUSED_MOST} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now, putSecret, seal, unseal} from './util';
-import {voided} from './kept';
+import {moved, voided} from './kept';
 import {SEEN} from './seen';
 
 export const LINK = 'trakt-scrobble', PENDING = 'trakt-scrobble-pending';
@@ -525,7 +525,8 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
   const before = patience.calls, spent = () => calls + patience.calls - before;
   // What became of a call (one row's, or several sent as one): done, or kept to try again, with the rest of that person's line.
   const settle = async (group: Waiting[], got: {status: number | null; after: number}, body?: unknown) => {
-    if (got.status === null || taken(got.status)) {await env.DB.prepare('DELETE FROM trakt_outbox WHERE id IN (SELECT value FROM json_each(?))').bind(ids(group)).run(); return;}
+    // Taken now, later than the app was answered: what the hub reads from Trakt for their Home (rows.ts) moves with it (kept.ts).
+    if (got.status === null || taken(got.status)) {await env.DB.batch([env.DB.prepare('DELETE FROM trakt_outbox WHERE id IN (SELECT value FROM json_each(?))').bind(ids(group)), ...(got.status === null ? [] : [moved(env, group[0].hub, group[0].person)])]); return;}
     stuck.add(`${group[0].hub}/${group[0].person}`);
     // (`body` again: an 'untick' that found its play keeps the play's id.)
     await env.DB.batch(group.map(row => env.DB.prepare('UPDATE trakt_outbox SET tries = tries + 1, next = ?, doubt = max(doubt, ?), body = ? WHERE id = ?')
