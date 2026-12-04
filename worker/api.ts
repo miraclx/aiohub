@@ -1231,7 +1231,7 @@ async function removeHub(request: Request, env: Env, who: Who, body: Body) {
    calls (PUSH), the rest left to the cron (foryou.ts, resend), as is everything when other work on the setups is under way. */
 const PUSHED = /^(scrobble(\/link)?|mdblist(\/key)?)$/, PUSH = 16, PUSH_AFTER = 4000;
 async function pushed(env: Env, hub: string, origin: string, at: number) {
-  await new Promise(done => setTimeout(done, PUSH_AFTER));
+  await new Promise(done => setTimeout(done, TESTING(env) && Number(env.PUSH_AFTER) || PUSH_AFTER));
   const row = await env.DB.prepare('SELECT h.id, h.data FROM foryou_sync s JOIN hubs h ON h.id = s.hub WHERE s.hub = ?').bind(hub).first<{id: string; data: string}>();
   if (!row) return;
   const got = await syncInTurn(env, row, origin, PUSH).catch(() => null);

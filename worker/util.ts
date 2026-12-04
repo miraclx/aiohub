@@ -46,6 +46,9 @@ export interface Env {
   FORYOU_HOUR?: string;
   // The UTC hour from which the day's Recommended rows are worked out (recs.ts). Unset: 4. Set by whoever runs the site, if they want another.
   RECS_HOUR?: string;
+  // How long a page's change waits for the next one before the setups are sent, in milliseconds (api.ts). Unset: 4000.
+  // Read only while TEST_WHERE is '1'. Only the local test run sets it.
+  PUSH_AFTER?: string;
   // The web player the Devices page links to. Unset: https://web.aiostreams.org. Empty or 'off': no link. Set by whoever runs
   // the site, if they host a player of their own.
   WEB_PLAYER?: string;
