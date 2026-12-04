@@ -5,7 +5,7 @@
 // untouched, so video and artwork go straight from the device to where they are kept and never through here. (Some
 // poster links point at the AIOStreams host's public image cache; they carry no sign-in.)
 // Taking a token away (sign-out, pause) reaches every running copy of the Worker within about twenty seconds.
-import {FINISHED_AT, LANGUAGES, NEAR_END, PAUSED_MOST, slug} from '../src/data';
+import {FINISHED_AT, LANGUAGES, NEAR_END, PAUSED_HEARD, PAUSED_MOST, slug} from '../src/data';
 import type {Env} from './util';
 import {FINISHED} from './finished';
 import {MOUNT, blocked, failed, getSecret, guesses, logged, newId, newToken, now, outward, pastListed, putSecret, same, serverIdOf, sha, swap, unseal} from './util';
@@ -176,6 +176,10 @@ const noted = new Map<string, number>(), seen = new Map<string, {pos: number; at
 // A paused player that keeps reporting is noted once in ten minutes: still heard on Activity (src/activity.tsx), and well inside the
 // half hour after which Trakt is told a quiet play stopped (QUIET in trakt.ts).
 const EVERY = 60_000, PAUSED_EVERY = 600_000, APART = 1800;
+/* The reports a paused player made since this running copy last noted it, by hub, person, title and device, and when the first came:
+   they are added to the sitting (`reports`, `pace`: migrations/0063_paused_reports.sql) with the note made anyway, so a paused
+   player that reports every ten seconds is counted whole and costs no write of its own. PACE: `pace` fades over this long. */
+const resting = new Map<string, {n: number; at: number}>(), PACE = 900;
 async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', text: string, where: {place: string; net: string}, origin: string, when = Date.now(), asked?: Called | null) {
   let report: {ItemId?: string; PositionTicks?: number; IsPaused?: boolean};
   try {report = JSON.parse(text);} catch {return;}
@@ -188,6 +192,9 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   if (kind === 'stop' || kind === 'mark') seen.delete(key); else {if (seen.size > 5000) seen.clear(); seen.set(key, {pos: at, at: when, paused});}
   // A pause or carrying on is noted as it happens too, so Activity knows since when; the reports between still count as heard from.
   const flipped = kind === 'progress' && !!before && before.paused !== paused;
+  const tally = `${key}/${seat.on}`;
+  if (kind !== 'progress' || !paused) resting.delete(tally);
+  else {if (resting.size > 5000) resting.clear(); const held = resting.get(tally); resting.set(tally, {n: (held?.n ?? 0) + 1, at: held?.at ?? when});}
   if (!item || (kind === 'progress' && !turned && !jumped && !flipped && when - last < (paused ? PAUSED_EVERY : EVERY))) return;
   if (noted.size > 5000) noted.clear(); noted.set(key, when);
   const stamp = Math.floor(when / 1000);
@@ -204,7 +211,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   const had = known?.over ?? 0, far = (length: number, at: number) => kind === 'mark' ? had : had || pastListed(length, at) ? Math.max(had, at) : 0;
   // The sitting this report carries on (see sitting, below), and how far the title had been reached before that sitting began:
   // for a new one, as far as it is known to run now.
-  const goes = latest && stamp - latest.updated <= APART ? latest : null, reached = goes ? goes.reached : had;
+  const goes = latest && stamp - latest.updated <= (latest.paused && kind === 'progress' && paused ? PAUSED_HEARD : APART) ? latest : null, reached = goes ? goes.reached : had;
   // Played to 90% or more (as Activity says finished), a title can bring new For you picks: by its show for an episode (its art).
   // A tick without playing is not a watch here. One that runs longer than listed (`over`) is never finished by its share of the
   // listed length, or a file twice as long would be finished halfway: only from 95% of where earlier sittings got to, and so
@@ -219,12 +226,16 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // Activity shows each sitting as its own play: watched last night, again today and again tonight is three. A report carries on
   // this device's latest sitting with the title while that was heard from in the last half hour, whatever came between: jumps
   // around, a stop and a start again a minute later, a start sent twice. A paused player that keeps reporting is heard every ten
-  // minutes, so it stays one sitting; one that goes quiet while paused and carries on hours later starts another. Another device
+  // minutes, so it stays one sitting; so is one on a sleeping Mac, which reports only as that wakes, while it is still paused and no
+  // more than PAUSED_HEARD apart. One that goes quiet while paused and carries on hours later starts another. Another device
   // has its own. (Apps make a new PlaySessionId each time the player opens, so it says nothing about a sitting.)
   const sitting = (length: number, at: number, over: number) => {
     if (goes) {
       const got = watched({...goes, duration: length, art: '', over}, kind, at, pausedNow, stamp, before && kind !== 'start' ? before : undefined, true), from = kind === 'progress' && goes.paused === pausedNow && goes.since ? goes.since : stamp;
-      return [env.DB.prepare('UPDATE sittings SET position = ?, playing = ?, paused = ?, since = ?, updated = ?, place = ?, net = ?, parts = ?, pauses = ?, idle = ? WHERE hub = ? AND person = ? AND item = ? AND started = ?').bind(at, playing, pausedNow, from, stamp, where.place, where.net, kind === 'mark' ? `${got.parts.replace(/ ?marked/g, '')} marked`.trim() : got.parts, got.pauses, got.idle, hub, seat.person, item, goes.started)];
+      // How many of its reports this pause has taken (SQLite reads the row as it was: a pause that has just begun starts from none).
+      const count = resting.get(tally), reports = !pausedNow ? 0 : goes.paused && count && count.at / 1000 >= goes.since ? count.n : 1; resting.delete(tally);
+      return [env.DB.prepare(`UPDATE sittings SET position = ?1, playing = ?2, reports = CASE WHEN ?3 AND paused THEN reports ELSE 0 END + ?15, pace = CASE WHEN ?3 AND paused THEN pace * max(0.0, 1 - (?5 - updated) / ${PACE}.0) ELSE 0 END + ?15,
+        paused = ?3, since = ?4, updated = ?5, place = ?6, net = ?7, parts = ?8, pauses = ?9, idle = ?10 WHERE hub = ?11 AND person = ?12 AND item = ?13 AND started = ?14`).bind(at, playing, pausedNow, from, stamp, where.place, where.net, kind === 'mark' ? `${got.parts.replace(/ ?marked/g, '')} marked`.trim() : got.parts, got.pauses, got.idle, hub, seat.person, item, goes.started, reports)];
     }
     // A stop with no sitting under way opens none: nothing was watched just then. A tick as watched is a line of its own
     // (parts "marked"), so Activity still shows it.

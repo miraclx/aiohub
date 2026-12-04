@@ -1,12 +1,14 @@
 /* Counting the Worker's own requests: so a hub's manager hears about a busy day before an allowance runs out, and so a daily limit
-   set under Playback (for a person, a group or the whole hub) can hold.
+   set in Settings (for a person or a group; under General for the whole hub) can hold.
    The site's allowance is whatever its plan answers in a day, every hub on this copy together, said by whoever runs it
    (DAILY_REQUESTS, util.ts; Cloudflare's Free plan: 100,000, starting again at 00:00 UTC). Unset, it is unlimited and nothing about
    requests is shown. The Worker cannot read its plan or its own count (docs/limits.md), so it keeps its own estimate:
    - Per app: one request in twenty, picked at random, adds twenty to a row for the UTC day, the hub and the app that asked
      (migrations/0042_requests.sql). The day's total for the copy is measured against the allowance. A request no hub is known
      for (a sign-in page before anyone signs in) goes on a row with no hub, in the copy's total only; AIOMetadata reading a
-     person's rows is its hub's, under AIOMetadata (api.ts).
+     person's rows is its hub's, under AIOMetadata (api.ts). One that comes without a sign-in (a poster) is the app's its user
+     agent names, by the names of the apps signed in to that hub (devices: the one list of app names there is); one that names none
+     of them (a library or a browser: okhttp, Mozilla) stays 'other'. Nothing of the user agent is kept.
    - Per person (migrations/0044_requests_people.sql): a request from a signed-in person's app adds to their row for the day too,
      which their daily limit is measured against. While that limit is small (under EXACT_UNDER) and not yet reached, every request
      is written, as one, so a limit of a few hundred holds to the request; otherwise their row is estimated with the same one in
@@ -43,7 +45,7 @@ export const limitOf = (share: number, budget: number) => share > 0 && budget > 
 interface Charge {hub: string; person: string; exact: boolean}
 /* Who a request was for, filled in as it is answered: by front.ts (the hub, the app of the signed-in device, and the person) and
    api.ts (the hub of whoever is signed in; the app is this site). `sampled`: picked as one of the one in twenty. */
-interface Slot {hub: string; app: string; sampled: boolean; weight: number; charge?: Charge}
+interface Slot {hub: string; app: string; agent: string; sampled: boolean; weight: number; charge?: Charge}
 const slots = new WeakMap<Request, Slot>();
 export const counting = (request: Request) => !!slots.get(request)?.sampled;
 export function countAs(request: Request, hub: string, app?: string) {
@@ -60,7 +62,14 @@ export const today = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 10
    told otherwise. */
 export function pick(env: Env, request: Request, app: string) {
   const weight = every(env, request);
-  slots.set(request, {hub: '', app, sampled: toss(env, request) * weight < 1, weight});
+  slots.set(request, {hub: '', app, agent: app === 'other' ? request.headers.get('user-agent') ?? '' : '', sampled: toss(env, request) * weight < 1, weight});
+}
+
+/* The app a user agent names: the longest of a hub's app names it begins with, as a word or the first of a run-on name
+   ("Odin/1.2 CFNetwork/…", "OdinApp/1.0" and "Strand%20Mac/122" are Odin, Odin and Strand; "Strands/1" is not). '' for none. */
+export function agentApp(agent: string, apps: string[]) {
+  let name = agent; try {name = decodeURIComponent(agent);} catch {/* as it came */}
+  return apps.filter(app => app.length > 1 && name.toLowerCase().startsWith(app.toLowerCase()) && !/^[a-z]/.test(name.slice(app.length))).sort((a, b) => b.length - a.length)[0] ?? '';
 }
 
 /* A person's count today, as this running copy knows it: read from the database at most once every TRUST ms, and added to as this
@@ -93,6 +102,7 @@ export async function count(env: Env, request: Request) {
   const to = slot.charge, add = to ? (to.exact ? 1 : slot.sampled ? slot.weight : 0) : 0;
   if (!slot.sampled && !add) return;
   const day = today(), statements: D1PreparedStatement[] = [];
+  if (slot.sampled && slot.hub && slot.app === 'other' && slot.agent) slot.app = agentApp(slot.agent, (await env.DB.prepare("SELECT DISTINCT app FROM devices WHERE hub = ? AND app != ''").bind(slot.hub).all<{app: string}>()).results.map(row => row.app)).slice(0, 60) || 'other';
   if (slot.sampled) statements.push(env.DB.prepare('INSERT INTO requests (day, hub, app, count) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (day, hub, app) DO UPDATE SET count = requests.count + excluded.count').bind(day, slot.hub, slot.app, slot.weight));
   if (to && add) {
     const kept = tallies.get(tallyKey(to.hub, to.person)); if (kept?.day === day) kept.count += add;

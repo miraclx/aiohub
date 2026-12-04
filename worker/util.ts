@@ -56,7 +56,7 @@ export interface Env {
   // again at 00:00 UTC). Set: a hub's manager is warned once a day passes 60% of it (requests.ts). Unset, or anything but a whole
   // number above 0: unlimited, and nothing about requests is shown. Set by whoever runs the site (setup.mjs asks), as a var or a
   // secret. It is also each hub's daily budget, unless the hub sets a smaller one under General; each group's and person's daily
-  // limit is a share of that budget, set on the site under Playback, not here.
+  // limit is a share of that budget, set on the site in their Settings, not here.
   DAILY_REQUESTS?: string;
   // 'send': what is saved or dropped on MDBList's own site goes to Trakt (listmoves.ts). Unset: only counted.
   LIST_MOVES?: string;

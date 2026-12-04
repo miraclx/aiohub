@@ -1,4 +1,4 @@
-/* How the two outside servers behind a hub are doing, for the Servers card (Hub, General) and Needs a look (People): worked out
+/* How the two outside servers behind a hub are doing, for the Servers card (Hub, General) and the line on People: worked out
    from the app calls already passing through the hub (front.ts), never a call of its own to either server.
    Which server: the one the call went to. An app signed in to a person's own AIOMetadata setup goes to AIOMetadata; anything else
    (an app whose person has no setup there yet, a request before sign-in) goes to AIOStreams.
@@ -13,7 +13,7 @@
    - settle: a minute's counts. What was put aside counts, as failures, only with SURE failures beside it in the minute.
    - bad: a bad minute, at least CALLS calls passed on and a third or more of them failed.
    - joins: a bad minute starts a span of trouble, or extends one that ended QUIET or less before it.
-   - shown: a span is said (the card, Needs a look) from its SAID-th bad minute; one bad minute alone is kept and says nothing.
+   - shown: a span is said (the card, People) from its SAID-th bad minute; one bad minute alone is kept and says nothing.
    Replayed over real traffic: an hour's outage (2 Dec, 17 bad minutes) is one span with QUIET at ten minutes, five at five; a busy
    midday (2,155 calls) has no bad minute.
 

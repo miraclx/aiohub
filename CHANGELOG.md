@@ -4,6 +4,19 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- A daily limit is set beside Pause playing, in a person's or a group's Settings, and the hub's under its daily budget. People
+  see theirs under You, whether or not Playback is theirs to change.
+- Needs a look lists only what someone can do something about, the same on People and under Background work, and each line opens
+  where it is put right: Trakt or MDBList to sign in again, a sync that isn't going through, history that has not come in for a
+  day, a profile no app can sign in to an hour after it was made, and a player left paused that has used 1,000 requests and is
+  still using them ("Strand on Mac has been paused for 4 h and has used about 1,400 requests."). A wait Trakt asked for is not on
+  it. A server having trouble has a plain line of its own on People.
+- A player left paused stays under Watching now, "paused for 4 h", while it was heard from in the last 45 minutes, so one on a
+  sleeping Mac no longer comes and goes. After that it is under its day, with when it was last heard.
+- The daily budget opens with how much of it is used today, as a bar, and when it starts again. Posters asked for without a
+  sign-in count to the app that asked for them where it says which it is, and Other says what is left in it. By person ends with
+  those who have no count yet.
+- What someone has watched on Trakt is read again an hour after Trakt turned the hub away, not the next day.
 - Lists shared with the hub within a second of each other stay in the order they were shared.
 - "More from" rows of Harry Potter, Fantastic Beasts, The Lord of the Rings, The Hobbit and James Bond no longer fail for a day each week,
   nor does For you for someone whose newest films include one.

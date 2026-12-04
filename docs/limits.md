@@ -37,8 +37,8 @@ its manager once a day passes about 60% of the requests. Without it the hub assu
 ### Daily limits for people
 
 A hub has a daily budget: `DAILY_REQUESTS` when it is set, or a number its manager sets under Hub, General, Daily budget,
-whichever is smaller (either alone when only one is set). Under Playback, a manager can give a person, a group or the
-whole hub a daily limit: a share of that budget, from 5% to 100% in steps of 5, on a slider whose far left is no limit.
+whichever is smaller (either alone when only one is set). In a person's or a group's Settings, or under the daily budget
+for the whole hub, a manager can set a daily limit: a share of that budget, from 5% to 100% in steps of 5, on a slider whose far left is no limit.
 It passes down like any other setting: set on a group or the hub, each person in it gets that share, and a person's own
 beats their group's, which beats the hub's. Each person is measured against their own count, so one busy person only
 stops themselves, and shares may add up to more than 100% on purpose. With no budget at all, the slider cannot be moved,
@@ -50,9 +50,10 @@ one request in twenty. People shows who is past theirs. Beside the share, the se
 watching a day it buys ("40% · about 4 hours of watching a day"), at the hub's own rate over the last week (requests per
 hour of watching, on days with both), or at 400 requests an hour until three hours have been watched.
 
-Hub, General, Daily budget has a Today card under the budget: the hub's requests so far today by app and by person, each with its
-part of the whole, and the total, as a part of today's budget when there is one. The counts are estimates, so it says
-"about" and rounds them.
+Under the budget, a card says how much of it is used today and when the count starts again, then the hub's requests by app and by
+person. The counts are estimates, so it says "about" and rounds them; someone whose apps made only a few requests may have
+no count yet. A poster is fetched without a sign-in, so it counts to the app its user agent names, if that is one signed in
+to the hub; the rest is under Other.
 
 When daily limits were numbers of requests, a hub that had any got a daily budget of the largest of them, and each number
 became its share of that budget, rounded to 5% (at least 5%).

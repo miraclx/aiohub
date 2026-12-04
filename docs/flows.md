@@ -94,7 +94,8 @@ new limit reaches apps in about 20 seconds.
 5. **Reports** go to the server, and are noted Here beside it.
 
 **Rules:** title facts: waited for 1.5 seconds beyond the server, kept 1 hour a copy. IntroDB: 2 seconds. Progress is noted once a minute, every 10 minutes while paused, at once for a pause or carrying on (and, with
-Trakt sync on, a jump of over a minute). A report within 30 minutes of the last, on the same device, is the same sitting. Finished is
+Trakt sync on, a jump of over a minute). A report within 30 minutes of the last, on the same device, is the same sitting; within 45 while it stays paused. A paused title
+is under Watching now while heard within 45 minutes (a sleeping Mac reports every 16 to 17), then under its day, "last heard"; a playing one, 3 minutes. Each note while paused adds the reports since the last one: Needs a look says a paused player from 1,000, while it still reports. Finished is
 **90%**; for a file longer than listed, 95% of the furthest an earlier sitting got to.
 
 **Kept**, by hub and person: the title's last state until the person goes; each sitting 180 days; id exchange used 1 day, cleared
@@ -264,6 +265,8 @@ from the second, until 10 minutes pass without one.
 
 **Rules:** 5% to 100%, in steps of 5. Under 2,000 it is counted to the request until reached. A copy re-reads a person's count
 every 20 seconds. The manager is warned past 60% of `DAILY_REQUESTS`. Days are UTC.
+
+A poster asked for without a sign-in counts to the app its user agent names, among the apps signed in to the hub; else to Other.
 
 **Kept:** counts by day, hub and app, and by day, hub and person, 7 days. See [limits](limits.md).
 
