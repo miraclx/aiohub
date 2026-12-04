@@ -1481,7 +1481,7 @@ assert.deepEqual(await can(), was);
 await guest.reload(); const places = guest.locator('.rows .row', {has: guest.locator('h3', {hasText: /^For you$/})}); await places.first().waitFor(); assert.equal(await places.count(), 3);
 const offered = await adding(guest, '6f-add-row-for-you');
 await offered.getByRole('button', {name: /^Another For you row\s*Picked for you every day, from what you watch · 3 on Home$/}).waitFor();
-await offered.getByRole('button', {name: /^Another Right now row\s*Picked every day from what’s going on in film · 1 on Home$/}).waitFor(); await offered.getByRole('button', {name: 'Close'}).click();
+await offered.getByRole('button', {name: /^Another Right now row\s*Picked every day from what’s going on in film · 1 on Home(\s*Nothing is going on in film right now, so another would be empty until there is\.)?$/}).waitFor(); await offered.getByRole('button', {name: 'Close'}).click();
 await toggle('Add their own rows'); for (let i = 0; i < 40 && (await can()).add; i++) await owner.waitForTimeout(150);
 await guest.reload(); await places.first().waitFor(); assert.equal(await guest.getByRole('button', {name: '+ Add row'}).count(), 0);
 const before = await adaV(); await places.first().getByRole('button', {name: /^(Edit|About) /}).click(); await guest.locator('dialog.sheet').getByRole('button', {name: 'Remove'}).click(); await toast(guest).filter({hasText: 'Removed a For you row'}).waitFor(); assert.equal(await places.count(), 2);
@@ -1805,6 +1805,53 @@ await nobody.getByRole('button', {name: 'Run this hub? Sign in'}).click(); await
 await nobody.getByRole('button', {name: 'Sign in', exact: true}).click(); await nobody.getByRole('heading', {name: 'Sign this TV in as…'}).waitFor();
 await nobody.getByRole('radiogroup', {name: 'Who the TV is for'}).getByRole('radio').nth(1).check(); await nobody.getByRole('button', {name: 'Approve as Ada Two'}).click();
 await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}).waitFor(); await tvShots(nobody, 'f-tv-approved'); assert.equal(await tvIn(tv), true);
+
+// Add row's "Another Right now row" and "Another For you row" add one more on every Home: the hub's, a group's, a person's as their
+// manager sees it and as they see it. Saved with the one that was there (Right now is on a Home that does not hold it: src/data.ts,
+// withNow), and shown, again after a reload. (The prod report of 4 Dec: nothing seen after the tap, nothing saved.)
+{
+  for (const page of [owner, guest]) {await page.unroute('**/api/state'); await page.unroute('**/api/previews*');}
+  const savedOf = async (page, of) => (of(await page.evaluate(async () => (await (await fetch('/api/state')).json()).hub)) ?? []).filter(row => row.on).map(row => row.id);
+  for (const [page, where, of] of [[owner, '/#/hub', hub => hub.rows], [owner, '/#/group/family', hub => hub.groups.find(group => group.id === 'family').rows],
+    [owner, '/#/person/ada/home', hub => hub.people.find(person => person.id === 'ada').rows], [guest, '/#/me/home', hub => hub.people[0].rows]]) {
+    await page.goto(BASE + where); await page.reload(); const named = name => page.locator('.rows .row h3', {hasText: new RegExp(`^${name}$`)}); await named('Right now').first().waitFor();
+    for (const [name, ids] of [['Right now', /^right-now(-\d+)?$/], ['For you', /^for-you-\d+$/]]) {
+      const was = await named(name).count(), saved = async () => (await savedOf(page, of)).filter(id => ids.test(id));
+      await page.getByRole('button', {name: '+ Add row'}).click(); await page.getByRole('dialog', {name: 'Add a row'}).getByRole('button', {name: new RegExp(`^Another ${name} row`)}).click();
+      await toast(page).filter({hasText: `Added a ${name} row`}).waitFor(); for (let i = 0; i < 40 && await named(name).count() !== was + 1; i++) await page.waitForTimeout(100);
+      assert.equal(await named(name).count(), was + 1, `${where}: one more ${name} row shown`);
+      for (let i = 0; i < 40 && (await saved()).length !== was + 1; i++) await page.waitForTimeout(150);
+      assert.equal((await saved()).length, was + 1, `${where}: saved ${JSON.stringify(await saved())}`); if (name === 'Right now') assert.ok((await saved()).includes('right-now'), where);
+      await page.reload(); await named(name).first().waitFor(); assert.equal(await named(name).count(), was + 1, `${where}: still there after a reload`);
+    }
+  }
+  // A Right now row that holds nothing says so, never nothing. On her own Home: one just added is picked soon while something going
+  // on is held by no row of hers (her day's options), and with nothing else going on it says it is empty, on Home, in its sheet and
+  // when another is added. (Her state as the hub tells it, picked an hour ago: Right now holds someone remembered.)
+  const ago = Math.floor(Date.now() / 1000) - 3600, held = {key: 'remember:11', kind: 'remember', name: 'Remembering Ada Vale', why: {title: 'Ada Vale', seen: ago}, seed: 'p11'};
+  const told = options => async route => {const response = await route.fetch(), body = await response.json(), me = body.hub.people[0]; body.hub.forYouHour = 5;
+    Object.assign(me, {pickedAt: ago, forYouDetail: {places: {'right-now': held}, options, none: {}, never: []}, forYou: {'right-now': held.name}, forYouKinds: {'right-now': 'remember'}}); await route.fulfill({response, json: body}).catch(() => {});};
+  const waiting = guest.locator('.rows .row', {has: guest.locator('h3', {hasText: /^Right now$/})}).filter({hasNotText: held.name});
+  await guest.route('**/api/state', told([{key: 'ahead:1', kind: 'ahead', name: 'Before Sand: Part Three'}])); await guest.reload(); await guest.locator('.rows .row', {hasText: held.name}).waitFor();
+  // (Hers has three by now, two added above: each of those two says it.)
+  const lines = async () => [...new Set(await waiting.locator('p').allTextContents())];
+  assert.equal(await waiting.count(), 2); assert.deepEqual(await lines(), ['Right now · Picked soon']);
+  const EMPTY = 'Nothing else is going on in film right now, so it’s empty. It fills when there is';
+  await guest.unroute('**/api/state'); await guest.route('**/api/state', told([{key: 'crew:1', kind: 'crew', name: 'More from Christopher Nolan'}])); await guest.reload(); await guest.locator('.rows .row', {hasText: held.name}).waitFor();
+  assert.deepEqual(await lines(), [EMPTY]); await shot(guest, 'now-5-own-empty');
+  await waiting.first().getByRole('button', {name: 'Edit Right now'}).click(); await guest.getByRole('dialog', {name: 'Right now'}).getByText(EMPTY).waitFor(); await guest.getByRole('dialog', {name: 'Right now'}).getByRole('button', {name: 'Close'}).click();
+  await guest.getByRole('button', {name: '+ Add row'}).click(); await guest.getByRole('dialog', {name: 'Add a row'}).getByRole('button', {name: /^Another Right now row/}).getByText('Nothing else is going on in film right now, so another would be empty until there is.').waitFor();
+  await guest.getByRole('dialog', {name: 'Add a row'}).getByRole('button', {name: /^Another Right now row/}).click();
+  await toast(guest).filter({hasText: `Added a Right now row. ${EMPTY}`}).waitFor(); await guest.unroute('**/api/state');
+  // On the hub's Home, by what is going on: one thing, so another row is empty, and the change says so.
+  const one = {key: 'ahead:1', kind: 'ahead', name: 'Before Sand: Part Three', why: {title: 'Sand: Part Three', seen: ago + 20 * 86400, more: 2}, posters: []};
+  await owner.route('**/api/previews*', async route => {const answer = await route.fetch(); await route.fulfill({response: answer, json: {...await answer.json(), now: one, going: [one]}}).catch(() => {});});
+  await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.locator('.rows .row', {hasText: 'Before Sand: Part Three · What most people will see'}).waitFor();
+  await owner.getByRole('button', {name: '+ Add row'}).click(); const another = owner.getByRole('dialog', {name: 'Add a row'}).getByRole('button', {name: /^Another Right now row/});
+  await another.getByText('Nothing more is going on in film right now, so two would be empty until there is.').waitFor(); if (shots) {await another.scrollIntoViewIfNeeded(); await shot(owner, 'now-6-add-row-empty');} await another.click();
+  await toast(owner).filter({hasText: 'Added a Right now row. Nothing more is going on in film right now, so two are empty until there is'}).waitFor();
+  assert.equal(await owner.locator('.rows .row', {hasText: 'Nothing more is going on right now, so it’s on nobody’s Home'}).count(), 2); await owner.unroute('**/api/previews*');
+}
 
 // ---------- the preview (/?sample): this same site, with a pretend hub in the browser behind it ----------
 // Nothing it does reaches the hub: every request it makes is looked at, and none is to the hub or to another site (public cover
