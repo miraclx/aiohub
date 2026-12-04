@@ -3695,6 +3695,15 @@ test('what she has seen is one set: all Trakt has as watched, read a few pages a
     sql(`UPDATE sent SET at = ${now_ - 86400 * 3000} WHERE person = 'ada' AND play = 'u:movie/7003'`); sql("UPDATE rows_cache SET at = at - 72001 WHERE person = 'ada' AND kind = 'seen'"); due(); await until(picked, 0); assert.ok(!(await row()).includes('tmdb:7003'));
     // Trakt not answering: what was kept stays, the pick goes on, and it is tried again an hour later, not each run.
     sql("UPDATE rows_cache SET at = at - 72001 WHERE person = 'ada' AND kind = 'seen'"); due(); trakt.refuseReads = true; await until(picked, 0); trakt.refuseReads = false; waited(); assert.ok(kept().tried && kept().trakt.length === 851); assert.ok(!(await row()).includes('tmdb:7003'));
+    // Picked for, she has no turn till tomorrow: a run with nobody to pick for reads them again once the hour is over, not before.
+    // Someone whose Trakt is gone since is first in line, and holds nobody up.
+    const gone = () => sql("SELECT items FROM rows_cache WHERE person = 'ben' AND kind = 'seen'")[0]?.items ?? '', hadBen = gone(), hour = seconds => sql(`UPDATE rows_cache SET items = json_set(items, '$.tried', ${now_} - ${seconds}) WHERE person = 'ada' AND kind = 'seen'`);
+    sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ben', 'seen', unixepoch(), '{"tmdb":{},"tried":1}') ON CONFLICT (hub, person, kind) DO UPDATE SET items = excluded.items`);
+    const runs = async (done, from) => {const reads = []; for (let n = 0; n < 12 && !done(); n++) {trakt.reads.length = 0; await cron(day + (from + n) * 5 * MIN); reads.push(...watched());} assert.ok(done(), JSON.stringify([kept(), gone()]).slice(0, 300)); return reads.length;};
+    hour(3000); assert.equal(await runs(() => !JSON.parse(gone()).tried, 12), 0); assert.ok(kept().tried, 'not before the hour');
+    hour(3700); sql(`UPDATE rows_cache SET items = json_set(items, '$.tried', 1) WHERE person = 'ben' AND kind = 'seen'`); assert.ok(await runs(() => !kept().tried && !kept().read && !JSON.parse(gone()).tried, 24) > 8);
+    assert.ok(picked() && kept().trakt.length === 851 && !kept().read, JSON.stringify(kept()).slice(0, 200));
+    if (hadBen) sql(`UPDATE rows_cache SET items = '${hadBen}' WHERE person = 'ben' AND kind = 'seen'`); else sql("DELETE FROM rows_cache WHERE person = 'ben' AND kind = 'seen'");
     // Trakt disconnected: nothing of it is kept.
     assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200); assert.equal(kept(), null); assert.ok((await row()).includes('tmdb:7003'));
     // Here: a film finished long ago, behind four hundred plays since; one known only by its IMDb id, once its TMDB id is found.
