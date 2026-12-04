@@ -496,10 +496,11 @@ const AIOM_AT_ONCE = 2;
    The same happens when a server lost a setup (its load says 401 or 404 twice, LOST_AGAIN apart): it is made again there. */
 export interface Left {uuid: string; password: string; at: string; kind: string; since: number; next: number; tries: number; gaveUp?: number}
 /* `history`: their history taken along to the new setup (history.ts): sent there as a job and waited for (`page`: the session it was sent
-   with, `since`: when), done, or none (not wanted, nothing to send, refused, failed, or not done in HISTORY_WAIT). */
-interface Moving {password: string; at: string; made?: Catalogs; history?: 'sent' | 'done' | 'none'; page?: string; since?: number}
+   with, `since`: when), done, or none (not wanted, nothing to send, refused, no answer HISTORY_TRIES times, failed, or not done in
+   HISTORY_WAIT). `tries`: passes the new server did not answer the sending in. */
+interface Moving {password: string; at: string; made?: Catalogs; history?: 'sent' | 'done' | 'none'; page?: string; since?: number; tries?: number}
 export const LEFT = 'left:', LEAVE_FOR = 30 * 86_400;
-const NEW = '-new', LEAVE_AFTER = 600, LOST_AGAIN = 600, CARRY_WAIT = 5000, AT_ONCE_WAIT = 8000, HISTORY_WAIT = 1800;
+const NEW = '-new', LEAVE_AFTER = 600, LOST_AGAIN = 600, CARRY_WAIT = 5000, AT_ONCE_WAIT = 8000, HISTORY_WAIT = 1800, HISTORY_TRIES = 3;
 const hostOf = (origin: string) => {try {return new URL(origin).host;} catch {return origin;}};
 // Left behind, to be removed by the cron: not before LEAVE_AFTER, so another running copy still using it for a moment (front.ts, REMEMBER) is not cut off.
 const leftOf = (env: Env, hub: string, owner: string, setup: {uuid: string; password: string; at: string}, kind: string, time = now()) =>
@@ -634,7 +635,8 @@ async function moveHome(env: Env, vault: Vault, hub: string, owner: string, kind
     budget.left -= need;
     const old = readable ? await exported(made.at!, made, CARRY_WAIT) : null, file = old instanceof Uint8Array ? old : want ? await keptFile(env, hub, owner) : null;
     const went = file ? await sendHistory(origin, next.made!, file) : (budget.left += want ? 2 : 0, 'refused' as const);
-    if (went === 'later' && now() - next.made!.v < HISTORY_WAIT) return {message: MOVE_LATER};
+    // No answer, or too busy: tried again on a later pass (the cron's, if no page asks), a few times however far apart they come.
+    if (went === 'later' && (next.tries ?? 0) < HISTORY_TRIES - 1) {await (await putSecret(env, hub, owner, `${kind}${NEW}`, {...next, tries: (next.tries ?? 0) + 1})).run(); return {message: MOVE_LATER};}
     next = typeof went === 'object' ? {...next, history: 'sent', page: went.page, since: now()} : {...next, history: 'none'};
     await (await putSecret(env, hub, owner, `${kind}${NEW}`, next)).run();
   }

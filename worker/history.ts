@@ -22,6 +22,8 @@ const WAIT = 10_000, DAY = 86_400_000, QUIET = 30 * 60_000, AGAIN = 6 * 3_600_00
 /* Who has one: someone without MDBList sync on (`lists` on and their MDBList key kept, as Background work counts them: api.ts, listers). */
 export const WITHOUT_LISTS = (p: string) => `NOT (coalesce(json_extract(${p}.data, '$.lists'), 0) = 1 AND EXISTS (SELECT 1 FROM secrets l WHERE l.hub = ${p}.hub AND l.owner = ${p}.id AND l.kind = 'mdblist'))`;
 export const wanted = async (env: Env, hub: string, person: string) => !!await env.DB.prepare(`SELECT 1 AS yes FROM people p WHERE p.hub = ? AND p.id = ? AND ${WITHOUT_LISTS('p')}`).bind(hub, person).first();
+/* Theirs gone: they were removed, or turned MDBList sync on (api.ts). */
+export const forgetHistory = (env: Env, hub: string, person: string) => env.DB.prepare('DELETE FROM server_history WHERE hub = ? AND person = ?').bind(hub, person);
 type Setup = {uuid: string; password: string};
 // No answer, or too busy for now (429, 503): asked again later. Anything else that is not what was asked: it will not be.
 const later = (got: Response | null) => !got || got.status === 429 || got.status >= 500;
@@ -68,7 +70,7 @@ async function hashOf(bytes: Uint8Array) {
 }
 /* The write that keeps a file asked for at `asked` as their copy; one that holds what the kept one holds only moves its date on. Only for
    someone still here and without MDBList sync. */
-export async function keeping(env: Env, hub: string, person: string, file: Uint8Array, asked: number): Promise<D1PreparedStatement> {
+export async function storing(env: Env, hub: string, person: string, file: Uint8Array, asked: number): Promise<D1PreparedStatement> {
   const hash = await hashOf(file), had = await env.DB.prepare('SELECT hash FROM server_history WHERE hub = ? AND person = ?').bind(hub, person).first<{hash: string}>();
   if (had?.hash === hash) return env.DB.prepare('UPDATE server_history SET at = max(at, ?3), tried = 0 WHERE hub = ?1 AND person = ?2').bind(hub, person, asked);
   const sealed = await sealBytes(env, where(hub, person), await through(file, new CompressionStream('gzip')));
@@ -98,7 +100,7 @@ export async function copies(env: Env, time = Date.now()): Promise<boolean> {
   if (!setup?.uuid) return false;
   const asked = Date.now(), file = await exported(setup.at || hosted(env, JSON.parse(row.data) as {metaUrl?: string}).AIOM_ORIGIN!, setup);
   // No answer, or pages off there: asked again AGAIN later.
-  await (file instanceof Uint8Array ? await keeping(env, row.hub, row.person, file, asked) : env.DB.prepare(`INSERT INTO server_history (hub, person, tried) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM people WHERE hub = ?1 AND id = ?2)
+  await (file instanceof Uint8Array ? await storing(env, row.hub, row.person, file, asked) : env.DB.prepare(`INSERT INTO server_history (hub, person, tried) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM people WHERE hub = ?1 AND id = ?2)
     ON CONFLICT (hub, person) DO UPDATE SET tried = excluded.tried`).bind(row.hub, row.person, asked)).run();
   return true;
 }
