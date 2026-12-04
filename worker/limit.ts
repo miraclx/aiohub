@@ -12,14 +12,15 @@
      and the TMDB id of a title known only by its IMDb id. The ratings the Recommended rows looked up (recs.ts) count as well.
    - Reading a row looks nothing up. A title it has no rating for is noted as wanted (one write, and only when there is a new
      one), and a cron step (`rate`, the last of a run, and ahead of the day's picks one run in six: index.ts) looks up the wanted titles of one person a run, CALLS calls at
-     most, with that hub's own TMDB key, through the answers kept a day per hub (foryou.ts, tmdb). So a row is short, or empty,
+     most, with that hub's own TMDB key, through the answers kept per hub (foryou.ts, tmdb). So a row is short, or empty,
      until its titles are rated, and fills in over the next runs.
    Nothing here changes what anyone watched or has on a list: only what a row lists. */
 import {CERTS} from '../src/data';
 import type {Limit} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now} from './util';
-import {TMDB_OWNER, found, limitOf, tagOf, tmdb} from './foryou';
+import {FIND_OF, TMDB_OWNER, askFor, readAhead, found, limitOf, tagOf, tmdb} from './foryou';
+import {pruned} from './source';
 export {found};
 import type {Ask} from './foryou';
 
@@ -47,9 +48,10 @@ export const passes = (type: 'movie' | 'series', cert: string | undefined, limit
 };
 /* A title's US ratings on TMDB, as "PG" or "PG|PG-13" (a film can carry one for each cut), '' when it has none. null when TMDB
    did not answer. */
+export const CERT_OF = (type: 'movie' | 'series', id: number): readonly [string, string] => type === 'movie' ? ['filmCert', `movie/${id}/release_dates`] : ['showCert', `tv/${id}/content_ratings`];
 export const certOf = (ask: Ask, type: 'movie' | 'series', id: number) => type === 'movie'
-  ? tmdb(ask, 'filmCert', `movie/${id}/release_dates`, body => [...new Set(((body as {results?: {iso_3166_1?: string; release_dates?: {certification?: string}[]}[]}).results ?? []).filter(item => item.iso_3166_1 === 'US').flatMap(item => item.release_dates ?? []).map(item => String(item.certification ?? '').trim()).filter(Boolean))].join('|'))
-  : tmdb(ask, 'showCert', `tv/${id}/content_ratings`, body => String(((body as {results?: {iso_3166_1?: string; rating?: string}[]}).results ?? []).find(item => item.iso_3166_1 === 'US')?.rating ?? '').trim());
+  ? tmdb<string>(ask, ...CERT_OF(type, id), body => [...new Set(((body as {results?: {iso_3166_1?: string; release_dates?: {certification?: string}[]}[]}).results ?? []).filter(item => item.iso_3166_1 === 'US').flatMap(item => item.release_dates ?? []).map(item => String(item.certification ?? '').trim()).filter(Boolean))].join('|'))
+  : tmdb<string>(ask, ...CERT_OF(type, id), body => String(((body as {results?: {iso_3166_1?: string; rating?: string}[]}).results ?? []).find(item => item.iso_3166_1 === 'US')?.rating ?? '').trim());
 /* What is kept of someone's ratings, as one statement (so a reader can put it in a batch it makes anyway): read with `ratedBy`. */
 export const ratingsOf = (env: Env, hub: string, person: string) => env.DB.prepare('SELECT kind, items FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (?, ?)').bind(hub, person, RATINGS, RECS);
 const keptFrom = (rows: {kind: string; items: string}[]) => {
@@ -103,11 +105,9 @@ export async function rate(env: Env): Promise<boolean> {
   // No TMDB key yet: looked at again later.
   if (!key) {await set('at = ?', time + RETRY).run(); return true;}
   const {kept, certs} = await keptOf(env, hub, person), had = new Set<string>(), want = kept.want.filter(item => item && typeof item.id === 'string' && (item.type === 'movie' || item.type === 'series') && !had.has(keyOf(item)) && !!had.add(keyOf(item)));
-  // Only the answers this run may read, of what is kept for the hub today.
-  const paths = (item: Rated) => {const id = idOf(kept, item); return id ? [`tmdb:${item.type === 'movie' ? `movie/${id}/release_dates` : `tv/${id}/content_ratings`}`] : id === undefined && /^tt\d+$/.test(item.id) ? [`tmdb:find/${item.id}?external_source=imdb_id`] : [];};
-  const kinds = [...new Set(want.slice(0, CALLS * 2).flatMap(paths))].slice(0, 80);
-  const cache = kinds.length ? (await env.DB.prepare(`SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (${kinds.map(() => '?').join(', ')})`).bind(hub, TMDB_OWNER, ...kinds).all<{kind: string; at: number; body: string}>()).results : [];
-  const ask: Ask = {env, hub, key, held: new Map(cache.map(row => [row.kind, row])), calls: {left: CALLS}, writes: []}, done: string[] = [];
+  // Only the answers this run may read, of what is kept for the hub, by key in one wave (source.ts).
+  const ask = askFor(env, hub, key, CALLS), done: string[] = [], wants = (item: Rated) => {const id = idOf(kept, item); return id ? [CERT_OF(item.type, id)] : id === undefined && /^tt\d+$/.test(item.id) ? [FIND_OF(item.id)] : [];};
+  await readAhead(ask, want.slice(0, CALLS * 2).flatMap(wants).slice(0, 80));
   for (const item of want) {
     const name = keyOf(item);
     let id = idOf(kept, item);
@@ -131,7 +131,7 @@ export async function rate(env: Env): Promise<boolean> {
   const lately = Object.fromEntries(Object.entries(kept.miss).filter(([, at]) => at > time - DAY));
   // What was looked up is kept, and what was dealt with leaves what waits, as it is in the database now: a row read meanwhile
   // may have added to it.
-  await env.DB.batch([...ask.writes, env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(hub, TMDB_OWNER, time - 3 * DAY),
+  await env.DB.batch([...ask.writes, env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(hub, TMDB_OWNER, time - 3 * DAY), pruned(env, hub),
     set(`at = ?, items = json_object('ran', ?, 'certs', json(?), 'ids', json(?), 'miss', json(?), 'want', (SELECT json_group_array(json(w.value)) FROM json_each(rows_cache.items, '$.want') w
       WHERE (json_extract(w.value, '$.type') || ':' || json_extract(w.value, '$.id')) NOT IN (SELECT value FROM json_each(?))))`, time, time, JSON.stringify(Object.fromEntries(Object.entries(kept.certs).slice(-KEPT))), JSON.stringify(Object.fromEntries(Object.entries(kept.ids).slice(-KEPT))), JSON.stringify(lately), JSON.stringify(done))]);
   return true;

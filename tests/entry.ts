@@ -1,7 +1,8 @@
-// The Worker as the tests run it: the real one (worker/index.ts), with three routes more for the tests (tests/local.mjs):
+// The Worker as the tests run it: the real one (worker/index.ts), with four routes more for the tests (tests/local.mjs):
 // /api/__test/sql reads and changes the local database directly, /api/__test/idle answers once the work the Worker carries on
 // with after its answers (waitUntil) is over, and /api/__test/vars sets a few of the Worker's settings (its vars) for the tests that
-// follow, over what the run started it with: so one Worker can be tried with a setting and without it. Only tests/run.sh starts this file (`wrangler dev tests/entry.ts`). A deploy never
+// follow, over what the run started it with: so one Worker can be tried with a setting and without it; /api/__test/tally says how many
+// kept answers it has read (worker/source.ts). Only tests/run.sh starts this file (`wrangler dev tests/entry.ts`). A deploy never
 // carries the routes: wrangler.jsonc's main is worker/index.ts, and nothing else names this file. Even run by mistake, they answer
 // only with TEST_WHERE on (the local test run's switch, worker/util.ts) and only on this machine's own address. (They sit under
 // /api/ because only /api/* and /h/* reach the Worker before the site's files: wrangler.jsonc, run_worker_first.)
@@ -9,6 +10,7 @@ import worker from '../worker/index';
 import type {Env} from '../worker/util';
 import {forgetTallies} from '../worker/requests';
 import {forgetKept} from '../worker/kept';
+import {tally} from '../worker/source';
 // The settings a test set (/api/__test/vars), over the ones the run started the Worker with. Only these names.
 const SETTABLE = new Set(['DAILY_REQUESTS', 'KEPT', 'KEPT_MB']);
 let vars: {DAILY_REQUESTS?: string; KEPT?: string; KEPT_MB?: string} = {};
@@ -49,6 +51,8 @@ export default {
       while (busy > 0 && Date.now() - began < most) await sleep(20);
       return Response.json({waited: Date.now() - began, busy}, {status: busy > 0 ? 503 : 200});
     }
+    // How many kept answers the Worker has read since it started, and in how many queries (worker/source.ts).
+    if (url.pathname === '/api/__test/tally' && request.method === 'GET') return Response.json(tally);
     // The settings sent replace the ones set before ({} for none); a value of null leaves it unset.
     if (url.pathname === '/api/__test/vars' && request.method === 'POST') {
       const sent = await request.json() as Record<string, string | null>;

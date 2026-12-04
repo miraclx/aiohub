@@ -11,7 +11,7 @@ import {getSecret, now} from './util';
 import {publicList} from './mdblist';
 import {KIDS_IDS, SUGGESTED} from '../src/data';
 import type {Part} from '../src/data';
-import {series, tmdb} from './foryou';
+import {SERIES_OF, askFor, readAhead, series, tmdb} from './foryou';
 import type {Ask} from './foryou';
 
 const HUB = '#hub', KIND = 'titles', WEEK = 7 * 86400, AGAIN = 6 * 3600, PAGES = 5, CALLS = 20;
@@ -19,13 +19,14 @@ const HUB = '#hub', KIND = 'titles', WEEK = 7 * 86400, AGAIN = 6 * 3600, PAGES =
 const pointed = (item: {id: string; section: string}) => (item.section === 'worlds' || item.section === 'studios') && !KIDS_IDS.has(item.id);
 // AIOMetadata works out its date tokens each day; here a query is asked as of today.
 const dated = (params: Record<string, string>) => Object.fromEntries(Object.entries(params).map(([name, value]) => [name, value.startsWith('__tmdb_date__') ? new Date().toISOString().slice(0, 10) : value]));
+const LEARNT_OF = (part: Extract<Part, {discover: string}>, page: number) => ['learnt', `discover/${part.type === 'movie' ? 'movie' : 'tv'}?${new URLSearchParams({...dated(part.params), page: String(page)})}`] as const;
 async function keysOf(ask: Ask, part: Part): Promise<string[] | null> {
   // For you's reading of a film series, as it keeps it under the same key (foryou.ts, SHAPES).
   if ('collection' in part) return (await series(ask, part.collection))?.parts.map(item => `m:${item.id}`) ?? null;
   if ('discover' in part) {
     const out: string[] = [], letter = part.type === 'movie' ? 'm' : 's';
     for (let page = 1; page <= PAGES; page++) {
-      const got = await tmdb(ask, 'learnt', `discover/${part.type === 'movie' ? 'movie' : 'tv'}?${new URLSearchParams({...dated(part.params), page: String(page)})}`, body => ({ids: ((body as {results?: {id?: number}[]}).results ?? []).map(item => item.id), pages: Number((body as {total_pages?: number}).total_pages) || 1}));
+      const got = await tmdb(ask, ...LEARNT_OF(part, page), body => ({ids: ((body as {results?: {id?: number}[]}).results ?? []).map(item => item.id), pages: Number((body as {total_pages?: number}).total_pages) || 1}));
       if (!got) return null;
       out.push(...got.ids.map(id => `${letter}:${id}`)); if (page >= got.pages) break;
       // Past 100 titles the rest are left out, and said, so the limit is raised rather than met quietly.
@@ -51,8 +52,10 @@ export async function titles(env: Env): Promise<boolean> {
     WHERE coalesce(json_extract(nullif(c.items, ''), '$.next'), 0) <= ?3 ORDER BY coalesce(c.at, 0), h.id LIMIT 1`).bind(HUB, KIND, at).first<{id: string; items: string | null}>();
   if (!due) return false;
   const key = await getSecret<string>(env, due.id, HUB, 'key:tmdb'), before = learntOf(due.items ?? undefined).rows ?? {};
-  const ask: Ask = {env, hub: due.id, key: key ?? '', held: new Map(), calls: {left: key ? CALLS : 0}, writes: []}, rows: Record<string, string> = {};
+  const ask = askFor(env, due.id, key, CALLS), rows: Record<string, string> = {};
   let short = false;
+  // What is kept of TMDB's answers for them (each series, a search's first page), by key in one wave (never all that is kept: source.ts).
+  await readAhead(ask, key ? SUGGESTED.filter(pointed).flatMap(item => item.parts.flatMap(({part}) => 'collection' in part ? [SERIES_OF(part.collection)] : 'discover' in part ? [LEARNT_OF(part, 1)] : [])) : []);
   for (const item of SUGGESTED.filter(pointed)) for (const {part} of item.parts) {
     const keys = key || 'mdblist' in part ? await keysOf(ask, part) : null;
     if (!keys) short = true; else for (const one of keys) rows[one] ??= item.id;

@@ -21,7 +21,7 @@
 import type {Env} from './util';
 import {getSecret, now} from './util';
 import type {Ask, Pick} from './foryou';
-import {creditsOf, series, starring, tmdb} from './foryou';
+import {CREDITS_OF, SERIES_OF, askFor, creditsOf, peekAnswer, readAhead, series, starring, tmdb} from './foryou';
 
 const HUB = '#hub', KIND = 'moments', DAY = 86400, HOUR = 4;
 const FILMS = 12, SOON = 14, JUST = 21, AHEAD = 3, SEEN = 2000;
@@ -41,15 +41,19 @@ const iso = (at: number) => new Date(at * 1000).toISOString().slice(0, 10), unix
 interface Found {id: number; t: string; d: string}
 const results = (body: unknown): Found[] => ((body as {results?: {id?: number; title?: string; release_date?: string}[]}).results ?? []).filter(item => Number(item.id) > 0).map(item => ({id: Number(item.id), t: String(item.title ?? '').slice(0, 120), d: String(item.release_date ?? '')}));
 const discover = (ask: Ask, params: Record<string, string>) => tmdb(ask, 'coming', `discover/movie?${new URLSearchParams(params)}`, results);
+const IN_SERIES_OF = (id: number) => ['inSeries', `movie/${id}`] as const, POPULAR_OF = (first: string) => ['popular', first] as const, PERSON_OF = (id: number) => ['person', `person/${id}?append_to_response=external_ids`] as const;
 
 /* The films of a series coming up or just out, the most popular first. (Dates are the earliest anywhere, as TMDB gives them with no country.) */
 async function ahead(ask: Ask, at: number): Promise<Moment[] | null> {
   const coming = await discover(ask, {sort_by: 'popularity.desc', 'primary_release_date.gte': iso(at - JUST * DAY), 'primary_release_date.lte': iso(at + SOON * DAY)});
   if (!coming) return null;
   const out: Moment[] = [], had = new Set<number>();
+  // What is kept of them, by key in one wave (never all that is kept: source.ts).
+  await readAhead(ask, coming.slice(0, FILMS).map(item => IN_SERIES_OF(item.id)));
+  await readAhead(ask, coming.slice(0, FILMS).flatMap(item => {const of = peekAnswer<{c: number}>(ask, ...IN_SERIES_OF(item.id)); return of?.c ? [SERIES_OF(of.c)] : [];}));
   for (const item of coming.slice(0, FILMS)) {
     if (out.length >= AHEAD) break;
-    const of = await tmdb(ask, 'inSeries', `movie/${item.id}`, body => {const b = body as {belongs_to_collection?: {id?: number} | null}; return {c: Number(b.belongs_to_collection?.id) || 0};});
+    const of = await tmdb(ask, ...IN_SERIES_OF(item.id), body => {const b = body as {belongs_to_collection?: {id?: number} | null}; return {c: Number(b.belongs_to_collection?.id) || 0};});
     if (!of?.c || had.has(of.c)) continue;
     had.add(of.c);
     // Two of the earlier ones widely seen, so it is big for more than one country.
@@ -78,8 +82,10 @@ export function timesOf(views: number[], least = VIEWS): number {
 async function people(ask: Ask, at: number, kept: Kept): Promise<{people: Moment[]; low: Record<string, Low>} | null> {
   const day = Math.floor(at / DAY), top: {id: number; n: string; p: number}[] = [];
   // The forty most popular, on purpose: not a list to read to its end.
-  for (const first of ['person/popular?page=1', 'person/popular?page=2']) {
-    const got = await tmdb(ask, 'popular', first, body => ((body as {results?: {id?: number; name?: string; popularity?: number; known_for_department?: string; adult?: boolean}[]}).results ?? [])
+  const firsts = ['person/popular?page=1', 'person/popular?page=2'];
+  await readAhead(ask, firsts.map(POPULAR_OF));
+  for (const first of firsts) {
+    const got = await tmdb(ask, ...POPULAR_OF(first), body => ((body as {results?: {id?: number; name?: string; popularity?: number; known_for_department?: string; adult?: boolean}[]}).results ?? [])
       .filter(item => Number(item.id) > 0 && !item.adult && item.known_for_department === 'Acting').map(item => ({id: Number(item.id), n: String(item.name ?? '').slice(0, 80), p: Number(item.popularity) || 0})));
     if (!got) return null;
     top.push(...got);
@@ -90,8 +96,9 @@ async function people(ask: Ask, at: number, kept: Kept): Promise<{people: Moment
   const jumped = top.filter(item => item.p >= POPULAR && !still.some(had => had.seed === `p${item.id}`) && (!low[item.id] || day - low[item.id][2] < AGAIN || item.p >= JUMP * low[item.id][0]));
   for (const item of top) if (!low[item.id] || item.p <= low[item.id][0]) low[item.id] = [Math.round(item.p * 10) / 10, day, low[item.id]?.[2] ?? day];
   const about: {id: number; n: string; died: string; wiki: string; known: boolean}[] = [];
+  await readAhead(ask, [...[...talked, ...jumped].slice(0, CHECK).map(item => PERSON_OF(item.id)), ...still.map(item => CREDITS_OF(Number(item.seed!.slice(1))))]);
   for (const item of [...talked, ...jumped].slice(0, CHECK)) {
-    const got = await tmdb(ask, 'person', `person/${item.id}?append_to_response=external_ids`, body => {const b = body as {deathday?: string | null; external_ids?: {wikidata_id?: string | null}}; return {died: String(b.deathday ?? ''), wiki: String(b.external_ids?.wikidata_id ?? '')};});
+    const got = await tmdb(ask, ...PERSON_OF(item.id), body => {const b = body as {deathday?: string | null; external_ids?: {wikidata_id?: string | null}}; return {died: String(b.deathday ?? ''), wiki: String(b.external_ids?.wikidata_id ?? '')};});
     const before = still.find(had => had.kind === 'talked' && had.seed === `p${item.id}`);
     if (before && got?.died) still.splice(still.indexOf(before), 1); else if (before) continue;
     // Someone who died longer ago than that is not in the news for it, and no row is made of it.
@@ -136,7 +143,7 @@ export async function moments(env: Env): Promise<boolean> {
   const kept = keptOf(due.items), key = await getSecret<string>(env, due.id, HUB, 'key:tmdb'), half = kept.half ?? 'films';
   // Tomorrow, at HOUR, so it is there before the day's picking.
   const day = Math.floor(at / DAY) * DAY, tomorrow = day + HOUR * 3600 > at ? day + HOUR * 3600 : day + DAY + HOUR * 3600;
-  const ask: Ask = {env, hub: due.id, key: key ?? '', held: new Map(), calls: {left: key ? 34 : 0}, writes: []};
+  const ask = askFor(env, due.id, key, 34);
   let next: Kept = {...kept, next: key ? at + 3600 : tomorrow};
   if (key && half === 'films') {const films = await ahead(ask, at); if (films) next = {...kept, films, half: 'people', next: at};}
   else if (key) {const got = await people(ask, at, kept); if (got) next = {...kept, ...got, half: 'films', next: tomorrow};}

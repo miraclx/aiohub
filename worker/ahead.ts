@@ -22,7 +22,7 @@
    next run (watchedMore), so a show just begun is in Up Next within minutes rather than tomorrow. Two limits: the step only
    runs from its hour (a show begun between midnight UTC and then waits for it), and a tick as watched does not ask for a look
    (a show only ever ticked is looked up at the day's look).
-   TMDB is asked with that hub's own key only, and its answers are kept a day per hub with For you's (they are not personal).
+   TMDB is asked with that hub's own key only, and its answers are kept per hub with For you's (source.ts; they are not personal).
    A run makes at most CALLS calls (CALLS_BESIDE with Trakt connected, where it reads more of theirs first) and looks at the SHOWS shows watched most lately and the first LISTED titles of the
    watchlist; what is left is looked up on the next runs. A film's day, once it is out, is kept and not asked for again.
    Only for someone with either row on a Home of theirs; taken off, what was kept goes. */
@@ -32,7 +32,8 @@ import type {Env} from './util';
 import {getSecret, now, plain} from './util';
 import {downloadsOf, goneKey, hiddenShows, interestOf, keysOf, listedApart, nth, startedIn, startedOf, upNextOf, watchedOf} from './rows';
 import type {Download, Fresh, Item, Seen, Watching} from './rows';
-import {TMDB_OWNER, current, show, tmdb} from './foryou';
+import {FIND_OF, SHOW_OF, TMDB_OWNER, answered, askFor, readAhead, show, tmdb} from './foryou';
+import {pruned} from './source';
 import type {Ask} from './foryou';
 import {AHEAD, dayHour, recommend, scan} from './recs';
 import type {Scan} from './recs';
@@ -95,7 +96,8 @@ export async function nightly(env: Env, when: number): Promise<boolean> {
    types 4, 5 and 6) in the US, else anywhere. '' when TMDB lists none. Asked for with the film's details, so what is kept is
    never mistaken for the ratings recs.ts keeps from the release dates alone. */
 const HOME = new Set([4, 5, 6]);
-const film = (ask: Ask, id: number) => tmdb(ask, 'home', `movie/${id}?append_to_response=release_dates`, body => {
+const HOME_OF = (id: number) => ['home', `movie/${id}?append_to_response=release_dates`] as const;
+const film = (ask: Ask, id: number) => tmdb(ask, ...HOME_OF(id), body => {
   const b = body as {adult?: boolean; release_date?: string; release_dates?: {results?: {iso_3166_1?: string; release_dates?: {type?: number; release_date?: string}[]}[]}};
   const all = (b.release_dates?.results ?? []).flatMap(place => (place.release_dates ?? []).filter(item => HOME.has(Number(item.type)) && /^\d{4}-\d\d-\d\d/.test(item.release_date ?? '')).map(item => ({us: place.iso_3166_1 === 'US', day: item.release_date!.slice(0, 10)})));
   const days = (all.some(item => item.us) ? all.filter(item => item.us) : all).map(item => item.day).sort();
@@ -120,9 +122,8 @@ export async function ahead(env: Env, all: Scan): Promise<boolean> {
   if (off.length) await env.DB.batch(off.slice(0, 20));
   if (!next) return off.length > 0;
   const {hub, person} = next, key = await getSecret<string>(env, hub, HUB, 'key:tmdb');
-  const [cache, mine, downs] = await env.DB.batch([env.DB.prepare('SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND at > ?').bind(hub, TMDB_OWNER, time - 3 * DAY),
-    env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, AHEAD), downloadsOf(env, hub, person, time)]);
-  const ask: Ask = {env, hub, key: key ?? '', held: new Map((cache.results as {kind: string; at: number; body: string}[]).map(row => [row.kind, row])), calls: {left: key ? CALLS : 0}, writes: []};
+  const [mine, downs] = await env.DB.batch([env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, AHEAD), downloadsOf(env, hub, person, time)]);
+  const ask = askFor(env, hub, key, CALLS);
   const built = read((mine.results[0] as {items: string} | undefined)?.items);
   // What they watched, wherever it is known from. With Trakt connected: what Trakt knows of already is Trakt's to list.
   const watched = await watchedOf(env, hub, person, undefined, undefined, ask.calls), trakt = watched.trakt, here = watched.here.started;
@@ -154,14 +155,16 @@ export async function ahead(env: Env, all: Scan): Promise<boolean> {
   const seen = (item: Fresh) => item.type === 'movie' ? keysOf(item).some(each => films.has(each)) : keysOf(item).some(each => (reached.get(each) ?? -1) >= nth(item.season, item.episode));
   // An episode they downloaded already (or a later one) is not new to them; it is not watched either, so it is not let go.
   const got = (item: Fresh) => item.type === 'series' && keysOf(item).some(each => (down.get(each) ?? -1) >= nth(item.season, item.episode));
-  // Whether an answer can be had now: kept today, or the run has a call left. What cannot is looked up on the next runs.
-  const can = (path: string) => {const had = ask.held.get(`tmdb:${path}`); return current(had, time) || ask.calls.left > 0;};
+  // TMDB's answers for them, read by key in one wave (never all that is kept: source.ts). Whether one can be had now: kept and good,
+  // or the run has a call left. What cannot is looked up on the next runs.
+  await readAhead(ask, want.flatMap(item => {const id = item.tmdb ?? built.ids[item.id]; return id ? [item.type === 'series' ? SHOW_OF(id) : HOME_OF(id)] : id === undefined && /^tt\d+$/.test(item.id) ? [FIND_OF(item.id)] : [];}));
+  const can = (shape: string, path: string) => answered(ask, shape, path) || ask.calls.left > 0;
   let more = false;
   for (const item of want) {
     let id = item.tmdb ?? built.ids[item.id];
     if (id === undefined) {
       if (!/^tt\d+$/.test(item.id)) continue;
-      if (!can(`find/${item.id}?external_source=imdb_id`)) {more = true; continue;}
+      if (!can(...FIND_OF(item.id))) {more = true; continue;}
       const got = await found(ask, item.id);
       // One TMDB did not answer for is left for tomorrow.
       if (!got) continue;
@@ -171,13 +174,13 @@ export async function ahead(env: Env, all: Scan): Promise<boolean> {
     if (item.type === 'series') {
       const had = built.shows[id];
       if (had && time - had.at < DAY) continue;
-      if (!can(`tv/${id}`)) {more = true; continue;}
+      if (!can(...SHOW_OF(id))) {more = true; continue;}
       const got = await show(ask, id);
       if (got) built.shows[id] = {t: got.t, last: got.last ? nth(got.last[0], got.last[1]) : -1, aired: dayAt(got.a), next: got.n ? nth(got.n[0], got.n[1]) : -1, nextAt: got.n ? dayAt(got.n[2]) : 0, at: time};
     } else {
       const had = built.films[id];
       if (had && (had.done || time - had.at < DAY)) continue;
-      if (!can(`movie/${id}?append_to_response=release_dates`)) {more = true; continue;}
+      if (!can(...HOME_OF(id))) {more = true; continue;}
       const got = await film(ask, id);
       if (got) {const out = got.x ? 0 : dayAt(got.out), first = dayAt(got.d); built.films[id] = {out, at: time, ...(got.x || (out && out <= time) || (first && first < time - SETTLED) ? {done: 1 as const} : {})};}
     }
@@ -207,7 +210,7 @@ export async function ahead(env: Env, all: Scan): Promise<boolean> {
   // Lookups left over are done on the next runs; with no TMDB key yet, or an account of theirs that has never answered, it is
   // tried again sooner than a day.
   const at = more ? time - DAY + SOON : key && watched.known ? time : time - DAY + RETRY;
-  await env.DB.batch([...ask.writes, env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(hub, TMDB_OWNER, time - 3 * DAY),
+  await env.DB.batch([...ask.writes, env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(hub, TMDB_OWNER, time - 3 * DAY), pruned(env, hub),
     env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub, person, AHEAD, at, JSON.stringify(kept))]);
   return true;
 }

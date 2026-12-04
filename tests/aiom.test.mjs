@@ -387,6 +387,8 @@ http.createServer(async (request, answer) => {
   }
   if (request.url.startsWith('/tmdb3/')) {
     const [where, query] = request.url.slice(7).split('?'), ask = new URLSearchParams(query ?? ''); fake.tmdb.push(where); if (where.startsWith('discover/')) fake.searches.push(Object.fromEntries([...ask].filter(([name]) => name !== 'api_key')));
+    // `tmdbDown`: TMDB asked, and not answering.
+    if (fake.tmdbDown) return send(503, {});
     if (ask.get('api_key') !== 'good-tmdb-key') return send(401, {});
     // A search by a show's name (front.ts, kinOf): Dark's own entry, a longer name that holds it, and one with too few votes.
     if (where === 'search/tv') return ask.get('query') !== 'Dark' ? send(404, {}) : send(200, {page: 1, total_pages: 1, results: [{id: 70523, name: 'Dark', original_name: 'Dark', vote_count: 6400}, {id: 97175, name: 'Home Before Dark', original_name: 'Home Before Dark', vote_count: 250}, {id: 97176, name: 'Dark Winds', original_name: 'Dark Winds', vote_count: 2}]});
@@ -3322,11 +3324,11 @@ test('a director she watched, her genre, and a show she left: rows the hub fills
   assert.deepEqual(await page(rows['Pick back up']), []); sql("DELETE FROM plays WHERE person = 'ada' AND item = 'fargo-s1e4'"); assert.deepEqual(await page(rows['Pick back up']), ['tmdb:60622']);
   // A genre only shows have counts as the film genre it is nearest to: Fargo's Action & Adventure is half a title more for Action.
   const genres = ['movie/27205', 'movie/550', 'tv/60622'].map(path => [path, TMDB[path].genres]);
-  TMDB['movie/27205'].genres = [{id: 18}, {id: 28}]; TMDB['movie/550'].genres = []; TMDB['tv/60622'].genres = [{id: 10759}]; sql("DELETE FROM rows_cache WHERE person = '#tmdb' AND kind LIKE 'tmdb:%'; UPDATE foryou SET day = '2000-01-01' WHERE person = 'ada'");
+  TMDB['movie/27205'].genres = [{id: 18}, {id: 28}]; TMDB['movie/550'].genres = []; TMDB['tv/60622'].genres = [{id: 10759}]; sql("DELETE FROM rows_cache WHERE person = '#tmdb' AND kind LIKE 'tmdb:%'; DELETE FROM answers WHERE id NOT LIKE 'top10:%' AND id NOT LIKE 'charts:%'; UPDATE foryou SET day = '2000-01-01' WHERE person = 'ada'");
   for (let n = 0; n < 6 && !Object.values(picksOf('ada')).some(pick => pick.key === 'genres:28'); n++) await cron(DEC + (106 + n / 4) * MIN);
   assert.ok(Object.values(picksOf('ada')).some(pick => pick.key === 'genres:28' && pick.name === 'Action movies for you'), JSON.stringify(picksOf('ada')));
   for (const [path, list] of genres) TMDB[path].genres = list;
-  sql("DELETE FROM rows_cache WHERE person = '#tmdb' AND kind LIKE 'tmdb:%'; UPDATE foryou SET day = '2000-01-01' WHERE person = 'ada'"); for (let n = 0; n < 6 && !Object.values(picksOf('ada')).some(pick => pick.key === 'genres:18'); n++) await cron(DEC + (107 + n / 4) * MIN); await settle(DEC + 108 * MIN);
+  sql("DELETE FROM rows_cache WHERE person = '#tmdb' AND kind LIKE 'tmdb:%'; DELETE FROM answers WHERE id NOT LIKE 'top10:%' AND id NOT LIKE 'charts:%'; UPDATE foryou SET day = '2000-01-01' WHERE person = 'ada'"); for (let n = 0; n < 6 && !Object.values(picksOf('ada')).some(pick => pick.key === 'genres:18'); n++) await cron(DEC + (107 + n / 4) * MIN); await settle(DEC + 108 * MIN);
 });
 test('Pick back up looks at every show she left, not only the first few: a show Trakt’s Up Next lists needs no lookup, and TMDB is asked about four of the others at most', async () => {
   // Six shows last watched six weeks ago and more, newest first: the first three she is caught up on (TMDB says the last episode
@@ -3462,7 +3464,7 @@ test('older watching has its turn in because-you-watched: two titles from months
   const olderAsked = () => fake.tmdb.map(where => /^movie\/(\d+)\/recommendations$/.exec(where)?.[1]).filter(id => OLD[id]);
   const historyReads = () => trakt.reads.filter(read => read.where === '/sync/history' && !/start_at/.test(read.query ?? '')).length;
   // From nothing kept: neither her history nor TMDB's answers.
-  sql("DELETE FROM rows_cache WHERE (person = 'ada' AND kind LIKE 'history%') OR person = '#tmdb'"); fake.tmdb = []; trakt.reads = [];
+  sql("DELETE FROM rows_cache WHERE (person = 'ada' AND kind LIKE 'history%') OR person = '#tmdb'; DELETE FROM answers"); fake.tmdb = []; trakt.reads = [];
   await pickDay(day5);
   // Her four newest titles and two of the older ones seed rows: still six asks. Trakt was read two pages deep for them, not more.
   const first = olderAsked();
@@ -3859,7 +3861,7 @@ test('Recommended rows without Trakt: worked out once a day from what was watche
   // Teens: PG-13 and TV-14 too. A rating looked up once is kept for him, and not asked for again.
   await setPerson('cy', me => ({settings: {...me.settings, limit: 'teen'}}));
   assert.deepEqual(await get(urlOf('Cy', 'movie')), ['tmdb:157336', 'tmdb:7100', 'tmdb:1124']); assert.deepEqual(await get(urlOf('Cy', 'series')), ['tmdb:7300', 'tmdb:7302']);
-  fake.tmdb = []; sql("DELETE FROM rows_cache WHERE person = '#tmdb' AND kind LIKE '%release_dates' OR kind LIKE '%content_ratings'"); await until('cy', 'teen');
+  fake.tmdb = []; sql("DELETE FROM answers WHERE id LIKE 'filmCert:%' OR id LIKE 'showCert:%'"); await until('cy', 'teen');
   assert.ok(!fake.tmdb.includes('movie/7100/release_dates') && !fake.tmdb.includes('movie/550/release_dates'), fake.tmdb.join(' '));
   assert.deepEqual(await get(urlOf('Cy', 'movie')), ['tmdb:157336', 'tmdb:7100', 'tmdb:1124']);
   // With Trakt connected the rows are Trakt's own and what was worked out as one: one of Trakt's, then one of the hub's, in turn.
@@ -3975,7 +3977,7 @@ test('what she has seen is one set: all Trakt has as watched, read a few pages a
     TMDB['find/tt7007005'] = {movie_results: [{id: 7005}], tv_results: []}; has = await row(); assert.ok(!has.includes('tmdb:7004') && has.includes('tmdb:7005'), has.join());
     sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'seen'"); fake.tmdb = []; due(); await until(() => kept()?.tmdb.tt7007005, 0); assert.ok(picked() && fake.tmdb.includes('find/tt7007005')); assert.ok(!(await row()).includes('tmdb:7005'));
     // Kept for her, not only among the hub's answers of the last days; more of them than a run looks up are done in the runs after.
-    sql("DELETE FROM rows_cache WHERE kind LIKE 'tmdb:find/%'"); assert.ok(!(await row()).includes('tmdb:7005'));
+    sql("DELETE FROM answers WHERE id LIKE 'find:%'"); assert.ok(!(await row()).includes('tmdb:7005'));
     sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration) VALUES ${Array.from({length: 12}, (_, n) => `('${hubId}', 'ada', '${pack('movie', `tt78${10000 + n}`)}', 'Found ${n}', 'Movie', ${now_ - 700 * DAY}, 3000, 3000)`).join(', ')}`);
     for (let n = 0; n < 12; n++) TMDB[`find/tt78${10000 + n}`] = {movie_results: [{id: 780000 + n}], tv_results: []};
     sql("UPDATE rows_cache SET at = at - 72001 WHERE person = 'ada' AND kind = 'seen'"); due(); await until(() => Object.keys(kept().tmdb).length >= 13, 0); assert.equal(kept().left, 0);
@@ -4196,7 +4198,7 @@ test('a show seeds Because you watched and Recommended once three of its episode
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('because')}}));
   trakt.expiresIn = 7 * 86400; await connect();
   trakt.history = [{watched_at: ago(0.01), type: 'movie', movie: FILM}, ...Object.entries(finished).flatMap(([key, count], n) => Array.from({length: count}, (_, e) => ({watched_at: ago(0.02 + n * 0.01 + e * 0.001), type: 'episode', episode: {season: 1, number: e + 1}, show: showOf(key)})))];
-  sql("DELETE FROM rows_cache WHERE (person = 'ada' AND kind LIKE 'history%') OR person = '#tmdb'"); fake.tmdb = [];
+  sql("DELETE FROM rows_cache WHERE (person = 'ada' AND kind LIKE 'history%') OR person = '#tmdb'; DELETE FROM answers"); fake.tmdb = [];
   await pickDay(Date.UTC(2027, 1, 4, 5, 5));
   assert.ok(asked(7815) && asked(7813) && asked(7814), JSON.stringify(fake.tmdb)); assert.ok(!asked(7811) && !asked(7812), JSON.stringify(fake.tmdb));
   assert.ok(fake.tmdb.includes('tv/7814') && !fake.tmdb.includes('tv/7813'), JSON.stringify(fake.tmdb));
@@ -5871,9 +5873,11 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
   // What 7462cc6 kept of the same film series, as its code wrote it (its 20 titles at most, with no pictures and no votes, and no
   // version: worker/foryou.ts, RECIPE): asked for again, once, so the row is never blank for the day it is kept; when asking fails the
   // row is still named from it, and the try is noted, so a page left open doesn't ask at every look.
-  {const asks = () => fake.tmdb.filter(path => path.startsWith('collection/5100')).length, had = sql("SELECT at, items FROM rows_cache WHERE kind = 'tmdb:collection/5100'")[0], set = (at, items) => sql(`UPDATE rows_cache SET at = ${at}, items = '${items.replaceAll("'", "''")}' WHERE kind = 'tmdb:collection/5100'`);
-    const OLD = JSON.stringify({n: 'Sand Collection', parts: [{id: 5003, t: 'Sand', v: 8, d: '2021-09-15'}, {id: 5004, t: 'Sand: Part Two', v: 8.2, d: '2024-02-27'}, {id: 5001, t: 'Sand: Part Three', v: 0, d: '2099-12-18'}]}), version = () => {const {items} = sql("SELECT items FROM rows_cache WHERE kind = 'tmdb:collection/5100'")[0]; return items.length - items.trimEnd().length;};
-    assert.match(had.items, /"p":/); assert.ok(version() > 0, 'what is kept says the version that kept it'); assert.deepEqual(JSON.parse(had.items).n, 'Sand Collection');
+  // It is where that version kept it (rows_cache, '#tmdb'), read second, so the hub updated asks nothing more for it that day.
+  {const asks = () => fake.tmdb.filter(path => path.startsWith('collection/5100')).length, had = sql("SELECT at, recipe, body FROM answers WHERE id = 'series:collection/5100'")[0], version = () => sql("SELECT recipe FROM answers WHERE id = 'series:collection/5100'")[0]?.recipe ?? 0;
+    const set = (at, items) => sql(`DELETE FROM answers WHERE id = 'series:collection/5100'; INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, '#tmdb', 'tmdb:collection/5100', ${at}, '${items.replaceAll("'", "''")}' FROM hubs WHERE true ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`);
+    const OLD = JSON.stringify({n: 'Sand Collection', parts: [{id: 5003, t: 'Sand', v: 8, d: '2021-09-15'}, {id: 5004, t: 'Sand: Part Two', v: 8.2, d: '2024-02-27'}, {id: 5001, t: 'Sand: Part Three', v: 0, d: '2099-12-18'}]});
+    assert.match(had.body, /"p":/); assert.ok(version() > 0, 'what is kept says the version that kept it'); assert.deepEqual(JSON.parse(had.body).n, 'Sand Collection');
     set('unixepoch() - 7200', OLD); let n = asks(); assert.deepEqual(await home(), ['Before Sand: Part Three', SAND, undefined]); assert.equal(asks(), n + 1); assert.deepEqual(await home(), ['Before Sand: Part Three', SAND, undefined]); assert.equal(asks(), n + 1); assert.ok(version() > 0);
     set('unixepoch()', OLD); n = asks(); assert.deepEqual(await home(), ['Before Sand: Part Three', [], undefined]); assert.equal(asks(), n, 'not within the hour');
     // TMDB down.
@@ -5882,7 +5886,7 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
     TMDB['collection/5100'] = film;
     // A step with calls of its own (the day's pick) asks for it again however young it is, and what it lists then has its pictures.
     set('unixepoch()', OLD); sql("UPDATE foryou SET day = '' WHERE person = 'ada'"); n = asks(); for (let k = 0; k < 10 && !version(); k++) {await cron(Date.UTC(2026, 0, 1, 6)); await idle();}
-    assert.equal(asks(), n + 1); assert.deepEqual(await home(), ['Before Sand: Part Three', SAND, undefined]);}
+    assert.equal(asks(), n + 1); assert.deepEqual(await home(), ['Before Sand: Part Three', SAND, undefined]); sql("DELETE FROM rows_cache WHERE kind = 'tmdb:collection/5100'");}
   // Under a group's content limit only what fits, by the ratings kept for its people: none known, so nothing does; then one film of it.
   assert.equal((await owner('PUT', '/api/groups/nowteen', {name: 'Now teen', rows: null, settings: {limit: 'teen'}, paused: false})).status, 200); assert.deepEqual(await home('nowteen'), [null, undefined, true]);
   // Everything going on, in the order its rows take it, for its other Right now rows and its kinds of pick.
@@ -5927,7 +5931,8 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
   await settle(() => now()[0] === 'Before Sand: Part Three'); assert.equal(picksOf('ada')['right-now'].key, 'ahead:5100');
   // Someone in the news who dies: remembered at once (nobody's readers are counted for it), and in the news no more. With the two dates
   // not agreeing they are only no longer in the news.
-  const told = TMDB['person/12'], look = async () => {sql("UPDATE rows_cache SET items = json_set(items, '$.half', 'people', '$.next', 0) WHERE kind = 'moments'"); for (let n = 0; n < 20 && kept().half === 'people'; n++) await cron(); return kept().people.map(item => item.name);};
+  // (The next day's look: TMDB's answers of a day before are asked for again.)
+  const told = TMDB['person/12'], look = async () => {sql("UPDATE rows_cache SET items = json_set(items, '$.half', 'people', '$.next', 0) WHERE kind = 'moments'; UPDATE answers SET at = at - 86400 WHERE id LIKE 'person:%' OR id LIKE 'popular:%'"); for (let n = 0; n < 20 && kept().half === 'people'; n++) await cron(); return kept().people.map(item => item.name);};
   const people = JSON.stringify(kept().people); delete fake.talk.Q12; fake.wiki = [];
   assert.deepEqual(await look(), ['Remembering Remembered Actor', 'Talked Actor, in the news'], 'still in the news, looked at again');
   TMDB['person/12'] = {...told, deathday: inDays(-1)}; fake.died.Q12 = inDays(-3); assert.deepEqual(await look(), ['Remembering Remembered Actor']);
@@ -5962,28 +5967,61 @@ test('the Services folders are worked out in the hub’s own runs, after everyth
 test('an answer of TMDB’s is kept in one shape under its key: a ready-made row learnt first, then a pick and a row of the same film series', async () => {
   const series = {name: 'Wizard Collection', parts: [671, 672, 673].map((id, n) => ({id, title: `Wizard ${n + 1}`, release_date: `200${n + 1}-11-16`, vote_average: 8, vote_count: 9000, poster_path: `/w${n}.jpg`}))};
   TMDB['collection/1241'] = series; TMDB['movie/671'] = {belongs_to_collection: {id: 1241, name: 'Wizard Collection'}, genres: [], credits: {crew: []}}; TMDB['movie/671/recommendations'] = {results: films(7950, 10)};
-  const kept = () => sql("SELECT items FROM rows_cache WHERE kind = 'tmdb:collection/1241'")[0]?.items, learnt = () => JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'titles'")[0]?.items ?? '{}').rows?.['m:671'];
-  sql("DELETE FROM rows_cache WHERE kind IN ('titles', 'tmdb:collection/1241', 'tmdb:movie/671?append_to_response=credits')"); for (let n = 0; n < 30 && !learnt(); n++) {await cron(); await idle();}
+  const kept = () => sql("SELECT body FROM answers WHERE id = 'series:collection/1241'")[0]?.body, learnt = () => JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'titles'")[0]?.items ?? '{}').rows?.['m:671'];
+  sql("DELETE FROM rows_cache WHERE kind = 'titles'; DELETE FROM answers WHERE id IN ('series:collection/1241', 'film:movie/671?append_to_response=credits')"); for (let n = 0; n < 30 && !learnt(); n++) {await cron(); await idle();}
   assert.equal(learnt(), 'sg.wizarding-world'); assert.deepEqual(JSON.parse(kept()).parts.map(part => part.id), [671, 672, 673]);
   // Served from what was kept, without asking.
   const at = catalogsOf('Ada').map(item => item.sourceUrl ?? '').find(url => url.includes('/api/rows/')).split('/catalog/')[0], serve = async () => {const got = await fetch(`${at}/catalog/movie/foryou_series_1241.json`); return [got.status, got.status === 200 ? (await got.json()).metas.map(item => item.id) : null];};
-  sql("UPDATE rows_cache SET at = unixepoch() WHERE kind = 'tmdb:collection/1241'"); const row = await serve(); assert.equal(row[0], 200); assert.ok(row[1].includes('tmdb:672'), JSON.stringify(row));
+  sql("UPDATE answers SET at = unixepoch() WHERE id = 'series:collection/1241'"); const row = await serve(); assert.equal(row[0], 200); assert.ok(row[1].includes('tmdb:672'), JSON.stringify(row));
   // Picked for by someone whose newest film is one of it: her candidates are hers, with more of the series among them.
   sql(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, ids) SELECT id, 'ada', '${pack('movie', 'tt0241527')}', 'Wizard 1', 'Movie', 6000, 6000, 'Strand · Mac', 0, unixepoch(), '', '{"movie":{"ids":{"tmdb":671,"imdb":"tt0241527"}}}' FROM hubs; UPDATE foryou SET day = '', sig = '' WHERE person = 'ada'`);
   const pool = () => {const row = sql("SELECT picks, pool FROM foryou WHERE person = 'ada'")[0]; return `${row.picks} ${row.pool}`;};
   for (let n = 0; n < 30 && !pool().includes('series:1241'); n++) {await cron(Date.UTC(2026, 0, 1, 6)); await idle();} assert.ok(pool().includes('series:1241'), pool().slice(0, 600));
   // What the hub kept in the other shape until today, with TMDB down: as none at all, and the row is empty, never an error.
-  delete TMDB['collection/1241']; sql(`UPDATE rows_cache SET at = unixepoch(), items = '["m:671","m:672"]' || char(10) WHERE kind = 'tmdb:collection/1241'`); assert.deepEqual((await serve())[0], 200);
+  delete TMDB['collection/1241']; sql(`DELETE FROM answers WHERE id = 'series:collection/1241'; INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, '#tmdb', 'tmdb:collection/1241', unixepoch(), '["m:671","m:672"]' || char(10) FROM hubs WHERE true ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`); assert.deepEqual((await serve())[0], 200);
   TMDB['collection/1241'] = series; assert.ok((await serve())[1].includes('tmdb:672'), 'asked for again as soon as it answers'); assert.deepEqual(JSON.parse(kept()).n, 'Wizard Collection');
-  for (const path of ['collection/1241', 'movie/671', 'movie/671/recommendations']) delete TMDB[path]; sql("DELETE FROM plays WHERE title = 'Wizard 1'; UPDATE foryou SET day = '', sig = '' WHERE person = 'ada'"); assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync');
+  for (const path of ['collection/1241', 'movie/671', 'movie/671/recommendations']) delete TMDB[path]; sql("DELETE FROM plays WHERE title = 'Wizard 1'; DELETE FROM rows_cache WHERE kind = 'tmdb:collection/1241'; UPDATE foryou SET day = '', sig = '' WHERE person = 'ada'"); assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync');
 });
 test('each shape TMDB’s answers are kept in has one name, said in one place, and one caller', async () => {
   const read = name => readFileSync(new URL(`../worker/${name}`, import.meta.url), 'utf8'), all = ['foryou', 'limit', 'ahead', 'moments', 'services', 'suggest', 'recs', 'seen', 'rows', 'native', 'api'].map(name => read(`${name}.ts`)).join('\n'), table = /const SHAPES[^]*?\n};/.exec(read('foryou.ts'))[0];
-  const names = [...table.matchAll(/(\w+): \{of: /g)].map(match => match[1]).filter(name => name !== 'Record'), by = name => [...all.matchAll(new RegExp(`(?:tmdb(?:<\\w+>)?|cached|paged)\\(ask, '${name}'`, 'g'))].length;
+  // Said where it is asked for, or where what it asks is built ([shape, what], which the waves that read it ahead take too: one key a shape).
+  const names = [...table.matchAll(/(\w+): \{of: /g)].map(match => match[1]).filter(name => name !== 'Record'), by = name => [...all.matchAll(new RegExp(`(?:tmdb(?:<\\w+>)?|cached|paged)\\(ask, '${name}'|(?:=>|\\?|:) \\['${name}', `, 'g'))].length;
   assert.ok(names.length > 15);
   // (A FlixPatrol file's is the start of what it is kept as; popular and new on a service are one shape, asked for side by side.)
   for (const name of names.filter(name => !['top10', 'charts'].includes(name))) assert.equal(by(name), name === 'leg' ? 2 : 1, name);
-  assert.deepEqual([...all.matchAll(/(?:\btmdb(?:<\w+>)?|\bcached|\bpaged)\(ask, (?!'(\w+)'|shape|kind\.split)[^)]{0,40}/g)].map(match => match[0]), [], 'every answer kept says its shape');
+  assert.deepEqual([...all.matchAll(/(?:\btmdb(?:<\w+>)?|\bcached|\bpaged)\(ask, (?!'(\w+)'|shape|kind\.split|\.\.\.[A-Z_]+_OF\()[^)]{0,40}/g)].map(match => match[0]), [], 'every answer kept says its shape');
+});
+/* ---------- TMDB's answers, kept by key (worker/source.ts) ---------- */
+const tally = async () => (await fetch(`${BASE}/api/__test/tally`)).json();
+test('TMDB’s answers are kept by key, with no date in it; down, the last good one stands in at any age within its keep', async () => {
+  const at = catalogsOf('Ada').map(item => item.sourceUrl ?? '').find(url => url.includes('/api/rows/')).split('/catalog/')[0], serve = async id => {const got = await fetch(`${at}/catalog/movie/${id}.json`); return got.status === 200 ? (await got.json()).metas.map(item => item.id) : got.status;};
+  // A search is kept under how far its dates are from today, so tomorrow it is the same answer, there when TMDB is not: what Right now
+  // looks up of films coming (three weeks back, two ahead), as any other.
+  sql("DELETE FROM rows_cache WHERE kind = 'moments'; INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, '#hub', 'moments', 0, '{\"next\":0}' FROM hubs");
+  for (let n = 0; n < 20 && !sql("SELECT 1 AS n FROM rows_cache WHERE kind = 'moments' AND json_extract(items, '$.films') IS NOT NULL").length; n++) await cron(); sql("DELETE FROM rows_cache WHERE kind = 'moments'");
+  const ids = sql('SELECT id FROM answers').map(row => row.id); assert.ok(ids.length > 10, ids.length); assert.deepEqual(ids.filter(id => /\d{4}-\d\d-\d\d/.test(id)), []);
+  assert.ok(ids.some(id => /^coming:discover\/movie\?.*=today-21&.*=today\+14$/.test(id)), ids.filter(id => id.startsWith('coming:')).join(' '));
+  // A film series kept twenty days ago (good for two weeks, kept for a month): TMDB asked again, not answering, so it stands in.
+  assert.ok((await serve('foryou_series_5100')).includes('tmdb:5003')); assert.equal(sql("SELECT count(*) AS n FROM answers WHERE id = 'series:collection/5100'")[0].n, 1);
+  fake.tmdbDown = true; let asked = fake.tmdb.length;
+  try {
+    sql('UPDATE answers SET at = unixepoch() - 20 * 86400 WHERE id = \'series:collection/5100\''); assert.ok((await serve('foryou_series_5100')).includes('tmdb:5003')); assert.deepEqual(fake.tmdb.slice(asked), ['collection/5100'], 'asked once');
+    // Past its keep: none.
+    sql('UPDATE answers SET at = unixepoch() - 40 * 86400 WHERE id = \'series:collection/5100\''); assert.deepEqual(await serve('foryou_series_5100'), []);
+  } finally {fake.tmdbDown = false;}
+  assert.ok((await serve('foryou_series_5100')).includes('tmdb:5003')); assert.ok(sql("SELECT at FROM answers WHERE id = 'series:collection/5100'")[0].at > Date.now() / 1000 - 60, 'made again once TMDB answers');
+  assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync');
+});
+test('a pick reads only the answers it wants, by key: a hub with two thousand kept reads a few dozen rows, in a few queries', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, picked = () => sql("SELECT day FROM foryou WHERE person = 'ada'")[0]?.day ?? '';
+  // Two thousand answers nobody here wants now, finds among them (seen.ts reads finds by key too); kept today.
+  sql(`INSERT INTO answers (hub, id, recipe, at, body) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000) SELECT '${hubId}', CASE i % 2 WHEN 0 THEN 'find:find/tt' || (8800000 + i) || '?external_source=imdb_id' ELSE 'recommended:movie/' || (880000 + i) || '/recommendations?page=1' END, 2, unixepoch(), CASE i % 2 WHEN 0 THEN '{"m":1,"s":0}' ELSE '[]' END FROM n WHERE true ON CONFLICT DO NOTHING`);
+  try {
+    sql("UPDATE foryou SET day = '', sig = '' WHERE person = 'ada'"); const was = picked(); let most = {queries: 0, rows: 0};
+    for (let n = 0; n < 30 && picked() === was; n++) {const before = await tally(); await cron(Date.UTC(2026, 0, 1, 6)); await idle(); const after = await tally(); if (after.rows - before.rows > most.rows) most = {queries: after.queries - before.queries, rows: after.rows - before.rows};}
+    assert.ok(picked() !== was, `picked for: ${JSON.stringify([sql("SELECT day, sig, at FROM foryou WHERE person = 'ada'"), sql("SELECT job, at, count FROM runs WHERE job LIKE 'failed:%'"), sql("SELECT person, at FROM rows_cache WHERE kind = 'foryou_tried'"), sql('SELECT hub, tries FROM foryou_sync')])}`); assert.ok(most.rows > 0 && most.rows < 100, JSON.stringify(most)); assert.ok(most.queries <= 8, JSON.stringify(most));
+  } finally {sql("DELETE FROM answers WHERE id LIKE 'find:find/tt88%' OR id LIKE 'recommended:movie/88%'");}
+  assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync');
 });
 /* ---------- kept copies (worker/kept.ts) ---------- */
 // A Home's answers as a setup gives them, through the stand-in (fake.home): a list of films under each library (its count says more follow), told apart by setup and
