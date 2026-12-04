@@ -337,10 +337,14 @@ assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).coun
   // of the whole, and by person against their own limit. Estimates, said as about and rounded. 'site' is this site; an app not known
   // is last, as Other, with what it is; people with no count yet are not left out without a word.
   sqlLocal(`DELETE FROM requests; INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 1800), ('${day}', '${id}', 'other', 100), ('${day}', '${id}', 'site', 500), ('${day}', '', 'site', 900)`);
+  // (Someone else on the hub, whose apps have made too few requests yet to be counted.)
+  const another = async route => {const got = await route.fetch(), body = await got.json(); body.hub.people.push({...body.hub.people.find(person => person.id === 'ada'), id: 'zed', name: 'Zed'}); await route.fulfill({response: got, json: body});};
+  await owner.route('**/api/state', another);
   await owner.goto(BASE + '/#/hub/general'); await owner.reload(); const today = owner.locator('section', {has: owner.getByRole('heading', {name: 'Daily budget'})}).locator('.today'); assert.equal(await work.locator('.today').count(), 0); await today.getByRole('heading', {name: 'About 2,400 of 10,000 used today', exact: true}).waitFor();
   await today.getByRole('progressbar', {name: '24% of today’s budget used'}).waitFor(); await today.getByText(`Starts again at ${reset}.`, {exact: true}).waitFor(); assert.equal(await owner.getByText('requests of 10,000').count(), 0, 'said once');
-  assert.equal(await today.locator('li', {hasText: 'Other'}).first().locator('p').innerText(), 'Posters and the like, asked for by apps that don’t say which they are.'); const everyone = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people.length); assert.equal((await today.locator('ul').last().locator('li').last().innerText()).trim(), everyone > 1 ? 'Others: too few to count yet' : 'Ada\nabout 1,000 of 1,000', `${everyone} people`);
+  assert.equal(await today.locator('li', {hasText: 'Other'}).first().locator('p').innerText(), 'Posters and the like, asked for by apps that don’t say which they are.'); assert.equal((await today.locator('ul').last().locator('li').last().innerText()).trim(), 'Others: too few to count yet');
   for (const size of SIZES) await looked(owner, '5g-today', ...size, today.locator('xpath=..'));
+  await owner.unroute('**/api/state', another);
   const names = await today.locator('li .level-head > span:first-child').allInnerTexts(), counts = await today.locator('li .level-head > span:last-child').allInnerTexts();
   assert.deepEqual(names, ['Odin', 'This site', 'Other', 'Ada']);
   assert.match(counts[0], /^about 1,800 · 7[45]%$/); assert.equal(counts[3], 'about 1,000 of 1,000', 'a person against their own limit (10% of 10,000)'); await today.getByRole('progressbar', {name: 'Ada: 100% of their daily limit'}).waitFor();
@@ -1202,6 +1206,25 @@ if (shots) {
     await entry('Midnight Ended').getByRole('button', {name: 'Midnight Ended'}).click(); assert.equal(await owner.locator('dialog.sheet time').textContent(), `Yesterday ${t['m-ended'].from} to ${t['m-ended'].to}`); await owner.locator('dialog.sheet').getByRole('button', {name: 'Close'}).click();
     if (shots) await owner.screenshot({path: `${shots}/batch8-activity-after-midnight.png`});
     await owner.unroute('**/api/activity', late); await owner.reload(); await owner.mouse.move(0, 0); await owner.getByText('Tiny Tales').first().waitFor();
+  }
+  // A player left paused stays under Watching now, "paused for 4 h", while it was heard in the last 45 minutes: one on a sleeping
+  // Mac reports as it wakes, every 16 or 17 minutes, and a missed wake is 33. Then it is under its day, with when it was last
+  // heard. One the same device has moved on from (another title begun since) is not on now. People says the same.
+  {
+    const now = Math.floor(Date.now() / 1000), row = (item, title, device, updated, extra = {}) => ({person: 'ada', item, started: now - 5 * 3600, title, detail: 'Movie', position: 1200, duration: 6000, device, playing: 1, paused: 1, since: now - 4 * 3600, updated, art: '', place: '', net: '', parts: '0-1200', pauses: 0, idle: 0, ...extra});
+    const woke = row('p-woke', 'Woke Twenty Ago', 'Strand · Mac', now - 1200), missed = row('p-missed', 'Missed A Wake', 'Strand · iPad', now - 2040), gone = row('p-gone', 'Fifty Minutes Gone', 'Infuse · TV', now - 3000);
+    const left = row('p-left', 'Moved On From', 'Odin · TV', now - 600), next = row('p-next', 'Begun Since', 'Odin · TV', now - 30, {started: now - 300, paused: 0, since: now - 300});
+    let rows = [woke, missed, gone, left, next];
+    const stub = route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({now, sittings: rows, downloads: [], last: {ada: now - 3000}})});
+    await owner.route('**/api/activity', stub); await owner.reload(); await owner.getByText('Fifty Minutes Gone').waitFor();
+    const on = await owner.locator('ul.now li .title').allTextContents(); assert.deepEqual(on.sort(), ['Begun Since', 'Missed A Wake', 'Woke Twenty Ago']);
+    assert.match(await entry('Woke Twenty Ago').locator('small').first().textContent(), /Movie · paused for 4 h$/); assert.match(await entry('Missed A Wake').locator('small').first().textContent(), /Movie · paused for 4 h$/);
+    assert.match(await when('Fifty Minutes Gone'), /, last heard \d/); assert.match(await entry('Fifty Minutes Gone').locator('small').first().textContent(), /paused since/);
+    assert.equal(await owner.locator('ul.now li', {hasText: 'Moved On From'}).count(), 0);
+    for (const size of SIZES) await looked(owner, '4-activity-paused', ...size);
+    const lately = async () => {await owner.goto(BASE + '/#/'); await owner.reload(); return (await owner.locator('ul.people li', {hasText: 'Ada'}).locator('small').innerText()).split(' · ')[0];};
+    rows = [woke, missed, gone]; assert.equal(await lately(), 'Paused for 4 h'); rows = [gone]; assert.equal(await lately(), 'Watched today');
+    await owner.unroute('**/api/activity', stub); await owner.goto(BASE + '/#/activity'); await owner.reload(); await owner.getByText('Tiny Tales').first().waitFor();
   }
 }
 await credit(owner, true); assert.equal(await owner.getByText('Test build').count(), 0, 'no test-build banner');

@@ -55,6 +55,7 @@ main { display: block; }
 .card.needs strong { font-weight: 600; }
 .card.needs small { margin-top: 1px; font-size: 14px; color: var(--muted); }
 /* A server having trouble, above the list of people. */
+.nowrap { white-space: nowrap; }
 .server-trouble { display: flex; align-items: baseline; gap: 10px; margin: 0 0 18px; font-size: 14px; color: var(--muted); }
 .server-trouble .dot { flex: none; width: 8px; height: 8px; background: var(--danger); }
 .card.needs h3, .background .levels h3, .card.today > h3 { margin: 0 0 8px; font-size: 15px; }

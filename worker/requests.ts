@@ -92,6 +92,14 @@ export const known = (hub: string, person: string) => {const kept = tallies.get(
 /* The tests change the database behind the Worker's back (tests/entry.ts): what this copy kept is read again. */
 export const forgetTallies = () => tallies.clear();
 
+/* A hub's app names (devices), kept ten minutes by each running copy, so a page of posters asks once. Read again each time in the
+   test run, whose devices come and go. */
+const appNames = new Map<string, {apps: string[]; at: number}>();
+async function appsOf(env: Env, hub: string) {
+  const kept = appNames.get(hub); if (kept && Date.now() - kept.at < 600_000 && !TESTING(env)) return kept.apps;
+  const apps = (await env.DB.prepare("SELECT DISTINCT app FROM devices WHERE hub = ? AND app != ''").bind(hub).all<{app: string}>()).results.map(row => row.app);
+  if (appNames.size > 500) appNames.clear(); appNames.set(hub, {apps, at: Date.now()}); return apps;
+}
 // Days are pruned once a day by each running copy of the Worker, with the first count it makes that day (in the test run, with each).
 let pruned = '';
 /* The count, after the answer: one upsert for each table it goes in, and once a day the pruning. What it adds to a person's total
@@ -102,7 +110,7 @@ export async function count(env: Env, request: Request) {
   const to = slot.charge, add = to ? (to.exact ? 1 : slot.sampled ? slot.weight : 0) : 0;
   if (!slot.sampled && !add) return;
   const day = today(), statements: D1PreparedStatement[] = [];
-  if (slot.sampled && slot.hub && slot.app === 'other' && slot.agent) slot.app = agentApp(slot.agent, (await env.DB.prepare("SELECT DISTINCT app FROM devices WHERE hub = ? AND app != ''").bind(slot.hub).all<{app: string}>()).results.map(row => row.app)).slice(0, 60) || 'other';
+  if (slot.sampled && slot.hub && slot.app === 'other' && slot.agent) slot.app = agentApp(slot.agent, await appsOf(env, slot.hub)).slice(0, 60) || 'other';
   if (slot.sampled) statements.push(env.DB.prepare('INSERT INTO requests (day, hub, app, count) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (day, hub, app) DO UPDATE SET count = requests.count + excluded.count').bind(day, slot.hub, slot.app, slot.weight));
   if (to && add) {
     const kept = tallies.get(tallyKey(to.hub, to.person)); if (kept?.day === day) kept.count += add;
