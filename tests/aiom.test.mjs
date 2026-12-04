@@ -5725,6 +5725,44 @@ test('Up Next and New for you take in what Trakt does not know of: without Trakt
   await syncOn(); trakt.history = history; lists.recent = was; sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'history%' OR kind IN ('next', 'new'))");
   await setPerson('ada', () => ({rows: mine.rows, picks: mine.picks})); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
+// Fair order (worker/util.ts, oldestFirst): each cron step that works one person a run takes whoever it served longest ago, whatever
+// their hub, not the first in hub and creation order.
+test('the one-person-a-run steps serve whoever waited longest, whatever their hub: Up Next for someone in a second hub waiting three days, then someone here waiting two, then another there waiting a day and a half; and with more to do than runs nobody is passed over for good', async () => {
+  // The order itself, over a day with more to do than runs: sixteen people in two hubs, each due a day (twelve runs) after their
+  // last turn, one served a run. Oldest first serves everyone, each within sixteen runs; hub order (the first due) never reaches
+  // the last four, the whole second hub.
+  const {oldestFirst} = await import('../worker/util.ts'), everyone = Array.from({length: 16}, (_, n) => ({hub: n < 12 ? 'a' : 'b', n}));
+  const runDay = pick => {const last = new Map(), gaps = new Map(); for (let run = 1; run <= 400; run++) {
+    const due = everyone.filter(one => !last.has(one.n) || run - last.get(one.n) >= 12), [next] = pick(due, last); if (!next) continue;
+    if (last.has(next.n)) gaps.set(next.n, Math.max(gaps.get(next.n) ?? 0, run - last.get(next.n))); last.set(next.n, run);
+  } return {served: last.size, longest: Math.max(...gaps.values())};};
+  assert.deepEqual(runDay((due, last) => oldestFirst(due, one => last.get(one.n) ?? 0)), {served: 16, longest: 16});
+  assert.equal(runDay(due => due).served, 12, 'in hub order the second hub is never served');
+  // Through the cron: Pia and Quin in a second hub (its id sorts after this one's), Fay last in this hub, each with only Up Next on.
+  // Their Up Next was last looked up three days ago (Pia), two (Fay) and a day and a half (Quin). Pia goes first, then Fay, then
+  // Quin, though hub order would put Fay first. (Others here may be served between them: only their order is looked at.)
+  const hubId = sql('SELECT id FROM hubs')[0].id, there = '~fair', now_ = Math.floor(Date.now() / 1000), H = 3600;
+  assert.ok(hubId < there, 'the second hub comes after in hub order');
+  const only = () => `'${JSON.stringify({rows: [{id: 'up-next', title: 'Up Next', kind: 'Series', source: 'Trakt', origin: 'own', on: true}], settings: {}, can: {}, trakt: false, lists: false})}'`;
+  const ahead = (hub, person, hours) => `INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hub}', '${person}', 'ahead', ${now_ - hours * H}, '{"ran":0,"ids":{},"shows":{},"films":{},"fresh":[],"gone":{}}') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at`;
+  const gone = `DELETE FROM rows_cache WHERE hub = '${there}' OR person = 'fay'; DELETE FROM foryou WHERE hub = '${there}' OR person = 'fay'; DELETE FROM foryou_sync WHERE hub = '${there}'; DELETE FROM secrets WHERE hub = '${there}';
+    DELETE FROM people WHERE hub = '${there}' OR id = 'fay'; DELETE FROM groups WHERE hub = '${there}'; DELETE FROM hubs WHERE id = '${there}'`;
+  sql(`INSERT INTO hubs (id, code, owner, data, created) SELECT '${there}', 'fair-code', 'fair-owner', data, 0 FROM hubs WHERE id = '${hubId}';
+    INSERT INTO groups (hub, id, name, data, created) VALUES ('${there}', 'all', 'All', '{"rows":null,"settings":{}}', 0);
+    INSERT INTO people (hub, id, grp, name, data, jf, invite, login, created) VALUES ('${there}', 'pia', 'all', 'Pia', ${only('h')}, 'jf-pia', 'invite-pia', 'pia', 1), ('${there}', 'quin', 'all', 'Quin', ${only('h')}, 'jf-quin', 'invite-quin', 'quin', 2),
+      ('${hubId}', 'fay', 'mein', 'Fay', ${only('h')}, 'jf-fay', 'invite-fay', 'fay', 99999999999);
+    ${ahead(there, 'pia', 72)}; ${ahead(hubId, 'fay', 48)}; ${ahead(there, 'quin', 36)}`);
+  try {
+    const at = () => Object.fromEntries(sql(`SELECT person, at FROM rows_cache WHERE kind = 'ahead' AND person IN ('pia', 'fay', 'quin')`).map(row => [row.person, row.at])), was = at(), order = [];
+    assert.deepEqual(Object.keys(was).sort(), ['fay', 'pia', 'quin']);
+    for (let n = 0; n < 90 && order.length < 3; n++) {
+      await cron(Date.UTC(2027, 2, 3, 23, n % 58)); const now = at();
+      // Served: looked up again (kept, and newer), never let go.
+      for (const person of ['pia', 'fay', 'quin']) {assert.ok(now[person], `${person}’s row stays`); if (now[person] > was[person] && !order.includes(person)) order.push(person);}
+    }
+    assert.deepEqual(order, ['pia', 'fay', 'quin']);
+  } finally {await idle(); sql(gone);}
+});
 test('a content limit on every row the hub makes: Kids and Teens leave out what is rated above them and what has no rating, in the Watchlist, Recently Watched, Up Next, New for you and one of her Trakt lists; no limit changes nothing; a changed limit counts at the next read; ratings are looked up a few a run, never as a row is read', async () => {
   const address = playerOf('Ada')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.all.history').sourceUrl.split('/catalog/')[0], ids = async path => (await (await fetch(`${address}/catalog/${path}.json`)).json()).metas.map(item => item.id);
   const forget = () => sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'watchlist%' OR kind LIKE 'history%' OR kind LIKE 'list_%' OR kind IN ('next', 'new', 'certs'))"), wanted = () => JSON.parse(sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'certs'")[0]?.items ?? '{"want":[]}').want.length;

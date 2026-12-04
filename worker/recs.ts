@@ -26,7 +26,7 @@
 import {rowsOf, watchedTitles} from '../src/data';
 import type {Limit, Row, Settings} from '../src/data';
 import type {Env} from './util';
-import {DAILY_HOUR, getSecret, now, plain} from './util';
+import {DAILY_HOUR, getSecret, now, oldestFirst, plain} from './util';
 import {INTEREST, downloadRule, downloadsOf, hiddenIn, hiddenKept, hiddenShows, interestOf, keysOf, listedOf, watchedOf} from './rows';
 import type {Download, Interest} from './rows';
 import type {Item} from './rows';
@@ -90,12 +90,13 @@ export async function scan(env: Env): Promise<Scan> {
 /* The UTC hour from which the day's two steps run (RECS_HOUR, else DAILY_HOUR). */
 export const dayHour = (env: Env) => Number(env.RECS_HOUR ?? DAILY_HOUR);
 /* One step, from dayHour: the next person whose Recommended rows are on a Home of theirs and were not worked out
-   in the last day (or under the limit, or Watched titles Shown everywhere or not, they have now) has them worked out and kept. `when`
-   is when the run was due. True when there was one, or when rows kept for Homes that no longer have them were let go (so the run does nothing more). */
+   in the last day (or under the limit, or Watched titles Shown everywhere or not, they have now) has them worked out and kept: of
+   those, whoever's were worked out longest ago (never: first), whatever their hub (util.ts, oldestFirst). `when` is when the run was
+   due. True when there was one, or when rows kept for Homes that no longer have them were let go (so the run does nothing more). */
 export async function recommend(env: Env, when: number, all?: Scan): Promise<boolean> {
   if (new Date(when).getUTCHours() < dayHour(env)) return false;
   const {tops, groups, people, kept} = all ?? await scan(env), time = now();
-  let next: {hub: string; person: string; limit: Limit; shown: boolean} | undefined;
+  const due: {hub: string; person: string; limit: Limit; shown: boolean; at: number}[] = [];
   const off: D1PreparedStatement[] = [];
   for (const row of people) {
     const top = tops.get(row.hub), group = groups.find(item => item.hub === row.hub && item.id === row.grp);
@@ -104,11 +105,12 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
     const settings = {...top.defaults, ...theirs.settings, ...own.settings}, limit = settings.limit ?? 'all', shown = watchedTitles(settings) === 'shown', before = kept.get(`${row.hub}/${row.id}/${RECS}`);
     // Whether either row is on their Home, whatever accounts they have: without anything watched there is simply nothing to keep.
     const on = rowsOf(own.rows, theirs.rows ?? top.rows, {trakt: true, lists: true, watched: true}, own.picks).some(item => item.on && (item.id === 'recommended-movies' || item.id === 'recommended-series'));
-    if (on && (!before || time - before.at >= DAY || (before.made ?? 'all') !== limit || !!before.shown !== shown)) {next = {hub: row.hub, person: row.id, limit, shown}; break;}
+    if (on && (!before || time - before.at >= DAY || (before.made ?? 'all') !== limit || !!before.shown !== shown)) due.push({hub: row.hub, person: row.id, limit, shown, at: before?.at ?? 0});
     // Both rows taken off their Home: what was kept for them goes, and is not worked out again.
     if (!on && before) off.push(env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(row.hub, row.id, RECS));
   }
   if (off.length) await env.DB.batch(off.slice(0, 20));
+  const [next] = oldestFirst(due, item => item.at);
   if (!next) return off.length > 0;
   const {hub, person, limit, shown} = next;
   // What they have seen is brought up to date first, once a day (seen.ts): a run that asked anyone for it leaves the rows to the next.

@@ -103,8 +103,9 @@ const seenBoth = (env: Env, hub: string, person: string, both: {key: string; at:
 export async function drift(env: Env, time: number): Promise<boolean> {
   const date = new Date(time), day = date.toISOString().slice(0, 10);
   if (!env.TRAKT_CLIENT_ID || date.getUTCHours() < DAILY_HOUR) return false;
-  // One person a run: whoever is part way through, else whoever has not had today's look, else someone whose look found plays
-  // to copy across (not tried again within half an hour).
+  // One person a run: whoever is part way through, else whoever has not had today's look (the one whose last look is oldest first,
+  // never first), else someone whose look found plays to copy across (not tried again within half an hour; the one whose copy was
+  // last tried longest ago first).
   // Not someone with a play still waiting to reach Trakt, which would look missing there: their look waits for the outbox, and the others go on.
   // Only someone with Trakt sync on (the join: with it off they are never picked, so nothing of theirs is read or copied), and
   // with MDBList sync on: a key kept while it is off is not compared. Not while their places are being brought level (level.ts).
@@ -112,7 +113,7 @@ export async function drift(env: Env, time: number): Promise<boolean> {
     JOIN people p ON p.hub = s.hub AND p.id = s.owner AND json_extract(p.data, '$.lists') = 1
     JOIN sync y ON y.hub = s.hub AND y.person = s.owner AND y.matching = 1 LEFT JOIN drift d ON d.hub = s.hub AND d.person = s.owner
     WHERE s.kind = ?1 AND NOT ${levelling('s.hub', 's.owner')} AND NOT EXISTS (SELECT 1 FROM trakt_outbox o WHERE o.hub = s.hub AND o.person = s.owner) AND (d.day IS NULL OR d.day < ?2 OR d.work IS NOT NULL OR (d.result IS NOT NULL AND json_array_length(d.result, '$.toTrakt') + json_array_length(d.result, '$.toMdblist') > 0 AND coalesce(d.fixed, 0) < ?3))
-    ORDER BY d.work IS NULL, d.day = ?2 LIMIT 1`)
+    ORDER BY d.work IS NULL, d.day = ?2, coalesce(d.day, ''), coalesce(d.fixed, 0) LIMIT 1`)
     .bind(LINK, day, now() - AGAIN).first<{hub: string; person: string; day: string | null; work: string | null; stamps: string | null; daily: string | null}>();
   if (!who) return false;
   const {hub, person} = who;

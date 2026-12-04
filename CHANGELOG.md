@@ -9,6 +9,11 @@ Newest first. Dates are the commit dates on `main`.
 - The manager hears of a busy day without anyone setting how many requests the plan allows: unset, the hub takes the free
   plan's 100,000 and says so ("about 70% of the 100,000 requests a day the free plan allows"). Nobody is limited by it: daily
   limits still need a budget. Set to 0, there is no warning.
+- The background work takes people fairly: each step that does one person at a time (For you's daily picks, Recommended, Up
+  Next and New for you, My lists rows, the daily look at Trakt and MDBList, filling gaps in MDBList) goes to whoever it served
+  longest ago, whatever their hub, where it used to go by hub and by who was added first. On a day with more to do than the
+  background work has time for, everyone's rows come a little later, rather than the last people, and the last hub, missing out
+  every day.
 
 ## 2026-12-04
 

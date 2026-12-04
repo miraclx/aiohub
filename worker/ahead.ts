@@ -29,7 +29,7 @@
 import {rowsOf} from '../src/data';
 import type {Row, Settings} from '../src/data';
 import type {Env} from './util';
-import {getSecret, now, plain} from './util';
+import {getSecret, now, oldestFirst, plain} from './util';
 import {downloadsOf, goneKey, hiddenShows, interestOf, keysOf, listedApart, nth, startedIn, startedOf, upNextOf, watchedOf} from './rows';
 import type {Download, Fresh, Item, Seen, Watching} from './rows';
 import {FIND_OF, SHOW_OF, TMDB_OWNER, answered, askFor, readAhead, show, tmdb} from './foryou';
@@ -104,21 +104,22 @@ const film = (ask: Ask, id: number) => tmdb(ask, ...HOME_OF(id), body => {
 });
 /* One step: the next person who has Up Next or New for you on a Home of theirs, for whom the hub has something to work out
    (no Trakt; or Trakt with their own MDBList key or their Trakt sync off: see the top), and for whom it was not looked up in
-   the last day (or who finished something since), has it looked up and kept. True when there was one, or when what was kept
+   the last day (or who finished something since), has it looked up and kept: of those, whoever's was looked up longest ago (never,
+   or finished something since: first), whatever their hub (util.ts, oldestFirst). True when there was one, or when what was kept
    for someone who no longer needs it was let go. */
 export async function ahead(env: Env, all: Scan): Promise<boolean> {
-  const time = now(), off: D1PreparedStatement[] = [];
-  let next: {hub: string; person: string} | undefined;
+  const time = now(), off: D1PreparedStatement[] = [], due: {hub: string; person: string; at: number}[] = [];
   for (const row of all.people) {
     const top = all.tops.get(row.hub), group = all.groups.find(item => item.hub === row.hub && item.id === row.grp), who = `${row.hub}/${row.id}`, before = all.kept.get(`${who}/${AHEAD}`);
     if (!top || !group) continue;
     const theirs = JSON.parse(group.data) as {rows: Row[] | null; settings: Partial<Settings>}, own = JSON.parse(row.data) as {rows: Row[] | null; picks?: Record<string, boolean>};
     // Is either on their Home, whatever they have watched so far; and, with Trakt connected, is there anything Trakt may not know of.
     const on = (!all.linked.has(who) || all.keyed.has(who) || !all.synced.has(who) || all.fetched.has(who)) && rowsOf(own.rows, theirs.rows ?? top.rows, {trakt: false, lists: true, watched: true}, own.picks).some(item => item.on && (item.id === 'up-next' || item.id === 'new-for-you'));
-    if (on && (!before || time - before.at >= DAY)) {next = {hub: row.hub, person: row.id}; break;}
+    if (on && (!before || time - before.at >= DAY)) due.push({hub: row.hub, person: row.id, at: before?.at ?? 0});
     if (!on && before) off.push(env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(row.hub, row.id, AHEAD));
   }
   if (off.length) await env.DB.batch(off.slice(0, 20));
+  const [next] = oldestFirst(due, item => item.at);
   if (!next) return off.length > 0;
   const {hub, person} = next, key = await getSecret<string>(env, hub, HUB, 'key:tmdb');
   const [mine, downs] = await env.DB.batch([env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, AHEAD), downloadsOf(env, hub, person, time)]);

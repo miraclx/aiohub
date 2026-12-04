@@ -28,7 +28,7 @@
 import {FOR_YOU_KINDS, FOR_YOU_ORDER, NOW, NOW_ORDER, PICK_MARGIN, PICK_RUN, PLACE, POPULAR, fillPlaces, isEvent, isNow, isNowKind, isPlace, nowOrderOf, offOf, orderOf, rowsOf, runAfter, runFrom} from '../src/data';
 import type {ForYouDetail, Limit, Picking, Row, Settings, Shown, Why} from '../src/data';
 import type {Env} from './util';
-import {FAILED, RESTS as STEP_RESTS, TESTING, getSecret, now, plain} from './util';
+import {FAILED, RESTS as STEP_RESTS, TESTING, getSecret, now, oldestFirst, plain} from './util';
 import {RENEW_AFTER, TMDB_OWNER, fresh, get, keyOf, peek, read as readAnswers, source, undated} from './source';
 import type {Ctx, Source} from './source';
 import {SEED_EPISODES, downloadsOf, hiddenShows, interestOf, keysOf as titleKeys, listedOf, upNextOf, watchedOf} from './rows';
@@ -713,7 +713,7 @@ export function placesOf(own: PersonData, shared: Row[], settings: Settings) {
 // Only what fills the places counts: a score, a reason or a place kept changes nothing in the apps.
 const bare = (picks: Record<string, Pick>) => JSON.stringify(Object.entries(picks).map(([place, {score: _, why: _w, seed: _s, keep: _k, ...pick}]) => [place, pick]));
 const same = (a: Record<string, Pick>, b: Record<string, Pick>) => bare(a) === bare(b);
-interface Kept {day: string; sig: string; picks: string; before: string; never: string; fresh: string}
+interface Kept {day: string; sig: string; picks: string; before: string; never: string; fresh: string; at?: number}
 /* Whether someone is to be picked for: not yet today (before HOUR, not since the day they were last), or what their picks depend on
    has changed since. */
 const isDue = (before: {day: string; sig: string} | undefined, sig: string, day: string, picking: boolean) => !(before?.day === (picking || !before ? day : before.day) && before.sig === sig);
@@ -895,7 +895,7 @@ const differs = (item: Due, picks: Record<string, Pick>) => !same(JSON.parse(ite
 export async function forYou(env: Env, time: number): Promise<boolean> {
   const started = now();
   const [hubs, groups, people, kept, notes] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs ORDER BY id'), env.DB.prepare('SELECT hub, id, data FROM groups'), env.DB.prepare('SELECT hub, id, grp, data FROM people ORDER BY hub, created, id'),
-    env.DB.prepare('SELECT hub, person, day, sig, picks, before, never, fresh FROM foryou'), env.DB.prepare('SELECT hub, person FROM rows_cache WHERE kind = ? ORDER BY at, hub, person').bind(CHANGED)]);
+    env.DB.prepare('SELECT hub, person, day, sig, picks, before, never, fresh, at FROM foryou'), env.DB.prepare('SELECT hub, person FROM rows_cache WHERE kind = ? ORDER BY at, hub, person').bind(CHANGED)]);
   const everyone = homesIn(env, time, hubs.results as HubRow[], groups.results as GroupRow[], people.results as PersonRow[], kept.results as KeptRow[]), due = everyone.filter(item => item.due);
   // A hub whose setups are still to be saved again after a try that failed (resend, below; a first try has had its run already,
   // ahead of everything, unless it waits for someone due here, whom this run then picks for).
@@ -903,13 +903,15 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
   // Someone's My lists row, worked out again (shelf.ts): one person a run, before the picks.
   if (await refreshShelf(env, people.results as {hub: string; id: string; data: string}[], hub => flag(env, hub))) return true;
   // Whoever has no place on is done at once; then one person a run is picked for: a change first, oldest first (as pickChanged takes
-  // them, when it could not: its rest after a fault), then the day's turns in hub order; then, with nobody due, one person who just
-  // finished something (finished, below).
+  // them, when it could not: its rest after a fault), then the day's turns, whoever was picked for longest ago first, whatever their
+  // hub (`at`, when their picks were last kept; ties in hub order), so on a day with more turns than runs everyone slips a little
+  // and nobody is left out every day; then, with nobody due, one person who just finished something (finished, below), the one
+  // waiting longest first.
   // Someone whose watching cannot be read is passed over for the next one, PASSED of them a run, and tried again an hour later (noted
   // by hub and person, as a run remembers nothing), so they never hold up whoever comes after them.
   const over = new Set((await env.DB.prepare('SELECT hub, person FROM rows_cache WHERE kind = ? AND at > ?').bind(TRIED, now() - PASSED_FOR).all<{hub: string; person: string}>()).results.map(row => `${row.hub}/${row.person}`)), open = (item: Due) => item.places.length > 0 && !over.has(`${item.hub}/${item.person}`);
-  const idle = due.filter(item => !item.places.length), waiting = [...queueOf(everyone, notes.results as {hub: string; person: string}[]), ...due.filter(item => !item.changed)].filter(open);
-  const fresh = waiting.length ? [] : everyone.filter(item => open(item) && read<Fresh>(item.before?.fresh, {}).due);
+  const idle = due.filter(item => !item.places.length), waiting = [...queueOf(everyone, notes.results as {hub: string; person: string}[]), ...oldestFirst(due.filter(item => !item.changed), item => item.before?.at ?? 0)].filter(open);
+  const fresh = waiting.length ? [] : oldestFirst(everyone.filter(item => open(item) && read<Fresh>(item.before?.fresh, {}).due), item => read<Fresh>(item.before?.fresh, {}).due ?? 0);
   // The titles they left out for good are theirs to change, from their Home: never written here.
   const keep = keepOf(env), writes = idle.flatMap(item => [keep(item, {}), ...(differs(item, {}) ? [flag(env, item.hub)] : [])]);
   for (const item of fresh.slice(0, PASSED)) if (await again(env, item, time, writes, keep, differs)) return true;

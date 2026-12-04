@@ -244,13 +244,14 @@ export async function match(env: Env, time: number): Promise<boolean> {
    nothing to do: index.ts), since a look asks MDBList about each
    title (a few, `few` in carry.ts). The first look takes everything played here; later ones what was played since. Not while
    their places are being brought level (level.ts, levelling), which sends their MDBList everything watched here up to when it
-   began and notes that moment as looked at. What they left out stays out, and each play goes once (the `sent` ledger). True
-   when it asked anything of their server or MDBList. */
+   began and notes that moment as looked at. What they left out stays out, and each play goes once (the `sent` ledger). Whoever was
+   looked at longest ago goes first, whatever their hub (never: first). True when it asked anything of their server or MDBList. */
 export async function leftovers(env: Env, time: number): Promise<boolean> {
   const date = new Date(time), day = date.toISOString().slice(0, 10);
   if (date.getUTCHours() < DAILY_HOUR) return false;
   const who = await env.DB.prepare(`SELECT m.hub, m.owner AS person, d.lists_at AS at FROM secrets m JOIN people p ON p.hub = m.hub AND p.id = m.owner AND json_extract(p.data, '$.lists') = 1
-    LEFT JOIN drift d ON d.hub = m.hub AND d.person = m.owner WHERE m.kind = 'mdblist' AND NOT ${levelling('m.hub', 'm.owner')} AND (d.lists_day IS NULL OR d.lists_day < ?1) LIMIT 1`).bind(day).first<{hub: string; person: string; at: number | null}>();
+    LEFT JOIN drift d ON d.hub = m.hub AND d.person = m.owner WHERE m.kind = 'mdblist' AND NOT ${levelling('m.hub', 'm.owner')} AND (d.lists_day IS NULL OR d.lists_day < ?1)
+    ORDER BY coalesce(d.lists_day, ''), coalesce(d.lists_at, 0) LIMIT 1`).bind(day).first<{hub: string; person: string; at: number | null}>();
   if (!who) return false;
   const {hub, person} = who, since = who.at ? who.at - 2 * 86400 : 0;
   // The day counts as looked at (`finished`: a whole look, so the next takes only what was played since).

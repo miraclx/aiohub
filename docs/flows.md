@@ -238,6 +238,10 @@ A change goes ahead of everything but the setups owed (step 2; Trakt's own calls
 holds: the next run, then two for each change ahead of it (oldest first, as noted by the save that made it): step 4 never takes two
 runs in a row, and a change has four runs at most, whatever came of them. The day's turns keep their place at step 9. [The time and its rules](rows.md#5-for-you-and-right-now-picked-each-day-for-each-person).
 
+**Fair order.** Every step that works one person a run takes, of those due, whoever it served longest ago, whatever their hub
+(steps 5, 6, 7, 9, 10, 11, 12, 15, 16, the lists rows and the history copies; ties go by hub and who was added first). On a day
+with more to do than runs everyone slips a little; nobody, and no last hub, is left out every day.
+
 For you first tries hubs whose first resend failed, then a person's lists rows (daily, 38 calls). Hours are UTC;
 `FORYOU_HOUR` and `RECS_HOUR` move For you and Recommended's.
 
