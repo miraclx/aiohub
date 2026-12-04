@@ -25,14 +25,17 @@ import {TMDB_OWNER} from './foryou';
 import demonyms from './demonyms.json';
 
 // CALLS: a search's outside calls at most. MOST: the titles a search lists. KEEP: how long a search's TMDB part is kept (ms).
-// WAIT: how long the hub's answer may take when AIOMetadata's comes sooner (front.ts). HYDRATE: their server's answer for the titles.
+// GRACE: how much longer the hub's answer is waited for once AIOMetadata's has come (front.ts): one more TMDB call (p90 333 ms
+// measured) or their server's answer for a page of titles it knows (250-360 ms), not a whole search. HYDRATE: their server's answer
+// for the titles. SHORT: fewer letters than this read no better than titles do (the study's three and four letters), so they are
+// AIOMetadata's at once. TYPING: how long a search counts as the one typed just before.
 // GUARD: a theme named by one keyword word would stand only when at least GUARD of its first ten titles by votes say that word in
 // their name or overview (TMDB's keyword tags are incidental on big titles: "kidnapping" lists Inception), else AIOMetadata's
 // answer. Off (0): tuned on the study's tuning set it chose 4, but on a third set of 40 keywords (4 Dec, blind judge, top 10) the
 // 18 searches it handed to AIOMetadata were worse there (75 fit, 9 did not, of 142 shown) than the hub's (117, 26, of 180), and
 // "friends" and "community" lost their title's first place.
-export const CALLS = 16, WAIT = 1500;
-const LEFT = 6, MOST = 60, KEEP = 600_000, HYDRATE = 2500, ASK = 4000, WEEK = 7 * 86400, UNRELEASED = 120, GUARD = 0;
+export const CALLS = 16, GRACE = 300;
+const LEFT = 6, SHORT = 5, TYPING = 10_000, MOST = 60, KEEP = 600_000, HYDRATE = 2500, ASK = 4000, WEEK = 7 * 86400, UNRELEASED = 120, GUARD = 0;
 const SITE = '#site', WORDS = 'search:words';
 const e = encodeURIComponent;
 
@@ -307,27 +310,28 @@ async function wordsFresh(env: Env, key: string): Promise<Words | null> {
   if (!gm?.genres || !gt?.genres || !Array.isArray(langs) || !Array.isArray(countries) || !providers?.results || !networks) return null;
   return {at: now(), gm: gm.genres.map(({id, name}) => ({id, name})), gt: gt.genres.map(({id, name}) => ({id, name})), langs: langs.map(({iso_639_1, english_name}) => ({iso_639_1, english_name})), countries: countries.map(({iso_3166_1, english_name}) => ({iso_3166_1, english_name})), providers: providers.results.map(({provider_id, provider_name}) => ({provider_id, provider_name})), networks};
 }
-/* The vocabulary, read once by a running copy. Older than a week, or never made: made anew behind the search (with the hub's own
-   TMDB key), which goes on with what there is meanwhile. */
-let vocabulary: {voc: Vocabulary; at: number} | null = null, renewing = false;
-async function vocabularyFor(env: Env, ctx: ExecutionContext, key: string): Promise<Vocabulary> {
-  if (!vocabulary) {
-    const row = await env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(SITE, TMDB_OWNER, WORDS).first<{items: string}>().catch(() => null);
-    let words: Words | null = null; try {words = row ? JSON.parse(row.items) as Words : null;} catch {words = null;}
-    vocabulary = {voc: vocabularyOf(words), at: words?.at ?? 0};
-  }
-  if (now() - vocabulary.at > WEEK && !renewing) {
-    renewing = true;
-    ctx.waitUntil((async () => {
-      const words = await wordsFresh(env, key);
-      if (words) {await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(SITE, TMDB_OWNER, WORDS, words.at, JSON.stringify(words)).run().catch(() => null); vocabulary = {voc: vocabularyOf(words), at: words.at};}
-      // Not answered: tried again in an hour by this copy.
-      else if (vocabulary) vocabulary.at = Math.max(vocabulary.at, now() - WEEK + 3600);
-    })().catch(() => null).finally(() => {renewing = false;}));
-  }
-  return vocabulary.voc;
+/* The vocabulary, read by each running copy behind its first request from a person's app (warm), never while a search waits: a
+   search with none yet is AIOMetadata's. Older than a week, or never made: made anew behind, with the hub's own TMDB key. A try
+   that did not end with one is made again in ten minutes, an old one renewed in an hour. */
+let vocabulary: {voc: Vocabulary; at: number} | null = null, warming = false, again = 0;
+export function warm(env: Env, ctx: ExecutionContext, hub: string) {
+  if (warming || Date.now() < again || (vocabulary && now() - vocabulary.at <= WEEK)) return;
+  warming = true;
+  ctx.waitUntil((async () => {
+    if (!vocabulary) {
+      const row = await env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(SITE, TMDB_OWNER, WORDS).first<{items: string}>();
+      let kept: Words | null = null; try {kept = row ? JSON.parse(row.items) as Words : null;} catch {kept = null;}
+      if (kept?.gm) vocabulary = {voc: vocabularyOf(kept), at: kept.at};
+    }
+    if (vocabulary && now() - vocabulary.at <= WEEK) return;
+    const key = await keyOf(env, hub), words = key ? await wordsFresh(env, key) : null;
+    if (!words) return;
+    await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(SITE, TMDB_OWNER, WORDS, words.at, JSON.stringify(words)).run();
+    vocabulary = {voc: vocabularyOf(words), at: words.at};
+  })().catch(() => null).finally(() => {warming = false; again = Date.now() + (vocabulary ? 3600_000 : 600_000);}));
 }
-export const forgetVocabulary = () => {vocabulary = null;};
+/* (The tests' way to a running copy that has read none yet: front.ts, x-test-cold.) */
+export const forgetVocabulary = () => {vocabulary = null; again = 0;};
 
 /* ---------- a search from an app ---------- */
 // What an app may ask for besides films and shows and still be answered: collections and videos are none of AIOMetadata's
@@ -373,27 +377,34 @@ async function keyOf(env: Env, hub: string) {
 
 /* What TMDB said for a search, kept KEEP per running copy by hub and words (hashed): a search typed letter by letter, or asked
    by an app twice at once (Nuvio asks for films and shows apart, each twice), asks once. */
-const plans = new Map<string, {at: number; plan: Promise<{list: Title[]; how: string} | null>}>();
-// The newest words searched from each device: an older search still going is let go (an app has stopped waiting for it).
-const newest = new Map<string, string>();
+const plans = new Map<string, {at: number; plan: Promise<{list: Title[]; how: string} | null>; done?: boolean}>();
+// The newest words searched from each device: an older search still going is let go (an app has stopped waiting for it). And
+// what was typed there last, and when (in memory alone, like TMDB's part), to tell a search taken back a letter while typing.
+const newest = new Map<string, string>(), typed = new Map<string, {words: string; at: number}>();
 
 export interface Searcher {hub: string; person: string; device: string; ask: (path: string, signal: AbortSignal) => Promise<Response | null>}
 /* The hub's answer to a search, as their server would send it (its ids, its addresses), in the shape the app asked for; null for
    AIOMetadata's own instead (nothing found, nothing sure, a step failed or timed out, or a newer search from the same device). */
 export async function searchFor(env: Env, ctx: ExecutionContext, who: Searcher, asked: Asked, user: string): Promise<{text: string; how: string} | null> {
+  warm(env, ctx, who.hub);
+  const words = fold(asked.term), id = await sha(`${who.hub}\n${words}`), device = `${who.hub}/${who.person}/${who.device}`, before = typed.get(device);
+  newest.set(`${device}/${asked.hints ? 'h' : 'i'}`, id); typed.set(device, {words, at: Date.now()});
+  if (newest.size > 5000) newest.clear(); if (typed.size > 5000) typed.clear();
+  let kept = plans.get(id);
+  const held = !!kept?.done && Date.now() - kept.at <= KEEP;
+  // A few letters, or a search taken back a letter while typing: AIOMetadata's at once, unless the hub already holds an answer.
+  if (!held && (words.replace(/ /g, '').length < SHORT || (!!before && before.words !== words && before.words.startsWith(words) && Date.now() - before.at < TYPING))) return null;
   const key = await keyOf(env, who.hub);
   if (!key) return null;
-  const words = fold(asked.term), id = await sha(`${who.hub}\n${words}`), device = `${who.hub}/${who.person}/${who.device}/${asked.hints ? 'h' : 'i'}`;
-  newest.set(device, id); if (newest.size > 5000) newest.clear();
-  let kept = plans.get(id);
   if (!kept || Date.now() - kept.at > KEEP) {
-    const voc = await vocabularyFor(env, ctx, key);
-    kept = {at: Date.now(), plan: understood(askerOf(getJson, tmdbBase(env), key, env.WIKIPEDIA ?? 'https://en.wikipedia.org', voc), asked.term).catch(() => null)};
+    if (!vocabulary) return null;
+    const made: NonNullable<typeof kept> = kept = {at: Date.now(), plan: understood(askerOf(getJson, tmdbBase(env), key, env.WIKIPEDIA ?? 'https://en.wikipedia.org', vocabulary.voc), asked.term).catch(() => null)};
+    void made.plan.then(() => {made.done = true;});
     if (plans.size > 500) {for (const [old, plan] of plans) if (Date.now() - plan.at > KEEP) plans.delete(old); if (plans.size > 500) plans.clear();}
     plans.set(id, kept);
   }
   const [plan, wish] = await Promise.all([kept.plan, wishesOf(env, who.hub, who.person).catch(() => null)]);
-  if (!plan || !wish || newest.get(device) !== id) return null;
+  if (!plan || !wish || newest.get(`${device}/${asked.hints ? 'h' : 'i'}`) !== id) return null;
   // Not out yet, with "Hide unreleased titles" on.
   const today = new Date(), soon = new Date(today.getTime() - UNRELEASED * 86400_000).toISOString().slice(0, 10), day = today.toISOString().slice(0, 10);
   const list = plan.list.filter(x => asked.kinds.includes(x.k) && !(wish.unreleased && (x.k === 'movie' ? x.d > soon : x.d > day)));
