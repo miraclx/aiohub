@@ -419,7 +419,7 @@ export async function served(env: Env, hub: string, person: string, id: string, 
     return list;
   }
   let {keys: seen, last, whole} = await seenFrom(env, hub, person, theirs);
-  const watched = watchedIn(theirs[6]), left = (titles: Title[], type: 'movie' | 'series') => seenLast(titles, title => seen.has(`${type}:${title.id}`), watched);
+  const watched = watchedIn(theirs[6]), left = (titles: Title[], type: 'movie' | 'series', most?: number) => seenLast(titles, title => seen.has(`${type}:${title.id}`), watched, most);
   // Not all of it yet (an account just connected, or its whole history still to be read): what they watched is read as far as a row
   // may (rows.ts, watchedOf). An account of theirs that has never answered: what they watched is not known, so a row made from it
   // lists nothing rather than titles they may have watched. One that is not (a search, a stand-in) leaves out what is known, so a
@@ -440,7 +440,7 @@ export async function served(env: Env, hub: string, person: string, id: string, 
   else if (SUGGESTS.test(id)) {
     const day = new Date().toISOString().slice(0, 10), titles: Title[] = [];
     for (let page = 1; page <= PAGES; page++) titles.push(...await suggestion(ask, id, page, day));
-    out = kind === 'crew' || SEARCHES[kind](rest).type === type ? asItems(left(onceEach(titles), type).slice(0, SHOWN), type) : [];
+    out = kind === 'crew' || SEARCHES[kind](rest).type === type ? asItems(left(onceEach(titles), type, SHOWN), type) : [];
   }
   // Pick back up: less a show watched again since it was picked (it was three weeks at least then).
   else if (kind === 'upnext') out = rest.split('-').map(Number).filter(show => (last.get(`series:${show}`) ?? 0) < now() - LEFT).map(show => ({id: `tmdb:${show}`, type: 'series' as const, name: peekAnswer<Show>(ask, ...SHOW_OF(show))?.t ?? ''}));

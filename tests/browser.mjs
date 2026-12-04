@@ -508,7 +508,9 @@ await guest.goto(BASE + '/#/me/playback'); await guest.getByText('Set for you by
 {const everywhere = async route => {const response = await route.fetch(), body = await response.json(); body.hub.people[0].settings = {...body.hub.people[0].settings, hideWatched: true}; return route.fulfill({response, json: body});};
   await guest.route('**/api/state', everywhere); await guest.reload(); const row = guest.locator('.setting', {has: guest.getByRole('heading', {name: 'Watched titles'})});
   await row.getByText('Every row leaves out what you’ve watched, but the Watchlist, Up Next, New for you, Recently Watched, Pick back up, a film series to finish, and Right now’s rows other than New to stream. Beyond the rows that suggest something new, that goes by what MDBList has as watched, so it needs MDBList sync. Without MDBList sync, only the rows that suggest something new leave it out for you: turn it on under Accounts.', {exact: true}).waitFor();
-  await both(guest, '15w-watched-titles-own-no-mdblist', row); await guest.unroute('**/api/state', everywhere);}
+  // (`both`, below, is not made yet here: the same two shots.)
+  await row.scrollIntoViewIfNeeded(); await shot(guest, '15w-watched-titles-own-no-mdblist-phone'); await guest.setViewportSize({width: 1280, height: 900}); await row.scrollIntoViewIfNeeded(); await shot(guest, '15w-watched-titles-own-no-mdblist-wide');
+  await guest.setViewportSize({width: 390, height: 844}); await guest.unroute('**/api/state', everywhere);}
 await guest.goto(BASE + '/#/me/devices'); await guest.locator('.creds code').filter({hasText: /^Ada$/}).waitFor(); await guest.getByRole('button', {name: 'Show'}).click();
 await guest.getByLabel('Password', {exact: true}).filter({hasText: password}).waitFor(); // the player password, not the one just chosen
 await guest.goto(BASE + '/#/me/you'); await guest.getByRole('button', {name: 'Sign out'}).click(); await guest.getByRole('heading', {name: 'Sign in'}).waitFor();
@@ -1312,7 +1314,7 @@ const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRo
   // Pressed, a row opens to be changed; pressing another closes it; pressing it again closes it.
   await owner.reload(); await openServer(owner, 'Streams'); await owner.getByLabel('AIOStreams address').waitFor(); let text = await card.textContent();
   assert.ok(text.includes('Leave it empty to use this site’s usual server (127.0.0.1).') && !text.includes('ForTheWeak'), text); assert.equal(await owner.getByLabel('AIOStreams address').getAttribute('placeholder'), UP);
-  assert.ok(text.includes('removes the old setups, then makes new ones') && text.includes('Apps stay signed in') && !text.includes('stays behind') && !/—|cloudflare/i.test(text), text);
+  assert.ok(text.includes('makes everyone’s setups on the new server and checks each one before anyone is switched to it') && text.includes('apps stay signed in') && text.includes('even if that server is down') && !text.includes('stays behind') && !/—|cloudflare/i.test(text), text);
   const check = card.getByRole('button', {name: 'Check and save'}); assert.ok(await check.isDisabled(), 'nothing changed yet'); await snap('real-16d-servers-edit');
   await owner.getByLabel('AIOStreams address').fill('http://streams.one.example'); await check.click(); await toast(owner).filter({hasText: 'The AIOStreams address must be a public https address'}).waitFor(); assert.equal(await owner.getByLabel('AIOStreams address').inputValue(), 'http://streams.one.example', 'what was typed stays to be mended');
   await openServer(owner, 'Home and posters'); assert.equal(await owner.getByLabel('AIOMetadata address').getAttribute('placeholder'), UP); assert.equal(await owner.getByLabel('AIOStreams address').count(), 0, 'one at a time');

@@ -149,7 +149,8 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
   }
   // A title more seeds suggest first; as often, a title from each in turn (the newest watched or downloaded first), each once.
   // What was on a watchlist is kept too, for Trakt's list as the rows are read (recommendedOf).
-  const made = (type: 'movie' | 'series') => [...blended(lists[type], MOST), ...blended(again[type], MOST)].slice(0, MOST);
+  // (What they have seen comes after the MOST that are new, never in their place.)
+  const made = (type: 'movie' | 'series') => [...blended(lists[type], MOST), ...blended(again[type], MOST)];
   const built: Built = !theirs?.known ? {...before, limit, ran: time, shown: shown || undefined} : {limit, movie: made('movie'), series: made('series'), certs: before.certs, listed: [...listed], ran: time, shown: shown || undefined};
   let more = short;
   if (limit !== 'all') {

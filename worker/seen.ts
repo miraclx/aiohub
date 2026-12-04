@@ -51,8 +51,8 @@ export const watchedAsk = (env: Env, hub: string, person: string) => env.DB.prep
   json_extract(h.data, '$.defaults.hideWatched') AS top FROM people p JOIN groups g ON g.hub = p.hub AND g.id = p.grp JOIN hubs h ON h.id = p.hub WHERE p.hub = ? AND p.id = ?`).bind(hub, person);
 // (A switch saved as true or false comes back from SQL as 1 or 0.)
 export const watchedIn = (got: D1Result): Watched => {const row = got.results[0] as {mine?: unknown; theirs?: unknown; top?: unknown} | undefined, said = [row?.mine, row?.theirs, row?.top].find(value => value !== null && value !== undefined); return watchedTitles({hideWatched: said === 1 ? true : said === 0 ? false : said});};
-/* A suggestion's titles as they are listed: less what they have seen, or with 'shown' what they have seen after the rest. */
-export const seenLast = <T>(titles: T[], seen: (title: T) => boolean, watched: Watched) => watched === 'shown' ? [...titles.filter(title => !seen(title)), ...titles.filter(seen)] : titles.filter(title => !seen(title));
+/* A suggestion's titles as they are listed: less what they have seen, `most` of them; or with 'shown' what they have seen after those. */
+export const seenLast = <T>(titles: T[], seen: (title: T) => boolean, watched: Watched, most = Infinity) => {const fresh = titles.filter(title => !seen(title)).slice(0, most); return watched === 'shown' ? [...fresh, ...titles.filter(seen)] : fresh;};
 /* Kept: `trakt`, a word a title ('m27205tt1375666', 's1396'), missing while never read whole; `read`, a read still under way; `tmdb`,
    the TMDB ids looked up, by IMDb id; `left`, how many are still to look up; `tried`, when Trakt last did not answer. The row's own
    time is when the Trakt lists kept were read (the read's start). */
