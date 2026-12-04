@@ -36,7 +36,8 @@ Newest first. Dates are the commit dates on `main`.
 - For someone without MDBList sync, a move to another AIOMetadata server takes their whole history along: what they watched
   and when, where they stopped, what they saved, dropped and rated. It is read from the old setup, or, with that server down
   or the setup lost there, from a locked copy the hub now keeps of each such person's history (made at most once a day, after
-  something of theirs changed). Nobody is switched until the new server has it. Background work has a row for the copies.
+  something of theirs changed). The switch waits for the new server to take it in, for half an hour at most; then it goes
+  ahead and the history is owed to the new setup. Background work has a row for the copies.
   If their new setup doesn't take it in, the hub keeps the copy as it is and sends it again by itself (three tries an hour
   apart, then daily) until it has; after a day their page says so. A copy too big to keep leaves the one before.
 - Advanced lists every person's own setup again, with its way in, whether they have joined or not: whoever runs the hub keeps
@@ -272,8 +273,8 @@ Newest first. Dates are the commit dates on `main`.
 - Marking unwatched in an app something never played through the hub is a line on Activity, like a drop or a clear.
 - The history catch-up says which places it copies between. What sync does names a change only where the hub sends it, and
   says why an un-watch on Trakt's site can't be followed.
-- A show dropped on Trakt's own site is dropped in the apps too, within about 20 minutes, through the person's own setup (and
-  from there on MDBList, with MDBList Sync on). Only adds; listed under What was synced. What sync does now says what crosses
+- Where the copy sets `LIST_MOVES` to `send`, a show dropped on Trakt's own site is dropped in the apps too, within about 20
+  minutes, through the person's own setup (and from there on MDBList, with MDBList Sync on). Elsewhere it is only counted. Only adds; listed under What was synced. What sync does now says what crosses
   from each site and what stays there.
 - When something is waiting for Trakt, the Sync line on Accounts says how many and when they go, with a thin bar filling up
   to then, and Show them lists each title and what it is. Your manager sees the count and the time under Needs a look.
@@ -281,8 +282,8 @@ Newest first. Dates are the commit dates on `main`.
 - "Things you've watched aren't on Trakt" no longer lists what Trakt has. Trakt now gives its list of watched shows a
   hundred at a time and without their episodes, so the history catch-up saw none of them there and offered them all. It reads
   the Trakt history instead when the list comes like that.
-- With both syncs on, what is saved to the MDBList watchlist or dropped on MDBList's own site reaches Trakt within about an
-  hour. Only adds, and only what changed after the first look; an import of over 100 at once is left alone. Taking something
+- With both syncs on, and where the copy sets `LIST_MOVES` to `send`, what is saved to the MDBList watchlist or dropped on
+  MDBList's own site reaches Trakt within about an hour (elsewhere it is only counted). Only adds, and only what changed after the first look; an import of over 100 at once is left alone. Taking something
   off MDBList changes nothing on Trakt. Listed under What was synced. (Migration 0057 adds where each look got to.)
 - Turning MDBList Sync on or off keeps what is saved. Apps read saves from the server or from MDBList, never both, so a save
   only one of them had left the apps at the switch. It is now copied across first, either way. Nothing is taken off either.
