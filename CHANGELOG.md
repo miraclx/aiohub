@@ -14,6 +14,8 @@ Newest first. Dates are the commit dates on `main`.
   came first was shown). Every page, and the suggestions in Odin, come from the same side; a page past the end is empty.
   Genres said in the plural ("korean thrillers", "westerns") are understood. Wikipedia is asked only when TMDB finds nothing
   at all and typing has paused.
+- Search results the hub lists come sooner: AIOMetadata is asked for their titles a few at a time, all at once, rather than
+  in one long request.
 - Moving the hub to another AIOMetadata or AIOStreams server no longer depends on the old one: each setup is made on the new
   server and checked before anyone is switched to it, so apps stay signed in and nobody is left without a Home, even if the
   old server is down. The old setups are removed afterwards, once a day for up to 30 days; Servers says what is still there,
