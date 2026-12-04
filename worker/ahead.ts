@@ -95,7 +95,7 @@ export async function nightly(env: Env, when: number): Promise<boolean> {
    types 4, 5 and 6) in the US, else anywhere. '' when TMDB lists none. Asked for with the film's details, so what is kept is
    never mistaken for the ratings recs.ts keeps from the release dates alone. */
 const HOME = new Set([4, 5, 6]);
-const film = (ask: Ask, id: number) => tmdb(ask, `movie/${id}?append_to_response=release_dates`, body => {
+const film = (ask: Ask, id: number) => tmdb(ask, 'home', `movie/${id}?append_to_response=release_dates`, body => {
   const b = body as {adult?: boolean; release_date?: string; release_dates?: {results?: {iso_3166_1?: string; release_dates?: {type?: number; release_date?: string}[]}[]}};
   const all = (b.release_dates?.results ?? []).flatMap(place => (place.release_dates ?? []).filter(item => HOME.has(Number(item.type)) && /^\d{4}-\d\d-\d\d/.test(item.release_date ?? '')).map(item => ({us: place.iso_3166_1 === 'US', day: item.release_date!.slice(0, 10)})));
   const days = (all.some(item => item.us) ? all.filter(item => item.us) : all).map(item => item.day).sort();

@@ -98,10 +98,10 @@ const iso = (at: number) => new Date(at * 1000).toISOString().slice(0, 10);
 type Found = Parameters<typeof legOf>[1];
 const resultsOf = (body: unknown) => {const b = body as {results?: Found[]; total_pages?: number}; return {of: (b.results ?? []).filter(item => Number(item.id) > 0), pages: Number(b.total_pages) || 1};};
 /* `most` pages of a TMDB path, until it has no more. null when its first does not answer; a later one that does not is done without. */
-async function paged<T>(ask: Ask, path: string, most: number, take: (item: Found) => T): Promise<T[] | null> {
+async function paged<T>(ask: Ask, shape: string, path: string, most: number, take: (item: Found) => T): Promise<T[] | null> {
   const out: T[] = [];
   for (let page = 1; page <= most; page++) {
-    const got = await tmdb(ask, `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams({page: String(page)})}`, body => {const {of, pages} = resultsOf(body); return {of: of.map(take), pages};});
+    const got = await tmdb(ask, shape, `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams({page: String(page)})}`, body => {const {of, pages} = resultsOf(body); return {of: of.map(take), pages};});
     if (!got) return page > 1 ? out : null;
     out.push(...got.of); if (page >= got.pages) break;
   }
@@ -133,7 +133,7 @@ const chartIn = (file: Record<string, Charted[]> | null | undefined, service: Se
 const key = (kind: Kind, id: number) => `${kind === 'movie' ? 'm' : 's'}${id}`;
 const knows = (had: Placed & {at: number} | undefined, has: number[], at: number) => !!had && at - had.at < (had.on.some(one => has.includes(one)) ? PLACED : NOT_PLACED);
 async function place(ask: Ask, kind: Kind, id: number, at: number) {
-  const got = await tmdb(ask, `${kind === 'movie' ? 'movie' : 'tv'}/${id}?append_to_response=watch/providers`, (body): Placed => {
+  const got = await tmdb(ask, 'placed', `${kind === 'movie' ? 'movie' : 'tv'}/${id}?append_to_response=watch/providers`, (body): Placed => {
     const b = body as {release_date?: string; first_air_date?: string; genres?: {id: number}[]; 'watch/providers'?: {results?: Record<string, {flatrate?: {provider_id: number}[]}>}};
     return {d: String((kind === 'movie' ? b.release_date : b.first_air_date) ?? ''), g: (b.genres ?? []).map(genre => genre.id), on: (b['watch/providers']?.results?.[COUNTRY]?.flatrate ?? []).map(one => one.provider_id)};
   });
@@ -142,7 +142,7 @@ async function place(ask: Ask, kind: Kind, id: number, at: number) {
 /* Today's list of a kind, as its folder has it. */
 async function today(ask: Ask, id: string, kind: Kind, at: number): Promise<Titles | null> {
   const part = partsOf(id).get(kind);
-  if (part?.part) return paged(ask, searchPath(kind, part.part.params, iso(at)), SEARCH, (item): [number, string] => [Number(item.id), String(item.title ?? item.name ?? '').slice(0, 120)]);
+  if (part?.part) return paged(ask, 'whole', searchPath(kind, part.part.params, iso(at)), SEARCH, (item): [number, string] => [Number(item.id), String(item.title ?? item.name ?? '').slice(0, 120)]);
   if (!part?.slug || ask.calls.left-- <= 0) return null;
   const got = await publicList(ask.env, part.slug, LIST);
   return got && got.items.filter(item => Number(item.id) > 0 && (item.mediatype === 'show') === (kind === 'series')).slice(0, LIST).map(item => [Number(item.id), String(item.title ?? '').slice(0, 120)]);
@@ -161,7 +161,7 @@ async function make(ask: Ask, id: string, round: Round, before: Kept, at: number
     kept[kind] = {...had, ...(list?.length ? {l: {at, of: list}} : {})};
     if (!list?.length) short = true;
     if (!service.blend.includes(kind)) continue;
-    const take = (item: Found): Leg => legOf(kind, item), popular = await paged(ask, legPath(kind, service.ask, false, at), PAGES, take), newer = await paged(ask, legPath(kind, service.ask, true, at), PAGES, take);
+    const take = (item: Found): Leg => legOf(kind, item), popular = await paged(ask, 'leg', legPath(kind, service.ask, false, at), PAGES, take), newer = await paged(ask, 'leg', legPath(kind, service.ask, true, at), PAGES, take);
     const legs = {kind, day: iso(at), reality: !!service.reality, has: service.has, chart: chartIn(shared.chart, service, kind), world: chartIn(shared.world, service, kind), popular, fresh: newer, trending: shared.trending[kind] ?? null};
     for (const item of unsure(legs)) if (!knows(placed[key(kind, item.id)], service.has, at)) {const got = await place(ask, kind, item.id, at); if (got) placed[key(kind, item.id)] = got;}
     const of = blend({...legs, placed: one => placed[key(kind, one)]});
@@ -196,7 +196,7 @@ export async function services(env: Env): Promise<boolean> {
     const world = of.some(item => !item.overall && item.blend.some(kind => !chartIn(chart.of, item, kind)?.length)) ? await charts(ask, 'global', ids, at) : null;
     round.shared = {chart: chart.of, world: world?.of ?? null, trending: {}, down: chart.down || !!world?.down};
     for (const kind of KINDS) if (of.some(item => item.blend.includes(kind))) {
-      const got = await paged(ask, `trending/${kind === 'movie' ? 'movie' : 'tv'}/week`, TREND, item => Number(item.id));
+      const got = await paged(ask, 'trending', `trending/${kind === 'movie' ? 'movie' : 'tv'}/week`, TREND, item => Number(item.id));
       if (got) round.shared.trending[kind] = got; else round.shared.down = true;
     }
   }

@@ -48,8 +48,8 @@ export const passes = (type: 'movie' | 'series', cert: string | undefined, limit
 /* A title's US ratings on TMDB, as "PG" or "PG|PG-13" (a film can carry one for each cut), '' when it has none. null when TMDB
    did not answer. */
 export const certOf = (ask: Ask, type: 'movie' | 'series', id: number) => type === 'movie'
-  ? tmdb(ask, `movie/${id}/release_dates`, body => [...new Set(((body as {results?: {iso_3166_1?: string; release_dates?: {certification?: string}[]}[]}).results ?? []).filter(item => item.iso_3166_1 === 'US').flatMap(item => item.release_dates ?? []).map(item => String(item.certification ?? '').trim()).filter(Boolean))].join('|'))
-  : tmdb(ask, `tv/${id}/content_ratings`, body => String(((body as {results?: {iso_3166_1?: string; rating?: string}[]}).results ?? []).find(item => item.iso_3166_1 === 'US')?.rating ?? '').trim());
+  ? tmdb(ask, 'filmCert', `movie/${id}/release_dates`, body => [...new Set(((body as {results?: {iso_3166_1?: string; release_dates?: {certification?: string}[]}[]}).results ?? []).filter(item => item.iso_3166_1 === 'US').flatMap(item => item.release_dates ?? []).map(item => String(item.certification ?? '').trim()).filter(Boolean))].join('|'))
+  : tmdb(ask, 'showCert', `tv/${id}/content_ratings`, body => String(((body as {results?: {iso_3166_1?: string; rating?: string}[]}).results ?? []).find(item => item.iso_3166_1 === 'US')?.rating ?? '').trim());
 /* What is kept of someone's ratings, as one statement (so a reader can put it in a batch it makes anyway): read with `ratedBy`. */
 export const ratingsOf = (env: Env, hub: string, person: string) => env.DB.prepare('SELECT kind, items FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (?, ?)').bind(hub, person, RATINGS, RECS);
 const keptFrom = (rows: {kind: string; items: string}[]) => {
