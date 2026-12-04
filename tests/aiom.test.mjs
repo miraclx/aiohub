@@ -550,7 +550,13 @@ const standIn = async (request, answer) => {
     }
     if (rest === '/System/Info') return send(200, {Id: uuid, ServerName: 'AIOMetadata', LocalAddress: `${UP}/jellyfin/${uuid}`});
     if (rest === '/Users') return send(200, [{Id: uuid, Name: home.config.jellyfinUserName}]);
-    if (rest.startsWith('/Sessions/Playing')) return send(204, {});
+    // Playback reports, each noted by its address (`reported`); `reportDown` by the address: a status, 'cut', or {late: ms} then 204.
+    if (rest.startsWith('/Sessions/Playing')) {
+      const at = rest.split('?')[0], down = fake.reportDown?.[at]; (fake.reported ??= []).push(at);
+      if (down === 'cut') return request.socket.destroy();
+      if (down?.late) await new Promise(done => setTimeout(done, down.late));
+      return send(typeof down === 'number' ? down : 204, {});
+    }
     if (rest.startsWith('/UserViews')) return send(200, {Items: [{Id: VIEW, Name: 'Trending Movies', CollectionType: 'movies'}]});
     // The right file first: a title's versions (PlaybackInfo, MediaSources) and its details with them, as AIOStreams answers them:
     // one asked for by its own id comes alone; otherwise all of them, the first under the title's own id. A play from the stream
@@ -5272,6 +5278,33 @@ test('“Up to Here Watched” on an episode ticks it and every one before it, s
   const stopped = await raw(`/Users/${jf}/PlayingItems/${OLD.id}?PositionTicks=57000000000`, token, {method: 'DELETE'});
   assert.equal(stopped.status, 200); assert.match(JSON.parse(stopped.text).Seen, /^\/PlayingItems\//);
   await until(() => trakt.calls.length >= 2); assert.equal(trakt.calls[1].path, '/scrobble/stop'); assert.equal(playsOf('Old Report Film')[0].playing, 0);
+});
+// Strand sent no report for a whole play after its start came back 502 from her server (4 Dec), so Activity kept a start that went quiet.
+test('a playback report her server cannot take (5xx, no answer, or too late) is answered 204 as Jellyfin does and sent once more two seconds later, once; the play is on Activity and goes on being noted; a refusal (401) still reaches the app, never sent again', async () => {
+  const FILM_ = {id: pack('movie', 'tt7830002'), imdb: 'tt7830002', tmdb: 7832}; holdFilm(FILM_, 'Held Report Film');
+  const sent = at => fake.reported.filter(path => path === at).length, settled = async (at, n) => {await until(() => sent(at) >= n); await pause(2500); assert.equal(sent(at), n, at);};
+  fake.reported = [];
+  try {
+    // A start that came back 502: the app is told it went, the play is on Activity from its start, and the start is sent once more, once.
+    fake.reportDown = {'/Sessions/Playing': 502};
+    assert.equal((await say('/Sessions/Playing', {ItemId: FILM_.id, PositionTicks: 0}, 300)).status, 204);
+    await until(() => playsOf('Held Report Film').length > 0); assert.deepEqual(playsOf('Held Report Film').map(play => [play.position, play.playing]), [[0, 1]]);
+    await settled('/Sessions/Playing', 2);
+    // Its progress goes on being noted, and on to her server.
+    fake.reportDown = {};
+    assert.equal((await say('/Sessions/Playing/Progress', {ItemId: FILM_.id, PositionTicks: 240e7, IsPaused: false}, 60)).status, 204);
+    await until(() => playsOf('Held Report Film')[0].position === 240); assert.equal(playsOf('Held Report Film')[0].position, 240); assert.equal(sent('/Sessions/Playing/Progress'), 1);
+    // No answer at all: the same, tried once more. An answer that comes too late: 204 at once, and as that late one was taken, not sent again.
+    fake.reportDown = {'/Sessions/Playing/Progress': 'cut'};
+    assert.equal((await say('/Sessions/Playing/Progress', {ItemId: FILM_.id, PositionTicks: 270e7, IsPaused: false}, 30)).status, 204); await settled('/Sessions/Playing/Progress', 3);
+    fake.reportDown = {'/Sessions/Playing/Progress': {late: 1500}};
+    const late = await raw('/Sessions/Playing/Progress', token, {method: 'POST', body: JSON.stringify({ItemId: FILM_.id, PositionTicks: 300e7, IsPaused: false}), headers: {'x-test-wait': '300'}});
+    assert.equal(late.status, 204); await settled('/Sessions/Playing/Progress', 4);
+    // Refused (signed out there): the app hears it, and it is not sent again behind.
+    fake.reportDown = {'/Sessions/Playing/Stopped': 401};
+    assert.equal((await say('/Sessions/Playing/Stopped', {ItemId: FILM_.id, PositionTicks: 300e7})).status, 401); await settled('/Sessions/Playing/Stopped', 1);
+  } finally {fake.reportDown = undefined;}
+  assert.equal((await say('/Sessions/Playing/Stopped', {ItemId: FILM_.id, PositionTicks: 300e7})).status, 204);
 });
 test('a heart in an app reaches her Trakt watchlist with Trakt sync alone, the in-apps switch off; a heart on a season or an episode is nothing anywhere, Activity included; someone who had the old Watchlist switch on keeps the Trakt watchlist in their apps', async () => {
   const film = {id: pack('movie', 'tt7840000'), imdb: 'tt7840000', tmdb: 7840}; holdFilm(film, 'Heart Film');

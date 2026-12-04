@@ -193,6 +193,11 @@ async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
 /* Sent by apps all the time, and changing nothing a Home shows. */
 const QUIET_POSTS = /^\/(sessions\/(capabilities|playing\/ping|viewing|logout)|clientlog|displaypreferences|livestreams|syncplay|quickconnect|items\/[^/]+\/playbackinfo|users\/authenticate)/;
 const REPORTS: Record<string, 'start' | 'progress' | 'stop'> = {'/sessions/playing': 'start', '/sessions/playing/progress': 'progress', '/sessions/playing/stopped': 'stop'};
+/* A report (these, a Ping, or the older forms below) their server could not take (5xx, no answer, or none within REPORT_WAIT) is
+   answered as Jellyfin answers it, 204, and sent once more AGAIN_AFTER later, then let go: the next report carries the position
+   anyway. An app told its report failed may stop reporting that play: Strand sent nothing more for a whole play after its start
+   came back 502 (4 Dec), so Activity had a start that went quiet. A refusal (4xx: signed out, say) still goes back as it came. */
+const REPORT_WAIT = 5000, AGAIN_AFTER = 2000;
 /* The older way of reporting the same (Jellyfin's PlayingItems, with or without /Users/{id} in front): POST to start, POST
    /Progress, DELETE to stop, the title in the address and the rest in the body or the address's query. None was seen from any
    app (30 Nov), but their server takes them, so they are noted as the Sessions reports are: made into one (legacyReport). The
@@ -1438,6 +1443,27 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (!reached || reached.upstream.status !== 200) {
       const kept = await publicKept(env, hub, lower);
       if (kept) {if (reached) ctx.waitUntil(logged('public', Promise.resolve(reached.upstream.body?.cancel()))); return new Response(kept.text, {status: 200, headers: {...CORS, 'content-type': kept.type, 'cache-control': 'no-store', 'x-hub-kept': 'down'}});}
+    }
+  }
+  // A playback report their server could not take: answered 204, sent once more behind (see REPORT_WAIT). One log line each,
+  // its kind and how their server answered (0: not at all), never whose or what, to see how often. (The tests may wait less: x-test-wait.)
+  const reporting = seat && (request.method === 'POST' && (REPORTS[lower] || lower === '/sessions/playing/ping') || older) ? REPORTS[lower] ?? older?.kind ?? 'ping' : null;
+  if (seat && reporting) {
+    const first = reachNow(), wait = Number(TESTING(env) && request.headers.get('x-test-wait')) || REPORT_WAIT;
+    const got = await Promise.race([first.catch(() => null), pause(wait).then(() => undefined)]);
+    if (!got || got.upstream.status >= 500) {
+      await touch(got?.upstream.status ?? 0);
+      ctx.waitUntil(logged('report', (async () => {
+        const late = got === undefined ? await first.catch(() => null) : got;
+        await late?.upstream.body?.cancel();
+        if (late && late.upstream.status < 500) {console.log(JSON.stringify({report: reporting, late: late.upstream.status})); return;}
+        console.log(JSON.stringify({report: reporting, held: late?.upstream.status ?? 0}));
+        await pause(AGAIN_AFTER);
+        const again = await send(late?.live ?? seat).catch(() => null);
+        await again?.body?.cancel();
+        console.log(JSON.stringify({report: reporting, again: again?.status ?? 0}));
+      })()));
+      return new Response(null, {status: 204, headers: CORS});
     }
   }
   try {reached ??= await reachNow();} catch (error) {await touch(); throw error;}
