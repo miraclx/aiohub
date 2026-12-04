@@ -214,7 +214,7 @@ work is cut small, and the rest waits for the next run.
 **Rules:** 3 re-picks in 24 hours, each of the last 30 titles once. 2 people tried a run. 20 titles can be left out for good. A flag
 is tried 12 times. Right now is tried again in an hour if TMDB or Wikidata fails; a Services round, for the services something was missing for, three times a day at most.
 
-**Kept:** picks, options and left-out titles by hub and person until replaced; TMDB answers by hub, used 1 day, deleted after 3; what is on, by hub, until it ends;
+**Kept:** picks, options and left-out titles by hub and person until replaced; TMDB answers by hub, used 1 day, or until the hub is updated to keep more of them, deleted after 3; what is on, by hub, until it ends;
 each service's titles, by hub and country, used 7 days, until made again.
 
 ## 10. Something is down

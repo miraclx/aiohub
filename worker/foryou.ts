@@ -109,19 +109,34 @@ export function placePick(place: string, picks: Record<string, Pick> | undefined
 
 /* ---------- TMDB, kept a day per hub ---------- */
 type Held = Map<string, {at: number; body: string}>;
-export interface Ask {env: Env; hub: string; key: string; held: Held; calls: {left: number}; writes: D1PreparedStatement[]}
+/* `renew`: a page that asks nothing of TMDB may still ask this many times for an answer an older version of the hub kept. */
+export interface Ask {env: Env; hub: string; key: string; held: Held; calls: {left: number}; writes: D1PreparedStatement[]; renew?: {left: number}}
+/* The version of what is kept of TMDB's answers. Raise it when a trim below (a function given to `cached`) keeps something more, or
+   differently: what an older version kept is then asked for again, and used as it is only when asking fails or may not be done.
+   It is kept as that many line ends after the answer's JSON, which every version of the hub reads past, so going back a version
+   reads today's answers, and one from before this was kept has none.
+   1: a film series' and a person's films with their pictures and votes (kept without until 4 Dec 2026). */
+const RECIPE = 1, RENEW_AFTER = 3600, RENEWS = 3;
+const recipeOf = (body: string) => body.length - body.trimEnd().length;
+/* Whether a kept answer may be used without asking: from today, by this version. */
+export const current = (had: {at: number; body: string} | undefined, time = now()) => !!had && time - had.at < DAY && recipeOf(had.body) >= RECIPE;
 const tmdbBase = (env: Env) => env.TMDB_API ?? 'https://api.themoviedb.org/3';
 const FLIX = (env: Env) => env.FLIXPATROL_API ?? 'https://raw.githubusercontent.com/0xConstant1/fp-crawler/main/catalogs';
 /* An answer, from what was kept today, else asked for (when the run has calls left) and kept trimmed by `trim`. A kept answer
-   older than a day is still used when asking fails. null when there is nothing. */
+   older than a day, or kept by an older version, is still used when asking fails or may not be done. null when there is nothing. */
 async function cached<T>(ask: Ask, kind: string, url: () => string, trim: (body: unknown) => T): Promise<T | null> {
   const had = ask.held.get(kind);
-  if (had && now() - had.at < DAY) return JSON.parse(had.body) as T;
-  if (ask.calls.left-- <= 0) return had ? JSON.parse(had.body) as T : null;
+  if (current(had)) return JSON.parse(had!.body) as T;
+  const again = !!had && recipeOf(had.body) < RECIPE && now() - had.at > RENEW_AFTER && (ask.renew?.left ?? 0) > 0;
+  if (ask.calls.left-- <= 0 && !(again && ask.renew!.left--)) return had ? JSON.parse(had.body) as T : null;
   const got = await fetch(url(), {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}}).catch(() => null);
   const body = got?.status === 200 ? await got.json().catch(() => null) : null;
-  if (!body) return had ? JSON.parse(had.body) as T : null;
-  const kept = JSON.stringify(trim(body)), at = now();
+  if (!body) {
+    // Not answered: the try is noted on the kept answer, so a page that stays open doesn't ask at every look.
+    if (again) ask.writes.push(ask.env.DB.prepare('UPDATE rows_cache SET at = ? WHERE hub = ? AND person = ? AND kind = ? AND at = ?').bind(now(), ask.hub, TMDB_OWNER, kind, had.at));
+    return had ? JSON.parse(had.body) as T : null;
+  }
+  const kept = JSON.stringify(trim(body)) + '\n'.repeat(RECIPE), at = now();
   ask.held.set(kind, {at, body: kept});
   ask.writes.push(ask.env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(ask.hub, TMDB_OWNER, kind, at, kept));
   return JSON.parse(kept) as T;
@@ -212,27 +227,20 @@ async function goingFrom(ask: Ask, moments: Moment[], open: (item: Moment) => bo
 }
 /* Right now as a hub's or a group's Home shows it on the site: what is going on is the hub's, so this is what most people will see
    (someone's own row may differ: a series they have seen some of comes first, and their own limit counts). The same choice as at a
-   person's pick, from what is kept: TMDB is asked only for pictures a kept answer lacks. Under a limit, by the ratings kept for the first few people of the
+   person's pick, from what is kept: TMDB is asked only for an answer an older version of the hub kept, at most once an hour. Under a limit, by the ratings kept for the first few people of the
    hub or group. `barred`: something is on, and none of it fits. */
 export async function goingHere(env: Env, hub: string, moments: Moment[], limit: Limit, off: string[], group?: string, time = now()): Promise<{pick: Pick | null; posters: string[]; barred: boolean}> {
   const open = (item: Moment) => !off.includes(item.kind), on = moments.filter(open), kinds = [...new Set(on.flatMap(item => goingKind(item.serve ?? '')))];
   if (!kinds.length) return {pick: null, posters: [], barred: false};
   const [kept, rated] = await env.DB.batch([env.DB.prepare(`SELECT kind, at, items AS body FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (${kinds.map(() => '?').join(', ')})`).bind(hub, TMDB_OWNER, ...kinds),
     ...(limit !== 'all' ? [env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ?1 AND kind IN (?2, ?3) AND person IN (SELECT id FROM people WHERE hub = ?1 AND (?4 IS NULL OR grp = ?4) ORDER BY created, id LIMIT 4)').bind(hub, RATINGS, RECS, group ?? null)] : [])]);
-  const ask: Ask = {env, hub, key: '', held: new Map((kept.results as {kind: string; at: number; body: string}[]).map(row => [row.kind, row])), calls: {left: 0}, writes: []};
+  const rows = kept.results as {kind: string; at: number; body: string}[], old = rows.some(row => recipeOf(row.body) < RECIPE && time - row.at > RENEW_AFTER);
+  const ask: Ask = {env, hub, key: old ? await getSecret<string>(env, hub, HUB, 'key:tmdb') ?? '' : '', held: new Map(rows.map(row => [row.kind, row])), calls: {left: 0}, writes: []};
+  if (ask.key) ask.renew = {left: RENEWS};
   const certs: Record<string, string> = Object.assign({}, ...(rated?.results ?? []).map(row => read<{certs?: Record<string, string>}>((row as {items: string}).items, {}).certs ?? {}));
   const found = await goingFrom(ask, on, open, titles => limit === 'all' ? titles : titles.filter(title => passes('movie', certs[tagOf({type: 'movie', tmdb: title.id})], limit)), new Set(), time);
-  const pick = choose(found, [NOW], [], time * 1000).picks[NOW] ?? null, of = goingKind(pick?.serve ?? '')[0], had = of ? ask.held.get(of) : undefined;
-  let titles = found.find(item => item.pick.key === pick?.key)?.shown ?? [];
-  // A kept answer with no pictures at all was kept by a version of the site that did not read them: asked for again, at most once an
-  // hour. Its titles stay shown, from what was kept, when asking fails.
-  if (pick && had && time - had.at > 3600 && !titles.some(title => title.p) && (ask.key = await getSecret<string>(env, hub, HUB, 'key:tmdb') ?? '')) {
-    ask.held.set(of, {...had, at: 0}); ask.calls.left = 1;
-    const again = new Map((await goingOn(ask, pick.serve ?? '', time)).map(title => [title.id, title]));
-    titles = titles.map(title => again.get(title.id) ?? title);
-    // Not answered: the try is noted on the kept answer, so a page open on the Home doesn't ask at every look.
-    await env.DB.batch(ask.writes.length ? ask.writes : [env.DB.prepare('UPDATE rows_cache SET at = ? WHERE hub = ? AND person = ? AND kind = ? AND at = ?').bind(time, hub, TMDB_OWNER, of, had.at)]);
-  }
+  const pick = choose(found, [NOW], [], time * 1000).picks[NOW] ?? null, titles = found.find(item => item.pick.key === pick?.key)?.shown ?? [];
+  if (ask.writes.length) await env.DB.batch(ask.writes);
   return {pick, posters: titles.flatMap(title => title.p ? [`https://image.tmdb.org/t/p/w342${title.p}`] : []).slice(0, 20), barred: !pick && limit !== 'all'};
 }
 // `a`: the day its newest episode came out; `n`: the next one to come, with its day (ahead.ts reads both); `e`: how many episodes

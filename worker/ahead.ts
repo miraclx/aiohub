@@ -32,7 +32,7 @@ import type {Env} from './util';
 import {getSecret, now, plain} from './util';
 import {downloadsOf, goneKey, hiddenShows, interestOf, keysOf, listedApart, nth, startedIn, startedOf, upNextOf, watchedOf} from './rows';
 import type {Download, Fresh, Item, Seen, Watching} from './rows';
-import {TMDB_OWNER, show, tmdb} from './foryou';
+import {TMDB_OWNER, current, show, tmdb} from './foryou';
 import type {Ask} from './foryou';
 import {AHEAD, dayHour, recommend, scan} from './recs';
 import type {Scan} from './recs';
@@ -155,7 +155,7 @@ export async function ahead(env: Env, all: Scan): Promise<boolean> {
   // An episode they downloaded already (or a later one) is not new to them; it is not watched either, so it is not let go.
   const got = (item: Fresh) => item.type === 'series' && keysOf(item).some(each => (down.get(each) ?? -1) >= nth(item.season, item.episode));
   // Whether an answer can be had now: kept today, or the run has a call left. What cannot is looked up on the next runs.
-  const can = (path: string) => {const had = ask.held.get(`tmdb:${path}`); return (!!had && time - had.at < DAY) || ask.calls.left > 0;};
+  const can = (path: string) => {const had = ask.held.get(`tmdb:${path}`); return current(had, time) || ask.calls.left > 0;};
   let more = false;
   for (const item of want) {
     let id = item.tmdb ?? built.ids[item.id];
