@@ -1830,8 +1830,12 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   {const refuse = route => route.request().method() === 'PUT' ? route.fulfill({status: 400, contentType: 'application/json', body: JSON.stringify({message: 'Folders are not valid'})}) : route.continue();
     await owner.goto(BASE + '/#/person/ada/home'); await owner.reload(); const named = owner.locator('.rows .row h3', {hasText: /^Right now$/}); await named.first().waitFor(); const was = await named.count();
     await owner.route('**/api/people/ada', refuse); await owner.getByRole('button', {name: '+ Add row'}).click(); await owner.getByRole('dialog', {name: 'Add a row'}).getByRole('button', {name: /^Another Right now row/}).click();
-    await toast(owner).filter({hasText: 'Folders are not valid'}).waitFor(); for (let i = 0; i < 40 && await named.count() !== was; i++) await owner.waitForTimeout(100);
-    assert.equal(await named.count(), was, 'back as the hub holds it'); await owner.unroute('**/api/people/ada', refuse);}
+    const refused = toast(owner).filter({hasText: 'Folders are not valid'}); await refused.waitFor(); for (let i = 0; i < 40 && await named.count() !== was; i++) await owner.waitForTimeout(100);
+    assert.equal(await named.count(), was, 'back as the hub holds it'); await owner.unroute('**/api/people/ada', refuse);
+    // It stays until it is closed (a note that something went well fades after 2.6 s), and says it is an error.
+    await owner.waitForTimeout(3200);
+    assert.equal(await refused.count(), 1, 'a refused save stays'); assert.equal(await refused.getAttribute('role'), 'alert');
+    await refused.getByRole('button', {name: 'Close'}).click(); await refused.waitFor({state: 'detached'});}
   // A Right now row that holds nothing says so, never nothing. On her own Home: one a change of hers waits on says when it is ready by
   // (the hub says so: `picking`), as Add row's toast does, and fills where it is: the page reads the hub again at that time, with no
   // reload. With nothing else going on it says it is empty, on Home, in its sheet and when another is added. (Her state as the hub

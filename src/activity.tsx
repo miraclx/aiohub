@@ -5,6 +5,7 @@ import type {Hub, Play} from './data';
 import {picture} from './live';
 import type {Live} from './live';
 import {Avatar, Posters, Segments, Sheet} from './ui';
+import type {Toast} from './ui';
 
 /* What the hub noted as players reported it, put into the words the screen uses: one entry each time someone sat down to watch a
    title (a sitting, front.ts). Times are shown in this device's own time zone. */
@@ -223,11 +224,11 @@ function Bar({play}: {play: Play}) {
 }
 /* The title's own picture, as the player apps show it. */
 const Picture = ({url}: {url: string}) => <div className="posters" aria-hidden="true"><span style={{backgroundImage: `url(${JSON.stringify(url)})`}}/></div>;
-export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub; personId?: string; groupId?: string; pick?: boolean; toast: (text: string) => void; live: Live}) {
+export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub; personId?: string; groupId?: string; pick?: boolean; toast: Toast; live: Live}) {
   const [filter, setFilter] = useState('all'), [title, setTitle] = useState<string | null>(null), [real, setReal] = useState<Play[]>([]), [turn, setTurn] = useState(0), [noted, setNoted] = useState<{now: number; sittings: Noted[]}>({now: 0, sittings: []});
   useEffect(() => {
     let on = true;
-    void live.call<{now: number; sittings: Noted[]; downloads?: Fetched[]; watchlist?: Tapped[]; signins?: SignedIn[]}>('GET', '/api/activity').then(found => {if (on) {setNoted(found); setReal([...found.sittings.map(row => told(row, found.now, hub.code, found.sittings)), ...(found.downloads ?? []).map(row => downloaded(row, found.now, hub.code)), ...(found.watchlist ?? []).map(row => tappedLine(row, found.now, hub.code)), ...(found.signins ?? []).map(row => signedIn(row, found.now))].filter((play): play is Play => !!play).sort((a, b) => (b.stamp ?? 0) - (a.stamp ?? 0))); if (turn) toast('Up to date');}}, (error: Error) => toast(error.message));
+    void live.call<{now: number; sittings: Noted[]; downloads?: Fetched[]; watchlist?: Tapped[]; signins?: SignedIn[]}>('GET', '/api/activity').then(found => {if (on) {setNoted(found); setReal([...found.sittings.map(row => told(row, found.now, hub.code, found.sittings)), ...(found.downloads ?? []).map(row => downloaded(row, found.now, hub.code)), ...(found.watchlist ?? []).map(row => tappedLine(row, found.now, hub.code)), ...(found.signins ?? []).map(row => signedIn(row, found.now))].filter((play): play is Play => !!play).sort((a, b) => (b.stamp ?? 0) - (a.stamp ?? 0))); if (turn) toast('Up to date');}}, (error: Error) => toast(error.message, true));
     return () => {on = false;};
   }, [live, turn]);
   const scope = groupId ?? (filter === 'all' ? undefined : filter);

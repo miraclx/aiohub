@@ -2,6 +2,11 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-05
+
+- A save the hub refuses, or anything else that fails on the site, now says so until its Close is pressed: the message used to
+  fade after under three seconds, so a refused change to a Home could go unseen. What went well still fades.
+
 ## 2026-12-04
 
 - A For you or Right now row just added, or kinds of pick or a content limit changed, is picked in the next five-minute run, ahead

@@ -2,6 +2,11 @@ import {useEffect, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
 import type {Level, Row, Shown} from './data';
 
+/* A line at the foot of the page. One that says something went well fades; one that says something failed (`error`: a save the
+   hub refused, a call that did not go through) stays until it is closed, so it is never missed (App.tsx, useToast). */
+export type Toast = (text: string, error?: boolean) => void;
+/* What a failed call says, said as an error. */
+export const fail = (toast: Toast) => (error: Error) => toast(error.message, true);
 export function useRoute(): [string[], (to: string) => void] {
   const read = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   const [parts, setParts] = useState(read);
