@@ -965,8 +965,10 @@ function lately(before: {day: string; picks: string; before: string} | undefined
   return before.day === day ? kept : [...new Set([...keysOf(before.picks), ...kept])].slice(0, REMEMBER);
 }
 /* A hub's setups are to be saved again by the cron (forYou, above), in the first run with nothing else to do. Also asked by
-   api.ts when someone's accounts change, so their setup follows even if the page was closed before it synced. */
-export const flag = (env: Env, hub: string) => env.DB.prepare('INSERT INTO foryou_sync (hub, at, tries) VALUES (?, ?, 0) ON CONFLICT (hub) DO UPDATE SET at = excluded.at, tries = 0').bind(hub, now());
+   api.ts when someone's accounts change, so their setup follows even if the page was closed before it synced.
+   A flag made again always moves `at` on, even within the second: a save that read the setups lets go only of the flag as it read
+   it (`at` no later), so one made while it was saving stays for the next (a pick made in the second a push began was lost so). */
+export const flag = (env: Env, hub: string) => env.DB.prepare('INSERT INTO foryou_sync (hub, at, tries) VALUES (?1, ?2, 0) ON CONFLICT (hub) DO UPDATE SET at = max(excluded.at, foryou_sync.at + 1), tries = 0').bind(hub, now());
 
 /* ---------- from a Home ---------- */
 /* Asked from a For you row's Edit sheet (api.ts), by the person or their manager. `use`: one of the day's other options goes in this

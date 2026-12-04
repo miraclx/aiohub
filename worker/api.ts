@@ -1241,11 +1241,12 @@ async function removeHub(request: Request, env: Env, who: Who, body: Body) {
 const PUSHED = /^(scrobble(\/link)?|mdblist(\/key)?)$/, PUSH = 16, PUSH_AFTER = 4000;
 async function pushed(env: Env, hub: string, origin: string, at: number) {
   await new Promise(done => setTimeout(done, TESTING(env) && Number(env.PUSH_AFTER) || PUSH_AFTER));
-  const row = await env.DB.prepare('SELECT h.id, h.data FROM foryou_sync s JOIN hubs h ON h.id = s.hub WHERE s.hub = ?').bind(hub).first<{id: string; data: string}>();
+  // (The flag as it is before the setups are read: one made again while they are saved moves on (foryou.ts, flag), and stays.)
+  const row = await env.DB.prepare('SELECT h.id, h.data, s.at FROM foryou_sync s JOIN hubs h ON h.id = s.hub WHERE s.hub = ?').bind(hub).first<{id: string; data: string; at: number}>();
   if (!row) return;
   const got = await syncInTurn(env, row, origin, PUSH).catch(() => null);
   await homeChanged(env, hub, got);
-  if (got?.state === 'ok' && !got.more) await env.DB.batch([env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(hub, at), unrested(env, hub)]);
+  if (got?.state === 'ok' && !got.more) await env.DB.batch([env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(hub, row.at), unrested(env, hub)]);
 }
 export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
   try {
@@ -1314,7 +1315,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     if (first === 'lists' && method === 'POST') return reply(await findList(env, who, body));
     // (One piece of work on a hub's setups at a time; done, nothing is left for the hub to send by itself: pushed, above.)
     if (first === 'sync' && method === 'POST') {
-      const at = now(), {changed, ...got} = (await syncInTurn(env, who.hub, url.origin, 30, true))!;
+      // (Only the flag as it was before the setups were read goes: one made again meanwhile moves on, foryou.ts, flag, and stays.)
+      const at = (await env.DB.prepare('SELECT at FROM foryou_sync WHERE hub = ?').bind(who.hub.id).first<{at: number}>())?.at ?? 0, {changed, ...got} = (await syncInTurn(env, who.hub, url.origin, 30, true))!;
       // (Nothing to play from yet: there is nothing to send, and connecting an account flags it again.)
       if ((got.state === 'ok' && !got.more) || got.state === 'needs-key') await env.DB.batch([env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(who.hub.id, at), ...(got.state === 'ok' ? [unrested(env, who.hub.id)] : [])]);
       // A change that reached the apps is told to the address the hub's manager set, if any (notice.ts), once the page has its

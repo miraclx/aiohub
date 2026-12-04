@@ -3025,6 +3025,21 @@ test('a save brings a few setups in step at once, and nobody waits on rows that 
   assert.notEqual(playerOf('Dee')[0], oldAt); assert.ok(again.asked.length > 0); assert.notEqual(again.rows['trending-movies'][0], old);
   assert.equal((await owner('DELETE', '/api/people/dee')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
+// Under load the Pick back up test lost a pick this way (kept logs of 4 Dec): the push after an account change read the picks, a
+// cron run picked and flagged within that second, and the push, done, let go of every flag up to the second it began.
+test('a flag made again moves on even within its second, and a save lets go only of the flag as it was before it read the setups: one made meanwhile stays for the next run', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, flagged = () => sql('SELECT at FROM foryou_sync')[0]?.at;
+  // A flag there already, a second on from the clock (as one made twice in a second is): a save flags it again, one further on.
+  sql(`INSERT INTO foryou_sync (hub, at, tries) VALUES ('${hubId}', unixepoch() + 100, 0) ON CONFLICT (hub) DO UPDATE SET at = excluded.at`); const ahead = flagged();
+  const state = (await owner('GET', '/api/state')).body.hub, before = state.defaults.unreleased;
+  assert.equal((await owner('PUT', '/api/hub', {...state, defaults: {...state.defaults, unreleased: !before}})).status, 200); assert.equal(flagged(), ahead + 1);
+  // A page's save, slow at AIOMetadata: the flag made again while it is under way (one on from the flag it read) is still there after.
+  sql('UPDATE foryou_sync SET at = unixepoch() - 100'); const read = flagged(); fake.slow = 300;
+  const going = owner('POST', '/api/sync', {}); for (let n = 0; n < 100 && !fake.busy; n++) await new Promise(done => setTimeout(done, 20));
+  sql('UPDATE foryou_sync SET at = at + 1'); assert.equal((await going).body.state, 'ok'); fake.slow = 0;
+  assert.equal(flagged(), read + 1, 'made meanwhile: stays');
+  assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, defaults: {...state.defaults, unreleased: before}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(flagged(), undefined);
+});
 test('a setup another request is still making is waited for quietly; one that never finished is said once', async () => {
   const person = {rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, trakt: false, lists: false};
   assert.equal((await owner('PUT', '/api/people/cy', {...person, name: 'Cy', groupId: 'mein'})).status, 200);
