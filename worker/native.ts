@@ -10,7 +10,7 @@ import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouR
 import {SERVICES_ROUND, madeIn, serviceCatalog, serviceFor} from './services';
 import {goingHere, placePick} from './foryou';
 import {saved} from './kept';
-import {exported, keptFile, sent as sendHistory, sentState, wanted as historyWanted} from './history';
+import {exported, keptFile, owing, sent as sendHistory, sentState, wanted as historyWanted} from './history';
 import type {Going, Pick} from './foryou';
 import {MOMENTS, momentsOf} from './moments';
 import {LINK} from './trakt';
@@ -497,8 +497,8 @@ const AIOM_AT_ONCE = 2;
 export interface Left {uuid: string; password: string; at: string; kind: string; since: number; next: number; tries: number; gaveUp?: number}
 /* `history`: their history taken along to the new setup (history.ts): sent there as a job and waited for (`page`: the session it was sent
    with, `since`: when), done, or none (not wanted, nothing to send, refused, no answer HISTORY_TRIES times, failed, or not done in
-   HISTORY_WAIT). `tries`: passes the new server did not answer the sending in. */
-interface Moving {password: string; at: string; made?: Catalogs; history?: 'sent' | 'done' | 'none'; page?: string; since?: number; tries?: number}
+   HISTORY_WAIT). `tries`: passes the new server did not answer the sending in. `fromKept`: what was sent is the copy kept here. */
+interface Moving {password: string; at: string; made?: Catalogs; history?: 'sent' | 'done' | 'none'; page?: string; since?: number; tries?: number; fromKept?: boolean}
 export const LEFT = 'left:', LEAVE_FOR = 30 * 86_400;
 const NEW = '-new', LEAVE_AFTER = 600, LOST_AGAIN = 600, CARRY_WAIT = 5000, AT_ONCE_WAIT = 8000, HISTORY_WAIT = 1800, HISTORY_TRIES = 3;
 const hostOf = (origin: string) => {try {return new URL(origin).host;} catch {return origin;}};
@@ -637,7 +637,7 @@ async function moveHome(env: Env, vault: Vault, hub: string, owner: string, kind
     const went = file ? await sendHistory(origin, next.made!, file) : (budget.left += want ? 2 : 0, 'refused' as const);
     // No answer, or too busy: tried again on a later pass (the cron's, if no page asks), a few times however far apart they come.
     if (went === 'later' && (next.tries ?? 0) < HISTORY_TRIES - 1) {await (await putSecret(env, hub, owner, `${kind}${NEW}`, {...next, tries: (next.tries ?? 0) + 1})).run(); return {message: MOVE_LATER};}
-    next = typeof went === 'object' ? {...next, history: 'sent', page: went.page, since: now()} : {...next, history: 'none'};
+    next = typeof went === 'object' ? {...next, history: 'sent', page: went.page, since: now(), fromKept: !(old instanceof Uint8Array)} : {...next, history: 'none'};
     await (await putSecret(env, hub, owner, `${kind}${NEW}`, next)).run();
   }
   // (Most are done at once: asked straight after it was sent, so the switch can come in the same pass.)
@@ -675,7 +675,9 @@ async function moveHome(env: Env, vault: Vault, hub: string, owner: string, kind
     env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind IN (?, ?)').bind(hub, owner, `${kind}${NEW}`, `${kind}-pending`),
     env.DB.prepare('DELETE FROM ops WHERE hub = ? AND kind = ? AND target IN (?, ?)').bind(hub, op, owner, target),
     ...(player ? [env.DB.prepare('UPDATE kept SET setup = ?3 WHERE hub = ?1 AND person = ?2 AND setup = ?4').bind(hub, owner, now_, was), env.DB.prepare('UPDATE kept_people SET setup = ?3 WHERE hub = ?1 AND person = ?2 AND setup = ?4').bind(hub, owner, now_, was),
-      env.DB.prepare("UPDATE OR REPLACE sent SET play = 'x:' || play, item = NULL WHERE hub = ? AND person = ? AND place = 'here' AND play NOT LIKE 'u:%' AND play NOT LIKE 'x:%'").bind(hub, owner), startLevel(env, hub, owner, 'move')] : []),
+      env.DB.prepare("UPDATE OR REPLACE sent SET play = 'x:' || play, item = NULL WHERE hub = ? AND person = ? AND place = 'here' AND play NOT LIKE 'u:%' AND play NOT LIKE 'x:%'").bind(hub, owner), startLevel(env, hub, owner, 'move'),
+      // The copy of their history kept here is owed to the new setup unless it took it in (history.ts): not replaced by its thinner one.
+      owing(env, hub, owner, next.history === 'done', !!next.fromKept)] : []),
   ]);
   vault.set(`${owner}/${kind}`, sealed); vault.delete(`${owner}/${kind}${NEW}`);
   return {address: address(env, fresh), made: fresh, ...(via ? {via} : {})};

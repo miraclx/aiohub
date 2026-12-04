@@ -6921,6 +6921,45 @@ test('a setup its server lost is made again with the history kept here, and only
   await lose('Dan'); assert.deepEqual(historyOf('Dan'), HISTORY(2)); assert.equal(imports(from, aiomOf('Dan').uuid), 1);
   assert.ok(!fake.pages.slice(from).some(call => call.includes(' export ')), 'from the copy: the lost setup is not asked');
 });
+test('a copy a setup made again did not take in is owed to it: never replaced by its thinner history, sent again three tries an hour apart then a day on, paid once taken in or once the setup holds as much, said after a day; one too big to keep leaves the copy before', async () => {
+  const owedNow = () => sql("SELECT owed, tries, retry FROM server_history WHERE person = 'dan'")[0], shown = async () => (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'dan').historyOwed;
+  const vars = set => fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)}), was = copyOf('dan'); assert.ok(was.body && !owedNow().owed);
+  // Refused by the setup made again: owed, and not said yet.
+  fake.importRefuse = 403;
+  try {
+    await lose('Dan'); assert.equal(historyOf('Dan'), undefined); assert.ok(owedNow().owed > Date.now() - 60_000); assert.equal(await shown(), undefined);
+    // Something watched there since: its thinner history is not copied over the kept one; the kept one is sent again, an hour apart, and
+    // after three tries a day on.
+    const uuid = aiomOf('Dan').uuid, one = HISTORY(9); fake.homes.get(uuid).history = {playstate: [one.playstate[0]], watches: [one.watches[0]], ratings: [], watchlist: [], dropped: []}; changedAgo('dan', 31 * minute);
+    for (const n of [1, 2, 3]) {
+      sql("UPDATE server_history SET retry = 0 WHERE person = 'dan'"); const asked = await copyRuns(uuid);
+      assert.ok(asked.includes(`one import+apply ${uuid}`), `try ${n}: ${asked}`); assert.equal(copyOf('dan').body, was.body, `try ${n}: the kept copy stays`);
+      const {tries, retry} = owedNow(), wait = retry - Date.now(); assert.equal(tries, n % 3);
+      assert.ok(n < 3 ? wait > 50 * minute && wait < 70 * minute : wait > 23 * 60 * minute, `try ${n}: ${wait}`);
+    }
+    // Resting, and due by the day otherwise: still not copied over.
+    sql("UPDATE server_history SET at = at - 172800000 WHERE person = 'dan'"); changedAgo('dan', 31 * minute);
+    assert.deepEqual((await copyRuns(uuid, 1)).filter(call => call.endsWith(uuid)), [], 'resting'); assert.equal(copyOf('dan').body, was.body);
+    // Owed over a day: said on their page (and under Needs a look).
+    sql(`UPDATE server_history SET owed = ${Date.now() - 2 * 86_400_000} WHERE person = 'dan'`); assert.ok(await shown() > 0);
+    // Taken in: paid, and the copy is made again as ever, now of all of it.
+    fake.importRefuse = 0; sql("UPDATE server_history SET retry = 0 WHERE person = 'dan'"); await copyRuns(uuid);
+    assert.equal(owedNow().owed, 0); assert.equal(await shown(), undefined); assert.equal(copyOf('dan').body, was.body);
+    for (const kind of Object.keys(HISTORY(2))) assert.ok(HISTORY(2)[kind].every(row => fake.homes.get(uuid).history[kind].some(held => JSON.stringify(held) === JSON.stringify(row))), kind);
+    sql("UPDATE server_history SET at = at - 172800000 WHERE person = 'dan'"); changedAgo('dan', 31 * minute); await copyRuns(uuid);
+    const now = copyOf('dan'); assert.notEqual(now.hash, was.hash); assert.equal(openedCopy(now.body, `${sql('SELECT id FROM hubs')[0].id}/dan/history`).playstate.length, 3);
+    // Owed to a setup that already holds as much: paid without sending anything, and that is the copy.
+    sql(`UPDATE server_history SET owed = ${Date.now()}, retry = 0 WHERE person = 'dan'`); const asked = await copyRuns(uuid);
+    assert.equal(owedNow().owed, 0); assert.ok(!asked.some(call => call.includes(' import')), String(asked)); assert.equal(copyOf('dan').hash, now.hash);
+    // Too big to keep: not kept, the copy before stays, and Background work says so; once it fits again it is kept.
+    await vars({HISTORY_KB: '0.1'}); fake.homes.get(uuid).history.ratings.push({profile: '', metaId: 'tt0944947', rating: 9, metaType: 'series', updatedAt: '2026-12-04T11:00:00.000Z'});
+    sql("UPDATE server_history SET at = at - 172800000 WHERE person = 'dan'"); changedAgo('dan', 31 * minute); await copyRuns(uuid);
+    const big = sql("SELECT big, hash, hex(body) AS body FROM server_history WHERE person = 'dan'")[0]; assert.ok(big.big > 0); assert.equal(big.body, now.body); assert.equal(big.hash, now.hash);
+    assert.equal((await owner('GET', '/api/state')).body.hub.jobs.historyBig, 1);
+    await vars({}); sql("UPDATE server_history SET at = at - 172800000 WHERE person = 'dan'"); changedAgo('dan', 31 * minute); await copyRuns(uuid);
+    const fits = sql("SELECT big, hash FROM server_history WHERE person = 'dan'")[0]; assert.equal(fits.big, 0); assert.notEqual(fits.hash, now.hash); assert.equal((await owner('GET', '/api/state')).body.hub.jobs.historyBig, 0);
+  } finally {fake.importRefuse = 0; await vars({});}
+});
 /* ---------- a backup (worker/backup.ts; sealed and opened as the page does, src/backup.ts) ---------- */
 const PHRASE = 'amber anchor apple arrow aspen badge bamboo basil', PLANTED = 'planted-9f3a';
 let backupFile = '';
@@ -6949,7 +6988,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   for (const secret of [PLANTED, own.password, own.uuid]) assert.ok(!seen.includes(secret), `${secret} is not in the manager’s part`);
   assert.ok(Object.values(backup.tables).flatMap(part => part.locked ?? []).every(page => page.startsWith('b1.') && !page.includes(PLANTED)));
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined)); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0068'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0069'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));

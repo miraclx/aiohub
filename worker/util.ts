@@ -69,6 +69,8 @@ export interface Env {
   KEPT?: string;
   // The most all kept copies may take, in MB (kept.ts). Unset: 300, of the 500 MB a database holds on the Free plan.
   KEPT_MB?: string;
+  // The most a copy of one person's history may take, in KB (history.ts). Unset: 1,800, under a database row's 2 MB.
+  HISTORY_KB?: string;
   // '1': where a request came from, and when a playback report was made, are read from x-test-* headers (whereOf and whenOf in
   // front.ts), and the routes and stand-ins only the tests use are open (TESTING, below). Unset: none of that. Only the local
   // test run sets it (tests/run.sh); never set it on a real site.

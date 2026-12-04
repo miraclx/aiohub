@@ -8,6 +8,8 @@ Newest first. Dates are the commit dates on `main`.
   and when, where they stopped, what they saved, dropped and rated. It is read from the old setup, or, with that server down
   or the setup lost there, from a locked copy the hub now keeps of each such person's history (made at most once a day, after
   something of theirs changed). Nobody is switched until the new server has it. Background work has a row for the copies.
+  If their new setup doesn't take it in, the hub keeps the copy as it is and sends it again by itself (three tries an hour
+  apart, then daily) until it has; after a day their page says so. A copy too big to keep leaves the one before.
 - Advanced lists every person's own setup again, with its way in, whether they have joined or not: whoever runs the hub keeps
   them working and can see them, their MDBList key included, and Privacy now says so. Each person sees their own.
 - Search under Kids or Teens lists only titles whose rating the hub already knows for that person, as their rows do, and
