@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- Search no longer makes typing wait: the hub's answer comes as soon as it is ready, and once AIOMetadata's own has come
+  it waits only a moment more for the hub's. A few letters, or a search taken back a letter while typing, are AIOMetadata's at once.
 - Most Genres folders now rest on two sources: on a Home without a content limit they start with their public list mixed
   with TMDB's most popular, well rated titles in that genre or theme (the list counting twice, so its own first titles stay
   near the top), worked out once a day for the hub, TMDB's part once a week; the list follows, and the folder's old lists
