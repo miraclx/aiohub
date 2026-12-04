@@ -36,6 +36,13 @@
   applies. A list shared later is a new tile, one unshared goes, and with nothing shared the row goes. Lists also go
   when the sharer disconnects Trakt, deletes a list or makes it private, or leaves the hub. MDBList lists can't be
   shared yet.
+- **Search that understands what was typed.** In the apps' own search, the hub reads the words with TMDB: a title, even
+  misspelt, with its year, or written with or without a space ("baby girl" finds Babygirl); a theme ("zombie films",
+  "korean thrillers", "90s", "like Arrival"); a person; a company, network or streaming service. It lists the titles that
+  fit, as the person's own AIOMetadata shows them (their posters, their watched ticks), within their content limit and
+  "Hide unreleased titles". When the hub isn't sure, or isn't quick enough, their AIOMetadata's own search answers, as
+  before. The words are never written down or logged: they are kept in memory for ten minutes, so typing doesn't search
+  again at every letter.
 
 ### Trakt and MDBList
 

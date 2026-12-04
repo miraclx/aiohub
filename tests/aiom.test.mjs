@@ -48,6 +48,8 @@ const FOUND = (where, ask) => ({
   'discover/movie?12377': {total_results: 12, results: THEMED}, 'discover/movie?10051': {total_results: 12, results: THEMED}, 'discover/tv?12377': {total_results: 0, results: []}, 'discover/tv?10051': {total_results: 0, results: []},
   'search/person?jane roe': {results: [{id: 77, name: 'Jane Roe', popularity: 5, known_for_department: 'Directing'}]}, 'search/person?john roe': {results: [{id: 78, name: 'John Roe', popularity: 5, known_for_department: 'Directing'}]},
   'person/77/combined_credits': ROE(3), 'person/78/combined_credits': ROE(2),
+  // (Found while their server's search has nothing: search.ts, EMPTY.)
+  'search/movie?dune': {results: [{id: 9131, title: 'Dune', vote_count: 900, release_date: '2021-09-15'}]}, 'search/movie?harbor lights': {results: [{id: 9132, title: 'Harbor Lights', vote_count: 400, release_date: '2001-01-01'}]},
 })[where.startsWith('search/') ? `${where}?${ask.get('query')?.toLowerCase()}` : where.startsWith('discover/') ? `${where}?${ask.get('with_keywords')}` : where];
 const TMDB = {
   'movie/5001': {belongs_to_collection: {id: 5100}}, 'movie/5002': {belongs_to_collection: null}, 'movie/5005': {belongs_to_collection: {id: 5200}}, 'collection/5200': {name: 'Small Series', parts: [{id: 5006, title: 'Small 7', release_date: '2020-01-01', vote_count: 90}, {id: 5007, title: 'Small 8', release_date: '2022-01-01', vote_count: 80}]},
@@ -586,7 +588,7 @@ const standIn = async (request, answer) => {
     if (rest.startsWith(`/Users/${uuid}/Items/`)) {const id = rest.split('/').pop().split('?')[0], {UserData, ...held} = HELD[id] ?? {}; return send(200, {Id: ITEM, Name: 'Meta Movie', ...held, RunTimeTicks: 6000e7, ServerId: uuid, UserData: {Key: uuid}, Poster: `${UP}/jellyfin/${uuid}/Items/${ITEM}/Images/Primary`});}
     // No suggestions without LumiereDB, as on the servers in use; a search finds one film and one show, and says what it was asked.
     if (rest.startsWith('/Search/Hints')) return send(200, {SearchHints: fake.hints ?? [], TotalRecordCount: fake.hints?.length ?? 0});
-    if (rest.startsWith(`/Users/${uuid}/Items?searchTerm=`)) {fake.searched.push(Object.fromEntries(new URLSearchParams(rest.split('?')[1]))); if (fake.searchSlow) await new Promise(done => setTimeout(done, fake.searchSlow)); return fake.noSearch ? send(503, {}) : send(200, {Items: [{Id: ITEM, ServerId: uuid, Name: 'Meta Movie', Type: 'Movie', ProductionYear: 2020, ImageTags: {Primary: 'x'}}, {Id: 'b'.repeat(32), Name: 'Meta Show', Type: 'Series'}], TotalRecordCount: 2});}
+    if (rest.startsWith(`/Users/${uuid}/Items?searchTerm=`)) {fake.searched.push(Object.fromEntries(new URLSearchParams(rest.split('?')[1]))); if (fake.searchSlow) await new Promise(done => setTimeout(done, fake.searchSlow)); return fake.noSearch ? send(503, {}) : fake.searchEmpty ? send(200, {Items: [], TotalRecordCount: 0}) : send(200, {Items: [{Id: ITEM, ServerId: uuid, Name: 'Meta Movie', Type: 'Movie', ProductionYear: 2020, ImageTags: {Primary: 'x'}}, {Id: 'b'.repeat(32), Name: 'Meta Show', Type: 'Series'}], TotalRecordCount: 2});}
     return send(200, {Seen: rest});
   }
   send(404, {});
@@ -790,6 +792,12 @@ test('a search is the hub’s own when it is ready first: titles by name, a keyw
   fake.searchSlow = 3000; const quick = await find('searchTerm=metro%20land'); fake.searchSlow = 0; assert.equal(quick.how, 'titles'); assert.ok(quick.ms < 1000, `${quick.ms} ms`);
   const lateAt = Date.now(); fake.findSlow = 4000; const late = await find('searchTerm=zombie%20films'); fake.findSlow = 0;
   assert.deepEqual([late.how, late.names], [null, ['Meta Movie', 'Meta Show']]); assert.ok(late.ms < 3500, `${late.ms} ms`);
+  // Their server's answer has nothing while the hub's is on its way ("dune 2021" in Odin, 4 Dec): the hub's is waited for longer (search.ts,
+  // EMPTY), suggestions too, so an empty list never comes first.
+  held(1, 9131, 'Dune'); held(1, 9132, 'Harbor Lights'); fake.searchEmpty = true; fake.findSlow = 600;
+  assert.deepEqual(await find('searchTerm=dune%202021').then(got => [got.how, got.names]), ['titles', ['Dune']]);
+  assert.deepEqual(await find('searchTerm=harbor%20lights&Limit=8', '/Search/Hints').then(got => [got.how, got.names]), ['titles', ['Harbor Lights']]);
+  fake.searchEmpty = false; fake.findSlow = 0;
   // A few letters, or a search taken back a letter while typing, are their server's at once and ask TMDB nothing, unless the hub
   // holds an answer for those words already.
   let asked2 = searches(); assert.equal((await find('searchTerm=heat')).how, null); assert.equal(searches(), asked2);

@@ -2211,9 +2211,9 @@ test('a search leaves out by the rating kept and the day out at home before a pa
   const was = {fetch: globalThis.fetch, now: Date.now}; let time = Date.now(), tmdb = 0;
   const day = days => new Date(time + days * 864e5).toISOString().slice(0, 10);
   const METRO = [[9101, 'Metro Land', '2001-05-01', 500], [9102, 'Metro Land 2', day(-30), 300]];
-  const films = {'metro land': METRO, 'metro land 2': [...METRO].reverse(), 'harbor lights': [[9201, 'Harbor Lights at Dawn', '2001-01-01', 900], [9202, 'Harbor Lights Again', '2002-01-01', 800], [9203, 'Harbor Lights Rising', '2003-01-01', 700]]};
+  const films = {'metro land': METRO, 'metro land 2': [...METRO].reverse(), 'baby girl': [[9302, 'Baby Girl', '2018-01-01', 50]], babygirl: [[9301, 'Babygirl', '2024-12-25', 900]], 'harbor lights': [[9201, 'Harbor Lights at Dawn', '2001-01-01', 900], [9202, 'Harbor Lights Again', '2002-01-01', 800], [9203, 'Harbor Lights Rising', '2003-01-01', 700]]};
   const names = new Map(Object.values(films).flat().map(([id, name]) => [work.packed('movie', {tmdb: id}), name]));
-  globalThis.fetch = async input => {const url = new URL(String(input)); tmdb++; return new Response(JSON.stringify({results: url.pathname.endsWith('/search/movie') ? (films[url.searchParams.get('query')] ?? []).map(([id, title, release_date, vote_count]) => ({id, title, release_date, vote_count})) : []}));};
+  globalThis.fetch = async input => {const url = new URL(String(input)); tmdb++; return new Response(JSON.stringify({results: /\/search\/(movie|multi)$/.test(url.pathname) ? (films[url.searchParams.get('query')] ?? []).filter(() => url.pathname.endsWith('movie') || !url.searchParams.get('query').includes(' ')).map(([id, title, release_date, vote_count]) => ({id, title, release_date, vote_count, media_type: 'movie'})) : []}));};
   Date.now = () => time;
   try {
     Object.assign(env, {TMDB_API: 'https://tmdb.test/3', WIKIPEDIA: 'https://wiki.test'});
@@ -2247,6 +2247,8 @@ test('a search leaves out by the rating kept and the day out at home before a pa
     assert.equal(await search('q', 'searchTerm=harbor%20lights&StartIndex=1&Limit=1'), null);
     first.took(); assert.deepEqual((await search('q', 'searchTerm=harbor%20lights&StartIndex=1&Limit=1')).names, ['Harbor Lights Again']);
     assert.equal(await search('q', 'searchTerm=harbor%20lights&StartIndex=1&Limit=1', 'd2'), null);
+    // A title named as the words are with their spaces taken out is found and counts as named as typed: the best known first.
+    assert.deepEqual((await search('q', 'searchTerm=baby%20girl')).names, ['Babygirl', 'Baby Girl']);
     // Nothing of a search stays in memory once it is ten minutes old: the next search lets it go.
     assert.ok(work.searchMemory().plans >= 4); time += 11 * 60_000;
     await search('p', 'searchTerm=metro%20land'); assert.deepEqual(work.searchMemory(), {plans: 1, typed: 1, sides: 0});
