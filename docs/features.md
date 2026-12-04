@@ -39,9 +39,10 @@
 - **Search that understands what was typed.** In the apps' own search, the hub reads the words with TMDB: a title, even
   misspelt, or with its year; a theme ("zombie films", "korean thrillers", "90s", "like Arrival"); a person; a company,
   network or streaming service. It lists the titles that fit, as the person's own AIOMetadata shows them (their posters,
-  their watched ticks), within their content limit and "Hide unreleased titles". When the hub isn't sure, or isn't quick
-  enough, their AIOMetadata's own search answers, as before. It waits for a pause in typing before it searches. The words
-  are never written down or logged: they are kept in memory for ten minutes, so asking again searches nothing.
+  their watched ticks), within their content limit and "Hide unreleased titles" (a title named exactly as typed is listed
+  even before it is out). When the hub finds nothing that fits, their AIOMetadata's own search answers, as before; the same
+  words always get the same answer, page after page. The hub never writes the words down or logs them: they are kept in
+  memory for ten minutes, so asking again searches nothing.
 
 ### Trakt and MDBList
 

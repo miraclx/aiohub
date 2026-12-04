@@ -5,24 +5,30 @@
    Measured in the search study of 4 Dec 2026 (306 queries, frozen before any system ran; a blind judge): on held-out titles the
    hub was never worse than AIOMetadata's own search and better on misspellings, a title with its year, names in other words and
    themes. This file is that study's algorithm, as frozen and followed up (keyword titles that name the word first; a person by
-   their credits). Where an answer cannot be sure, AIOMetadata's stands (front.ts, which asks both at once).
-   - What runs it: a search from an app signed in with their own AIOMetadata (front.ts, VIA), for films and shows only, two letters
-     or more, with no other filter (a library, favourites, a genre...): anything else goes to their server as before.
-   - Calls: TMDB, at most CALLS a search (and Wikipedia's suggestions, counted with them, only when nothing was found or nothing
-     is sure, or the words read as a keyword, company or network with under 100 titles and no well-known title of that name:
-     understood). What TMDB said is kept ten minutes in this running copy's memory alone, by hub, person and words, so a search
-     typed letter by letter, or asked twice by an app, asks once. The words typed are never kept anywhere else, written to the
-     database or logged, and what is kept in memory goes once it is ten minutes old.
+   their credits; genres said in the plural).
+   - Who answers is decided by the words, never by which answer comes first: the hub's when what TMDB said for them has titles
+     within the person's settings, else their server's own search, asked only then (front.ts). What TMDB says is the same in any
+     running copy, so the same words get the same list from one ask to the next, their later pages and their suggestions too.
+     Only a search slower than HEDGE has their server asked as well, and whichever answer comes first is sent.
+   - What runs it: a search from an app signed in with their own AIOMetadata (front.ts, VIA), for films and shows only, SHORT
+     letters or more, with no other filter (a library, favourites, a genre...): anything else goes to their server as before.
+   - Calls: TMDB, at most CALLS a search (and Wikipedia's suggestions, counted with them, only when TMDB found nothing at all and
+     the device has not searched again for IDLE: understood). A search a newer one from the same device (every device waiting
+     for it) has replaced asks nothing more, is not kept, and its titles are not asked of their server. What TMDB said is kept
+     ten minutes in this running copy's memory alone, by hub, person and words, so a search typed letter by letter, or asked
+     twice by an app, asks once; the same request asked twice at once asks their server once (kept.ts, together). The words
+     typed are never kept anywhere else, written to the database or logged by the hub, and what is kept in memory goes once it
+     is ten minutes old.
    - What TMDB's words are (genres, languages, countries, its US services and TV networks) is kept for the whole site, a week, in
-     the database (WORDS), read once by each running copy: nothing in it is anybody's. Demonyms are demonyms.json, from Wikidata.
+     the database (WORDS), read once by each running copy (a search waits for that one read): nothing in it is anybody's.
+     Demonyms are demonyms.json, from Wikidata.
    - Under a content limit a title is listed only when the US rating the hub keeps for that person lets it through, as on their
      rows (limit.ts, ratedBy: one read, nothing looked up or noted from a search): no rating known, not listed. With "Hide
      unreleased titles" on, a show not on the air yet is not listed, nor a film dated in the future, nor one of the last
-     UNRELEASED days unless the day it came out to watch at home that the hub keeps (ahead.ts, home) has come. Both leave out
-     titles before a page is cut, from MORE found. A title named just as the words are is never left out by the hub: where it
-     would be, their server's own search answers. Nothing adult is asked for.
-   - Pages: a later page is the hub's only when that device was sent the hub's first page of the same words (front.ts, took), so
-     an app never pages through two lists. */
+     UNRELEASED days unless the day it came out to watch at home that the hub keeps (ahead.ts, home) has come; a title named
+     just as the words are is listed all the same (it is what was asked for). Both leave out titles before a page is cut, from
+     MORE found. Nothing adult is asked for.
+   - Pages: by the same rule, so every page of the same words is the hub's; a page past its end is empty, with its count. */
 import {defaultSettings} from '../src/data';
 import type {Settings} from '../src/data';
 import type {Env} from './util';
@@ -31,26 +37,24 @@ import {packed} from './here';
 import {TMDB_OWNER, askFor, peekAnswer, readAhead} from './foryou';
 import {ratedBy, ratingsOf} from './limit';
 import {HOME_OF} from './ahead';
+import {together} from './kept';
 import demonyms from './demonyms.json';
 
 // CALLS: a search's outside calls at most. MOST: the titles a search lists. KEEP: how long a search's TMDB part is kept (ms).
 // MORE: the titles a search keeps, so a content limit or "Hide unreleased titles" still leaves enough to list.
-// GRACE: how much longer the hub's answer is waited for once AIOMetadata's has come (front.ts): one more TMDB call (p90 333 ms
-// measured) or their server's answer for a page of titles it knows (250-360 ms), not a whole search. HYDRATE: their server's answer
-// for the titles. SHORT: fewer letters than this read no better than titles do (the study's three and four letters), so they are
-// AIOMetadata's at once. TYPING: how long a search counts as the one typed just before.
+// HEDGE: how long the hub's answer is waited for before their server's own search is asked as well (front.ts), whichever comes
+// first then sent: their own search's p90 in the study (2,029 ms). Lower, it fires on more first asks (at least 3 of 14 planned
+// words took over 1.2 s on TEST, 4 Dec) and which side answers depends on the clock again. HYDRATE: their server's answer for
+// the titles. SHORT: fewer letters than this read no better than titles do (the study's three and four letters), so they are
+// AIOMetadata's at once. IDLE: how long a device must not have searched again before Wikipedia is asked for its words, so
+// words still being typed are not sent there (226 of 258 keystrokes that reached it before, at phone speed).
 // GUARD: a theme named by one keyword word would stand only when at least GUARD of its first ten titles by votes say that word in
 // their name or overview (TMDB's keyword tags are incidental on big titles: "kidnapping" lists Inception), else AIOMetadata's
 // answer. Off (0): tuned on the study's tuning set it chose 4, but on a third set of 40 keywords (4 Dec, blind judge, top 10) the
 // 18 searches it handed to AIOMetadata were worse there (75 fit, 9 did not, of 142 shown) than the hub's (117, 26, of 180), and
 // "friends" and "community" lost their title's first place.
-// EMPTY: how long the hub's answer is waited for instead when AIOMetadata's has no titles (front.ts): an empty list sent first was
-// what Odin showed for "dune 2021" on TEST (4 Dec), the hub's answer coming a moment later.
-// SETTLE: how long a device's words wait, with no newer search from it, before the hub asks anything for them (ms): an app that
-// searches at every key (Nuvio asks films and shows, each twice, at each; Strand at each) starts a whole search per key otherwise.
-// Their server's answer is not held up; the hub's comes this much later.
-export const CALLS = 16, GRACE = 300, EMPTY = 1500, SETTLE = 250;
-const LEFT = 6, SHORT = 5, TYPING = 10_000, MOST = 60, MORE = 200, KEEP = 600_000, HYDRATE = 2500, ASK = 4000, WEEK = 7 * 86400, UNRELEASED = 120, GUARD = 0;
+export const CALLS = 16, HEDGE = 2000, IDLE = 800;
+const LEFT = 6, SHORT = 5, MOST = 60, MORE = 200, KEEP = 600_000, HYDRATE = 2500, ASK = 4000, WEEK = 7 * 86400, UNRELEASED = 120, GUARD = 0;
 const SITE = '#site', WORDS = 'search:words';
 const e = encodeURIComponent;
 
@@ -77,6 +81,9 @@ export function vocabularyOf(words: Words | null): Vocabulary {
   for (const l of words.langs) if (l.iso_639_1 !== 'xx' && fold(l.english_name) !== 'no language') for (const p of l.english_name.split(/[;,]/)) put(p, {k: 'lang', l: l.iso_639_1, n: fold(p)});
   for (const [n, c] of Object.entries(demonyms as Record<string, string>)) put(n, {k: 'country', c, n});
   for (const p of words.providers) put(p.provider_name, {k: 'prov', p: p.provider_id, n: fold(p.provider_name)});
+  // A genre said in the plural, the commonest way to name one ("thrillers", "comedies", "westerns"), where nothing else has that
+  // name: 6 of 6 read as genre, no top 10 of the study's 306 searches changed (4 Dec).
+  for (const [n, ent] of [...V]) if (ent.k === 'genre') {const last = n.split(' ').pop()!, many = n.slice(0, n.length - last.length) + (/y$/.test(last) ? `${last.slice(0, -1)}ies` : /(s|x|ch|sh)$/.test(last) ? `${last}es` : `${last}s`); if (!V.has(many)) V.set(many, ent);}
   return {V, NET: new Map(words.networks)};
 }
 
@@ -272,18 +279,18 @@ async function loose(s: Asker, q: string) {
 /* The titles for what was typed, best first, MORE at most. null: AIOMetadata's answer is the better one (nothing found, or a
    theme of one keyword word whose titles do not say it: GUARD). `how` says which way it went, never the words. */
 export async function understood(s: Asker, q: string): Promise<{list: Title[]; how: string} | null> {
-  const c = await combo(s, q), f = fold(q), sure = c.n >= 10, found = c.list.some(x => x.g! >= 1 && x.v >= 20), famous = c.list.some(x => x.g! >= 2 && x.v >= 200), fine = found || sure;
-  const weak = (!found && !sure) || (sure && /^(kw|co|net)/.test(c.how) && c.n < 100 && !famous);
+  const c = await combo(s, q), f = fold(q), sure = c.n >= 10, found = c.list.some(x => x.g! >= 1 && x.v >= 20), fine = found || sure;
   let list = c.list, how = c.how;
-  if (f.length >= 4 && !(fine && !weak)) {
+  // Wikipedia only when TMDB found nothing at all: asked also for a small theme with no well-known title of its name, it changed
+  // no top 10 of the study's 306 searches (4 Dec) and held "pixar" up behind it for seconds.
+  if (f.length >= 4 && !fine) {
     // The words one by one go alongside, short of the last LEFT calls, which what Wikipedia suggests may need.
-    const [w, l] = await Promise.all([s.wiki(q), fine ? null : loose(s.within(CALLS - LEFT), q)]);
+    const [w, l] = await Promise.all([s.wiki(q), loose(s.within(CALLS - LEFT), q)]);
     let out: Title[] | null = null;
     for (const t of [...new Set((w ?? []).map(t => t.replace(/ \(.*/, '')))].slice(0, 3)) {
       if (fold(t) === f) continue;
       const m = await answer(s, t);
       if (m?.list?.length && (LOCAL.test(m.why) || m.person)) {out = [...m.list]; how = 'wiki'; break;}
-      if (fine) break;
       const tt = order((await titles(s, t, 'multi')).list, fold(t)).filter(x => x.g! >= 2 && x.v >= 20);
       if (tt.length) {out = tt; how = 'wiki'; break;}
     }
@@ -325,19 +332,21 @@ async function wordsFresh(env: Env, key: string): Promise<Words | null> {
   if (!gm?.genres || !gt?.genres || !Array.isArray(langs) || !Array.isArray(countries) || !providers?.results || !networks) return null;
   return {at: now(), gm: gm.genres.map(({id, name}) => ({id, name})), gt: gt.genres.map(({id, name}) => ({id, name})), langs: langs.map(({iso_639_1, english_name}) => ({iso_639_1, english_name})), countries: countries.map(({iso_3166_1, english_name}) => ({iso_3166_1, english_name})), providers: providers.results.map(({provider_id, provider_name}) => ({provider_id, provider_name})), networks};
 }
-/* The vocabulary, read by each running copy behind its first request from a person's app (warm), never while a search waits: a
-   search with none yet is AIOMetadata's. Older than a week, or never made: made anew behind, with the hub's own TMDB key. A try
-   that did not end with one is made again in ten minutes, an old one renewed in an hour. */
-let vocabulary: {voc: Vocabulary; at: number} | null = null, warming = false, again = 0;
+/* The vocabulary, read by each running copy behind its first request from a person's app (warm); a search that comes before it
+   is read waits for that one read (shared), not for TMDB. Older than a week, or never made: made anew behind, with the hub's own
+   TMDB key (a search meanwhile with none at all is AIOMetadata's). A try that did not end with one is made again in ten minutes,
+   an old one renewed in an hour. */
+let vocabulary: {voc: Vocabulary; at: number} | null = null, warming = false, again = 0, reading: Promise<void> | null = null;
+const wordsKept = (env: Env) => reading ??= (async () => {
+  const row = await env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(SITE, TMDB_OWNER, WORDS).first<{items: string}>();
+  let kept: Words | null = null; try {kept = row ? JSON.parse(row.items) as Words : null;} catch {kept = null;}
+  if (kept?.gm && !vocabulary) vocabulary = {voc: vocabularyOf(kept), at: kept.at};
+})().catch(() => undefined).finally(() => {reading = null;});
 export function warm(env: Env, ctx: ExecutionContext, hub: string) {
   if (warming || Date.now() < again || (vocabulary && now() - vocabulary.at <= WEEK)) return;
   warming = true;
   ctx.waitUntil((async () => {
-    if (!vocabulary) {
-      const row = await env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(SITE, TMDB_OWNER, WORDS).first<{items: string}>();
-      let kept: Words | null = null; try {kept = row ? JSON.parse(row.items) as Words : null;} catch {kept = null;}
-      if (kept?.gm) vocabulary = {voc: vocabularyOf(kept), at: kept.at};
-    }
+    if (!vocabulary) await wordsKept(env);
     if (vocabulary && now() - vocabulary.at <= WEEK) return;
     const key = await keyOf(env, hub), words = key ? await wordsFresh(env, key) : null;
     if (!words) return;
@@ -345,8 +354,6 @@ export function warm(env: Env, ctx: ExecutionContext, hub: string) {
     vocabulary = {voc: vocabularyOf(words), at: words.at};
   })().catch(() => null).finally(() => {warming = false; again = Date.now() + (vocabulary ? 3600_000 : 600_000);}));
 }
-/* (The tests' way to a running copy that has read none yet: front.ts, x-test-cold.) */
-export const forgetVocabulary = () => {vocabulary = null; again = 0;};
 
 /* ---------- a search from an app ---------- */
 // What an app may ask for besides films and shows and still be answered: collections and videos are none of AIOMetadata's
@@ -371,15 +378,15 @@ export function askedOf(url: URL, lower: string): Asked | null {
   return {term, kinds, start, limit, hints, shown: SHOWN.filter(name => of.has(name)).map(name => [name, of.get(name)!])};
 }
 
-/* What a person's settings say for a search, as they stand: their content limit and "Hide unreleased titles", with the ratings kept
-   for them (limit.ts). One read a search, beside TMDB's part, so a change counts at the next search. */
+/* What a person's settings say for a search, as they stand: their content limit and "Hide unreleased titles", and under a limit
+   the ratings kept for them (limit.ts). Read at each search, beside TMDB's part, so a change counts at the next search. */
 async function wishesOf(env: Env, hub: string, person: string) {
-  const [people, ratings] = await env.DB.batch([env.DB.prepare('SELECT p.data AS mine, g.data AS theirs, h.data AS top FROM people p JOIN groups g ON g.hub = p.hub AND g.id = p.grp JOIN hubs h ON h.id = p.hub WHERE p.hub = ? AND p.id = ?').bind(hub, person), ratingsOf(env, hub, person)]);
-  const who = people.results[0] as {mine: string; theirs: string; top: string} | undefined;
+  const who = await env.DB.prepare('SELECT p.data AS mine, g.data AS theirs, h.data AS top FROM people p JOIN groups g ON g.hub = p.hub AND g.id = p.grp JOIN hubs h ON h.id = p.hub WHERE p.hub = ? AND p.id = ?').bind(hub, person).first<{mine: string; theirs: string; top: string}>();
   if (!who) return null;
   const of = (text: string, at: string) => (JSON.parse(text) as Record<string, Partial<Settings>>)[at] ?? {};
   const settings: Settings = {...defaultSettings(), ...of(who.top, 'defaults'), ...of(who.theirs, 'settings'), ...of(who.mine, 'settings')};
-  return {limit: settings.limit, unreleased: settings.unreleased !== false, ratings: ratings.results as {kind: string; items: string}[]};
+  const ratings = settings.limit !== 'all' ? (await ratingsOf(env, hub, person).all<{kind: string; items: string}>()).results : [];
+  return {limit: settings.limit, unreleased: settings.unreleased !== false, ratings};
 }
 /* The hub's TMDB key, read ten minutes per running copy. */
 const keys = new Map<string, {at: number; key: string}>();
@@ -392,82 +399,94 @@ async function keyOf(env: Env, hub: string) {
 }
 
 /* What TMDB said for a search, kept KEEP per running copy by hub, person and words (hashed): a search typed letter by letter, or
-   asked by an app twice at once (Nuvio asks for films and shows apart, each twice), asks once. */
-const plans = new Map<string, {at: number; plan: Promise<{list: Title[]; how: string} | null>; done?: boolean}>();
-// The newest words searched from each device: an older search still going is let go (an app has stopped waiting for it). And
-// what was typed there last, and when (in memory alone, like TMDB's part), to tell a search taken back a letter while typing. And
-// the first pages of the hub's that a device was sent (`sides`), for its later pages. Each is put back at the end when it changes,
-// so the oldest come first and go once KEEP old, at every search.
-const newest = new Map<string, string>(), typed = new Map<string, {words: string; at: number}>(), sides = new Map<string, {at: number}>();
+   asked by an app twice at once (Nuvio asks for films and shows apart, each twice), asks once. `waiting`: the devices that asked
+   for it (their `newest` key); once none of them wants it any more it is let go (`gone`): it asks nothing more and is not kept. */
+interface Plan {at: number; plan: Promise<{list: Title[]; how: string} | null>; waiting: Set<string>; gone: boolean}
+const plans = new Map<string, Plan>();
+// The newest words searched from each device (suggestions and searches apart), in the order the requests came (`n`): a search
+// still going for older words is let go (the app has moved on). Put back at the end when it changes, so the oldest come first and
+// go once KEEP old, at every search.
+const newest = new Map<string, {id: string; n: number; at: number}>();
+let asks = 0;
 const renewed = <T>(map: Map<string, T>, key: string, value: T) => {map.delete(key); map.set(key, value);};
-/* (The tests' look at what is kept in memory.) */
-export const searchMemory = () => ({plans: plans.size, typed: typed.size, sides: sides.size});
+/* (The tests' look at what is kept in memory, and their way to a running copy that has none of it: front.ts, x-test-cold.) */
+export const searchMemory = () => ({plans: plans.size, newest: newest.size});
+export const forgetSearch = () => {vocabulary = null; again = 0; plans.clear(); newest.clear();};
+const pause = (ms: number) => new Promise<void>(done => setTimeout(done, Math.max(0, ms)));
 
 export interface Searcher {hub: string; person: string; device: string; ask: (path: string, signal: AbortSignal) => Promise<Response | null>}
 /* The hub's answer to a search, as their server would send it (its ids, its addresses), in the shape the app asked for; null for
-   AIOMetadata's own instead (nothing found, nothing sure, a step failed or timed out, a newer search from the same device, a title
-   named as typed that would be left out, or a later page of words whose first page was theirs). `took`: front.ts says it sent it. */
-export async function searchFor(env: Env, ctx: ExecutionContext, who: Searcher, asked: Asked, user: string): Promise<{text: string; how: string; took: () => void} | null> {
+   their server's own search instead: fewer than SHORT letters, nothing found, nothing left within the person's settings, a step
+   that failed or timed out, or a newer search from the same device. Decided by the words alone, so every page of them, and their
+   suggestions, are the same side's. */
+export async function searchFor(env: Env, ctx: ExecutionContext, who: Searcher, asked: Asked, user: string): Promise<{text: string; how: string} | null> {
+  const n = ++asks, time = Date.now(), words = fold(asked.term);
   warm(env, ctx, who.hub);
-  const time = Date.now(), words = fold(asked.term), id = await sha(`${who.hub}\n${who.person}\n${words}`), device = `${who.hub}/${who.person}/${who.device}`, before = typed.get(device);
-  for (const map of [typed, plans, sides] as Map<string, {at: number}>[]) for (const [at, one] of map) {if (time - one.at <= KEEP) break; map.delete(at);}
-  const asking = `${device}/${asked.hints ? 'h' : 'i'}`, side = `${asking}/${asked.kinds.join()}/${id}`;
-  newest.set(asking, id); renewed(typed, device, {words, at: time});
-  if (newest.size > 5000) newest.clear(); if (typed.size > 5000) typed.clear(); if (sides.size > 5000) sides.clear();
-  // A later page whose first was their server's stays theirs; a first page is the hub's again only once sent.
-  if (asked.start > 0 && !sides.has(side)) return null;
-  if (!asked.start) sides.delete(side);
-  let kept = plans.get(id);
-  const held = !!kept?.done && time - kept.at <= KEEP;
-  // A few letters, or a search taken back a letter while typing: AIOMetadata's at once, unless the hub already holds an answer.
-  if (!held && (words.replace(/ /g, '').length < SHORT || (!!before && before.words !== words && before.words.startsWith(words) && time - before.at < TYPING))) return null;
+  const id = await sha(`${who.hub}\n${who.person}\n${words}`), asking = `${who.hub}/${who.person}/${who.device}/${asked.hints ? 'h' : 'i'}`;
+  for (const map of [plans, newest] as Map<string, {at: number}>[]) for (const [at, one] of map) {if (time - one.at <= KEEP) break; map.delete(at);}
+  if ((newest.get(asking)?.n ?? 0) < n) renewed(newest, asking, {id, n, at: time});
+  if (newest.size > 5000) newest.clear();
+  // (A few letters are a newer search too, so they let an older one go.)
+  if (words.replace(/ /g, '').length < SHORT) return null;
+  const wanted = (plan: Plan) => [...plan.waiting].some(at => newest.get(at)?.id === id);
   const key = await keyOf(env, who.hub);
   if (!key) return null;
-  if (!kept || time - kept.at > KEEP) {
-    if (!vocabulary) return null;
-    // Made once typing has settled (SETTLE): a newer search from the device by then lets it go, having asked nothing, and it is not
-    // kept. The device's other requests for these words meanwhile (films and shows apart) wait for the same one.
-    const voc = vocabulary.voc, made: NonNullable<typeof kept> = kept = {at: time, plan: new Promise(done => setTimeout(done, SETTLE)).then(() => {
-      if (newest.get(asking) === id) return understood(askerOf(getJson, tmdbBase(env), key, env.WIKIPEDIA ?? 'https://en.wikipedia.org', voc), asked.term);
-      if (plans.get(id) === made) plans.delete(id);
-      return null;
-    }).catch(() => null)};
+  // A running copy that has not read TMDB's words yet reads them now (one read of the database), rather than give up.
+  if (!vocabulary) await wordsKept(env);
+  if (!vocabulary) return null;
+  // (Nothing waited for between looking for a plan and keeping one, so requests that come together share one.)
+  let kept = plans.get(id);
+  if (!kept || kept.gone || time - kept.at > KEEP) {
+    const made: Plan = kept = {at: time, waiting: new Set([asking]), gone: false, plan: Promise.resolve(null)}, wiki = env.WIKIPEDIA ?? 'https://en.wikipedia.org';
+    // Asked for only while a device that asked still wants it; Wikipedia only once none of them has searched again for IDLE.
+    const fetcher = async (url: string) => {
+      if (url.startsWith(wiki)) await pause(made.at + IDLE - Date.now());
+      if (made.gone || !wanted(made)) {made.gone = true; return null;}
+      return getJson(url);
+    };
+    made.plan = understood(askerOf(fetcher, tmdbBase(env), key, wiki, vocabulary.voc), asked.term).then(got => made.gone ? null : got).catch(() => null);
     // Kept going after this request (an app that stopped waiting, or their server's answer sent first), so the next search of
-    // these words has it.
-    ctx.waitUntil(made.plan.then(() => {made.done = true;}));
+    // these words has it; one let go is not kept.
+    ctx.waitUntil(made.plan.then(() => {if (made.gone && plans.get(id) === made) plans.delete(id);}));
     if (plans.size > 500) plans.clear();
-    renewed(plans, id, kept);
-  }
+    renewed(plans, id, made);
+  } else kept.waiting.add(asking);
   const [plan, wish] = await Promise.all([kept.plan, wishesOf(env, who.hub, who.person).catch(() => null)]);
-  if (!plan || !wish || newest.get(asking) !== id) return null;
+  if (!plan || !wish) return null;
   // Not out yet, with "Hide unreleased titles" on: a film of the last UNRELEASED days counts as out once the day it came out to
   // watch at home has come, as the hub keeps it (ahead.ts; read for those alone, never asked for here).
   const day = new Date(time).toISOString().slice(0, 10), soon = new Date(time - UNRELEASED * 86400_000).toISOString().slice(0, 10), ask = askFor(env, who.hub, '', 0);
-  const mine = plan.list.filter(x => asked.kinds.includes(x.k)), recent = wish.unreleased ? mine.filter(x => x.k === 'movie' && x.d > soon && x.d <= day) : [];
+  const mine = plan.list.filter(x => asked.kinds.includes(x.k)), named = (x: Title) => grade(x, words) >= 3;
+  const recent = wish.unreleased ? mine.filter(x => x.k === 'movie' && x.d > soon && x.d <= day && !named(x)) : [];
   if (recent.length) await readAhead(ask, recent.map(x => HOME_OF(x.id)));
   const home = (x: Title) => {const at = peekAnswer<{out?: string}>(ask, ...HOME_OF(x.id))?.out; return !!at && at <= day;};
   const out = (x: Title) => x.k === 'movie' ? x.d <= soon || (x.d <= day && home(x)) : x.d <= day;
-  // Under a content limit, as on their rows: the rating kept for them lets it through.
+  // Under a content limit, as on their rows: the rating kept for them lets it through. A title named just as the words are is
+  // listed even if not out yet (it is what was asked for), never past a content limit.
   const rated = wish.limit !== 'all' ? ratedBy(wish.ratings, wish.limit) : null, fits = (x: Title) => !rated || rated.pass({id: `tmdb:${x.id}`, type: x.k === 'movie' ? 'movie' : 'series', tmdb: x.id}) === true;
-  const shown = (x: Title) => (!wish.unreleased || out(x)) && fits(x), list = mine.filter(shown).slice(0, MOST);
-  if (mine.some(x => !shown(x) && grade(x, words) >= 3)) return null;
-  const page = list.slice(asked.start, asked.start + asked.limit);
-  if (!page.length) return null;
-  const items = await hydrated(who, user, page, asked, list[asked.start + asked.limit]);
-  if (!items) return null;
-  return {text: JSON.stringify({Items: items, TotalRecordCount: list.length, StartIndex: asked.start}), how: plan.how, took: () => {if (!asked.start) renewed(sides, side, {at: Date.now()});}};
+  const list = mine.filter(x => (!wish.unreleased || named(x) || out(x)) && fits(x)).slice(0, MOST);
+  if (!list.length) return null;
+  // A newer search from this device since: the app has moved on, and their server is not asked for these titles.
+  if (newest.get(asking)?.id !== id) return null;
+  const page = list.slice(asked.start, asked.start + asked.limit), answer = (items: Item[]) => ({text: JSON.stringify({Items: items, TotalRecordCount: list.length, StartIndex: asked.start}), how: plan.how});
+  // A page past the end: empty, the hub's, with its count (their server's would be another list's).
+  if (!page.length) return answer([]);
+  const items = await hydrated(ctx, who, user, page, asked, list[asked.start + asked.limit]);
+  return items && answer(items);
 }
 type Item = Record<string, unknown> & {Id?: string; Type?: string; ProviderIds?: Record<string, string>};
 /* Their server's own items for a page of titles, in its order, each under the id their server's own search gives it (the IMDb one
    where there is one, so a title is the same item whichever way it was found). Never one id alone: asked for with the next title,
-   or one that does not exist, beside it. null when their server did not answer in time. */
-async function hydrated(who: Searcher, user: string, page: Title[], asked: Asked, next?: Title): Promise<Item[] | null> {
+   or one that does not exist, beside it. The same asked again while it is on its way (Nuvio sends each search twice) is one call,
+   shared (kept.ts, together). null when their server did not answer in time. */
+async function hydrated(ctx: ExecutionContext, who: Searcher, user: string, page: Title[], asked: Asked, next?: Title): Promise<Item[] | null> {
   const kind = (x: Title) => x.k === 'movie' ? 'movie' as const : 'series' as const;
   const ids = page.map(x => packed(kind(x), {tmdb: x.id})!);
   const extra = page.length === 1 ? [next ? packed(kind(next), {tmdb: next.id})! : packed('movie', {tmdb: 999999999})!] : [];
   const fields = new Set([...(asked.shown.find(([name]) => name === 'fields')?.[1] ?? '').split(',').map(field => field.trim()).filter(Boolean), 'ProviderIds']);
   const params = new URLSearchParams([['Ids', [...ids, ...extra].join(',')], ...asked.shown.filter(([name]) => name !== 'fields'), ['Fields', [...fields].join(',')]]);
-  const got = await who.ask(`/Users/${user}/Items?${params}`, AbortSignal.timeout(HYDRATE));
+  const path = `/Users/${user}/Items?${params}`;
+  const got = await together({hub: who.hub, person: who.person, setup: user, id: `search:${path}`}, async () => ({live: null, upstream: await who.ask(path, AbortSignal.timeout(HYDRATE)) ?? new Response(null, {status: 504})}), work => ctx.waitUntil(work)).reaching.then(got => got.upstream, () => null);
   const body = got?.ok ? await got.json().catch(() => null) as {Items?: Item[]} | null : (await got?.body?.cancel(), null);
   if (!body || !Array.isArray(body.Items)) return null;
   const by = new Map(body.Items.filter(item => typeof item?.Id === 'string').map(item => [item.Id!.toLowerCase().replace(/-/g, ''), item]));

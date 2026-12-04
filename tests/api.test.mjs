@@ -2206,14 +2206,25 @@ test('a length of time is written one way on the site: “45 min”, “2 h”, 
 });
 
 /* Search (worker/search.ts) without a Worker: TMDB and their server as stand-ins, the hub's database in memory. */
-test('a search leaves out by the rating kept and the day out at home before a page is cut, never a title named as typed, keeps TMDB’s part by person ten minutes at most and going after its answer, and pages from one side', async () => {
-  const {run, env} = await memoryDb(), work = await bundled("export {askedOf, searchFor, searchMemory, warm} from './worker/search'; export {packed} from './worker/here'; export {putSecret} from './worker/util';");
-  const was = {fetch: globalThis.fetch, now: Date.now}; let time = Date.now(), tmdb = 0;
+test('a search is decided by its words: within the rating kept and the day out at home before a page is cut, a title named as typed listed all the same, every page and any running copy the same side, TMDB’s part kept by person ten minutes at most and let go once the device searched again, Wikipedia only for words TMDB found nothing for and the device left for IDLE', async () => {
+  const {run, env, counts} = await memoryDb(), work = await bundled("export {askedOf, searchFor, searchMemory, forgetSearch, warm, IDLE} from './worker/search'; export {packed} from './worker/here'; export {putSecret} from './worker/util'; export {forgetKept} from './worker/kept';");
+  const was = {fetch: globalThis.fetch, now: Date.now}; let time = Date.now(), tmdb = [], wiki = [], slow = new Map();
   const day = days => new Date(time + days * 864e5).toISOString().slice(0, 10);
   const METRO = [[9101, 'Metro Land', '2001-05-01', 500], [9102, 'Metro Land 2', day(-30), 300]];
-  const films = {'metro land': METRO, 'metro land 2': [...METRO].reverse(), 'harbor lights': [[9201, 'Harbor Lights at Dawn', '2001-01-01', 900], [9202, 'Harbor Lights Again', '2002-01-01', 800], [9203, 'Harbor Lights Rising', '2003-01-01', 700]]};
-  const names = new Map(Object.values(films).flat().map(([id, name]) => [work.packed('movie', {tmdb: id}), name]));
-  globalThis.fetch = async input => {const url = new URL(String(input)); tmdb++; return new Response(JSON.stringify({results: url.pathname.endsWith('/search/movie') ? (films[url.searchParams.get('query')] ?? []).map(([id, title, release_date, vote_count]) => ({id, title, release_date, vote_count})) : []}));};
+  // "time travel" (TEST, 4 Dec): a film of that very name not out yet, beside known ones that hold the words.
+  const films = {'metro land': METRO, 'metro land 2': [...METRO].reverse(), 'harbor lights': [[9201, 'Harbor Lights at Dawn', '2001-01-01', 900], [9202, 'Harbor Lights Again', '2002-01-01', 800], [9203, 'Harbor Lights Rising', '2003-01-01', 700]],
+    'time travel': [[9301, 'Time Travel', day(-10), 5], [9302, 'Time Travel Tales', '2001-01-01', 900], [9303, 'About Time Travel', '2005-01-01', 400]]};
+  // "quiet theme": a keyword with twelve films, found by discover.
+  const THEME = Array.from({length: 12}, (_, n) => [9401 + n, `Quiet ${n + 1}`, '2010-01-01', 100 - n]);
+  const names = new Map([...Object.values(films).flat(), ...THEME].map(([id, name]) => [work.packed('movie', {tmdb: id}), name]));
+  // TMDB (and Wikipedia, apart) as stand-ins: `slow`, how long the words' searches take, by words.
+  globalThis.fetch = async input => {
+    const url = new URL(String(input)); if (url.host === 'wiki.test') {wiki.push(url.searchParams.get('search')); return new Response(JSON.stringify([url.searchParams.get('search'), [], [], []]));}
+    const query = url.searchParams.get('query'); tmdb.push(`${url.pathname.slice(3)} ${query ?? ''}`); if (slow.get(query)) await new Promise(done => setTimeout(done, slow.get(query)));
+    if (url.pathname.endsWith('/search/keyword') && query === 'quiet theme') return new Response(JSON.stringify({results: [{id: 77001, name: 'quiet theme'}]}));
+    if (url.pathname.includes('/discover/') && url.searchParams.get('with_keywords') === '77001') return new Response(JSON.stringify({total_results: THEME.length, results: THEME.map(([id, title, release_date, vote_count]) => ({id, title, name: title, release_date, vote_count}))}));
+    return new Response(JSON.stringify({results: url.pathname.endsWith('/search/movie') ? (films[query] ?? []).map(([id, title, release_date, vote_count]) => ({id, title, release_date, vote_count})) : []}));
+  };
   Date.now = () => time;
   try {
     Object.assign(env, {TMDB_API: 'https://tmdb.test/3', WIKIPEDIA: 'https://wiki.test'});
@@ -2221,44 +2232,87 @@ test('a search leaves out by the rating kept and the day out at home before a pa
     const as = (person, settings = {}) => run("INSERT INTO people (hub, id, grp, name, data, created, jf, invite, login) VALUES ('h', ?1, 'g', ?1, ?2, 1, 'j' || ?1, 'i' || ?1, ?1) ON CONFLICT (hub, id) DO UPDATE SET data = excluded.data", [person, JSON.stringify({rows: null, settings})]);
     as('p'); as('q'); await (await work.putSecret(env, 'h', '#hub', 'key:tmdb', 'k')).run();
     run("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('#site', '#tmdb', 'search:words', 0, ?)", [JSON.stringify({at: Math.floor(time / 1000), gm: [], gt: [], langs: [], countries: [], providers: [], networks: []})]);
-    const waited = [], ctx = {waitUntil: work => {waited.push(work);}};
-    work.warm(env, ctx, 'h'); await Promise.all(waited); waited.length = 0;
+    const waited = [], ctx = {waitUntil: work => {waited.push(work);}}, hydrations = [];
+    // A running copy that has read nothing yet: the first search reads TMDB's words (one read), rather than give up.
     const search = async (person, query, device = 'd1') => {
-      const got = await work.searchFor(env, ctx, {hub: 'h', person, device, ask: async path => {const ids = new URL(path, 'https://x').searchParams.get('Ids').split(','); return new Response(JSON.stringify({Items: ids.filter(id => names.has(id)).map(Id => ({Id, Type: 'Movie', Name: names.get(Id), OfficialRating: 'PG'}))}));}}, work.askedOf(new URL(`https://x/Users/j/Items?${query}`), '/users/j/items'), 'j');
-      return got && {...got, names: JSON.parse(got.text).Items.map(item => item.Name), total: JSON.parse(got.text).TotalRecordCount};
+      const got = await work.searchFor(env, ctx, {hub: 'h', person, device, ask: async path => {const ids = new URL(path, 'https://x').searchParams.get('Ids').split(','); hydrations.push(ids.length); await new Promise(done => setTimeout(done, 30)); return new Response(JSON.stringify({Items: ids.filter(id => names.has(id)).map(Id => ({Id, Type: 'Movie', Name: names.get(Id), OfficialRating: 'PG'}))}));}}, work.askedOf(new URL(`https://x/Users/j/Items?${query}`), '/users/j/items'), 'j');
+      return got && {...got, names: JSON.parse(got.text).Items.map(item => item.Name), ids: JSON.parse(got.text).Items.map(item => item.Id), total: JSON.parse(got.text).TotalRecordCount};
     };
     const home = out => run("INSERT INTO answers (hub, id, recipe, at, body) VALUES ('h', 'home:movie/9102?append_to_response=release_dates', 1, ?1, ?2) ON CONFLICT (hub, id) DO UPDATE SET body = excluded.body", [Math.floor(time / 1000), JSON.stringify({d: day(-30), out})]);
     // "Hide unreleased titles" (on): a film out a month is left out while the day it came out to watch at home is not known, or
-    // still to come; listed once it has come (ahead.ts keeps it). One named as typed that would be left out: their server's answer.
+    // still to come; listed once it has come (ahead.ts keeps it). One named as typed is listed all the same: the hub's answer.
     assert.deepEqual((await search('p', 'searchTerm=metro%20land')).names, ['Metro Land']);
-    assert.equal(await search('p', 'searchTerm=metro%20land%202'), null);
-    home(day(-3)); assert.deepEqual((await search('p', 'searchTerm=metro%20land%202')).names, ['Metro Land 2', 'Metro Land']);
-    home(day(10)); assert.equal(await search('p', 'searchTerm=metro%20land%202'), null); assert.deepEqual((await search('p', 'searchTerm=metro%20land')).names, ['Metro Land']);
+    assert.deepEqual((await search('p', 'searchTerm=metro%20land%202')).names, ['Metro Land 2', 'Metro Land']);
+    home(day(-3)); assert.deepEqual((await search('p', 'searchTerm=metro%20land')).names, ['Metro Land', 'Metro Land 2']);
+    home(day(10)); assert.deepEqual((await search('p', 'searchTerm=metro%20land%202')).names, ['Metro Land 2', 'Metro Land']); assert.deepEqual((await search('p', 'searchTerm=metro%20land')).names, ['Metro Land']);
+    assert.deepEqual((await search('p', 'searchTerm=time%20travel')).names, ['Time Travel Tales', 'Time Travel', 'About Time Travel']);
+    // With no content limit their ratings are not read: one read of the database a search (their settings).
+    let reads = counts.db; await search('p', 'searchTerm=time%20travel'); assert.equal(counts.db - reads, 1);
     // Under a limit, by the US rating kept for them (as on their rows), whatever their server says, before the page is cut: the
-    // first title has no rating kept, the second one rating of two the limit does not let through. One named as typed: theirs.
-    as('p', {limit: 'kids'}); run("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('h', 'p', 'certs', 0, ?)", [JSON.stringify({certs: {m9202: 'PG|R', m9203: 'G'}, ids: {}, want: [], miss: {}})]);
+    // first title has no rating kept, the second one rating of two the limit does not let through. One named as typed is left out
+    // too, and the rest is still the hub's; with nothing left, their server's.
+    as('p', {limit: 'kids'}); run("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('h', 'p', 'certs', 0, ?)", [JSON.stringify({certs: {m9202: 'PG|R', m9203: 'G', m9302: 'G', m9303: 'PG'}, ids: {}, want: [], miss: {}})]);
     assert.deepEqual(await search('p', 'searchTerm=harbor%20lights&Limit=1').then(got => [got.names, got.total]), [['Harbor Lights Rising'], 1]);
+    assert.deepEqual((await search('p', 'searchTerm=time%20travel')).names, ['Time Travel Tales', 'About Time Travel']);
     assert.equal(await search('p', 'searchTerm=metro%20land'), null);
     // TMDB's part is each person's: hers is not his. Made for him, it goes on after the answer (the Worker is told to wait for it).
-    let before = tmdb; waited.length = 0; const first = await search('q', 'searchTerm=harbor%20lights&Limit=1');
-    assert.ok(tmdb > before); assert.equal(waited.length, 1); assert.deepEqual(first.names, ['Harbor Lights at Dawn']);
-    before = tmdb; await search('p', 'searchTerm=harbor%20lights'); assert.equal(tmdb, before);
-    // A later page is the hub's only once its first page of the same words was what that device was sent (front.ts, took).
-    assert.equal(await search('q', 'searchTerm=harbor%20lights&StartIndex=1&Limit=1'), null);
-    first.took(); assert.deepEqual((await search('q', 'searchTerm=harbor%20lights&StartIndex=1&Limit=1')).names, ['Harbor Lights Again']);
-    assert.equal(await search('q', 'searchTerm=harbor%20lights&StartIndex=1&Limit=1', 'd2'), null);
-    // Typing a nine-letter word as Nuvio does (films and shows, each asked twice, at every key), 150 ms between keys as on a phone:
-    // the hub asks TMDB once, for the whole word, once typing has settled (search.ts, SETTLE). Without it, once a key from the fifth.
-    before = tmdb; await search('q', 'searchTerm=harborliz', 'd4'); const once = tmdb - before;
-    before = tmdb; const keys = [];
+    let before = tmdb.length; waited.length = 0; const first = await search('q', 'searchTerm=harbor%20lights&Limit=1');
+    assert.ok(tmdb.length > before); assert.ok(waited.length >= 1); assert.deepEqual(first.names, ['Harbor Lights at Dawn']);
+    before = tmdb.length; await search('p', 'searchTerm=harbor%20lights'); assert.equal(tmdb.length, before);
+    // Found by name: Wikipedia is never asked.
+    assert.deepEqual(wiki, []);
+    // Every page is the hub's, from any device, with one count; past the end, an empty page with that count.
+    assert.deepEqual(await search('q', 'searchTerm=harbor%20lights&StartIndex=1&Limit=1').then(got => [got.names, got.total]), [['Harbor Lights Again'], 3]);
+    assert.deepEqual(await search('q', 'searchTerm=harbor%20lights&StartIndex=2&Limit=1', 'd2').then(got => [got.names, got.total]), [['Harbor Lights Rising'], 3]);
+    assert.deepEqual(await search('q', 'searchTerm=harbor%20lights&StartIndex=20&Limit=20', 'd2').then(got => [got.names, got.total]), [[], 3]);
+    // The same words asked again in another running copy (nothing held: no plan, no words read): the same side, the same titles.
+    // (Its database a little slow, as D1 is: the words are waited for.)
+    const here = await search('q', 'searchTerm=harbor%20lights'), quick = env.DB.prepare; work.forgetSearch(); work.forgetKept();
+    env.DB.prepare = sql => {const got = quick(sql), bind = got.bind; return {...got, bind: (...more) => {const one = bind(...more), first = one.first; return {...one, first: async () => {await new Promise(done => setTimeout(done, 20)); return first();}};}};};
+    const there = await search('q', 'searchTerm=harbor%20lights'); env.DB.prepare = quick; assert.deepEqual([there.how, there.ids, there.total], [here.how, here.ids, here.total]);
+    // The same request twice at once (Nuvio sends each twice): one plan, and their server asked once for the titles.
+    work.forgetSearch(); before = tmdb.length; hydrations.length = 0;
+    const twice = await Promise.all([search('q', 'searchTerm=harbor%20lights', 'd6'), search('q', 'searchTerm=harbor%20lights', 'd6')]);
+    assert.deepEqual(twice.map(got => got.names.length), [3, 3]); assert.equal(hydrations.length, 1); assert.equal(tmdb.slice(before).filter(ask => ask === 'search/movie harbor lights').length, 1);
+    // A newer search from the device while one is on its way: the older one is let go, and their server is not asked for its titles.
+    slow.set('metro land', 300); hydrations.length = 0; const older = search('q', 'searchTerm=metro%20land', 'd5');
+    await new Promise(done => setTimeout(done, 50)); const newer = await search('q', 'searchTerm=harbor%20lights', 'd5');
+    assert.equal(await older, null); assert.deepEqual(newer.names.length, 3); assert.equal(hydrations.length, 1); slow.clear();
+    // Let go between TMDB's first round and its second: the second is never asked (no discover), and what was found is not kept,
+    // so the same words asked again are searched whole.
+    slow.set('quiet theme', 200); before = tmdb.length; const halfway = search('q', 'searchTerm=quiet%20theme&IncludeItemTypes=Movie', 'd7');
+    await new Promise(done => setTimeout(done, 50)); await search('q', 'searchTerm=harbor%20lights', 'd7'); assert.equal(await halfway, null); slow.clear();
+    assert.deepEqual(tmdb.slice(before).filter(ask => ask.startsWith('discover/')), []);
+    const whole = await search('q', 'searchTerm=quiet%20theme&IncludeItemTypes=Movie', 'd7'); assert.deepEqual([whole.how, whole.names.slice(0, 2), whole.total], ['kw', ['Quiet 1', 'Quiet 2'], 12]);
+    assert.ok(tmdb.slice(before).some(ask => ask.startsWith('discover/movie')));
+    // Typing a nine-letter word TMDB finds nothing for, as Nuvio does (films and shows, each asked twice, at every key), 150 ms between
+    // keys as on a phone: from the fifth letter one search a key, the four requests sharing it; nothing more for words typed on, and
+    // Wikipedia only for the last, once the device has not searched again for IDLE.
+    before = tmdb.length; await search('q', 'searchTerm=harborliz', 'd4'); const once = tmdb.length - before; wiki.length = 0;
+    before = tmdb.length; const keys = [], began = Date.now(), real = was.now;
     for (let n = 2; n <= 9; n++) {for (const kind of ['Movie', 'Series']) for (let i = 0; i < 2; i++) keys.push(search('q', `searchTerm=${'harborlig'.slice(0, n)}&IncludeItemTypes=${kind}`, 'd3')); await new Promise(done => setTimeout(done, 150));}
-    await Promise.all(keys); assert.ok(once > 0); assert.equal(tmdb - before, once);
+    assert.deepEqual(await Promise.all(keys), keys.map(() => null)); assert.ok(once > 0);
+    assert.deepEqual(wiki, ['harborlig']); assert.equal(tmdb.length - before, 5 * once, tmdb.slice(before).join());
+    assert.ok(real() - began >= work.IDLE, 'Wikipedia waited for');
     // Nothing of a search stays in memory once it is ten minutes old: the next search lets it go.
     assert.ok(work.searchMemory().plans >= 4); time += 11 * 60_000;
-    await search('p', 'searchTerm=metro%20land'); assert.deepEqual(work.searchMemory(), {plans: 1, typed: 1, sides: 0});
+    await search('p', 'searchTerm=metro%20land'); assert.deepEqual(work.searchMemory(), {plans: 1, newest: 1});
   } finally {globalThis.fetch = was.fetch; Date.now = was.now;}
 });
 
+test('a genre said in the plural reads as that genre: “korean thrillers”, “french comedies”, “westerns”', async () => {
+  const work = await bundled("export {askerOf, understood, vocabularyOf} from './worker/search';");
+  const voc = work.vocabularyOf({at: 0, gm: [{id: 53, name: 'Thriller'}, {id: 35, name: 'Comedy'}, {id: 37, name: 'Western'}, {id: 80, name: 'Crime'}, {id: 18, name: 'Drama'}], gt: [{id: 37, name: 'Western'}, {id: 18, name: 'Drama'}], langs: [{iso_639_1: 'ko', english_name: 'Korean'}, {iso_639_1: 'fr', english_name: 'French'}], countries: [], providers: [], networks: []});
+  assert.deepEqual(['thrillers', 'comedies', 'westerns', 'dramas'].map(word => voc.V.get(word)?.k), ['genre', 'genre', 'genre', 'genre']);
+  // (And a small theme, a keyword with 40 titles and none well known: Wikipedia is asked only when TMDB found nothing at all.)
+  for (const [words, how, genres, language] of [['korean thrillers', 'lang+genre', '53', 'ko'], ['french comedies', 'lang+genre', '35', 'fr'], ['westerns', 'genre', '37', null], ['crime dramas', 'genre+genre', '80,18', null], ['heist', 'kw', null, null]]) {
+    const asked = [], fetcher = async url => {const at = new URL(url); asked.push(at); return at.pathname.includes('/discover/') ? {total_results: 40, results: Array.from({length: 20}, (_, n) => ({id: n + 1, title: `T${n}`, name: `T${n}`, vote_count: 100}))} : at.pathname.endsWith('/search/keyword') && at.searchParams.get('query') === 'heist' ? {results: [{id: 10051, name: 'heist'}]} : {results: []};};
+    const got = await work.understood(work.askerOf(fetcher, 'https://tmdb.test/3', 'k', 'https://wiki.test', voc), words);
+    const film = asked.find(at => at.pathname.endsWith('/discover/movie'));
+    assert.deepEqual([got?.how, film?.searchParams.get('with_genres'), film?.searchParams.get('with_original_language')], [how, genres, language], words);
+    assert.ok(!asked.some(at => at.host === 'wiki.test'), words);
+  }
+});
 /* What a cron run asks outside never holds it up for good, and no two runs do the same round (worker/foryou.ts, mdblist.ts, services.ts). */
 test('an outside answer kept for the hub, and a public MDBList list, are waited for four seconds at most', async () => {
   const work = await bundled("export {askFor, tmdb} from './worker/foryou'; export {publicList} from './worker/mdblist';"), {env} = await memoryDb(), was = globalThis.fetch, signals = [];

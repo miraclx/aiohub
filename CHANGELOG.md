@@ -8,11 +8,12 @@ Newest first. Dates are the commit dates on `main`.
   them working and can see them, their MDBList key included, and Privacy now says so. Each person sees their own.
 - Search under Kids or Teens lists only titles whose rating the hub already knows for that person, as their rows do, and
   leaves the rest to their AIOMetadata's own search. With "Hide unreleased titles" on, a film from the last few months is
-  listed once it is out to watch at home, where the hub knows that day. A title named exactly as typed is never left out:
-  their AIOMetadata's search answers instead. An app paging through results gets every page from the same side.
-- Search no longer shows an empty list when AIOMetadata finds nothing a moment before the hub does: the hub's answer is waited
-  for a little longer then. In apps that search at every key, the hub waits for a pause in typing before it searches, so a word
-  typed quickly is one search, not one a letter.
+  listed once it is out to watch at home, where the hub knows that day; a title named exactly as typed is listed even before.
+- Search gives the same words the same answer every time: the hub's list when it found titles that fit, otherwise their
+  AIOMetadata's own search, which is asked only then (it used to be asked for every search, beside the hub, and whichever
+  came first was shown). Every page, and the suggestions in Odin, come from the same side; a page past the end is empty.
+  Genres said in the plural ("korean thrillers", "westerns") are understood. Wikipedia is asked only when TMDB finds nothing
+  at all and typing has paused.
 - Moving the hub to another AIOMetadata or AIOStreams server no longer depends on the old one: each setup is made on the new
   server and checked before anyone is switched to it, so apps stay signed in and nobody is left without a Home, even if the
   old server is down. The old setups are removed afterwards, once a day for up to 30 days; Servers says what is still there,
