@@ -2258,11 +2258,13 @@ test('an outside answer kept for the hub, and a public MDBList list, are waited 
   const work = await bundled("export {askFor, tmdb} from './worker/foryou'; export {publicList} from './worker/mdblist';"), {env} = await memoryDb(), was = globalThis.fetch, signals = [];
   // An answer that never comes, unless the call is given up.
   globalThis.fetch = async (input, init) => {signals.push(init?.signal); return new Promise((done, fail) => init?.signal?.addEventListener('abort', () => fail(init.signal.reason)));};
+  // (The guard's timer keeps the test going: a fetch's own timeout does not hold node's event loop open.)
+  let guard; const late = new Promise((done, fail) => {guard = setTimeout(() => fail(new Error('still waiting after 6 s')), 6000);});
   try {
-    const began = Date.now(), late = new Promise((done, fail) => setTimeout(() => fail(new Error('still waiting after 6 s')), 6000).unref());
+    const began = Date.now();
     const got = await Promise.race([Promise.all([work.tmdb(work.askFor(env, 'h', 'k', 1), 'show', 'tv/1', body => body), work.publicList(env, 'someone/a-list')]), late]);
     assert.deepEqual([got, signals.length], [[null, null], 2]); assert.ok(Date.now() - began >= 3900, `${Date.now() - began} ms`);
-  } finally {globalThis.fetch = was;}
+  } finally {globalThis.fetch = was; clearTimeout(guard);}
 });
 test('the services round is one run’s at a time: a run that starts while another is at it does other work', async () => {
   const bench = await servicesBench();
