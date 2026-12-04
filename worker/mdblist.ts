@@ -3,6 +3,7 @@
    saw 501 of 4,679 watched, 3 Dec). Each says whether it read everything (`more`): a reader that acts on what is missing only
    does so after a whole read. */
 import type {Env} from './util';
+import {now, seal, unseal} from './util';
 
 /* One call to MDBList with this key: a GET, or a POST with `body`. status 0 when MDBList did not answer. */
 export const mdblist = (env: Env, key: string) => async (path: string, body?: unknown) => {
@@ -18,6 +19,23 @@ export async function checkKey(env: Env, key: string): Promise<{state: 'ok'; use
   const got = await mdblist(env, key)('/user');
   if (got.status === 200) return {state: 'ok', username: String((got.body as {username?: unknown} | null)?.username ?? '').slice(0, 80)};
   return {state: !got.status || got.status === 429 || got.status >= 500 ? 'unchecked' : 'refused'};
+}
+
+/* The hub's own key (the secret 'key:mdblist', owner '#hub') is kept with the account it belongs to, {key, username}; one saved
+   before 4 Dec 2026 is the key alone. Every reader takes the key through keyOf, so both work. */
+export type HubKey = string | {key: string; username: string; asked?: number};
+export const keyOf = (kept: HubKey | null | undefined) => typeof kept === 'string' ? kept : kept?.key ?? null;
+/* Whose the hub's key is, for the manager's own page (never logged): the name kept with it, or for a key kept alone, MDBList's
+   answer (/user) asked when the page is opened and kept. While MDBList has not said (it refused, or did not answer in 4 s) it is
+   asked again at most once a day, and the page says it didn't say: ''. null with no key. `raw`: the sealed value, as read. */
+export async function hubAccount(env: Env, hub: string, raw: string | undefined): Promise<string | null> {
+  const where = `${hub}/#hub/key:mdblist`, kept = await unseal<HubKey>(env, where, raw), key = keyOf(kept);
+  if (!key) return null;
+  if (typeof kept !== 'string' && (kept!.username || (kept!.asked ?? 0) > now() - 86400)) return kept!.username;
+  const got = await Promise.race([checkKey(env, key), new Promise<{state: 'unchecked'}>(done => setTimeout(() => done({state: 'unchecked'}), 4000))]), username = got.state === 'ok' ? got.username : '';
+  // Only over the value read, so a key saved meanwhile is never put back to this one.
+  await env.DB.prepare("UPDATE secrets SET value = ? WHERE hub = ? AND owner = '#hub' AND kind = 'key:mdblist' AND value = ?").bind(await seal(env, where, {key, username, ...(username ? {} : {asked: now()})}), hub, raw).run();
+  return username;
 }
 
 /* What they watched (/sync/watched) comes a page at a time: about 500 films and episodes however many are asked for (its shows and

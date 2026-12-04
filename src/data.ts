@@ -229,7 +229,7 @@ export interface Hub {
   // forYouHour: the UTC hour the day's For you picking starts.
   // syncEvery: about how many minutes pass between one person's looks at Trakt while they use their apps (worker/sync.ts, turnEvery;
   // about an hour otherwise).
-  forYouHour?: number; syncEvery?: number; v?: number; serverName?: string; tmdb?: boolean; mdblist?: boolean; scrobble?: boolean; webPlayer?: string; traktClient?: string; metaUrl?: string; missing?: string[]; traktLink?: string; name: string; code: string; hostUrl: string; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; groups: Group[]; people: Person[];
+  forYouHour?: number; syncEvery?: number; v?: number; serverName?: string; tmdb?: boolean; mdblist?: boolean; mdblistAccount?: string | null; scrobble?: boolean; webPlayer?: string; traktClient?: string; metaUrl?: string; missing?: string[]; traktLink?: string; name: string; code: string; hostUrl: string; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; groups: Group[]; people: Person[];
   me: {name: string; theme: 'dark' | 'light' | 'auto'; accent?: Accent; passkeys: {id: string; name: string; added: string}[]};
 }
 

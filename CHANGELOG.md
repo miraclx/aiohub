@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- Hub, Home, Catalogs says whose the hub's MDBList key is ("Account: …"). A key saved before today is checked with MDBList once, when the
+  page is opened; if MDBList refuses it or doesn't answer, the page says MDBList didn't say whose key it is, and asks again a day later.
 - A Home kept from before 3 December saves again. Its Genres and Services folders named their pictures where they were kept
   before, so each such folder was counted twice once films and shows became one row (Genres at 97), over the 80 a row may
   send, and every change to that Home was refused with "Folders are not valid": adding a Right now row, among others. Each
