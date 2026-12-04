@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- Advanced lists every person's own setup again, with its way in, whether they have joined or not: whoever runs the hub keeps
+  them working and can see them, their MDBList key included, and Privacy now says so. Each person sees their own.
 - Search under Kids or Teens lists only titles whose rating the hub already knows for that person, as their rows do, and
   leaves the rest to their AIOMetadata's own search. With "Hide unreleased titles" on, a film from the last few months is
   listed once it is out to watch at home, where the hub knows that day. A title named exactly as typed is never left out:

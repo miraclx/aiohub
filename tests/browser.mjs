@@ -399,15 +399,16 @@ await advanced.getByRole('button', {name: 'Show'}).click(); await advanced.getBy
 await advanced.getByRole('heading', {name: 'Shared'}).waitFor(); assert.equal(await advanced.locator('.creds code').count(), 0, 'keys start folded');
 if (await advanced.getByRole('button', {name: 'Keys'}).count()) {await advanced.getByRole('button', {name: 'Keys'}).first().click(); await advanced.locator('.creds code').first().waitFor();}
 await advanced.scrollIntoViewIfNeeded(); await shot(owner, '5e-advanced');
-// Someone who has joined: their own setup is listed with no way in, and why; one who has not keeps theirs for the manager. (The setups
-// are made so here in the answer: no player setups are made in this part.)
+// Each person's own setup, joined (Ada) or not (Ben), with its way in. (The setups are made so here in the answer: no player setups
+// are made in this part.)
 {
-  const own = async route => {const got = await route.fetch(), body = await got.json(); body.own = [{name: 'Ada', group: false, player: true, joined: true}, {name: 'Ben', group: false, player: true, open: 'https://aiometadata.example/stremio/00000000-0000-4000-8000-000000000001/configure', id: '00000000-0000-4000-8000-000000000001', password: 'not-a-real-one'}]; await route.fulfill({response: got, json: body});};
+  const own = async route => {const got = await route.fetch(), body = await got.json(); body.own = [{name: 'Ada', group: false, player: true, open: 'https://aiometadata.example/stremio/00000000-0000-4000-8000-000000000002/configure', id: '00000000-0000-4000-8000-000000000002', password: 'not-a-real-one-either'}, {name: 'Ben', group: false, player: true, open: 'https://aiometadata.example/stremio/00000000-0000-4000-8000-000000000001/configure', id: '00000000-0000-4000-8000-000000000001', password: 'not-a-real-one'}]; await route.fulfill({response: got, json: body});};
   // (Hidden again, the password is asked for at once.)
   await owner.route('**/api/hub/advanced', own); await advanced.getByRole('button', {name: 'Hide'}).click();
   await advanced.getByLabel('Your password').fill('correct horse'); await advanced.getByRole('button', {name: 'Show'}).click();
-  await advanced.getByText('Theirs alone since they joined, so it isn’t opened from here.', {exact: true}).waitFor(); await advanced.getByText(/ Once someone has joined, theirs is for them alone: it can hold their own Trakt and MDBList\.$/).waitFor();
-  assert.deepEqual(await advanced.getByRole('link', {name: /^Open (Ada|Ben)$/}).evaluateAll(all => all.map(one => one.getAttribute('aria-label'))), ['Open Ben']);
+  // Everyone's, joined or not: whoever runs the hub keeps them working, and is told so.
+  await advanced.getByText(/ Each holds that person’s own Trakt and MDBList: you can see them because the hub keeps them working\. Each person sees their own\.$/).waitFor();
+  assert.deepEqual(await advanced.getByRole('link', {name: /^Open (Ada|Ben)$/}).evaluateAll(all => all.map(one => one.getAttribute('aria-label'))), ['Open Ada', 'Open Ben']);
   for (const size of SIZES) await looked(owner, '5e-advanced-joined', ...size, advanced);
   await owner.unroute('**/api/hub/advanced', own); await advanced.getByRole('button', {name: 'Hide'}).click();
 }

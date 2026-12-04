@@ -1229,16 +1229,15 @@ async function advanced(request: Request, site: Env, who: Who, body: Body) {
     own: await ownDoors(env, who.hub.id),
   };
 }
-/* Not a joined person's: their setup holds their own accounts (their MDBList key, their Trakt sign-in), so once they have their own
-   sign-in to the site its keys are theirs alone (PRIVACY.md), and the manager is told only that it is there. One whose person is gone
-   is left out: removing someone deletes their setup on AIOMetadata in a while (native.ts), and nothing of theirs is handed out meanwhile. */
+/* Every person's own setup, joined or not: whoever runs the hub keeps it working, and can see it, their MDBList key in it included
+   (PRIVACY.md says so; each person sees their own). One whose person is gone is left out: removing someone deletes their setup on
+   AIOMetadata in a while (native.ts), and nothing of theirs is handed out meanwhile. */
 async function ownDoors(env: Env, hub: string) {
-  const owners = (await env.DB.prepare("SELECT s.owner, s.kind, coalesce(p.name, g.name) AS name, p.id AS person, coalesce(p.joined, 0) AS joined FROM secrets s LEFT JOIN people p ON p.hub = s.hub AND p.id = s.owner LEFT JOIN groups g ON g.hub = s.hub AND s.owner = '#g:' || g.id WHERE s.hub = ? AND s.kind IN ('catalogs', 'aiom') AND s.owner != ?").bind(hub, HUB_OWNER).all<{owner: string; name: string | null; kind: string; person: string | null; joined: number}>()).results;
+  const owners = (await env.DB.prepare("SELECT s.owner, s.kind, coalesce(p.name, g.name) AS name, p.id AS person FROM secrets s LEFT JOIN people p ON p.hub = s.hub AND p.id = s.owner LEFT JOIN groups g ON g.hub = s.hub AND s.owner = '#g:' || g.id WHERE s.hub = ? AND s.kind IN ('catalogs', 'aiom') AND s.owner != ?").bind(hub, HUB_OWNER).all<{owner: string; name: string | null; kind: string; person: string | null}>()).results;
   const doors = [];
   for (const row of owners) {
     const group = row.owner.startsWith('#g:'), player = row.kind === 'aiom';
     if (!group && !row.person) continue;
-    if (row.joined) {doors.push({name: row.name!, group, player, joined: true}); continue;}
     const made = await getSecret<{uuid: string; password: string; at?: string}>(env, hub, row.owner, row.kind);
     if (made) doors.push({name: row.name ?? 'A group removed', group, player, open: `${made.at ?? env.AIOM_ORIGIN}/stremio/${made.uuid}/configure`, id: made.uuid, password: made.password});
   }
