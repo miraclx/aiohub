@@ -23,6 +23,10 @@ What this means for the hub:
 
 - **A play can go quiet.** In the week to 2026-12-02, 22 of 67 Strand plays never sent a stop, 16 of them left on a pause. The hub
   shows what it heard (when it was paused) and the tick as a line of its own; it never makes up the minutes between.
+- **A failed start silences Strand.** When the start of a play came back 502 from the person's server (2026-12-04), Strand
+  sent no progress and no stop for the whole 59 minutes; a failed progress report is harmless, the next comes 10 s later.
+  In the four days to then, 17 of about 9,300 reports from Strand and Odin came back 502. So the hub answers a report the
+  server fails 204, as Jellyfin does, and sends it on once more by itself (flows.md, 4).
 - **Requests:** about 350 an hour of watching on Strand or Nuvio, about 620 on Odin. A player left open and paused keeps
   sending reports: an Odin left overnight sent about 2,600. The hub answers them, so they count towards the day's requests.
   One on a sleeping Mac reports only as the Mac wakes, every 16 to 17 minutes (seen 2026-12-04): nothing to speak of.

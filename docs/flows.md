@@ -103,7 +103,9 @@ By hub: its server id, and the last public answer, until the hub goes.
 **Rules:** title facts: waited for 1.5 seconds beyond the server, kept 1 hour a copy. IntroDB: 2 seconds. Progress is noted once a minute, every 10 minutes while paused, at once for a pause or carrying on (and, with
 Trakt sync on, a jump of over a minute). A report within 30 minutes of the last, on the same device, is the same sitting; within 45 while it stays paused. A paused title
 is under Watching now while heard within 45 minutes (a sleeping Mac reports every 16 to 17), then under its day, "last heard"; a playing one, 3 minutes. Each note while paused adds the reports since the last one: Needs a look says a paused player from 1,000, while it still reports. Finished is
-**90%**; for a file longer than listed, 95% of the furthest an earlier sitting got to.
+**90%**; for a file longer than listed, 95% of the furthest an earlier sitting got to. A report (or Ping) the server fails (5xx,
+no answer, none in 5 seconds) is answered 204, as Jellyfin does, and sent once more 2 seconds later, then let go; a 4xx goes
+back as it came. One log line each, its kind and the server's status, nothing else.
 
 **Kept**, by hub and person: the title's last state until the person goes; each sitting 180 days; id exchange used 1 day, cleared
 after 7; version sizes 7 days; subtitle counts by hour, 90 days. IntroDB answers are by film alone, for everyone: 30 days found, 7

@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- A play report an app sends (started, still playing, stopped) that the person's server could not take, because it failed
+  or did not answer, is now answered as Jellyfin answers it, and sent to their server once more two seconds later. Strand
+  sent nothing more for a whole play after its start was refused that way, so Activity showed a start that went quiet. A
+  server that says the person is signed out is still passed on, so the app asks them to sign in again.
 - For someone without MDBList sync, a move to another AIOMetadata server takes their whole history along: what they watched
   and when, where they stopped, what they saved, dropped and rated. It is read from the old setup, or, with that server down
   or the setup lost there, from a locked copy the hub now keeps of each such person's history (made at most once a day, after
