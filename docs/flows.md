@@ -219,19 +219,24 @@ below have the runs between.
 | 1 | Outbox, silent players *(always)* | every run | 8 sends, 4 stops, 30 seconds of waiting |
 | 2 | Flagged hubs, else an update's resend | first try of each | one hub, 16 AIOMetadata calls |
 | 3 | Refresh call *(always)* | if one is due | 1 call |
-| 4 | Trakt to home, Trakt catch-up | each 20 minutes while they are about, else each hour; none while Trakt asked the hub to wait; catch-up from 04:00 | about 8 calls to their setup, or 5 MDBList titles |
-| 5 | Sync my watchlist too | as step 4 | 4 changes, 12 titles |
-| 6 | Drift | from 04:00, each person once | 6 calls, 10 Trakt pages in all; copying: 12 reads, 5 MDBList titles |
-| 7 | Right now, what is on | daily from 04:00, each hub, in two runs | 34 TMDB calls at most |
-| 8 | For you and Right now | from 05:00, each person once; new people and changed places at any hour | 22 calls |
-| 9 | MDBList catch-up | from 04:00, each person once | 8 titles |
-| 10 | Recommended, else Up Next and New for you | from 04:00, each person once | 16 TMDB calls; 10 for Up Next with Trakt |
-| 11 | Level | three runs in four | 30 calls; 250 plays to Trakt, 1,000 to MDBList |
-| 12 | Services and Genres folders | daily from 01:00, each hub, about three runs for services, three more for genres (eight on the weekly TMDB day); only folders a Home without a limit shows | 36 calls, a folder whole at a time, 12 genres at most |
-| 13 | Ready-made rows' titles | weekly, each hub | 20 TMDB calls, plus lists |
-| 14 | Kept copies made again | in a run nothing above needed, when someone's watching or a saved setup has settled | 36 calls, 24 a person |
-| 15 | Ratings | when titles wait | 20 calls |
-| 16 | A short Trakt wait *(always, last)* | start, pause or stop due within 4 minutes | one person, 8 sends |
+| 4 | A change to someone's For you or Right now rows | the oldest change waiting, at any hour; first their Trakt read when due, or Right now's look at what is going on when due today | 22 calls |
+| 5 | Trakt to home, Trakt catch-up | each 20 minutes while they are about, else each hour; none while Trakt asked the hub to wait; catch-up from 04:00 | about 8 calls to their setup, or 5 MDBList titles |
+| 6 | Sync my watchlist too | as step 5 | 4 changes, 12 titles |
+| 7 | Drift | from 04:00, each person once | 6 calls, 10 Trakt pages in all; copying: 12 reads, 5 MDBList titles |
+| 8 | Right now, what is on | daily from 04:00, each hub, in two runs | 34 TMDB calls at most |
+| 9 | For you and Right now | from 05:00, each person once; a change, when step 4 rests after a fault | 22 calls |
+| 10 | MDBList catch-up | from 04:00, each person once | 8 titles |
+| 11 | Recommended, else Up Next and New for you | from 04:00, each person once | 16 TMDB calls; 10 for Up Next with Trakt |
+| 12 | Level | three runs in four | 30 calls; 250 plays to Trakt, 1,000 to MDBList |
+| 13 | Services and Genres folders | daily from 01:00, each hub, about three runs for services, three more for genres (eight on the weekly TMDB day); only folders a Home without a limit shows | 36 calls, a folder whole at a time, 12 genres at most |
+| 14 | Ready-made rows' titles | weekly, each hub | 20 TMDB calls, plus lists |
+| 15 | Kept copies made again | in a run nothing above needed, when someone's watching or a saved setup has settled | 36 calls, 24 a person |
+| 16 | Ratings | when titles wait | 20 calls |
+| 17 | A short Trakt wait *(always, last)* | start, pause or stop due within 4 minutes | one person, 8 sends |
+
+A change goes ahead of everything but the setups owed (step 2; Trakt's own calls owed go at step 1), so the time the site gives
+holds: the next run, then two for each change ahead of it (oldest first, as noted by the save that made it): step 4 never takes two
+runs in a row, and a change has four runs at most, whatever came of them. The day's turns keep their place at step 9. [The time and its rules](rows.md#5-for-you-and-right-now-picked-each-day-for-each-person).
 
 For you first tries hubs whose first resend failed, then a person's lists rows (daily, 38 calls). Hours are UTC;
 `FORYOU_HOUR` and `RECS_HOUR` move For you and Recommended's.

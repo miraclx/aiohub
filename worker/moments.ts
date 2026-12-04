@@ -135,10 +135,10 @@ async function people(ask: Ask, at: number, kept: Kept): Promise<{people: Moment
 }
 
 /* One hub's next half, from the cron. True when it took the run. A half TMDB did not answer is tried again in an hour, with what was
-   kept meanwhile. */
-export async function moments(env: Env): Promise<boolean> {
+   kept meanwhile. `hub`: that hub's alone, ahead of a pick after a change there (foryou.ts, pickChanged). */
+export async function moments(env: Env, hub = ''): Promise<boolean> {
   const at = now(), due = await env.DB.prepare(`SELECT h.id, c.items FROM hubs h LEFT JOIN rows_cache c ON c.hub = h.id AND c.person = ?1 AND c.kind = ?2
-    WHERE coalesce(json_extract(nullif(c.items, ''), '$.next'), ?4) <= ?3 ORDER BY coalesce(c.at, 0), h.created, h.id LIMIT 1`).bind(HUB, KIND, at, env.MOMENTS === 'off' ? at + 1 : 0).first<{id: string; items: string | null}>();
+    WHERE coalesce(json_extract(nullif(c.items, ''), '$.next'), ?4) <= ?3 AND (?5 = '' OR h.id = ?5) ORDER BY coalesce(c.at, 0), h.created, h.id LIMIT 1`).bind(HUB, KIND, at, env.MOMENTS === 'off' ? at + 1 : 0, hub).first<{id: string; items: string | null}>();
   if (!due) return false;
   const kept = keptOf(due.items), key = await getSecret<string>(env, due.id, HUB, 'key:tmdb'), half = kept.half ?? 'films';
   // Tomorrow, at HOUR, so it is there before the day's picking.

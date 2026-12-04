@@ -25,20 +25,21 @@
    TMDB is asked with the hub's own key, and its answers are kept per hub, each as long as it is good (answers: source.ts, and SHAPES
    below): they are not personal.
    Workers Free allows about fifty outside calls and database queries per run, so a person's picking makes at most CALLS of them. */
-import {FOR_YOU_KINDS, FOR_YOU_ORDER, NOW, NOW_ORDER, PLACE, POPULAR, fillPlaces, isEvent, isNow, isNowKind, isPlace, nowOrderOf, offOf, orderOf, rowsOf} from '../src/data';
-import type {ForYouDetail, Limit, Row, Settings, Shown, Why} from '../src/data';
+import {FOR_YOU_KINDS, FOR_YOU_ORDER, NOW, NOW_ORDER, PICK_MARGIN, PICK_RUN, PLACE, POPULAR, fillPlaces, isEvent, isNow, isNowKind, isPlace, nowOrderOf, offOf, orderOf, rowsOf, runAfter, runFrom} from '../src/data';
+import type {ForYouDetail, Limit, Picking, Row, Settings, Shown, Why} from '../src/data';
 import type {Env} from './util';
-import {TESTING, getSecret, now, plain} from './util';
+import {FAILED, RESTS as STEP_RESTS, TESTING, getSecret, now, plain} from './util';
 import {RENEW_AFTER, TMDB_OWNER, fresh, get, keyOf, peek, read as readAnswers, source, undated} from './source';
 import type {Ctx, Source} from './source';
 import {SEED_EPISODES, downloadsOf, hiddenShows, interestOf, keysOf as titleKeys, listedOf, upNextOf, watchedOf} from './rows';
-import {isSeen, lookMore, seenAsk, seenFrom, seenLast, seenOf, seenTurn, watchedAsk, watchedIn} from './seen';
+import {SEEN as SEEN_KIND, isSeen, lookMore, seenAsk, seenDue, seenFrom, seenLast, seenOf, seenTurn, watchedAsk, watchedIn} from './seen';
+import {LINK} from './trakt';
 import type {Download, Interest, Item} from './rows';
 import {RATINGS, RECS, passes, ratedBy, ratingsOf, wanting} from './limit';
 import {SETUPS_OWNER, SETUPS, SETUPS_VERSION, inStep, syncInTurn} from './native';
 import {changed as homeChanged} from './notice';
 import {refreshShelf} from './shelf';
-import {MOMENTS, momentsOf} from './moments';
+import {MOMENTS, moments, momentsOf} from './moments';
 import type {Moment} from './moments';
 import type {Synced} from './native';
 
@@ -728,50 +729,206 @@ export function homesOf(env: Env, hub: string, groups: {id: string; data: string
   }
   return out;
 }
-interface Due {hub: string; person: string; places: string[]; sig: string; settings: Settings; before?: Kept; day: string; due: boolean}
-/* One step, from the cron. `time` is when the run was due. True when it did something (it then had the run to itself). */
-export async function forYou(env: Env, time: number): Promise<boolean> {
-  const date = new Date(time), day = date.toISOString().slice(0, 10);
+interface Due {hub: string; person: string; places: string[]; sig: string; settings: Settings; before?: Kept; day: string; due: boolean; changed: boolean}
+type HubRow = {id: string; data: string}; type GroupRow = {hub: string; id: string; data: string}; type PersonRow = {hub: string; id: string; grp: string; data: string}; type KeptRow = Kept & {hub: string; person: string};
+/* These people as the day's step sees them at `time` (ms): their places that are on, what their picks depend on, and whether they are
+   due, by a change of theirs (`changed`: never picked for, or their places, kinds of pick or limit changed since) or by the day's turn. */
+function homesIn(env: Env, time: number, hubs: HubRow[], groups: GroupRow[], people: PersonRow[], kept: KeptRow[]): Due[] {
   // Picking starts at HOUR (UTC); someone never picked for (just added), someone whose places, kinds of pick or limit changed, and a
   // hub's setups still waiting to be brought in step are seen to at any hour. A change before HOUR is picked for as of the day it
   // was last picked, so the day's own picking still comes at HOUR.
-  const picking = date.getUTCHours() >= pickHour(env), started = now();
-  const [hubs, groups, people, kept] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs ORDER BY id'), env.DB.prepare('SELECT hub, id, data FROM groups'), env.DB.prepare('SELECT hub, id, grp, data FROM people ORDER BY hub, created, id'),
-    env.DB.prepare('SELECT hub, person, day, sig, picks, before, never, fresh FROM foryou')]);
-  const hubData = new Map((hubs.results as {id: string; data: string}[]).map(row => [row.id, row])), had = new Map((kept.results as (Kept & {hub: string; person: string})[]).map(row => [`${row.hub}/${row.person}`, row]));
-  const everyone: Due[] = (people.results as {hub: string; id: string; grp: string; data: string}[]).flatMap(row => {
-    const hub = hubData.get(row.hub), group = (groups.results as {hub: string; id: string; data: string}[]).find(item => item.hub === row.hub && item.id === row.grp);
+  const date = new Date(time), day = date.toISOString().slice(0, 10), picking = date.getUTCHours() >= pickHour(env);
+  const hubData = new Map(hubs.map(row => [row.id, row])), had = new Map(kept.map(row => [`${row.hub}/${row.person}`, row]));
+  return people.flatMap(row => {
+    const hub = hubData.get(row.hub), group = groups.find(item => item.hub === row.hub && item.id === row.grp);
     if (!hub || !group) return [];
     const top = JSON.parse(hub.data) as {rows: Row[]; defaults: Settings}, theirs = JSON.parse(group.data) as {rows: Row[] | null; settings: Partial<Settings>}, own = JSON.parse(row.data) as PersonData;
     const settings = {...top.defaults, ...theirs.settings, ...own.settings} as Settings, {places, sig} = placesOf(own, theirs.rows ?? top.rows, settings), before = had.get(`${row.hub}/${row.id}`);
-    const on = picking || !before ? day : before.day;
-    return [{hub: row.hub, person: row.id, places, sig, settings, before, day: on, due: isDue(before, sig, day, picking)}];
-  }), due = everyone.filter(item => item.due);
+    const due = isDue(before, sig, day, picking);
+    return [{hub: row.hub, person: row.id, places, sig, settings, before, day: picking || !before ? day : before.day, due, changed: due && (!before || before.sig !== sig)}];
+  });
+}
+/* ---------- a change, picked for at once ---------- */
+/* A change waiting for its pick is noted by hub and person (rows_cache, CHANGED) by the save that made it (noteChanges, from api.ts),
+   or by the day's step for one no save noted: `at`, when; in it `by`, when the site first said it would be ready, and `now`, a Right
+   now row waits on it. It goes with the pick, or when the change is put back as it was. Changes are picked oldest first (the same
+   second: by hub and person), one a run, by their own step (pickChanged), ahead of every step but the setups owed (index.ts). */
+const CHANGED = 'foryou_changed', PASSED_FOR = 3600;
+/* The step's name (index.ts; its faults are runs `failed:changed`), and the run it last took (runs `changed`: its scheduled time, unix
+   seconds). TRIES: the runs a change may take in all (their Trakt read, what is going on looked up twice, the pick), whatever came of
+   them; then its note goes, and the day's step picks for it among the rest. */
+export const PICK_STEP = 'changed';
+const TRIES = 4;
+const unnoted = (env: Env, hub: string, person: string) => env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, CHANGED);
+const noted = (env: Env, item: Due, at: number, by: number) => env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO NOTHING')
+  .bind(item.hub, item.person, CHANGED, at, JSON.stringify({by, ...(item.places.some(isNow) ? {now: 1} : {})}));
+/* The changes waiting, in the order they are picked: by their notes (`notes`, oldest first), then any not noted, in hub order. */
+const queueOf = (homes: Due[], notes: {hub: string; person: string}[]) => {
+  const order = new Map(notes.map((note, n) => [`${note.hub}/${note.person}`, n])), at = (item: Due) => order.get(`${item.hub}/${item.person}`) ?? notes.length;
+  return homes.filter(item => item.changed && item.places.length).sort((a, b) => at(a) - at(b));
+};
+/* What a change's time goes on, for one person: whether their turn reads their Trakt again first (seen.ts, seenDue), whether a Right
+   now row of theirs waits on it, when they were last passed over (their watching could not be read), and the time first said. */
+export interface Waiter {hub: string; seen: boolean; now: boolean; tried?: number | null; by?: number}
+/* When each change waiting is ready by (unix seconds), at `time`, in the order they are picked, and whether that is later than first
+   said (`late`). An upper bound: a run the step leaves may still pick (the day's step takes changes first when it has the run).
+   - From the first run after `time`, or the first once the step's rest after a fault is over (`rest`; `failed`: it threw when last
+     tried, index.ts). Ahead of it, the hubs' setups owed (resend, `owed`: a run each).
+   - The step never takes two runs in a row: the run after each of its own is left to the other steps (`after`: it took the run
+     before the next). That run is where the picked hub's setups are saved too (resend), before someone of another hub is picked.
+   - Each change ahead takes a run of the step, and so do their Trakt read first and, before a Right now row's pick, the runs their
+     hub's look at what is going on still needs today (moments.ts, `going`; once a hub).
+   - Someone passed over (their watching could not be read) is tried PASSED_FOR later; those after go first meanwhile.
+   Whatever else takes a run (the setups after an update, a long MDBList list read over several runs) moves a time on, said as later. */
+export function readyBy(time: number, queue: Waiter[], {rest = 0, failed = false, owed = 0, after = false, going = () => 0}: {rest?: number; failed?: boolean; owed?: number; after?: boolean; going?: (hub: string) => number} = {}): {at: number; late: boolean}[] {
+  const start = Math.max(runAfter(time), runFrom(rest)), looked = new Set<string>();
+  let slot = Math.max(owed, after ? 1 : 0);
+  return queue.map(one => {
+    const own = (one.seen ? 1 : 0) + (one.now && !looked.has(one.hub) ? going(one.hub) : 0);
+    if (one.tried && one.tried + PASSED_FOR > time) return {at: Math.max(start + slot * PICK_RUN, runFrom(one.tried + PASSED_FOR)) + own * 2 * PICK_RUN + PICK_MARGIN, late: true};
+    if (one.now) looked.add(one.hub);
+    slot += own * 2; const at = start + slot * PICK_RUN + PICK_MARGIN; slot += 2;
+    return {at, late: failed || (one.by !== undefined && at > one.by)};
+  });
+}
+// The runs a hub's look at what is going on still needs today (moments.ts: films, then people), from its kept `next` and `half`. One
+// that cannot be read is let be (its step fails on its own), and a look TMDB did not answer is not waited for (`next` an hour on).
+interface Look {hub: string; next: number | null; half: string | null}
+const lookLeft = (env: Env, looks: Look[], hub: string, time: number) => {const row = looks.find(item => item.hub === hub); return env.MOMENTS === 'off' ? 0 : !row ? 2 : row.next === null || row.next > time ? 0 : row.half === 'people' ? 1 : 2;};
+const lookAsk = (env: Env, hubs = '') => env.DB.prepare(`SELECT hub, CASE WHEN json_valid(items) THEN coalesce(json_extract(items, '$.next'), 0) END AS next, CASE WHEN json_valid(items) THEN json_extract(items, '$.half') END AS half
+  FROM rows_cache WHERE person = ? AND kind = ?${hubs}`).bind(HUB, MOMENTS);
+/* For a Waiter: someone's seen kept (seen.ts), whether their Trakt is connected, and when they were last passed over. */
+const waiterColumns = (hub: string, person: string) => `s.at AS seenAt, CASE WHEN json_valid(s.items) THEN json_type(s.items, '$.trakt') END AS whole, CASE WHEN json_valid(s.items) THEN json_type(s.items, '$.read') END AS reading,
+  CASE WHEN json_valid(s.items) THEN json_extract(s.items, '$.tried') END AS refused, EXISTS (SELECT 1 FROM secrets k WHERE k.hub = ${hub} AND k.owner = ${person} AND k.kind = '${LINK}') AS linked,
+  (SELECT t.at FROM rows_cache t WHERE t.hub = ${hub} AND t.person = ${person} AND t.kind = '${TRIED}') AS tried FROM`;
+const seenJoin = (hub: string, person: string) => `LEFT JOIN rows_cache s ON s.hub = ${hub} AND s.person = ${person} AND s.kind = '${SEEN_KIND}'`;
+interface WaiterRow {hub: string; person: string; at?: number; items?: string; seenAt: number | null; whole: string | null; reading: string | null; refused: number | null; linked: number; tried: number | null}
+/* What readyBy goes on, as statements for a batch: every change noted on the site, oldest first; the same of a hub's people (`person`
+   alone, or all); the hubs' looks at what is going on; the hubs' setups owed; the step's last fault and the last run it took. */
+export const queueAsk = (env: Env, hub: string, person: string | null) => [
+  env.DB.prepare(`SELECT c.hub, c.person, c.at, c.items, ${waiterColumns('c.hub', 'c.person')} rows_cache c ${seenJoin('c.hub', 'c.person')} WHERE c.kind = ? ORDER BY c.at, c.hub, c.person`).bind(CHANGED),
+  env.DB.prepare(`SELECT p.hub, p.id AS person, ${waiterColumns('p.hub', 'p.id')} people p ${seenJoin('p.hub', 'p.id')} WHERE p.hub = ? AND p.id = coalesce(?, p.id)`).bind(hub, person),
+  lookAsk(env),
+  env.DB.prepare('SELECT s.hub, s.at FROM foryou_sync s LEFT JOIN rows_cache r ON r.hub = s.hub AND r.person = ? AND r.kind = ? WHERE s.tries = 0 AND coalesce(r.at, 0) <= ?').bind(SETUPS_OWNER, RESTING, now()),
+  env.DB.prepare('SELECT job, at, count FROM runs WHERE job IN (?, ?)').bind(`${FAILED}${PICK_STEP}`, PICK_STEP),
+];
+/* For the site (data.ts, Picking): of each of `homes` (one hub's people, as homesIn sees them at `time`, unix seconds), whether a
+   change of theirs waits and when it is ready by, or when one made now would be; from queueAsk's answers. A note of someone here
+   whose change is gone counts for nothing. */
+export function pickingOf(env: Env, time: number, homes: Due[], [notes, theirs, looks, owing, fault]: D1Result[]): Map<string, Picking> {
+  const here = new Map(homes.map(item => [item.person, item])), waiting = (item?: Due) => !!item && item.changed && item.places.length > 0;
+  const noted = (notes.results as WaiterRow[]).filter(row => row.hub !== homes[0]?.hub || !here.has(row.person) || waiting(here.get(row.person)));
+  const rows = new Map((theirs.results as WaiterRow[]).map(row => [row.person, row])), had = new Set(noted.filter(row => row.hub === homes[0]?.hub).map(row => row.person));
+  const waiter = (row: WaiterRow | undefined, now: boolean, by?: number): Waiter => ({hub: row?.hub ?? '', seen: !!env.TRAKT_CLIENT_ID && !!row?.linked && seenDue(time, row.seenAt ?? 0, {trakt: row.whole, read: row.reading, tried: row.refused}, true), now, tried: row?.tried, by});
+  const queue = [...noted.map(row => ({person: row.hub === homes[0]?.hub ? row.person : '', one: waiter(row, !!read<{now?: number}>(row.items, {}).now, read<{by?: number}>(row.items, {}).by)})),
+    ...homes.filter(item => waiting(item) && !had.has(item.person)).map(item => ({person: item.person, one: waiter(rows.get(item.person), item.places.some(isNow))}))];
+  // A hub's setups owed go first, but one flagged lately waits for its own people's picks (resend, WAITS).
+  const hubs = new Set(queue.map(item => item.one.hub)), owed = (owing.results as {hub: string; at: number}[]).filter(row => time - row.at >= WAITS || !hubs.has(row.hub)).length;
+  const runs = fault.results as {job: string; at: number; count: number}[], last = runs.find(row => row.job !== PICK_STEP), took = runs.find(row => row.job === PICK_STEP)?.at ?? 0;
+  const rest = last ? last.at + STEP_RESTS[Math.min(last.count, STEP_RESTS.length) - 1] : 0;
+  const how = {rest, failed: !!last, owed, after: runAfter(time) - took <= PICK_RUN, going: (hub: string) => lookLeft(env, looks.results as Look[], hub, time)}, times = readyBy(time, queue.map(item => item.one), how);
+  const out = new Map<string, Picking>();
+  for (const item of homes) {
+    // (The places their last pick was made for are in what it depended on: placesOf.)
+    const places = (read<unknown[]>(item.before?.sig, [])[2] as string[] | undefined) ?? [], at = queue.findIndex(each => each.person === item.person);
+    if (at >= 0) {out.set(item.person, {due: true, at: times[at].at, ...(times[at].late ? {late: true} : {}), places}); continue;}
+    const [fill, now] = [false, true].map(going => readyBy(time, [...queue.map(each => each.one), waiter(rows.get(item.person), going)], how).at(-1)!.at);
+    out.set(item.person, {at: fill, ...(now !== fill ? {now} : {}), places});
+  }
+  return out;
+}
+/* The same for the site's state (api.ts), from one hub's rows as it reads them, and queueAsk's answers. */
+export function pickingFor(env: Env, hub: HubRow, groups: {id: string; data: string}[], people: {id: string; grp: string; data: string}[], kept: {person: string; day: string; sig: string}[], got: D1Result[]) {
+  const time = now(), homes = homesIn(env, time * 1000, [hub], groups.map(row => ({hub: hub.id, id: row.id, data: row.data})), people.map(row => ({hub: hub.id, id: row.id, grp: row.grp, data: row.data})), kept.map(row => ({...row, hub: hub.id}) as KeptRow));
+  return pickingOf(env, time, homes, got);
+}
+/* After a save to a hub's Homes (api.ts, as its setups are flagged): whoever it left with a change to pick for is noted, with when and
+   the time the site says it is ready by; a note already there stays (the change is as old as it is), and one whose change was put
+   back as it was goes. */
+export async function noteChanges(env: Env, hub: string) {
+  const time = now(), got = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('SELECT hub, id, data FROM groups WHERE hub = ?').bind(hub),
+    env.DB.prepare('SELECT hub, id, grp, data FROM people WHERE hub = ? ORDER BY created, id').bind(hub), env.DB.prepare('SELECT hub, person, day, sig FROM foryou WHERE hub = ?').bind(hub), ...queueAsk(env, hub, null)]);
+  const homes = homesIn(env, time * 1000, got[0].results as HubRow[], got[1].results as GroupRow[], got[2].results as PersonRow[], got[3].results as KeptRow[]), picking = pickingOf(env, time, homes, got.slice(4));
+  const notes = new Set((got[4].results as WaiterRow[]).filter(row => row.hub === hub).map(row => row.person)), waits = (item: Due) => item.changed && item.places.length > 0;
+  const writes = [...homes.filter(item => waits(item) && !notes.has(item.person)).map(item => noted(env, item, time, picking.get(item.person)!.at)),
+    ...[...notes].filter(person => !homes.some(item => item.person === person && waits(item))).map(person => unnoted(env, hub, person))];
+  if (writes.length) await env.DB.batch(writes);
+}
+/* The step for a change (index.ts: ahead of every step but the setups owed): the oldest change waiting is picked for in this run.
+   Right now takes from what is going on, so someone with a Right now row waits for their hub's look at it when that is due today
+   (moments.ts: two runs at most, films then people; it is not waited for once TMDB failed it, as it is tried again an hour later).
+   Their Trakt read first when due (seenTurn) takes a run too. Someone whose watching could not be read is passed over for an hour, as
+   at the day's pick. Never two runs in a row: the run after one it took is left to the other steps. A change has TRIES runs in all,
+   counted before each, so one that keeps failing gives the runs back (and the step rests after a fault: index.ts). True when it took
+   the run. One query when nothing waits. */
+export async function pickChanged(env: Env, time: number): Promise<boolean> {
+  const notes = (await env.DB.prepare('SELECT c.hub, c.person, c.items, (SELECT at FROM runs WHERE job = ?2) AS took FROM rows_cache c WHERE c.kind = ?1 ORDER BY c.at, c.hub, c.person').bind(CHANGED, PICK_STEP)
+    .all<{hub: string; person: string; items: string; took: number | null}>()).results, run = Math.floor(time / 1000);
+  if (!notes.length || (notes[0].took !== null && run > notes[0].took && run - notes[0].took <= PICK_RUN)) return false;
+  const started = now(), of = `IN (SELECT hub FROM rows_cache WHERE kind = '${CHANGED}')`, tries = (note: {items: string}) => read<{tries?: number}>(note.items, {}).tries ?? 0;
+  const [hubs, groups, people, kept, tried, looks] = await env.DB.batch([env.DB.prepare(`SELECT id, data FROM hubs WHERE id ${of}`), env.DB.prepare(`SELECT hub, id, data FROM groups WHERE hub ${of}`),
+    env.DB.prepare('SELECT p.hub, p.id, p.grp, p.data FROM people p JOIN rows_cache c ON c.hub = p.hub AND c.person = p.id AND c.kind = ? ORDER BY c.at, c.hub, c.person').bind(CHANGED),
+    env.DB.prepare('SELECT f.hub, f.person, f.day, f.sig, f.picks, f.before, f.never, f.fresh FROM foryou f JOIN rows_cache c ON c.hub = f.hub AND c.person = f.person AND c.kind = ?').bind(CHANGED),
+    env.DB.prepare('SELECT hub, person FROM rows_cache WHERE kind = ? AND at > ?').bind(TRIED, started - PASSED_FOR), lookAsk(env, ` AND hub ${of}`)]);
+  // A change that had its runs goes (the day's step picks for it), as does one put back as it was.
+  const spent = new Set(notes.filter(note => tries(note) >= TRIES).map(note => `${note.hub}/${note.person}`)), key = (item: {hub: string; person: string}) => `${item.hub}/${item.person}`;
+  const queue = queueOf(homesIn(env, time, hubs.results as HubRow[], groups.results as GroupRow[], people.results as PersonRow[], kept.results as KeptRow[]), notes).filter(item => !spent.has(key(item)));
+  const over = new Set((tried.results as {hub: string; person: string}[]).map(key)), waiting = queue.filter(item => !over.has(key(item)));
+  const stale = notes.filter(note => !queue.some(item => key(item) === key(note))).map(note => unnoted(env, note.hub, note.person)), first = waiting[0];
+  if (!first) {if (stale.length) await env.DB.batch(stale); return false;}
+  // This run counts against their change before anything is tried, so a run that throws counts too.
+  await env.DB.prepare("UPDATE rows_cache SET items = json_set(CASE WHEN json_valid(items) THEN items ELSE '{}' END, '$.tries', ?) WHERE hub = ? AND person = ? AND kind = ?").bind(tries(notes.find(note => key(note) === key(first))!) + 1, first.hub, first.person, CHANGED).run();
+  const took = env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(PICK_STEP, run);
+  if (first.places.some(isNow) && lookLeft(env, looks.results as Look[], first.hub, started) && await moments(env, first.hub).catch(error => {console.error('moments', plain(error)); return false;})) {
+    await env.DB.batch([...stale, took]);
+    return true;
+  }
+  if (await pickFor(env, waiting, time, [...stale, took], started)) return true;
+  if (stale.length) await env.DB.batch(stale);
+  return false;
+}
+/* ---------- the day's turn ---------- */
+const keepOf = (env: Env) => (item: Due, picks: Record<string, Pick>, pool: Pool = {}, recent = lately(item.before, item.day)) => env.DB.prepare(`INSERT INTO foryou (hub, person, day, sig, picks, before, pool, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person) DO UPDATE SET
+  day = excluded.day, sig = excluded.sig, picks = excluded.picks, before = excluded.before, pool = excluded.pool, at = excluded.at`).bind(item.hub, item.person, item.day, item.sig, JSON.stringify(picks), JSON.stringify(recent), JSON.stringify(pool), now());
+const differs = (item: Due, picks: Record<string, Pick>) => !same(JSON.parse(item.before?.picks ?? '{}'), picks);
+/* One step, from the cron. `time` is when the run was due. True when it did something (it then had the run to itself). */
+export async function forYou(env: Env, time: number): Promise<boolean> {
+  const started = now();
+  const [hubs, groups, people, kept, notes] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs ORDER BY id'), env.DB.prepare('SELECT hub, id, data FROM groups'), env.DB.prepare('SELECT hub, id, grp, data FROM people ORDER BY hub, created, id'),
+    env.DB.prepare('SELECT hub, person, day, sig, picks, before, never, fresh FROM foryou'), env.DB.prepare('SELECT hub, person FROM rows_cache WHERE kind = ? ORDER BY at, hub, person').bind(CHANGED)]);
+  const everyone = homesIn(env, time, hubs.results as HubRow[], groups.results as GroupRow[], people.results as PersonRow[], kept.results as KeptRow[]), due = everyone.filter(item => item.due);
   // A hub whose setups are still to be saved again after a try that failed (resend, below; a first try has had its run already,
   // ahead of everything, unless it waits for someone due here, whom this run then picks for).
   if (await resend(env, time, false)) return true;
   // Someone's My lists row, worked out again (shelf.ts): one person a run, before the picks.
   if (await refreshShelf(env, people.results as {hub: string; id: string; data: string}[], hub => flag(env, hub))) return true;
-  // Whoever has no place on is done at once; then one person a run is picked for; then, with nobody due, one person who just
+  // Whoever has no place on is done at once; then one person a run is picked for: a change first, oldest first (as pickChanged takes
+  // them, when it could not: its rest after a fault), then the day's turns in hub order; then, with nobody due, one person who just
   // finished something (finished, below).
   // Someone whose watching cannot be read is passed over for the next one, PASSED of them a run, and tried again an hour later (noted
   // by hub and person, as a run remembers nothing), so they never hold up whoever comes after them.
-  const over = new Set((await env.DB.prepare('SELECT hub, person FROM rows_cache WHERE kind = ? AND at > ?').bind(TRIED, now() - 3600).all<{hub: string; person: string}>()).results.map(row => `${row.hub}/${row.person}`)), open = (item: Due) => item.places.length > 0 && !over.has(`${item.hub}/${item.person}`);
-  const idle = due.filter(item => !item.places.length), waiting = due.filter(open);
+  const over = new Set((await env.DB.prepare('SELECT hub, person FROM rows_cache WHERE kind = ? AND at > ?').bind(TRIED, now() - PASSED_FOR).all<{hub: string; person: string}>()).results.map(row => `${row.hub}/${row.person}`)), open = (item: Due) => item.places.length > 0 && !over.has(`${item.hub}/${item.person}`);
+  const idle = due.filter(item => !item.places.length), waiting = [...queueOf(everyone, notes.results as {hub: string; person: string}[]), ...due.filter(item => !item.changed)].filter(open);
   const fresh = waiting.length ? [] : everyone.filter(item => open(item) && read<Fresh>(item.before?.fresh, {}).due);
   // The titles they left out for good are theirs to change, from their Home: never written here.
-  const keep = (item: Due, picks: Record<string, Pick>, pool: Pool = {}, recent = lately(item.before, item.day)) => env.DB.prepare(`INSERT INTO foryou (hub, person, day, sig, picks, before, pool, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person) DO UPDATE SET
-    day = excluded.day, sig = excluded.sig, picks = excluded.picks, before = excluded.before, pool = excluded.pool, at = excluded.at`).bind(item.hub, item.person, item.day, item.sig, JSON.stringify(picks), JSON.stringify(recent), JSON.stringify(pool), now());
-  const changed = (item: Due, picks: Record<string, Pick>) => !same(JSON.parse(item.before?.picks ?? '{}'), picks);
-  const writes = idle.flatMap(item => [keep(item, {}), ...(changed(item, {}) ? [flag(env, item.hub)] : [])]);
-  for (const item of fresh.slice(0, PASSED)) if (await again(env, item, time, writes, keep, changed)) return true;
+  const keep = keepOf(env), writes = idle.flatMap(item => [keep(item, {}), ...(differs(item, {}) ? [flag(env, item.hub)] : [])]);
+  for (const item of fresh.slice(0, PASSED)) if (await again(env, item, time, writes, keep, differs)) return true;
+  if (await pickFor(env, waiting, time, writes, started)) return true;
+  if (writes.length) await env.DB.batch(writes);
+  return writes.length > 0 || (!waiting.length && !fresh.length && await lookMore(env));
+}
+/* The pick itself, for the first of `waiting` whose watching can be read (PASSED of them tried): what they have seen brought up to
+   date first, once a day (seen.ts: a run that asked anyone for it leaves the pick to the next), then their places filled and kept,
+   with `writes`, and the note of their change let go. True when it did something; with nobody to pick for, `writes` are the
+   caller's. */
+async function pickFor(env: Env, waiting: Due[], time: number, writes: D1PreparedStatement[], started: number): Promise<boolean> {
   let next: Due | undefined, got: Awaited<ReturnType<typeof gather>> = null;
   for (const item of waiting.slice(0, PASSED)) {
-    // What they have seen is brought up to date first, once a day (seen.ts): a run that asked anyone for it leaves the pick to the next.
     if (await seenTurn(env, item.hub, item.person)) {if (writes.length) await env.DB.batch(writes); return true;}
     if ((got = await gather(env, item, time))) {next = item; break;}
   }
-  if (!next || !got || got === 'reading') {if (writes.length) await env.DB.batch(writes); return writes.length > 0 || got === 'reading' || (!waiting.length && !fresh.length && await lookMore(env));}
+  if (got === 'reading') {if (writes.length) await env.DB.batch(writes); return true;}
+  if (!next || !got) return false;
   const {limit, forYouOrder: order} = next.settings, off = offOf(next.settings), {ask, found, none, never, went} = got;
   // Places kept from a Home stay as they are, whatever the day, while their pick may still be used there (a kind switched off, a
   // content limit or a title left out lets it go, and the place is picked for as any other).
@@ -779,7 +936,7 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
   const stay = Object.fromEntries(next.places.flatMap(place => {const pick = held[place]; return pick?.keep && allowed(pick, limit, off) && !(pick.seed && never.includes(pick.seed)) ? [[place, pick]] : [];}));
   const chosen = choose(found, next.places.filter(place => !stay[place]), lately(next.before, next.day), time, Object.values(stay), order);
   const picks: Record<string, Pick> = Object.fromEntries(next.places.flatMap(place => {const pick = stay[place] ?? chosen.picks[place]; return pick ? [[place, pick]] : [];}));
-  await env.DB.batch([...writes, ...ask.writes, keep(next, picks, {options: chosen.pool, none, went}), ...(changed(next, picks) ? [flag(env, next.hub)] : []),
+  await env.DB.batch([...writes, ...ask.writes, keepOf(env)(next, picks, {options: chosen.pool, none, went}), ...(differs(next, picks) ? [flag(env, next.hub)] : []), unnoted(env, next.hub, next.person),
     // A finished watch noted before their watching was read is in these picks already.
     env.DB.prepare("UPDATE foryou SET fresh = json_set(fresh, '$.due', 0) WHERE hub = ? AND person = ? AND json_extract(fresh, '$.due') BETWEEN 1 AND ?").bind(next.hub, next.person, started),
     // What was kept under rows_cache is let go after three days (answers past their keep go once a day: forget.ts).

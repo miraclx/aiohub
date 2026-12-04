@@ -5,7 +5,7 @@ import {drift} from './drift';
 import {leftovers, match} from './sync';
 import {level} from './level';
 import {hearts} from './hearts';
-import {forYou, resend} from './foryou';
+import {PICK_STEP, forYou, pickChanged, resend} from './foryou';
 import {due} from './notice';
 import {nightly} from './ahead';
 import {titles} from './suggest';
@@ -20,12 +20,9 @@ import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
 import {count, pick} from './requests';
 import type {Env} from './util';
-import {logged, named, now, plain} from './util';
+import {FAILED, RESTS, logged, named, now, plain} from './util';
 import {GATE_CLIP, gateClip} from './front';
 
-/* Steps of the five-minute run that threw when last tried (runs, by `failed:` and the step): when, and how many times in a row. Such a step
-   is passed over for RESTS seconds, by how many. */
-const FAILED = 'failed:', RESTS = [0, 600, 1800, 3600, 10800, 21600];
 export default {
   async fetch(request: Request, site: Env, ctx: ExecutionContext): Promise<Response> {
     // AIOSTREAMS_ORIGIN and AIOMETADATA_ORIGIN, or their earlier names: read once here (util.ts, named).
@@ -49,7 +46,9 @@ export default {
   },
   // Every five minutes: Trakt calls still waiting are tried again, and plays whose player went quiet without saying stop are
   // stopped on Trakt for it, and a few setups left on a server a hub moved away from are removed (native.ts, leaving). Then a hub whose Home changes are waiting to reach the apps has its setups saved again (foryou.ts, resend):
-  // first of the steps that take a run to themselves, so none of them can hold it up. Then a hub whose manager set an address to call when Home changes, with a call waiting its turn, has it made (notice.ts, due): one call. Then one person's Trakt is synced with their progress (sync.ts): one cheap look at what changed,
+  // first of the steps that take a run to themselves, so none of them can hold it up. Then a hub whose manager set an address to call when Home changes, with a call waiting its turn, has it made (notice.ts, due): one call.
+  // Then the oldest change to someone's For you or Right now rows is picked for (foryou.ts, pickChanged), so it is ready by the time
+  // their page said. Then one person's Trakt is synced with their progress (sync.ts): one cheap look at what changed,
   // and a few writes only when something did. A run that step left alone
   // hearts a few titles from one person's Trakt watchlist on their own server, if they turned that on (hearts.ts). A run that left alone too takes a step of the day's look at whether Trakt and MDBList
   // agree (drift.ts), each on its own so it never holds those up. A run those left alone takes a step of the day's For you picks
@@ -98,6 +97,11 @@ export default {
       // A setup left on a server the hub moved away from (native.ts, leaving): its removal asked again once a day, four at most a run, for up
       // to thirty days. (A few calls, so it shares the run too.)
       await leaving(env).catch(loud('leaving'));
+      // A change to someone's For you or Right now rows is picked for now, the oldest change first (foryou.ts, pickChanged): ahead of
+      // every step that follows, so the time the site gave holds. Only the setups owed go first (resend, above; Trakt's own calls
+      // owed went at the very start: sweep). Never two runs in a row, and a few runs a change at most, so the steps below always have
+      // runs. The day's turns keep their place (foryou, below).
+      await step(PICK_STEP, () => pickChanged(env, time));
       await step('match', () => match(env, time));
       await step('hearts', () => hearts(env));
       await step('drift', () => drift(env, time));

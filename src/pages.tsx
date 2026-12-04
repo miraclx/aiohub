@@ -828,7 +828,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       // "Less" from a row: that kind one step down its side's order (both sides are saved as one list), so it is picked a little less from the next pick.
       order={props.resolved.values.forYouOrder ?? []} onLess={kind => {const now = isNowKind(kind), side = now ? nowOrderOf(order) : orderOf(order), at = side.indexOf(kind), next = moved(side, at, at + 1);
         props.set('forYouOrder', now ? ordersOf(orderOf(order), next) : ordersOf(next, nowOrderOf(order)), `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} moves down. Picks change in a few minutes.`);}}
-      times={hub.forYouHour !== undefined ? {hour: hub.forYouHour, pickedAt: person.pickedAt, shelfAt: person.shelfAt, tiles: person.shelfTiles} : undefined} shared={sharedWith(hub.shared, person.id)}
+      times={hub.forYouHour !== undefined ? {hour: hub.forYouHour, pickedAt: person.pickedAt, shelfAt: person.shelfAt, tiles: person.shelfTiles, picking: person.picking} : undefined} shared={sharedWith(hub.shared, person.id)} onRefresh={page.live.reload}
       forYou={person.forYouDetail}
       onPlace={(place, asked, note) => void page.live.call('POST', `/api/people/${person.id}/foryou/${place}`, asked).then(() => toast(note), fail(toast)).then(() => page.live.reload())}
       onCheckLists={() => ask('shelf', mine ? 'Checking your lists. Your apps have them in a few minutes.' : 'Checking their lists. Their apps have them in a few minutes.')}
@@ -1104,7 +1104,7 @@ function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: numbe
   const start = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(jobs.forYouHour).padStart(2, '0')}:00:00Z`), picked = jobs.picked ?? 0, everyone = jobs.everyone ?? 0;
   // `picked`: the Homes with nothing left to pick (worker/foryou.ts, homesOf), so some may wait at any hour: someone's rows were changed.
   const done = picked >= everyone, waiting = !done;
-  return {name: 'For you and Right now', line: 'Picks your For you and Right now rows each day, after reading all you’ve watched.', every: `Every day at ${time(start)}, and for one person when they change their rows or finish something.`, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
+  return {name: 'For you and Right now', line: 'Picks your For you and Right now rows each day, after reading all you’ve watched.', every: `Every day at ${time(start)}, and for one person within minutes when they change their rows or finish something.`, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
     next: waiting ? 'under way' : jobs.syncing ? 'updating apps' : `next run ${day(done || now >= start ? start + DAY_MS : start)}`, busy: waiting};
 }
 function Background({hub, live}: {hub: Hub; live: Live}) {

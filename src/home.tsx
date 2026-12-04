@@ -1,9 +1,9 @@
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import type React from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
-import {FOR_YOU_KINDS, PLACE, SECTIONS, TRAKT_IDS, aboutRow, defaultRows, fillPlaces, folderFits, fromShare, isNow, isNowKind, isPlace, isShared, isSharedList, nextNow, nextPlace, nowOrderOf, orderOf, partId, pillOf, sharedListRow, sharedRow, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
-import type {ForYouDetail, Level, Limit, Row, Shared, Shown} from './data';
+import {FOR_YOU_KINDS, PICK_MARGIN, PLACE, SECTIONS, TRAKT_IDS, aboutRow, defaultRows, fillPlaces, folderFits, fromShare, isNow, isNowKind, isPlace, isShared, isSharedList, nextNow, nextPlace, nowOrderOf, orderOf, partId, pillOf, runAfter, sharedListRow, sharedRow, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
+import type {ForYouDetail, Level, Limit, Picking, Row, Shared, Shown} from './data';
 import {Art, Confirm, Covers, NameField, Posters, Sheet, Switch, goingArt, goingOf} from './ui';
 import type {Said} from './ui';
 
@@ -22,13 +22,22 @@ const laterOf = (row: Row) => isNow(row.id) ? 'Right now · Picked daily from wh
 // On a hub or group Home a For you place is kept for each person too: what fills it is picked for them every day.
 /* On a real person's Home, when their rows that change on their own last did and next will: the UTC hour the day's For you
    picking starts, when they were last picked for, and when their My lists row was last worked out (0 while it waits to be
-   again). Unix seconds. */
-export interface Times {hour: number; pickedAt?: number; shelfAt?: number; tiles?: {id: string; title: string; image: string; liked?: boolean}[]}
+   again). Unix seconds. `picking`: a change of theirs being picked, or when one made now would be (worker/foryou.ts, pickingOf). */
+export interface Times {hour: number; pickedAt?: number; shelfAt?: number; tiles?: {id: string; title: string; image: string; liked?: boolean}[]; picking?: Picking}
 // The two rows of a person's own lists, from Trakt, MDBList or both: the ones they made, and the ones they liked (shelf.ts on the Worker).
 const DAY_MS = 86_400_000, LIKED_ROW = 'trakt-liked-lists', isShelf = (id: string) => id === 'trakt-lists' || id === LIKED_ROW;
 // A day in the viewer's own words, and a time with its day when that is not today ("yesterday at 6:04 AM").
 const dayOf = (ms: number) => {const days = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / DAY_MS); return days === 0 ? 'today' : days === 1 ? 'tomorrow' : days === -1 ? 'yesterday' : new Date(ms).toLocaleDateString(undefined, {day: 'numeric', month: 'short'});};
-const atOf = (ms: number) => `${dayOf(ms) === 'today' ? '' : `${dayOf(ms)} `}at ${new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'})}`;
+const clockOf = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), atOf = (ms: number) => `${dayOf(ms) === 'today' ? '' : `${dayOf(ms)} `}at ${clockOf(ms)}`;
+/* A place being picked after a change, in the viewer's own time, from what the hub said (Picking): "Being picked, ready by 9:45 PM",
+   and "taking longer" once that moved on. `now`: for a Right now row. A time gone by, with the page not read again yet, gives way to
+   the next run's, said as taking longer: never a time past. */
+export function pickingWords(picking: Picking, now: boolean) {
+  const said = picking.due ? picking.at : now ? picking.now ?? picking.at : picking.at, gone = said * 1000 <= Date.now(), at = gone ? runAfter(Date.now() / 1000) + PICK_MARGIN : said;
+  return `Being picked, ${picking.late || gone ? 'taking longer, ' : ''}ready by ${dayOf(at * 1000) === 'today' ? '' : `${dayOf(at * 1000)} `}${clockOf(at * 1000)}`;
+}
+// How often the page is read again while a place is being picked, once its time has come.
+const AGAIN_EVERY = 60_000;
 /* When a For you place is picked again: the day's picking starts at the hour; someone not picked for since then is on one of the
    next runs (0). Nothing without times. */
 function nextOf(times?: Times) {
@@ -202,8 +211,10 @@ export interface HomeProps {
      a place asked to change (onPlace: an option, kept or not, a title left out), and their My lists checked now. */
   onMute?: (kind: string) => void; onLess?: (kind: string) => void; order?: string[];
   times?: Times; forYou?: ForYouDetail; onPlace?: (place: string, asked: {use?: string; keep?: boolean; never?: boolean}, note: string) => void; onCheckLists?: () => void;
+  // Reads the page again (a place being picked fills in place, without a reload).
+  onRefresh?: () => unknown;
 }
-export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, canAdd = true, canArrange = true, mine = false, addHint, person, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], forYou, onPlace, onCheckLists}: HomeProps) {
+export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, canAdd = true, canArrange = true, mine = false, addHint, person, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], forYou, onPlace, onCheckLists, onRefresh}: HomeProps) {
   const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null);
   // A For you row switched off is listed among the switched off only for someone without Add row, who could not bring one back
   // otherwise; with Add row, "Another For you row" does that, and the For you rows already on Home say there are some.
@@ -231,7 +242,18 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
   };
   // Home with one more For you or Right now row: one switched off back on, else a new one at the top.
   const withOne = (is: (id: string) => boolean, next: () => Row): Row[] => {const asleep = rows.find(row => is(row.id) && !row.on); return asleep ? rows.map(row => row.id === asleep.id ? {...row, on: true} : row) : [{...next(), origin: level}, ...rows];};
-  const waitingOf = (row: Row, list = rows) => level !== 'own' || !times || row.pick || !isPlace(row.id) ? undefined : !isNow(row.id) ? SOON.place : !forYou || nowLeft ? SOON.now : anyNow(list) ? NONE_ELSE : NONE_NOW;
+  // A place a change of theirs waits on (or one the hub has yet to see, just added) is being picked, and says when it is ready by.
+  const picking = level === 'own' ? times?.picking : undefined, beingPicked = (row: Row) => !!picking && (!!picking.due || !picking.places.includes(row.id));
+  const waitingOf = (row: Row, list = rows) => level !== 'own' || !times || row.pick || !isPlace(row.id) ? undefined : beingPicked(row) ? `${isNow(row.id) ? 'Right now' : 'For you'} · ${pickingWords(picking!, isNow(row.id))}`
+    : !isNow(row.id) ? SOON.place : !forYou || nowLeft ? SOON.now : anyNow(list) ? NONE_ELSE : NONE_NOW;
+  // While a change of theirs is being picked, the page is read again at the time it is ready by, then every minute until it is filled
+  // (the hub says so), so the row swaps to its pick where it is. Never while the page is hidden: it is read on coming back (App.tsx).
+  const due = !!picking?.due, dueAt = useRef(0); dueAt.current = picking?.at ?? 0;
+  useEffect(() => {
+    if (!due || !onRefresh) return;
+    let timer = 0; const look = () => {if (!document.hidden) void onRefresh(); timer = window.setTimeout(look, AGAIN_EVERY);};
+    timer = window.setTimeout(look, Math.max(1000, dueAt.current * 1000 - Date.now())); return () => window.clearTimeout(timer);
+  }, [due, onRefresh]);
   /* What a row of lists is made of, before this Home arranges it: someone's shared lists (or the one that is a row of its own), the
      person's own lists, or a suggested row's parts. */
   const listsOf = (row: Row): Folder[] | undefined => {
@@ -325,7 +347,9 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
       <ul className="picks compact">{([[PLACE.test.bind(PLACE), placesOn, 'For you', () => nextPlace(rows), mine ? 'Picked for you every day, from what you watch' : 'Picked for each person every day, from what they watch'],
         [isNow, nowsOn, 'Right now', () => nextNow(rows), 'Picked every day from what’s going on in film']] as const).map(([is, count, name, next, about]) => <li key={name}><button type="button" onClick={() => {
           const asleep = rows.find(row => is(row.id) && !row.on), after = withOne(is, next);
-          const empty = is === isNow && emptyNow(after); onChange(after, `${asleep ? `A ${name} row is on Home` : `Added a ${name} row`}${empty ? `. ${empty}` : ''}`); setAdding(false);
+          // On someone's own Home, when it is ready by; a Right now row with nothing going on says that instead.
+          const empty = is === isNow && emptyNow(after), when = picking ? pickingWords(picking, is === isNow) : '';
+          onChange(after, `${asleep ? `A ${name} row is on Home` : `Added a ${name} row`}${empty ? `. ${empty}` : when ? `. ${when}` : ''}`); setAdding(false);
         }}><span><strong>{count ? `Another ${name} row` : `A ${name} row`}</strong><small>{about}{count ? ` · ${count} on Home` : ''}{is === isNow && (empty => empty && <><br/>{empty}.</>)(emptyNow(withOne(is, next), true))}</small></span></button></li>)}</ul>
       <div className="muted small foot">
         {!!picked.locked && <p>{picked.locked} more ready-made {picked.locked === 1 ? 'row reads' : 'rows read'} MDBList lists, so {picked.locked === 1 ? 'it shows' : 'they show'} once there’s an MDBList key. {keyHint}</p>}

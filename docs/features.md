@@ -45,6 +45,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   holds it. Drag to reorder, switch a kind off. A For you row with nothing of the person's own takes Right now's next.
 - **A pick is theirs to change.** Keep it, swap it for one of the day's other options, or ask never to be picked for from a
   title again. A Right now row with nothing going on says so, on the site and in Add row before it is added.
+- **A change is picked in the next run.** A For you or Right now row added, or kinds or a limit changed, is picked within minutes,
+  ahead of the rest of the background work. The row says when it is ready by, in the viewer's own time, as Add row's toast does,
+  says so if it is taking longer, and fills where it is without a reload.
 - **Rows that turn.** Recommended and Because you watched show a different part of their first page four times a day, so the
   same titles don't always lead. Nothing is added or removed.
 - **Services.** One row, a folder per streaming service, films and shows in turn. Many folders start with what is on top there,

@@ -138,13 +138,16 @@ async function look(env: Env, hub: string, kept: Kept, apart: Seen['apart'], mos
   kept.left = key ? Math.max(0, apart.length - most) : 0;
   return key ? Math.min(apart.length, most) : 0;
 }
+/* Whether someone's turn is due (refreshSeen), from what is kept: a day since Trakt's lists were read (DUE), a read refused (tried again
+   RETRY later) or left partway, or never read whole. With Trakt connected such a turn takes their run (foryou.ts, readyBy, counts it). */
+export const seenDue = (time: number, at: number, kept: {trakt?: unknown; read?: unknown; tried?: number | null}, trakt: boolean) => (time - at >= DUE || !!kept.tried || (trakt && (!kept.trakt || !!kept.read))) && !((kept.tried ?? 0) > time - RETRY);
 /* Someone's turn: their Trakt lists read again when due, and with them a few titles looked up (with nothing of Trakt's to read those
    are left to lookMore, so nobody's pick waits for them). True when it asked anyone anything (a run's calls are then spent: what
    their turn is for comes on the next run). Trakt not answering: what was kept stays, with what was
    read so far, and it is tried again an hour later (in their turn, or by lookMore). */
 async function refreshSeen(env: Env, hub: string, person: string): Promise<boolean> {
   const time = now(), was = await seenOf(env, hub, person), {kept, trakt, gone} = was;
-  if (!(time - was.at >= DUE || kept.tried || (trakt && (!kept.trakt || kept.read))) || (kept.tried ?? 0) > time - RETRY) return false;
+  if (!seenDue(time, was.at, kept, trakt)) return false;
   let calls = 0, at = trakt ? was.at : time;
   const writes: D1PreparedStatement[] = [];
   delete kept.tried;

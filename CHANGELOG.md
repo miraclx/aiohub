@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- A For you or Right now row just added, or kinds of pick or a content limit changed, is picked in the next five-minute run, ahead
+  of the rest of the background work (only setups waiting to reach the apps go first). Several people's changes go oldest first,
+  one a run, and never two runs in a row, so the rest of the work goes on between them. The row says when it is ready, "Right now · Being picked, ready by 9:45 PM", in your own time, in its sheet too, and
+  so does Add row's toast; it said "Picked soon" before. If a run fails or something else holds it up, the time moves on and the
+  row says it is taking longer. The page looks again at that time and fills the row where it is, without a reload.
 - Hub, Home, Catalogs says whose the hub's MDBList key is ("Account: …"). A key saved before today is checked with MDBList once, when the
   page is opened; if MDBList refuses it or doesn't answer, the page says MDBList didn't say whose key it is, and asks again a day later.
 - A Home kept from before 3 December saves again. Its Genres and Services folders named their pictures where they were kept

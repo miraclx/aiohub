@@ -3618,6 +3618,93 @@ test('a change to someone’s places or kinds of pick is picked for on the next 
   await cron(day4); await cron(day4 + 5 * MIN); await settle(day4 + 10 * MIN);
   assert.deepEqual(sql('SELECT person, day FROM foryou ORDER BY person'), [{person: 'ada', day: '2026-12-04'}, {person: 'ben', day: '2026-12-04'}]);
 });
+/* What the site says of a change being picked (worker/foryou.ts, pickingOf; data.ts, Picking): `due`, and when it is ready by (unix
+   seconds), PICK_MARGIN after the run that fills it. The runs a test makes stand for the next ones: run n is n five-minute runs after
+   the first to come, which runOf names from a time shown. */
+const RUN = 300, MARGIN = 120, runAfter = at => Math.floor(at / RUN) * RUN + RUN;
+const pickingOf = async (id, who = owner) => {const t = Math.floor(Date.now() / 1000); return {...(await who('GET', '/api/state')).body.hub.people.find(item => item.id === id).picking, t};};
+const runOf = ({at, t}) => (at - MARGIN - runAfter(t)) / RUN;
+// Whether their last pick was made for a place (it is in what the pick depended on: foryou.ts, placesOf).
+const pickedFor = (id, place) => JSON.parse(sql(`SELECT sig FROM foryou WHERE person = '${id}'`)[0]?.sig || '[]')[2]?.includes(place) ?? false;
+const SECOND_NOW = {id: 'right-now-2', title: 'Right now', kind: 'Right now', source: 'What’s going on in film', origin: 'own', on: true, core: true};
+test('a change to someone’s rows is picked in the very next run, ahead of the steps with work, at the time the site said; never two runs in a row, so a second change two runs later', async () => {
+  const day = DEC + 3 * 86400e3 + 120 * MIN, hubRows = (await owner('GET', '/api/state')).body.hub.rows, was = {};
+  for (const id of ['ada', 'ben']) was[id] = (await owner('GET', '/api/state')).body.hub.people.find(item => item.id === id).rows;
+  // (Any change still waiting from before is picked first.)
+  for (let n = 0; n < 6 && sql("SELECT 1 FROM rows_cache WHERE kind = 'foryou_changed'").length; n++) await cron(day - (60 - n * 5) * MIN);
+  await settle(day - 30 * MIN); assert.deepEqual(sql("SELECT person FROM rows_cache WHERE kind = 'foryou_changed'"), []);
+  // "Sync my watchlist too" has someone to look at (hearts, ahead of the day's picks): a change goes ahead of it all the same.
+  sql("INSERT INTO favs (hub, person) VALUES ('elsewhere', 'p1'); INSERT INTO secrets (hub, owner, kind, value) VALUES ('elsewhere', 'p1', 'trakt-scrobble', 'x'), ('elsewhere', 'p1', 'upstream-aiom', 'x')");
+  const matched = () => sql("SELECT checked FROM favs WHERE hub = 'elsewhere'")[0].checked > 0 || sql("SELECT 1 FROM runs WHERE job = 'failed:hearts'").length > 0;
+  try {
+    // Nothing of hers waits: what a change made now would get (Add row's toast says it), on a run's time and two minutes.
+    const before = await pickingOf('ada'); assert.ok(!before.due && Number.isInteger(runOf(before)) && runOf(before) >= 0, JSON.stringify(before));
+    await setPerson('ada', () => ({rows: [SECOND_NOW, ...hubRows]}));
+    const ada = await pickingOf('ada'), herOwn = await pickingOf('ada', adaSite);
+    assert.equal(ada.due, true); assert.equal(ada.late, undefined); assert.equal(ada.at, before.now ?? before.at, 'the time the toast said'); assert.equal(herOwn.at, ada.at, 'her own page says the same');
+    assert.equal(sql("SELECT person FROM rows_cache WHERE kind = 'foryou_changed'").length, 1, 'her change is noted');
+    // Ben's change comes after hers: two runs later, as the run after hers is the other steps' (and two more if his Trakt is read first).
+    await setPerson('ben', me => ({rows: [SECOND_NOW, ...me.rows ?? hubRows]}));
+    const ben = await pickingOf('ben'), first = runOf(await pickingOf('ada')), second = runOf(ben); assert.equal(ben.due, true); assert.ok(second >= first + 2, JSON.stringify([first, second]));
+    // Hers is filled in the run its time names, never before, ahead of the watchlist's look. The run after it is the other steps': the
+    // change step takes no run twice in a row (runs `changed`: the last it took); the day's step, when it has that run, takes a change
+    // first. His is filled by the run his time names at the latest, never in hers.
+    const took = () => sql("SELECT at FROM runs WHERE job = 'changed'")[0]?.at;
+    for (let n = 0; n <= second; n++) {
+      sql("UPDATE favs SET checked = 0 WHERE hub = 'elsewhere'; DELETE FROM runs WHERE job = 'failed:hearts'"); await cron(day + n * 5 * MIN);
+      assert.equal(pickedFor('ada', 'right-now-2'), n >= first, `run ${n}: hers`); if (n <= first) assert.equal(pickedFor('ben', 'right-now-2'), false, `run ${n}: his`);
+      if (n === first) {assert.equal(matched(), false, `run ${n}: the watchlist's look waits`); assert.equal(took(), (day + n * 5 * MIN) / 1000);}
+      if (n === first + 1) assert.equal(took(), (day + first * 5 * MIN) / 1000, 'the run after is not the change step’s');
+    }
+    assert.ok(pickedFor('ben', 'right-now-2'), 'his by the run his time names');
+    assert.equal((await pickingOf('ada')).due, undefined); assert.deepEqual(sql("SELECT person FROM rows_cache WHERE kind = 'foryou_changed'"), [], 'the notes go with the picks');
+    // Then their setups are brought in step, and the rest have their runs again.
+    for (let n = 1; n < 6 && !matched(); n++) await cron(day + (second + n) * 5 * MIN);
+    assert.ok(matched(), 'the watchlist had its look after');
+  } finally {
+    sql("DELETE FROM favs WHERE hub = 'elsewhere'; DELETE FROM secrets WHERE hub = 'elsewhere'; DELETE FROM runs WHERE job = 'failed:hearts'");
+    for (const id of ['ada', 'ben']) await setPerson(id, () => ({rows: was[id]}));
+    await settle(day + 60 * MIN); for (let n = 0; n < 4 && sql("SELECT 1 FROM rows_cache WHERE kind = 'foryou_changed'").length; n++) await cron(day + (70 + n * 5) * MIN);
+    await settle(day + 90 * MIN);
+  }
+});
+test('a pick that throws moves the time on and says it is taking longer; setups owed still go first, and the time counts them', async () => {
+  const day = DEC + 3 * 86400e3 + 240 * MIN, hubRows = (await owner('GET', '/api/state')).body.hub.rows, was = (await owner('GET', '/api/state')).body.hub.people.find(item => item.id === 'ada').rows, picks = sql("SELECT picks FROM foryou WHERE person = 'ada'")[0].picks;
+  const fault = () => sql("SELECT count FROM runs WHERE job = 'failed:changed'")[0]?.count ?? 0;
+  try {
+    await setPerson('ada', () => ({rows: [SECOND_NOW, ...hubRows]})); sql('DELETE FROM foryou_sync');
+    // What she was picked before cannot be read (made so here): her pick throws.
+    sql("UPDATE foryou SET picks = 'broken' WHERE person = 'ada'"); const said = await pickingOf('ada'); assert.equal(said.late, undefined);
+    // (Her Trakt read first, when due, takes a run of its own: seen.ts.)
+    for (let n = 0; n < 3 && !fault(); n++) await cron(day - (3 - n) * MIN); assert.equal(fault(), 1); assert.equal(pickedFor('ada', 'right-now-2'), false);
+    const once = await pickingOf('ada'); assert.equal(once.due, true); assert.equal(once.late, true, 'taking longer'); assert.ok(once.at >= said.at, 'never sooner');
+    // Again: the step rests ten minutes, and the time moves past that.
+    await cron(day + 5 * MIN); assert.equal(fault(), 2); const rest = sql("SELECT at FROM runs WHERE job = 'failed:changed'")[0].at + 600;
+    const twice = await pickingOf('ada'); assert.equal(twice.late, true); assert.ok(twice.at > said.at && twice.at >= Math.ceil(rest / RUN) * RUN + MARGIN, JSON.stringify([said, twice, rest]));
+    assert.ok(twice.at > Math.floor(Date.now() / 1000), 'never a time gone by');
+    // Each try counts against her change, a throw too; after TRIES (4) its note goes and the runs are the other steps' again (the day's
+    // step picks for her among the rest).
+    const note = () => sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'foryou_changed'")[0]?.items; assert.equal(JSON.parse(note()).tries, 2);
+    sql("UPDATE rows_cache SET items = json_set(items, '$.tries', 3) WHERE person = 'ada' AND kind = 'foryou_changed'; UPDATE runs SET at = 0 WHERE job = 'failed:changed'");
+    await cron(day + 10 * MIN); assert.equal(fault(), 3); assert.equal(JSON.parse(note()).tries, 4); sql("UPDATE runs SET at = 0 WHERE job = 'failed:changed'");
+    await cron(day + 15 * MIN); assert.equal(note(), undefined, 'its note gone'); assert.equal(fault(), 0, 'given back without a try');
+    // Right again, its rest over: picked, and no longer failing.
+    sql(`UPDATE foryou SET picks = '${picks.replaceAll("'", "''")}' WHERE person = 'ada'; UPDATE runs SET at = 0 WHERE job IN ('failed:changed', 'failed:foryou')`);
+    for (let n = 4; n < 8 && !pickedFor('ada', 'right-now-2'); n++) await cron(day + n * 5 * MIN);
+    assert.ok(pickedFor('ada', 'right-now-2')); assert.equal(fault(), 0); await settle(day + 30 * MIN);
+    // Setups owed (a hub flagged over seven minutes ago) go first: her change waits a run for them, and her time says so.
+    await setPerson('ada', () => ({rows: was})); sql('UPDATE foryou_sync SET at = at - 600');
+    const owed = await pickingOf('ada'), fills = runOf(owed); assert.ok(owed.due && fills >= 1, JSON.stringify(owed));
+    for (let n = 0; n <= fills; n++) {
+      await cron(day + (40 + n * 5) * MIN); if (!n) assert.deepEqual(sql('SELECT hub FROM foryou_sync'), [], 'the setups went first');
+      assert.equal(pickedFor('ada', 'right-now-2'), n < fills, `run ${n}: still as it was until the run its time names`);
+    }
+  } finally {
+    sql(`UPDATE foryou SET picks = '${picks.replaceAll("'", "''")}' WHERE person = 'ada' AND picks = 'broken'; DELETE FROM runs WHERE job IN ('failed:changed', 'failed:foryou')`);
+    await setPerson('ada', () => ({rows: was})); for (let n = 0; n < 4 && sql("SELECT 1 FROM rows_cache WHERE kind = 'foryou_changed'").length; n++) await cron(day + (80 + n * 5) * MIN);
+    await settle(day + 100 * MIN);
+  }
+});
 test('Background work says how many Homes are picked for, from what is due, as the picking itself goes by', async () => {
   const jobs = async () => (await owner('GET', '/api/state')).body.hub.jobs, was = sql('SELECT person, day, sig FROM foryou');
   sql("UPDATE foryou SET day = strftime('%Y-%m-%d', 'now')");
@@ -4459,7 +4546,12 @@ const seenOf = () => Object.fromEntries(sql("SELECT key, seen FROM hearts WHERE 
 const setupOf = () => {const config = playerOf('Ada')[1].config; return [config.jellyfinWatchlistServices, config.mdblistWatchTracking];};
 const FAV_NEVER = {id: pack('movie', 'tt7000030'), imdb: 'tt7000030', tmdb: 99};
 // Her turn comes again at once, with the Watchlist read afresh, as if twenty minutes had passed.
-const heartsTurn = async () => {sql("UPDATE favs SET checked = 0; DELETE FROM rows_cache WHERE kind LIKE 'watchlist%'"); await cron();};
+// A change to someone's Home made just before is picked for first, ahead of her hearts (worker/foryou.ts, pickChanged), and the setups
+// it changed are saved (resend): those have their runs, then hers comes.
+// (Not someone passed over, whose watching could not be read: their change waits an hour, and takes no run meanwhile.)
+const changesPicked = async () => {for (let n = 0; n < 8 && sql(`SELECT 1 FROM rows_cache c WHERE c.kind = 'foryou_changed' AND NOT EXISTS (SELECT 1 FROM rows_cache t WHERE t.hub = c.hub AND t.person = c.person AND t.kind = 'foryou_tried' AND t.at > unixepoch() - 3600)
+  UNION ALL SELECT 1 FROM foryou_sync WHERE tries = 0`).length; n++) await cron();};
+const heartsTurn = async () => {await changesPicked(); sql("UPDATE favs SET checked = 0; DELETE FROM rows_cache WHERE kind LIKE 'watchlist%'"); await cron();};
 const favorites = (who, on) => who('POST', '/api/people/ada/favorites', {on});
 const heartsOf = async who => (await who('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').hearts;
 let keptInLists = false;
@@ -4557,8 +4649,10 @@ test('under a content limit the hub hearts only what the limit lets through, onc
   for (const title of [FAV.three, FAV.four]) fake.favs.get(uuid).delete(title.id);
   sql(`DELETE FROM hearts WHERE person = 'ada' AND key IN ('movie:${FAV.three.imdb}', 'movie:${FAV.four.imdb}'); DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'certs'`);
   await setPerson('ada', me => ({settings: {...me.settings, limit: 'kids'}}));
-  // Neither is rated yet: nothing is hearted, and none of the hearts she has is taken away.
-  await heartsTurn(); assert.deepEqual(heartWrites(from), []); assert.equal(wanted(), 2);
+  // Neither is rated yet: nothing is hearted, and none of the hearts she has is taken away. Both are noted to be rated (with nothing
+  // else to do, the ratings step looks them up in that same run: limit.ts, rate).
+  const rated = () => [FAV.three, FAV.four].filter(title => JSON.parse(sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'certs'")[0]?.items ?? '{}').certs?.[`m${title.tmdb}`]).length;
+  await heartsTurn(); assert.deepEqual(heartWrites(from), []); assert.equal(wanted() + rated(), 2);
   for (let n = 0; n < 20 && wanted(); n++) await cron(); assert.equal(wanted(), 0);
   // Rated: the one for children is hearted. The other is not, however often her turn comes, and nothing is noted for it.
   await heartsTurn(); await heartsTurn(); assert.deepEqual(heartWrites(from), ['+three']); assert.ok(!hearted().includes(FAV.four.id)); assert.equal(ledgerOf()[`movie:${FAV.four.imdb}`], undefined);

@@ -20,7 +20,7 @@ import {downloadRule, forgetWatchlist, rows} from './rows';
 import {PAIRS, copy, forgetShown, moving, saves, shown} from './places';
 import {forgetMarks, sendsMoves} from './listmoves';
 import {because} from './suggest';
-import {STAND_INS, detailOf, flag as setupsDue, homesOf, kindsOf, namesOf, pickFromAgain, pickHour, placeAsked, unrested} from './foryou';
+import {STAND_INS, detailOf, flag as setupsDue, homesOf, kindsOf, namesOf, noteChanges, pickFromAgain, pickHour, pickingFor, placeAsked, queueAsk, unrested} from './foryou';
 import {LIKED_ROW, SHELF, SHELF_ROW, likedList, mdblistLists, shelfFrom, shelfId, shelved, traktLists, wantsShelf} from './shelf';
 import {MOST_SHARED, SHAREABLE, renamed, share, sharesFrom, sharesQuery, sharesShown, unshare, unshareGone} from './shared';
 import type {Trouble} from './servers';
@@ -222,7 +222,7 @@ const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noti
 const lookOf = (row: unknown) => {const {theme = 'auto', accent = 'violet'} = (row ?? {}) as {theme?: string; accent?: string}; return {theme, accent};};
 async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
-  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, oldTrakt, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows] = await env.DB.batch([
+  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, oldTrakt, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
@@ -286,6 +286,9 @@ async function state(env: Env, who: Who) {
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : streamsQuery(env, hub.id),
     // A copy of their history owed for over a day to a setup made again that has not taken it in (history.ts): since when, never what.
     env.DB.prepare('SELECT person, owed FROM server_history WHERE hub = ? AND owed > 0 AND owed < ? AND person = coalesce(?, person)').bind(hub.id, Date.now() - 86_400_000, mine ?? null),
+    // Whose For you or Right now rows wait for their pick after a change, and what the time they are ready by goes on (foryou.ts,
+    // pickingOf): every change waiting on the site counts, as the cron picks one person a run whatever the hub.
+    ...queueAsk(env, hub.id, mine ?? null),
   ]);
   const owedOf = new Map((owedRows.results as {person: string; owed: number}[]).map(row => [row.person, Math.floor(row.owed / 1000)]));
   const keptNow = kept.results[0] as {made: number | null; stood: number | null; due: number} | undefined;
@@ -321,6 +324,7 @@ async function state(env: Env, who: Who) {
   // Whose the hub's MDBList key is, for the manager only (mdblist.ts, hubAccount): '' when MDBList hasn't said, null with no key.
   const account = mine ? null : await hubAccount(env, hub.id, (keys.results as {kind: string; value: string | null}[]).find(row => row.kind === 'key:mdblist')?.value ?? undefined);
   if (mine && !persons.length) return null;
+  const pickings = pickingFor(env, {id: hub.id, data: hub.data}, groups.results as unknown as GroupRow[], persons, picked.results as {person: string; day: string; sig: string}[], queued);
   // An invited person gets themselves, their group and the defaults. Never the other people, the server choice or the manager's account.
   const rank = (id: string) => {const at = data.order?.indexOf(id) ?? -1; return at < 0 ? Infinity : at;};
   // Who is past the daily limit that applies to them today (requests.ts: their share of the hub's budget), for the manager's
@@ -369,7 +373,7 @@ async function state(env: Env, who: Who) {
       // pictures, and for their own which list each is; to the manager, whose each is too. Never a sharer's login.
       ...(shares.results.length ? {shared: sharesShown(sharesFrom(shares.results), mine ?? null)} : {}),
       groups: shown.map(groupDto), people: persons.map(row => ({...(mine ? {} : {made: row.created}), ...personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, aiomTrakt.has(row.id), listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))})).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
-        return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(picked ? {forYou: {...STAND_INS, ...picked.names}, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {})};}),
+        return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: {...STAND_INS, ...picked.names}, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {})};}),
       me: {...(who.account ? {name: who.account.name, theme: who.account.theme, accent: who.account.accent} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', ...lookOf(people.results[0])}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
     },
   };
@@ -1512,7 +1516,9 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     }
     // A save that changes what the setups hold flags the hub (foryou.ts, flag) before it is answered. The page syncs at once, and that lets the
     // flag go; one whose page was closed, or whose servers did not answer, is sent by the cron (resend).
-    const saved = async (work: Promise<unknown>) => {const done = await work; await setupsDue(env, who.hub.id).run(); return reply(done);};
+    // Whoever it leaves with a change to pick for is noted too (foryou.ts, noteChanges), so the cron takes the oldest change first and the
+    // page can say when it is ready; never failing the save.
+    const saved = async (work: Promise<unknown>) => {const done = await work; await setupsDue(env, who.hub.id).run(); await noteChanges(env, who.hub.id).catch(error => console.error('note changes', plain(error))); return reply(done);};
     if (first === 'people' && second && method === 'PUT') return await saved(savePerson(env, who, second, body));
     if (who.person) bad(403, 'Not allowed');
     if (first === 'hub' && method === 'PUT') return await saved(saveHub(env, who, body));

@@ -1673,7 +1673,7 @@ await guest.unrouteAll({behavior: 'wait'}); await guest.reload(); await guest.lo
 await owner.route('**/api/state', async route => {const response = await route.fetch(), body = await response.json(); Object.assign(body.hub.jobs, {shelfDue: 0, shelves: 1, shelved: hourAgo}); await route.fulfill({response, json: body}).catch(() => {});});
 await owner.goto(BASE + '/#/hub/general'); await owner.reload(); const listsJob = owner.locator('.jobs li', {hasText: 'My lists rows'});
 await listsJob.getByText('under way').waitFor(); await owner.getByRole('button', {name: 'How often each runs'}).click(); await listsJob.getByText('Also when someone presses Check now.', {exact: true}).waitFor();
-await owner.locator('.jobs li', {hasText: 'For you and Right now'}).getByText(/^Every day at .+, and for one person when they change their rows or finish something\.$/).waitFor(); await listsJob.scrollIntoViewIfNeeded(); await shot(owner, '16d-background-under-way');
+await owner.locator('.jobs li', {hasText: 'For you and Right now'}).getByText(/^Every day at .+, and for one person within minutes when they change their rows or finish something\.$/).waitFor(); await listsJob.scrollIntoViewIfNeeded(); await shot(owner, '16d-background-under-way');
 await owner.unroute('**/api/state');
 // The theme starts on Match device: dark here, light on a device that asks for light, and dark where it asks for nothing.
 assert.equal(await owner.evaluate(() => document.documentElement.dataset.theme), 'auto'); const shade = () => owner.evaluate(() => [getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(), document.querySelector('meta[name=theme-color]').content]);
@@ -1832,17 +1832,28 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
     await owner.route('**/api/people/ada', refuse); await owner.getByRole('button', {name: '+ Add row'}).click(); await owner.getByRole('dialog', {name: 'Add a row'}).getByRole('button', {name: /^Another Right now row/}).click();
     await toast(owner).filter({hasText: 'Folders are not valid'}).waitFor(); for (let i = 0; i < 40 && await named.count() !== was; i++) await owner.waitForTimeout(100);
     assert.equal(await named.count(), was, 'back as the hub holds it'); await owner.unroute('**/api/people/ada', refuse);}
-  // A Right now row that holds nothing says so, never nothing. On her own Home: one just added is picked soon while something going
-  // on is held by no row of hers (her day's options), and with nothing else going on it says it is empty, on Home, in its sheet and
-  // when another is added. (Her state as the hub tells it, picked an hour ago: Right now holds someone remembered.)
+  // A Right now row that holds nothing says so, never nothing. On her own Home: one a change of hers waits on says when it is ready by
+  // (the hub says so: `picking`), as Add row's toast does, and fills where it is: the page reads the hub again at that time, with no
+  // reload. With nothing else going on it says it is empty, on Home, in its sheet and when another is added. (Her state as the hub
+  // tells it, picked an hour ago: Right now holds someone remembered. `at`: her change being picked, ready by then; `fill`: picked, each
+  // Right now row she added holding the season.)
   const ago = Math.floor(Date.now() / 1000) - 3600, held = {key: 'remember:11', kind: 'remember', name: 'Remembering Ada Vale', why: {title: 'Ada Vale', seen: ago}, seed: 'p11'};
-  const told = options => async route => {const response = await route.fetch(), body = await response.json(), me = body.hub.people[0]; body.hub.forYouHour = 5;
-    Object.assign(me, {pickedAt: ago, forYouDetail: {places: {'right-now': held}, options, none: {}, never: []}, forYou: {'right-now': held.name}, forYouKinds: {'right-now': 'remember'}}); await route.fulfill({response, json: body}).catch(() => {});};
+  const told = (options, {at, fill} = {}) => async route => {const response = await route.fetch(), body = await response.json(), me = body.hub.people[0]; body.hub.forYouHour = 5;
+    const places = (me.rows ?? []).filter(row => row.on && /^(right-now|for-you)/.test(row.id)).map(row => row.id), more = fill ? places.filter(id => /^right-now-/.test(id)).map((id, n) => [id, {key: `seasonal:${n}`, kind: 'seasonal', name: `Christmas movies ${n + 1}`}]) : [];
+    Object.assign(me, {pickedAt: ago, forYouDetail: {places: {'right-now': held, ...Object.fromEntries(more)}, options, none: {}, never: []}, forYou: {'right-now': held.name, ...Object.fromEntries(more.map(([id, pick]) => [id, pick.name]))},
+      forYouKinds: {'right-now': 'remember', ...Object.fromEntries(more.map(([id]) => [id, 'seasonal']))}, picking: at ? {due: true, at, places: ['right-now']} : {at: Math.floor(Date.now() / 1000) + 600, places}}); await route.fulfill({response, json: body}).catch(() => {});};
   const waiting = guest.locator('.rows .row', {has: guest.locator('h3', {hasText: /^Right now$/})}).filter({hasNotText: held.name});
-  await guest.route('**/api/state', told([{key: 'ahead:1', kind: 'ahead', name: 'Before Sand: Part Three'}])); await guest.reload(); await guest.locator('.rows .row', {hasText: held.name}).waitFor();
+  const soon = Math.floor(Date.now() / 1000) + 25, clock = await guest.evaluate(ms => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), soon * 1000), going = [{key: 'ahead:1', kind: 'ahead', name: 'Before Sand: Part Three'}];
+  await guest.route('**/api/state', told(going, {at: soon})); await guest.reload(); await guest.locator('.rows .row', {hasText: held.name}).waitFor();
   // (Hers has three by now, two added above: each of those two says it.)
   const lines = async () => [...new Set(await waiting.locator('p').allTextContents())];
-  assert.equal(await waiting.count(), 2); assert.deepEqual(await lines(), ['Right now · Picked soon']);
+  assert.equal(await waiting.count(), 2); assert.deepEqual(await lines(), [`Right now · Being picked, ready by ${clock}`]); await shot(guest, 'now-4-own-being-picked');
+  await guest.getByRole('button', {name: '+ Add row'}).click(); await guest.getByRole('dialog', {name: 'Add a row'}).getByRole('button', {name: /^Another Right now row/}).click();
+  await toast(guest).filter({hasText: `Added a Right now row. Being picked, ready by ${clock}`}).waitFor(); await guest.waitForTimeout(3000);
+  // Her pick made meanwhile: at the time it said, the row holds it, the page never reloaded.
+  await guest.evaluate(() => {window.stayed = true;}); await guest.unroute('**/api/state'); await guest.route('**/api/state', told(going, {fill: true}));
+  await guest.locator('.rows .row', {hasText: 'Christmas movies 1'}).waitFor({timeout: 40_000}); assert.ok(Date.now() >= soon * 1000 - 1000, 'read again at the time it said, not before');
+  assert.equal(await guest.evaluate(() => window.stayed), true, 'no reload'); assert.equal(await waiting.filter({hasText: 'Being picked'}).count(), 0);
   const EMPTY = 'Nothing else is going on in film right now, so it’s empty. It fills when there is';
   await guest.unroute('**/api/state'); await guest.route('**/api/state', told([{key: 'crew:1', kind: 'crew', name: 'More from Christopher Nolan'}])); await guest.reload(); await guest.locator('.rows .row', {hasText: held.name}).waitFor();
   assert.deepEqual(await lines(), [EMPTY]); await shot(guest, 'now-5-own-empty');

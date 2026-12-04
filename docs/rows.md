@@ -197,13 +197,29 @@ each row  := the best of the next kind in its side's order that has something to
              Right now's rows first, then For you's, in Home order
              a For you row with nothing of For you's takes Right now's next; still nothing: a stand-in
              a Right now row with nothing holds nothing, and is on no Home in the apps; the site says so: on a person's Home
-                "empty" when no kind going on is left among their day's options, else "picked soon" (a row just added is picked
-                within a few runs: the places are in what a pick is made for); on a hub's or a group's by the rule below;
-                Add row says it before one is added, and the change says it after
+                "empty" when no kind going on is left among their day's options, else "being picked" (a change, below); on a
+                hub's or a group's by the rule below; Add row says it before one is added, and the change says it after
              events (ahead, remember, talked) change places among themselves only: tier 2 someone who died, 1 a series this person
              has seen some of, 0 the rest; of the nearest of a kind usually a different one each week
              nothing on two rows; a Right now row never holds the film series a For you row holds
              the order and each kind can be changed; Right now rows are added like For you's (right-now, right-now-2, …)
+
+  a change   := never picked for, or their places, kinds of pick or limit changed: noted by the save (hub, person, when)
+                picked in the next run, ahead of every step but the setups owed (resend); oldest change first, one a run;
+                never two runs in a row: the run after one is the other steps' (and the picked hub's setups'); the day's step,
+                when it has the run, takes a change first
+                before it, in their turn: Trakt read again when due (a run); Right now waits for what is going on when that is due
+                today (moments, 2 runs at most; not when its look failed: that is tried again in an hour)
+                4 runs a change at most, counted before each, whatever came of it (a fault too: then the step rests, 10 min
+                and on); then its note goes, and the day's step picks for it among the rest
+                the day's turns keep their place, after Trakt sync, drift and what is going on
+  ready by   := the run it should fall in + 2 min (a run starts at its time or moments after, a pick takes seconds; under 5, so one run)
+                run = the next, after the setups owed (one each), + 2 runs for each run of the step ahead: each change ahead,
+                a Trakt read first, Right now's look at what is going on (a ceiling: a run left may still pick)
+                a run that threw, a rest after it, someone passed over (an hour), or a time later than first said: "taking longer",
+                the time moved on; never a time gone by
+                on their Home: "Right now · Being picked, ready by 9:45 PM" (the viewer's own time), in the row's sheet, and in Add
+                row's toast; the page reads the hub again at that time, then each minute until it is filled, only while shown
 
   within a kind, the best :=  not shown in the last 12 picks first
                               then score = how lately it was watched + how much is in it + how well rated
