@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- Download a backup: password managers no longer fill the hub code or password into the passphrase, or save it. The passphrase
+  comes after the password, the words offered can be copied or replaced by your own, and the sheet says how the file is used:
+  on a new copy of the site with no hub, Start from a backup on its first page, with this passphrase.
 - A play report an app sends (started, still playing, stopped) that the person's server could not take, because it failed
   or did not answer, is now answered as Jellyfin answers it, and sent to their server once more two seconds later. Strand
   sent nothing more for a whole play after its start was refused that way, so Activity showed a start that went quiet. A
