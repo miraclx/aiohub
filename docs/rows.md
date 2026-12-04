@@ -108,7 +108,7 @@ Services            := per service: its films ⇄ its shows; each its list: an M
 Genres              := per genre or theme: its films ⇄ its shows (or the one there is), each a list (MDBList or Letterboxd) in its own order
 Mixed Genre         := one list per theme, films and shows as it has them
                        TMDB searches, by popularity, instead of a list: HBO Max shows (US); Anime films; Creature Features;
-                       Animated Comedies (no anime); Zombie shows (no anime)
+                       Animated Comedies (no anime); Zombie shows (no anime); Zombie movies (horror)
   blend := sum of weight ÷ (20 + place) over:                                          the US's, 40 titles at most of each
              the service's Top 10 (FlixPatrol), 2; none: the world's, those on the service there, 1
            ∪ popular on it: TMDB, in the subscription, rated 6 or more, 100 votes (shows 50), 1
@@ -190,7 +190,7 @@ Right now := first of   2  someone who died this week          (off until a mana
 |---|---|---|
 | **Particular titles** | **none** | |
 | Film series, by TMDB id | 5: Harry Potter, Fantastic Beasts, The Lord of the Rings, The Hobbit, James Bond | `src/data.ts` |
-| Lists made by other people | 14 ready-made MDBList lists; 84 MDBList or Letterboxd lists behind the service and genre folders | `src/data.ts`, `worker/collections.json` |
+| Lists made by other people | 14 ready-made MDBList lists; 83 MDBList or Letterboxd lists behind the service and genre folders | `src/data.ts`, `worker/collections.json` |
 | Studios, networks, streaming services, genres, keywords | TMDB ids | `src/data.ts`, `worker/foryou.ts`, `worker/services.ts` |
 | Season dates | Christmas and Halloween | `src/data.ts`, `worker/foryou.ts` |
 | Folder pictures | files in two public art collections | `worker/collections.json`, `src/data.ts` |

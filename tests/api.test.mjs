@@ -1726,10 +1726,10 @@ test('folders hold what they say: where each is filled from, and what a Home kep
   const open = (title, row = 'Genres', limit = 'all') => {const {catalogs, collections} = homeOf(rows, true, false, null, limit); return collections.find(item => item.title === row).folders.find(folder => folder.title === title).sources.map(source => {const catalog = catalogs.find(item => item.id === source.catalogId && item.type === source.type); return [source.type, catalog.metadata?.discover?.params ?? catalog.id];});};
   assert.deepEqual(open('Crime'), [['movie', 'mdblist.167312'], ['series', 'mdblist.167314']]);
   assert.deepEqual(open('Anime'), [['movie', {sort_by: 'popularity.desc', with_genres: '16', with_original_language: 'ja', 'vote_count.gte': '100'}], ['series', 'mdblist.91390']]);
-  assert.deepEqual(open('Creature Features'), [['movie', {sort_by: 'popularity.desc', with_keywords: '158126|11100|161791|210614|1299|5160', with_genres: '27|878', 'vote_count.gte': '50'}]]);
+  assert.deepEqual(open('Creature Features'), [['movie', {sort_by: 'popularity.desc', with_keywords: '158126|11100|161791|223059|158108', with_genres: '27|878', without_keywords: '9715', 'vote_count.gte': '50'}]]);
   // Not Japanese: by TMDB's anime keyword, as AIOMetadata drops a search's without_original_language (getCatalog.ts, allowedParams).
   assert.deepEqual(open('Animated Comedies'), [['movie', {sort_by: 'popularity.desc', with_genres: '16,35', without_keywords: '210024', 'vote_count.gte': '100'}], ['series', {sort_by: 'popularity.desc', with_genres: '16,35', without_keywords: '210024', 'vote_count.gte': '50'}]]);
-  assert.deepEqual(open('Zombie-O-Rama'), [['movie', 'mdblist.28912'], ['series', {sort_by: 'popularity.desc', with_keywords: '12377|186565', without_keywords: '210024', 'vote_count.gte': '20'}]]);
+  assert.deepEqual(open('Zombie-O-Rama'), [['movie', {sort_by: 'popularity.desc', with_keywords: '12377', with_genres: '27', without_genres: '10751,14', without_keywords: '3133,12564,162846,161261,157634,155477', 'vote_count.gte': '50'}], ['series', {sort_by: 'popularity.desc', with_keywords: '12377|186565', without_keywords: '210024', 'vote_count.gte': '20'}]]);
   const max = {sort_by: 'popularity.desc', with_watch_providers: '1899', watch_region: 'US', with_watch_monetization_types: 'flatrate', without_genres: '10767,10763,10766', 'vote_count.gte': '10'};
   assert.deepEqual(open('HBO Max', 'Services'), [['movie', 'mdblist.89392'], ['series', max]]);
   // Under a limit HBO Max is the US's too, and a search for films is for rated ones.
