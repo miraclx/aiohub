@@ -5657,6 +5657,26 @@ test('Home changes reach the apps without a page open: a hub flagged for it is s
   if (linked) await syncOn(); else assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200);
   await setPerson('ada', () => ({rows: mine.rows, picks: mine.picks})); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
+test('a hub whose setups cannot be saved rests, longer each time it fails, whatever flags it meanwhile; a save that works ends the rest', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, tries = () => sql('SELECT tries FROM foryou_sync')[0]?.tries, rest = () => sql("SELECT at, json_extract(items, '$.n') AS n FROM rows_cache WHERE person = '#sync' AND kind = 'resend_rest'")[0];
+  const flag = () => sql(`INSERT INTO foryou_sync (hub, at, tries) VALUES ('${hubId}', unixepoch() - 600, 0) ON CONFLICT (hub) DO UPDATE SET at = excluded.at, tries = 0`), run = async () => {await cron(); await idle();}, clock = () => Math.floor(Date.now() / 1000);
+  // Something for the save to send: her Recently Watched switched, as the site saves it, with no sync after.
+  const mine = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'), was = rowsOf(playerOf('Ada')[1].config).find(([id]) => id === 'custom.aiohub_rows.all.history')?.[3];
+  await setPerson('ada', () => ({rows: null, picks: {'recently-watched': !was}})); await idle(); sql('DELETE FROM foryou_sync'); flag(); fake.setupsDown = true;
+  try {
+    // AIOMetadata down: the first try fails, and the hub rests ten minutes; the runs meanwhile leave it (until 4 Dec 2026 each took it).
+    await run(); const first = rest(); assert.equal(tries(), 1); assert.equal(first?.n, 1); assert.ok(first.at - clock() > 500, JSON.stringify(first));
+    for (let n = 0; n < 3; n++) await run(); assert.deepEqual(rest(), first, 'no run tried it while it rests'); assert.ok(tries() !== undefined);
+    // Flagged again (a pick changed): `tries` starts over, the rest does not.
+    flag(); await run(); assert.deepEqual(rest(), first, 'a new flag does not end the rest');
+    // Its rest over, it is tried again, fails again, and rests longer.
+    sql("UPDATE rows_cache SET at = 0 WHERE kind = 'resend_rest'"); await run(); assert.equal(rest()?.n, 2); assert.ok(rest().at - clock() > 1700, JSON.stringify(rest()));
+  } finally {fake.setupsDown = false;}
+  // Back: the next try once the rest is over saves it, and nothing rests.
+  sql("UPDATE rows_cache SET at = 0 WHERE kind = 'resend_rest'"); for (let n = 0; n < 6 && tries() !== undefined; n++) await run();
+  assert.equal(tries(), undefined); assert.equal(rest(), undefined);
+  await setPerson('ada', () => ({rows: mine.rows, picks: mine.picks})); assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync');
+});
 test('setups catch up by themselves after an update: a hub last synced under an earlier version is resent by the cron once, with no setting changed, never in two runs running, and not again', async () => {
   // (Asked once more when the connection it went out on was closed while a `sql` ran, as for `cron`, above.)
   const jobs = async () => {for (let n = 0; ; n++) try {return (await owner('GET', '/api/state')).body.hub.jobs;} catch (error) {if (n) throw error;}};
@@ -5922,10 +5942,20 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
 });
 test('the Services folders are worked out in the hub’s own runs, after everything that is someone’s', async () => {
   const round = () => {const row = sql("SELECT items FROM rows_cache WHERE kind = 'services'")[0]; return row && JSON.parse(row.items);}, flix = fake.flix.length, tmdb = fake.tmdb.length;
+  TMDB['trending/movie/week'] = {page: 1, total_pages: 1, results: films(7900, 20)};
   // Nothing by itself here (SERVICES is off in the local run); asked for, a run takes it.
   assert.equal(round(), undefined); sql("INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, '#hub', 'services', 0, '{\"next\":0}' FROM hubs");
   for (let n = 0; n < 30 && !round().ran; n++) {await cron(); await idle();}
   assert.ok(round().ran > Date.now() / 1000 - 120 && round().of > 0, JSON.stringify(round())); assert.ok(fake.flix.slice(flix).includes('united-states') && fake.tmdb.slice(tmdb).includes('trending/movie/week')); assert.ok(sql("SELECT kind FROM rows_cache WHERE person = '#hub' AND kind LIKE 'service:US:%'").length > 0);
+  // The services' MDBList lists are missing here, so they are tried again, an hour apart, a few times: on the week's trending films as
+  // read at the round's start, and only what did not answer or was too old is asked again (here the trending shows, and the Top 10
+  // files, which say no date). Until 4 Dec 2026 each try read it all again: one list missing took the trending pages four times a day.
+  const asked = what => fake.tmdb.slice(tmdb).filter(path => path === what).length;
+  for (let n = 0; n < 30 && !round().tries; n++) {await cron(); await idle();}
+  const files = fake.flix.length, trendFilms = asked('trending/movie/week'), trendShows = asked('trending/tv/week'); assert.equal(round().tries, 1, JSON.stringify(round())); assert.ok(files > flix && trendFilms === 1 && trendShows === 1, JSON.stringify([files, trendFilms, trendShows]));
+  for (let n = 0; n < 30 && round().tries; n++) {sql("UPDATE rows_cache SET items = json_set(items, '$.next', 0) WHERE kind = 'services'"); await cron(); await idle();}
+  assert.equal(round().tries, 0, JSON.stringify(round())); assert.deepEqual([asked('trending/movie/week'), asked('trending/tv/week')], [trendFilms, trendShows + 3], 'each try again asked for what was missing alone'); assert.ok(fake.flix.length - files <= 2 * 3);
+  delete TMDB['trending/movie/week'];
   fake.flix.length = flix; fake.tmdb.length = tmdb; sql("DELETE FROM rows_cache WHERE kind = 'services' OR kind LIKE 'service:%'"); assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync');
 });
 test('an answer of TMDB’s is kept in one shape under its key: a ready-made row learnt first, then a pick and a row of the same film series', async () => {
