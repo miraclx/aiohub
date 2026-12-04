@@ -811,10 +811,10 @@ const studied = list => list.versions.map(([file, folder, route, ticks, size, li
 const kinOf = list => ({title: list.kin.title, names: list.kin.names, others: list.kin.others.map(([name, original, votes]) => ({name, original, votes}))});
 const movedOf = why => why.filter(Boolean).length === why.length ? [] : why.flatMap((reason, at) => reason ? [at] : []);
 const CHALLENGER = /New.Challenger.?.?.?15/;
-test('the right file first, by the versions study: on all 179 recorded lists the hub moves exactly what the study’s code moved, and its rules of before say what they said, but for six right files of one show its title rule wrongly moved', () => {
+test('the right file first, by the versions study: on all 179 recorded lists the hub moves exactly what the study’s code moved, and its rules of before say what they said, but for six right files of one show its title rule wrongly moved; without TMDB, the rules of before and the length exceptions alone', () => {
   let versions = 0, took = 0, moved = 0;
-  for (const [name, lists, total] of [['fifth', STUDY.fifth, 165], ['eleventh', STUDY.eleventh, 39]]) {
-    let count = 0;
+  for (const [name, lists, total, alone] of [['fifth', STUDY.fifth, 165, 127], ['eleventh', STUDY.eleventh, 39, 31]]) {
+    let count = 0, without = 0;
     for (const list of lists) {
       const sources = studied(list), today = sources.map(source => suspect(source, list.facts));
       // Fighting Spirit S2E15: "New Challenger" is the title of the season's last episode and the season's own name, which these
@@ -825,8 +825,15 @@ test('the right file first, by the versions study: on all 179 recorded lists the
       const started = performance.now(), why = reasons(sources, list.facts, kinOf(list)); took += performance.now() - started;
       assert.deepEqual(movedOf(why), list.what.startsWith('Fighting Spirit') ? [] : list.moved, `${name} ${list.what}: ${why.map(reason => reason || '-').join(' ')}`);
       count += movedOf(why).length; versions += sources.length;
+      // Without TMDB's answer (not asked, failed or late): the rules of before with the length exceptions alone, no kin and no
+      // group; the stated time found wrong is made without the same-name check, which moves two lists' files less.
+      for (const kin of [null, {title: list.kin.title, names: [], others: null}]) {
+        const alone = movedOf(reasons(sources, list.facts, kin)), apart = /^(Star Trek 1966|The Voice 2011)/.test(list.what);
+        if (!apart) assert.deepEqual(alone, movedOf(why.map(reason => reason === 'kin' || reason === 'group' ? '' : reason)), `${name} ${list.what}: without TMDB`);
+        if (kin) without += alone.length;
+      }
     }
-    assert.equal(count, total, name); moved += count;
+    assert.equal(count, total, name); assert.equal(without, alone, `${name}: without TMDB`); moved += count;
   }
   // Small: all 3,422 versions of the 179 lists are worked out in well under a second (about 0.1 s on a laptop).
   assert.equal(versions, 3422); assert.equal(moved, 204); assert.ok(took < 1500, `${took} ms`);
@@ -857,9 +864,11 @@ test('the right file first, by the versions study: a length is not judged on ano
   // Group: AIOStreams read another show's name from these (not this show's, not holding it), and every measured one is far too
   // long: all of them go down, the unmeasured one too. Not when one measured fits, and never for a film.
   const nocturne = [version('Lazarus.S01E04.1080p.mkv', 24, 'Lazarus'), version('Lazarus.S01E04.720p.mkv', 0, 'Lazarus'), version('Nocturne.S01E04.mkv', 45, 'Nocturne'), version('Nocturne.S01E04.720p.mkv', 0, 'Nocturne')];
-  assert.equal(why(nocturne, episode('Nocturne', 45), null), 'length group - -');
-  assert.equal(why([...nocturne, version('Lazarus.S01E04.WEB.mkv', 44, 'Lazarus')], episode('Nocturne', 45), null), 'length - - - -');
-  assert.equal(why(nocturne.map(source => ({...source, Name: source.Name.split('\n')[0]})), episode('Nocturne', 45), null), 'length - - -', 'a label that shows no name: no group');
+  const answered = {title: 'Nocturne', names: ['Nocturne'], others: []};
+  assert.equal(why(nocturne, episode('Nocturne', 45), answered), 'length group - -');
+  assert.equal(why(nocturne, episode('Nocturne', 45), null), 'length - - -', 'TMDB did not answer: no group');
+  assert.equal(why([...nocturne, version('Lazarus.S01E04.WEB.mkv', 44, 'Lazarus')], episode('Nocturne', 45), answered), 'length - - - -');
+  assert.equal(why(nocturne.map(source => ({...source, Name: source.Name.split('\n')[0]})), episode('Nocturne', 45), answered), 'length - - -', 'a label that shows no name: no group');
   // Title: another episode's title straight before this episode's number is the season's name; elsewhere it still goes down.
   const ippo = episode('Fighting Spirit', 25, {number: 15, own: ' itagakis debut fight ', episode: ' itagaki s debut fight ', others: [' new challenger ', ' the first step ']});
   assert.equal(why([version('Hajime no Ippo - New Challenger - 15.mkv', 23), version('[SZN] Hajime no Ippo New Challenger - 015 [720p].mkv'), version('Hajime.no.Ippo.S02E15.New.Challenger.mkv'), version('Hajime no Ippo - The First Step - 15.mkv')], ippo, null), '- - title -');
