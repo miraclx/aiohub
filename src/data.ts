@@ -191,6 +191,9 @@ export interface Hub {
     forgotAt?: number | null;
     // When setups left on an old server were last removed, and how many of this hub's wait (worker/native.ts, leaving): only once there were any.
     leftAt?: number | null; leftDue?: number;
+    /* Copies of people's history on their own servers (worker/history.ts), only once there is one: when the last was made (unix seconds), how many are
+       kept, and how many were too big to keep. */
+    historyAt?: number; historyKept?: number; historyBig?: number;
     // When the last backup was begun (worker/backup.ts), once there was one.
     backupAt?: number;
     /* The lists under the ready-made folders and rows (worker/listcheck.ts): the last run, what the last whole check found gone or nearly

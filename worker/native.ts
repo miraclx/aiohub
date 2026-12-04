@@ -10,6 +10,7 @@ import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouR
 import {SERVICES_ROUND, madeIn, serviceCatalog, serviceFor} from './services';
 import {goingHere, placePick} from './foryou';
 import {saved} from './kept';
+import {exported, keptFile, sent as sendHistory, sentState, wanted as historyWanted} from './history';
 import type {Going, Pick} from './foryou';
 import {MOMENTS, momentsOf} from './moments';
 import {LINK} from './trakt';
@@ -494,9 +495,11 @@ const AIOM_AT_ONCE = 2;
    old ones until the switch, the new ones after. What was made and not yet switched to is always in the vault, never unknown.
    The same happens when a server lost a setup (its load says 401 or 404 twice, LOST_AGAIN apart): it is made again there. */
 export interface Left {uuid: string; password: string; at: string; kind: string; since: number; next: number; tries: number; gaveUp?: number}
-interface Moving {password: string; at: string; made?: Catalogs}
+/* `history`: their history taken along to the new setup (history.ts): sent there as a job and waited for (`page`: the session it was sent
+   with, `since`: when), done, or none (not wanted, nothing to send, refused, failed, or not done in HISTORY_WAIT). */
+interface Moving {password: string; at: string; made?: Catalogs; history?: 'sent' | 'done' | 'none'; page?: string; since?: number}
 export const LEFT = 'left:', LEAVE_FOR = 30 * 86_400;
-const NEW = '-new', LEAVE_AFTER = 600, LOST_AGAIN = 600, CARRY_WAIT = 5000, AT_ONCE_WAIT = 8000;
+const NEW = '-new', LEAVE_AFTER = 600, LOST_AGAIN = 600, CARRY_WAIT = 5000, AT_ONCE_WAIT = 8000, HISTORY_WAIT = 1800;
 const hostOf = (origin: string) => {try {return new URL(origin).host;} catch {return origin;}};
 // Left behind, to be removed by the cron: not before LEAVE_AFTER, so another running copy still using it for a moment (front.ts, REMEMBER) is not cut off.
 const leftOf = (env: Env, hub: string, owner: string, setup: {uuid: string; password: string; at: string}, kind: string, time = now()) =>
@@ -618,6 +621,29 @@ async function moveHome(env: Env, vault: Vault, hub: string, owner: string, kind
     }
     next = {...next, made: {uuid: body.userUUID, password: next.password, v: now(), sent, at: origin, shape: await shapeOf(wanted), charts, ...keep}};
     budget.wrote++;
+    await (await putSecret(env, hub, owner, `${kind}${NEW}`, next)).run();
+  }
+  // A person's history comes along (history.ts), for someone without MDBList sync (with it, the new setup reads theirs from MDBList): what
+  // the old setup holds, or the copy kept here when the old one cannot be read (its server silent, or the setup lost there). The switch
+  // waits until the new server has taken it in, so nobody lands on an empty history; refused, failed, or not done in HISTORY_WAIT, it goes
+  // ahead without, as before. Bringing their places level after the switch (level.ts) adds what was watched since, either way.
+  if (player && !next.history) {
+    const want = await historyWanted(env, hub, owner), readable = want && !!made.at && made.at !== origin && !made.lost, need = want ? readable ? 4 : 2 : 0;
+    // (Taken from the pass's calls before the first is made, as others in the pass go on meanwhile; what was not needed is given back.)
+    if (budget.left < need) {budget.left--; return {message: MOVING, more: true};}
+    budget.left -= need;
+    const old = readable ? await exported(made.at!, made, CARRY_WAIT) : null, file = old instanceof Uint8Array ? old : want ? await keptFile(env, hub, owner) : null;
+    const went = file ? await sendHistory(origin, next.made!, file) : (budget.left += want ? 2 : 0, 'refused' as const);
+    if (went === 'later' && now() - next.made!.v < HISTORY_WAIT) return {message: MOVE_LATER};
+    next = typeof went === 'object' ? {...next, history: 'sent', page: went.page, since: now()} : {...next, history: 'none'};
+    await (await putSecret(env, hub, owner, `${kind}${NEW}`, next)).run();
+  }
+  // (Most are done at once: asked straight after it was sent, so the switch can come in the same pass.)
+  if (player && next.history === 'sent') {
+    if ((budget.left -= 1) < 0) return {message: MOVING, more: true};
+    const state = await sentState(origin, next.made!, next.page!);
+    if ((state === 'running' || state === 'later') && now() - next.since! < HISTORY_WAIT) return {message: MOVING, more: true};
+    const {page: _page, ...was} = next; next = {...was, history: state === 'done' ? 'done' : 'none'};
     await (await putSecret(env, hub, owner, `${kind}${NEW}`, next)).run();
   }
   // Checked before anything switches: a person's own by signing in as them (the sign-in their apps then use, so no app is turned away

@@ -282,12 +282,13 @@ export function ended(ticket: Ticket, text: string, time = Date.now()) {
 
 /* ---------- what empties it ---------- */
 // Someone's line, for a person (or the hub, '') that is still here: a request answered as they are removed leaves none behind.
-const line = (field: string) => `INSERT INTO kept_people (hub, person, ${field}) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM hubs WHERE id = ?1) AND (?2 = '' OR EXISTS (SELECT 1 FROM people WHERE hub = ?1 AND id = ?2)) ON CONFLICT (hub, person) DO UPDATE SET ${field} = max(kept_people.${field}, excluded.${field})`;
-/* Something of theirs moved (see the top). */
-export const moved = (env: Env, hub: string, person: string, at = Date.now()) => env.DB.prepare(line('moved')).bind(hub, person, at);
+// (`also`: another field set to the same.)
+const line = (field: string, also = '') => `INSERT INTO kept_people (hub, person, ${field}${also && `, ${also}`}) SELECT ?1, ?2, ?3${also && ', ?3'} WHERE EXISTS (SELECT 1 FROM hubs WHERE id = ?1) AND (?2 = '' OR EXISTS (SELECT 1 FROM people WHERE hub = ?1 AND id = ?2)) ON CONFLICT (hub, person) DO UPDATE SET ${field} = max(kept_people.${field}, excluded.${field})${also && `, ${also} = max(kept_people.${also}, excluded.${also})`}`;
+/* Something of theirs moved (see the top). It changed their history too (`changed`: the copy of it kept here, history.ts, is due). */
+export const moved = (env: Env, hub: string, person: string, at = Date.now()) => env.DB.prepare(line('moved', 'changed')).bind(hub, person, at);
 /* Their setup was saved. AIOMetadata may answer by the old one for half a minute (it keeps a setup that long, each running copy of it),
-   so for SETTLE nothing it says is kept at all. */
-export const saved = (env: Env, hub: string, person: string, at = Date.now()) => [moved(env, hub, person, at), env.DB.prepare(line('void')).bind(hub, person, at + SETTLE)];
+   so for SETTLE nothing it says is kept at all. (Not a change of their history: For you saves setups every day.) */
+export const saved = (env: Env, hub: string, person: string, at = Date.now()) => [env.DB.prepare(line('moved')).bind(hub, person, at), env.DB.prepare(line('void')).bind(hub, person, at + SETTLE)];
 /* What moved, as this running copy of the Worker knows it, whether or not it could be written: the last time, and the write of it. And
    until when no copy is answered from at once here: a write failed, so what other running copies noted may be missing. */
 const movedHere = new Map<string, {at: number; write: Promise<unknown>; wrote: number}>();
