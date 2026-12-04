@@ -57,6 +57,8 @@ export interface Env {
   DAILY_REQUESTS?: string;
   // 'send': what is saved or dropped on MDBList's own site goes to Trakt (listmoves.ts). Unset: only counted.
   LIST_MOVES?: string;
+  // 'off': nothing a Home is made of is answered from a kept copy, or kept (kept.ts). Unset: on. Set by whoever runs the site.
+  KEPT?: string;
   // '1': where a request came from, and when a playback report was made, are read from x-test-* headers (whereOf and whenOf in
   // front.ts), and the routes and stand-ins only the tests use are open (TESTING, below). Unset: none of that. Only the local
   // test run sets it (tests/run.sh); never set it on a real site.
@@ -75,6 +77,24 @@ export const allowance = (env: Env) => {const value = Number((env.DAILY_REQUESTS
 /* The web player's address, '' for none: only an http(s) address is ever handed to a page. */
 export const WEB_PLAYER = 'https://web.aiostreams.org';
 export const webPlayer = (env: Env) => {const at = (env.WEB_PLAYER ?? WEB_PLAYER).trim().replace(/\/+$/, ''); return /^https?:\/\/\S+$/i.test(at) ? at : '';};
+// Where a Jellyfin server of AIOStreams' is, under its own address.
+export const MOUNT = '/jellyfin';
+export const swap = (text: string, pairs: [string, string][]) => {for (const [a, b] of pairs) if (a) text = text.split(a).join(b); return text;};
+/* The config id, as the app should see it: the server's id where it names the server, the person's id everywhere else. */
+export function outward(text: string, upId: string, jf: string, server: string, info: boolean) {
+  if (!server || !upId) return text;
+  text = text.split(`"ServerId":"${upId}"`).join(`"ServerId":"${server}"`);
+  if (info) text = text.split(`"Id":"${upId}"`).join(`"Id":"${server}"`);
+  // A session's id is the config id without its dashes.
+  return upId.includes('-') ? text.split(upId.replace(/-/g, '')).join(jf) : text;
+}
+/* The id of the AIOStreams server at an address, asked for once an hour a running copy. '' when it did not answer. */
+const servers = new Map<string, {id: string; at: number}>();
+export async function serverIdOf(origin: string) {
+  const known = servers.get(origin); if (known && Date.now() - known.at < 3_600_000) return known.id;
+  const info = await fetch(`${origin}${MOUNT}/System/Info/Public`, {headers: {accept: 'application/json'}}).then(answer => answer.ok ? answer.json() : null).catch(() => null) as {Id?: string} | null;
+  const id = String(info?.Id ?? ''); if (id) servers.set(origin, {id, at: Date.now()}); return id;
+}
 export const enc = new TextEncoder(), dec = new TextDecoder();
 /* The same settings, pointed at the servers this hub uses. A hub that has not chosen its own uses the site's. */
 export const hosted = (env: Env, data: {hostUrl?: string; metaUrl?: string}): Env => ({...env, UP_ORIGIN: data.hostUrl || env.UP_ORIGIN, AIOM_ORIGIN: data.metaUrl || env.AIOM_ORIGIN});

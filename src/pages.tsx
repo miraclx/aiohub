@@ -1018,6 +1018,9 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
       next: jobs.syncing || jobs.updating ? soon : 'when a Home changes'},
     // The address the manager set to be called when Home changes (worker/notice.ts): when the last call went out and how it went.
     // At most one every five minutes; one that waits its turn is made by the first run after that.
+    // A person's copies of their Home are made again behind (worker/kept.ts) once what they watched, or a setup just saved, has settled.
+    ...(jobs.keptDue === undefined ? [] : [{name: 'Homes kept ready', line: 'Makes a fresh copy of a Home after something on it changes, so it’s there when an app opens.', every: 'A few minutes after someone stops watching or their Home changes, if their apps were used in the last two days.', last: ran(jobs.keptAt ?? null),
+      next: jobs.keptDue ? `${jobs.keptDue} ${jobs.keptDue === 1 ? 'Home' : 'Homes'} to do · ${soon}` : 'when something changes'}]),
     (notice => {
       const turn = notice ? Math.max(next, Math.ceil((notice.at + 300) * 1000 / FIVE) * FIVE) : next;
       return {name: 'Telling apps to refresh', line: 'Calls your refresh address after Home changes. Off unless you set one under Servers.', every: 'At most once every 5 minutes.',
@@ -1209,7 +1212,7 @@ function serverState(hub: Hub, server: keyof typeof SERVER_NAMES, now: number): 
   const span = troubleOf(hub, server, now);
   if (!span) return {dot: 'ok', text: 'Working'};
   const from = clock(span.since * 1000), to = clock(span.until * 1000), half = /\s*[ap]m$/i, one = Math.round(span.total / Math.max(1, span.failed));
-  if (span.on) return {dot: 'bad', text: `Having trouble since ${from}: ${one > 1 ? `1 in ${one} app calls` : 'nearly every app call'} failing`};
+  if (span.on) return {dot: 'bad', text: `Having trouble since ${from}: ${one > 1 ? `1 in ${one} app calls` : 'nearly every app call'} failing${span.stood ? '. Homes show their last good copy' : ''}`};
   // Both in the same half of the day: it is said once.
   return {dot: 'wait', text: `Had trouble ${half.exec(from)?.[0] === half.exec(to)?.[0] ? from.replace(half, '') : from}–${to}`};
 }

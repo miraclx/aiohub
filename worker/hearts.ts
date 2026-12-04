@@ -30,6 +30,7 @@ import type {Env} from './util';
 import {getSecret, now} from './util';
 import {LINK} from './trakt';
 import {packed, server, unpacked} from './here';
+import {moved} from './kept';
 import type {Ids, Via} from './here';
 import {traktWatchlist} from './rows';
 import {setupOf} from './places';
@@ -172,6 +173,6 @@ export async function hearts(env: Env): Promise<boolean> {
   } catch {down = true;}
   finally {await own.done();}
   // Their server stopped answering: what was done is kept, the rest waits for their next turn.
-  await env.DB.batch([...notes, looked(more && !down, !down)]);
+  await env.DB.batch([...notes, ...(left < HEARTS ? [moved(env, hub, person)] : []), looked(more && !down, !down)]);
   return true;
 }

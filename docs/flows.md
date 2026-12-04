@@ -16,16 +16,36 @@ remembers is its own and goes when it stops.
 ```mermaid
 sequenceDiagram
   App->>Hub: views, rows (its token)
-  Hub->>Database: which hub, whose device
+  Hub->>Database: which hub, whose device, the kept copy
+  Hub-->>App: the kept copy, at once
+  Note over Hub,Setup: behind, when the copy is over 5 minutes old<br/>first, when there is none or something moved
   Hub->>Setup: the same request, as that person
   Setup->>Hub: GET /api/rows/(token)/catalog (the rows the hub makes)
   Hub->>Accounts: Trakt or MDBList, only a page out of date
   Hub-->>Setup: 20 titles that pass the content limit
-  Setup-->>App: rows, through the hub
+  Setup-->>Hub: the answer, kept for next time
 ```
 
-The hub swaps the app's token and user id for the setup's, and back. It keeps no Home answer. The setup fills
+The hub swaps the app's token and user id for the setup's, and back. The setup fills
 [most rows](rows.md#1-where-titles-come-from) itself; the rows address is each person's own.
+
+**Kept copies** (`worker/kept.ts`), for someone on a setup of their own: the libraries, a library's or folder's titles (any page), all
+films and shows, the newest of a library, what's coming up. Never a search, Continue Watching, Next Up, anything filtered by watched or
+favourite, a title, a season, an episode or a stream, nor anything while paused or past the day's limit. The answer says
+`x-hub-kept: fresh`, `kept <seconds>` or `down <seconds>`.
+
+| What changes a Home | What a copy from before it is good for |
+|---|---|
+| 5 minutes pass | used at once, asked for again behind |
+| They watch (a stop, and once a minute while playing), tick, un-tick, save, drop, clear, or change anything else from an app; the hub ticks, hearts or drops on their setup or adds to their MDBList | the app waits for the answer; only a stand-in. So is one asked for within a minute after |
+| Their setup is saved: a setting, a row, a pick of the day, an update, a server change | nothing |
+| Their content limit changes (their own, their group's, the hub's, another group) | nothing, from the save itself |
+| A list is shared no more, Trakt or MDBList is disconnected | nothing: every copy it could be in is deleted |
+| The content of the Services, Right now, Recommended and Trakt list rows, or anything done on Trakt's or MDBList's own site, until the hub brings it in | as 5 minutes pass |
+| The Watchlist, Recently Watched, Up Next, New for you | always asked for; a copy is only a stand-in |
+| The server does not answer (nothing in 20 seconds, an error, too many requests) | stands in, up to 3 days old |
+
+Once watching, or a saved setup, has settled for 3 minutes, a person's copies used in the last 2 days are made again [in a run](#8-the-day).
 
 **Rules:** hub lookup remembered 1 minute, then used up to 10 while read again beside the request. Sign-in remembered 20 seconds.
 Row age: Up Next, Recently Watched 5 minutes; Watchlist 10; Recommended, New for you, Trakt lists 15; For you 1 hour. The setup is told
@@ -33,7 +53,9 @@ the same times. Long lists: 100 titles a read, 10 pages, 4 reads an ask. MDBList
 it took. A source that fails is asked again after 60 seconds.
 [Some rows turn](rows.md#2-words-used-below).
 
-**Kept:** row pages by hub, person and row, until read again (Trakt's, or Trakt is disconnected). Times above for the rest, in memory.
+**Kept:** row pages by hub, person and row, until read again (Trakt's, or Trakt is disconnected). Copies by hub, person, request and app,
+3 days, 150 a person, 1.8 MB each at most, with marks where the hub's address and the person's id go. An empty answer, or fewer libraries, replaces one
+only when it comes again a minute later. Times above for the rest, in memory.
 
 ## 2. A poster
 
@@ -180,13 +202,14 @@ below have the runs between.
 | 6 | Drift | from 04:00, each person once | 6 calls, 10 Trakt pages in all; copying: 12 reads, 5 MDBList titles |
 | 7 | Right now, what is on | daily from 04:00, each hub, in two runs | 34 TMDB calls at most |
 | 8 | For you | from 05:00, each person once; new people and changed places at any hour | 22 calls |
-| 9 | MDBList catch-up | from 04:00, each person once | 8 titles |
-| 10 | Recommended, else Up Next and New for you | from 04:00, each person once | 16 TMDB calls; 10 for Up Next with Trakt |
-| 11 | Level | three runs in four | 30 calls; 250 plays to Trakt, 1,000 to MDBList |
-| 12 | Services folders | daily from 01:00, each hub, about three runs; only services a Home without a limit shows | 36 calls, a service whole at a time |
-| 13 | Ready-made rows' titles | weekly, each hub | 20 TMDB calls, plus lists |
-| 14 | Ratings | when titles wait | 20 calls |
-| 15 | A short Trakt wait *(always, last)* | start, pause or stop due within 4 minutes | one person, 8 sends |
+| 9 | Kept copies made again | when someone's watching or a saved setup has settled | 36 calls, 24 a person |
+| 10 | MDBList catch-up | from 04:00, each person once | 8 titles |
+| 11 | Recommended, else Up Next and New for you | from 04:00, each person once | 16 TMDB calls; 10 for Up Next with Trakt |
+| 12 | Level | three runs in four | 30 calls; 250 plays to Trakt, 1,000 to MDBList |
+| 13 | Services folders | daily from 01:00, each hub, about three runs; only services a Home without a limit shows | 36 calls, a service whole at a time |
+| 14 | Ready-made rows' titles | weekly, each hub | 20 TMDB calls, plus lists |
+| 15 | Ratings | when titles wait | 20 calls |
+| 16 | A short Trakt wait *(always, last)* | start, pause or stop due within 4 minutes | one person, 8 sends |
 
 For you first tries hubs whose first resend failed, then a person's lists rows (daily, 38 calls). Hours are UTC;
 `FORYOU_HOUR` and `RECS_HOUR` move For you and Recommended's.
@@ -224,7 +247,7 @@ each service's titles, by hub and country, used 7 days, until made again.
 | **Trakt** | rows as last given | sends wait in the [outbox](#5-finished-ticked-saved-dropped-downloaded). After a 429, no reads for 30 seconds to 1 hour. Sign-in refused: asks for it again |
 | **MDBList** | its rows as last given; a Services folder the hub makes, from its last reading of the list | drift next run, level in 30 minutes, catch-up tomorrow |
 | **TMDB** | kept answers, else stand-ins; unrated titles left out under a limit | kept answers are used however old until deleted |
-| **AIOMetadata** | apps fail, Home and posters with them | no answer becomes a 502. A sync says so, and is tried again in the next runs |
+| **AIOMetadata** | Home from its [kept copies](#1-an-app-opens-home); everything else fails, posters with it | no answer with no copy becomes a 502. A sync says so, and is tried again in the next runs |
 | **AIOStreams** | no streams; no sign-in without a setup | a sync stops before people's setups; the hub's Home goes on |
 
 **Rules:** a bad minute has 10 calls or more, a third failed (no answer, 5xx, over 10 seconds). Trouble shows

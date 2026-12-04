@@ -11,6 +11,7 @@ import {nightly} from './ahead';
 import {titles} from './suggest';
 import {moments} from './moments';
 import {services} from './services';
+import {remake} from './kept';
 import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
 import {count, pick} from './requests';
@@ -48,7 +49,8 @@ export default {
   // and a few writes only when something did. A run that step left alone
   // hearts a few titles from one person's Trakt watchlist on their own server, if they turned that on (hearts.ts). A run that left alone too takes a step of the day's look at whether Trakt and MDBList
   // agree (drift.ts), each on its own so it never holds those up. A run those left alone takes a step of the day's For you picks
-  // (foryou.ts): each makes a few dozen calls, and a run may make only about fifty. A run with none of that to do sends one
+  // (foryou.ts): each makes a few dozen calls, and a run may make only about fifty. A run with none of that to do makes a person's kept
+  // copies again (kept.ts), a few people at most, after something of theirs moved or their setup was saved. One with none of that to do sends one
   // person's MDBList what was watched here and it lacks (sync.ts, leftovers), once a day each: after those, so it never holds a pick
   // up. A run with none of that to do works out one person's Recommended rows (recs.ts), once a day each, from 4:00 UTC,
   // or with none of those to do looks up one person's Up Next and New for you (ahead.ts: for someone without Trakt), once a day each.
@@ -93,6 +95,9 @@ export default {
       // Once a day what is going on in film is looked up, for Right now (moments.ts), ahead of the picks that take from it.
       await step('moments', () => moments(env));
       await step('foryou', () => forYou(env, time));
+      // Someone's kept copies are made again behind (kept.ts) once their watching, or a setup just saved, has settled: after the picks
+      // that change those setups, so a morning's picks are in them.
+      await step('kept', () => remake(env, time));
       await step('leftovers', () => leftovers(env, time));
       // The day's rows come before bringing places level (a few runs a day), and that sits out one run in four, so a long one (a big
       // history going to someone's own server can take most of a day) never holds up anyone's Recommended, Up Next or ratings.

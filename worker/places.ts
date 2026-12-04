@@ -27,6 +27,7 @@ import {limitOf} from './foryou';
 import type {Item as Title} from './rows';
 import type {Cell} from './carry';
 import {packed, server, unpacked} from './here';
+import {moved} from './kept';
 import type {Ids, Item, Server, Via} from './here';
 
 export type Pair = 'here-trakt' | 'here-mdblist' | 'mdblist-here' | 'mdblist-trakt';
@@ -248,6 +249,7 @@ export async function saves(env: Env, hub: string, person: string, to: 'mdblist'
       if (!movies.length && !shows.length) return {added: 0, left: 0};
       const got = await ask('/watchlist/items/add', {movies, shows});
       if (got.status !== 200 && got.status !== 201) return NO_ANSWER.mdblist;
+      await moved(env, hub, person).run();
       const said = (got.body as {added?: {movies?: number; shows?: number}} | null)?.added;
       return {added: (said?.movies ?? 0) + (said?.shows ?? 0), left: 0};
     }

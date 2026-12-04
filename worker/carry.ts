@@ -18,6 +18,7 @@ import {LINK, deliver, readPages, syncOn} from './trakt';
 import type {Link} from './trakt';
 import {SAME, traktPlays} from './drift';
 import {mdblist} from './mdblist';
+import {moved} from './kept';
 import {server} from './here';
 import type {Ids, Via} from './here';
 export type Cell = 'has' | 'add' | 'none';
@@ -81,10 +82,12 @@ export async function ledger(env: Env, hub: string, person: string, place: Place
    with what it is called, when the hub really copied it, so their own page can list it under What was synced. */
 export type Noted = string | {key: string; title: string; detail: string; item?: string};
 export const noted = (play: {key: string; title: string; detail: string; item?: string}): Noted => ({key: play.key, title: play.title, detail: play.detail, ...(play.item ? {item: play.item} : {})});
-export const remember = (env: Env, hub: string, person: string, place: Place, plays: Noted[]) => plays.slice(0, 200).map(play => {
+// (What went into the server their apps read, or the list it reads, moves their Home: kept.ts.)
+export const moves = (env: Env, hub: string, person: string, place: Place) => place === 'trakt' ? [] : [moved(env, hub, person)];
+export const remember = (env: Env, hub: string, person: string, place: Place, plays: Noted[]) => !plays.length ? [] : [...moves(env, hub, person, place), ...plays.slice(0, 200).map(play => {
   const key = typeof play === 'string' ? play : play.key, title = typeof play === 'string' ? null : play.title.slice(0, 200), detail = typeof play === 'string' ? null : play.detail.slice(0, 120);
   return env.DB.prepare('INSERT INTO sent (hub, person, place, play, at, title, detail, item) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING').bind(hub, person, place, key.slice(0, 200), now(), title, detail, typeof play === 'string' ? null : play.item?.slice(0, 200) ?? null);
-});
+})];
 /* Titles and episodes the person marked unwatched in an app (front.ts, unmarked), each with when: kept in `sent` by hub and person,
    under 'here' as u:<title or episode> with no name (so their page does not list it), whether or not anything is synced. It is
    what makes an un-mark stick: every pass that copies plays between their places (Trakt to their home, sync.ts; Next Up; the
