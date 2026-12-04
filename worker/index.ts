@@ -10,6 +10,7 @@ import {due} from './notice';
 import {nightly} from './ahead';
 import {titles} from './suggest';
 import {moments} from './moments';
+import {services} from './services';
 import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
 import {count, pick} from './requests';
@@ -52,7 +53,7 @@ export default {
   // up. A run with none of that to do works out one person's Recommended rows (recs.ts), once a day each, from 4:00 UTC,
   // or with none of those to do looks up one person's Up Next and New for you (ahead.ts: for someone without Trakt), once a day each.
   // Then a step of bringing one person's places level (level.ts: after a sync was turned on or their setup moved), a little each run
-  // until it is done, three runs in four.
+  // until it is done, three runs in four. Then the hub's Services folders (services.ts), from 1:00 UTC.
   // A run with none of that either looks up the ratings a person's content limit is waiting for (limit.ts, rate), at any hour; and
   // one run in six does that ahead of the day's picks. A step that throws never holds the later ones up for good (step, below).
   async scheduled(event: ScheduledController, site: Env, ctx: ExecutionContext) {
@@ -97,6 +98,9 @@ export default {
       // history going to someone's own server can take most of a day) never holds up anyone's Recommended, Up Next or ratings.
       await step('nightly', () => nightly(env, time));
       if (run % 4 !== 3) await step('level', () => level(env));
+      // Once a day a hub's Services folders are worked out (services.ts), a few runs of it, from 1:00 UTC: after everything that is
+      // someone's own, so it delays none of it (level sits out one run in four, so a long one does not hold this up either).
+      await step('services', () => services(env));
       // Once a week a hub's ready-made rows have their titles learnt, for "Because you watched" (suggest.ts).
       await step('titles', () => titles(env));
       await step('rate', () => rate(env));

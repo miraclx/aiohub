@@ -30,6 +30,8 @@ export interface Env {
   PAGEVIEWS?: string;
   // 'off': a hub's first look at what is going on never starts by itself. Only the local test run sets it.
   MOMENTS?: string;
+  // 'off': nor does its first round of the Services folders (worker/services.ts).
+  SERVICES?: string;
   // The client id of the site's own Trakt app, for Trakt history (see trakt.ts). Unset: it stays off, nothing offered, nothing
   // sent. Set by whoever runs the site, as a secret or a var.
   TRAKT_CLIENT_ID?: string;

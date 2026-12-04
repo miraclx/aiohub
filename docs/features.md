@@ -6,7 +6,7 @@
 
 ### Home
 
-- **Their own rows.** Trending, popular and top rated rows, collections by streaming service and by genre, and any
+- **Their own rows.** Trending, popular and top rated rows, collections by streaming service (starting with what's on top there today) and by genre, and any
   list added by its link. Each row can be renamed, reordered or switched off.
 - **Rows from their own watching.** A Watchlist, Recommended Movies and Recommended Shows, Recently Watched, Up Next
   (shows with a next episode out) and New for you (new episodes of shows they watch, and watchlist movies that are now

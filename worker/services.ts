@@ -1,0 +1,222 @@
+/* The Services folders: one list of films and one of shows for each service, worked out once a day for the hub (never for a person, and
+   from public data alone), kept in rows_cache (hub, '#hub', 'service:<country>:<service>') and handed to everyone's setup (rows.ts).
+   Films and shows of most services are a blend (blend.ts) of sixty, then the list the folder always had ("today's list": its part in
+   collections.json, an MDBList list or a TMDB search), repeats left out. The rest are today's list as it is: the blend was no better
+   there (Paramount+ and K-Drama+ whole, and the shows of Netflix, Apple TV and Crunchyroll), and a service with neither kind blended is
+   not touched at all.
+   Nothing it rests on is the only way. For each kind, in order: the blend made today; the last good one, up to KEEP old; today's list
+   as the hub last read it (as old at most); and AIOMetadata's own today's lists, which stay in the folder after the hub's (native.ts,
+   homeOf): they take over when the hub's is empty or does not answer. A list one leg is missing from is made without it; a Top 10 older
+   than CHARTED counts as missing. A hub no service was ever made for has the folders as they always were (`made`).
+   Nobody who is under a content limit gets any of it: their folders are TMDB's rated searches, as they were (data.ts, serviceOf).
+   One country for a hub, and no hub has one of its own (Top 10 and New to stream go by where each person plays; only a limit's searches
+   name one, a service at a time), so it is COUNTRY, as HBO Max's shows already were.
+   From the cron (index.ts), after the picks, the day's rows and bringing places level: CALLS outside calls a run at most, a service
+   whole at a time, the rest on the next run. What all services share (the Top 10 file, the week's trending) is read once a round and
+   kept in the round's own row (rows_cache, 'services'), with what TMDB said of a Top 10's older titles (PLACED; a no, NOT_PLACED).
+   Nothing is asked for a service no Home without a limit shows. */
+import type {Env} from './util';
+import {getSecret, now} from './util';
+import {current, rowsOf} from '../src/data';
+import type {Limit, Row, Settings} from '../src/data';
+import {blend, followed, inTurns, legOf, unsure} from './blend';
+import type {Charted, Kind, Leg, Placed} from './blend';
+import {flag, flix, searchPath, tmdb} from './foryou';
+import type {Ask} from './foryou';
+import {publicList} from './mdblist';
+import type {Item} from './rows';
+import shipped from './collections.json';
+
+const HUB = '#hub', ROUND = 'services', ROW = 'movies-by-service', COUNTRY = 'US', SLUG = 'united-states', DAY = 86400;
+// HOUR: when a day's round begins (UTC): hours before the day's other work (4:00), so it meets nothing it would wait behind.
+const CALLS = 36, HOUR = 1, KEEP = 7 * DAY, CHARTED = 4 * DAY, PLACED = 7 * DAY, NOT_PLACED = 20 * 3600, AGAIN = 3600, TRIES = 3;
+// PAGES: of popular and of new, each. TREND: of the week's trending. LIST: how much of today's list is kept; SEARCH: its pages, where it is a search.
+const PAGES = 2, TREND = 5, LIST = 200, SEARCH = 5;
+const KINDS: Kind[] = ['movie', 'series'], TALK = '10767,10763,10766';
+/* A service by its folder's picture: `ask`, the id TMDB's search takes for it; `has`, every id that is it (with ads, through another);
+   `flix`, FlixPatrol's; `overall`: it has one Top 10 of both kinds; `blend`, the kinds made here. Ids as TMDB gave them for the US. */
+interface Service {image: string; ask: string; has: number[]; flix: string; blend: Kind[]; overall?: boolean; reality?: boolean}
+const SERVICES: Record<string, Service> = {
+  apple: {image: '/covers/00.jpg', ask: '350', has: [350, 2243], flix: 'apple-tv', blend: ['movie']},
+  netflix: {image: '/covers/01.jpg', ask: '8', has: [8], flix: 'netflix', blend: ['movie']},
+  disney: {image: '/covers/02.jpg', ask: '337', has: [337], flix: 'disney', blend: ['movie', 'series']},
+  hbo: {image: '/covers/03.jpg', ask: '1899', has: [1899, 1825], flix: 'hbo-max', blend: ['movie', 'series']},
+  prime: {image: '/covers/04.jpg', ask: '9', has: [9, 2100], flix: 'amazon-prime', blend: ['movie', 'series']},
+  crunchyroll: {image: '/covers/06.jpg', ask: '283', has: [283, 1968], flix: 'crunchyroll', blend: ['movie'], overall: true},
+  discovery: {image: 'https://raw.githubusercontent.com/itsrenoria/fusion-starter-kit/f2dfa43ed0b35394fe70a25b2b39349d582ba5d0/resources/widgets/streaming/wide/rdnoni/tinted/discoveryplus-wide-tinted.png', ask: '520', has: [520, 584], flix: 'discovery-plus', blend: ['series'], overall: true, reality: true},
+};
+interface Opened {catalog?: {type: string}; slug?: string; part?: {type: string; params: Record<string, string>}}
+interface Folder {image: string; parts: Opened[]}
+const folderOf = (id: string) => (shipped as unknown as {row: string; folders: Folder[]}[]).find(item => item.row === ROW)!.folders.find(folder => folder.image === SERVICES[id].image)!;
+const partsOf = (id: string) => new Map(folderOf(id).parts.map(part => [(part.part ?? part.catalog)!.type as Kind, part]));
+
+/* ---------- what a setup is sent, and what it reads (native.ts, rows.ts) ---------- */
+/* The service a folder is, for a Home that gets the hub's: where it was made at least once. */
+export const serviceFor = (row: string, image: string, made: Set<string> | undefined) => row !== ROW ? undefined : Object.keys(SERVICES).find(id => SERVICES[id].image === image && made?.has(id));
+export const serviceCatalog = (id: string) => `service_${COUNTRY.toLowerCase()}_${id}`;
+const CATALOG = /^service_([a-z]{2})_([a-z]{2,20})$/;
+export const isService = (catalog: string) => Object.hasOwn(SERVICES, CATALOG.exec(catalog)?.[2] ?? '');
+const keptAs = (country: string, id: string) => `service:${country.toUpperCase()}:${id}`;
+/* Kept: for each kind its blend (`b`) and today's list (`l`), each with when it was made and its titles. */
+type Titles = [number, string][];
+interface Made {at: number; of: Titles}
+type Kept = Partial<Record<Kind, {b?: Made; l?: Made}>>;
+const read = <T>(text: string | null | undefined, or: T): T => {try {return (JSON.parse(text ?? '') as T) ?? or;} catch {return or;}};
+const fresh = (made: Made | undefined, at: number) => made && at - made.at < KEEP ? made.of.map(([id, t]) => ({id, t})) : [];
+/* A service's titles, films and shows in turn. Empty when nothing kept is recent enough: the folder's other lists are then all of it. */
+export async function serviceTitles(env: Env, hub: string, catalog: string, at = now()): Promise<Item[]> {
+  const [, country, id] = CATALOG.exec(catalog)!, row = await env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, HUB, keptAs(country, id)).first<{items: string}>(), kept = read<Kept>(row?.items, {});
+  const [films, shows] = KINDS.map(kind => followed(fresh(kept[kind]?.b, at), fresh(kept[kind]?.l, at)).map(({id: n, t}): Item => ({id: `tmdb:${n}`, type: kind, name: t})));
+  return inTurns(films, shows);
+}
+/* The round: `todo` is what is left of it, `of` how many services it is for, `short` those something did not answer for (tried again
+   in an hour, TRIES times), `made` the services there to be handed out, `shared` what all of them take from (`down`: part of it did not
+   answer). */
+interface Shared {chart: Record<string, Charted[]> | null; world: Record<string, Charted[]> | null; trending: Partial<Record<Kind, number[]>>; down?: boolean}
+interface Round {next?: number; todo?: string[]; of?: number; short?: string[]; tries?: number; made?: string[]; shared?: Shared; placed?: Record<string, Placed & {at: number}>; ran?: number}
+export const SERVICES_ROUND = ROUND;
+export const madeIn = (text: string | null | undefined) => new Set(read<Round>(text, {}).made ?? []);
+
+/* ---------- which are wanted ---------- */
+/* The services whose folder some Home without a limit shows: on, not hidden there, and MDBList readable for it (without, a Home has no
+   such row: native.ts). */
+async function wanted(env: Env, hub: string, data: string): Promise<string[]> {
+  const top = JSON.parse(data) as {rows: Row[]; defaults: Settings};
+  const [groups, people, keys] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM groups WHERE hub = ?').bind(hub), env.DB.prepare('SELECT id, grp, data FROM people WHERE hub = ?').bind(hub), env.DB.prepare("SELECT owner FROM secrets WHERE hub = ? AND kind IN ('mdblist', 'key:mdblist')").bind(hub)]);
+  const of = new Map((groups.results as {id: string; data: string}[]).map(row => [row.id, JSON.parse(row.data) as {rows: Row[] | null; settings?: Partial<Settings>}])), readers = new Set((keys.results as {owner: string}[]).map(row => row.owner)), on = new Set<string>();
+  for (const row of people.results as {id: string; grp: string; data: string}[]) {
+    const own = JSON.parse(row.data) as {rows: Row[] | null; settings?: Partial<Settings>; picks?: Record<string, boolean>}, theirs = of.get(row.grp), limit: Limit = own.settings?.limit ?? theirs?.settings?.limit ?? top.defaults.limit ?? 'all';
+    if (limit !== 'all' || !(readers.has(HUB) || readers.has(row.id))) continue;
+    const home = current(rowsOf(own.rows, theirs?.rows ?? top.rows, {trakt: false, lists: false, watched: false}, own.picks)).find(item => item.id === ROW && item.on), hidden = new Set((home?.covers ?? []).filter(cover => cover.hidden).map(cover => cover.image));
+    for (const id of home ? Object.keys(SERVICES) : []) if (!hidden.has(SERVICES[id].image)) on.add(id);
+  }
+  return Object.keys(SERVICES).filter(id => on.has(id));
+}
+
+/* ---------- what is asked ---------- */
+const iso = (at: number) => new Date(at * 1000).toISOString().slice(0, 10);
+type Found = Parameters<typeof legOf>[1];
+const resultsOf = (body: unknown) => {const b = body as {results?: Found[]; total_pages?: number}; return {of: (b.results ?? []).filter(item => Number(item.id) > 0), pages: Number(b.total_pages) || 1};};
+/* `most` pages of a TMDB path, until it has no more. null when its first does not answer; a later one that does not is done without. */
+async function paged<T>(ask: Ask, path: string, most: number, take: (item: Found) => T): Promise<T[] | null> {
+  const out: T[] = [];
+  for (let page = 1; page <= most; page++) {
+    const got = await tmdb(ask, `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams({page: String(page)})}`, body => {const {of, pages} = resultsOf(body); return {of: of.map(take), pages};});
+    if (!got) return page > 1 ? out : null;
+    out.push(...got.of); if (page >= got.pages) break;
+  }
+  return out;
+}
+/* Popular on a service (`newer`: among what is new there). */
+function legPath(kind: Kind, ask: string, newer: boolean, at: number) {
+  const film = kind === 'movie', votes = newer ? (film ? '50' : '20') : film ? '100' : '50';
+  return searchPath(kind, {watch_region: COUNTRY, with_watch_providers: ask, with_watch_monetization_types: 'flatrate', sort_by: 'popularity.desc', 'vote_count.gte': votes, 'vote_average.gte': '6', ...(film ? {} : {without_genres: TALK}),
+    ...(newer ? {[film ? 'primary_release_date.gte' : 'first_air_date.gte']: iso(at - (film ? 730 : 1826) * DAY)} : {})}, iso(at));
+}
+/* A country's Top 10s (`slug`: 'global' for the world's), those of the services asked for and nothing more; null when it does not answer
+   (`down`) or is too old (by the older of the two days it gives). */
+async function charts(ask: Ask, slug: string, ids: string[], at: number): Promise<{of: Record<string, Charted[]> | null; down: boolean}> {
+  const got = await flix(ask, slug, `charts:${slug}`, body => {
+    const b = body as {date?: string; scraped_at_utc?: string; charts?: {catalog_id?: string; entries?: {title?: string; tmdb?: {id?: number; media_type?: string; release_date?: string} | null}[]}[]};
+    const days = [b.scraped_at_utc, b.date].map(day => Date.parse(`${day ?? ''}`)).filter(day => day > 0), of: Record<string, Charted[]> = {};
+    for (const chart of b.charts ?? []) {
+      const [, service, what] = /^([a-z0-9-]+)\.(movies|series|overall)$/.exec(chart.catalog_id ?? '') ?? [];
+      if (!ids.includes(service)) continue;
+      for (const kind of KINDS) if (what === 'overall' || (what === 'movies') === (kind === 'movie')) of[`${service}.${what === 'overall' ? 'overall.' : ''}${kind}`] = (chart.entries ?? []).filter(({tmdb: of}) => Number(of?.id) > 0 && (of!.media_type === 'tv') === (kind === 'series')).slice(0, 10)
+        .map(entry => ({id: Number(entry.tmdb!.id), t: String(entry.title ?? '').slice(0, 120), d: String(entry.tmdb!.release_date ?? '')}));
+    }
+    return {at: days.length ? Math.min(...days) / 1000 : 0, of};
+  });
+  return {of: got && at - got.at < CHARTED ? got.of : null, down: !got};
+}
+const chartIn = (file: Record<string, Charted[]> | null | undefined, service: Service, kind: Kind) => file ? file[`${service.flix}.${service.overall ? 'overall.' : ''}${kind}`] ?? [] : null;
+const key = (kind: Kind, id: number) => `${kind === 'movie' ? 'm' : 's'}${id}`;
+const knows = (had: Placed & {at: number} | undefined, has: number[], at: number) => !!had && at - had.at < (had.on.some(one => has.includes(one)) ? PLACED : NOT_PLACED);
+async function place(ask: Ask, kind: Kind, id: number, at: number) {
+  const got = await tmdb(ask, `${kind === 'movie' ? 'movie' : 'tv'}/${id}?append_to_response=watch/providers`, (body): Placed => {
+    const b = body as {release_date?: string; first_air_date?: string; genres?: {id: number}[]; 'watch/providers'?: {results?: Record<string, {flatrate?: {provider_id: number}[]}>}};
+    return {d: String((kind === 'movie' ? b.release_date : b.first_air_date) ?? ''), g: (b.genres ?? []).map(genre => genre.id), on: (b['watch/providers']?.results?.[COUNTRY]?.flatrate ?? []).map(one => one.provider_id)};
+  });
+  return got && {...got, at};
+}
+/* Today's list of a kind, as its folder has it. */
+async function today(ask: Ask, id: string, kind: Kind, at: number): Promise<Titles | null> {
+  const part = partsOf(id).get(kind);
+  if (part?.part) return paged(ask, searchPath(kind, part.part.params, iso(at)), SEARCH, (item): [number, string] => [Number(item.id), String(item.title ?? item.name ?? '').slice(0, 120)]);
+  if (!part?.slug || ask.calls.left-- <= 0) return null;
+  const got = await publicList(ask.env, part.slug, LIST);
+  return got && got.items.filter(item => Number(item.id) > 0 && (item.mediatype === 'show') === (kind === 'series')).slice(0, LIST).map(item => [Number(item.id), String(item.title ?? '').slice(0, 120)]);
+}
+/* The most a service can take: so it is begun only where it can be finished. */
+function costOf(id: string, round: Round, at: number): number {
+  const service = SERVICES[id];
+  return [...partsOf(id)].reduce((sum, [kind, part]) => sum + (part.part ? SEARCH : 1) + (service.blend.includes(kind) ? 2 * PAGES + (chartIn(round.shared!.chart, service, kind) ?? []).filter(item => !knows(round.placed?.[key(kind, item.id)], service.has, at)).length : 0), 0);
+}
+/* One service made again, from what answers: a kind with nothing new keeps what it had. `short`: something it goes on did not answer. */
+async function make(ask: Ask, id: string, round: Round, before: Kept, at: number): Promise<{kept: Kept; short: boolean}> {
+  const service = SERVICES[id], kept: Kept = {...before}, shared = round.shared!, placed = round.placed ??= {};
+  let short = !!shared.down;
+  for (const kind of partsOf(id).keys()) {
+    const list = await today(ask, id, kind, at), had = before[kind] ?? {};
+    kept[kind] = {...had, ...(list?.length ? {l: {at, of: list}} : {})};
+    if (!list?.length) short = true;
+    if (!service.blend.includes(kind)) continue;
+    const take = (item: Found): Leg => legOf(kind, item), popular = await paged(ask, legPath(kind, service.ask, false, at), PAGES, take), newer = await paged(ask, legPath(kind, service.ask, true, at), PAGES, take);
+    const legs = {kind, day: iso(at), reality: !!service.reality, has: service.has, chart: chartIn(shared.chart, service, kind), world: chartIn(shared.world, service, kind), popular, fresh: newer, trending: shared.trending[kind] ?? null};
+    for (const item of unsure(legs)) if (!knows(placed[key(kind, item.id)], service.has, at)) {const got = await place(ask, kind, item.id, at); if (got) placed[key(kind, item.id)] = got;}
+    const of = blend({...legs, placed: one => placed[key(kind, one)]});
+    if (of?.length) kept[kind]!.b = {at, of: of.map(({id: n, t}) => [n, t])};
+    if (!of?.length || !popular || !newer) short = true;
+  }
+  return {kept, short};
+}
+/* A service is there to hand out while each of its kinds has a blend or a list recent enough. */
+const whole = (id: string, kept: Kept, at: number) => [...partsOf(id).keys()].every(kind => fresh(kept[kind]?.b, at).length || fresh(kept[kind]?.l, at).length);
+
+/* One hub's next part of its round, from the cron. True when it took the run. */
+export async function services(env: Env): Promise<boolean> {
+  const at = now(), due = await env.DB.prepare(`SELECT h.id, h.data, c.items FROM hubs h LEFT JOIN rows_cache c ON c.hub = h.id AND c.person = ?1 AND c.kind = ?2
+    WHERE coalesce(json_extract(CASE WHEN json_valid(c.items) THEN c.items END, '$.next'), ?4) <= ?3 ORDER BY coalesce(c.at, 0), h.created, h.id LIMIT 1`).bind(HUB, ROUND, at, env.SERVICES === 'off' ? at + 1 : 0).first<{id: string; data: string; items: string | null}>();
+  if (!due) return false;
+  const day = Math.floor(at / DAY) * DAY, tomorrow = day + HOUR * 3600 > at ? day + HOUR * 3600 : day + DAY + HOUR * 3600, round = read<Round>(due.items, {}), secret = await getSecret<string>(env, due.id, HUB, 'key:tmdb');
+  const store = (kind: string, value: unknown) => env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(due.id, HUB, kind, at, JSON.stringify(value));
+  if (!round.todo?.length) {
+    round.todo = secret ? await wanted(env, due.id, due.data) : [];
+    // (One no Home shows any more is made again before it is next on one.)
+    round.made = (round.made ?? []).filter(id => round.todo!.includes(id));
+    if (!round.todo.length) {await store(ROUND, {...round, next: tomorrow, of: 0}).run(); return false;}
+    Object.assign(round, {of: round.todo.length, short: [], tries: 0, shared: undefined});
+  }
+  if (!secret) {await store(ROUND, {...round, next: tomorrow}).run(); return false;}
+  const ask: Ask = {env, hub: due.id, key: secret, held: new Map(), calls: {left: CALLS}, writes: []}, todo = round.todo.filter(id => SERVICES[id]);
+  // What was found of a title goes with its days; what the round shares is read at its start.
+  round.placed = Object.fromEntries(Object.entries(round.placed ?? {}).filter(([, item]) => at - item.at < PLACED));
+  if (!round.shared) {
+    const of = todo.map(id => SERVICES[id]), ids = of.map(item => item.flix), chart = await charts(ask, SLUG, ids, at);
+    const world = of.some(item => !item.overall && item.blend.some(kind => !chartIn(chart.of, item, kind)?.length)) ? await charts(ask, 'global', ids, at) : null;
+    round.shared = {chart: chart.of, world: world?.of ?? null, trending: {}, down: chart.down || !!world?.down};
+    for (const kind of KINDS) if (of.some(item => item.blend.includes(kind))) {
+      const got = await paged(ask, `trending/${kind === 'movie' ? 'movie' : 'tv'}/week`, TREND, item => Number(item.id));
+      if (got) round.shared.trending[kind] = got; else round.shared.down = true;
+    }
+  }
+  const kinds = todo.map(id => keptAs(COUNTRY, id)), rows = (await env.DB.prepare(`SELECT kind, items FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (${kinds.map(() => '?').join(', ')})`).bind(due.id, HUB, ...kinds).all<{kind: string; items: string}>()).results;
+  const before = new Map(rows.map(row => [row.kind, read<Kept>(row.items, {})])), writes: D1PreparedStatement[] = [], made = new Set(round.made ?? []);
+  let changed = false;
+  while (todo.length && (ask.calls.left >= costOf(todo[0], round, at) || ask.calls.left === CALLS)) {
+    const id = todo.shift()!, got = await make(ask, id, round, before.get(keptAs(COUNTRY, id)) ?? {}, at);
+    writes.push(store(keptAs(COUNTRY, id), got.kept));
+    if (got.short) (round.short ??= []).push(id);
+    if (made.has(id) !== !!whole(id, got.kept, at)) {changed = true; if (!made.delete(id)) made.add(id);}
+  }
+  // Done: those something was missing for are tried again in an hour, a few times; then tomorrow.
+  let next = at;
+  if (!todo.length) {
+    const again = round.short?.length && (round.tries ?? 0) < TRIES ? round.short : [];
+    todo.push(...again); next = again.length ? at + AGAIN : tomorrow;
+    Object.assign(round, {short: [], tries: again.length ? (round.tries ?? 0) + 1 : 0, shared: undefined});
+  }
+  // One made for the first time, or not to be had any more, changes what Homes are sent (native.ts): the next sync is asked for.
+  await env.DB.batch([...writes, store(ROUND, {...round, todo, next, made: [...made], ran: at}), ...(changed ? [flag(env, due.id)] : [])]);
+  return true;
+}

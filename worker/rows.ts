@@ -25,6 +25,7 @@ import {fitting} from './limit';
 import {freshExtra, freshHere, nextHere} from './ahead';
 import {turnKey, turnTime, turned} from './turn';
 import {shareOf, unshare} from './shared';
+import {isService, serviceTitles} from './services';
 
 export const ROWS = 'rows';
 const MANIFEST = 'aiohub.rows', PAGE = 20;
@@ -67,6 +68,9 @@ export const hubMade = (rowId: string) => rowId === 'up-next' || rowId === 'new-
 /* A For you pick the hub fills itself (foryou.ts). Its catalog id carries what fills it, so a row's name and its titles always
    come from the same write of the setup. */
 export const forYouRow = (id: string, type: string): Served | undefined => FOR_YOU_SERVED.test(id) && (type === 'movie' || type === 'series') ? {id, type, name: 'For you', ttl: 3600, kind: 'history'} : undefined;
+/* A Services folder, as the hub lists it (services.ts): films and shows in turn, the same for everyone in the hub. AIOMetadata hides
+   watched titles from it as from any everybody's row, so its id says none of the words that stop that. */
+export const serviceRow = (id: string, type: string): Served | undefined => type === 'all' && isService(id) ? {id, type, name: 'Services', ttl: 3600, kind: 'list'} : undefined;
 /* What the hub serves for a Home row, if it does. */
 export function servedOf(rowId: string): Served | undefined {
   const list = LIST_ROW.exec(rowId);
@@ -588,7 +592,8 @@ export async function rows(env: Env, path: string[], ago: string | null = null, 
   const name = (extra ?? id ?? '').replace(/\.json$/, ''), catalog = extra ? id : name;
   const list = /^list_(mine|liked)_(\d{1,12})$/.exec(catalog ?? ''), shared = /^list_shared_([a-f0-9]{12})$/.exec(catalog ?? '');
   const mine = what === 'catalog' && forYouRow(catalog ?? '', type ?? '');
-  const row = what !== 'catalog' ? undefined : list ? (type === 'all' ? listServed(list[1], list[2]) : undefined) : shared ? (type === 'all' ? sharedServed(shared[1]) : undefined)
+  const service = what === 'catalog' && serviceRow(catalog ?? '', type ?? '');
+  const row = what !== 'catalog' ? undefined : service ? service : list ? (type === 'all' ? listServed(list[1], list[2]) : undefined) : shared ? (type === 'all' ? sharedServed(shared[1]) : undefined)
     : mine || Object.values(SERVED).find(item => item.type === type && item.id === catalog) || BEFORE[`${type}/${catalog}`];
   if (!row) return answer(404, {err: 'Not found'});
   const skip = Math.max(0, Number(new URLSearchParams(extra ? name : '').get('skip') ?? 0) || 0);
@@ -597,7 +602,7 @@ export async function rows(env: Env, path: string[], ago: string | null = null, 
   if (!limit) return answer(200, {metas: []});
   // A row of one type lists only that type (the address from before for New for you's shows).
   const listed = async (want: number) => {
-    const all = mine ? await forYouServed(env, owner.hub, owner.person, row.id, row.type as 'movie' | 'series') : await fill(env, owner.hub, owner.person, row, want);
+    const all = service ? await serviceTitles(env, owner.hub, row.id) : mine ? await forYouServed(env, owner.hub, owner.person, row.id, row.type as 'movie' | 'series') : await fill(env, owner.hub, owner.person, row, want);
     return row.type === 'all' ? all : all.filter(item => item.type === row.type);
   };
   /* THE ONE WAY OUT: every list the hub hands to a person's apps is filtered here by their content limit (limit.ts), whatever
@@ -607,7 +612,7 @@ export async function rows(env: Env, path: string[], ago: string | null = null, 
      first, and nothing further is read or noted. */
   const told = {unknown: 0};
   let want = skip + PAGE, all = await listed(want), items = await fitting(env, owner.hub, owner.person, limit, all, told);
-  for (let deeper = 0; deeper < 2 && limit !== 'all' && !mine && PAGES[row.kind] && !told.unknown && items.length < skip + PAGE && all.length >= want; deeper++) {
+  for (let deeper = 0; deeper < 2 && limit !== 'all' && !mine && !service && PAGES[row.kind] && !told.unknown && items.length < skip + PAGE && all.length >= want; deeper++) {
     want = all.length + 200; all = await listed(want); items = await fitting(env, owner.hub, owner.person, limit, all, told);
   }
   // The first page of a row that turns, after the limit (turn.ts): the same titles, a different block of them first.
