@@ -324,11 +324,13 @@ drops, ratings and paused spots are (worker/history.ts).
    in a run nothing else needed.
 2. **Taken along** when their setup is made again (a move to another server, or one its server lost): after the new setup is made and
    before anyone is switched to it, the old setup's history is read (2 calls), or with the old server silent or the setup lost there,
-   the kept copy; it is sent to the new setup as a job there (2 calls) and the switch waits until it is done (1 call a pass). Refused,
-   failed, or not done in half an hour: the switch goes ahead without it. Either way, bringing their places level (level.ts) then adds
+   the kept copy; it is sent to the new setup as a job there (2 calls) and the switch waits until it is done (asked at once, then 1 call a
+   pass). Too busy or no answer: tried again on the next passes, three tries in all. Refused, failed, three tries, or not done in half
+   an hour: the switch goes ahead without it. Either way, bringing their places level (level.ts) then adds
    what the hub knows was watched since.
 
 **Rules:** the import only adds (the newer state of a title wins, a viewing is never added twice) and sends nothing to Trakt or MDBList.
 The copy is never shown, never in a backup, never sent anywhere but their own new setup.
 
-**Kept:** `server_history`, a row a person; it goes with the person, with MDBList sync turned on, and with the hub.
+**Kept:** `server_history`, a row a person; it goes with the person, with MDBList sync turned on (at once, and the cron sees to any
+left), and with the hub.

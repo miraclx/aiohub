@@ -26,6 +26,7 @@ import {MOST_SHARED, SHAREABLE, renamed, share, sharesFrom, sharesQuery, sharesS
 import type {Trouble} from './servers';
 import {QUIET, streamsQuery, troubleQuery} from './servers';
 import {dueQuery, keeping, voided} from './kept';
+import {forgetHistory} from './history';
 import {BACKUP_TABLES, backupHeader, backupPage, restoreHub, restorePage, stampFor, stamped, unrestored} from './backup';
 import {FORMAT, VERSION} from '../src/backup';
 import {forgetAnswers} from './source';
@@ -572,7 +573,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
       // The watchlist as Favorites (hearts.ts) stays as they set it: with Trakt on the hub, Trakt leads their hearts with or
       // without this key, and MDBList follows only through their own server while MDBList sync is on (native.ts).
       // MDBList sync on at once: their places are brought level from the next runs (level.ts).
-      await env.DB.batch([await putSecret(env, hub, id, 'mdblist', {key, username, ...(moving ? {moving: 'mdblist'} : {})}), forgetMarks(env, hub, id), save(!moving && !keep), ...(!moving && !keep ? [startLevel(env, hub, id, 'mdblist')] : []), env.DB.prepare('UPDATE drift SET here = NULL, here_at = NULL WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'lists' OR kind LIKE 'mdb_%')").bind(hub, id), shelfDue(env, hub, id)]);
+      await env.DB.batch([await putSecret(env, hub, id, 'mdblist', {key, username, ...(moving ? {moving: 'mdblist'} : {})}), forgetMarks(env, hub, id), save(!moving && !keep), ...(!moving && !keep ? [startLevel(env, hub, id, 'mdblist'), forgetHistory(env, hub, id)] : []), env.DB.prepare('UPDATE drift SET here = NULL, here_at = NULL WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'lists' OR kind LIKE 'mdb_%')").bind(hub, id), shelfDue(env, hub, id)]);
       return {username};
     }
     // Removing the key itself: nothing of MDBList is kept or read for them any more.
@@ -804,7 +805,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     const data = await personData(env, hub, id);
     // Either way their places are then brought level (level.ts): MDBList with Trakt, or, back on Here with Trakt sync on, their
     // own server with Trakt.
-    if (pair === 'here-mdblist') {await moving(env, hub, id, null); await env.DB.batch([forgetMarks(env, hub, id), savePersonData(env, hub, id, {...data, lists: true}), startLevel(env, hub, id, 'mdblist')]);}
+    if (pair === 'here-mdblist') {await moving(env, hub, id, null); await env.DB.batch([forgetMarks(env, hub, id), savePersonData(env, hub, id, {...data, lists: true}), startLevel(env, hub, id, 'mdblist'), forgetHistory(env, hub, id)]);}
     // Back on Here: the key stays saved, used only to read their lists; switching to MDBList again needs no new paste.
     else {await moving(env, hub, id, null); await env.DB.batch([forgetMarks(env, hub, id), env.DB.prepare('DELETE FROM drift WHERE hub = ? AND person = ?').bind(hub, id), savePersonData(env, hub, id, {...data, lists: false}), ...(await syncOn(env, hub, id) ? [startLevel(env, hub, id, 'mdblist-off')] : [])]);}
     return {...got, switched: true};
