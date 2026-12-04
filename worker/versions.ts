@@ -23,8 +23,9 @@
    - kin: its file name carries a longer name that holds the title's own, of another work TMDB finds under the title's name (3
      votes or more), then perhaps a year or a country, then a season or episode tag ("Home Before Dark S01E04" for Dark), and
      not this episode's own title.
-   - group: an episode's versions AIOStreams read the same name from, a name that is not the show's and does not hold it, all
-     go down together when every measured one of them is too long or too short (as above): the other show's whole lot.
+   - group: an episode's versions AIOStreams read the same name from, a name that is not the show's (nor its original name on
+     TMDB, so only when TMDB answered) and does not hold it, all go down together when every measured one of them is too long or
+     too short (as above): the other show's whole lot.
    A version that is only suspect for a length not judged (above) is not suspect at all. When every version is suspect, none moves.
    Kin, group and the length exceptions are the 4 Dec 2026 study's (recorded lists of 114 titles, then 65 fresh ones chosen in
    advance: no right file moved down that was not before, and none of the fresh titles newly opened on a wrong one), ported
@@ -151,16 +152,16 @@ const MORE = / (final cut|redux|roadshow|montaje|version ext|extendida|remastere
 // An episode title that names nothing (Episode 3, Pilot, Part 2...), in words.
 const GENERIC = /^ (episode|chapter|part|capitulo|episodio|folge|pilot|tba|finale|series \d+ episode) ?\d* ?$/;
 export type Reason = ReturnType<typeof suspect> | 'kin' | 'group';
-/* Why each version is probably not the title asked for (see the top of this file), '' for none. `kin`: TMDB's answer (null or
-   missing: none, so the kin part judges nothing and the length exception for a stated time found wrong is made as if TMDB knew
-   of no same-name work). */
+/* Why each version is probably not the title asked for (see the top of this file), '' for none. `kin`: TMDB's answer. Without one
+   (TMDB not asked, failed, or late) it is the rules of before with the length exceptions alone: no kin and no group (group needs
+   the title's original name to tell its own versions), and the stated time found wrong as if TMDB knew of no same-name work. */
 export function reasons(sources: Source[], facts: Facts, kin?: Kin | null): Reason[] {
   const runtime = facts.runtime, title = kin?.title || facts.title || '';
   const read = sources.map(source => {const {file, folder} = namesOf(source.Path); return {why: suspect(source, facts), text: plain(file || folder), length: minutes(source.RunTimeTicks), size: Number(source.Size) || 0, name: readName(source.Name)};});
   type Read = typeof read[number];
   const measured = (version: Read) => version.length > 0 && version.length !== runtime, off = (version: Read) => measured(version) && !!runtime && Math.abs(version.length - runtime) > Math.max(6, runtime * 0.15);
   // The title's own names: in words, as it is and without a year in brackets ("Doctor Who (2005)"), and whole (oneName).
-  const own = [...new Set([plain(title), plain(title.replace(/\s*\((?:19|20)\d\d\)/g, ''))])].filter(words => words.trim()), whole = new Set([...(kin?.names ?? []), title].map(oneName));
+  const own = [...new Set([plain(title), plain(title.replace(/\s*\((?:19|20)\d\d\)/g, ''))])].filter(words => words.trim()), whole = new Set([...(kin?.names ?? []), title, title.replace(/\s*\((?:19|20)\d\d\)/g, '')].map(oneName));
   const others = (kin?.others ?? []).filter(work => work.votes >= 3), twin = others.some(work => own.includes(plain(work.name)) || own.includes(plain(work.original ?? '')));
   // An episode's stated time is wrong when no measured version fits it and two or more under the show's own name agree.
   const wrongTime = (() => {
@@ -180,7 +181,7 @@ export function reasons(sources: Source[], facts: Facts, kin?: Kin | null): Reas
   const episode = facts.episode ?? '', mine = episode.trim().length >= 6 && !GENERIC.test(episode);
   read.forEach((version, at) => {if (!why[at] && !(mine && version.text.includes(episode)) && longer.some(name => name.test(version.text))) why[at] = 'kin';});
   // Group: an episode's versions by the name read from them, in the order they came.
-  if (!facts.film) {
+  if (!facts.film && kin?.others) {
     const groups = new Map<string, number[]>();
     read.forEach((version, at) => {const key = oneName(version.name); groups.set(key, [...(groups.get(key) ?? []), at]);});
     for (const [key, at] of groups) {
