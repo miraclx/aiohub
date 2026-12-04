@@ -31,7 +31,6 @@ import {INTEREST, downloadRule, downloadsOf, hiddenIn, hiddenKept, hiddenShows, 
 import type {Download, Interest} from './rows';
 import type {Item} from './rows';
 import {FIND_OF, RECS_OF, SHOW_OF, TMDB_OWNER, askFor, readAhead, recommended, seeding, tagOf, unseen, withTmdb} from './foryou';
-import {pruned} from './source';
 import {isSeen, seenAsk, seenFrom, seenKeys, seenOf, seenTurn} from './seen';
 import {CERT_OF, RECS, certOf} from './limit';
 import {LINK} from './trakt';
@@ -163,6 +162,6 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
   }
   // Nothing to go on yet is looked at again sooner than a day; ratings left to look up, on the next runs.
   const at = more ? time - DAY + SOON : seeds.length && key ? time : time - DAY + RETRY;
-  await env.DB.batch([...ask.writes, env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(hub, TMDB_OWNER, time - 3 * DAY), pruned(env, hub), env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub, person, RECS, at, JSON.stringify(built))]);
+  await env.DB.batch([...ask.writes, env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(hub, TMDB_OWNER, time - 3 * DAY), env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub, person, RECS, at, JSON.stringify(built))]);
   return true;
 }

@@ -33,7 +33,6 @@ import {getSecret, now, plain} from './util';
 import {downloadsOf, goneKey, hiddenShows, interestOf, keysOf, listedApart, nth, startedIn, startedOf, upNextOf, watchedOf} from './rows';
 import type {Download, Fresh, Item, Seen, Watching} from './rows';
 import {FIND_OF, SHOW_OF, TMDB_OWNER, answered, askFor, readAhead, show, tmdb} from './foryou';
-import {pruned} from './source';
 import type {Ask} from './foryou';
 import {AHEAD, dayHour, recommend, scan} from './recs';
 import type {Scan} from './recs';
@@ -210,7 +209,7 @@ export async function ahead(env: Env, all: Scan): Promise<boolean> {
   // Lookups left over are done on the next runs; with no TMDB key yet, or an account of theirs that has never answered, it is
   // tried again sooner than a day.
   const at = more ? time - DAY + SOON : key && watched.known ? time : time - DAY + RETRY;
-  await env.DB.batch([...ask.writes, env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(hub, TMDB_OWNER, time - 3 * DAY), pruned(env, hub),
+  await env.DB.batch([...ask.writes, env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND at < ?').bind(hub, TMDB_OWNER, time - 3 * DAY),
     env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub, person, AHEAD, at, JSON.stringify(kept))]);
   return true;
 }

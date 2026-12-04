@@ -28,7 +28,7 @@ import {FOR_YOU_KINDS, FOR_YOU_ORDER, NOW, NOW_ORDER, PLACE, POPULAR, fillPlaces
 import type {ForYouDetail, Limit, Row, Settings, Shown, Why} from '../src/data';
 import type {Env} from './util';
 import {TESTING, getSecret, now, plain} from './util';
-import {RENEW_AFTER, TMDB_OWNER, fresh, get, keyOf, peek, pruned, read as readAnswers, source, undated} from './source';
+import {RENEW_AFTER, TMDB_OWNER, fresh, get, keyOf, peek, read as readAnswers, source, undated} from './source';
 import type {Ctx, Source} from './source';
 import {SEED_EPISODES, downloadsOf, hiddenShows, interestOf, keysOf as titleKeys, listedOf, upNextOf, watchedOf} from './rows';
 import {isSeen, lookMore, seenAsk, seenFrom, seenOf, seenTurn} from './seen';
@@ -778,8 +778,8 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
   await env.DB.batch([...writes, ...ask.writes, keep(next, picks, {options: chosen.pool, none, went}), ...(changed(next, picks) ? [flag(env, next.hub)] : []),
     // A finished watch noted before their watching was read is in these picks already.
     env.DB.prepare("UPDATE foryou SET fresh = json_set(fresh, '$.due', 0) WHERE hub = ? AND person = ? AND json_extract(fresh, '$.due') BETWEEN 1 AND ?").bind(next.hub, next.person, started),
-    // Answers past their keep are let go (source.ts), and those kept before it after three days.
-    env.DB.prepare('DELETE FROM rows_cache WHERE (hub = ? AND person = ? AND at < ?) OR (kind = ? AND at < ?)').bind(next.hub, TMDB_OWNER, now() - 3 * DAY, TRIED, now() - DAY), pruned(env, next.hub)]);
+    // What was kept under rows_cache is let go after three days (answers past their keep go once a day: forget.ts).
+    env.DB.prepare('DELETE FROM rows_cache WHERE (hub = ? AND person = ? AND at < ?) OR (kind = ? AND at < ?)').bind(next.hub, TMDB_OWNER, now() - 3 * DAY, TRIED, now() - DAY)]);
   return true;
 }
 /* A hub whose setups are to be saved again (flag, below: its picks changed, an account was
@@ -799,6 +799,8 @@ export async function forYou(env: Env, time: number): Promise<boolean> {
      time it came round, about thirty a day. A sync from the site is never held back by it.
    True when it did (it then had the run to itself). */
 const WAITS = 420, RESTS = [600, 1800, 3600, 10800, 21600], RESTING = 'resend_rest';
+/* A hub's setups saved, here or from the site: any rest is over. */
+export const unrested = (env: Env, hub: string) => env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, SETUPS_OWNER, RESTING);
 export async function resend(env: Env, time: number, early: boolean): Promise<boolean> {
   const waiting = (await env.DB.prepare(`SELECT s.hub, s.tries, s.at, h.data, r.items AS rest FROM foryou_sync s LEFT JOIN hubs h ON h.id = s.hub LEFT JOIN rows_cache r ON r.hub = s.hub AND r.person = ?1 AND r.kind = ?2
     WHERE coalesce(r.at, 0) <= ?3${early ? ' AND s.tries = 0' : ''} ORDER BY s.at`).bind(SETUPS_OWNER, RESTING, now()).all<{hub: string; tries: number; at: number; data: string | null; rest: string | null}>()).results;
@@ -818,7 +820,7 @@ export async function resend(env: Env, time: number, early: boolean): Promise<bo
   await env.DB.batch([got.state === 'ok' || (failed && pending.tries + 1 >= SYNC_TRIES) ? env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at = ?').bind(pending.hub, pending.at)
     : env.DB.prepare('UPDATE foryou_sync SET tries = tries + ? WHERE hub = ? AND at = ?').bind(failed ? 1 : 0, pending.hub, pending.at),
   failed ? env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(pending.hub, SETUPS_OWNER, RESTING, now() + RESTS[rests - 1], JSON.stringify({n: rests}))
-    : env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(pending.hub, SETUPS_OWNER, RESTING)]);
+    : unrested(env, pending.hub)]);
   return true;
 }
 /* Setups catch up by themselves after an update. A new version can change what the hub writes to people's setups with nobody's

@@ -20,7 +20,7 @@ import {downloadRule, forgetWatchlist, rows} from './rows';
 import {PAIRS, copy, forgetShown, moving, saves, shown} from './places';
 import {forgetMarks, sendsMoves} from './listmoves';
 import {because} from './suggest';
-import {STAND_INS, detailOf, flag as setupsDue, homesOf, kindsOf, namesOf, pickFromAgain, pickHour, placeAsked} from './foryou';
+import {STAND_INS, detailOf, flag as setupsDue, homesOf, kindsOf, namesOf, pickFromAgain, pickHour, placeAsked, unrested} from './foryou';
 import {LIKED_ROW, SHELF, SHELF_ROW, likedList, mdblistLists, shelfFrom, shelfId, shelved, traktLists, wantsShelf} from './shelf';
 import {MOST_SHARED, SHAREABLE, renamed, share, sharesFrom, sharesQuery, sharesShown, unshare, unshareGone} from './shared';
 import type {Trouble} from './servers';
@@ -1245,7 +1245,7 @@ async function pushed(env: Env, hub: string, origin: string, at: number) {
   if (!row) return;
   const got = await syncInTurn(env, row, origin, PUSH).catch(() => null);
   await homeChanged(env, hub, got);
-  if (got?.state === 'ok' && !got.more) await env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(hub, at).run();
+  if (got?.state === 'ok' && !got.more) await env.DB.batch([env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(hub, at), unrested(env, hub)]);
 }
 export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
   try {
@@ -1316,7 +1316,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     if (first === 'sync' && method === 'POST') {
       const at = now(), {changed, ...got} = (await syncInTurn(env, who.hub, url.origin, 30, true))!;
       // (Nothing to play from yet: there is nothing to send, and connecting an account flags it again.)
-      if ((got.state === 'ok' && !got.more) || got.state === 'needs-key') await env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(who.hub.id, at).run();
+      if ((got.state === 'ok' && !got.more) || got.state === 'needs-key') await env.DB.batch([env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(who.hub.id, at), ...(got.state === 'ok' ? [unrested(env, who.hub.id)] : [])]);
       // A change that reached the apps is told to the address the hub's manager set, if any (notice.ts), once the page has its
       // answer. Whether anything was written is the hub's own business, and no part of the answer.
       const told = logged('notice', homeChanged(env, who.hub.id, {...got, changed}));

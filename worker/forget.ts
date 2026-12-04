@@ -1,9 +1,10 @@
 /* What Activity notes of anyone's watching goes after half a year (PRIVACY.md): each viewing (sittings), the starts kept from before them,
    the files fetched (downloads) and the watchlist taps. Once a day from the cron, whatever else the run has to do, so a hub nobody
    plays on any more forgets too (a play report also clears its own hub's now and then: front.ts). When it last did is kept in `runs`
-   (FORGET), for Background work. Times in these tables are in seconds. */
+   (FORGET), for Background work. Times in these tables are in seconds. With it, TMDB's answers past their keep go (source.ts). */
 import type {Env} from './util';
 import {now} from './util';
+import {pruned} from './source';
 
 export const FORGET = 'forget';
 const KEEP = 180 * 86400, DAY = 86400, EARLY = 600;
@@ -15,5 +16,5 @@ export async function forget(env: Env, time: number) {
   const at = now(), last = await env.DB.prepare('SELECT at FROM runs WHERE job = ?').bind(FORGET).first<{at: number}>();
   if (last && at - last.at < DAY - EARLY) return;
   await env.DB.batch([...TABLES.map(([table, column]) => env.DB.prepare(`DELETE FROM ${table} WHERE hub IN (SELECT id FROM hubs) AND ${column} < ?`).bind(at - KEEP)),
-    env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(FORGET, at)]);
+    pruned(env), env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(FORGET, at)]);
 }

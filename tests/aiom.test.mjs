@@ -5675,9 +5675,8 @@ test('a hub whose setups cannot be saved rests, longer each time it fails, whate
     // Its rest over, it is tried again, fails again, and rests longer.
     sql("UPDATE rows_cache SET at = 0 WHERE kind = 'resend_rest'"); await run(); assert.equal(rest()?.n, 2); assert.ok(rest().at - clock() > 1700, JSON.stringify(rest()));
   } finally {fake.setupsDown = false;}
-  // Back: the next try once the rest is over saves it, and nothing rests.
-  sql("UPDATE rows_cache SET at = 0 WHERE kind = 'resend_rest'"); for (let n = 0; n < 6 && tries() !== undefined; n++) await run();
-  assert.equal(tries(), undefined); assert.equal(rest(), undefined);
+  // Back, and saved from the site: the rest is over at once.
+  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(tries(), undefined); assert.equal(rest(), undefined, 'a save from the site ends the rest');
   await setPerson('ada', () => ({rows: mine.rows, picks: mine.picks})); assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync');
 });
 test('setups catch up by themselves after an update: a hub last synced under an earlier version is resent by the cron once, with no setting changed, never in two runs running, and not again', async () => {
@@ -5998,12 +5997,25 @@ test('TMDB’s answers are kept by key, with no date in it; down, the last good 
   // A search is kept under how far its dates are from today, so tomorrow it is the same answer, there when TMDB is not: what Right now
   // looks up of films coming (three weeks back, two ahead), as any other.
   sql("DELETE FROM rows_cache WHERE kind = 'moments'; INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, '#hub', 'moments', 0, '{\"next\":0}' FROM hubs");
-  for (let n = 0; n < 20 && !sql("SELECT 1 AS n FROM rows_cache WHERE kind = 'moments' AND json_extract(items, '$.films') IS NOT NULL").length; n++) await cron(); sql("DELETE FROM rows_cache WHERE kind = 'moments'");
+  for (let n = 0; n < 20 && !sql("SELECT 1 AS n FROM rows_cache WHERE kind = 'moments' AND json_extract(items, '$.films') IS NOT NULL").length; n++) await cron();
   const ids = sql('SELECT id FROM answers').map(row => row.id); assert.ok(ids.length > 10, ids.length); assert.deepEqual(ids.filter(id => /\d{4}-\d\d-\d\d/.test(id)), []);
   assert.ok(ids.some(id => /^coming:discover\/movie\?.*=today-21&.*=today\+14$/.test(id)), ids.filter(id => id.startsWith('coming:')).join(' '));
+  // The hub's Home has no calls of its own: what Right now's row is listed from, twenty days old, stands in, and TMDB is asked nothing.
+  sql('UPDATE answers SET at = unixepoch() - 20 * 86400 WHERE id = \'series:collection/5100\''); let asked = fake.tmdb.length;
+  assert.equal((await owner('GET', '/api/previews')).body.now?.name, 'Before Sand: Part Three'); assert.equal(fake.tmdb.length, asked, 'nothing asked past its calls'); sql("DELETE FROM rows_cache WHERE kind = 'moments'");
+  // What she has seen, by a TMDB id the hub found for an IMDb id (seen.ts reads those answers by key, now and as kept before): a series
+  // lists what she has seen of it last.
+  const hubId = sql('SELECT id FROM hubs')[0].id, first = async () => (await serve('foryou_series_5100'))[0], FIND = 'find/tt7705003?external_source=imdb_id';
+  assert.equal(await first(), 'tmdb:5003');
+  sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration) VALUES ('${hubId}', 'ada', '${pack('movie', 'tt7705003')}', 'Sand as named here', 'Movie', unixepoch(), 3000, 3000)`);
+  try {
+    sql(`INSERT INTO answers (hub, id, recipe, at, body) VALUES ('${hubId}', 'find:${FIND}', 2, unixepoch(), '{"m":5003,"s":0}')`); assert.equal(await first(), 'tmdb:5004', 'by what is kept now');
+    sql(`DELETE FROM answers WHERE id = 'find:${FIND}'; INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', '#tmdb', 'tmdb:${FIND}', unixepoch(), '{"m":5003,"s":0}' || char(10) || char(10))`); assert.equal(await first(), 'tmdb:5004', 'by what was kept before');
+    sql(`DELETE FROM rows_cache WHERE kind = 'tmdb:${FIND}'`); assert.equal(await first(), 'tmdb:5003', 'not known: not left out');
+  } finally {sql(`DELETE FROM plays WHERE person = 'ada' AND title = 'Sand as named here'; DELETE FROM rows_cache WHERE kind = 'tmdb:${FIND}'`);}
   // A film series kept twenty days ago (good for two weeks, kept for a month): TMDB asked again, not answering, so it stands in.
   assert.ok((await serve('foryou_series_5100')).includes('tmdb:5003')); assert.equal(sql("SELECT count(*) AS n FROM answers WHERE id = 'series:collection/5100'")[0].n, 1);
-  fake.tmdbDown = true; let asked = fake.tmdb.length;
+  fake.tmdbDown = true; asked = fake.tmdb.length;
   try {
     sql('UPDATE answers SET at = unixepoch() - 20 * 86400 WHERE id = \'series:collection/5100\''); assert.ok((await serve('foryou_series_5100')).includes('tmdb:5003')); assert.deepEqual(fake.tmdb.slice(asked), ['collection/5100'], 'asked once');
     // Past its keep: none.
