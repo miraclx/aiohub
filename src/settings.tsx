@@ -4,9 +4,9 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
 import {resetTime} from './live';
-import {FOR_YOU_KINDS, LABEL_EXAMPLES, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, fillOrder, labelKind, labelText, offOf, orderOf, shareLimit, signUp} from './data';
+import {FOR_YOU_KINDS, LABEL_EXAMPLES, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, fillPlaces, isNow, labelKind, labelText, nowOrderOf, offOf, orderOf, ordersOf, said, shareLimit, signUp} from './data';
 import type {ForYouDetail, Hub, Label, Level, Resolved, Settings, Shown} from './data';
-import {Chips, Confirm, Segments, Setting, Switch, hash} from './ui';
+import {Chips, Confirm, FromPill, Segments, Setting, Switch, hash} from './ui';
 import type {Scope} from './ui';
 import {Grip, moved} from './home';
 
@@ -57,7 +57,7 @@ export function PlaybackEditor({resolved: {values, from}, scope, set, reset, min
  {/* AIOMetadata does this, from their MDBList, so only with MDBList sync on (native.ts, hideWatchedMdblist): in every catalog but
     those whose id says watchlist, up next or history (its catalogFilters.ts, 4.2.3) and those that say not to (native.ts,
     EVERYTHING). The rows that suggest something new leave out what they have seen either way (seen.ts). */}
- {<Setting title="Hide what’s been watched" hint={`Needs MDBList sync. Leaves what MDBList has as watched out of every row but the Watchlist, Up Next, New for you, Recently Watched, Right now, Pick back up, Seasonal and Top 10. ${scope.level !== 'own' ? 'Rows that suggest something new leave out what each person has seen either way.' : mine ? 'Rows that suggest something new leave out what you’ve seen either way.' : 'Rows that suggest something new leave out what they’ve seen either way.'}`} {...line('hideWatched')}><Switch label="Hide watched" checked={values.hideWatched && !unkept} disabled={unkept} onChange={value => set('hideWatched', value)}/></Setting>}
+ {<Setting title="Hide what’s been watched" hint={`Needs MDBList sync. Leaves what MDBList has as watched out of every row but the Watchlist, Up Next, New for you, Recently Watched, Pick back up, and Right now’s but New to stream. ${scope.level !== 'own' ? 'Rows that suggest something new leave out what each person has seen either way.' : mine ? 'Rows that suggest something new leave out what you’ve seen either way.' : 'Rows that suggest something new leave out what they’ve seen either way.'}`} {...line('hideWatched')}><Switch label="Hide watched" checked={values.hideWatched && !unkept} disabled={unkept} onChange={value => set('hideWatched', value)}/></Setting>}
       <Setting title="Hide episode spoilers" hint="Blurs the pictures of episodes not watched yet." {...line('spoilers')}><Switch label="Hide episode spoilers" checked={values.spoilers} onChange={value => set('spoilers', value)}/></Setting>
       <Setting title="Hide unreleased titles" hint="Nothing that cannot be watched yet." {...line('unreleased')}><Switch label="Hide unreleased titles" checked={values.unreleased} onChange={value => set('unreleased', value)}/></Setting>
       {<Setting title="Posters" hint={values.posters === 'better' ? 'Better Posters: clean art with the rating on it.' : 'Standard art, nothing added.'} {...line('posters')}>
@@ -216,7 +216,7 @@ export function Catalogs({hub, live, toast}: {hub: Hub; live: Live; toast: (text
 }
 
 /* What each kind picks, in a line, for whoever is looking (foryou.ts, candidates, is what this says). */
-type Words = {you: string; your: string; youve: string};
+type Words = {you: string; your: string; youve: string; them: string; watched: string};
 const ABOUT: Record<string, (w: Words) => string> = {
   series: w => `The other films of a series ${w.youve} started, from ${w.your} four latest films watched or downloaded.`,
   pickup: w => `Shows ${w.you} left partway, last watched between three weeks and a year ago.`,
@@ -231,75 +231,90 @@ const ABOUT: Record<string, (w: Words) => string> = {
   talked: () => 'The newest and best films of an actor many more people than usual are reading about, with a film out lately or soon. It can be good or bad news.',
   different: w => `Well-rated films in a genre ${w.you} haven’t been watching, a different one each day.`,
 };
-/* One kind of pick in Kinds of pick: dragged into place, switched on or off, with what it picks. */
-function KindLine({id, title, about, index, on, children, onSwitch}: {id: string; title: string; about: string; index: number; on: boolean; children?: ReactNode; onSwitch: (on: boolean) => void}) {
-  const sortable = useSortable({id, index});
-  return <li ref={sortable.ref} className={`${sortable.isDragging ? 'dragging' : ''}${!on ? ' dim' : ''}`}>
-    <Grip handleRef={sortable.handleRef} label={`Move ${title}`}/>
-    <div><strong>{title}</strong><small>{about}</small>{on && children}</div>
-    <Switch label={title} checked={on} onChange={onSwitch}/>
+/* What a kind gives today, in a line after its name: the title or genre it came from ("Nocturne" after "Because you watched"), else
+   its name after its kind's, whole when it does not start so ("More from Dune"), or what it came from when the name is the kind's
+   alone (New to stream: the country). */
+const after = (name: string, title: string) => name.startsWith(title) ? name.slice(title.length).replace(/^[\s:]+/, '').replace(/^./, letter => letter.toUpperCase()) : name;
+const giveOf = (pick: Shown & {each?: true}, title: string, words: Words) => pick.each ? 'Where each person watches' : ['because', 'genres', 'different', 'remember', 'talked'].includes(pick.kind) && pick.why?.title ? pick.why.title : after(pick.name, title) || pick.why?.title || pick.name;
+/* One kind on its side's list: dragged into place, switched on or off, with what it gives today and the rows it is on; what it is,
+   on a tap. Dim when it has nothing today, or is off. */
+interface Line {id: string; title: string; about: string; on: boolean; give?: string; none?: string; rows: string[]}
+function KindLine({line, index, onSwitch}: {line: Line; index: number; onSwitch: (on: boolean) => void}) {
+  const sortable = useSortable({id: line.id, index}), [open, setOpen] = useState(false), what = `about-${line.id}`;
+  return <li ref={sortable.ref} className={`${sortable.isDragging ? 'dragging' : ''}${!line.on || line.none ? ' dim' : ''}`}>
+    <Grip handleRef={sortable.handleRef} label={`Move ${line.title}`}/>
+    <div><button type="button" className="kind-open" aria-expanded={open} aria-controls={what} onClick={() => setOpen(!open)}>
+      <span><strong>{line.title}</strong>{line.on && line.give && !line.none && <span className="give"> · {line.give}</span>}</span>
+      {!line.on ? <small>Off</small> : line.none ? <small>{line.none}</small> : null}</button>
+      {!!line.rows.length && line.on && <span className="marks">{line.rows.map(row => <em key={row} className="mark">{row}</em>)}</span>}
+      {open && <p id={what} className="about">{line.about}</p>}</div>
+    <Switch label={line.title} checked={line.on} onChange={onSwitch}/>
   </li>;
 }
-/* What a person's For you rows would hold if picked now: today's picks and other options (kept by the daily pick, foryou.ts) laid
-   out by this order and these switches, with the daily pick's own rule (fillOrder). Kept rows stay. A place with nothing left
-   holds a popular stand-in (undefined). */
-function previewOf(detail: ForYouDetail, places: string[], order: string[], off: string[]): {pick?: Shown; kept?: boolean}[] {
-  const kept = (place: string) => {const pick = detail.places[place]; return pick?.keep && !off.includes(pick.kind) ? pick : undefined;};
-  const today = places.filter(place => !kept(place)).flatMap(place => detail.places[place] ? [detail.places[place]] : []);
-  const all = fillOrder([...today, ...detail.options].filter(pick => pick.kind !== 'popular' && !off.includes(pick.kind)), order.filter(kind => !off.includes(kind)), places.flatMap(place => kept(place) ? [kept(place)!] : []));
-  let next = 0;
-  return places.map(place => kept(place) ? {pick: kept(place), kept: true} : {pick: all[next++]});
-}
-/* A pick's name after its kind's: "Inception" after "Because you watched", whole when it does not start so ("Because you
-   downloaded Inception"). */
-const after = (name: string, title: string) => name.startsWith(title) ? name.slice(title.length).replace(/^[\s:]+/, '').replace(/^./, letter => letter.toUpperCase()) : name;
 /* Under Home's rows: what else shapes Home is on the same page's Playback tab (left out where they cannot see it). */
 export const HomeHint = ({playback}: {playback: string}) => <p className="muted small home-hint">Hiding watched titles, spoilers and posters: under <a className="link" href={playback}>Playback</a>.</p>;
-/* What the daily For you rows can pick from, on the Home tab (where those rows are): only where For you places exist, each
-   person's apps on their own AIOMetadata setup. Set for the hub or a group, or changed for one person, like any setting. The kinds
-   come in order (dragged), and the rows fill from the top of it (fillOrder). Folded to a line until opened. On a person's page it
-   shows what their rows would hold if picked now (`preview`), and the titles they left out for good, each of which can count again.
-   (Where Because you watched looked, forYouBecause, is retired: a value saved before is kept and changes nothing.) A line says
-   what a download is to For you. It sits under the rows. */
-export function ForYouEditor({hub, resolved: {values, from}, scope, set, reset, mine, never = [], onForget, preview}: EditorProps & {never?: {seed: string; title: string}[]; onForget?: (item: {seed: string; title: string}) => void; preview?: {detail: ForYouDetail; places: string[]}}) {
-  const [open, setOpen] = useState(false);
-  const order = orderOf(values.forYouOrder), off = values.forYouOff ?? [], on = order.filter(id => !off.includes(id));
-  // Two settings shown as one: it says the nearest level either was changed at, and Reset puts both back.
+/* Why a kind has nothing today (foryou.ts, candidates): too little watched, switched off then, or nothing left. */
+function noneOf(kind: string, code: string, words: Words) {
+  if (code === 'watching') return `Not enough ${words.watched} yet`;
+  // Off at the day's pick and switched on since.
+  if (code === 'off') return 'From the next pick';
+  return {because: `Nothing new from ${words.your} latest watching`, series: 'No movie series with more to watch', pickup: 'Nothing left partway in the last year', crew: 'No director with enough left to watch',
+    genres: 'No genre stands out yet', different: 'Nothing left to suggest today', seasonal: 'No season right now', top10: 'No Top 10 to show today', new: 'Too little new out to stream',
+    ahead: 'No big release this week', remember: 'Nobody to remember this week', talked: 'Nobody in the news'}[kind] ?? 'Nothing today';
+}
+/* The kinds of pick, on the Home tab under the rows: For you's, from what someone watches, and Right now's, from what is going on,
+   each a card with one list in its order. Every row of a side takes the next kind with something today (fillPlaces in data.ts, the
+   picker's own rule): each line says what it would give now and which rows it is on, worked out here as the order or a switch
+   changes, from what the hub already has (nothing is asked of it). On a person's page that is their day's picks and options
+   (foryou.ts); on the hub's or a group's, what is going on there (`going`, foryou.ts goingHere), and For you's kinds say they are each
+   person's. Set for the hub or a group, or changed for one person, like any setting: one order (forYouOrder, both sides' kinds) and
+   the switches (forYouOff, forYouOn for the kinds off until asked for). On a person's page also the titles they left out for good,
+   each of which can count again. (Where Because you watched looked, forYouBecause, is retired: a value saved before is kept and
+   changes nothing.) */
+export function ForYouEditor({resolved: {values, from}, scope, set, reset, mine, never = [], onForget, detail, going, places = []}: EditorProps & {never?: {seed: string; title: string}[]; onForget?: (item: {seed: string; title: string}) => void; detail?: ForYouDetail; going?: (Shown & {each?: true})[]; places?: string[]}) {
+  const yours = orderOf(values.forYouOrder), ours = nowOrderOf(values.forYouOrder), off = offOf(values);
+  // Three settings shown as one: it says the nearest level any was changed at, and Reset puts all back.
   const keys = ['forYouOrder', 'forYouOff', 'forYouOn'] as const, rank: Record<Level, number> = {hub: 0, group: 1, own: 2};
-  const at = keys.map(key => from[key]).reduce((a, b) => rank[b ?? 'hub'] > rank[a ?? 'hub'] ? b : a, 'hub' as Level);
-  const kind = (id: string) => FOR_YOU_KINDS.find(item => item.id === id)!;
-  const words: Words = mine ? {you: 'you', your: 'your', youve: 'you’ve'} : {you: 'they', your: 'their', youve: 'they’ve'};
-  const hint = `Rows fill from the top: the first For you row gets the best of the first kind with something today, the next row the next kind, then round again. Drag to change the order. Switched off, a kind isn’t picked.${values.limit !== 'all' ? ' Under a content limit every row shows only titles rated for it.' : ''}`;
-  const shown = preview && previewOf(preview.detail, preview.places, order, off);
+  const at = keys.map(key => from[key]).reduce((a, b) => rank[b ?? 'hub'] > rank[a ?? 'hub'] ? b : a, 'hub' as Level), changed = keys.some(key => (values[key] ?? []).length > 0);
+  const kind = (id: string) => FOR_YOU_KINDS.find(item => item.id === id)!, person = scope.level === 'own';
+  const words: Words = mine ? {you: 'you', your: 'your', youve: 'you’ve', them: 'you', watched: 'watched or downloaded'} : person ? {you: 'they', your: 'their', youve: 'they’ve', them: 'them', watched: 'watched or downloaded'} : {you: 'they', your: 'their', youve: 'they’ve', them: 'them', watched: 'watched'};
+  // What each row would hold: a person's picks and options, else what is going on here; kept rows stay.
+  const kept = (place: string) => {const pick = detail?.places[place]; return pick?.keep && !off.includes(pick.kind) ? pick : undefined;};
+  const found = (detail ? [...places.filter(place => !kept(place)).flatMap(place => detail.places[place] ? [detail.places[place]] : []), ...detail.options] : going ?? []).filter(pick => pick.kind !== 'popular' && !off.includes(pick.kind));
+  const shown = places.filter(place => detail || isNow(place)), filled = fillPlaces(found, shown.filter(place => !kept(place)), values.forYouOrder, shown.flatMap(place => kept(place) ? [kept(place)!] : [])).picks;
+  const holds = (place: string) => kept(place) ?? filled[place];
+  const number = (place: string) => `Row ${places.filter(item => isNow(item) === isNow(place)).indexOf(place) + 1}`;
+  const lineOf = (id: string): Line => {
+    const best = [...shown.flatMap(place => kept(place) ? [kept(place)!] : []), ...found].find(pick => pick.kind === id), mineOnly = !kind(id).now && !detail, code = detail?.none[id];
+    return {id, title: kind(id).title, about: ABOUT[id](words), on: !off.includes(id), give: best && giveOf(best, kind(id).title, words),
+      none: mineOnly || best ? undefined : detail || going ? noneOf(id, code ?? 'none', words) : undefined,
+      rows: shown.filter(place => holds(place)?.kind === id).map(place => `${isNow(place) === !!kind(id).now ? number(place) : `For you ${number(place).toLowerCase()}`}${kept(place) ? ' · kept' : ''}`)};
+  };
+  const save = (you: string[], now: string[]) => set('forYouOrder', ordersOf(you, now), 'Order saved');
+  const toggle = (id: string, on: boolean) => {
+    const note = on ? `${kind(id).title} can be picked` : `${kind(id).title} won’t be picked`;
+    if (kind(id).ask) set('forYouOn', on ? [...(values.forYouOn ?? []), id] : (values.forYouOn ?? []).filter(item => item !== id), note);
+    else set('forYouOff', on ? (values.forYouOff ?? []).filter(item => item !== id) : [...values.forYouOff ?? [], id], note);
+  };
+  const card = (side: 'you' | 'now', order: string[], title: string, lead: string, foot?: string) => <div className="card kinds-card">
+    <h3>{title}</h3><p className="muted lead">{lead}</p>
+    <DragDropProvider onDragEnd={event => {
+      if (event.canceled || !isSortableOperation(event.operation) || !event.operation.source) return;
+      const was = order.indexOf(String(event.operation.source.id)), to = event.operation.source.index;
+      if (was >= 0 && was !== to) save(side === 'you' ? moved(order, was, to) : yours, side === 'now' ? moved(order, was, to) : ours);
+    }}><ol className="kinds" aria-label={`Kinds of ${title}, in order`}>{order.map((id, index) => <KindLine key={id} line={lineOf(id)} index={index} onSwitch={on => toggle(id, on)}/>)}</ol></DragDropProvider>
+    {foot && <p className="muted small foot">{foot}</p>}
+  </div>;
+  // A For you row with nothing of either side holds popular titles until there is more to go on.
+  const standIn = detail && places.filter(place => !isNow(place) && !holds(place)).map(number);
   return <div className="for-you-set">
-    <h3 className="sub">For you</h3>
-    <div className="card settings">
-      <Setting column={open} title="Kinds of pick" hint={open ? hint : on.length ? `${kind(on[0]).title} first · ${on.length} of ${order.length} kinds on` : 'Every kind of pick is switched off'} from={at} scope={scope} onReset={() => keys.forEach(key => reset(key))}>
-        {!open ? <button type="button" className="ghost small" aria-expanded={false} onClick={() => setOpen(true)}>Change</button> : <>
-        <DragDropProvider onDragEnd={event => {
-          if (event.canceled || !isSortableOperation(event.operation) || !event.operation.source) return;
-          const was = order.indexOf(String(event.operation.source.id)), to = event.operation.source.index;
-          if (was >= 0 && was !== to) set('forYouOrder', moved(order, was, to), 'Order saved');
-        }}><ol className="kinds">{order.map((id, index) => <KindLine key={id} id={id} title={kind(id).title} about={ABOUT[id](words)} index={index} on={!off.includes(id)}
-          onSwitch={on => set('forYouOff', on ? off.filter(item => item !== id) : [...off, id], on ? `${kind(id).title} can be picked` : `${kind(id).title} won’t be picked`)}/>)}</ol></DragDropProvider>
-        <h4 className="kinds-now">Right now</h4>
-        <ul className="kinds now">{FOR_YOU_KINDS.filter(item => item.now).map(item => {const on = !offOf(values).includes(item.id);
-          return <li key={item.id} className={on ? '' : 'dim'}><div><strong>{item.title}</strong><small>{ABOUT[item.id](words)}</small></div><Switch label={item.title} checked={on} onChange={next => {
-            const note = next ? `${item.title} can be picked` : `${item.title} won’t be picked`;
-            if (item.ask) set('forYouOn', next ? [...(values.forYouOn ?? []), item.id] : (values.forYouOn ?? []).filter(id => id !== item.id), note);
-            else set('forYouOff', next ? off.filter(id => id !== item.id) : [...off, item.id], note);
-          }}/></li>;})}</ul>
-        {/* Worked out here as the order or a switch changes, from what the hub already has: nothing is asked of it. */}
-        {shown && !!shown.length && <div className="if-now" aria-label="If picked now"><h4>If picked now</h4>
-          <ol>{shown.map(({pick, kept}, n) => {const title = FOR_YOU_KINDS.find(item => item.id === pick?.kind)?.title ?? 'Popular';
-            return <li key={n}><strong>{title}</strong><small>{pick ? after(pick.name, title) || pick.why?.title : 'Until there’s more to go on'}{kept ? ' · kept' : ''}</small></li>;})}</ol>
-          <p className="muted small">From today’s options. The daily pick looks again at what {words.you} watched or downloaded.</p></div>}
-        <button type="button" className="ghost small" aria-expanded onClick={() => setOpen(false)}>Done</button></>}
-      </Setting>
-      {scope.level === 'own' && !!never.length && <Setting column title="Not picked from" hint="Titles left out from a For you row. Nothing is picked from them until they count again.">
-        <ul className="never">{never.map(item => <li key={item.seed}><span>{item.title}</span>{onForget && <button type="button" className="ghost small" onClick={() => onForget(item)}>Count again</button>}</li>)}</ul>
-      </Setting>}
-    </div>
-    {open && <p className="muted small foot">Downloads count as interest, not as watched. Nothing {words.you} download is marked watched or sent to Trakt or MDBList.</p>}
+    <h3 className="sub kinds-head">Kinds of pick<FromPill title="Kinds of pick" from={at} scope={scope} changed={changed} onReset={() => keys.forEach(key => reset(key))}/></h3>
+    {card('you', yours, 'For you', person ? `Picked from what ${words.you} watch. Each For you row takes the next kind with something today. Tap a kind to see what it is.` : 'Picked for each person from what they watch. Each For you row takes the next kind with something for them that day. Tap a kind to see what it is.',
+      `${standIn?.length ? `${said(standIn)} ${standIn.length === 1 ? 'holds' : 'hold'} popular titles until there’s more to go on. ` : ''}Downloads count as interest, not as watched. Nothing ${words.you} download is marked watched or sent to Trakt or MDBList.`)}
+    {card('now', ours, 'Right now', `Picked from what’s going on in film. Each Right now row takes the next kind with something today, and so does a For you row with nothing of its own.`,
+      `The order decides, but among a big release, someone remembered and someone in the news, someone who just died comes first, then a series ${words.youve} seen some of.`)}
+    {person && !!never.length && <div className="card settings"><Setting column title="Not picked from" hint="Titles left out from a For you row. Nothing is picked from them until they count again.">
+      <ul className="never">{never.map(item => <li key={item.seed}><span>{item.title}</span>{onForget && <button type="button" className="ghost small" onClick={() => onForget(item)}>Count again</button>}</li>)}</ul>
+    </Setting></div>}
   </div>;
 }

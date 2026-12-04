@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {ACCENTS, SAMPLE, TROUBLE_QUIET, FOR_YOU_KINDS, budgetOf, shareLimit, KEEPS_ROWS, PLACE, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
+import {ACCENTS, SAMPLE, TROUBLE_QUIET, FOR_YOU_KINDS, budgetOf, shareLimit, KEEPS_ROWS, isNowKind, isPlace, nowOrderOf, orderOf, ordersOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES} from './data';
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import type {Noted} from './activity';
@@ -10,7 +10,7 @@ import {Catalogs, DailyLimit, ForYouEditor, HomeHint, NumberField, PlaybackEdito
 import type {EditorProps} from './settings';
 import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs, outside, passkeyOffer, resetTime, usePasskey} from './live';
 import type {Live} from './live';
-import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, showGoing} from './ui';
+import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, goingOf, showGoing} from './ui';
 import type {Going} from './ui';
 
 /* `live`: the hub behind the page (src/live.ts). */
@@ -791,7 +791,7 @@ function useOwnPicks(page: PageProps, person: Person, mine: boolean) {
 function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}: {page: PageProps; person: Person; tab: string; mine: boolean; base?: string}) {
   const {hub, update, toast} = page, group = hub.groups.find(item => item.id === person.groupId)!, own = useOwnPicks(page, person, mine);
   const edit = (change: (person: Person) => void, note: string) => {update(next => change(next.people.find(item => item.id === person.id)!)); toast(note);};
-  const props = editor(page, group, person, mine), rows = personRows(hub, person), order = orderOf(props.resolved.values.forYouOrder);
+  const props = editor(page, group, person, mine), rows = personRows(hub, person), order = props.resolved.values.forYouOrder;
   // Adding a row changes Home, which the hub allows only with arranging on too (someone saved before that was enforced may have add alone).
   const canArrange = !mine || person.can.arrange, canAdd = !mine || person.can.arrange && person.can.add;
   // Work their Home asks the hub for on the next run; the page reads again either way, so the row says where it stands.
@@ -815,14 +815,15 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
         target.rows = withWaiting(next, target.rows ? current(target.rows) : placed(groupRows(hub, group))); delete target.picks;
       }, note)}
       onMute={kind => props.set(FOR_YOU_KINDS.find(item => item.id === kind)?.ask ? 'forYouOn' : 'forYouOff', FOR_YOU_KINDS.find(item => item.id === kind)?.ask ? (props.resolved.values.forYouOn ?? []).filter(id => id !== kind) : [...(props.resolved.values.forYouOff ?? []), kind], `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} won’t be picked`)}
-      // "Less" from a For you row: that kind one step down their own order of kinds, so it is picked a little less from the next pick.
-      order={order} onLess={kind => {const at = order.indexOf(kind); props.set('forYouOrder', moved(order, at, at + 1), `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} moves down. Picks change in a few minutes.`);}}
+      // "Less" from a row: that kind one step down its side's order (both sides are saved as one list), so it is picked a little less from the next pick.
+      order={props.resolved.values.forYouOrder ?? []} onLess={kind => {const now = isNowKind(kind), side = now ? nowOrderOf(order) : orderOf(order), at = side.indexOf(kind), next = moved(side, at, at + 1);
+        props.set('forYouOrder', now ? ordersOf(orderOf(order), next) : ordersOf(next, nowOrderOf(order)), `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} moves down. Picks change in a few minutes.`);}}
       times={hub.forYouHour !== undefined ? {hour: hub.forYouHour, pickedAt: person.pickedAt, shelfAt: person.shelfAt, tiles: person.shelfTiles} : undefined} shared={sharedWith(hub.shared, person.id)}
       forYou={person.forYouDetail}
       onPlace={(place, asked, note) => void page.live.call('POST', `/api/people/${person.id}/foryou/${place}`, asked).then(() => toast(note), fail(toast)).then(() => page.live.reload())}
       onCheckLists={() => ask('shelf', mine ? 'Checking your lists. Your apps have them in a few minutes.' : 'Checking their lists. Their apps have them in a few minutes.')}
       onFollow={hasOwnHome(person) && canArrange ? () => edit(target => {target.rows = null; delete target.picks;}, `Back to ${group.name}’s Home`) : undefined} followLabel={`Go back to ${group.name}’s Home`}/>}
-    {tab === 'home' && <ForYouEditor {...props} never={person.forYouDetail?.never} preview={person.forYouDetail ? {detail: person.forYouDetail, places: rows.filter(row => row.on && PLACE.test(row.id)).map(row => row.id)} : undefined}
+    {tab === 'home' && <ForYouEditor {...props} never={person.forYouDetail?.never} detail={person.forYouDetail} places={rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)}
       onForget={item => void page.live.call('POST', `/api/people/${person.id}/foryou/never`, {seed: item.seed}).then(() => toast(`“${item.title}” counts again from the next pick`), fail(toast)).then(() => page.live.reload())}/>}
     {tab === 'home' && (!mine || person.can.playback) && <HomeHint playback={`#${base}/playback`}/>}
     {tab === 'playback' && <PlaybackEditor {...props} kept={!!person.lists} limitSet={mine && !person.can.limit}/>}
@@ -918,9 +919,9 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
     <a className="back" href="#/">← People</a>
     <div className="page-head"><h1>{group.name}</h1><p className="muted">Everyone in this group starts here. {members.length} {members.length === 1 ? 'person' : 'people'}{custom ? `, ${custom} with their own changes` : ''}.</p></div>
     <Tabs base={`/group/${id}`} tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['activity', 'Activity'], ['settings', 'Settings']]}/>
-    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>} rows={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids'))} person={key} tag={row => row.origin === 'group' ? 'This group' : undefined} onChange={(rows, note) => edit(target => {target.rows = rows;}, note)}
+    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>} rows={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids'))} person={key} order={props.resolved.values.forYouOrder} tag={row => row.origin === 'group' ? 'This group' : undefined} onChange={(rows, note) => edit(target => {target.rows = rows;}, note)}
       onFollow={group.rows ? () => edit(target => {target.rows = null;}, `Following ${HUB} again`) : undefined} followLabel="Use the default Home again"/>}
-    {tab === 'home' && <><ForYouEditor {...props}/><HomeHint playback={`#/group/${id}/playback`}/></>}
+    {tab === 'home' && <><ForYouEditor {...props} going={goingOf(key).going} places={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids')).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback={`#/group/${id}/playback`}/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
     {tab === 'activity' && <Activity hub={hub} groupId={id} toast={toast} live={page.live}/>}
@@ -948,7 +949,7 @@ export function HubPage(page: PageProps & {tab: string}) {
     <Tabs base="/hub" tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['general', 'General']]}/>
     {/* The two keys the rows are built from sit above them (Catalogs). What the MDBList one adds is said there, so nothing
         below repeats it. */}
-    {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(hub.rows))} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props}/><HomeHint playback="#/hub/playback"/></>}
+    {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(hub.rows))} order={props.resolved.values.forYouOrder} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props} going={goingOf('').going} places={withForYou(placed(hub.rows)).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback="#/hub/playback"/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
     {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><Servers hub={hub} live={page.live} toast={toast}/><DailyBudget props={props}/><Advanced live={page.live} toast={toast}/><Background hub={hub} live={page.live}/></>}
@@ -1008,7 +1009,7 @@ function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: numbe
   const start = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(jobs.forYouHour).padStart(2, '0')}:00:00Z`), picked = jobs.picked ?? 0, everyone = jobs.everyone ?? 0;
   // `picked`: the Homes with nothing left to pick (worker/foryou.ts, homesOf), so some may wait at any hour: someone's rows were changed.
   const done = picked >= everyone, waiting = !done;
-  return {name: 'For you picks', line: 'Picks your For you rows each day, after reading all you’ve watched.', every: `Every day at ${time(start)}, and for one person when they change their rows or finish something.`, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
+  return {name: 'For you and Right now', line: 'Picks your For you and Right now rows each day, after reading all you’ve watched.', every: `Every day at ${time(start)}, and for one person when they change their rows or finish something.`, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
     next: waiting ? 'under way' : jobs.syncing ? 'updating apps' : `next run ${day(done || now >= start ? start + DAY_MS : start)}`, busy: waiting};
 }
 function Background({hub, live}: {hub: Hub; live: Live}) {
@@ -1087,7 +1088,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // Once a week, which titles the ready-made worlds and studios rows hold (worker/suggest.ts), for "Because you watched" in Add row.
     // Once a day, what is going on in film (worker/moments.ts), for everyone's Right now row: TMDB with the hub's key, Wikidata and
     // Wikipedia's page counts with none. Nothing anyone watches is read or sent.
-    {name: 'Right now', line: 'Looks up what’s going on in film, for the Right now row.', every: 'Once a day, from public pages.', last: `${ran(jobs.momentsAt ?? null)}${picks?.busy && jobs.momentsAt ? ` · on ${farOf(jobs)}` : ''}`, next: !hub.tmdb ? 'once the hub has a TMDB key' : picks?.busy && jobs.momentsAt ? 'being picked for' : undefined},
+    {name: 'Right now', line: 'Looks up what’s going on in film, for the Right now rows.', every: 'Once a day, from public pages.', last: `${ran(jobs.momentsAt ?? null)}${picks?.busy && jobs.momentsAt ? ` · on ${farOf(jobs)}` : ''}`, next: !hub.tmdb ? 'once the hub has a TMDB key' : picks?.busy && jobs.momentsAt ? 'being picked for' : undefined},
     // Once a day, what each service's folder lists (worker/services.ts), from TMDB with the hub's key and public charts and lists: a
     // few services a run, only those some Home shows.
     {name: 'Services', line: 'Works out what’s on top on each streaming service, for the folders of the Services row.', every: 'Once a day, a few services at a time, from public pages.', last: `${ran(jobs.servicesAt ?? null)}${jobs.servicesOf ? ` · ${jobs.servicesOf - Math.min(jobs.servicesOf, jobs.servicesLeft ?? 0)} of ${jobs.servicesOf} done` : ''}`,
@@ -1098,7 +1099,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
   const groups = [
     {name: 'Apps', state: jobs.syncing || jobs.updating ? 'Changes are on their way to the apps.' : 'The apps are up to date.', rows: apps},
     {name: 'Trakt and MDBList', state: levels.length ? `Bringing in history for ${levels.length} ${levels.length === 1 ? 'person' : 'people'}.` : jobs.waiting ? `${jobs.waiting} waiting to send to Trakt.` : jobs.matching || jobs.listers ? 'Everything is up to date.' : 'Nobody has a sync on yet.', rows: syncing},
-    {name: 'Rows', state: picks?.busy ? `For you rows: ${farOf(jobs)}.` : 'Everyone’s rows are up to date.', rows},
+    {name: 'Rows', state: picks?.busy ? `For you and Right now rows: ${farOf(jobs)}.` : 'Everyone’s rows are up to date.', rows},
   ];
   const top = !jobs.last ? 'The hub hasn’t run yet. It runs every 5 minutes once it’s live.' : look ? `Running. ${look} ${look === 1 ? 'person needs' : 'people need'} a look. Last ran at ${time(jobs.last * 1000)}.` : `All running. Last ran at ${time(jobs.last * 1000)}.`;
   const count = (n: number) => n.toLocaleString();

@@ -78,7 +78,7 @@ export interface Device {id: string; app: string; name: string; seen: string; pl
    keeps it at the daily pick. `how`: the title it came from was downloaded or saved to a watchlist, not watched; `who`, for a
    Top 10, the service. */
 export interface Why {title?: string; seen?: number; who?: string; more?: number; how?: 'downloaded' | 'saved'}
-export interface Shown {key: string; kind: string; name: string; why?: Why; seed?: string; keep?: boolean}
+export interface Shown {key: string; kind: string; name: string; why?: Why; seed?: string; keep?: boolean; tier?: number}
 /* A person's For you today (foryou.ts): each place's pick, the other options from the day's pick, the kinds with nothing today and
    why ('off', 'watching', 'none'), and the titles they never want picked from again. */
 export interface ForYouDetail {places: Record<string, Shown>; options: Shown[]; none: Record<string, string>; never: {seed: string; title: string}[]}
@@ -259,7 +259,7 @@ export const TRAKT_IDS = new Set(traktRows().map(row => row.id));
    their Home has it (personRows, below): it says which form a row with more than one takes. `mine`: said to the person
    themselves. One rule for the rows that follow their watching (Recently Watched, Up Next, New for you): the line names each
    account that feeds the row for this person, and their watching here where that adds to it (feedOf, below). */
-const said = (parts: string[]) => parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] ?? '';
+export const said = (parts: string[]) => parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] ?? '';
 export function aboutRow(row: {id: string; source: string}, mine = true, limit: Limit = 'all'): string | undefined {
   const you = mine ? 'you' : 'they', your = mine ? 'your' : 'their', Your = mine ? 'Your' : 'Their', kind = row.id === 'recommended-movies' ? 'Movies' : 'Shows';
   // The account or accounts a row of their lists is filled from ("Trakt", "MDBList", "Trakt and MDBList"; "Trakt or MDBList" while it waits for one).
@@ -477,11 +477,16 @@ export const POPULAR: Record<'movie' | 'series', Record<string, string>> = {
    only where each person's apps sign in to their own AIOMetadata setup. A Home without any gets three, spread through it; a place
    has no name of its own (the pick names it), and Remove only switches it off. Add row brings one back, or adds more. */
 export const PLACE = /^for-you-(\d{1,2})$/;
-/* "Right now": the one place filled from what is going on in film (worker/moments.ts), not from anyone's watching. It holds nothing,
-   so is on no Home in the apps, while nothing is. Everything else about it is as a For you place. */
+/* "Right now": places filled from what is going on (worker/moments.ts and foryou.ts), the same for everyone but where they watch and what
+   they have seen some of; not from what they watch. `right-now` is on every Home, `right-now-2` and on are added like For you's. A
+   place holds nothing, so is on no Home in the apps, while nothing is. Everything else about one is as a For you place. */
 export const NOW = 'right-now';
-export const isPlace = (id: string) => id === NOW || PLACE.test(id);
-export const nowRow = (): Row => ({id: NOW, title: 'Right now', kind: 'Right now', source: 'What’s going on in film', origin: 'hub', on: true, core: true});
+export const NOW_PLACE = /^right-now(?:-(\d{1,2}))?$/;
+export const isNow = (id: string) => NOW_PLACE.test(id);
+export const isPlace = (id: string) => isNow(id) || PLACE.test(id);
+export const nowRow = (n = 1): Row => ({id: n === 1 ? NOW : `right-now-${n}`, title: 'Right now', kind: 'Right now', source: 'What’s going on in film', origin: 'hub', on: true, core: true});
+/* The next free Right now place on a Home. */
+export const nextNow = (rows: Row[]) => {let n = 1; while (rows.some(row => row.id === (n === 1 ? NOW : `right-now-${n}`))) n++; return nowRow(n);};
 /* A Home's rows with Right now where it has none: before its first For you place, else last. */
 export function withNow(rows: Row[]): Row[] {
   if (rows.some(row => row.id === NOW)) return rows;
@@ -503,29 +508,37 @@ export function withForYou(rows: Row[]): Row[] {
   }
   return withNow(out);
 }
-/* The kinds of For you pick, in the order they are offered. What fills each is the Worker's (foryou.ts). Every kind may be picked
-   under a content limit. */
-/* (`now`: for Right now only, never a For you place, in the order they matter there. `ask`: off until switched on, kept in forYouOn:
-   a row about a person is for the manager to want.) */
-export const FOR_YOU_KINDS: {id: string; title: string; now?: true; ask?: true}[] = [
+/* The kinds of pick, each on one side. For you's come from what someone watches; Right now's (`now`) from what is going on: what is
+   coming out, the season, what is new and on top, who is remembered or talked about. What fills each is the Worker's (foryou.ts).
+   Every kind may be picked under a content limit. (`event`: something happening that ends, ranked among the others by how near it
+   is to the person: fillPlaces. `ask`: off until switched on, kept in forYouOn: a row about a person is for the manager to want.) */
+export const FOR_YOU_KINDS: {id: string; title: string; now?: true; event?: true; ask?: true}[] = [
   {id: 'because', title: 'Because you watched'}, {id: 'series', title: 'More from a movie series'},
   {id: 'pickup', title: 'Pick back up'}, {id: 'crew', title: 'More from a director'},
-  {id: 'genres', title: 'Your genres'}, {id: 'different', title: 'Something different'}, {id: 'seasonal', title: 'Seasonal'},
-  {id: 'top10', title: 'Top 10'}, {id: 'new', title: 'New to stream'},
-  {id: 'ahead', title: 'Before a big release', now: true}, {id: 'remember', title: 'Remembering someone', now: true, ask: true}, {id: 'talked', title: 'Someone in the news', now: true, ask: true},
+  {id: 'genres', title: 'Your genres'}, {id: 'different', title: 'Something different'},
+  {id: 'ahead', title: 'Before a big release', now: true, event: true}, {id: 'seasonal', title: 'Seasonal', now: true},
+  {id: 'new', title: 'New to stream', now: true}, {id: 'top10', title: 'Top 10', now: true},
+  {id: 'remember', title: 'Remembering someone', now: true, event: true, ask: true}, {id: 'talked', title: 'Someone in the news', now: true, event: true, ask: true},
 ];
 export const isNowKind = (kind: string) => !!FOR_YOU_KINDS.find(item => item.id === kind)?.now;
+export const isEvent = (kind: string) => !!FOR_YOU_KINDS.find(item => item.id === kind)?.event;
 /* The kinds not picked from: those switched off, and those off until asked for that nobody asked for. */
 export const offOf = (settings: {forYouOff?: string[]; forYouOn?: string[]}): string[] => [...new Set([...settings.forYouOff ?? [], ...FOR_YOU_KINDS.filter(kind => kind.ask && !settings.forYouOn?.includes(kind.id)).map(kind => kind.id)])];
-/* The order of the kinds when nobody has changed it, for the three places most Homes have: a series, then what they watched lately,
-   then the season while there is one, else what is new to stream. */
-export const FOR_YOU_ORDER = ['series', 'because', 'seasonal', 'new', 'pickup', 'crew', 'top10', 'genres', 'different'];
-/* A saved order made whole: unknown kinds dropped, each kind once, any kind it lacks in its default place among the rest. */
-export function orderOf(saved: string[] = []): string[] {
-  const out = [...new Set(saved.filter(id => FOR_YOU_ORDER.includes(id)))];
-  for (const [at, id] of FOR_YOU_ORDER.entries()) if (!out.includes(id)) out.splice(Math.min(at, out.length), 0, id);
+/* Each side's order when nobody has changed it. For you: a series, then what they watched lately, then the rest. Right now: a big
+   release, the season, what is new to stream, a Top 10, then the two about people (off until asked for). */
+export const FOR_YOU_ORDER = ['series', 'because', 'pickup', 'crew', 'genres', 'different'];
+export const NOW_ORDER = ['ahead', 'seasonal', 'new', 'top10', 'remember', 'talked'];
+/* One side's order from the one saved list (forYouOrder, both sides' kinds in it): that side's kinds as saved, unknown ones dropped,
+   each once, any it lacks in its default place among the rest. So an order saved when Seasonal, New to stream and Top 10 were For
+   you's keeps For you's in theirs, and those three in theirs, after Before a big release (which no order held then). */
+export function orderOf(saved: string[] = [], side = FOR_YOU_ORDER): string[] {
+  const out = [...new Set(saved.filter(id => side.includes(id)))];
+  for (const [at, id] of side.entries()) if (!out.includes(id)) out.splice(Math.min(at, out.length), 0, id);
   return out;
 }
+export const nowOrderOf = (saved: string[] = []) => orderOf(saved, NOW_ORDER);
+/* What is saved for the two orders: For you's, then Right now's. */
+export const ordersOf = (you: string[], now: string[]) => [...you, ...now];
 /* The order For you rows fill in (foryou.ts picks with it; Kinds of pick shows it ahead with it): the best of the first kind in
    `order` that has something, then the best of the next, a kind with nothing skipped; then round again from the top for a second of
    each, and so on. `found` is best first within each kind. A kept pick stays where it is and counts as its kind's pick in that round.
@@ -537,6 +550,28 @@ export function fillOrder<T extends {kind: string; key: string}>(found: T[], ord
   for (let round = 0; order.some(kind => left.get(kind)?.length); round++)
     for (const kind of order) if (left.get(kind)?.length && (had.get(kind) ?? 0) <= round) out.push(left.get(kind)!.shift()!);
   return [...out, ...rest.filter(item => !taken.has(item.key))];
+}
+/* The one rule both sides fill by (foryou.ts picks with it, the site shows it ahead with it, and the hub's and a group's Home with what
+   is going on): each row takes the best of the next kind in its side's order that has something today (fillOrder). Right now's
+   events then change places among themselves only, by `tier` (someone remembered 2, a series this person has seen some of 1), so
+   what is nearest to them comes first wherever an event's turn is. A For you row with nothing of For you's takes Right now's next,
+   then a stand-in (`rest`); a Right now row with nothing holds nothing. Nothing is on two rows: a Right now row never holds the
+   film series a For you row holds. `found` is best first within each kind; `kept`: picks staying on other rows. `left`: the rest,
+   in the order they would come. */
+type Placeable = {kind: string; key: string; tier?: number; serve?: string};
+export function fillPlaces<T extends Placeable>(found: T[], places: string[], saved: string[] | undefined, kept: Placeable[] = [], rest: T[] = []): {picks: Record<string, T>; left: T[]} {
+  const yours = fillOrder(found.filter(item => !isNowKind(item.kind)), orderOf(saved), kept.filter(pick => !isNowKind(pick.kind))), mine = places.filter(place => PLACE.test(place)), picks: Record<string, T> = {};
+  mine.forEach((place, n) => {if (yours[n]) picks[place] = yours[n];});
+  const held = new Set([...Object.values(picks), ...kept].flatMap(pick => pick.serve ?? [])), series = (pick: Placeable) => pick.serve?.replace(/_before_upnext_(\d+)_\d+$/, '_series_$1') ?? '';
+  const ours = fillOrder(found.filter(item => isNowKind(item.kind) && !held.has(series(item))), nowOrderOf(saved), kept.filter(pick => isNowKind(pick.kind)));
+  const at = ours.flatMap((item, n) => isEvent(item.kind) ? [n] : []), events = at.map(n => ours[n]).sort((a, b) => (b.tier ?? 0) - (a.tier ?? 0));
+  at.forEach((n, i) => {ours[n] = events[i];});
+  const queue = [...places.filter(isNow), ...mine.filter(place => !picks[place])];
+  queue.forEach((place, n) => {if (ours[n]) picks[place] = ours[n];});
+  const used = new Set([...Object.values(picks), ...kept].map(pick => pick.key)), standIns = rest.filter(item => !used.has(item.key));
+  for (const place of mine) if (!picks[place] && standIns.length) picks[place] = standIns.shift()!;
+  // In Home order, as the rows are.
+  return {picks: Object.fromEntries(places.flatMap(place => picks[place] ? [[place, picks[place]]] : [])), left: [...yours.slice(mine.length), ...ours].filter(item => !Object.values(picks).includes(item))};
 }
 /* Rows whose switching was kept as a choice on top of the Home above until 2026-12-03 (picks, in rowsOf): a person's own account
    rows, the rows for children, the For you places, and the collections of lists others in the hub shared. One kept under an id

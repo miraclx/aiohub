@@ -1685,6 +1685,46 @@ test('the Watchlist says Trakt and MDBList only where both fill it, and a season
   try {for (const zone of ['Pacific/Auckland', 'America/Los_Angeles']) {process.env.TZ = zone; assert.deepEqual([on('2026-09-30T23:30:00Z'), on('2026-10-01T00:30:00Z'), on('2026-11-01T23:30:00Z'), on('2026-11-02T00:30:00Z')], [false, true, true, false], zone);}}
   finally {if (was === undefined) delete process.env.TZ; else process.env.TZ = was;}
 });
+test('For you and Right now: an order saved before the two sides carries over, each side in its own; each row takes the next kind with something, Right now’s events by how near they are, nothing twice, an empty For you row from Right now', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {FOR_YOU_ORDER, NOW_ORDER, fillPlaces, nowOrderOf, offOf, orderOf, ordersOf} = await import('../src/data.ts'); hooks.deregister();
+  // Every saved shape: none, empty, the old default written out, the old nine in another order, a partial one, one with all twelve.
+  const both = saved => [orderOf(saved), nowOrderOf(saved)];
+  assert.deepEqual(FOR_YOU_ORDER, ['series', 'because', 'pickup', 'crew', 'genres', 'different']); assert.deepEqual(NOW_ORDER, ['ahead', 'seasonal', 'new', 'top10', 'remember', 'talked']);
+  assert.deepEqual(both(undefined), [FOR_YOU_ORDER, NOW_ORDER]); assert.deepEqual(both([]), [FOR_YOU_ORDER, NOW_ORDER]);
+  assert.deepEqual(both(['series', 'because', 'seasonal', 'new', 'pickup', 'crew', 'top10', 'genres', 'different']), [FOR_YOU_ORDER, NOW_ORDER]);
+  assert.deepEqual(both(['different', 'top10', 'series', 'pickup', 'because', 'crew', 'genres', 'seasonal', 'new']), [['different', 'series', 'pickup', 'because', 'crew', 'genres'], ['ahead', 'top10', 'seasonal', 'new', 'remember', 'talked']]);
+  assert.deepEqual(both(['top10', 'bogus', 'top10']), [FOR_YOU_ORDER, NOW_ORDER], 'one kind alone keeps its default place among the rest, as before');
+  assert.deepEqual(both(['genres', 'crew']), [['series', 'because', 'pickup', 'genres', 'crew', 'different'], NOW_ORDER]);
+  const all = ['talked', 'genres', 'remember', 'series', 'top10', 'because', 'ahead', 'pickup', 'new', 'crew', 'seasonal', 'different'];
+  assert.deepEqual(both(all), [['genres', 'series', 'because', 'pickup', 'crew', 'different'], ['talked', 'remember', 'top10', 'ahead', 'new', 'seasonal']]); assert.deepEqual(both(ordersOf(...both(all))), both(all), 'saved again as both, the same');
+  // Off stays off, whichever side a kind is on now; the two about people are off until asked for.
+  assert.deepEqual(offOf({forYouOff: ['seasonal', 'top10', 'crew']}), ['seasonal', 'top10', 'crew', 'remember', 'talked']); assert.deepEqual(offOf({forYouOff: [], forYouOn: ['remember']}), ['talked']);
+  const p = (kind, key, extra = {}) => ({kind, key: `${kind}:${key}`, ...extra}), keys = picks => Object.fromEntries(Object.entries(picks).map(([place, pick]) => [place, pick.key]));
+  const HOME = ['right-now', 'for-you-1', 'for-you-2', 'for-you-3'], STAND = [p('popular', 'movie'), p('popular', 'series'), p('acclaimed', 'movie')];
+  const found = [p('series', 'dune', {serve: 'foryou_series_9'}), p('because', 'a'), p('because', 'b'), p('genres', '18'), p('ahead', 'dune', {serve: 'foryou_before_upnext_9_1'}), p('ahead', 'bond', {serve: 'foryou_before_upnext_7_2'}), p('seasonal', 'christmas'), p('new', 'gb'), p('top10', 'netflix')];
+  // Someone who watches: For you's own kinds in its order; Right now its first; the series For you holds is not Right now's too.
+  {const {picks, left} = fillPlaces(found, HOME, undefined, [], STAND);
+    assert.deepEqual(keys(picks), {'for-you-1': 'series:dune', 'for-you-2': 'because:a', 'for-you-3': 'genres:18', 'right-now': 'ahead:bond'});
+    assert.deepEqual(left.map(item => item.key), ['because:b', 'seasonal:christmas', 'new:gb', 'top10:netflix']); assert.equal(new Set(Object.values(picks).map(pick => pick.key)).size, 4);}
+  // Several Right now rows, each the next kind: nothing on two rows.
+  {const {picks} = fillPlaces(found, [...HOME, 'right-now-2', 'right-now-3'], undefined, [], STAND);
+    assert.deepEqual([picks['right-now'].key, picks['right-now-2'].key, picks['right-now-3'].key], ['ahead:bond', 'seasonal:christmas', 'new:gb']);}
+  // A newcomer: nothing of their own, so the For you rows take Right now's next kinds, then a stand-in. A Right now row never a stand-in.
+  {const going = found.filter(item => ['ahead', 'seasonal', 'new'].includes(item.kind)), {picks} = fillPlaces(going, HOME, undefined, [], STAND);
+    assert.deepEqual(keys(picks), {'right-now': 'ahead:dune', 'for-you-1': 'seasonal:christmas', 'for-you-2': 'new:gb', 'for-you-3': 'ahead:bond'});
+    assert.deepEqual(keys(fillPlaces([], [...HOME, 'right-now-2'], undefined, [], STAND).picks), {'for-you-1': 'popular:movie', 'for-you-2': 'popular:series', 'for-you-3': 'acclaimed:movie'});}
+  // Events change places among themselves only: someone remembered (2) before a series seen some of (1) before the rest, wherever
+  // an event's turn is; the season keeps its place.
+  {const going = [p('ahead', 'x', {serve: 'foryou_before_upnext_5_1'}), p('ahead', 'seen', {tier: 1, serve: 'foryou_before_upnext_6_1'}), p('seasonal', 'christmas'), p('remember', 'ada', {tier: 2})];
+    const at = places => Object.values(fillPlaces(going, places, undefined).picks).map(pick => pick.key);
+    assert.deepEqual(at(['right-now', 'right-now-2', 'right-now-3', 'right-now-4']), ['remember:ada', 'seasonal:christmas', 'ahead:seen', 'ahead:x']);
+    assert.deepEqual(Object.values(fillPlaces(going, ['right-now', 'right-now-2'], ['seasonal', 'ahead']).picks).map(pick => pick.key), ['seasonal:christmas', 'remember:ada']);}
+  // A row kept stays, a kind that moved side included, and counts as its kind's pick: the season is not on another row as well.
+  {const kept = {...p('seasonal', 'christmas'), keep: true}, {picks} = fillPlaces(found.filter(item => item.key !== kept.key), ['right-now', 'for-you-1', 'for-you-3'], undefined, [kept], STAND);
+    assert.deepEqual(keys(picks), {'for-you-1': 'series:dune', 'for-you-3': 'because:a', 'right-now': 'ahead:bond'}); assert.ok(!Object.values(picks).some(pick => pick.kind === 'seasonal'));}
+});
 /* Homes saved while Services and Genres were two rows each (until 2026-12-03), read as they are now: the Worker's own reading (worker/native.ts,
    homeOf) and the site's (src/data.ts), bundled together. tests/collections-before.json is what those Homes were made from. */
 const bundled = async entry => {const {build} = await import('esbuild'), out = await build({stdin: {contents: entry, resolveDir: process.cwd(), loader: 'ts'}, bundle: true, format: 'esm', write: false, logLevel: 'silent', external: ['cloudflare:*']}); return import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);};
