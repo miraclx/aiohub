@@ -766,9 +766,10 @@ test('a search is the hub’s own when it is ready first: titles by name, a keyw
   assert.deepEqual([hints.how, hints.body.SearchHints.map(item => [item.Name, item.Type])], ['titles', [['Metro Land', 'Movie'], ['Metro Land', 'Series']]]);
   assert.deepEqual((await find('searchTerm=metro%20land&IncludeItemTypes=Movie')).names, ['Metro Land']); assert.deepEqual((await find('searchTerm=metro%20land&StartIndex=1&Limit=1')).body.Items.map(item => item.Id), [packedId(2, 91030, 0xffff, 0xffff, 1)]);
   assert.equal(searches(), asked);
-  // Unreleased shown when she turns that off; under a Kids limit only what their server rates for it (no rating: left out).
+  // Unreleased shown when she turns that off. Under a Kids limit only what the ratings kept for her let through (none kept: a title
+  // named as typed would be left out, so their server's own search answers; api.test.mjs has the rest).
   await setAda({unreleased: false}); assert.deepEqual((await find('searchTerm=metro%20land')).names, ['Metro Land', 'Metro Land', 'Metro Land 2']);
-  await setAda({limit: 'kids'}); assert.deepEqual((await find('searchTerm=metro%20land')).body.Items.map(item => item.Type), ['Movie']); await setAda({limit: 'all'});
+  await setAda({limit: 'kids'}); assert.deepEqual(await find('searchTerm=metro%20land').then(got => [got.how, got.names]), [null, ['Meta Movie', 'Meta Show']]); await setAda({limit: 'all'});
   // One title alone is asked of their server beside another (one that does not exist), never alone.
   fake.idsAsked = []; assert.deepEqual((await find('searchTerm=solo%20flight')).names, ['Solo Flight']); assert.deepEqual(fake.idsAsked.map(asked => asked.Ids.split(',').length), [2]);
   // A keyword: its titles that say it first, by votes. One whose titles never say it is a theme all the same (the guard is off:

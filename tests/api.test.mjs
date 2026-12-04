@@ -2204,3 +2204,51 @@ test('a length of time is written one way on the site: “45 min”, “2 h”, 
     assert.deepEqual(text.match(/\{[^{}]*\}\s?(h|hr|hrs|m|mins?|d)(?=[\s`'"·.,)<]).{0,20}/g) ?? [], [], file);
   }
 });
+
+/* Search (worker/search.ts) without a Worker: TMDB and their server as stand-ins, the hub's database in memory. */
+test('a search leaves out by the rating kept and the day out at home before a page is cut, never a title named as typed, keeps TMDB’s part by person ten minutes at most and going after its answer, and pages from one side', async () => {
+  const {run, env} = await memoryDb(), work = await bundled("export {askedOf, searchFor, searchMemory, warm} from './worker/search'; export {packed} from './worker/here'; export {putSecret} from './worker/util';");
+  const was = {fetch: globalThis.fetch, now: Date.now}; let time = Date.now(), tmdb = 0;
+  const day = days => new Date(time + days * 864e5).toISOString().slice(0, 10);
+  const METRO = [[9101, 'Metro Land', '2001-05-01', 500], [9102, 'Metro Land 2', day(-30), 300]];
+  const films = {'metro land': METRO, 'metro land 2': [...METRO].reverse(), 'harbor lights': [[9201, 'Harbor Lights at Dawn', '2001-01-01', 900], [9202, 'Harbor Lights Again', '2002-01-01', 800], [9203, 'Harbor Lights Rising', '2003-01-01', 700]]};
+  const names = new Map(Object.values(films).flat().map(([id, name]) => [work.packed('movie', {tmdb: id}), name]));
+  globalThis.fetch = async input => {const url = new URL(String(input)); tmdb++; return new Response(JSON.stringify({results: url.pathname.endsWith('/search/movie') ? (films[url.searchParams.get('query')] ?? []).map(([id, title, release_date, vote_count]) => ({id, title, release_date, vote_count})) : []}));};
+  Date.now = () => time;
+  try {
+    Object.assign(env, {TMDB_API: 'https://tmdb.test/3', WIKIPEDIA: 'https://wiki.test'});
+    run('INSERT INTO hubs (id, code, owner, data, created) VALUES (?, ?, ?, ?, 1)', ['h', 'c', 'o', JSON.stringify({rows: [], defaults: {}})]); run('INSERT INTO groups (hub, id, name, data, created) VALUES (?, ?, ?, ?, 1)', ['h', 'g', 'G', JSON.stringify({rows: null, settings: {}})]);
+    const as = (person, settings = {}) => run("INSERT INTO people (hub, id, grp, name, data, created, jf, invite) VALUES ('h', ?, 'g', ?, ?, 1, ?, ?) ON CONFLICT (hub, id) DO UPDATE SET data = excluded.data", [person, person, JSON.stringify({rows: null, settings}), `j${person}`, `i${person}`]);
+    as('p'); as('q'); await (await work.putSecret(env, 'h', '#hub', 'key:tmdb', 'k')).run();
+    run("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('#site', '#tmdb', 'search:words', 0, ?)", [JSON.stringify({at: Math.floor(time / 1000), gm: [], gt: [], langs: [], countries: [], providers: [], networks: []})]);
+    const waited = [], ctx = {waitUntil: work => {waited.push(work);}};
+    work.warm(env, ctx, 'h'); await Promise.all(waited); waited.length = 0;
+    const search = async (person, query, device = 'd1') => {
+      const got = await work.searchFor(env, ctx, {hub: 'h', person, device, ask: async path => {const ids = new URL(path, 'https://x').searchParams.get('Ids').split(','); return new Response(JSON.stringify({Items: ids.filter(id => names.has(id)).map(Id => ({Id, Type: 'Movie', Name: names.get(Id), OfficialRating: 'PG'}))}));}}, work.askedOf(new URL(`https://x/Users/j/Items?${query}`), '/users/j/items'), 'j');
+      return got && {...got, names: JSON.parse(got.text).Items.map(item => item.Name), total: JSON.parse(got.text).TotalRecordCount};
+    };
+    const home = out => run("INSERT INTO answers (hub, id, recipe, at, body) VALUES ('h', 'home:movie/9102?append_to_response=release_dates', 1, ?1, ?2) ON CONFLICT (hub, id) DO UPDATE SET body = excluded.body", [Math.floor(time / 1000), JSON.stringify({d: day(-30), out})]);
+    // "Hide unreleased titles" (on): a film out a month is left out while the day it came out to watch at home is not known, or
+    // still to come; listed once it has come (ahead.ts keeps it). One named as typed that would be left out: their server's answer.
+    assert.deepEqual((await search('p', 'searchTerm=metro%20land')).names, ['Metro Land']);
+    assert.equal(await search('p', 'searchTerm=metro%20land%202'), null);
+    home(day(-3)); assert.deepEqual((await search('p', 'searchTerm=metro%20land%202')).names, ['Metro Land 2', 'Metro Land']);
+    home(day(10)); assert.equal(await search('p', 'searchTerm=metro%20land%202'), null); assert.deepEqual((await search('p', 'searchTerm=metro%20land')).names, ['Metro Land']);
+    // Under a limit, by the US rating kept for them (as on their rows), whatever their server says, before the page is cut: the
+    // first title has no rating kept, the second one rating of two the limit does not let through. One named as typed: theirs.
+    as('p', {limit: 'kids'}); run("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('h', 'p', 'certs', 0, ?)", [JSON.stringify({certs: {m9202: 'PG|R', m9203: 'G'}, ids: {}, want: [], miss: {}})]);
+    assert.deepEqual(await search('p', 'searchTerm=harbor%20lights&Limit=1').then(got => [got.names, got.total]), [['Harbor Lights Rising'], 1]);
+    assert.equal(await search('p', 'searchTerm=metro%20land'), null);
+    // TMDB's part is each person's: hers is not his. Made for him, it goes on after the answer (the Worker is told to wait for it).
+    let before = tmdb; waited.length = 0; const first = await search('q', 'searchTerm=harbor%20lights&Limit=1');
+    assert.ok(tmdb > before); assert.equal(waited.length, 1); assert.deepEqual(first.names, ['Harbor Lights at Dawn']);
+    before = tmdb; await search('p', 'searchTerm=harbor%20lights'); assert.equal(tmdb, before);
+    // A later page is the hub's only once its first page of the same words was what that device was sent (front.ts, took).
+    assert.equal(await search('q', 'searchTerm=harbor%20lights&StartIndex=1&Limit=1'), null);
+    first.took(); assert.deepEqual((await search('q', 'searchTerm=harbor%20lights&StartIndex=1&Limit=1')).names, ['Harbor Lights Again']);
+    assert.equal(await search('q', 'searchTerm=harbor%20lights&StartIndex=1&Limit=1', 'd2'), null);
+    // Nothing of a search stays in memory once it is ten minutes old: the next search lets it go.
+    assert.ok(work.searchMemory().plans >= 4); time += 11 * 60_000;
+    await search('p', 'searchTerm=metro%20land'); assert.deepEqual(work.searchMemory(), {plans: 1, typed: 1, sides: 0});
+  } finally {globalThis.fetch = was.fetch; Date.now = was.now;}
+});

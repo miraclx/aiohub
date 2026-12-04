@@ -39,8 +39,10 @@ What this means for the hub:
   the person's own server answer for the titles it found, under the ids that server's own search uses. Its answer is sent as
   soon as it is ready; once their server's has come it is waited for 300 ms more at most, then their server's is sent, as
   before. Fewer than five letters, or a search taken back a letter while typing, go to their server at once (unless the hub
-  holds an answer for them), so typing waits for nothing. What TMDB said is kept ten minutes in memory, so Nuvio's four
-  requests a key and Odin's suggestions then search cost one search. A newer search from the same device lets the older one go.
+  holds an answer for them), so typing waits for nothing. What TMDB said is kept ten minutes in memory, for that person, so
+  Nuvio's four requests a key and Odin's suggestions then search cost one search. A newer search from the same device lets the
+  older one go. A later page (StartIndex) is the hub's only when the first page of those words that device was sent was the
+  hub's, so an app never pages through two lists.
   Measured on TEST with 9aeca41, which waited up to 1.5 s: Nuvio's search p50 425 to 647 ms, p90 829 to 1623 ms.
 - **Lists as their server counts them** (worker/kept.ts, ended; measured with players.mjs on TEST, 4 Dec 2026): AIOMetadata
   (4.2.3, listTotal) counts a list as one page more than it has given, until the page it ends on, which says exactly where it

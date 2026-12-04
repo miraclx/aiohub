@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- Search under Kids or Teens lists only titles whose rating the hub already knows for that person, as their rows do, and
+  leaves the rest to their AIOMetadata's own search. With "Hide unreleased titles" on, a film from the last few months is
+  listed once it is out to watch at home, where the hub knows that day. A title named exactly as typed is never left out:
+  their AIOMetadata's search answers instead. An app paging through results gets every page from the same side.
 - What's been watched is one choice, Watched titles, under Playback (the hub's, a group's or someone's own): left out of
   suggestions (as before), left out everywhere (what "Hide what's been watched" did), or shown everywhere, where For you's
   suggestions and Recommended list what was watched after what's new. The hint says what each does and which rows never leave

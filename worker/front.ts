@@ -1393,6 +1393,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     const theirs = Promise.all([reaching.catch(() => null), filling]).then(() => pause(GRACE)).then(() => null);
     const mine = await Promise.race([finding, theirs]);
     if (mine) {
+      // (Its later pages are the hub's too, and only then: search.ts, sides.)
+      mine.took();
       ctx.waitUntil(logged('search', Promise.all([reaching.then(got => got.upstream.body?.cancel(), () => undefined), filling?.then(got => got?.body?.cancel())])));
       let text = sought.hints ? hinted(mine.text) ?? mine.text : mine.text;
       text = outward(swap(text, [[seat.base, base]]), seat.upId, seat.jf, await serverIdFor(env, hub), false);
