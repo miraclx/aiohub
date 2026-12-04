@@ -132,6 +132,8 @@ function needsOf(hub: Hub, left: Seen['left'], now: number): Need[] {
     else if (failing && (matching!.why ?? '').startsWith('MDBList')) add('accounts', 'MDBList isn’t accepting their key.');
     else if (failing && time - failing > LOOK_AFTER && (matching!.until ?? 0) <= time) add('accounts', 'Their Trakt sync isn’t going through.');
     if (person.level?.failing && person.level.why && !person.history?.again && time - person.level.failing > STOPPED_AFTER) add('accounts', 'Bringing in their history has stopped for now. It tries again by itself.');
+    // Their history, kept by the hub, not yet taken in by their setup made again (worker/history.ts): only once that is over a day.
+    if (person.historyOwed) add('accounts', 'Their history hasn’t reached their new setup yet. The hub keeps sending it by itself.');
     if (person.ready === false && person.made && time - person.made > LOOK_AFTER) add('devices', 'Their profile can’t sign in to an app yet.');
     for (const item of left) if (item.person === person.id) add('devices', `${item.device ? item.device.replace(' · ', ' on ') : 'A player app'} has been paused for ${span(item.now - item.since)} and has used about ${roughly(item.used)} requests.`);
     return out;
@@ -646,8 +648,10 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
   // watchlist option. MDBList is not named there: their apps read it directly while MDBList sync is on.
   const back = `What ${you} watch elsewhere and record on Trakt shows as watched in ${your} apps within about ${hub.syncEvery ?? 20} minutes.`;
   const anySync = watching || person.lists, reaches = watching && person.lists ? 'Trakt and MDBList both get it' : watching ? 'Trakt gets it' : 'MDBList gets it';
-  if (part === 'foot') return !anySync && !person.level ? null : <div className="card settings sync-card">
+  if (part === 'foot') return !anySync && !person.level && !person.historyOwed ? null : <div className="card settings sync-card">
     {person.level && <Levelling level={person.level} mine={mine} person={person} page={page}/>}
+    {/* Their history, kept by the hub, owed for over a day to their setup made again (worker/history.ts). */}
+    {!!person.historyOwed && <p className="status-line"><span className="dot wait" aria-hidden="true"/><span>{`${mine ? 'Your' : 'Their'} history from before ${mine ? 'your' : 'their'} setup was made again hasn’t reached it yet, since ${new Date(person.historyOwed * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}. The hub keeps sending it by itself.`}</span></p>}
     {anySync && <div className="setting column sync-foot">
       <details><summary>What sync does</summary>
         <p>Watch, mark watched or unwatched, add to or take off {your} watchlist, drop or un-drop a show, or clear something from Continue Watching in any app: {reaches}.</p>
@@ -1147,7 +1151,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // A copy of each person's history on their own server (worker/history.ts), for people without MDBList sync: one person a run, at most once a
     // day each, after something of theirs changed; used only when their setup has to be made again.
     {name: 'Keeping history safe', line: 'Keeps a locked copy of what each person watched, saved, dropped and rated on their server, so it comes back if their setup has to be made again. Not for people with MDBList sync, whose MDBList has it.', every: 'At most once a day for each person, after something of theirs changed.',
-      last: `${ran(jobs.historyAt ?? null)}${jobs.historyKept ? ` · ${jobs.historyKept} kept` : ''}${jobs.historyBig ? ` · ${jobs.historyBig} too big to keep` : ''}`, next: 'after someone watches or saves something'},
+      last: `${ran(jobs.historyAt ?? null)}${jobs.historyKept ? ` · ${jobs.historyKept} kept` : ''}${jobs.historyBig ? ` · ${jobs.historyBig} too big to keep now, ${jobs.historyBig === 1 ? 'its' : 'their'} last copy kept` : ''}`, next: 'after someone watches or saves something'},
     // "Sync my watchlist too" (worker/hearts.ts): in the same five-minute run, one person each run, for whoever has
     // it on: a few titles saved or un-saved on their server to match their Trakt watchlist, and now and then their saves counted.
     ...(hub.scrobble ? [{name: 'Syncing watchlists', line: 'Keeps your apps in line with your Trakt watchlist.', every: 'Every 5 minutes, one person at a time.', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',

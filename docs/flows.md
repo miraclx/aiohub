@@ -320,13 +320,18 @@ drops, ratings and paused spots are (worker/history.ts).
    not a save of their setup) and half an hour passed, at most once a day: a session on their own page there by the setup's password, and
    the whole history as their server exports it (2 calls, AIOMetadata 4.2.3). Compressed and locked with the copy's key for this hub and
    person, one row a person, replaced. The same history again (the file but for the moment it was made) is not written: only its date
-   moves on. Over 1.8 MB locked: none is kept, and Background work says so. No answer: tried again six hours later. One person a run,
+   moves on. Over 1.8 MB locked: it is not kept, the copy from before stays, and Background work says so. No answer: tried again six hours later. One person a run,
    in a run nothing else needed.
 2. **Taken along** when their setup is made again (a move to another server, or one its server lost): after the new setup is made and
    before anyone is switched to it, the old setup's history is read (2 calls), or with the old server silent or the setup lost there,
    the kept copy; it is sent to the new setup as a job there (2 calls) and the switch waits until it is done (asked at once, then 1 call a
    pass). Too busy or no answer: tried again on the next passes, three tries in all. Refused, failed, three tries, or not done in half
-   an hour: the switch goes ahead without it. Either way, bringing their places level (level.ts) then adds
+   an hour: the switch goes ahead without it.
+3. **Owed:** a kept copy the new setup did not take in is owed to it from the switch on. While owed it is never replaced by the new setup's
+   thinner history: the daily step reads the setup (2 calls) and, unless that already holds as many of each kind (titles' states,
+   viewings, ratings, watchlist, drops), sends the copy there again (3 calls). Three tries an hour apart, then a day's rest. Paid when
+   taken in, or by a setup that holds as much (which is then the copy); after that it is copied again as ever. Owed over a day: said on
+   their page and under Needs a look. Either way, bringing their places level (level.ts) then adds
    what the hub knows was watched since.
 
 **Rules:** the import only adds (the newer state of a title wins, a viewing is never added twice) and sends nothing to Trakt or MDBList.

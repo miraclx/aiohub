@@ -111,7 +111,9 @@ export interface Matching {on: boolean; earlier: boolean; passed?: boolean; ask:
 export interface Levelling {total: number; done: number; home: number; suggest: boolean; failing: number | null; why: string | null}
 /* over: past the daily limit that applies to them today (worker/requests.ts; manager only). made: when they were added (unix
    seconds; manager only). */
-export interface Person {over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; aiomTrakt?: boolean; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
+/* historyOwed: since when (unix seconds) the copy of their history kept by the hub has been owed to their setup, made again, that has not
+   taken it in (worker/history.ts), once that is over a day; the hub keeps sending it by itself. */
+export interface Person {historyOwed?: number; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; aiomTrakt?: boolean; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
@@ -192,7 +194,7 @@ export interface Hub {
     // When setups left on an old server were last removed, and how many of this hub's wait (worker/native.ts, leaving): only once there were any.
     leftAt?: number | null; leftDue?: number;
     /* Copies of people's history on their own servers (worker/history.ts), only once there is one: when the last was made (unix seconds), how many are
-       kept, and how many were too big to keep. */
+       kept, and how many were too big to keep (the copy kept before stays). */
     historyAt?: number; historyKept?: number; historyBig?: number;
     // When the last backup was begun (worker/backup.ts), once there was one.
     backupAt?: number;
