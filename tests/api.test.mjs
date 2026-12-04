@@ -2218,7 +2218,7 @@ test('a search leaves out by the rating kept and the day out at home before a pa
   try {
     Object.assign(env, {TMDB_API: 'https://tmdb.test/3', WIKIPEDIA: 'https://wiki.test'});
     run('INSERT INTO hubs (id, code, owner, data, created) VALUES (?, ?, ?, ?, 1)', ['h', 'c', 'o', JSON.stringify({rows: [], defaults: {}})]); run('INSERT INTO groups (hub, id, name, data, created) VALUES (?, ?, ?, ?, 1)', ['h', 'g', 'G', JSON.stringify({rows: null, settings: {}})]);
-    const as = (person, settings = {}) => run("INSERT INTO people (hub, id, grp, name, data, created, jf, invite) VALUES ('h', ?, 'g', ?, ?, 1, ?, ?) ON CONFLICT (hub, id) DO UPDATE SET data = excluded.data", [person, person, JSON.stringify({rows: null, settings}), `j${person}`, `i${person}`]);
+    const as = (person, settings = {}) => run("INSERT INTO people (hub, id, grp, name, data, created, jf, invite, login) VALUES ('h', ?1, 'g', ?1, ?2, 1, 'j' || ?1, 'i' || ?1, ?1) ON CONFLICT (hub, id) DO UPDATE SET data = excluded.data", [person, JSON.stringify({rows: null, settings})]);
     as('p'); as('q'); await (await work.putSecret(env, 'h', '#hub', 'key:tmdb', 'k')).run();
     run("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('#site', '#tmdb', 'search:words', 0, ?)", [JSON.stringify({at: Math.floor(time / 1000), gm: [], gt: [], langs: [], countries: [], providers: [], networks: []})]);
     const waited = [], ctx = {waitUntil: work => {waited.push(work);}};
