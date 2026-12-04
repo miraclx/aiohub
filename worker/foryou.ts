@@ -139,8 +139,8 @@ const SHAPES: Record<string, {of: RegExp; like: 'list' | 'text' | string[]; name
   filmCert: {of: /^movie\/\d+\/release_dates$/, like: 'text'}, showCert: {of: /^tv\/\d+\/content_ratings$/, like: 'text'}, home: {of: /^movie\/\d+\?append_to_response=release_dates$/, like: ['d', 'out']},
   // moments.ts.
   coming: {of: /^discover\//, like: 'list', named: true}, inSeries: {of: /^movie\/\d+$/, like: ['c']}, popular: {of: /^person\/popular\?/, like: 'list'}, person: {of: /^person\/\d+\?append_to_response=external_ids$/, like: ['died', 'wiki']},
-  // suggest.ts, services.ts.
-  learnt: {of: /^discover\//, like: ['ids', 'pages'], named: true}, leg: {of: /^discover\//, like: ['of', 'pages'], named: true}, whole: {of: /^discover\//, like: ['of', 'pages'], named: true}, trending: {of: /^trending\//, like: ['of', 'pages']},
+  // suggest.ts, services.ts (`theme`: a genre's, its theme or its search).
+  learnt: {of: /^discover\//, like: ['ids', 'pages'], named: true}, leg: {of: /^discover\//, like: ['of', 'pages'], named: true}, whole: {of: /^discover\//, like: ['of', 'pages'], named: true}, theme: {of: /^discover\//, like: ['of', 'pages', 'n'], named: true}, trending: {of: /^trending\//, like: ['of', 'pages']},
   placed: {of: /^(movie|tv)\/\d+\?append_to_response=watch\/providers$/, like: ['d', 'g', 'on']}, charts: {of: /^charts:/, like: ['at', 'of']},
 };
 // What isn't TMDB's path: kept as it is.

@@ -292,7 +292,9 @@ export function aboutRow(row: {id: string; source: string}, mine = true, limit: 
     // service's folder is two TMDB searches instead, sorted by popularity (serviceOf, below).
     case 'movies-by-service': return limit === 'all' ? 'A tile for each streaming service, movies and shows in turn. Most start with what’s on top on it in the US, worked out once a day: its Top 10, its most popular and well rated, what’s new on it and what’s trending. The rest, and what comes after, is a public list in its own order, or TMDB’s most popular first.'
       : 'A tile for each streaming service. Each opens the movies and shows on that service that fit the content limit, in turn, the most popular on TMDB first.';
-    case 'movies-by-genre': return 'A tile for each genre or theme. Each opens the movies and shows in it, in turn, in the order their source has them: a public list’s, or TMDB’s most popular first. Some have only movies, or only shows.';
+    // Without a limit most folders are the hub's (worker/services.ts): the list and TMDB's most popular of the theme, rated, together.
+    case 'movies-by-genre': return limit === 'all' ? 'A tile for each genre or theme, movies and shows in turn. Most start with a public list mixed with TMDB’s most popular and well rated in that genre, the list counting twice, worked out once a day. The rest, and what comes after, is the list in its own order, or TMDB’s most popular first. Some have only movies, or only shows.'
+      : 'A tile for each genre or theme. Each opens the movies and shows in it, in turn, in the order their source has them: a public list’s, or TMDB’s most popular first. Some have only movies, or only shows.';
     // Themes rather than genres, movies and shows together: public lists too (Letterboxd's, and one of MDBList's), each as it comes.
     case 'mixed-genre': return 'A tile for each theme, each opening a public list of movies and shows on that theme, in that list’s own order.';
   }

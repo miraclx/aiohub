@@ -1095,11 +1095,11 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // Once a day, what is going on in film (worker/moments.ts), for everyone's Right now row: TMDB with the hub's key, Wikidata and
     // Wikipedia's page counts with none. Nothing anyone watches is read or sent.
     {name: 'Right now', line: 'Looks up what’s going on in film, for the Right now rows.', every: 'Once a day, from public pages.', last: `${ran(jobs.momentsAt ?? null)}${picks?.busy && jobs.momentsAt ? ` · on ${farOf(jobs)}` : ''}`, next: !hub.tmdb ? 'once the hub has a TMDB key' : picks?.busy && jobs.momentsAt ? 'being picked for' : undefined},
-    // Once a day, what each service's folder lists (worker/services.ts), from TMDB with the hub's key and public charts and lists: a
-    // few services a run, only those some Home shows.
-    // With the services the last day's round made without every source answering (worker/services.ts, `missed`).
-    {name: 'Services', line: 'Works out what’s on top on each streaming service, for the folders of the Services row.', every: 'Once a day, a few services at a time, from public pages.', last: `${ran(jobs.servicesAt ?? null)}${jobs.servicesOf ? ` · ${jobs.servicesOf - Math.min(jobs.servicesOf, jobs.servicesLeft ?? 0)} of ${jobs.servicesOf} done` : ''}${jobs.servicesMissed?.length ? ` · not every source answered for ${said(jobs.servicesMissed)}` : ''}`,
-      next: !hub.tmdb ? 'once the hub has a TMDB key' : jobs.servicesOf === 0 ? 'once the row is on for someone without a content limit' : jobs.servicesLeft ? 'under way' : undefined},
+    // Once a day, what each service's and each genre's folder lists (worker/services.ts), from TMDB with the hub's key (a genre's once a
+    // week) and public charts and lists: a few folders a run, only those some Home shows.
+    // With the folders the last day's round made without every source answering (worker/services.ts, `missed`).
+    {name: 'Services and Genres', line: 'Works out what’s on top on each streaming service, and what each genre folder starts with, for the Services and Genres rows.', every: 'Once a day, a few folders at a time, from public pages; a genre’s TMDB part once a week.', last: `${ran(jobs.servicesAt ?? null)}${jobs.servicesOf ? ` · ${jobs.servicesOf - Math.min(jobs.servicesOf, jobs.servicesLeft ?? 0)} of ${jobs.servicesOf} done` : ''}${jobs.servicesMissed?.length ? ` · not every source answered for ${said(jobs.servicesMissed)}` : ''}`,
+      next: !hub.tmdb ? 'once the hub has a TMDB key' : jobs.servicesOf === 0 ? 'once one of those rows is on for someone without a content limit' : jobs.servicesLeft ? 'under way' : undefined},
     {name: 'Ready-made rows', line: 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.', every: 'Once a week.', last: ran(jobs.titlesAt ?? null)},
     // Whether the lists under the ready-made folders and rows are still there and hold something (worker/listcheck.ts): those that aren't, named.
     {name: 'Ready-made lists', line: 'Checks that the lists behind the ready-made folders and rows are still there and not nearly empty.', every: 'Once a week, a few lists at a time, with the hub’s MDBList key.',

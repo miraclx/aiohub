@@ -194,9 +194,9 @@ assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When 
   'Once a day, copies between Trakt and MDBList what one has and the other is missing.', 'Once a day, sends MDBList anything you watched here that it missed.',
   'Once, when you turn a sync on, copies your whole history so every place starts the same.', 'Keeps your apps in line with your Trakt watchlist.',
   'Picks your For you and Right now rows each day, after reading all you’ve watched.', 'Updates your lists rows once a day, or when your lists change.', 'Works out your Recommended rows once a day.',
-  'Finds new episodes and films for these rows once a day.', 'Looks up ratings so Kids and Teens rows can show new titles.', 'Looks up what’s going on in film, for the Right now rows.', 'Works out what’s on top on each streaming service, for the folders of the Services row.', 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.', 'Checks that the lists behind the ready-made folders and rows are still there and not nearly empty.']);
+  'Finds new episodes and films for these rows once a day.', 'Looks up ratings so Kids and Teens rows can show new titles.', 'Looks up what’s going on in film, for the Right now rows.', 'Works out what’s on top on each streaming service, and what each genre folder starts with, for the Services and Genres rows.', 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.', 'Checks that the lists behind the ready-made folders and rows are still there and not nearly empty.']);
 assert.deepEqual(await work.locator('.jobs .job h3').allTextContents(), ['Updating Home', 'Homes kept ready', 'Telling apps to refresh', 'Clearing old activity', 'Trakt sync: here to Trakt', 'Trakt sync: Trakt to here', 'Keeping Trakt and MDBList matched',
-  'Filling gaps in MDBList', 'Bringing in history', 'Syncing watchlists', 'For you and Right now', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits', 'Right now', 'Services', 'Ready-made rows', 'Ready-made lists']);
+  'Filling gaps in MDBList', 'Bringing in history', 'Syncing watchlists', 'For you and Right now', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits', 'Right now', 'Services and Genres', 'Ready-made rows', 'Ready-made lists']);
 assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).count(), 0, 'not until asked');
 // Someone whose history has not been able to come in for a day: named under Needs a look, in plain words, each line a link to where
 // it is put right, and their bar under Bringing in history. (Made here directly in the local database; nothing runs it.)
@@ -385,7 +385,7 @@ await job('Clearing old activity').getByText(/^Ran (today|yesterday) at \d/).wai
   const named = async route => {const got = await route.fetch(), body = await got.json(); Object.assign(body.hub.jobs, {listsAt: Math.floor(Date.now() / 1000) - 3600, listsChecked: Math.floor(Date.now() / 1000) - 3600, listsUnknown: 1, listsBad: ['Genres: Anime (gone)', 'Star Wars: Movies (5 titles)'], servicesAt: Math.floor(Date.now() / 1000) - 600, servicesMissed: ['Netflix', 'Prime Video']}); await route.fulfill({response: got, json: body});};
   await owner.route('**/api/state', named); await owner.reload();
   await job('Ready-made lists').getByText(/ · 2 gone or nearly empty: Genres: Anime \(gone\), Star Wars: Movies \(5 titles\) · 1 didn’t answer$/).waitFor();
-  await job('Services').getByText(/ · not every source answered for Netflix and Prime Video$/).waitFor();
+  await job('Services and Genres').getByText(/ · not every source answered for Netflix and Prime Video$/).waitFor();
   for (const size of SIZES) await looked(owner, '5b-background-lists', ...size, work);
   await owner.unroute('**/api/state', named); await owner.reload();
 }
@@ -1437,13 +1437,14 @@ assert.deepEqual(await can(), was);
 const plainly = (extra = {}) => async route => {const response = await route.fetch(), body = await response.json(), me = body.hub.people[0];
   Object.assign(me, {history: null, trakt: false, lists: false, listsKept: false, played: true, matching: null, hearts: null, rows: null, picks: {}, ...extra}); await route.fulfill({response, json: body}).catch(() => {});};
 const saidOff = async name => {await openAdd(); const got = [await offRow(name).locator('.tag').textContent(), await offRow(name).locator('small').textContent()]; await closeSheet(); return got;};
+const GENRES_MIXED = 'A tile for each genre or theme, movies and shows in turn. Most start with a public list mixed with TMDB’s most popular and well rated in that genre, the list counting twice, worked out once a day. The rest, and what comes after, is the list in its own order, or TMDB’s most popular first. Some have only movies, or only shows.';
 const GENRES_SAY = 'A tile for each genre or theme. Each opens the movies and shows in it, in turn, in the order their source has them: a public list’s, or TMDB’s most popular first. Some have only movies, or only shows.';
 const saidIn = async name => {await guest.locator('.rows li', {hasText: name}).first().getByRole('button', {name: 'Edit'}).click(); const text = await guest.locator('dialog.sheet .about-row').textContent(); await closeSheet(); return text;};
 await guest.route('**/api/state', plainly()); await guest.goto(BASE + '/#/me/home'); await guest.reload(); await guest.locator('.rows li').first().waitFor();
 assert.deepEqual(await saidOff('Up Next'), ['What you’ve watched here', 'Shows you watch here that have a next episode out, the ones you watched most lately first.']);
 assert.deepEqual(await saidOff('New for you'), ['What you’ve watched here', 'New episodes of shows you watch or download here, newest first, checked once a day. A show leaves once you start the new episode.']);
 assert.equal(await saidIn('Services'), 'A tile for each streaming service, movies and shows in turn. Most start with what’s on top on it in the US, worked out once a day: its Top 10, its most popular and well rated, what’s new on it and what’s trending. The rest, and what comes after, is a public list in its own order, or TMDB’s most popular first.');
-assert.equal(await saidIn('Genres'), GENRES_SAY);
+assert.equal(await saidIn('Genres'), GENRES_MIXED);
 assert.equal(await saidIn('Mixed Genre Collections'), 'A tile for each theme, each opening a public list of movies and shows on that theme, in that list’s own order.');
 if (shots) {await guest.locator('.rows li', {hasText: 'Services'}).first().getByRole('button', {name: 'Edit'}).click(); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-21b-by-service-about-phone.png`}); await closeSheet();}
 await guest.unroute('**/api/state'); await guest.route('**/api/state', plainly({listsKept: true, settings: {limit: 'teen'}})); await guest.reload(); await guest.locator('.rows li').first().waitFor();

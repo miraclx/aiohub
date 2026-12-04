@@ -22,6 +22,8 @@ at the most, less when many people use the hub: all copies together never pass 3
 used longest ago going first.
 The rows-read figure is that day's number of database reads at the rate
 measured after a later fix made each read lighter; on the day itself it was 1.2 million.
+The Genres folders the hub makes (since 4 December) are not in it either: about 75 calls out a day (48 lists, and some 180 TMDB pages
+a week), about 50 rows written a day, and one row read each time a folder is opened, so hardly a change to any line above.
 
 - **Requests in** come from the player apps (browsing Home, opening a title, reporting progress while something
   plays) and from the site's own pages. The background run adds 288 a day. Opening the site's pages themselves is free

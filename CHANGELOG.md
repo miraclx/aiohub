@@ -4,6 +4,12 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- Most Genres folders now rest on two sources: on a Home without a content limit they start with their public list mixed
+  with TMDB's most popular, well rated titles in that genre or theme (the list counting twice, so its own first titles stay
+  near the top), worked out once a day for the hub, TMDB's part once a week; the list follows, and the folder's old lists
+  after it. A folder where TMDB's part was judged no better stays as it was, as does every folder under a content limit.
+  Zombie-O-Rama's films get back the zombie films its search left out ([REC]³, Diary of the Dead, City of the Living
+  Dead and others), after its first two hundred. Background work's Services line is now Services and Genres.
 - Search understands what was typed: a title even misspelt or with its year, a theme ("zombie films", "korean thrillers",
   "90s", "like Arrival"), a person, a company or a TV network. The hub reads it with TMDB and the person's own server answers
   for the titles found, so posters, watched ticks and ids are theirs as before; within their content limit and "Hide unreleased
