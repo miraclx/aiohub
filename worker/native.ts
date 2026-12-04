@@ -653,8 +653,9 @@ export const SETUPS_OWNER = NOBODY;
    6: the official OpenSubtitles add-on the hub put in is switched off again (2026-12-02).
    7: better sources for some ready-made rows (Star Wars shows, Marvel films, Studio Ghibli; 2026-12-03).
    8, 9: rows the hub serves instead of AIOMetadata, and Right now's (2026-12-03).
-   10: Services and Genres are one row each, films and shows together, and some folders' sources (2026-12-03). */
-export const SETUPS_VERSION = 10, SETUPS = 'setups';
+   10: Services and Genres are one row each, films and shows together, and some folders' sources (2026-12-03).
+   11: the Services folders the hub makes, and what the Zombie and Creature folders hold (2026-12-04). */
+export const SETUPS_VERSION = 11, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {

@@ -9,6 +9,7 @@ Newest first. Dates are the commit dates on `main`.
   Apple TV, HBO Max and Crunchyroll, and the shows of Prime Video, Disney+, HBO Max and Discovery+; the rest are as they were, where
   this was no better. Movies and shows still come in turn. Under a content limit nothing changes. If TMDB, the charts or the lists are
   down the folder keeps its last titles, and after a week, or if the hub can't answer, is the list it always was.
+- Zombie-O-Rama's movies are zombie movies, and Creature Features holds creatures: giant monsters and deadly animals.
 - Background work has a Services line, with how many are done.
 
 ## 2026-12-03
