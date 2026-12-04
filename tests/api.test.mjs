@@ -2280,10 +2280,14 @@ test('the services round is one run’s at a time: a run that starts while anoth
    at TMDB's real sizes (about 8,000 TV networks, 250 countries, 190 languages, 300 US services) with the real demonyms; and reading
    what someone with a long history has seen (worker/seen.ts, seenFrom: what a served suggestion row does with seenAsk's answers;
    the SQL itself runs in the database, not the Worker): 4,500 titles from Trakt, 3,000 in history pages, 3,000 played here, 200
-   downloads. Each the median of five after a first (cold) one, both said in the test's output. */
+   downloads. CPU time of this thread, the median of five after a first (cold) one, both said in the test's output. Measured on
+   4 Dec on a loaded machine: the words 6.7 ms cold, 4.7 after, once a running copy (left behind its first request); the long
+   history 22 ms cold and 14 after, 19 and 10 once here.ts unpacked and seen.ts seenKeys make no lists on the way (about 1 ms for
+   a tenth of that history). */
 test('a running copy’s first read of search’s words, and reading a long history of what was seen, each take a few milliseconds', async t => {
   const work = await bundled("export {vocabularyOf} from './worker/search'; export {seenFrom} from './worker/seen'; export {LINK} from './worker/trakt'; export {packed} from './worker/here'; export {putSecret} from './worker/util';");
-  const timed = async make => {const all = []; for (let n = 0; n < 6; n++) {const began = performance.now(); await make(); all.push(performance.now() - began);} const rest = all.slice(1).sort((a, b) => a - b); return {first: Math.round(all[0] * 10) / 10, median: Math.round(rest[2] * 10) / 10};};
+  const cpu = () => {const used = (process.threadCpuUsage ?? process.cpuUsage)(); return (used.user + used.system) / 1000;};
+  const timed = async make => {const all = []; for (let n = 0; n < 6; n++) {const began = cpu(); await make(); all.push(cpu() - began);} const rest = all.slice(1).sort((a, b) => a - b); return {first: Math.round(all[0] * 10) / 10, median: Math.round(rest[2] * 10) / 10};};
   const name = n => `Network ${n.toString(36)} ${['Kanal', 'Télé', 'TV', 'Channel'][n % 4]}`;
   const text = JSON.stringify({at: 1, gm: Array.from({length: 19}, (_, n) => ({id: n, name: `Genre ${n}`})), gt: Array.from({length: 16}, (_, n) => ({id: 100 + n, name: `Show & Genre ${n}`})),
     langs: Array.from({length: 190}, (_, n) => ({iso_639_1: n.toString(36).padStart(2, 'a'), english_name: `Language ${n}; Tongue ${n}`})), countries: Array.from({length: 250}, (_, n) => ({iso_3166_1: n.toString(36).padStart(2, 'a').toUpperCase(), english_name: `Country ${n}`})),
@@ -2302,5 +2306,5 @@ test('a running copy’s first read of search’s words, and reading a long hist
   t.diagnostic(`search's words, first read: ${words.first} ms cold, ${words.median} ms after; a long history of seen: ${read.first} ms cold, ${read.median} ms after (${seen.keys.size} keys)`);
   assert.ok(seen.keys.size > 10000, String(seen.keys.size));
   // Bounds well over what was measured (the machine running the tests is often loaded), to catch a change that multiplies it.
-  assert.ok(words.median < 40 && read.median < 80, JSON.stringify({words, read}));
+  assert.ok(words.median < 30 && read.median < 40, JSON.stringify({words, read}));
 });
