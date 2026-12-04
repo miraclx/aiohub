@@ -2286,7 +2286,7 @@ test('the services round is one run’s at a time: a run that starts while anoth
    a tenth of that history). */
 test('a running copy’s first read of search’s words, and reading a long history of what was seen, each take a few milliseconds', async t => {
   const work = await bundled("export {vocabularyOf} from './worker/search'; export {seenFrom} from './worker/seen'; export {LINK} from './worker/trakt'; export {packed} from './worker/here'; export {putSecret} from './worker/util';");
-  const cpu = () => {const used = (process.threadCpuUsage ?? process.cpuUsage)(); return (used.user + used.system) / 1000;};
+  const cpu = () => {const used = process.threadCpuUsage ? process.threadCpuUsage() : process.cpuUsage(); return (used.user + used.system) / 1000;};
   const timed = async make => {const all = []; for (let n = 0; n < 6; n++) {const began = cpu(); await make(); all.push(cpu() - began);} const rest = all.slice(1).sort((a, b) => a - b); return {first: Math.round(all[0] * 10) / 10, median: Math.round(rest[2] * 10) / 10};};
   const name = n => `Network ${n.toString(36)} ${['Kanal', 'Télé', 'TV', 'Channel'][n % 4]}`;
   const text = JSON.stringify({at: 1, gm: Array.from({length: 19}, (_, n) => ({id: n, name: `Genre ${n}`})), gt: Array.from({length: 16}, (_, n) => ({id: 100 + n, name: `Show & Genre ${n}`})),

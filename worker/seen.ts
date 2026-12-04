@@ -39,8 +39,8 @@ interface Ids {imdb?: string | null; tmdb?: number | null}
 interface Named {id: string; type: Type; tmdb?: number}
 /* Every key a title is known by: its IMDb id, and its type with its TMDB id. (Never a TMDB id alone: films and shows share numbers.) */
 export const seenKeys = (item: Named) => {
-  const tmdb = item.tmdb || (item.id.startsWith('tmdb:') && /^tmdb:\d+$/.test(item.id) ? Number(item.id.slice(5)) : 0), keys: string[] = [];
-  if (item.id.startsWith('tt') && /^tt\d+$/.test(item.id)) keys.push(item.id);
+  const id = typeof item.id === 'string' ? item.id : '', tmdb = item.tmdb || (id.startsWith('tmdb:') && /^tmdb:\d+$/.test(id) ? Number(id.slice(5)) : 0), keys: string[] = [];
+  if (id.startsWith('tt') && /^tt\d+$/.test(id)) keys.push(id);
   if (tmdb) keys.push(`${item.type}:${tmdb}`);
   return keys;
 };
