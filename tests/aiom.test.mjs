@@ -5469,10 +5469,10 @@ test('a 429 for one person holds every call to Trakt, everyone’s, reads and wr
     // Ben's heart waits to go. Trakt turns it away and asks for twelve seconds: longer than a cron run sits out (trakt.ts, SHORT).
     sql(`INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) VALUES ('${hubId}', 'ben', 'heart:movie:${his.imdb}', 'heart', '/sync/watchlist', '${JSON.stringify({movies: [movieOf(his)]})}', unixepoch(), 0, 0, 0)`);
     trakt.calls = []; trakt.refused = []; trakt.when = []; trakt.refuse = 1; trakt.retryAfter = 12;
-    const before = Math.floor(Date.now() / 1000); await cron(); await until(() => trakt.refused.length > 0); const refusedAt = trakt.when.at(-1);
+    await cron(); await until(() => trakt.refused.length > 0); const refusedAt = trakt.when.at(-1);
     assert.deepEqual(trakt.refused.map(call => call.body), [{movies: [movieOf(his)]}]); trakt.refuse = 0;
     // Kept once for the whole site, as long as Trakt said and a second.
-    const kept = sql("SELECT at FROM runs WHERE job = 'trakt-pause'")[0].at; assert.ok(kept >= before + 13 && kept <= before + 15, String(kept - before));
+    const kept = sql("SELECT at FROM runs WHERE job = 'trakt-pause'")[0].at; assert.ok(kept * 1000 - refusedAt > 12_000 && kept * 1000 - refusedAt < 15_000, String(kept * 1000 - refusedAt));
     // Ada, meanwhile, saves one film and then another in her app: neither is tried, though Trakt would take them. Both are kept, in order.
     assert.equal((await tap(a.id, 'POST')).status, 200); assert.equal((await tap(b.id, 'POST')).status, 200);
     assert.deepEqual(sql('SELECT person, kind, tries FROM trakt_outbox ORDER BY id'), [{person: 'ben', kind: 'heart', tries: 1}, {person: 'ada', kind: 'heart', tries: 0}, {person: 'ada', kind: 'heart', tries: 0}]);
