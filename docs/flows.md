@@ -308,7 +308,8 @@ A poster asked for without a sign-in counts to the app its user agent names, amo
 
 1. **Made** by the manager, with their password again, under Hub, General (and offered before Delete this hub). The page reads the hub
    a table at a time, 1,000 rows a page, and locks the file in the browser with a passphrase the site never sees (PBKDF2, 600,000 rounds;
-   AES-GCM). What only a person may see (their sign-in to the site, MDBList key and own setup, what was synced, saved or dropped for them,
+   AES-GCM). The passphrase field is no login to a password manager (it comes after the password, with the hub code beside it out of
+   sight as the login's name), so none fills or saves it; the words offered are a suggestion, with Copy. What only a person may see (their sign-in to the site, MDBList key and own setup, what was synced, saved or dropped for them,
    titles never to pick) is in it locked with this copy's own key. Trakt sign-ins are never in it.
 2. **Restored** only into a copy with no hub, from first-time setup, behind its setup code: opened in the browser, then put back a page at a
    time, the hub itself last, under a new password. The code stays. What is locked opens only with the same key; elsewhere it is left out

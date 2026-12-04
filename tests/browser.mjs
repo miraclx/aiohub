@@ -85,6 +85,8 @@ await owner.getByRole('button', {name: 'Continue'}).click(); await toast(owner).
 // A copy with no hub can start from a backup instead (src/pages.tsx, RestoreForm): the file and its passphrase first; Back returns.
 await owner.goto(BASE + '/#/setup/local-claim'); await owner.getByRole('button', {name: 'Start from a backup'}).click(); await owner.getByRole('heading', {name: 'Start from a backup'}).waitFor();
 assert.ok(await owner.getByRole('button', {name: 'Open it'}).isDisabled()); for (const [theme, width, height] of SIZES) await looked(owner, 'b24-restore', theme, width, height);
+// Its passphrase is no login field either, so a password manager leaves it alone.
+assert.deepEqual(await owner.getByLabel('Passphrase for the file').evaluate(field => ['name', 'autocomplete', 'data-1p-ignore', 'data-lpignore', 'data-bwignore'].map(name => field.getAttribute(name))), ['backup-words', 'off', '', 'true', 'true']);
 await owner.getByRole('button', {name: 'Back', exact: true}).click(); await owner.getByRole('heading', {name: 'Create your hub'}).waitFor();
 await owner.goto(BASE + '/#/setup/local-claim'); assert.equal(await owner.getByLabel('Setup code').count(), 0); await owner.getByRole('button', {name: 'Continue'}).click();
 // The servers come first, before anything is set up on one: the site's own two, filled in and marked as recommended, by the
@@ -1346,6 +1348,15 @@ const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRo
   assert.equal((await phrase.inputValue()).split(' ').length, 8); assert.ok(await sheet.getByRole('button', {name: 'Download'}).isDisabled(), 'not without the password');
   await phrase.fill('too short'); await sheet.getByText('Use at least 12 characters.', {exact: false}).waitFor();
   await sheet.getByRole('button', {name: 'New words'}).click(); assert.equal((await phrase.inputValue()).split(' ').length, 8);
+  // A password manager never fills or saves the passphrase: it is no login field (its name, autocomplete off, each manager's own mark
+  // to leave it alone), it comes after the password, and the login it would save is the hub code (a username out of sight) with the password.
+  assert.deepEqual(await phrase.evaluate(field => ['name', 'autocomplete', 'data-1p-ignore', 'data-lpignore', 'data-bwignore', 'type'].map(name => field.getAttribute(name))), ['backup-words', 'off', '', 'true', 'true', null]);
+  assert.deepEqual(await sheet.locator('form input').evaluateAll(all => all.map(field => `${field.getAttribute('autocomplete')}:${field.type}`)), ['username:text', 'current-password:password', 'off:text']);
+  assert.equal(await sheet.locator('input[autocomplete=username]').inputValue(), hubCode); assert.equal(await sheet.locator('input[autocomplete=username]').evaluate(field => getComputedStyle(field).opacity), '0', 'out of sight');
+  // Their own passphrase is fine; the words offered are only a suggestion, to copy.
+  await phrase.fill('my own long passphrase'); assert.equal(await phrase.inputValue(), 'my own long passphrase');
+  await sheet.getByRole('button', {name: 'Copy'}).click(); await toast(owner).filter({hasText: 'Passphrase copied'}).waitFor();
+  await sheet.getByText('To use the file: on a new copy of this site with no hub yet, choose Start from a backup on its first page and give this passphrase.').waitFor();
   for (const [theme, width, height] of SIZES) await looked(owner, 'b24-backup-sheet', theme, width, height);
   await sheet.getByRole('button', {name: 'Close'}).click();
   await owner.goto(BASE + '/#/account'); await owner.getByRole('button', {name: 'Delete', exact: true}).click(); const ending = owner.getByRole('dialog', {name: 'Delete this hub?'});

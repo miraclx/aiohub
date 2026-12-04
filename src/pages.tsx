@@ -1016,12 +1016,16 @@ function BackupCard({hub, live, toast}: {hub: Hub; live: Live; toast: (text: str
   return <section>
     <div className="section-head"><div><h2>Backup</h2><p className="muted">The whole hub in one file, locked with a passphrase only you know. A new copy of this site can start from it.</p></div></div>
     <div className="card settings"><Setting title="Download a backup" hint={days === null ? 'None made yet.' : `Last one made ${days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`}.`}><button type="button" className="ghost small" onClick={() => setMaking(true)}>Download</button></Setting></div>
-    {making && <BackupSheet live={live} toast={toast} onClose={() => setMaking(false)}/>}
+    {making && <BackupSheet code={hub.code} live={live} toast={toast} onClose={() => setMaking(false)}/>}
   </section>;
 }
 /* Making one: the manager's password again (it holds the hub's keys and everyone's app passwords) and a passphrase the site never sees,
    eight words offered or one of their own; then every page is read and the file locked here, and saved. */
-function BackupSheet({live, toast, onClose}: {live: Live; toast: (text: string) => void; onClose: () => void}) {
+/* A passphrase field no password manager fills or saves: it looks like no login (its name, no autocomplete, each manager's own
+   "leave this alone"), and the form it is in names the login beside it (a username out of sight), so the hub code and password go
+   where they belong and never into it. */
+const NOT_A_LOGIN = {name: 'backup-words', autoComplete: 'off', autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false, 'data-1p-ignore': '', 'data-lpignore': 'true', 'data-bwignore': 'true', 'data-form-type': 'other'} as const;
+function BackupSheet({code, live, toast, onClose}: {code: string; live: Live; toast: (text: string) => void; onClose: () => void}) {
   const [pass, setPass] = useState(''), [phrase, setPhrase] = useState(offered), [busy, setBusy] = useState('');
   const make = async () => {
     const start = await live.call<Omit<Backup, 'tables' | 'counts'> & {stamp: string; tables: string[]}>('POST', '/api/backup', {password: pass}), {stamp, tables: names, ...head} = start;
@@ -1039,10 +1043,13 @@ function BackupSheet({live, toast, onClose}: {live: Live; toast: (text: string) 
   };
   return <Sheet title="Download a backup" onClose={onClose}><form className="stack" onSubmit={event => {event.preventDefault(); if (busy) return; setBusy('Starting…'); void make().then(() => {toast('Backup downloaded'); onClose();}, (error: Error) => {toast(error.message); setBusy('');});}}>
     <p className="muted sheet-lead">People, groups, settings, the keys the hub holds, app passwords and Activity. What only a person may see is locked inside it with this site’s own key, and Trakt sign-ins are never in it.</p>
-    <label htmlFor="backup-phrase">Passphrase</label>
-    <div className="field-row"><input id="backup-phrase" value={phrase} onChange={event => setPhrase(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}/><button type="button" className="ghost small" onClick={() => setPhrase(offered())}>New words</button></div>
-    <p className={`small ${phrase && !strong(phrase) ? 'warn' : 'muted'}`}>{phrase && !strong(phrase) ? 'Use at least 12 characters. ' : ''}Keep it in a password manager or write it down: without it the file can’t be opened, and nobody can get it back for you.</p>
-    <label htmlFor="backup-pass">Your password</label><input id="backup-pass" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete="current-password"/>
+    <input className="out-of-sight" aria-hidden="true" name="username" value={code} readOnly tabIndex={-1} autoComplete="username"/>
+    <label htmlFor="backup-pass">Your password</label><input id="backup-pass" name="password" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete="current-password"/>
+    {/* The words offered are a suggestion: any passphrase of their own of 12 characters or more will do. */}
+    <label htmlFor="backup-phrase">Passphrase for the file</label>
+    <div className="field-row"><input id="backup-phrase" {...NOT_A_LOGIN} value={phrase} onChange={event => setPhrase(event.target.value)}/><button type="button" className="ghost small" disabled={!phrase} onClick={() => {void navigator.clipboard?.writeText(phrase).catch(() => {}); toast('Passphrase copied');}}>Copy</button><button type="button" className="ghost small" onClick={() => setPhrase(offered())}>New words</button></div>
+    <p className={`small ${phrase && !strong(phrase) ? 'warn' : 'muted'}`}>{phrase && !strong(phrase) ? 'Use at least 12 characters. ' : ''}Keep it with the file, somewhere safe: without it the file can’t be opened, and nobody can get it back for you.</p>
+    <p className="muted small">To use the file: on a new copy of this site with no hub yet, choose Start from a backup on its first page and give this passphrase.</p>
     <button className="primary" disabled={!!busy || !pass || !strong(phrase)}>{busy || 'Download'}</button>
   </form></Sheet>;
 }
@@ -1068,12 +1075,14 @@ function RestoreForm({live, toast, needCode, linkCode, onBack}: {live: Live; toa
     <h1>Start from a backup</h1>
     {!backup ? <><p className="muted">A backup downloaded from a hub, and the passphrase it was made with. Everything is opened here, in this browser.</p>
       <label htmlFor="restore-file">Backup file</label><input id="restore-file" type="file" accept=".aiohub,application/octet-stream" onChange={event => {const chosen = event.target.files?.[0]; if (chosen) void chosen.text().then(setFile);}}/>
-      <label htmlFor="restore-phrase">Passphrase</label><input id="restore-phrase" value={phrase} onChange={event => setPhrase(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}/>
+      <label htmlFor="restore-phrase">Passphrase for the file</label><input id="restore-phrase" {...NOT_A_LOGIN} value={phrase} onChange={event => setPhrase(event.target.value)}/>
       <button className="primary big" disabled={!!busy || !file || !phrase.trim()}>{busy || 'Open it'}</button></>
     : <><div className="card restore-what"><p><strong>{backup.hub.name || 'AIOHub'}</strong>, made {made!.toLocaleDateString(undefined, {day: 'numeric', month: 'short', year: 'numeric'})} on {hostOf(backup.from) || 'another site'}.</p>
         <p className="muted small">{counted('people')} {counted('people') === 1 ? 'person' : 'people'}, {counted('groups')} {counted('groups') === 1 ? 'group' : 'groups'}, {counted('plays')} {counted('plays') === 1 ? 'title' : 'titles'} in Activity. The hub code stays <strong>{backup.hub.code}</strong>.</p></div>
       <p className="muted small">What doesn’t come: {backup.without.join('; ')}. What only a person may see opens only on a site with the same key as the one it came from; elsewhere it’s left out, and those people join again with a new link.</p>
-      <label htmlFor="restore-pass">Your new password</label><input id="restore-pass" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete="new-password"/>
+      {/* Saved by a password manager as the login it is: the hub code it keeps, with this new password. */}
+      <input className="out-of-sight" aria-hidden="true" name="username" value={backup.hub.code} readOnly tabIndex={-1} autoComplete="username"/>
+      <label htmlFor="restore-pass">Your new password</label><input id="restore-pass" name="password" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete="new-password"/>
       {needCode && !linkCode && <><label htmlFor="restore-code">Setup code</label><input id="restore-code" value={typed} onChange={event => setTyped(event.target.value)} autoComplete="off"/></>}
       <p className="muted small">Use at least 8 characters for the password. You sign in with it and the hub code.</p>
       <button className="primary big" disabled={!!busy || pass.length < 8 || (needCode && !code.trim())}>{busy || 'Restore'}</button></>}
@@ -1429,7 +1438,7 @@ export function AccountPage({hub, update, toast, go, live}: PageProps) {
     {codes && <Sheet title="Recovery codes" onClose={() => setCodes(null)}><p className="muted sheet-lead">Any one of these, with your hub code, gets you back in. Each works once. Save them now: they are not shown again.</p><ul className="codes">{codes.map(code => <li key={code}><code>{code}</code></li>)}</ul></Sheet>}
     {changing && <PasswordSheet toast={toast} onClose={() => setChanging(false)} onSave={(old, password) => live.call('POST', '/api/account/password', {old, password})}/>}
     <h3 className="sub">Danger</h3><div className="card settings"><Setting title="Delete this hub" hint="Removes the hub, everyone in it and its setup on the streaming server. There is no undo."><button type="button" className="ghost small risky" onClick={() => {setEnding(true); setPass('');}}>Delete</button></Setting></div>
-    {backing && <BackupSheet live={live} toast={toast} onClose={() => setBacking(false)}/>}
+    {backing && <BackupSheet code={hub.code} live={live} toast={toast} onClose={() => setBacking(false)}/>}
     {ending && <Sheet title="Delete this hub?" onClose={() => {setEnding(false); setStays('');}}><form className="stack" onSubmit={event => {event.preventDefault(); setBusy(true);
       // A server that did not confirm removing its setups is said once (409), and Delete anyway then leaves them there (worker/api.ts, removeHub).
       void live.call('POST', '/api/hub/delete', {password: pass, ...(stays ? {anyway: true} : {})}).then(() => {hubCode.forget(); go('/'); return live.reload();}, (error: Error & {status?: number}) => {if (error.status === 409) setStays(error.message); else fail(toast)(error); setBusy(false);});}}>
