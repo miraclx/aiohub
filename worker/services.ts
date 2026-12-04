@@ -185,10 +185,11 @@ export async function services(env: Env): Promise<boolean> {
     round.todo = secret ? await wanted(env, due.id, due.data) : [];
     // (One no Home shows any more is made again before it is next on one.)
     round.made = (round.made ?? []).filter(id => round.todo!.includes(id));
-    if (!round.todo.length) {await store(ROUND, {...round, next: tomorrow, of: 0}).run(); return false;}
+    // (Nothing to make: nothing is short of anything either.)
+    if (!round.todo.length) {await store(ROUND, {...round, next: tomorrow, of: 0, missed: []}).run(); return false;}
     Object.assign(round, {of: round.todo.length, short: [], tries: 0, shared: undefined});
   }
-  if (!secret) {await store(ROUND, {...round, next: tomorrow}).run(); return false;}
+  if (!secret) {await store(ROUND, {...round, next: tomorrow, missed: []}).run(); return false;}
   const ask: Ask = {env, hub: due.id, key: secret, held: new Map(), calls: {left: CALLS}, writes: []}, todo = round.todo.filter(id => SERVICES[id]);
   // What was found of a title goes with its days; what the round shares is read at its start.
   round.placed = Object.fromEntries(Object.entries(round.placed ?? {}).filter(([, item]) => at - item.at < PLACED));

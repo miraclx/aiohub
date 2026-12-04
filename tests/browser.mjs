@@ -382,11 +382,11 @@ await work.scrollIntoViewIfNeeded(); await shot(owner, '5b-background');
 // services a source did not answer for, are named (made so here in the answer: nothing reads MDBList or TMDB in this part).
 await job('Clearing old activity').getByText(/^Ran (today|yesterday) at \d/).waitFor();
 {
-  const named = async route => {const got = await route.fetch(), body = await got.json(); Object.assign(body.hub.jobs, {listsAt: Math.floor(Date.now() / 1000) - 3600, listsBad: ['Genres: Anime (gone)', 'Star Wars: Movies (5 titles)'], servicesAt: Math.floor(Date.now() / 1000) - 600, servicesMissed: ['Netflix', 'Prime Video']}); await route.fulfill({response: got, json: body});};
+  const named = async route => {const got = await route.fetch(), body = await got.json(); Object.assign(body.hub.jobs, {listsAt: Math.floor(Date.now() / 1000) - 3600, listsChecked: Math.floor(Date.now() / 1000) - 3600, listsUnknown: 1, listsBad: ['Genres: Anime (gone)', 'Star Wars: Movies (5 titles)'], servicesAt: Math.floor(Date.now() / 1000) - 600, servicesMissed: ['Netflix', 'Prime Video']}); await route.fulfill({response: got, json: body});};
   await owner.route('**/api/state', named); await owner.reload();
-  await job('Ready-made lists').getByText(/ · 2 gone or nearly empty: Genres: Anime \(gone\), Star Wars: Movies \(5 titles\)$/).waitFor();
+  await job('Ready-made lists').getByText(/ · 2 gone or nearly empty: Genres: Anime \(gone\), Star Wars: Movies \(5 titles\) · 1 didn’t answer$/).waitFor();
   await job('Services').getByText(/ · not every source answered for Netflix and Prime Video$/).waitFor();
-  for (const size of SIZES) await looked(owner, '5b-background-lists', ...size, job('Ready-made lists'));
+  for (const size of SIZES) await looked(owner, '5b-background-lists', ...size, work);
   await owner.unroute('**/api/state', named); await owner.reload();
 }
 // Advanced: behind the password again, then one line a setup, grouped, its keys folded away until asked for.
@@ -760,6 +760,7 @@ assert.equal(await aboutOf('Recently Watched'), 'What you watched lately, newest
 const addSheet = guest.getByRole('dialog', {name: 'Add a row'}), openAdd = async () => {await guest.getByRole('button', {name: '+ Add row'}).click(); await addSheet.waitFor();}, offRow = name => addSheet.locator('.switched-off li', {hasText: name});
 await openAdd();
 assert.equal(await offRow('New for you').locator('small').textContent(), 'From your Trakt: new episodes of shows you watch and watchlist movies out on disc or to stream, as Trakt dates them, newest first. A title leaves once you start it. What only your watching here knows of is added, and shows you downloaded here, checked once a day.');
+for (const size of SIZES) await looked(guest, '7-new-for-you-trakt', ...size, offRow('New for you'));
 assert.equal(await offRow('Up Next').locator('small').textContent(), 'From your Trakt: shows with an episode you haven’t watched yet, the ones you watched most lately first. Shows only your watching here knows of come after.');
 if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await guest.setViewportSize({width, height}); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/home-2-switched-off-own-${width}.png`});} await guest.setViewportSize({width: 390, height: 844});
 await closeSheet();

@@ -174,8 +174,8 @@ export interface Hub {
     /* When Activity's notes older than half a year last went, for every hub at once (worker/forget.ts). */
     forgotAt?: number | null;
     /* The lists under the ready-made folders and rows (worker/listcheck.ts): the last run, what the last whole check found gone or nearly
-       empty (by where each shows, and why), and how many are left of the one under way. */
-    listsAt?: number | null; listsBad?: string[]; listsLeft?: number | null;
+       empty (by where each shows, and why), how many did not answer in it, when it ended, and how many are left of the one under way. */
+    listsAt?: number | null; listsBad?: string[]; listsUnknown?: number | null; listsChecked?: number | null; listsLeft?: number | null;
     /* The Services folders the last day's round made without everything they go on answering (worker/services.ts), by name. */
     servicesMissed?: string[];
     /* The Services folders (worker/services.ts): the last run of it, how many services a day's round is for, and how many are left of it. */

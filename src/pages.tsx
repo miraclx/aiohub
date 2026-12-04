@@ -1103,7 +1103,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     {name: 'Ready-made rows', line: 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.', every: 'Once a week.', last: ran(jobs.titlesAt ?? null)},
     // Whether the lists under the ready-made folders and rows are still there and hold something (worker/listcheck.ts): those that aren't, named.
     {name: 'Ready-made lists', line: 'Checks that the lists behind the ready-made folders and rows are still there and not nearly empty.', every: 'Once a week, a few lists at a time, with the hub’s MDBList key.',
-      last: `${ran(jobs.listsAt ?? null)}${jobs.listsBad?.length ? ` · ${jobs.listsBad.length} gone or nearly empty: ${jobs.listsBad.join(', ')}` : jobs.listsAt ? ' · all there' : ''}`, next: !hub.mdblist ? 'once the hub has an MDBList key' : jobs.listsLeft ? 'under way' : undefined},
+      last: `${ran(jobs.listsAt ?? null)}${!jobs.listsChecked ? '' : `${jobs.listsBad?.length ? ` · ${jobs.listsBad.length} gone or nearly empty: ${jobs.listsBad.join(', ')}` : ''}${jobs.listsUnknown ? ` · ${jobs.listsUnknown} didn’t answer` : ''}${!jobs.listsBad?.length && !jobs.listsUnknown ? ' · all there' : ''}`}`, next: !hub.mdblist ? 'once the hub has an MDBList key' : jobs.listsLeft ? 'under way' : undefined},
   ];
   const needs = needsOf(hub, seen?.left ?? [], now), look = new Set(needs.map(need => need.person.id)).size, levels = hub.people.filter(person => person.level);
   const groups = [
