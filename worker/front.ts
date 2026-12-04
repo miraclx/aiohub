@@ -86,6 +86,21 @@ async function librariesOf(seat: Seat): Promise<Set<string>> {
    sends the app there instead of carrying them: always to the hub's own Home setup, which holds nothing personal, never to a
    person's. Its item ids are dashed, which is how such a picture request is told apart without a token. */
 const VIA = 'upstream-aiom', AIOM_ITEM = /^\/items\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/images\//;
+/* Suggestions from a search: what is asked of their server instead (null: nothing typed, or no kind of title it can search), whether it
+   had none of its own, and its titles as Jellyfin words suggestions. */
+const HINTS = 20, HINTED = ['Movie', 'Series'];
+export function hintsAsked(url: URL, user: string): string | null {
+  const of = new Map([...url.searchParams].map(([key, value]) => [key.toLowerCase(), value])), term = (of.get('searchterm') ?? '').trim(), kinds = (of.get('includeitemtypes') ?? '').split(',').map(kind => kind.trim()).filter(Boolean), wanted = kinds.length ? HINTED.filter(kind => kinds.includes(kind)) : HINTED;
+  if (!term || !wanted.length) return null;
+  return `/Users/${user}/Items?${new URLSearchParams({searchTerm: term, IncludeItemTypes: wanted.join(','), Recursive: 'true', Limit: String(Math.min(50, Math.max(1, Math.floor(Number(of.get('limit'))) || HINTS)))})}`;
+}
+const bare = (text: string) => {try {const had = (JSON.parse(text) as {SearchHints?: unknown[]}).SearchHints; return Array.isArray(had) && !had.length;} catch {return false;}};
+export function hinted(text: string): string | null {
+  try {
+    const items = (JSON.parse(text) as {Items?: {Id: string; Name?: string; Type?: string; MediaType?: string; ProductionYear?: number; ImageTags?: Record<string, string>; BackdropImageTags?: string[]; PrimaryImageAspectRatio?: number; RunTimeTicks?: number}[]}).Items ?? [];
+    return JSON.stringify({SearchHints: items.map(item => ({ItemId: item.Id, Id: item.Id, Name: item.Name, Type: item.Type, MediaType: item.MediaType ?? 'Video', ProductionYear: item.ProductionYear, PrimaryImageTag: item.ImageTags?.Primary, ...(item.BackdropImageTags?.[0] ? {BackdropImageTag: item.BackdropImageTags[0], BackdropImageItemId: item.Id} : {}), PrimaryImageAspectRatio: item.PrimaryImageAspectRatio, RunTimeTicks: item.RunTimeTicks, IsFolder: item.Type === 'Series', Artists: []})), TotalRecordCount: items.length});
+  } catch {return null;}
+}
 const AIOM_PRIVATE = /^\/aiostreams\/(users|activity|history)/, servers = new Map<string, {id: string; at: number}>();
 async function serverIdOf(env: Env) {
   const known = servers.get(env.UP_ORIGIN); if (known && Date.now() - known.at < 3_600_000) return known.id;
@@ -1226,10 +1241,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       named = sameId(given, title) ? '' : given;
     }
   }
-  const send = (live: Seat | null) => {
+  const send = (live: Seat | null, at?: string) => {
     const headers = new Headers(), inbound: [string, string][] = live ? [[token, live.up], [live.jf, live.upId]] : [];
     for (const name of [...AUTH_HEADERS, 'content-type', 'accept', 'user-agent', 'range', 'accept-language']) {const value = request.headers.get(name); if (value) headers.set(name, swap(value, AUTH_HEADERS.includes(name) ? inbound : []));}
-    const target = (live?.base ?? env.UP_ORIGIN + MOUNT) + swap(forward, inbound) + swap(search, inbound);
+    const target = (live?.base ?? env.UP_ORIGIN + MOUNT) + (at ?? swap(forward, inbound) + swap(search, inbound));
     if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') return fetch(target, {headers: {upgrade: 'websocket'}});
     return fetch(target, {method: request.method, headers, body: body === undefined ? undefined : swap(body, inbound), redirect: 'manual'});
   };
@@ -1295,6 +1310,12 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (!/json|text/.test(type)) return new Response(upstream.body, {status: upstream.status, headers: out});
 
   let text = await upstream.text();
+  // Suggestions as someone types (/Search/Hints), which some apps search by alone: AIOMetadata has none unless its server has LumiereDB
+  // (4.2.3, jellyfin suggestHints), so an empty answer is filled from its own search, under their content limit like any other.
+  if (live?.kind === VIA && !says && request.method === 'GET' && lower === '/search/hints' && upstream.ok) {
+    const asked = hintsAsked(url, live.upId);
+    if (asked && bare(text)) {const got = await send(live, asked).catch(() => null), found = got?.ok ? await got.text().catch(() => '') : ''; text = hinted(found) ?? text;}
+  }
   if (live) {
     if (live.kind === VIA) text = outward(swap(text, [[live.base, base]]), live.upId, live.jf, await serverIdOf(env), lower.startsWith('/system/info'));
     text = swap(text, [[live.upId, live.jf], [live.up, token]]);

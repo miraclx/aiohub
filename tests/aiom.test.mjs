@@ -74,7 +74,7 @@ const TMDB = {
   'movie/7656/release_dates': {results: [{iso_3166_1: 'US', release_dates: [{certification: 'R'}]}]},
   'collection/2344': {name: 'The Matrix Collection', parts: [{id: 603, title: 'The Matrix', release_date: '1999-03-30', vote_average: 8.2}, {id: 604, title: 'The Matrix Reloaded', release_date: '2003-05-15', vote_average: 7.0}]},
 };
-const fake = {wiki: [], died: {}, talk: {}, refuseTicks: new Set(), downTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], searches: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: []};
+const fake = {searched: [], wiki: [], died: {}, talk: {}, refuseTicks: new Set(), downTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], searches: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: []};
 const notice = {calls: [], status: 204};
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
 // What Ada's own server holds: a film she watched, an episode she is partway through, one MDBList already has, and their show.
@@ -511,6 +511,9 @@ http.createServer(async (request, answer) => {
     }
     if (rest.startsWith(`/Users/${uuid}/Items?Ids=`)) return send(200, {Items: decodeURIComponent(rest.split('Ids=')[1].split('&')[0]).split(',').map(id => HELD[id]).filter(Boolean).map(item => favs.has(item.Id) ? {...item, UserData: {...item.UserData, IsFavorite: true}} : item)});
     if (rest.startsWith(`/Users/${uuid}/Items/`)) {const id = rest.split('/').pop().split('?')[0], {UserData, ...held} = HELD[id] ?? {}; return send(200, {Id: ITEM, Name: 'Meta Movie', ...held, RunTimeTicks: 6000e7, ServerId: uuid, UserData: {Key: uuid}, Poster: `${UP}/jellyfin/${uuid}/Items/${ITEM}/Images/Primary`});}
+    // No suggestions without LumiereDB, as on the servers in use; a search finds one film and one show, and says what it was asked.
+    if (rest.startsWith('/Search/Hints')) return send(200, {SearchHints: fake.hints ?? [], TotalRecordCount: fake.hints?.length ?? 0});
+    if (rest.startsWith(`/Users/${uuid}/Items?searchTerm=`)) {fake.searched.push(Object.fromEntries(new URLSearchParams(rest.split('?')[1]))); return fake.noSearch ? send(503, {}) : send(200, {Items: [{Id: ITEM, ServerId: uuid, Name: 'Meta Movie', Type: 'Movie', ProductionYear: 2020, ImageTags: {Primary: 'x'}}, {Id: 'b'.repeat(32), Name: 'Meta Show', Type: 'Series'}], TotalRecordCount: 2});}
     return send(200, {Seen: rest});
   }
   send(404, {});
@@ -643,6 +646,30 @@ test('an app signs in through the hub and never sees the setup, its address or i
   assert.deepEqual(JSON.parse((await raw('/Users', token)).text).map(user => user.Id), [jf]);
   for (const path of ['/AIOStreams/Users', '/AIOStreams/Activity', '/AIOStreams/History/Export', '/AIOStreams/Token']) assert.equal((await raw(path, token)).status, 403, path);
   assert.equal((await raw('/Sessions/Playing', token, {method: 'POST', body: JSON.stringify({ItemId: ITEM, PositionTicks: 0})})).status, 204);
+});
+// Some apps search by suggestions alone, and AIOMetadata has none to give.
+test('suggestions as someone types come from their server’s own search where it has none, within the kinds and number the app asked for', async () => {
+  fake.searched = []; const hints = async query => JSON.parse((await raw(`/Search/Hints?${query}`, token)).text);
+  const got = await hints(`searchTerm=meta&IncludeItemTypes=Movie,Series&Limit=8&userId=${jf}`);
+  assert.deepEqual(got.SearchHints.map(item => [item.ItemId, item.Id, item.Name, item.Type, item.ProductionYear, item.PrimaryImageTag, item.IsFolder]), [[ITEM, ITEM, 'Meta Movie', 'Movie', 2020, 'x', false], ['b'.repeat(32), 'b'.repeat(32), 'Meta Show', 'Series', undefined, undefined, true]]); assert.equal(got.TotalRecordCount, 2);
+  assert.deepEqual(fake.searched, [{searchTerm: 'meta', IncludeItemTypes: 'Movie,Series', Recursive: 'true', Limit: '8'}]); assert.ok(!JSON.stringify(got).includes(uuid));
+  // All kinds when none are named; a kind it can't search, or nothing typed, asks nothing more.
+  await hints('SearchTerm=a%26b'); assert.deepEqual(fake.searched[1], {searchTerm: 'a&b', IncludeItemTypes: 'Movie,Series', Recursive: 'true', Limit: '20'});
+  for (const query of ['searchTerm=meta&IncludeItemTypes=Person', 'searchTerm=%20']) assert.deepEqual(await hints(query), {SearchHints: [], TotalRecordCount: 0}); assert.equal(fake.searched.length, 2);
+  // A search that fails leaves them empty; a server with its own is passed on.
+  fake.noSearch = true; assert.deepEqual(await hints('searchTerm=meta'), {SearchHints: [], TotalRecordCount: 0}); fake.noSearch = false;
+  fake.hints = [{ItemId: ITEM, Name: 'Its own'}]; assert.deepEqual((await hints('searchTerm=meta')).SearchHints.map(item => item.Name), ['Its own']); assert.equal(fake.searched.length, 3); fake.hints = undefined;
+});
+test('a Home searches TMDB by title and person alone, unless someone chose otherwise on AIOMetadata', async () => {
+  const [, home] = playerOf('Ada'), off = {'tmdb.search': true, 'mal.search.series': false, 'mal.search.movie': false, 'tvdb.collections.search': false}, providers = {movie: 'tmdb.search', series: 'tmdb.search', anime_series: 'mal.search.series', anime_movie: 'mal.search.movie'};
+  assert.deepEqual(home.config.search, {enabled: true, providers, engineEnabled: off});
+  const before = structuredClone(home.config.search), was = (await owner('GET', '/api/state')).body.hub.defaults.posters, save = async posters => {const state = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...state, defaults: {...state.defaults, posters}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});};
+  // As the hub made it before: brought up to date, with anything else in it kept.
+  home.config.search = {enabled: true, providers: {movie: 'tmdb.search', series: 'trakt.search'}, engineEnabled: {'tmdb.search': true, people_search_movie: false}, searchNames: {movie: 'Films'}}; await save(was === 'plain' ? 'better' : 'plain');
+  assert.deepEqual(playerOf('Ada')[1].config.search, {enabled: true, providers: {...providers, series: 'trakt.search'}, engineEnabled: {...off, people_search_movie: false}, searchNames: {movie: 'Films'}});
+  // Anime engines someone named there stay as they have them.
+  const theirs = {enabled: true, providers: {movie: 'tmdb.search', series: 'tmdb.search', anime_series: 'kitsu.search.series', anime_movie: 'mal.search.movie'}, engineEnabled: {'tmdb.search': true}};
+  playerOf('Ada')[1].config.search = structuredClone(theirs); await save(was); assert.deepEqual(playerOf('Ada')[1].config.search, theirs); playerOf('Ada')[1].config.search = before;
 });
 // Cloudflare blanks sign-ins and ids in a copy's request log, so each app request from a signed-in person writes one line of its
 // own saying who: their id within the hub, and nothing else (front.ts). The Worker's output is kept where tests/run.sh says.

@@ -11,6 +11,10 @@ Newest first. Dates are the commit dates on `main`.
   down the folder keeps its last titles, and after a week, or if the hub can't answer, is the list it always was.
 - Zombie-O-Rama's movies are zombie movies, and Creature Features holds creatures: giant monsters and deadly animals.
 - Background work has a Services line, with how many are done.
+- Odin and any app that searches by suggestions finds things now: AIOMetadata has none to give, so the hub fills them from its search.
+- A search no longer mixes in anime nowhere near what was typed, and asks fewer places, so there is less to wait for. Anime is still
+  found by its name. What someone chose for search on AIOMetadata is theirs.
+- Right now on the hub's Home has its posters even from what was kept before it read them.
 
 ## 2026-12-03
 
