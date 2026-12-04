@@ -1062,7 +1062,7 @@ await owner.getByRole('link', {name: 'Open link'}).click(); await owner.getByTex
 assert.equal(await owner.evaluate(async () => (await fetch('/api/people/kit', {method: 'DELETE'})).status), 200); await owner.goto(BASE + '/#/'); await owner.reload(); await owner.getByText('Add someone to Family').waitFor();
 // Her rows' posters stay on her page: the hub's Home shows only blanks where her Trakt rows would go.
 await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row.later').first().waitFor(); assert.equal(await owner.locator('.rows .row.later .posters span:not(.blank)').count(), 0);
-await owner.goto(BASE + '/#/hub/playback'); await owner.getByText('Needs MDBList sync. Leaves what MDBList has as watched out of every row but the Watchlist, Up Next, New for you, Recently Watched, Pick back up, and Right now’s but New to stream. Rows that suggest something new leave out what each person has seen either way.', {exact: true}).waitFor();
+await owner.goto(BASE + '/#/hub/playback'); await owner.getByText('Needs MDBList sync. Leaves what MDBList has as watched out of every row but the Watchlist, Up Next, New for you, Recently Watched, Pick back up, and Right now’s rows other than New to stream. Rows that suggest something new leave out what each person has seen either way.', {exact: true}).waitFor();
 
 // Activity keeps where each play was reported from behind a small pin: folded until pressed, and absent when unknown.
 // (Plays made here directly in the local database, one sitting each: one with a made-up place, one without, one playing now with a

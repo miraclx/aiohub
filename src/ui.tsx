@@ -28,11 +28,11 @@ export const forgetReal = () => {real.clear(); own.clear(); goings.clear(); ownF
    as most people will see it (worker/foryou.ts, goingHere); `barred` when something is on and none of it fits the content limit
    there. Each one's posters are kept under goingArt, so a person's own row never shows them. */
 export type Said = Shown & {posters: string[]; each?: true};
-export interface Going {now?: Said | null; going?: Said[]; barred?: boolean}
+export interface Going {now?: Said | null; going?: Said[]; off?: string[]; barred?: boolean}
 export const goingArt = (key: string) => `#now:${key}`;
 const goings = new Map<string, Going>();
 export const goingOf = (home: string): Going => goings.get(home) ?? {};
-export const showGoing = (home: string, {now, going, barred}: Going) => {goings.set(home, {now, going, barred}); for (const item of going ?? []) (home ? own : real).set(goingArt(item.key), item.posters);};
+export const showGoing = (home: string, {now, going, off, barred}: Going) => {goings.set(home, {now, going, off, barred}); for (const item of going ?? []) (home ? own : real).set(goingArt(item.key), item.posters);};
 // `blank`: only blanks, for a row that holds nothing until someone connects an account.
 export function Posters({seed, dim, person, blank}: {seed: string; dim?: boolean; person?: string; blank?: boolean}) {
   return <div className={`posters${dim ? ' dim' : ''}`} aria-hidden="true">{((blank ? null : (person && person === ownFor ? own.get(seed) : null) ?? real.get(seed)) ?? Array<string>(7).fill('')).map((poster, i) => <span key={i} className={poster ? '' : 'blank'} style={poster ? {backgroundImage: `url(${JSON.stringify(poster)})`} : undefined}/>)}</div>;

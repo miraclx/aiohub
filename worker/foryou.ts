@@ -1,14 +1,17 @@
-/* "For you": the places on each person's Home that the hub fills every day with something picked for them (data.ts, withForYou).
-   Once a day per person (a cron step after HOUR UTC, one person a run), and again within minutes of a change to their places, kinds
-   of pick or content limit, the kinds of pick are worked out from what they watched, and their places that are on fill from the top
-   of their order of kinds (fillOrder in data.ts). Within minutes of a finished watch one of those places is picked again. The picks are kept here (the foryou table) and become catalogs in their own AIOMetadata setup at the next sync
+/* "For you" and "Right now": the places on each person's Home that the hub fills every day with something picked for them (data.ts,
+   withForYou, withNow). For you's kinds come from what they watch, Right now's from what is going on (moments.ts, the season, what is
+   new and on top). Once a day per person (a cron step after HOUR UTC, one person a run), and again within minutes of a change to
+   their places, kinds of pick or content limit, the kinds of pick are worked out, and their places that are on fill by one rule
+   (fillPlaces in data.ts): each row the next kind in its side's order with something today, a For you row with nothing of For you's
+   taking Right now's next. Within minutes of a finished watch one of those places is picked again. The picks are kept here (the foryou table) and become catalogs in their own AIOMetadata setup at the next sync
    (native.ts), which this cron starts for their hub once its people are picked.
    A pick names its row and says what fills it in the same catalog: a row the hub serves itself (rows.ts) whose catalog id carries
    what fills it, or a TMDB search (the season) or FlixPatrol Top 10 chart AIOMetadata runs. Nothing looks up "today's pick" when a
    row is read, so a setup that failed to save never shows a new name over an old list.
    One rule by purpose. A row that SUGGESTS something new leaves out what they have seen (seen.ts), so the hub serves it: because you
    watched, a series, a director, a genre, something different, new to stream, and the stand-ins (Pick back up by its own meaning). A
-   row for an OCCASION, or a chart, lists everything, watched or not: the season, a Top 10, Right now.
+   row for an OCCASION, or a chart, lists everything, watched or not: the season, a Top 10, a big release, someone remembered or in
+   the news.
    Under a content limit a director, a genre, something different, new to stream and the stand-ins are searches AIOMetadata runs
    instead: TMDB is asked for rated titles, where the hub's own ratings arrive a few at a time (limit.ts). A director's search then
    finds any film they worked on: TMDB's has no other.
@@ -49,9 +52,8 @@ export interface Pick {
   // near it is to the person (fillPlaces in data.ts).
   why?: Why; seed?: string; keep?: boolean; tier?: number;
 }
-/* The day's other options, in the order the places filled in (the places' own picks are not among them), and the kinds with
-   nothing today and why: 'off', 'watching' (nothing watched to go on yet), 'none'
-   (nothing left today). */
+/* Every other option of the day, three of a kind at most, in the order they would come (the places' own picks are not among them),
+   and the kinds with nothing today and why: 'off', 'watching' (nothing watched to go on yet), 'none' (nothing left today). */
 interface Pool {options?: Pick[]; none?: Record<string, string>}
 const read = <T>(text: string | null | undefined, or: T): T => {try {return (JSON.parse(text ?? '') as T) ?? or;} catch {return or;}};
 /* The catalogs the hub serves for For you: foryou_because_m<TMDB film> or _s<show>, foryou_series_<TMDB collection>,

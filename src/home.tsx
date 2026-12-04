@@ -36,9 +36,10 @@ function nextOf(times?: Times) {
   const now = Date.now(), start = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(times.hour).padStart(2, '0')}:00:00Z`);
   return now < start ? start : times.pickedAt * 1000 >= start ? start + DAY_MS : 0;
 }
-/* A place's line on a person's own Home, under "For you": today's pick, then when it changes, that it is kept, or why a stand-in. */
-function pickOf(name: string, kind: string, times?: Times, kept?: boolean) {
-  if (isNowKind(kind)) return name;
+/* A place's line on a person's own Home: under "Right now", today's pick; under "For you", today's pick, then when it changes, that
+   it is kept, or why a stand-in (whichever side's kind it holds). */
+function pickOf(name: string, kind: string, now: boolean, times?: Times, kept?: boolean) {
+  if (now) return name;
   const next = nextOf(times);
   return `Today: ${name} · ${kept ? 'kept' : kind === 'popular' ? 'until there’s more to go on' : next === undefined ? 'picks again each day' : next ? `picks again ${atOf(next)}` : 'picks again soon'}`;
 }
@@ -147,13 +148,13 @@ function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'a
   // Rows that are always current (the watchlist, lists, Recently Watched) say nothing of times.
   // A For you place is headed "For you", as on a hub's Home, and says what it holds today: the pick is today's, not the row's.
   // A row whose account is said (pill) does not say it twice (lineOf).
-  const line = row.pick ? pickOf(row.title, row.pick, times, kept) : isNow(row.id) && times ? 'Nothing going on right now. It comes back when there is' : times && isPlace(row.id) && !times.pickedAt ? 'For you · Picked soon' : times && isShelf(row.id) ? `${pill ? '' : `${row.source.split(' · ')[0]} · `}${listsOf(times.shelfAt)}` : lineOf(row, limit, pill);
+  const line = row.pick ? pickOf(row.title, row.pick, isNow(row.id), times, kept) : isNow(row.id) && times ? 'Nothing going on right now. It comes back when there is' : times && isPlace(row.id) && !times.pickedAt ? 'For you · Picked soon' : times && isShelf(row.id) ? `${pill ? '' : `${row.source.split(' · ')[0]} · `}${listsOf(times.shelfAt)}` : lineOf(row, limit, pill);
   const said = later ? undefined : pill ?? tag, name = isNow(row.id) ? 'Right now' : row.pick ? 'For you' : row.title;
   const going = held?.now;
   return <li ref={sortable.ref} className={`row${sortable.isDragging ? ' dragging' : ''}${locked ? ' locked' : ''}${later && !going ? ' later' : ''}`}>
     {!locked && <Grip handleRef={sortable.handleRef} label={`Move ${row.title}`}/>}
     <button type="button" className="row-open" aria-label={`${locked ? 'About' : 'Edit'} ${row.title}`} onClick={onOpen}>
-      <span className="row-art" aria-hidden="true">{going ? <Posters seed={goingArt(going.key)} person={person}/> : !later && !none && <RowArt row={row} limit={limit} lists={lists} person={person}/>}</span>
+      <span className="row-art" aria-hidden="true">{going ? !!going.posters.length && <Posters seed={goingArt(going.key)} person={person}/> : !later && !none && <RowArt row={row} limit={limit} lists={lists} person={person}/>}</span>
     </button>
     <div className="row-text"><h3>{name}</h3><p>{said && <em className="whence">{said}</em>}<span>{held ? heldLine(held) : later ? laterOf(row) : none || line}</span></p></div>
     {!locked && !isPlace(row.id) && <Switch checked={row.on} onChange={onToggle} label={`Show ${row.title} on Home`}/>}
@@ -232,7 +233,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
   // can be brought back (that is arranging, so it needs no Add row). Other rows: only ones added at this level.
   const removal = (row: Row) => !canArrange ? null : isPlace(row.id) ? <button type="button" className="ghost risky remove" onClick={() => {setPlaceOpen(null); setArranging(null); set(row.id, {on: false}, isNow(row.id) ? 'Removed a Right now row' : 'Removed a For you row');}}>Remove</button>
     : row.origin === level && !row.core ? <button type="button" className="ghost risky remove" onClick={() => {setArranging(null); setDropping(row);}}>Remove</button> : null;
-  const nows = nowsOf(rows, level, person, order), strip = (row: Row) => nows?.[row.id]?.now ? <div className="strip"><Posters seed={goingArt(nows[row.id].now!.key)} person={person}/></div> : !placeHeld(row, level) && !emptyOf(row, limit, listsOf(row)) && <div className="strip"><RowArt row={row} limit={limit} lists={listsOf(row)} person={person} all/></div>;
+  const nows = nowsOf(rows, level, person, order), strip = (row: Row) => nows?.[row.id]?.now?.posters.length ? <div className="strip"><Posters seed={goingArt(nows[row.id].now!.key)} person={person}/></div> : !placeHeld(row, level) && !emptyOf(row, limit, listsOf(row)) && <div className="strip"><RowArt row={row} limit={limit} lists={listsOf(row)} person={person} all/></div>;
   const folder = rows.find(row => row.id === arranging), inside = folder && foldersOf(folder, listsOf(folder)), placesOn = rows.filter(row => PLACE.test(row.id) && row.on).length, nowsOn = rows.filter(row => isNow(row.id) && row.on).length;
   // Under a content limit the rows for children come first, open; without one they wait folded at the end.
   const sections = [...SECTIONS].sort((a, b) => limit === 'all' ? 0 : Number(b.id === 'children') - Number(a.id === 'children'))
