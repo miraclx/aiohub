@@ -646,7 +646,8 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
   // What reaches the accounts whose sync is on, said once at the foot while either is on (front.ts for Trakt; their own setup for
   // MDBList). With Trakt sync on, what is not synced on purpose: changes on Trakt's own site, apart from new watches and the
   // watchlist option. MDBList is not named there: their apps read it directly while MDBList sync is on.
-  const back = `What ${you} watch elsewhere and record on Trakt shows as watched in ${your} apps within about ${hub.syncEvery ?? 20} minutes.`;
+  // (Looked at about every 20 minutes while they are about, hourly otherwise: worker/trakt.ts, lively.)
+  const back = `What ${you} watch elsewhere and record on Trakt shows as watched in ${your} apps within about ${hub.syncEvery ?? 20} minutes while ${mine ? 'you’re' : 'they’re'} using them, and within about an hour otherwise.`;
   const anySync = watching || person.lists, reaches = watching && person.lists ? 'Trakt and MDBList both get it' : watching ? 'Trakt gets it' : 'MDBList gets it';
   if (part === 'foot') return !anySync && !person.level && !person.historyOwed ? null : <div className="card settings sync-card">
     {person.level && <Levelling level={person.level} mine={mine} person={person} page={page}/>}
@@ -1135,9 +1136,9 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // As each person plays (worker/front.ts, through the outbox, which every run sends on), and once a day what never got there
     // (worker/sync.ts, match).
     {name: 'Trakt sync: here to Trakt', line: 'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', every: `As each person plays, every 5 minutes, and the daily send from ${time(start)}.`, last: `${ran(jobs.last)}${jobs.waiting ? ` · ${jobs.waiting} waiting to send` : ''}`, next: soon},
-    // Trakt sync (worker/sync.ts): in the same five-minute run, one person each run, so each is looked at about every 20 minutes,
-    // or longer once more than four people sync (the hub says how long; never how many).
-    ...(hub.scrobble ? [{name: 'Trakt sync: Trakt to here', line: `Every ${hub.syncEvery ?? 20} minutes, brings in what you watched in other Trakt apps.`, every: 'One person at a time, so it takes longer once more than four people sync.', last: jobs.matching ? `${ran(jobs.matched ?? null)} · ${jobs.matching} ${jobs.matching === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
+    // Trakt sync (worker/sync.ts): in the same five-minute run, one person each run, so each is looked at about every 20 minutes
+    // while they use their apps (hourly otherwise), or longer once more than four people sync (the hub says how long; never how many).
+    ...(hub.scrobble ? [{name: 'Trakt sync: Trakt to here', line: `Every ${hub.syncEvery ?? 20} minutes while you’re using your apps, and hourly otherwise, brings in what you watched in other Trakt apps.`, every: 'One person at a time, so it takes longer once more than four people sync.', last: jobs.matching ? `${ran(jobs.matched ?? null)} · ${jobs.matching} ${jobs.matching === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
       next: jobs.matching ? soon : 'once someone turns it on'}] : []),
     {name: 'Keeping Trakt and MDBList matched', line: 'Once a day, copies between Trakt and MDBList what one has and the other is missing.', every: `Every day at ${time(start)}.`, last: ran(jobs.ran), next: jobs.checking ? 'under way' : `next run ${day(daily)}`},
     // What was watched here and a person's MDBList lacks (worker/sync.ts, leftovers): once a day each, for whoever has MDBList
@@ -1154,7 +1155,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
       last: `${ran(jobs.historyAt ?? null)}${jobs.historyKept ? ` · ${jobs.historyKept} kept` : ''}${jobs.historyBig ? ` · ${jobs.historyBig} too big to keep now, ${jobs.historyBig === 1 ? 'its' : 'their'} last copy kept` : ''}`, next: 'after someone watches or saves something'},
     // "Sync my watchlist too" (worker/hearts.ts): in the same five-minute run, one person each run, for whoever has
     // it on: a few titles saved or un-saved on their server to match their Trakt watchlist, and now and then their saves counted.
-    ...(hub.scrobble ? [{name: 'Syncing watchlists', line: 'Keeps your apps in line with your Trakt watchlist.', every: 'Every 5 minutes, one person at a time.', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
+    ...(hub.scrobble ? [{name: 'Syncing watchlists', line: 'Keeps your apps in line with your Trakt watchlist.', every: 'One person at a time, each every 20 minutes while they’re using their apps and hourly otherwise.', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
       next: jobs.hearting ? soon : 'once someone turns it on'}] : []),
   ];
   const picks = jobs.forYouHour !== undefined ? forYouJob(jobs, now, time, day, ran) : null;
@@ -1196,7 +1197,8 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
   const needs = needsOf(hub, seen?.left ?? [], now), look = new Set(needs.map(need => need.person.id)).size, levels = hub.people.filter(person => person.level);
   const groups = [
     {name: 'Apps', state: jobs.syncing || jobs.updating ? 'Changes are on their way to the apps.' : 'The apps are up to date.', rows: apps},
-    {name: 'Trakt and MDBList', state: levels.length ? `Bringing in history for ${levels.length} ${levels.length === 1 ? 'person' : 'people'}.` : jobs.waiting ? `${jobs.waiting} waiting to send to Trakt.` : jobs.matching || jobs.listers ? 'Everything is up to date.' : 'Nobody has a sync on yet.', rows: syncing},
+    // Trakt asked the hub to wait (worker/trakt.ts, traktPause): nothing goes to Trakt for anyone until then, so it is said first.
+    {name: 'Trakt and MDBList', state: (jobs.traktUntil ?? 0) * 1000 > now ? `Trakt asked us to wait until ${time(jobs.traktUntil! * 1000)}. Nothing goes to Trakt before then.` : levels.length ? `Bringing in history for ${levels.length} ${levels.length === 1 ? 'person' : 'people'}.` : jobs.waiting ? `${jobs.waiting} waiting to send to Trakt.` : jobs.matching || jobs.listers ? 'Everything is up to date.' : 'Nobody has a sync on yet.', rows: syncing},
     {name: 'Rows', state: picks?.busy ? `For you and Right now rows: ${farOf(jobs)}.` : 'Everyone’s rows are up to date.', rows},
   ];
   const top = !jobs.last ? 'The hub hasn’t run yet. It runs every 5 minutes once it’s live.' : look ? `Running. ${look} ${look === 1 ? 'person needs' : 'people need'} a look. Last ran at ${time(jobs.last * 1000)}.` : `All running. Last ran at ${time(jobs.last * 1000)}.`;

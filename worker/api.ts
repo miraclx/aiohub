@@ -9,7 +9,7 @@ import {challenge, created, signed} from './passkeys';
 import {HUB_OWNER, SETUPS, SETUPS_OWNER, SETUPS_VERSION, leftShown, previews, removePlayers, syncInTurn, tryServer} from './native';
 import {NOTICE, NOTICE_PAGE, cleanAddress, changed as homeChanged} from './notice';
 import {forgetHub, forgetSeats} from './front';
-import {EARLIER, LINK, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, read, stopSending, syncOn, traktWait, waitingList} from './trakt';
+import {EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
 import {checkKey, mdblist} from './mdblist';
 import {dayHour} from './recs';
@@ -39,7 +39,7 @@ const TAKEN = 'Someone in this hub already has that name';
 class Bad extends Error {constructor(public status: number, message: string, public until = 0) {super(message);}}
 /* Says why something of a person's could not be done; when Trakt asked the hub to wait, until when, so the page can say the time. */
 const refuse = async (env: Env, hub: string, person: string, got: {error: string; status?: number}): Promise<never> => {
-  throw new Bad(got.status ?? 409, got.error, got.error === NO_ANSWER.trakt.error ? await traktWait(env, hub, person) : 0);
+  throw new Bad(got.status ?? 409, got.error, got.error === NO_ANSWER.trakt.error ? await traktPause(env) : 0);
 };
 const bad = (status: number, message: string): never => {throw new Bad(status, message);};
 const reply = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json', 'cache-control': 'no-store', ...headers}});
@@ -258,9 +258,9 @@ async function state(env: Env, who: Who) {
     env.DB.prepare('SELECT y.person, y.matching, y.earlier, y.passed, y.good, y.failing, y.why, d.failing AS stale, d.why AS staleWhy FROM sync y LEFT JOIN drift d ON d.hub = y.hub AND d.person = y.person WHERE y.hub = ? AND y.person = coalesce(?, y.person)').bind(hub.id, mine ?? null),
     // (With how many: the line that says so gives the count.)
     env.DB.prepare('SELECT person, min(made) AS since, count(*) AS n FROM trakt_outbox WHERE hub = ? AND person = coalesce(?, person) GROUP BY person').bind(hub.id, mine ?? null),
-    // Until when Trakt asked the hub to wait before reading or sending more of theirs (trakt.ts), so the page can say the time. A
-    // wait for sending short enough to be sat out within seconds ('short': trakt.ts, attempt) is not said.
-    env.DB.prepare("SELECT person, max(at) AS at FROM rows_cache WHERE hub = ? AND (kind = 'trakt-wait' OR (kind = 'trakt-wait-send' AND items != 'short')) AND at > ? AND person = coalesce(?, person) GROUP BY person").bind(hub.id, now(), mine ?? null),
+    // Until when Trakt asked the hub to wait before calling it again (trakt.ts, traktPause: one wait for the whole site, everyone's
+    // calls alike), so pages can say the time. A wait over within seconds (WAIT_SAID) is not said.
+    env.DB.prepare('SELECT at FROM runs WHERE job = ? AND at > ? AND at - coalesce(since, 0) > ?').bind(PAUSE, now(), WAIT_SAID),
     // Whose "Sync my watchlist too" is on, and what the cron counted for the offer under it (their own page only, below).
     env.DB.prepare('SELECT person, found FROM favs WHERE hub = ? AND person = coalesce(?, person)').bind(hub.id, mine ?? null),
     // How many passkeys each person has. A count only: which devices, and the keys, are theirs alone.
@@ -301,11 +301,11 @@ async function state(env: Env, who: Who) {
   const syncOf = new Map((syncs.results as {person: string; matching: number; earlier: number; passed: number | null; good: number; failing: number | null; why: string | null; stale: number | null; staleWhy: string | null}[])
     .map(row => [row.person, row.stale && (!row.failing || row.stale < row.failing) ? {...row, failing: row.stale, why: row.staleWhy} : row]));
   const waitOf = new Map((waits.results as {person: string; since: number}[]).map(row => [row.person, row.since])), queuedOf = new Map((waits.results as {person: string; n: number}[]).map(row => [row.person, row.n]));
-  const toldOf = new Map((tolds.results as {person: string; at: number}[]).map(row => [row.person, row.at]));
+  const told = (tolds.results[0] as {at: number} | undefined)?.at;
   const matchingOf = (id: string): Matching | null => {
     if (!traktOf[id]) return null;
     const row = syncOf.get(id);
-    return {on: !!row?.matching, earlier: !!row?.earlier, passed: row?.passed != null && row.passed === traktOf[id].since, ask: traktOf[id].ask && !row, good: row?.good ?? 0, failing: row?.failing ?? null, why: row?.why ?? null, waiting: waitOf.get(id) ?? null, ...(queuedOf.get(id) ? {queued: queuedOf.get(id)} : {}), ...(sendsMoves(env) ? {moves: true} : {}), ...(toldOf.has(id) ? {until: toldOf.get(id)} : {})};
+    return {on: !!row?.matching, earlier: !!row?.earlier, passed: row?.passed != null && row.passed === traktOf[id].since, ask: traktOf[id].ask && !row, good: row?.good ?? 0, failing: row?.failing ?? null, why: row?.why ?? null, waiting: waitOf.get(id) ?? null, ...(queuedOf.get(id) ? {queued: queuedOf.get(id)} : {}), ...(sendsMoves(env) ? {moves: true} : {}), ...(told ? {until: told} : {})};
   };
   const own = new Set((ready.results as {owner: string; kind: string}[]).filter(row => row.kind === 'upstream-aiom').map(row => row.owner)), heartsOn = new Map((favs.results as {person: string; found: string | null}[]).map(row => [row.person, foundOf(row.found)]));
   const heartsOf = (id: string) => {
@@ -336,7 +336,7 @@ async function state(env: Env, who: Who) {
       ...(mine ? {} : (busy => busy ? {busy} : {})(busyOf(env, counts.results as CountRow[], hub.id))),
       // The address called when Home changes is read from the vault for the manager's own session only: never for a person's,
       // the manager's view of a person's page included.
-      ...(mine ? {manager: !!who.manager} : {jobs: jobsOf({...jobs.results[0] as Record<string, unknown>, ...(keptNow ? {keptAt: keptNow.made ? Math.floor(keptNow.made / 1000) : null, keptDue: keptNow.due} : {}), ...homesOf(env, hub.data, groups.results as unknown as GroupRow[], people.results as unknown as PersonRow[], picked.results as {person: string; day: string; sig: string}[])}, {forYouHour: pickHour(env), dailyHour: DAILY_HOUR, recsHour: dayHour(env)}, typeof (jobs.results[0] as {noticeHost?: unknown}).noticeHost === 'string' ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE) ?? '' : '')}),
+      ...(mine ? {manager: !!who.manager} : {jobs: jobsOf({...jobs.results[0] as Record<string, unknown>, ...(told ? {traktUntil: told} : {}), ...(keptNow ? {keptAt: keptNow.made ? Math.floor(keptNow.made / 1000) : null, keptDue: keptNow.due} : {}), ...homesOf(env, hub.data, groups.results as unknown as GroupRow[], people.results as unknown as PersonRow[], picked.results as {person: string; day: string; sig: string}[])}, {forYouHour: pickHour(env), dailyHour: DAILY_HOUR, recsHour: dayHour(env)}, typeof (jobs.results[0] as {noticeHost?: unknown}).noticeHost === 'string' ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE) ?? '' : '')}),
       // The page the manager set for people to open (notice.ts, NOTICE_PAGE): a link meant for them, so everyone signed in to
       // this hub gets it.
       setupPage: keys.results.some(row => (row as {kind: string}).kind === NOTICE_PAGE) ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE_PAGE) ?? '' : '',
@@ -732,7 +732,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
       const those = tiles.filter(item => likedList(item.id) === liked), from = ['Trakt', 'MDBList'].filter(name => those.some(item => item.id.startsWith(name.toLowerCase()))).join(' and ');
       return those.length ? [{id, title, kind: `Collection · ${those.length} ${those.length === 1 ? 'list' : 'lists'}`, source: `${from} · ${what}`}] : [];
     };
-    return {...(whole ? {} : {partial: true, until: await traktWait(env, hub, id)}), lists: [...shelf(SHELF_ROW, SHELF_TITLES[SHELF_ROW], false, 'your lists'), ...shelf(LIKED_ROW, SHELF_TITLES[LIKED_ROW], true, 'lists you liked'), ...lists]};
+    return {...(whole ? {} : {partial: true, until: await traktPause(env)}), lists: [...shelf(SHELF_ROW, SHELF_TITLES[SHELF_ROW], false, 'your lists'), ...shelf(LIKED_ROW, SHELF_TITLES[LIKED_ROW], true, 'lists you liked'), ...lists]};
   }
   if (action === 'share' && request.method === 'POST') {
     // One of their own Trakt lists, or one they liked there, shared with everyone in the hub, or shared no more (shared.ts). Theirs
@@ -1122,7 +1122,8 @@ async function findList(env: Env, who: Who, body: Body) {
   if (trakt) {
     if (!env.TRAKT_CLIENT_ID) bad(400, 'Trakt lists can’t be added on this site.');
     const path = trakt[2] ? `/users/${trakt[1]}/lists/${trakt[2]}` : `/lists/${trakt[1]}`;
-    const got = await ask(`${env.TRAKT_API ?? 'https://api.trakt.tv'}${path}`, {headers: {'content-type': 'application/json', 'trakt-api-version': '2', 'trakt-api-key': env.TRAKT_CLIENT_ID!}}), list = got.body as {name?: string; privacy?: string; ids?: {trakt?: number}} | null;
+    // (Through trakt.ts, so it waits with every other call while Trakt asked the hub to wait.)
+    const got = await lookup(env, path), list = got.body as {name?: string; privacy?: string; ids?: {trakt?: number}} | null;
     if (got.status === 429 || got.status === 420 || got.status >= 500 || !got.status) bad(502, 'Trakt isn’t answering just now. Try again in a few minutes.');
     if (got.status === 401 || got.status === 403 || (list && list.privacy && list.privacy !== 'public')) bad(400, 'That Trakt list isn’t public. Its owner can add it from their own lists, once their Trakt is connected here.');
     if (!list || !Number.isInteger(list.ids?.trakt)) bad(404, 'Trakt has no list at that link.');

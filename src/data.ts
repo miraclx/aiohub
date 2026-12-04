@@ -218,13 +218,17 @@ export interface Hub {
     hearted?: number | null; hearting?: number;
     /* What was watched here and MDBList lacks (worker/sync.ts, leftovers): the last finished look for anyone here, and how many
        have MDBList sync on. */
-    listed?: number | null; listers?: number};
+    listed?: number | null; listers?: number;
+    /* Until when Trakt asked the hub to wait (unix seconds; worker/trakt.ts, traktPause): one wait for the whole site, so nothing
+       goes to Trakt for anyone until then. Missing when there is none, or it is over within seconds. */
+    traktUntil?: number};
   // In a person's view: their manager's own sign-in is set aside in this browser, to go back to.
   manager?: boolean;
   /* People here who shared lists with the hub (worker/shared.ts), the first to share first; missing when there are none. */
   shared?: Shared[];
   // forYouHour: the UTC hour the day's For you picking starts.
-  // syncEvery: about how many minutes pass between one person's looks at Trakt (worker/sync.ts, turnEvery).
+  // syncEvery: about how many minutes pass between one person's looks at Trakt while they use their apps (worker/sync.ts, turnEvery;
+  // about an hour otherwise).
   forYouHour?: number; syncEvery?: number; v?: number; serverName?: string; tmdb?: boolean; mdblist?: boolean; scrobble?: boolean; webPlayer?: string; traktClient?: string; metaUrl?: string; missing?: string[]; traktLink?: string; name: string; code: string; hostUrl: string; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; groups: Group[]; people: Person[];
   me: {name: string; theme: 'dark' | 'light' | 'auto'; accent?: Accent; passkeys: {id: string; name: string; added: string}[]};
 }

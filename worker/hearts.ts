@@ -4,7 +4,8 @@
    and person. Trakt leads: its watchlist decides what is hearted. It is the only part of syncing that writes saves into their own
    server. (What an app saves or un-saves goes the other way, to Trakt with Trakt sync on, front.ts, and to MDBList with MDBList
    sync on, native.ts, whatever this switch says. People who had the older Watchlist switch on keep this on: the same row.)
-   - Trakt to the apps, here: a cron step, one person a run, each about every twenty minutes. The titles on their Trakt watchlist
+   - Trakt to the apps, here: a cron step, one person a run, each about every twenty minutes while they are about (trakt.ts,
+     lively), else about every hour, and nobody while the hub waits for Trakt (trakt.ts, traktPause). The titles on their Trakt watchlist
      (the list the Watchlist row keeps, rows.ts) are hearted on their own server, newest first, a few a run; the next run takes
      the rest. Each heart the hub made is in the ledger with Trakt's listed_at. A title is hearted again only when Trakt lists it
      later than the ledger says, so a heart they took away, or their server did (it may, once the title is watched), is not
@@ -28,7 +29,7 @@
    Turning the switch off, or disconnecting Trakt, only stops this: hearts stay where they are, and nothing leaves Trakt. */
 import type {Env} from './util';
 import {getSecret, now} from './util';
-import {LINK} from './trakt';
+import {LINK, lively, traktPause} from './trakt';
 import {packed, server, unpacked} from './here';
 import {moved} from './kept';
 import type {Ids, Via} from './here';
@@ -37,11 +38,11 @@ import {setupOf} from './places';
 import {limitOf} from './foryou';
 import {fitting} from './limit';
 
-// EVERY: how often each person is looked at at most. HEARTS: the hearts made or taken away in a run (each is a write and a read
+// EVERY: how often each person is looked at at most while they are about (lively, trakt.ts); IDLE: while they are not. HEARTS: the hearts made or taken away in a run (each is a write and a read
 // back). LOOK: the titles a run asks their server about (one read). CHEAP: a look that read no more of Trakt than this and did not
 // need their server is not busy, so the steps after it still run. COUNT_EVERY: how often their hearts are counted for the offer
 // (one read of their server's favourites, the newest READ of them); OFFER: how many of those the offer holds at most.
-const EVERY = 20 * 60, HEARTS = 4, LOOK = 12, CHEAP = 1, COUNT_EVERY = 6 * 3600, READ = 200;
+const EVERY = 20 * 60, IDLE = 60 * 60, HEARTS = 4, LOOK = 12, CHEAP = 1, COUNT_EVERY = 6 * 3600, READ = 200;
 export const OFFER = 50;
 type State = 'hub' | 'own' | 'gone' | 'left' | 'miss' | 'pass';
 interface Heart {key: string; item: string; state: State; listed: number; seen: number}
@@ -88,14 +89,14 @@ export const heartsStay = (setup: Record<string, unknown> | null) => {
 
 /* One step of the cron (index.ts): one person a run, across every hub. True when it did more than look (see CHEAP). */
 export async function hearts(env: Env): Promise<boolean> {
-  if (!env.TRAKT_CLIENT_ID) return false;
+  if (!env.TRAKT_CLIENT_ID || await traktPause(env)) return false;
   // Not someone with a call still waiting for Trakt (an add or remove of theirs not there yet): the list would be behind.
-  const who = await env.DB.prepare(`SELECT f.hub, f.person, f.found_at FROM favs f WHERE f.checked <= ?1 AND ${MAY('f.hub', 'f.person')}
-    AND NOT EXISTS (SELECT 1 FROM trakt_outbox o WHERE o.hub = f.hub AND o.person = f.person) ORDER BY f.checked LIMIT 1`).bind(now() - EVERY).first<{hub: string; person: string; found_at: number}>();
+  const who = await env.DB.prepare(`SELECT f.hub, f.person, f.found_at FROM favs f WHERE f.checked <= ?1 - CASE WHEN ${lively('f.hub', 'f.person', '?1')} THEN ?2 ELSE ?3 END AND ${MAY('f.hub', 'f.person')}
+    AND NOT EXISTS (SELECT 1 FROM trakt_outbox o WHERE o.hub = f.hub AND o.person = f.person) ORDER BY f.checked LIMIT 1`).bind(now(), EVERY, IDLE).first<{hub: string; person: string; found_at: number}>();
   if (!who) return false;
   const {hub, person} = who, at = now();
-  // `again`: due on the next run (more than a run holds). `well`: the look went through.
-  const looked = (again: boolean, well: boolean) => env.DB.prepare(`UPDATE favs SET checked = ?${well ? ', good = ?' : ''} WHERE hub = ? AND person = ?`).bind(...(well ? [again ? at - EVERY : at, at] : [again ? at - EVERY : at]), hub, person);
+  // `again`: due on the next run (more than a run holds), however often they are looked at. `well`: the look went through.
+  const looked = (again: boolean, well: boolean) => env.DB.prepare(`UPDATE favs SET checked = ?${well ? ', good = ?' : ''} WHERE hub = ? AND person = ?`).bind(...(well ? [again ? at - IDLE : at, at] : [again ? at - IDLE : at]), hub, person);
   const list = await traktWatchlist(env, hub, person);
   // A long list read again page by page: that was this run's work. The next one carries on with it kept.
   if (list.reads > CHEAP) {await looked(true, false).run(); return true;}
