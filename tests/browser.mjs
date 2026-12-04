@@ -1280,8 +1280,11 @@ if (shots) {
     assert.match(await when('Fifty Minutes Gone'), /, last heard \d/); assert.match(await entry('Fifty Minutes Gone').locator('small').first().textContent(), /paused since/);
     assert.equal(await owner.locator('ul.now li', {hasText: 'Moved On From'}).count(), 0);
     for (const size of SIZES) await looked(owner, '4-activity-paused', ...size);
-    const lately = async () => {await owner.goto(BASE + '/#/'); await owner.reload(); return (await owner.locator('ul.people li', {hasText: 'Ada'}).locator('small').innerText()).split(' · ')[0];};
-    rows = [woke, missed, gone]; assert.equal(await lately(), 'Paused for 4 h'); rows = [gone]; assert.equal(await lately(), 'Watched today');
+    // (The line is left blank until the page has the activity answer, which comes after People is drawn: it is waited for, never
+    // read blank. Fifty minutes before is yesterday in a day's first fifty minutes, by the answer's own time.)
+    const lately = async () => {await owner.goto(BASE + '/#/'); await owner.reload(); return (await owner.locator('ul.people li', {hasText: 'Ada'}).locator('small').filter({hasText: /\S/}).innerText()).split(' · ')[0];};
+    const day = await owner.evaluate(([at, of]) => new Date(at * 1000).toDateString() === new Date(of * 1000).toDateString() ? 'today' : 'yesterday', [now - 3000, now]);
+    rows = [woke, missed, gone]; assert.equal(await lately(), 'Paused for 4 h'); rows = [gone]; assert.equal(await lately(), `Watched ${day}`);
     await owner.unroute('**/api/activity', stub); await owner.goto(BASE + '/#/activity'); await owner.reload(); await owner.getByText('Tiny Tales').first().waitFor();
   }
 }
@@ -1304,7 +1307,8 @@ const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRo
   sqlLocal(`INSERT INTO server_trouble (hub, server, started, ended, failed, total, minutes) SELECT id, 'aiostreams', ${minute - 60}, ${minute}, 12, 12, 1 FROM hubs`);
   await owner.reload(); await serverRow(owner, 'Home and posters').getByText(`Having trouble since ${await at(minute - 1200)}: 1 in 3 app calls failing`, {exact: true}).waitFor(); assert.equal(await state('Streams'), 'Working'); await snap('real-16d-servers-trouble');
   const line = `AIOMetadata’s server has been having trouble since ${await at(minute - 1200)}.`;
-  await owner.goto(BASE + '/#/'); await owner.locator('.server-trouble').getByText(line, {exact: true}).waitFor(); assert.equal(await owner.getByText('Needs a look').count(), 0, 'nobody here can do anything about it'); for (const size of SIZES) await looked(owner, '16d-people-server-trouble', ...size); await owner.goto(BASE + '/#/hub/general'); await serverRow(owner, 'Streams').waitFor();
+  // (Needs a look is read once the activity answer is in, so a paused player would count too; what it says, if anything, is shown.)
+  await owner.goto(BASE + '/#/'); await owner.locator('.server-trouble').getByText(line, {exact: true}).waitFor(); await owner.locator('ul.people li', {hasText: 'Ada'}).locator('small').filter({hasText: /\S/}).waitFor(); assert.deepEqual(await owner.locator('.card.needs').allTextContents(), [], 'nobody here can do anything about it'); for (const size of SIZES) await looked(owner, '16d-people-server-trouble', ...size); await owner.goto(BASE + '/#/hub/general'); await serverRow(owner, 'Streams').waitFor();
   // Over: when it was, for the rest of the day, and nothing on People. (Times said on the page's own clock, held at noon of a day.)
   const noon = await owner.evaluate(() => {const day = new Date(); day.setHours(12, 0, 0, 0); return day.getTime() / 1000;});
   sqlLocal(`UPDATE server_trouble SET started = ${noon - 7200}, ended = ${noon - 3600}`);
