@@ -9,6 +9,7 @@ import {gate, getSecret, hosted, inTurn, newToken, now, plain, putSecret, sha, u
 import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouRow, hubMade, servedOf, serviceRow, sharedServed} from './rows';
 import {SERVICES_ROUND, madeIn, serviceCatalog, serviceFor} from './services';
 import {goingHere, placePick} from './foryou';
+import {saved} from './kept';
 import type {Pick} from './foryou';
 import {MOMENTS, momentsOf} from './moments';
 import {LINK} from './trakt';
@@ -517,7 +518,7 @@ async function syncHome(env: Env, vault: Vault, hub: string, owner: string, want
     }
     made = {uuid: body.userUUID, password, v: now(), sent, at: env.AIOM_ORIGIN, shape: await shapeOf(wanted), charts: (rest.catalogs as Catalog[]).filter(item => item.id.startsWith('flixpatrol.')).map(item => `${item.id}/${item.type}`), ...keep};
     budget.wrote++;
-    await env.DB.batch([await putSecret(env, hub, owner, kind, made), env.DB.prepare("UPDATE ops SET state = 'done', updated = ? WHERE hub = ? AND kind = ? AND target = ?").bind(now(), hub, `create-${kind}`, owner), env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(hub, owner, `${kind}-pending`)]);
+    await env.DB.batch([await putSecret(env, hub, owner, kind, made), ...(kind === PLAYER ? saved(env, hub, owner) : []), env.DB.prepare("UPDATE ops SET state = 'done', updated = ? WHERE hub = ? AND kind = ? AND target = ?").bind(now(), hub, `create-${kind}`, owner), env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(hub, owner, `${kind}-pending`)]);
     return {address: address(env, made), made};
   }
   // Read, change only what the hub owns (its rows, its collections, its settings, the keys), write back against the version that was read.
@@ -541,7 +542,8 @@ async function syncHome(env: Env, vault: Vault, hub: string, owner: string, want
   if (write?.status !== 200) return {message: LATER};
   budget.wrote++;
   made = {...made, v: now() <= made.v ? made.v + 1 : now(), sent, shape: await shapeOf(wanted), charts, ...keep};
-  await (await putSecret(env, hub, owner, kind, made)).run();
+  // (With it, so nothing their server says by the old one is kept under the new: kept.ts.)
+  await env.DB.batch([await putSecret(env, hub, owner, kind, made), ...(kind === PLAYER ? saved(env, hub, owner) : [])]);
   return {address: address(env, made), made};
 }
 /* Removes one owner's Home setup from AIOMetadata. What the hub remembers of it goes only once AIOMetadata confirms. */

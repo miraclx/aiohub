@@ -11,7 +11,7 @@ import {nightly} from './ahead';
 import {titles} from './suggest';
 import {moments} from './moments';
 import {services} from './services';
-import {remake} from './kept';
+import {prune, remake} from './kept';
 import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
 import {count, pick} from './requests';
@@ -83,6 +83,7 @@ export default {
       };
       const time = event.scheduledTime, run = Math.floor(time / 300_000);
       await sweep(env).catch(loud('sweep'));
+      await prune(env, time).catch(loud('prune'));
       await step('resend', () => resend(env, time, true));
       // (One call at most, so it shares the run with whatever follows.)
       await due(env).catch(loud('notice'));
@@ -97,7 +98,7 @@ export default {
       await step('foryou', () => forYou(env, time));
       // Someone's kept copies are made again behind (kept.ts) once their watching, or a setup just saved, has settled: after the picks
       // that change those setups, so a morning's picks are in them.
-      await step('kept', () => remake(env, time));
+      await step('kept', () => remake(env));
       await step('leftovers', () => leftovers(env, time));
       // The day's rows come before bringing places level (a few runs a day), and that sits out one run in four, so a long one (a big
       // history going to someone's own server can take most of a day) never holds up anyone's Recommended, Up Next or ratings.

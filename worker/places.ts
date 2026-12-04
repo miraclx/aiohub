@@ -260,9 +260,11 @@ export async function saves(env: Env, hub: string, person: string, to: 'mdblist'
     for (const item of lacking) {
       if (own.counter.calls > BUDGET) break;
       const got = await own.heart(item.Id, true);
-      if (got === 'down') return NO_ANSWER.server;
+      // (It may have taken the last one all the same.)
+      if (got === 'down') {await moved(env, hub, person).run(); return NO_ANSWER.server;}
       tried++; if (got === 'done') added++;
     }
+    if (added) await moved(env, hub, person).run();
     // One their server will not take would be asked again each pass: a pass that added none is the last.
     return {added, left: added ? lacking.length - tried : 0};
   } catch {return NO_ANSWER.server;}

@@ -23,7 +23,7 @@ Newest first. Dates are the commit dates on `main`.
 - A Home is there when the app opens: the hub answers from the last good copy of it at once and asks for a fresh one behind. After you
   watch, tick, save or drop something, or change a setting, the app waits for the new answer, so nothing looks undone. The Watchlist,
   Recently Watched, Up Next and New for you are always asked for. While AIOMetadata is down, Home shows its last good copy, up to three
-  days old, and the Servers card says so. Background work has a line for it.
+  days old, and the Servers card says so, a "not found" for every row during an outage too. Background work has a line for it.
 - A service's folder starts with what's on top there: its Top 10 in the US, its most popular and well rated, what's new on it and what's
   trending, put together once a day, and then goes on with the list it had. So for the movies of Netflix, Prime Video, Disney+,
   Apple TV, HBO Max and Crunchyroll, and the shows of Prime Video, Disney+, HBO Max and Discovery+; the rest are as they were, where
