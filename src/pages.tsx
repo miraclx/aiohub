@@ -964,8 +964,8 @@ export function HubPage(page: PageProps & {tab: string}) {
 /* Which AIOStreams and AIOMetadata servers the hub's setups live on. The site checks an address before keeping it. */
 /* The way into the hub's own setups on AIOStreams and AIOMetadata, behind the manager's password. */
 interface Door {open: string; id: string; password: string}
-// A joined person's own setup comes with no way in (`joined`): its keys are theirs alone (worker/api.ts, ownDoors).
-interface Doors {aiostreams: Door | null; aiometadata: Door | null; own?: (Partial<Door> & {name: string; group: boolean; player?: boolean; joined?: true})[]}
+// Every person's own setup comes with its way in, joined or not: whoever runs the hub keeps it working (worker/api.ts, ownDoors).
+interface Doors {aiostreams: Door | null; aiometadata: Door | null; own?: (Partial<Door> & {name: string; group: boolean; player?: boolean})[]}
 function Advanced({live, toast}: {live: Live; toast: (text: string) => void}) {
   const [asking, setAsking] = useState(false), [pass, setPass] = useState(''), [busy, setBusy] = useState(false), [doors, setDoors] = useState<Doors | null>(null);
   const copy = (text: string) => () => {void navigator.clipboard?.writeText(text).catch(() => {}); toast('Copied');};
@@ -994,8 +994,8 @@ function Advanced({live, toast}: {live: Live; toast: (text: string) => void}) {
       {/* What a group's or a person's setup is, said once above them rather than on every line. */}
       {!!groupsOwn.length && <><h3 className="sub">Groups</h3><p className="muted small door-about">Made on AIOMetadata while a group’s Home or looks differ from the hub’s, and removed once they don’t.</p><div className="card settings">
         {groupsOwn.map(found => door(`g:${found.name}`, found.name, found as Door, ''))}</div></>}
-      {!!peopleOwn.length && <><h3 className="sub">People</h3><p className="muted small door-about">{peopleOwn.every(found => found.player) ? 'Each person’s own setup on AIOMetadata: their Home, looks, accounts and what they’ve watched. Their apps reach it through the hub.' : 'Made on AIOMetadata while someone’s Home or looks differ from their group’s, and removed once they don’t.'}{peopleOwn.some(found => found.joined) ? ' Once someone has joined, theirs is for them alone: it can hold their own Trakt and MDBList.' : ''}</p><div className="card settings">
-        {peopleOwn.map(found => found.joined ? door(`p:${found.name}`, found.name, null, '', 'Theirs alone since they joined, so it isn’t opened from here.') : door(`p:${found.name}`, found.name, found as Door, ''))}</div></>}
+      {!!peopleOwn.length && <><h3 className="sub">People</h3><p className="muted small door-about">{peopleOwn.every(found => found.player) ? 'Each person’s own setup on AIOMetadata: their Home, looks, accounts and what they’ve watched. Their apps reach it through the hub.' : 'Made on AIOMetadata while someone’s Home or looks differ from their group’s, and removed once they don’t.'}{peopleOwn.every(found => found.player) ? ' Each holds that person’s own Trakt and MDBList: you can see them because the hub keeps them working. Each person sees their own.' : ''}</p><div className="card settings">
+        {peopleOwn.map(found => door(`p:${found.name}`, found.name, found as Door, ''))}</div></>}
       <div className="card settings door-note"><Setting column title="Managed by the hub" hint={`The hub rewrites the things it manages each time you change something here: debrid account, the sources it lists, quality and size, languages, the stream label, people, Home rows and collections. Anything else you add there is left alone. Each person’s Home lives on their own AIOMetadata setup, listed above.`}><button type="button" className="ghost small" onClick={() => setDoors(null)}>Hide</button></Setting></div>
     </>}
   </section>;
