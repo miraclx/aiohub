@@ -1825,6 +1825,13 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
       await page.reload(); await named(name).first().waitFor(); assert.equal(await named(name).count(), was + 1, `${where}: still there after a reload`);
     }
   }
+  // A save the hub refuses says why, in the hub's words, and Home is as the hub holds it again. (Forced here: what prod refused on 4 Dec,
+  // 400 "Folders are not valid" from a Home kept with pictures from before they were pinned, is taken now: tests/api.test.mjs.)
+  {const refuse = route => route.request().method() === 'PUT' ? route.fulfill({status: 400, contentType: 'application/json', body: JSON.stringify({message: 'Folders are not valid'})}) : route.continue();
+    await owner.goto(BASE + '/#/person/ada/home'); await owner.reload(); const named = owner.locator('.rows .row h3', {hasText: /^Right now$/}); await named.first().waitFor(); const was = await named.count();
+    await owner.route('**/api/people/ada', refuse); await owner.getByRole('button', {name: '+ Add row'}).click(); await owner.getByRole('dialog', {name: 'Add a row'}).getByRole('button', {name: /^Another Right now row/}).click();
+    await toast(owner).filter({hasText: 'Folders are not valid'}).waitFor(); for (let i = 0; i < 40 && await named.count() !== was; i++) await owner.waitForTimeout(100);
+    assert.equal(await named.count(), was, 'back as the hub holds it'); await owner.unroute('**/api/people/ada', refuse);}
   // A Right now row that holds nothing says so, never nothing. On her own Home: one just added is picked soon while something going
   // on is held by no row of hers (her day's options), and with nothing else going on it says it is empty, on Home, in its sheet and
   // when another is added. (Her state as the hub tells it, picked an hour ago: Right now holds someone remembered.)

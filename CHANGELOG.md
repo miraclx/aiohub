@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- A Home kept from before 3 December saves again. Its Genres and Services folders named their pictures where they were kept
+  before, so each such folder was counted twice once films and shows became one row (Genres at 97), over the 80 a row may
+  send, and every change to that Home was refused with "Folders are not valid": adding a Right now row, among others. Each
+  folder is there once now, in the order it was, and a row kept with more folders than may be sent saves as it is.
 - A Right now row that holds nothing says so. On a person's Home, one just added says it is picked soon while something going on
   is held by none of their rows, and says it is empty when nothing else is going on; Add row says so before another is added, and
   the change says it after. On a hub's or a group's Home the same, by what is going on.

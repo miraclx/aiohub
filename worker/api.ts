@@ -63,18 +63,21 @@ const text = (value: unknown, max: number, what: string): string => typeof value
 const flag = (value: unknown) => value === true;
 const list = (value: unknown, max: number, each: number, what: string) => Array.isArray(value) && value.length <= max ? value.map(item => text(item, each, what)) : bad(400, `${what} is not valid`);
 const oneOf = <T extends string>(value: unknown, options: readonly T[], what: string): T => options.includes(value as T) ? value as T : bad(400, `${what} is not valid`);
-function cleanRows(value: unknown): Row[] | null {
+/* `kept`: the rows as stored. A row is sent with up to 80 folders, unless it is kept with more (a Home read as it is now can hold more
+   than it was sent with: Genres at 97, data.ts, pinned): then up to as many as it holds, so a save that leaves it as it is goes through. */
+function cleanRows(value: unknown, kept?: Row[] | null): Row[] | null {
   if (value === null || value === undefined) return null;
   if (!Array.isArray(value) || value.length > 200) bad(400, 'Home rows are not valid');
-  const seen = new Set<string>();
+  const seen = new Set<string>(), held = (id: string, of: 'covers' | 'tiles') => kept ? Math.max(0, ...[...kept, ...currentRows(kept)].filter(row => row.id === id).map(row => row[of]?.length ?? 0)) : 0;
+  const fits = (list: unknown, id: string, of: 'covers' | 'tiles'): list is Record<string, unknown>[] => Array.isArray(list) && (list.length <= 80 || list.length <= held(id, of));
   // A row sent under an id from before is kept as what it is now (current, in data.ts).
   return currentRows((value as Record<string, unknown>[]).map(item => {
     const id = text(item?.id, 120, 'Row'); if (seen.has(id)) bad(400, 'A row is listed twice'); seen.add(id);
     // A For you place is named by what is picked for it each day, never by a name saved with it.
     const row: Row = {id, title: isNow(id) ? nowRow().title : isPlace(id) ? 'For you' : text(item.title, 160, 'Row title'), kind: text(item.kind, 80, 'Row'), source: isNow(id) ? nowRow().source : isPlace(id) ? 'Picked daily' : text(item.source, 400, 'Row'), origin: oneOf(item.origin, ['hub', 'group', 'own'] as const, 'Row'), on: flag(item.on)};
     if (item.core === true) row.core = true;
-    if (item.covers !== undefined) row.covers = Array.isArray(item.covers) && item.covers.length <= 80 ? (item.covers as Record<string, unknown>[]).map(cover => ({title: text(cover?.title, 120, 'Folder name'), image: text(cover.image, 400, 'Folder'), ...(cover.hidden === true ? {hidden: true} : {})})) : bad(400, 'Folders are not valid');
-    if (item.tiles !== undefined) row.tiles = Array.isArray(item.tiles) && item.tiles.length <= 80 ? (item.tiles as Record<string, unknown>[]).map(tile => ({id: text(tile?.id, 120, 'Folder'), ...(tile.title !== undefined ? {title: text(tile.title, 120, 'Folder name')} : {}), ...(tile.hidden === true ? {hidden: true} : {})})) : bad(400, 'Folders are not valid');
+    if (item.covers !== undefined) row.covers = fits(item.covers, id, 'covers') ? item.covers.map(cover => ({title: text(cover?.title, 120, 'Folder name'), image: text(cover.image, 400, 'Folder'), ...(cover.hidden === true ? {hidden: true} : {})})) : bad(400, 'Folders are not valid');
+    if (item.tiles !== undefined) row.tiles = fits(item.tiles, id, 'tiles') ? item.tiles.map(tile => ({id: text(tile?.id, 120, 'Folder'), ...(tile.title !== undefined ? {title: text(tile.title, 120, 'Folder name')} : {}), ...(tile.hidden === true ? {hidden: true} : {})})) : bad(400, 'Folders are not valid');
     return row;
   }));
 }
@@ -383,7 +386,7 @@ async function saveHub(env: Env, who: Who, body: Body) {
     // The hub's own daily budget (requests.ts, budgetOf): a number of requests a day; 0 or empty for none.
     budget: body.budget === undefined ? was.budget : body.budget === null || body.budget === '' || body.budget === 0 ? undefined
       : typeof body.budget === 'number' && Number.isInteger(body.budget) && body.budget > 0 && body.budget <= 100_000_000 ? body.budget : bad(400, 'Daily budget is a whole number of requests'),
-    addons: cleanAddons(body.addons), defaults: cleanSettings(body.defaults, true) as Settings, rows: cleanRows(body.rows) ?? bad(400, 'Home rows are needed'),
+    addons: cleanAddons(body.addons), defaults: cleanSettings(body.defaults, true) as Settings, rows: cleanRows(body.rows, was.rows) ?? bad(400, 'Home rows are needed'),
     // The order groups are shown in. Groups not named yet go after the rest, oldest first.
     order: Array.isArray(body.order) ? body.order.filter((id): id is string => typeof id === 'string').slice(0, 40).map(id => id.slice(0, 40)) : was.order,
   };
@@ -391,7 +394,8 @@ async function saveHub(env: Env, who: Who, body: Body) {
   versioned(done.meta.changes); forgetHub(who.hub.code); return {v: Number(body.v) + 1};
 }
 async function saveGroup(env: Env, who: Who, id: string, body: Body) {
-  const data: GroupData = {rows: cleanRows(body.rows), settings: cleanSettings(body.settings ?? {}, false), ...(flag(body.paused) ? {paused: true} : {})}, name = cleanName(body.name);
+  const kept = body.v === undefined ? null : await env.DB.prepare('SELECT data FROM groups WHERE hub = ? AND id = ?').bind(who.hub.id, id).first<{data: string}>();
+  const data: GroupData = {rows: cleanRows(body.rows, kept && (JSON.parse(kept.data) as GroupData).rows), settings: cleanSettings(body.settings ?? {}, false), ...(flag(body.paused) ? {paused: true} : {})}, name = cleanName(body.name);
   if (body.v === undefined) {
     if ((await env.DB.prepare('SELECT COUNT(*) AS n FROM groups WHERE hub = ?').bind(who.hub.id).first<{n: number}>())!.n >= 40) bad(400, 'That is the most groups a hub can have');
     await env.DB.prepare('INSERT INTO groups (hub, id, name, data, created) VALUES (?, ?, ?, ?, ?)').bind(who.hub.id, cleanId(id), name, JSON.stringify(data), now()).run().catch(() => bad(409, 'A group with that name already exists'));
@@ -409,7 +413,7 @@ async function removeGroup(env: Env, who: Who, id: string) {
 const inviteLink = (origin: string, token: string) => `${origin}/#/join/${token}`;
 async function savePerson(env: Env, who: Who, id: string, body: Body) {
   const hub = who.hub.id, current = await env.DB.prepare('SELECT id, grp, name, data, joined, paused, version FROM people WHERE hub = ? AND id = ?').bind(hub, id).first<PersonRow>();
-  const name = cleanName(body.name), rows = cleanRows(body.rows), settings = cleanSettings(body.settings ?? {}, false);
+  const name = cleanName(body.name), rows = cleanRows(body.rows, current && (JSON.parse(current.data) as PersonData).rows), settings = cleanSettings(body.settings ?? {}, false);
   if (who.person) {
     // An invited person changes only themselves, and only what the manager allowed.
     if (who.person !== id || !current) bad(403, 'Not allowed');

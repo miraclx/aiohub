@@ -172,6 +172,9 @@ Mixed Genre         := one list per theme, films and shows as it has them
                                                                              ⟶ AIOMetadata
 A Home saved while there was a row of films and one of shows is read as the one row: on if either was, where the first was;
 a folder hidden only if both hid it; named as in the films' row unless only the shows' was changed; the films' order first.
+A folder is known by its picture, or one it had before; a picture from fusion-starter-kit kept at refs/heads/main (before 3 Dec)
+is the same as the pinned one, so the folder is there once (it was there twice: Genres 97 folders, and its Home not saved).
+A row is sent with up to 80 folders, or as many as it is kept with if more: a Home left as it is always saves.
 Under a limit a search for films asks TMDB for rated ones. TMDB's search for shows takes no rating: AIOMetadata takes out what is
 rated above the limit after, and under Kids the search is kept to what is made for children.
 Add row's ready-made rows := an MDBList list (its order) or a TMDB series (release order) or a TMDB search

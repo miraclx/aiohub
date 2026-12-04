@@ -240,7 +240,12 @@ const row = (id: string, title: string, kind: string, source: string, on = true,
 export type Kind = 'movie' | 'series' | 'all';
 interface ShippedFolder {title: string; image: string; kinds: Kind[]; was?: string[]; titles?: string[]}
 const collections = shipped as {row: string; title: string; folders: ShippedFolder[]}[];
-const COLLECTION = new Map(collections.map(item => [item.row, item])), folderOf = (row: string, image: string) => COLLECTION.get(row)?.folders.find(folder => folder.image === image || folder.was?.includes(image));
+/* The art from fusion-starter-kit is of one version of it (ART) since 2026-12-03 (25c62e0); a Home kept before names the same pictures
+   at refs/heads/main. Read as the pinned one, else each such folder was unknown: kept beside the pinned one when two rows were read as one
+   (together), so Genres came to 97 folders and no save of that Home was taken (over 80, worker/api.ts). */
+const ART = 'https://raw.githubusercontent.com/itsrenoria/fusion-starter-kit/f2dfa43ed0b35394fe70a25b2b39349d582ba5d0/', ART_WAS = 'https://raw.githubusercontent.com/itsrenoria/fusion-starter-kit/refs/heads/main/';
+const pinned = (image: string) => image.startsWith(ART_WAS) ? ART + image.slice(ART_WAS.length) : image;
+const COLLECTION = new Map(collections.map(item => [item.row, item])), folderOf = (row: string, image: string) => {const at = pinned(image); return COLLECTION.get(row)?.folders.find(folder => folder.image === at || folder.was?.includes(at));};
 const countOf = (id: string) => `${COLLECTION.get(id)!.folders.length} folders`, coversOf = (id: string): Cover[] => COLLECTION.get(id)!.folders.map(({title, image}) => ({title, image}));
 const folders = (id: string): Row => row(id, COLLECTION.get(id)!.title, 'Collection', countOf(id), true, coversOf(id));
 /* The Home a new hub starts with, top to bottom, in the order someone uses it of an evening:
@@ -475,7 +480,7 @@ export function withWaiting(rows: Row[], before: Row[]): Row[] {
    films alone, or its shows. Kids get only the folders made for children: the others are filtered title by title after fetching, so
    they come thin, and shows with a rating read loosely slip through. Teen loses Adult Animation. The site shows the same folders the
    player apps get (native.ts). */
-const FRK = 'https://raw.githubusercontent.com/itsrenoria/fusion-starter-kit/f2dfa43ed0b35394fe70a25b2b39349d582ba5d0/resources/widgets/genres/wide/dannyrutledge/';
+const FRK = `${ART}resources/widgets/genres/wide/dannyrutledge/`;
 const KIDS_ONLY: Record<string, {[K in Kind]?: string[]}> = {
   'movies-by-genre': {movie: [`${FRK}kids-wide.png`, `${FRK}family-movie-night-wide.png`, `${FRK}favorite-cartoons-wide.png`, `${FRK}lovable-monsters-wide.png`, '/covers/20.jpg', '/covers/21.jpg'], series: [`${FRK}kids-wide.png`, `${FRK}nature-wide.png`]},
 };
