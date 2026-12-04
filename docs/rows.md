@@ -33,7 +33,7 @@ watched    := Trakt history (if connected) ∪ MDBList history (if connected) �
               MDBList: the newest 2,000 titles      here: the newest 300 plays
 downloads  := files fetched here and not played, last 180 days, newest 200
 interest   := watched ∪ downloads, newest first
-seen       := every film and show Trakt has as watched (read once a day) ∪ watched ∪ everything ever finished here ∪ downloads
+seen       := every film and show Trakt has as watched (read once a day; an hour after a refusal) ∪ watched ∪ everything ever finished here ∪ downloads
               one set a person: whatever suggests something new leaves it out, when it is picked and when it is served
               a title is matched by its IMDb id or its TMDB id (where only one is known the other is looked up)
               − films marked unwatched in an app since

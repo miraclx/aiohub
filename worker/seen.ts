@@ -126,10 +126,10 @@ async function look(env: Env, hub: string, kept: Kept, apart: Seen['apart'], mos
 /* Someone's turn: their Trakt lists read again when due, and with them a few titles looked up (with nothing of Trakt's to read those
    are left to lookMore, so nobody's pick waits for them). True when it asked anyone anything (a run's calls are then spent: what
    their turn is for comes on the next run). Trakt not answering: what was kept stays, with what was
-   read so far, and it is tried again an hour later. */
+   read so far, and it is tried again an hour later (in their turn, or by lookMore). */
 async function refreshSeen(env: Env, hub: string, person: string): Promise<boolean> {
   const time = now(), was = await seenOf(env, hub, person), {kept, trakt, gone} = was;
-  if (!(time - was.at >= DUE || (trakt && (!kept.trakt || kept.read))) || (kept.tried ?? 0) > time - RETRY) return false;
+  if (!(time - was.at >= DUE || kept.tried || (trakt && (!kept.trakt || kept.read))) || (kept.tried ?? 0) > time - RETRY) return false;
   let calls = 0, at = trakt ? was.at : time;
   const writes: D1PreparedStatement[] = [];
   delete kept.tried;
@@ -157,8 +157,13 @@ async function refreshSeen(env: Env, hub: string, person: string): Promise<boole
   await env.DB.batch([...writes, store(env, hub, person, at, kept)]);
   return calls > 0;
 }
-/* Titles still to look up for anyone, in a run nobody is to be picked for (foryou.ts, forYou): one person a run, until done. */
+/* In a run nobody is to be picked for (foryou.ts, forYou). First whose Trakt lists were refused, RETRY or longer ago, or were
+   left partway (PAGES a run): read on, whoever was tried longest ago first (one refused again goes to the back), one person's calls
+   a run. Then titles still to look up
+   for anyone: one person a run, until done. */
 export async function lookMore(env: Env): Promise<boolean> {
+  const again = await env.DB.prepare("SELECT hub, person FROM rows_cache WHERE kind = ?1 AND (json_extract(items, '$.tried') <= ?2 OR (json_extract(items, '$.tried') IS NULL AND json_type(items, '$.read') IS NOT NULL)) ORDER BY coalesce(json_extract(items, '$.tried'), 0) LIMIT 3").bind(SEEN, now() - RETRY).all<{hub: string; person: string}>();
+  for (const item of again.results) if (await seenTurn(env, item.hub, item.person)) return true;
   const who = await env.DB.prepare("SELECT hub, person FROM rows_cache WHERE kind = ? AND json_extract(items, '$.left') > 0 ORDER BY hub, person LIMIT 1").bind(SEEN).first<{hub: string; person: string}>();
   if (!who) return false;
   const {kept, apart, at} = await seenOf(env, who.hub, who.person), writes: D1PreparedStatement[] = [], calls = await look(env, who.hub, kept, apart, LOOKING, writes);
