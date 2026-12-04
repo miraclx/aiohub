@@ -436,7 +436,12 @@ const groupOwner = (id: string) => `#g:${id}`;
 /* The AIOMetadata settings a level's choices come to. */
 const looks = (settings: Settings): Record<string, unknown> => ({blurThumbs: settings.spoilers, hideUnreleasedDigital: settings.unreleased, hideUnreleasedDigitalSearch: settings.unreleased, hideUnreleasedShows: settings.unreleased, hideUnreleasedShowsSearch: settings.unreleased});
 // Search answers nothing unless the setup names a language and TMDB as the engine for shows too (seen on staging).
-const SEARCH_SETUP = {language: 'en-US', search: {enabled: true, providers: {movie: 'tmdb.search', series: 'tmdb.search'}, engineEnabled: {'tmdb.search': true}}};
+/* A search is TMDB's, by title and by person. AIOMetadata asks every engine not said to be off, and an answer waits for all of them
+   (4.2.3, jellyfin searchAcross): its two anime ones mix in titles nowhere near what was typed, and TMDB finds anime by name itself.
+   Off is said by engine, so the anime ones are named first. What someone chose themselves is theirs (searchOf). */
+const SEARCH_SETUP = {language: 'en-US', search: {enabled: true, providers: {movie: 'tmdb.search', series: 'tmdb.search', anime_series: 'mal.search.series', anime_movie: 'mal.search.movie'}, engineEnabled: {'tmdb.search': true, 'mal.search.series': false, 'mal.search.movie': false, 'tvdb.collections.search': false}}};
+type Search = {providers?: Record<string, string>; engineEnabled?: Record<string, boolean>; [key: string]: unknown};
+const searchOf = (kept?: Search): Search => !kept?.providers ? SEARCH_SETUP.search : kept.providers.anime_series || kept.providers.anime_movie ? kept : {...kept, providers: {...SEARCH_SETUP.search.providers, ...kept.providers}, engineEnabled: {...SEARCH_SETUP.search.engineEnabled, ...kept.engineEnabled}};
 // A content limit, as the age rating AIOMetadata keeps a setup to.
 const RATING: Record<string, string> = {kids: 'PG', teen: 'PG-13'};
 // Better Posters (btttr.cc) draws the rating onto the poster. This is its standard style, the same address for everyone; Plain is the opt-out.
@@ -526,7 +531,7 @@ async function syncHome(env: Env, vault: Vault, hub: string, owner: string, want
   Object.assign(stored, settings); stored.language ??= SEARCH_SETUP.language;
   // Titles without a rating are left out only for the Kids limit; any other limit lets them back in (AIOMetadata's default).
   if (!('allowUnratedContent' in settings) && stored.allowUnratedContent === false) delete stored.allowUnratedContent;
-  if (!(stored.search as {providers?: unknown} | undefined)?.providers) stored.search = SEARCH_SETUP.search;
+  stored.search = searchOf(stored.search as Search | undefined);
   // Every catalog and collection of the kinds the hub makes is the hub's: what the site no longer has goes.
   stored.catalogs = [...catalogs, ...(stored.catalogs ?? []).filter(item => !ours.has(`${item.id}/${item.type}`) && !/^(mdblist|letterboxd|trakt)\./.test(item.id) && !/^tmdb\.(collection|list)\./.test(item.id) && !/^tmdb\.discover\..*\.aiohub$/.test(item.id) && !CUSTOM.test(item.id))];
   stored.collections = [...collections, ...(stored.collections ?? []).filter(item => !folders.has(item.id) && !item.id.startsWith(MINE))];
