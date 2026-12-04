@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-04
 
+- "More from" rows of Harry Potter, Fantastic Beasts, The Lord of the Rings, The Hobbit and James Bond no longer fail for a day each week,
+  nor does For you for someone whose newest films include one.
 - A Home is there when the app opens: the hub answers from the last good copy of it at once and asks for a fresh one behind. After you
   watch, tick, save or drop something, or change a setting, the app waits for the new answer, so nothing looks undone. The Watchlist,
   Recently Watched, Up Next and New for you are always asked for. While AIOMetadata is down, Home shows its last good copy, up to three

@@ -40,7 +40,7 @@ export const MOMENTS = KIND;
 const iso = (at: number) => new Date(at * 1000).toISOString().slice(0, 10), unix = (day: string) => Math.floor(Date.parse(`${day}T12:00:00Z`) / 1000);
 interface Found {id: number; t: string; d: string}
 const results = (body: unknown): Found[] => ((body as {results?: {id?: number; title?: string; release_date?: string}[]}).results ?? []).filter(item => Number(item.id) > 0).map(item => ({id: Number(item.id), t: String(item.title ?? '').slice(0, 120), d: String(item.release_date ?? '')}));
-const discover = (ask: Ask, params: Record<string, string>) => tmdb(ask, `discover/movie?${new URLSearchParams(params)}`, results);
+const discover = (ask: Ask, params: Record<string, string>) => tmdb(ask, 'coming', `discover/movie?${new URLSearchParams(params)}`, results);
 
 /* The films of a series coming up or just out, the most popular first. (Dates are the earliest anywhere, as TMDB gives them with no country.) */
 async function ahead(ask: Ask, at: number): Promise<Moment[] | null> {
@@ -49,7 +49,7 @@ async function ahead(ask: Ask, at: number): Promise<Moment[] | null> {
   const out: Moment[] = [], had = new Set<number>();
   for (const item of coming.slice(0, FILMS)) {
     if (out.length >= AHEAD) break;
-    const of = await tmdb(ask, `movie/${item.id}`, body => {const b = body as {belongs_to_collection?: {id?: number} | null}; return {c: Number(b.belongs_to_collection?.id) || 0};});
+    const of = await tmdb(ask, 'inSeries', `movie/${item.id}`, body => {const b = body as {belongs_to_collection?: {id?: number} | null}; return {c: Number(b.belongs_to_collection?.id) || 0};});
     if (!of?.c || had.has(of.c)) continue;
     had.add(of.c);
     // Two of the earlier ones widely seen, so it is big for more than one country.
@@ -79,7 +79,7 @@ async function people(ask: Ask, at: number, kept: Kept): Promise<{people: Moment
   const day = Math.floor(at / DAY), top: {id: number; n: string; p: number}[] = [];
   // The forty most popular, on purpose: not a list to read to its end.
   for (const first of ['person/popular?page=1', 'person/popular?page=2']) {
-    const got = await tmdb(ask, first, body => ((body as {results?: {id?: number; name?: string; popularity?: number; known_for_department?: string; adult?: boolean}[]}).results ?? [])
+    const got = await tmdb(ask, 'popular', first, body => ((body as {results?: {id?: number; name?: string; popularity?: number; known_for_department?: string; adult?: boolean}[]}).results ?? [])
       .filter(item => Number(item.id) > 0 && !item.adult && item.known_for_department === 'Acting').map(item => ({id: Number(item.id), n: String(item.name ?? '').slice(0, 80), p: Number(item.popularity) || 0})));
     if (!got) return null;
     top.push(...got);
@@ -91,7 +91,7 @@ async function people(ask: Ask, at: number, kept: Kept): Promise<{people: Moment
   for (const item of top) if (!low[item.id] || item.p <= low[item.id][0]) low[item.id] = [Math.round(item.p * 10) / 10, day, low[item.id]?.[2] ?? day];
   const about: {id: number; n: string; died: string; wiki: string; known: boolean}[] = [];
   for (const item of [...talked, ...jumped].slice(0, CHECK)) {
-    const got = await tmdb(ask, `person/${item.id}?append_to_response=external_ids`, body => {const b = body as {deathday?: string | null; external_ids?: {wikidata_id?: string | null}}; return {died: String(b.deathday ?? ''), wiki: String(b.external_ids?.wikidata_id ?? '')};});
+    const got = await tmdb(ask, 'person', `person/${item.id}?append_to_response=external_ids`, body => {const b = body as {deathday?: string | null; external_ids?: {wikidata_id?: string | null}}; return {died: String(b.deathday ?? ''), wiki: String(b.external_ids?.wikidata_id ?? '')};});
     const before = still.find(had => had.kind === 'talked' && had.seed === `p${item.id}`);
     if (before && got?.died) still.splice(still.indexOf(before), 1); else if (before) continue;
     // Someone who died longer ago than that is not in the news for it, and no row is made of it.

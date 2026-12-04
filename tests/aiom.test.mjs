@@ -5634,6 +5634,32 @@ test('the Services folders are worked out in the hub’s own runs, after everyth
   assert.ok(round().ran > Date.now() / 1000 - 120 && round().of > 0, JSON.stringify(round())); assert.ok(fake.flix.slice(flix).includes('united-states') && fake.tmdb.slice(tmdb).includes('trending/movie/week')); assert.ok(sql("SELECT kind FROM rows_cache WHERE person = '#hub' AND kind LIKE 'service:US:%'").length > 0);
   fake.flix.length = flix; fake.tmdb.length = tmdb; sql("DELETE FROM rows_cache WHERE kind = 'services' OR kind LIKE 'service:%'"); assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync');
 });
+test('an answer of TMDB’s is kept in one shape under its key: a ready-made row learnt first, then a pick and a row of the same film series', async () => {
+  const series = {name: 'Wizard Collection', parts: [671, 672, 673].map((id, n) => ({id, title: `Wizard ${n + 1}`, release_date: `200${n + 1}-11-16`, vote_average: 8, vote_count: 9000, poster_path: `/w${n}.jpg`}))};
+  TMDB['collection/1241'] = series; TMDB['movie/671'] = {belongs_to_collection: {id: 1241, name: 'Wizard Collection'}, genres: [], credits: {crew: []}}; TMDB['movie/671/recommendations'] = {results: films(7950, 10)};
+  const kept = () => sql("SELECT items FROM rows_cache WHERE kind = 'tmdb:collection/1241'")[0]?.items, learnt = () => JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'titles'")[0]?.items ?? '{}').rows?.['m:671'];
+  sql("DELETE FROM rows_cache WHERE kind IN ('titles', 'tmdb:collection/1241', 'tmdb:movie/671?append_to_response=credits')"); for (let n = 0; n < 30 && !learnt(); n++) {await cron(); await idle();}
+  assert.equal(learnt(), 'sg.wizarding-world'); assert.deepEqual(JSON.parse(kept()).parts.map(part => part.id), [671, 672, 673]);
+  // Served from what was kept, without asking.
+  const at = catalogsOf('Ada').map(item => item.sourceUrl ?? '').find(url => url.includes('/api/rows/')).split('/catalog/')[0], serve = async () => {const got = await fetch(`${at}/catalog/movie/foryou_series_1241.json`); return [got.status, got.status === 200 ? (await got.json()).metas.map(item => item.id) : null];};
+  sql("UPDATE rows_cache SET at = unixepoch() WHERE kind = 'tmdb:collection/1241'"); const row = await serve(); assert.equal(row[0], 200); assert.ok(row[1].includes('tmdb:672'), JSON.stringify(row));
+  // Picked for by someone whose newest film is one of it: her candidates are hers, with more of the series among them.
+  sql(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, ids) SELECT id, 'ada', '${pack('movie', 'tt0241527')}', 'Wizard 1', 'Movie', 6000, 6000, 'Strand · Mac', 0, unixepoch(), '', '{"movie":{"ids":{"tmdb":671,"imdb":"tt0241527"}}}' FROM hubs; UPDATE foryou SET day = '', sig = '' WHERE person = 'ada'`);
+  const pool = () => {const row = sql("SELECT picks, pool FROM foryou WHERE person = 'ada'")[0]; return `${row.picks} ${row.pool}`;};
+  for (let n = 0; n < 30 && !pool().includes('series:1241'); n++) {await cron(Date.UTC(2026, 0, 1, 6)); await idle();} assert.ok(pool().includes('series:1241'), pool().slice(0, 600));
+  // What the hub kept in the other shape until today, with TMDB down: as none at all, and the row is empty, never an error.
+  delete TMDB['collection/1241']; sql(`UPDATE rows_cache SET at = unixepoch(), items = '["m:671","m:672"]' || char(10) WHERE kind = 'tmdb:collection/1241'`); assert.deepEqual((await serve())[0], 200);
+  TMDB['collection/1241'] = series; assert.ok((await serve())[1].includes('tmdb:672'), 'asked for again as soon as it answers'); assert.deepEqual(JSON.parse(kept()).n, 'Wizard Collection');
+  for (const path of ['collection/1241', 'movie/671', 'movie/671/recommendations']) delete TMDB[path]; sql("DELETE FROM plays WHERE title = 'Wizard 1'; UPDATE foryou SET day = '', sig = '' WHERE person = 'ada'"); assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync');
+});
+test('each shape TMDB’s answers are kept in has one name, said in one place, and one caller', async () => {
+  const read = name => readFileSync(new URL(`../worker/${name}`, import.meta.url), 'utf8'), all = ['foryou', 'limit', 'ahead', 'moments', 'services', 'suggest', 'recs', 'seen', 'rows', 'native', 'api'].map(name => read(`${name}.ts`)).join('\n'), table = /const SHAPES[^]*?\n};/.exec(read('foryou.ts'))[0];
+  const names = [...table.matchAll(/(\w+): \{of: /g)].map(match => match[1]).filter(name => name !== 'Record'), by = name => [...all.matchAll(new RegExp(`(?:tmdb(?:<\\w+>)?|cached|paged)\\(ask, '${name}'`, 'g'))].length;
+  assert.ok(names.length > 15);
+  // (A FlixPatrol file's is the start of what it is kept as; popular and new on a service are one shape, asked for side by side.)
+  for (const name of names.filter(name => !['top10', 'charts'].includes(name))) assert.equal(by(name), name === 'leg' ? 2 : 1, name);
+  assert.deepEqual([...all.matchAll(/(?:\btmdb(?:<\w+>)?|\bcached|\bpaged)\(ask, (?!'(\w+)'|shape|kind\.split)[^)]{0,40}/g)].map(match => match[0]), [], 'every answer kept says its shape');
+});
 /* ---------- kept copies (worker/kept.ts) ---------- */
 // A Home's answers as a setup gives them, through the stand-in (fake.home): a list of films under each library, told apart by setup and
 // by `fake.edition`, with the setup's id and address where AIOMetadata puts them.

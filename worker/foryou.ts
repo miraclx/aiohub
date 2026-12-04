@@ -23,7 +23,7 @@
 import {FOR_YOU_KINDS, FOR_YOU_ORDER, NOW, POPULAR, fillOrder, isNowKind, isPlace, offOf, orderOf, rowsOf} from '../src/data';
 import type {ForYouDetail, Limit, Row, Settings, Shown, Why} from '../src/data';
 import type {Env} from './util';
-import {getSecret, now, plain} from './util';
+import {TESTING, getSecret, now, plain} from './util';
 import {SEED_EPISODES, downloadsOf, hiddenShows, interestOf, keysOf as titleKeys, listedOf, upNextOf, watchedOf} from './rows';
 import {isSeen, lookMore, seenAsk, seenFrom, seenOf, seenTurn} from './seen';
 import type {Download, Interest, Item} from './rows';
@@ -115,38 +115,59 @@ export interface Ask {env: Env; hub: string; key: string; held: Held; calls: {le
    differently: what an older version kept is then asked for again, and used as it is only when asking fails or may not be done.
    It is kept as that many line ends after the answer's JSON, which every version of the hub reads past, so going back a version
    reads today's answers, and one from before this was kept has none.
-   1: a film series' and a person's films with their pictures and votes (kept without until 4 Dec 2026). */
-const RECIPE = 1, RENEW_AFTER = 3600, RENEWS = 3;
+   1: a film series' and a person's films with their pictures and votes (kept without until 4 Dec 2026).
+   2: one shape a key (SHAPES; until 4 Dec 2026 a film series was also kept as a list of ids by suggest.ts). */
+const RECIPE = 2, RENEW_AFTER = 3600, RENEWS = 3;
 const recipeOf = (body: string) => body.length - body.trimEnd().length;
 /* Whether a kept answer may be used without asking: from today, by this version. */
 export const current = (had: {at: number; body: string} | undefined, time = now()) => !!had && time - had.at < DAY && recipeOf(had.body) >= RECIPE;
 const tmdbBase = (env: Env) => env.TMDB_API ?? 'https://api.themoviedb.org/3';
 const FLIX = (env: Env) => env.FLIXPATROL_API ?? 'https://raw.githubusercontent.com/0xConstant1/fp-crawler/main/catalogs';
+/* Every shape an answer is kept in, by name, and the one place that says so: `of`, the paths it is asked by (or what it is kept as, for
+   what isn't TMDB's); `like`, what it is: a list, a text, or an object with these. A name is used by one caller (tests), and `of`s don't
+   overlap, so no answer is ever kept in two shapes under one key. Paths that several keep in shapes of their own (TMDB's search) are
+   `named`: kept under their name too. A kept answer not like its shape is as none at all. */
+const SHAPES: Record<string, {of: RegExp; like: 'list' | 'text' | string[]; named?: true}> = {
+  find: {of: /^find\/tt\d+\?/, like: ['m', 's']}, recommended: {of: /^(movie|tv)\/\d+\/recommendations\?/, like: 'list'}, film: {of: /^movie\/\d+\?append_to_response=credits$/, like: ['c', 'g']}, series: {of: /^collection\/\d+$/, like: ['n', 'parts']},
+  credits: {of: /^person\/\d+\/movie_credits$/, like: 'list'}, directed: {of: /^person\/\d+\/movie_credits\?/, like: 'list'}, show: {of: /^tv\/\d+$/, like: ['t', 'g']}, search: {of: /^discover\//, like: 'list'}, suggestion: {of: /^foryou_/, like: 'list'}, top10: {of: /^top10:/, like: 'list'},
+  // limit.ts, ahead.ts.
+  filmCert: {of: /^movie\/\d+\/release_dates$/, like: 'text'}, showCert: {of: /^tv\/\d+\/content_ratings$/, like: 'text'}, home: {of: /^movie\/\d+\?append_to_response=release_dates$/, like: ['d', 'out']},
+  // moments.ts.
+  coming: {of: /^discover\//, like: 'list', named: true}, inSeries: {of: /^movie\/\d+$/, like: ['c']}, popular: {of: /^person\/popular\?/, like: 'list'}, person: {of: /^person\/\d+\?append_to_response=external_ids$/, like: ['died', 'wiki']},
+  // suggest.ts, services.ts.
+  learnt: {of: /^discover\//, like: ['ids', 'pages'], named: true}, leg: {of: /^discover\//, like: ['of', 'pages'], named: true}, whole: {of: /^discover\//, like: ['of', 'pages'], named: true}, trending: {of: /^trending\//, like: ['of', 'pages']},
+  placed: {of: /^(movie|tv)\/\d+\?append_to_response=watch\/providers$/, like: ['d', 'g', 'on']}, charts: {of: /^charts:/, like: ['at', 'of']},
+};
+// What isn't TMDB's path: kept as it is.
+const URLISH = /^(foryou_|top10:|charts:)/;
+const alike = (kept: unknown, like: 'list' | 'text' | string[]) => like === 'list' ? Array.isArray(kept) : like === 'text' ? typeof kept === 'string' : !!kept && typeof kept === 'object' && !Array.isArray(kept) && like.every(name => name in kept);
 /* An answer, from what was kept today, else asked for (when the run has calls left) and kept trimmed by `trim`. A kept answer
    older than a day, or kept by an older version, is still used when asking fails or may not be done. null when there is nothing. */
-async function cached<T>(ask: Ask, kind: string, url: () => string, trim: (body: unknown) => T): Promise<T | null> {
-  const had = ask.held.get(kind);
-  if (current(had)) return JSON.parse(had!.body) as T;
+async function cached<T>(ask: Ask, shape: string, what: string, url: () => string, trim: (body: unknown) => T): Promise<T | null> {
+  const {of, like, named} = SHAPES[shape], kind = `${URLISH.test(what) ? '' : 'tmdb:'}${what}${named ? `#${shape}` : ''}`, row = ask.held.get(kind);
+  if (TESTING(ask.env) && (!of.test(what) || Object.values(SHAPES).filter(item => !item.named && item.of.test(what)).length !== 1)) throw new Error(`kept in two shapes, or none: ${shape} ${what}`);
+  const kept = row ? JSON.parse(row.body) as T : null, had = alike(kept, like) ? row : undefined;
+  if (current(had)) return kept;
   const again = !!had && recipeOf(had.body) < RECIPE && now() - had.at > RENEW_AFTER && (ask.renew?.left ?? 0) > 0;
-  if (ask.calls.left-- <= 0 && !(again && ask.renew!.left--)) return had ? JSON.parse(had.body) as T : null;
+  if (ask.calls.left-- <= 0 && !(again && ask.renew!.left--)) return had ? kept : null;
   const got = await fetch(url(), {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}}).catch(() => null);
   const body = got?.status === 200 ? await got.json().catch(() => null) : null;
   if (!body) {
     // Not answered: the try is noted on the kept answer, so a page that stays open doesn't ask at every look.
     if (again) ask.writes.push(ask.env.DB.prepare('UPDATE rows_cache SET at = ? WHERE hub = ? AND person = ? AND kind = ? AND at = ?').bind(now(), ask.hub, TMDB_OWNER, kind, had.at));
-    return had ? JSON.parse(had.body) as T : null;
+    return had ? kept : null;
   }
-  const kept = JSON.stringify(trim(body)) + '\n'.repeat(RECIPE), at = now();
-  ask.held.set(kind, {at, body: kept});
-  ask.writes.push(ask.env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(ask.hub, TMDB_OWNER, kind, at, kept));
-  return JSON.parse(kept) as T;
+  const text = JSON.stringify(trim(body)) + '\n'.repeat(RECIPE), at = now();
+  ask.held.set(kind, {at, body: text});
+  ask.writes.push(ask.env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(ask.hub, TMDB_OWNER, kind, at, text));
+  return JSON.parse(text) as T;
 }
 /* A FlixPatrol file (a country's, or 'global'), kept as `kind`. */
-export const flix = <T>(ask: Ask, slug: string, kind: string, trim: (body: unknown) => T) => cached(ask, kind, () => `${FLIX(ask.env)}/${slug}.json`, trim);
+export const flix = <T>(ask: Ask, slug: string, kind: string, trim: (body: unknown) => T) => cached(ask, kind.split(':')[0], kind, () => `${FLIX(ask.env)}/${slug}.json`, trim);
 const tmdbUrl = (ask: Ask, path: string) => `${tmdbBase(ask.env)}/${path}${path.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(ask.key)}`;
-export const tmdb = <T>(ask: Ask, path: string, trim: (body: unknown) => T) => cached(ask, `tmdb:${path}`, () => tmdbUrl(ask, path), trim);
+export const tmdb = <T>(ask: Ask, shape: string, path: string, trim: (body: unknown) => T) => cached(ask, shape, path, () => tmdbUrl(ask, path), trim);
 /* The film or show TMDB has under an IMDb id. */
-export const found = (ask: Ask, imdb: string) => tmdb(ask, `find/${imdb}?external_source=imdb_id`, body => {
+export const found = (ask: Ask, imdb: string) => tmdb(ask, 'find', `find/${imdb}?external_source=imdb_id`, body => {
   const b = body as {movie_results?: {id?: number}[]; tv_results?: {id?: number}[]};
   return {m: Number(b.movie_results?.[0]?.id) || 0, s: Number(b.tv_results?.[0]?.id) || 0};
 });
@@ -172,16 +193,16 @@ const titlesIn = (body: unknown): Title[] => ((body as {results?: {id?: number; 
   .filter(item => Number(item.id) > 0 && !item.adult).map(item => ({id: Number(item.id), t: String(item.title ?? item.name ?? '').slice(0, 120), v: Number(item.vote_average) || 0, d: String(item.release_date ?? item.first_air_date ?? '')}));
 // A page of TMDB's, twenty of them.
 const listed = (body: unknown) => titlesIn(body).slice(0, 20);
-export const recommended = (ask: Ask, type: 'movie' | 'series', id: number) => tmdb(ask, `${type === 'movie' ? 'movie' : 'tv'}/${id}/recommendations?page=1`, listed);
+export const recommended = (ask: Ask, type: 'movie' | 'series', id: number) => tmdb(ask, 'recommended', `${type === 'movie' ? 'movie' : 'tv'}/${id}/recommendations?page=1`, listed);
 // A film's series, genres and directors, in one call (its credits come with it).
 interface Film {c: [number, string] | null; g: number[]; d: [number, string][]}
-const film = (ask: Ask, id: number) => tmdb<Film>(ask, `movie/${id}?append_to_response=credits`, body => {
+const film = (ask: Ask, id: number) => tmdb<Film>(ask, 'film', `movie/${id}?append_to_response=credits`, body => {
   const b = body as {belongs_to_collection?: {id?: number; name?: string} | null; genres?: {id: number}[]; credits?: {crew?: {id?: number; name?: string; job?: string}[]}};
   return {c: b.belongs_to_collection?.id ? [b.belongs_to_collection.id, String(b.belongs_to_collection.name ?? '').slice(0, 120)] : null, g: (b.genres ?? []).map(g => g.id),
     d: (b.credits?.crew ?? []).filter(item => item.job === 'Director' && Number(item.id) > 0).slice(0, 2).map(item => [Number(item.id), String(item.name ?? '').slice(0, 80)])};
 });
 interface Series {n: string; parts: Title[]}
-export const series = (ask: Ask, id: number) => tmdb<Series>(ask, `collection/${id}`, body => {
+export const series = (ask: Ask, id: number) => tmdb<Series>(ask, 'series', `collection/${id}`, body => {
   const b = body as {name?: string; parts?: Part[]}, of = new Map((b.parts ?? []).map(part => [Number(part.id), part]));
   return {n: String(b.name ?? '').slice(0, 120), parts: titlesIn({results: b.parts ?? []}).map(title => ({...title, n: Number(of.get(title.id)?.vote_count) || 0, ...posterOf(of.get(title.id))})).sort((a, b) => a.d.localeCompare(b.d))};
 });
@@ -192,7 +213,7 @@ const posterOf = (part?: Part) => /^\/[\w-]+\.\w+$/.test(part?.poster_path ?? ''
 const BILLED = 3, VOTES = 150, MIDDLE = 6.2, WEIGHT = 1000, LESSER = 1;
 interface Part {id?: number; title?: string; release_date?: string; vote_average?: number; vote_count?: number; order?: number; adult?: boolean; poster_path?: string | null; character?: string; genre_ids?: number[]}
 const starringPath = (id: number) => `person/${id}/movie_credits`;
-export const creditsOf = (ask: Ask, id: number) => tmdb(ask, starringPath(id), body => {
+export const creditsOf = (ask: Ask, id: number) => tmdb(ask, 'credits', starringPath(id), body => {
   const of = ((body as {cast?: Part[]}).cast ?? []).filter(part => Number(part.id) > 0 && !part.adult && (part.order ?? 99) <= BILLED && part.release_date && !part.genre_ids?.includes(99) && !/^(self|himself|herself)\b/i.test(part.character ?? '')), votes = (part: Part) => Number(part.vote_count) || 0;
   return of.filter(part => votes(part) >= VOTES || Date.now() - Date.parse(part.release_date!) < 400 * DAY * 1000).map(part => ({id: Number(part.id), t: String(part.title ?? '').slice(0, 120), d: part.release_date!, n: votes(part),
     v: Math.round(((votes(part) * (Number(part.vote_average) || 0) + WEIGHT * MIDDLE) / (votes(part) + WEIGHT)) * 100) / 100, o: part.order ?? 0, ...posterOf(part)}));
@@ -247,7 +268,7 @@ export async function goingHere(env: Env, hub: string, moments: Moment[], limit:
 // it has (seeding). An answer kept from before they were has none of them, for the day it is kept.
 export interface Show {t: string; g: number[]; last: [number, number] | null; a?: string; n?: [number, number, string] | null; e?: number}
 type Episode = {season_number?: number; episode_number?: number; air_date?: string | null} | null;
-export const show = (ask: Ask, id: number) => tmdb<Show>(ask, `tv/${id}`, body => {
+export const show = (ask: Ask, id: number) => tmdb<Show>(ask, 'show', `tv/${id}`, body => {
   const b = body as {name?: string; genres?: {id: number}[]; last_episode_to_air?: Episode; next_episode_to_air?: Episode; number_of_episodes?: number}, day = (episode: Episode | undefined) => /^\d{4}-\d\d-\d\d$/.test(episode?.air_date ?? '') ? episode!.air_date! : '';
   return {t: String(b.name ?? '').slice(0, 120), g: (b.genres ?? []).map(g => g.id), last: b.last_episode_to_air ? [Number(b.last_episode_to_air.season_number), Number(b.last_episode_to_air.episode_number)] : null,
     a: day(b.last_episode_to_air), n: b.next_episode_to_air && day(b.next_episode_to_air) ? [Number(b.next_episode_to_air.season_number), Number(b.next_episode_to_air.episode_number), day(b.next_episode_to_air)] : null,
@@ -285,7 +306,7 @@ const concrete = (params: Record<string, string>, day: string) => Object.fromEnt
   return [[key, to.toISOString().slice(0, 10)]];
 }));
 export const searchPath = (type: 'movie' | 'series', params: Record<string, string>, day: string) => `discover/${type === 'movie' ? 'movie' : 'tv'}?${new URLSearchParams(concrete(params, day)).toString()}`;
-const discover = (ask: Ask, type: 'movie' | 'series', params: Record<string, string>, day: string) => tmdb(ask, searchPath(type, params, day), listed);
+const discover = (ask: Ask, type: 'movie' | 'series', params: Record<string, string>, day: string) => tmdb(ask, 'search', searchPath(type, params, day), listed);
 
 /* ---------- suggestions: a TMDB search, or a director's films, served by the hub ---------- */
 /* What each asks, from its catalog id alone: the same when it is picked, when it is served, and (but a director's) where AIOMetadata
@@ -306,7 +327,7 @@ const PAGES = 2, SHOWN = 40;
 /* The films someone directed (TMDB's credits, their job Director), out and voted on fifty times or more, the most popular first. The
    path is not creditsOf's: the same answer, of which each keeps its own part. */
 const directedPath = (id: string) => `person/${id}/movie_credits?language=en-US`;
-const directed = (ask: Ask, id: string) => tmdb(ask, directedPath(id), body => {
+const directed = (ask: Ask, id: string) => tmdb(ask, 'directed', directedPath(id), body => {
   const films = ((body as {crew?: (Part & {job?: string; popularity?: number})[]}).crew ?? []).filter(part => part.job === 'Director' && Number(part.id) > 0 && !part.adult && part.release_date && Number(part.vote_count) >= 50);
   return [...new Map(films.map(part => [part.id, part])).values()].sort((a, b) => (Number(b.popularity) || 0) - (Number(a.popularity) || 0)).slice(0, 100).map((part): Title => ({id: Number(part.id), t: String(part.title ?? '').slice(0, 120), v: Number(part.vote_average) || 0, d: part.release_date!}));
 });
@@ -317,7 +338,7 @@ async function suggestion(ask: Ask, id: string, page: number, day: string): Prom
   const [, kind, of] = SUGGESTS.exec(id)!;
   if (kind === 'crew') return page > 1 ? [] : (await directed(ask, of) ?? []).filter(title => title.d <= day);
   const {type, params} = SEARCHES[kind](of);
-  return await cached(ask, `${id}.${page}`, () => tmdbUrl(ask, searchPath(type, {...params, page: String(page)}, day)), listed) ?? [];
+  return await cached(ask, 'suggestion', `${id}.${page}`, () => tmdbUrl(ask, searchPath(type, {...params, page: String(page)}, day)), listed) ?? [];
 }
 const onceEach = (titles: Title[]) => [...new Map(titles.map(title => [title.id, title])).values()];
 

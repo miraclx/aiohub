@@ -11,7 +11,7 @@ import {getSecret, now} from './util';
 import {publicList} from './mdblist';
 import {KIDS_IDS, SUGGESTED} from '../src/data';
 import type {Part} from '../src/data';
-import {tmdb} from './foryou';
+import {series, tmdb} from './foryou';
 import type {Ask} from './foryou';
 
 const HUB = '#hub', KIND = 'titles', WEEK = 7 * 86400, AGAIN = 6 * 3600, PAGES = 5, CALLS = 20;
@@ -20,11 +20,12 @@ const pointed = (item: {id: string; section: string}) => (item.section === 'worl
 // AIOMetadata works out its date tokens each day; here a query is asked as of today.
 const dated = (params: Record<string, string>) => Object.fromEntries(Object.entries(params).map(([name, value]) => [name, value.startsWith('__tmdb_date__') ? new Date().toISOString().slice(0, 10) : value]));
 async function keysOf(ask: Ask, part: Part): Promise<string[] | null> {
-  if ('collection' in part) return tmdb(ask, `collection/${part.collection}`, body => ((body as {parts?: {id?: number}[]}).parts ?? []).map(item => `m:${item.id}`));
+  // For you's reading of a film series, as it keeps it under the same key (foryou.ts, SHAPES).
+  if ('collection' in part) return (await series(ask, part.collection))?.parts.map(item => `m:${item.id}`) ?? null;
   if ('discover' in part) {
     const out: string[] = [], letter = part.type === 'movie' ? 'm' : 's';
     for (let page = 1; page <= PAGES; page++) {
-      const got = await tmdb(ask, `discover/${part.type === 'movie' ? 'movie' : 'tv'}?${new URLSearchParams({...dated(part.params), page: String(page)})}`, body => ({ids: ((body as {results?: {id?: number}[]}).results ?? []).map(item => item.id), pages: Number((body as {total_pages?: number}).total_pages) || 1}));
+      const got = await tmdb(ask, 'learnt', `discover/${part.type === 'movie' ? 'movie' : 'tv'}?${new URLSearchParams({...dated(part.params), page: String(page)})}`, body => ({ids: ((body as {results?: {id?: number}[]}).results ?? []).map(item => item.id), pages: Number((body as {total_pages?: number}).total_pages) || 1}));
       if (!got) return null;
       out.push(...got.ids.map(id => `${letter}:${id}`)); if (page >= got.pages) break;
       // Past 100 titles the rest are left out, and said, so the limit is raised rather than met quietly.
