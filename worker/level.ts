@@ -33,7 +33,7 @@
 import type {Env} from './util';
 import {FINISHED} from './finished';
 import {getSecret, now} from './util';
-import {EARLIER, LINK, deliver, read, readPages, traktWait} from './trakt';
+import {EARLIER, LINK, deliver, read, readPages, traktPause} from './trakt';
 import type {Link} from './trakt';
 import {NO_ANSWER, before, claim, ledger, letGo, moves, rememberAll, sendingSince, unmarks} from './carry';
 import {mdblist, watchedPage} from './mdblist';
@@ -386,7 +386,7 @@ async function step(env: Env, hub: string, person: string, work: Work, row: {tot
       }
       calls++;
       const got = await readOne(env, hub, person, work, what, places.key);
-      if (got.fault) {fault = got.fault; if (what.startsWith('trakt')) until = await traktWait(env, hub, person); break;}
+      if (got.fault) {fault = got.fault; if (what.startsWith('trakt')) until = await traktPause(env); break;}
       // (A further page it found to read was put first: this one is taken off wherever it now is.)
       work.reads!.splice(work.reads!.indexOf(what), 1);
       // Too long to read in one go: their history instead, a page at a time, once.

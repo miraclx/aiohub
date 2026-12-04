@@ -8,6 +8,13 @@ Newest first. Dates are the commit dates on `main`.
   or did not answer, is now answered as Jellyfin answers it, and sent to their server once more two seconds later. Strand
   sent nothing more for a whole play after its start was refused that way, so Activity showed a start that went quiet. A
   server that says the person is signed out is still passed on, so the app asks them to sign in again.
+- When Trakt asks the hub to wait (it turns calls away for a while), nothing more goes to Trakt from the whole site until the
+  wait is over: no hub, no person, no read and no write. Trakt limits each address that calls it, and the hub shares its
+  addresses with many other sites, so a call made during the wait only makes it longer. What anyone does meanwhile waits and
+  goes in order once it is over. Background work and each person's page say "Trakt asked us to wait until 3:40".
+- The hub looks at a person's Trakt for what they watched in other apps (and at their Trakt watchlist, with "Sync my watchlist
+  too") every 20 minutes while they are using their apps or watching, or something of theirs changed in the last half hour,
+  as before, and about once an hour otherwise. Half of the calls Trakt turned away were these looks, made day and night.
 - For someone without MDBList sync, a move to another AIOMetadata server takes their whole history along: what they watched
   and when, where they stopped, what they saved, dropped and rated. It is read from the old setup, or, with that server down
   or the setup lost there, from a locked copy the hub now keeps of each such person's history (made at most once a day, after

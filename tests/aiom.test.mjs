@@ -193,9 +193,10 @@ for (const item of [...VERSION_CASES, FILM_CASE]) {
 }
 // Trakt: single-use refresh tokens, and every call as Ada logged. Each title above runs 6000 seconds. `refuse` turns that many
 // writes away with a 429, as Trakt's Cloudflare does to the shared addresses Workers call from; `refuseReads` does it to reads.
-// `retryAfter`: the seconds a refused write is told to wait (Trakt's own limit says so; Cloudflare's refusal does not).
+// `retryAfter`: the seconds a refusal says to wait (Retry-After); 0 for one second, as every 429 in prod's logs of 1-4 Dec 2026
+// said a time. `noRetryAfter`: refusals say none. (The hub waits for the whole site after any of them: trakt.ts, traktPause.)
 // `pace`: as Trakt's own limit of one write a second per person: a write within that many milliseconds of the last one taken is
-// turned away (429), so a burst only gets through one at a time.
+// turned away (429, Retry-After 1), so a burst only gets through one at a time.
 // `times`: when each write was taken (Date.now()), beside `calls`. `unknown`: IMDb ids Trakt does not know, so a watchlist add of
 // one comes back in its `not_found` list, as Trakt echoes what it could not find, and is not added.
 // `activity`: what Trakt's /sync/last_activities says changed last (sync.ts reads it first).
@@ -239,6 +240,8 @@ const READS = {
 // Lists anyone may look up on Trakt with the site's app alone: one public, one private.
 const PUBLIC = {'/users/someone/lists/heist': {name: 'Heist classics', privacy: 'public', item_count: 9, ids: {trakt: 9001}}, '/users/someone/lists/secret': {name: 'Secret', privacy: 'private', item_count: 3, ids: {trakt: 9002}}};
 const issue = () => {const n = ++trakt.issued; trakt.valid.add(`trakt-access-${n}`); trakt.refresh = `trakt-refresh-${n}`; return {access_token: `trakt-access-${n}`, refresh_token: trakt.refresh, expires_in: trakt.expiresIn, created_at: Math.floor(Date.now() / 1000), token_type: 'bearer', scope: 'public'};};
+// A 429 as Trakt gives it (above).
+const tooMany = answer => {answer.writeHead(429, {'content-type': 'application/json', ...(trakt.noRetryAfter ? {} : {'retry-after': String(trakt.retryAfter || 1)})}); return answer.end('{}');};
 function traktAnswer(request, path, body, send, answer) {
   // Renewing and revoking, on Trakt's sign-in host: plain JSON. Renewing takes a moment, so reports that arrive together find it under way.
   if (path.startsWith('/oauth/')) {
@@ -252,15 +255,17 @@ function traktAnswer(request, path, body, send, answer) {
   if (!auth && PUBLIC[path]) {trakt.reads.push({where: path}); return send(200, PUBLIC[path]);}
   if (!auth && path.startsWith('/users/')) return send(404, {});
   if (!trakt.valid.has(auth)) return send(401, {});
+  // (When each call of anyone's came, read or write, taken or not.)
+  (trakt.when ??= []).push(Date.now());
   if (path === '/users/settings') return send(200, {user: {username: 'adatrakt'}});
   // Reads for the rows the hub serves. Kept apart from the calls that write, which the tests below count exactly.
   const [where, query] = path.split('?');
-  if (request.method === 'GET' && where === '/sync/last_activities') {trakt.reads.push({where, auth}); return trakt.refuseReads ? send(429, {}) : send(200, trakt.activity);}
+  if (request.method === 'GET' && where === '/sync/last_activities') {trakt.reads.push({where, auth}); return trakt.refuseReads ? tooMany(answer) : send(200, trakt.activity);}
   // Her calendars (New for you): new episodes of her shows, and films on her watchlist as they come out to watch at home, for the
   // days asked for, 33 at most as Trakt allows.
   const calendar = request.method === 'GET' && /^\/calendars\/my\/(shows|dvd)\/(\d{4}-\d\d-\d\d)\/(\d+)$/.exec(where);
   if (calendar) {
-    trakt.reads.push({where: `/calendars/my/${calendar[1]}`, query: `${calendar[2]}/${calendar[3]}`, auth}); if (trakt.refuseReads) return send(429, {});
+    trakt.reads.push({where: `/calendars/my/${calendar[1]}`, query: `${calendar[2]}/${calendar[3]}`, auth}); if (trakt.refuseReads) return tooMany(answer);
     const from = Date.parse(calendar[2]), to = from + Number(calendar[3]) * 86400e3;
     return Number(calendar[3]) > 33 ? send(400, {}) : send(200, trakt.calendar[calendar[1]].filter(item => {const at = Date.parse(item.first_aired ?? item.released); return at >= from && at < to;}));
   }
@@ -269,7 +274,7 @@ function traktAnswer(request, path, body, send, answer) {
   // null for a show Trakt has no such episode for (`none`).
   const progress = request.method === 'GET' && /^\/shows\/(\d+)\/progress\/watched$/.exec(where);
   if (progress) {
-    trakt.reads.push({where: '/shows/progress/watched', query, auth}); if (trakt.refuseReads) return send(429, {});
+    trakt.reads.push({where: '/shows/progress/watched', query, auth}); if (trakt.refuseReads) return tooMany(answer);
     const entry = trakt.watched.find(item => item.show.ids.trakt === Number(progress[1])), ask = new URLSearchParams(query ?? ''); if (!entry) return send(404, {});
     const seasons = entry.seasons.filter(season => season.number > 0 || ask.get('specials') === 'true'), all = seasons.flatMap(season => season.episodes.map(episode => ({season: season.number, number: episode.number, at: Date.parse(episode.last_watched_at)})));
     const nth = episode => episode.season * 10000 + episode.number, last = all.sort((a, b) => (ask.get('last_activity') === 'watched' ? b.at - a.at : 0) || nth(b) - nth(a))[0];
@@ -284,7 +289,7 @@ function traktAnswer(request, path, body, send, answer) {
   // added by a tick (`added`, below), newest first. Read to find the one play a tick made here added (front.ts, ticked).
   const kind = request.method === 'GET' && /^\/sync\/history\/(movies|episodes)$/.exec(where);
   if (kind) {
-    trakt.reads.push({where, query, auth}); if (trakt.refuseReads) return send(429, {});
+    trakt.reads.push({where, query, auth}); if (trakt.refuseReads) return tooMany(answer);
     // `failReads`: that many of these reads meet a fault on Trakt's side first (a 503, which sets no wait).
     if (trakt.failReads > 0) {trakt.failReads--; return send(503, {});}
     const ask = new URLSearchParams(query ?? ''), from = Date.parse(ask.get('start_at') ?? '') || 0, to = Date.parse(ask.get('end_at') ?? '') || Infinity;
@@ -294,9 +299,9 @@ function traktAnswer(request, path, body, send, answer) {
   // Her paused spots of one kind (films or episodes), each with its playback id, as Trakt lists them: read to find the one an app
   // cleared from Continue Watching (trakt.ts, unpause).
   const spots = request.method === 'GET' && /^\/sync\/playback\/(movies|episodes)$/.exec(where);
-  if (spots) {trakt.reads.push({where, query, auth}); if (trakt.refuseReads) return send(429, {}); return send(200, (trakt.playback ?? []).filter(spot => spot.type === (spots[1] === 'movies' ? 'movie' : 'episode')));}
+  if (spots) {trakt.reads.push({where, query, auth}); if (trakt.refuseReads) return tooMany(answer); return send(200, (trakt.playback ?? []).filter(spot => spot.type === (spots[1] === 'movies' ? 'movie' : 'episode')));}
   if (request.method === 'GET' && READS[where]) {
-    trakt.reads.push({where, query, auth}); if (trakt.refuseReads) return send(429, {});
+    trakt.reads.push({where, query, auth}); if (trakt.refuseReads) return tooMany(answer);
     // Paged as Trakt pages, by `page` and `limit` with its page count; history between `start_at` and `end_at`.
     const ask = new URLSearchParams(query ?? ''), from = Date.parse(ask.get('start_at') ?? '') || 0, to = Date.parse(ask.get('end_at') ?? '') || Infinity;
     const all = (typeof READS[where] === 'function' ? READS[where]() : READS[where]).filter(item => !item.watched_at || (Date.parse(item.watched_at) >= from && Date.parse(item.watched_at) <= to));
@@ -306,10 +311,10 @@ function traktAnswer(request, path, body, send, answer) {
   }
   // A list of hers, or one she liked, that is not there (deleted, or made private, on Trakt): 404, as Trakt answers.
   if (request.method === 'GET' && /^\/(users\/me\/)?lists\/\d+\/items$/.test(where)) {trakt.reads.push({where, query, auth}); return send(404, {});}
-  if (trakt.refuse > 0) {trakt.refuse--; trakt.refused.push({path, body}); if (!trakt.retryAfter) return send(429, {}); answer.writeHead(429, {'content-type': 'application/json', 'retry-after': String(trakt.retryAfter)}); return answer.end('{}');}
+  if (trakt.refuse > 0) {trakt.refuse--; trakt.refused.push({path, body}); return tooMany(answer);}
   // `hold`: the next history write is held that long before Trakt takes it, as one slow to arrive (a new connection, a busy line).
   if (trakt.hold > 0 && path === '/sync/history') {const ms = trakt.hold; trakt.hold = 0; return new Promise(done => setTimeout(done, ms)).then(() => traktAnswer(request, path, body, send, answer));}
-  if (trakt.pace && Date.now() - trakt.lastWrite < trakt.pace) {trakt.refused.push({path, body}); return send(429, {});}
+  if (trakt.pace && Date.now() - trakt.lastWrite < trakt.pace) {trakt.refused.push({path, body}); return tooMany(answer);}
   // (A removal by DELETE is kept with its method, as no other call here is one.)
   trakt.lastWrite = Date.now(); trakt.times.push(trakt.lastWrite); trakt.calls.push({path: request.method === 'DELETE' ? `DELETE ${path}` : path, body, auth});
   // A paused spot removed by its id (DELETE /sync/playback/{id}): 204, or 404 for one she does not have.
@@ -1198,8 +1203,8 @@ const connect = async (username = 'adatrakt', slug = undefined) => {
   const got = issue(), linked = await adaSite('POST', '/api/people/ada/scrobble/link', {access: got.access_token, refresh: got.refresh_token, lasts: got.expires_in, created: got.created_at, username, ...(slug ? {slug} : {}), redirect: `${BASE}/api/trakt/callback`});
   assert.equal(linked.status, 200, JSON.stringify(linked.body)); assert.deepEqual(linked.body, {state: 'connected'});
 };
-// Trakt's asking the hub to wait (kept by hub and person after a refused read) is over.
-const waited = () => sql("DELETE FROM rows_cache WHERE kind = 'trakt-wait'");
+// Trakt's asking the hub to wait (one wait for the whole site, after any refusal: trakt.ts, traktPause) is over.
+const waited = () => sql("DELETE FROM runs WHERE job = 'trakt-pause'");
 // Ada with her Trakt and nothing else, for as long as `check` runs: her plays here set aside, and her MDBList key too (`keyed`
 // false) or her MDBList empty. What was kept of her MDBList and of the day's look goes, as when a key is removed.
 const traktAlone = async (check, keyed = false) => {
@@ -1209,8 +1214,8 @@ const traktAlone = async (check, keyed = false) => {
   sql(`UPDATE plays SET person = 'ada#away' WHERE person = 'ada'; DELETE FROM rows_cache WHERE person = 'ada' AND (kind = 'mdb_history' OR kind = 'ahead')${keyed ? '' : "; UPDATE secrets SET kind = 'mdblist#away' WHERE owner = 'ada' AND kind = 'mdblist'"}`);
   try {return await check();} finally {sql("DELETE FROM plays WHERE person = 'ada'; UPDATE plays SET person = 'ada' WHERE person = 'ada#away'; UPDATE secrets SET kind = 'mdblist' WHERE owner = 'ada' AND kind = 'mdblist#away'; DELETE FROM rows_cache WHERE person = 'ada' AND (kind = 'mdb_history' OR kind = 'ahead')"); lists.recent = was;}
 };
-// The same for writes (kept apart: Trakt limits them apart). What was kept meanwhile is due, as if the time had passed.
-const resumed = () => sql("DELETE FROM rows_cache WHERE kind = 'trakt-wait-send'; UPDATE trakt_outbox SET next = 0");
+// The same, and what was kept meanwhile is due, as if the time had passed.
+const resumed = () => sql("DELETE FROM runs WHERE job = 'trakt-pause'; UPDATE trakt_outbox SET next = 0");
 const sql = command => query(command)[0].results;
 // A test begun within seconds of a change to someone's accounts starts once the hub's own save after it is over (pushedAt, above),
 // so that save never lands in the middle of the test. (It took place during the test before's last steps when each `sql` took a
@@ -1595,7 +1600,7 @@ test('while Trakt keeps refusing, calls wait in order: a stop ends a waiting pau
   assert.deepEqual(waiting(), []); await cron(); await pause(500); assert.equal(trakt.calls.length, 2);
 });
 test('a start that had to wait is sent as the title is by then: still playing, with how far in it has got; paused since, as a pause; stopped since, not at all; a short wait is sat out without the cron', async () => {
-  const film = {movie: {ids: {tmdb: 550, imdb: 'tt0137523'}}}, held = () => sql("SELECT at FROM rows_cache WHERE person = 'ada' AND kind = 'trakt-wait-send'");
+  const film = {movie: {ids: {tmdb: 550, imdb: 'tt0137523'}}}, held = () => sql("SELECT at FROM runs WHERE job = 'trakt-pause' AND at > unixepoch()");
   const state = () => sql(`SELECT scrobbled FROM plays WHERE item = '${LEFT}'`)[0].scrobbled;
   // Trakt says to wait five minutes as she starts a film. Nothing is tried meanwhile; the film plays on.
   sql(`UPDATE plays SET scrobbled = 'stopped' WHERE item = '${LEFT}'`); trakt.calls = []; trakt.refused = []; trakt.refuse = 1; trakt.retryAfter = 300;
@@ -1646,23 +1651,20 @@ test('a start that had to wait is sent as the title is by then: still playing, w
   sql('UPDATE trakt_outbox SET made = made - 400'); resumed(); await cron();
   assert.deepEqual((await heard(2)).map(call => [call.path, call.body.progress]), [['/scrobble/start', 83.33], ['/scrobble/pause', 70]]); assert.deepEqual(waiting(), []);
   sql(`DELETE FROM sittings WHERE item = '${LEFT}' AND started = (SELECT max(started) FROM sittings WHERE item = '${LEFT}')`); sql(`UPDATE sittings SET started = started + 7200, updated = updated + 7200 WHERE item = '${LEFT}'`);
-  // Trakt holding her reads off holds no start up: reads have their own wait.
-  sql("INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, 'ada', 'trakt-wait', unixepoch() + 600, '' FROM hubs"); trakt.calls = []; trakt.retryAfter = 0; trakt.refuse = 0;
-  await say('/Sessions/Playing', {ItemId: LEFT, PositionTicks: 4200e7}); await heard(1);
-  await say('/Sessions/Playing/Progress', {ItemId: LEFT, PositionTicks: 4200e7, IsPaused: true}); assert.deepEqual((await heard(2)).map(call => call.path), ['/scrobble/start', '/scrobble/pause']);
-  waited(); sql(`UPDATE plays SET scrobbled = 'stopped' WHERE item = '${LEFT}'`); trakt.calls = []; trakt.refused = [];
+  trakt.retryAfter = 0; sql(`UPDATE plays SET scrobbled = 'stopped' WHERE item = '${LEFT}'`); trakt.calls = []; trakt.refused = [];
 });
-test('told how long to wait on a write (429 with Retry-After), new calls are kept untried, in order, until the wait is over', async () => {
+test('told how long to wait (429 with Retry-After), new calls are kept untried, in order, until the wait is over; a 429 that says no time waits five minutes', async () => {
   // (Longer than the cron itself would wait out: trakt.ts, waitOut.)
   trakt.calls = []; trakt.refused = []; trakt.refuse = 1; trakt.retryAfter = 280;
-  const time = Math.floor(Date.now() / 1000), held = () => sql("SELECT at FROM rows_cache WHERE person = 'ada' AND kind = 'trakt-wait-send'");
+  const time = Math.floor(Date.now() / 1000), held = () => sql("SELECT at, count FROM runs WHERE job = 'trakt-pause' AND at > unixepoch()");
   await say('/Sessions/Playing', {ItemId: FILM, PositionTicks: 0});
   for (let i = 0; i < 100 && !trakt.refused.length; i++) await pause(100);
   assert.deepEqual(trakt.refused.map(call => call.path), ['/scrobble/start']);
-  // The wait is kept by hub and person, apart from the one for reads, and her page can say until when.
-  await pause(300); assert.equal(held().length, 1); assert.ok(held()[0].at > time + 230 && held()[0].at <= time + 295, JSON.stringify(held()));
-  assert.deepEqual(sql("SELECT 1 AS n FROM rows_cache WHERE kind = 'trakt-wait'"), [], 'reads are not held up');
-  assert.ok((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').matching.until > time + 150);
+  // The wait is kept once for the whole site, naming nobody, as long as Trakt said and a second, and her page can say until when.
+  await pause(300); assert.equal(held().length, 1); assert.ok(held()[0].at > time + 270 && held()[0].at <= time + 295, JSON.stringify(held()));
+  const told = (await owner('GET', '/api/state')).body.hub; assert.equal(told.people.find(person => person.id === 'ada').matching.until, held()[0].at);
+  // Background work says it too, for the whole hub (the Trakt group's line: "Trakt asked us to wait until …").
+  assert.equal(told.jobs.traktUntil, held()[0].at);
   // Trakt would take calls again, but it said to wait: what she does meanwhile is kept, not tried. A pause takes the place of the
   // waiting start of the same film, as it always did; a start of another film goes behind it.
   trakt.refuse = 0;
@@ -1675,13 +1677,22 @@ test('told how long to wait on a write (429 with Retry-After), new calls are kep
   // The wait is over: they go through, in the order they came.
   resumed(); await cron(); const sent = await heard(2);
   assert.deepEqual(sent.map(call => call.path), ['/scrobble/pause', '/scrobble/start']); assert.deepEqual(waiting(), []);
-  assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').matching.until, undefined);
-  // A refusal that says no time (Cloudflare's) starts no wait: tried again soon after, as before.
-  trakt.retryAfter = 0; trakt.calls = []; trakt.refused = []; trakt.refuse = 1;
-  await say('/Sessions/Playing/Progress', {ItemId: LEFT, PositionTicks: 300e7, IsPaused: true});
-  for (let i = 0; i < 100 && !trakt.calls.length; i++) await pause(100);
-  assert.deepEqual(trakt.refused.map(call => call.path), ['/scrobble/pause']); assert.deepEqual(trakt.calls.map(call => call.path), ['/scrobble/pause']); assert.deepEqual(held(), []);
-  await pause(300); assert.deepEqual(waiting(), []);
+  const over = (await owner('GET', '/api/state')).body.hub; assert.equal(over.people.find(person => person.id === 'ada').matching.until, undefined); assert.equal(over.jobs.traktUntil, undefined);
+  // A refusal that says no time waits five minutes (and a second), not a few seconds: nothing is tried again before then.
+  trakt.retryAfter = 0; trakt.noRetryAfter = true; trakt.calls = []; trakt.refused = []; trakt.refuse = 1;
+  try {
+    const from = Math.floor(Date.now() / 1000);
+    await say('/Sessions/Playing/Progress', {ItemId: LEFT, PositionTicks: 300e7, IsPaused: true});
+    for (let i = 0; i < 100 && !trakt.refused.length; i++) await pause(100);
+    await idle(); assert.deepEqual(trakt.refused.map(call => call.path), ['/scrobble/pause']); assert.deepEqual(trakt.calls, []);
+    assert.ok(held()[0].at >= from + 300 && held()[0].at <= from + 305, JSON.stringify(held())); assert.deepEqual(waiting().map(row => row.kind), ['pause']);
+    await cron(); await pause(500); assert.deepEqual(trakt.calls, [], 'not tried by the cron either'); assert.equal(trakt.refused.length, 1);
+    // Another refusal that says no time, within the hour after that wait ends: ten minutes this time.
+    sql("UPDATE runs SET at = unixepoch() - 60 WHERE job = 'trakt-pause'"); sql('UPDATE trakt_outbox SET next = 0'); trakt.refuse = 1; const again = Math.floor(Date.now() / 1000);
+    await cron(); for (let i = 0; i < 100 && trakt.refused.length < 2; i++) await pause(100); await idle();
+    assert.equal(trakt.refused.length, 2); assert.deepEqual(trakt.calls, []); assert.ok(held()[0].at >= again + 600 && held()[0].at <= again + 606, JSON.stringify(held())); assert.equal(held()[0].count, 2);
+  } finally {trakt.noRetryAfter = false; trakt.refuse = 0;}
+  resumed(); await cron(); await heard(1); assert.deepEqual(waiting(), []);
 });
 test('a connection near its end is renewed once, and the new pair is kept', async () => {
   assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200);
@@ -2569,9 +2580,10 @@ test('Trakt sync: hers to turn on, asked after her own sign-in with what she wat
   assert.deepEqual(did.slice(0, 2).map(item => [item.title, item.detail, item.to, item.spot, !!item.updated]).sort(), [['Forrest Gump', 'Movie', 'here', true, true], ['Heat', 'Movie', 'here', false, false]]); assert.ok(did[0].at > Date.now() / 1000 - 60);
   assert.equal(HELD[GUMP].UserData.LastPlayedDate, trakt.playback[0].paused_at, 'dated when it was left on Trakt');
   // Ticking her earlier plays too: they go to Trakt through the outbox (here Trakt turns the first try away, so it waits there).
+  // Nothing more goes to Trakt until the wait it asked for is over (trakt.ts, traktPause), so the pass stops there and says until when.
   trakt.refuse = 1;
   assert.equal((await adaSite('POST', '/api/people/ada/matching', {on: true, earlier: true})).status, 200);
-  const earlier = (await adaSite('POST', '/api/people/ada/matching/pass', {})).body; assert.ok(earlier.trakt >= 1, JSON.stringify(earlier));
+  const earlier = (await adaSite('POST', '/api/people/ada/matching/pass', {})).body; assert.ok(earlier.until > Date.now() / 1000, JSON.stringify(earlier));
   assert.ok((await adaSite('GET', '/api/people/ada/matching/synced')).body.synced.some(item => item.title === 'Memento' && item.to === 'trakt' && !item.spot));
   // Agreed to: nothing is offered any more.
   assert.deepEqual((await adaSite('GET', '/api/people/ada/matching')).body, {earlier: 0, plays: []});
@@ -2675,6 +2687,43 @@ test('the day’s send to Trakt counts only once a whole pass was made: not with
   await turn(); assert.equal(day(), '2000-01-01', 'another pass under way'); sql("DELETE FROM ops WHERE kind = 'carry'");
   sql("UPDATE sync SET failing = 1, why = 'x' WHERE person = 'ada'"); await turn(); assert.equal(day(), '2000-01-01'); assert.equal(sql("SELECT failing FROM sync WHERE person = 'ada'")[0].failing, null, 'her look at Trakt, and it went well');
   for (let n = 0; n < 4 && day() === '2000-01-01'; n++) await turn(); assert.equal(day(), '2026-01-02'); sql(`UPDATE sync SET day = '${kept.day}' WHERE person = 'ada'`);
+});
+test('her look at Trakt, and at her Trakt watchlist, comes every 20 minutes while she is about (watching, an app of hers in use, something of hers changed, Trakt moved) and every hour while she is not', async () => {
+  const OLD = '2020-01-01T00:00:00.000Z', STAMPS = '{"w":1577836800,"p":1577836800,"h":0}', looks = where => trakt.reads.filter(read => read.where === where).length, LOOK = '/sync/last_activities', LIST = '/sync/watchlist/all/added/desc';
+  const was = {activity: trakt.activity, watchlist: trakt.watchlist, ...sql("SELECT stamps, checked FROM sync WHERE person = 'ada'")[0], favs: sql("SELECT checked FROM favs WHERE person = 'ada'")[0]?.checked, devices: sql("SELECT id, seen FROM devices WHERE person = 'ada'"), changed: sql("SELECT changed FROM kept_people WHERE person = 'ada'")[0]?.changed ?? 0};
+  const hadFavs = sql("SELECT 1 AS n FROM favs WHERE person = 'ada'").length > 0, back = 7200;
+  // Nothing of hers in the last half hour: her plays, her apps' requests, her changes and what Trakt last said, all two hours back or more.
+  // (Her watchlist on Trakt empty meanwhile, so a look at it writes nothing anywhere.)
+  const calm = () => sql(`UPDATE devices SET seen = unixepoch() - ${back} WHERE person = 'ada'; UPDATE kept_people SET changed = 0 WHERE person = 'ada'; DELETE FROM plays WHERE person = 'ada' AND item = 'about-test'; UPDATE sync SET stamps = '${STAMPS}' WHERE person = 'ada'`);
+  // Her turns: last looked at `minutes` ago (her watchlist too, its kept pages gone so a look reads it). What the run read of each.
+  const turn = async minutes => {
+    sql(`UPDATE sync SET checked = unixepoch() - ${minutes * 60} WHERE person = 'ada'; UPDATE favs SET checked = unixepoch() - ${minutes * 60} WHERE person = 'ada'; DELETE FROM rows_cache WHERE person = 'ada' AND kind LIKE 'watchlist%'`);
+    const [look, list] = [looks(LOOK), looks(LIST)]; await cron(); await idle(); return [looks(LOOK) - look, looks(LIST) - list];
+  };
+  await idle(); waited(); sql(`DELETE FROM trakt_outbox WHERE person = 'ada'; UPDATE plays SET updated = updated - ${back} WHERE person = 'ada'`);
+  trakt.activity = {movies: {watched_at: OLD, paused_at: OLD}, episodes: {watched_at: OLD, paused_at: OLD}}; trakt.watchlist = []; calm();
+  if (!hadFavs) sql("INSERT INTO favs (hub, person) SELECT id, 'ada' FROM hubs");
+  try {
+    // Not about: 25 minutes after the last look is too soon, for both; an hour after, both are looked at.
+    assert.deepEqual(await turn(25), [0, 0], 'not about: not yet'); assert.deepEqual(await turn(61), [1, 1], 'not about: an hour on');
+    // About, any of four ways: looked at 25 minutes on, as before, and not 15 minutes on.
+    const ways = {
+      watching: "INSERT INTO plays (hub, person, item, title, detail, updated) SELECT id, 'ada', 'about-test', 'About', 'Movie', unixepoch() FROM hubs",
+      'an app in use': "UPDATE devices SET seen = unixepoch() WHERE person = 'ada'",
+      'something changed': "INSERT INTO kept_people (hub, person, changed) SELECT id, 'ada', unixepoch() * 1000 FROM hubs WHERE true ON CONFLICT (hub, person) DO UPDATE SET changed = excluded.changed",
+      'Trakt moved': "UPDATE sync SET stamps = json_set(stamps, '$.p', unixepoch() - 600) WHERE person = 'ada'",
+    };
+    for (const [way, on] of Object.entries(ways)) {
+      calm(); sql(on); assert.deepEqual(await turn(15), [0, 0], `${way}: not 15 minutes on`);
+      // (The look finds Trakt where it was, so after it, moved no more, she is not about: her watchlist waits its hour.)
+      const got = await turn(25); assert.deepEqual(way === 'Trakt moved' ? got[0] : got, way === 'Trakt moved' ? 1 : [1, 1], `${way}: 25 minutes on`);
+    }
+  } finally {
+    calm(); sql(`UPDATE plays SET updated = updated + ${back} WHERE person = 'ada'; UPDATE kept_people SET changed = ${was.changed} WHERE person = 'ada'; DELETE FROM rows_cache WHERE person = 'ada' AND kind LIKE 'watchlist%'`);
+    for (const device of was.devices) sql(`UPDATE devices SET seen = ${device.seen} WHERE id = '${device.id}'`);
+    trakt.activity = was.activity; trakt.watchlist = was.watchlist; sql(`UPDATE sync SET stamps = ${was.stamps === null ? 'NULL' : `'${was.stamps}'`}, checked = ${was.checked} WHERE person = 'ada'`);
+    sql(hadFavs ? `UPDATE favs SET checked = ${was.favs} WHERE person = 'ada'` : "DELETE FROM favs WHERE person = 'ada'");
+  }
 });
 test('someone whose plays still wait to reach Trakt, or whose key cannot be read, never holds up the daily look at Trakt and MDBList for the others', async () => {
   for (const id of ['yan', 'zed']) sql(`INSERT INTO people (hub, id, grp, name, data, created, jf, invite, login) SELECT id, '${id}', 'mein', '${id}', '{"rows":null,"settings":{},"can":{},"lists":true}', 9, '${id}', '${id}', '${id}' FROM hubs;
@@ -4523,7 +4572,7 @@ test('a Trakt removal is only ever sent from the hook that hears an app’s own 
   const naming = readdirSync(dir).filter(name => readFileSync(new URL(name, dir), 'utf8').includes('watchlist/remove'));
   assert.deepEqual(naming, ['front.ts']);
   const source = readFileSync(new URL('front.ts', dir), 'utf8'); assert.equal(source.split("'/sync/watchlist/remove'").length, 2, 'built in one place');
-  assert.ok(!/from '\.\/trakt'/.test(readFileSync(new URL('hearts.ts', dir), 'utf8').replace("import {LINK} from './trakt';", '')), 'the cron step imports nothing that sends to Trakt');
+  assert.ok(!/from '\.\/trakt'/.test(readFileSync(new URL('hearts.ts', dir), 'utf8').replace("import {LINK, lively, traktPause} from './trakt';", '')), 'the cron step imports nothing that sends to Trakt (only who is about, and whether the hub waits for Trakt)');
   // The one other place that sends a heart to Trakt (the offer for hearts she already had, api.ts) names only the add.
   assert.equal(readdirSync(dir).filter(name => readFileSync(new URL(name, dir), 'utf8').includes("kind: 'unheart'")).join(), 'front.ts');
 });
@@ -4681,7 +4730,7 @@ test('with her own MDBList key too, Trakt still leads: MDBList sync on, her setu
   config.jellyfinWatchlistServices = ['server']; await turns(2); assert.deepEqual(heartWrites(writes), [], 'not into a setup about to change'); config.jellyfinWatchlistServices = ['mdblist'];
   const relisted = trakt.watchlist[0].listed_at;
   await turns(2); assert.deepEqual(heartWrites(writes), ['+one'], JSON.stringify({relisted: Date.parse(relisted) / 1000, ledger: sql("SELECT key, state, listed, at, seen FROM hearts WHERE key = 'movie:tt7000001'"), outbox: sql("SELECT kind, tries, next - unixepoch() AS due FROM trakt_outbox WHERE person = 'ada'"),
-    waits: sql("SELECT kind, at - unixepoch() AS left FROM rows_cache WHERE person = 'ada' AND kind LIKE 'trakt-wait%'"), favs: sql("SELECT checked, good FROM favs WHERE person = 'ada'"), refuse: trakt.refuse, pace: trakt.pace}));
+    waits: sql("SELECT at - unixepoch() AS left FROM runs WHERE job = 'trakt-pause'"), favs: sql("SELECT checked, good FROM favs WHERE person = 'ada'"), refuse: trakt.refuse, pace: trakt.pace}));
   // MDBList sync off, her key kept: her setup keeps hearts on the server (['server'], nothing passed on), and the hub goes on as
   // with Trakt alone: its own writes go to her server and nowhere else.
   assert.equal((await adaSite('DELETE', '/api/people/ada/mdblist')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
@@ -5332,9 +5381,9 @@ const heldBy = async (seconds, film) => {
 };
 test('Trakt asks for a wait of two seconds on a heart: the same request sends it again once the wait is over, with no cron run, and her page says nothing of a wait', async () => {
   const film = waitFilm(1, 'Short Wait'), made = await heldBy(2, film);
-  // Kept while it waits, noted as a wait over within seconds, which her page does not say.
-  await until(() => sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'trakt-wait-send'").length > 0, 20);
-  assert.deepEqual(sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'trakt-wait-send'"), [{items: 'short'}]); assert.equal((await matchingOf()).until, undefined);
+  // Kept while it waits, a wait over within seconds (two, and a second), which her page does not say.
+  await until(() => sql("SELECT at - since AS long FROM runs WHERE job = 'trakt-pause'").length > 0, 20);
+  assert.deepEqual(sql("SELECT at - since AS long FROM runs WHERE job = 'trakt-pause'"), [{long: 3}]); assert.equal((await matchingOf()).until, undefined);
   await until(() => listCalls().length > 0, 80);
   assert.deepEqual(trakt.refused.map(call => call.path), ['/sync/watchlist']); assert.deepEqual(listCalls(), [{path: '/sync/watchlist', body: {movies: [movieOf(film)]}}]);
   // Not before the wait was over, and within seconds of it (no test here runs the cron).
@@ -5410,6 +5459,37 @@ test('Trakt’s one write a second: a burst of hearts and a run’s calls of dif
   assert.ok(gaps()[0] >= 1000, JSON.stringify(gaps())); assert.deepEqual(waiting(), []);
   if (trakt.watchlist) trakt.watchlist = trakt.watchlist.filter(entry => entry.movie?.ids.imdb !== c.imdb);
   trakt.pace = 0;
+});
+test('a 429 for one person holds every call to Trakt, everyone’s, reads and writes, until the wait it asked for is over; then what waited goes, in order', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, got = issue(), [a, b] = [18, 19].map(n => waitFilm(n, `Held ${n}`)), his = {imdb: 'tt7850030', tmdb: 78530}, checked = sql("SELECT checked FROM sync WHERE person = 'ada'")[0].checked;
+  await idle(); resumed(); sql('DELETE FROM trakt_outbox');
+  assert.equal((await owner('POST', '/api/people/ben/scrobble/link', {access: got.access_token, refresh: got.refresh_token, lasts: got.expires_in, created: got.created_at, username: 'bentrakt', redirect: `${BASE}/api/trakt/callback`})).status, 200);
+  sql(`INSERT INTO sync (hub, person, matching, checked) VALUES ('${hubId}', 'ben', 1, 9000000000) ON CONFLICT (hub, person) DO UPDATE SET matching = 1, checked = 9000000000`);
+  try {
+    // Ben's heart waits to go. Trakt turns it away and asks for twelve seconds: longer than a cron run sits out (trakt.ts, SHORT).
+    sql(`INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) VALUES ('${hubId}', 'ben', 'heart:movie:${his.imdb}', 'heart', '/sync/watchlist', '${JSON.stringify({movies: [movieOf(his)]})}', unixepoch(), 0, 0, 0)`);
+    trakt.calls = []; trakt.refused = []; trakt.when = []; trakt.refuse = 1; trakt.retryAfter = 12;
+    const before = Math.floor(Date.now() / 1000); await cron(); await until(() => trakt.refused.length > 0); const refusedAt = trakt.when.at(-1);
+    assert.deepEqual(trakt.refused.map(call => call.body), [{movies: [movieOf(his)]}]); trakt.refuse = 0;
+    // Kept once for the whole site, as long as Trakt said and a second.
+    const kept = sql("SELECT at FROM runs WHERE job = 'trakt-pause'")[0].at; assert.ok(kept >= before + 13 && kept <= before + 15, String(kept - before));
+    // Ada, meanwhile, saves one film and then another in her app: neither is tried, though Trakt would take them. Both are kept, in order.
+    assert.equal((await tap(a.id, 'POST')).status, 200); assert.equal((await tap(b.id, 'POST')).status, 200);
+    assert.deepEqual(sql('SELECT person, kind, tries FROM trakt_outbox ORDER BY id'), [{person: 'ben', kind: 'heart', tries: 1}, {person: 'ada', kind: 'heart', tries: 0}, {person: 'ada', kind: 'heart', tries: 0}]);
+    // Her turn at the cron's look at Trakt comes meanwhile: it lets the turn pass.
+    sql("UPDATE sync SET checked = 0 WHERE person = 'ada'"); await cron();
+    // Nothing at all reached Trakt before the wait was over, from anyone, read or write; then hers went, in the order she made them
+    // (soon after her app's request, as one call), and his with the next run.
+    await until(() => listCalls().length >= 1, 300); await cron(); await until(() => trakt.calls.some(call => call.auth === got.access_token), 100);
+    assert.ok(trakt.when.every(at => at === refusedAt || at - refusedAt >= 11_500), JSON.stringify(trakt.when.map(at => at - refusedAt)));
+    const mine = trakt.calls.filter(call => call.auth === got.access_token), hers = trakt.calls.filter(call => call.auth !== got.access_token && call.path === '/sync/watchlist');
+    assert.deepEqual(hers.map(call => call.body), [{movies: [movieOf(a), movieOf(b)]}]); assert.deepEqual(mine.map(call => call.body), [{movies: [movieOf(his)]}]);
+    await idle(); assert.deepEqual(waiting(), []);
+  } finally {
+    trakt.refuse = 0; trakt.retryAfter = 0; resumed(); sql(`UPDATE sync SET checked = ${checked} WHERE person = 'ada'`);
+    if (trakt.watchlist) trakt.watchlist = trakt.watchlist.filter(entry => ![a, b, his].some(film => film.imdb === entry.movie?.ids.imdb));
+    assert.equal((await owner('DELETE', '/api/people/ben/scrobble')).status, 200); sql("DELETE FROM secrets WHERE owner = 'ben' AND kind = 'trakt-was'");
+  }
 });
 test('strictly off: with her Trakt sync off an un-mark queues nothing, and one still waiting when sync is turned off is dropped, not sent when it comes back on; her own record follows either way, and Recently Watched and the earlier plays offered (once it is on again) drop the title', async () => {
   holdFilm(OFF, 'Off Film'); holdFilm(KEPT, 'Kept Film'); trakt.calls.length = 0; trakt.history = [];

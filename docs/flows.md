@@ -135,7 +135,12 @@ either way. With MDBList sync on, the setup is told to pass plays and saves to M
 2. Tries: about 3 and 6 seconds later, then in the [runs](#8-the-day) for **7 days**, then let go.
 3. A person's calls go in order, each 1.1 seconds after the one before was answered (so at least a second apart at Trakt, however slow one was to arrive); like ones together (10 calls, 60 titles). A start over a minute old goes as the
    title is now, or not at all.
-4. A wait Trakt asks for holds their whole line: up to 20 seconds is sat out in the request, 10 on later tries.
+4. A wait Trakt asks for (a 429) holds **every call to Trakt from the whole site**, every hub and person, reads and writes, until it
+   ends: Trakt limits each calling address, and a Worker's addresses are shared with everyone else's (trakt/trakt-api#1107).
+   It lasts as long as Retry-After says, and a second; without one, 5 minutes, doubled for each one within the hour after the
+   last wait ended, up to an hour. Kept in the database, so every running copy sees it. Nothing is tried before it ends: calls
+   made meanwhile wait here, each with its own time, and go in order after. A wait ending within 20 seconds is sat out in the
+   request (10 on later tries); one within 4 minutes, by the run under way. Background work and the person's page say until when.
 
 **Rules:** a tick covers 3,000 episodes at most. A player silent **30 minutes** is stopped for Trakt.
 
@@ -146,15 +151,16 @@ fetches 180 days; notes of saves and drops until Trakt is disconnected.
 
 **Home for progress** is MDBList with MDBList sync on, else their setup.
 
-1. **Trakt to home**, with Trakt sync on, about every 20 minutes. One read of what changed; only then plays and paused spots since
-   the last look (14 days, the first time), less the hub's own sends.
+1. **Trakt to home**, with Trakt sync on, about every 20 minutes while they are about (in the last 30 minutes: watched here, used an
+   app, changed something, or Trakt had a watch, paused spot or drop of theirs), else about every hour. One read of what changed;
+   only then plays and paused spots since the last look (14 days, the first time), less the hub's own sends.
 2. **Level**, once, when Trakt or MDBList sync is turned on, older plays are agreed to, the setup moves server, or MDBList sync goes
    off with Trakt sync on. Everything watched anywhere is worked out, and each place gets what it lacks. Plays from before Trakt
    sync go to Trakt only if they say yes.
 3. **Drift**, daily, with both on: 14 days, less the last hour, play by play. Plays within 12 hours are one viewing. What one lacks is copied, after asking that side again.
 4. **MDBList catch-up**, daily, with MDBList sync on: what was played here and it lacks. The first look takes everything.
 5. **Trakt catch-up**, daily, with Trakt sync on and progress in their setup: plays that never reached Trakt.
-6. **Sync my watchlist too**, every 20 minutes: Trakt's watchlist saved on their setup. A save is taken back only if the hub saw the title on
+6. **Sync my watchlist too**, as often as 1: Trakt's watchlist saved on their setup. A save is taken back only if the hub saw the title on
    Trakt's list before and has now read the whole list without it.
 7. **Saves and drops made on Trakt's or MDBList's own site**: only counted, unless the copy sets `LIST_MOVES` to `send`.
 
@@ -213,8 +219,8 @@ below have the runs between.
 | 1 | Outbox, silent players *(always)* | every run | 8 sends, 4 stops, 30 seconds of waiting |
 | 2 | Flagged hubs, else an update's resend | first try of each | one hub, 16 AIOMetadata calls |
 | 3 | Refresh call *(always)* | if one is due | 1 call |
-| 4 | Trakt to home, Trakt catch-up | each 20 minutes; catch-up from 04:00 | about 8 calls to their setup, or 5 MDBList titles |
-| 5 | Sync my watchlist too | each 20 minutes | 4 changes, 12 titles |
+| 4 | Trakt to home, Trakt catch-up | each 20 minutes while they are about, else each hour; none while Trakt asked the hub to wait; catch-up from 04:00 | about 8 calls to their setup, or 5 MDBList titles |
+| 5 | Sync my watchlist too | as step 4 | 4 changes, 12 titles |
 | 6 | Drift | from 04:00, each person once | 6 calls, 10 Trakt pages in all; copying: 12 reads, 5 MDBList titles |
 | 7 | Right now, what is on | daily from 04:00, each hub, in two runs | 34 TMDB calls at most |
 | 8 | For you and Right now | from 05:00, each person once; new people and changed places at any hour | 22 calls |
@@ -260,7 +266,7 @@ each service's and genre's titles, by hub (and country), used 7 days, until made
 
 | Down | What people see | What the hub does |
 |---|---|---|
-| **Trakt** | rows as last given | sends wait in the [outbox](#5-finished-ticked-saved-dropped-downloaded). After a 429, no reads for 30 seconds to 1 hour. Sign-in refused: asks for it again |
+| **Trakt** | rows as last given | sends wait in the [outbox](#5-finished-ticked-saved-dropped-downloaded). After a 429, no call to Trakt at all, for anyone, until the wait it asked for ends (5 minutes to an hour when it says none). Sign-in refused: asks for it again |
 | **MDBList** | its rows as last given; a Services or Genres folder the hub makes, from its last reading of the list (a genre's, 7 days; then TMDB's part alone) | drift next run, level in 30 minutes, catch-up tomorrow |
 | **TMDB** | kept answers, else stand-ins; unrated titles left out under a limit | kept answers are used however old until deleted |
 | **AIOMetadata** | Home from its [kept copies](#1-an-app-opens-home); everything else fails, posters with it | no answer with no copy becomes a 502. A sync says so, and is tried again in the next runs |

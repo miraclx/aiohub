@@ -6,7 +6,9 @@
    Progress has one home, this hub (their own server) or their MDBList; Trakt keeps a copy.
    - Here to Trakt: as it plays (front.ts, through the outbox). What was watched here before sync was turned on goes only if they said so
      (`earlier`): a pass at a time from their open page (`pass`), and once a day here for any play that never reached Trakt.
-   - Trakt to the home: a cron step, one person a run, each about every twenty minutes (`match`). First one cheap read of what
+   - Trakt to the home: a cron step, one person a run, each about every twenty minutes while they are about (watching, an app of
+     theirs in use, something of theirs changed in the last half hour: trakt.ts, lively), else about every hour (`match`). Nothing
+     while the hub waits for Trakt (trakt.ts, traktPause). First one cheap read of what
      changed (Trakt's /sync/last_activities); only when a stamp moved is anything else read: Trakt's plays since then, and its
      paused spots. What the hub itself sent is left out. The rest is ticked on their own server, or added to their MDBList (a
      server write would be passed on to MDBList and echo; AIOMetadata reads MDBList for them).
@@ -23,7 +25,7 @@
    Workers Free allows about fifty outside calls per run, so a cron pass writes a few titles and leaves the rest for the next. */
 import type {Env} from './util';
 import {DAILY_HOUR, getSecret, now} from './util';
-import {LINK, read, traktWait} from './trakt';
+import {LINK, lively, read, traktPause} from './trakt';
 import type {Link, Target} from './trakt';
 import {NO_ANSWER, NO_SETUP, POINTS_PAGE, before, carry, history, ledger, listsPause, pointKey, remember, traktPoints, unmarks} from './carry';
 import type {Failed, Noted, TraktPoint} from './carry';
@@ -36,12 +38,15 @@ import {levelling} from './level';
 import {listMoves, traktDrops} from './listmoves';
 import type {Via} from './here';
 
-// EVERY: how often each person is looked at at most (one person a run, so with more than four syncing it is longer: SLOT each). WAIT: after Trakt did not answer, how long before they are asked again. A cron pass writes to their server until its calls reach WRITES, and asks MDBList about TITLES.
+// EVERY: how often each person is looked at at most while they are about (one person a run, so with more than four syncing it is
+// longer: SLOT each); IDLE: while they are not (lively, trakt.ts). Measured on prod's logs of 1-4 Dec 2026: of every Trakt call
+// turned away, half were this look, which came every twenty minutes for everyone, day and night. WAIT: after Trakt did not answer, how long before they are asked again. A cron pass writes to their server until its calls reach WRITES, and asks MDBList about TITLES.
 // CHEAP: the calls a look makes when nothing needs doing (the stamps, Trakt's plays since): a run that made no more is not busy,
 // so the For you picks after it still run.
-const EVERY = 20 * 60, WAIT = 3600, WRITES = 8, TITLES = 5, CHEAP = 2, SLOT = 5;
-/* About how often, in minutes, each person's turn comes: one person each five-minute run, whichever hub they are in, and never
-   sooner than EVERY. Only the minutes leave here, for the Background work row. */
+const EVERY = 20 * 60, IDLE = 60 * 60, WAIT = 3600, WRITES = 8, TITLES = 5, CHEAP = 2, SLOT = 5;
+/* About how often, in minutes, each person's turn comes while they are about: one person each five-minute run, whichever hub they
+   are in, and never sooner than EVERY (IDLE while they are not: the pages say hourly). Only the minutes leave here, for the
+   Background work row. */
 export const turnEvery = (syncing: number) => Math.max(EVERY / 60, syncing * SLOT);
 export const NOT_SIGNED_IN = 'Trakt needs you to sign in again.';
 // When Trakt last had a watch, a paused spot, and a show dropped or hidden from progress (or one of those taken back).
@@ -172,14 +177,16 @@ export async function pass(env: Env, hub: string, person: string, lists: boolean
   return {trakt: out.trakt, home: into.added, left: out.left ?? 0, more};
 }
 
-/* One step of the cron (index.ts): one person a run, across every hub. True when it did more than look (see CHEAP). */
+/* One step of the cron (index.ts): one person a run, across every hub. True when it did more than look (see CHEAP). While the hub
+   waits for Trakt nobody is looked at, so nobody's turn is spent on a look that cannot be made (and no failing is noted). */
 export async function match(env: Env, time: number): Promise<boolean> {
-  if (!env.TRAKT_CLIENT_ID) return false;
+  if (!env.TRAKT_CLIENT_ID || await traktPause(env)) return false;
+  // (`checked`: when they were last looked at; AGAIN, below, makes them due on the next run however often they are looked at.)
   const who = await env.DB.prepare(`SELECT y.hub, y.person, y.stamps, y.marks, y.earlier, y.day, y.failing, coalesce(json_extract(p.data, '$.lists'), 0) AS lists FROM sync y JOIN people p ON p.hub = y.hub AND p.id = y.person
-    JOIN secrets s ON s.hub = y.hub AND s.owner = y.person AND s.kind = ?1 WHERE y.matching = 1 AND y.checked <= ?2 ORDER BY y.checked LIMIT 1`)
-    .bind(LINK, now() - EVERY).first<{hub: string; person: string; stamps: string | null; marks: string | null; earlier: number; day: string; failing: number | null; lists: number}>();
+    JOIN secrets s ON s.hub = y.hub AND s.owner = y.person AND s.kind = ?1 WHERE y.matching = 1 AND y.checked <= ?2 - CASE WHEN ${lively('y.hub', 'y.person', '?2')} THEN ?3 ELSE ?4 END ORDER BY y.checked LIMIT 1`)
+    .bind(LINK, now(), EVERY, IDLE).first<{hub: string; person: string; stamps: string | null; marks: string | null; earlier: number; day: string; failing: number | null; lists: number}>();
   if (!who) return false;
-  const {hub, person} = who, at = now(), today = new Date(time).toISOString().slice(0, 10);
+  const {hub, person} = who, at = now(), today = new Date(time).toISOString().slice(0, 10), AGAIN = at - IDLE;
   const set = (fields: string, ...values: unknown[]) => env.DB.prepare(`UPDATE sync SET ${fields} WHERE hub = ? AND person = ?`).bind(...values, hub, person).run();
   // Failing since the first time it failed, with why: their page says so at once (never "syncing" as if all were well), and
   // after three days that it is stuck.
@@ -189,9 +196,10 @@ export async function match(env: Env, time: number): Promise<boolean> {
   if (await env.DB.prepare('SELECT 1 FROM trakt_outbox WHERE hub = ? AND person = ? LIMIT 1').bind(hub, person).first()) {await set('checked = ?', at); return false;}
   const activity = await read<Activity>(env, hub, person, '/sync/last_activities');
   if (!activity || typeof activity !== 'object') {
-    // Trakt turned the hub away, or their login lapsed: asked again in an hour, and nobody else this run.
+    // Trakt turned the hub away (looked at again once the wait it asked for is over), or did not answer, or their login lapsed
+    // (in an hour): nobody else this run. (A little later for someone not about: their turns come less often.)
     const link = await getSecret<Link>(env, hub, person, LINK);
-    await failed(!link || link.again ? NOT_SIGNED_IN : NO_ANSWER.trakt.error, (await traktWait(env, hub, person) || at + WAIT) - EVERY);
+    await failed(!link || link.again ? NOT_SIGNED_IN : NO_ANSWER.trakt.error, (await traktPause(env) || at + WAIT) - EVERY);
     return false;
   }
   const current = stampsOf(activity), kept = who.stamps ? JSON.parse(who.stamps) as Stamps : null;
@@ -202,7 +210,7 @@ export async function match(env: Env, time: number): Promise<boolean> {
   if ((kept?.h !== undefined && current.h! > kept.h) || JSON.parse(who.marks ?? '{}').t === undefined) await traktDrops(env, hub, person, who.marks);
   // With MDBList sync on too: what they added to their MDBList watchlist or dropped there outside their apps goes to Trakt
   // (listmoves.ts), about once an hour. A look that sent anything is this run's work; the look at Trakt comes next run.
-  if (who.lists && await listMoves(env, hub, person, who.marks)) {await set('checked = ?', at - EVERY); return true;}
+  if (who.lists && await listMoves(env, hub, person, who.marks)) {await set('checked = ?', AGAIN); return true;}
   // Once a day, for someone whose progress is kept here and who played something since the last: plays that never reached Trakt
   // (Trakt refused for a week, or their login lapsed meanwhile), one pass. Their look at Trakt comes next run.
   if (!who.lists && new Date(time).getUTCHours() >= DAILY_HOUR && who.day < today && !who.failing) {
@@ -214,9 +222,9 @@ export async function match(env: Env, time: number): Promise<boolean> {
       const got = await carry(env, hub, person, await skippedOf(env, hub, person), {trakt: true, before: !!who.earlier});
       if ('error' in got) {await failed(got.error); return true;}
       if (got.busy) {await set('checked = ?', at); return true;}
-      if (got.more) {await set('checked = ?', at - EVERY); return true;}
+      if (got.more) {await set('checked = ?', AGAIN); return true;}
     }
-    await set('day = ?, checked = ?', today, at - EVERY);
+    await set('day = ?, checked = ?', today, AGAIN);
     return !!played;
   }
   // Nothing moved since the last good look: nothing else is read.
@@ -225,7 +233,7 @@ export async function match(env: Env, time: number): Promise<boolean> {
   const got = await toHome(env, hub, person, since, !!who.lists, WRITES, await skippedOf(env, hub, person), current.p);
   if ('error' in got) {await failed(got.error); return got.calls > CHEAP;}
   // More than a pass holds: they are due again next run, from the same stamps (what was sent is not sent twice).
-  if (got.more) await set('good = ?, checked = ?, failing = NULL, why = NULL', at, at - EVERY);
+  if (got.more) await set('good = ?, checked = ?, failing = NULL, why = NULL', at, AGAIN);
   else await good(current);
   return got.calls > CHEAP;
 }

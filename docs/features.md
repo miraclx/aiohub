@@ -66,7 +66,8 @@ What a person can rely on:
 
 - Watch, mark watched or unwatched, add to or take off your watchlist, drop or un-drop a show, or clear something from
   Continue Watching in any app: Trakt and MDBList both get it (each while its sync is on).
-- What you watch elsewhere and record on Trakt shows as watched in your apps within about 20 minutes.
+- What you watch elsewhere and record on Trakt shows as watched in your apps within about 20 minutes while you're using them,
+  and within about an hour otherwise.
 - With the watchlist option on, what you add to your Trakt watchlist appears in your apps.
 
 Not synced, on purpose: changes made directly on Trakt's own site stay there, apart from new watches and, if you turned it

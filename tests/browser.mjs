@@ -194,7 +194,7 @@ await work.locator('.background-state').getByText(/^All running\. Last ran at \d
 assert.deepEqual(await work.locator('.group-head h3').allTextContents(), ['Apps', 'Trakt and MDBList', 'Rows']);
 const states = await work.locator('.group-head p').allTextContents(); assert.equal(states.length, 3); assert.equal(states[1], 'Nobody has a sync on yet.'); assert.ok(states.every(line => /^[A-Z].*\.$/.test(line) && !/—|in step|ledger/.test(line)), JSON.stringify(states));
 assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When a Home changes, the apps show it within 10 minutes.', 'Makes a fresh copy of a Home after something on it changes, so it’s there when an app opens.', 'Calls your refresh address after Home changes. Off unless you set one under Servers.', 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old.',
-  'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', 'Every 20 minutes, brings in what you watched in other Trakt apps.',
+  'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', 'Every 20 minutes while you’re using your apps, and hourly otherwise, brings in what you watched in other Trakt apps.',
   'Once a day, copies between Trakt and MDBList what one has and the other is missing.', 'Once a day, sends MDBList anything you watched here that it missed.',
   'Once, when you turn a sync on, copies your whole history so every place starts the same.', 'Keeps a locked copy of what each person watched, saved, dropped and rated on their server, so it comes back if their setup has to be made again. Not for people with MDBList sync, whose MDBList has it.', 'Keeps your apps in line with your Trakt watchlist.',
   'Picks your For you and Right now rows each day, after reading all you’ve watched.', 'Updates your lists rows once a day, or when your lists change.', 'Works out your Recommended rows once a day.',
@@ -202,6 +202,10 @@ assert.deepEqual(await work.locator('.jobs .job > p').allTextContents(), ['When 
 assert.deepEqual(await work.locator('.jobs .job h3').allTextContents(), ['Updating Home', 'Homes kept ready', 'Telling apps to refresh', 'Clearing old activity', 'Trakt sync: here to Trakt', 'Trakt sync: Trakt to here', 'Keeping Trakt and MDBList matched',
   'Filling gaps in MDBList', 'Bringing in history', 'Keeping history safe', 'Syncing watchlists', 'For you and Right now', 'My lists rows', 'Recommended rows', 'Up Next and New for you', 'Ratings for content limits', 'Right now', 'Services and Genres', 'Ready-made rows', 'Ready-made lists']);
 assert.equal(await work.getByText(/^As each person plays, every 5 minutes/).count(), 0, 'not until asked');
+// Trakt asked the hub to wait (one wait for the whole site, worker/trakt.ts, traktPause): the Trakt group says until when, first.
+sqlLocal("INSERT INTO runs (job, at, count, since) VALUES ('trakt-pause', unixepoch() + 1800, 1, unixepoch()) ON CONFLICT (job) DO UPDATE SET at = excluded.at, since = excluded.since"); await owner.reload();
+await work.locator('.group-head p').getByText(/^Trakt asked us to wait until \d[^.]*\. Nothing goes to Trakt before then\.$/).waitFor();
+sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); await work.locator('.group-head p').getByText('Nobody has a sync on yet.').waitFor();
 // Someone whose history has not been able to come in for a day: named under Needs a look, in plain words, each line a link to where
 // it is put right, and their bar under Bringing in history. (Made here directly in the local database; nothing runs it.)
 {
@@ -543,7 +547,7 @@ const BANNED = /favou?rites|hearts|lockstep|\bleads\b|in step|scrobbl|ledger|mir
 const sync = guest.locator('.sync-card'), syncRow = (page, name) => page.locator('.sync-card .sync-row', {has: page.getByRole('switch', {name, exact: true})}), traktRow = syncRow(guest, TRAKT_SYNC), mdbRow = syncRow(guest, MDB_SYNC), listRow = syncRow(guest, LIST_SYNC);
 // (Bringing her history in, while it is under way, is checked on its own, below: what else the card says is the same with it.)
 const saidOn = async page => {const text = await page.locator('.sync-card').evaluateAll(cards => cards.flatMap(card => [...card.children]).filter(child => !child.classList.contains('levelling')).map(child => {const fold = child.querySelector('details'); if (fold) fold.open = true; const read = child.innerText; if (fold) fold.open = false; return read;}).join('\n')); assert.ok(!BANNED.test(text), text); return text.split('\n').map(part => part.trim()).filter(Boolean);}, said = () => saidOn(guest), rows = (page = guest) => page.locator('.sync-card .switch-row').getByRole('switch').evaluateAll(all => all.map(one => one.getAttribute('aria-label')));
-const SENTENCE = {trakt: 'What you do in your apps reaches Trakt.', back: 'What you watch elsewhere and record on Trakt shows as watched in your apps within about 20 minutes.', mdblist: 'What you do in your apps reaches MDBList, starting with what you watched and saved before.', list: 'Titles you add or take off on Trakt change in your apps. The other way needs Sync on.', listOn: 'Titles you add or take off on Trakt change in your apps too. What you save in your apps already reaches Trakt.'};
+const SENTENCE = {trakt: 'What you do in your apps reaches Trakt.', back: 'What you watch elsewhere and record on Trakt shows as watched in your apps within about 20 minutes while you’re using them, and within about an hour otherwise.', mdblist: 'What you do in your apps reaches MDBList, starting with what you watched and saved before.', list: 'Titles you add or take off on Trakt change in your apps. The other way needs Sync on.', listOn: 'Titles you add or take off on Trakt change in your apps too. What you save in your apps already reaches Trakt.'};
 const TRAKT = [SENTENCE.trakt, SENTENCE.back];
 // The foot, only while a sync is on: what reaches the accounts that are on, once; with Trakt sync on, what is not synced on purpose
 // (the watchlist part only where that option is there).
@@ -667,11 +671,13 @@ assert.match(synced[2], /^Heat · Movie · paused spot updated here · \S/);
 assert.match(synced[3], /^The Matrix · Movie · removed from Trakt · \S/);
 await both(guest, '12i-trakt-what-was-synced', accountCards); await sync.getByRole('button', {name: 'Hide what was synced'}).click(); sqlLocal('DELETE FROM sent');
 // Trakt asked the hub to wait: said with the time in one short sentence, in place of the quiet line, and no button until then.
-sqlLocal(`INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, 'ada', 'trakt-wait', unixepoch() + 1800, '' FROM hubs`); await guest.reload();
+const told = () => sqlLocal("INSERT INTO runs (job, at, count, since) VALUES ('trakt-pause', unixepoch() + 1800, 1, unixepoch()) ON CONFLICT (job) DO UPDATE SET at = excluded.at, since = excluded.since");
+told(); await guest.reload();
 await traktRow.locator('.status-line').getByText(/^Trakt asked us to wait until \d[^.]*\.$/).waitFor(); assert.equal((await under()).length, 1, 'one line, and not Last checked beside it'); assert.equal(await dot('wait'), 1);
-assert.equal(await traktRow.locator('.status-line button').count(), 0, 'no button until then'); await both(guest, 'simple-09b-status-told-to-wait', accountCards); sqlLocal("DELETE FROM rows_cache WHERE kind = 'trakt-wait'");
-// The same for a wait Trakt asked for on a write (kept apart, trakt.ts).
-sqlLocal(`INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, 'ada', 'trakt-wait-send', unixepoch() + 1800, '' FROM hubs`); await guest.reload();
+assert.equal(await traktRow.locator('.status-line button').count(), 0, 'no button until then'); await both(guest, 'simple-09b-status-told-to-wait', accountCards); sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'");
+// A wait over within seconds is not said.
+sqlLocal("INSERT INTO runs (job, at, count, since) VALUES ('trakt-pause', unixepoch() + 15, 1, unixepoch())"); await guest.reload(); await guest.waitForLoadState('networkidle');
+assert.equal(await traktRow.locator('.status-line').getByText(/^Trakt asked us to wait/).count(), 0, 'a short wait is not said'); told(); await guest.reload();
 await traktRow.locator('.status-line').getByText(/^Trakt asked us to wait until \d[^.]*\.$/).waitFor(); assert.equal((await under()).length, 1);
 // With something of hers waiting for it: how many and when, a bar filling up to then, and what they are when she opens them.
 sqlLocal(`INSERT INTO plays (hub, person, item, title, detail, updated) SELECT id, 'ada', 'wait-ep', 'Nocturne', 'Season 1 · Episode 4', unixepoch() FROM hubs;
@@ -680,7 +686,7 @@ await traktRow.locator('.status-line').getByText(/^2 changes waiting for Trakt\.
 const filled = Number(await traktRow.locator('.wait-bar').getAttribute('aria-valuenow')); assert.ok(filled > 10 && filled < 40, String(filled));
 await traktRow.getByRole('button', {name: 'Show them'}).click(); await traktRow.locator('.waiting .listed p').first().waitFor();
 assert.deepEqual(await traktRow.locator('.waiting .listed p').allTextContents(), ['Nocturne · Season 1 · Episode 4 · watched, ticked']);
-await both(guest, 'simple-09b2-status-waiting', accountCards); sqlLocal("DELETE FROM trakt_outbox; DELETE FROM plays WHERE item = 'wait-ep'; DELETE FROM rows_cache WHERE kind = 'trakt-wait-send'");
+await both(guest, 'simple-09b2-status-waiting', accountCards); sqlLocal("DELETE FROM trakt_outbox; DELETE FROM plays WHERE item = 'wait-ep'; DELETE FROM runs WHERE job = 'trakt-pause'");
 // Not answering, with no time given: said at once, in one short sentence.
 await syncIs(`failing = ${time() - 3600}, why = 'Trakt didn’t answer just now.'`);
 await traktRow.locator('.status-line').getByText('Trakt isn’t answering. We’ll try again within the hour.', {exact: true}).waitFor(); assert.equal((await under()).length, 1); await both(guest, 'simple-09c-status-not-answering', accountCards);
@@ -981,7 +987,7 @@ await mdbOff(); await mdbRow.locator('.status-line').waitFor({state: 'detached'}
 // account card says only who it is connected as, with no button; every sync switch of hers is shown as it stands and cannot be
 // used (Watchlist as the hub offers it: the answer is changed on its way to the page); no comparison and nothing of what she
 // watched; and the hub refuses the manager whatever they send.
-const they = {trakt: 'What they do in their apps reaches Trakt.', back: 'What they watch elsewhere and record on Trakt shows as watched in their apps within about 20 minutes.', mdblist: 'What they do in their apps reaches MDBList, starting with what they watched and saved before.', list: 'Titles they add or take off on Trakt change in their apps. The other way needs Sync on.', foot: PROMISE('MDBList gets it', 'their'), hint: 'Want watched titles left out of every row? Choose Left out everywhere under Playback.'};
+const they = {trakt: 'What they do in their apps reaches Trakt.', back: 'What they watch elsewhere and record on Trakt shows as watched in their apps within about 20 minutes while they’re using them, and within about an hour otherwise.', mdblist: 'What they do in their apps reaches MDBList, starting with what they watched and saved before.', list: 'Titles they add or take off on Trakt change in their apps. The other way needs Sync on.', foot: PROMISE('MDBList gets it', 'their'), hint: 'Want watched titles left out of every row? Choose Left out everywhere under Playback.'};
 const THEIR_SYNC = 'Sync their watchlist too', THEIR_ROW = THEIR_SYNC;
 const syncOffered = id => async route => {const response = await route.fetch(), body = await response.json(), one = body.hub.people.find(person => person.id === id); if (id === 'ada') one.hearts = {on: true}; else Object.assign(one, {hearts: {on: chiOn}, history: {username: 'chitrakt', again: false}, matching: {on: false, earlier: false, passed: false, ask: false, good: 0, failing: null, why: null, waiting: null}}); return route.fulfill({response, json: body});};
 let chiOn = false; const forAda = syncOffered('ada'), theirs = owner.locator('.sync-card'), switchOf = name => theirs.getByRole('switch', {name});
