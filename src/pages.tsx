@@ -1360,7 +1360,9 @@ function serverState(hub: Hub, server: keyof typeof SERVER_NAMES, now: number): 
   const span = troubleOf(hub, server, now);
   if (!span) return {dot: 'ok', text: 'Working'};
   const from = clock(span.since * 1000), to = clock(span.until * 1000), half = /\s*[ap]m$/i, one = Math.round(span.total / Math.max(1, span.failed));
-  if (span.on) return {dot: 'bad', text: `Having trouble since ${from}: ${one > 1 ? `1 in ${one} app calls` : 'nearly every app call'} failing${span.stood ? '. Homes show their last good copy' : ''}`};
+  // What stood in meanwhile (kept copies, worker/kept.ts): Homes, and titles people opened lately.
+  const kept = span.stood && span.opened ? 'Homes and titles opened lately show' : span.stood ? 'Homes show' : span.opened ? 'Titles opened lately show' : '';
+  if (span.on) return {dot: 'bad', text: `Having trouble since ${from}: ${one > 1 ? `1 in ${one} app calls` : 'nearly every app call'} failing${kept ? `. ${kept} their last good copy` : ''}`};
   // Both in the same half of the day: it is said once.
   return {dot: 'wait', text: `Had trouble ${half.exec(from)?.[0] === half.exec(to)?.[0] ? from.replace(half, '') : from}–${to}`};
 }

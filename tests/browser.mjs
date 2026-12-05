@@ -1360,6 +1360,12 @@ const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRo
   // (One bad minute alone says nothing, of either server.)
   sqlLocal(`INSERT INTO server_trouble (hub, server, started, ended, failed, total, minutes) SELECT id, 'aiostreams', ${minute - 60}, ${minute}, 12, 12, 1 FROM hubs`);
   await owner.reload(); await serverRow(owner, 'Home and posters').getByText(`Having trouble since ${await at(minute - 1200)}: 1 in 3 app calls failing`, {exact: true}).waitFor(); assert.equal(await state('Streams'), 'Working'); await snap('real-16d-servers-trouble');
+  // What stood in meanwhile (kept copies): titles opened lately, then Homes too, then nothing again.
+  const kept = (stood, opened) => sqlLocal(`INSERT INTO kept_people (hub, person, stood, opened) SELECT id, '', ${stood}, ${opened} FROM hubs WHERE true ON CONFLICT (hub, person) DO UPDATE SET stood = excluded.stood, opened = excluded.opened`);
+  for (const [stood, opened, says] of [[0, minute - 600, '. Titles opened lately show their last good copy'], [minute - 300, minute - 600, '. Homes and titles opened lately show their last good copy'], [minute - 300, 0, '. Homes show their last good copy'], [0, minute - 7200, '']]) {
+    kept(stood, opened); await owner.reload(); await serverRow(owner, 'Home and posters').getByText(`Having trouble since ${await at(minute - 1200)}: 1 in 3 app calls failing${says}`, {exact: true}).waitFor();
+  }
+  kept(0, 0);
   const line = `AIOMetadata’s server has been having trouble since ${await at(minute - 1200)}.`;
   // (Needs a look is read once the activity answer is in, so a paused player would count too; what it says, if anything, is shown.)
   await owner.goto(BASE + '/#/'); await owner.locator('.server-trouble').getByText(line, {exact: true}).waitFor(); await owner.locator('ul.people li', {hasText: 'Ada'}).locator('small').filter({hasText: /\S/}).waitFor(); assert.deepEqual(await owner.locator('.card.needs').allTextContents(), [], 'nobody here can do anything about it'); for (const size of SIZES) await looked(owner, '16d-people-server-trouble', ...size); await owner.goto(BASE + '/#/hub/general'); await serverRow(owner, 'Streams').waitFor();

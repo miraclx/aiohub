@@ -6831,6 +6831,8 @@ test('while her server is down a page past Home stands in: no answer, an error, 
   for (const how of ['cut', 503, 'page', 404]) {fake.homeDown = how; for (const path of pages) {const got = await ada(path); assert.deepEqual([got.status, got.how?.split(' ')[0], got.name?.split(' ')[1]], [200, 'down', '1'], `${how} ${path}`);}}
   // Noted for the Servers card, apart from a Home's.
   await idle(); const noted = sql("SELECT stood, opened FROM kept_people WHERE person = ''")[0]; assert.ok(noted.opened > Date.now() / 1000 - 120 && !noted.stood, JSON.stringify(noted));
+  sql(`INSERT INTO server_trouble (hub, server, started, ended, failed, total, minutes) SELECT id, 'aiometadata', ${noted.opened - 300}, ${noted.opened + 60}, 30, 40, 5 FROM hubs`);
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.trouble.filter(span => span.since === noted.opened - 300).map(span => [span.server, !!span.stood, !!span.opened]), [['aiometadata', false, true]]); sql(`DELETE FROM server_trouble WHERE started = ${noted.opened - 300}`);
   // Copies over a day old: a title's 404 reaches the app (the title may really be gone); every other page stands in, and so does a
   // title for anything else.
   later(25 * 3_600_000); for (const path of pages) {const got = await ada(path); assert.deepEqual([got.status, got.how?.split(' ')[0]], title(path) ? [404, 'fresh'] : [200, 'down'], path);}

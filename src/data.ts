@@ -177,8 +177,8 @@ export interface Hub {
   today?: {apps: {app: string; count: number}[]; people: {id: string; count: number}[]};
   /* Manager only, when there was any: spans of trouble at the hub's two servers in the last two days (worker/servers.ts), from the
      app calls that passed through the hub: when each started and last saw trouble (unix seconds), its calls and failures. `stood`: kept
-     copies of Homes stood in (worker/kept.ts). */
-  trouble?: {server: 'aiostreams' | 'aiometadata'; since: number; until: number; failed: number; total: number; stood?: boolean}[];
+     copies of Homes stood in; `opened`: kept copies of titles opened lately stood in (worker/kept.ts). */
+  trouble?: {server: 'aiostreams' | 'aiometadata'; since: number; until: number; failed: number; total: number; stood?: boolean; opened?: boolean}[];
   /* Manager only, while there are any: setups left on servers the hub moved away from (worker/native.ts, leftShown), by server: how
      many are still to be removed, and how many could not be and stay there. */
   leaving?: {host: string; count: number; gaveUp: number}[];
