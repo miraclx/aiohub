@@ -13,8 +13,8 @@ import {forgetKept} from '../worker/kept';
 import {tally} from '../worker/source';
 import {forgetServerIds} from '../worker/util';
 // The settings a test set (/api/__test/vars), over the ones the run started the Worker with. Only these names.
-const SETTABLE = new Set(['DAILY_REQUESTS', 'KEPT', 'KEPT_MB', 'HISTORY_KB']);
-let vars: {DAILY_REQUESTS?: string; KEPT?: string; KEPT_MB?: string; HISTORY_KB?: string} = {};
+const SETTABLE = new Set(['DAILY_REQUESTS', 'KEPT', 'KEPT_MB', 'HISTORY_KB', 'SERVER_UPTIME']);
+let vars: {DAILY_REQUESTS?: string; KEPT?: string; KEPT_MB?: string; HISTORY_KB?: string; SERVER_UPTIME?: string} = {};
 
 /* SQL split into its statements at each semicolon outside quotes, brackets and comments, as `wrangler d1 execute` splits it. */
 function statements(sql: string) {

@@ -25,6 +25,9 @@ Newest first. Dates are the commit dates on `main`.
   17 of 26 such requests failed that way while every title still opened): the hub keeps where each version plays from, for six
   hours, locked to that person and title, and sends the app there when their server answers with not found, an error or
   nothing within five seconds. PRIVACY.md says what is kept.
+- Picking an AIOMetadata server, under Hub, General, Servers or in the first-time setup, lists the public ones with how much of
+  the last 30 days each was up, from the IbbyLabs Uptime Tracker, the best first; picking one fills the address. Whoever runs
+  the copy can turn it off (`SERVER_UPTIME` set to `off`).
 
 ## 2026-12-04
 

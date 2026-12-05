@@ -31,6 +31,9 @@ http.createServer(async (request, answer) => {
   const send = (status, body) => {answer.writeHead(status, {'content-type': 'application/json'}); answer.end(JSON.stringify(body));};
   let raw = ''; for await (const chunk of request) raw += chunk;
   if (request.url === '/trakt/oauth/revoke') return send(200, {});
+  // The uptime tracker's public status (worker/uptime.ts), made up: two AIOMetadata servers and one of another group.
+  if (request.url.startsWith('/uptime')) return send(200, {services: [{group: 'AIOMetadata', url: 'https://meta-one.example/configure/', hoster: 'One', uptimeWindows: {d30: 98.5}},
+    {group: 'AIOMetadata', url: 'https://meta-two.example/configure', hoster: 'Two', uptimeWindows: {d30: 99.97}}, {group: 'AIOStreams', url: 'https://streams-three.example/', hoster: 'Three', uptimeWindows: {d30: 100}}]});
   // Ada's own Trakt lists (one private) and one she liked, read through the hub's Trakt link once she connects it: more than Add
   // row shows at first.
   if (request.url.startsWith('/trakt/users/me/lists')) return send(200, [{name: 'Heist nights', privacy: 'private', item_count: 12, ids: {trakt: 501}},
@@ -97,6 +100,13 @@ await owner.getByRole('heading', {name: 'Which servers should your hub use?'}).w
   assert.equal(await up.inputValue(), usual); assert.equal(await meta.inputValue(), usual); assert.equal(await owner.locator('label .muted', {hasText: '(recommended)'}).count(), 2);
   assert.ok(!(await owner.locator('.setup').textContent()).includes('ForTheWeak'), 'no server is named by hand');
   for (const [name, href] of [['Other public AIOStreams servers', 'https://aiostreams.org/getting-started/public-instances'], ['Are they up?', 'https://uptime.ibbylabs.dev']]) {const link = owner.getByRole('link', {name}); assert.equal(await link.getAttribute('href'), href); assert.equal(await link.getAttribute('target'), '_blank');}
+  // Public AIOMetadata servers to pick from, each with its uptime over 30 days, the best first, the tracker credited with a link
+  // (worker/uptime.ts; a stand-in of its file here). One picked fills the address; the one in the field is marked.
+  const listed = owner.locator('.public-servers li');
+  await listed.first().waitFor(); assert.deepEqual((await listed.allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['meta-two.example Two · 99.97% up', 'meta-one.example One · 98.5% up']);
+  assert.equal(await owner.locator('.public-servers').getByRole('link', {name: 'IbbyLabs Uptime Tracker'}).getAttribute('href'), new URL(UP).origin);
+  await listed.getByRole('button', {name: 'meta-one.example'}).click(); assert.equal(await meta.inputValue(), 'https://meta-one.example');
+  await listed.filter({hasText: 'meta-one.example'}).getByText(/· this one$/).waitFor(); await meta.fill(usual);
   if (shots) await owner.locator('.toast').first().waitFor({state: 'detached', timeout: 8000}).catch(() => {}); await shot(owner, '2a-setup-servers');
   // Another address is checked as it is under Hub, General, and says what is wrong in the same words; the step stays.
   await up.fill('http://streams.example'); assert.equal(await owner.locator('label .muted', {hasText: '(recommended)'}).count(), 1); await owner.getByText('The recommended one is 127.0.0.1.').waitFor();

@@ -1404,6 +1404,25 @@ function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     {!!hub.leaving?.length && <p className="muted small foot">{hub.leaving.map(one => [one.count ? `${one.count} old ${one.count === 1 ? 'setup' : 'setups'} on ${one.host} still to be removed.` : '', one.gaveUp ? `${one.gaveUp} old ${one.gaveUp === 1 ? 'setup' : 'setups'} on ${one.host} could not be removed and ${one.gaveUp === 1 ? 'stays' : 'stay'} there.` : ''].filter(Boolean).join(' ')).join(' ')}</p>}
   </section>;
 }
+/* Public AIOMetadata servers to pick from, each with how often it was up over the last 30 days (worker/uptime.ts: the uptime
+   tracker's public figures, asked when this opens, kept a day), the best first, the tracker named with a link. One picked fills
+   the address, to be checked and saved as any other. The one in the field is marked by its exact host. Nothing from the tracker
+   (switched off, or not answering): nothing shown, and the field is as it was. */
+type Uptimes = {servers: {host: string; name: string; d30: number}[]; from?: {name: string; url: string}};
+const hostIn = (address: string) => {try {return new URL(address.trim()).host.toLowerCase();} catch {return '';}};
+function PublicServers({live, current, onPick}: {live: Live; current: string; onPick: (address: string) => void}) {
+  const [got, setGot] = useState<Uptimes | null>(null);
+  // (Not in the preview, which asks nothing outside its own made-up hub: no list there.)
+  useEffect(() => {let on = true; if (!SAMPLE) void live.call<Uptimes>('GET', '/api/uptime').then(found => {if (on) setGot(found);}, () => {}); return () => {on = false;};}, []);
+  if (!got?.servers.length) return null;
+  const mine = hostIn(current), servers = [...got.servers].sort((a, b) => b.d30 - a.d30 || a.host.localeCompare(b.host));
+  return <div className="public-servers">
+    <p className="small">Public AIOMetadata servers, and how much of the last 30 days each was up:</p>
+    <ul>{servers.map(one => <li key={one.host}><button type="button" className="link small" onClick={() => onPick(`https://${one.host}`)}>{one.host}</button>
+      <span className="muted small"> {one.name} · {one.d30.toLocaleString(undefined, {maximumFractionDigits: 2})}% up{one.host === mine ? ' · this one' : ''}</span></li>)}</ul>
+    {got.from && <p className="muted small">Uptime from the <a className="link" href={got.from.url} target="_blank" rel="noreferrer">{got.from.name}</a>.</p>}
+  </div>;
+}
 /* One of the two servers' address, changed in place: checked by the site before it is kept, the other server's left as it is. */
 function ServerAddress({id, hub, kept, live, toast, onDone}: {id: keyof typeof SERVER_NAMES; hub: Hub; kept: string; live: Live; toast: Toast; onDone: () => void}) {
   const [draft, setDraft] = useState(kept), [busy, setBusy] = useState(false), usual = hub.usual?.[id] ?? '', addresses = {aiostreams: hub.hostUrl, aiometadata: hub.metaUrl ?? ''};
@@ -1413,6 +1432,7 @@ function ServerAddress({id, hub, kept, live, toast, onDone}: {id: keyof typeof S
   }}>
     <p>{SERVER_DOES[id]}{usual ? ` Leave it empty to use this site’s usual server (${hostOf(usual)}).` : ''}</p>
     <div className="field-row"><input type="text" aria-label={`${SERVER_NAMES[id]} address`} placeholder={usual} value={draft} onChange={event => setDraft(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/><button className="primary" disabled={busy || draft.trim() === kept}>{busy ? 'Checking…' : 'Check and save'}</button></div>
+    {id === 'aiometadata' && <PublicServers live={live} current={draft.trim() || usual} onPick={setDraft}/>}
     <p>{MOVING_HINT}</p>
   </form>;
 }
@@ -1522,6 +1542,7 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
       <p className="muted small">{SERVER_DOES.aiostreams}{ownUp && hostOf(usual.aiostreams) ? ` The recommended one is ${hostOf(usual.aiostreams)}.` : ''}</p>
       <label htmlFor="setup-aiometadata">AIOMetadata address{usual.aiometadata && !ownMeta ? <span className="muted"> (recommended)</span> : null}</label><input id="setup-aiometadata" value={meta} onChange={event => setMetaTyped(event.target.value)} placeholder={usual.aiometadata} autoComplete="off" inputMode="url"/>
       <p className="muted small">{SERVER_DOES.aiometadata}{ownMeta && hostOf(usual.aiometadata) ? ` The recommended one is ${hostOf(usual.aiometadata)}.` : ''}</p>
+      <PublicServers live={live} current={meta} onPick={setMetaTyped}/>
       <p className="muted small">These are public servers run by volunteers. You can use your own or another public one. <a className="link" href="https://aiostreams.org/getting-started/public-instances" target="_blank" rel="noreferrer">Other public AIOStreams servers</a> · <a className="link" href="https://uptime.ibbylabs.dev" target="_blank" rel="noreferrer">Are they up?</a></p>
       <div className="split"><button className="primary big" disabled={busy}>{busy ? 'Checking…' : ownUp === hub.hostUrl && ownMeta === (hub.metaUrl ?? '') ? 'Use these' : 'Check and continue'}</button></div>
     </form>}

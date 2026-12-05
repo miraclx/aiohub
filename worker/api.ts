@@ -33,6 +33,7 @@ import {forgetAnswers} from './source';
 import {budgetOf, busyOf, busyQuery, countAs, limitOf, pastOf, rateOf, rateQuery, shareOf, todayOf} from './requests';
 import type {CountRow} from './requests';
 import type {Env} from './util';
+import {uptimeOf} from './uptime';
 import {DAILY_HOUR, TESTING, USED, WAITED, allowance, blocked, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
 
 const TAKEN = 'Someone in this hub already has that name';
@@ -1527,6 +1528,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     const saved = async (work: Promise<unknown>) => {const done = await work; await setupsDue(env, who.hub.id).run(); await noteChanges(env, who.hub.id).catch(error => console.error('note changes', plain(error))); return reply(done);};
     if (first === 'people' && second && method === 'PUT') return await saved(savePerson(env, who, second, body));
     if (who.person) bad(403, 'Not allowed');
+    // Public AIOMetadata servers' uptime, for the manager's server picker (uptime.ts): asked when it opens.
+    if (first === 'uptime' && method === 'GET') return reply(await uptimeOf(env, who.hub.id));
     if (first === 'hub' && method === 'PUT') return await saved(saveHub(env, who, body));
     if (first === 'hub' && method === 'POST' && second === 'advanced') return reply(await advanced(request, env, who, body));
     if (first === 'host' && method === 'PUT') return await saved(setHost(env, who, body));
