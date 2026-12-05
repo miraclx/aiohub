@@ -1095,7 +1095,9 @@ export async function removePlayers(site: Env, hub: {id: string; data: string}):
    say it stays there, and that goes LEAVE_FOR later. Answers whether it called anyone (the run's step: index.ts). */
 const LEAVING = 4;
 export async function leaving(env: Env, time = now()): Promise<boolean> {
-  const rows = (await env.DB.prepare('SELECT hub, owner, kind, value FROM secrets WHERE substr(kind, 1, 5) = ?').bind(LEFT).all<{hub: string; owner: string; kind: string; value: string}>()).results;
+  // By a range on kind ('left:' up to 'left;', the next character), so the secrets_kind index answers it: a prefix by substr read the
+  // whole table every run (572 rows at 100 people, measured; .private scale-20261205).
+  const rows = (await env.DB.prepare('SELECT hub, owner, kind, value FROM secrets WHERE kind >= ? AND kind < ?').bind(LEFT, `${LEFT.slice(0, -1)};`).all<{hub: string; owner: string; kind: string; value: string}>()).results;
   const due: {row: typeof rows[number]; left: Left}[] = [], writes: D1PreparedStatement[] = [];
   for (const row of rows) {
     const left = await unseal<Left>(env, `${row.hub}/${row.owner}/${row.kind}`, row.value), forget = env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(row.hub, row.owner, row.kind);
