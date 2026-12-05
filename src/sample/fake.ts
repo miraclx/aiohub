@@ -126,7 +126,6 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       // Trakt, connected through Trakt's own sign-in (pretended in `outside`, below): its rows come to Home, and sync waits to be turned on.
       case 'POST people/:id/scrobble/link': who.history = {username: String(body.username ?? ''), again: false}; who.trakt = true; who.matching = {on: false, earlier: false, passed: false, ask: as === who.id, good: 0, failing: null, why: null, waiting: null}; who.hearts ??= {on: false}; return {state: 'connected'};
       case 'DELETE people/:id/scrobble': who.history = null; who.matching = null; who.trakt = false; who.hearts = null; return {};
-      case 'DELETE people/:id/trakt': who.aiomTrakt = false; return {};
       case 'PUT people/:id/look': who.look = {theme: body.theme, accent: body.accent}; return {};
       case 'POST people/:id/matching': who.matching = {...who.matching, on: !!body.on, earlier: !!body.on && !!body.earlier, ask: false, good: body.on ? then() : who.matching?.good ?? 0}; if (body.earlier) s.answers[second] = {...s.answers[second], [`GET /api/people/${second}/matching`]: {earlier: 0, plays: []}}; return {};
       case 'POST people/:id/matching/later': who.matching = {...who.matching, passed: true}; return {};
@@ -177,7 +176,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
     const {v: _, ...sent} = body, at = hub.people.findIndex((item: Any) => item.id === second);
     if (at >= 0) {Object.assign(hub.people[at], sent, {v: (hub.people[at].v ?? 0) + 1}); return {v: hub.people[at].v};}
     // Someone new: as the hub makes them, not joined yet and with sign-in details of their own.
-    hub.people.push({ready: true, history: null, listsName: '', moving: null, listsKept: false, played: false, matching: null, hearts: null, id: second, joined: false, paused: false, aiomTrakt: false, pin: null, password: '', devices: [], ...sent, v: 1});
+    hub.people.push({ready: true, history: null, listsName: '', moving: null, listsKept: false, played: false, matching: null, hearts: null, id: second, joined: false, paused: false, pin: null, password: '', devices: [], ...sent, v: 1});
     signin(second, String(sent.name)); return {v: 1};
   }
   if (first === 'people' && second && method === 'DELETE') {hub.people = hub.people.filter((item: Any) => item.id !== second); delete s.answers.owner[`GET /api/people/${second}/signin`]; return {};}

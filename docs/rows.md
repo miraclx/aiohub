@@ -66,8 +66,7 @@ suggests something new := For you's because, crew, genres, different and stand-i
                           (a pick under a limit is AIOMetadata's search: not − seen; everywhere: − what AIOMetadata reads)
 everybody's            := Trending, Top Rated, Popular, Services, Genres, Mixed Genre, Add row's ready-made rows, lists
 what AIOMetadata reads := MDBList sync on: what their MDBList has as watched (what they play here goes there)
-                          else Trakt connected through AIOMetadata (the older link): what that Trakt has
-                          neither: nothing, and their page says so; MDBList sync with Trakt connected to the hub: a watch only
+                          else nothing, and their page says so; MDBList sync with Trakt connected to the hub: a watch only
                           Trakt has stays (their page says so)
                           in every row but those whose id says watchlist, up next or history (AIOMetadata 4.2.3,
                           catalogFilters.ts) and those that say so themselves (series, seasonal, top10)

@@ -28,6 +28,9 @@ Newest first. Dates are the commit dates on `main`.
 - Picking an AIOMetadata server, under Hub, General, Servers or in the first-time setup, lists the public ones with how much of
   the last 30 days each was up, from the IbbyLabs Uptime Tracker, the best first; picking one fills the address. Whoever runs
   the copy can turn it off (`SERVER_UPTIME` set to `off`).
+- The older way of connecting Trakt, a Token ID pasted from AIOMetadata's own Trakt page, is gone: the site had stopped offering it,
+  and nobody used it. Trakt is connected one way, to the hub, on a person's Accounts page. A Token ID kept from before is no longer
+  read, sent to AIOMetadata or mentioned; nothing is deleted.
 
 ## 2026-12-04
 

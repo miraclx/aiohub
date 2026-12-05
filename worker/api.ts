@@ -155,11 +155,9 @@ type Matching = {on: boolean; earlier: boolean; passed: boolean; ask: boolean; g
 // anyone else. Their manager gets `on` too, to show it (and to set it, while they have not joined).
 // `extra`: titles saved on their server that their Trakt watchlist lacks, as the cron step last counted them (hearts.ts), for
 // the offer to add them (`more`: there are more than the offer holds). A count only, never which, and only on their own page.
-const personDto = (row: PersonRow, devices: DeviceRow[], ready: boolean, history: {username: string; again: boolean} | null, aiomTrakt: boolean, listsName = '', moving: string | null = null, listsKept = false, played = false, matching: Matching | null = null, hearts: {on: boolean; extra?: number; more?: boolean} | null = null, fetched = false) => ({
+const personDto = (row: PersonRow, devices: DeviceRow[], ready: boolean, history: {username: string; again: boolean} | null, listsName = '', moving: string | null = null, listsKept = false, played = false, matching: Matching | null = null, hearts: {on: boolean; extra?: number; more?: boolean} | null = null, fetched = false) => ({
   ready, history, listsName, moving, listsKept, played, matching, hearts, ...(fetched ? {fetched} : {}),
   id: row.id, name: row.name, groupId: row.grp, joined: !!row.joined, paused: !!row.paused, ...(JSON.parse(row.data) as PersonData), v: row.version,
-  // AIOMetadata's own Trakt connection (a Token ID). Once Trakt is connected to the hub it is no longer used and can go.
-  aiomTrakt,
   // Sign-in details are never part of what a page loads; they are asked for one person at a time.
   pin: null, password: '', devices: devices.filter(device => device.person === row.id).map(device => ({id: device.ref, app: device.app || 'Player app', name: device.name || 'A device', seen: ago(device.seen), place: device.place, net: device.net})),
 });
@@ -227,7 +225,7 @@ const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noti
 const lookOf = (row: unknown) => {const {theme = 'auto', accent = 'violet'} = (row ?? {}) as {theme?: string; accent?: string}; return {theme, accent};};
 async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
-  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, oldTrakt, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, ...queued] = await env.DB.batch([
+  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
@@ -239,7 +237,6 @@ async function state(env: Env, who: Who) {
     who.account ? env.DB.prepare('SELECT substr(id, 1, 16) AS id, name, created FROM passkeys WHERE account = ? ORDER BY created').bind(who.account.id)
       : env.DB.prepare('SELECT substr(id, 1, 16) AS id, name, created FROM person_passkeys WHERE hub = ? AND person = ? ORDER BY created').bind(hub.id, mine ?? ''),
     env.DB.prepare('SELECT owner, value FROM secrets WHERE hub = ? AND kind = ? AND owner = coalesce(?, owner)').bind(hub.id, LINK, mine ?? null),
-    env.DB.prepare("SELECT owner FROM secrets WHERE hub = ? AND kind = 'trakt'").bind(hub.id),
     env.DB.prepare("SELECT owner, value FROM secrets WHERE hub = ? AND kind = 'mdblist' AND owner = coalesce(?, owner)").bind(hub.id, mine ?? null),
     // The background work, for the manager: when it last ran, how often it has, what waits for Trakt, the last daily check. The
     // next My lists row due counts only rows still on a Home: one taken off is never worked out again.
@@ -308,7 +305,6 @@ async function state(env: Env, who: Who) {
   const listsName: Record<string, string> = {};
   const moves: Record<string, string> = {}, keyed = new Set<string>();
   for (const row of listKeys.results as {owner: string; value: string}[]) {const kept = await unseal<{key?: string; username?: string; moving?: string}>(env, `${hub.id}/${row.owner}/mdblist`, row.value); if (kept?.key) keyed.add(row.owner); if (kept?.username) listsName[row.owner] = kept.username; if (kept?.moving) moves[row.owner] = kept.moving;}
-  const aiomTrakt = new Set((oldTrakt.results as {owner: string}[]).map(row => row.owner));
   const traktOf = env.TRAKT_CLIENT_ID ? await links(env, hub.id, traktLinks.results as {owner: string; value: string}[]) : {};
   const history = Object.fromEntries(Object.entries(traktOf).map(([id, link]) => [id, {username: link.username, again: link.again}]));
   const syncOf = new Map((syncs.results as {person: string; matching: number; earlier: number; passed: number | null; good: number; failing: number | null; why: string | null; stale: number | null; staleWhy: string | null}[])
@@ -379,7 +375,7 @@ async function state(env: Env, who: Who) {
       // Who shared lists with the hub (shared.ts), when anyone has: to a person, each sharer's name and their lists' names and
       // pictures, and for their own which list each is; to the manager, whose each is too. Never a sharer's login.
       ...(shares.results.length ? {shared: sharesShown(sharesFrom(shares.results), mine ?? null)} : {}),
-      groups: shown.map(groupDto), people: persons.map(row => ({...(mine ? {} : {made: row.created}), ...personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, aiomTrakt.has(row.id), listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))})).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
+      groups: shown.map(groupDto), people: persons.map(row => ({...(mine ? {} : {made: row.created}), ...personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))})).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
         return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: {...STAND_INS, ...picked.names}, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {})};}),
       me: {...(who.account ? {name: who.account.name, theme: who.account.theme, accent: who.account.accent} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', ...lookOf(people.results[0])}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
     },
@@ -551,28 +547,6 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     const invite = await getSecret<string>(env, hub, id, 'invite');
     return {username: row.name, password: signin.password, pin: signin.pin, link: invite ? inviteLink(origin, invite) : ''};
   }
-  if (action === 'trakt') {
-    // Trakt is connected on AIOMetadata's own page, which hands the person a Token ID. Here it is checked and kept for their Home.
-    // (The way it used to be done. Connecting Trakt to the hub, under 'scrobble', does all of it now.)
-    const data = await personData(env, hub, id), save = (next: PersonData) => savePersonData(env, hub, id, next);
-    if (request.method === 'POST' || request.method === 'DELETE') theirs('accounts');
-    if (request.method === 'POST') {
-      const tokenId = /^[\w-]{16,80}$/.test(String(body.tokenId ?? '').trim()) ? String(body.tokenId).trim() : bad(400, 'Paste the Token ID from the “Trakt connected” page');
-      const answer = await fetch(`${hosted(env, JSON.parse(who.hub.data) as HubData).AIOM_ORIGIN}/api/oauth/token/info`, {method: 'POST', headers: {'content-type': 'application/json', accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, body: JSON.stringify({tokenId})}).catch(() => null);
-      const info = answer?.status === 200 ? await answer.json().catch(() => null) as {provider?: string; username?: string} | null : null;
-      if (!answer || answer.status >= 500) bad(502, 'AIOMetadata did not answer. Try again in a moment.');
-      if (!info || info.provider !== 'trakt') bad(400, 'That Token ID is not a Trakt connection on this hub’s AIOMetadata server. Copy it again from the “Trakt connected” page.');
-      const username = String(info!.username ?? '').slice(0, 80);
-      await env.DB.batch([await putSecret(env, hub, id, 'trakt', {tokenId, username}), save(withTraktRows(data, true))]);
-      return {username};
-    }
-    if (request.method === 'DELETE') {
-      // The Trakt rows stay while Trakt is still connected to the hub.
-      const kept = await hasSecret(env, hub, id, LINK);
-      await env.DB.batch([env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = 'trakt'").bind(hub, id), save(withTraktRows(data, kept))]);
-      return {};
-    }
-  }
   if (action === 'mdblist') {
     // A person's own MDBList key: it is what records their plays and knows what they have watched. Checked with MDBList, kept in the vault.
     const stored = await env.DB.prepare('SELECT data FROM people WHERE hub = ? AND id = ?').bind(hub, id).first<{data: string}>(), data = JSON.parse(stored!.data) as PersonData;
@@ -634,8 +608,8 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     if (request.method === 'DELETE') {
       theirs('accounts');
       await disconnect(env, hub, id); forgetSeats(hub, id);
-      // The Trakt rows stay only while AIOMetadata's own Trakt connection is still there to fill them.
-      if (!await hasSecret(env, hub, id, 'trakt')) await savePersonData(env, hub, id, withTraktRows(await personData(env, hub, id), false)).run();
+      // Their Trakt rows go with it (nothing else fills them).
+      await savePersonData(env, hub, id, withTraktRows(await personData(env, hub, id), false)).run();
       return {};
     }
   }

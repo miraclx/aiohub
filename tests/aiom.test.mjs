@@ -458,7 +458,7 @@ const standIn = async (request, answer) => {
   if (request.url === '/api/letterboxd/extract-identifier') return /letterboxd\.com\/someone\/list\/noir\/$/.test(body.url) ? send(200, {identifier: 'aBc12', isWatchlist: false}) : send(404, {error: 'not found'});
   if (request.url === '/api/letterboxd/list') return body.identifier === 'aBc12' ? send(200, {data: {title: 'Noir essentials', items: [{id: 1}, {id: 2}]}}) : send(404, {});
   // AIOMetadata's own Trakt connection, as it describes a Token ID.
-  if (request.url === '/api/oauth/token/info') return body.tokenId === 'aiom-trakt-token-id-1' ? send(200, {provider: 'trakt', username: 'adatrakt'}) : send(404, {});
+  if (request.url === '/api/oauth/token/info') {fake.tokenInfo = (fake.tokenInfo ?? 0) + 1; return send(404, {});}
   if (request.url.startsWith('/mdblist/user')) return send(request.url.includes('apikey=ada-mdblist-key') ? 200 : 403, {username: 'adalists'});
   if (request.url.startsWith('/mdblist/') && !request.url.includes('apikey=ada-mdblist-key')) return send(403, {});
   // Her own MDBList lists, and a public one looked up by its link.
@@ -1279,22 +1279,22 @@ const cron = (time = Date.UTC(2026, 0, 1, 3)) => {
 // A person's own rows (Trakt's public Trending charts are shared rows, not anyone's own).
 // (Their own rows: not the public charts, nor what their For you places hold until the first pick.)
 const rowsOf = config => config.catalogs.filter(item => /^(trakt|custom)\./.test(item.id) && !/^trakt\.(trending|popular)\.|foryou_(popular|acclaimed)_/.test(item.id)).map(item => [item.id, item.type, item.name, item.enabled]);
-test('Trakt connected on AIOMetadata, as before: its own Trakt rows and Token ID in her setup', async () => {
+test('Trakt is connected one way, to the hub: the older way, a Token ID from AIOMetadata’s own Trakt page, is gone, and nothing of AIOMetadata’s own Trakt reaches her setup', async () => {
   // Ada and Ben were picked for long ago (with nothing picked) for the places and limit they have, so a run before five leaves them
   // be until the For you tests; someone never picked for, or whose places, kinds of pick or limit changed, would be picked at any hour.
   sql(`INSERT INTO foryou (hub, person, day, sig) SELECT hub, id, '2000-01-01', json_array(CASE id WHEN 'ben' THEN 'kids' ELSE 'all' END, json_array(), json_array('right-now', 'for-you-1', 'for-you-2', 'for-you-3')) FROM people`);
-  assert.deepEqual((await adaSite('POST', '/api/people/ada/trakt', {tokenId: 'aiom-trakt-token-id-1'})).body, {username: 'adatrakt'});
+  // No route takes a Token ID (or removes one), whoever asks, and AIOMetadata is never asked about one.
+  const asked = fake.tokenInfo ?? 0;
+  for (const [method, body] of [['POST', {tokenId: 'aiom-trakt-token-id-1'}], ['DELETE', undefined]]) {assert.equal((await adaSite(method, '/api/people/ada/trakt', body)).status, 404, method); assert.equal((await owner(method, '/api/people/ada/trakt', body)).status, 404, method);}
+  assert.equal(fake.tokenInfo ?? 0, asked);
+  // Before Trakt is connected to the hub: no Token ID and no Trakt rows of AIOMetadata's own in her setup, nor any hiding by them;
+  // the site says nothing of an older link.
   assert.deepEqual(await syncAll(), {state: 'ok'});
   const [, ada] = playerOf('Ada');
-  assert.equal(ada.config.apiKeys.traktTokenId, 'aiom-trakt-token-id-1');
-  // AIOMetadata's own Trakt rows, as before (the one Watchlist is its Trakt one; New for you is its recently aired); Recently
-  // Watched comes from the hub, which cannot read a Trakt connected only on AIOMetadata.
-  assert.deepEqual(rowsOf(ada.config).map(([id]) => id), ['trakt.watchlist', 'trakt.recommendations.movies', 'trakt.recommendations.shows', 'trakt.upnext', 'trakt.unwatched', 'custom.aiohub_rows.all.history']);
-  assert.deepEqual(rowsOf(ada.config).map(row => row[2]), ['Watchlist', 'Recommended Movies', 'Recommended Shows', 'Up Next', 'New for you', 'Recently Watched']);
-  // Up Next shows each show's poster, not a still of the episode. No other catalog carries the setting.
-  assert.deepEqual(ada.config.catalogs.filter(item => item.metadata && 'useShowPosterForUpNext' in item.metadata).map(item => [item.id, item.type, item.source, item.cacheTTL, item.metadata]), [['trakt.upnext', 'series', 'trakt', 300, {useShowPosterForUpNext: true}]]);
+  assert.equal(ada.config.apiKeys.traktTokenId, undefined); assert.equal(ada.config.hideWatchedTrakt, false);
+  assert.ok(!ada.config.catalogs.some(item => /^trakt\.(watchlist|recommendations|upnext|unwatched)/.test(item.id)), ada.config.catalogs.map(item => item.id).join());
   const shown = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
-  assert.equal(shown.trakt, true); assert.equal(shown.aiomTrakt, true);
+  assert.equal('aiomTrakt' in shown, false); assert.equal(shown.history, null);
 });
 test('back from Trakt’s sign-in the browser goes straight on to the page; the login the page then hands over is kept, never shown', async () => {
   const back = await fetch(`${BASE}/api/trakt/callback?code=a1b2c3&state=s-t_9`, {redirect: 'manual'});
@@ -1378,12 +1378,9 @@ test('with Trakt connected to the hub, her setup reads her Trakt rows from the h
   const back = (await owner('GET', '/api/state')).body.hub;
   assert.equal((await owner('PUT', '/api/hub', {hostUrl: back.hostUrl, serverName: back.serverName, addons: back.addons, defaults: back.defaults, rows: hubNow.rows, order: back.groups.map(group => group.id), v: back.v})).status, 200);
   assert.deepEqual(await syncAll(), {state: 'ok'});
-  // The site says the older link is still there and no longer needed; removing it keeps her Trakt rows.
-  let shown = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
-  assert.equal(shown.aiomTrakt, true); assert.equal(shown.trakt, true);
-  assert.equal((await adaSite('DELETE', '/api/people/ada/trakt')).status, 200);
-  shown = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
-  assert.equal(shown.aiomTrakt, false); assert.equal(shown.trakt, true);
+  // Her Trakt rows are the hub's alone: the site says nothing of an older link, and her rows are as served.
+  const shown = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
+  assert.equal('aiomTrakt' in shown, false); assert.equal(shown.trakt, true);
   assert.deepEqual(await syncAll(), {state: 'ok'});
   assert.deepEqual(rowsOf(playerOf('Ada')[1].config).map(([id]) => id), served.map(item => item.id));
   assert.equal(trakt.reads.length, 0, 'nothing is read from Trakt until AIOMetadata asks');
@@ -5999,14 +5996,14 @@ test('one rule for whose accounts and sync they are: once she has joined her man
   const refused = async (path, method = 'POST', body = {}, what = 'sync') => {const got = await owner(method, `/api/people/ada/${path}`, body); assert.equal(got.status, 403, `${method} ${path}`); assert.equal(got.body.message, `Ada manages their own ${what}.`, `${method} ${path}`);};
   const kept = () => sql("SELECT kind FROM secrets WHERE owner = 'ada' AND kind IN ('trakt', 'trakt-scrobble', 'mdblist') ORDER BY kind"), login = () => {const got = issue(); return {access: got.access_token, refresh: got.refresh_token, lasts: got.expires_in, created: got.created_at, username: 'adatrakt', redirect: `${BASE}/api/trakt/callback`};};
   assert.equal((await one('ada')).joined, true); assert.equal((await one('ben')).joined, false);
-  // Ada has joined: her accounts are hers alone. Her manager can neither connect nor disconnect her Trakt (either way of
-  // connecting it), nor save or remove her MDBList key, whatever is or is not connected, and nothing kept for her changes.
+  // Ada has joined: her accounts are hers alone. Her manager can neither connect nor disconnect her Trakt (the older way, a
+  // Token ID, is no route at all now), nor save or remove her MDBList key, whatever is or is not connected, and nothing kept for her changes.
   assert.equal((await adaSite('DELETE', '/api/people/ada/mdblist')).status, 200);
   for (const round of ['with her Trakt connected', 'with none']) {
     if (round === 'with her Trakt connected') await connect(); else assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200);
     const before = kept(), calls = trakt.calls.length, revoked = trakt.revoked.length;
     await refused('scrobble/link', 'POST', login(), 'accounts'); await refused('scrobble', 'DELETE', {}, 'accounts');
-    await refused('trakt', 'POST', {tokenId: 'aiom-trakt-token-id-1'}, 'accounts'); await refused('trakt', 'DELETE', {}, 'accounts');
+    for (const method of ['POST', 'DELETE']) assert.equal((await owner(method, '/api/people/ada/trakt', method === 'POST' ? {tokenId: 'aiom-trakt-token-id-1'} : undefined)).status, 404);
     await refused('mdblist', 'POST', {key: 'ada-mdblist-key', keep: true}, 'accounts'); await refused('mdblist', 'POST', {key: 'ada-mdblist-key'}, 'accounts'); await refused('mdblist', 'POST', {reuse: true, moving: true}, 'accounts');
     await refused('mdblist/key', 'DELETE', {}, 'accounts');
     assert.deepEqual(kept(), before, round); assert.equal(trakt.calls.length, calls); assert.equal(trakt.revoked.length, revoked, 'nothing was revoked on Trakt');
@@ -6030,7 +6027,7 @@ test('one rule for whose accounts and sync they are: once she has joined her man
   // which only reads; his Trakt sync still waits for him.
   assert.equal((await owner('POST', '/api/people/ben/scrobble/link', login())).status, 200); assert.equal((await one('ben')).history.username, 'adatrakt'); assert.equal((await one('ben')).matching.on, false);
   assert.equal((await owner('DELETE', '/api/people/ben/scrobble')).status, 200); assert.equal((await one('ben')).history, null);
-  assert.deepEqual((await owner('POST', '/api/people/ben/trakt', {tokenId: 'aiom-trakt-token-id-1'})).body, {username: 'adatrakt'}); assert.equal((await owner('DELETE', '/api/people/ben/trakt')).status, 200);
+  assert.equal((await owner('POST', '/api/people/ben/trakt', {tokenId: 'aiom-trakt-token-id-1'})).status, 404); assert.equal((await owner('DELETE', '/api/people/ben/trakt')).status, 404);
   assert.deepEqual(sql("SELECT kind FROM secrets WHERE owner = 'ben' AND kind IN ('trakt', 'trakt-scrobble')"), []); assert.deepEqual(await syncAll(), {state: 'ok'});
   // The manager sets MDBList sync for him, and his saves follow it to his MDBList; with his Trakt connected, the Trakt watchlist in
   // his apps too, which leaves his setup as it is. Nobody else can.
