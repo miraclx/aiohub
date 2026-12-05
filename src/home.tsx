@@ -313,12 +313,21 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
     {!on.length && <p className="empty">Nothing else on Home yet. {canAdd ? 'Add a row, or switch one back on from Add row.' : off.length && canArrange ? 'Switch a row back on below.' : ''}</p>}
     {!canAdd && canArrange && offList && <div className="off">{offList}</div>}
     {adding && <Sheet title="Add a row" onClose={() => setAdding(false)}>
+      {/* For you and Right now first, as two buttons side by side. Never "On Home" like the rest: each tap adds one more, or brings back
+          one that was removed. */}
+      <ul className="picks compact quick-rows" aria-label="For you and Right now">{([[PLACE.test.bind(PLACE), placesOn, 'For you', () => nextPlace(rows), mine ? 'Picked for you every day, from what you watch' : 'Picked for each person every day, from what they watch'],
+        [isNow, nowsOn, 'Right now', () => nextNow(rows), 'Picked every day from what’s going on in film']] as const).map(([is, count, name, next, about]) => <li key={name}><button type="button" onClick={() => {
+          const asleep = rows.find(row => is(row.id) && !row.on), after = withOne(is, next);
+          // On someone's own Home, when it is ready by; a Right now row with nothing going on says that instead.
+          const empty = is === isNow && emptyNow(after), when = picking ? pickingWords(picking, is === isNow) : '';
+          onChange(after, `${asleep ? `A ${name} row is on Home` : `Added a ${name} row`}${empty ? `. ${empty}` : when ? `. ${when}` : ''}`); setAdding(false);
+        }}><span><strong>{count ? `Another ${name} row` : `A ${name} row`}</strong><small>{about}{count ? ` · ${count} on Home` : ''}{is === isNow && (empty => empty && <><br/>{empty}.</>)(emptyNow(withOne(is, next), true))}</small></span></button></li>)}</ul>
       {offList}
       <form className="link-form" onSubmit={event => {
         event.preventDefault(); const text = link.trim(); if (!text) return;
         void find(text).then(add, (error: Error) => fail?.(error.message));
       }}>
-        <label htmlFor="add-link" className={`sheet-sub${off.length ? '' : ' first'}`}>From a link</label>
+        <label htmlFor="add-link" className="sheet-sub">From a link</label>
         <div className="field-row"><input id="add-link" value={link} onChange={event => setLink(event.target.value)} placeholder="Trakt, Letterboxd, MDBList, TMDB…" autoComplete="off"/><button className="primary" disabled={!link.trim()}>Add</button></div>
       </form>
       {!!theirs.length && <><h3 className="sheet-sub">Your lists</h3>
@@ -342,15 +351,6 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
         return section.id === 'children' ? <details key={section.id} className="pick-section" open={limit !== 'all'}><summary>{section.title} <span className="count">{section.items.length}</span></summary>{items}</details>
           : <div key={section.id} className="pick-section"><h4>{section.title}</h4>{items}</div>;
       })}
-      <h3 className="sheet-sub">For you and Right now</h3>
-      {/* Never "On Home" like the rest: each tap adds one more, or brings back one that was removed. */}
-      <ul className="picks compact">{([[PLACE.test.bind(PLACE), placesOn, 'For you', () => nextPlace(rows), mine ? 'Picked for you every day, from what you watch' : 'Picked for each person every day, from what they watch'],
-        [isNow, nowsOn, 'Right now', () => nextNow(rows), 'Picked every day from what’s going on in film']] as const).map(([is, count, name, next, about]) => <li key={name}><button type="button" onClick={() => {
-          const asleep = rows.find(row => is(row.id) && !row.on), after = withOne(is, next);
-          // On someone's own Home, when it is ready by; a Right now row with nothing going on says that instead.
-          const empty = is === isNow && emptyNow(after), when = picking ? pickingWords(picking, is === isNow) : '';
-          onChange(after, `${asleep ? `A ${name} row is on Home` : `Added a ${name} row`}${empty ? `. ${empty}` : when ? `. ${when}` : ''}`); setAdding(false);
-        }}><span><strong>{count ? `Another ${name} row` : `A ${name} row`}</strong><small>{about}{count ? ` · ${count} on Home` : ''}{is === isNow && (empty => empty && <><br/>{empty}.</>)(emptyNow(withOne(is, next), true))}</small></span></button></li>)}</ul>
       <div className="muted small foot">
         {!!picked.locked && <p>{picked.locked} more ready-made {picked.locked === 1 ? 'row reads' : 'rows read'} MDBList lists, so {picked.locked === 1 ? 'it shows' : 'they show'} once there’s an MDBList key. {keyHint}</p>}
         {limit !== 'all' && <p>Rows that do not suit this content limit are left out.</p>}

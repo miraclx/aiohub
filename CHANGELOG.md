@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-05
 
+- Add row starts with two buttons side by side, Another For you row and Another Right now row, saying the same as before (how many
+  are on Home, and when another Right now row would be empty); everything else in the sheet is as it was, below them. On a phone a
+  long MDBList account name under Hub, Home, Catalogs wraps instead of pushing the row's buttons off the screen, and a backup's
+  passphrase has the sheet's width, its Copy and New words on the line below, where the buttons used to squeeze it.
 - A For you or Right now row just picked opens at once: its titles are kept ahead, once the pick has reached the person's setup, as
   their app asked for the row it replaced. Before, a row picked anew was a library no app had asked for yet, so its first open
   waited for their server, a second or two.
