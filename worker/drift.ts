@@ -9,7 +9,7 @@
    Workers Free allows about fifty outside calls and database queries per run, so the reading is spread over a few cron runs and
    kept here in between (the drift table). */
 import type {Env} from './util';
-import {DAILY_HOUR, getSecret, now} from './util';
+import {DAILY_HOUR, FIVE_MINUTES, getSecret, now, runEvery} from './util';
 import {LINK, deliver, readPages} from './trakt';
 import {NO_ANSWER, before, ledger, remember, rememberAll, sendingSince, unmarks} from './carry';
 import {mdblist, watchedPage} from './mdblist';
@@ -20,7 +20,8 @@ import type {Link} from './trakt';
 const DAY = 86400, SPAN = 14 * DAY;
 export const SAME = 12 * 3600;
 // The last hour is left out: a play may still be on its way to one of them. The day's look starts with the first cron run after
-// DAILY_HOUR (UTC). SEND: the reads a run that copies what was found makes at most. Each run makes up to STEP outside calls, and a look that keeps failing is let go after TRIES runs.
+// DAILY_HOUR (UTC). SEND: the reads a run that copies what was found makes at most. Each run makes up to STEP outside calls, and a look that keeps failing is let go after TRIES runs
+// of five minutes (an hour): more runs when they come every minute (util.ts, runEvery), so it is the same hour.
 const FRESH = 3600, STEP = 6, TRIES = 12, PAGES = 10, LISTED = 10, KEPT = 200, AUTO = 5, SEND = 12, AGAIN = 1800;
 
 type Kind = 'movie' | 'show';
@@ -175,7 +176,7 @@ export async function drift(env: Env, time: number): Promise<boolean> {
       work.todo.shift();
     } else break;
   }
-  if (failed) {await keep(++work.tries >= TRIES ? null : work, null); await stale(env, hub, person, why).run(); return true;}
+  if (failed) {await keep(++work.tries >= TRIES * FIVE_MINUTES / runEvery(env) ? null : work, null); await stale(env, hub, person, why).run(); return true;}
   if (work.page || !work.listed || work.todo.length) {await keep(work, null); return true;}
   const {both, ...found} = compare(work);
   await keep(null, found);
