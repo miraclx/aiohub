@@ -44,10 +44,10 @@ import type {Via} from './here';
 // CHEAP: the calls a look makes when nothing needs doing (the stamps, Trakt's plays since): a run that made no more is not busy,
 // so the For you picks after it still run.
 const EVERY = 20 * 60, IDLE = 60 * 60, WAIT = 3600, WRITES = 8, TITLES = 5, CHEAP = 2, SLOT = 5;
-/* About how often, in minutes, each person's turn comes while they are about: one person each five-minute run, whichever hub they
-   are in, and never sooner than EVERY (IDLE while they are not: the pages say hourly). Only the minutes leave here, for the
-   Background work row. */
-export const turnEvery = (syncing: number) => Math.max(EVERY / 60, syncing * SLOT);
+/* About how often, in minutes, each person's turn comes while they are about: one person a run (every SLOT minutes, or `minutes` when the
+   runs come every minute: util.ts, runEvery), whichever hub they are in, and never sooner than EVERY (IDLE while they are not: the pages
+   say hourly). Only the minutes leave here, for the Background work row. */
+export const turnEvery = (syncing: number, minutes = SLOT) => Math.max(EVERY / 60, syncing * minutes);
 export const NOT_SIGNED_IN = 'Trakt needs you to sign in again.';
 // When Trakt last had a watch, a paused spot, and a show dropped or hidden from progress (or one of those taken back).
 export interface Stamps {w: number; p: number; h?: number}

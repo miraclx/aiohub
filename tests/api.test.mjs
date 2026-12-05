@@ -1914,6 +1914,43 @@ test('what Activity noted goes after half a year, once a day from the cron, on a
     Date.now = () => at + 86_400_000; await forget(env, at + 86_400_000); assert.equal(run("SELECT count FROM runs WHERE job = 'forget'", []).results[0].count, 2);
   } finally {Date.now = was;}
 });
+/* The background work (worker/index.ts): on a schedule of every minute, every five minutes unless RUN_EVERY_MINUTE is on; one run at a
+   time, the `cron` row its lease; what goes by the hour or the half hour (prune, forget, the ratings first, level sitting out) as often an
+   hour at either pace. Against the database the tests make in memory, with nobody in it: every step looks, and finds nothing to do. */
+test('the background work runs every five minutes, or every minute with RUN_EVERY_MINUTE on, one run at a time, and its hourly and half-hourly work comes as often an hour either way', {skip: !process.features.typescript}, async () => {
+  const {default: worker} = await bundled("export {default} from './worker/index';"), was = {now: Date.now, fetch: globalThis.fetch}, hour = Date.parse('2026-12-04T03:00:00Z');
+  // Each statement the run makes, as it is made.
+  const watched = (db, said) => {const wrap = stmt => ({...stmt, bind: (...args) => wrap(stmt.bind(...args)), first: () => {said.push(stmt.sql); return stmt.first();}, all: () => {said.push(stmt.sql); return stmt.all();}, run: () => {said.push(stmt.sql); return stmt.run();}});
+    return {prepare: sql => wrap(db.prepare(sql)), batch: list => {said.push(...list.map(one => one.sql)); return db.batch(list);}};};
+  const go = async (env, at, cron = '* * * * *', setting) => {const pending = []; Date.now = () => at + 1000; await worker.scheduled({scheduledTime: at, cron}, {...env, ...(setting ? {RUN_EVERY_MINUTE: setting} : {})}, {waitUntil: work => pending.push(work), passThroughOnException() {}}); await Promise.all(pending);};
+  const RATE = "SELECT hub, person FROM rows_cache WHERE kind = ? AND at <= ? AND json_array_length(items, '$.want') > 0", LEVEL = 'SELECT l.hub, l.person, l.work, l.total, l.done';
+  globalThis.fetch = async input => {throw new Error(`nothing is asked outside: ${input}`);};
+  try {
+    // An hour of the schedule, a minute at a time (or at each fifth minute, as an older schedule of every five minutes would wake it).
+    const anHour = async (cron, setting) => {
+      const {env, run} = await memoryDb(), said = [], db = {...env, DB: watched(env.DB, said)};
+      for (let minute = 0; minute < 60; minute += cron === '* * * * *' ? 1 : 5) await go(db, hour + minute * 60_000, cron, setting);
+      const runs = run("SELECT count FROM runs WHERE job = 'cron'", []).results[0]?.count ?? 0, times = start => said.filter(sql => sql.startsWith(start)).length;
+      return {runs, prune: times('DELETE FROM kept WHERE at < ?1'), forget: said.filter(sql => sql === 'SELECT at FROM runs WHERE job = ?').length, rateFirst: times(RATE) - runs, levelOut: runs - times(LEVEL)};
+    };
+    const hourly = {prune: 1, forget: 1, rateFirst: 2, levelOut: 3};
+    assert.deepEqual(await anHour('* * * * *'), {runs: 12, ...hourly}, 'unset: every five minutes; the minutes between read nothing');
+    assert.deepEqual(await anHour('* * * * *', 'off'), {runs: 12, ...hourly});
+    assert.deepEqual(await anHour('* * * * *', 'on'), {runs: 60, ...hourly}, 'on: every minute, and the hourly work no more often');
+    assert.deepEqual(await anHour('*/5 * * * *', 'on'), {runs: 12, ...hourly}, 'woken every five minutes, it runs every five whatever the setting');
+    // A minute between the fifth ones, with the setting off: nothing at all, not even the count.
+    {const {env, counts} = await memoryDb(); counts.db = 0; await go(env, hour + 60_000); assert.equal(counts.db, 0);}
+    // One run at a time. Held by a run still going (or cut short): this one does nothing and is not counted; the lease runs out after
+    // 240 seconds; a run that ends lets it go at once, so the next minute's runs; and a lease row gone is made again by the next run.
+    const {env, run} = await memoryDb(), said = [], db = {...env, DB: watched(env.DB, said)}, cron = () => run("SELECT count, until FROM runs WHERE job = 'cron'", []).results[0];
+    run("INSERT INTO runs (job, at, count, since, until, token) VALUES ('cron', 1, 5, 1, ?, 'another')", [hour / 1000 + 240]);
+    await go(db, hour, '* * * * *', 'on'); assert.deepEqual([cron().count, said.some(sql => sql.startsWith(LEVEL))], [5, false], 'held: nothing done, not counted');
+    await go(db, hour + 239_000, '* * * * *', 'on'); assert.equal(cron().count, 5, 'still held');
+    await go(db, hour + 241_000, '* * * * *', 'on'); assert.deepEqual([cron().count, cron().until, said.some(sql => sql.startsWith(LEVEL))], [6, 0, true], 'run out: taken, counted, let go at the end');
+    await go(db, hour + 301_000, '* * * * *', 'on'); assert.deepEqual([cron().count, cron().until], [7, 0], 'the next minute runs');
+    run("DELETE FROM runs WHERE job = 'cron'", []); await go(db, hour + 361_000, '* * * * *', 'on'); assert.equal(cron().count, 1, 'made again');
+  } finally {Date.now = was.now; globalThis.fetch = was.fetch;}
+});
 test('a service’s folder under a content limit asks for what is on it in the one country every Services folder goes by, the US', {skip: !process.features.typescript}, async () => {
   const {serviceOf} = await bundled("export {serviceOf} from './src/data';"), images = [0, 1, 2, 3, 4, 5].map(n => `/covers/0${n}.jpg`);
   for (const limit of ['kids', 'teen']) assert.deepEqual(images.map(image => serviceOf('movies-by-service', image, limit)), ['350', '8', '337', '1899', '9', '2303'].map(provider => ({provider, region: 'US'})), limit);
@@ -2093,7 +2130,8 @@ async function memoryDb() {
   const {DatabaseSync} = await import('node:sqlite'), db = new DatabaseSync(':memory:'), counts = {db: 0, written: 0, out: []};
   for (const file of readdirSync('migrations').sort()) db.exec(readFileSync(`migrations/${file}`, 'utf8'));
   // (Numbered parameters as D1 takes them, written out.)
-  const run = (text, given) => {const args = /\?\d/.test(text) ? [] : given, sql = text.replace(/\?(\d+)/g, (_, n) => {args.push(given[n - 1]); return '?';}), stmt = db.prepare(sql); if (/^\s*(select|with)/i.test(sql)) return {results: stmt.all(...args), meta: {changes: 0}}; const {changes} = stmt.run(...args); counts.written += Number(changes); return {results: [], meta: {changes: Number(changes)}};};
+  // (A write that says what it wrote, RETURNING, gives its rows as D1 does.)
+  const run = (text, given) => {const args = /\?\d/.test(text) ? [] : given, sql = text.replace(/\?(\d+)/g, (_, n) => {args.push(given[n - 1]); return '?';}), stmt = db.prepare(sql); if (/^\s*(select|with)/i.test(sql)) return {results: stmt.all(...args), meta: {changes: 0}}; if (/\breturning\b/i.test(sql)) {const results = stmt.all(...args); counts.written += results.length; return {results, meta: {changes: results.length}};} const {changes} = stmt.run(...args); counts.written += Number(changes); return {results: [], meta: {changes: Number(changes)}};};
   const prepared = (sql, args = []) => ({sql, args, bind: (...more) => prepared(sql, more), first: async () => {counts.db++; return run(sql, args).results[0] ?? null;}, all: async () => {counts.db++; return run(sql, args);}, run: async () => {counts.db++; return run(sql, args);}});
   const env = {VAULT_KEY: 'x'.repeat(48), DB: {prepare: sql => prepared(sql), batch: async list => {counts.db++; return list.map(one => run(one.sql, one.args));}}};
   return {db, run, counts, env};

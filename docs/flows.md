@@ -225,7 +225,11 @@ A setup left behind: its server, id and password (encrypted), 30 days; then only
 
 ## 8. The day
 
-A run comes every 5 minutes. Steps go in this order, one after another. **A step that does real work, or fails, ends the run** for
+A run comes every 5 minutes, or every minute with `RUN_EVERY_MINUTE` on (the schedule wakes the Worker every minute; with the setting
+off, the wakings between the fifth minutes end before they read anything). One run at a time: each holds the `cron` row of `runs` as
+its lease for 4 minutes at most and lets it go as it ends, and a run that finds it held does nothing and is not counted. What goes
+by the hour or the half hour (copies past their age, Activity's half year, the ratings ahead of the picks, Level sitting out) goes by
+the clock, so it comes as often an hour at either pace. Steps go in this order, one after another. **A step that does real work, or fails, ends the run** for
 those below, except the ones marked *always*. One that keeps failing is passed over for a while, from 10 minutes to 6 hours, so those
 below have the runs between.
 
@@ -242,7 +246,7 @@ below have the runs between.
 | 9 | For you and Right now | from 05:00, each person once; a change, when step 4 rests after a fault | 22 calls |
 | 10 | MDBList catch-up | from 04:00, each person once | 8 titles |
 | 11 | Recommended, else Up Next and New for you | from 04:00, each person once | 16 TMDB calls; 10 for Up Next with Trakt |
-| 12 | Level | three runs in four | 30 calls; 250 plays to Trakt, 1,000 to MDBList |
+| 12 | Level | all but three runs an hour (one in four, every five minutes) | 30 calls; 250 plays to Trakt, 1,000 to MDBList |
 | 13 | Services and Genres folders | daily from 01:00, each hub, about three runs for services, three more for genres (eight on the weekly TMDB day); only folders a Home without a limit shows | 36 calls, a folder whole at a time, 12 genres at most |
 | 14 | Ready-made rows' titles | weekly, each hub | 20 TMDB calls, plus lists |
 | 15 | Kept copies made again | in a run nothing above needed, when someone's watching or a saved setup has settled | 36 calls, 24 a person |
@@ -264,10 +268,12 @@ For you first tries hubs whose first resend failed, then a person's lists rows (
 documents 10 ms of processor time. A pick has been measured at 45 to 111 ms, already over. So
 work is cut small, and the rest waits for the next run.
 
-**Kept:** a run count for the site, for good; for each UTC day, a week, the runs made and those some step had work in, and the
-seconds Trakt's waits held the site (only what each wait added past the one before); unfinished work by hub or person, until done.
-Background work says yesterday's runs ("needed 212 of 288 runs"), warns past 70% three days running, and says Trakt's wait today,
-warning past three hours. Each run still does one person's step, whatever the plan, so more runs come only from a second copy.
+**Kept:** a run count for the site, for good, and the run's lease beside it; for each UTC day, a week, the runs made and those some
+step had work in, and the seconds Trakt's waits held the site (only what each wait added past the one before); unfinished work by hub
+or person, until done. Background work says yesterday's runs ("needed 212 of 288 runs", or of 1,440 every minute), warns past 70%
+three days running, and says Trakt's wait today, warning past three hours. Each run still does one person's step, whatever the plan:
+running every minute gives five times the runs; past that, more runs come only from a second copy. The warning says which, by the
+pace yesterday's three days ran at.
 
 ## 9. A For you or Right now pick
 

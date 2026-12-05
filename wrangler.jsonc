@@ -4,14 +4,16 @@
   "placement": {"mode": "smart"},
   "assets": {"directory": "./dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/h/*", "/api/*"]},
   "d1_databases": [{"binding": "DB", "database_name": "aiohub", "migrations_dir": "migrations"}],
-  // Every five minutes, Trakt calls still waiting are tried again and plays left running by a player that went quiet are stopped on Trakt (only once TRAKT_CLIENT_ID is set).
-  "triggers": {"crons": ["*/5 * * * *"]},
+  // The background work (worker/index.ts): every five minutes, or every minute with RUN_EVERY_MINUTE set to "on". Leave this as it is:
+  // the Worker is woken every minute either way, and with the setting off the runs between the fifth minutes end at once, reading nothing.
+  "triggers": {"crons": ["* * * * *"]},
   // MAX_HUBS: how many hubs this copy of the site will carry. AIOSTREAMS_ORIGIN and AIOMETADATA_ORIGIN: the AIOStreams and AIOMetadata servers hubs use unless they choose their own
   // (their earlier names, UP_ORIGIN and AIOM_ORIGIN, still work).
   // Optional: WEB_PLAYER, the web player the Devices page links to (https://web.aiostreams.org when unset; "off" for no link).
   // Optional: KEPT, "off" for no kept copies of Homes (worker/kept.ts); KEPT_MB, the most they may take (300 when unset).
   // Optional: DAILY_REQUESTS, the requests a day your plan allows (100000 on the Free plan), so the hub warns its manager before they
   // run out; unset, no limit, and the warning takes the Free plan's 100000; 0, no warning. setup.mjs asks for it.
+  // Optional: RUN_EVERY_MINUTE, "on" for the background work every minute instead of every five, once Background work says to.
   // Secrets: VAULT_KEY, CLAIM_CODE; TRAKT_CLIENT_ID turns on Trakt history. Every setting is listed in worker/util.ts (Env).
   "vars": {"MAX_HUBS": "1", "AIOSTREAMS_ORIGIN": "https://aiostreams.fortheweak.cloud", "AIOMETADATA_ORIGIN": "https://aiometadata.fortheweak.cloud"}
 }

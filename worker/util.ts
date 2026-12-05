@@ -68,6 +68,9 @@ export interface Env {
   // whoever runs the site (setup.mjs asks), as a var or a secret. It is also each hub's daily budget, unless the hub sets a smaller one under General; each group's and person's daily
   // limit is a share of that budget, set on the site in their Settings, not here.
   DAILY_REQUESTS?: string;
+  // 'on': the background work runs every minute instead of every five (index.ts, runEvery), for a copy with more people than five-minute
+  // runs keep up with (Background work says when). Unset: every five minutes. Set by whoever runs the site, as a var or a secret.
+  RUN_EVERY_MINUTE?: string;
   // 'send': what is saved or dropped on MDBList's own site goes to Trakt (listmoves.ts). Unset: only counted.
   LIST_MOVES?: string;
   // 'off': nothing a Home is made of is answered from a kept copy, or kept (kept.ts). Unset: on. Set by whoever runs the site.
@@ -145,7 +148,15 @@ export const enc = new TextEncoder(), dec = new TextDecoder();
 /* The same settings, pointed at the servers this hub uses. A hub that has not chosen its own uses the site's. */
 export const hosted = (env: Env, data: {hostUrl?: string; metaUrl?: string}): Env => ({...env, UP_ORIGIN: data.hostUrl || env.UP_ORIGIN, AIOM_ORIGIN: data.metaUrl || env.AIOM_ORIGIN});
 export const now = () => Math.floor(Date.now() / 1000);
-/* Steps of the five-minute run that threw when last tried (runs, by `failed:` and the step: index.ts): when, and how many times in a
+/* How often the background work runs, in milliseconds (index.ts): every minute with RUN_EVERY_MINUTE on, else every five. The schedule
+   (wrangler.jsonc) is every minute either way: with the setting off, a run between the fifth minutes ends at once, reading nothing. */
+export const FIVE_MINUTES = 300_000, ONE_MINUTE = 60_000;
+export const everyMinute = (env: Env) => ['on', '1', 'true'].includes((env.RUN_EVERY_MINUTE ?? '').trim().toLowerCase());
+export const runEvery = (env: Env) => everyMinute(env) ? ONE_MINUTE : FIVE_MINUTES;
+/* Whether the run at `time` is the first of its `period` (from `offset` into it) when runs come every `every` (all in milliseconds): true
+   in one run a period at either pace, so an hourly or half-hourly gate fires as often an hour whether runs come every minute or every five. */
+export const firstIn = (time: number, period: number, every: number, offset = 0) => ((time - offset) % period + period) % period < every;
+/* Steps of the background run that threw when last tried (runs, by `failed:` and the step: index.ts): when, and how many times in a
    row. Such a step is passed over for RESTS seconds, by how many. */
 export const FAILED = 'failed:', RESTS = [0, 600, 1800, 3600, 10800, 21600];
 /* How the background work and Trakt's wait went each UTC day, for Background work (api.ts): a row a day each in `runs`, kept a week.
