@@ -24,7 +24,7 @@ async function looked(page, name, theme, width, height, part) {
 const sqlLocal = command => query(command);
 // The Worker's DAILY_REQUESTS for what follows ({} for unset), through the test Worker's own route (tests/entry.ts).
 const vars = async set => assert.equal((await fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)})).status, 200);
-// Stand-ins for the accounts a person connects: AIOMetadata's description of its own Trakt Token ID, and MDBList's check of a key.
+// Stand-ins for the accounts a person connects: MDBList's check of a key, and Trakt's revoke.
 // Nothing else answers, so the players never get set up here; that is not tested here. Trakt itself is answered inside the browser
 // (traktIn, below), where the page calls it.
 http.createServer(async (request, answer) => {
@@ -793,12 +793,12 @@ favExtra = 1; await guest.reload(); await part.locator('.offer').getByText('1 ti
 await part.getByRole('button', {name: 'Not now'}).click(); await toast(guest).filter({hasText: 'Left as they are'}).waitFor(); assert.equal(favAsked.at(-1), '/later'); await part.locator('.offer').waitFor({state: 'detached'});
 await favs.click(); await toast(guest).filter({hasText: 'Your Trakt watchlist no longer changes your apps. Nothing was removed.'}).waitFor(); assert.deepEqual(favAsked.at(-1), {on: false}); favSync = false;
 await guest.unroute('**/api/state', favOffered); await guest.unroute('**/api/people/ada/favorites', favTurning); await guest.unroute('**/api/people/ada/favorites/*', favTurning); await guest.reload(); await isOff(); assert.equal(await favs.count(), 0);
-// An older Trakt link made through AIOMetadata shows as a quiet note she can remove (made here directly in the local database).
+// An older Trakt link made through AIOMetadata, kept from before (made here directly in the local database), is never mentioned:
+// nothing reads or offers it any more.
 sqlLocal("INSERT INTO secrets (hub, owner, kind, value) SELECT id, 'ada', 'trakt', 'x' FROM hubs");
-await guest.reload(); await trakt.getByText('Nothing uses it any more').waitFor(); await shot(guest, '13-accounts-connected');
-await trakt.getByRole('button', {name: 'Disconnect it'}).click(); await toast(guest).filter({hasText: 'Older Trakt link removed'}).waitFor();
-// Said as soon as the hub answers; the card follows a moment later.
-await trakt.getByText('Nothing uses it any more').waitFor({state: 'detached'}); await trakt.getByText('Connected as adatrakt').waitFor();
+await guest.reload(); await trakt.getByText('Connected as adatrakt').waitFor(); await shot(guest, '13-accounts-connected');
+assert.equal(await guest.getByText(/older Trakt link|Nothing uses it any more/).count(), 0); assert.equal(await trakt.getByRole('button', {name: 'Disconnect it'}).count(), 0);
+sqlLocal("DELETE FROM secrets WHERE owner = 'ada' AND kind = 'trakt'");
 await trakt.getByRole('button', {name: 'Manage Trakt'}).click(); await trakt.getByRole('button', {name: 'Disconnect', exact: true}).click(); await guest.getByRole('heading', {name: 'Disconnect Trakt?'}).waitFor(); await guest.getByRole('button', {name: 'Cancel'}).click(); await trakt.getByText('Connected as adatrakt').waitFor();
 // With Trakt connected, Recently Watched is on Home right after Watchlist. Switching any row makes her Home her own.
 await guest.goto(BASE + '/#/me/home'); const onHome = guest.locator('.rows .row:not(.fixed) h3');
@@ -1055,8 +1055,10 @@ assert.equal((await guest.evaluate(async () => (await (await fetch('/api/state')
 // MDBList sync and Watchlist: not a manager's once she has joined, by any of the routes the page uses.
 const MANAGES = [403, 'Ada manages their own sync.'], ACCOUNTS = [403, 'Ada manages their own accounts.'];
 assert.deepEqual(await sends(owner, 'ada', [['POST', 'compare/here-mdblist', {switch: true}], ['POST', 'moving', {to: null}], ['POST', 'favorites', {on: true}]]), [MANAGES, MANAGES, MANAGES]);
-// Nor her accounts: connecting, disconnecting or reconnecting Trakt (either way of connecting it), saving or removing her MDBList key.
-assert.deepEqual(await sends(owner, 'ada', [['POST', 'scrobble/link', {access: 'a', refresh: 'r'}], ['DELETE', 'scrobble'], ['POST', 'trakt', {tokenId: 'trakt-token-id-0001'}], ['DELETE', 'trakt'], ['POST', 'mdblist', {key: 'ada-mdblist-key', keep: true}], ['POST', 'mdblist', {key: 'ada-mdblist-key'}], ['POST', 'mdblist', {reuse: true, moving: true}], ['DELETE', 'mdblist/key']]), Array(8).fill(ACCOUNTS));
+// Nor her accounts: connecting, disconnecting or reconnecting Trakt, saving or removing her MDBList key. (The older way of
+// connecting Trakt, a Token ID, is no route at all.)
+assert.deepEqual(await sends(owner, 'ada', [['POST', 'scrobble/link', {access: 'a', refresh: 'r'}], ['DELETE', 'scrobble'], ['POST', 'mdblist', {key: 'ada-mdblist-key', keep: true}], ['POST', 'mdblist', {key: 'ada-mdblist-key'}], ['POST', 'mdblist', {reuse: true, moving: true}], ['DELETE', 'mdblist/key']]), Array(6).fill(ACCOUNTS));
+assert.deepEqual((await sends(owner, 'ada', [['POST', 'trakt', {tokenId: 'trakt-token-id-0001'}], ['DELETE', 'trakt']])).map(([status]) => status), [404, 404]);
 await owner.reload(); await cardOf('Trakt').getByText('Connected as adatrakt').waitFor(); await cardOf('MDBList').getByText('Connected as adalists').waitFor();
 assert.equal((await guest.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people[0])).lists, false, 'still off'); await both(owner, 'simple-10-manager-joined-person', owner.locator('ul.accounts'));
 // She turns her MDBList sync on herself; her manager then sees it on, still not theirs to use, and is not offered Disconnect

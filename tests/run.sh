@@ -127,7 +127,7 @@ part_aiom() {
 # piece but the first runs after the setup tests and the few that put in place what it rests on (AIOM_NEEDS).
 # AIOM_STARTS names the first test of each piece but the first; a test that comes to rest on another earlier one goes in AIOM_NEEDS.
 piece() { node tests/shard.mjs tests/aiom.test.mjs "$1" '^two places are compared and copied across' '^the Watchlist switch is offered' '^one rule for whose accounts and sync'; }
-AIOM_NEEDS='^(Trakt connected on AIOMetadata|back from Trakt|with Trakt connected to the hub)'
+AIOM_NEEDS='^(Trakt is connected one way, to the hub|back from Trakt|with Trakt connected to the hub)'
 part_more() { start "$1" --var RECS_HOUR:23 && node --test --test-name-pattern="$SETUP_aiom|$AIOM_NEEDS|$(piece "$2")" tests/aiom.test.mjs; }
 part_aiom2() { part_more aiom2 2; }
 part_aiom3() { part_more aiom3 3; }

@@ -37,8 +37,7 @@ function watchedHint(value: Watched, scope: Scope, mine?: boolean, reach?: Reach
   if (value === 'shown') return `No row leaves out ${what}. Rows that suggest something new list it after what’s new, and are still picked for what’s new.`;
   if (value === 'suggestions') return `Rows that suggest something new (For you, New to stream, Recommended) leave out ${what}. Every other row shows everything.`;
   const own = scope.level !== 'own' ? '' : reach === 'none' ? ` Without MDBList sync, only the rows that suggest something new leave it out for ${mine ? 'you: turn it on under Accounts' : 'them'}.`
-    : reach === 'mdblist' ? ` For ${mine ? 'you' : 'them'} that goes by ${your} MDBList: something ${you} watched that only Trakt has stays in the other rows.`
-    : reach === 'trakt' ? ` For ${mine ? 'you' : 'them'} that goes by ${your} older Trakt link: what ${you} play here stays in the other rows.` : '';
+    : reach === 'mdblist' ? ` For ${mine ? 'you' : 'them'} that goes by ${your} MDBList: something ${you} watched that only Trakt has stays in the other rows.` : '';
   return `Every row leaves out ${what}, but ${STAY}. Beyond the rows that suggest something new, that goes by what MDBList has as watched, so it needs MDBList sync.${own}`;
 }
 export function PlaybackEditor({resolved: {values, from}, scope, set, reset, mine, kept, reach = kept ? 'whole' : 'none', limitSet}: EditorProps) {

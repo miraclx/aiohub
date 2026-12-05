@@ -125,7 +125,7 @@ export interface Levelling {total: number; done: number; home: number; suggest: 
    seconds; manager only). */
 /* historyOwed: since when (unix seconds) the copy of their history kept by the hub has been owed to their setup, made again, that has not
    taken it in (worker/history.ts), once that is over a day; the hub keeps sending it by itself. */
-export interface Person {historyOwed?: number; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; aiomTrakt?: boolean; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
+export interface Person {historyOwed?: number; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
@@ -803,13 +803,13 @@ export const hasTrakt = (person: Person) => person.trakt || (!!person.history &&
 // MDBList rows come with their own key saved, whether or not progress is kept there.
 export const hasLists = (person: Person) => person.lists || !!person.listsKept;
 /* What feeds the rows that follow a person's watching (Recently Watched, Up Next, New for you), as the Worker puts them
-   together (rows.ts, watchedOf; ahead.ts): their Trakt when it is connected to the hub (the older link through AIOMetadata does
-   not count: the hub cannot read it), their MDBList when they keep a key, and what they watched here. Their watching here is
+   together (rows.ts, watchedOf; ahead.ts): their Trakt when it is connected to the hub, their MDBList when they keep a key, and
+   what they watched here. Their watching here is
    named where it adds to the row: always without Trakt, and with Trakt only while their Trakt sync is off (with it on, Trakt
    has what they watch here already). As a row's `source`: "Trakt", "MDBList", "Trakt and MDBList", each with "and played here"
    where that holds, or "Played here" alone. */
 export const TRAKT_AND_HERE = 'Trakt and played here', HERE_AND_LISTS = 'MDBList and played here', ALL_THREE = 'Trakt, MDBList and played here';
-/* Whether the hub itself reads their Trakt (the older link through AIOMetadata does not count: the hub cannot read it). */
+/* Whether the hub itself reads their Trakt: connected to the hub, and not waiting for them to sign in again. */
 const hubTrakt = (person: Person) => !!person.history && !person.history.again;
 export const feedOf = (person: Person) => {
   const trakt = hubTrakt(person), lists = hasLists(person), here = trakt ? !!person.history && !person.matching?.on : !!person.played || !lists;
@@ -818,17 +818,17 @@ export const feedOf = (person: Person) => {
 export const fedBy = (source: string) => ({trakt: /^Trakt\b/.test(source), lists: /\bMDBList\b/.test(source), here: /layed here$/.test(source)});
 /* How far Watched titles "Left out everywhere" reaches for someone (worker/native.ts, wantedOf). The rows the hub serves go by the
    hub's own seen; every other AIOMetadata leaves it out of by what it reads: their MDBList with MDBList sync on (what they play here
-   goes there), else their Trakt where it is connected through AIOMetadata (the older link; what they play here does not reach it).
+   goes there). It reads no Trakt: the hub's Trakt connection is never handed to it.
    'whole': MDBList sync on and Trakt not connected to the hub; 'mdblist': MDBList sync on and Trakt connected to the hub (a watch only
-   Trakt has stays in those rows); 'trakt': the older Trakt link alone; 'none': neither, so only the rows that suggest leave it out. */
-export type Reach = 'whole' | 'mdblist' | 'trakt' | 'none';
-export const watchedReach = (person: Person): Reach => person.lists ? (hubTrakt(person) ? 'mdblist' : 'whole') : person.trakt && person.aiomTrakt && !hubTrakt(person) ? 'trakt' : 'none';
+   Trakt has stays in those rows); 'none': neither, so only the rows that suggest leave it out. */
+export type Reach = 'whole' | 'mdblist' | 'none';
+export const watchedReach = (person: Person): Reach => person.lists ? (hubTrakt(person) ? 'mdblist' : 'whole') : 'none';
 /* What can be filled for a person, from their accounts and their watching. */
 export const linkedOf = (hub: Hub, person: Person): Linked => ({trakt: hasTrakt(person), lists: hasLists(person), watched: hasLists(person) || !!person.history && !person.history.again || !!person.played, interest: !!person.fetched,
   kids: resolve(hub, hub.groups.find(item => item.id === person.groupId), person).values.limit === 'kids'});
 /* Where each of a person's own rows comes from, as their Home says it: the one Watchlist from whichever of Trakt and MDBList they
-   have (with only the older Trakt link it is Trakt's alone: AIOMetadata fills it, and MDBList is not in it), Recommended from Trakt or else from what they watched, Recently Watched, Up Next and New for you from what feeds them
-   (feedOf; with only the older Trakt link, AIOMetadata fills the last two from Trakt itself), and the rows of their lists from
+   have, Recommended from Trakt or else from what they watched, Recently Watched, Up Next and New for you from what feeds them
+   (feedOf), and the rows of their lists from
    whichever accounts the hub reads. */
 const fromOf = (id: string, person: Person): string | undefined => id === 'recently-watched' ? feedOf(person)
   : id === 'watchlist' ? (hubTrakt(person) ? hasLists(person) ? 'Trakt and MDBList' : 'Trakt' : hasTrakt(person) ? 'Trakt' : 'MDBList')

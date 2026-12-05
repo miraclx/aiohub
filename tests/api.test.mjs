@@ -79,7 +79,6 @@ http.createServer(async (request, answer) => {
     if (!body.config?.apiKeys?.tmdb || (fake.refusePlayers && body.config.jellyfinUserName)) return send(400, {missingKeys: ['tmdb']});
     const uuid = uuidOf(++fake.made); fake.homes.set(uuid, {password: body.password, config: {...body.config, configVersion: 1}}); return send(200, {success: true, userUUID: uuid, configVersion: 1});
   }
-  if (request.url === '/api/oauth/token/info') return body.tokenId === 'trakt-token-id-0001' ? send(200, {provider: 'trakt', username: 'benwatches'}) : send(404, {error: 'Token not found'});
   if (request.url.startsWith('/api/config/')) {
     const home = fake.homes.get(request.url.split('/').pop()); if (!home || home.password !== body.password) return send(401, {});
     if (request.url.includes('/load/')) return send(200, {success: true, config: {...home.config, keptByTheServer: true}});
@@ -1132,30 +1131,39 @@ test('the hub’s servers: only the manager, only public https addresses, and a 
   assert.equal((await owner('GET', '/api/state')).body.hub.hostUrl, '');
 });
 
-test('Trakt: a checked connection gives that person their own rows, and only a deliberate disconnect removes it', async () => {
-  const find = async () => (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben'), mine = () => [...fake.homes.values()].find(home => home.config.apiKeys.traktTokenId);
+test('Trakt: connected to the hub, a person gets their own Trakt rows in their own setup, from the hub; an ordinary save cannot switch it off, only a deliberate disconnect; the older way, a Token ID from AIOMetadata, is gone', async () => {
+  const find = async () => (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben'), his = () => playerOf('Benjamin')?.config;
+  const rowsAt = config => config.catalogs.filter(item => /^custom\.aiohub_rows\./.test(item.id)), ids = config => rowsAt(config).map(item => item.id);
   assert.match((await owner('GET', '/api/state')).body.hub.traktLink, /\/api\/auth\/trakt\/authorize$/);
-  assert.equal((await guest('POST', '/api/people/ben/trakt', {tokenId: 'trakt-token-id-0001'})).status, 403);
-  assert.equal((await owner('POST', '/api/people/ben/trakt', {tokenId: 'not-a-real-token-id-0000'})).status, 400); assert.equal((await find()).trakt, false);
-  assert.deepEqual((await owner('POST', '/api/people/ben/trakt', {tokenId: 'trakt-token-id-0001'})).body, {username: 'benwatches'});
-  const state = (await owner('GET', '/api/state')).body; assert.equal(state.hub.people.find(person => person.id === 'ben').trakt, true); assert.ok(!JSON.stringify(state).includes('trakt-token-id-0001'));
+  // The older way, a Token ID pasted from AIOMetadata's own Trakt page, is no longer taken, nor anything kept of it removed by it.
+  for (const [method, body] of [['POST', {tokenId: 'trakt-token-id-0001'}], ['DELETE', undefined]]) assert.equal((await owner(method, '/api/people/ben/trakt', body)).status, 404, method);
+  assert.equal(fake.asked.filter(call => call.endsWith('/api/oauth/token/info')).length, 0, 'AIOMetadata is never asked about one');
+  // Connected the current way: Trakt's own sign-in, the login handed over by the page. Not for someone else's page.
+  const link = {access: 'ben-trakt-access', refresh: 'ben-trakt-refresh', lasts: 7776000, created: Math.floor(Date.now() / 1000), username: 'benwatches', redirect: `${BASE}/api/trakt/callback`};
+  assert.equal((await guest('POST', '/api/people/ben/scrobble/link', link)).status, 403); assert.equal((await find()).trakt, false);
+  assert.deepEqual((await owner('POST', '/api/people/ben/scrobble/link', link)).body, {state: 'connected'});
+  const state = (await owner('GET', '/api/state')).body, ben = state.hub.people.find(person => person.id === 'ben');
+  assert.equal(ben.trakt, true); assert.deepEqual(ben.history, {username: 'benwatches', again: false}); assert.equal('aiomTrakt' in ben, false);
+  assert.ok(!JSON.stringify(state).includes('ben-trakt-access') && !JSON.stringify(state).includes('ben-trakt-refresh'));
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
-  const home = mine().config; assert.equal(mine(), playerOf('Benjamin'), 'in his own setup'); assert.equal(home.apiKeys.traktTokenId, 'trakt-token-id-0001'); assert.equal(home.hideWatchedTrakt, false);
-  // (The first For you place sits after his Watchlist; before anything is picked for him it holds something popular.)
-  assert.deepEqual(home.catalogs.slice(0, 5).map(row => [row.id, row.type, row.source, row.enabled]), [['trakt.unwatched', 'series', 'trakt', true], ['trakt.watchlist', 'all', 'trakt', true], ['custom.aiohub_rows.movie.foryou_popular_movie', 'movie', 'custom', true], ['trakt.recommendations.movies', 'movie', 'trakt', true], ['trakt.recommendations.shows', 'series', 'trakt', true]]);
-  assert.equal([...fake.homes.values()].filter(item => item.config.apiKeys.traktTokenId).length, 1, 'nobody else gets the connection');
-  // His own rows get real posters on the site as well; a row he does not have is not there for someone else.
-  assert.deepEqual((await owner('GET', '/api/previews?person=ben')).body.rows.watchlist, ['https://img.example/1.jpg', 'https://img.example/2.jpg']); assert.equal((await owner('GET', '/api/previews')).body.rows.watchlist, undefined);
-  assert.equal((await guest('GET', '/api/previews?person=ben')).body.rows.watchlist, undefined, 'an invited person only ever gets their own');
-  // An ordinary save of the person cannot switch the connection off, and hiding what's been watched reads from it.
-  const ben = await find();
-  assert.equal((await owner('PUT', '/api/people/ben', {name: ben.name, groupId: ben.groupId, rows: ben.rows, settings: {...ben.settings, hideWatched: true}, can: ben.can, trakt: false, lists: false, v: ben.v})).status, 200);
-  assert.equal((await find()).trakt, true); assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(mine().config.hideWatchedTrakt, true);
-  // Watched titles Shown everywhere hides nothing there either (src/data.ts, watchedTitles).
-  const again = await find(); assert.equal((await owner('PUT', '/api/people/ben', {name: again.name, groupId: again.groupId, rows: again.rows, settings: {...again.settings, hideWatched: 'shown'}, can: again.can, trakt: false, lists: false, v: again.v})).status, 200);
-  assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(mine().config.hideWatchedTrakt, false);
-  assert.equal((await owner('DELETE', '/api/people/ben/trakt')).status, 200); assert.equal((await find()).trakt, false);
-  assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(mine(), undefined);
+  // His own setup reads his Trakt rows from the hub, at an address of his own; nothing of Trakt goes to AIOMetadata itself.
+  const home = his(); assert.ok(home, 'his own setup');
+  for (const id of ['custom.aiohub_rows.all.watchlist', 'custom.aiohub_rows.movie.recommended', 'custom.aiohub_rows.series.recommended']) assert.ok(ids(home).includes(id), `${id}: ${ids(home)}`);
+  assert.equal(home.apiKeys.traktTokenId, undefined); assert.equal(home.hideWatchedTrakt, false); assert.ok(!home.catalogs.some(item => item.source === 'trakt' && /^trakt\.(watchlist|recommendations|upnext|unwatched)/.test(item.id)));
+  const address = rowsAt(home)[0].sourceUrl.split('/catalog/')[0];
+  assert.ok([...fake.homes.values()].filter(item => item.config !== home).every(item => !JSON.stringify(item.config).includes(address)), 'nobody else gets his rows');
+  // A row he does not have is not there for someone else, and an invited person only ever gets their own.
+  assert.equal((await owner('GET', '/api/previews')).body.rows.watchlist, undefined); assert.equal((await guest('GET', '/api/previews?person=ben')).body.rows.watchlist, undefined);
+  // An ordinary save of the person cannot switch the connection off. Hiding what's been watched never goes by Trakt on
+  // AIOMetadata, whatever Watched titles says: AIOMetadata holds no Trakt of his (the hub's own rows leave it out instead).
+  const was = await find();
+  assert.equal((await owner('PUT', '/api/people/ben', {name: was.name, groupId: was.groupId, rows: was.rows, settings: {...was.settings, hideWatched: true}, can: was.can, trakt: false, lists: false, v: was.v})).status, 200);
+  assert.equal((await find()).trakt, true); assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(his().hideWatchedTrakt, false); assert.equal(his().apiKeys.traktTokenId, undefined);
+  const again = await find(); assert.equal((await owner('PUT', '/api/people/ben', {name: again.name, groupId: again.groupId, rows: again.rows, settings: {...again.settings, hideWatched: false}, can: again.can, trakt: false, lists: false, v: again.v})).status, 200);
+  // Disconnected on purpose: his Trakt rows leave his setup.
+  assert.equal((await owner('DELETE', '/api/people/ben/scrobble')).status, 200); assert.equal((await find()).trakt, false); assert.equal((await find()).history, null);
+  assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
+  assert.ok(!(his() ? ids(his()) : []).some(id => /watchlist|recommended/.test(id)), String(his() ? ids(his()) : 'no setup'));
 });
 
 test('MDBList: a person’s own key records only their plays, in their own setup', async () => {
@@ -1770,12 +1778,12 @@ test('Watched titles: every stored shape at the hub, a group and a person reads 
     assert.equal(watchedTitles(values), watchedTitles({hideWatched: nearest}), JSON.stringify([top, theirs, own]));
     assert.equal(from.hideWatched, own !== undefined ? 'own' : theirs !== undefined ? 'group' : 'hub');
   }
-  // How far it reaches (worker/native.ts sends AIOMetadata the flag for her MDBList with MDBList sync on, for Trakt only with the
-  // older link made there): MDBList alone, whole; MDBList with Trakt on the hub, a watch only Trakt has stays; the older link alone;
-  // nothing else at all, Trakt on the hub included (AIOMetadata has no Trakt of hers then).
+  // How far it reaches (worker/native.ts sends AIOMetadata the flag for her MDBList with MDBList sync on; AIOMetadata never holds
+  // a Trakt of hers): MDBList alone, whole; MDBList with Trakt on the hub, a watch only Trakt has stays; nothing else at all, Trakt
+  // on the hub included, and a Trakt flag kept from the older link counts for nothing.
   const hub = {defaults: defaultSettings(), groups: [{id: 'g', name: 'G', rows: null, settings: {}}], people: []}, who = extra => ({...newPerson(hub, 'Ada', 'g'), ...extra}), linked = {username: 'a', again: false};
-  for (const [extra, reach] of [[{lists: true}, 'whole'], [{lists: true, history: linked}, 'mdblist'], [{lists: true, trakt: true, aiomTrakt: true}, 'whole'], [{trakt: true, aiomTrakt: true}, 'trakt'], [{trakt: true, aiomTrakt: true, history: linked}, 'none'],
-    [{history: linked}, 'none'], [{history: {...linked, again: true}, trakt: true, aiomTrakt: true}, 'trakt'], [{listsKept: true}, 'none'], [{}, 'none']]) assert.equal(watchedReach(who(extra)), reach, JSON.stringify(extra));
+  for (const [extra, reach] of [[{lists: true}, 'whole'], [{lists: true, history: linked}, 'mdblist'], [{lists: true, trakt: true}, 'whole'], [{trakt: true}, 'none'], [{trakt: true, history: linked}, 'none'],
+    [{history: linked}, 'none'], [{history: {...linked, again: true}, trakt: true}, 'none'], [{listsKept: true}, 'none'], [{}, 'none']]) assert.equal(watchedReach(who(extra)), reach, JSON.stringify(extra));
 });
 /* What the site works out for itself (src/data.ts), read as it is. */
 test('the Watchlist says Trakt and MDBList only where both fill it, and a season’s rows are offered by the day in UTC', {skip: !process.features.typescript}, async () => {
