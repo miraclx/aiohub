@@ -29,7 +29,7 @@ import {HEDGE, askedOf, forgetSearch, searchFor, warm} from './search';
 import type {Server} from './servers';
 import {countStreams, judge, tally} from './servers';
 import type {Look} from './kept';
-import {FRESH, PATIENCE, WAIT, writable, wrote, bared, ended, failing, filled, keep, listed, look, missing, movedNow, pastEnd, playing, refuses, renewing, standIn, stood, ticketOf, together, unwritten} from './kept';
+import {FRESH, PATIENCE, WAIT, writable, wrote, bared, ended, failing, filled, keep, listed, look, missing, movedNow, pastEnd, playing, refuses, renewing, resumed, saysNothing, standIn, stood, stoodPage, ticketOf, together, unwritten} from './kept';
 
 const SEEN_EVERY = 600, REMEMBER = 20_000, MOST_DEVICES = 30;
 // The headers are named one by one: in a browser, `*` does not cover Authorization.
@@ -1402,6 +1402,12 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (writes.length) await env.DB.batch(writes).then(wrote, error => {unwritten(); throw error;});
   };
   const copied = (body: string, how: string, at: number) => new Response(ended(ticket!, filled(body, base, seat!.jf)), {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-kept': `${how} ${Math.max(0, Math.round((Date.now() - at) / 1000))}`, 'x-hub-total-ms': String(Date.now() - started)}});
+  // A copy standing in while their server is down, noted for the Servers card; a page past Home with where they got to as the hub last
+  // heard it (kept.ts, resumed).
+  const stoodIn = async (body: string) => {
+    const at = was!.had!.at, page = ticket!.kind ? await resumed(env, ticket!, body, at).catch(() => body) : body;
+    ctx.waitUntil(logged('stood', Promise.resolve(ticket!.kind ? stoodPage(env, hub) : stood(env, hub)))); return copied(page, 'down', at);
+  };
   if (ticket && was?.had && was.body !== null && await writable(env, hub, Date.now() + later)) {
     const over = Date.now() - was.had.at > FRESH ? renewing(ticket) : null;
     if (over) ctx.waitUntil(logged('kept', (async () => {
@@ -1463,13 +1469,12 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     reached = await Promise.race([reachNow().catch(() => null), new Promise<null>(done => setTimeout(() => done(null), PATIENCE))]);
     if (!reached || failing(reached.upstream)) {
       if (reached && refuses(reached.upstream.status)) await logged('missing', env.DB.batch(missing(env, ticket, askedAt)));
-      const body = await standIn(env, ticket, was).catch(() => null);
+      const body = await standIn(env, ticket, was, reached?.upstream.status ?? 0).catch(() => null);
       if (body !== null) {
         if (reached) ctx.waitUntil(logged('kept', Promise.resolve(reached.upstream.body?.cancel())));
         // An answer that comes after all is kept for next time.
         else if (!joined) ctx.waitUntil(logged('kept', reachNow().then(async got => {if (got.live && got.upstream.status === 200 && !failing(got.upstream)) await keeps(got.live, await got.upstream.text(), askedAt);}, () => undefined)));
-        ctx.waitUntil(logged('stood', Promise.resolve(stood(env, hub))));
-        return copied(body, 'down', was.had!.at);
+        return stoodIn(body);
       }
     }
   }
@@ -1566,8 +1571,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // Each version's stream address, kept from their server's own answer (see keepStreams).
   if (asked && asked[2] && live?.kind === VIA && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) {const raw = text; ctx.waitUntil(logged('streams', keepStreams(env, live, asked[1], raw)));}
   if (ticket && live) {
-    // Not a list, said as if all were well (an error in a 200).
-    if (was?.stands && upstream.status === 200 && !listed(text)) {const body = await standIn(env, ticket, was).catch(() => null); if (body !== null) {ctx.waitUntil(logged('stood', Promise.resolve(stood(env, hub)))); return copied(body, 'down', was.had!.at);}}
+    // Not a list, said as if all were well (an error in a 200); for a page past Home, one that says nothing (kept.ts, saysNothing).
+    if (was?.stands && upstream.status === 200 && (ticket.kind ? saysNothing(ticket, text) : !listed(text))) {const body = await standIn(env, ticket, was, ticket.kind === 'title' && listed(text) === 'empty' ? 404 : 0).catch(() => null); if (body !== null) return stoodIn(body);}
     out.set('x-hub-kept', 'fresh');
     if (upstream.status === 200 && !failing(upstream) && !joined) ctx.waitUntil(logged('keep', keeps(live, text, askedAt)));
   }

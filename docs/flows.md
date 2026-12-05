@@ -30,9 +30,19 @@ The hub swaps the app's token and user id for the setup's, and back. The setup f
 [most rows](rows.md#1-where-titles-come-from) itself; the rows address is each person's own.
 
 **Kept copies** (`worker/kept.ts`), for someone on a setup of their own: the libraries, a library's or folder's titles (any page), all
-films and shows, the newest of a library, what's coming up. Never a search, Continue Watching, Next Up, anything filtered by watched or
-favourite, a title, a season, an episode or a stream, nor anything while paused or past the day's limit. The answer says
-`x-hub-kept: fresh`, `kept <seconds>` or `down <seconds>`.
+films and shows, the newest of a library, what's coming up. Never a search, anything filtered by watched or favourite or a stream, nor
+anything while paused or past the day's limit. The answer says `x-hub-kept: fresh`, `kept <seconds>` or `down <seconds>`.
+
+**Pages past Home:** Continue Watching, Next Up, a title (at its address, or alone by `Ids`), a show's seasons and its episodes are
+kept too, but only to stand in: their server is asked every time and its answer is what the app gets. The copy stands in when it
+gives nothing in 20 seconds, anything but a 200 of JSON, or a 200 that says nothing: an error, or a show with no seasons or episodes, or
+none of the titles asked for, as AIOMetadata 4.2.3 answers when it cannot read a title. A 404 stands in too, as AIOMetadata 4.2.3 never
+says one for Continue Watching, Next Up, seasons or episodes; of a title it can mean the title is really gone, so a title's copy stands
+in for a 404 only within a day of being made. Continue Watching or Next Up that comes back empty is passed on as so; its copy goes once
+something of theirs moved since it was made (with nothing moved, empty is also how AIOMetadata 4.2.3 answers when it cannot read their
+setup). A stood-in
+page says where they got to in each title as the hub last heard it, if it heard of a play after the copy was made: a spot, or watched
+for one left at its end. PlaybackInfo and streams are never answered from these copies.
 
 | What changes a Home | What a copy from before it is good for |
 |---|---|
@@ -57,7 +67,8 @@ it took. A source that fails is asked again after 60 seconds.
 
 **Kept:** row pages by hub, person and row, until read again (Trakt's, or Trakt is disconnected). Copies by hub, person, request and app,
 3 days after an app last used them, 150 a person and 8 MB (less when many people use a hub: the site's 300 MB, `KEPT_MB`, shared among those
-who did something in 3 days), 1.8 MB each at most, only for requests whose every name and
+who did something in 3 days), of which pages past Home at most 60 and a third, going first when it is full; 1.8 MB each at most, without
+a version's address or tracks; a page past Home written only when it changed, or 6 hours on; only for requests whose every name and
 value is known, with marks where the hub's address and the person's id go. An empty answer, or fewer libraries, replaces one
 only when it comes again a minute later. Times above for the rest, in memory.
 
@@ -284,7 +295,7 @@ each service's and genre's titles, by hub (and country), used 7 days, until made
 | **Trakt** | rows as last given | sends wait in the [outbox](#5-finished-ticked-saved-dropped-downloaded). After a 429, no call to Trakt at all, for anyone, until the wait it asked for ends (5 minutes to an hour when it says none). Sign-in refused: asks for it again |
 | **MDBList** | its rows as last given; a Services or Genres folder the hub makes, from its last reading of the list (a genre's, 7 days; then TMDB's part alone) | drift next run, level in 30 minutes, catch-up tomorrow |
 | **TMDB** | kept answers, else stand-ins; unrated titles left out under a limit | kept answers are used however old until deleted |
-| **AIOMetadata** | Home from its [kept copies](#1-an-app-opens-home); everything else fails, posters with it | no answer with no copy becomes a 502. A sync says so, and is tried again in the next runs |
+| **AIOMetadata** | Home from its [kept copies](#1-an-app-opens-home), and Continue Watching, Next Up and titles opened in the last 3 days; nothing new plays, and everything else fails, posters with it | no answer with no copy becomes a 502. A sync says so, and is tried again in the next runs |
 | **AIOStreams** | no streams; no sign-in without a setup | a sync stops before people's setups; the hub's Home goes on. Its failures behind people's own setups are counted from what PlaybackInfo brings back (none for a title someone here has played, or AIOMetadata saying it did not answer), apart from little-known titles with none |
 
 **Rules:** a bad minute has 10 calls or more, a third failed (no answer, 5xx, over 10 seconds). Trouble shows

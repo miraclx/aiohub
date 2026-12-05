@@ -1,7 +1,8 @@
 /* Kept copies: what a person's Home is made of, answered at once from the last good answer their own AIOMetadata setup gave, and
    asked for again behind (docs/flows.md, 1). For an app signed in to such a setup, and only for the requests a Home is made of
    (ticketOf): the libraries, a library's or a folder's titles, all films and shows, the newest of a library, what's coming up.
-   Never a search, Continue Watching, Next Up, anything filtered by watched or favourite, a title, a season, an episode, a stream.
+   Never a search, anything filtered by watched or favourite, a stream. Pages past Home (Continue Watching, Next Up, a title, a show's
+   seasons and episodes: `kind`) are kept too, but only ever stand in while the server is down (Pages past Home, below).
 
    - The copy: one a person and request (the hub, the person, the request as AIOMetadata reads it, the app's name, as AIOMetadata
      answers some apps differently by it). Kept with the marks BASE and PERSON where the hub's address and the person's id go, so
@@ -24,7 +25,25 @@
    - Made again behind (remake, the cron): after something moved or a setup was saved, once it has been quiet, the copies a person's
      apps used in the last two days. Otherwise every evening's watching and every day's picks would leave the next Home to wait.
 
-   `at` is when the answer was asked for, so one under way when something moves is never taken for newer than it is. */
+   `at` is when the answer was asked for, so one under way when something moves is never taken for newer than it is.
+
+   Pages past Home (`kind`, `down` in the database). They change with every play (where someone got to, what is watched), so the
+   server is always asked and its answer is what the app gets. The copy only stands in when it fails: no answer in PATIENCE, anything
+   but a 200 of JSON, or a 200 that says nothing (an error said as a 200; a show with no seasons or episodes, or a title not found
+   among the ids asked for, which is how AIOMetadata 4.2.3 answers when it cannot read the title). A 404 is said by AIOMetadata 4.2.3
+   only of a title (its handlers for Continue Watching, Next Up, seasons and episodes answer an empty list instead), and of a title
+   it is also how a title that is really gone is said: so a title's copy stands in for a 404 only within FOUND of being made, by
+   the same setup (a setup made anew, as on a move to another server, is another), and is let go as any other (missing). In the
+   2 Dec outage every route had 404s, in about 20 ms where a 200 took a second or more, which suggests something in front of their
+   server answered (the logs hold no bodies, and a title remembered as having none would be as quick).
+   - Continue Watching or Next Up that comes back empty is passed on as so; its copy goes once something of theirs moved since it
+     was made (empty with nothing moved is also how AIOMetadata 4.2.3 answers when it cannot read their setup).
+   - Kept as a 200 came, with the versions and their tracks taken out (MediaSources, MediaStreams: a version's address carries
+     their AIOStreams setup; the stream stand-in has its own, sealed, front.ts). Written only when the answer changed, or to say it
+     is still so after REFRESH: one read of a title an hour writes nothing.
+   - What it says of where they got to is the hub's own when the hub heard of a play since (resumed): never an older spot.
+   - Each person's are a few: at most DOWN_COPIES and a third of their share of bytes, the ones used longest ago going; and
+     theirs go before any of their Home's when the share is full. */
 import type {Env} from './util';
 import {MOUNT, hex, inTurn, now, outward, serverIdFor, sha, swap, unseal} from './util';
 import {OWN_LISTS, customId} from './rows';
@@ -37,6 +56,10 @@ import {OWN_LISTS, customId} from './rows';
    request waits to hear of a copy. */
 export const RECIPE = 2, FRESH = 5 * 60_000, AGE = 3 * 86_400_000, SETTLE = 60_000, PATIENCE = 20_000, MOST = 1_800_000, WAIT = 1000;
 const BASE = '{{aiohub:base}}', PERSON = '{{aiohub:person}}', LIVES = 60_000, COPIES = 150, EACH_PERSON = 8_000_000, GONE = 3 * 3_600_000, DEAD = 600_000, RECENT = 15 * 60_000;
+/* Pages past Home (see the top): REFRESH, how long an answer that did not change goes without being written again; FOUND, how long
+   a title's copy may stand in for a 404; DOWN_COPIES, DOWN_SHARE: the most of them one person keeps, in copies and as a part of
+   their share of bytes. */
+const REFRESH = 6 * 3_600_000, FOUND = 86_400_000, DOWN_COPIES = 60, DOWN_SHARE = 3;
 export const keeping = (env: Env) => env.KEPT !== 'off';
 /* SITE: the most the whole site keeps (KEPT_MB, else 300 MB of the database's 500). */
 const siteOf = (env: Env) => (Number(env.KEPT_MB) > 0 ? Number(env.KEPT_MB) : 300) * 1_000_000;
@@ -45,8 +68,12 @@ const bareId = (id: string) => id.replace(/-/g, '').toLowerCase(), dashed = (id:
 /* ---------- which requests ---------- */
 // `parent`: the library or folder asked for, '' for none. `setup`: the setup's version as the sign-in asked with was read.
 // `deep`: a page past the first few (StartIndex over 200), never kept: only where its list ends is learnt from it (ended, below).
-export interface Ticket {hub: string; person: string; setup: string; id: string; ask: string; app: string; parent: string; own: boolean; views: boolean; deep: boolean}
+// `kind`: a page past Home, '' for what a Home is made of.
+export type Kind = '' | 'resume' | 'nextup' | 'title' | 'seasons' | 'episodes';
+export interface Ticket {hub: string; person: string; setup: string; id: string; ask: string; app: string; parent: string; own: boolean; views: boolean; deep: boolean; kind: Kind}
 const ROUTE = /^\/(?:users\/([^/]+)\/(views|items|items\/latest)|(userviews|items|items\/latest|shows\/upcoming))$/;
+// Pages past Home, by either address apps use: Continue Watching, Next Up, a title (or one by Ids, below), a show's seasons or episodes.
+const PAGES = /^\/(?:(?:users\/([^/]+)\/items|useritems)\/(resume)|shows\/(nextup)|(?:users\/([^/]+)\/)?items\/([0-9a-f-]{32,36})|shows\/([0-9a-f-]{32,36})\/(seasons|episodes))$/;
 const ASKS: Record<string, string> = {views: '/UserViews', userviews: '/UserViews', items: '/Items', 'items/latest': '/Items/Latest', 'shows/upcoming': '/Shows/Upcoming'};
 // Said for the app's sake: AIOMetadata does not read them. (A key in the address is the sign-in.)
 const ASIDE = /^(api_?key|userid|deviceid|device|client|version|playsessionid|_|t|ts|cb|nocache|cachebuster|timestamp)$|^x-/;
@@ -75,6 +102,12 @@ const NAMES: Record<string, (value: string) => string | null> = {
   limit: upTo(500, true), startindex: upTo(99999), imagetypelimit: upTo(9),
   ...Object.fromEntries('recursive enableimages enableuserdata enabletotalrecordcount collapseboxsetitems groupitems includeexternalcontent includehidden ismissing isunaired isvirtualunaired isfolder'.split(' ').map(name => [name, yes])),
 };
+/* What a page past Home may name besides, as the apps were seen to ask (Strand, Odin, Nuvio, Streamyfin, 1 to 4 Dec): one title's id
+   where an id goes, never a list of them or a date. */
+const oneId = (value: string) => {const id = bareId(value); return /^[0-9a-f]{32}$/.test(id) ? id : null;};
+const PAGE_NAMES: Record<string, (value: string) => string | null> = {...NAMES,
+  includeitemtypes: list(set('Movie Series Episode Video MusicVideo'), true), ids: oneId, seriesid: oneId, seasonid: oneId, startitemid: oneId, adjacentto: oneId, itemid: oneId,
+  season: upTo(9999), seasonnumber: upTo(9999), enableresumable: yes, enablerewatching: yes, disablefirstepisode: yes};
 // Where the person's own id goes in a request (some apps ask for what is under it).
 const ME = 'aiohub-me', DEEP = 200;
 /* The id AIOMetadata gives a catalog as a library (4.2.3, addon/lib/jellyfin/idsCodec.ts: the MD5 of view|type|id, its first byte 0xb2).
@@ -90,8 +123,11 @@ const ownViews = () => own ??= Promise.all([...OWN_LISTS.map(row => viewId(row.t
 export const appOf = (client: {app: string; name: string}) => `${client.app.toLowerCase().replace(/[^a-z0-9 ._+()-]/g, '').trim().slice(0, 40)}${/tvos|apple ?tv/i.test(`${client.app} ${client.name}`) ? '|appletv' : ''}`;
 /* The request as AIOMetadata reads it, and its id here; null for one that is only passed on. `lower`: its path, in lower case. */
 export async function ticketOf(env: Env, url: URL, lower: string, seat: {hub: string; person: string; jf: string; setup: string}, client: {app: string; name: string}): Promise<Ticket | null> {
-  const found = keeping(env) ? ROUTE.exec(lower) : null, whose = (id: string) => bareId(id) === bareId(seat.jf);
-  if (!found || !seat.setup || (found[1] && !whose(found[1]))) return null;
+  const found = keeping(env) ? ROUTE.exec(lower) : null, page = keeping(env) && !found ? PAGES.exec(lower) : null, whose = (id: string) => bareId(id) === bareId(seat.jf);
+  if ((!found && !page) || !seat.setup || (found?.[1] && !whose(found[1])) || ((page?.[1] ?? page?.[4]) && !whose(page[1] ?? page[4]))) return null;
+  // A title asked for by its id alone among the titles (`/Items?Ids=`, as Odin and the web app open one) is a title's page too.
+  const byIds = !!found && (found[2] ?? found[3]) === 'items' && [...url.searchParams.keys()].some(name => name.toLowerCase() === 'ids');
+  const kind: Kind = page ? (page[2] ? 'resume' : page[3] ? 'nextup' : page[5] ? 'title' : page[7] as Kind) : byIds ? 'title' : '', names = kind ? PAGE_NAMES : NAMES;
   const said = new Map<string, {name: string; values: string[]}>();
   for (const [name, value] of url.searchParams) {
     const key = name.toLowerCase();
@@ -112,45 +148,61 @@ export async function ticketOf(env: Env, url: URL, lower: string, seat: {hub: st
       if (!whose(id)) parent = dashed(id);
       pairs.push([name, parent || ME]); continue;
     }
-    const value = NAMES[key]?.(values.join(','));
+    const value = names[key]?.(values.join(','));
     if (value === undefined || value === null) return null;
     if (value && !(key === 'startindex' && value === '0')) pairs.push([name, value]);
   }
-  const path = ASKS[found[2] ?? found[3]], recursive = said.get('recursive')?.values[0].toLowerCase() === 'true';
+  // A page past Home under one address whichever an app used (their server answers both the same).
+  const of = page?.[5] ?? page?.[6], at = of ? oneId(of) : null;
+  if (of && !at) return null;
+  const path = page ? (page[2] ? '/UserItems/Resume' : page[3] ? '/Shows/NextUp' : page[5] ? `/Items/${at}` : `/Shows/${at}/${page[7] === 'seasons' ? 'Seasons' : 'Episodes'}`) : ASKS[found![2] ?? found![3]];
+  const recursive = said.get('recursive')?.values[0].toLowerCase() === 'true';
   pairs.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
   const query = new URLSearchParams(pairs).toString(), ask = query ? `${path}?${query}` : path, app = appOf(client);
-  return {hub: seat.hub, person: seat.person, setup: seat.setup, id: (await sha(`${app}\n${ask}`)).slice(0, 32), ask, app, parent, own: !!parent && (await ownViews()).has(bareId(parent)), views: path === '/UserViews' || (path === '/Items' && !parent && !recursive), deep: Number(said.get('startindex')?.values[0] ?? 0) > DEEP};
+  return {hub: seat.hub, person: seat.person, setup: seat.setup, id: (await sha(`${app}\n${ask}`)).slice(0, 32), ask, app, parent, own: !kind && !!parent && (await ownViews()).has(bareId(parent)), views: !kind && (path === '/UserViews' || (path === '/Items' && !parent && !recursive)), deep: Number(said.get('startindex')?.values[0] ?? 0) > DEEP, kind};
 }
 
 /* ---------- the copy ---------- */
 /* What is kept for a request, and what decides whether it may be used: read in one go as the request comes, so it goes by what is
    so now. `body`: only of a copy that may be used at once. `stands`: the copy may stand in while the server is down. */
-export interface Look {setup: string; lim: string; had: {at: number; hash: string; titles: number; doubt: number; used: number} | null; same: boolean; body: string | null; stands: boolean}
+// `had.gone`: when their server last said there is no such thing (missing); `had.moved`: when something of theirs last moved.
+export interface Look {setup: string; lim: string; had: {at: number; hash: string; titles: number; doubt: number; used: number; gone: number; moved: number} | null; same: boolean; body: string | null; stands: boolean}
 // A setup's version: the start of what the vault keeps of it, made anew (its random part) each time the setup is saved (native.ts, syncHome).
 const SETUP = "substr(s.value, 4, 16)", LIMIT = "coalesce(json_extract(p.data, '$.settings.limit'), json_extract(g.data, '$.settings.limit'), json_extract(h.data, '$.defaults.limit'), 'all')";
 // 'old': their setup was saved since the sign-in this is asked with was read, so an answer may be the old one's.
 export async function look(env: Env, ticket: Ticket, time = Date.now()): Promise<Look | 'old' | null> {
-  const row = await env.DB.prepare(`SELECT ${SETUP} AS setup, ${LIMIT} AS lim, k.setup AS was, k.lim AS under, k.v, k.at, k.hash, k.titles, k.doubt, k.used, max(coalesce(m.void, 0), coalesce(a.void, 0)) AS void,
-      CASE WHEN k.own = 0 AND k.v = ?4 AND k.setup = ${SETUP} AND k.lim = ${LIMIT} AND k.at > ?5 AND k.at > max(coalesce(m.void, 0), coalesce(a.void, 0)) AND k.at > coalesce(m.moved, 0) + ?6 THEN k.body END AS body
+  const row = await env.DB.prepare(`SELECT ${SETUP} AS setup, ${LIMIT} AS lim, k.setup AS was, k.lim AS under, k.v, k.at, k.hash, k.titles, k.doubt, k.used, k.gone, coalesce(m.moved, 0) AS moved, max(coalesce(m.void, 0), coalesce(a.void, 0)) AS void,
+      CASE WHEN k.own = 0 AND k.down = 0 AND k.v = ?4 AND k.setup = ${SETUP} AND k.lim = ${LIMIT} AND k.at > ?5 AND k.at > max(coalesce(m.void, 0), coalesce(a.void, 0)) AND k.at > coalesce(m.moved, 0) + ?6 THEN k.body END AS body
     FROM people p JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'aiom'
       LEFT JOIN kept_people m ON m.hub = p.hub AND m.person = p.id LEFT JOIN kept_people a ON a.hub = p.hub AND a.person = '' LEFT JOIN kept k ON k.hub = p.hub AND k.person = p.id AND k.id = ?3
-    WHERE p.hub = ?1 AND p.id = ?2`).bind(ticket.hub, ticket.person, ticket.id, RECIPE, time - AGE, SETTLE).first<{setup: string | null; lim: string; was: string | null; under: string; v: number; at: number; hash: string; titles: number; doubt: number; used: number; void: number; body: string | null}>();
+    WHERE p.hub = ?1 AND p.id = ?2`).bind(ticket.hub, ticket.person, ticket.id, RECIPE, time - AGE, SETTLE).first<{setup: string | null; lim: string; was: string | null; under: string; v: number; at: number; hash: string; titles: number; doubt: number; used: number; gone: number; moved: number; void: number; body: string | null}>();
   if (!row?.setup) return null;
   if (row.setup !== ticket.setup) return 'old';
   const same = row.was === row.setup && row.under === row.lim && row.v === RECIPE && row.at > row.void;
-  return {setup: row.setup, lim: row.lim, had: row.was === null ? null : {at: row.at, hash: row.hash, titles: row.titles, doubt: row.doubt, used: row.used}, same, body: time < deadUntil || row.at <= (movedHere.get(`${ticket.hub}/${ticket.person}`)?.at ?? 0) + SETTLE ? null : row.body, stands: same && row.at > time - AGE};
+  return {setup: row.setup, lim: row.lim, had: row.was === null ? null : {at: row.at, hash: row.hash, titles: row.titles, doubt: row.doubt, used: row.used, gone: row.gone, moved: row.moved}, same, body: time < deadUntil || row.at <= (movedHere.get(`${ticket.hub}/${ticket.person}`)?.at ?? 0) + SETTLE ? null : row.body, stands: same && row.at > time - AGE};
 }
-/* A copy to stand in, if it still may as it is read (their server may have taken long not to answer). */
-export const standIn = async (env: Env, ticket: Ticket, was: Look) => (await env.DB.prepare(`SELECT k.body FROM kept k JOIN people p ON p.hub = k.hub AND p.id = k.person JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'aiom'
+/* A copy to stand in, if it still may as it is read (their server may have taken long not to answer). `why`: how their server answered,
+   0 for not at all: a title's copy stands in for a 404 only within FOUND (see the top). */
+export const standIn = async (env: Env, ticket: Ticket, was: Look, why = 0) => (await env.DB.prepare(`SELECT k.body FROM kept k JOIN people p ON p.hub = k.hub AND p.id = k.person JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'aiom'
   WHERE k.hub = ?1 AND k.person = ?2 AND k.id = ?3 AND k.v = ?4 AND k.setup = ?5 AND ${SETUP} = ?5 AND k.lim = ?6 AND ${LIMIT} = ?6 AND k.at > ?7 AND NOT EXISTS (SELECT 1 FROM kept_people WHERE hub = ?1 AND person IN (?2, '') AND void >= k.at)`)
-  .bind(ticket.hub, ticket.person, ticket.id, RECIPE, was.setup, was.lim, Date.now() - AGE).first<{body: string}>())?.body ?? null;
+  .bind(ticket.hub, ticket.person, ticket.id, RECIPE, was.setup, was.lim, Date.now() - (ticket.kind === 'title' && why === 404 ? FOUND : AGE)).first<{body: string}>())?.body ?? null;
 /* A copy as the app gets it: exactly the bytes the answer itself would have been (front.ts). */
 export const filled = (body: string, base: string, jf: string) => swap(body, [[BASE, base], [PERSON, jf]]);
 /* An answer as it is kept, without the setup's id and address. null: one that is not kept at all, as it holds a sign-in, or is a
    show's seasons or episodes or a playlist (a show can be asked for under an id that does not say what it is). */
 export function bared(text: string, ticket: Ticket, seat: {base: string; upId: string; up: string}, server: string, streams: string): string | null {
-  if ((seat.up && text.includes(seat.up)) || text.includes('{{aiohub:') || (!ticket.ask.startsWith('/Shows/Upcoming') && /"Type":"(Season|Episode|Program|TvChannel|Playlist)"/.test(text))) return null;
+  // A page past Home: a show's seasons and episodes are what it is, and its versions are taken out (see the top). Never live TV or a playlist.
+  if (ticket.kind && /"Media(Sources|Streams)"/.test(text)) {const plain = versionless(text); if (plain === null) return null; text = plain;}
+  const never = ticket.kind ? /"Type":"(Program|TvChannel|Playlist)"/ : ticket.ask.startsWith('/Shows/Upcoming') ? null : /"Type":"(Season|Episode|Program|TvChannel|Playlist)"/;
+  if ((seat.up && text.includes(seat.up)) || text.includes('{{aiohub:') || never?.test(text)) return null;
   return swap(outward(swap(text, [[seat.base, BASE]]), seat.upId, PERSON, server, false), [[seat.upId, PERSON], [streams + MOUNT, BASE]]);
+}
+
+/* An answer without its versions and their tracks, wherever they are; null for one that is not JSON. (Read only for an answer that
+   has them: a show's episodes can be a megabyte.) */
+function versionless(text: string): string | null {
+  const strip = (value: unknown): unknown => Array.isArray(value) ? value.map(strip) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([name]) => name !== 'MediaSources' && name !== 'MediaStreams').map(([name, item]) => [name, strip(item)])) : value;
+  try {return JSON.stringify(strip(JSON.parse(text)));} catch {return null;}
 }
 
 /* ---------- keeping it ---------- */
@@ -159,15 +211,24 @@ export function listed(text: string): 'some' | 'empty' | null {
   const first = /^\s*\[\s*(\S)/.exec(text)?.[1] ?? (/^\s*\{/.test(text) ? /"Items"\s*:\s*\[\s*(\S)/.exec(text)?.[1] : undefined);
   return first === '{' ? 'some' : first === ']' ? 'empty' : null;
 }
+/* Whether an answer says what was asked: a list (listed), or a title asked for at its own address, one with an id. */
+export const answered = (ticket: Ticket, text: string) => ticket.kind === 'title' && ticket.ask.startsWith('/Items/') ? (/^\s*\{/.test(text) && /"Id"\s*:\s*"/.test(text) ? 'some' : null) : listed(text);
+/* Whether an answer that came is their server failing, for a page past Home (see the top): one that says nothing, or a show with no seasons
+   or episodes, or none of the titles asked for. Continue Watching and Next Up may really be empty. */
+export const saysNothing = (ticket: Ticket, text: string) => {const what = answered(ticket, text); return !what || (what === 'empty' && ticket.kind !== 'resume' && ticket.kind !== 'nextup');};
 /* An answer kept, as statements (none when there is nothing to do). `text`: as kept (bared), null for one that is not kept: a copy of
    that request from before then goes, as nothing would make it anew. `asked`: when it was asked for. `used`: an app asked. */
 export async function keep(env: Env, ticket: Ticket, was: Look, asked: number, text: string | null, used: boolean): Promise<D1PreparedStatement[]> {
-  const {hub, person, id} = ticket, {had} = was, drop = () => had ? [env.DB.prepare('DELETE FROM kept WHERE hub = ? AND person = ? AND id = ? AND at <= ?').bind(hub, person, id, asked)] : [];
+  const {hub, person, id, kind} = ticket, {had} = was, drop = () => had ? [env.DB.prepare('DELETE FROM kept WHERE hub = ? AND person = ? AND id = ? AND at <= ?').bind(hub, person, id, asked)] : [];
   if (text === null) return drop();
-  const what = listed(text), empty = what === 'empty', titles = ticket.views ? text.split('"Id":"').length - 1 : 0;
+  const what = answered(ticket, text), empty = what === 'empty', titles = ticket.views ? text.split('"Id":"').length - 1 : 0;
   // Not a list at all: nothing to keep, and nothing said of what is kept.
   if (!what) return [];
-  if (had && was.same && (empty || titles < had.titles)) {
+  // A page past Home with nothing in it: so for Continue Watching and Next Up, their server failing for the rest (saysNothing). Continue
+  // Watching or Next Up empty with nothing of theirs moved since the copy (AIOMetadata 4.2.3 answers empty when it cannot read their
+  // setup) is passed on, but the copy stays for an outage; once something moved, it goes.
+  if (kind && empty && (saysNothing(ticket, text) || (had && had.moved < had.at))) return [];
+  if (!kind && had && was.same && (empty || titles < had.titles)) {
     if (!had.doubt) return [env.DB.prepare('UPDATE kept SET doubt = ? WHERE hub = ? AND person = ? AND id = ?').bind(asked, hub, person, id)];
     if (asked - had.doubt < LIVES) return [];
   }
@@ -175,18 +236,27 @@ export async function keep(env: Env, ticket: Ticket, was: Look, asked: number, t
   const bytes = new TextEncoder().encode(text);
   if (bytes.byteLength > MOST) return drop();
   const hash = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).slice(0, 32), at = used ? asked : had?.used ?? asked;
-  if (had && was.same && had.hash === hash) return [env.DB.prepare('UPDATE kept SET at = max(at, ?4), used = max(used, ?5), doubt = 0, gone = 0 WHERE hub = ?1 AND person = ?2 AND id = ?3 AND setup = ?6 AND lim = ?7 AND hash = ?8').bind(hub, person, id, asked, at, was.setup, was.lim, hash)];
+  // The same answer: said to be still so. A page past Home, only once it is REFRESH old (one write, not one an open), or when their
+  // server had said there is no such thing (missing): that is over.
+  if (had && was.same && had.hash === hash) return kind && had.at > asked - REFRESH && !had.gone ? [] : [env.DB.prepare('UPDATE kept SET at = max(at, ?4), used = max(used, ?5), doubt = 0, gone = 0 WHERE hub = ?1 AND person = ?2 AND id = ?3 AND setup = ?6 AND lim = ?7 AND hash = ?8').bind(hub, person, id, asked, at, was.setup, was.lim, hash)];
+  // What one person may keep (their share of the site's bytes, SITE among those who did something lately; a third of it for pages past Home).
+  const share = (most: number, site: number, since: number, part: number) => `min(?${most}, ?${site} / ${part} / max(1, (SELECT count(*) FROM kept_people WHERE hub = ?1 AND person != '' AND max(moved, made) > ?${since})))`, part = kind ? DOWN_SHARE : 1, most = kind ? EACH_PERSON / DOWN_SHARE : EACH_PERSON;
   // Not when the setup was saved meanwhile, or a list went (void), or they left; and never over one asked for later.
-  return [env.DB.prepare(`INSERT INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, doubt, body, lib) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 0, ?15, ?16 != '' AND EXISTS (SELECT 1 FROM kept v WHERE v.hub = ?1 AND v.person = ?2 AND v.views = 1 AND v.app = ?5 AND v.ask NOT LIKE '%Limit=%' AND v.ask NOT LIKE '%StartIndex=%' AND instr(v.body, ?16) > 0)
-      WHERE octet_length(?15) <= min(?17, ?18 / max(1, (SELECT count(*) FROM kept_people WHERE hub = ?1 AND person != '' AND max(moved, made) > ?19))) AND EXISTS (SELECT 1 FROM people WHERE hub = ?1 AND id = ?2) AND EXISTS (SELECT 1 FROM secrets s WHERE s.hub = ?1 AND s.owner = ?2 AND s.kind = 'aiom' AND ${SETUP} = ?8) AND NOT EXISTS (SELECT 1 FROM kept_people WHERE hub = ?1 AND person IN (?2, '') AND void >= ?11)
-      ON CONFLICT (hub, person, id) DO UPDATE SET setup = excluded.setup, lim = excluded.lim, v = excluded.v, at = excluded.at, used = max(kept.used, excluded.used), hash = excluded.hash, titles = excluded.titles, doubt = 0, body = excluded.body, lib = excluded.lib, gone = 0 WHERE excluded.at >= kept.at`)
-    .bind(hub, person, id, ticket.ask, ticket.app, ticket.own ? 1 : 0, ticket.views ? 1 : 0, was.setup, was.lim, RECIPE, asked, at, hash, titles, text, ticket.parent, EACH_PERSON, siteOf(env), Date.now() - AGE),
+  return [env.DB.prepare(`INSERT INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, doubt, body, lib, down) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 0, ?15, ?16 != '' AND EXISTS (SELECT 1 FROM kept v WHERE v.hub = ?1 AND v.person = ?2 AND v.views = 1 AND v.app = ?5 AND v.ask NOT LIKE '%Limit=%' AND v.ask NOT LIKE '%StartIndex=%' AND instr(v.body, ?16) > 0), ?20
+      WHERE octet_length(?15) <= ${share(17, 18, 19, part)} AND EXISTS (SELECT 1 FROM people WHERE hub = ?1 AND id = ?2) AND EXISTS (SELECT 1 FROM secrets s WHERE s.hub = ?1 AND s.owner = ?2 AND s.kind = 'aiom' AND ${SETUP} = ?8) AND NOT EXISTS (SELECT 1 FROM kept_people WHERE hub = ?1 AND person IN (?2, '') AND void >= ?11)
+      ON CONFLICT (hub, person, id) DO UPDATE SET setup = excluded.setup, lim = excluded.lim, v = excluded.v, at = excluded.at, used = max(kept.used, excluded.used), hash = excluded.hash, titles = excluded.titles, doubt = 0, body = excluded.body, lib = excluded.lib, gone = 0, down = excluded.down WHERE excluded.at >= kept.at`)
+    .bind(hub, person, id, ticket.ask, ticket.app, ticket.own ? 1 : 0, ticket.views ? 1 : 0, was.setup, was.lim, RECIPE, asked, at, hash, titles, text, ticket.parent, most, siteOf(env), Date.now() - AGE, kind ? 1 : 0),
     // Larger than their share: not kept, and one from before goes rather than be shown for days. Else the ones used longest ago, past the
     // most they may keep: never one used in the last RECENT (a Home being opened now) for this one, which then waits for room. (A Home
     // larger than their share is then kept as far as it fits, not lost whole each time it is opened, as it would be in order of use.)
-    env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND id = ?3 AND at < ?4 AND ?5 > min(?6, ?7 / max(1, (SELECT count(*) FROM kept_people WHERE hub = ?1 AND person != '' AND max(moved, made) > ?8)))`).bind(hub, person, id, asked, bytes.byteLength, EACH_PERSON, siteOf(env), Date.now() - AGE),
-    env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND id IN (SELECT id FROM (SELECT id, row_number() OVER w AS n, sum(size) OVER (w ROWS UNBOUNDED PRECEDING) AS total
-      FROM (SELECT id, used, at, octet_length(body) AS size, CASE WHEN id = ?6 THEN 1 WHEN used > ?8 THEN 0 ELSE 2 END AS rank FROM kept WHERE hub = ?1 AND person = ?2) WINDOW w AS (ORDER BY rank, used DESC, at DESC, id)) WHERE (n > ?3 OR total > min(?4, ?5 / max(1, (SELECT count(*) FROM kept_people WHERE hub = ?1 AND person != '' AND max(moved, made) > ?7)))))`).bind(hub, person, COPIES, EACH_PERSON, siteOf(env), id, Date.now() - AGE, Date.now() - RECENT)];
+    // Pages past Home go first, before any of their Home's. (A page past Home kept already changes little in size from one answer to
+    // the next: the two that read all their copies run for a new one only.)
+    env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND id = ?3 AND at < ?4 AND ?5 > ${share(6, 7, 8, part)}`).bind(hub, person, id, asked, bytes.byteLength, most, siteOf(env), Date.now() - AGE),
+    ...(kind && had ? [] : [env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND id IN (SELECT id FROM (SELECT id, row_number() OVER w AS n, sum(size) OVER (w ROWS UNBOUNDED PRECEDING) AS total
+      FROM (SELECT id, used, at, down, octet_length(body) AS size, CASE WHEN id = ?6 THEN 1 WHEN used > ?8 THEN 0 ELSE 2 END AS rank FROM kept WHERE hub = ?1 AND person = ?2) WINDOW w AS (ORDER BY down, rank, used DESC, at DESC, id)) WHERE (n > ?3 OR total > ${share(4, 5, 7, 1)}))`).bind(hub, person, COPIES, EACH_PERSON, siteOf(env), id, Date.now() - AGE, Date.now() - RECENT)]),
+    // And of the pages past Home, at most DOWN_COPIES and a third of the share: the ones used last, this one first.
+    ...(kind && !had ? [env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND down = 1 AND id IN (SELECT id FROM (SELECT id, row_number() OVER w AS n, sum(size) OVER (w ROWS UNBOUNDED PRECEDING) AS total
+      FROM (SELECT id, used, at, octet_length(body) AS size FROM kept WHERE hub = ?1 AND person = ?2 AND down = 1) WINDOW w AS (ORDER BY id != ?6, used DESC, at DESC, id)) WHERE (n > ?3 OR total > ${share(4, 5, 7, DOWN_SHARE)}))`).bind(hub, person, DOWN_COPIES, most, siteOf(env), id, Date.now() - AGE)] : [])];
 }
 /* Their server says there is no such thing (a 404, as it does of every row in some of its outages) of something kept: noted, and the
    copy stands in. Let go once it is gone for good: a library no longer among their libraries, as they answered since it was kept; or
@@ -244,7 +314,7 @@ const ENDS = 10 * 60_000, PAGING = /^(startindex|limit|enabletotalrecordcount|fi
 const ends = new Map<string, {end: number; at: number}>();
 const listOf = (ticket: Ticket) => {const [path, query = ''] = ticket.ask.split('?'); return `${ticket.hub}/${ticket.person}/${ticket.setup}/${ticket.app}\n${path}?${query.split('&').filter(pair => !PAGING.test(pair.split('=')[0])).join('&')}`;};
 // A list of titles (not the libraries, not their own lists); and the page asked for, as AIOMetadata reads it (more than 100 is 50).
-const paged = (ticket: Ticket) => ticket.ask.split('?')[0] === '/Items' && !ticket.views && !ticket.own;
+const paged = (ticket: Ticket) => ticket.ask.split('?')[0] === '/Items' && !ticket.views && !ticket.own && !ticket.kind;
 function pageOf(ticket: Ticket) {
   const query = [...new URLSearchParams(ticket.ask.split('?')[1] ?? '')], get = (name: string) => query.find(([key]) => key.toLowerCase() === name)?.[1];
   const asked = Math.min(Math.max(1, Number(get('limit') ?? 100)), 500);
@@ -342,15 +412,44 @@ export function stood(env: Env, hub: string) {
   if (noted.size > 2000) noted.clear();
   noted.set(hub, time); return env.DB.prepare(line('stood')).bind(hub, '', now()).run();
 }
+/* A page past Home stood in: noted for the Servers card as `opened`, the same way. */
+const openedAt = new Map<string, number>();
+export function stoodPage(env: Env, hub: string) {
+  const time = Date.now();
+  if (time - (openedAt.get(hub) ?? 0) < LIVES) return null;
+  if (openedAt.size > 2000) openedAt.clear();
+  openedAt.set(hub, time); return env.DB.prepare(line('opened')).bind(hub, '', now()).run();
+}
+/* A page past Home as it stands in: where they got to in each title the hub heard them play since the copy was made (`at`), from the
+   hub's own record (plays: the last report through the hub, noted at least once a minute while playing); a title left at its end is
+   watched. Nothing else of it is changed: a title begun since is not added, nor is anything done outside the hub's apps. */
+export async function resumed(env: Env, ticket: Ticket, body: string, at: number): Promise<string> {
+  const plays = (await env.DB.prepare('SELECT item, position, duration, over, updated FROM plays WHERE hub = ? AND person = ? AND updated * 1000 > ?').bind(ticket.hub, ticket.person, at).all<{item: string; position: number; duration: number; over: number; updated: number}>()).results;
+  if (!plays.length) return body;
+  const heard = new Map(plays.map(play => [bareId(play.item), play]));
+  let page: {Items?: unknown} | Record<string, unknown>;
+  try {page = JSON.parse(body);} catch {return body;}
+  const items = (Array.isArray(page) ? page : Array.isArray((page as {Items?: unknown}).Items) ? (page as {Items: unknown[]}).Items : [page]) as Record<string, unknown>[];
+  let changed = false;
+  for (const item of items) {
+    const play = item && typeof item.Id === 'string' ? heard.get(bareId(item.Id)) : undefined;
+    if (!play) continue;
+    const end = play.over || play.duration, done = end > 0 && play.position >= end, data = {...(item.UserData && typeof item.UserData === 'object' ? item.UserData as Record<string, unknown> : {})};
+    data.PlaybackPositionTicks = done ? 0 : play.position * 1e7;
+    if (done) {data.Played = true; delete data.PlayedPercentage;} else if (play.duration > 0) data.PlayedPercentage = Math.min(100, play.position / play.duration * 100); else delete data.PlayedPercentage;
+    data.LastPlayedDate = new Date(play.updated * 1000).toISOString(); item.UserData = data; changed = true;
+  }
+  return changed ? JSON.stringify(page) : body;
+}
 /* The tests change the database behind the Worker's back (tests/entry.ts). */
-export const forgetKept = () => {under.clear(); told.clear(); spots.clear(); noted.clear(); movedHere.clear(); flying.clear(); ends.clear(); deadUntil = 0; wroteAt = 0;};
+export const forgetKept = () => {under.clear(); told.clear(); spots.clear(); noted.clear(); openedAt.clear(); movedHere.clear(); flying.clear(); ends.clear(); deadUntil = 0; wroteAt = 0;};
 
 /* ---------- made again behind: a cron step ---------- */
 /* Whose copies are due: something of theirs moved, or their setup was saved, since they were last made again (kept_people.made,
    .setup), it has been quiet for QUIET, and an app of theirs used one in the last USED. */
 const QUIET = 180_000, BACK = 1_800_000, TRIES = 3, USED = 2 * 86_400_000, EACH = 24, CALLS = 36, AT_ONCE = 5;
 const DUE = `FROM people p JOIN hubs h ON h.id = p.hub JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'aiom' LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN kept_people m ON m.hub = p.hub AND m.person = p.id
-  WHERE p.paused = 0 AND coalesce(json_extract(g.data, '$.paused'), 0) = 0 AND (coalesce(m.moved, 0) > coalesce(m.made, 0) OR coalesce(m.setup, '') != ${SETUP}) AND coalesce(m.moved, 0) < ?1 AND coalesce(m.again, 0) < ?1 + ${QUIET} AND EXISTS (SELECT 1 FROM kept k WHERE k.hub = p.hub AND k.person = p.id AND k.used > ?2)`;
+  WHERE p.paused = 0 AND coalesce(json_extract(g.data, '$.paused'), 0) = 0 AND (coalesce(m.moved, 0) > coalesce(m.made, 0) OR coalesce(m.setup, '') != ${SETUP}) AND coalesce(m.moved, 0) < ?1 AND coalesce(m.again, 0) < ?1 + ${QUIET} AND EXISTS (SELECT 1 FROM kept k WHERE k.hub = p.hub AND k.person = p.id AND k.down = 0 AND k.used > ?2)`;
 export const dueQuery = (env: Env, hub: string, time = Date.now()) => env.DB.prepare(`SELECT (SELECT max(made) FROM kept_people WHERE hub = ?3) AS made, (SELECT stood FROM kept_people WHERE hub = ?3 AND person = '') AS stood, (SELECT count(*) ${DUE} AND p.hub = ?3) AS due`).bind(time - QUIET, time - USED, hub);
 /* Copies past their age go, whosever they are, once an hour: in every run of the cron, whatever else it has to do. */
 export async function prune(env: Env, at: number) {
@@ -372,7 +471,7 @@ export async function remake(env: Env): Promise<boolean> {
     if (calls + EACH > CALLS && calls) break;
     const {hub, person, setup, lim} = who, start = Date.now(), streams = who.host || env.UP_ORIGIN, done = env.DB.prepare('INSERT INTO kept_people (hub, person, made, setup) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM people WHERE hub = ?1 AND id = ?2) ON CONFLICT (hub, person) DO UPDATE SET made = excluded.made, setup = excluded.setup').bind(hub, person, start, setup);
     const via = await unseal<{auth?: string; base?: string}>(env, `${hub}/${person}/upstream-aiom`, who.via), auth = via?.auth ? JSON.parse(via.auth) as {AccessToken: string; User: {Id: string}} : null;
-    const rows = (await env.DB.prepare("SELECT id, ask, app, views, setup = ?4 AND lim = ?5 AND v = ?6 AS same, at, hash, titles, doubt, used FROM kept WHERE hub = ?1 AND person = ?2 AND own = 0 AND used > ?3 AND ask NOT LIKE '%StartIndex=%' ORDER BY used DESC LIMIT ?7")
+    const rows = (await env.DB.prepare("SELECT id, ask, app, views, setup = ?4 AND lim = ?5 AND v = ?6 AS same, at, hash, titles, doubt, used FROM kept WHERE hub = ?1 AND person = ?2 AND own = 0 AND down = 0 AND used > ?3 AND ask NOT LIKE '%StartIndex=%' ORDER BY used DESC LIMIT ?7")
       .bind(hub, person, time - USED, setup, lim, RECIPE, EACH).all<{id: string; ask: string; app: string; views: number; same: number; at: number; hash: string; titles: number; doubt: number; used: number}>()).results;
     const server = auth && via?.base && rows.length ? await serverIdFor({...env, UP_ORIGIN: streams}, hub) : '';
     // Not signed in there (an app's next request does it), or nothing to make: looked at again when something moves.
@@ -382,13 +481,13 @@ export async function remake(env: Env): Promise<boolean> {
     await inTurn(rows.map(row => async () => {
       // A row that does not answer is that row's; three and nothing yet, and it is their server's.
       if (refused || (!came && failed >= TRIES)) return;
-      const [app, tv] = row.app.split('|'), asked = Date.now(), ticket: Ticket = {hub, person, setup, id: row.id, ask: row.ask, app: row.app, parent: /[?&]ParentId=([0-9a-f-]{36})/.exec(row.ask)?.[1] ?? '', own: false, views: !!row.views, deep: false}; calls++;
+      const [app, tv] = row.app.split('|'), asked = Date.now(), ticket: Ticket = {hub, person, setup, id: row.id, ask: row.ask, app: row.app, parent: /[?&]ParentId=([0-9a-f-]{36})/.exec(row.ask)?.[1] ?? '', own: false, views: !!row.views, deep: false, kind: ''}; calls++;
       try {
         const got = await fetch(seat.base + row.ask.replace(`ParentId=${ME}`, `ParentId=${encodeURIComponent(seat.upId)}`), {headers: {accept: 'application/json', authorization: `MediaBrowser Client="${app.replace(/[^a-z0-9 ._+()-]/g, '')}", Device="${tv ? 'Apple TV' : 'AIOHub'}", DeviceId="hub-${who.jf}", Version="1", Token="${seat.up}"`}, signal: AbortSignal.timeout(PATIENCE)});
         if (got.status === 401) {refused = true; await got.body?.cancel(); return;}
         if (failing(got)) {failed++; await got.body?.cancel(); if (refuses(got.status)) writes.push(...missing(env, ticket, asked)); return;}
         const text = bared(await got.text(), ticket, seat, server, streams); came++;
-        writes.push(...await keep(env, ticket, {setup, lim, had: row, same: !!row.same, body: null, stands: false}, asked, text, false));
+        writes.push(...await keep(env, ticket, {setup, lim, had: {...row, gone: 0, moved: 0}, same: !!row.same, body: null, stands: false}, asked, text, false));
       } catch {failed++;}
     }), AT_ONCE);
     // Nothing of theirs answered: they are passed over for a while, and the run goes on to the next.

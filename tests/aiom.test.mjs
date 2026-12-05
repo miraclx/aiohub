@@ -6505,9 +6505,26 @@ test('a pick reads only the answers it wants, by key: a hub with two thousand ke
 const LIB = 'b2aa0000-0000-4000-8000-000000000001', LIB2 = 'b2aa0000-0000-4000-8000-000000000002';
 const viewOf = (type, catalog) => {const hash = createHash('md5').update(`view|${type}|${catalog}`).digest(); hash[0] = 0xb2; return hash.toString('hex');};
 const homeItem = (uuid, name, extra = {}) => ({Name: name, ServerId: uuid, Id: 'a1110100-0000-0000-0100-ffffff010000', Type: 'Movie', Etag: `${uuid.replace(/-/g, '')}-1`, UserData: {Key: uuid, Played: !!fake.ticked}, ...(fake.mark ? {Overview: 'a {{aiohub:person}} b'} : {}), Poster: `${UP}/jellyfin/${uuid}/Items/x/Images/Primary`, ...extra});
+// Pages past Home (`fake.pastHome`): Continue Watching, Next Up, a title (with a version whose address and subtitles are secrets, and
+// `fake.overview` characters of overview), its seasons and episodes, told apart by setup and `fake.edition`. With `fake.empty` the lists
+// have nothing in them, as AIOMetadata 4.2.3 answers when it cannot read the title.
+const PAGE = 'a1110100-0000-0000-0100-ffffff0a0000', PAGE_SHOW = 'a1210200-0000-0000-0100-ffffff0b0000', PAGE_EP = 'a1410200-0000-0000-0100-ffffff0c0000';
+const pageOf = (low, ask, uuid, name) => {
+  const listOf = (...items) => fake.empty ? {Items: [], TotalRecordCount: 0, StartIndex: 0} : {Items: items, TotalRecordCount: items.length, StartIndex: 0};
+  const episode = what => ({Name: `${name} ${what}`, ServerId: uuid, Id: PAGE_EP, Type: 'Episode', SeriesId: PAGE_SHOW, RunTimeTicks: 3000e7, UserData: {PlaybackPositionTicks: 100e7, PlayedPercentage: 10 / 3, Played: false, Key: uuid}});
+  const title = {Name: `${name} title`, ServerId: uuid, Id: PAGE, Type: fake.pageType ?? 'Movie', RunTimeTicks: 6000e7, Overview: 'o'.repeat(fake.overview ?? 10), UserData: {PlaybackPositionTicks: 0, Played: false, Key: uuid}, MediaSources: [{Id: 'v1', Path: `https://debrid.test/${uuid}/film.mkv`, MediaStreams: [{Type: 'Subtitle', DeliveryUrl: 'https://subs.test/one.srt'}]}]};
+  if (/^(\/users\/[^/]+\/items|\/useritems)\/resume$/.test(low)) return listOf(episode('resume'));
+  if (low === '/shows/nextup') return listOf(episode('next up'));
+  if (/^\/shows\/[^/]+\/seasons$/.test(low)) return listOf({Name: `${name} season`, ServerId: uuid, Id: 'a1310200-0000-0000-0100-ffffff0b0100', Type: 'Season', SeriesId: PAGE_SHOW, UserData: {UnplayedItemCount: 1, Key: uuid}});
+  if (/^\/shows\/[^/]+\/episodes$/.test(low)) return listOf(episode('episodes'));
+  if (/^(\/users\/[^/]+)?\/items\/[0-9a-f-]{32,36}$/.test(low)) return title;
+  if (/^(\/users\/[^/]+)?\/items$/.test(low) && ask.get('Ids')) return listOf(title);
+  return undefined;
+};
 const homeOf = (rest, uuid, headers) => {
   (fake.homeClients ??= []).push(headers.authorization); if (fake.body && /items/i.test(rest.split('?')[0])) return fake.body;
   const [path, query] = rest.split('?'), ask = new URLSearchParams(query ?? ''), low = path.toLowerCase(), mine = fake.homes.get(uuid)?.config.jellyfinUserName ?? uuid, client = /Client="([^"]*)"/.exec(headers.authorization ?? '')?.[1], name = `${mine} ${fake.edition}`;
+  const page = fake.pastHome ? pageOf(low, ask, uuid, name) : undefined; if (page !== undefined) return page;
   if (low === '/userviews' || /^\/users\/[^/]+\/views$/.test(low)) return {Items: Array.from({length: fake.views ?? 3}, (_, n) => n + (fake.noLibrary ? 5 : 0)).map(n => ({Name: `Library ${n} ${fake.edition}`, ServerId: uuid, Id: `b2aa0000-0000-4000-8000-00000000000${n}`, Type: 'CollectionFolder'})), TotalRecordCount: fake.views ?? 3};
   if (/\/items\/latest$/.test(low)) return fake.empty ? [] : [homeItem(uuid, `${name} latest`)];
   if (low === '/shows/upcoming') return {Items: [homeItem(uuid, `${name} upcoming`, {Type: 'Episode'})], TotalRecordCount: 1};
@@ -6521,7 +6538,7 @@ const homeApp = (who, as = {}) => {const {client = 'Strand', device = 'Mac', dev
 const keptRows = (who = 'ada') => sql(`SELECT id, ask, app, own, at, body FROM kept WHERE person = '${who}' ORDER BY ask`);
 // As if this long had passed since the copies were made (and their last change).
 const later = ms => sql(`UPDATE kept SET at = at - ${ms}, doubt = CASE doubt WHEN 0 THEN 0 ELSE doubt - ${ms} END; UPDATE kept_people SET moved = max(0, moved - ${ms}), void = max(0, void - ${ms}), made = max(0, made - ${ms})`);
-const minute = 60_000, afresh = async () => {await idle(); sql('DELETE FROM kept; DELETE FROM kept_people'); Object.assign(fake, {home: homeOf, homeAsked: [], homeWait: 0, homeDown: null, edition: 1, views: 3, many: 1, empty: false, body: null, postWait: 0, homeClients: [], noLibrary: false, type: null, secret: false, ticked: false});};
+const minute = 60_000, afresh = async () => {await idle(); sql('DELETE FROM kept; DELETE FROM kept_people'); Object.assign(fake, {home: homeOf, homeAsked: [], homeWait: 0, homeDown: null, edition: 1, views: 3, many: 1, empty: false, body: null, postWait: 0, homeClients: [], noLibrary: false, type: null, secret: false, ticked: false, pastHome: false, overview: 10, pageType: null});};
 const signInAs = async (name, device = 'kept-copies') => JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', headers: app('', device), body: JSON.stringify({Username: name, Pw: (await owner('GET', `/api/people/${name.toLowerCase()}/signin`)).body.password})})).text);
 let adaKept, benKept;
 test('a Home is there when the app opens: asked for once, then answered from its kept copy and asked for again behind', async () => {
@@ -6561,11 +6578,15 @@ test('a kept copy is one person’s, one request’s and one app’s, in one hub
   const [row] = sql(`SELECT * FROM kept WHERE person = 'ada' AND ask = '/Items?Limit=20&ParentId=${LIB}' AND app = 'strand'`); await idle();
   sql(`UPDATE kept SET hub = 'another', body = replace(body, 'Ada', 'Other') WHERE person = 'ada'`); const own = await list(); assert.deepEqual([own.how, own.name.startsWith('Ada')], ['fresh', true]); assert.ok(row); sql("DELETE FROM kept WHERE hub = 'another'");
 });
-test('never from a copy: searches, Continue Watching, Next Up, anything filtered by watched or favourite, titles, seasons and episodes, what is unknown, or anything while paused or past the day’s limit', async () => {
+test('never from a copy: searches, anything filtered by watched or favourite, what is unknown, or anything while paused or past the day’s limit; and pages past Home (Continue Watching, Next Up, titles, seasons and episodes) never while the server answers', async () => {
   await afresh(); const ada = homeApp(adaKept.AccessToken), me = adaKept.User.Id;
-  const never = [`/Users/${me}/Items?searchTerm=dune&Recursive=true`, `/Users/${me}/Items/Resume`, '/UserItems/Resume', '/Shows/NextUp', `/Items?ParentId=${LIB}&Filters=IsUnplayed`, `/Items?ParentId=${LIB}&IsPlayed=false`, '/Items?Recursive=true&Filters=IsPlayed', '/Items?Recursive=true&Filters=IsFavorite&IsFavorite=true', '/Items?Recursive=true&Filters=IsResumable', '/Items?Recursive=true&Filters=Dislikes',
-    `/Items?Ids=${ITEM}`, `/Items/${ITEM}`, `/Users/${me}/Items/${ITEM}`, `/Shows/${SHOW}/Episodes`, `/Shows/${SHOW}/Seasons`, `/Items?ParentId=${SHOW}`, `/Items?Recursive=true&IncludeItemTypes=Episode`, '/Items?Recursive=true&IncludeItemTypes=Playlist', `/Items?ParentId=${LIB}&SortBy=Random`, '/Items?Recursive=true&PersonIds=x', '/Items?Recursive=true&AnyProviderIdEquals=imdb.tt1', `/Items?ParentId=${LIB}&MinPremiereDate=2026-01-01`, `/Items?ParentId=${LIB}&SomethingNew=1`, '/Search/Hints?searchTerm=dune', '/System/Info', `/Items/${ITEM}/Images/Primary`];
+  const never = [`/Users/${me}/Items?searchTerm=dune&Recursive=true`, `/Items?ParentId=${LIB}&Filters=IsUnplayed`, `/Items?ParentId=${LIB}&IsPlayed=false`, '/Items?Recursive=true&Filters=IsPlayed', '/Items?Recursive=true&Filters=IsFavorite&IsFavorite=true', '/Items?Recursive=true&Filters=IsResumable', '/Items?Recursive=true&Filters=Dislikes',
+    `/Items?ParentId=${SHOW}`, `/Items?Recursive=true&IncludeItemTypes=Episode`, '/Items?Recursive=true&IncludeItemTypes=Playlist', `/Items?ParentId=${LIB}&SortBy=Random`, '/Items?Recursive=true&PersonIds=x', '/Items?Recursive=true&AnyProviderIdEquals=imdb.tt1', `/Items?ParentId=${LIB}&MinPremiereDate=2026-01-01`, `/Items?ParentId=${LIB}&SomethingNew=1`, '/Search/Hints?searchTerm=dune', '/System/Info', `/Items/${ITEM}/Images/Primary`,
+    `/Items?Ids=${ITEM},${SHOW}`, `/Shows/NextUp?NextUpDateCutoff=2026-11-01`, `/Users/${me}/Items/Resume?SearchTerm=x`];
   for (const path of never) {for (let n = 0; n < 2; n++) assert.equal((await ada(path)).how, null, path);} await idle(); assert.deepEqual(keptRows(), []);
+  // Pages past Home: asked for every time, and their server's answer is what the app gets (their copies only stand in, below).
+  const pages = [`/Users/${me}/Items/Resume`, '/UserItems/Resume', '/Shows/NextUp', `/Items?Ids=${ITEM}`, `/Items/${ITEM}`, `/Users/${me}/Items/${ITEM}`, `/Shows/${SHOW}/Episodes`, `/Shows/${SHOW}/Seasons`];
+  for (const path of pages) {for (let n = 0; n < 2; n++) assert.equal((await ada(path)).how, 'fresh', path);} await idle(); assert.deepEqual(sql('SELECT ask FROM kept WHERE down = 0'), []); sql('DELETE FROM kept');
   assert.equal((await ada(`/Items?ParentId=${LIB}`, {method: 'HEAD'})).how, null);
   // A show under an id that says nothing of it, told by its answer; one holding a sign-in; one that isn't JSON or isn't 200.
   for (const set of [{type: 'Season'}, {type: 'Episode'}, {secret: true}, {homeDown: 404}]) {Object.assign(fake, set); assert.ok(['fresh', null].includes((await ada(`/Items?ParentId=${LIB}`)).how)); await idle(); assert.deepEqual(keptRows(), [], JSON.stringify(set)); Object.assign(fake, {type: null, secret: false, homeDown: null});}
@@ -6775,6 +6796,91 @@ test('a 404, or any other no: the copy stands in and stays, until the row is gon
   fake.homeDown = rest => rest.includes('ParentId') ? 404 : null; await moved(); assert.match((await list()).how, /^down/); await views(); await idle(); assert.match((await list()).how, /^down/, 'not yet'); sql(`UPDATE kept SET gone = gone - ${4 * 3_600_000} WHERE gone > 0`); await views(); await idle(); await moved(); const gone = await list(); assert.deepEqual([gone.status, gone.how], [404, 'fresh']); await idle(); assert.equal(keptRows().length, 1);
   // Its library no longer among their libraries, which answered since: at once.
   fake.homeDown = null; settled(); await list(); await idle(); assert.equal(keptRows().length, 2); fake.noLibrary = true; later(6 * minute); await views(); await idle(); fake.homeDown = rest => rest.includes('ParentId') ? 404 : null; await moved(); const left = await list(); assert.equal(left.status, 404); await idle(); assert.equal(keptRows().length, 1); fake.homeDown = null; fake.noLibrary = false;
+});
+// Pages past Home as the apps ask for them (models of Strand, Odin, Nuvio and Streamyfin, 1 to 4 Dec): Continue Watching both ways, Next Up,
+// a title at its address (both ways, the same copy) and by its id, a show's seasons and its episodes.
+const pagesOf = me => [`/Users/${me}/Items/Resume?IncludeItemTypes=Movie,Episode,Video,MusicVideo&Limit=20&Fields=ProviderIds,UserData,DateCreated,PremiereDate&StartIndex=0`, `/UserItems/Resume?userId=${me}&Limit=24&MediaTypes=Video`,
+  `/Shows/NextUp?UserId=${me}&Limit=20&Fields=ProviderIds,UserData&EnableResumable=false&EnableRewatching=true`, `/Items/${PAGE}?userId=${me}`, `/Users/${me}/Items/${PAGE.replace(/-/g, '')}`,
+  `/Items?UserId=${me}&Ids=${PAGE}&Fields=Overview,People&EnableUserData=true&Limit=1`, `/Shows/${PAGE_SHOW}/Seasons?userId=${me}`, `/Shows/${PAGE_SHOW}/Episodes?UserId=${me}&SeasonNumber=1&Fields=ProviderIds,MediaStreams,UserData`];
+const pageRows = (who = 'ada') => sql(`SELECT id, ask, at, body FROM kept WHERE person = '${who}' AND down = 1 ORDER BY ask`);
+test('pages past Home (Continue Watching, Next Up, a title, its seasons and episodes) are asked for every time while her server answers, and kept as they come: hers alone, without the versions, written only when they change', async () => {
+  const [ada, ben] = await keptAnew(); fake.pastHome = true; const me = adaKept.User.Id, pages = pagesOf(me);
+  for (const path of pages) {const got = await ada(path); assert.deepEqual([got.status, got.how, got.name?.split(' ').slice(0, 2).join(' ')], [200, 'fresh', 'Ada 1'], path);}
+  // One copy for a title at either address.
+  await idle(); assert.deepEqual(pageRows().map(row => row.ask.split('?')[0]).sort(), ['/Items', `/Items/${PAGE.replace(/-/g, '')}`, `/Shows/${PAGE_SHOW.replace(/-/g, '')}/Episodes`, `/Shows/${PAGE_SHOW.replace(/-/g, '')}/Seasons`, '/Shows/NextUp', '/UserItems/Resume', '/UserItems/Resume'].sort());
+  // Never answered from its copy while the server answers, however soon after.
+  fake.edition = 2; for (const path of pages) {const got = await ada(path); assert.deepEqual([got.how, got.name?.split(' ')[1]], ['fresh', '2'], path);}
+  // The title as it comes has its versions; what is kept has none, nor their addresses or tracks, nor anything of her setup or sign-in.
+  assert.ok((await ada(pages[3])).text.includes('debrid.test')); await idle();
+  for (const row of pageRows()) for (const secret of ['MediaSources', 'MediaStreams', 'debrid.test', 'subs.test', playerOf('Ada')[0], `aiom-token-${playerOf('Ada')[0]}`, adaKept.AccessToken, BASE, at(), me]) assert.ok(!row.body.includes(secret), `${row.ask} holds ${secret}`);
+  assert.ok(pageRows().every(row => row.body.includes('Ada 2')));
+  // The same answer an hour on writes nothing; over six hours on, it is written once, to say it is still so.
+  const times = () => pageRows().map(row => row.at), was = times(); later(3_600_000); const hour = times(); for (const path of pages) await ada(path); await idle(); assert.deepEqual(times(), hour, 'nothing written');
+  later(6 * 3_600_000); for (const path of pages) await ada(path); await idle(); assert.ok(times().every(at => at > Date.now() - minute), JSON.stringify([was, times()]));
+  // Hers alone: Ben's are his; asked for in his name, Ada's request is passed on and nothing is kept.
+  assert.equal((await ben(pages[3].replace(me, benKept.User.Id))).name.split(' ')[0], 'Ben'); await idle(); assert.equal(pageRows('ben').length, 1);
+  assert.equal((await ada(`/Users/${benKept.User.Id}/Items/${PAGE}`)).how, null); assert.equal((await ada(`/Users/${benKept.User.Id}/Items/Resume`)).how, null); await idle(); assert.equal(pageRows().length, 7);
+  // Never live TV or a playlist.
+  for (const type of ['TvChannel', 'Playlist']) {fake.pageType = type; assert.equal((await ada(`/Items/${PAGE.replace('0a0000', '0d0000')}?userId=${me}`)).how, 'fresh'); await idle(); assert.equal(pageRows().length, 7, type);} fake.pageType = null;
+  // Down, Ben has only his own: Next Up, never kept for him, fails as it did.
+  fake.homeDown = 503; assert.equal((await ben(pages[2].replace(me, benKept.User.Id))).status, 503); assert.match((await ben(pages[3].replace(me, benKept.User.Id))).text, /"Name":"Ben/); fake.homeDown = null; fake.pastHome = false;
+});
+test('while her server is down a page past Home stands in: no answer, an error, a page, a 404 where her server never says one; a title’s 404 only for a day after its copy; an empty show stands in, an empty Continue Watching is so; the Servers card hears of it', async () => {
+  const [ada] = await keptAnew(); fake.pastHome = true; const me = adaKept.User.Id, pages = pagesOf(me), title = path => path.includes(PAGE) || path.includes(PAGE.replace(/-/g, ''));
+  for (const path of pages) await ada(path); await idle(); fake.edition = 2; later(minute);
+  for (const how of ['cut', 503, 'page', 404]) {fake.homeDown = how; for (const path of pages) {const got = await ada(path); assert.deepEqual([got.status, got.how?.split(' ')[0], got.name?.split(' ')[1]], [200, 'down', '1'], `${how} ${path}`);}}
+  // Noted for the Servers card, apart from a Home's.
+  await idle(); const noted = sql("SELECT stood, opened FROM kept_people WHERE person = ''")[0]; assert.ok(noted.opened > Date.now() / 1000 - 120 && !noted.stood, JSON.stringify(noted));
+  // Copies over a day old: a title's 404 reaches the app (the title may really be gone); every other page stands in, and so does a
+  // title for anything else.
+  later(25 * 3_600_000); for (const path of pages) {const got = await ada(path); assert.deepEqual([got.status, got.how?.split(' ')[0]], title(path) ? [404, 'fresh'] : [200, 'down'], path);}
+  fake.homeDown = 503; for (const path of pages) assert.equal((await ada(path)).how?.split(' ')[0], 'down', path);
+  // Over three days old, nothing stands in.
+  later(2 * 86_400_000); for (const path of pages) assert.equal((await ada(path)).status, 503, path);
+  // Nothing in it: a show with no seasons or episodes, or none of the titles asked for, is her server failing, and the copy stands in;
+  // Continue Watching and Next Up with nothing in them are passed on as so, and their copies stay until something of hers moved since.
+  const ownRows = () => pageRows().filter(row => /Resume|NextUp/.test(row.ask)).length;
+  fake.homeDown = null; fake.edition = 3; for (const path of pages) await ada(path); await idle(); fake.empty = true;
+  for (const path of pages) {const got = await ada(path), real = /Resume|NextUp/.test(path); assert.deepEqual([got.status, got.how?.split(' ')[0], /"Name"/.test(got.text)], real ? [200, 'fresh', false] : [200, title(path) && !path.includes('Ids=') ? 'fresh' : 'down', true], path);}
+  await idle(); assert.equal(ownRows(), 3, 'nothing moved: kept for an outage');
+  await ada(`/Users/${me}/PlayedItems/${PAGE_EP}`, {method: 'POST'}); for (const path of pages.slice(0, 3)) assert.equal((await ada(path)).how, 'fresh', path); await idle(); assert.equal(ownRows(), 0, 'moved since: so');
+  // A 404, then the same answer as before: what it said is over, so a 404 hours on, while the libraries answer, still finds the copy.
+  fake.empty = false; await ada('/UserViews'); fake.homeDown = 404; assert.match((await ada(pages[6])).how, /^down/); await idle(); fake.homeDown = null; assert.equal((await ada(pages[6])).how, 'fresh'); await idle();
+  sql(`UPDATE kept SET gone = CASE gone WHEN 0 THEN 0 ELSE gone - ${4 * 3_600_000} END`); await ada('/UserViews'); await idle(); fake.homeDown = 404;
+  const again = await ada(pages[6]); assert.deepEqual([again.status, again.how?.split(' ')[0]], [200, 'down']); fake.homeDown = null; fake.pastHome = false;
+  await idle(); sql(`DELETE FROM plays WHERE replace(item, '-', '') = '${PAGE_EP.replace(/-/g, '')}'; DELETE FROM sittings WHERE replace(item, '-', '') = '${PAGE_EP.replace(/-/g, '')}'`);
+});
+test('a page standing in says where she got to as the hub last heard it: a spot or a finish heard since its copy was made, never the older one', async () => {
+  const [ada] = await keptAnew(); fake.pastHome = true; const resume = pagesOf(adaKept.User.Id)[0], item = async () => JSON.parse((await ada(resume)).text).Items[0].UserData;
+  await ada(resume); await idle(); later(10 * minute); fake.homeDown = 503;
+  assert.deepEqual((await item()).PlaybackPositionTicks, 100e7, 'nothing heard since');
+  // Heard since: 25 minutes into a 50-minute episode.
+  sql(`INSERT INTO plays (hub, person, item, title, position, duration, device, playing, updated) SELECT id, 'ada', '${PAGE_EP.replace(/-/g, '')}', 'Kept show', 1500, 3000, 'Strand · Mac', 0, unixepoch() FROM hubs`);
+  let got = await item(); assert.deepEqual([got.PlaybackPositionTicks, got.PlayedPercentage, got.Played], [1500e7, 50, false]);
+  // Left at its end (a tick, or played through): watched, with no spot.
+  sql("UPDATE plays SET position = 3000 WHERE title = 'Kept show'"); got = await item(); assert.deepEqual([got.PlaybackPositionTicks, got.PlayedPercentage, got.Played], [0, undefined, true]);
+  // Heard before the copy was made: the copy's own.
+  sql("UPDATE plays SET position = 2000, updated = unixepoch() - 7200 WHERE title = 'Kept show'"); assert.deepEqual((await item()).PlaybackPositionTicks, 100e7);
+  // While the server answers, its answer as it came.
+  sql("UPDATE plays SET updated = unixepoch() WHERE title = 'Kept show'"); fake.homeDown = null; assert.deepEqual((await item()).PlaybackPositionTicks, 100e7);
+  sql("DELETE FROM plays WHERE title = 'Kept show'"); fake.pastHome = false;
+});
+test('pages past Home are a few a person: at most sixty, a third of her share of bytes, and they go before any of her Home', async () => {
+  const [ada] = await keptAnew(); fake.pastHome = true; const me = adaKept.User.Id, id = n => `a1110100-0000-0000-0100-ffff${(0x10000 + n).toString(16).padStart(8, '0')}`;
+  const home = () => sql("SELECT ask FROM kept WHERE person = 'ada' AND down = 0").length, pages = () => sql("SELECT count(*) AS n, coalesce(sum(octet_length(body)), 0) AS bytes FROM kept WHERE person = 'ada' AND down = 1")[0];
+  for (const path of ['/UserViews', `/Items?ParentId=${LIB}`, `/Items?ParentId=${LIB2}`]) await ada(path); await idle();
+  // Seventy titles opened: the sixty opened last.
+  for (let n = 0; n < 70; n++) {await ada(`/Items/${id(n)}?userId=${me}`); await idle();}
+  assert.equal(pages().n, 60); assert.equal(home(), 3); const kept = sql("SELECT ask FROM kept WHERE person = 'ada' AND down = 1").map(row => row.ask);
+  assert.ok(!kept.includes(`/Items/${id(9).replace(/-/g, '')}`) && kept.includes(`/Items/${id(10).replace(/-/g, '')}`) && kept.includes(`/Items/${id(69).replace(/-/g, '')}`));
+  // In bytes: a third of her share (here 3 MB, so 1 MB), the ones used longest ago going.
+  const vars = set => fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)}); await vars({KEPT_MB: '3'}); fake.overview = 300_000; sql(`UPDATE kept SET used = used - ${20 * minute} WHERE down = 1`);
+  for (let n = 0; n < 6; n++) {await ada(`/Items/${id(100 + n)}?userId=${me}`); await idle();} assert.ok(pages().bytes <= 1_000_000 && pages().bytes > 600_000, JSON.stringify(pages()));
+  assert.ok(sql("SELECT ask FROM kept WHERE person = 'ada' AND down = 1").some(row => row.ask.includes(id(105).replace(/-/g, ''))));
+  // Her share full: pages past Home go before any of her Home's.
+  sql(`UPDATE kept SET used = used - ${20 * minute}`); fake.many = 4500; for (const path of [`/Items?ParentId=${LIB}&Limit=50`, `/Items?ParentId=${LIB2}&Limit=50`]) {await ada(path); await idle();}
+  assert.equal(home(), 5); assert.ok(pages().n < 3, JSON.stringify(pages())); assert.ok(sql("SELECT sum(octet_length(body)) AS n FROM kept WHERE person = 'ada'")[0].n <= 3_000_000);
+  await vars({}); fake.many = 1; fake.overview = 10; fake.pastHome = false;
 });
 test('a paused player, or one left open, is not something moving; a route the server does not have changed nothing; a second’s worth is noted once', async () => {
   const [ada] = await keptAnew(), movedAt = () => sql("SELECT moved FROM kept_people WHERE person = 'ada'")[0]?.moved ?? 0, report = (at, paused) => ada('/Sessions/Playing/Progress', {method: 'POST', body: JSON.stringify({ItemId: ITEM, PositionTicks: at * 1e7, IsPaused: paused})});
@@ -7303,7 +7409,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   for (const secret of [PLANTED, own.password, own.uuid]) assert.ok(!seen.includes(secret), `${secret} is not in the manager’s part`);
   assert.ok(Object.values(backup.tables).flatMap(part => part.locked ?? []).every(page => page.startsWith('b1.') && !page.includes(PLANTED)));
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined)); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0069'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0070'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));
