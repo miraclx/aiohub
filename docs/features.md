@@ -25,7 +25,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   back to Family's Home" for a person, "Use the hub's Home again" for a group, and for the hub's own "Back to the starting
   Home", the one a new hub starts with, after saying what it replaces.
 - **Opens at once.** The hub answers an app from the last good copy of that person's Home and asks for a fresh one behind it.
-  After they watch, tick, save, drop or change a setting, the app waits for the new answer, so nothing looks undone.
+  After they watch, tick, save, drop or change a setting, the app waits for the new answer, so nothing looks undone. A For you or
+  Right now row just picked is made ahead too, once its pick reaches their setup, so its first open is from a copy as well.
 - **There while AIOMetadata is down.** The last good copy stands in, up to three days old, and the Servers card says so.
   Background work has a line, Homes kept ready. (`KEPT` set to `off` turns kept copies off.)
 - **Titles opened lately open while AIOMetadata is down.** Continue Watching, Next Up, and the page, seasons and episodes of a
