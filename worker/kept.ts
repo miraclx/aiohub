@@ -182,10 +182,15 @@ export async function look(env: Env, ticket: Ticket, time = Date.now()): Promise
   return {setup: row.setup, lim: row.lim, had: row.was === null ? null : {at: row.at, hash: row.hash, titles: row.titles, doubt: row.doubt, used: row.used, gone: row.gone, moved: row.moved}, same, body: time < deadUntil || row.at <= (movedHere.get(`${ticket.hub}/${ticket.person}`)?.at ?? 0) + SETTLE ? null : row.body, stands: same && row.at > time - AGE};
 }
 /* A copy to stand in, if it still may as it is read (their server may have taken long not to answer). `why`: how their server answered,
-   0 for not at all: a title's copy stands in for a 404 only within FOUND (see the top). */
-export const standIn = async (env: Env, ticket: Ticket, was: Look, why = 0) => (await env.DB.prepare(`SELECT k.body FROM kept k JOIN people p ON p.hub = k.hub AND p.id = k.person JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'aiom'
+   0 for not at all: a title's copy stands in for a 404 only within FOUND (see the top). `first`: writes made in the same trip, before it
+   is read (missing); should they fail, it is read alone. */
+export async function standIn(env: Env, ticket: Ticket, was: Look, why = 0, first: D1PreparedStatement[] = []): Promise<string | null> {
+  const read = env.DB.prepare(`SELECT k.body FROM kept k JOIN people p ON p.hub = k.hub AND p.id = k.person JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'aiom'
   WHERE k.hub = ?1 AND k.person = ?2 AND k.id = ?3 AND k.v = ?4 AND k.setup = ?5 AND ${SETUP} = ?5 AND k.lim = ?6 AND ${LIMIT} = ?6 AND k.at > ?7 AND NOT EXISTS (SELECT 1 FROM kept_people WHERE hub = ?1 AND person IN (?2, '') AND void >= k.at)`)
-  .bind(ticket.hub, ticket.person, ticket.id, RECIPE, was.setup, was.lim, Date.now() - (ticket.kind === 'title' && why === 404 ? FOUND : AGE)).first<{body: string}>())?.body ?? null;
+  .bind(ticket.hub, ticket.person, ticket.id, RECIPE, was.setup, was.lim, Date.now() - (ticket.kind === 'title' && why === 404 ? FOUND : AGE));
+  const got = first.length ? await env.DB.batch<{body: string}>([...first, read]).then(all => all.at(-1)!.results[0], () => read.first<{body: string}>()) : await read.first<{body: string}>();
+  return got?.body ?? null;
+}
 /* A copy as the app gets it: exactly the bytes the answer itself would have been (front.ts). */
 export const filled = (body: string, base: string, jf: string) => swap(body, [[BASE, base], [PERSON, jf]]);
 /* An answer as it is kept, without the setup's id and address. null: one that is not kept at all, as it holds a sign-in, or is a

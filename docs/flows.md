@@ -34,7 +34,8 @@ films and shows, the newest of a library, what's coming up. Never a search, anyt
 anything while paused or past the day's limit. The answer says `x-hub-kept: fresh`, `kept <seconds>` or `down <seconds>`.
 
 **Pages past Home:** Continue Watching, Next Up, a title (at its address, or alone by `Ids`), a show's seasons and its episodes are
-kept too, but only to stand in: their server is asked every time and its answer is what the app gets. The copy stands in when it
+kept too, but only to stand in: their server is asked every time, at once, and its answer is what the app gets; the copy is read beside
+it and waited for only once their server fails, and is written after the answer. The copy stands in when it
 gives nothing in 20 seconds, anything but a 200 of JSON, or a 200 that says nothing: an error, or a show with no seasons or episodes, or
 none of the titles asked for, as AIOMetadata 4.2.3 answers when it cannot read a title. A 404 stands in too, as AIOMetadata 4.2.3 never
 says one for Continue Watching, Next Up, seasons or episodes; of a title it can mean the title is really gone, so a title's copy stands

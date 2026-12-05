@@ -1392,13 +1392,15 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (beyond !== null) return new Response(beyond, {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-kept': 'end', 'x-hub-total-ms': String(Date.now() - started)}});
   // (The test run may say the database is that slow to answer, or that it is that much later: x-test-slow, x-test-later, in ms.)
   const slow = Number(TESTING(env) && request.headers.get('x-test-slow')) || 0, later = Number(TESTING(env) && request.headers.get('x-test-later')) || 0;
-  const heard = ticket ? await Promise.race([(slow ? pause(slow).then(() => look(env, ticket, Date.now() + later)) : look(env, ticket, Date.now() + later)).catch(() => null), pause(WAIT).then(() => null)]) : null;
+  // What is kept, read as the request comes. A Home's is waited for, as a copy may answer at once; a page past Home's never is: its copy
+  // only stands in, so their server is asked meanwhile and the read is waited for only once it fails (as the stream stand-in's is, standBy).
   // Their setup was saved since the sign-in was read: it is read anew for the next request, and nothing of this one is kept.
-  if (heard === 'old') seats.delete(id);
-  const was: Look | null = heard === 'old' ? null : heard;
+  const hearing: Promise<Look | null> = !ticket ? Promise.resolve(null) : Promise.race([(slow ? pause(slow).then(() => look(env, ticket, Date.now() + later)) : look(env, ticket, Date.now() + later)).catch(() => null), pause(WAIT).then(() => null)])
+    .then(heard => {if (heard === 'old') seats.delete(id); return heard === 'old' ? null : heard;});
+  let was: Look | null = ticket && !ticket.kind ? await hearing : null;
   const keeps = async (live: Seat, text: string, at: number) => {
-    const server = await serverIdFor(env, hub);
-    const writes = ticket && was && server ? await keep(env, ticket, was, at, bared(text, ticket, live, server, env.UP_ORIGIN), true) : [];
+    const server = await serverIdFor(env, hub), kept = ticket?.kind ? await hearing : was;
+    const writes = ticket && kept && server ? await keep(env, ticket, kept, at, bared(text, ticket, live, server, env.UP_ORIGIN), true) : [];
     if (writes.length) await env.DB.batch(writes).then(wrote, error => {unwritten(); throw error;});
   };
   const copied = (body: string, how: string, at: number) => new Response(ended(ticket!, filled(body, base, seat!.jf)), {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-kept': `${how} ${Math.max(0, Math.round((Date.now() - at) / 1000))}`, 'x-hub-total-ms': String(Date.now() - started)}});
@@ -1464,18 +1466,30 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     }
   }
   let reached: {live: Seat | null; upstream: Response} | null = null;
-  if (ticket && was?.stands) {
+  // The copy standing in for what their server gave (`got`; null: nothing in time, or no answer at all), if it still may. A row their
+  // server says is not there is noted (and let go once gone for good) in the same trip as the copy is read.
+  const standing = async (got: {live: Seat | null; upstream: Response} | null) => {
+    const body = await standIn(env, ticket!, was!, got?.upstream.status ?? 0, got && refuses(got.upstream.status) ? missing(env, ticket!, askedAt) : []).catch(() => null);
+    if (body === null) return null;
+    if (got) ctx.waitUntil(logged('kept', Promise.resolve(got.upstream.body?.cancel())));
+    // An answer that comes after all is kept for next time.
+    else if (!joined) ctx.waitUntil(logged('kept', reachNow().then(async late => {if (late.live && late.upstream.status === 200 && !failing(late.upstream)) await keeps(late.live, await late.upstream.text(), askedAt);}, () => undefined)));
+    return stoodIn(body);
+  };
+  if (ticket && !ticket.kind && was?.stands) {
     // Their server gets as long as it ever took; only when it does not answer at all does the copy stand in.
     reached = await Promise.race([reachNow().catch(() => null), new Promise<null>(done => setTimeout(() => done(null), PATIENCE))]);
-    if (!reached || failing(reached.upstream)) {
-      if (reached && refuses(reached.upstream.status)) await logged('missing', env.DB.batch(missing(env, ticket, askedAt)));
-      const body = await standIn(env, ticket, was, reached?.upstream.status ?? 0).catch(() => null);
-      if (body !== null) {
-        if (reached) ctx.waitUntil(logged('kept', Promise.resolve(reached.upstream.body?.cancel())));
-        // An answer that comes after all is kept for next time.
-        else if (!joined) ctx.waitUntil(logged('kept', reachNow().then(async got => {if (got.live && got.upstream.status === 200 && !failing(got.upstream)) await keeps(got.live, await got.upstream.text(), askedAt);}, () => undefined)));
-        return stoodIn(body);
-      }
+    if (!reached || failing(reached.upstream)) {const stood = await standing(reached); if (stood) return stood;}
+  }
+  // A page past Home: what is kept is waited for only once their server failed it (see hearing). With nothing to stand in, the app
+  // gets what their server gave, or waits on for it.
+  if (ticket?.kind) {
+    const first = await Promise.race([reachNow().then(got => ({got}), () => ({got: null})), pause(PATIENCE).then(() => null)]);
+    if (first?.got && !failing(first.got.upstream)) reached = first.got;
+    else {
+      was = await hearing;
+      if (was?.stands) {const stood = await standing(first?.got ?? null); if (stood) return stood;}
+      reached = first?.got ?? null;
     }
   }
   // Asked with no sign-in (how some apps tell a server is there at all): while AIOStreams does not answer within PUBLIC_WAIT, the last
@@ -1572,7 +1586,11 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (asked && asked[2] && live?.kind === VIA && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) {const raw = text; ctx.waitUntil(logged('streams', keepStreams(env, live, asked[1], raw)));}
   if (ticket && live) {
     // Not a list, said as if all were well (an error in a 200); for a page past Home, one that says nothing (kept.ts, saysNothing).
-    if (was?.stands && upstream.status === 200 && (ticket.kind ? saysNothing(ticket, text) : !listed(text))) {const body = await standIn(env, ticket, was, ticket.kind === 'title' && listed(text) === 'empty' ? 404 : 0).catch(() => null); if (body !== null) return stoodIn(body);}
+    if (upstream.status === 200 && (ticket.kind ? saysNothing(ticket, text) : was?.stands && !listed(text))) {
+      if (ticket.kind) was = await hearing;
+      const body = was?.stands ? await standIn(env, ticket, was, ticket.kind === 'title' && listed(text) === 'empty' ? 404 : 0).catch(() => null) : null;
+      if (body !== null) return stoodIn(body);
+    }
     out.set('x-hub-kept', 'fresh');
     if (upstream.status === 200 && !failing(upstream) && !joined) ctx.waitUntil(logged('keep', keeps(live, text, askedAt)));
   }
