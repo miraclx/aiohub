@@ -583,6 +583,11 @@ const standIn = async (request, answer) => {
     if (playing) {
       const named = [...new URLSearchParams(rest.split('?')[1] ?? '')].find(([key]) => key.toLowerCase() === 'mediasourceid')?.[1] ?? '';
       versionsSeen.streams.push(named); const source = playing.sources.find(item => item.Id === named) ?? playing.sources[0];
+      // `streamDown`: the server forgot its versions (404), failed (a status), hung up ('cut') or answered late ({late: ms}).
+      const down = fake.streamDown;
+      if (down === 'cut') return request.socket.destroy();
+      if (down?.late) await new Promise(done => setTimeout(done, down.late));
+      if (typeof down === 'number') return send(down, {});
       answer.writeHead(302, {location: source.Path}); return answer.end();
     }
     const showList = /^\/Shows\/([^/?]+)\/Episodes/.exec(rest), listed = showList && SHOW_LISTS.get(decodeURIComponent(showList[1]));
@@ -928,6 +933,41 @@ test('the right file first: the versions likely to be another title go below the
   // A title where nothing moves keeps no exchange, and its versions come exactly as her server sent them.
   const calm = VERSION_CASES.find(one => one.show === 'Shōgun (2024)'), as = await offered(`/Items/${calm.id}/PlaybackInfo?UserId=${jf}`, {UserId: jf});
   assert.deepEqual(as, VERSIONS.get(calm.id).sources); assert.deepEqual(sql(`SELECT 1 FROM rows_cache WHERE kind = 'first:${calm.id.replace(/-/g, '')}'`), []);
+});
+// A play goes on when her server forgets the version (front.ts, keepStreams): the address each version had, kept from PlaybackInfo,
+// sealed, by hub, person and title, is where the app is sent when the stream request fails. No real stream is ever fetched here:
+// the stand-in's addresses are made up, and the 302 is not followed.
+test('when her server forgets a version (404), fails (5xx), hangs up or is too slow, the stream goes to the address PlaybackInfo gave for it, kept sealed by hub, person and title for six hours; a refusal still reaches the app, and with nothing kept, or kept too long ago, the server’s own answer stands; never logged', async () => {
+  const dm = VERSION_CASES[0], kind = `stream:${dm.id.replace(/-/g, '').toLowerCase()}`, kept = () => sql(`SELECT person, at, items FROM rows_cache WHERE kind = '${kind}'`);
+  const offered = async () => JSON.parse((await raw(`/Items/${dm.id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})})).text).MediaSources;
+  const play = (id, headers = {}) => raw(`/Videos/${dm.id}/stream.mkv?mediaSourceId=${id}&static=true`, token, {headers});
+  sql(`DELETE FROM rows_cache WHERE kind LIKE 'stream:%'`); const logFrom = readFileSync(process.env.AIOHUB_LOG, 'utf8').length;
+  const [first, second] = await offered(); await idle();
+  // Kept for Ada alone, sealed: no address of it readable in the database.
+  const row = kept(); assert.deepEqual(row.map(one => one.person), ['ada']); assert.ok(row[0].items.startsWith('v1.'));
+  for (const source of VERSIONS.get(dm.id).sources) assert.ok(!row[0].items.includes(source.Path) && !row[0].items.includes(new URL(source.Path).host));
+  try {
+    // Her server answers as ever: its own answer, nothing stands in.
+    assert.equal((await play(first.Id)).location, first.Path);
+    // Forgotten (404), failed (502), hung up: the app is sent where that version was, by the id it was shown (the first moved
+    // up holds the title's id: versions.ts), and the second the same.
+    for (const down of [404, 502, 'cut']) {
+      fake.streamDown = down; const one = await play(first.Id), two = await play(second.Id);
+      assert.deepEqual([one.status, one.location, two.status, two.location], [302, first.Path, 302, second.Path], String(down));
+    }
+    // Too slow (the test asks for a shorter wait than the 5 s): the same, without waiting for it.
+    fake.streamDown = {late: 3000}; const began = Date.now(), slow = await play(first.Id, {'x-test-wait': '500'});
+    assert.deepEqual([slow.status, slow.location], [302, first.Path]); assert.ok(Date.now() - began < 2500, `${Date.now() - began} ms`); await idle();
+    // A refusal (403) reaches the app as it was.
+    fake.streamDown = 403; assert.equal((await play(first.Id)).status, 403);
+    // Kept six hours ago: her server's 404 stands. A title nothing was kept for: the same.
+    fake.streamDown = 404; sql(`UPDATE rows_cache SET at = at - 6 * 3600 WHERE kind = '${kind}'`); assert.equal((await play(first.Id)).status, 404);
+    sql(`DELETE FROM rows_cache WHERE kind = '${kind}'`); assert.equal((await play(first.Id)).status, 404);
+    // Never logged: what was done is, and how the server answered, without the address or whose it was.
+    const log = readFileSync(process.env.AIOHUB_LOG, 'utf8').slice(logFrom);
+    assert.match(log, /\{"stream":"kept","was":404\}/); assert.match(log, /\{"stream":"kept","was":"late"\}/);
+    for (const source of VERSIONS.get(dm.id).sources) assert.ok(!log.includes(new URL(source.Path).host));
+  } finally {fake.streamDown = undefined; await idle(); sql(`DELETE FROM rows_cache WHERE kind LIKE 'stream:%'`);}
 });
 // What the apps are offered for subtitles when they ask to play (front.ts, subtitlesOf): counted by hub, person and hour, counts
 // only, so a subtitle source that stops working shows, and since when. A title's details alone are not a play and count nothing.

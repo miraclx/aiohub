@@ -8,7 +8,7 @@
 import {FINISHED_AT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, slug} from '../src/data';
 import type {Env} from './util';
 import {FINISHED} from './finished';
-import {MOUNT, TESTING, blocked, failed, getSecret, guesses, logged, newId, newToken, now, outward, pastListed, putSecret, same, serverIdFor, sha, swap, unseal} from './util';
+import {MOUNT, TESTING, blocked, failed, getSecret, guesses, logged, newId, newToken, now, outward, pastListed, putSecret, same, seal, serverIdFor, sha, swap, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon, syncOn} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
@@ -1099,6 +1099,40 @@ async function keepPair(env: Env, seat: Seat, item: string, pair: Pair | null) {
   const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND kind LIKE 'first:%' AND at < ?").bind(seat.hub, now() - 7 * 86400)] : [];
   await env.DB.batch([write, ...tidy]).catch(() => null);
 }
+/* The stream address kept for each version, so a play goes on when the person's server forgets it. When their AIOMetadata restarts it
+   loses the versions it handed out (they live in its memory), and the app's /Videos/{id}/stream gets a 404 or no answer, while what
+   it would send the app to (each version's Path: AIOStreams' own address for the file) still plays: in the 2 Dec 2026 outage 17 of 26
+   stream requests failed so while every PlaybackInfo was answered. So when their server answers PlaybackInfo (or MediaSources), the
+   Path of each version is kept by hub, person and title (rows_cache, STREAM_KIND), for STREAM_KEEP, sealed as secrets are (AES-GCM
+   'v1.', the hub, person and kind in what it is sealed with: util.ts, seal), merged with what was kept (a version asked for alone
+   comes alone), by the server's own ids. Only an outside http(s) address: never one on their server, on AIOStreams' player mount,
+   or carrying their sign-in, and never a placeholder. When their server answers that version's stream request with a 404, a 5xx
+   or nothing within STREAM_WAIT, the app is sent to the kept address instead (302, as their server would). Never logged; gone with
+   the person, the hub and after STREAM_KEEP (each write lets that person's older ones go; forget.ts, daily, everyone's). */
+export const STREAM_KEEP = 6 * 3600, STREAM_KIND = 'stream:';
+const STREAM_WAIT = 5000, STREAMS_MOST = 40;
+const streamKind = (item: string) => `${STREAM_KIND}${item.toLowerCase().replace(/-/g, '')}`;
+async function keptStreams(env: Env, seat: Seat, item: string): Promise<Record<string, string>> {
+  const kind = streamKind(item), row = await env.DB.prepare('SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(seat.hub, seat.person, kind).first<{at: number; items: string}>().catch(() => null);
+  if (!row || now() - row.at >= STREAM_KEEP) return {};
+  return await unseal<Record<string, string>>(env, `${seat.hub}/${seat.person}/${kind}`, row.items) ?? {};
+}
+async function keepStreams(env: Env, seat: Seat, item: string, raw: string) {
+  let sources: unknown; try {sources = (JSON.parse(raw) as {MediaSources?: unknown}).MediaSources;} catch {return;}
+  if (!Array.isArray(sources)) return;
+  const theirs = [new URL(seat.base).origin, env.UP_ORIGIN + MOUNT, seat.up, seat.upId].filter(Boolean), found: Record<string, string> = {};
+  for (const source of sources as {Id?: unknown; Path?: unknown; Type?: unknown}[]) {
+    const path = source?.Path;
+    if (typeof source?.Id !== 'string' || typeof path !== 'string' || source.Type === 'Placeholder' || !/^https?:\/\/[^/\s]+/i.test(path) || path.length > 4000) continue;
+    if (theirs.some(part => path.includes(part))) continue;
+    found[source.Id] = path;
+  }
+  if (!Object.keys(found).length) return;
+  const kind = streamKind(item), all = Object.entries({...await keptStreams(env, seat, item), ...found}).slice(-STREAMS_MOST);
+  await env.DB.batch([env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items')
+    .bind(seat.hub, seat.person, kind, now(), await seal(env, `${seat.hub}/${seat.person}/${kind}`, Object.fromEntries(all))),
+    env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind >= ? AND kind < ? AND at < ?').bind(seat.hub, seat.person, STREAM_KIND, `${STREAM_KIND}~`, now() - STREAM_KEEP)]);
+}
 /* Subtitles from the subtitle sources (external tracks) in other languages than the person's, and ones that came back marked as
    failed, are left out of what the apps are shown: AIOStreams passes on every language OpenSubtitles has (40 tracks in 24
    languages for one film), and names a failed source with ❌ where the language goes. A file's own tracks are never touched,
@@ -1298,7 +1332,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const facts = asked && seat ? factsFor(seat, asked[1], !!asked[2]) : undefined, kin = asked && seat ? kinOf(env, seat, asked[1]) : undefined;
   if (facts) ctx.waitUntil(facts.catch(() => null));
   if (kin) ctx.waitUntil(logged('kin', kin));
-  let pair: Pair | null = null, named = '';
+  let pair: Pair | null = null, named = '', version = '';
   if (seat && title) {
     const params = new URLSearchParams(search), keys = [...new Set([...params.keys()].filter(key => key.toLowerCase() === 'mediasourceid'))];
     let sent: Record<string, unknown> | null = null;
@@ -1312,8 +1346,12 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
         if (sent && typeof sent.MediaSourceId === 'string') {sent.MediaSourceId = exchanged(pair, sent.MediaSourceId); body = JSON.stringify(sent);}
       }
       named = sameId(given, title) ? '' : given;
+      version = exchanged(pair, given);
     }
   }
+  // A stream asked of their AIOMetadata: the address kept for that version (by the server's id; none named, the title's own), read
+  // beside the request, used only if their server fails it (below).
+  const standBy = seat?.kind === VIA && !says && streamed?.[1] && (request.method === 'GET' || request.method === 'HEAD') ? keptStreams(env, seat, streamed[1]).then(kept => kept[version || streamed[1]] ?? kept[Object.keys(kept).find(id => sameId(id, version || streamed[1])) ?? ''] ?? null, () => null) : null;
   const send = (live: Seat | null, at?: string) => {
     const headers = new Headers(), inbound: [string, string][] = live ? [[token, live.up], [live.jf, live.upId]] : [];
     for (const name of [...AUTH_HEADERS, 'content-type', 'accept', 'user-agent', 'range', 'accept-language']) {const value = request.headers.get(name); if (value) headers.set(name, swap(value, AUTH_HEADERS.includes(name) ? inbound : []));}
@@ -1466,6 +1504,20 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       return new Response(null, {status: 204, headers: CORS});
     }
   }
+  // Their server forgot the version (404), failed (5xx) or did not answer in STREAM_WAIT: the app goes to the address kept for it
+  // (see keepStreams), as their server would have sent it. One log line, without the address or whose it was.
+  if (standBy && !reached) {
+    const got = await Promise.race([reachNow().catch(() => null), pause(Number(TESTING(env) && request.headers.get('x-test-wait')) || STREAM_WAIT).then(() => undefined)]);
+    if (!got || got.upstream.status === 404 || got.upstream.status >= 500) {
+      const address = await standBy;
+      if (address) {
+        if (got) await got.upstream.body?.cancel(); else ctx.waitUntil(logged('stream', reachNow().then(late => late.upstream.body?.cancel(), () => undefined)));
+        console.log(JSON.stringify({stream: 'kept', was: got === undefined ? 'late' : got?.upstream.status ?? 0}));
+        return new Response(null, {status: 302, headers: {...CORS, 'cache-control': 'no-store', location: address}});
+      }
+    }
+    if (got) reached = got;
+  }
   try {reached ??= await reachNow();} catch (error) {await touch(); throw error;}
   const {live, upstream} = reached;
   if (upstream.status === 101) return upstream;
@@ -1511,6 +1563,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (!/json|text/.test(type)) return new Response(upstream.body, {status: upstream.status, headers: out});
 
   let text = await upstream.text();
+  // Each version's stream address, kept from their server's own answer (see keepStreams).
+  if (asked && asked[2] && live?.kind === VIA && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) {const raw = text; ctx.waitUntil(logged('streams', keepStreams(env, live, asked[1], raw)));}
   if (ticket && live) {
     // Not a list, said as if all were well (an error in a 200).
     if (was?.stands && upstream.status === 200 && !listed(text)) {const body = await standIn(env, ticket, was).catch(() => null); if (body !== null) {ctx.waitUntil(logged('stood', Promise.resolve(stood(env, hub)))); return copied(body, 'down', was.had!.at);}}
