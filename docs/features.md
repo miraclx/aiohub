@@ -86,6 +86,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   or an episode whose stated running time every version disagrees with while they agree with each other.
 - **A first version they can follow.** When its audio is known and not in their languages, and it has no subtitle in theirs,
   the next version that plays as soon and that they can follow takes its place.
+- **Plays through a server restart.** When their AIOMetadata forgets a version (it restarted) or doesn't answer for its stream,
+  the app is sent to the address that version had a moment before, kept six hours, sealed, for that person and title.
 - **Subtitles** from OpenSubtitles in their languages only, beside the file's own tracks. A source that failed is not shown.
 - **Skip credits on films.** When their AIOMetadata has no markers for a film, the hub asks IntroDB for its end credits. The
   server's own markers always win, and shows are left to it.

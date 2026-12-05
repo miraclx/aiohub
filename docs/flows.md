@@ -97,7 +97,9 @@ By hub: its server id, and the last public answer, until the hub goes.
 2. **Subtitles.** Outside tracks that failed, or in other languages than the person's, are left out.
 3. **Skips.** For a film the server has none for, the hub asks IntroDB for its end credits, by IMDb id.
 4. **Stream.** A setup's streams come from the hub's one AIOStreams setup, through the person's variant when theirs differs. The
-   server's redirect is passed on, so video goes straight to the device.
+   server's redirect is passed on, so video goes straight to the device. Each version's address from the versions answer is
+   kept; when the server answers a version's stream with a 404 or 5xx, or not in 5 seconds (it forgot its versions on a
+   restart), the app is sent to the kept address instead. A 401 or 403 goes back as it came.
 5. **Reports** go to the server, and are noted Here beside it.
 
 **Rules:** title facts: waited for 1.5 seconds beyond the server, kept 1 hour a copy. IntroDB: 2 seconds. Progress is noted once a minute, every 10 minutes while paused, at once for a pause or carrying on (and, with
@@ -108,7 +110,8 @@ no answer, none in 5 seconds) is answered 204, as Jellyfin does, and sent once m
 back as it came. One log line each, its kind and the server's status, nothing else.
 
 **Kept**, by hub and person: the title's last state until the person goes; each sitting 180 days; id exchange used 1 day, cleared
-after 7; version sizes 7 days; subtitle counts by hour, 90 days. IntroDB answers are by film alone, for everyone: 30 days found, 7
+after 7; version sizes 7 days; each version's stream address, sealed by hub, person and title, 6 hours (then deleted, by their
+next play or the daily clear-out), never logged; subtitle counts by hour, 90 days. IntroDB answers are by film alone, for everyone: 30 days found, 7
 none, 3 failed.
 
 ## 5. Finished, ticked, saved, dropped, downloaded

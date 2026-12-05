@@ -21,6 +21,10 @@ Newest first. Dates are the commit dates on `main`.
 - The hub's Home can go back to the Home a new hub starts with: Back to the starting Home, under Hub, Home, once it has changes,
   says what it replaces first. A group's way back is now named for where it goes, "Use the hub's Home again" (it said "the
   default Home"), and a new group starts from "The hub's Home and settings" (it said "The defaults").
+- A play goes on when someone's AIOMetadata forgets the version an app asks to stream, as it does when it restarts (on 2 December
+  17 of 26 such requests failed that way while every title still opened): the hub keeps where each version plays from, for six
+  hours, locked to that person and title, and sends the app there when their server answers with not found, an error or
+  nothing within five seconds. PRIVACY.md says what is kept.
 
 ## 2026-12-04
 
