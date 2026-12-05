@@ -21,7 +21,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 ![A person's Home on the hub's website](images/home.png)
 
 - **A Home of their own.** Rows they can rename, reorder, switch off or add, on the Home tab of their page. A person's Home
-  follows their group's, and a group's the hub's, until something on it is changed; it then says so, with the way back.
+  follows their group's, and a group's the hub's, until something on it is changed; it then says so, with the way back: "Go
+  back to Family's Home" for a person, "Use the hub's Home again" for a group, and for the hub's own "Back to the starting
+  Home", the one a new hub starts with, after saying what it replaces.
 - **Opens at once.** The hub answers an app from the last good copy of that person's Home and asks for a fresh one behind it.
   After they watch, tick, save, drop or change a setting, the app waits for the new answer, so nothing looks undone.
 - **There while AIOMetadata is down.** The last good copy stands in, up to three days old, and the Servers card says so.

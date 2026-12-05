@@ -498,6 +498,18 @@ const rename = async (from, to) => {
   await owner.locator('.rows .row h3', {hasText: new RegExp(`^${to}$`)}).waitFor();
 };
 await rename('Top Rated Movies', 'Best Films'); await rename('Best Films', 'Top Rated Movies');
+// The hub's Home goes back to the one a new hub starts with, after a confirm that says what is replaced; then it says nothing more,
+// after a reload too (what was saved is that Home, as it was made). One meaning a level: a group's goes back to the hub's.
+{
+  const kept = sqlLocal('SELECT id, data FROM hubs LIMIT 1')[0].results[0], back = owner.locator('.notice', {hasText: 'This Home has its own changes.'});
+  try {
+    await rename('Top Rated Movies', 'Best Films'); await back.getByRole('button', {name: 'Back to the starting Home'}).click();
+    const asked = owner.getByRole('dialog', {name: 'Back to the starting Home?'}); await asked.getByText(/^The hub’s Home is replaced by the one a new hub starts with: its rows, in their order, with their names and folders\. Rows added here go/).waitFor();
+    await asked.getByRole('button', {name: 'Back to the starting Home'}).click(); await toast(owner).filter({hasText: 'Back to the starting Home'}).waitFor();
+    await owner.locator('.rows .row h3', {hasText: /^Top Rated Movies$/}).waitFor(); await back.waitFor({state: 'detached'});
+    await owner.waitForTimeout(900); await owner.reload(); await owner.locator('.rows .row h3', {hasText: /^Top Rated Movies$/}).waitFor(); await owner.waitForLoadState('networkidle'); assert.equal(await back.count(), 0, 'saved as the starting Home');
+  } finally {sqlLocal(`UPDATE hubs SET data = '${kept.data.replaceAll("'", "''")}' WHERE id = '${kept.id}'`); await owner.reload(); await owner.locator('.rows .row').first().waitFor();}
+}
 await owner.setViewportSize({width: 390, height: 844}); await shot(owner, '5c-hub-home');
 await owner.goto(BASE + '/#/'); await owner.getByText('Add someone to Family').waitFor(); await shot(owner, '6-people');
 await credit(owner, true);
