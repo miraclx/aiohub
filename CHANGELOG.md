@@ -4,6 +4,14 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-05
 
+- A copy with more people can run its background work every minute instead of every five: set `RUN_EVERY_MINUTE` to `on`. Off
+  by default, as it reads more of the database each day (see Cost and limits). Background work says when to turn it on: after
+  three days over 70% of its runs at five minutes it names the setting; running every minute and still over, it says this copy
+  has more people than it keeps up with and suggests a second copy, as before, and it says nothing more of the days before it was
+  turned on. Runs never overlap (a run cut short holds the next ones for four minutes at most), and what goes by the hour (copies
+  past their age, Activity's half year) or the half hour comes as often at either pace. The schedule now wakes the Worker every
+  minute; with the setting off, the wakings between the fifth minutes end at once and read nothing. Copies due to be made again
+  are found from the people who have copies, not from everyone: a third of the rows that look read at 100 people.
 - While someone's AIOMetadata is down, what they opened lately still opens: Continue Watching, Next Up, and the page, seasons and
   episodes of a title opened in the last three days come from the last answer their server gave (on 2 December 70 of 165 Continue
   Watching and Next Up requests and 24 of 73 title pages failed: not found, too slow or no answer). Only when their server fails: while it

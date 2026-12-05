@@ -185,9 +185,10 @@ export interface Hub {
   /* Manager only, once any title was asked to play: what came back from AIOStreams through people's own setups, the last two weeks
      (worker/servers.ts, countStreams): asked, none because AIOStreams failed, none for a title nobody here has played; since (UTC day). */
   streams?: {asked: number; failed: number; none: number; since: string};
-  // The five-minute background work (manager only): last run (unix seconds), runs counted, calls waiting for Trakt, the last day the
-  // Trakt/MDBList check finished, for how many people, and how many are part way through.
-  jobs?: {shelved?: number | null; shelves?: number; shelfDue?: number | null;
+  // The background work (manager only): last run (unix seconds), runs counted, calls waiting for Trakt, the last day the
+  // Trakt/MDBList check finished, for how many people, and how many are part way through. `every`: how often it runs, in seconds
+  // (300, or 60 with RUN_EVERY_MINUTE on: worker/util.ts, runEvery).
+  jobs?: {shelved?: number | null; shelves?: number; shelfDue?: number | null; every?: number;
     /* The whole copy's background work (worker/index.ts, util.ts USED): each whole UTC day before today, newest first, the runs in
        which some step had work against the runs made; and the seconds Trakt made this copy wait today (worker/trakt.ts, hold). */
     used?: {day: string; used: number; runs: number}[]; traktWaited?: number;

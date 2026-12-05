@@ -34,7 +34,7 @@ import {budgetOf, busyOf, busyQuery, countAs, limitOf, pastOf, rateOf, rateQuery
 import type {CountRow} from './requests';
 import type {Env} from './util';
 import {uptimeOf} from './uptime';
-import {DAILY_HOUR, TESTING, USED, WAITED, allowance, blocked, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
+import {DAILY_HOUR, TESTING, USED, WAITED, allowance, runEvery, blocked, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
 
 const TAKEN = 'Someone in this hub already has that name';
 class Bad extends Error {constructor(public status: number, message: string, public until = 0) {super(message);}}
@@ -212,7 +212,7 @@ const names = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]
 // `used`: the background work's runs on each whole day before today, newest first (util.ts, USED), as [day, runs with work, runs].
 // `traktWaited`: the seconds Trakt held this copy today (WAITED). Both for the whole copy, every hub together.
 const usedOf = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]')) as unknown; return Array.isArray(got) ? got.filter((row): row is [string, number, number] => Array.isArray(row) && typeof row[0] === 'string').map(([day, used, runs]) => ({day, used: Number(used) || 0, runs: Number(runs) || 0})) : [];} catch {return [];}};
-const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, used, traktWaited, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number}, address: string) => ({...rest, ...hours,
+const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, used, traktWaited, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number; every: number}, address: string) => ({...rest, ...hours,
   used: usedOf(used), traktWaited: Math.max(0, Number(traktWaited) || 0),
   // Copies of people's history on their own servers (history.ts): only once there is one.
   ...(historyAt ? {historyAt: Math.floor(Number(historyAt)), historyKept: Number(historyKept) || 0, historyBig: Number(historyBig) || 0} : {}),
@@ -351,7 +351,7 @@ async function state(env: Env, who: Who) {
       ...(mine ? {} : (busy => busy ? {busy} : {})(busyOf(env, counts.results as CountRow[], hub.id))),
       // The address called when Home changes is read from the vault for the manager's own session only: never for a person's,
       // the manager's view of a person's page included.
-      ...(mine ? {manager: !!who.manager} : {jobs: jobsOf({...jobs.results[0] as Record<string, unknown>, ...(told ? {traktUntil: told} : {}), ...(keptNow ? {keptAt: keptNow.made ? Math.floor(keptNow.made / 1000) : null, keptDue: keptNow.due} : {}), ...homesOf(env, hub.data, groups.results as unknown as GroupRow[], people.results as unknown as PersonRow[], picked.results as {person: string; day: string; sig: string}[])}, {forYouHour: pickHour(env), dailyHour: DAILY_HOUR, recsHour: dayHour(env)}, typeof (jobs.results[0] as {noticeHost?: unknown}).noticeHost === 'string' ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE) ?? '' : '')}),
+      ...(mine ? {manager: !!who.manager} : {jobs: jobsOf({...jobs.results[0] as Record<string, unknown>, ...(told ? {traktUntil: told} : {}), ...(keptNow ? {keptAt: keptNow.made ? Math.floor(keptNow.made / 1000) : null, keptDue: keptNow.due} : {}), ...homesOf(env, hub.data, groups.results as unknown as GroupRow[], people.results as unknown as PersonRow[], picked.results as {person: string; day: string; sig: string}[])}, {forYouHour: pickHour(env), dailyHour: DAILY_HOUR, recsHour: dayHour(env), every: runEvery(env) / 1000}, typeof (jobs.results[0] as {noticeHost?: unknown}).noticeHost === 'string' ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE) ?? '' : '')}),
       // The page the manager set for people to open (notice.ts, NOTICE_PAGE): a link meant for them, so everyone signed in to
       // this hub gets it.
       setupPage: keys.results.some(row => (row as {kind: string}).kind === NOTICE_PAGE) ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE_PAGE) ?? '' : '',
@@ -373,7 +373,7 @@ async function state(env: Env, who: Who) {
       // The UTC hour the day's For you picking starts, so a Home can say when the next picks come.
       forYouHour: pickHour(env),
       // About how often each person's Trakt is looked at (sync.ts): the minutes only, never how many sync.
-      syncEvery: turnEvery(Number((jobs.results[0] as {syncAll?: number}).syncAll) || 0),
+      syncEvery: turnEvery(Number((jobs.results[0] as {syncAll?: number}).syncAll) || 0, runEvery(env) / 60_000),
       // Who shared lists with the hub (shared.ts), when anyone has: to a person, each sharer's name and their lists' names and
       // pictures, and for their own which list each is; to the manager, whose each is too. Never a sharer's login.
       ...(shares.results.length ? {shared: sharesShown(sharesFrom(shares.results), mine ?? null)} : {}),

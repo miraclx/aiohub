@@ -45,7 +45,7 @@
    - Each person's are a few: at most DOWN_COPIES and a third of their share of bytes, the ones used longest ago going; and
      theirs go before any of their Home's when the share is full. */
 import type {Env} from './util';
-import {MOUNT, hex, inTurn, now, outward, serverIdFor, sha, swap, unseal} from './util';
+import {FIVE_MINUTES, MOUNT, firstIn, hex, inTurn, now, outward, serverIdFor, sha, swap, unseal} from './util';
 import {OWN_LISTS, customId} from './rows';
 
 /* RECIPE: raised when what is kept, or how it is made from an answer, changes: a copy from before is asked for anew, never used.
@@ -251,6 +251,8 @@ export async function keep(env: Env, ticket: Ticket, was: Look, asked: number, t
       WHERE octet_length(?15) <= ${share(17, 18, 19, part)} AND EXISTS (SELECT 1 FROM people WHERE hub = ?1 AND id = ?2) AND EXISTS (SELECT 1 FROM secrets s WHERE s.hub = ?1 AND s.owner = ?2 AND s.kind = 'aiom' AND ${SETUP} = ?8) AND NOT EXISTS (SELECT 1 FROM kept_people WHERE hub = ?1 AND person IN (?2, '') AND void >= ?11)
       ON CONFLICT (hub, person, id) DO UPDATE SET setup = excluded.setup, lim = excluded.lim, v = excluded.v, at = excluded.at, used = max(kept.used, excluded.used), hash = excluded.hash, titles = excluded.titles, doubt = 0, body = excluded.body, lib = excluded.lib, gone = 0, down = excluded.down WHERE excluded.at >= kept.at`)
     .bind(hub, person, id, ticket.ask, ticket.app, ticket.own ? 1 : 0, ticket.views ? 1 : 0, was.setup, was.lim, RECIPE, asked, at, hash, titles, text, ticket.parent, most, siteOf(env), Date.now() - AGE, kind ? 1 : 0),
+    // Their row in kept_people with their first copy, as it stands with nothing noted yet: what the copies are made again by (DUE).
+    env.DB.prepare('INSERT INTO kept_people (hub, person) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM kept WHERE hub = ?1 AND person = ?2 AND id = ?3) ON CONFLICT (hub, person) DO NOTHING').bind(hub, person, id),
     // Larger than their share: not kept, and one from before goes rather than be shown for days. Else the ones used longest ago, past the
     // most they may keep: never one used in the last RECENT (a Home being opened now) for this one, which then waits for room. (A Home
     // larger than their share is then kept as far as it fits, not lost whole each time it is opened, as it would be in order of use.)
@@ -451,18 +453,21 @@ export const forgetKept = () => {under.clear(); told.clear(); spots.clear(); not
 
 /* ---------- made again behind: a cron step ---------- */
 /* Whose copies are due: something of theirs moved, or their setup was saved, since they were last made again (kept_people.made,
-   .setup), it has been quiet for QUIET, and an app of theirs used one in the last USED. */
+   .setup), it has been quiet for QUIET, and an app of theirs used one in the last USED. Read from kept_people, never every person: everyone
+   with a copy has a row there (keep writes it with the copy, and prune lets it go only with the last of them), and a row as it is first
+   written (made 0, setup '') is due, as no row at all was before. */
 const QUIET = 180_000, BACK = 1_800_000, TRIES = 3, USED = 2 * 86_400_000, EACH = 24, CALLS = 36, AT_ONCE = 5;
-const DUE = `FROM people p JOIN hubs h ON h.id = p.hub JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'aiom' LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN kept_people m ON m.hub = p.hub AND m.person = p.id
-  WHERE p.paused = 0 AND coalesce(json_extract(g.data, '$.paused'), 0) = 0 AND (coalesce(m.moved, 0) > coalesce(m.made, 0) OR coalesce(m.setup, '') != ${SETUP}) AND coalesce(m.moved, 0) < ?1 AND coalesce(m.again, 0) < ?1 + ${QUIET} AND EXISTS (SELECT 1 FROM kept k WHERE k.hub = p.hub AND k.person = p.id AND k.down = 0 AND k.used > ?2)`;
-export const dueQuery = (env: Env, hub: string, time = Date.now()) => env.DB.prepare(`SELECT (SELECT max(made) FROM kept_people WHERE hub = ?3) AS made, (SELECT stood FROM kept_people WHERE hub = ?3 AND person = '') AS stood, (SELECT opened FROM kept_people WHERE hub = ?3 AND person = '') AS opened, (SELECT count(*) ${DUE} AND p.hub = ?3) AS due`).bind(time - QUIET, time - USED, hub);
-/* Copies past their age go, whosever they are, once an hour: in every run of the cron, whatever else it has to do. */
-export async function prune(env: Env, at: number) {
-  if (at % 3_600_000 >= 300_000) return;
+const DUE = `FROM kept_people m CROSS JOIN secrets s ON s.hub = m.hub AND s.owner = m.person AND s.kind = 'aiom' CROSS JOIN people p ON p.hub = m.hub AND p.id = m.person JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp
+  WHERE (m.moved > m.made OR m.setup != ${SETUP}) AND p.paused = 0 AND coalesce(json_extract(g.data, '$.paused'), 0) = 0 AND m.moved < ?1 AND m.again < ?1 + ${QUIET} AND EXISTS (SELECT 1 FROM kept k WHERE k.hub = p.hub AND k.person = p.id AND k.down = 0 AND k.used > ?2)`;
+export const dueQuery = (env: Env, hub: string, time = Date.now()) => env.DB.prepare(`SELECT (SELECT max(made) FROM kept_people WHERE hub = ?3) AS made, (SELECT stood FROM kept_people WHERE hub = ?3 AND person = '') AS stood, (SELECT opened FROM kept_people WHERE hub = ?3 AND person = '') AS opened, (SELECT count(*) ${DUE} AND m.hub = ?3) AS due`).bind(time - QUIET, time - USED, hub);
+/* Copies past their age go, whosever they are, once an hour (the first run of it, every minute or every five: `every`): in every run of
+   the cron, whatever else it has to do. */
+export async function prune(env: Env, at: number, every = FIVE_MINUTES) {
+  if (!firstIn(at, 3_600_000, every)) return;
   const old = Date.now() - AGE;
   await env.DB.batch([env.DB.prepare('DELETE FROM kept WHERE at < ?1 OR used < ?1').bind(old),
-    // What moved of someone long since: nothing to go by any more.
-    env.DB.prepare("DELETE FROM kept_people WHERE person != '' AND max(moved, made, void, again) < ?").bind(old),
+    // What moved of someone long since: nothing to go by any more, once no copy of theirs is left (one left is made again by it: DUE).
+    env.DB.prepare("DELETE FROM kept_people WHERE person != '' AND max(moved, made, void, again) < ? AND NOT EXISTS (SELECT 1 FROM kept k WHERE k.hub = kept_people.hub AND k.person = kept_people.person)").bind(old),
     // The whole site past SITE: the ones used longest ago, whosever.
     env.DB.prepare('DELETE FROM kept WHERE rowid IN (SELECT rowid FROM (SELECT rowid, sum(size) OVER (ORDER BY used DESC, rowid ROWS UNBOUNDED PRECEDING) AS total FROM (SELECT rowid, used, octet_length(body) AS size FROM kept)) WHERE total > ?)').bind(siteOf(env))]);
 }

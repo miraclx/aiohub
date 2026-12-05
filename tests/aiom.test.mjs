@@ -6939,6 +6939,15 @@ test('copies go three days after they were last used, and what moved of someone 
   settled(); sql(`UPDATE kept SET used = used - ${3 * 86_400_000 + minute}; UPDATE kept_people SET moved = ${Date.now() - 3 * 86_400_000 - minute}, made = 1 WHERE person = 'ada'`); await cron(Date.UTC(2026, 0, 1, 3)); await idle();
   assert.deepEqual(keptRows(), []); assert.deepEqual(sql("SELECT person FROM kept_people WHERE person = 'ada'"), []);
 });
+// The copies due to be made again are read from kept_people alone (worker/kept.ts, DUE), so everyone with a copy has a line there.
+test('everyone with a copy has a line there to be made again by: written with the first copy, kept at the hour while a copy is, and due as having none was', async () => {
+  const [ada] = await keptAnew(), due = async () => (await owner('GET', '/api/state')).body.hub.jobs.keptDue, line = () => sql("SELECT moved, made, setup FROM kept_people WHERE person = 'ada'");
+  await ada(`/Items?ParentId=${LIB}`); await idle(); assert.deepEqual(line(), [{moved: 0, made: 0, setup: ''}], 'written with her first copy, nothing noted');
+  assert.equal(await due(), 1, 'never made again behind: due, as with no line before');
+  // Nothing of hers noted for four days, her copy used today: at the hour her line stays, and nothing is due.
+  const old = Date.now() - 4 * 86_400_000; sql(`UPDATE kept_people SET moved = ${old}, made = ${old}, setup = (SELECT substr(value, 4, 16) FROM secrets WHERE owner = 'ada' AND kind = 'aiom') WHERE person = 'ada'`);
+  await cron(Date.UTC(2026, 0, 1, 3)); await idle(); assert.equal(line().length, 1); assert.equal(keptRows().length, 1); assert.equal(await due(), 0);
+});
 test('all copies together keep within the site’s budget (KEPT_MB), the ones used longest ago going, whoever’s', async () => {
   const [ada, ben] = await keptAnew(), vars = set => fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)}); fake.many = 2000;
   for (const [n, as] of [ada, ben, ada].entries()) {await as(`/Items?ParentId=${LIB}&Limit=${50 + n}`); await idle(); sql(`UPDATE kept SET used = used - ${(3 - n) * minute} WHERE ask LIKE '%Limit=${50 + n}&%'`);}
@@ -7415,7 +7424,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   for (const secret of [PLANTED, own.password, own.uuid]) assert.ok(!seen.includes(secret), `${secret} is not in the manager’s part`);
   assert.ok(Object.values(backup.tables).flatMap(part => part.locked ?? []).every(page => page.startsWith('b1.') && !page.includes(PLANTED)));
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined)); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0070'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0071'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));

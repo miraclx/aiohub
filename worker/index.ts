@@ -20,7 +20,7 @@ import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
 import {count, pick} from './requests';
 import type {Env} from './util';
-import {FAILED, KEEP_DAYS, RESTS, USED, WAITED, dayOf, logged, named, now, plain} from './util';
+import {FAILED, FIVE_MINUTES, KEEP_DAYS, RESTS, USED, WAITED, dayOf, everyMinute, firstIn, logged, named, now, plain} from './util';
 import {GATE_CLIP, gateClip} from './front';
 
 export default {
@@ -44,7 +44,11 @@ export default {
       ctx.waitUntil(logged('count', count(env, request)));
     }
   },
-  // Every five minutes (each run counted for the day, and whether it had work: util.ts, USED): Trakt calls still waiting are tried again, and plays whose player went quiet without saying stop are
+  // Every five minutes, or every minute with RUN_EVERY_MINUTE on (util.ts, runEvery; the schedule is every minute either way, and with
+  // the setting off a run between the fifth minutes ends before it reads anything). One run at a time: each takes the `cron` row of
+  // `runs` as its lease for LEASE seconds and lets it go as it ends, so one cut short holds the next ones for LEASE at most, and a run
+  // that finds it held does nothing and is not counted. (Each run counted for the day, and whether it had work: util.ts, USED.)
+  // Trakt calls still waiting are tried again, and plays whose player went quiet without saying stop are
   // stopped on Trakt for it, and a few setups left on a server a hub moved away from are removed (native.ts, leaving). Then a hub whose Home changes are waiting to reach the apps has its setups saved again (foryou.ts, resend):
   // first of the steps that take a run to themselves, so none of them can hold it up. Then a hub whose manager set an address to call when Home changes, with a call waiting its turn, has it made (notice.ts, due): one call.
   // Then the oldest change to someone's For you or Right now rows is picked for (foryou.ts, pickChanged), so it is ready by the time
@@ -62,81 +66,98 @@ export default {
   // A run with none of that either makes a few people's kept copies again (kept.ts), after something of theirs moved or their
   // setup was saved, or copies one person's history on their own server (history.ts), or looks up the ratings a person's content limit
   // is waiting for (limit.ts, rate), at any hour; and
-  // one run in six does that ahead of the day's picks. A step that throws never holds the later ones up for good (step, below).
+  // every half hour does that ahead of the day's picks. A step that throws never holds the later ones up for good (step, below).
+  // What goes by the hour or the half hour goes by the clock (firstIn), so it comes as often whether runs come every minute or every five.
   async scheduled(event: ScheduledController, site: Env, ctx: ExecutionContext) {
-    const env = named(site);
-    // Each run is counted, for the Hub page. Every job below has its own row under Hub, General, Background work (Background in
-    // src/pages.tsx): a job added here gets one there too.
+    const env = named(site), time = event.scheduledTime, minutely = EVERY_MINUTE.test(event.cron ?? '');
+    // Every minute only with the setting on; else the runs between the fifth minutes end here.
+    const every = minutely && everyMinute(env) ? 60_000 : FIVE_MINUTES;
+    if (minutely && every === FIVE_MINUTES && Math.floor(time / 60_000) % 5) return;
+    // Each run is counted, for the Hub page, as it takes the lease: a run that finds it held ends here, uncounted. Every job below has
+    // its own row under Hub, General, Background work (Background in src/pages.tsx): a job added here gets one there too.
     // With it, which steps threw when they were last tried (`step`, below).
-    const counted: Promise<Map<string, {at: number; count: number}>> = env.DB.batch([env.DB.prepare("INSERT INTO runs (job, at, count, since) VALUES ('cron', ?1, 1, ?1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = CASE WHEN runs.since IS NULL THEN 1 ELSE runs.count + 1 END, since = coalesce(runs.since, excluded.at)").bind(now()),
-      env.DB.prepare("SELECT job, at, count FROM runs WHERE job >= ?1 AND job < ?1 || 'zzzz'").bind(FAILED)]).then(([, got]) => new Map((got.results as {job: string; at: number; count: number}[]).map(row => [row.job.slice(FAILED.length), row])), () => new Map());
+    const token = crypto.randomUUID();
+    const counted: Promise<Map<string, {at: number; count: number}> | null> = env.DB.batch([env.DB.prepare(`INSERT INTO runs (job, at, count, since, until, token) VALUES ('cron', ?1, 1, ?1, ?1 + ${LEASE}, ?2) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = CASE WHEN runs.since IS NULL THEN 1 ELSE runs.count + 1 END, since = coalesce(runs.since, excluded.at), until = excluded.until, token = excluded.token
+      WHERE runs.until < excluded.at RETURNING token`).bind(now(), token),
+      env.DB.prepare("SELECT job, at, count FROM runs WHERE job >= ?1 AND job < ?1 || 'zzzz'").bind(FAILED)]).then(([took, got]) => (took.results as {token: string}[])[0]?.token !== token ? null : new Map((got.results as {job: string; at: number; count: number}[]).map(row => [row.job.slice(FAILED.length), row])), () => new Map());
     ctx.waitUntil((async () => {
       const failing = await counted, loud = (name: string) => (error: unknown) => console.error(name, plain(error));
-      // A step that does real work takes the run. One that throws takes it too (its calls are spent), is logged, and is passed over for a
-      // while before it is tried again, longer each time it throws (RESTS): the steps after it have the runs in between.
-      let busy = false;
-      const step = async (name: string, work: () => Promise<boolean>) => {
-        const had = failing.get(name);
-        if (busy || (had && now() - had.at < RESTS[Math.min(had.count, RESTS.length) - 1])) return;
-        try {
-          busy = await work();
-          if (had) {failing.delete(name); await env.DB.prepare('DELETE FROM runs WHERE job = ?').bind(`${FAILED}${name}`).run();}
-        } catch (error) {
-          loud(name)(error); busy = true;
-          await env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(`${FAILED}${name}`, now()).run().catch(loud(name));
-        }
-      };
-      const time = event.scheduledTime, run = Math.floor(time / 300_000);
-      await sweep(env).catch(loud('sweep'));
-      await prune(env, time).catch(loud('prune'));
-      // Once a day what Activity noted over half a year ago goes (forget.ts), beside the kept copies past their age.
-      await forget(env, time).catch(loud('forget'));
-      await step('resend', () => resend(env, time, true));
-      // (One call at most, so it shares the run with whatever follows.)
-      await due(env).catch(loud('notice'));
-      // A setup left on a server the hub moved away from (native.ts, leaving): its removal asked again once a day, four at most a run, for up
-      // to thirty days. (A few calls, so it shares the run too.)
-      await leaving(env).catch(loud('leaving'));
-      // A change to someone's For you or Right now rows is picked for now, the oldest change first (foryou.ts, pickChanged): ahead of
-      // every step that follows, so the time the site gave holds. Only the setups owed go first (resend, above; Trakt's own calls
-      // owed went at the very start: sweep). Never two runs in a row, and a few runs a change at most, so the steps below always have
-      // runs. The day's turns keep their place (foryou, below).
-      await step(PICK_STEP, () => pickChanged(env, time));
-      await step('match', () => match(env, time));
-      await step('hearts', () => hearts(env));
-      await step('drift', () => drift(env, time));
-      // One run in six (every half hour) the ratings a content limit waits for go ahead of the day's picks and rows, so a limited
-      // person's rows fill on a busy day too: twenty look-ups, only while a title waits. Every other run they come last (below).
-      if (run % 6 === 5) await step('rate', () => rate(env));
-      // Once a day what is going on in film is looked up, for Right now (moments.ts), ahead of the picks that take from it.
-      await step('moments', () => moments(env));
-      await step('foryou', () => forYou(env, time));
-      await step('leftovers', () => leftovers(env, time));
-      // The day's rows come before bringing places level (a few runs a day), and that sits out one run in four, so a long one (a big
-      // history going to someone's own server can take most of a day) never holds up anyone's Recommended, Up Next or ratings.
-      await step('nightly', () => nightly(env, time));
-      if (run % 4 !== 3) await step('level', () => level(env));
-      // Once a day a hub's Services folders are worked out (services.ts), a few runs of it, from 1:00 UTC: after everything that is
-      // someone's own, so it delays none of it (level sits out one run in four, so a long one does not hold this up either).
-      await step('services', () => services(env));
-      // Once a week a hub's ready-made rows have their titles learnt, for "Because you watched" (suggest.ts).
-      await step('titles', () => titles(env));
-      // Once a week, whether the lists the ready-made folders and rows rest on are still there and hold something (listcheck.ts).
-      await step('lists', () => listcheck(env));
-      // Someone's kept copies are made again behind (kept.ts) once their watching, or a setup just saved, has settled: only in a run
-      // nothing else needed, so it never holds up anyone's picks, rows or sync, however many are due.
-      await step('kept', () => remake(env));
-      // Then one person's history on their own server copied here (history.ts), for someone without MDBList sync: at most once a day each,
-      // after something of theirs changed. Two calls.
-      await step('history', () => copies(env));
-      await step('rate', () => rate(env));
-      // Last, with everything else done: a start, pause or stop Trakt asked the hub to wait a few minutes with goes when that wait ends.
-      await waitOut(env).catch(loud('wait out'));
-      // The run counted for the day (util.ts, USED), used if some step had work, for Background work's "needed 212 of 288 runs"; the
-      // days older than a week go with it (WAITED's too). One batch.
-      const day = dayOf(time / 1000), old = dayOf(time / 1000 - KEEP_DAYS * 86_400);
-      await env.DB.batch([env.DB.prepare('INSERT INTO runs (job, at, count, since) VALUES (?1, ?2, ?3, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + excluded.count, since = coalesce(runs.since, 0) + 1').bind(`${USED}${day}`, now(), busy ? 1 : 0),
-        env.DB.prepare('DELETE FROM runs WHERE (job >= ?1 AND job < ?2) OR (job >= ?3 AND job < ?4)').bind(USED, `${USED}${old}`, WAITED, `${WAITED}${old}`)]).catch(loud('used'));
+      if (!failing) return;
+      // The lease let go as the run ends, with the day's count (below), or on its own should that fail.
+      let held = true;
+      const release = () => env.DB.prepare("UPDATE runs SET until = 0 WHERE job = 'cron' AND token = ?").bind(token);
+      try {
+        // A step that does real work takes the run. One that throws takes it too (its calls are spent), is logged, and is passed over for a
+        // while before it is tried again, longer each time it throws (RESTS): the steps after it have the runs in between.
+        let busy = false;
+        const step = async (name: string, work: () => Promise<boolean>) => {
+          const had = failing.get(name);
+          if (busy || (had && now() - had.at < RESTS[Math.min(had.count, RESTS.length) - 1])) return;
+          try {
+            busy = await work();
+            if (had) {failing.delete(name); await env.DB.prepare('DELETE FROM runs WHERE job = ?').bind(`${FAILED}${name}`).run();}
+          } catch (error) {
+            loud(name)(error); busy = true;
+            await env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(`${FAILED}${name}`, now()).run().catch(loud(name));
+          }
+        };
+        await sweep(env).catch(loud('sweep'));
+        await prune(env, time, every).catch(loud('prune'));
+        // Once a day what Activity noted over half a year ago goes (forget.ts), beside the kept copies past their age.
+        await forget(env, time, every).catch(loud('forget'));
+        await step('resend', () => resend(env, time, true));
+        // (One call at most, so it shares the run with whatever follows.)
+        await due(env).catch(loud('notice'));
+        // A setup left on a server the hub moved away from (native.ts, leaving): its removal asked again once a day, four at most a run, for up
+        // to thirty days. (A few calls, so it shares the run too.)
+        await leaving(env).catch(loud('leaving'));
+        // A change to someone's For you or Right now rows is picked for now, the oldest change first (foryou.ts, pickChanged): ahead of
+        // every step that follows, so the time the site gave holds. Only the setups owed go first (resend, above; Trakt's own calls
+        // owed went at the very start: sweep). Never two runs in a row, and a few runs a change at most, so the steps below always have
+        // runs. The day's turns keep their place (foryou, below).
+        await step(PICK_STEP, () => pickChanged(env, time));
+        await step('match', () => match(env, time));
+        await step('hearts', () => hearts(env));
+        await step('drift', () => drift(env, time));
+        // Once every half hour (the run 25 minutes into it) the ratings a content limit waits for go ahead of the day's picks and rows, so a
+        // limited person's rows fill on a busy day too: twenty look-ups, only while a title waits. Every other run they come last (below).
+        if (firstIn(time, 1_800_000, every, 1_500_000)) await step('rate', () => rate(env));
+        // Once a day what is going on in film is looked up, for Right now (moments.ts), ahead of the picks that take from it.
+        await step('moments', () => moments(env));
+        await step('foryou', () => forYou(env, time));
+        await step('leftovers', () => leftovers(env, time));
+        // The day's rows come before bringing places level (a few runs a day), and that sits out three runs an hour (the run 15 minutes into
+        // each 20, at either pace: one run in four every five minutes), so a long one (a big history going to someone's own server can take
+        // most of a day) never holds up the steps after it.
+        await step('nightly', () => nightly(env, time));
+        if (!firstIn(time, 1_200_000, every, 900_000)) await step('level', () => level(env));
+        // Once a day a hub's Services folders are worked out (services.ts), a few runs of it, from 1:00 UTC: after everything that is
+        // someone's own, so it delays none of it (level sits out three runs an hour, so a long one does not hold this up either).
+        await step('services', () => services(env));
+        // Once a week a hub's ready-made rows have their titles learnt, for "Because you watched" (suggest.ts).
+        await step('titles', () => titles(env));
+        // Once a week, whether the lists the ready-made folders and rows rest on are still there and hold something (listcheck.ts).
+        await step('lists', () => listcheck(env));
+        // Someone's kept copies are made again behind (kept.ts) once their watching, or a setup just saved, has settled: only in a run
+        // nothing else needed, so it never holds up anyone's picks, rows or sync, however many are due.
+        await step('kept', () => remake(env));
+        // Then one person's history on their own server copied here (history.ts), for someone without MDBList sync: at most once a day each,
+        // after something of theirs changed. Two calls.
+        await step('history', () => copies(env));
+        await step('rate', () => rate(env));
+        // Last, with everything else done: a start, pause or stop Trakt asked the hub to wait a few minutes with goes when that wait ends.
+        await waitOut(env).catch(loud('wait out'));
+        // The run counted for the day (util.ts, USED), used if some step had work, for Background work's "needed 212 of 288 runs"; the
+        // days older than a week go with it (WAITED's too), and the lease is let go. One batch.
+        const day = dayOf(time / 1000), old = dayOf(time / 1000 - KEEP_DAYS * 86_400);
+        await env.DB.batch([env.DB.prepare('INSERT INTO runs (job, at, count, since) VALUES (?1, ?2, ?3, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + excluded.count, since = coalesce(runs.since, 0) + 1').bind(`${USED}${day}`, now(), busy ? 1 : 0),
+          env.DB.prepare('DELETE FROM runs WHERE (job >= ?1 AND job < ?2) OR (job >= ?3 AND job < ?4)').bind(USED, `${USED}${old}`, WAITED, `${WAITED}${old}`), release()]).then(() => {held = false;}, loud('used'));
+      } finally {
+        if (held) await release().run().catch(loud('lease'));
+      }
     })());
   },
 } satisfies ExportedHandler<Env>;
+/* The schedule that runs every minute (wrangler.jsonc), told from another a copy may still have (every five minutes: then runs are every
+   five whatever the setting). LEASE: how long, in seconds, a run holds the next ones off at most (wall time seen up to 217 s, 1-4 Dec 2026). */
+const EVERY_MINUTE = /^\*\s+\*\s+\*\s+\*\s+\*$/, LEASE = 240;

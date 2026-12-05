@@ -1098,22 +1098,28 @@ function RestoreForm({live, toast, needCode, linkCode, onBack}: {live: Live; toa
    stands and a compact row for every job: when it last ran and when it runs next. How often each runs is behind one button.
    Every cron job has a row here (worker/index.ts). Each runs for everyone in the hub, one person at a time; a play, a change or a
    press runs it for one person. Times are the viewer's own. The manager gets counts and states only, never what anyone watched. */
-const FIVE = 300_000, DAY_MS = 86_400_000;
+const DAY_MS = 86_400_000;
 /* How much of its runs the background work needed (worker/index.ts: a run used is one where some step had work), for the whole copy:
-   yesterday's, said plainly, and a warning once it passed BUSY_RUNS on each of the last BUSY_DAYS days, with what helps. More people
-   than one copy keeps up with: each run does one person's step, whatever the plan, so a second copy is what adds runs. */
-const BUSY_RUNS = 0.7, BUSY_DAYS = 3;
-export function runsOf(used: NonNullable<Hub['jobs']>['used'], now: number) {
+   yesterday's, said plainly, against the runs made that day (288 every five minutes, 1,440 every minute, fewer for a day it was off),
+   and a warning once it passed BUSY_RUNS on each of the last BUSY_DAYS days, with what helps (`warn`):
+   - 'minute': running every five minutes (`minutely` off), so running every minute is what helps (RUN_EVERY_MINUTE, worker/util.ts).
+   - 'copy': still over on days that ran every minute (more than FIVE_RUNS runs). More people than one copy keeps up with: each run
+     does one person's step, whatever the plan, so a second copy is what adds runs.
+   Turned on lately, days that ran every five minutes say nothing until three have run every minute. */
+const BUSY_RUNS = 0.7, BUSY_DAYS = 3, FIVE_RUNS = 288;
+export function runsOf(used: NonNullable<Hub['jobs']>['used'], now: number, minutely = false) {
   const day = (back: number) => new Date(now - back * DAY_MS).toISOString().slice(0, 10), of = (back: number) => used?.find(row => row.day === day(back));
-  const yesterday = of(1), full = [1, 2, 3].slice(0, BUSY_DAYS).map(of);
+  const yesterday = of(1), full = [1, 2, 3].slice(0, BUSY_DAYS).map(of), over = full.every(row => row && row.runs > 0 && row.used / row.runs > BUSY_RUNS);
   return {line: yesterday?.runs ? `Yesterday the background work needed ${yesterday.used.toLocaleString()} of ${yesterday.runs.toLocaleString()} runs.` : '',
-    warn: full.every(row => row && row.runs > 0 && row.used / row.runs > BUSY_RUNS)};
+    warn: !over ? null : !minutely ? 'minute' as const : full.every(row => row!.runs > FIVE_RUNS) ? 'copy' as const : null};
 }
+/* How often the background work runs, in words, from how many seconds apart (jobs.every). */
+const paceOf = (every = 300) => every <= 60 ? 'every minute' : `every ${Math.round(every / 60)} minutes`;
 /* What Trakt's waits cost today (worker/trakt.ts: the whole copy is held while Trakt asks it to wait), said from a minute in the
    site's one way of writing a length (activity.tsx, span: "45 min", "2 h"), and a warning past TRAKT_LONG. */
 const TRAKT_LONG = 3 * 3600;
 export const waitedOf = (seconds = 0) => seconds < 60 ? null : {line: `Trakt made this copy wait ${span(seconds, 'h')} today; plays reached Trakt late.`, warn: seconds > TRAKT_LONG};
-/* For you: one person a five-minute run from its hour (UTC), then the hub's apps are brought in step. Someone just added, or
+/* For you: one person a background run from its hour (UTC), then the hub's apps are brought in step. Someone just added, or
    whose places, kinds of pick or limit changed, is picked for at any hour, and one row of someone who just finished something. */
 // How far the picks are while several Homes are being done ("4 of 11 Homes").
 const farOf = ({picked = 0, everyone = 0}: NonNullable<Hub['jobs']>) => everyone === 1 ? '1 Home' : `${Math.min(picked, everyone)} of ${everyone} Homes`;
@@ -1133,7 +1139,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
   const time = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
   const day = (ms: number) => {const days = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / DAY_MS); return days === 0 ? 'today' : days === 1 ? 'tomorrow' : days === -1 ? 'yesterday' : new Date(ms).toLocaleDateString(undefined, {day: 'numeric', month: 'short'});};
   const ran = (s: number | null) => s ? `Ran ${day(s * 1000)} at ${time(s * 1000)}` : 'Not run yet';
-  const next = Math.ceil((now + 1) / FIVE) * FIVE, from = (hour = 4) => Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:00:00Z`), start = from(jobs.dailyHour), ahead = from(jobs.recsHour), soon = `next run in ${span(Math.ceil((next - now) / 60_000) * 60)}`;
+  const step = (jobs.every ?? 300) * 1000, next = Math.ceil((now + 1) / step) * step, from = (hour = 4) => Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:00:00Z`), start = from(jobs.dailyHour), ahead = from(jobs.recsHour), soon = `next run in ${span(Math.ceil((next - now) / 60_000) * 60)}`;
   const daily = jobs.checked === new Date(now).toISOString().slice(0, 10) ? start + DAY_MS : Math.max(start, next);
   // A Home change with no page left open to send it (worker/foryou.ts, resend): the hub's setups are saved again by the next
   // run or the one after, ahead of everything else here. While one waits, since when. After an update that changes what the
@@ -1147,7 +1153,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     ...(jobs.keptDue === undefined ? [] : [{name: 'Homes kept ready', line: 'Makes a fresh copy of a Home after something on it changes, so it’s there when an app opens.', every: 'A few minutes after someone stops watching or their Home changes, if their apps were used in the last two days.', last: ran(jobs.keptAt ?? null),
       next: jobs.keptDue ? `${jobs.keptDue} ${jobs.keptDue === 1 ? 'Home' : 'Homes'} to do · ${soon}` : 'when something changes'}]),
     (notice => {
-      const turn = notice ? Math.max(next, Math.ceil((notice.at + 300) * 1000 / FIVE) * FIVE) : next;
+      const turn = notice ? Math.max(next, Math.ceil((notice.at + 300) * 1000 / step) * step) : next;
       return {name: 'Telling apps to refresh', line: 'Calls your refresh address after Home changes. Off unless you set one under Servers.', every: 'At most once every 5 minutes.',
         last: lastCall(notice, now),
         next: !notice ? 'once an address is set' : notice.waiting ? `${notice.again ? 'one more try' : 'next one'} in ${span(Math.ceil((turn - now) / 60_000) * 60)}` : 'when a Home changes'};
@@ -1161,8 +1167,8 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
   const syncing = [
     // As each person plays (worker/front.ts, through the outbox, which every run sends on), and once a day what never got there
     // (worker/sync.ts, match).
-    {name: 'Trakt sync: here to Trakt', line: 'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', every: `As each person plays, every 5 minutes, and the daily send from ${time(start)}.`, last: `${ran(jobs.last)}${jobs.waiting ? ` · ${jobs.waiting} waiting to send` : ''}`, next: soon},
-    // Trakt sync (worker/sync.ts): in the same five-minute run, one person each run, so each is looked at about every 20 minutes
+    {name: 'Trakt sync: here to Trakt', line: 'Tells Trakt what you watch as you watch it, and once a day sends anything that didn’t get there.', every: `As each person plays, ${paceOf(jobs.every)}, and the daily send from ${time(start)}.`, last: `${ran(jobs.last)}${jobs.waiting ? ` · ${jobs.waiting} waiting to send` : ''}`, next: soon},
+    // Trakt sync (worker/sync.ts): in the same background run, one person each run, so each is looked at about every 20 minutes
     // while they use their apps (hourly otherwise), or longer once more than four people sync (the hub says how long; never how many).
     ...(hub.scrobble ? [{name: 'Trakt sync: Trakt to here', line: `Every ${hub.syncEvery ?? 20} minutes while you’re using your apps, and hourly otherwise, brings in what you watched in other Trakt apps.`, every: 'One person at a time, so it takes longer once more than four people sync.', last: jobs.matching ? `${ran(jobs.matched ?? null)} · ${jobs.matching} ${jobs.matching === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
       next: jobs.matching ? soon : 'once someone turns it on'}] : []),
@@ -1179,7 +1185,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // day each, after something of theirs changed; used only when their setup has to be made again.
     {name: 'Keeping history safe', line: 'Keeps a locked copy of what each person watched, saved, dropped and rated on their server, so it comes back if their setup has to be made again. Not for people with MDBList sync, whose MDBList has it.', every: 'At most once a day for each person, after something of theirs changed.',
       last: `${ran(jobs.historyAt ?? null)}${jobs.historyKept ? ` · ${jobs.historyKept} kept` : ''}${jobs.historyBig ? ` · ${jobs.historyBig} too big to keep now, ${jobs.historyBig === 1 ? 'its' : 'their'} last copy kept` : ''}`, next: 'after someone watches or saves something'},
-    // "Sync my watchlist too" (worker/hearts.ts): in the same five-minute run, one person each run, for whoever has
+    // "Sync my watchlist too" (worker/hearts.ts): in the same background run, one person each run, for whoever has
     // it on: a few titles saved or un-saved on their server to match their Trakt watchlist, and now and then their saves counted.
     ...(hub.scrobble ? [{name: 'Syncing watchlists', line: 'Keeps your apps in line with your Trakt watchlist.', every: 'One person at a time, each every 20 minutes while they’re using their apps and hourly otherwise.', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
       next: jobs.hearting ? soon : 'once someone turns it on'}] : []),
@@ -1227,13 +1233,14 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     {name: 'Trakt and MDBList', state: (jobs.traktUntil ?? 0) * 1000 > now ? `Trakt asked us to wait until ${time(jobs.traktUntil! * 1000)}. Nothing goes to Trakt before then.` : levels.length ? `Bringing in history for ${levels.length} ${levels.length === 1 ? 'person' : 'people'}.` : jobs.waiting ? `${jobs.waiting} waiting to send to Trakt.` : jobs.matching || jobs.listers ? 'Everything is up to date.' : 'Nobody has a sync on yet.', rows: syncing},
     {name: 'Rows', state: picks?.busy ? `For you and Right now rows: ${farOf(jobs)}.` : 'Everyone’s rows are up to date.', rows},
   ];
-  const top = !jobs.last ? 'The hub hasn’t run yet. It runs every 5 minutes once it’s live.' : look ? `Running. ${look} ${look === 1 ? 'person needs' : 'people need'} a look. Last ran at ${time(jobs.last * 1000)}.` : `All running. Last ran at ${time(jobs.last * 1000)}.`;
-  const count = (n: number) => n.toLocaleString(), runs = runsOf(jobs.used, now), waited = waitedOf(jobs.traktWaited);
+  const top = !jobs.last ? `The hub hasn’t run yet. It runs ${paceOf(jobs.every)} once it’s live.` : look ? `Running. ${look} ${look === 1 ? 'person needs' : 'people need'} a look. Last ran at ${time(jobs.last * 1000)}.` : `All running. Last ran at ${time(jobs.last * 1000)}.`;
+  const count = (n: number) => n.toLocaleString(), runs = runsOf(jobs.used, now, (jobs.every ?? 300) <= 60), waited = waitedOf(jobs.traktWaited);
   return <section className="background">
     <div className="section-head"><div><h2>Background work</h2><p className="muted">The hub does these by itself for everyone, one person at a time. Buttons on a person’s own page act for that person only, right away.</p></div></div>
     {hub.busy && <p className="background-busy">{busyLine(hub.busy)}{hub.busy.others !== undefined && <> Other hubs on this site: {hub.busy.others}%.</>}</p>}
     <p className="background-state" role="status">{top}</p>
-    {runs.warn ? <p className="notice background-runs" role="status"><span>{runs.line} It has needed over {Math.round(BUSY_RUNS * 100)}% of its runs for {BUSY_DAYS} days: this copy has more people than it keeps up with, so rows and syncs come later than they should. Moving some people to a hub on a second copy of the site would help.</span></p>
+    {runs.warn === 'minute' ? <p className="notice background-runs" role="status"><span>{runs.line} It has needed over {Math.round(BUSY_RUNS * 100)}% of its runs for {BUSY_DAYS} days, so rows and syncs come later than they should. Running it every minute instead of every 5 would help: set RUN_EVERY_MINUTE to on in the site’s settings.</span></p>
+      : runs.warn === 'copy' ? <p className="notice background-runs" role="status"><span>{runs.line} It has needed over {Math.round(BUSY_RUNS * 100)}% of its runs for {BUSY_DAYS} days, even running every minute: this copy has more people than it keeps up with, so rows and syncs come later than they should. Moving some people to a hub on a second copy of the site would help.</span></p>
       : runs.line && <p className="muted small background-runs">{runs.line}</p>}
     {waited && <p className={waited.warn ? 'notice background-trakt' : 'muted small background-trakt'} role="status">{waited.warn ? <span>{waited.line} That is more than usual: until each wait ends nothing goes to Trakt.</span> : waited.line}</p>}
     <NeedsLook needs={needs}/>

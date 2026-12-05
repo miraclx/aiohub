@@ -315,9 +315,10 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
 }
 // How much of its runs the background work needed, and how long Trakt held this copy today (worker/index.ts, trakt.ts: rows a day in
 // `runs`, made here). Yesterday's runs said plainly; over 70% on each of the last three days, a warning with what helps, never naming
-// the host; Trakt's wait from a minute, a warning past three hours.
+// the host: running every minute, by the setting's name, while it runs every five; a second copy once it runs every minute and is
+// still over, and nothing for days that ran every five just after it was turned on. Trakt's wait from a minute, a warning past three hours.
 {
-  const day = back => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10), runs = (back, used) => `('used:${day(back)}', 0, ${used}, 288)`;
+  const day = back => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10), runs = (back, used, made = 288) => `('used:${day(back)}', 0, ${used}, ${made})`;
   const line = work.locator('.background-runs'), trakt = work.locator('.background-trakt');
   sqlLocal(`DELETE FROM runs WHERE job LIKE 'used:%' OR job LIKE 'trakt-waited:%'; INSERT INTO runs (job, at, count, since) VALUES ${runs(1, 212)}, ${runs(2, 150)}, ${runs(3, 260)}; INSERT INTO runs (job, at, count) VALUES ('trakt-waited:${day(0)}', 0, 7800)`);
   await owner.reload(); await line.getByText('Yesterday the background work needed 212 of 288 runs.', {exact: true}).waitFor();
@@ -325,10 +326,19 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
   await trakt.getByText('Trakt made this copy wait 2 h today; plays reached Trakt late.', {exact: true}).waitFor();
   assert.equal(await trakt.evaluate(el => el.classList.contains('notice')), false, 'under three hours: said, not warned');
   sqlLocal(`UPDATE runs SET count = 220 WHERE job = 'used:${day(2)}'; UPDATE runs SET count = 11400 WHERE job = 'trakt-waited:${day(0)}'`);
-  await owner.reload(); await line.getByText(/^Yesterday the background work needed 212 of 288 runs\. It has needed over 70% of its runs for 3 days: this copy has more people than it keeps up with/).waitFor();
+  await owner.reload(); await line.getByText('Yesterday the background work needed 212 of 288 runs. It has needed over 70% of its runs for 3 days, so rows and syncs come later than they should. Running it every minute instead of every 5 would help: set RUN_EVERY_MINUTE to on in the site’s settings.', {exact: true}).waitFor();
   assert.ok(await line.evaluate(el => el.classList.contains('notice'))); assert.ok(!/cloudflare/i.test(await line.textContent()));
   await trakt.getByText(/^Trakt made this copy wait 3 h today; plays reached Trakt late\. That is more than usual/).waitFor(); assert.ok(await trakt.evaluate(el => el.classList.contains('notice')));
   await shot(owner, '5f-runs-and-trakt');
+  // Turned on: the days that ran every five minutes say nothing more; three days every minute and still over, a second copy.
+  const every = () => owner.evaluate(() => fetch('/api/state').then(answer => answer.json()).then(state => state.hub.jobs.every));
+  assert.equal(await every(), 300, 'every five minutes, said to the page');
+  await vars({RUN_EVERY_MINUTE: 'on'}); await owner.reload(); await line.getByText('Yesterday the background work needed 212 of 288 runs.', {exact: true}).waitFor(); assert.equal(await every(), 60, 'every minute');
+  assert.equal(await line.evaluate(el => el.classList.contains('notice')), false, 'just turned on: no warning for the days before');
+  sqlLocal(`DELETE FROM runs WHERE job LIKE 'used:%'; INSERT INTO runs (job, at, count, since) VALUES ${runs(1, 1100, 1440)}, ${runs(2, 1050, 1440)}, ${runs(3, 1200, 1440)}`);
+  await owner.reload(); await line.getByText(/^Yesterday the background work needed 1,100 of 1,440 runs\. It has needed over 70% of its runs for 3 days, even running every minute: this copy has more people than it keeps up with, so rows and syncs come later than they should\. Moving some people to a hub on a second copy of the site would help\.$/).waitFor();
+  assert.ok(await line.evaluate(el => el.classList.contains('notice'))); assert.ok(!/cloudflare|RUN_EVERY_MINUTE/i.test(await line.textContent()));
+  await vars({});
   sqlLocal("DELETE FROM runs WHERE job LIKE 'used:%' OR job LIKE 'trakt-waited:%'"); await owner.reload(); await work.locator('.background-state').waitFor(); await owner.waitForLoadState('networkidle');
   assert.equal(await line.count() + await trakt.count(), 0, 'nothing to say: nothing said');
 }

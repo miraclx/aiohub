@@ -26,8 +26,10 @@ The Genres folders the hub makes (since 4 December) are not in it either: about 
 a week), about 50 rows written a day, and one row read each time a folder is opened, so hardly a change to any line above.
 
 - **Requests in** come from the player apps (browsing Home, opening a title, reporting progress while something
-  plays) and from the site's own pages. The background run adds 288 a day. Opening the site's pages themselves is free
-  and not counted.
+  plays) and from the site's own pages. The background work's schedule adds 1,440 a day: it wakes the Worker every minute,
+  and unless `RUN_EVERY_MINUTE` is on only 288 of those do the work (the rest end at once, reading nothing). That is 1.4% of the
+  Free plan's requests, taken here as counted like any other request, as Cloudflare's own pricing examples count a scheduled
+  run. Opening the site's pages themselves is free and not counted.
 - **Calls out** go to AIOStreams, AIOMetadata, TMDB, MDBList and Trakt: about 9,000 on that day. Cloudflare does not
   cap these per day, only at 50 for each request or background run, which is why the slow work goes a person at a
   time.
@@ -88,7 +90,27 @@ For anyone you do not know well, send them the Deploy button instead.
 ## Pace
 
 - **Background work runs every five minutes, a person at a time.** For you, Recommended, Up Next and New for you are
-  worked out once a day for each person.
+  worked out once a day for each person. Each person takes about 6 runs a day, or 8 to 10 with Trakt and MDBList sync, so at
+  about 35 to 40 people (a third of them synced) the 288 runs a day are no longer enough, and rows and syncs come later.
+  Background work says so once it needed over 70% of its runs three days running.
+
+### Every-minute runs
+
+`RUN_EVERY_MINUTE` set to `on` runs the background work every minute: 1,440 runs a day, five times as many, so a copy keeps up
+with about five times the people. It is off by default because each run reads the database whether or not it has work, so the
+rows read each day grow with the runs and with the people. Measured on the local test setup (one hub, a third of the people with
+Trakt and MDBList sync, three simulated days, 5 December 2026), the background work alone, every minute:
+
+| People | Rows read a day | Of the Free plan's 5,000,000 | Rows written a day |
+| --- | --- | --- | --- |
+| 50 | about 1,750,000 | 35% | about 7,300 |
+| 100 | about 3,140,000 | 63% | about 10,100 |
+
+The apps' own requests read more beside it: about 14,000 to 36,000 rows a person a day by the author's hub's busy day (more with
+kept copies being read), so at 100 people the two together can pass 5,000,000 on a busy day, and 100 people already need more
+than the Free plan's 100,000 requests. Runs
+never overlap: each holds the next ones off while it works (4 minutes at most, should one be cut short), and costs one write
+more than a five-minute run.
 - **Sync takes turns.** Something watched in another Trakt app can take a while to show up here. Background work shows
   where things stand.
 - **Trakt can be slow to answer.** Trakt sometimes turns away the shared addresses Workers call from. The hub waits
