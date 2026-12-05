@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-05
 
+- A For you or Right now row just picked opens at once: its titles are kept ahead, once the pick has reached the person's setup, as
+  their app asked for the row it replaced. Before, a row picked anew was a library no app had asked for yet, so its first open
+  waited for their server, a second or two.
 - A copy with more people can run its background work every minute instead of every five: set `RUN_EVERY_MINUTE` to `on`. Off
   by default, as it reads more of the database each day (see Cost and limits). Background work says when to turn it on: after
   three days over 70% of its runs at five minutes it names the setting; running every minute and still over, it says this copy

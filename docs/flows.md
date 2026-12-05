@@ -60,6 +60,14 @@ for one left at its end. PlaybackInfo and streams are never answered from these 
 
 Once watching, or a saved setup, has settled for 3 minutes, a person's copies used in the last 2 days are made again [in a run](#8-the-day). Someone none of whose copies answered is passed over for 30 minutes.
 
+A For you or Right now place picked anew (the day's pick, or a change picked for) is another library to their apps, which no app has
+asked for yet, so making copies again would never make it. The pick notes, by hub and person, which libraries its places were and are
+now; once its setup is saved and has settled, that person's copies are made first, the new rows among them: each asked as the same app
+asked for the library it replaced, with the new one in its place (two shapes of an app's at most, six requests a person), each kept as last used when the one it replaced was, so a person whose
+apps went unused for two days has nothing made ahead either. So the
+row's first open is from a copy, after the app's first request since the save (which reads its sign-in anew). Nothing of the pick waits
+for it; a note never used goes after 3 days.
+
 **Rules:** hub lookup remembered 1 minute, then used up to 10 while read again beside the request. Sign-in remembered 20 seconds.
 Row age: Up Next, Recently Watched 5 minutes; Watchlist 10; Recommended, New for you, Trakt lists 15; For you 1 hour. The setup is told
 the same times. Long lists: 100 titles a read, 10 pages, 4 reads an ask. MDBList's watched list: 4 reads an ask, kept longer the more
@@ -249,7 +257,7 @@ below have the runs between.
 | 12 | Level | all but three runs an hour (one in four, every five minutes) | 30 calls; 250 plays to Trakt, 1,000 to MDBList |
 | 13 | Services and Genres folders | daily from 01:00, each hub, about three runs for services, three more for genres (eight on the weekly TMDB day); only folders a Home without a limit shows | 36 calls, a folder whole at a time, 12 genres at most |
 | 14 | Ready-made rows' titles | weekly, each hub | 20 TMDB calls, plus lists |
-| 15 | Kept copies made again | in a run nothing above needed, when someone's watching or a saved setup has settled | 36 calls, 24 a person |
+| 15 | Kept copies made again | in a run nothing above needed, when someone's watching or a saved setup has settled; someone with a row just picked first, its row first | 36 calls, 24 a person |
 | 16 | Ratings | when titles wait | 20 calls |
 | 17 | A short Trakt wait *(always, last)* | start, pause or stop due within 4 minutes | one person, 8 sends |
 

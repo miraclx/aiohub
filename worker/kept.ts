@@ -468,21 +468,69 @@ export async function prune(env: Env, at: number, every = FIVE_MINUTES) {
   await env.DB.batch([env.DB.prepare('DELETE FROM kept WHERE at < ?1 OR used < ?1').bind(old),
     // What moved of someone long since: nothing to go by any more, once no copy of theirs is left (one left is made again by it: DUE).
     env.DB.prepare("DELETE FROM kept_people WHERE person != '' AND max(moved, made, void, again) < ? AND NOT EXISTS (SELECT 1 FROM kept k WHERE k.hub = kept_people.hub AND k.person = kept_people.person)").bind(old),
+    // A new pick's note never made ahead (remake, PICKED): nothing to go by any more.
+    env.DB.prepare('DELETE FROM rows_cache WHERE kind = ? AND at < ?').bind(PICKED, Math.floor(old / 1000)),
     // The whole site past SITE: the ones used longest ago, whosever.
     env.DB.prepare('DELETE FROM kept WHERE rowid IN (SELECT rowid FROM (SELECT rowid, sum(size) OVER (ORDER BY used DESC, rowid ROWS UNBOUNDED PRECEDING) AS total FROM (SELECT rowid, used, octet_length(body) AS size FROM kept)) WHERE total > ?)').bind(siteOf(env))]);
+}
+/* ---------- a new pick's row, made ahead ---------- */
+/* A For you or Right now place picked anew (foryou.ts, pickFor) is another catalog in their setup, so another library to their apps,
+   under an id no app has asked for yet: made again behind (remake) only redoes what an app asked for, so its first open would wait for
+   their server. So the pick notes, by hub and person (rows_cache, PICKED: `from`, the libraries its places were; `to`, by place, what
+   they are now), and once the pick's setup is saved and has settled (saved, then QUIET: the person is due) remake makes those first:
+   each as the same app asked for a library it replaced, with the new one in its place, SHAPES of an app's at most. A later pick
+   before then adds to the note (json_patch); remake lets it go once it made theirs, and prune after AGE. Nothing of the pick waits on it. */
+export const PICKED = 'kept_picked';
+const SHAPES = 2, AHEAD = 6;
+export async function picked(env: Env, hub: string, person: string, was: Record<string, {id: string; type: string} | null>, now_: Record<string, {id: string; type: string} | null>): Promise<D1PreparedStatement | null> {
+  const from: Record<string, 1> = {}, to: Record<string, string> = {};
+  for (const [place, after] of Object.entries(now_)) {
+    const before = was[place];
+    if (!after || (before && before.id === after.id && before.type === after.type)) continue;
+    if (before) from[dashed(await viewId(before.type, before.id))] = 1;
+    to[place] = dashed(await viewId(after.type, after.id));
+  }
+  if (!Object.keys(to).length) return null;
+  return env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = json_patch(rows_cache.items, excluded.items)')
+    .bind(hub, person, PICKED, now(), JSON.stringify({from, to}));
+}
+interface Remade {id: string; ask: string; app: string; views: number; same: number; at: number; hash: string; titles: number; doubt: number; used: number}
+/* The requests a note asks for (above): for each library now in a place, the requests their apps made of the ones replaced (`rows`,
+   what remake would ask again), with the new one where the old one was; none already kept. Each is kept as last used when the one it
+   replaced was (`used`), never now: an app that has not opened them stays as unused as it was, so after two days of that nothing of
+   theirs is made again or ahead (DUE, USED), whatever is picked for them. */
+async function ahead(note: string | null, rows: Remade[]): Promise<Remade[]> {
+  let read: {from?: Record<string, number>; to?: Record<string, string>} = {};
+  try {read = JSON.parse(note ?? '{}');} catch {/* nothing to make */}
+  const froms = Object.keys(read.from ?? {}), tos = [...new Set(Object.values(read.to ?? {}))].filter(id => !froms.includes(id)), shapes = new Map<string, Map<string, number>>();
+  for (const row of rows) {
+    const old = froms.find(id => row.ask.includes(`ParentId=${id}`)), mine = shapes.get(row.app) ?? new Map<string, number>(), shape = old && row.ask.replace(`ParentId=${old}`, 'ParentId=\u0000');
+    if (!shape || row.views || (mine.size >= SHAPES && !mine.has(shape))) continue;
+    mine.set(shape, Math.max(mine.get(shape) ?? 0, row.used)); shapes.set(row.app, mine);
+  }
+  const out: Remade[] = [];
+  for (const id of tos) for (const [app, asks] of shapes) for (const [shape, used] of asks) {
+    const ask = shape.replace('\u0000', id), key = (await sha(`${app}\n${ask}`)).slice(0, 32);
+    if (!rows.some(row => row.id === key) && !out.some(row => row.id === key)) out.push({id: key, ask, app, views: 0, same: 0, at: 0, hash: '', titles: 0, doubt: 0, used});
+  }
+  return out;
 }
 export async function remake(env: Env): Promise<boolean> {
   const time = Date.now();
   if (!keeping(env)) return false;
-  const people = (await env.DB.prepare(`SELECT p.hub, p.id AS person, p.jf, ${SETUP} AS setup, ${LIMIT} AS lim, json_extract(h.data, '$.hostUrl') AS host, v.value AS via ${DUE.replace('LEFT JOIN groups', "JOIN secrets v ON v.hub = p.hub AND v.owner = p.id AND v.kind = 'upstream-aiom' LEFT JOIN groups")} ORDER BY coalesce(m.made, 0) LIMIT 8`)
-    .bind(time - QUIET, time - USED).all<{hub: string; person: string; jf: string; setup: string; lim: string; host: string | null; via: string}>()).results;
+  // Someone with a new pick to make ahead first (PICKED), then whoever was made again longest ago.
+  const people = (await env.DB.prepare(`SELECT p.hub, p.id AS person, p.jf, ${SETUP} AS setup, ${LIMIT} AS lim, json_extract(h.data, '$.hostUrl') AS host, v.value AS via, n.items AS picked, n.at AS pickedAt
+    ${DUE.replace('LEFT JOIN groups', `JOIN secrets v ON v.hub = p.hub AND v.owner = p.id AND v.kind = 'upstream-aiom' LEFT JOIN rows_cache n ON n.hub = p.hub AND n.person = p.id AND n.kind = '${PICKED}' LEFT JOIN groups`)} ORDER BY n.items IS NULL, coalesce(m.made, 0) LIMIT 8`)
+    .bind(time - QUIET, time - USED).all<{hub: string; person: string; jf: string; setup: string; lim: string; host: string | null; via: string; picked: string | null; pickedAt: number | null}>()).results;
   let calls = 0, worked = false;
   for (const who of people) {
     if (calls + EACH > CALLS && calls) break;
     const {hub, person, setup, lim} = who, start = Date.now(), streams = who.host || env.UP_ORIGIN, done = env.DB.prepare('INSERT INTO kept_people (hub, person, made, setup) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM people WHERE hub = ?1 AND id = ?2) ON CONFLICT (hub, person) DO UPDATE SET made = excluded.made, setup = excluded.setup').bind(hub, person, start, setup);
     const via = await unseal<{auth?: string; base?: string}>(env, `${hub}/${person}/upstream-aiom`, who.via), auth = via?.auth ? JSON.parse(via.auth) as {AccessToken: string; User: {Id: string}} : null;
-    const rows = (await env.DB.prepare("SELECT id, ask, app, views, setup = ?4 AND lim = ?5 AND v = ?6 AS same, at, hash, titles, doubt, used FROM kept WHERE hub = ?1 AND person = ?2 AND own = 0 AND down = 0 AND used > ?3 AND ask NOT LIKE '%StartIndex=%' ORDER BY used DESC LIMIT ?7")
-      .bind(hub, person, time - USED, setup, lim, RECIPE, EACH).all<{id: string; ask: string; app: string; views: number; same: number; at: number; hash: string; titles: number; doubt: number; used: number}>()).results;
+    const had = (await env.DB.prepare("SELECT id, ask, app, views, setup = ?4 AND lim = ?5 AND v = ?6 AS same, at, hash, titles, doubt, used FROM kept WHERE hub = ?1 AND person = ?2 AND own = 0 AND down = 0 AND used > ?3 AND ask NOT LIKE '%StartIndex=%' ORDER BY used DESC LIMIT ?7")
+      .bind(hub, person, time - USED, setup, lim, RECIPE, EACH).all<Remade>()).results;
+    // A new pick's rows first: AHEAD at most, beside the EACH made again (so within a run's CALLS).
+    const rows = who.picked ? [...(await ahead(who.picked, had)).slice(0, AHEAD), ...had] : had;
     const server = auth && via?.base && rows.length ? await serverIdFor({...env, UP_ORIGIN: streams}, hub) : '';
     // Not signed in there (an app's next request does it), or nothing to make: looked at again when something moves.
     if (!auth || !via?.base || !server) {await done.run(); continue;}
@@ -497,11 +545,14 @@ export async function remake(env: Env): Promise<boolean> {
         if (got.status === 401) {refused = true; await got.body?.cancel(); return;}
         if (failing(got)) {failed++; await got.body?.cancel(); if (refuses(got.status)) writes.push(...missing(env, ticket, asked)); return;}
         const text = bared(await got.text(), ticket, seat, server, streams); came++;
+        // (A row made ahead has nothing kept yet: `had` only brings its `used` along, ahead.)
         writes.push(...await keep(env, ticket, {setup, lim, had: {...row, gone: 0, moved: 0}, same: !!row.same, body: null, stands: false}, asked, text, false));
       } catch {failed++;}
     }), AT_ONCE);
     // Nothing of theirs answered: they are passed over for a while, and the run goes on to the next.
     writes.push(failed && !came ? later : done);
+    // Their new pick's rows made (or nothing of theirs to make them from): the note goes, unless a later pick added to it meanwhile.
+    if (who.picked && !(failed && !came)) writes.push(env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ? AND at <= ?').bind(hub, person, PICKED, who.pickedAt ?? 0));
     for (let n = 0; n < writes.length; n += 8) await env.DB.batch(writes.slice(n, n + 8));
     worked ||= calls > 0;
   }

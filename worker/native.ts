@@ -361,6 +361,11 @@ function forYouOf(place: string, pick: Pick | null, served: Served, limit: Limit
   const slug = `fy-${pick.key.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}${CERTS[limit] ? `-${limit}` : ''}`, young: Record<string, string> = limit === 'kids' && pick.type === 'series' ? {with_genres: '16|10751|10762'} : {};
   return whole({...partOf({discover: slug, type: pick.type, params: {...pick.params, ...young}}, pick.name, limit), ...at});
 }
+/* The catalog a For you or Right now place is sent as for a person's picks, as homeOf sends it, by its id and type alone: what their
+   apps know its row by (kept.ts, viewId, picked). */
+export const placeCatalog = (place: string, picks: Record<string, Pick> | undefined, limit: Limit, off: string[] = []) => {
+  const made = forYouOf(place, placePick(place, picks, limit, off), {at: '', trakt: false}, limit); return made ? {id: made.id, type: made.type} : null;
+};
 /* The collections the hub makes are known by this start, so they can be told from any made elsewhere. */
 const MINE = 'aiohub-';
 /* Home as AIOMetadata holds it. A collection sits right after the plain row above it, which is how AIOMetadata places one.

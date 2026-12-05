@@ -6948,6 +6948,34 @@ test('everyone with a copy has a line there to be made again by: written with th
   const old = Date.now() - 4 * 86_400_000; sql(`UPDATE kept_people SET moved = ${old}, made = ${old}, setup = (SELECT substr(value, 4, 16) FROM secrets WHERE owner = 'ada' AND kind = 'aiom') WHERE person = 'ada'`);
   await cron(Date.UTC(2026, 0, 1, 3)); await idle(); assert.equal(line().length, 1); assert.equal(keptRows().length, 1); assert.equal(await due(), 0);
 });
+// A place picked anew is a library no app has asked for yet (worker/kept.ts, picked): its row is kept ahead, as her app asked for the one it
+// replaced, once the pick's setup is saved and has settled; the first open is answered from it.
+test('a For you or Right now row picked anew is kept ahead: once its setup is saved and settled, its first open is answered from a copy, made as her app asked for the row it replaced', async () => {
+  const [ada] = await keptAnew(), me = adaKept.User.Id, note = () => sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'kept_picked'");
+  const dashed = hex => `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`, views = () => fyOf('Ada').map(item => dashed(viewOf(item.type, item.id)));
+  const row = id => `/Users/${me}/Items?ParentId=${id}&Limit=20&Fields=Overview`, before = views(); assert.ok(before.length >= 2, JSON.stringify(before));
+  for (const id of before) assert.equal((await ada(row(id))).how, 'fresh'); await idle();
+  // She stops the kinds her rows hold: picked for anew by the next run (a change, pickChanged), noted with the pick, and made ahead once
+  // her setup is saved and quiet.
+  const kinds = [...new Set(Object.values(picksOf('ada') ?? {}).map(pick => pick.kind))], changed = () => sql("SELECT 1 FROM rows_cache WHERE person = 'ada' AND kind = 'foryou_changed'").length;
+  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: kinds}})); for (let n = 0; n < 8 && changed(); n++) {await cron(); await idle();}
+  assert.equal(changed(), 0, 'picked'); await settle(Date.UTC(2026, 0, 1, 3)); const picked = views().filter(id => !before.includes(id));
+  assert.ok(picked.length >= 1, 'some place picked anew'); assert.ok(picked.every(id => note()[0]?.items.includes(id)), JSON.stringify(note()));
+  fake.homeAsked = []; later(4 * minute); for (let n = 0; n < 40 && note().length; n++) {await cron(); await idle();}
+  assert.deepEqual(note(), [], 'made, and the note let go'); for (const id of picked) assert.ok(fake.homeAsked.some(ask => ask.includes(`ParentId=${id}`)), `${id} asked ahead`);
+  // Each kept as last used when the row it replaced was, not now: no app has opened it yet.
+  const used = id => sql(`SELECT used FROM kept WHERE ask LIKE '%ParentId=${id}%'`).map(one => one.used), last = Math.max(...before.flatMap(used));
+  for (const id of picked) assert.deepEqual(used(id), [last], id);
+  // Her app opens Home (its first request reads her sign-in anew after the save), then the new rows: each at once, from its copy.
+  fake.homeWait = 3000; await ada('/UserViews');
+  for (const id of picked) {const got = await ada(row(id)); assert.match(got.how, /^kept/, id); assert.ok(got.ms < 1000, `${got.ms} ms`);}
+  fake.homeWait = 0;
+  // Her apps unused for three days: her next pick (her kinds back) is noted, and nothing of hers is made again or ahead.
+  sql(`UPDATE kept SET used = used - ${3 * 86_400_000} WHERE person = 'ada'`);
+  await setPerson('ada', me => {const {forYouOff: _, ...settings} = me.settings; return {settings};}); for (let n = 0; n < 8 && changed(); n++) {await cron(); await idle();} await settle(Date.UTC(2026, 0, 1, 3));
+  fake.homeAsked = []; later(4 * minute); for (let n = 0; n < 10; n++) {await cron(); await idle();}
+  assert.deepEqual(fake.homeAsked.filter(ask => ask.includes('ParentId=')), [], 'unused for days: nothing asked'); sql("DELETE FROM rows_cache WHERE kind = 'kept_picked'");
+});
 test('all copies together keep within the site’s budget (KEPT_MB), the ones used longest ago going, whoever’s', async () => {
   const [ada, ben] = await keptAnew(), vars = set => fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)}); fake.many = 2000;
   for (const [n, as] of [ada, ben, ada].entries()) {await as(`/Items?ParentId=${LIB}&Limit=${50 + n}`); await idle(); sql(`UPDATE kept SET used = used - ${(3 - n) * minute} WHERE ask LIKE '%Limit=${50 + n}&%'`);}
