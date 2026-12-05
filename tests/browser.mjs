@@ -506,7 +506,7 @@ assert.deepEqual((await owner.locator('.rows .row.later h3').allTextContents()).
   await says({now: null, going: [], barred: true}); await row.getByText('Nothing that’s going on is known to fit this content limit').waitFor(); await shot(owner, 'now-4-barred'); await says();}
 assert.equal(await owner.getByText('Not on Home').count(), 0); assert.equal(await owner.locator('.off').count(), 0, 'nothing of it on the page for someone who adds rows');
 await owner.getByRole('button', {name: '+ Add row'}).click(); const offSheet = owner.getByRole('dialog', {name: 'Add a row'}); await offSheet.locator('.switched-off li').first().waitFor();
-assert.equal(await offSheet.locator('.sheet-sub').first().textContent(), 'Switched off'); assert.deepEqual(await offSheet.locator('.switched-off strong').allTextContents(), ['Up Next', 'New for you', 'Popular Movies', 'Popular Shows']);
+assert.equal(await offSheet.locator('.sheet-sub').first().textContent(), 'Switched off'); {const y = async locator => (await locator.boundingBox()).y; assert.ok(await y(offSheet.getByRole('button', {name: /^Another For you row/})) < await y(offSheet.locator('.sheet-sub').first()), 'For you and Right now on top, above what is switched off');} assert.deepEqual(await offSheet.locator('.switched-off strong').allTextContents(), ['Up Next', 'New for you', 'Popular Movies', 'Popular Shows']);
 await offSheet.locator('.switched-off li', {hasText: 'New for you'}).getByText('Fills for each person from Trakt, or from what they watch here and their watchlist').waitFor();
 if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await owner.setViewportSize({width, height}); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/home-1-switched-off-${width}.png`});}
 await owner.setViewportSize({width: 390, height: 844}); await offSheet.getByRole('button', {name: 'Close'}).click();
@@ -1410,6 +1410,9 @@ const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRo
   assert.equal((await phrase.inputValue()).split(' ').length, 8); assert.ok(await sheet.getByRole('button', {name: 'Download'}).isDisabled(), 'not without the password');
   await phrase.fill('too short'); await sheet.getByText('Use at least 12 characters.', {exact: false}).waitFor();
   await sheet.getByRole('button', {name: 'New words'}).click(); assert.equal((await phrase.inputValue()).split(' ').length, 8);
+  // On a phone the passphrase has the sheet's width, and its buttons go on the line below.
+  {const was = owner.viewportSize(); await owner.setViewportSize({width: 390, height: 844}); await owner.waitForTimeout(100); const field = await phrase.boundingBox(), copy = await sheet.getByRole('button', {name: 'Copy'}).boundingBox();
+    assert.ok(field.width > 300 && copy.y >= field.y + field.height, `the field whole, the buttons below: ${JSON.stringify([field, copy])}`); await owner.setViewportSize(was);}
   // A password manager never fills or saves the passphrase: it is no login field (its name, autocomplete off, each manager's own mark
   // to leave it alone), it comes after the password, and the login it would save is the hub code (a username out of sight) with the password.
   assert.deepEqual(await phrase.evaluate(field => ['name', 'autocomplete', 'data-1p-ignore', 'data-lpignore', 'data-bwignore', 'type'].map(name => field.getAttribute(name))), ['backup-words', 'off', '', 'true', 'true', null]);
@@ -1543,7 +1546,12 @@ assert.deepEqual(await can(), was);
 await guest.reload(); const places = guest.locator('.rows .row', {has: guest.locator('h3', {hasText: /^For you$/})}); await places.first().waitFor(); assert.equal(await places.count(), 3);
 const offered = await adding(guest, '6f-add-row-for-you');
 await offered.getByRole('button', {name: /^Another For you row\s*Picked for you every day, from what you watch · 3 on Home$/}).waitFor();
-await offered.getByRole('button', {name: /^Another Right now row\s*Picked every day from what’s going on in film · 1 on Home(\s*Nothing is going on in film right now, so another would be empty until there is\.)?$/}).waitFor(); await offered.getByRole('button', {name: 'Close'}).click();
+await offered.getByRole('button', {name: /^Another Right now row\s*Picked every day from what’s going on in film · 1 on Home(\s*Nothing is going on in film right now, so another would be empty until there is\.)?$/}).waitFor();
+// The two are the first thing in the sheet, side by side, above the link field and every list; at 390 px nothing is wider than the page.
+{const box = name => offered.getByRole('button', {name}).boundingBox(), [mine, now] = [await box(/^Another For you row/), await box(/^Another Right now row/)];
+  assert.equal(guest.viewportSize().width, 390); assert.ok(Math.abs(mine.y - now.y) < 2 && mine.x + mine.width <= now.x, `side by side: ${JSON.stringify([mine, now])}`);
+  for (const below of [offered.getByText('From a link', {exact: true}), offered.getByRole('heading', {name: 'Ready-made rows'})]) assert.ok(mine.y + mine.height < (await below.boundingBox()).y, 'above the rest');
+  assert.equal(await offered.locator('.quick-rows').evaluate(list => [...list.querySelectorAll('button')].some(button => button.scrollWidth > button.clientWidth) || document.documentElement.scrollWidth > innerWidth), false, 'nothing wider than the page');} await offered.getByRole('button', {name: 'Close'}).click();
 await toggle('Add their own rows'); for (let i = 0; i < 40 && (await can()).add; i++) await owner.waitForTimeout(150);
 await guest.reload(); await places.first().waitFor(); assert.equal(await guest.getByRole('button', {name: '+ Add row'}).count(), 0);
 const before = await adaV(); await places.first().getByRole('button', {name: /^(Edit|About) /}).click(); await guest.locator('dialog.sheet').getByRole('button', {name: 'Remove'}).click(); await toast(guest).filter({hasText: 'Removed a For you row'}).waitFor(); assert.equal(await places.count(), 2);
@@ -2027,6 +2035,11 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await doors.getByRole('link', {name: 'Open AIOStreams'}).click(); await said('Preview: this opens another site on a real hub'); assert.equal(context.pages().length, 1);
   // Hub, Home's Catalogs say whose the hub's MDBList key is.
   await at('/hub'); await sample.locator('.accounts.catalogs li', {hasText: 'MDBList'}).getByText('Account: ourplace', {exact: true}).waitFor();
+  // A long name wraps within its row on a phone: its buttons stay in the row, and nothing is wider than the page.
+  {const was = sample.viewportSize(), row = sample.locator('.accounts.catalogs li', {hasText: 'MDBList'}); await sample.setViewportSize({width: 390, height: 844});
+    await row.evaluate(item => {item.querySelector('.who strong').textContent = 'a_rather_long_mdblist_username_1234567890';});
+    const fits = await row.evaluate(item => {const edge = item.getBoundingClientRect().right; return [...item.querySelectorAll('.who, button')].every(one => one.getBoundingClientRect().right <= edge + 0.5) && document.documentElement.scrollWidth <= innerWidth;});
+    assert.ok(fits, 'a long account name wraps'); await sample.setViewportSize(was); await sample.reload();}
   await at('/hub/sources'); await sample.getByText('Real-Debrid').first().waitFor(); assert.deepEqual(await sample.locator('.accounts').first().locator('li > div > h3').allTextContents(), ['TorBox', 'Real-Debrid', 'AllDebrid']);
   // (b) A person's Settings tab is the real one: no Advanced section. (e) Their devices are named by the apps that signed in.
   await at('/person/ada/settings'); await sample.getByRole('heading', {name: 'Profile'}).waitFor(); assert.equal(await sample.getByRole('heading', {name: 'Advanced'}).count(), 0); assert.equal(await sample.getByText('Open in AIOMetadata').count(), 0);

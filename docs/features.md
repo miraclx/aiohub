@@ -45,7 +45,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **For you.** Rows the hub picks daily for each person from what they watch: More from a movie series, Because you watched or
   downloaded, Pick back up, More from a director, Your genres, Something different. Each says why it was picked.
 - **Right now.** Rows picked daily from what is going on in film: Before a big release, the season, New to stream, a Top 10 from
-  the streaming services charted where they watch. A Home can have several, added from Add row like For you's.
+  the streaming services charted where they watch. A Home can have several, added from Add row like For you's: the two buttons
+  at its top, Another For you row and Another Right now row.
 - **Remembering someone** and **Someone in the news** are Right now kinds about an actor, from public data only. Off until
   switched on under Kinds of pick.
 - **Kinds of pick.** Two cards under the rows, For you and Right now: each kind in order, what it gives today and which row

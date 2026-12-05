@@ -704,3 +704,13 @@ label.sheet-sub { display: block; }
 /* Public AIOMetadata servers to pick from, with their uptime (pages.tsx, PublicServers). */
 .public-servers ul { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
 .public-servers li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+/* Add row: another For you or Right now row, as two buttons side by side at the top of the sheet (src/home.tsx). */
+.picks.quick-rows { grid-template-columns: 1fr 1fr; }
+.picks.quick-rows button { height: 100%; align-content: start; }
+.picks.quick-rows small { font-size: 13px; }
+.quick-rows + .sheet-sub.first { margin-top: 24px; }
+/* A name that runs long (Hub, Home, Catalogs: "Account: <name>") wraps within its row rather than push the buttons off it. */
+.accounts li > div { min-width: 0; }
+.accounts .who strong { overflow-wrap: anywhere; }
+/* The backup's passphrase on a phone: the field across the sheet, its buttons on the line below (src/pages.tsx, BackupSheet). */
+@media (max-width: 520px) { .field-row.phrase-row { flex-wrap: wrap; } .field-row.phrase-row input { flex-basis: 100%; } }
