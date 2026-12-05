@@ -215,7 +215,7 @@ export function PeoplePage(page: PageProps) {
         setGrouping(false); toast(`${text} added`); go(`/group/${id}`);
       }}>
         <label htmlFor="group-name">Name</label><input id="group-name" value={name} onChange={event => setName(event.target.value)} autoFocus autoComplete="off" placeholder="e.g. Cousins"/>
-        <label htmlFor="group-from">Start from</label><select id="group-from" value={from} onChange={event => setFrom(event.target.value)}><option value="">The defaults</option>{hub.groups.map(item => <option key={item.id} value={item.id}>A copy of {item.name}</option>)}</select>
+        <label htmlFor="group-from">Start from</label><select id="group-from" value={from} onChange={event => setFrom(event.target.value)}><option value="">The hub’s Home and settings</option>{hub.groups.map(item => <option key={item.id} value={item.id}>A copy of {item.name}</option>)}</select>
         <button className="primary" disabled={!name.trim()}>Create group</button>
       </form>
     </Sheet>}
@@ -929,7 +929,7 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
     <div className="page-head"><h1>{group.name}</h1><p className="muted">Everyone in this group starts here. {members.length} {members.length === 1 ? 'person' : 'people'}{custom ? `, ${custom} with their own changes` : ''}.</p></div>
     <Tabs base={`/group/${id}`} tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['activity', 'Activity'], ['settings', 'Settings']]}/>
     {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>} rows={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids'))} person={key} order={props.resolved.values.forYouOrder} tag={row => row.origin === 'group' ? 'This group' : undefined} onChange={(rows, note) => edit(target => {target.rows = rows;}, note)}
-      onFollow={group.rows ? () => edit(target => {target.rows = null;}, `Following ${HUB} again`) : undefined} followLabel="Use the default Home again"/>}
+      onFollow={group.rows ? () => edit(target => {target.rows = null;}, 'Back to the hub’s Home') : undefined} followLabel="Use the hub’s Home again"/>}
     {tab === 'home' && <><ForYouEditor {...props} going={goingOf(key).going} goingOff={goingOf(key).off} places={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids')).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback={`#/group/${id}/playback`}/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
@@ -949,6 +949,12 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
 }
 
 /* ---------- defaults for everyone ---------- */
+/* The Home a new hub starts with (defaultRows), and whether the hub's own differs from it: then it can go back to it, after a
+   confirm that says what is replaced. One meaning per level: the hub goes back to the starting Home, a group to the hub's, a person
+   to their group's. */
+const bareRows = (rows: Row[]) => JSON.stringify(rows.map(({pick: _, ...row}) => row));
+const fromStart = (rows: Row[]) => bareRows(rows) !== bareRows(defaultRows());
+const BACK_TO_START = 'The hub’s Home is replaced by the one a new hub starts with: its rows, in their order, with their names and folders. Rows added here go, and rows switched off come back on as they first were. Groups and people who follow the hub’s Home see it too; a Home with its own changes keeps them.';
 export function HubPage(page: PageProps & {tab: string}) {
   const {hub, update, toast, tab} = page, props = editor(page);
   const following = hub.groups.filter(group => !group.rows).length;
@@ -958,7 +964,8 @@ export function HubPage(page: PageProps & {tab: string}) {
     <Tabs base="/hub" tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['general', 'General']]}/>
     {/* The two keys the rows are built from sit above them (Catalogs). What the MDBList one adds is said there, so nothing
         below repeats it. */}
-    {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(hub.rows))} order={props.resolved.values.forYouOrder} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props} going={goingOf('').going} goingOff={goingOf('').off} places={withForYou(placed(hub.rows)).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback="#/hub/playback"/></>}
+    {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(hub.rows))} order={props.resolved.values.forYouOrder} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}
+      onFollow={fromStart(hub.rows) ? () => {update(next => {next.rows = defaultRows();}); toast('Back to the starting Home');} : undefined} followLabel="Back to the starting Home" followBody={BACK_TO_START}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props} going={goingOf('').going} goingOff={goingOf('').off} places={withForYou(placed(hub.rows)).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback="#/hub/playback"/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
     {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><Servers hub={hub} live={page.live} toast={toast}/><DailyBudget props={props}/><Advanced live={page.live} toast={toast}/><BackupCard hub={hub} live={page.live} toast={toast}/><Background hub={hub} live={page.live}/></>}

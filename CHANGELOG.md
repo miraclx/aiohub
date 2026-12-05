@@ -18,6 +18,9 @@ Newest first. Dates are the commit dates on `main`.
   of 288 runs") and, after three days over 70%, that this copy has more people than it keeps up with, so rows and syncs come
   later; and how long Trakt made it wait today, with a warning past three hours ("Trakt made this copy wait 2 h today;
   plays reached Trakt late").
+- The hub's Home can go back to the Home a new hub starts with: Back to the starting Home, under Hub, Home, once it has changes,
+  says what it replaces first. A group's way back is now named for where it goes, "Use the hub's Home again" (it said "the
+  default Home"), and a new group starts from "The hub's Home and settings" (it said "The defaults").
 
 ## 2026-12-04
 

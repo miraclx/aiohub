@@ -194,7 +194,7 @@ export interface HomeProps {
   /* On a person's own Home: the rows that wait for an account they have not connected, each with what it needs ("Trakt"), and
      the address of their Accounts tab. Add row lists them greyed, with the way to connect. */
   needs?: {id: string; title: string; needs: string}[]; accounts?: string;
-  followLabel?: string; onFollow?: () => void; canAdd?: boolean; canArrange?: boolean; mine?: boolean;
+  followLabel?: string; onFollow?: () => void; followBody?: string; canAdd?: boolean; canArrange?: boolean; mine?: boolean;
   /* On a person's own page, when they may not add rows: a quiet line where the Add row button would be, saying who can turn it on. */
   addHint?: string;
   /* On a person's own Home: what others in the hub shared (sharedWith in data.ts), for Add row to offer. */
@@ -214,7 +214,7 @@ export interface HomeProps {
   // Reads the page again (a place being picked fills in place, without a reload).
   onRefresh?: () => unknown;
 }
-export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, canAdd = true, canArrange = true, mine = false, addHint, person, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], forYou, onPlace, onCheckLists, onRefresh}: HomeProps) {
+export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], forYou, onPlace, onCheckLists, onRefresh}: HomeProps) {
   const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null);
   // A For you row switched off is listed among the switched off only for someone without Add row, who could not bring one back
   // otherwise; with Add row, "Another For you row" does that, and the For you rows already on Home say there are some.
@@ -297,7 +297,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
   return <section>
     <div className="section-head"><div><h2>Home</h2><p className="muted">{mine ? 'What you see first when you open the player.' : level === 'own' ? 'What they see first when they open the player.' : 'The Home everyone here starts with.'}{canArrange ? ' Drag to reorder.' : ''}</p></div>{canAdd ? <button type="button" className="primary" onClick={() => {setAllLists(false); setAdding(true);}}>+ Add row</button> : addHint && <p className="muted small add-hint">{addHint}</p>}</div>
     {onFollow && <div className="notice"><span>This Home has its own changes.</span><button type="button" className="link" onClick={() => setFollowing(true)}>{followLabel}</button></div>}
-    {following && onFollow && <Confirm title={`${followLabel}?`} body="This Home’s own changes are dropped: the order, which rows are on, rows added here and any new names. It shows the Home above it again, and follows its changes from then on." action={followLabel ?? 'Follow again'} onYes={() => {setFollowing(false); onFollow();}} onClose={() => setFollowing(false)}/>}
+    {following && onFollow && <Confirm title={`${followLabel}?`} body={followBody ?? 'This Home’s own changes are dropped: the order, which rows are on, rows added here and any new names. It shows the Home above it again, and follows its changes from then on.'} action={followLabel ?? 'Follow again'} onYes={() => {setFollowing(false); onFollow();}} onClose={() => setFollowing(false)}/>}
     {dropping && <Confirm title={`Remove “${dropping.title}”?`} body={foldersOf(dropping, listsOf(dropping)) && !isSharedList(dropping.id) ? 'It leaves this Home, with the order, names and hiding of its folders. It can be added again from Add row, as it first came.' : 'It leaves this Home. It can be added again from Add row.'} action="Remove" onYes={() => {const row = dropping; setDropping(null); onChange(rows.filter(item => item.id !== row.id), `Removed “${row.title}”`);}} onClose={() => setDropping(null)}/>}
     <DragDropProvider onDragEnd={event => {
       if (event.canceled || !canArrange || !isSortableOperation(event.operation) || !event.operation.source) return;
