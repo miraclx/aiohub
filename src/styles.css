@@ -700,3 +700,7 @@ label.sheet-sub { display: block; }
 .card.restore-what p { margin: 0; }
 .setup input[type="file"] { padding: 9px 10px; cursor: pointer; color: var(--muted); }
 .setup input[type="file"]::file-selector-button { font: inherit; font-weight: 550; border: 0; border-radius: 8px; padding: 6px 12px; margin-right: 12px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); cursor: pointer; }
+
+/* Public AIOMetadata servers to pick from, with their uptime (pages.tsx, PublicServers). */
+.public-servers ul { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
+.public-servers li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }

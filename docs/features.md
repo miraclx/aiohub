@@ -158,6 +158,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   is doing. A server that stops answering the apps properly is said, with since when, here and on People.
 - **Another server, safely.** The hub tries a new AIOMetadata server first and refuses one that can't take setups. Each setup is
   made there and checked before anyone is switched, so apps stay signed in, even when the old server is down.
+- **Public servers' uptime.** Where the manager picks an AIOMetadata server (Hub, General, Servers, and the first-time setup),
+  the public ones are listed with how much of the last 30 days each was up, from the IbbyLabs Uptime Tracker (credited with a
+  link), asked when the list opens and kept a day. Picking one fills the address, checked as any other. `SERVER_UPTIME` set to
+  `off` turns it off; off or not answering, no list and no figure.
 - **Old setups cleared.** Setups left on the old server are removed in the background, once a day for up to 30 days. Servers
   says what is still there; Background work has a line, Leaving old servers. A setup a server lost is made again.
 - **One server for the apps.** The server the apps see stays the same through a move, and an app that checks the server is

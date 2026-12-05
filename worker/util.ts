@@ -37,6 +37,11 @@ export interface Env {
   MOMENTS?: string;
   // 'off': nor does its first round of the Services folders (worker/services.ts).
   SERVICES?: string;
+  // 'off': the AIOMetadata server picker shows no public server's uptime, and the uptime tracker is never asked (worker/uptime.ts).
+  // Unset: on. Set by whoever runs the site.
+  SERVER_UPTIME?: string;
+  // The uptime tracker's public status (worker/uptime.ts). Unset: https://uptime.ibbylabs.dev/v1/status; a stand-in in tests.
+  UPTIME_API?: string;
   // The client id of the site's own Trakt app, for Trakt history (see trakt.ts). Unset: it stays off, nothing offered, nothing
   // sent. Set by whoever runs the site, as a secret or a var.
   TRAKT_CLIENT_ID?: string;
