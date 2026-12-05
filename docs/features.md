@@ -31,7 +31,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Titles opened lately open while AIOMetadata is down.** Continue Watching, Next Up, and the page, seasons and episodes of a
   title the person opened in the last three days are kept as their server last gave them, and stand in only when it fails; while
   it answers, the app always gets its fresh answer. Where they got to in a title is the latest the hub heard. Nothing new plays
-  while it is down.
+  while it is down. The Servers card says when they stood in.
 - **Their own rows.** Recently Watched, Up Next, New for you, Recommended Movies and Shows work with no account, from what they
   watch and download here. The Watchlist (Trakt, MDBList or both), My lists and Lists I liked need Trakt or MDBList.
 - **Up Next** goes by the furthest episode they finished, so watching an early one again doesn't take a show back.

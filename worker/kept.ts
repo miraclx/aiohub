@@ -450,7 +450,7 @@ export const forgetKept = () => {under.clear(); told.clear(); spots.clear(); not
 const QUIET = 180_000, BACK = 1_800_000, TRIES = 3, USED = 2 * 86_400_000, EACH = 24, CALLS = 36, AT_ONCE = 5;
 const DUE = `FROM people p JOIN hubs h ON h.id = p.hub JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'aiom' LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN kept_people m ON m.hub = p.hub AND m.person = p.id
   WHERE p.paused = 0 AND coalesce(json_extract(g.data, '$.paused'), 0) = 0 AND (coalesce(m.moved, 0) > coalesce(m.made, 0) OR coalesce(m.setup, '') != ${SETUP}) AND coalesce(m.moved, 0) < ?1 AND coalesce(m.again, 0) < ?1 + ${QUIET} AND EXISTS (SELECT 1 FROM kept k WHERE k.hub = p.hub AND k.person = p.id AND k.down = 0 AND k.used > ?2)`;
-export const dueQuery = (env: Env, hub: string, time = Date.now()) => env.DB.prepare(`SELECT (SELECT max(made) FROM kept_people WHERE hub = ?3) AS made, (SELECT stood FROM kept_people WHERE hub = ?3 AND person = '') AS stood, (SELECT count(*) ${DUE} AND p.hub = ?3) AS due`).bind(time - QUIET, time - USED, hub);
+export const dueQuery = (env: Env, hub: string, time = Date.now()) => env.DB.prepare(`SELECT (SELECT max(made) FROM kept_people WHERE hub = ?3) AS made, (SELECT stood FROM kept_people WHERE hub = ?3 AND person = '') AS stood, (SELECT opened FROM kept_people WHERE hub = ?3 AND person = '') AS opened, (SELECT count(*) ${DUE} AND p.hub = ?3) AS due`).bind(time - QUIET, time - USED, hub);
 /* Copies past their age go, whosever they are, once an hour: in every run of the cron, whatever else it has to do. */
 export async function prune(env: Env, at: number) {
   if (at % 3_600_000 >= 300_000) return;

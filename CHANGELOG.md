@@ -8,7 +8,8 @@ Newest first. Dates are the commit dates on `main`.
   episodes of a title opened in the last three days come from the last answer their server gave (on 2 December 70 of 165 Continue
   Watching and Next Up requests and 24 of 73 title pages failed: not found, too slow or no answer). Only when their server fails: while it
   answers, the app always gets its fresh answer, as these change with every play. Where they got to is the latest the hub heard,
-  never an older spot. Nothing new plays while their server is down. PRIVACY.md says what is kept.
+  never an older spot. Nothing new plays while their server is down. The Servers card says so while it lasts ("Homes and titles
+  opened lately show their last good copy"). PRIVACY.md says what is kept.
 - A save the hub refuses, or anything else that fails on the site, now says so until its Close is pressed: the message used to
   fade after under three seconds, so a refused change to a Home could go unseen. What went well still fades.
 - The manager hears of a busy day without anyone setting how many requests the plan allows: unset, the hub takes the free

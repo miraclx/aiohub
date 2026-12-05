@@ -295,7 +295,9 @@ async function state(env: Env, who: Who) {
     ...queueAsk(env, hub.id, mine ?? null),
   ]);
   const owedOf = new Map((owedRows.results as {person: string; owed: number}[]).map(row => [row.person, Math.floor(row.owed / 1000)]));
-  const keptNow = kept.results[0] as {made: number | null; stood: number | null; due: number} | undefined;
+  const keptNow = kept.results[0] as {made: number | null; stood: number | null; opened: number | null; due: number} | undefined;
+  // Whether kept copies stood in during a span of trouble at AIOMetadata: a Home's (`stood`), a page past Home's (`opened`).
+  const during = (at: number | null | undefined, span: Trouble) => !!at && at >= span.since && at <= span.until + QUIET;
   const levelOf = new Map((levels.results as {person: string; total: number; done: number; home: number; failing: number | null; fault: string | null}[]).map(row => [row.person, {total: row.total, done: row.done, home: row.home, suggest: row.home > SUGGEST, failing: row.failing, why: row.fault}]));
   const passkeyCount = new Map((passkeyCounts.results as {person: string; n: number}[]).map(row => [row.person, row.n]));
   const forYou = new Map((picked.results as {person: string; picks: string; pool: string; never: string; at: number}[]).map(row => [row.person, {names: namesOf(row.picks), kinds: kindsOf(row.picks), at: row.at, detail: detailOf(row.picks, row.pool, row.never)}]));
@@ -367,7 +369,7 @@ async function state(env: Env, who: Who) {
       ...(!mine && Number((jobs.results[0] as {leftDue?: number}).leftDue) ? {leaving: await leftShown(env, hub.id)} : {}),
       // For the manager, once any title was asked to play: what AIOStreams gave the last two weeks (servers.ts, countStreams).
       ...(!mine && Number((streamed.results[0] as {asked?: number} | undefined)?.asked) ? {streams: streamed.results[0] as {asked: number; failed: number; none: number; since: string}} : {}),
-      ...(!mine && trouble.results.length ? {trouble: (trouble.results as Trouble[]).map(span => span.server === 'aiometadata' && keptNow?.stood && keptNow.stood >= span.since && keptNow.stood <= span.until + QUIET ? {...span, stood: true} : span)} : {}),
+      ...(!mine && trouble.results.length ? {trouble: (trouble.results as Trouble[]).map(span => span.server !== 'aiometadata' ? span : {...span, ...(during(keptNow?.stood, span) ? {stood: true} : {}), ...(during(keptNow?.opened, span) ? {opened: true} : {})})} : {}),
       // The UTC hour the day's For you picking starts, so a Home can say when the next picks come.
       forYouHour: pickHour(env),
       // About how often each person's Trakt is looked at (sync.ts): the minutes only, never how many sync.
