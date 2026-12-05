@@ -6820,6 +6820,10 @@ test('pages past Home (Continue Watching, Next Up, a title, its seasons and epis
   // Hers alone: Ben's are his; asked for in his name, Ada's request is passed on and nothing is kept.
   assert.equal((await ben(pages[3].replace(me, benKept.User.Id))).name.split(' ')[0], 'Ben'); await idle(); assert.equal(pageRows('ben').length, 1);
   assert.equal((await ada(`/Users/${benKept.User.Id}/Items/${PAGE}`)).how, null); assert.equal((await ada(`/Users/${benKept.User.Id}/Items/Resume`)).how, null); await idle(); assert.equal(pageRows().length, 7);
+  // Their server is asked without waiting to hear of the copy: with the database 900 ms slow, the answer comes in the server's time;
+  // down, the copy still stands in once heard of.
+  for (const path of [pages[0], pages[3], pages[7]]) {const got = await ada(path, {headers: {'x-test-slow': '900'}}); assert.equal(got.how, 'fresh', path); assert.ok(got.ms < 450, `${path}: ${got.ms} ms`);}
+  fake.homeDown = 503; for (const path of [pages[0], pages[3]]) {const got = await ada(path, {headers: {'x-test-slow': '900'}}); assert.equal(got.how?.split(' ')[0], 'down', path); assert.ok(got.ms >= 850, `${got.ms} ms`);} fake.homeDown = null; await idle();
   // Never live TV or a playlist.
   for (const type of ['TvChannel', 'Playlist']) {fake.pageType = type; assert.equal((await ada(`/Items/${PAGE.replace('0a0000', '0d0000')}?userId=${me}`)).how, 'fresh'); await idle(); assert.equal(pageRows().length, 7, type);} fake.pageType = null;
   // Down, Ben has only his own: Next Up, never kept for him, fails as it did.
