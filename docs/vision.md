@@ -15,8 +15,9 @@ This page says where AIOHub is going; not all of it is built.
   a hub can move to another AIOMetadata or AIOStreams server, even one that is down, taking each person's history along (from a
   copy the hub keeps of everyone's, when the old server is down), and a backup of it can start a new copy; Background work says how far each job is, and names a ready-made list gone or
   nearly empty.
-- **Not built yet:** the source graph under "How it works inside" (rows are still made the way each was first written); a second
-  AIOStreams or AIOMetadata server standing by; moving a person, or a live hub, to another hub; a stand-in for every
+- **Not built yet:** the source graph under "How it works inside" (rows are still made the way each was first written); moving to
+  another AIOMetadata server by itself when the one in use fails ([designed](failover.md): filled from the hub's copy at the switch,
+  with no second server standing by); the same for AIOStreams; moving a person, or a live hub, to another hub; a stand-in for every
   list (the ready-made rows, and the Genres folders with no TMDB theme or a list the hub can't read, still rest on one list each,
   now checked weekly).
 

@@ -16,8 +16,9 @@ It comes from a look at a real move on 6 December 2026, made by hand while the s
 - **The failing server was a public one with a good month.** It was up 98.2% over 30 days, 95.3% over the last 7, and 77% over the
   last day. The server moved to was up 99.88% over 30 days.
 - **The hub saw it first.** In the week before (29 November to 5 December), the hub's own traffic to that server had bursts of fast
-  404s and 5xx most evenings, 18:00 to 21:00 UTC: 14 to 222 failed app requests a day. Replayed over that week, the trigger below
-  would have moved the hub on the evening of 2 December or of 4 December.
+  404s and 5xx most evenings, 18:00 to 21:00 UTC: 14 to 222 failed app requests a day. The worst stretches, on the evenings of 2 and
+  4 December, are where the trigger below would most likely have moved the hub; who failed is not kept today, so its two-person rule
+  could not be checked against them (see the last section).
 
 ## What it rests on (built)
 
