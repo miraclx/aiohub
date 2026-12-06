@@ -168,8 +168,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   the public ones are listed with how much of the last 30 days each was up, from the IbbyLabs Uptime Tracker (credited with a
   link), asked when the list opens and kept a day. Picking one fills the address, checked as any other. `SERVER_UPTIME` set to
   `off` turns it off; off or not answering, no list and no figure.
-- **Old setups cleared.** Setups left on the old server are removed in the background, once a day for up to 30 days. Servers
-  says what is still there; Background work has a line, Leaving old servers. A setup a server lost is made again.
+- **Old setups cleared.** Setups left on the old server are removed in the background, once a day for up to 30 days. A
+  person's own stays until their history is on the new server, and their 30 days start then. Servers says what is still there,
+  and how many people's history is brought over and how many are still being brought over; Background work has a line, Leaving old servers. A setup a server lost is made again.
 - **One server for the apps.** The server the apps see stays the same through a move, and an app that checks the server is
   there gets its last answer while AIOStreams doesn't answer.
 - **History taken along.** For everyone, MDBList sync or not, a move takes what they watched, where they stopped, and what they

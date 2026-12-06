@@ -1161,7 +1161,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // What Activity noted of anyone's watching (worker/forget.ts): for every hub at once.
     {name: 'Clearing old activity', line: 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old.', every: 'Once a day.', last: ran(jobs.forgotAt ?? null)},
     // The setups left on a server the hub moved away from (worker/native.ts, leaving): only once there were any.
-    ...(jobs.leftDue === undefined ? [] : [{name: 'Leaving old servers', line: 'Removes the setups left on a server the hub moved away from.', every: 'Once a day for each, for up to 30 days.', last: ran(jobs.leftAt ?? null),
+    ...(jobs.leftDue === undefined ? [] : [{name: 'Leaving old servers', line: 'Removes the setups left on a server the hub moved away from.', every: 'Once a day for each, for up to 30 days. A person’s own waits until their history is on the new server, and their 30 days start then.', last: ran(jobs.leftAt ?? null),
       next: jobs.leftDue ? `${jobs.leftDue} to remove · ${soon}` : 'after a move'}]),
   ];
   const syncing = [
@@ -1347,11 +1347,15 @@ const hostOf = (address: string | undefined) => {try {return new URL(address ?? 
 /* What moving to another server does, as the Worker does it (worker/native.ts, moveHome): each setup is made on the new server and
    checked (a person's by signing in as them) before anyone is switched to it, in one step with the sign-in their apps then use, so no
    app is turned away and nobody is without a Home in between. The old setups are left behind and removed by the hub afterwards (leaving),
-   once a day for up to 30 days, so a server that is down stops nothing. Watched marks are kept by the server each person's apps sign
+   once a day for up to 30 days, so a server that is down stops nothing; a person's own only once their history is seen on the new one. Watched marks are kept by the server each person's apps sign
    in to: their own AIOMetadata setup. Everyone's whole history goes with them before they are switched (worker/history.ts): read from
    the old setup, or, with that server down, from the copy the hub keeps; with MDBList sync on, the new setup also reads what was watched
    from their MDBList; and the hub adds what it knows was watched since, a little each run (worker/level.ts). */
-const MOVING_HINT = 'Moving makes everyone’s setups on the new server and checks each one before anyone is switched to it, so apps stay signed in and nobody is left without a Home. The old setups are removed afterwards, even if that server is down: the hub keeps trying for 30 days. Everything set here carries over, Trakt and MDBList connections too. Watched marks are kept on the AIOMetadata server. Each person’s history (what they watched, where they stopped, what they saved, dropped and rated) goes with them before they are switched: from the old server, or if it is down, from the copy the hub keeps. With MDBList sync on, what they watched comes back from MDBList too. Without any of these, the hub puts back what was watched here, a little at a time.';
+const MOVING_HINT = 'Moving makes everyone’s setups on the new server and checks each one before anyone is switched to it, so apps stay signed in and nobody is left without a Home. Each person’s old setup stays until their history is on the new server, then it is removed, even if that server is down: the hub keeps trying for 30 days. Everything set here carries over, Trakt and MDBList connections too. Watched marks are kept on the AIOMetadata server. Each person’s history (what they watched, where they stopped, what they saved, dropped and rated) goes with them before they are switched: from the old server, or if it is down, from the copy the hub keeps. With MDBList sync on, what they watched comes back from MDBList too. Without any of these, the hub puts back what was watched here, a little at a time.';
+/* After a move: how many people's history is on their new setup, and how many are still being brought over. */
+const peopleOf = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
+const historyMovedLine = (done: number, waiting: number) => !waiting ? `History brought over to the new server for ${peopleOf(done)}.`
+  : `History ${done ? `brought over to the new server for ${peopleOf(done)}, and ` : ''}still being brought over for ${peopleOf(waiting)}. ${waiting === 1 ? 'Their old setup stays' : 'Their old setups stay'} until it’s there.`;
 /* The servers the hub depends on (manager only): the two its setups live on, and the address it calls when Home changes. Each is a
    row: its short name and host, and how it is doing, from the app calls that pass through the hub (worker/servers.ts). Pressed, it
    opens to be changed in place, one at a time. */
@@ -1408,6 +1412,9 @@ function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     </ul>
     {/* What AIOStreams gave when titles were asked to play (worker/servers.ts, countStreams): its trouble never shows as app calls. */}
     {hub.streams && <p className="muted small foot">Streams, since {new Date(`${hub.streams.since}T12:00:00Z`).toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}: {hub.streams.asked} {hub.streams.asked === 1 ? 'title' : 'titles'} asked to play, {hub.streams.failed} got nothing from AIOStreams{hub.streams.none ? `, and ${hub.streams.none} little-known ${hub.streams.none === 1 ? 'title' : 'titles'} had none` : ''}.</p>}
+    {/* After a move, each person's history on their new setup (worker/history.ts, verify): how many are brought over (in the last 30
+        days) and how many still being brought over, whose old setups stay until it is. Counts only. */}
+    {!!(hub.jobs?.historyMoving || hub.jobs?.historyMoved) && <p className="muted small foot">{historyMovedLine(hub.jobs.historyMoved ?? 0, hub.jobs.historyMoving ?? 0)}</p>}
     {/* Setups left on a server the hub moved away from (worker/native.ts, leaving): what is still to be removed, and what stays there. */}
     {!!hub.leaving?.length && <p className="muted small foot">{hub.leaving.map(one => [one.count ? `${one.count} old ${one.count === 1 ? 'setup' : 'setups'} on ${one.host} still to be removed.` : '', one.gaveUp ? `${one.gaveUp} old ${one.gaveUp === 1 ? 'setup' : 'setups'} on ${one.host} could not be removed and ${one.gaveUp === 1 ? 'stays' : 'stay'} there.` : ''].filter(Boolean).join(' ')).join(' ')}</p>}
   </section>;

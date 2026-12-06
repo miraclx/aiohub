@@ -7098,7 +7098,17 @@ const vaultNow = () => sql('SELECT hub, owner, kind, value FROM secrets').map(ro
 const keepSecret = (owner, kind, value) => {const id = sql('SELECT id FROM hubs')[0].id; sql(`INSERT OR REPLACE INTO secrets (hub, owner, kind, value) VALUES ('${id}', '${owner}', '${kind}', '${sealed(`${id}/${owner}/${kind}`, value)}')`);};
 const leftNow = () => vaultNow().filter(row => row.kind.startsWith('left:'));
 // The setups left behind, made due at once (as a day later), and the cron run until it has nothing more to try.
-const leaveNow = async () => {for (const row of leftNow()) if (!row.value.gaveUp) keepSecret(row.owner, row.kind, {...row.value, next: 0}); for (let n = 0; n < 4; n++) {await cron(); await idle();}};
+// (A person's own setup is held until their history is seen on the new one, which the history step checks in a run with nothing else to
+// do, or ahead of the rest the run ten minutes into each half hour (worker/index.ts): while one is held and could be let go, a few runs
+// more, at that time.)
+const HISTORY_TURN = Date.UTC(2026, 0, 1, 3, 10);
+const leaveNow = async () => {
+  for (const row of leftNow()) if (!row.value.gaveUp) keepSecret(row.owner, row.kind, {...row.value, next: 0});
+  sql('UPDATE server_history SET retry = 0 WHERE owed > 0');
+  const due = () => leftNow().some(row => row.value.hold) && sql(`SELECT count(*) AS n FROM server_history WHERE owed > 0 AND retry <= ${Date.now()}`)[0].n > 0;
+  for (let n = 0; n < 4 || (n < 12 && due()); n++) {await cron(n < 4 ? undefined : HISTORY_TURN); await idle();}
+  for (let n = 0; n < 2 && leftNow().some(row => !row.value.hold && !row.value.gaveUp && row.value.next <= Date.now() / 1000); n++) {await cron(); await idle();}
+};
 const MOVERS = ['Ada', 'Cat', 'Dan', 'Eli'], tokens = {};
 const aiomOf = name => vaultNow().find(row => row.owner === name.toLowerCase() && row.kind === 'aiom')?.value;
 const unknownNow = () => {const rows = vaultNow(), known = new Set(rows.flatMap(row => [row.value?.uuid, row.value?.made?.uuid]).filter(Boolean)); return [...fake.homes.keys(), ...fake.configs.keys()].filter(uuid => !known.has(uuid));};
@@ -7169,7 +7179,8 @@ test('moving to another AIOMetadata server: every setup is made there and checke
   // The manager is told what is still on the old server; the cron removes it once that answers, not while it is silent.
   let shown = (await owner('GET', '/api/state')).body.hub;
   assert.deepEqual(shown.leaving, [{host: new URL(UP).host, count: before.size, gaveUp: 0}]); assert.equal(shown.jobs.leftDue, before.size);
-  await leaveNow(); assert.equal(leftNow().length, before.size); assert.ok(leftNow().every(row => row.value.tries >= 1 && row.value.next > Date.now() / 1000 + 86_000));
+  // (A person's own, while their history is not yet seen on the new setup, is not even tried: history.ts, verify.)
+  await leaveNow(); assert.equal(leftNow().length, before.size); assert.ok(leftNow().every(row => (row.value.hold && !row.value.tries) || (row.value.tries >= 1 && row.value.next > Date.now() / 1000 + 86_000)));
   fake.dead.delete('one:aiom'); await leaveNow();
   assert.deepEqual(leftNow(), []); assert.ok([...before].every(uuid => !fake.homes.has(uuid)));
   shown = (await owner('GET', '/api/state')).body.hub; assert.equal(shown.leaving, undefined); assert.equal(shown.jobs.leftDue, 0); assert.ok(shown.jobs.leftAt > 0);
@@ -7265,6 +7276,7 @@ test('a move takes each person’s history along before they are switched: a tic
     fake.importAs = undefined; for (const home of fake.homes.values()) if (home.job) home.job.status = 'done';
     await inSteps('history along');
     for (const name of MOVERS) {assert.equal(aiomOf(name).at, UP); assert.deepEqual(historyOf(name), HISTORY(nth(name)), name); assert.equal(imports(from, aiomOf(name).uuid), 1, `${name}: once`); assert.ok(fake.pages.slice(from).includes(`two export ${were[name]}`), name);}
+    for (const name of MOVERS) assert.equal(sql(`SELECT carried FROM server_history WHERE person = '${name.toLowerCase()}'`)[0].carried, 'old', name);
     assert.deepEqual(tracked(), sent, 'nothing sent to Trakt or MDBList');
     // And back again, the old answering: the same history, nothing twice, a later change kept.
     const [first, ...rest] = MOVERS, n = nth(first); fake.homes.get(aiomOf(first).uuid).history.ratings[0] = {...HISTORY(n).ratings[0], rating: 9, updatedAt: '2026-12-04T09:00:00.000Z'};
@@ -7288,7 +7300,9 @@ test('a new server too busy for the history keeps everyone where they are and is
     assert.notEqual((await owner('POST', '/api/sync', {})).body.state, 'ok'); whole('busy'); assert.deepEqual(await turnedAway(), []);
     for (const name of carried) assert.equal(aiomOf(name).at, UP, name);
     fake.importRefuse = 0; let from = fake.pages.length; assert.deepEqual(await syncAll(), {state: 'ok'}); whole('busy, then not');
-    for (const name of carried) {assert.equal(aiomOf(name).at, TWO); assert.deepEqual(historyOf(name), HISTORY(nth(name)), name); assert.equal(imports(from, aiomOf(name).uuid), 1);}
+    // (The copy kept Ada's later rating from the test before: the older one her old setup is now said to hold is not taken over it.)
+    const expected = name => name === MOVERS[0] ? {...HISTORY(0), ratings: [{...HISTORY(0).ratings[0], rating: 9, updatedAt: '2026-12-04T09:00:00.000Z'}]} : HISTORY(nth(name));
+    for (const name of carried) {assert.equal(aiomOf(name).at, TWO); assert.deepEqual(historyOf(name), expected(name), name); assert.equal(imports(from, aiomOf(name).uuid), 1);}
     // Busy every time: three tries, then the switch goes ahead without it.
     fake.importRefuse = 503; from = fake.pages.length; assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: UP})).status, 200);
     for (let n = 0; n < 2; n++) {await owner('POST', '/api/sync', {}); for (const name of carried) assert.equal(aiomOf(name).at, TWO, `${name}, try ${n + 1}`);}
@@ -7397,13 +7411,18 @@ test('a setup its server lost is made again with the history kept here, and only
   sql(`UPDATE server_history SET hub = 'another' WHERE person = 'dan'`); let from = fake.pages.length;
   await lose('Dan'); assert.equal(historyOf('Dan'), undefined); assert.equal(imports(from, aiomOf('Dan').uuid), 0);
   // Hers again: it comes back on the setup made again, as it was.
-  sql(`UPDATE server_history SET hub = '${hubId}' WHERE person = 'dan'`); from = fake.pages.length;
+  // (The switch kept his outcome on a row of its own under this hub: the copy takes its place.)
+  sql(`DELETE FROM server_history WHERE hub = '${hubId}' AND person = 'dan'; UPDATE server_history SET hub = '${hubId}' WHERE person = 'dan'`); from = fake.pages.length;
   await lose('Dan'); assert.deepEqual(historyOf('Dan'), HISTORY(2)); assert.equal(imports(from, aiomOf('Dan').uuid), 1);
   assert.ok(!fake.pages.slice(from).some(call => call.includes(' export ')), 'from the copy: the lost setup is not asked');
+  assert.equal(sql("SELECT carried FROM server_history WHERE person = 'dan'")[0].carried, 'copy');
 });
-test('a copy a setup made again did not take in is owed to it: never replaced by its thinner history, sent again three tries an hour apart then a day on, paid once taken in or once the setup holds as much, said after a day; one too big to keep leaves the copy before', async () => {
+test('a copy a setup made again did not take in is owed to it: never replaced by its thinner history (what it gains there is put with it), sent again three tries an hour apart then a day on, paid once taken in and seen there or once the setup holds as much, said after a day; one too big to keep leaves the copy before', async () => {
   const owedNow = () => sql("SELECT owed, tries, retry FROM server_history WHERE person = 'dan'")[0], shown = async () => (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'dan').historyOwed;
-  const vars = set => fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)}), was = copyOf('dan'); assert.ok(was.body && !owedNow().owed);
+  const vars = set => fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)});
+  // Made again with the copy (the test above): owed until the next run sees it there.
+  assert.ok(owedNow().owed > 0); await copyRuns(aiomOf('Dan').uuid); assert.equal(owedNow().owed, 0, 'seen there');
+  const was = copyOf('dan'), held = name => openedCopy(copyOf(name).body, `${sql('SELECT id FROM hubs')[0].id}/${name}/history`); assert.ok(was.body);
   // Refused by the setup made again: owed, and not said yet.
   fake.importRefuse = 403;
   try {
@@ -7413,18 +7432,21 @@ test('a copy a setup made again did not take in is owed to it: never replaced by
     const uuid = aiomOf('Dan').uuid, one = HISTORY(9); fake.homes.get(uuid).history = {playstate: [one.playstate[0]], watches: [one.watches[0]], ratings: [], watchlist: [], dropped: []}; changedAgo('dan', 31 * minute);
     for (const n of [1, 2, 3]) {
       sql("UPDATE server_history SET retry = 0 WHERE person = 'dan'"); const asked = await copyRuns(uuid);
-      assert.ok(asked.includes(`one import+apply ${uuid}`), `try ${n}: ${asked}`); assert.equal(copyOf('dan').body, was.body, `try ${n}: the kept copy stays`);
-      const {tries, retry} = owedNow(), wait = retry - Date.now(); assert.equal(tries, n % 3);
+      assert.ok(asked.includes(`one import+apply ${uuid}`), `try ${n}: ${asked}`);
+      for (const kind of Object.keys(HISTORY(2))) assert.ok(HISTORY(2)[kind].every(row => held('dan')[kind].some(kept => JSON.stringify(kept) === JSON.stringify(row))), `try ${n}: the kept copy keeps ${kind}`);
+      assert.equal(held('dan').playstate.length, 3, `try ${n}: and has what was watched there`);
+      const {tries, retry} = owedNow(), wait = retry - Date.now(); assert.equal(tries, n);
       assert.ok(n < 3 ? wait > 50 * minute && wait < 70 * minute : wait > 23 * 60 * minute, `try ${n}: ${wait}`);
     }
     // Resting, and due by the day otherwise: still not copied over.
     sql("UPDATE server_history SET at = at - 172800000 WHERE person = 'dan'"); changedAgo('dan', 31 * minute);
-    assert.deepEqual((await copyRuns(uuid, 1)).filter(call => call.endsWith(uuid)), [], 'resting'); assert.equal(copyOf('dan').body, was.body);
+    const resting = copyOf('dan').body; assert.deepEqual((await copyRuns(uuid, 1)).filter(call => call.endsWith(uuid)), [], 'resting'); assert.equal(copyOf('dan').body, resting);
     // Owed over a day: said on their page (and under Needs a look).
     sql(`UPDATE server_history SET owed = ${Date.now() - 2 * 86_400_000} WHERE person = 'dan'`); assert.ok(await shown() > 0);
     // Taken in: paid, and the copy is made again as ever, now of all of it.
     fake.importRefuse = 0; sql("UPDATE server_history SET retry = 0 WHERE person = 'dan'"); await copyRuns(uuid);
-    assert.equal(owedNow().owed, 0); assert.equal(await shown(), undefined); assert.equal(copyOf('dan').body, was.body);
+    assert.ok(owedNow().owed > 0, 'taken in, not yet seen there'); await copyRuns(uuid);
+    assert.equal(owedNow().owed, 0); assert.equal(await shown(), undefined);
     for (const kind of Object.keys(HISTORY(2))) assert.ok(HISTORY(2)[kind].every(row => fake.homes.get(uuid).history[kind].some(held => JSON.stringify(held) === JSON.stringify(row))), kind);
     sql("UPDATE server_history SET at = at - 172800000 WHERE person = 'dan'"); changedAgo('dan', 31 * minute); await copyRuns(uuid);
     const now = copyOf('dan'); assert.notEqual(now.hash, was.hash); assert.equal(openedCopy(now.body, `${sql('SELECT id FROM hubs')[0].id}/dan/history`).playstate.length, 3);
@@ -7439,6 +7461,41 @@ test('a copy a setup made again did not take in is owed to it: never replaced by
     await vars({}); sql("UPDATE server_history SET at = at - 172800000 WHERE person = 'dan'"); changedAgo('dan', 31 * minute); await copyRuns(uuid);
     const fits = sql("SELECT big, hash FROM server_history WHERE person = 'dan'")[0]; assert.equal(fits.big, 0); assert.notEqual(fits.hash, now.hash); assert.equal((await owner('GET', '/api/state')).body.hub.jobs.historyBig, 0);
   } finally {fake.importRefuse = 0; await vars({});}
+});
+test('a move is safe for history: each person’s outcome is kept; the setup they leave stays until the new one holds at least as many of each kind as the copy, read once into the copy when it answers, the copy sent again until then; their 30 days to be removed count from then; the Servers card says how many', async () => {
+  const outcome = name => sql(`SELECT owed, switched, carried, verified FROM server_history WHERE person = '${name.toLowerCase()}'`)[0];
+  const heldNow = name => leftNow().filter(row => row.owner === name.toLowerCase() && row.value.kind === 'aiom');
+  const moved = async () => {const jobs = (await owner('GET', '/api/state')).body.hub.jobs; return [jobs.historyMoved, jobs.historyMoving];};
+  const owing = () => sql('SELECT count(*) AS n FROM server_history WHERE owed > 0')[0].n, runs = async (most, until) => {for (let n = 0; n < most && !until(); n++) {await cron(HISTORY_TURN); await idle();}};
+  // Everyone's copy made afresh.
+  for (const [n, name] of MOVERS.entries()) fake.homes.get(aiomOf(name).uuid).history = HISTORY(n);
+  sql('DELETE FROM server_history'); await runs(8, () => sql('SELECT count(*) AS n FROM server_history WHERE body IS NOT NULL')[0].n >= MOVERS.length);
+  // Something Dan rated on his server after his copy was made: only the setup he is on has it.
+  fake.homes.get(aiomOf('Dan').uuid).history.ratings.push({profile: '', metaId: 'tt0944947', rating: 7, metaType: 'series', updatedAt: '2026-12-06T10:00:00.000Z'});
+  const first = Object.fromEntries(MOVERS.map(name => [name, aiomOf(name).uuid]));
+  fake.importRefuse = 403;
+  try {
+    // A move the new server will not take anyone's history in for: the switch goes ahead without it, each person's outcome is kept, and
+    // the setups they left are not removed.
+    assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: TWO})).status, 200); await inSteps('refused');
+    for (const name of MOVERS) {const got = outcome(name); assert.equal(got.carried, 'none', name); assert.ok(got.owed > 0 && got.switched > 0 && !got.verified, name); assert.equal(heldNow(name).length, 1, name);}
+    assert.deepEqual(await moved(), [0, MOVERS.length], 'the Servers card: still being brought over');
+    await leaveNow(); for (const name of MOVERS) assert.deepEqual(heldNow(name).map(row => row.value.uuid), [first[name]], `${name}: kept while short`);
+    // And back again at once, still refused: both setups they left wait.
+    assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: UP})).status, 200); await inSteps('back, refused');
+    await leaveNow(); for (const name of MOVERS) {assert.equal(heldNow(name).length, 2, name); assert.ok(outcome(name).owed > 0, name);}
+    // Taken in now: the copy is sent again, then seen there; Dan's rating, read from the setup he first left, with it.
+    fake.importRefuse = 0; sql('UPDATE server_history SET retry = 0'); await runs(20, () => !owing());
+    for (const [n, name] of MOVERS.entries()) {
+      const got = outcome(name); assert.equal(got.owed, 0, name); assert.ok(got.verified >= got.switched, name);
+      for (const kind of Object.keys(HISTORY(n))) assert.ok(HISTORY(n)[kind].every(row => historyOf(name)[kind].some(kept => JSON.stringify(kept) === JSON.stringify(row))), `${name}: ${kind}`);
+      // Let go, the 30 days counting from now.
+      for (const row of heldNow(name)) {assert.equal(row.value.hold, undefined, name); assert.ok(row.value.since * 1000 >= got.verified - 1000, `${name}: from then`);}
+    }
+    assert.ok(historyOf('Dan').ratings.some(row => row.metaId === 'tt0944947'), 'from the setup he first left');
+    assert.deepEqual(await moved(), [MOVERS.length, 0], 'the Servers card: brought over');
+    await leaveNow(); for (const name of MOVERS) assert.deepEqual(heldNow(name), [], `${name}: removed`);
+  } finally {fake.importRefuse = 0;}
 });
 /* ---------- a backup (worker/backup.ts; sealed and opened as the page does, src/backup.ts) ---------- */
 const PHRASE = 'amber anchor apple arrow aspen badge bamboo basil', PLANTED = 'planted-9f3a';
@@ -7468,7 +7525,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   for (const secret of [PLANTED, own.password, own.uuid]) assert.ok(!seen.includes(secret), `${secret} is not in the manager’s part`);
   assert.ok(Object.values(backup.tables).flatMap(part => part.locked ?? []).every(page => page.startsWith('b1.') && !page.includes(PLANTED)));
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined)); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0072'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0073'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));

@@ -19,13 +19,13 @@
      written again: only the copy's date moves on.
    - Used only to make their setup again, when the old one cannot be read; never shown, never sent anywhere else. Goes with the person and
      the hub.
-   - Owed (`owed`): a setup made again that did not take it in (native.ts, moveHome: the import failed, was refused, or was not sent). While
-     owed it is never replaced by what their new setup holds, which would lose it: it is sent there again instead, three tries an hour
-     apart, then a day's rest, and so on. It is paid once that is done, or once their setup already holds at least as many of each kind
-     (titles' states, viewings, ratings, watchlist, drops) as the copy; only then is it copied again as ever. Owed over a day: said on
-     their page. */
+   - Owed (`owed`): from every switch to a setup made again (native.ts, moveHome: a move, or one its server lost) until their history is
+     seen there (verify): their new setup holds at least as many of each kind as the copy (countsOf). Until then the setup they left is
+     kept (native.ts, leaving: `hold`), read once into the copy when it answers, and the copy is sent to the new one again, an hour
+     apart, then after three tries a day's rest, then two, four, up to a week. Each person's outcome is kept (switchedTo: `switched`,
+     `carried`, `verified`), and the Servers card counts them. Owed over a day: said on their page. */
 import type {Env} from './util';
-import {dec, enc, hex, hosted, inTurn, sealBytes, unseal, unsealBytes} from './util';
+import {dec, enc, hex, hosted, inTurn, putSecret, sealBytes, unseal, unsealBytes} from './util';
 
 const HEADERS = {'content-type': 'application/json', accept: 'application/json', 'user-agent': 'AIOHub/1.0'};
 /* Times in milliseconds. most: the most bytes a copy may take, sealed (HISTORY_KB, else 1,800 KB: a row of the database holds 2 MB): a history
@@ -124,25 +124,29 @@ export interface Had {hash: string; counts: string | null; kept: number}
 const hadOf = (env: Env, hub: string, person: string) => env.DB.prepare('SELECT hash, counts, body IS NOT NULL AS kept FROM server_history WHERE hub = ? AND person = ?').bind(hub, person).first<Had>();
 /* The write that keeps a file asked for at `asked` as their copy; one that holds what the kept one holds only moves its date on, and so
    does one too big to keep (the copy from before stays, `big` says it). One with fewer of some kind than the copy is put together with it
-   (merged), never written over it. Only for someone still here. */
-export async function storing(env: Env, hub: string, person: string, file: Uint8Array, asked: number, had?: Had | null): Promise<D1PreparedStatement> {
+   (merged), never written over it. Only for someone still here. With it, what the copy holds once written (`bytes`, `counts`: the copy
+   as it was when nothing is written).
+   `from` 'old': a file from a setup they were moved away from (native.ts, moveHome; verify, below), always put together with the copy
+   (what their new setup gained since stays), and the copy's `hash` (of what their own setup last gave) left as it was. */
+export async function keeping(env: Env, hub: string, person: string, file: Uint8Array, asked: number, had?: Had | null, from: 'theirs' | 'old' = 'theirs'): Promise<{write: D1PreparedStatement; bytes: Uint8Array; counts: Counts | null}> {
   had = had === undefined ? await hadOf(env, hub, person) : had;
-  const hash = await hashOf(file), got = parsed(file);
-  if (had?.hash === hash && had.counts) return env.DB.prepare('UPDATE server_history SET at = max(at, ?3), tried = 0 WHERE hub = ?1 AND person = ?2').bind(hub, person, asked);
+  const hash = await hashOf(file), got = parsed(file), old = from === 'old';
+  if (!old && had?.hash === hash && had.counts) return {write: env.DB.prepare('UPDATE server_history SET at = max(at, ?3), tried = 0 WHERE hub = ?1 AND person = ?2').bind(hub, person, asked), bytes: file, counts: countsIn(had.counts)};
   // Not a history after all: as if it had not answered.
-  if (!got) return env.DB.prepare('UPDATE server_history SET tried = ?3 WHERE hub = ?1 AND person = ?2').bind(hub, person, asked);
+  if (!got) return {write: env.DB.prepare(`UPDATE server_history SET ${old ? 'tried = tried' : 'tried = ?3'} WHERE hub = ?1 AND person = ?2`).bind(hub, person, asked), bytes: new Uint8Array(0), counts: countsIn(had?.counts)};
   let keep = got, counts = countsOf(got);
   const before = countsIn(had?.counts);
-  if (had?.kept && !(before && atLeast(counts, before))) {
-    const old = await keptFile(env, hub, person), was = old && parsed(old);
-    if (was && !atLeast(counts, countsOf(was))) {keep = merged(was, got); counts = countsOf(keep);}
+  if (had?.kept && (old || !(before && atLeast(counts, before)))) {
+    const kept = await keptFile(env, hub, person), was = kept && parsed(kept);
+    if (was && (old || !atLeast(counts, countsOf(was)))) {keep = merged(was, got); counts = countsOf(keep);}
   }
   const bytes = keep === got ? file : enc.encode(JSON.stringify(keep)), sealed = await sealBytes(env, where(hub, person), await through(bytes, new CompressionStream('gzip')));
-  if (sealed.length > most(env)) return env.DB.prepare(`INSERT INTO server_history (hub, person, at, big) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM people p WHERE p.hub = ?1 AND p.id = ?2)
-    ON CONFLICT (hub, person) DO UPDATE SET at = excluded.at, big = excluded.big, tried = 0`).bind(hub, person, asked, bytes.length);
-  return env.DB.prepare(`INSERT INTO server_history (hub, person, at, hash, size, body, tried, counts) SELECT ?1, ?2, ?3, ?4, ?5, ?6, 0, ?7 WHERE EXISTS (SELECT 1 FROM people p WHERE p.hub = ?1 AND p.id = ?2)
-    ON CONFLICT (hub, person) DO UPDATE SET at = excluded.at, hash = excluded.hash, size = excluded.size, body = excluded.body, tried = 0, big = 0, counts = excluded.counts`).bind(hub, person, asked, hash, bytes.length, sealed, JSON.stringify(counts));
+  if (sealed.length > most(env)) return {write: env.DB.prepare(`INSERT INTO server_history (hub, person, at, big) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM people p WHERE p.hub = ?1 AND p.id = ?2)
+    ON CONFLICT (hub, person) DO UPDATE SET at = excluded.at, big = excluded.big, tried = 0`).bind(hub, person, asked, bytes.length), bytes, counts: before};
+  return {write: env.DB.prepare(`INSERT INTO server_history (hub, person, at, hash, size, body, tried, counts) SELECT ?1, ?2, ?3, ?4, ?5, ?6, 0, ?7 WHERE EXISTS (SELECT 1 FROM people p WHERE p.hub = ?1 AND p.id = ?2)
+    ON CONFLICT (hub, person) DO UPDATE SET at = excluded.at, hash = ${old ? 'server_history.hash' : 'excluded.hash'}, size = excluded.size, body = excluded.body, tried = 0, big = 0, counts = excluded.counts`).bind(hub, person, asked, old && had?.kept ? '' : hash, bytes.length, sealed, JSON.stringify(counts)), bytes, counts};
 }
+export const storing = async (env: Env, hub: string, person: string, file: Uint8Array, asked: number, had?: Had | null) => (await keeping(env, hub, person, file, asked, had)).write;
 /* Their kept copy, as the file it was: null when there is none (or it is another's: it opens only for this hub and person). */
 export async function keptFile(env: Env, hub: string, person: string): Promise<Uint8Array | null> {
   const row = await env.DB.prepare('SELECT body FROM server_history WHERE hub = ? AND person = ?').bind(hub, person).first<{body: ArrayBuffer | number[] | null}>();
@@ -150,23 +154,63 @@ export async function keptFile(env: Env, hub: string, person: string): Promise<U
   const raw = row?.body instanceof ArrayBuffer ? new Uint8Array(row.body) : Array.isArray(row?.body) ? Uint8Array.from(row.body) : null, opened = raw && await unsealBytes(env, where(hub, person), raw);
   return opened ? await through(opened, new DecompressionStream('gzip')).catch(() => null) : null;
 }
-/* Whether a file holds at least as many of each kind as another (an owed copy is paid by what their setup already holds). */
-function holds(file: Uint8Array, than: Uint8Array) {
-  const a = parsed(file), b = parsed(than);
-  return !!a && !!b && atLeast(countsOf(a), countsOf(b));
+/* The setups they were moved away from that wait for their history to be seen on the new one (left:, `hold`: native.ts, moveHome and
+   leaving), oldest first. One query. */
+type Left = {uuid: string; password: string; at: string; kind: string; since: number; next: number; tries: number; gaveUp?: number; hold?: boolean; read?: boolean};
+const LEFT = 'left:', PLAYER = 'aiom';
+async function heldFor(env: Env, hub: string, person: string) {
+  const rows = (await env.DB.prepare('SELECT kind, value FROM secrets WHERE hub = ? AND owner = ? AND kind >= ? AND kind < ?').bind(hub, person, LEFT, `${LEFT.slice(0, -1)};`).all<{kind: string; value: string}>()).results;
+  const out: {kind: string; left: Left}[] = [];
+  for (const row of rows) {const left = await unseal<Left>(env, `${hub}/${person}/${row.kind}`, row.value); if (left?.hold && left.kind === PLAYER && left.uuid) out.push({kind: row.kind, left});}
+  return out.sort((a, b) => a.left.since - b.left.since);
 }
-/* An owed copy, sent to their setup again: paid when it is taken in, or when their setup holds at least as much already (then that is
-   their copy). Five calls at most. A try that does not pay it: an hour on, and after TRIES of them a day. */
-async function pay(env: Env, hub: string, person: string, origin: string, setup: Setup, row: {tries: number}, spent: Spent) {
-  const kept = await keptFile(env, hub, person), paid = env.DB.prepare('UPDATE server_history SET owed = 0, tries = 0, retry = 0 WHERE hub = ? AND person = ?').bind(hub, person);
-  if (!kept) return await paid.run();
-  const asked = Date.now(), now_ = await exported(origin, setup);
-  if (now_ instanceof Uint8Array) spent.bytes += now_.length;
-  if (now_ instanceof Uint8Array && holds(now_, kept)) return await env.DB.batch([paid, await storing(env, hub, person, now_, asked)]);
-  const went = now_ === 'later' ? 'later' : await sent(origin, setup, kept), state = typeof went === 'object' ? await sentState(origin, setup, went.page) : 'failed';
-  if (state === 'done') return await paid.run();
-  const tries = row.tries + 1;
-  await env.DB.prepare('UPDATE server_history SET tries = ?3, retry = ?4 WHERE hub = ?1 AND person = ?2').bind(hub, person, tries % TRIES, asked + (tries >= TRIES ? DAY : RETRY)).run();
+/* A try that did not get their history there: an hour on, and after TRIES of them a rest, a day the first time, then two, four, up to a
+   week, so a setup that stays short (a title the server cannot take in) is not sent the same file every hour for good. */
+const later_ = (tries: number) => tries % TRIES ? RETRY : Math.min(DAY * 2 ** (tries / TRIES - 1), WEEK);
+/* Their setup made again (a move, or one its server lost: native.ts, moveHome), its history not yet seen there (`owed`, since when). One
+   try, seven calls at most:
+   - their setup's history read (two calls);
+   - a setup they were moved away from and that waits (left:, `hold`), not read since, read too (two calls), the oldest first, and put
+     together with the copy (keeping, 'old'): so the copy holds whatever that one had and the copy lacked. Once read it is not read again.
+   - verified when their setup holds at least as many of each kind as the copy: the copy is made of it, the setups they were moved away
+     from are let go, their thirty days to be removed counting from now (native.ts, leaving), and `verified` says when. With no copy and
+     an old setup that has not answered yet, nothing can be checked: tried again later. With neither, there is nothing to bring over.
+   - short: what their setup holds is put together with the copy (never thinner), and the copy is sent there (two calls) and its job
+     asked once (one call); taken in, it is checked again the next run. Otherwise tried again later (later_).
+   Nothing is ever taken away from their setup: the import only adds. */
+async function verify(env: Env, row: Due, origin: string, setup: Setup, spent: Spent) {
+  const {hub, person} = row, asked = Date.now(), now_ = await exported(origin, setup), held = await heldFor(env, hub, person);
+  const retry = (tries: number) => env.DB.prepare('UPDATE server_history SET tries = ?3, retry = ?4 WHERE hub = ?1 AND person = ?2').bind(hub, person, tries, asked + later_(tries));
+  const unread = held.find(one => !one.left.read);
+  let had: Had | null = row.hash === null ? null : row, counts = countsIn(had?.counts);
+  if (unread) {
+    const old = await exported(unread.left.at, unread.left, WAIT / 2);
+    if (old instanceof Uint8Array) {
+      spent.bytes += old.length;
+      const kept = await keeping(env, hub, person, old, asked, had, 'old'), read = {...unread.left, read: true};
+      await env.DB.batch([kept.write, await putSecret(env, hub, person, unread.kind, read)]);
+      unread.left = read; counts = kept.counts; had = {hash: had?.hash ?? '', counts: counts && JSON.stringify(counts), kept: 1};
+    }
+  }
+  if (!(now_ instanceof Uint8Array)) return void await retry((row.tries ?? 0) + 1).run();
+  spent.bytes += now_.length;
+  const theirs = parsed(now_);
+  if (!theirs) return void await retry((row.tries ?? 0) + 1).run();
+  // (A copy kept before counts were kept beside it: counted once now.)
+  if (!counts && had?.kept) {const kept = await keptFile(env, hub, person), was = kept && parsed(kept); counts = was ? countsOf(was) : null;}
+  if (!counts && held.some(one => !one.left.read)) return void await retry((row.tries ?? 0) + 1).run();
+  const mine = await keeping(env, hub, person, now_, asked, had);
+  if (!counts || atLeast(countsOf(theirs), counts)) {
+    await env.DB.batch([mine.write, env.DB.prepare('UPDATE server_history SET owed = 0, tries = 0, retry = 0, verified = ?3 WHERE hub = ?1 AND person = ?2').bind(hub, person, asked),
+      // (A setup left behind keeps its times in seconds: native.ts, Left.)
+      ...await Promise.all(held.map(async one => {const {hold: _, ...free} = one.left, at = Math.floor(asked / 1000); return putSecret(env, hub, person, one.kind, {...free, since: at, next: at});}))]);
+    return;
+  }
+  await mine.write.run();
+  const file = await keptFile(env, hub, person), went = file ? await sent(origin, setup, file) : 'refused', state = typeof went === 'object' ? await sentState(origin, setup, went.page) : 'failed';
+  // Taken in: checked again the next run. Still going: in a few minutes.
+  await (state === 'done' ? env.DB.prepare('UPDATE server_history SET retry = 0 WHERE hub = ? AND person = ?').bind(hub, person)
+    : state === 'running' ? env.DB.prepare('UPDATE server_history SET retry = ? WHERE hub = ? AND person = ?').bind(asked + 10 * 60_000, hub, person) : retry((row.tries ?? 0) + 1)).run();
 }
 type Spent = {calls: number; bytes: number};
 type Due = {hub: string; person: string; value: string; data: string; tries?: number} & Had;
@@ -176,8 +220,8 @@ export async function copies(env: Env, time = Date.now()): Promise<boolean> {
   const theirs = `JOIN hubs h ON h.id = p.hub JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'aiom'`, mid = "NOT EXISTS (SELECT 1 FROM secrets n WHERE n.hub = p.hub AND n.owner = p.id AND n.kind = 'aiom-new')";
   const [owed, due] = await env.DB.batch([
     // (Not while a move of theirs is under way: it is sent with that.)
-    env.DB.prepare(`SELECT p.hub, p.id AS person, s.value, h.data, c.tries, c.hash, c.counts, 1 AS kept FROM server_history c JOIN people p ON p.hub = c.hub AND p.id = c.person ${theirs}
-      WHERE c.owed > 0 AND c.retry <= ?1 AND c.body IS NOT NULL AND ${mid} ORDER BY c.retry LIMIT ${PEOPLE}`).bind(time),
+    env.DB.prepare(`SELECT p.hub, p.id AS person, s.value, h.data, c.tries, c.hash, c.counts, c.body IS NOT NULL AS kept FROM server_history c JOIN people p ON p.hub = c.hub AND p.id = c.person ${theirs}
+      WHERE c.owed > 0 AND c.retry <= ?1 AND ${mid} ORDER BY c.retry LIMIT ${PEOPLE}`).bind(time),
     // Due: none yet; something of theirs changed and settled since the last; or a week since it. (Not while their server did not answer
     // lately: AGAIN.) The oldest first, so someone without one goes before a week's.
     env.DB.prepare(`SELECT p.hub, p.id AS person, s.value, h.data, c.hash, c.counts, c.body IS NOT NULL AS kept FROM people p ${theirs}
@@ -189,13 +233,13 @@ export async function copies(env: Env, time = Date.now()): Promise<boolean> {
   const rows = [...owed.results, ...due.results].slice(0, PEOPLE) as Due[], spent: Spent = {calls: 0, bytes: 0};
   // Two at a time; each takes its calls from the run's share before it starts, and none starts once the share is spent.
   const done = await inTurn(rows.map(row => async () => {
-    const need = row.tries !== undefined ? 5 : 2;
+    const need = row.tries !== undefined ? 7 : 2;
     if (spent.calls + need > CALLS || spent.bytes >= BYTES) return false;
     spent.calls += need;
     const setup = await unseal<Setup & {at?: string}>(env, `${row.hub}/${row.person}/aiom`, row.value);
     if (!setup?.uuid) return false;
     const origin = setup.at || hosted(env, JSON.parse(row.data) as {metaUrl?: string}).AIOM_ORIGIN!;
-    if (row.tries !== undefined) {await pay(env, row.hub, row.person, origin, setup, {tries: row.tries}, spent); return true;}
+    if (row.tries !== undefined) {await verify(env, row, origin, setup, spent); return true;}
     const asked = Date.now(), file = await exported(origin, setup);
     if (file instanceof Uint8Array) spent.bytes += file.length;
     // No answer, or pages off there: asked again AGAIN later.
@@ -205,9 +249,10 @@ export async function copies(env: Env, time = Date.now()): Promise<boolean> {
   }), 2);
   return done.some(Boolean);
 }
-/* At the switch of a move or a setup made again (native.ts): the copy is owed to the new setup unless it was taken in there. `done`: their
-   history was; `fromKept`: and it was this copy. A copy already owed stays owed unless it was this copy that was taken in (what the old
-   setup held may be the thinner history the copy is owed to). */
-export const owing = (env: Env, hub: string, person: string, done: boolean, fromKept: boolean) =>
-  env.DB.prepare('UPDATE server_history SET owed = CASE WHEN ?3 THEN 0 WHEN owed > 0 THEN owed WHEN ?4 THEN 0 ELSE ?5 END, tries = 0, retry = 0 WHERE hub = ?1 AND person = ?2 AND body IS NOT NULL')
-    .bind(hub, person, done && fromKept ? 1 : 0, done ? 1 : 0, Date.now());
+/* At the switch of a move or a setup made again (native.ts, moveHome): their history is owed to the new setup until it is seen there
+   (verify, above), whether or not it was taken in at the switch, so the setup they leave is kept until then (native.ts, leaving). Kept by
+   hub and person, with a row of its own when there is no copy yet: `switched`, when; `carried`, what the new setup took in at the switch
+   ('old': the old setup's history; 'copy': the copy kept here; 'none': nothing, refused, or not done in time). Owed already: since then. */
+export const switchedTo = (env: Env, hub: string, person: string, carried: 'old' | 'copy' | 'none', time = Date.now()) =>
+  env.DB.prepare(`INSERT INTO server_history (hub, person, owed, switched, carried, verified, tries, retry) SELECT ?1, ?2, ?3, ?3, ?4, 0, 0, 0 WHERE EXISTS (SELECT 1 FROM people WHERE hub = ?1 AND id = ?2)
+    ON CONFLICT (hub, person) DO UPDATE SET owed = CASE WHEN server_history.owed > 0 THEN server_history.owed ELSE excluded.owed END, switched = excluded.switched, carried = excluded.carried, verified = 0, tries = 0, retry = 0`).bind(hub, person, time, carried);

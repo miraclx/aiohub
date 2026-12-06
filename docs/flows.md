@@ -377,16 +377,21 @@ ratings and paused spots all are (MDBList sync brings back watched marks only), 
    people a run at most (24 calls, 2 MB), in a run nothing else needed, and every half hour ahead of the day's picks while anyone's
    is due.
 2. **Taken along** when their setup is made again (a move to another server, or one its server lost): after the new setup is made and
-   before anyone is switched to it, the old setup's history is read (2 calls), or with the old server silent or the setup lost there,
-   the kept copy; it is sent to the new setup as a job there (2 calls) and the switch waits until it is done (asked at once, then 1 call a
-   pass). Too busy or no answer: tried again on the next passes, three tries in all. Refused, failed, three tries, or not done in half
-   an hour: the switch goes ahead without it.
-3. **Owed:** a kept copy the new setup did not take in is owed to it from the switch on. While owed it is never replaced by the new setup's
-   thinner history: the daily step reads the setup (2 calls) and, unless that already holds as many of each kind (titles' states,
-   viewings, ratings, watchlist, drops), sends the copy there again (3 calls). Three tries an hour apart, then a day's rest. Paid when
-   taken in, or by a setup that holds as much (which is then the copy); after that it is copied again as ever. Owed over a day: said on
-   their page and under Needs a look. Either way, bringing their places level (level.ts) then adds
-   what the hub knows was watched since.
+   before anyone is switched to it, the old setup's history is read (2 calls) and put together with the kept copy (never in place of
+   it), and that is sent; with the old server silent or the setup lost there, the kept copy is. It goes to the new setup as a job there
+   (2 calls) and the switch waits until it is done (asked at once, then 1 call a pass). Too busy or no answer: tried again on the next
+   passes, three tries in all. Refused, failed, three tries, or not done in half an hour: the switch goes ahead without it.
+3. **Seen there (owed until then):** from every switch, their history is owed to the new setup until it holds at least as many of each
+   kind as the copy (titles' states, viewings, what is on the watchlist, ratings, drops). Each person's outcome is kept
+   (`server_history`: `switched`, `carried` old, copy or none, `verified`), and the Servers card says how many people's history is
+   brought over and how many are still being brought over. Until it is seen there, the setup they left is kept (`hold` on the `left:`
+   row: never removed, never given up on); its thirty days to be removed count from the moment it is. A try, in the history step
+   (7 calls at most): the new setup read (2 calls); a setup they left, not read since, read too while it answers and put together with
+   the copy (2 calls, once); enough of each kind: seen there, and the setups they left let go. Short: what the new setup holds is put
+   together with the copy, and the copy is sent there again (3 calls); taken in, it is checked the next run. Not taken: an hour on,
+   three tries, then a day's rest, then two, four, up to a week. No copy and the old setup not answering yet: nothing to check against,
+   tried again later; neither: nothing to bring over. Owed over a day: said on their page and under Needs a look. Either way,
+   bringing their places level (level.ts) adds what the hub knows was watched since.
 
 **Rules:** the import only adds (the newer state of a title wins, a viewing is never added twice) and sends nothing to Trakt or MDBList.
 The copy is never shown, never in a backup, never sent anywhere but their own new setup.
