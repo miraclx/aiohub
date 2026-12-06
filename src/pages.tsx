@@ -1150,7 +1150,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // The address the manager set to be called when Home changes (worker/notice.ts): when the last call went out and how it went.
     // At most one every five minutes; one that waits its turn is made by the first run after that.
     // A person's copies of their Home are made again behind (worker/kept.ts) once what they watched, or a setup just saved, has settled.
-    ...(jobs.keptDue === undefined ? [] : [{name: 'Homes kept ready', line: 'Makes a fresh copy of a Home after something on it changes, so it’s there when an app opens.', every: 'A few minutes after someone stops watching or their Home changes, if their apps were used in the last two days. A For you or Right now row just picked is made then too.', last: ran(jobs.keptAt ?? null),
+    ...(jobs.keptDue === undefined ? [] : [{name: 'Homes kept ready', line: 'Makes a fresh copy of a Home after something on it changes, so it’s there when an app opens.', every: 'A few minutes after someone stops watching or their Home changes, if their apps were used in the last two days. A For you or Right now row just picked is made then too. Copies not used for three days are let go, checked once an hour.', last: ran(jobs.keptAt ?? null),
       next: jobs.keptDue ? `${jobs.keptDue} ${jobs.keptDue === 1 ? 'Home' : 'Homes'} to do · ${soon}` : 'when something changes'}]),
     (notice => {
       const turn = notice ? Math.max(next, Math.ceil((notice.at + 300) * 1000 / step) * step) : next;
@@ -1183,10 +1183,11 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
       next: jobs.levelling ? soon : 'when someone turns a sync on'},
     // A copy of each person's history on their own server (worker/history.ts), for everyone with a setup of their own: a first copy at once,
     // then half an hour after something of theirs changed and weekly regardless, a few people a run; used only when their setup has to be
-    // made again. `historyToCopy`: people with no copy yet.
-    {name: 'Keeping history safe', line: 'Keeps a locked copy of what each person watched, saved, dropped and rated on their server, so it comes back if their setup has to be made again or moves to another server.', every: 'Half an hour after someone watches or saves something, and once a week for everyone. A few people at a time.',
+    // made again. `historyToCopy`: people with no copy yet. After a move it also checks each person's history reached their new setup, and
+    // sends it again until it has (worker/history.ts, verify): `historyMoving`, how many are still being brought over.
+    {name: 'Keeping history safe', line: 'Keeps a locked copy of what each person watched, saved, dropped and rated on their server, so it comes back if their setup has to be made again or moves to another server. After a move, checks it reached each person’s new setup.', every: 'Half an hour after someone watches or saves something, and once a week for everyone. A few people at a time, at least every half hour while any is due.',
       last: `${ran(jobs.historyAt ?? null)}${jobs.historyKept ? ` · ${jobs.historyKept} kept` : ''}${jobs.historyBig ? ` · ${jobs.historyBig} too big to keep now, ${jobs.historyBig === 1 ? 'its' : 'their'} last copy kept` : ''}`,
-      next: jobs.historyToCopy ? `${jobs.historyToCopy} ${jobs.historyToCopy === 1 ? 'person' : 'people'} still to copy · ${soon}` : 'after someone watches or saves something'},
+      next: jobs.historyMoving ? `${jobs.historyMoving} still being brought over · ${soon}` : jobs.historyToCopy ? `${jobs.historyToCopy} ${jobs.historyToCopy === 1 ? 'person' : 'people'} still to copy · ${soon}` : 'after someone watches or saves something'},
     // "Sync my watchlist too" (worker/hearts.ts): in the same background run, one person each run, for whoever has
     // it on: a few titles saved or un-saved on their server to match their Trakt watchlist, and now and then their saves counted.
     ...(hub.scrobble ? [{name: 'Syncing watchlists', line: 'Keeps your apps in line with your Trakt watchlist.', every: 'One person at a time, each every 20 minutes while they’re using their apps and hourly otherwise.', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
