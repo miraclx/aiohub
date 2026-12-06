@@ -101,7 +101,7 @@ A backup can start a new copy of the site that has no hub yet. Nobody's Trakt or
 
 ## Moving to another server
 
-When the hub moves to another AIOStreams or AIOMetadata server, everyone's setup is made again there before the old one is removed. Everyone's history goes with them: read from the old setup, or from the copy the hub keeps (above) if the old server does not answer, and sent only to their new setup. If the old server does not answer, the hub tries to remove the old setups once a day for 30 days; its operator may still hold them after that, and the manager is told where.
+When the hub moves to another AIOStreams or AIOMetadata server, everyone's setup is made again there before the old one is removed. Everyone's history goes with them: read from the old setup, or from the copy the hub keeps (above) if the old server does not answer, and sent only to their new setup. Each person's old setup is kept until their history is seen on the new one, and read once more into the copy if it answers. Once it is, the hub removes the old setup, trying once a day for 30 days if that server does not answer; its operator may still hold them after that, and the manager is told where.
 
 ## Where it lives
 
