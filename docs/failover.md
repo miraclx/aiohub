@@ -1,0 +1,98 @@
+# Moving to another server by itself (a design, not built)
+
+Nothing on this page is built yet. It says how the hub would move everyone to another AIOMetadata server on its own when the one
+they are on stops answering, what that rests on, and what it leaves out. It is checked against [What AIOHub is for](vision.md):
+"Nothing has only one way to exist. Servers can be changed."
+
+It comes from a look at a real move on 6 December 2026, made by hand while the server everyone was on was failing.
+
+## What the evidence says
+
+- **Making setups is not the weak part.** Eleven setups and two catalogs were made on the new server and switched to in about a
+  minute, while the old one failed.
+- **History was.** The old server's answers came and went: a setup that answered one minute said 401 or 404 the next. The move read
+  each person's history from the server that was failing, so for several people it switched without it. The hub's own copy existed
+  for one person in nine, because a copy was only made after something changed.
+- **The failing server was a public one with a good month.** It was up 98.2% over 30 days, 95.3% over the last 7, and 77% over the
+  last day. The server moved to was up 99.88% over 30 days.
+- **The hub saw it first.** In the week before (29 November to 5 December), the hub's own traffic to that server had bursts of fast
+  404s and 5xx most evenings, 18:00 to 21:00 UTC: 14 to 222 failed app requests a day. Replayed over that week, the trigger below
+  would have moved the hub on the evening of 2 December or of 4 December.
+
+## What it rests on (built)
+
+1. **A copy of everyone's history** (worker/history.ts, [flows](flows.md) 14): MDBList sync or not, a first copy at once, then half an
+   hour after each change and weekly regardless. A failing server cannot be read, so the copy is what the new server is filled from.
+2. **Moves that are safe for history** (worker/native.ts, moveHome): each person's outcome is kept; their old setup is not removed
+   until the new one holds at least as many of each kind as the copy; one short is sent the history again until it does. A move the
+   hub did not need costs one move and loses nothing.
+
+## The trusted list
+
+- The manager chooses an ordered list of AIOMetadata servers to move to, on the Servers card. Each server is tried as one is today
+  when its address is saved (api.ts, setHost; native.ts, tryServer): it must take setups, speak to player apps, and have people's
+  pages on, which carry history.
+- The hub only ever moves to a server on the list, in its order, skipping the one it is leaving. An empty list (the default) means
+  nothing moves by itself.
+- Kept with the hub's settings (hubs.data), beside the server in use. Taking a server off the list never moves anyone.
+
+## When it moves
+
+Three things, in this order. The first alone never moves anyone.
+
+1. **The hub's own evidence.** The calls apps make through the hub already show how the server is doing (worker/servers.ts: a fast
+   404 on a route that is always there, a 5xx, no answer, or more than 10 seconds). The trigger: such failures for **two or more
+   people** over **about 20 minutes**, in at least three of its four five-minute parts, with no clean answer from that server in the
+   last five. Two people, so one person's broken app or deleted setup never moves a hub; twenty minutes, so a short blip, which kept
+   copies already cover (Homes and pages opened lately answer from their last copy), never does.
+   - servers.ts keeps counts by hub, server and minute, not who failed. The trigger needs a small addition: a row for each person and
+     minute in which they had a failure on a sure route, kept an hour, written only while there is trouble (an hour of it with ten
+     people is at most 600 rows). People are counted, never named.
+2. **A direct probe of the failing server,** from the background run, by the hub itself: its own setup there loaded twice, two minutes
+   apart (two calls). Both must fail. An answer means the trouble is in between, not the server, and nothing moves.
+3. **A passing probe of the next server on the list:** what tryServer does today (a setup made there, its public info asked as a
+   player app would, people's pages asked whether they are on, the setup removed: four calls). Failing that, the one after it.
+
+**The uptime tracker breaks ties only.** It is read once the three above agree, and only to hold a move back: a next server it lists
+as down right now is passed over for the one after. It never starts a move, and when it does not answer nothing changes.
+
+## Never back by itself
+
+Once moved, the hub stays. The server it left is not moved back to without the manager, even when it answers again: the evidence
+above shows a failing server answering and failing again for hours, and a hub that followed it would move all evening. The manager
+moves back by hand, as today, when they choose.
+
+## The move itself
+
+It is the move the manager makes today (worker/native.ts, moveHome: make, check, switch, then leave), started by the background run
+instead of the Servers card, a few people a run within its calls, and by any page that asks for a sync meanwhile.
+
+- **Filled from the hub's copy.** The old server is failing, so its history is read with a short wait and once only; otherwise each
+  person's new setup is filled from the copy the hub keeps. Their old setup stays until the new one holds all of it (built), so
+  anything the copy lacked can still come from the old server once it answers.
+- **No standing standby setup.** The owner's "keep a second server ready" is met by filling the new server at the moment of the
+  switch, not by keeping a second setup for everyone all the time:
+  - what a standby saves is the minute it takes to make the setups, and that was the easy part;
+  - a standby costs every setup save twice (calls on every change, for everyone), everyone's keys held on a second volunteer server,
+    two servers' versions drifting apart, and a weekly import to keep it current;
+  - with everyone's history copied here, a setup made at the switch is as complete as a standby would be.
+
+## What the manager sees
+
+- On the Servers card: the list, and after a move, when and why ("moved at 19:42: the server stopped answering for 3 people for 20
+  minutes"), and how many people's history is brought over (built).
+- Under Needs a look: a move that was due and could not happen (no server on the list passed its probe).
+- Background work: a row for the trigger's look, as every job has one.
+
+## What it costs
+
+- **Nothing while all is well:** the trigger reads what servers.ts already writes, in the run, only when trouble is noted.
+- **During trouble:** the per-person minute rows above, and the probes (six calls at most) once the trigger arms.
+- **A move:** what a manual move costs (a few calls a person), once.
+
+## For the owner to decide
+
+- The thresholds: two people, 20 minutes, three of four parts. They should be replayed against saved traffic before shipping, as
+  servers.ts's own rule was.
+- Whether a hub with too few people for "two or more" (one person) may move on one person's evidence with both probes agreeing.
+- How long an old setup on a server that never answers again is kept when its history was never verified (today: until it is).
