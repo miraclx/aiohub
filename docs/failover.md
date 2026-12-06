@@ -46,9 +46,11 @@ Three things, in this order. The first alone never moves anyone.
    people** over **about 20 minutes**, in at least three of its four five-minute parts, with no clean answer from that server in the
    last five. Two people, so one person's broken app or deleted setup never moves a hub; twenty minutes, so a short blip, which kept
    copies already cover (Homes and pages opened lately answer from their last copy), never does.
-   - servers.ts keeps counts by hub, server and minute, not who failed. The trigger needs a small addition: a row for each person and
-     minute in which they had a failure on a sure route, kept an hour, written only while there is trouble (an hour of it with ten
-     people is at most 600 rows). People are counted, never named.
+   - Who failed (built, 6 December): with each minute some copy of the Worker saw two or more failures in, a row for each person
+     whose app had a failure on a sure route (servers.ts; server_people), a keyed hash different every minute, so people are counted,
+     never named or followed. Kept eight days so a week of real trouble can be replayed against this trigger before it is built (an
+     hour of trouble with ten people is at most 600 rows). The replay cannot check "no clean answer in the last five" (clean minutes
+     write nothing); the direct probe below covers it.
 2. **A direct probe of the failing server,** from the background run, by the hub itself: its own setup there loaded twice, two minutes
    apart (two calls). Both must fail. An answer means the trouble is in between, not the server, and nothing moves.
 3. **A passing probe of the next server on the list:** what tryServer does today (a setup made there, its public info asked as a
@@ -91,9 +93,13 @@ instead of the Servers card, a few people a run within its calls, and by any pag
 - **During trouble:** the per-person minute rows above, and the probes (six calls at most) once the trigger arms.
 - **A move:** what a manual move costs (a few calls a person), once.
 
-## For the owner to decide
+## Decided (6 December)
 
-- The thresholds: two people, 20 minutes, three of four parts. They should be replayed against saved traffic before shipping, as
-  servers.ts's own rule was.
-- Whether a hub with too few people for "two or more" (one person) may move on one person's evidence with both probes agreeing.
-- How long an old setup on a server that never answers again is kept when its history was never verified (today: until it is).
+- **The thresholds are replayed first:** two people, 20 minutes, three of four parts, checked against a week of who failed (above)
+  before anything moves by itself, as servers.ts's own rule was. It must move on the failing evenings and never on a quiet one.
+- **A hub of one person may move,** on that person's evidence, only with both probes agreeing: two people is there so one person's
+  broken app never moves everyone, and with one person the probes are what tell the server from the app.
+- **An old setup waits at most 30 days** (built): never let go before it is read once into the copy, and a new setup still short
+  after 30 days is let be, the copy keeping the rest.
+- **History is copied half an hour after watching settles,** and weekly regardless (built): sooner is mostly redone while someone
+  is still watching; later can lose an evening when a server fails that night.

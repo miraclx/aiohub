@@ -21,7 +21,11 @@
    later minute) it is written only if that copy saw at least SURE failures in it (server_minutes, migrations/0061_servers.sql,
    adding to what other copies wrote for the same minute). A clean minute writes nothing.
    Writes: none on a clean day, one for each minute a copy saw two or more failures, and about three a copy for each bad minute (an
-   hour of trouble, under 200). Kept: the minutes an hour, the spans three days. Counts and times only. */
+   hour of trouble, under 200). Kept: the minutes an hour, the spans three days. Counts and times only.
+   With such a minute, a mark for each person whose app had a failure in it (server_people, migrations/0074): how many people, for moving
+   to another server by itself (docs/failover.md), whose trigger counts people so one person's broken app never moves a hub. A mark is a
+   keyed hash (VAULT_KEY) of the hub, server, minute and person: it names nobody and differs every minute. Kept eight days, so a week of
+   real trouble can be replayed against the trigger before it is built; an hour of it with ten people is at most 600 rows. */
 import type {Env} from './util';
 
 export type Server = 'aiostreams' | 'aiometadata';
@@ -29,7 +33,7 @@ export type Verdict = 'ok' | 'failed' | 'aside';
 export interface Tally {calls: number; failed: number; aside: number}
 export interface Span {since: number; until: number; failed: number; total: number; minutes: number}
 // QUIET is also the page's (src/data.ts, TROUBLE_QUIET): how long after its last bad minute trouble counts as still going.
-export const CALLS = 10, SURE = 2, SLOW = 10_000, QUIET = 600, SAID = 2, KEEP_SPANS = 3 * 86_400, KEEP_MINUTES = 3600;
+export const CALLS = 10, SURE = 2, SLOW = 10_000, QUIET = 600, SAID = 2, KEEP_SPANS = 3 * 86_400, KEEP_MINUTES = 3600, KEEP_PEOPLE = 8 * 86_400;
 
 /* ---------- the rule ---------- */
 const SURE_ROUTES = /^\/(system\/info(\/public)?|userviews|users\/[^/]+(\/views)?|(users\/[^/]+\/)?items\/(latest|resume)|useritems\/resume|shows\/nextup)$/;
@@ -72,26 +76,36 @@ export function spansOf(calls: {at: number; method: string; path: string; status
 
 /* ---------- keeping it ---------- */
 // This copy's counts. Each is let go once its minute is over, written or not.
-interface Count extends Tally {hub: string; server: Server; minute: number}
+// `who`: the people whose apps had a failure in it.
+interface Count extends Tally {hub: string; server: Server; minute: number; who: string[]}
 const counts = new Map<string, Count>();
 /* One call counted. `at`: when it was answered (ms). Minutes now over are written, if they need to be: what is returned, to wait
    for after the answer, each written whatever becomes of the others (one that could not be is the caller's to log: front.ts, util.ts's
    logged, as nothing here is read from another file). Never slows the call. */
-export function tally(env: Env, hub: string, server: Server, at: number, verdict: Verdict): Promise<unknown> | null {
+export function tally(env: Env, hub: string, server: Server, at: number, verdict: Verdict, person?: string): Promise<unknown> | null {
   const minute = minuteOf(at), key = `${hub}/${server}/${minute}`, over: Count[] = [];
   for (const [name, kept] of counts) if (kept.minute < minute) {counts.delete(name); if (kept.failed >= SURE) over.push({...kept, ...settle(kept)});}
   if (counts.size > 5000) counts.clear();
-  const count = counts.get(key) ?? {hub, server, minute, calls: 0, failed: 0, aside: 0};
-  counts.set(key, {...count, ...add(count, verdict)});
+  const count = counts.get(key) ?? {hub, server, minute, calls: 0, failed: 0, aside: 0, who: []};
+  counts.set(key, {...count, ...add(count, verdict), who: verdict === 'failed' && person && !count.who.includes(person) ? [...count.who, person] : count.who});
   return over.length ? Promise.allSettled(over.map(kept => write(env, kept))).then(all => {const lost = all.find(one => one.status === 'rejected'); if (lost) throw lost.reason;}) : null;
 }
 /* A minute over with failures in it: added to that minute's row, and if that makes it a bad one, to its span of trouble. What a
    span adds is this copy's own counts once the minute was already bad, else the minute's whole (it just turned bad with these). */
+let marking: Promise<CryptoKey> | null = null, markingFor = '';
+async function mark(env: Env, count: Count, person: string) {
+  if (!marking || markingFor !== env.VAULT_KEY) {markingFor = env.VAULT_KEY; marking = crypto.subtle.importKey('raw', new TextEncoder().encode(`server-people/${env.VAULT_KEY}`), {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);}
+  const signed = new Uint8Array(await crypto.subtle.sign('HMAC', await marking, new TextEncoder().encode(`${count.hub}/${count.server}/${count.minute}/${person}`)));
+  return [...signed.subarray(0, 8)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
 async function write(env: Env, count: Count) {
+  const marks = env.VAULT_KEY ? await Promise.all(count.who.map(person => mark(env, count, person))) : [];
   const [row] = await env.DB.batch([
     env.DB.prepare('INSERT INTO server_minutes (hub, server, minute, calls, failed) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (hub, server, minute) DO UPDATE SET calls = server_minutes.calls + excluded.calls, failed = server_minutes.failed + excluded.failed RETURNING calls, failed')
       .bind(count.hub, count.server, count.minute, count.calls, count.failed),
     env.DB.prepare('DELETE FROM server_minutes WHERE minute < ?').bind(count.minute - KEEP_MINUTES),
+    ...marks.map(one => env.DB.prepare('INSERT OR IGNORE INTO server_people (hub, server, minute, mark) VALUES (?, ?, ?, ?)').bind(count.hub, count.server, count.minute, one)),
+    ...(marks.length ? [env.DB.prepare('DELETE FROM server_people WHERE minute < ?').bind(count.minute - KEEP_PEOPLE)] : []),
   ]);
   const whole = row.results[0] as {calls: number; failed: number} | undefined;
   if (!whole || !bad(whole.calls, whole.failed)) return;

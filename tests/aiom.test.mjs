@@ -1195,7 +1195,7 @@ test('a burst of “not found” from her AIOMetadata server is kept as a span o
     fake.lost = true; try {for (let n = 0; n < lost; n++) assert.equal((await ask('/UserViews')).status, 404);} finally {fake.lost = false;}
     await idle(); return began;
   };
-  const many = (path, count) => Array(count).fill(path), later = () => burst(-60, ['/System/Info']), rows = text => query(text)[0].results, clear = () => query('DELETE FROM server_trouble; DELETE FROM server_minutes');
+  const many = (path, count) => Array(count).fill(path), later = () => burst(-60, ['/System/Info']), rows = text => query(text)[0].results, clear = () => query('DELETE FROM server_trouble; DELETE FROM server_minutes; DELETE FROM server_people');
   const spans = () => rows('SELECT server, started, ended, failed, total, minutes FROM server_trouble ORDER BY started'), minutes = () => rows('SELECT minute, calls, failed FROM server_minutes');
   await burst(0, ['/System/Info']); clear();
   // Gone: twelve of one title, and a list under something gone, beside lists that answer and (a minute after) alone.
@@ -1204,12 +1204,18 @@ test('a burst of “not found” from her AIOMetadata server is kept as a span o
   // Two slips in a minute of twelve are written, and are no trouble.
   const slips = await burst(3480, many('/UserViews', 10), 2); await later();
   assert.deepEqual(spans(), []); assert.deepEqual(minutes(), [{minute: slips, calls: 12, failed: 2}]);
+  // With it, one mark for her: who had failures is counted (docs/failover.md), never named.
+  const marks = () => rows('SELECT minute, mark FROM server_people ORDER BY minute'), ids = rows('SELECT id FROM people').map(row => row.id);
+  assert.deepEqual(marks().map(row => row.minute), [slips]); assert.match(marks()[0].mark, /^[0-9a-f]{16}$/); assert.ok(!ids.some(id => marks()[0].mark.includes(id)));
   // A burst: nothing found, lists by what they are under among it. Four in twelve the minute after, and three clean minutes do not
   // end it; more than ten do, and the next is a span of its own.
   const first = await burst(1200, many(`/Users/${jf}/Items?ParentId=${GONE}`, 6), 8); await burst(1140, many('/UserViews', 8), 4); await burst(900, [], 10);
   const second = await burst(60, [], 10); await later();
   const kept = spans(); assert.deepEqual(kept, [{server: 'aiometadata', started: first, ended: kept[0]?.ended, failed: 28, total: 36, minutes: 3}, {server: 'aiometadata', started: second, ended: second + 60, failed: 10, total: 10, minutes: 1}]);
   assert.ok(Math.abs(kept[0].ended - first - 360) <= 60, JSON.stringify(kept));
+  // One mark a minute with failures in it, however many she had, and a different one each minute: she cannot be followed across them.
+  const each = marks().filter(row => row.minute >= first);
+  assert.equal(each.length, 4, JSON.stringify(each.map(row => row.minute - first))); assert.equal(new Set(each.map(row => row.minute)).size, 4); assert.equal(new Set(each.map(row => row.mark)).size, 4);
   // Another running copy of the Worker saw the same minute: their counts add up in its row (the other's part put in directly).
   clear(); const third = Math.floor(Date.now() / 60_000) * 60 - 600, hubId = rows('SELECT id FROM hubs')[0].id;
   query(`INSERT INTO server_minutes (hub, server, minute, calls, failed) VALUES ('${hubId}', 'aiometadata', ${third}, 6, 3)`);
@@ -7499,7 +7505,7 @@ test('a move is safe for history: each person’s outcome is kept; the setup the
     await leaveNow(); for (const name of MOVERS) assert.deepEqual(heldNow(name), [], `${name}: removed`);
   } finally {fake.importRefuse = 0;}
 });
-test('a new setup that takes the history in and stays short (a title its server cannot take) keeps the setup they left: sent the history three tries, then rested a day, never every run; once it is there, let go', async () => {
+test('a new setup that takes the history in and stays short (a title its server cannot take) keeps the setup they left: sent the history three tries, then rested a day, never every run; thirty days on, let be, the copy keeping what it lacks', async () => {
   const owedOf = name => sql(`SELECT owed, tries, retry FROM server_history WHERE person = '${name}'`)[0], dan = () => aiomOf('Dan').uuid;
   const heldNow = () => leftNow().filter(row => row.owner === 'dan' && row.value.kind === 'aiom' && row.value.hold);
   // Dan's copy holds a rating (the test above) the new server cannot take in.
@@ -7514,10 +7520,11 @@ test('a new setup that takes the history in and stays short (a title its server 
     assert.ok(owed > 0 && tries === 3 && retry - Date.now() > 23 * 3_600_000, JSON.stringify({tries, wait: retry - Date.now()})); assert.equal(heldNow().length, 1);
     for (const name of MOVERS.filter(name => name !== 'Dan')) assert.equal(owedOf(name.toLowerCase()).owed, 0, name);
     assert.deepEqual((await owner('GET', '/api/state')).body.hub.jobs.historyMoving, 1);
-    // The server can take it now: a day on, it goes, and the setup he left is let go.
-    fake.unresolved = new Set(); sql("UPDATE server_history SET retry = 0 WHERE person = 'dan'");
+    // Thirty days on, still short: let be. The setup he left is let go, nothing more is sent, and the copy keeps the title.
+    sql(`UPDATE server_history SET retry = 0, owed = ${Date.now() - 31 * 86_400_000} WHERE person = 'dan'`); const sent = fake.pages.length;
     for (let n = 0; n < 8 && owedOf('dan').owed; n++) {await cron(HISTORY_TURN); await idle();}
-    assert.equal(owedOf('dan').owed, 0); assert.deepEqual(heldNow(), []);
+    assert.equal(owedOf('dan').owed, 0); assert.deepEqual(heldNow(), []); assert.equal(imports(sent, dan()), 0);
+    assert.ok(openedCopy(copyOf('dan').body, `${sql('SELECT id FROM hubs')[0].id}/dan/history`).ratings.some(row => row.metaId === 'tt0944947'), 'kept in the copy');
   } finally {fake.unresolved = new Set();}
   // Back on the first, as the tests after this one have it.
   assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: UP})).status, 200); await inSteps('back'); await leaveNow();
@@ -7574,7 +7581,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   for (const secret of [PLANTED, own.password, own.uuid]) assert.ok(!seen.includes(secret), `${secret} is not in the manager’s part`);
   assert.ok(Object.values(backup.tables).flatMap(part => part.locked ?? []).every(page => page.startsWith('b1.') && !page.includes(PLANTED)));
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined)); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0073'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0074'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));

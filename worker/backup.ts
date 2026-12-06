@@ -24,7 +24,7 @@ export const PLACES: Record<string, string> = {
   sessions: 'no: of the moment', quick: 'no: of the moment', attempts: 'no: of the moment', ops: 'no: of the moment', trakt_outbox: 'no: of the moment (Trakt is connected again)',
   foryou_sync: 'no: of the moment', rows_keys: 'no: made again', starts: 'no: worked out again', drift: 'no: worked out again', sync: 'no: Trakt is connected again',
   favs: 'no: Trakt is connected again', level: 'no: worked out again', runs: 'no: counts', heard_fields: 'no: counts', notices: 'no: the refresh address is set again',
-  requests: 'no: counts', requests_plan: 'no: counts', requests_people: 'no: counts', film_skips: 'no: kept answers', subtitles: 'no: counts', server_minutes: 'no: counts',
+  requests: 'no: counts', requests_plan: 'no: counts', requests_people: 'no: counts', film_skips: 'no: kept answers', subtitles: 'no: counts', server_minutes: 'no: counts', server_people: 'no: counts',
   server_trouble: 'no: counts', stream_counts: 'no: counts', kept: 'no: kept copies, made again', kept_people: 'no: kept copies, made again', server_history: 'no: a copy of their own server’s history is kept only to make their setup again, never sent anywhere', answers: 'no: kept answers',
 };
 // Tables of the database itself, not the hub's.

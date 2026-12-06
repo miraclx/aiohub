@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-06
 
+- An old setup is never removed before the hub has read it once, so whatever only it held reaches the copy; if its server never
+  answers again, it is waited for 30 days. A new setup still short of the copy after 30 days (a title its server cannot take) is
+  let be, the copy keeping the rest, instead of being sent the history again for good.
+- The hub notes how many people's apps a server failed each minute there is trouble, without naming anyone, kept eight days. It is
+  what a move to another server by itself would go by, so it can be checked against a week of real trouble first.
 - A move to another server is safe for everyone's history. Each person's old setup stays until their new one holds at least as
   much of each kind as the hub's copy (what they watched, where they stopped, saves, drops, ratings); until then the hub reads the
   old setup once more when it answers, and sends the history again. Their old setup's 30 days to be removed start once it is

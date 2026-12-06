@@ -1365,7 +1365,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const server: Server = seat?.kind === VIA ? 'aiometadata' : 'aiostreams';
   const ask = (live: Seat | null) => {
     const answer = send(live), began = Date.now();
-    const told = (status: number) => {const verdict = judge(request.method, path + url.search, status, Date.now() - began); return verdict && tally(env, hub, server, whenOf(request, env), verdict);};
+    const told = (status: number) => {const verdict = judge(request.method, path + url.search, status, Date.now() - began); return verdict && tally(env, hub, server, whenOf(request, env), verdict, seat?.person);};
     ctx.waitUntil(logged('servers', answer.then(got => told(got.status), () => told(0))));
     return answer;
   };
