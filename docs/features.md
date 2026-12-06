@@ -172,10 +172,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   says what is still there; Background work has a line, Leaving old servers. A setup a server lost is made again.
 - **One server for the apps.** The server the apps see stays the same through a move, and an app that checks the server is
   there gets its last answer while AIOStreams doesn't answer.
-- **History taken along.** For someone without MDBList sync, a move takes what they watched, where they stopped, and what they
+- **History taken along.** For everyone, MDBList sync or not, a move takes what they watched, where they stopped, and what they
   saved, dropped and rated, from the old setup or from a locked copy the hub keeps (below), waiting up to half an hour for it.
-- **A kept copy of each history.** For the same people, made at most once a day after something of theirs changed, locked with
-  the site's own key. If a new setup didn't take it in, it is sent again by itself. Background work: Keeping history safe.
+- **A kept copy of each history.** For everyone, made at once, then half an hour after something of theirs changed and weekly
+  regardless, a few people a run, locked with the site's own key, never replaced by a smaller answer. If a new setup didn't take it
+  in, it is sent again by itself. Background work: Keeping history safe.
 - **When TMDB is down**, For you, Right now, Recommended, Up Next and the Services folders go on its last answers, up to a month
   old. Each answer is kept as long as it is good, so TMDB is asked far less.
 - **Changes always land.** A change saved on the site reaches the apps even if the page was closed or AIOMetadata was down: the

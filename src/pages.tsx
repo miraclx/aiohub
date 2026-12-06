@@ -1181,10 +1181,12 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // a little each run that nothing else needs, one person at a time.
     {name: 'Bringing in history', line: 'Once, when you turn a sync on, copies your whole history so every place starts the same.', every: 'Also after a move to another AIOMetadata server. One person at a time, a little each run.', last: `${ran(jobs.levelAt ?? null)}${jobs.levelling ? ` · ${jobs.levelling} ${jobs.levelling === 1 ? 'person' : 'people'} under way` : ''}`,
       next: jobs.levelling ? soon : 'when someone turns a sync on'},
-    // A copy of each person's history on their own server (worker/history.ts), for people without MDBList sync: one person a run, at most once a
-    // day each, after something of theirs changed; used only when their setup has to be made again.
-    {name: 'Keeping history safe', line: 'Keeps a locked copy of what each person watched, saved, dropped and rated on their server, so it comes back if their setup has to be made again. Not for people with MDBList sync, whose MDBList has it.', every: 'At most once a day for each person, after something of theirs changed.',
-      last: `${ran(jobs.historyAt ?? null)}${jobs.historyKept ? ` · ${jobs.historyKept} kept` : ''}${jobs.historyBig ? ` · ${jobs.historyBig} too big to keep now, ${jobs.historyBig === 1 ? 'its' : 'their'} last copy kept` : ''}`, next: 'after someone watches or saves something'},
+    // A copy of each person's history on their own server (worker/history.ts), for everyone with a setup of their own: a first copy at once,
+    // then half an hour after something of theirs changed and weekly regardless, a few people a run; used only when their setup has to be
+    // made again. `historyToCopy`: people with no copy yet.
+    {name: 'Keeping history safe', line: 'Keeps a locked copy of what each person watched, saved, dropped and rated on their server, so it comes back if their setup has to be made again or moves to another server.', every: 'Half an hour after someone watches or saves something, and once a week for everyone. A few people at a time.',
+      last: `${ran(jobs.historyAt ?? null)}${jobs.historyKept ? ` · ${jobs.historyKept} kept` : ''}${jobs.historyBig ? ` · ${jobs.historyBig} too big to keep now, ${jobs.historyBig === 1 ? 'its' : 'their'} last copy kept` : ''}`,
+      next: jobs.historyToCopy ? `${jobs.historyToCopy} ${jobs.historyToCopy === 1 ? 'person' : 'people'} still to copy · ${soon}` : 'after someone watches or saves something'},
     // "Sync my watchlist too" (worker/hearts.ts): in the same background run, one person each run, for whoever has
     // it on: a few titles saved or un-saved on their server to match their Trakt watchlist, and now and then their saves counted.
     ...(hub.scrobble ? [{name: 'Syncing watchlists', line: 'Keeps your apps in line with your Trakt watchlist.', every: 'One person at a time, each every 20 minutes while they’re using their apps and hourly otherwise.', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
@@ -1346,10 +1348,10 @@ const hostOf = (address: string | undefined) => {try {return new URL(address ?? 
    checked (a person's by signing in as them) before anyone is switched to it, in one step with the sign-in their apps then use, so no
    app is turned away and nobody is without a Home in between. The old setups are left behind and removed by the hub afterwards (leaving),
    once a day for up to 30 days, so a server that is down stops nothing. Watched marks are kept by the server each person's apps sign
-   in to: their own AIOMetadata setup. With MDBList sync on, the new setup reads what was watched from their MDBList. Otherwise their
-   whole history goes with them before they are switched (worker/history.ts): read from the old setup, or, with that server down, from
-   the copy the hub keeps; and the hub adds what it knows was watched since, a little each run (worker/level.ts). */
-const MOVING_HINT = 'Moving makes everyone’s setups on the new server and checks each one before anyone is switched to it, so apps stay signed in and nobody is left without a Home. The old setups are removed afterwards, even if that server is down: the hub keeps trying for 30 days. Everything set here carries over, Trakt and MDBList connections too. Watched marks are kept on the AIOMetadata server. With MDBList sync on, they come back at once. Otherwise each person’s history (what they watched, where they stopped, what they saved, dropped and rated) goes with them before they are switched: from the old server, or if it is down, from the copy the hub keeps. Without either, the hub puts back what was watched here, a little at a time.';
+   in to: their own AIOMetadata setup. Everyone's whole history goes with them before they are switched (worker/history.ts): read from
+   the old setup, or, with that server down, from the copy the hub keeps; with MDBList sync on, the new setup also reads what was watched
+   from their MDBList; and the hub adds what it knows was watched since, a little each run (worker/level.ts). */
+const MOVING_HINT = 'Moving makes everyone’s setups on the new server and checks each one before anyone is switched to it, so apps stay signed in and nobody is left without a Home. The old setups are removed afterwards, even if that server is down: the hub keeps trying for 30 days. Everything set here carries over, Trakt and MDBList connections too. Watched marks are kept on the AIOMetadata server. Each person’s history (what they watched, where they stopped, what they saved, dropped and rated) goes with them before they are switched: from the old server, or if it is down, from the copy the hub keeps. With MDBList sync on, what they watched comes back from MDBList too. Without any of these, the hub puts back what was watched here, a little at a time.';
 /* The servers the hub depends on (manager only): the two its setups live on, and the address it calls when Home changes. Each is a
    row: its short name and host, and how it is doing, from the app calls that pass through the hub (worker/servers.ts). Pressed, it
    opens to be changed in place, one at a time. */

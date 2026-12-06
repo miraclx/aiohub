@@ -26,7 +26,6 @@ import {MOST_SHARED, SHAREABLE, renamed, share, sharesFrom, sharesQuery, sharesS
 import type {Trouble} from './servers';
 import {QUIET, streamsQuery, troubleQuery} from './servers';
 import {dueQuery, keeping, voided} from './kept';
-import {forgetHistory} from './history';
 import {BACKUP_TABLES, backupHeader, backupPage, restoreHub, restorePage, stampFor, stamped, unrestored} from './backup';
 import {FORMAT, VERSION} from '../src/backup';
 import {forgetAnswers} from './source';
@@ -212,10 +211,12 @@ const names = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]
 // `used`: the background work's runs on each whole day before today, newest first (util.ts, USED), as [day, runs with work, runs].
 // `traktWaited`: the seconds Trakt held this copy today (WAITED). Both for the whole copy, every hub together.
 const usedOf = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]')) as unknown; return Array.isArray(got) ? got.filter((row): row is [string, number, number] => Array.isArray(row) && typeof row[0] === 'string').map(([day, used, runs]) => ({day, used: Number(used) || 0, runs: Number(runs) || 0})) : [];} catch {return [];}};
-const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, used, traktWaited, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number; every: number}, address: string) => ({...rest, ...hours,
+const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, historyToCopy, used, traktWaited, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number; every: number}, address: string) => ({...rest, ...hours,
   used: usedOf(used), traktWaited: Math.max(0, Number(traktWaited) || 0),
   // Copies of people's history on their own servers (history.ts): only once there is one.
   ...(historyAt ? {historyAt: Math.floor(Number(historyAt)), historyKept: Number(historyKept) || 0, historyBig: Number(historyBig) || 0} : {}),
+  // And how many people with a setup of their own have no copy yet (the first copies are made a few a run).
+  ...(Number(historyToCopy) ? {historyToCopy: Number(historyToCopy)} : {}),
   // Setups left on a server the hub moved away from (native.ts, leaving): only once there ever were any.
   ...(Number(leftDue) || leftAt ? {leftAt: leftAt ?? null, leftDue: Number(leftDue) || 0} : {}),
   // When the last backup was begun (backup.ts), once there was one.
@@ -248,6 +249,7 @@ async function state(env: Env, who: Who) {
       (SELECT at FROM runs WHERE job = 'leaving') AS leftAt, (SELECT count(*) FROM secrets WHERE hub = ?1 AND (kind = 'players-was' OR substr(kind, 1, 5) = 'left:')) AS leftDue,
       (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'backup') AS backupAt,
       (SELECT max(at) / 1000 FROM server_history WHERE hub = ?1) AS historyAt, (SELECT count(*) FROM server_history WHERE hub = ?1 AND body IS NOT NULL) AS historyKept, (SELECT count(*) FROM server_history WHERE hub = ?1 AND big > 0) AS historyBig,
+      (SELECT count(*) FROM secrets s WHERE s.kind = 'aiom' AND s.hub = ?1 AND NOT EXISTS (SELECT 1 FROM server_history c WHERE c.hub = s.hub AND c.person = s.owner AND (c.body IS NOT NULL OR c.big > 0))) AS historyToCopy,
       (SELECT json_group_array(json_array(substr(job, ${USED.length + 1}), count, coalesce(since, 0))) FROM (SELECT job, count, since FROM runs WHERE job > '${USED}' AND job < '${USED}' || ?2 ORDER BY job DESC)) AS used,
       (SELECT count FROM runs WHERE job = '${WAITED}' || ?2) AS traktWaited`).bind(hub.id, new Date().toISOString().slice(0, 10), LINK, SETUPS_OWNER, SETUPS),
     // Who has played something here: their Recently Watched has something in it even without Trakt or MDBList. One look per
@@ -570,7 +572,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
       // The watchlist as Favorites (hearts.ts) stays as they set it: with Trakt on the hub, Trakt leads their hearts with or
       // without this key, and MDBList follows only through their own server while MDBList sync is on (native.ts).
       // MDBList sync on at once: their places are brought level from the next runs (level.ts).
-      await env.DB.batch([await putSecret(env, hub, id, 'mdblist', {key, username, ...(moving ? {moving: 'mdblist'} : {})}), forgetMarks(env, hub, id), save(!moving && !keep), ...(!moving && !keep ? [startLevel(env, hub, id, 'mdblist'), forgetHistory(env, hub, id)] : []), env.DB.prepare('UPDATE drift SET here = NULL, here_at = NULL WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'lists' OR kind LIKE 'mdb_%')").bind(hub, id), shelfDue(env, hub, id)]);
+      await env.DB.batch([await putSecret(env, hub, id, 'mdblist', {key, username, ...(moving ? {moving: 'mdblist'} : {})}), forgetMarks(env, hub, id), save(!moving && !keep), ...(!moving && !keep ? [startLevel(env, hub, id, 'mdblist')] : []), env.DB.prepare('UPDATE drift SET here = NULL, here_at = NULL WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'lists' OR kind LIKE 'mdb_%')").bind(hub, id), shelfDue(env, hub, id)]);
       return {username};
     }
     // Removing the key itself: nothing of MDBList is kept or read for them any more.
@@ -802,7 +804,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     const data = await personData(env, hub, id);
     // Either way their places are then brought level (level.ts): MDBList with Trakt, or, back on Here with Trakt sync on, their
     // own server with Trakt.
-    if (pair === 'here-mdblist') {await moving(env, hub, id, null); await env.DB.batch([forgetMarks(env, hub, id), savePersonData(env, hub, id, {...data, lists: true}), startLevel(env, hub, id, 'mdblist'), forgetHistory(env, hub, id)]);}
+    if (pair === 'here-mdblist') {await moving(env, hub, id, null); await env.DB.batch([forgetMarks(env, hub, id), savePersonData(env, hub, id, {...data, lists: true}), startLevel(env, hub, id, 'mdblist')]);}
     // Back on Here: the key stays saved, used only to read their lists; switching to MDBList again needs no new paste.
     else {await moving(env, hub, id, null); await env.DB.batch([forgetMarks(env, hub, id), env.DB.prepare('DELETE FROM drift WHERE hub = ? AND person = ?').bind(hub, id), savePersonData(env, hub, id, {...data, lists: false}), ...(await syncOn(env, hub, id) ? [startLevel(env, hub, id, 'mdblist-off')] : [])]);}
     return {...got, switched: true};

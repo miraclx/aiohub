@@ -64,9 +64,9 @@ export default {
   // until it is done, three runs in four. Then the hub's Services folders (services.ts), from 1:00 UTC. Then, once a week, the ready-made
   // rows' titles (suggest.ts) and whether the lists under the ready-made folders are still there (listcheck.ts).
   // A run with none of that either makes a few people's kept copies again (kept.ts), after something of theirs moved or their
-  // setup was saved, or copies one person's history on their own server (history.ts), or looks up the ratings a person's content limit
+  // setup was saved, or copies a few people's history on their own server (history.ts), or looks up the ratings a person's content limit
   // is waiting for (limit.ts, rate), at any hour; and
-  // every half hour does that ahead of the day's picks. A step that throws never holds the later ones up for good (step, below).
+  // every half hour does each of the last two ahead of the day's picks. A step that throws never holds the later ones up for good (step, below).
   // What goes by the hour or the half hour goes by the clock (firstIn), so it comes as often whether runs come every minute or every five.
   async scheduled(event: ScheduledController, site: Env, ctx: ExecutionContext) {
     const env = named(site), time = event.scheduledTime, minutely = EVERY_MINUTE.test(event.cron ?? '');
@@ -122,6 +122,9 @@ export default {
         // Once every half hour (the run 25 minutes into it) the ratings a content limit waits for go ahead of the day's picks and rows, so a
         // limited person's rows fill on a busy day too: twenty look-ups, only while a title waits. Every other run they come last (below).
         if (firstIn(time, 1_800_000, every, 1_500_000)) await step('rate', () => rate(env));
+        // So does a step of copying people's history (history.ts), the run 10 minutes into each half hour, only while someone's is due: a hub
+        // too busy for a run with nothing else to do (fifty people at five minutes) still has everyone's copied, and each a week at most.
+        if (firstIn(time, 1_800_000, every, 600_000)) await step('history', () => copies(env));
         // Once a day what is going on in film is looked up, for Right now (moments.ts), ahead of the picks that take from it.
         await step('moments', () => moments(env));
         await step('foryou', () => forYou(env, time));
@@ -141,8 +144,8 @@ export default {
         // Someone's kept copies are made again behind (kept.ts) once their watching, or a setup just saved, has settled: only in a run
         // nothing else needed, so it never holds up anyone's picks, rows or sync, however many are due.
         await step('kept', () => remake(env));
-        // Then one person's history on their own server copied here (history.ts), for someone without MDBList sync: at most once a day each,
-        // after something of theirs changed. Two calls.
+        // Then a few people's history on their own server copied here (history.ts): a first copy for anyone without one, then half an hour
+        // after something of theirs changed, and weekly regardless. Two calls each, six people a run at most.
         await step('history', () => copies(env));
         await step('rate', () => rate(env));
         // Last, with everything else done: a start, pause or stop Trakt asked the hub to wait a few minutes with goes when that wait ends.
