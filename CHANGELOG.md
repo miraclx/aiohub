@@ -2,6 +2,18 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-07
+
+- Rows made from what someone does (Recommended, Recently Watched, Up Next, New for you) say "From your activity" ("From their
+  activity" on a manager's view) instead of naming each account and "watched here"; the row's own line still says what feeds it.
+  A Watchlist or a list row still names its account.
+- Remembering someone, a Right now row for an actor who just died, is on unless switched off, as streaming services have it.
+  Someone in the news stays off until a manager switches it on: the hub can't tell good news from bad.
+- Mixed Genre Collections sits lower on a new hub's Home, just above Recently Watched, below the two Top Rated rows. Learning
+  Corner has its own name and picture back, and is the last of its folders. A Home saved before keeps its order.
+- A person whose history is still on its way to their new setup is told the hub "keeps trying by itself": true whether it is
+  sending it or waiting for their old server to answer.
+
 ## 2026-12-06
 
 - An old setup is never removed before the hub has read it once, so whatever only it held reaches the copy; if its server never

@@ -665,7 +665,7 @@ test('a hub with two people, a debrid key and a TMDB key', async () => {
   // The Home a new hub starts with: act on it tonight, chosen for you, what's popular, browse, evergreen, look back; the For you
   // places where the hub fills them; Up Next and the Popular rows off at the end.
   assert.deepEqual(hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service',
-    'movies-by-genre', 'for-you-3', 'mixed-genre', 'top-movies', 'top-series', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
+    'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'mixed-genre', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
   assert.deepEqual(hub.rows.filter(row => ['new-for-you', 'watchlist', 'recently-watched', 'up-next'].includes(row.id)).map(row => [row.origin, row.core]), Array(4).fill(['hub', true]));
   // (What follows was written against a Home as hubs made before that order have it saved: only the shared rows, each of a
   // person's own rows and the For you places taking the place they are given when a Home does not hold them. It is saved so here,
@@ -6320,10 +6320,10 @@ test('it is called once after a resend that changed a setup, from a page, from t
   if (linked) await syncOn(); else assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200);
   await setPerson('ada', () => ({rows: mine.rows, picks: mine.picks})); assert.deepEqual(await syncAll(), {state: 'ok'}); for (let n = 0; n < 60 && sql('SELECT hub FROM foryou_sync').length; n++) await pause(100); sql('DELETE FROM foryou_sync');
 });
-test('Right now: what is going on in film, from public data, once a day; on a Home only while something is; rows about people only once asked for', async () => {
+test('Right now: what is going on in film, from public data, once a day; on a Home only while something is; someone in the news only once asked for, someone remembered unless switched off', async () => {
   // What is coming out and who is remembered or talked about, alone: the season, New to stream and the Top 10, Right now's other
   // kinds, are left out here (the hub's Home would show them otherwise, by the day the test runs).
-  const pristine = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...pristine, defaults: {...pristine.defaults, forYouOff: ['seasonal', 'new', 'top10']}})).status, 200);
+  const pristine = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...pristine, defaults: {...pristine.defaults, forYouOff: ['seasonal', 'new', 'top10', 'remember']}})).status, 200);
   const keep = fake.tmdb.length; fake.wiki = []; fake.died = {Q11: inDays(-2), Q16: inDays(-4)}; fake.talk = {Q11: [9000, 2000000, 500000], Q12: [9000, 900000, 300000], Q16: [900000]};
   const kept = () => {const row = sql("SELECT items FROM rows_cache WHERE kind = 'moments'")[0]; return row ? JSON.parse(row.items) : {};};
   // Nothing by itself here (MOMENTS is off in the local run): a hub's first look is asked for.
@@ -6377,15 +6377,16 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
   assert.match(fyOf('Ada').find(item => item.name === 'Before Sand: Part Three').sourceUrl, /foryou_before_upnext_5100_5001\.json$/); assert.equal(fyOf('Ada').find(item => item.name === 'Before Sand: Part Three').metadata.useShowPosterForUpNext, true);
   const mine = JSON.parse(sql("SELECT picks FROM foryou WHERE person = 'ada'")[0].picks); assert.equal(mine['right-now'].kind, 'ahead'); assert.ok(Object.entries(mine).every(([place, pick]) => (place === 'right-now') === ['ahead', 'remember', 'talked'].includes(pick.kind)), JSON.stringify(mine));
   const hubNow = (await owner('GET', '/api/state')).body.hub;
-  assert.equal((await owner('PUT', '/api/hub', {...hubNow, defaults: {...hubNow.defaults, forYouOn: ['remember', 'nonsense', 'genres']}})).status, 200);
-  assert.deepEqual((await owner('GET', '/api/state')).body.hub.defaults.forYouOn, ['remember']);
+  // Someone remembered is on unless switched off (here it was): switched on again. forYouOn keeps only the kinds off until asked for.
+  assert.equal((await owner('PUT', '/api/hub', {...hubNow, defaults: {...hubNow.defaults, forYouOff: ['seasonal', 'new', 'top10'], forYouOn: ['remember', 'nonsense', 'genres']}})).status, 200);
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.defaults.forYouOn ?? [], []);
   // Someone remembered comes first, wherever an event's turn is: Right now's row. The big release goes on in her For you row that had
   // nothing of her own (it held a stand-in).
   await settle(() => now().includes('Remembering Remembered Actor')); assert.deepEqual(now(), ['Remembering Remembered Actor', 'Before Sand: Part Three']);
   const lent = Object.entries(picksOf('ada')).find(([place, pick]) => place.startsWith('for-you-') && pick.key === 'ahead:5100')?.[0]; assert.ok(lent, JSON.stringify(picksOf('ada')));
   assert.equal((await home())[0], 'Remembering Remembered Actor', 'the hub’s Home by the same rule');
-  // Not asked for any more: gone from the apps at the next sync, before anything is picked again; asked for again, back.
-  const asking = async on => assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, defaults: {...hubNow.defaults, forYouOn: on}})).status, 200);
+  // Switched off: gone from the apps at the next sync, before anything is picked again; switched on again, back.
+  const asking = async on => assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, defaults: {...hubNow.defaults, forYouOff: ['seasonal', 'new', 'top10', ...(on.includes('remember') ? [] : ['remember'])]}})).status, 200);
   await asking([]); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(now(), ['Before Sand: Part Three']); await asking(['remember']); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(now(), ['Remembering Remembered Actor', 'Before Sand: Part Three']);
   // The films they are among the first four billed in, the best rated first, never one as themselves.
   const row = fyOf('Ada').find(item => item.name === 'Remembering Remembered Actor'); assert.match(row.sourceUrl, /\/foryou_person_best_upnext_11\.json$/);
