@@ -73,12 +73,16 @@ instead of the Servers card, a few people a run within its calls, and by any pag
 - **Filled from the hub's copy.** The old server is failing, so its history is read with a short wait and once only; otherwise each
   person's new setup is filled from the copy the hub keeps. Their old setup stays until the new one holds all of it (built), so
   anything the copy lacked can still come from the old server once it answers.
-- **No standing standby setup.** The owner's "keep a second server ready" is met by filling the new server at the moment of the
-  switch, not by keeping a second setup for everyone all the time:
-  - what a standby saves is the minute it takes to make the setups, and that was the easy part;
-  - a standby costs every setup save twice (calls on every change, for everyone), everyone's keys held on a second volunteer server,
-    two servers' versions drifting apart, and a weekly import to keep it current;
-  - with everyone's history copied here, a setup made at the switch is as complete as a standby would be.
+- **One setup per person on each server, reused, never kept in step.** Moving by itself over a list means going back and forth: on
+  B, when B fails, the next on the list may be A again. A fresh setup at every move would leave a trail of them on each server (the
+  one left is held until its history is read, then removed 30 days on), more with every flap. So the setup a person left on a server
+  stays there while that server is on the list, and moving back to it reuses it: checked that it still opens (a setup a server
+  silently lost, as six on 6 December were, is made anew), given their current settings, filled from the hub's copy, switched to.
+  Taken off the list, or the person gone: removed as today.
+  - It is not a standby: nothing is sent to a setup while it is not in use. Keeping it in step would cost every save twice, a
+    weekly import, and two servers' versions drifting apart, to save the minute making setups takes, which was the easy part.
+  - The cost is their keys staying on a server the manager chose to trust while it is not in use, as they already do for 30 days
+    after any move.
 
 ## What the manager sees
 
