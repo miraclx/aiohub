@@ -21,7 +21,8 @@
      the hub.
    - Owed (`owed`): from every switch to a setup made again (native.ts, moveHome: a move, or one its server lost) until their history is
      seen there (verify): their new setup holds at least as many of each kind as the copy (countsOf). Until then the setup they left is
-     kept (native.ts, leaving: `hold`), read once into the copy when it answers, and the copy is sent to the new one again, an hour
+     kept (native.ts, leaving: `hold`), never let go before it is read once into the copy (or 30 days on, if its server never answers
+     again), and the copy is sent to the new one again, an hour
      apart, then after three tries a day's rest, then two, four, up to a week. Each person's outcome is kept (switchedTo: `switched`,
      `carried`, `verified`), and the Servers card counts them. Owed over a day: said on their page. */
 import type {Env} from './util';
@@ -157,7 +158,8 @@ export async function keptFile(env: Env, hub: string, person: string): Promise<U
 /* The setups they were moved away from that wait for their history to be seen on the new one (left:, `hold`: native.ts, moveHome and
    leaving), oldest first. One query. */
 type Left = {uuid: string; password: string; at: string; kind: string; since: number; next: number; tries: number; gaveUp?: number; hold?: boolean; read?: boolean};
-const LEFT = 'left:', PLAYER = 'aiom';
+// (As native.ts has them: it imports from here.)
+const LEFT = 'left:', PLAYER = 'aiom', LEAVE_FOR = 30 * 86_400;
 async function heldFor(env: Env, hub: string, person: string) {
   const rows = (await env.DB.prepare('SELECT kind, value FROM secrets WHERE hub = ? AND owner = ? AND kind >= ? AND kind < ?').bind(hub, person, LEFT, `${LEFT.slice(0, -1)};`).all<{kind: string; value: string}>()).results;
   const out: {kind: string; left: Left}[] = [];
@@ -172,9 +174,11 @@ const later_ = (tries: number) => tries % TRIES ? RETRY : Math.min(DAY * 2 ** (t
    - their setup's history read (two calls);
    - a setup they were moved away from and that waits (left:, `hold`), not read since, read too (two calls), the oldest first, and put
      together with the copy (keeping, 'old'): so the copy holds whatever that one had and the copy lacked. Once read it is not read again.
-   - verified when their setup holds at least as many of each kind as the copy: the copy is made of it, the setups they were moved away
-     from are let go, their thirty days to be removed counting from now (native.ts, leaving), and `verified` says when. With no copy and
-     an old setup that has not answered yet, nothing can be checked: tried again later. With neither, there is nothing to bring over.
+   - their setup's history put into the copy (never thinner), every try.
+   - verified when their setup holds at least as many of each kind as the copy, and every setup they were moved away from has been read
+     (or its server has not answered for LEAVE_FOR since the switch): the copy is made of it, those setups are let go, their thirty days
+     to be removed counting from now (native.ts, leaving), and `verified` says when. One not read yet: tried again later (later_). With
+     neither a copy nor a setup left behind, there is nothing to bring over.
    - short: what their setup holds is put together with the copy (never thinner), and the copy is sent there (two calls) and its job
      asked once (one call); taken in, it is checked again the next run. Otherwise tried again later (later_).
    Nothing is ever taken away from their setup: the import only adds. */
@@ -198,9 +202,13 @@ async function verify(env: Env, row: Due, origin: string, setup: Setup, spent: S
   if (!theirs) return void await retry((row.tries ?? 0) + 1).run();
   // (A copy kept before counts were kept beside it: counted once now.)
   if (!counts && had?.kept) {const kept = await keptFile(env, hub, person), was = kept && parsed(kept); counts = was ? countsOf(was) : null;}
-  if (!counts && held.some(one => !one.left.read)) return void await retry((row.tries ?? 0) + 1).run();
-  const mine = await keeping(env, hub, person, now_, asked, had);
+  // What their setup holds goes into the copy every try (never thinner), so someone waiting on an old setup still has a copy of what is
+  // on the new one. A setup they left that has not been read yet (its server silent, or saying 401 or 404 for now) is waited for: it may
+  // hold what the copy lacks, so nothing is let go before it is read, or until LEAVE_FOR from the switch (native.ts, as a setup left
+  // behind is given up on), an hour apart, then after three tries a day's rest, and so on (later_).
+  const mine = await keeping(env, hub, person, now_, asked, had), waiting = held.some(one => !one.left.read && asked / 1000 - one.left.since < LEAVE_FOR);
   if (!counts || atLeast(countsOf(theirs), counts)) {
+    if (waiting) return void await env.DB.batch([mine.write, retry((row.tries ?? 0) + 1)]);
     await env.DB.batch([mine.write, env.DB.prepare('UPDATE server_history SET owed = 0, tries = 0, retry = 0, verified = ?3 WHERE hub = ?1 AND person = ?2').bind(hub, person, asked),
       // (A setup left behind keeps its times in seconds: native.ts, Left.)
       ...await Promise.all(held.map(async one => {const {hold: _, ...free} = one.left, at = Math.floor(asked / 1000); return putSecret(env, hub, person, one.kind, {...free, since: at, next: at});}))]);

@@ -506,15 +506,17 @@ const AIOM_AT_ONCE = 2;
 export interface Left {uuid: string; password: string; at: string; kind: string; since: number; next: number; tries: number; gaveUp?: number; hold?: boolean; read?: boolean}
 /* `history`: their history taken along to the new setup (history.ts): sent there as a job and waited for (`page`: the session it was sent
    with, `since`: when), done, or none (not wanted, nothing to send, refused, no answer HISTORY_TRIES times, failed, or not done in
-   HISTORY_WAIT). `tries`: passes the new server did not answer the sending in. `fromKept`: what was sent is the copy kept here. */
-interface Moving {password: string; at: string; made?: Catalogs; history?: 'sent' | 'done' | 'none'; page?: string; since?: number; tries?: number; fromKept?: boolean}
+   HISTORY_WAIT). `tries`: passes the new server did not answer the sending in. `fromKept`: what was sent is the copy kept here. `read`: the
+   old setup's history was read into the copy here, so the setup left behind need not be read again (history.ts, verify). */
+interface Moving {password: string; at: string; made?: Catalogs; history?: 'sent' | 'done' | 'none'; page?: string; since?: number; tries?: number; fromKept?: boolean; read?: boolean}
 export const LEFT = 'left:', LEAVE_FOR = 30 * 86_400;
 const NEW = '-new', LEAVE_AFTER = 600, LOST_AGAIN = 600, CARRY_WAIT = 5000, AT_ONCE_WAIT = 8000, HISTORY_WAIT = 1800, HISTORY_TRIES = 3;
 const hostOf = (origin: string) => {try {return new URL(origin).host;} catch {return origin;}};
 // Left behind, to be removed by the cron: not before LEAVE_AFTER, so another running copy still using it for a moment (front.ts, REMEMBER) is not cut off.
 // `hold`: a person's own, left at a switch: kept until their history is seen on the new one (history.ts, verify), which lets it go.
-const leftOf = (env: Env, hub: string, owner: string, setup: {uuid: string; password: string; at: string}, kind: string, time = now(), hold = false) =>
-  putSecret(env, hub, owner, `${LEFT}${setup.uuid}`, {uuid: setup.uuid, password: setup.password, at: setup.at, kind, since: time, next: time + LEAVE_AFTER, tries: 0, ...(hold ? {hold} : {})} satisfies Left);
+// `read`: its history already read into the copy at the switch.
+const leftOf = (env: Env, hub: string, owner: string, setup: {uuid: string; password: string; at: string}, kind: string, time = now(), hold = false, read = false) =>
+  putSecret(env, hub, owner, `${LEFT}${setup.uuid}`, {uuid: setup.uuid, password: setup.password, at: setup.at, kind, since: time, next: time + LEAVE_AFTER, tries: 0, ...(hold ? {hold} : {}), ...(hold && read ? {read} : {})} satisfies Left);
 const MOVING = 'Moving everyone to the new AIOMetadata server. Everyone stays on the old one until theirs is ready.';
 const MOVE_LATER = 'The new AIOMetadata server did not answer, so some Homes are still on the old one. It will be tried again on your next change.';
 /* A setup's own fields with what the hub owns written over them: its rows and collections, its settings, the keys. Everything else
@@ -651,6 +653,7 @@ async function moveHome(env: Env, vault: Vault, hub: string, owner: string, kind
     const file = kept?.bytes.length ? kept.bytes : await keptFile(env, hub, owner);
     const went = file ? await sendHistory(origin, next.made!, file) : (budget.left += 2, 'refused' as const);
     // No answer, or too busy: tried again on a later pass (the cron's, if no page asks), a few times however far apart they come.
+    if (kept) next = {...next, read: true};
     if (went === 'later' && (next.tries ?? 0) < HISTORY_TRIES - 1) {await (await putSecret(env, hub, owner, `${kind}${NEW}`, {...next, tries: (next.tries ?? 0) + 1})).run(); return {message: MOVE_LATER};}
     next = typeof went === 'object' ? {...next, history: 'sent', page: went.page, since: now(), fromKept: !(old instanceof Uint8Array)} : {...next, history: 'none'};
     await (await putSecret(env, hub, owner, `${kind}${NEW}`, next)).run();
@@ -687,7 +690,7 @@ async function moveHome(env: Env, vault: Vault, hub: string, owner: string, kind
     env.DB.prepare('INSERT INTO secrets (hub, owner, kind, value) VALUES (?, ?, ?, ?) ON CONFLICT (hub, owner, kind) DO UPDATE SET value = excluded.value').bind(hub, owner, kind, sealed),
     // (One its server lost is not left behind: there is nothing there to remove.)
     // (A person's own is held until their history is seen on the new one: history.ts, verify; leaving, below.)
-    ...(via ? [await putSecret(env, hub, owner, VIA, via)] : []), ...(made.lost ? [] : [await leftOf(env, hub, owner, {...made, at: made.at ?? origin}, kind, now(), player)]),
+    ...(via ? [await putSecret(env, hub, owner, VIA, via)] : []), ...(made.lost ? [] : [await leftOf(env, hub, owner, {...made, at: made.at ?? origin}, kind, now(), player, !!next.read)]),
     env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind IN (?, ?)').bind(hub, owner, `${kind}${NEW}`, `${kind}-pending`),
     env.DB.prepare('DELETE FROM ops WHERE hub = ? AND kind = ? AND target IN (?, ?)').bind(hub, op, owner, target),
     ...(player ? [env.DB.prepare('UPDATE kept SET setup = ?3 WHERE hub = ?1 AND person = ?2 AND setup = ?4').bind(hub, owner, now_, was), env.DB.prepare('UPDATE kept_people SET setup = ?3 WHERE hub = ?1 AND person = ?2 AND setup = ?4').bind(hub, owner, now_, was),

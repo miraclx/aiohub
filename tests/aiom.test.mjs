@@ -7522,6 +7522,30 @@ test('a new setup that takes the history in and stays short (a title its server 
   // Back on the first, as the tests after this one have it.
   assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: UP})).status, 200); await inSteps('back'); await leaveNow();
 });
+test('a setup left behind is never let go before it is read: its server silent at the switch and after, the new setup is copied here meanwhile (with or without a copy before) and the old one waits; once it answers, what only it had comes along, and then it is let go', async () => {
+  const outcome = name => sql(`SELECT owed, verified, body IS NOT NULL AS kept FROM server_history WHERE person = '${name}'`)[0];
+  const heldNow = name => leftNow().filter(row => row.owner === name && row.value.kind === 'aiom' && row.value.hold);
+  // Eli has a copy; Cat has none. Something Eli rated after his copy was made is only on the setup he is on.
+  const late = {profile: '', metaId: 'tt0903747', rating: 9, metaType: 'series', updatedAt: '2026-12-06T11:00:00.000Z'};
+  fake.homes.get(aiomOf('Eli').uuid).history.ratings.push(late); const cats = structuredClone(fake.homes.get(aiomOf('Cat').uuid).history);
+  assert.ok(cats.playstate.length > 0 && outcome('eli').kept);
+  fake.dead.add('one:aiom'); sql("DELETE FROM server_history WHERE person = 'cat'");
+  try {
+    assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: TWO})).status, 200); await inSteps('the old server silent');
+    // However often it is tried while the old server is silent: owed, the setups they left held, never let go.
+    for (let n = 0; n < 3; n++) await leaveNow();
+    for (const name of ['eli', 'cat']) {const got = outcome(name); assert.ok(got.owed > 0 && !got.verified, name); assert.equal(heldNow(name).length, 1, name); assert.ok(!heldNow(name)[0].value.read, name);}
+    // Cat, with no copy before, has one now: of what her new setup holds.
+    assert.equal(outcome('cat').kept, 1, 'a copy of her new setup');
+    // It answers: read once into the copy, sent on, seen there, and let go.
+    fake.dead.delete('one:aiom'); await leaveNow();
+    for (const name of ['eli', 'cat']) {const got = outcome(name); assert.equal(got.owed, 0, name); assert.ok(got.verified > 0, name); assert.deepEqual(heldNow(name), [], name);}
+    assert.ok(historyOf('Eli').ratings.some(row => row.metaId === late.metaId), 'what only his old setup had');
+    for (const kind of Object.keys(cats)) assert.ok(cats[kind].every(row => historyOf('Cat')[kind].some(kept => JSON.stringify(kept) === JSON.stringify(row))), `Cat: ${kind}`);
+  } finally {fake.dead.delete('one:aiom');}
+  // Back on the first, as the tests after this one have it.
+  assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: UP})).status, 200); await inSteps('back'); await leaveNow();
+});
 /* ---------- a backup (worker/backup.ts; sealed and opened as the page does, src/backup.ts) ---------- */
 const PHRASE = 'amber anchor apple arrow aspen badge bamboo basil', PLANTED = 'planted-9f3a';
 let backupFile = '';
