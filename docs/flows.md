@@ -386,12 +386,14 @@ ratings and paused spots all are (MDBList sync brings back watched marks only), 
    (`server_history`: `switched`, `carried` old, copy or none, `verified`), and the Servers card says how many people's history is
    brought over and how many are still being brought over. Until it is seen there, the setup they left is kept (`hold` on the `left:`
    row: never removed, never given up on); its thirty days to be removed count from the moment it is. A try, in the history step
-   (7 calls at most): the new setup read (2 calls); a setup they left, not read since, read too while it answers and put together with
-   the copy (2 calls, once); enough of each kind: seen there, and the setups they left let go. Short: what the new setup holds is put
+   (7 calls at most): the new setup read (2 calls) and put together with the copy, every try, so someone with no copy before has one;
+   a setup they left, not read since, read too while it answers and put together with the copy (2 calls, once; one the switch read
+   already is not read again); enough of each kind and every setup they left read: seen there, and those setups let go. A setup they
+   left is never let go unread, since it may hold what the copy lacks: its server silent, it waits, tried as below, for up to thirty
+   days from the switch. Short: what the new setup holds is put
    together with the copy, and the copy is sent there again (3 calls); taken in, it is checked the next run. Not taken: an hour on.
    Every send is a try: after three, a day's rest, then two, four, up to a week, so a setup that takes it in and stays short (a title
-   its server cannot take) is not sent it every run. No copy and the old setup not answering yet: nothing to check against,
-   tried again later; neither: nothing to bring over. Owed over a day: said on their page and under Needs a look. Either way,
+   its server cannot take) is not sent it every run. Neither a copy nor a setup left behind: nothing to bring over. Owed over a day: said on their page and under Needs a look. Either way,
    bringing their places level (level.ts) adds what the hub knows was watched since.
 
 **Rules:** the import only adds (the newer state of a title wins, a viewing is never added twice) and sends nothing to Trakt or MDBList.
