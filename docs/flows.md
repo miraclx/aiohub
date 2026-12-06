@@ -388,8 +388,9 @@ ratings and paused spots all are (MDBList sync brings back watched marks only), 
    row: never removed, never given up on); its thirty days to be removed count from the moment it is. A try, in the history step
    (7 calls at most): the new setup read (2 calls); a setup they left, not read since, read too while it answers and put together with
    the copy (2 calls, once); enough of each kind: seen there, and the setups they left let go. Short: what the new setup holds is put
-   together with the copy, and the copy is sent there again (3 calls); taken in, it is checked the next run. Not taken: an hour on,
-   three tries, then a day's rest, then two, four, up to a week. No copy and the old setup not answering yet: nothing to check against,
+   together with the copy, and the copy is sent there again (3 calls); taken in, it is checked the next run. Not taken: an hour on.
+   Every send is a try: after three, a day's rest, then two, four, up to a week, so a setup that takes it in and stays short (a title
+   its server cannot take) is not sent it every run. No copy and the old setup not answering yet: nothing to check against,
    tried again later; neither: nothing to bring over. Owed over a day: said on their page and under Needs a look. Either way,
    bringing their places level (level.ts) adds what the hub knows was watched since.
 

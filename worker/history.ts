@@ -180,7 +180,7 @@ const later_ = (tries: number) => tries % TRIES ? RETRY : Math.min(DAY * 2 ** (t
    Nothing is ever taken away from their setup: the import only adds. */
 async function verify(env: Env, row: Due, origin: string, setup: Setup, spent: Spent) {
   const {hub, person} = row, asked = Date.now(), now_ = await exported(origin, setup), held = await heldFor(env, hub, person);
-  const retry = (tries: number) => env.DB.prepare('UPDATE server_history SET tries = ?3, retry = ?4 WHERE hub = ?1 AND person = ?2').bind(hub, person, tries, asked + later_(tries));
+  const retry = (tries: number, soon?: number) => env.DB.prepare('UPDATE server_history SET tries = ?3, retry = ?4 WHERE hub = ?1 AND person = ?2').bind(hub, person, tries, asked + (soon !== undefined && tries % TRIES ? soon : later_(tries)));
   const unread = held.find(one => !one.left.read);
   let had: Had | null = row.hash === null ? null : row, counts = countsIn(had?.counts);
   if (unread) {
@@ -208,9 +208,10 @@ async function verify(env: Env, row: Due, origin: string, setup: Setup, spent: S
   }
   await mine.write.run();
   const file = await keptFile(env, hub, person), went = file ? await sent(origin, setup, file) : 'refused', state = typeof went === 'object' ? await sentState(origin, setup, went.page) : 'failed';
-  // Taken in: checked again the next run. Still going: in a few minutes.
-  await (state === 'done' ? env.DB.prepare('UPDATE server_history SET retry = 0 WHERE hub = ? AND person = ?').bind(hub, person)
-    : state === 'running' ? env.DB.prepare('UPDATE server_history SET retry = ? WHERE hub = ? AND person = ?').bind(asked + 10 * 60_000, hub, person) : retry((row.tries ?? 0) + 1)).run();
+  // Each send is a try. Taken in: checked again the next run; still going: in ten minutes; either way, after TRIES of them a rest
+  // (later_), so a setup that takes it in and stays short (a title its server cannot take) is not sent it every run for good.
+  const tries = (row.tries ?? 0) + 1;
+  await retry(tries, state === 'done' ? 0 : state === 'running' ? 10 * 60_000 : undefined).run();
 }
 type Spent = {calls: number; bytes: number};
 type Due = {hub: string; person: string; value: string; data: string; tries?: number} & Had;
