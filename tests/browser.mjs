@@ -475,7 +475,7 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
   await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().waitFor();
 }
 assert.deepEqual(await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`)), ['new-for-you', 'watchlist', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series',
-  'for-you-2', 'movies-by-service', 'movies-by-genre', 'for-you-3', 'mixed-genre', 'top-movies', 'top-series', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
+  'for-you-2', 'movies-by-service', 'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'mixed-genre', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
 // The player's own rows come first, fixed: a row like the others, greyed, with nothing to drag, switch or open.
 {const first = owner.locator('.rows > li').first(); assert.deepEqual(await first.locator('h3, p').allTextContents(), ['Continue watching and Upcoming', 'Always first. The player adds these itself.']); assert.equal(await first.locator('button, [role=switch]').count(), 0); assert.ok(Number(await first.evaluate(row => getComputedStyle(row).opacity)) < 1);}
 assert.deepEqual((await owner.locator('.rows .row:not(.fixed) h3').evaluateAll(items => items.map(item => item.firstChild?.textContent ?? ''))).slice(0, 8), ['New for you', 'Watchlist', 'Right now', 'For you', 'Recommended Movies', 'Recommended Shows', 'Trending Movies', 'Trending Shows']);
@@ -814,12 +814,12 @@ await trakt.getByRole('button', {name: 'Manage Trakt'}).click(); await trakt.get
 await guest.goto(BASE + '/#/me/home'); const onHome = guest.locator('.rows .row:not(.fixed) h3');
 // One rule for where a row comes from. A row from her own account or watching says so in a pill, and its line says only what
 // it holds; a row from a public source names it in plain text after its kind, and has no pill. Never both.
-assert.deepEqual((await onHome.allTextContents()).slice(0, 4), ['Watchlist', 'Recommended Movies', 'Recommended Shows', 'Recently Watched']); assert.deepEqual((await guest.locator('.rows li .whence').allTextContents()).slice(0, 4), ['Your Trakt', 'Your Trakt', 'Your Trakt', 'Your Trakt and watched here']);
+assert.deepEqual((await onHome.allTextContents()).slice(0, 4), ['Watchlist', 'Recommended Movies', 'Recommended Shows', 'Recently Watched']); assert.deepEqual((await guest.locator('.rows li .whence').allTextContents()).slice(0, 4), ['Your Trakt', 'From your activity', 'From your activity', 'From your activity']);
 assert.equal(await guest.locator('.rows li', {hasText: 'Recommended Movies'}).locator('.row-text p span').textContent(), 'Movies');
 assert.equal(await guest.locator('.rows li', {hasText: 'Watchlist'}).locator('.row-text p span').textContent(), 'Movies & shows, newest first');
 {const lines = await guest.locator('.rows li').evaluateAll(rows => rows.map(row => [row.querySelector('.whence')?.textContent ?? '', row.querySelector('.row-text p span')?.textContent ?? '']));
   for (const [pill, line] of lines) assert.ok(pill ? !/ · (Trakt|MDBList|TMDB)$/.test(line) : true, `a pill and a source on one row: ${pill} / ${line}`);
-  assert.ok(lines.some(([pill, line]) => !pill && / · (Trakt|TMDB)$/.test(line)), 'public rows still name their source in the line'); assert.ok(!lines.some(([pill]) => /^From /.test(pill)));}
+  assert.ok(lines.some(([pill, line]) => !pill && / · (Trakt|TMDB)$/.test(line)), 'public rows still name their source in the line'); assert.ok(lines.every(([pill]) => !/^From /.test(pill) || pill === 'From your activity'), 'a pill names an account, or says the row is from their activity');}
 await both(guest, '13e-home-own-rows', guest.locator('.rows'));
 // Each account-driven row says in one line, where it is edited, what it is and how it is put together.
 const aboutOf = async name => {await guest.locator('.rows li', {hasText: name}).first().getByRole('button', {name: 'Edit'}).click(); const about = await guest.locator('dialog.sheet .about-row').textContent(); return about;};
@@ -1106,7 +1106,7 @@ await owner.unroute('**/api/state', forChi); await owner.unroute('**/api/people/
 // The manager's view of her Home says why her own lists are not there.
 await owner.goto(BASE + '/#/person/ada/home'); await owner.reload();
 // Her manager's view of her rows says whose account each comes from in their words ("Their Trakt"), never "Your".
-await owner.locator('.rows .whence').filter({hasText: /^Their Trakt/}).first().waitFor(); assert.equal(await owner.locator('.rows .whence').filter({hasText: /^(Your |What you)/}).count(), 0);
+await owner.locator('.rows .whence').filter({hasText: /^Their Trakt/}).first().waitFor(); assert.equal(await owner.locator('.rows .whence').filter({hasText: /^(Your |What you|From your)/}).count(), 0);
 const keyed = await adding(owner, '6e-add-row-with-key'), young = keyed.locator('details.pick-section'); assert.equal(await keyed.locator('.switched-off .tag').filter({hasText: /^(Your |What you)/}).count(), 0);
 assert.equal(await young.locator('summary').textContent(), 'For children 4'); assert.equal(await young.evaluate(fold => fold.open), false);
 assert.equal(await keyed.locator('.pick-section').last().locator('summary').count(), 1, 'for children comes last');
@@ -1578,15 +1578,15 @@ const GENRES_MIXED = 'A tile for each genre or theme, movies and shows in turn. 
 const GENRES_SAY = 'A tile for each genre or theme. Each opens the movies and shows in it, in turn, in the order their source has them: a public list’s, or TMDB’s most popular first. Some have only movies, or only shows.';
 const saidIn = async name => {await guest.locator('.rows li', {hasText: name}).first().getByRole('button', {name: 'Edit'}).click(); const text = await guest.locator('dialog.sheet .about-row').textContent(); await closeSheet(); return text;};
 await guest.route('**/api/state', plainly()); await guest.goto(BASE + '/#/me/home'); await guest.reload(); await guest.locator('.rows li').first().waitFor();
-assert.deepEqual(await saidOff('Up Next'), ['What you’ve watched here', 'Shows you watch here that have a next episode out, the ones you watched most lately first.']);
-assert.deepEqual(await saidOff('New for you'), ['What you’ve watched here', 'New episodes of shows you watch or download here, newest first, checked once a day. A show leaves once you start the new episode.']);
+assert.deepEqual(await saidOff('Up Next'), ['From your activity', 'Shows you watch here that have a next episode out, the ones you watched most lately first.']);
+assert.deepEqual(await saidOff('New for you'), ['From your activity', 'New episodes of shows you watch or download here, newest first, checked once a day. A show leaves once you start the new episode.']);
 assert.equal(await saidIn('Services'), 'A tile for each streaming service, movies and shows in turn. Most start with what’s on top on it in the US, worked out once a day: its Top 10, its most popular and well rated, what’s new on it and what’s trending. The rest, and what comes after, is a public list in its own order, or TMDB’s most popular first.');
 assert.equal(await saidIn('Genres'), GENRES_MIXED);
 assert.equal(await saidIn('Mixed Genre Collections'), 'A tile for each theme, each opening a public list of movies and shows on that theme, in that list’s own order.');
 if (shots) {await guest.locator('.rows li', {hasText: 'Services'}).first().getByRole('button', {name: 'Edit'}).click(); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-21b-by-service-about-phone.png`}); await closeSheet();}
 await guest.unroute('**/api/state'); await guest.route('**/api/state', plainly({listsKept: true, settings: {limit: 'teen'}})); await guest.reload(); await guest.locator('.rows li').first().waitFor();
-assert.deepEqual(await saidOff('New for you'), ['Your MDBList and watched here', 'New episodes of shows you watch or download here or have on your MDBList, and watchlist movies now out to stream. Newest first, checked once a day. A title leaves once you start it.']);
-assert.deepEqual(await saidOff('Up Next'), ['Your MDBList and watched here', 'Shows you watch here or on your MDBList that have a next episode out, the ones you watched most lately first.']);
+assert.deepEqual(await saidOff('New for you'), ['From your activity', 'New episodes of shows you watch or download here or have on your MDBList, and watchlist movies now out to stream. Newest first, checked once a day. A title leaves once you start it.']);
+assert.deepEqual(await saidOff('Up Next'), ['From your activity', 'Shows you watch here or on your MDBList that have a next episode out, the ones you watched most lately first.']);
 assert.equal(await saidIn('Services'), 'A tile for each streaming service. Each opens the movies and shows on that service that fit the content limit, in turn, the most popular on TMDB first.');
 assert.equal(await saidIn('Genres'), GENRES_SAY);
 await guest.unroute('**/api/state'); await guest.reload(); await guest.locator('.rows li').first().waitFor();
@@ -1619,8 +1619,8 @@ await rowOf('My lists').getByText(/^Lists checked (yesterday )?at .+ · next che
 await rowOf('Lists I liked').getByText(/^Lists checked /).waitFor(); await rowOf('Lists I liked').locator('.whence').getByText('Your Trakt', {exact: true}).waitFor();
 assert.deepEqual([await rowOf('My lists').locator('.covers span').count(), await rowOf('Lists I liked').locator('.covers span').count()], [2, 1], 'each row shows its own lists');
 await rowOf('New for you').getByText('Movies & shows, newest first', {exact: true}).waitFor(); // (Her Trakt, and whatever else of hers adds to the row: her MDBList, and her watching here while her Trakt sync is off.)
-await rowOf('New for you').locator('.whence').getByText(/^Your Trakt(, MDBList)?( and (MDBList|watched here))?$/).waitFor();
-assert.match(await rowOf('Up Next').count() ? await rowOf('Up Next').locator('.whence').textContent() : 'Your Trakt', /^Your Trakt(, MDBList)?( and (MDBList|watched here))?$/);
+await rowOf('New for you').locator('.whence').getByText('From your activity', {exact: true}).waitFor();
+assert.match(await rowOf('Up Next').count() ? await rowOf('Up Next').locator('.whence').textContent() : 'From your activity', /^From your activity$/);
 await rowOf('Trending Movies').getByText(/^Movies · (Trakt|TMDB)$/).waitFor(); assert.equal(await rowOf('Trending Movies').locator('.whence').count(), 0, 'a public row has no pill');
 await guest.locator('.rows').scrollIntoViewIfNeeded(); await both(guest, 'unwatch-home-pills', guest.locator('.rows'));
 await both(guest, '18f-home-new-rows', rowOf('New for you'));
@@ -1701,9 +1701,10 @@ const lines = name => card(name).locator('ol.kinds > li').evaluateAll(items => i
 await card('For you').scrollIntoViewIfNeeded();
 assert.deepEqual(await lines('For you'), [['More from a movie series', 'More from The Dark Knight', 'Row 2 · kept'], ['Pick back up', 'Nothing left partway in the last year', ''], ['Because you watched', 'Inception', 'Row 1'],
   ['More from a director', 'More from Christopher Nolan', 'Row 3'], ['Your genres', 'Drama', ''], ['Something different', 'Western', '']]);
-// Right now: the season was off at the day's pick, and the two about people are off until asked for, so the big release is Right now's row.
-assert.deepEqual(await lines('Right now'), [['Before a big release', 'Before Sand: Part Three', 'Row 1'], ['Seasonal', 'From the next pick', ''], ['New to stream', 'Too little new out to stream', ''], ['Top 10', 'Movies on Netflix in Nigeria', ''],
-  ['Remembering someone', 'Off', ''], ['Someone in the news', 'Off', '']]);
+// Right now: the season was off at the day's pick; someone remembered is on unless switched off, and comes first among what is going on,
+// so they are Right now's row and the big release waits; someone in the news is off until asked for.
+assert.deepEqual(await lines('Right now'), [['Before a big release', 'Before Sand: Part Three', ''], ['Seasonal', 'From the next pick', ''], ['New to stream', 'Too little new out to stream', ''], ['Top 10', 'Movies on Netflix in Nigeria', ''],
+  ['Remembering someone', 'Ada Vale', 'Row 1'], ['Someone in the news', 'Off', '']]);
 await card('Right now').getByText('someone who just died comes first, then a series you’ve seen some of.', {exact: false}).waitFor();
 await guest.locator('.setting', {hasText: 'Not picked from'}).getByText('Pulp Fiction').waitFor();
 // What each kind is, in her words, on a tap; not always on.

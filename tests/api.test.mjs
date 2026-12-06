@@ -164,7 +164,7 @@ test('sign-up needs the setup code, then the site is full', async () => {
   assert.equal((await owner('POST', '/api/signup', {password: 'correct horse', code: 'local-claim', hub: offer.hub, proof: offer.proof})).status, 200);
   // The Home a new hub starts with, its three For you places among the rows.
   assert.deepEqual((await owner('GET', '/api/state')).body.hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service',
-    'movies-by-genre', 'for-you-3', 'mixed-genre', 'top-movies', 'top-series', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
+    'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'mixed-genre', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
   assert.equal((await stranger('POST', '/api/signup', {password: 'correct horse', code: 'local-claim'})).status, 403);
   assert.deepEqual((await stranger('GET', '/api/open')).body, {signup: false, code: true});
 });
@@ -1989,7 +1989,7 @@ test('For you and Right now: an order saved before the two sides carries over, e
   const all = ['talked', 'genres', 'remember', 'series', 'top10', 'because', 'ahead', 'pickup', 'new', 'crew', 'seasonal', 'different'];
   assert.deepEqual(both(all), [['genres', 'series', 'because', 'pickup', 'crew', 'different'], ['talked', 'remember', 'top10', 'ahead', 'new', 'seasonal']]); assert.deepEqual(both(ordersOf(...both(all))), both(all), 'saved again as both, the same');
   // Off stays off, whichever side a kind is on now; the two about people are off until asked for.
-  assert.deepEqual(offOf({forYouOff: ['seasonal', 'top10', 'crew']}), ['seasonal', 'top10', 'crew', 'remember', 'talked']); assert.deepEqual(offOf({forYouOff: [], forYouOn: ['remember']}), ['talked']);
+  assert.deepEqual(offOf({forYouOff: ['seasonal', 'top10', 'crew']}), ['seasonal', 'top10', 'crew', 'talked']); assert.deepEqual(offOf({forYouOff: [], forYouOn: ['talked']}), []);
   const p = (kind, key, extra = {}) => ({kind, key: `${kind}:${key}`, ...extra}), keys = picks => Object.fromEntries(Object.entries(picks).map(([place, pick]) => [place, pick.key]));
   const HOME = ['right-now', 'for-you-1', 'for-you-2', 'for-you-3'], STAND = [p('popular', 'movie'), p('popular', 'series'), p('acclaimed', 'movie')];
   const found = [p('series', 'dune', {serve: 'foryou_series_9'}), p('because', 'a'), p('because', 'b'), p('genres', '18'), p('ahead', 'dune', {serve: 'foryou_before_upnext_9_1'}), p('ahead', 'bond', {serve: 'foryou_before_upnext_7_2'}), p('seasonal', 'christmas'), p('new', 'gb'), p('top10', 'netflix')];
@@ -2098,7 +2098,10 @@ test('folders hold what they say: where each is filled from, and what a Home kep
   const kept = (id, change) => current([oldRow(id, {covers: structuredClone(BEFORE.find(item => item.row === id).folders).map(change)})])[0], stop = 'https://raw.githubusercontent.com/itsrenoria/fusion-starter-kit/f2dfa43ed0b35394fe70a25b2b39349d582ba5d0/resources/widgets/genres/square/orangebyte/color/documentary-square-color.png';
   assert.deepEqual(kept('movies-by-genre', cover => cover.title === 'Arthouse Animation' ? {...cover, hidden: true} : cover).covers[9], {title: 'Stop Motion', image: stop, hidden: true});
   assert.equal(kept('movies-by-genre', cover => cover.title === 'Arthouse Animation' ? {...cover, title: 'Clay'} : cover).covers[9].title, 'Clay');
-  assert.deepEqual(kept('mixed-genre', cover => cover).covers.map(cover => cover.title), ['Historical Blockbusters', 'History, in order', 'Myths and Legends', 'Techno Thrillers', 'Whodunits']);
+  assert.deepEqual(kept('mixed-genre', cover => cover).covers.map(cover => cover.title), ['Historical Blockbusters', 'Learning Corner', 'Myths and Legends', 'Techno Thrillers', 'Whodunits']);
+  // Learning Corner, called History, in order from 3 to 7 December: a Home kept then says Learning Corner again, with its own picture.
+  const between = current([oldRow('mixed-genre', {covers: [{title: 'History, in order', image: SHIPPED.find(item => item.row === 'mixed-genre').folders.find(folder => folder.title === 'Learning Corner').was[0]}]})])[0].covers;
+  assert.deepEqual(between.map(cover => [cover.title, cover.image]).find(([title]) => title === 'Learning Corner'), ['Learning Corner', '/covers/33.jpg']);
   assert.ok(!kept('mixed-genre', cover => cover).covers.some(cover => folderFits('mixed-genre', cover.image, 'kids'))); assert.deepEqual(homeOf([oldRow('mixed-genre')], true, false, null, 'kids').collections, []);
 });
 /* The Services folders (worker/services.ts, worker/blend.ts). tests/service-blends.json: for the ten kinds made, what each list said in the US

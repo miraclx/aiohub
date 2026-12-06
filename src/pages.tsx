@@ -132,7 +132,7 @@ function needsOf(hub: Hub, left: Seen['left'], now: number): Need[] {
     else if (failing && time - failing > LOOK_AFTER && (matching!.until ?? 0) <= time) add('accounts', 'Their Trakt sync isn’t going through.');
     if (person.level?.failing && person.level.why && !person.history?.again && time - person.level.failing > STOPPED_AFTER) add('accounts', 'Bringing in their history has stopped for now. It tries again by itself.');
     // Their history, kept by the hub, not yet taken in by their setup made again (worker/history.ts): only once that is over a day.
-    if (person.historyOwed) add('accounts', 'Their history hasn’t reached their new setup yet. The hub keeps sending it by itself.');
+    if (person.historyOwed) add('accounts', 'Their history from before their setup was made again hasn’t reached it yet. The hub keeps trying by itself.');
     if (person.ready === false && person.made && time - person.made > LOOK_AFTER) add('devices', 'Their profile can’t sign in to an app yet.');
     for (const item of left) if (item.person === person.id) add('devices', `${item.device ? item.device.replace(' · ', ' on ') : 'A player app'} has been paused for ${span(item.now - item.since)} and has used about ${roughly(item.used)} requests.`);
     return out;
@@ -648,7 +648,7 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
   if (part === 'foot') return !anySync && !person.level && !person.historyOwed ? null : <div className="card settings sync-card">
     {person.level && <Levelling level={person.level} mine={mine} person={person} page={page}/>}
     {/* Their history, kept by the hub, owed for over a day to their setup made again (worker/history.ts). */}
-    {!!person.historyOwed && <p className="status-line"><span className="dot wait" aria-hidden="true"/><span>{`${mine ? 'Your' : 'Their'} history from before ${mine ? 'your' : 'their'} setup was made again hasn’t reached it yet, since ${new Date(person.historyOwed * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}. The hub keeps sending it by itself.`}</span></p>}
+    {!!person.historyOwed && <p className="status-line"><span className="dot wait" aria-hidden="true"/><span>{`${mine ? 'Your' : 'Their'} history from before ${mine ? 'your' : 'their'} setup was made again hasn’t reached it yet, since ${new Date(person.historyOwed * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}. The hub keeps trying by itself.`}</span></p>}
     {anySync && <div className="setting column sync-foot">
       <details><summary>What sync does</summary>
         <p>Watch, mark watched or unwatched, add to or take off {your} watchlist, drop or un-drop a show, or clear something from Continue Watching in any app: {reaches}.</p>

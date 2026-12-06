@@ -268,8 +268,9 @@ const folders = (id: string): Row => row(id, COLLECTION.get(id)!.title, 'Collect
    - act on it tonight: New for you (what just came out of what they watch), then their Watchlist;
    - chosen for you: a For you place, then the two Recommended rows;
    - what's popular: the two Trending rows, then a For you place;
-   - browse: by service and by genre, a For you place, then the themed collections;
+   - browse: by service and by genre, then a For you place;
    - evergreen: the two Top Rated rows;
+   - the themed collections, opened least, so lowest of the rows that are on;
    - look back: Recently Watched.
    Off, at the end: Up Next (the player's own Continue watching and Next Up cover most of it) and the two Popular rows.
    The person's own rows are in it like any other, each in its place; only someone they can be filled for gets them (rowsOf).
@@ -287,9 +288,9 @@ export const defaultRows = (): Row[] => [
   placeRow(2),
   folders('movies-by-service'), folders('movies-by-genre'),
   placeRow(3),
-  folders('mixed-genre'),
   row('top-movies', 'Top Rated Movies', 'Movies', 'TMDB'),
   row('top-series', 'Top Rated Shows', 'Series', 'TMDB'),
+  folders('mixed-genre'),
   mine('recently-watched'), mine('up-next', false),
   row('popular-movies', 'Popular Movies', 'Movies', 'TMDB', false),
   row('popular-series', 'Popular Shows', 'Series', 'TMDB', false),
@@ -577,14 +578,15 @@ export const FOR_YOU_KINDS: {id: string; title: string; now?: true; event?: true
   {id: 'genres', title: 'Your genres'}, {id: 'different', title: 'Something different'},
   {id: 'ahead', title: 'Before a big release', now: true, event: true}, {id: 'seasonal', title: 'Seasonal', now: true},
   {id: 'new', title: 'New to stream', now: true}, {id: 'top10', title: 'Top 10', now: true},
-  {id: 'remember', title: 'Remembering someone', now: true, event: true, ask: true}, {id: 'talked', title: 'Someone in the news', now: true, event: true, ask: true},
+  {id: 'remember', title: 'Remembering someone', now: true, event: true}, {id: 'talked', title: 'Someone in the news', now: true, event: true, ask: true},
 ];
 export const isNowKind = (kind: string) => !!FOR_YOU_KINDS.find(item => item.id === kind)?.now;
 export const isEvent = (kind: string) => !!FOR_YOU_KINDS.find(item => item.id === kind)?.event;
 /* The kinds not picked from: those switched off, and those off until asked for that nobody asked for. */
 export const offOf = (settings: {forYouOff?: string[]; forYouOn?: string[]}): string[] => [...new Set([...settings.forYouOff ?? [], ...FOR_YOU_KINDS.filter(kind => kind.ask && !settings.forYouOn?.includes(kind.id)).map(kind => kind.id)])];
 /* Each side's order when nobody has changed it. For you: a series, then what they watched lately, then the rest. Right now: a big
-   release, the season, what is new to stream, a Top 10, then the two about people (off until asked for). */
+   release, the season, what is new to stream, a Top 10, then the two about people (Someone in the news off until asked for: the hub
+   cannot tell good news from bad; Remembering someone on, as streaming services do). */
 export const FOR_YOU_ORDER = ['series', 'because', 'pickup', 'crew', 'genres', 'different'];
 export const NOW_ORDER = ['ahead', 'seasonal', 'new', 'top10', 'remember', 'talked'];
 /* One side's order from the one saved list (forYouOrder, both sides' kinds in it): that side's kinds as saved, unknown ones dropped,
@@ -651,12 +653,16 @@ export const pickable = (id: string) => PICKABLE.has(id) || isPlace(id) || isSha
    A For you row has no source: its line says why it was picked. */
 const FEEDS = new Set(['Trakt', 'MDBList', 'Trakt and MDBList', 'Trakt and played here', 'MDBList and played here', 'Trakt, MDBList and played here', 'Played here']);
 const FOLLOWS = new Set(['watchlist', 'recommended-movies', 'recommended-series', 'recently-watched', 'up-next', 'new-for-you']);
+const ACTIVITY = new Set(['recommended-movies', 'recommended-series', 'recently-watched', 'up-next', 'new-for-you']);
 export function pillOf(row: {id: string; source: string}, mine = true): string | undefined {
-  const Your = mine ? 'Your' : 'Their', you = mine ? 'you' : 'they';
+  const Your = mine ? 'Your' : 'Their', you = mine ? 'you' : 'they', your = mine ? 'your' : 'their';
   // A row of their lists says its accounts ahead of anything else ("Trakt and MDBList · your lists" in Add row; on Home, fromOf).
   const from = FOLLOWS.has(row.id) ? row.source : SHELF_TITLES[row.id] ? (['MDBList', 'Trakt and MDBList'].find(name => name === row.source.split(' · ')[0]) ?? 'Trakt') : /^trakt-(mine|liked)\./.test(row.id) ? 'Trakt' : / · your list$/.test(row.source) ? row.source.split(' · ')[0] : '';
-  if (from === 'What was watched') return `What ${you}’ve watched or downloaded here`;
+  // The rows made from what someone does (Recommended, Recently Watched, Up Next, New for you) say only that: which accounts feed
+  // them is in the row's own line (aboutRow), for whoever wants it. A watchlist or list names its account: it is that account's.
+  if (from === 'What was watched') return `From ${your} activity`;
   if (!FEEDS.has(from)) return undefined;
+  if (ACTIVITY.has(row.id)) return `From ${your} activity`;
   const fed = fedBy(from), accounts = [...(fed.trakt ? ['Trakt'] : []), ...(fed.lists ? ['MDBList'] : [])];
   return accounts.length ? `${Your} ${said([...accounts, ...(fed.here ? ['watched here'] : [])])}` : fed.here ? `What ${you}’ve watched here` : undefined;
 }
