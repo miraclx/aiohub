@@ -11,7 +11,7 @@ import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouR
 import {SERVICES_ROUND, madeIn, serviceCatalog, serviceFor} from './services';
 import {goingHere, placePick} from './foryou';
 import {saved} from './kept';
-import {exported, keptFile, owing, sent as sendHistory, sentState, wanted as historyWanted} from './history';
+import {exported, keptFile, owing, sent as sendHistory, sentState} from './history';
 import type {Going, Pick} from './foryou';
 import {MOMENTS, momentsOf} from './moments';
 import {LINK} from './trakt';
@@ -630,17 +630,18 @@ async function moveHome(env: Env, vault: Vault, hub: string, owner: string, kind
     budget.wrote++;
     await (await putSecret(env, hub, owner, `${kind}${NEW}`, next)).run();
   }
-  // A person's history comes along (history.ts), for someone without MDBList sync (with it, the new setup reads theirs from MDBList): what
-  // the old setup holds, or the copy kept here when the old one cannot be read (its server silent, or the setup lost there). The switch
-  // waits until the new server has taken it in, so nobody lands on an empty history; refused, failed, or not done in HISTORY_WAIT, it goes
-  // ahead without, as before. Bringing their places level after the switch (level.ts) adds what was watched since, either way.
+  // A person's history comes along (history.ts), MDBList sync or not (their MDBList brings back their watched marks, not their paused spots,
+  // saves, drops or ratings): what the old setup holds, or the copy kept here when the old one cannot be read (its server silent, or the
+  // setup lost there). The switch waits until the new server has taken it in, so nobody lands on an empty history; refused, failed, or not
+  // done in HISTORY_WAIT, it goes ahead without, as before. Bringing their places level after the switch (level.ts) adds what was watched
+  // since, either way.
   if (player && !next.history) {
-    const want = await historyWanted(env, hub, owner), readable = want && !!made.at && made.at !== origin && !made.lost, need = want ? readable ? 4 : 2 : 0;
+    const readable = !!made.at && made.at !== origin && !made.lost, need = readable ? 4 : 2;
     // (Taken from the pass's calls before the first is made, as others in the pass go on meanwhile; what was not needed is given back.)
     if (budget.left < need) {budget.left--; return {message: MOVING, more: true};}
     budget.left -= need;
-    const old = readable ? await exported(made.at!, made, CARRY_WAIT) : null, file = old instanceof Uint8Array ? old : want ? await keptFile(env, hub, owner) : null;
-    const went = file ? await sendHistory(origin, next.made!, file) : (budget.left += want ? 2 : 0, 'refused' as const);
+    const old = readable ? await exported(made.at!, made, CARRY_WAIT) : null, file = old instanceof Uint8Array ? old : await keptFile(env, hub, owner);
+    const went = file ? await sendHistory(origin, next.made!, file) : (budget.left += 2, 'refused' as const);
     // No answer, or too busy: tried again on a later pass (the cron's, if no page asks), a few times however far apart they come.
     if (went === 'later' && (next.tries ?? 0) < HISTORY_TRIES - 1) {await (await putSecret(env, hub, owner, `${kind}${NEW}`, {...next, tries: (next.tries ?? 0) + 1})).run(); return {message: MOVE_LATER};}
     next = typeof went === 'object' ? {...next, history: 'sent', page: went.page, since: now(), fromKept: !(old instanceof Uint8Array)} : {...next, history: 'none'};

@@ -7248,28 +7248,26 @@ const tracked = () => [trakt.calls.length, lists.all.filter(call => !call.starts
 // Whether someone has MDBList sync on (the tests before may have turned it on for some).
 const synced = name => sql(`SELECT 1 AS y FROM people p WHERE id = '${name.toLowerCase()}' AND json_extract(p.data, '$.lists') = 1 AND EXISTS (SELECT 1 FROM secrets WHERE owner = p.id AND kind = 'mdblist')`).length > 0;
 const imports = (from, uuid) => fake.pages.slice(from).filter(call => call.endsWith(` import+apply ${uuid}`)).length;
-test('a move takes each person’s history along before they are switched: a tick, a dated episode, a pause, a save, a drop and a rating, read from the old setup; nothing reaches a tracker; someone with MDBList sync is left to it', async () => {
+test('a move takes each person’s history along before they are switched: a tick, a dated episode, a pause, a save, a drop and a rating, read from the old setup; nothing reaches a tracker; someone with MDBList sync too (their MDBList brings back only what they watched)', async () => {
   // Everyone is on the second servers (the moves above); AIOStreams stays there (the first is silent).
   listing(true);
   try {
-    const carried = MOVERS.filter(name => !synced(name)), left = MOVERS.filter(synced); assert.ok(carried.length >= 2 && left.includes('Eli'), String(carried));
+    assert.ok(synced('Eli'));
     for (const [n, name] of MOVERS.entries()) fake.homes.get(aiomOf(name).uuid).history = HISTORY(n);
     const sent = tracked(), from = fake.pages.length, were = Object.fromEntries(MOVERS.map(name => [name, aiomOf(name).uuid])), nth = name => MOVERS.indexOf(name);
-    // The new server takes its time: nobody is switched before it has their history.
+    // The new server takes its time: nobody is switched before it has their history, Eli (MDBList sync) as anyone.
     fake.importAs = 'running';
     assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: UP})).status, 200);
     assert.equal(await syncAll(), null, 'still waiting');
-    assert.deepEqual(vaultNow().filter(row => row.kind === 'aiom-new').map(row => [row.owner, row.value.history]).sort(), carried.map(name => [name.toLowerCase(), 'sent']));
-    for (const name of carried) assert.equal(aiomOf(name).at, TWO, `${name} waits`);
-    for (const name of left) assert.equal(aiomOf(name).at, UP, `${name} (MDBList) is not waited for`); whole('waiting for history'); assert.deepEqual(await turnedAway(), []);
+    assert.deepEqual(vaultNow().filter(row => row.kind === 'aiom-new').map(row => [row.owner, row.value.history]).sort(), MOVERS.map(name => [name.toLowerCase(), 'sent']));
+    for (const name of MOVERS) assert.equal(aiomOf(name).at, TWO, `${name} waits`);
+    whole('waiting for history'); assert.deepEqual(await turnedAway(), []);
     fake.importAs = undefined; for (const home of fake.homes.values()) if (home.job) home.job.status = 'done';
     await inSteps('history along');
-    for (const name of carried) {assert.equal(aiomOf(name).at, UP); assert.deepEqual(historyOf(name), HISTORY(nth(name)), name); assert.equal(imports(from, aiomOf(name).uuid), 1, `${name}: once`); assert.ok(fake.pages.slice(from).includes(`two export ${were[name]}`), name);}
-    // Someone with MDBList sync: neither read nor sent (their MDBList holds it).
-    for (const name of left) {assert.equal(historyOf(name), undefined); assert.ok(!fake.pages.slice(from).some(call => call.endsWith(were[name]) || call.endsWith(aiomOf(name).uuid)), name);}
+    for (const name of MOVERS) {assert.equal(aiomOf(name).at, UP); assert.deepEqual(historyOf(name), HISTORY(nth(name)), name); assert.equal(imports(from, aiomOf(name).uuid), 1, `${name}: once`); assert.ok(fake.pages.slice(from).includes(`two export ${were[name]}`), name);}
     assert.deepEqual(tracked(), sent, 'nothing sent to Trakt or MDBList');
     // And back again, the old answering: the same history, nothing twice, a later change kept.
-    const [first, ...rest] = carried, n = nth(first); fake.homes.get(aiomOf(first).uuid).history.ratings[0] = {...HISTORY(n).ratings[0], rating: 9, updatedAt: '2026-12-04T09:00:00.000Z'};
+    const [first, ...rest] = MOVERS, n = nth(first); fake.homes.get(aiomOf(first).uuid).history.ratings[0] = {...HISTORY(n).ratings[0], rating: 9, updatedAt: '2026-12-04T09:00:00.000Z'};
     const back = fake.pages.length;
     assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: TWO})).status, 200); await inSteps('and back');
     assert.deepEqual(historyOf(first), {...HISTORY(n), ratings: [{...HISTORY(n).ratings[0], rating: 9, updatedAt: '2026-12-04T09:00:00.000Z'}]});
@@ -7282,7 +7280,7 @@ test('a move takes each person’s history along before they are switched: a tic
   await leaveNow(); assert.deepEqual(leftNow().filter(row => row.value.kind !== 'players'), [], 'the old AIOStreams one waits for the last test');
 });
 test('a new server too busy for the history keeps everyone where they are and is tried again a few passes on; one that has not taken it in half an hour, or would not after three tries, lets the switch go ahead', async () => {
-  const carried = MOVERS.filter(name => !synced(name)), nth = name => MOVERS.indexOf(name);
+  const carried = MOVERS, nth = name => MOVERS.indexOf(name);
   for (const name of carried) fake.homes.get(aiomOf(name).uuid).history = HISTORY(nth(name));
   // Too busy once: nobody whose history goes is switched, and nobody is turned away; then it goes, once.
   fake.importRefuse = 503; assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: TWO})).status, 200);
@@ -7313,58 +7311,76 @@ const copyRuns = async (uuid, after = 0) => {
   for (let n = 0; n < after; n++) await run();
   return fake.pages.slice(from);
 };
-const copyOf = who => sql(`SELECT at, hash, size, hex(body) AS body, tried FROM server_history WHERE person = '${who}'`)[0];
-// Eli made due beside a check that nothing is asked: her copy, asked in the same runs, shows the step did run.
-const witness = () => {sql("UPDATE server_history SET at = at - 172800000 WHERE person = 'eli'"); changedAgo('eli', 31 * minute); return `one export ${aiomOf('Eli').uuid}`;};
+const copyOf = who => sql(`SELECT at, hash, size, hex(body) AS body, tried, counts FROM server_history WHERE person = '${who}'`)[0];
+// Eli made due beside a check that nothing is asked (her copy a week old): her copy, asked in the same runs, shows the step did run.
+const witness = () => {sql(`UPDATE server_history SET at = at - ${8 * 86_400_000} WHERE person = 'eli'`); return `one export ${aiomOf('Eli').uuid}`;};
 const unasked = async seen => (await copyRuns(seen.split(' ').pop(), 2)).filter(call => call.includes(' export '));
 // Something of theirs changed this long ago (milliseconds), as an app or the hub would have noted it.
 const changedAgo = (who, ms) => sql(`INSERT INTO kept_people (hub, person, moved, changed) SELECT id, '${who}', 0, ${Date.now() - ms} FROM hubs WHERE true ON CONFLICT (hub, person) DO UPDATE SET changed = excluded.changed`);
 // A kept copy opened as the hub would, for that hub and person: the file as their server exported it.
 const openedCopy = (body, where) => {const raw = Buffer.from(body, 'hex'), open = createDecipheriv('aes-256-gcm', VAULT, raw.subarray(0, 12)); open.setAAD(Buffer.from(where)); open.setAuthTag(raw.subarray(raw.length - 16)); return JSON.parse(gunzipSync(Buffer.concat([open.update(raw.subarray(12, raw.length - 16)), open.final()])));};
-test('a copy of each person’s history is kept here: only after something of theirs changed, at most once a day, the same history never written again, never for someone with MDBList sync, gone with the person', async () => {
-  const hubId = sql('SELECT id FROM hubs')[0].id; await cron(); await idle(); sql('DELETE FROM server_history');
+test('a copy of each person’s history is kept here, MDBList sync or not: a first copy for everyone at once, several a run; then half an hour after something of theirs changed, and a week on regardless; the same history never written again; never thinner; its counts beside it; gone with the person', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id; await cron(); await idle();
+  for (const [n, name] of MOVERS.entries()) fake.homes.get(aiomOf(name).uuid).history = HISTORY(n);
+  listing(true);
+  try {
+    // A first copy for everyone with a setup of their own, with nothing of theirs changed, Eli (MDBList sync) too: several in one run.
+    sql('DELETE FROM server_history'); sql('UPDATE kept_people SET changed = 0');
+    const own = vaultNow().filter(row => row.kind === 'aiom').map(row => row.owner).sort(); assert.ok(own.length >= 4 && own.length <= 6 && own.includes('eli'), String(own));
+    assert.equal((await owner('GET', '/api/state')).body.hub.jobs.historyToCopy, own.length, 'Background work says how many are still to copy');
+    let runs = 0, first = [];
+    for (; runs < 6 && !first.length; runs++) {const from = fake.pages.length; await cron(); await idle(); first = fake.pages.slice(from).filter(call => call.includes(' export '));}
+    assert.equal(first.length, own.length, `all in one run: ${first}`); assert.deepEqual(sql('SELECT person FROM server_history WHERE body IS NOT NULL ORDER BY person').map(row => row.person), own);
+    assert.equal((await owner('GET', '/api/state')).body.hub.jobs.historyToCopy, undefined);
+    // Its counts beside it, as an import takes them in: a title taken off the watchlist is not counted.
+    assert.deepEqual(JSON.parse(copyOf('cat').counts), {playstate: 2, watches: 2, ratings: 1, watchlist: 1, dropped: 1});
+    // Locked for this hub and person, and it opens as the file her server gave.
+    const kept = copyOf('cat'), file = openedCopy(kept.body, `${hubId}/cat/history`); assert.equal(file.format, 'aiometadata-history'); for (const section of Object.keys(HISTORY(0))) assert.deepEqual(file[section], HISTORY(1)[section], section);
+    assert.throws(() => openedCopy(kept.body, `another/cat/history`), 'it opens for no other hub'); assert.throws(() => openedCopy(kept.body, `${hubId}/dan/history`), 'nor anyone else');
+    assert.deepEqual(JSON.parse(copyOf('eli').counts), {playstate: 2, watches: 2, ratings: 1, watchlist: 1, dropped: 1}, 'Eli’s too');
+    // Nothing changed: not asked again. Changed, but not settled: not yet.
+    let seen = witness(); assert.deepEqual(await unasked(seen), [seen], 'nothing changed');
+    sql("UPDATE server_history SET at = at - 3600000 WHERE person = 'cat'"); changedAgo('cat', minute); seen = witness(); assert.deepEqual(await unasked(seen), [seen], 'not while it settles');
+    // Settled, an hour after the last copy: asked; the same history is not written again, only its date moves on.
+    const was = copyOf('cat').at; changedAgo('cat', 31 * minute);
+    assert.deepEqual((await copyRuns()).filter(call => call.includes(' export ')), [`one export ${aiomOf('Cat').uuid}`]);
+    const same = copyOf('cat'); assert.equal(same.body, kept.body, 'not written again'); assert.equal(same.hash, kept.hash); assert.ok(same.at > was, 'its date moved on');
+    seen = witness(); assert.deepEqual(await unasked(seen), [seen], 'and not asked again');
+    // A week on, nothing changed: asked again.
+    sql(`UPDATE server_history SET at = at - ${7 * 86_400_000 + minute} WHERE person = 'cat'`); assert.deepEqual((await copyRuns(aiomOf('Cat').uuid)).filter(call => call.includes(' export ')), [`one export ${aiomOf('Cat').uuid}`], 'a week on');
+    // Something new there, and a rating gone (thinner in one kind): the two are put together, never the thinner one over the copy.
+    const theirs = fake.homes.get(aiomOf('Cat').uuid).history; theirs.ratings = []; theirs.watches.push({profile: '', videoId: 'tt0944947:1:1', watchedAt: '2026-12-05T20:00:00.000Z', origin: 'server'});
+    theirs.playstate[1] = {...theirs.playstate[1], positionMs: 4800000, updatedAt: '2026-12-05T21:00:00.000Z'};
+    // (And a title taken off the watchlist, which an import does not take in where it was never listed: not counted.)
+    theirs.watchlist.push({profile: '', metaId: 'tt0111161', mediaType: 'movie', metaType: 'movie', listed: false, updatedAt: '2026-12-05T10:00:00.000Z'});
+    sql("UPDATE server_history SET at = at - 3600000 WHERE person = 'cat'"); changedAgo('cat', 31 * minute); await copyRuns(aiomOf('Cat').uuid);
+    const next = copyOf('cat'), opened = openedCopy(next.body, `${hubId}/cat/history`); assert.notEqual(next.hash, kept.hash);
+    assert.deepEqual(opened.ratings, HISTORY(1).ratings, 'the rating stays in the copy'); assert.equal(opened.watches.length, 3); assert.equal(opened.playstate.find(row => row.videoId === 'tt1375666').positionMs, 4800000, 'the newer spot');
+    assert.deepEqual(JSON.parse(next.counts), {playstate: 2, watches: 3, ratings: 1, watchlist: 1, dropped: 1}); assert.deepEqual(sql("SELECT count(*) AS n FROM server_history WHERE person = 'cat'"), [{n: 1}]);
+    // The same thinner file again: not written again.
+    sql("UPDATE server_history SET at = at - 3600000 WHERE person = 'cat'"); changedAgo('cat', 31 * minute); await copyRuns(aiomOf('Cat').uuid); assert.equal(copyOf('cat').body, next.body);
+    // Her server not answering: tried again hours later, not every run.
+    const knocked = () => fake.asked.filter(call => call === `one:aiom POST /api/own-page/${aiomOf('Dan').uuid}/session`).length, knocks = knocked();
+    sql("UPDATE server_history SET at = at - 3600000 WHERE person = 'dan'"); fake.dead.add('one:aiom'); changedAgo('dan', 31 * minute); await copyRuns(); fake.dead.delete('one:aiom');
+    assert.ok(copyOf('dan').tried > 0); assert.equal(knocked(), knocks + 1); await copyRuns(); assert.equal(knocked(), knocks + 1, 'not again for hours');
+    sql("UPDATE server_history SET tried = 0 WHERE person = 'dan'");
+  } finally {listing(false); sql('UPDATE kept_people SET changed = 0');}
+  // MDBList sync turned on from her page: hers stays. (After the runs above a kept connection may have been dropped under the test
+  // while it waited on the database, as the cron's own call allows for: a call that never reached the Worker is made again.)
+  const again = call => call().catch(error => ['ECONNRESET', 'UND_ERR_SOCKET', 'EPIPE'].includes(error?.cause?.code) ? call() : Promise.reject(error));
+  assert.ok(copyOf('cat')?.body); assert.deepEqual((await again(() => owner('POST', '/api/people/cat/mdblist', {key: 'ada-mdblist-key'}))).body, {username: 'adalists'}); assert.ok(copyOf('cat')?.body);
+  assert.equal((await owner('DELETE', '/api/people/cat/mdblist')).status, 200); assert.ok(!synced('Cat')); sql("UPDATE kept_people SET changed = 0 WHERE person = 'cat'");
   // A save of her setup is no change of her history; a tick from her app is.
   const changed = () => sql("SELECT changed FROM kept_people WHERE person = 'ada'")[0]?.changed ?? 0, before = changed();
   const hubNow = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...hubNow, defaults: {...hubNow.defaults, spoilers: !hubNow.defaults.spoilers}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
   assert.equal(changed(), before, 'a setup saved');
   const me = await signInAs('Ada', 'history-tick'); assert.equal((await homeApp(me.AccessToken, {deviceId: 'history-tick'})(`/Users/${me.User.Id}/PlayedItems/${pack('movie', 'tt0209144')}`, {method: 'POST'})).status, 200); await idle();
-  assert.ok(changed() > before, 'a tick from her app');
-  // Not before it settles. Cat's (no MDBList sync) once it has: copied, locked for this hub and person, and it opens as the file her server gave.
-  assert.ok(!synced('Cat') && !synced('Eli')); changedAgo('cat', minute); let seen = witness();
-  assert.deepEqual(await unasked(seen), [seen], 'not while it settles');
-  fake.homes.get(aiomOf('Cat').uuid).history = HISTORY(0); changedAgo('cat', 31 * minute);
-  assert.deepEqual((await copyRuns()).filter(call => call.includes(' export ')), [`one export ${aiomOf('Cat').uuid}`]);
-  const first = copyOf('cat'); assert.ok(first.body && first.size > 0 && first.at > Date.now() - 60_000, JSON.stringify(first));
-  const file = openedCopy(first.body, `${hubId}/cat/history`); assert.equal(file.format, 'aiometadata-history'); for (const section of Object.keys(HISTORY(0))) assert.deepEqual(file[section], HISTORY(0)[section], section);
-  assert.throws(() => openedCopy(first.body, `another/cat/history`), 'it opens for no other hub'); assert.throws(() => openedCopy(first.body, `${hubId}/dan/history`), 'nor anyone else');
-  // Changed again within the day: not asked. A day on, the same history: asked, and not written again (only its date moves on).
-  sql(`UPDATE server_history SET at = at - 3600000 WHERE person = 'cat'`); changedAgo('cat', 31 * minute); seen = witness(); assert.deepEqual(await unasked(seen), [seen], 'once a day');
-  sql(`UPDATE server_history SET at = at - 86400000 WHERE person = 'cat'`); const was = copyOf('cat').at; changedAgo('cat', 31 * minute);
-  assert.equal((await copyRuns()).filter(call => call.includes(' export ')).length, 1);
-  const same = copyOf('cat'); assert.equal(same.body, first.body, 'not written again'); assert.equal(same.hash, first.hash); assert.ok(same.at > was, 'its date moved on');
-  seen = witness(); assert.deepEqual(await unasked(seen), [seen], 'and not asked again');
-  // Something new there, a day on: the copy is replaced, one row still.
-  fake.homes.get(aiomOf('Cat').uuid).history.ratings.push({profile: '', metaId: 'tt0411008', rating: 3, metaType: 'series', updatedAt: '2026-12-04T10:00:00.000Z'});
-  sql(`UPDATE server_history SET at = at - ${86_400_000 + 3_600_000} WHERE person = 'cat'`); changedAgo('cat', 31 * minute); await copyRuns();
-  const next = copyOf('cat'); assert.notEqual(next.hash, first.hash); assert.equal(openedCopy(next.body, `${hubId}/cat/history`).ratings.length, 2); assert.deepEqual(sql("SELECT count(*) AS n FROM server_history WHERE person = 'cat'"), [{n: 1}]);
-  // Her server not answering: tried again hours later, not every run.
-  const knocked = () => fake.asked.filter(call => call === `one:aiom POST /api/own-page/${aiomOf('Dan').uuid}/session`).length, knocks = knocked();
-  fake.dead.add('one:aiom'); changedAgo('dan', 31 * minute); await copyRuns(); fake.dead.delete('one:aiom');
-  assert.ok(copyOf('dan').tried > 0 && !copyOf('dan').body); assert.equal(knocked(), knocks + 1); await copyRuns(); assert.equal(knocked(), knocks + 1, 'not again for hours');
-  // Someone with MDBList sync on: never asked, and one kept from before goes.
-  listing(true);
-  try {
-    sql(`INSERT OR REPLACE INTO server_history (hub, person, at, hash, size, body) SELECT hub, 'eli', 0, hash, size, body FROM server_history WHERE person = 'cat'`); changedAgo('eli', 31 * minute);
-    const asked = await copyRuns(); assert.ok(!asked.some(call => call.endsWith(aiomOf('Eli').uuid))); assert.equal(copyOf('eli'), undefined);
-  } finally {listing(false); sql("UPDATE kept_people SET changed = 0 WHERE person = 'eli'");}
-  // Turned on from her page: hers goes at once.
-  assert.ok(copyOf('cat')?.body); assert.deepEqual((await owner('POST', '/api/people/cat/mdblist', {key: 'ada-mdblist-key'})).body, {username: 'adalists'}); assert.equal(copyOf('cat'), undefined);
-  assert.equal((await owner('DELETE', '/api/people/cat/mdblist')).status, 200); assert.ok(!synced('Cat')); sql("UPDATE kept_people SET changed = 0 WHERE person = 'cat'");
-  // Gone with the person.
+  assert.ok(changed() > before, 'a tick from her app'); sql("UPDATE kept_people SET changed = 0 WHERE person = 'ada'");
+  // Gone with the person; someone new has one at once.
   const person = {rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, trakt: false, lists: false};
   assert.equal((await owner('PUT', '/api/people/fay', {...person, name: 'Fay', groupId: 'mein'})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
   await signInAs('Fay', 'fay'); assert.deepEqual(await syncAll(), {state: 'ok'});
-  changedAgo('fay', 31 * minute); await copyRuns(vaultNow().find(row => row.owner === 'fay' && row.kind === 'aiom').value.uuid); assert.ok(copyOf('fay')?.body, 'hers kept');
+  await copyRuns(vaultNow().find(row => row.owner === 'fay' && row.kind === 'aiom').value.uuid); assert.ok(copyOf('fay')?.body, 'hers kept');
   assert.equal((await owner('DELETE', '/api/people/fay')).status, 200); assert.equal(copyOf('fay'), undefined); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 // Her setup gone from its server, and seen so twice, ten minutes apart (as the test of that, above).
@@ -7452,7 +7468,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   for (const secret of [PLANTED, own.password, own.uuid]) assert.ok(!seen.includes(secret), `${secret} is not in the manager’s part`);
   assert.ok(Object.values(backup.tables).flatMap(part => part.locked ?? []).every(page => page.startsWith('b1.') && !page.includes(PLANTED)));
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined)); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0071'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0072'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));

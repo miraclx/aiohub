@@ -363,15 +363,19 @@ A poster asked for without a sign-in counts to the app its user agent names, amo
 
 ## 14. A person's history, kept and taken along
 
-For someone without MDBList sync on (with it, their MDBList holds what matters), whose own AIOMetadata setup is the only place their saves,
-drops, ratings and paused spots are (worker/history.ts).
+For everyone with a setup of their own, MDBList sync or not: their own AIOMetadata setup is the only place their saves, drops,
+ratings and paused spots all are (MDBList sync brings back watched marks only), worker/history.ts.
 
-1. **Kept:** after something of theirs changed (`kept_people.changed`: watched, ticked, saved, dropped or rated, from an app or by the hub;
-   not a save of their setup) and half an hour passed, at most once a day: a session on their own page there by the setup's password, and
-   the whole history as their server exports it (2 calls, AIOMetadata 4.2.3). Compressed and locked with the copy's key for this hub and
-   person, one row a person, replaced. The same history again (the file but for the moment it was made) is not written: only its date
-   moves on. Over 1.8 MB locked: it is not kept, the copy from before stays, and Background work says so. No answer: tried again six hours later. One person a run,
-   in a run nothing else needed.
+1. **Kept:** a first copy for anyone without one, at once; then half an hour after something of theirs changed
+   (`kept_people.changed`: watched, ticked, saved, dropped or rated, from an app or by the hub; not a save of their setup), and a week
+   after the last one regardless: a session on their own page there by the setup's password, and the whole history as their server
+   exports it (2 calls, AIOMetadata 4.2.3). Compressed and locked with the copy's key for this hub and person, one row a person,
+   replaced, with how many of each kind it holds beside it (`counts`: titles' states, viewings, ratings, what is on the watchlist,
+   drops). The same history again (the file but for the moment it was made) is not written: only its date moves on. A file with fewer
+   of some kind than the copy is never written over it: the two are put together (each title's newer state, every viewing). Over 1.8
+   MB locked: it is not kept, the copy from before stays, and Background work says so. No answer: tried again six hours later. Six
+   people a run at most (24 calls, 2 MB), in a run nothing else needed, and every half hour ahead of the day's picks while anyone's
+   is due.
 2. **Taken along** when their setup is made again (a move to another server, or one its server lost): after the new setup is made and
    before anyone is switched to it, the old setup's history is read (2 calls), or with the old server silent or the setup lost there,
    the kept copy; it is sent to the new setup as a job there (2 calls) and the switch waits until it is done (asked at once, then 1 call a
@@ -387,5 +391,4 @@ drops, ratings and paused spots are (worker/history.ts).
 **Rules:** the import only adds (the newer state of a title wins, a viewing is never added twice) and sends nothing to Trakt or MDBList.
 The copy is never shown, never in a backup, never sent anywhere but their own new setup.
 
-**Kept:** `server_history`, a row a person; it goes with the person, with MDBList sync turned on (at once, and the cron sees to any
-left), and with the hub.
+**Kept:** `server_history`, a row a person; it goes with the person and with the hub.

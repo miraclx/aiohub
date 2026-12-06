@@ -2,6 +2,15 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-06
+
+- Everyone's history is kept safe now, MDBList sync or not: what they watched, where they stopped, and what they saved, dropped
+  and rated on their own server. Before, a copy was kept only for people without MDBList sync, and only after something of theirs
+  changed, so most people had none when a server failed; and MDBList sync brings back watched marks only. Now everyone has a copy
+  at once (a few people a run), then half an hour after each change, and at least once a week. A smaller answer from the server
+  never replaces a fuller copy: the two are put together. A move takes everyone's history along too. Background work's Keeping
+  history safe says how many are still to copy.
+
 ## 2026-12-05
 
 - Add row starts with two buttons side by side, Another For you row and Another Right now row, saying the same as before (how many
