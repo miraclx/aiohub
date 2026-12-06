@@ -74,6 +74,8 @@ need it.
 
 - **A hub has no set number of people.** What bounds it is how much they watch: Cloudflare's free plan takes 100,000 requests a day, and someone watching a lot makes 3,000 to 10,000.
 - **A copy carries one hub** unless you raise `MAX_HUBS`.
+- **Each person's history is copied into the database:** about 185 KB for someone with 3,000 titles watched (measured), so 100 such
+  people come to under 20 MB. One copy is never more than 1,800 KB (`HISTORY_KB`); a bigger one is not kept, and Background work says so.
 
 ### Hosting for others
 
@@ -99,12 +101,17 @@ For anyone you do not know well, send them the Deploy button instead.
 `RUN_EVERY_MINUTE` set to `on` runs the background work every minute: 1,440 runs a day, five times as many, so a copy keeps up
 with about five times the people. It is off by default because each run reads the database whether or not it has work, so the
 rows read each day grow with the runs and with the people. Measured on the local test setup (one hub, a third of the people with
-Trakt and MDBList sync, three simulated days, 5 December 2026), the background work alone, every minute:
+Trakt and MDBList sync, three simulated days, 6 December 2026, with everyone's history copied), the background work alone, every
+minute, after the first day:
 
 | People | Rows read a day | Of the Free plan's 5,000,000 | Rows written a day |
 | --- | --- | --- | --- |
-| 50 | about 1,750,000 | 35% | about 7,300 |
-| 100 | about 3,140,000 | 63% | about 10,100 |
+| 50 | about 1,790,000 | 36% | about 7,300 |
+| 100 | about 3,300,000 | 66% | about 10,200 |
+
+Copying everyone's history (since 6 December) left these where they were the day before it (1,790,000 and 3,280,000 read; 7,400 and
+10,200 written): its look for who is due reads the most of any step at 100 people (about 350,000 rows a day), and runs that would
+have done nothing else do it instead.
 
 The apps' own requests read more beside it: about 14,000 to 36,000 rows a person a day by the author's hub's busy day (more with
 kept copies being read), so at 100 people the two together can pass 5,000,000 on a busy day, and 100 people already need more
