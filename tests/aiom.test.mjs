@@ -394,6 +394,8 @@ const standIn = async (request, answer) => {
     const keyOf = {playstate: row => row.videoId, watches: row => `${row.videoId}@${row.watchedAt}`, ratings: row => row.metaId, watchlist: row => row.metaId, dropped: row => row.metaId};
     let writes = 0;
     for (const [section, key] of Object.entries(keyOf)) for (const row of body[section] ?? []) {
+      // (`unresolved`: titles this server cannot take in, as one it cannot find left a setup one short on 6 Dec.)
+      if (fake.unresolved?.has(row.metaId)) continue;
       const at = held[section].findIndex(mine => key(mine) === key(row));
       if (at < 0) {held[section].push(row); writes++;} else if (section !== 'watches' && Date.parse(row.updatedAt) > Date.parse(held[section][at].updatedAt)) {held[section][at] = row; writes++;}
     }
@@ -7485,7 +7487,7 @@ test('a move is safe for history: each person’s outcome is kept; the setup the
     assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: UP})).status, 200); await inSteps('back, refused');
     await leaveNow(); for (const name of MOVERS) {assert.equal(heldNow(name).length, 2, name); assert.ok(outcome(name).owed > 0, name);}
     // Taken in now: the copy is sent again, then seen there; Dan's rating, read from the setup he first left, with it.
-    fake.importRefuse = 0; sql('UPDATE server_history SET retry = 0'); await runs(20, () => !owing());
+    fake.importRefuse = 0; sql('UPDATE server_history SET retry = 0, tries = 0'); await runs(20, () => !owing());
     for (const [n, name] of MOVERS.entries()) {
       const got = outcome(name); assert.equal(got.owed, 0, name); assert.ok(got.verified >= got.switched, name);
       for (const kind of Object.keys(HISTORY(n))) assert.ok(HISTORY(n)[kind].every(row => historyOf(name)[kind].some(kept => JSON.stringify(kept) === JSON.stringify(row))), `${name}: ${kind}`);
@@ -7496,6 +7498,29 @@ test('a move is safe for history: each person’s outcome is kept; the setup the
     assert.deepEqual(await moved(), [MOVERS.length, 0], 'the Servers card: brought over');
     await leaveNow(); for (const name of MOVERS) assert.deepEqual(heldNow(name), [], `${name}: removed`);
   } finally {fake.importRefuse = 0;}
+});
+test('a new setup that takes the history in and stays short (a title its server cannot take) keeps the setup they left: sent the history three tries, then rested a day, never every run; once it is there, let go', async () => {
+  const owedOf = name => sql(`SELECT owed, tries, retry FROM server_history WHERE person = '${name}'`)[0], dan = () => aiomOf('Dan').uuid;
+  const heldNow = () => leftNow().filter(row => row.owner === 'dan' && row.value.kind === 'aiom' && row.value.hold);
+  // Dan's copy holds a rating (the test above) the new server cannot take in.
+  assert.ok(openedCopy(copyOf('dan').body, `${sql('SELECT id FROM hubs')[0].id}/dan/history`).ratings.some(row => row.metaId === 'tt0944947'));
+  fake.unresolved = new Set(['tt0944947']);
+  try {
+    assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: TWO})).status, 200); await inSteps('one short');
+    const from = fake.pages.length;
+    for (let n = 0; n < 12; n++) {await cron(HISTORY_TURN); await idle();}
+    // Three sends after the switch, then a day's rest: still owed, the setup he left still held; everyone else there and let go.
+    assert.equal(imports(from, dan()), 3, 'three tries, not one a run'); const {owed, tries, retry} = owedOf('dan');
+    assert.ok(owed > 0 && tries === 3 && retry - Date.now() > 23 * 3_600_000, JSON.stringify({tries, wait: retry - Date.now()})); assert.equal(heldNow().length, 1);
+    for (const name of MOVERS.filter(name => name !== 'Dan')) assert.equal(owedOf(name.toLowerCase()).owed, 0, name);
+    assert.deepEqual((await owner('GET', '/api/state')).body.hub.jobs.historyMoving, 1);
+    // The server can take it now: a day on, it goes, and the setup he left is let go.
+    fake.unresolved = new Set(); sql("UPDATE server_history SET retry = 0 WHERE person = 'dan'");
+    for (let n = 0; n < 8 && owedOf('dan').owed; n++) {await cron(HISTORY_TURN); await idle();}
+    assert.equal(owedOf('dan').owed, 0); assert.deepEqual(heldNow(), []);
+  } finally {fake.unresolved = new Set();}
+  // Back on the first, as the tests after this one have it.
+  assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: UP})).status, 200); await inSteps('back'); await leaveNow();
 });
 /* ---------- a backup (worker/backup.ts; sealed and opened as the page does, src/backup.ts) ---------- */
 const PHRASE = 'amber anchor apple arrow aspen badge bamboo basil', PLANTED = 'planted-9f3a';
