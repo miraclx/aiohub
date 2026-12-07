@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- Streams come through the hub. Each person's setup now asks the hub for a title's versions, at an address of their own, and the
+  hub asks AIOStreams and hands the answer back as it came. Nothing changes in the apps. It is what lets the hub try a second
+  Streams server when the first fails. The list of what AIOStreams offers is kept at the hub, so subtitles keep working while
+  AIOStreams has a bad moment, and the hub counts when it fails, as it does for AIOMetadata.
 - One of someone's own rows with nothing in it (an empty Watchlist, say) is left out of their libraries in the apps, instead of
   showing as an empty tile or row. The hub looks at it again every few minutes while their apps are open, and it is back once it
   has something in it. A list that couldn't be read is never taken for empty, and rows everyone shares are never left out.

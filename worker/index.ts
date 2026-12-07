@@ -18,7 +18,8 @@ import {forget} from './forget';
 import {leaving} from './native';
 import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
-import {count, pick} from './requests';
+import {count, countAs, pick} from './requests';
+import {streams} from './streams';
 import type {Env} from './util';
 import {FAILED, FIVE_MINUTES, KEEP_DAYS, RESTS, USED, WAITED, dayOf, everyMinute, firstIn, logged, named, now, plain} from './util';
 import {GATE_CLIP, gateClip} from './front';
@@ -38,6 +39,9 @@ export default {
       // The gate's clip (front.ts, gateFor) from here, not as a plain file: the file server answers a request for part of a file
       // with the whole of it, and iPhone players want the part they asked for. 46 KB, so a few requests a play at most.
       if (url.pathname === GATE_CLIP) return await gateClip(request, env);
+      // A person's streams (streams.ts), read by their AIOMetadata setup: before the API, which decodes a path, as this one goes on as it came.
+      // Counted as the hub's whose streams they are, under AIOMetadata, which asks (requests.ts), as their rows are.
+      if (url.pathname.startsWith('/api/streams/')) return await streams(request, env, ctx, url, hub => countAs(request, hub, 'AIOMetadata'));
       if (url.pathname.startsWith('/api/')) return await api(request, env, url, ctx);
       return await env.ASSETS.fetch(request);
     } finally {
