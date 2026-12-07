@@ -52,6 +52,11 @@ main { display: block; }
 .card.needs li ul { margin: 0; }
 .card.needs a { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 8px 16px; min-height: var(--tap); font-size: 14px; color: var(--muted); }
 .card.needs a:hover { background: var(--raised); color: var(--text); }
+/* A line with its action beside it (Add 10% today): the link takes the room, the button keeps its size. */
+.card.needs li.with-action { display: flex; align-items: center; gap: 4px; padding-right: 12px; }
+.card.needs li.with-action a { flex: 1; min-width: 0; }
+.card.needs li.with-action .ghost { flex: none; }
+.today-more { margin-top: 6px; }
 .card.needs a::after { content: ''; flex: none; width: 7px; height: 7px; margin-right: 3px; border: solid var(--muted); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
 /* A server having trouble, above the list of people. */
 .nowrap { white-space: nowrap; }

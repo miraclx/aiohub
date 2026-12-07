@@ -17,13 +17,14 @@ import {copies} from './history';
 import {forget} from './forget';
 import {homesReady, leaving, ready} from './native';
 import {failover} from './failover';
+import {needsTold} from './needs';
 import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
 import {count, countAs, pick} from './requests';
 import {streams} from './streams';
 import type {Env} from './util';
 import {FAILED, FIVE_MINUTES, KEEP_DAYS, RESTS, USED, WAITED, dayOf, everyMinute, firstIn, logged, named, now, plain} from './util';
-import {GATE_CLIP, gateClip} from './front';
+import {gateClip, isClip} from './front';
 
 export default {
   async fetch(request: Request, site: Env, ctx: ExecutionContext): Promise<Response> {
@@ -39,7 +40,7 @@ export default {
       }
       // The gate's clip (front.ts, gateFor) from here, not as a plain file: the file server answers a request for part of a file
       // with the whole of it, and iPhone players want the part they asked for. 46 KB, so a few requests a play at most.
-      if (url.pathname === GATE_CLIP) return await gateClip(request, env);
+      if (isClip(url.pathname)) return await gateClip(request, env, url.pathname);
       // A person's streams (streams.ts), read by their AIOMetadata setup: before the API, which decodes a path, as this one goes on as it came.
       // Counted as the hub's whose streams they are, under AIOMetadata, which asks (requests.ts), as their rows are.
       if (url.pathname.startsWith('/api/streams/')) return await streams(request, env, ctx, url, hub => countAs(request, hub, 'AIOMetadata'));
@@ -121,6 +122,9 @@ export default {
         await step('resend', () => resend(env, time, true));
         // (One call at most, so it shares the run with whatever follows.)
         await due(env).catch(loud('notice'));
+        // A new line under a hub's Needs a look told to its manager's notification address (needs.ts): two hubs a run, each every quarter
+        // hour at most, a few lines each, and only hubs with an address. (A few calls at most, so it shares the run too.)
+        await needsTold(env, time).catch(loud('needs'));
         // A setup left on a server the hub moved away from (native.ts, leaving): its removal asked again once a day, four at most a run, for up
         // to thirty days. (A few calls, so it shares the run too.)
         await leaving(env).catch(loud('leaving'));

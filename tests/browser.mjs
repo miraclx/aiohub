@@ -433,6 +433,15 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
   assert.equal(await today.getByRole('progressbar', {name: 'Odin: 75%'}).count() + await today.getByRole('progressbar', {name: 'Odin: 74%'}).count(), 1);
   assert.equal(await today.getByRole('link', {name: 'Ada', exact: true}).getAttribute('href'), '#/person/ada');
   assert.ok(!/—|cloudflare/i.test(await today.innerText())); await shot(owner, '5g-today');
+  // Reached: a line of its own under Needs a look, with Add 10% today beside it; pressed, a tenth of her limit more for today only, and she
+  // is no longer past it. Near it still, Today offers the same, as often as wanted.
+  await owner.goto(BASE + '/#/'); await owner.reload(); const need = owner.locator('.card.needs li.with-action', {hasText: 'Reached today’s limit.'}); await need.waitFor();
+  assert.equal(await need.getByRole('link', {name: 'Reached today’s limit.'}).getAttribute('href'), '#/person/ada/settings'); for (const size of SIZES) await looked(owner, '5h-needs-limit', ...size);
+  await need.getByRole('button', {name: 'Add 10% today for Ada'}).click(); await toast(owner).filter({hasText: 'Ada has 100 more requests today'}).waitFor(); await need.waitFor({state: 'detached'});
+  assert.equal(await owner.locator('ul.people li', {hasText: 'Ada'}).getByText('Past today’s limit', {exact: true}).count(), 0);
+  await owner.goto(BASE + '/#/hub/general'); const adaToday = today.locator('li', {hasText: 'Ada'}); await adaToday.getByText('about 1,000 of 1,100, 100 added today', {exact: true}).waitFor();
+  await adaToday.getByRole('button', {name: 'Add 10% today for Ada'}).click(); await adaToday.getByText('about 1,000 of 1,200, 200 added today', {exact: true}).waitFor(); await shot(owner, '5g-today-added');
+  sqlLocal(`UPDATE requests_people SET extra = 0`);
   // Back to no limit: Ada's own far left, then reset to the group's; the hub's far left; the budget emptied.
   await owner.goto(BASE + '/#/person/ada/settings'); await slider.waitFor(); await slider.fill('0'); await slider.blur(); await toast(owner).filter({hasText: 'No daily limit'}).waitFor();
   assert.equal(await hint(), none('this person')); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, 0]);
@@ -1573,7 +1582,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   // Send me a code sends six digits there and nothing else; typed back, it is on. Nothing is kept before. Send a test sends one line.
   await owner.reload(); const notify = owner.locator('section.notifications'), steps = notify.locator('.guide li');
   await steps.nth(2).waitFor(); assert.equal(await steps.count(), 3); text = await notify.textContent();
-  assert.ok(text.includes('It names servers and counts people, never who or what anyone watches.') && text.includes('Nothing is kept, and nothing but the code is sent, until you type it back.') && !/—|cloudflare/i.test(text), text);
+  assert.ok(text.includes('It names servers and people, never what anyone watches.') && text.includes('Nothing is kept, and nothing but the code is sent, until you type it back.') && !/—|cloudflare/i.test(text), text);
   assert.equal(await notify.getByRole('button', {name: 'Send a test'}).count(), 0, 'nothing to send to yet');
   const topic = await steps.nth(1).getByRole('link', {name: /^ntfy\.sh\/aiohub-/}).getAttribute('href'); assert.match(topic, /^https:\/\/ntfy\.sh\/aiohub-[0-9a-f]{24}$/);
   assert.equal(await steps.nth(1).getByRole('link', {name: 'open it in the app'}).getAttribute('href'), topic.replace('https://', 'ntfy://'));

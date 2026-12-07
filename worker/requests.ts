@@ -74,21 +74,27 @@ export function agentApp(agent: string, apps: string[]) {
 
 /* A person's count today, as this running copy knows it: read from the database at most once every TRUST ms, and added to as this
    copy counts, so requests that come one after another through one copy are held to the request. Another copy's count shows here
-   within TRUST. The higher of the two is kept, so a write still on its way is never lost. Kept by hub and person. */
-const TRUST = 20_000, tallies = new Map<string, {day: string; count: number; read: number}>();
+   within TRUST. The higher of the two is kept, so a write still on its way is never lost. Kept by hub and person. With it, what the
+   manager added to their limit for today (`extra`: Add 10% today, api.ts), read the same way, so it reaches their apps within TRUST. */
+const TRUST = 20_000, tallies = new Map<string, {day: string; count: number; extra: number; read: number}>();
 const tallyKey = (hub: string, person: string) => `${hub}/${person}`;
-export async function used(env: Env, hub: string, person: string) {
-  const key = tallyKey(hub, person), day = today(), kept = tallies.get(key), had = kept?.day === day ? kept.count : 0;
-  if (kept && kept.day === day && Date.now() - kept.read < TRUST) return kept.count;
+export async function used(env: Env, hub: string, person: string): Promise<{count: number; extra: number}> {
+  const key = tallyKey(hub, person), day = today(), kept = tallies.get(key), had = kept?.day === day ? kept : null;
+  if (had && Date.now() - had.read < TRUST) return had;
   // A read that fails holds nobody back: the count kept so far stands, and it is asked again next time.
-  const read = await env.DB.prepare('SELECT count AS n FROM requests_people WHERE day = ? AND hub = ? AND person = ?').bind(day, hub, person).first<{n: number}>().catch(() => null);
+  const read = await env.DB.prepare('SELECT count AS n, extra FROM requests_people WHERE day = ? AND hub = ? AND person = ?').bind(day, hub, person).first<{n: number; extra: number}>().catch(() => null);
   if (tallies.size > 5000) tallies.clear();
-  const count = Math.max(had, read?.n ?? 0); tallies.set(key, {day, count, read: read ? Date.now() : 0}); return count;
+  const now_ = {day, count: Math.max(had?.count ?? 0, read?.n ?? 0), extra: Math.max(had?.extra ?? 0, read?.extra ?? 0), read: read ? Date.now() : 0}; tallies.set(key, now_); return now_;
 }
-/* Whether a person is past the limit that applies to them today. No limit: no, without asking anything. */
-export const past = async (env: Env, hub: string, person: string, limit: number) => limit > 0 && await used(env, hub, person) >= limit;
-/* What this copy knows of a person's count, without asking: for a request answered before their sign-in is looked up. */
-export const known = (hub: string, person: string) => {const kept = tallies.get(tallyKey(hub, person)); return kept?.day === today() ? kept.count : 0;};
+/* Whether a person is past the limit that applies to them today, with what was added to it for today. No limit: no, without asking
+   anything. */
+export const past = async (env: Env, hub: string, person: string, limit: number) => {if (!(limit > 0)) return false; const got = await used(env, hub, person); return got.count >= limit + got.extra;};
+/* Whether this copy knows a person to be past their limit, without asking: for a request answered before their sign-in is looked up. */
+export const known = (hub: string, person: string, limit: number) => {const kept = tallies.get(tallyKey(hub, person)); return limit > 0 && kept?.day === today() && kept.count >= limit + kept.extra;};
+/* More for today, added by the manager (api.ts): this copy holds them to it at once. */
+export const added = (hub: string, person: string, extra: number) => {const kept = tallies.get(tallyKey(hub, person)); if (kept?.day === today()) kept.extra = Math.max(kept.extra, extra);};
+/* A tenth of their limit, at least one: what Add 10% today adds each time it is pressed. */
+export const tenth = (limit: number) => Math.max(1, Math.round(limit / 10));
 /* The tests change the database behind the Worker's back (tests/entry.ts): what this copy kept is read again. */
 export const forgetTallies = () => tallies.clear();
 
@@ -124,8 +130,8 @@ export async function count(env: Env, request: Request) {
 }
 
 /* For a hub's manager (api.ts, state): today's rows, the copy's per app and this hub's per person. */
-export const busyQuery = (env: Env, hub: string) => env.DB.prepare("SELECT hub, app, count, '' AS person FROM requests WHERE day = ?1 UNION ALL SELECT hub, '', count, person FROM requests_people WHERE day = ?1 AND hub = ?2").bind(today(), hub);
-export type CountRow = {hub: string; app: string; count: number; person: string};
+export const busyQuery = (env: Env, hub: string) => env.DB.prepare("SELECT hub, app, count, '' AS person, 0 AS extra FROM requests WHERE day = ?1 UNION ALL SELECT hub, '', count, person, extra FROM requests_people WHERE day = ?1 AND hub = ?2").bind(today(), hub);
+export type CountRow = {hub: string; app: string; count: number; person: string; extra?: number};
 /* A busy day, once the copy's total passes 60% of the site's allowance (DAILY_REQUESTS; unset, the Free plan's 100,000, and then
    `assumed` says so: util.ts, warnedAt). `share`: of the allowance, in whole percent. `top`: the app this hub's own requests came
    from most ('site' for this site's pages, '' when not known). `others`: the other hubs on this copy together, in whole percent,
@@ -144,18 +150,19 @@ export function busyOf(env: Env, rows: CountRow[], hub: string) {
    requests by app (one line for each app name, however many rows it came in) and by person (only people still on the hub), each
    with its count, most first, with 'other' (an app not known) last. Estimates, as counted: one in twenty above a small limit. */
 export function todayOf(rows: CountRow[], hub: string, people: Set<string>) {
-  const apps = new Map<string, number>(), persons = new Map<string, number>();
+  const apps = new Map<string, number>(), persons = new Map<string, number>(), extras = new Map<string, number>();
   for (const row of rows) {
-    if (row.person) {if (people.has(row.person)) persons.set(row.person, (persons.get(row.person) ?? 0) + row.count);}
+    if (row.person) {if (people.has(row.person)) {persons.set(row.person, (persons.get(row.person) ?? 0) + row.count); if (row.extra) extras.set(row.person, row.extra);}}
     else if (row.hub === hub && row.app) apps.set(row.app, (apps.get(row.app) ?? 0) + row.count);
   }
   const sorted = (map: Map<string, number>, last = '') => [...map].filter(([, count]) => count > 0).sort((a, b) => Number(a[0] === last) - Number(b[0] === last) || b[1] - a[1] || a[0].localeCompare(b[0]));
-  return {apps: sorted(apps, 'other').map(([app, count]) => ({app, count})), people: sorted(persons).map(([id, count]) => ({id, count}))};
+  return {apps: sorted(apps, 'other').map(([app, count]) => ({app, count})), people: sorted(persons).map(([id, count]) => ({id, count, ...(extras.get(id) ? {extra: extras.get(id)} : {})}))};
 }
-/* Who is past their daily limit today, from the same rows: each person with their limit (limitOf), against their own count. */
+/* Who is past their daily limit today, from the same rows: each person with their limit (limitOf) and what was added to it today,
+   against their own count. */
 export function pastOf(rows: CountRow[], people: {id: string; limit: number}[]) {
-  const counts = new Map(rows.filter(row => row.person).map(row => [row.person, row.count]));
-  return new Set(people.filter(person => person.limit > 0 && (counts.get(person.id) ?? 0) >= person.limit).map(person => person.id));
+  const counts = new Map(rows.filter(row => row.person).map(row => [row.person, row]));
+  return new Set(people.filter(person => {const row = counts.get(person.id); return person.limit > 0 && (row?.count ?? 0) >= person.limit + (row?.extra ?? 0);}).map(person => person.id));
 }
 
 /* What a daily limit buys, in hours of watching (the Daily limit setting says it): the hub's own requests per hour of watching

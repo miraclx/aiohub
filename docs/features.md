@@ -164,7 +164,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Pause playing**, in a person's or a group's Settings. They can still browse; each title offers one version, "Not playing
   right now. Try again later.", which plays a short clip saying so.
 - **Daily limits.** A share of the hub's daily budget, beside Pause playing (the hub's under Daily budget), saying what it buys
-  ("40% · about 4 hours of watching a day"). Past it, each title says when it's back. A new hub starts at 40% of 20,000.
+  ("40% · about 4 hours of watching a day"). Past it, each title says when it's back, and plays a clip of its own: "Today's limit is
+  reached. Try again later." A new hub starts at 40% of 20,000. **Add 10% today**, the manager's, beside someone who reached their
+  limit under Needs a look and beside anyone near it (80%) under Today: a tenth of their limit more, for today only, as often as
+  pressed; it goes at the reset (00:00 UTC) and reaches their apps within twenty seconds.
 - **People** says where each person is in plain words ("Hasn't joined yet", "Watched today · 6 h this week", "Past today's
   limit"), with a green dot while they are watching. Each person's own Activity opens with their week.
 - **Theme and accent.** Each person picks their own, under You.
@@ -232,8 +235,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   page makes (long and random, with a link and one for the app), press Send me a code, and type back the six digits that arrive.
   Any other address (a Discord or Slack webhook, or anything that takes a line of text) the same way: paste, Send a code, type it
   back. Nothing is kept, and nothing but the code is sent, until then; wrong codes are limited like passwords. Send a test, Change
-  and Turn off once it is on. One line when the hub acted by itself or needs the manager, the same one at most once in six hours.
-  Servers named and people counted, never who or what they watch. An address kept before codes were asked for keeps working.
+  and Turn off once it is on. One line when the hub acted by itself or needs the manager, the same one at most once in six hours:
+  servers named and people counted. And one line for each new line under Needs a look, naming the person ("Ada: Reached today's
+  limit."), sent once: not again while it stays, nor within a day of going. The hub looks every quarter hour at most, and only with an
+  address; its first look notes what is there already. Background work has a line, Telling you what needs a look. Never what anyone
+  watches. An address kept before codes were asked for keeps working.
 - **AIOStreams can't hold up Home.** A sync sends Home changes to AIOMetadata whether or not AIOStreams answers.
 - **One server for the apps.** The server the apps see stays the same through a move, and an app that checks the server is
   there gets its last answer while AIOStreams doesn't answer.
@@ -256,7 +262,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 ## For the manager
 
 - **Needs a look**, on top of People and under Background work, only when there is something to do: Trakt or MDBList to sign in
-  to again, a sync not going through, history not in for a day, a profile no app can sign in to, a paused player using requests.
+  to again, a sync not going through, history not in for a day, a profile no app can sign in to, a paused player using requests,
+  someone who reached today's limit (with Add 10% today). One rule for the page and for the notifications that tell of each new line.
 - **Background work**, under Hub, General: how it all stands, and every job the hub runs by itself in three groups, each with
   when it last ran, when it runs next and how far it is ("4 of 11 Homes"). It names a ready-made list gone or nearly empty.
   Above the jobs, for the whole copy: how many of yesterday's runs the background work needed ("212 of 288", or "of 1,440" running

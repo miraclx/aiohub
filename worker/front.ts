@@ -986,7 +986,8 @@ async function withSkips(env: Env, ctx: ExecutionContext, id: string, url: URL, 
    chase; it just isn't on right now. Nothing of it is asked of their server, and nothing is noted from it: a playback report from
    a paused person, or one naming the gate's version or play, is answered and dropped (no play, sitting, fetch, Trakt or MDBList,
    and their server never hears it, so no resume point moves). Someone past today's daily limit (requests.ts) meets the same gate,
-   in words of its own (spent, below), until the count starts again at 00:00 UTC; a pause, when both apply, says its own. A download is still refused outright, so nobody keeps the clip as
+   in words of its own (spent, below), and a clip of its own (public/limit.mp4, at /api/limit.mp4), until the count starts again at 00:00
+   UTC or the manager adds to their limit for today (requests.ts, `extra`); a pause, when both apply, says its own. A download is still refused outright, so nobody keeps the clip as
    the title. A whole-file play (`static=true`) cannot be told from a download as it is asked for (see fetched), so it gets the
    clip like any play.
    The clip: one 1280x720 frame of the message, white on near-black in Helvetica Neue, drawn by headless Chrome (the ffmpeg at
@@ -994,25 +995,31 @@ async function withSkips(env: Env, ctx: ExecutionContext, id: string, url: URL, 
    ffmpeg -loop 1 -framerate 25 -i gate.png -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=48000 -t 8 -map 0:v -map 1:a
      -c:v libx264 -preset veryslow -tune stillimage -profile:v main -level 3.1 -pix_fmt yuv420p -r 25 -g 50 -keyint_min 50
      -sc_threshold 0 -crf 26 -maxrate 400k -bufsize 800k -c:a aac -b:a 48k -ac 2 -ar 48000 -movflags +faststart -map_metadata -1 gate.mp4
-   The streams below are what ffprobe says of it; made again, they are read again. */
+   limit.mp4 the same way (7 Dec 2026), "Today's limit is reached. Try again later.", the frame drawn as gate.mp4's was (700 50.7px Helvetica
+   Neue, #0f1113, matched to its frame), about 45 KB. The bit rates below are what ffprobe says of each; made again, they are read again. */
 const PLAYS = /\/playbackinfo|\/mediasources|\/download|^\/(videos|audio)\//;
 /* What the gate says: in the version's name (two lines), the video track's and the audio track's names, and a refusal's message.
    Paused: the words above. Past today's limit (requests.ts, limitOf): that, and when it starts again, in the time where the request
-   came from (its time zone, as Cloudflare places it), else after midnight. The clip stays the paused one: it says nothing untrue. */
-interface Says {lines: [string, string]; video: string; audio: string}
-const PAUSED: Says = {lines: ['Not playing right now.', 'Try again later.'], video: 'Not playing right now', audio: 'Try again later'};
+   came from (its time zone, as Cloudflare places it), else after midnight; its clip says "Today's limit is reached. Try again later."
+   (the manager may add to it before then). `clip`: which, with its bit rates (video, audio, whole). */
+interface Clip {path: string; video: number; audio: number; whole: number}
+interface Says {lines: [string, string]; video: string; audio: string; clip: Clip}
+export const GATE_CLIP = '/api/gate.mp4', LIMIT_CLIP = '/api/limit.mp4';
+const CLIPS: Record<string, Clip> = {[GATE_CLIP]: {path: GATE_CLIP, video: 36943, audio: 2279, whole: 45954}, [LIMIT_CLIP]: {path: LIMIT_CLIP, video: 36319, audio: 2279, whole: 45330}};
+const PAUSED: Says = {lines: ['Not playing right now.', 'Try again later.'], video: 'Not playing right now', audio: 'Try again later', clip: CLIPS[GATE_CLIP]};
 function spent(zone: string): Says {
   const at = new Date(), next = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1));
   let back = 'Back after midnight';
   if (zone) {try {back = `Back at ${next.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', timeZone: zone}).replace(/\s/g, ' ')}`;} catch {/* a zone this runtime does not know */}}
-  return {lines: ['Today’s limit is reached.', `${back}.`], video: 'Today’s limit is reached', audio: back};
+  return {lines: ['Today’s limit is reached.', `${back}.`], video: 'Today’s limit is reached', audio: back, clip: CLIPS[LIMIT_CLIP]};
 }
 /* The time zone a request came from; the test run says it in a header (x-test-zone), never this machine's own. */
 const zoneOf = (request: Request, env: Env) => (env.TEST_WHERE === '1' ? request.headers.get('x-test-zone') : (request.cf as {timezone?: string} | undefined)?.timezone) ?? '';
-export const GATE_CLIP = '/api/gate.mp4';
-/* The clip, with a part of it when a part is asked for (Range: bytes=a-b, a-, -n), as players that stream mp4 expect. */
-export async function gateClip(request: Request, env: Env): Promise<Response> {
-  const file = await env.ASSETS.fetch(new Request(new URL('/gate.mp4', request.url)));
+/* A clip (`path`: GATE_CLIP or LIMIT_CLIP), with a part of it when a part is asked for (Range: bytes=a-b, a-, -n), as players that stream
+   mp4 expect. */
+export const isClip = (path: string) => path in CLIPS;
+export async function gateClip(request: Request, env: Env, path = GATE_CLIP): Promise<Response> {
+  const file = await env.ASSETS.fetch(new Request(new URL(`/${path.split('/').pop()}`, request.url)));
   if (!file.ok || !(file.headers.get('content-type') ?? '').startsWith('video/')) return new Response(null, {status: 404});
   const bytes = new Uint8Array(await file.arrayBuffer()), size = bytes.length, head = request.method === 'HEAD';
   const plain = {'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*'};
@@ -1030,12 +1037,12 @@ const flags = {IsForced: false, IsHearingImpaired: false, IsOriginal: false, IsE
 // Apps that list versions build a line from the name when it is a label of several lines, else from the video and audio tracks'
 // names (Strand, Nuvio, seen 30 Nov): so the message is in all three.
 const gateStreams = (says: Says) => [
-  {Type: 'Video', Index: 0, Codec: 'h264', Profile: 'Main', Level: 31, Width: 1280, Height: 720, AspectRatio: '16:9', PixelFormat: 'yuv420p', AverageFrameRate: 25, RealFrameRate: 25, BitRate: 36943, BitDepth: 8, IsAVC: true, VideoRange: 'SDR', VideoRangeType: 'SDR', IsDefault: true, ...flags, Title: says.video, DisplayTitle: says.video},
-  {Type: 'Audio', Index: 1, Codec: 'aac', Profile: 'LC', Channels: 2, ChannelLayout: 'stereo', SampleRate: 48000, BitRate: 2279, Language: 'und', IsDefault: true, ...flags, Title: says.audio, DisplayTitle: says.audio},
+  {Type: 'Video', Index: 0, Codec: 'h264', Profile: 'Main', Level: 31, Width: 1280, Height: 720, AspectRatio: '16:9', PixelFormat: 'yuv420p', AverageFrameRate: 25, RealFrameRate: 25, BitRate: says.clip.video, BitDepth: 8, IsAVC: true, VideoRange: 'SDR', VideoRangeType: 'SDR', IsDefault: true, ...flags, Title: says.video, DisplayTitle: says.video},
+  {Type: 'Audio', Index: 1, Codec: 'aac', Profile: 'LC', Channels: 2, ChannelLayout: 'stereo', SampleRate: 48000, BitRate: says.clip.audio, Language: 'und', IsDefault: true, ...flags, Title: says.audio, DisplayTitle: says.audio},
 ];
 // Shaped as their server shapes a version (AIOStreams, through AIOMetadata), with the address of the clip on this site.
-const gateSource = (origin: string, says: Says) => ({Protocol: 'Http', Id: GATE_ID, Path: origin + GATE_CLIP, DirectStreamUrl: origin + GATE_CLIP, Type: 'Default', Container: 'mp4', Name: says.lines.join('\n'), IsRemote: true,
-  RunTimeTicks: 8 * 1e7, Bitrate: 45954, ReadAtNativeFramerate: false, IgnoreDts: false, IgnoreIndex: false, GenPtsInput: false, HasSegments: false, IsInfiniteStream: false, SupportsTranscoding: false,
+const gateSource = (origin: string, says: Says) => ({Protocol: 'Http', Id: GATE_ID, Path: origin + says.clip.path, DirectStreamUrl: origin + says.clip.path, Type: 'Default', Container: 'mp4', Name: says.lines.join('\n'), IsRemote: true,
+  RunTimeTicks: 8 * 1e7, Bitrate: says.clip.whole, ReadAtNativeFramerate: false, IgnoreDts: false, IgnoreIndex: false, GenPtsInput: false, HasSegments: false, IsInfiniteStream: false, SupportsTranscoding: false,
   SupportsDirectStream: true, SupportsDirectPlay: true, SupportsProbing: false, RequiresOpening: false, RequiresClosing: false, RequiresLooping: false, VideoType: 'VideoFile', MediaAttachments: [],
   Formats: [], RequiredHttpHeaders: {}, MediaStreams: gateStreams(says), DefaultAudioStreamIndex: 1});
 const GATE_PLAYS = new Set(['Movie', 'Episode', 'Video', 'MusicVideo']);
@@ -1054,7 +1061,7 @@ function gateFor(url: URL, lower: string, says: Says): Response | null {
   const file = FETCH.exec(lower), unchanging = {...CORS, 'cache-control': 'no-store'};
   if (lower.startsWith('/sessions/playing') || LEGACY.test(lower)) return new Response(null, {status: 204, headers: CORS});
   if (GATE_ANSWER.test(lower)) return new Response(JSON.stringify({MediaSources: [gateSource(url.origin, says)], PlaySessionId: GATE_PLAY + [...crypto.getRandomValues(new Uint8Array(8))].map(byte => byte.toString(16).padStart(2, '0')).join('')}), {status: 200, headers: {'content-type': 'application/json', ...unchanging}});
-  if (file?.[1]) return new Response(null, {status: 302, headers: {...unchanging, location: url.origin + GATE_CLIP}});
+  if (file?.[1]) return new Response(null, {status: 302, headers: {...unchanging, location: url.origin + says.clip.path}});
   if (file?.[2] || PLAYS.test(lower)) return new Response(JSON.stringify({Message: says.lines.join(' ')}), {status: 403, headers: {'content-type': 'application/json', ...unchanging}});
   // A player asks a title's intro and credits times as it opens it: there are none, and nothing is noted (see opened).
   if (SEGMENTS.test(lower)) return new Response(JSON.stringify({Items: [], TotalRecordCount: 0, StartIndex: 0}), {status: 200, headers: {'content-type': 'application/json', ...unchanging}});
@@ -1328,7 +1335,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // goes on that person's count for their daily limit as this copy last knew it (below, once the sign-in is looked up).
   const token = tokenOf(request, url), id = token ? await sha(token) : '', remembered = id ? seats.get(id) : undefined, held = remembered?.hub === hub ? remembered : undefined;
   if (counting(request)) countAs(request, hub, held?.app);
-  if (held) charge(request, hub, held.person, exact(held.limit, knownCount(hub, held.person) >= held.limit));
+  if (held) charge(request, hub, held.person, exact(held.limit, knownCount(hub, held.person, held.limit)));
   const lower = path.toLowerCase(), base = `${url.origin}/h/${code}`, started = Date.now(), reading = request.method === 'GET' || request.method === 'HEAD';
   // Things the hub answers itself.
   // Player apps link Quick Connect to Jellyfin's web page (/web/#/quickconnect?code=…). Here the site asks who the TV is for: the
