@@ -8,7 +8,7 @@
      level.ts, takes neither pages nor shows without their seasons, and needs each episode: a show's id is enough here.)
    - The rest is in this database already, so it is read as it stands when asked, never copied: their MDBList history (rows.ts,
      mdb_history) and the pages of their Trakt history read since, every title they finished or ticked here however long ago (one row
-     a title, in SQL), and their downloads (rows.ts). A finish, a tick, an un-mark or an account change counts at once.
+     a title, in SQL), and their downloads and the plays their app did not report (rows.ts, downloadsOf). A finish, a tick, an un-mark or an account change counts at once.
    Reading it asks Trakt and MDBList nothing.
    A title is known by its IMDb id and by its TMDB id with its type, whichever are known, and either is enough. One known only by its
    IMDb id (most of what is played here with no Trakt) has its TMDB id found: where another source has both, in TMDB's answers kept

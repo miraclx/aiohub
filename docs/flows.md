@@ -163,7 +163,7 @@ either way. With MDBList sync on, the setup is told to pass plays and saves to M
 | Save, un-save (film or show) | Activity | watchlist add or remove |
 | Drop, un-drop (show) | Activity | dropped shows; un-drop only if the hub sent the drop |
 | Clear from Continue Watching | Activity | that paused spot removed |
-| Download | interest, never watched | nothing |
+| Download, or a play the app never reported | interest, never watched | nothing |
 
 **The outbox** holds a call Trakt did not take:
 

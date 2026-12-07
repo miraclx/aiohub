@@ -376,44 +376,55 @@ function stream(lists: [Source, Item[]][]): Seen[] {
   return out.map(({rank: _, ...item}) => item);
 }
 
-/* ---------- what they downloaded: interest, never watched ---------- */
-/* A title's file fetched with no sitting to go with it was a download (front.ts, fetched), in SQL over `fetches f`: Activity's
-   rule (api.ts) and the one below are this one. No sitting of theirs with that title, however short, from ten minutes before the
-   fetch to ten after; nor the same device's player opened (it asked for the title's intro and credits times, front.ts, opened)
-   within a minute of it, which was a play closed before it began. One just made waits until `fresh` (two minutes ago: a play's
-   first report can come after its file was asked for). Asked for at the download address itself, it always was one.
-   And only a file read as a download reads (migration 0045, counted by fetched): read from the start with no small peek (`whole`),
-   or read DOWNLOAD_READS times or more. Anything less, with no play, was a player getting a title ready (the next episode, as
-   the one before it ends) or carrying on from the middle, never a download, and is not listed at all. Which version was asked
-   for (PlaybackInfo) decides nothing: a downloader asks that too (learned:D-DL-A). A fetch from before reads were counted (`reads` 0)
-   keeps the rule it was made under. The reads clause rests on learned:L-DL-00, found wrong; learned:D-DL-1 takes it out. */
-export const DOWNLOAD_READS = 10;
-export const downloadRule = (fresh: string) => `(f.asked = 1 OR (f.at < ${fresh} AND (f.reads = 0 OR f.whole = 1 OR f.reads >= ${DOWNLOAD_READS}) AND NOT EXISTS (SELECT 1 FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND replace(lower(s.item), '-', '') = f.item AND s.undone = 0 AND s.started <= f.last + 600 AND s.updated >= f.at - 600)
-  AND NOT EXISTS (SELECT 1 FROM fetches o WHERE o.hub = f.hub AND o.person = f.person AND o.device = f.device AND o.opened BETWEEN f.at - 60 AND f.last + 60)))`;
+/* ---------- what they downloaded, or played with no report: interest, never watched ---------- */
+/* A title's file fetched (front.ts, fetched) with no play heard around it, in SQL over `fetches f`: Activity (api.ts) and every
+   reader of interest go by these. No play heard: no sitting of theirs with that title, however short, from ten minutes before
+   the fetch to ten after. One just made waits until `fresh` (two minutes ago: a play's first report can come after its file was
+   asked for, learned:L-DL-08).
+   - A download: asked for at the download address itself, played or not; or, no play heard, read from its start, more than a
+     peek (`whole`, migration 0045), and not the same device's player opened (it asked for the title's intro and credits times,
+     front.ts, opened) within a minute of it, which was a play closed before it began. How many reads it took says nothing (learned:D-DL-1): a Strand play reads mid-file every few
+     minutes (learned:L-DL-04), and one it did not report looks like nothing else (learned:L-DL-05). Which version was asked for
+     (PlaybackInfo) decides nothing: a downloader asks that too (learned:D-DL-A). A fetch from before reads were counted
+     (`reads` 0) keeps the rule it was made under.
+   - A play the app did not report (`played`, learned:D-DL-2): no play heard, not a download, read SILENT_READS times or more
+     over SILENT_SPAN seconds or more. A player opened around it is no matter here: one that opened a title and read it for that
+     long played it. Interest as a download is, never watched.
+   Anything else with no play heard was a player getting a title ready (learned:L-DL-03) or opening one, and is not listed. */
+export const SILENT_READS = 3, SILENT_SPAN = 300;
+const DOWNLOADED = '(f.reads = 0 OR f.whole = 1)', SILENT = `(f.reads >= ${SILENT_READS} AND f.last - f.at >= ${SILENT_SPAN})`;
+const UNHEARD = "NOT EXISTS (SELECT 1 FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND replace(lower(s.item), '-', '') = f.item AND s.undone = 0 AND s.started <= f.last + 600 AND s.updated >= f.at - 600)";
+const OPENED = 'EXISTS (SELECT 1 FROM fetches o WHERE o.hub = f.hub AND o.person = f.person AND o.device = f.device AND o.opened BETWEEN f.at - 60 AND f.last + 60)';
+/* A fetch that is interest: a download, or a play the app did not report. PLAYED, as a column: which of those was the play. */
+export const interestRule = (fresh: string) => `(f.asked = 1 OR (f.at < ${fresh} AND ${UNHEARD} AND ((${DOWNLOADED} AND NOT ${OPENED}) OR ${SILENT})))`;
+export const PLAYED = `(f.asked = 0 AND (NOT ${DOWNLOADED} OR ${OPENED}))`;
 /* How far back a download counts as interest (fetches go after half a year too: front.ts). */
 export const INTEREST = 180 * 86400;
-export interface Download {item: string; title: string; detail: string; at: number; place: string}
-/* Someone's downloads of the last INTEREST seconds, newest first: one statement, to go in the batch a reader makes anyway. */
-export const downloadsOf = (env: Env, hub: string, person: string, time = now()) => env.DB.prepare(`SELECT f.item, f.title, f.detail, f.at, f.place FROM fetches f WHERE f.hub = ?1 AND f.person = ?2 AND f.at > ?3 AND f.title IS NOT NULL
-  AND ${downloadRule('?4')} ORDER BY f.at DESC LIMIT 200`).bind(hub, person, time - INTEREST, time - 120);
-/* A title they showed interest in: one they watched, or one they downloaded and have not watched (`how`), or for For you alone one
-   on their watchlist ('saved'). `ep`, for a show downloaded, is the latest episode downloaded (nth). `fetched`: one they watched
-   and downloaded too (a show watched too little to seed "because" still seeds as a download: foryou.ts, seeding). */
-export interface Interest extends Item {at: number; how?: 'downloaded' | 'saved'; fetched?: boolean}
+/* A fetch that is interest; `played` 1 for a play the app did not report, else a download. */
+export interface Download {item: string; title: string; detail: string; at: number; place: string; played?: number}
+/* Someone's downloads and unreported plays of the last INTEREST seconds, newest first: one statement, to go in the batch a reader
+   makes anyway. */
+export const downloadsOf = (env: Env, hub: string, person: string, time = now()) => env.DB.prepare(`SELECT f.item, f.title, f.detail, f.at, f.place, ${PLAYED} AS played FROM fetches f WHERE f.hub = ?1 AND f.person = ?2 AND f.at > ?3 AND f.title IS NOT NULL
+  AND ${interestRule('?4')} ORDER BY f.at DESC LIMIT 200`).bind(hub, person, time - INTEREST, time - 120);
+/* A title they showed interest in: one they watched, or one they downloaded or played with no report and have not watched (`how`:
+   'downloaded', 'played'), or for For you alone one on their watchlist ('saved'). `ep`, for a show downloaded or played so, is the
+   latest episode of those (nth). `fetched`: one they watched and also downloaded or played so, and which (a show watched too
+   little to seed "because" still seeds as that: foryou.ts, seeding). */
+export interface Interest extends Item {at: number; how?: 'downloaded' | 'played' | 'saved'; fetched?: 'downloaded' | 'played'}
 /* What they watched (watchedOf) and what they downloaded, as one list, newest first, each title once: a title both watched and
    downloaded counts as watched. A download's id on their own server carries its IMDb or TMDB id (here.ts, unpacked); an episode
-   stands for its show. Downloads only ever add interest: nothing here is watched, so none of it reaches Recently Watched, the
-   hiding of watched titles, Up Next, Pick back up, or Trakt or MDBList. */
+   stands for its show. Downloads and unreported plays only ever add interest: nothing here is watched, so none of it reaches
+   Recently Watched, the hiding of watched titles, Up Next, Pick back up, or Trakt or MDBList. */
 export function interestOf(watched: Item[], downloads: Download[]): Interest[] {
   const out: Interest[] = watched.map(item => ({...item, at: item.at ?? 0})), where = new Map<string, number>();
   out.forEach((item, n) => {for (const key of keysOf(item)) where.set(key, n);});
   for (const down of downloads) {
     const known = unpacked(down.item), tmdb = /^tmdb:(\d+)$/.exec(known?.id ?? ''), said = /Season (\d+) · Episode (\d+)/.exec(down.detail ?? '');
     if (!known) continue;
-    const item: Interest = {...known, name: String(down.title ?? '').slice(0, 200), at: down.at, how: 'downloaded', ...(tmdb ? {tmdb: Number(tmdb[1])} : {}), ...(said ? {ep: nth(Number(said[1]), Number(said[2]))} : {})};
+    const item: Interest = {...known, name: String(down.title ?? '').slice(0, 200), at: down.at, how: down.played ? 'played' : 'downloaded', ...(tmdb ? {tmdb: Number(tmdb[1])} : {}), ...(said ? {ep: nth(Number(said[1]), Number(said[2]))} : {})};
     const n = keysOf(item).map(key => where.get(key)).find(found => found !== undefined);
-    // Downloaded again, or another episode of a show downloaded: once, with the latest episode.
-    if (n !== undefined) {const had = out[n]; if (had.how === 'downloaded' && item.ep !== undefined && item.ep > (had.ep ?? -1)) out[n] = {...had, ep: item.ep}; else if (!had.how && !had.fetched) out[n] = {...had, fetched: true}; continue;}
+    // Fetched again, or another episode of a show fetched: once, as its newest fetch was, with the latest episode.
+    if (n !== undefined) {const had = out[n]; if (had.how && item.ep !== undefined && item.ep > (had.ep ?? -1)) out[n] = {...had, ep: item.ep}; else if (!had.how && !had.fetched) out[n] = {...had, fetched: down.played ? 'played' : 'downloaded'}; continue;}
     for (const key of keysOf(item)) where.set(key, out.length);
     out.push(item);
   }

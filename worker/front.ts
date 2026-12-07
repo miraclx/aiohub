@@ -13,7 +13,7 @@ import type {Call, Clear, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon, syncOn} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
 import {heartKey, noteHeart} from './hearts';
-import {DOWNLOAD_READS, forgetWatchlist, recheck} from './rows';
+import {forgetWatchlist, recheck} from './rows';
 import {HUB_OWNER, syncInTurn} from './native';
 // (A resend made while an app waits only marks a Home change; the cron then makes the call: notice.ts.)
 import {changed as homeChanged} from './notice';
@@ -833,20 +833,23 @@ async function calledBy(seat: Seat, item: string) {
 }
 /* A title's file asked for by an app (migration 0028): noted per person, title and device, in the background. Every play asks for
    the file as well, and so does a player getting a title ready to play (Strand, as the episode before it ends) or carrying on
-   from the middle; which fetches were downloads is worked out when Activity is read (rows.ts, downloadRule), from whether a
-   sitting goes with it and from how the file was read (migration 0045). Each read is a request here (answered with a 302 to the
+   from the middle; which fetches were downloads, or plays the app did not report, is worked out when Activity is read (rows.ts,
+   interestRule), from whether a sitting goes with it and from how the file was read (migration 0045). Each read is a request here (answered with a 302 to the
    file), so the reads are counted (`reads`), and a read from the start of the file that is no small peek is noted (`whole`: see
    fromStart). How apps read a file: Strand opening a title, learned:L-DL-02; getting the next episode ready, learned:L-DL-03;
    playing, mid-file in reconnects, learned:L-DL-04; Odin and Nuvio, learned:L-DL-07; a Streamyfin download, one `/Download`,
-   learned:L-DL-06; what a read shows the hub, learned:L-DL-09. `asked`: the app used the download address itself. Once a fetch is known to be a download (asked, whole, or
-   DOWNLOAD_READS reads), asked again within ten minutes by the same running copy is not noted again; until then each read is one
-   write. The title's name is asked for once.
+      learned:L-DL-06; what a read shows the hub, learned:L-DL-09. `asked`: the app used the download address itself.
+   Writes are held down (NOTED_READS): once a fetch is a download (asked, whole) or has NOTED_READS reads, a read within ten
+   minutes of the last one this copy noted is not noted again (so `last` may lag the last read by up to ten minutes); until
+   then each read is one write. A limit on writes, not a rule: how many reads a fetch took says nothing of what it was
+   (learned:D-DL-1). The title's name is asked for once.
    How far the file was read (migration 0047): the furthest byte any read asked for (`furthest`, see reachOf), and the file's size
    as the app was told it (`size`, see sized), so Activity can tell a download that finished from one that stopped partway. Both
    come from what passes through here; the hub never reads the file, nor asks anyone its size. Within those ten minutes a read
    that gets further is still noted, though only once it passes another twentieth of the file or two minutes after the last one
    this copy noted (FOLLOW), so a download that runs on is not taken for one that stopped. `source`: the version the app asked
    for (MediaSourceId), when it said; the version in brief (`version`, versionOf) is kept from it as a sitting keeps it, for Activity. */
+const NOTED_READS = 10;
 const FETCH = /^\/(?:videos\/([\w-]{1,80})\/stream(?:\.\w{1,8})?|items\/([\w-]{1,80})\/(?:download|file))$/, naming = new Set<string>(), SAME_FETCH = 1800, FOLLOW = 120;
 const fetchedAt = new Map<string, {at: number; furthest: number | null; size: number | null; wrote: number}>();
 /* A read from the start of the file that is no small peek: no Range at all, `bytes=0-` (to the end), or `bytes=0-N` of 8 MB or
@@ -877,7 +880,7 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
   const item = idOf(id), key = `${hub}/${seat.person}/${item}/${seat.on}/${asked ? 1 : 0}`, stamp = Math.floor(when / 1000), whole = fromStart(range), {reach, open} = reachOf(range);
   const known = fetchedAt.get(key);
   if (known && Math.abs(stamp - known.at) < 600) {
-    // Known to be a download: only a read that gets further is noted, and only while its size says how far that is.
+    // Held down (NOTED_READS): only a read that gets further is noted, and only while its size says how far that is.
     if (known.furthest == null || !known.size || reach <= known.furthest) return;
     const step = known.size / 20;
     if (Math.floor(reach / step) === Math.floor(known.furthest / step) && stamp - known.wrote < FOLLOW) return;
@@ -903,9 +906,9 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
     size = CASE WHEN ${fresh} THEN excluded.size WHEN fetches.furthest IS NULL THEN fetches.size ELSE coalesce(fetches.size, excluded.size) END,
     last = max(fetches.last, excluded.last) RETURNING title, asked, reads, whole, furthest, size`)
     .bind(hub, seat.person, item, seat.on, stamp, asked ? 1 : 0, where.place, where.net, whole ? 1 : 0, reach, open ? 1 : 0, sourceOf(source) || sourceOf(id) || 'none').first<{title: string | null; asked: number; reads: number; whole: number; furthest: number | null; size: number | null}>();
-  // Known to be a download now (or a fetch from before reads were counted): the next ten minutes of reads go unnoted, but for how
-  // far they get (above).
-  if (row && (row.asked || row.whole || row.reads === 0 || row.reads >= DOWNLOAD_READS)) {if (fetchedAt.size > 5000) fetchedAt.clear(); fetchedAt.set(key, {at: stamp, furthest: row.furthest, size: row.size, wrote: stamp});}
+  // A download now, one read NOTED_READS times, or one from before reads were counted: the next ten minutes of reads go unnoted,
+  // but for how far they get (above).
+  if (row && (row.asked || row.whole || row.reads === 0 || row.reads >= NOTED_READS)) {if (fetchedAt.size > 5000) fetchedAt.clear(); fetchedAt.set(key, {at: stamp, furthest: row.furthest, size: row.size, wrote: stamp});}
   const named = `${hub}/${seat.person}/${item}/${seat.on}`;
   if (!row || row.title || naming.has(named)) return;
   if (naming.size > 5000) naming.clear(); naming.add(named);

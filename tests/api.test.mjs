@@ -684,7 +684,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   for (let i = 0; i < 30 && (await downs()).length < 2; i++) await new Promise(done => setTimeout(done, 100));
   assert.deepEqual((await downs()).map(row => [row.item, row.title, row.detail]), [['ep7', 'Harbor Lights', 'Season 2 · Episode 4'], ['saved1', 'x', 'Movie']]);
   assert.equal((await guest('GET', '/api/activity')).body.downloads.length, 2, 'their own');
-  // How the file was read decides it too (rows.ts, downloadRule): a player getting a title ready, or carrying on from the middle,
+  // How the file was read decides it too (rows.ts, interestRule): a player getting a title ready, or carrying on from the middle,
   // reads a little and is no download, so it is not listed at all. Which version was asked for decides nothing.
   const read = (path, range, ago, agent) => stranger('GET', `${at}${path}`, undefined, {...app(first.body.AccessToken), 'x-test-ago': String(ago), ...(range ? {range} : {}), ...(agent ? {'user-agent': agent} : {})});
   const settled = async n => {for (let i = 0; i < 50 && sql("SELECT count(*) AS n FROM fetches WHERE item LIKE 'r%' AND title IS NOT NULL")[0].n < n; i++) await new Promise(done => setTimeout(done, 100)); await new Promise(done => setTimeout(done, 300));};
@@ -695,44 +695,61 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   }
   await read('/Videos/r-odin/stream?static=true', 'bytes=0-1023', 1600, 'OdinApp/1.0'); // Odin starting a play, never got to report it
   await read('/Videos/r-resume/stream.mkv?static=true', 'bytes=876574791-', 1600); // Nuvio Web carrying on from the middle
-  // A download: many bounded reads one after another (each under 8 MB, so the count is what tells), or one read of the whole file.
+  // A download: one read of the whole file, or the download address (learned:D-DL-1). Many bounded reads, each under 8 MB and
+  // none of the whole start, are not, however many (they were, learned:L-DL-00); nor, within five minutes, a play either.
   for (let n = 0; n < 12; n++) await read('/Videos/r-chunks/stream.mkv?static=true', `bytes=${n * 4194304}-${(n + 1) * 4194304 - 1}`, 1600 - n);
   await read('/Videos/r-open/stream.mkv?static=true', 'bytes=0-', 1600); await read('/Items/r-asked/Download', 'bytes=0-1023', 1600);
-  await settled(6);
+  // A play the app never reported (learned:L-DL-05; the 7 Dec case, learned:L-DL-04): open-ended reads from further and further
+  // into the file over 37 minutes, each with a 1 MB read elsewhere, never its start. The eleventh, four minutes after the tenth, is
+  // within the ten minutes the writes are held down for (front.ts, NOTED_READS): not noted. (The same device opened another title
+  // meanwhile, saved-5 above: no matter for a play this long.)
+  const MB = 1048576, at37 = [0, 212, 213, 682, 887, 1100, 1101, 1400, 1700, 2220, 2460];
+  for (const [n, t] of at37.entries()) await read('/Videos/r-silent/stream.mkv?static=true', n % 2 ? `bytes=${(1000 + n * 100) * MB}-${(1001 + n * 100) * MB - 1}` : `bytes=${(300 + n * 40) * MB}-`, 3000 - t);
+  // Two reads six minutes apart (getting the next episode ready), and three within four minutes: nothing at all.
+  await read('/Videos/r-two/stream.mkv?static=true', 'bytes=0-65535', 1600); await read('/Videos/r-two/stream.mkv?static=true', 'bytes=599018432-', 1240);
+  for (const t of [0, 100, 230]) await read('/Videos/r-three/stream.mkv?static=true', `bytes=${(400 + t) * MB}-`, 1600 - t);
+  await settled(9);
   const reads = Object.fromEntries(sql("SELECT item, reads, whole FROM fetches WHERE item LIKE 'r%'").map(row => [row.item, [row.reads, row.whole]]));
-  assert.deepEqual({...reads, rchunks: undefined}, {rpeek: [4, 0], rodin: [1, 0], rresume: [1, 0], ropen: [1, 1], rasked: [1, 0], rchunks: undefined});
+  assert.deepEqual({...reads, rchunks: undefined}, {rpeek: [4, 0], rodin: [1, 0], rresume: [1, 0], ropen: [1, 1], rasked: [1, 0], rchunks: undefined, rsilent: [10, 0], rtwo: [2, 0], rthree: [3, 0]});
   assert.ok(reads.rchunks[0] >= 10 && reads.rchunks[1] === 0, String(reads.rchunks));
   const downItems = async () => (await downs()).map(row => row.item).filter(item => item.startsWith('r')).sort();
-  assert.deepEqual(await downItems(), ['rasked', 'rchunks', 'ropen']);
+  assert.deepEqual(await downItems(), ['rasked', 'ropen']);
+  // The play the app never reported is a play of its own on Activity, not a download: from its first read to the last noted,
+  // 37 minutes, on its device. Nothing of it is a play here: no sitting, no play, nothing ticked or sent.
+  const quiet = async (who = owner) => (await who('GET', '/api/activity')).body.unreported ?? [];
+  assert.deepEqual((await quiet()).map(row => [row.item, Math.round((row.last - row.at) / 60), row.device, row.person, row.title]), [['rsilent', 37, 'Test · Living room', 'ada', 'x']]); // (in minutes: each read's second is its own)
+  assert.equal((await quiet(guest)).length, 1, 'on their own Activity too');
+  assert.deepEqual(sql("SELECT count(*) AS n FROM sittings WHERE item = 'r-silent'").concat(sql("SELECT count(*) AS n FROM plays WHERE item = 'r-silent'")), [{n: 0}, {n: 0}]);
   // A fetch from before reads were counted keeps the rule it was made under.
-  sql("UPDATE fetches SET reads = 0 WHERE item = 'rpeek'"); assert.deepEqual(await downItems(), ['rasked', 'rchunks', 'ropen', 'rpeek']);
+  sql("UPDATE fetches SET reads = 0 WHERE item = 'rpeek'"); assert.deepEqual(await downItems(), ['rasked', 'ropen', 'rpeek']);
   // How far a download got (migration 0047), from the reads' ranges and the size of the version the app was told of (its
   // PlaybackInfo): read to the end, it was downloaded; stopped at 40% and quiet for ten minutes since, it says so; still being
-  // read, or with no end to be seen (no size known, or one read to the end of the file), a download was started.
-  const MB4 = 4 * 1048576, offer = async (id, ago) => {
+  // read, or with no end to be seen (no size known, or one read to the end of the file), a download was started. Each is read in
+  // 8 MB pieces from the start: the first is no peek, so it is a download (learned:D-DL-1).
+  const MB8 = 8 * 1048576, offer = async (id, ago) => {
     await stranger('POST', `${at}/Items/${id}/PlaybackInfo`, {}, {...app(first.body.AccessToken), 'x-test-ago': String(ago)});
     for (let i = 0; i < 50 && !sql(`SELECT count(*) AS n FROM rows_cache WHERE kind = 'size:${id.replace(/-/g, '')}'`)[0].n; i++) await new Promise(done => setTimeout(done, 100));
   };
-  const chunks = async (path, count, ago) => {for (let n = 0; n < count; n++) await read(path, `bytes=${n * MB4}-${(n + 1) * MB4 - 1}`, ago - n);};
+  const chunks = async (path, count, ago) => {for (let n = 0; n < count; n++) await read(path, `bytes=${n * MB8}-${(n + 1) * MB8 - 1}`, ago - n);};
   // Each version's size is kept by the id the app was shown; a title with one version gives that one to a read that names none.
   await offer('r-full', 1700); await offer('r-part', 1700); await offer('r-live', 500); await offer('r-whole', 1700);
   assert.deepEqual(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'size:rfull'")[0].items), {s: {srcfull1: 100 * 1048576, srcfull2: 99}, d: {srcfull1: '105 MB', srcfull2: '1 MB'}});
-  await chunks('/Videos/r-full/stream.mkv?static=true&MediaSourceId=src-full-1', 25, 1600); // to the end, 25 reads
-  await chunks('/Videos/r-part/stream.mkv?static=true', 10, 1600); // 40 of its 100 MiB, half an hour ago
-  await chunks('/Videos/r-live/stream.mkv?static=true', 10, 400); // 40%, still going a few minutes ago
+  await chunks('/Videos/r-full/stream.mkv?static=true&MediaSourceId=src-full-1', 12, 1600); // 96 of its 100 MiB, 12 reads
+  await chunks('/Videos/r-part/stream.mkv?static=true', 5, 1600); // 40 of its 100 MiB, half an hour ago
+  await chunks('/Videos/r-live/stream.mkv?static=true', 5, 400); // 40%, still going a few minutes ago
   await read('/Videos/r-whole/stream.mkv?static=true', 'bytes=0-', 1600); // one read to the end of the file
   const reached = () => Object.fromEntries(sql("SELECT item, furthest, open, size FROM fetches WHERE item IN ('rfull', 'rpart', 'rlive', 'rwhole')").map(row => [row.item, [row.furthest, row.open, row.size]]));
   for (let i = 0; i < 50 && !(reached().rfull?.[0] >= 95 * 1048576 && reached().rwhole); i++) await new Promise(done => setTimeout(done, 100));
-  await settled(10);
+  await settled(13);
   const ends = async () => Object.fromEntries((await downs()).filter(row => row.item.startsWith('r')).map(row => [row.item, row.stopped !== undefined ? `stopped ${row.stopped}` : row.started ? 'started' : 'downloaded']));
   const size = 100 * 1048576, got = reached();
-  assert.ok(got.rfull[0] >= size * 0.95 && got.rfull[0] < size && !got.rfull[1] && got.rfull[2] === size, `the reads past the tenth are followed too: ${got.rfull}`);
-  assert.deepEqual([got.rpart, got.rlive, got.rwhole], [[10 * MB4 - 1, 0, size], [10 * MB4 - 1, 0, size], [0, 1, size]]);
-  assert.deepEqual(await ends(), {rfull: 'downloaded', rpart: 'stopped 40', rlive: 'started', rwhole: 'started', rchunks: 'started', ropen: 'started', rasked: 'started', rpeek: 'downloaded'});
+  assert.ok(got.rfull[0] >= size * 0.95 && got.rfull[0] < size && !got.rfull[1] && got.rfull[2] === size, `the reads after the first are followed too: ${got.rfull}`);
+  assert.deepEqual([got.rpart, got.rlive, got.rwhole], [[5 * MB8 - 1, 0, size], [5 * MB8 - 1, 0, size], [0, 1, size]]);
+  assert.deepEqual(await ends(), {rfull: 'downloaded', rpart: 'stopped 40', rlive: 'started', rwhole: 'started', ropen: 'started', rasked: 'started', rpeek: 'downloaded'});
   // A fetch from before how far was noted (`furthest` NULL) still says downloaded, its size known or not, as one from before reads
   // were counted does (rpeek, above).
   sql("UPDATE fetches SET furthest = NULL WHERE item IN ('rpart', 'rasked')");
-  assert.deepEqual(await ends(), {rfull: 'downloaded', rpart: 'downloaded', rlive: 'started', rwhole: 'started', rchunks: 'started', ropen: 'started', rasked: 'downloaded', rpeek: 'downloaded'});
+  assert.deepEqual(await ends(), {rfull: 'downloaded', rpart: 'downloaded', rlive: 'started', rwhole: 'started', ropen: 'started', rasked: 'downloaded', rpeek: 'downloaded'});
   // A download says which version it fetched, in brief, as a sitting does (migration 0078); one never offered, nothing.
   const fetchedAs = Object.fromEntries((await downs()).filter(row => row.item.startsWith('r')).map(row => [row.item, row.version ?? null]));
   assert.equal(fetchedAs.rfull, '105 MB'); assert.equal(fetchedAs.rasked, null);

@@ -47,9 +47,11 @@ What this means for the hub:
 - **Requests** (learned:L-CO-01): about 350 an hour of watching on Strand or Nuvio, about 620 on Odin. A player left open and paused keeps
   sending reports: an Odin left overnight sent about 2,600. The hub answers them, so they count towards the day's requests.
   One on a sleeping Mac reports only as the Mac wakes, every 16 to 17 minutes (seen 2026-12-04): nothing to speak of.
-- **Downloads:** a fetch counts as one when the app asks for it (`/Download`, `/File`), reads from the start of the file
-  (no Range, `bytes=0-`, or a first read of 8 MB or more), or reads ten times or more. Short peeks from the start are not
-  downloads. The last of these rests on a misreading (learned:L-DL-00) and goes (learned:D-DL-1).
+- **Downloads:** a fetch with no play around it counts as one only when the app asks for it (`/Download`, `/File`) or reads
+  from the start of the file (no Range, `bytes=0-`, or a first read of 8 MB or more); how many reads it took says nothing
+  (learned:D-DL-1). Short peeks from the start are not downloads.
+- **Plays the app never reported:** three or more reads over five minutes or more with no report and no download is a play
+  (learned:D-DL-2): Activity shows it with about how long it played, and it counts as interest, never as watched.
 - **The gate:** a paused person, or one past today's limit, is offered one version named with the message. No app shows a
   refusal well (one shows no versions, one says no streams, one crashes), so playing it plays an 8 s clip of the message.
 - **The first version plays by itself** in most apps, so the hub orders versions (worker/versions.ts): probably another

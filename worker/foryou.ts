@@ -329,7 +329,8 @@ export const show = (ask: Ask, id: number) => tmdb<Show>(ask, ...SHOW_OF(id), bo
    watched, anything downloaded, and a show they finished SEED_EPISODES episodes of (rows.ts, eps: what they finished here, and
    the episodes their Trakt history and MDBList give), or every episode of one that has fewer. How many a show has is TMDB's
    (show), asked only of a show with an episode or two finished, the newest SEED_SHOWS of those at most; a show not asked of, or
-   whose count is not known, does not seed. A show watched too little that they downloaded too seeds as a download. */
+   whose count is not known, does not seed. A show watched too little that they downloaded too seeds as a download (one played with
+   no report, as that). */
 export async function seeding<T extends Interest>(ask: Ask, items: T[], most = SEED_SHOWS): Promise<T[]> {
   const out: T[] = [];
   let looked = 0;
@@ -341,7 +342,7 @@ export async function seeding<T extends Interest>(ask: Ask, items: T[], most = S
       const all = (await show(ask, item.tmdb))?.e;
       if (all && done >= all) {out.push(item); continue;}
     }
-    if (item.fetched) out.push({...item, how: 'downloaded'} as T);
+    if (item.fetched) out.push({...item, how: item.fetched} as T);
   }
   return out;
 }
@@ -537,8 +538,9 @@ interface Their {
   saved: () => Promise<Item[]>; rated?: ReturnType<typeof ratedBy>; hidden?: Set<string>; moments: Moment[];
 }
 /* How a title came to seed a row, in its name and its reason: watched, downloaded, or on their watchlist ('saved'). */
-const because = (item: Interest) => item.how === 'saved' ? `Because ${item.name} is on your watchlist` : `Because you ${item.how ?? 'watched'} ${item.name}`;
-const how = (item: Interest) => item.how ? {how: item.how} : {};
+/* A play the app did not report was watched, as far as anyone can tell (learned:D-DL-2): "Because you watched", with no `how`. */
+const because = (item: Interest) => item.how === 'saved' ? `Because ${item.name} is on your watchlist` : `Because you ${item.how === 'downloaded' ? 'downloaded' : 'watched'} ${item.name}`;
+const how = (item: Interest) => item.how && item.how !== 'played' ? {how: item.how} : {};
 /* Everything that could fill this person's places today, in the order they are worked out (the most personal first, so a run
    short of calls still has those), and why each kind with nothing has nothing (Pool). `never`: titles they left out for good,
    which seed nothing. */

@@ -4423,6 +4423,36 @@ test('downloads are interest, never watched: someone who only downloads gets Bec
   for (const row of sql("SELECT person, kind FROM rows_cache WHERE kind IN ('recs', 'ahead')")) if (!had.has(`${row.person}/${row.kind}`)) sql(`DELETE FROM rows_cache WHERE person = '${row.person}' AND kind = '${row.kind}'`);
   assert.equal((await owner('DELETE', '/api/people/dee')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
+/* A play the app never reported (worker/rows.ts, interestRule; learned:D-DL-2): a file read three times or more over five minutes
+   or more, with no report around it and no download. Interest as a download is, never watched. Fay has no account; her app
+   never reports (learned:L-DL-05). */
+test('a play the app never reported is interest, never watched: it seeds Because you watched and is left out of the row as seen; a getting-ready fetch is nothing; nothing is ticked or sent', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, day = DEC + 20 * 86400e3, now_ = Math.floor(Date.now() / 1000), metas = async url => (await (await fetch(url)).json()).metas.map(item => item.id);
+  assert.equal((await owner('PUT', '/api/people/fay', {...DEE, name: 'Fay', settings: {forYouOff: only('because')}})).status, 200);
+  try {
+    // Inception: 11 reads over 37 minutes, none from its start (the 7 Dec case); Fight Club, the day before, over two hours. The
+    // Matrix: two reads six minutes apart, a player getting it ready (learned:L-DL-03).
+    const fetched = (tmdb, title, days, reads, span) => `('${hubId}', 'fay', '${packedId(1, tmdb).replace(/-/g, '')}', 'mac', ${now_ - days * DAY}, ${now_ - days * DAY + span}, '${title}', 'Movie', 0, ${reads}, 0, 'London, GB')`;
+    sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, reads, whole, place) VALUES ${[fetched(27205, 'Inception', 1, 11, 2220), fetched(550, 'Fight Club', 2, 19, 8300), fetched(603, 'The Matrix', 3, 2, 360)].join(', ')}`);
+    // On Activity as a play the app did not report, never a download; the getting-ready fetch not at all.
+    const seen = (await owner('GET', '/api/activity')).body;
+    assert.deepEqual((seen.unreported ?? []).filter(row => row.person === 'fay').map(row => [row.title, row.last - row.at, row.device, row.place]), [['Inception', 2220, 'mac', 'London, GB'], ['Fight Club', 8300, 'mac', 'London, GB']]);
+    assert.deepEqual(seen.downloads.filter(row => row.person === 'fay'), []);
+    // For you: Because you watched Inception, then Fight Club (said as watched, with no `how`); nothing from The Matrix.
+    await pickDay(day);
+    const picks = Object.values(picksOf('fay')), because = picks.filter(pick => pick.kind === 'because');
+    assert.deepEqual(because.map(pick => [pick.name, pick.why.how, pick.seed]), [['Because you watched Inception', undefined, 'm27205'], ['Because you watched Fight Club', undefined, 'm550']], JSON.stringify(picks));
+    assert.ok(![...picks, ...poolOf('fay').options ?? []].some(pick => pick.seed === 'm603'), JSON.stringify(poolOf('fay')));
+    // The row leaves out what she played so as seen: Fight Club is among Inception's.
+    const row = fyOf('Fay').find(item => item.id === 'custom.aiohub_rows.movie.foryou_because_m27205'), listed = await metas(row.sourceUrl);
+    assert.ok(listed.length > 4 && !listed.includes('tmdb:550') && !listed.includes('tmdb:27205'), listed.join());
+    // Nothing of it is watched: no play or sitting, nothing waiting for Trakt or sent anywhere, no Recently Watched.
+    assert.deepEqual(sql("SELECT (SELECT count(*) FROM plays WHERE person = 'fay') AS plays, (SELECT count(*) FROM sittings WHERE person = 'fay') AS sittings, (SELECT count(*) FROM trakt_outbox WHERE person = 'fay') AS outbox, (SELECT count(*) FROM sent WHERE person = 'fay') AS sent"), [{plays: 0, sittings: 0, outbox: 0, sent: 0}]);
+    assert.ok(!rowsOf(playerOf('Fay')[1].config).some(item => item[0] === 'custom.aiohub_rows.all.history'));
+  } finally {
+    assert.equal((await owner('DELETE', '/api/people/fay')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+  }
+});
 test('a title on a watchlist seeds one “Because it is on your watchlist” for anyone with one, never one they have seen, and after every Because from what they watched or downloaded: it has a place only when none of those fills it', async () => {
   const hubId = sql('SELECT id FROM hubs')[0].id, day = DEC + 21 * 86400e3, now_ = Math.floor(Date.now() / 1000), was = {recent: lists.recent, watchlist: lists.watchlist};
   const savedOf = () => [...Object.values(picksOf('gus')), ...poolOf('gus').options].filter(pick => pick.why?.how === 'saved').map(pick => [pick.name, pick.seed]);

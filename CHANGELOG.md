@@ -4,6 +4,12 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- Activity no longer calls a play a download because its app read the file many times. Some apps (Strand in particular) can
+  play a title without saying so, and the file read over and over at watching pace was being listed as "downloaded" (the
+  30 November change counted ten reads or more as a download; that was wrong). A download is now only one made through the
+  download address or read from the start of the file. A play the app never reported is listed as a play instead, "watched
+  about 37 min", with the device and version, and no bar. It counts toward For you ("Because you watched"), Recommended and
+  New for you, as a download does, and is never marked watched or sent to Trakt or MDBList.
 - Their own rows (the Watchlist, Recently Watched, Up Next, New for you and Trakt lists) now open at once from what the hub last read
   of Trakt and MDBList, even while Trakt is slow or down. What is a few minutes old is read again in the background.
 - Activity: which version a play was ("1080p · 12.4 GB") is folded behind a small pin beside the device until you press or hover it,

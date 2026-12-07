@@ -27,7 +27,7 @@ import {rowsOf, watchedTitles} from '../src/data';
 import type {Limit, Row, Settings} from '../src/data';
 import type {Env} from './util';
 import {DAILY_HOUR, getSecret, now, oldestFirst, plain} from './util';
-import {INTEREST, downloadRule, downloadsOf, hiddenIn, hiddenKept, hiddenShows, interestOf, keysOf, listedOf, watchedOf} from './rows';
+import {INTEREST, downloadsOf, hiddenIn, hiddenKept, hiddenShows, interestOf, interestRule, keysOf, listedOf, watchedOf} from './rows';
 import type {Download, Interest} from './rows';
 import type {Item} from './rows';
 import {FIND_OF, RECS_OF, SHOW_OF, TMDB_OWNER, askFor, readAhead, recommended, seeding, tagOf, unseen, withTmdb} from './foryou';
@@ -74,13 +74,13 @@ export interface Scan {
   tops: Map<string, {rows: Row[]; defaults: Settings}>; groups: {hub: string; id: string; data: string}[]; people: {hub: string; id: string; grp: string; data: string}[];
   kept: Map<string, {hub: string; person: string; kind: string; at: number; made: string | null; shown?: number | null}>; linked: Set<string>;
   // By hub and person: who keeps an MDBList key of their own, whose Trakt sync is on, and who downloaded something here in the
-  // last half year (rows.ts, downloadRule; ahead.ts: a show downloaded is followed in New for you).
+  // last half year or played with no report (rows.ts, interestRule; ahead.ts: a show downloaded is followed in New for you).
   keyed: Set<string>; synced: Set<string>; fetched: Set<string>;
 }
 export async function scan(env: Env): Promise<Scan> {
   const [hubs, groups, people, had, links, syncs, fetched] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs'), env.DB.prepare('SELECT hub, id, data FROM groups'), env.DB.prepare('SELECT hub, id, grp, data FROM people ORDER BY hub, created, id'),
     env.DB.prepare("SELECT hub, person, kind, at, json_extract(items, '$.limit') AS made, json_extract(items, '$.shown') AS shown FROM rows_cache WHERE kind IN (?, ?)").bind(RECS, AHEAD), env.DB.prepare("SELECT hub, owner, kind FROM secrets WHERE kind IN (?, 'mdblist')").bind(LINK), env.DB.prepare('SELECT hub, person FROM sync WHERE matching = 1'),
-    env.DB.prepare(`SELECT DISTINCT f.hub, f.person FROM fetches f WHERE f.at > ?1 AND f.title IS NOT NULL AND ${downloadRule('?2')}`).bind(now() - INTEREST, now() - 120)]);
+    env.DB.prepare(`SELECT DISTINCT f.hub, f.person FROM fetches f WHERE f.at > ?1 AND f.title IS NOT NULL AND ${interestRule('?2')}`).bind(now() - INTEREST, now() - 120)]);
   const secrets = links.results as {hub: string; owner: string; kind: string}[];
   return {tops: new Map((hubs.results as {id: string; data: string}[]).map(row => [row.id, JSON.parse(row.data) as {rows: Row[]; defaults: Settings}])), groups: groups.results as Scan['groups'], people: people.results as Scan['people'],
     kept: new Map((had.results as {hub: string; person: string; kind: string; at: number; made: string | null}[]).map(row => [`${row.hub}/${row.person}/${row.kind}`, row])),
