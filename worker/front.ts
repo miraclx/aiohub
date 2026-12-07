@@ -13,7 +13,7 @@ import type {Call, Clear, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon, syncOn} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
 import {heartKey, noteHeart} from './hearts';
-import {DOWNLOAD_READS, forgetWatchlist} from './rows';
+import {DOWNLOAD_READS, forgetWatchlist, recheck} from './rows';
 import {HUB_OWNER, syncInTurn} from './native';
 // (A resend made while an app waits only marks a Home change; the cron then makes the call: notice.ts.)
 import {changed as homeChanged} from './notice';
@@ -29,7 +29,7 @@ import {HEDGE, askedOf, forgetSearch, searchFor, warm} from './search';
 import type {Server} from './servers';
 import {countStreams, judge, tally} from './servers';
 import type {Look} from './kept';
-import {FRESH, PATIENCE, WAIT, writable, wrote, bared, ended, failing, filled, keep, listed, look, missing, movedNow, pastEnd, playing, refuses, renewing, resumed, saysNothing, standIn, stood, stoodPage, ticketOf, together, unwritten} from './kept';
+import {FRESH, PATIENCE, WAIT, writable, wrote, bared, ended, failing, filled, keep, listed, look, missing, movedNow, pastEnd, playing, refuses, renewing, resumed, saysNothing, shown, standIn, stood, stoodPage, ticketOf, together, unwritten} from './kept';
 
 const SEEN_EVERY = 600, REMEMBER = 20_000, MOST_DEVICES = 30;
 // The headers are named one by one: in a browser, `*` does not cover Authorization.
@@ -1423,7 +1423,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     const writes = ticket && kept && server ? await keep(env, ticket, kept, at, bared(text, ticket, live, server, env.UP_ORIGIN), true) : [];
     if (writes.length) await env.DB.batch(writes).then(wrote, error => {unwritten(); throw error;});
   };
-  const copied = (body: string, how: string, at: number) => new Response(ended(ticket!, filled(body, base, seat!.jf)), {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-kept': `${how} ${Math.max(0, Math.round((Date.now() - at) / 1000))}`, 'x-hub-total-ms': String(Date.now() - started)}});
+  // A list of their libraries leaves out their own rows noted as empty, and has a note over five minutes old looked at again behind (kept.ts, shown).
+  const again = (catalogs: string[]) => ctx.waitUntil(logged('empty', recheck(env, hub, seat!.person, catalogs)));
+  const copied = async (body: string, how: string, at: number) => new Response(ended(ticket!, filled(await shown(ticket!, was, body, again), base, seat!.jf)), {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-kept': `${how} ${Math.max(0, Math.round((Date.now() - at) / 1000))}`, 'x-hub-total-ms': String(Date.now() - started)}});
   // A copy standing in while their server is down, noted for the Servers card; a page past Home with where they got to as the hub last
   // heard it (kept.ts, resumed).
   const stoodIn = async (body: string) => {
@@ -1614,6 +1616,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     }
     out.set('x-hub-kept', 'fresh');
     if (upstream.status === 200 && !failing(upstream) && !joined) ctx.waitUntil(logged('keep', keeps(live, text, askedAt)));
+    if (upstream.status === 200 && type.includes('json')) text = await shown(ticket, was, text, again);
   }
   // Suggestions as someone types (/Search/Hints), which some apps search by alone: AIOMetadata has none unless its server has LumiereDB
   // (4.2.3, jellyfin suggestHints), so an empty answer is filled from its own search, under their content limit like any other.

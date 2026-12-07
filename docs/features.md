@@ -35,6 +35,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   while it is down. The Servers card says when they stood in.
 - **Their own rows.** Recently Watched, Up Next, New for you, Recommended Movies and Shows work with no account, from what they
   watch and download here. The Watchlist (Trakt, MDBList or both), My lists and Lists I liked need Trakt or MDBList.
+- **An empty one stays out of the way.** One of their own rows with nothing in it (the Watchlist, Recently Watched, Up Next, New
+  for you, a Trakt list) is left out of their libraries in the apps, rather than showing as an empty tile or row. It is looked at
+  again every few minutes while their apps are open, and is back once it has something. A list that couldn't be read is never
+  taken for empty, and rows everyone shares are never left out.
 - **Up Next** goes by the furthest episode they finished, so watching an early one again doesn't take a show back.
 - **Recommended** is the hub's own, worked out daily from what they watched, mixed one for one with Trakt's where Trakt is
   connected; titles both suggest come first.
