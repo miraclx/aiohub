@@ -55,7 +55,9 @@ export function erred(body: ArrayBuffer) {
   try {const found = (JSON.parse(text) as {streams?: unknown}).streams; return Array.isArray(found) && found.length > 0 && found.every(one => JSON.stringify(one).includes('"aiostreamserror.'));}
   catch {return false;}
 }
-const answered = (got: Tried) => !!got && got.status < 500 && got.status !== 429 && !(got.status === 200 && erred(got.body));
+// 401 and 403: the hub's setup there is lost or refused (AIOStreams answers a setup it does not know so), which another listed server
+// may well not share; a 404 or another 4xx is an answer about what was asked.
+const answered = (got: Tried) => !!got && got.status < 500 && got.status !== 429 && got.status !== 401 && got.status !== 403 && !(got.status === 200 && erred(got.body));
 /* The first good answer of the servers, asked as above: which one gave it (`from`), or, none good, the first that answered at all, from
    -1 (null: none did). */
 function race<T>(servers: T[], ask: (server: T, signal: AbortSignal) => Promise<Tried>): Promise<{got: Tried; from: number}> {
