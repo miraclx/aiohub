@@ -23,7 +23,8 @@ This page says where AIOHub is going; not all of it is built.
   one, as streams are (step 5);
   Background work says how far each job is, and names a ready-made list gone or nearly empty.
 - **Not built yet:** the source graph under "How it works inside" (rows are still made the way each was first written; the steps
-  there: [the source graph](graph.md), of which the first, kept copies that say whether they follow what someone does, is built); moving
+  there: [the source graph](graph.md), of which the first two are built: kept copies that say whether they follow what someone does,
+  and the hub's own rows answered from what is kept of Trakt and MDBList, read again behind); moving
   a person, or a live hub, to another hub; a stand-in for every
   list (the ready-made rows, and the Genres folders with no TMDB theme or a list the hub can't read, still rest on one list each,
   now checked weekly).

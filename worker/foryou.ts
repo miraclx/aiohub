@@ -36,7 +36,7 @@ import type {Ctx, Source} from './source';
 import {SEED_EPISODES, downloadsOf, hiddenShows, interestOf, keysOf as titleKeys, listedOf, upNextOf, watchedOf} from './rows';
 import {SEEN as SEEN_KIND, isSeen, lookMore, seenAsk, seenDue, seenFrom, seenLast, seenOf, seenTurn, watchedAsk, watchedIn} from './seen';
 import {LINK} from './trakt';
-import type {Download, Interest, Item} from './rows';
+import type {Download, Interest, Item, Opened} from './rows';
 import {RATINGS, RECS, passes, ratedBy, ratingsOf, wanting} from './limit';
 import {SETUPS_OWNER, SETUPS, SETUPS_VERSION, inStep, placeCatalog, syncInTurn} from './native';
 import {picked} from './kept';
@@ -409,7 +409,7 @@ const asItems = (titles: Title[], type: 'movie' | 'series'): Item[] => titles.ma
 /* The titles of a For you row the hub serves, from its catalog id alone, less what the person has seen (seen.ts), or with "Watched
    titles" Shown everywhere what they have seen after the rest (seen.ts, seenLast). Under a content limit the list is filtered where
    every row is (rows.ts, rows: limit.ts, fitting). */
-export async function served(env: Env, hub: string, person: string, id: string, type: 'movie' | 'series'): Promise<Item[]> {
+export async function served(env: Env, hub: string, person: string, id: string, type: 'movie' | 'series', opened?: Opened): Promise<Item[]> {
   const key = await getSecret<string>(env, hub, HUB, 'key:tmdb');
   if (!key) return [];
   const [, kind, rest] = /^foryou_([a-z0-9]+)_(.+)$/.exec(id)!, top = kind === 'top10' ? rest.split('_') : null;
@@ -430,7 +430,7 @@ export async function served(env: Env, hub: string, person: string, id: string, 
   // lists nothing rather than titles they may have watched. One that is not (a search, a stand-in) leaves out what is known, so a
   // Home never has an empty one for it.
   if (!whole) {
-    const {known} = await watchedOf(env, hub, person);
+    const {known} = await watchedOf(env, hub, person, undefined, undefined, undefined, opened);
     if (!known && !SUGGESTS.test(id)) return [];
     ({keys: seen, last} = await seenOf(env, hub, person));
   }

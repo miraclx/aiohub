@@ -81,7 +81,9 @@ anything but the list of libraries; nothing is left out when the notes are not r
 
 **Rules:** hub lookup remembered 1 minute, then used up to 10 while read again beside the request. Sign-in remembered 20 seconds.
 Row age: Up Next, Recently Watched 5 minutes; Watchlist 10; Recommended, New for you, Trakt lists 15; For you 1 hour. The setup is told
-the same times. Long lists: 100 titles a read, 10 pages, 4 reads an ask. MDBList's watched list: 4 reads an ask, kept longer the more
+the same times. A row asked for is answered from the pages kept of Trakt's and MDBList's lists, however old; one past its age is
+read again behind (once at a time for a person and list in a running copy), and the next ask has it. A page never read is read
+while asked; New for you, until every calendar it asked for has answered once. Long lists: 100 titles a read, 10 pages, 4 reads an ask. MDBList's watched list: 4 reads an ask, kept longer the more
 it took. A source that fails is asked again after 60 seconds.
 [Some rows turn](rows.md#2-words-used-below).
 
