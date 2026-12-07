@@ -1424,8 +1424,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (writes.length) await env.DB.batch(writes).then(wrote, error => {unwritten(); throw error;});
   };
   // A list of their libraries leaves out their own rows noted as empty, and has a note over five minutes old looked at again behind (kept.ts, shown).
-  const again = (catalogs: string[]) => ctx.waitUntil(logged('empty', recheck(env, hub, seat!.person, catalogs)));
-  const copied = async (body: string, how: string, at: number) => new Response(ended(ticket!, filled(await shown(ticket!, was, body, again), base, seat!.jf)), {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-kept': `${how} ${Math.max(0, Math.round((Date.now() - at) / 1000))}`, 'x-hub-total-ms': String(Date.now() - started)}});
+  const recheckEmpty = (catalogs: string[]) => ctx.waitUntil(logged('empty', recheck(env, hub, seat!.person, catalogs)));
+  const copied = async (body: string, how: string, at: number) => new Response(ended(ticket!, filled(await shown(ticket!, was, body, recheckEmpty), base, seat!.jf)), {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-kept': `${how} ${Math.max(0, Math.round((Date.now() - at) / 1000))}`, 'x-hub-total-ms': String(Date.now() - started)}});
   // A copy standing in while their server is down, noted for the Servers card; a page past Home with where they got to as the hub last
   // heard it (kept.ts, resumed).
   const stoodIn = async (body: string) => {
@@ -1616,7 +1616,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     }
     out.set('x-hub-kept', 'fresh');
     if (upstream.status === 200 && !failing(upstream) && !joined) ctx.waitUntil(logged('keep', keeps(live, text, askedAt)));
-    if (upstream.status === 200 && type.includes('json')) text = await shown(ticket, was, text, again);
+    if (upstream.status === 200 && type.includes('json')) text = await shown(ticket, was, text, recheckEmpty);
   }
   // Suggestions as someone types (/Search/Hints), which some apps search by alone: AIOMetadata has none unless its server has LumiereDB
   // (4.2.3, jellyfin suggestHints), so an empty answer is filled from its own search, under their content limit like any other.
