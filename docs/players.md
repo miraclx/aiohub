@@ -5,7 +5,7 @@ What each app was seen doing through the hub, from its request logs and from wat
 
 | | Strand | Odin | Nuvio | Nuvio Web | Streamyfin |
 |---|---|---|---|---|---|
-| Progress reports while playing | every 10 s | every 5 to 6 s, also while paused | every 10 s | not measured | not measured |
+| Progress reports | every 10 s while playing, and every 10 s while paused too (measured 7 Dec) | every 5 to 6 s, while playing and while paused (measured 7 Dec) | every 10 s while playing | not measured | not measured |
 | Opening a title | PlaybackInfo, then a 64 KB read of the file's start, sometimes its end | PlaybackInfo, a 1 KB peek; plays with no file reads through the hub | a 512 KB read of the start; the player reads mid-file | | |
 | Resume | | | | one read from the middle | |
 | Download | the whole file, as reads | | | | one `/Download` request; no pause; cancel throws the file away |
@@ -18,6 +18,21 @@ What each app was seen doing through the hub, from its request logs and from wat
 | Next episode | a 30 s countdown that starts the next one, with its own preload | | | | |
 | Search | `/Users/{u}/Items` for films, shows, videos and music videos, 20, at each key from the second letter, dropping the one before | `/Search/Hints` (8) at each key, then `/Items` (30) | `/Items` for films and for shows apart (30), each sent twice, at each key from the second letter | | |
 | Watched state | can keep its own, apart from the server, when its own tracking is on | | | | |
+
+Other clients, as their own code says they report (read from their source on 7 Dec 2026, not measured through the hub):
+
+| Client | Progress reports while playing | While paused |
+|---|---|---|
+| jellyfin-web | every 10 s | every 10 s too |
+| Jellyfin for Android | | stops |
+| Jellyfin for Android TV | every 3 s | every 15 s |
+| Swiftfin | every 5 s | every 5 s too |
+| Findroid | every 5 s | |
+| Finamp (music) | a heartbeat every 150 s | |
+| The Jellyfin server itself | stops a play it has not heard from for 5 minutes | |
+
+So a paused player costs requests on most apps: Strand, Odin, jellyfin-web, Swiftfin and Android TV keep reporting while paused,
+between one every 5 s and one every 15 s (Needs a look names one past a thousand reports in a pause).
 
 What this means for the hub:
 

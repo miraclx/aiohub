@@ -603,6 +603,8 @@ const standIn = async (request, answer) => {
       if (down?.late) await new Promise(done => setTimeout(done, down.late));
       return send(typeof down === 'number' ? down : 204, {});
     }
+    // (`viewsHang`: the libraries say nothing for fifteen seconds, then are cut off.)
+    if (rest.startsWith('/UserViews') && fake.viewsHang) {await new Promise(done => setTimeout(done, 15_000).unref()); return request.socket.destroy();}
     if (rest.startsWith('/UserViews')) return send(200, {Items: [{Id: VIEW, Name: 'Trending Movies', CollectionType: 'movies'}]});
     // The right file first: a title's versions (PlaybackInfo, MediaSources) and its details with them, as AIOStreams answers them:
     // one asked for by its own id comes alone; otherwise all of them, the first under the title's own id. A play from the stream
@@ -1470,6 +1472,10 @@ test('a burst of “not found” from her AIOMetadata server is kept as a span o
 test('watched titles asked for library by library come from everything watched, as in a real Jellyfin library', async () => {
   // Trakt's own Jellyfin sync asks this way. A library here is a catalog row, which only holds what it shows today.
   const asked = async query => JSON.parse((await raw(`/Items?${query}`, token)).text).Seen;
+  // Their libraries are asked first, a few seconds at most: from a server that says nothing, the list goes on as asked, not held.
+  fake.viewsHang = true;
+  try {const began = Date.now(), held = await asked(`userId=${jf}&parentId=${VIEW}&isPlayed=true&recursive=true&includeItemTypes=Movie`); assert.ok(held.includes(`parentId=${VIEW}`), held); assert.ok(Date.now() - began < 8000, `waited ${Date.now() - began} ms`);}
+  finally {fake.viewsHang = false;}
   const byLibrary = await asked(`userId=${jf}&parentId=${VIEW}&isPlayed=true&recursive=true&includeItemTypes=Movie`);
   assert.ok(!byLibrary.toLowerCase().includes('parentid') && byLibrary.includes('isPlayed=true'), byLibrary);
   // Under a show, or when not asking for what was watched, the question goes on exactly as asked.
@@ -3131,7 +3137,7 @@ test('her places brought level as MDBList sync is turned on: what Trakt has goes
 });
 test('the offer is what her home has that Trakt lacks: her server’s, or with MDBList sync on her MDBList’s too; it goes to Trakt only after Add them, never twice, Not now sends nothing, and with Trakt sync off nothing is offered or read', async () => {
   levelling = true;
-  const was = {recent: lists.recent, movies: trakt.watchedMovies, shows: trakt.watched}, me = async () => (await adaSite('GET', '/api/state')).body.hub.people[0].matching;
+  const was = {recent: lists.recent, movies: trakt.watchedMovies, shows: trakt.watched, history: trakt.history}, me = async () => (await adaSite('GET', '/api/state')).body.hub.people[0].matching;
   const titles = async () => (await counted()).plays.map(play => play.title), sent = () => trakt.calls.filter(call => call.path === '/sync/history').flatMap(call => [...(call.body.movies ?? []), ...(call.body.shows ?? [])]).map(item => item.ids.tmdb);
   const turn = async (on, earlier = false) => {assert.equal((await adaSite('POST', '/api/people/ada/matching', {on, earlier})).status, 200); sql("UPDATE sync SET checked = 9000000000 WHERE person = 'ada'");};
   const lists_ = async on => {if (on) assert.deepEqual((await adaSite('POST', '/api/people/ada/mdblist', {key: 'ada-mdblist-key'})).body, {username: 'adalists'}); else assert.equal((await adaSite('DELETE', '/api/people/ada/mdblist')).status, 200); await idle();};
@@ -3159,8 +3165,16 @@ test('the offer is what her home has that Trakt lacks: her server’s, or with M
     assert.deepEqual(trakt.reads.filter(read => read.where.startsWith('/sync/')), []); assert.deepEqual(trakt.calls, []);
     // MDBList as home, then Trakt sync on: everything her MDBList has that Trakt lacks is offered (what she watched here is on her
     // MDBList now), dated or not. Still none of it is sent.
+    // (And one episode under two numberings, as Cunk on Earth is: its own show's season 1 at MDBList, season 2 of another show at Trakt,
+    // the same episode by its ids. Trakt has it: it is not offered, and goes nowhere. Trakt's history is read for it, as its list of
+    // shows comes without their seasons.)
+    lists.recent = {...lists.recent, episodes: [...lists.recent.episodes, {last_watched_at: ago(900), episode: {season: 1, number: 1, ids: {tmdb: 3969001, tvdb: 8923456}, show: {title: 'Cunk on Earth', ids: {tmdb: 342130, imdb: 'tt16867040'}}}}]};
+    const cunk = {title: 'Cunk on...', ids: {trakt: 126338, tmdb: 79063, tvdb: 339732, imdb: 'tt7766808'}};
+    trakt.bare = true; trakt.watched = [...trakt.watched, {plays: 1, last_watched_at: ago(899), show: cunk, seasons: [{number: 2, episodes: [{number: 1, plays: 1, last_watched_at: ago(899)}]}]}];
+    trakt.history = [{watched_at: ago(899), action: 'watch', type: 'episode', episode: {season: 2, number: 1, ids: {trakt: 7215071, tvdb: 8923456, imdb: 'tt22054440', tmdb: 3969423}}, show: cunk}];
     await pause(1100); await turn(true); const both = await counted(), names = both.plays.map(play => play.title);
     assert.deepEqual(['Home Film', 'Only There', 'Undated There', 'There Show'].filter(name => !names.includes(name)), [], JSON.stringify(names)); assert.ok(!names.includes('Both Film'));
+    assert.ok(!names.includes('Cunk on Earth') && !names.includes('Cunk on...'), `held by Trakt under its own numbering: ${JSON.stringify(names)}`);
     await pause(300); assert.deepEqual(sent(), [], 'never without Add them');
     // The other way round, as most people will meet it: MDBList sync off (her server is home again: offered as before), then on
     // again with Trakt sync on. Its history is offered once more.
@@ -3179,12 +3193,20 @@ test('the offer is what her home has that Trakt lacks: her server’s, or with M
     const undated = trakt.calls.flatMap(call => call.body.movies ?? []).find(movie => movie.ids.tmdb === 88407); assert.ok(Date.parse(undated.watched_at) < Date.now() - 14 * 86400e3, undated.watched_at);
     const episodes = trakt.calls.flatMap(call => call.body.shows ?? []).filter(show => show.ids.tmdb === 88408).flatMap(show => show.seasons.flatMap(season => season.episodes));
     assert.equal(episodes.find(episode => episode.number === 2).watched_at, 'released'); assert.ok(Date.parse(episodes.find(episode => episode.number === 1).watched_at) < Date.now() - 400 * 86400e3);
-    assert.ok(!sent().includes(88406), 'unticked: not sent');
+    assert.ok(!sent().includes(88406), 'unticked: not sent'); assert.ok(!sent().includes(342130) && !sent().includes(79063), 'the episode Trakt has under its own numbering: not sent');
     // Never offered again: sync off and on again without what she watched before, and it is not in the offer.
     await turn(false); await pause(1100); await turn(true); assert.ok(!(await counted()).plays.some(play => play.title === 'Only There')); await pause(300); assert.ok(!sent().includes(88406));
     // Nothing twice: brought in again, nothing more goes.
     trakt.calls = []; sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await counted(); await pause(300); assert.deepEqual(sent(), []);
+    // Leave these off (every one listed unticked): all the offer holds left out for good, nothing sent; agreeing to earlier plays later
+    // sends none of them either.
+    lists.recent = {...lists.recent, movies: [...lists.recent.movies, {last_watched_at: ago(700), movie: film(5, 'Left There')}]};
+    await turn(false); await pause(1100); await turn(true); const offeredNow = await counted(); assert.ok(offeredNow.plays.some(play => play.title === 'Left There'), JSON.stringify(offeredNow));
+    const leftOff = await adaSite('POST', '/api/people/ada/matching/leave', {}); assert.deepEqual([leftOff.status, leftOff.body.left], [200, offeredNow.earlier]);
+    assert.deepEqual(await counted(), {earlier: 0, plays: []}); trakt.calls = [];
+    assert.equal((await adaSite('POST', '/api/people/ada/matching', {on: true, earlier: true})).status, 200); sql("UPDATE sync SET checked = 9000000000 WHERE person = 'ada'"); await counted(); await pause(300); assert.ok(!sent().includes(88405), 'left off: not sent');
   } finally {
+    trakt.bare = false; trakt.history = was.history;
     // As it was: MDBList sync off, Trakt sync on without what she watched before.
     lists.recent = was.recent; trakt.watchedMovies = was.movies; trakt.watched = was.shows;
     if (sql("SELECT json_extract(data, '$.lists') AS on_ FROM people WHERE id = 'ada'")[0].on_) await lists_(false);
@@ -8579,7 +8601,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   for (const secret of [PLANTED, own.password, own.uuid]) assert.ok(!seen.includes(secret), `${secret} is not in the manager’s part`);
   assert.ok(Object.values(backup.tables).flatMap(part => part.locked ?? []).every(page => page.startsWith('b1.') && !page.includes(PLANTED)));
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined)); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0077'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0078'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));

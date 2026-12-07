@@ -489,7 +489,9 @@ function useTraktSync(page: PageProps, person: Person, mine: boolean) {
     if (was) {const total = planned.current; planned.current = 0; await catchUp(false, total);}
   };
   const later = () => {setBusy(true); void live.call('POST', `/api/people/${person.id}/matching/later`, {}).then(() => live.reload(), fail(toast)).finally(() => setBusy(false));};
-  return {catching, catchUp, turn, later, earlier: found, busy};
+  // Every play listed unticked: all of them left off Trakt for good (worker/api.ts, 'matching/leave'), nothing sent.
+  const leaveAll = () => {setBusy(true); void live.call<{left: number}>('POST', `/api/people/${person.id}/matching/leave`, {}).then(got => {toast(`${things(got.left)} left off Trakt`); return live.reload();}, fail(toast)).finally(() => setBusy(false));};
+  return {catching, catchUp, turn, later, leaveAll, earlier: found, busy};
 }
 /* MDBList sync as the page drives it. Underneath, MDBList becomes where their progress is kept and AIOMetadata tracks it there
    itself (worker/native.ts): turning it on copies what was watched here that MDBList lacks, then switches; turning it off copies
@@ -595,7 +597,7 @@ function Synced({page, person}: {page: PageProps; person: Person}) {
    Where their progress is kept is not said here. */
 function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'mdblist' | 'foot'; page: PageProps; person: Person; mine: boolean; trakt: ReturnType<typeof useTraktSync>; lists: ReturnType<typeof useListsSync>}) {
   const {hub, toast, live} = page, link = person.history, matching = person.matching ?? null;
-  const [listing, setListing] = useState(false), [going, setGoing] = useState(false), [sure, setSure] = useState<'' | 'plays' | 'saves'>('');
+  const [listing, setListing] = useState(false), [going, setGoing] = useState(false), [sure, setSure] = useState<'' | 'plays' | 'saves' | 'leave'>('');
   // The earlier plays unticked in the list: Add them leaves them out for good. All ticked to start with.
   const [unticked, setUnticked] = useState<Set<string>>(new Set()), tick = (key: string, on: boolean) => {const next = new Set(unticked); if (on) next.delete(key); else next.add(key); setUnticked(next);};
   const you = mine ? 'you' : 'they', your = mine ? 'your' : 'their', keep = `${mine ? 'You' : 'They'} can keep watching.`;
@@ -607,7 +609,7 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
   const hearts = person.hearts ?? null;
   const {catching, earlier} = trakt, {copying, stopped} = lists;
   // Of the earlier plays, those unticked in the list as it is now, and how many Add them sends.
-  const leave = earlier ? earlier.plays.filter(play => unticked.has(play.key)).map(play => play.key) : [], adding = earlier ? earlier.n - leave.length : 0;
+  const leave = earlier ? earlier.plays.filter(play => unticked.has(play.key)).map(play => play.key) : [], adding = earlier ? earlier.n - leave.length : 0, noneTicked = !!earlier?.plays.length && leave.length === earlier.plays.length;
   // After their own sign-in, until they turn sync on: the Trakt row carries a Recommended tag (never on their manager's view).
   const asking = mine && on && !!matching?.ask && !matching.on;
   /* Under the Trakt switch. Unusual: told to wait (by Trakt, with the time), not answering, their MDBList key refused, nothing
@@ -679,13 +681,16 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
       {earlier && !catching && <div className="offer">
         <p>{things(earlier.n)} you’ve watched {earlier.n === 1 ? 'isn’t' : 'aren’t'} on Trakt.</p>
         <div className="offer-actions"><button type="button" className="link small" aria-expanded={listing} onClick={() => setListing(!listing)}>{listing ? 'Hide them' : 'Show them'}</button>
-          <button type="button" className="link small" disabled={trakt.busy || !adding} onClick={() => setSure('plays')}>Add them</button>
+          {/* With every play listed unticked, the choice is to leave them all off, not one that does nothing. */}
+          {noneTicked ? <button type="button" className="link small" disabled={trakt.busy} onClick={() => setSure('leave')}>Leave these off</button>
+            : <button type="button" className="link small" disabled={trakt.busy || !adding} onClick={() => setSure('plays')}>Add them</button>}
           <button type="button" className="link small" disabled={trakt.busy} onClick={() => {setListing(false); trakt.later();}}>Not now</button></div>
         {/* Each ticked to start with: one unticked is left off Trakt for good, and not offered again. */}
         {listing && <div className="listed">{earlier.plays.map(play => <label key={play.key} className="pick-play"><input type="checkbox" checked={!unticked.has(play.key)} onChange={event => tick(play.key, event.target.checked)}/>
           <span><strong>{play.title}</strong> · {play.detail}{play.at ? ` · ${dateOf(play.at * 1000)}` : ''}</span></label>)}{earlier.n > earlier.plays.length && <p>and {earlier.n - earlier.plays.length} more</p>}
           {!!leave.length && <p className="muted">{things(leave.length)} unticked {leave.length === 1 ? 'stays' : 'stay'} off Trakt and won’t be offered again.</p>}</div>}
       </div>}
+      {sure === 'leave' && earlier && <Confirm plain title={`Leave ${things(earlier.n)} off Trakt?`} body="They won’t be sent to Trakt or offered again." action="Leave them off" onYes={() => {setSure(''); setListing(false); trakt.leaveAll();}} onClose={() => setSure('')}/>}
       {sure === 'plays' && earlier && <Confirm plain title={`Add ${things(adding)} to Trakt?`} body="Trakt can’t undo this in one go." action="Add them" onYes={() => {setSure(''); setListing(false); void trakt.turn(true, true, leave);}} onClose={() => setSure('')}/>}
     </div>}
     {/* The Trakt watchlist in their apps (worker/hearts.ts): only offered when it can be had (the hub says). */}
@@ -1813,7 +1818,8 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
     <PersonSections page={page} person={person} tab={tab === 'playback' && !person.can.playback ? 'home' : tab} mine base={base}/>
     {tab === 'you' && <section>
       <div className="card settings">
-        <Setting title="Name"><NameField label="Your name" value={person.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
+        {/* Set by whoever runs the hub (worker/api.ts, savePerson): shown, not changed, here. */}
+        <Setting title="Name" hint="Your name is set by whoever runs the hub."><span className="setting-value">{person.name}</span></Setting>
         <Setting title="Password" hint="For this page. Player apps use their own password, under Devices."><button type="button" className="ghost small" onClick={() => setChanging(true)}>Change</button></Setting>
         <DailyLimit {...editor(page, hub.groups.find(item => item.id === person.groupId), person, true)}/>
       </div>

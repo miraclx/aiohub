@@ -86,12 +86,14 @@ interface Seat {setup: string; limit: number; hub: string; person: string; subs:
 // setup is kept ready on each but the one it is on (readyFor). The one in use too, as what a running copy read may be a switch old.
 interface Found {id: string; up: string; at: number; pictures: string; name: string; homes: string[]}
 const hubs = new Map<string, Found>(), seats = new Map<string, Seat>();
-/* A person's top-level libraries on their own server, asked for once and kept ten minutes per running copy. */
-const libraries = new Map<string, {ids: Set<string>; at: number}>();
+/* A person's top-level libraries on their own server, asked for once and kept ten minutes per running copy. Asked before the app's own
+   request goes (a watched list under one of them, below), so given LIBRARIES_WAIT at most: a server that says nothing leaves the request
+   to go on as asked, not held with it. */
+const libraries = new Map<string, {ids: Set<string>; at: number}>(), LIBRARIES_WAIT = 3000;
 async function librariesOf(seat: Seat): Promise<Set<string>> {
   const key = `${seat.base}/${seat.upId}`, known = libraries.get(key);
   if (known && Date.now() - known.at < 600_000) return known.ids;
-  const answer = await fetch(`${seat.base}/UserViews?userId=${encodeURIComponent(seat.upId)}`, {headers: {accept: 'application/json', authorization: `MediaBrowser Client="AIOHub", Device="AIOHub", DeviceId="hub-${seat.jf}", Version="1", Token="${seat.up}"`}})
+  const answer = await fetch(`${seat.base}/UserViews?userId=${encodeURIComponent(seat.upId)}`, {headers: {accept: 'application/json', authorization: `MediaBrowser Client="AIOHub", Device="AIOHub", DeviceId="hub-${seat.jf}", Version="1", Token="${seat.up}"`}, signal: AbortSignal.timeout(LIBRARIES_WAIT)})
     .then(found => found.ok ? found.json() : null).catch(() => null) as {Items?: {Id?: string}[]} | null;
   const ids = new Set((answer?.Items ?? []).map(item => String(item.Id ?? '')).filter(Boolean));
   if (libraries.size > 2000) libraries.clear();
@@ -844,7 +846,7 @@ async function calledBy(seat: Seat, item: string) {
    come from what passes through here; the hub never reads the file, nor asks anyone its size. Within those ten minutes a read
    that gets further is still noted, though only once it passes another twentieth of the file or two minutes after the last one
    this copy noted (FOLLOW), so a download that runs on is not taken for one that stopped. `source`: the version the app asked
-   for (MediaSourceId), when it said. */
+   for (MediaSourceId), when it said; the version in brief (`version`, versionOf) is kept from it as a sitting keeps it, for Activity. */
 const FETCH = /^\/(?:videos\/([\w-]{1,80})\/stream(?:\.\w{1,8})?|items\/([\w-]{1,80})\/(?:download|file))$/, naming = new Set<string>(), SAME_FETCH = 1800, FOLLOW = 120;
 const fetchedAt = new Map<string, {at: number; furthest: number | null; size: number | null; wrote: number}>();
 /* A read from the start of the file that is no small peek: no Range at all, `bytes=0-` (to the end), or `bytes=0-N` of 8 MB or
@@ -889,8 +891,10 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
   // far it was read was noted (`furthest` NULL) likewise. The size is the version asked for, else the title's only version, as
   // the app was last told them (sized); one not known as the fetch began is taken from the next read that finds it.
   const fresh = `(excluded.at - fetches.last > ${SAME_FETCH} OR fetches.at = 0)`;
-  const row = await env.DB.prepare(`INSERT INTO fetches (hub, person, item, device, at, last, asked, place, net, reads, whole, furthest, open, size) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, 1, ?9, ?10, ?11,
-    (SELECT coalesce(json_extract(c.items, '$.s."' || ?12 || '"'), json_extract(c.items, '$.one')) FROM rows_cache c WHERE c.hub = ?1 AND c.person = ?2 AND c.kind = 'size:' || ?3)) ON CONFLICT (hub, person, item, device) DO UPDATE SET
+  const row = await env.DB.prepare(`INSERT INTO fetches (hub, person, item, device, at, last, asked, place, net, reads, whole, furthest, open, size, version) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, 1, ?9, ?10, ?11,
+    (SELECT coalesce(json_extract(c.items, '$.s."' || ?12 || '"'), json_extract(c.items, '$.one')) FROM rows_cache c WHERE c.hub = ?1 AND c.person = ?2 AND c.kind = 'size:' || ?3),
+    (SELECT coalesce(json_extract(c.items, '$.d."' || ?12 || '"'), json_extract(c.items, '$.od')) FROM rows_cache c WHERE c.hub = ?1 AND c.person = ?2 AND c.kind = 'size:' || ?3)) ON CONFLICT (hub, person, item, device) DO UPDATE SET
+    version = CASE WHEN ${fresh} THEN excluded.version ELSE coalesce(fetches.version, excluded.version) END,
     place = CASE WHEN ${fresh} THEN excluded.place ELSE fetches.place END, net = CASE WHEN ${fresh} THEN excluded.net ELSE fetches.net END,
     at = CASE WHEN ${fresh} THEN excluded.at ELSE fetches.at END, asked = CASE WHEN ${fresh} THEN excluded.asked ELSE max(fetches.asked, excluded.asked) END,
     reads = CASE WHEN ${fresh} THEN 1 WHEN fetches.reads = 0 THEN 0 ELSE fetches.reads + 1 END, whole = CASE WHEN ${fresh} THEN excluded.whole ELSE max(fetches.whole, excluded.whole) END,

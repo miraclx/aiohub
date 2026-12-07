@@ -129,8 +129,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   app, and each account whose sync is on gets it. A tick reaches Trakt only once their own server has taken it.
 - **Bringing in their history.** Turning a sync on, or a server move, brings every connected place level once, in the
   background, with a bar on their page. It only adds. Earlier plays go to Trakt only if they say Add them, and only the ones
-  still ticked in the list: one they untick is left off Trakt for good and never offered again. An episode with no date of its
-  own goes to Trakt dated by its airing; a film with none, a little over two weeks before this began.
+  still ticked in the list: one they untick is left off Trakt for good and never offered again. With every one unticked, the button
+  is Leave these off: all of them left off for good, nothing sent. An episode with no date of its own goes to Trakt dated by its
+  airing; a film with none, a little over two weeks before this began. An episode numbered one way at one place and another way at
+  the other (Cunk on Earth: its own show's season 1 at TMDB and MDBList, season 2 of "Cunk on..." at Trakt) is the same episode by
+  the ids both give it, so what one has is never offered or sent to the other again.
 - **From Trakt**, with Trakt sync on: what they watch in other Trakt apps reaches their apps within about 20 minutes while they
   are using them or something of theirs changed lately, and within about an hour otherwise.
 - **A deleted play stays deleted.** The hub remembers what it sent where, and never sends it again.
@@ -171,6 +174,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **People** says where each person is in plain words ("Hasn't joined yet", "Watched today · 6 h this week", "Past today's
   limit"), with a green dot while they are watching. Each person's own Activity opens with their week.
 - **Theme and accent.** Each person picks their own, under You.
+- **Names are the manager's.** A person sees their name under You but can't change it: it is their sign-in name in the apps too.
 
 ## Servers and safety
 
@@ -272,7 +276,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   up with, a second copy for some of them. Days that ran every five minutes say nothing more once it is turned on. And how long
   Trakt made this copy wait today, with a warning past three hours.
 - **Activity**, for the whole hub or a group: who is watching what right now, and what was watched before. A name or picture
-  opens that person's own Activity.
+  opens that person's own Activity. Which version a play or a download was ("1080p · 12.4 GB") sits folded behind a small pin
+  beside the device, unfolding when pressed or hovered, as where it was does.
 - **Daily budget**, under Hub, General: today's requests by app and by person against the budget, and when it starts again. With
   A busy day is said on People once it passes about 60% of `DAILY_REQUESTS`, or of the free plan's 100,000 while it is unset.
 - **Debrid accounts.** The hub holds several, and each group or person uses the one picked for them. Nobody else sees the keys.

@@ -763,3 +763,5 @@ label.sheet-sub { display: block; }
 .accounts .who strong { overflow-wrap: anywhere; }
 /* The backup's passphrase on a phone: the field across the sheet, its buttons on the line below (src/pages.tsx, BackupSheet). */
 @media (max-width: 520px) { .field-row.phrase-row { flex-wrap: wrap; } .field-row.phrase-row input { flex-basis: 100%; } }
+/* A value shown, not changed, beside its setting (a member's own name). */
+.setting-value { font-weight: 550; overflow-wrap: anywhere; }

@@ -4,6 +4,15 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- Activity: which version a play was ("1080p · 12.4 GB") is folded behind a small pin beside the device until you press or hover it,
+  and downloads now say it too.
+- People can no longer rename themselves: their name is also how they sign in to their apps. They see it under You, set by whoever runs
+  the hub.
+- The offer of earlier plays for Trakt: with every one unticked, the button is now Leave these off, which leaves them all off for good.
+  And an episode numbered differently at Trakt than at home (Cunk on Earth is its own show at TMDB and MDBList, season 2 of "Cunk on..."
+  at Trakt) is matched by its ids, so it is no longer offered or sent twice.
+- A player app's request for what was watched in a library no longer waits on a server that stops answering: the hub's look at that
+  person's libraries gives up after three seconds.
 - Someone who reached today's limit now has a line under Needs a look, with Add 10% today: a tenth of their limit more, for today only,
   as often as you press it, gone at the reset. Today, under Daily budget, offers the same beside anyone near their limit. Their apps
   now play a clip of its own past the limit: "Today's limit is reached. Try again later." A pause keeps its own.

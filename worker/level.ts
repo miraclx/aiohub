@@ -70,6 +70,9 @@ interface Work {
   alias?: Record<string, string>;
   // Each title or episode watched anywhere: [when, where].
   seen?: Record<string, [number, number]>;
+  // An episode's own ids, where a place gave them (Trakt's history, MDBList), as `tvdb:1 imdb:tt2 tmdb:3`: the same episode under two
+  // numberings (plan, below).
+  eids?: Record<string, string>;
   todo?: {trakt: string[]; lists: string[]; here: string[]};
 }
 
@@ -148,7 +151,15 @@ async function fromHere(env: Env, hub: string, person: string, work: Work, link:
   }
 }
 type Watched = {last_watched_at?: string; movie?: Media; show?: Media; seasons?: {number?: number; episodes?: {number?: number; last_watched_at?: string}[]}[]};
-type Played = {watched_at?: string; type?: string; movie?: Media; show?: Media; episode?: {season?: number; number?: number}};
+type Played = {watched_at?: string; type?: string; movie?: Media; show?: Media; episode?: {season?: number; number?: number; ids?: EpisodeIds}};
+type EpisodeIds = {tvdb?: unknown; imdb?: unknown; tmdb?: unknown};
+/* An episode's own ids noted under its key (`eids`), as tokens: tvdb, imdb and tmdb, each only when it is one. */
+function episodeIds(work: Work, key: string, ids: EpisodeIds | undefined) {
+  const tokens = [Number(ids?.tvdb) > 0 ? `tvdb:${Number(ids!.tvdb)}` : '', /^tt\d+$/.test(String(ids?.imdb ?? '')) ? `imdb:${ids!.imdb}` : '', Number(ids?.tmdb) > 0 ? `tmdb:${Number(ids!.tmdb)}` : ''].filter(Boolean);
+  if (!tokens.length) return;
+  const had = (work.eids ??= {})[key]?.split(' ') ?? [];
+  work.eids[key] = [...new Set([...had, ...tokens])].join(' ');
+}
 /* One read of Trakt or MDBList, by what is left to read. */
 async function readOne(env: Env, hub: string, person: string, work: Work, what: string, key: string): Promise<{fault?: string; over?: boolean}> {
   const w = work as Required<Work>;
@@ -172,7 +183,7 @@ async function readOne(env: Env, hub: string, person: string, work: Work, what: 
     for (const entry of got.items) {
       const movie = entry.type === 'movie', t = titleOf(w, movie ? 'movie' : 'show', (movie ? entry.movie : entry.show)?.ids, (movie ? entry.movie : entry.show)?.title);
       const k = !t ? '' : movie ? t : episodeKey(t, entry.episode?.season, entry.episode?.number);
-      if (k) saw(work, k, secs(entry.watched_at), TRAKT);
+      if (k) {saw(work, k, secs(entry.watched_at), TRAKT); if (!movie) episodeIds(work, k, entry.episode?.ids);}
     }
     if (got.more) work.reads!.unshift(`trakt:history:${page + 1}`);
     return {};
@@ -181,14 +192,14 @@ async function readOne(env: Env, hub: string, person: string, work: Work, what: 
   // (`lists:<page>:<cursor>`). A further read is made while MDBList says there is more and the page brought something new, and
   // never more than LISTS_PAGES (about 20,000 entries; what is past that is not brought in).
   const [, number, cursor = ''] = what.split(':'), page = Number(number);
-  const body = await watchedPage<{last_watched_at?: string; movie?: Media}, {last_watched_at?: string; episode?: {season?: number; number?: number; show?: Media}}>(mdblist(env, key), {}, cursor);
+  const body = await watchedPage<{last_watched_at?: string; movie?: Media}, {last_watched_at?: string; episode?: {season?: number; number?: number; show?: Media; ids?: EpisodeIds}}>(mdblist(env, key), {}, cursor);
   if (!body) return {fault: NO_ANSWER.mdblist.error};
   // A mark with no date is kept with none (0): it is never taken for one from after Trakt sync was turned on, so it goes to Trakt only
   // once they said yes to what they watched before, and wherever it goes it is dated a little over two weeks back (entryOf), but an
   // episode going to Trakt, which goes as released (bodyOf).
   const held = () => Object.values(work.seen!).filter(([, mask]) => mask & LISTS).length, was = held();
   for (const item of body.movies ?? []) {const t = titleOf(w, 'movie', item.movie?.ids, item.movie?.title); if (t) saw(work, t, secs(item.last_watched_at), LISTS);}
-  for (const item of body.episodes ?? []) {const t = titleOf(w, 'show', item.episode?.show?.ids, item.episode?.show?.title), k = t && episodeKey(t, item.episode?.season, item.episode?.number); if (k) saw(work, k, secs(item.last_watched_at), LISTS);}
+  for (const item of body.episodes ?? []) {const t = titleOf(w, 'show', item.episode?.show?.ids, item.episode?.show?.title), k = t && episodeKey(t, item.episode?.season, item.episode?.number); if (k) {saw(work, k, secs(item.last_watched_at), LISTS); episodeIds(work, k, item.episode?.ids);}}
   if (body.next && held() > was && page < LISTS_PAGES) work.reads!.unshift(`lists:${page + 1}:${body.next}`);
   return {};
 }
@@ -208,13 +219,22 @@ async function plan(env: Env, hub: string, person: string, work: Work, places: P
     if (!got || !to || to === got.t) continue;
     const moved = got.season != null ? `${to}:${got.season}:${got.episode}` : to, [at, mask] = work.seen![key];
     delete work.seen![key]; saw(work, moved, at, mask);
+    if (work.eids?.[key]) {const ids = work.eids[key]; delete work.eids[key]; work.eids[moved] = [...new Set([...(work.eids[moved]?.split(' ') ?? []), ...ids.split(' ')])].join(' ');}
   }
+  // One episode under two numberings (Cunk on Earth: its own show's season 1 at TMDB and MDBList, season 2 of "Cunk on..." at Trakt):
+  // the same by any id both places give it, so what one place holds under its numbering counts as held under the other's too, and is
+  // neither offered nor sent there again (Add them would have written them twice). Only an episode whose own ids a place gave; their own
+  // server's plays carry none (front.ts, idsOf), so theirs go by the numbers, as before.
+  const shared = new Map<string, number>();
+  for (const [key, ids] of Object.entries(work.eids ?? {})) for (const id of ids.split(' ')) shared.set(id, (shared.get(id) ?? 0) | (work.seen![key]?.[1] ?? 0));
+  const held = (key: string, mask: number) => (work.eids?.[key]?.split(' ') ?? []).reduce((all, id) => all | (shared.get(id) ?? 0), mask);
   const [skip, gone, toTrakt, toLists, toHere] = [watchedIn(await skippedOf(env, hub, person)), await unmarks(env, hub, person), places.trakt || places.traktHeld ? watchedIn(await ledger(env, hub, person, 'trakt')) : new Set<string>(),
     places.lists ? watchedIn(await ledger(env, hub, person, 'mdblist')) : new Set<string>(), places.here ? await ledger(env, hub, person, 'here') : new Set<string>()];
   const from = places.earlier || !places.link ? 0 : sendingSince(places.link);
   const todo = {trakt: [] as string[], lists: [] as string[], here: [] as string[]}, offer: string[] = [];
   // Newest first, so a long history brings the most recent across first.
-  for (const [key, [at, mask]] of Object.entries(work.seen!).sort((a, b) => b[1][0] - a[1][0])) {
+  for (const [key, [at, own]] of Object.entries(work.seen!).sort((a, b) => b[1][0] - a[1][0])) {
+    const mask = held(key, own);
     // (One with no date (0) is left out only when it was marked unwatched at all.)
     if ((gone.has(key) && before(gone, key, at)) || skip.has(key)) continue;
     // Trakt lacks it. It goes now if they said yes to what they watched before, or it is from after sync was turned on; otherwise
@@ -249,13 +269,19 @@ const offerOf = (work: Work, keys: string[]): Offer => {
 /* The offer as their page asks for it: how many, and the newest hundred (what each is called, its line, and when, if known). What
    happened since it was worked out counts: one sent to Trakt by another pass, marked unwatched in an app, or left out on their page
    is no longer offered. Nothing with Trakt sync off, or before this has worked it out. */
-export async function offered(env: Env, hub: string, person: string): Promise<{earlier: number; plays: {key: string; title: string; detail: string; at: number}[]}> {
+async function offerLeft(env: Env, hub: string, person: string): Promise<{offer: Offer | null; left: [string, number][]}> {
   const kept = await env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, EARLIER).first<{items: string}>();
   let offer: Offer | null = null;
   try {offer = kept ? JSON.parse(kept.items) as Offer : null;} catch {offer = null;}
-  if (!offer?.keys?.length) return {earlier: 0, plays: []};
+  if (!offer?.keys?.length) return {offer: null, left: []};
   const [skip, gone, sent] = [watchedIn(await skippedOf(env, hub, person)), await unmarks(env, hub, person), watchedIn(await ledger(env, hub, person, 'trakt'))];
-  const left = offer.keys.filter(([key, at]) => !skip.has(key) && !(gone.has(key) && before(gone, key, at)) && !sent.has(key));
+  return {offer, left: offer.keys.filter(([key, at]) => !skip.has(key) && !(gone.has(key) && before(gone, key, at)) && !sent.has(key))};
+}
+/* Every play the offer still holds, by key: "Leave these off" leaves them all out for good (api.ts, 'matching/leave'). */
+export const offeredKeys = async (env: Env, hub: string, person: string) => (await offerLeft(env, hub, person)).left.map(([key]) => key);
+export async function offered(env: Env, hub: string, person: string): Promise<{earlier: number; plays: {key: string; title: string; detail: string; at: number}[]}> {
+  const {offer, left} = await offerLeft(env, hub, person);
+  if (!offer) return {earlier: 0, plays: []};
   // Each with its key, so one unticked on their page can be left out for good (api.ts, 'matching': `leave`).
   return {earlier: left.length, plays: left.slice(0, 100).map(([key, at]) => {const got = parts(key)!; return {key, title: offer!.names[got.t] || 'Untitled', detail: detail(got.season, got.episode), at};})};
 }
