@@ -52,7 +52,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Remembering someone** and **Someone in the news** are Right now kinds about an actor, from public data only. Off until
   switched on under Kinds of pick.
 - **Kinds of pick.** Two cards under the rows, For you and Right now: each kind in order, what it gives today and which row
-  holds it. Drag to reorder, switch a kind off. A For you row with nothing of the person's own takes Right now's next.
+  holds it. Drag to reorder, switch a kind off. A For you row with nothing of the person's own takes Right now's next. Each
+  kind's switch is set on its own, for the hub, a group or one person: someone who switches one kind still follows the hub or
+  their group for every other, and each line says where its switch is from, with its own reset. The order has its own reset.
 - **A pick is theirs to change.** Keep it, swap it for one of the day's other options, or ask never to be picked for from a
   title again. A Right now row with nothing going on says so, on the site and in Add row before it is added.
 - **A change is picked in the next run.** A For you or Right now row added, or kinds or a limit changed, is picked within minutes,
@@ -110,7 +112,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 
 ## History and tracking
 
-- **Activity** shows what was watched: how far in, which parts were played, on which device and roughly where. Also downloads
+- **Activity** shows what was watched: how far in, which parts were played, on which device and roughly where, and which
+  version played ("1080p · 12.4 GB"), quietly beside the device, where the app said. Also downloads
   ("download stopped at about 40%"), watchlist adds, drops and clears made in the apps. Notes go after half a year.
 - **Downloads count as interest**, never as watched: they seed For you and Recommended, and nothing downloaded is marked watched
   or sent to Trakt or MDBList.
@@ -121,7 +124,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **What syncs.** Watch, mark watched or unwatched, save or un-save, drop or un-drop a show, or clear Continue Watching in any
   app, and each account whose sync is on gets it. A tick reaches Trakt only once their own server has taken it.
 - **Bringing in their history.** Turning a sync on, or a server move, brings every connected place level once, in the
-  background, with a bar on their page. It only adds. Earlier plays go to Trakt only if they say Add them.
+  background, with a bar on their page. It only adds. Earlier plays go to Trakt only if they say Add them, and only the ones
+  still ticked in the list: one they untick is left off Trakt for good and never offered again. An episode with no date of its
+  own goes to Trakt dated by its airing; a film with none, a little over two weeks before this began.
 - **From Trakt**, with Trakt sync on: what they watch in other Trakt apps reaches their apps within about 20 minutes while they
   are using them or something of theirs changed lately, and within about an hour otherwise.
 - **A deleted play stays deleted.** The hub remembers what it sent where, and never sends it again.
@@ -169,7 +174,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Public servers' uptime.** Where the manager picks an AIOMetadata server (Hub, General, Servers, and the first-time setup),
   the public ones are listed with how much of the last 30 days each was up, from the IbbyLabs Uptime Tracker (credited with a
   link), asked when the list opens and kept a day. Picking one fills the address, checked as any other. `SERVER_UPTIME` set to
-  `off` turns it off; off or not answering, no list and no figure.
+  `off` turns it off; off or not answering, no list and no figure. A server whose AIOMetadata has player apps switched off
+  (Jellyfin off there, as it says itself) is greyed and can't be picked: "Player apps aren't switched on there". Asked of each
+  server with the list, so once a day at most.
 - **Old setups cleared.** Setups left on the old server are removed in the background, once a day for up to 30 days. A
   person's own stays until their history is on the new server, and their 30 days start then. Servers says what is still there,
   and how many people's history is brought over and how many are still being brought over; Background work has a line, Leaving old servers. A setup a server lost is made again.
