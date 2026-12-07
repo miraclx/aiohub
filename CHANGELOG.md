@@ -19,6 +19,13 @@ Newest first. Dates are the commit dates on `main`.
   lines, and puts those that can't be used with your hub behind one line.
 - A hand edit in someone's Home setup on the live server now reaches the next in line within a day.
 - Plainer words across the site for the apps and the hub.
+- The hub's tabs are now Home, Playback, Sources, Health and General. Health has Needs a look on top (people and servers together),
+  the Servers lists, Notifications, Background work and Today. General has the name, daily budget, backups, the refresh address and
+  Advanced.
+- The refresh address is a card like Notifications: what it does in one line, how it stands, and Call it now, Change and Turn off.
+- Add 10% today says what it added in place, then offers Add 10% more.
+- Background work only mentions how busy it is when it is falling behind, and Trakt's waits only when they last an hour or more.
+- A Streams server's detail says which of your hub's sources it offers.
 - Activity: which version a play was ("1080p · 12.4 GB") is folded behind a small pin beside the device until you press or hover it,
   and downloads now say it too.
 - People can no longer rename themselves: their name is also how they sign in to their apps. They see it under You, set by whoever runs
