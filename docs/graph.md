@@ -17,14 +17,18 @@ Two layers, wired by hand.
   - Each person's AIOMetadata setup, for Trending, Top Rated, Popular and Mixed Genre Collections, on its own cache. The hub
     cannot share these, refresh them, or stand in for them, and Mixed Genre Collections rests on one list per folder.
 - **What answers the app: the kept copies** (kept.ts, **built**): one per person and request, answered at once, asked again behind
-  when over five minutes old, made again by a background run when the person did something.
-- **Triggers are written by hand:** "they did something" (`moved`) sets aside every copy of theirs and remakes all of it; daily
+  when over five minutes old, made again by a background run when the person did something (only the copies that read what they do:
+  step 1, **built**).
+- **Triggers are written by hand:** "they did something" (`moved`) set aside every copy of theirs and remade all of it (now only those
+  that read their activity: step 1); daily
   hours (01:00 Services and Genres, 04:00 Recommended and look-ups, 05:00 picks); a setup saved.
 
 What that costs:
-- **Not instant when it matters most:** after someone finishes an episode, every row of theirs waits for the server on their next
-  Home, though Top Rated, Trending and the folders cannot have changed (unless watched titles are left out everywhere).
-- **Calls nobody needed:** the same remake for rows whose inputs did not change; the same Top Rated asked for by each person's setup.
+- **Not instant when it matters most:** after someone finished an episode, every row of theirs waited for the server on their next
+  Home, though Top Rated, Trending and the folders cannot have changed (unless watched titles are left out everywhere). Step 1 ends
+  this for those rows.
+- **Calls nobody needed:** the same remake for rows whose inputs did not change (ended by step 1); the same Top Rated asked for by
+  each person's setup.
 - **Rows with one way to exist:** the AIOMetadata-made ones.
 
 ## The graph
@@ -49,11 +53,15 @@ Trending stale for everyone at once, and nothing else.
 
 ## In what order
 
-1. **Each kept copy says what it depends on.** When a copy is kept, the hub notes whether its row reads the person's activity:
+1. **Each kept copy says what it depends on (built).** When a copy is kept, the hub notes whether its row reads the person's activity:
    their own lists, the hub's personal rows (Recommended, For you, New for you, Up Next, Recently Watched), and every row when
    Watched titles leaves them out everywhere. A move of theirs sets aside and remakes only those; the rest stay answered at once and
    are asked again behind on age, as now. Smallest step; the served layer of the graph. Gains: Home instant after watching; fewer
-   remakes.
+   remakes. As built (kept.ts, `acts`; 7 Dec): everybody's rows are named by their catalog or folder (native.ts, everybodys), and any
+   row not named counts as reading their activity, a For you or Right now place among them (its catalog changes with each day's
+   pick, so a place that lists watched titles too, a Top 10 or the season's, still waits); the libraries do not. Watched titles is
+   read as a copy is looked at, not noted with it, so a change of it counts at once. A copy used at once after a move is also asked
+   for again behind, so the watched marks on its titles catch up by the next open.
 2. **The hub's own rows become sources.** Watchlist, Recently Watched, Up Next and New for you are made behind like the rest, each
    from its declared inputs, so opening a row never waits on Trakt or MDBList. Gains: no row makes a call when opened.
 3. **The AIOMetadata-made rows move under the hub.** The hub serves Trending, Top Rated, Popular and each Mixed Genre folder as it

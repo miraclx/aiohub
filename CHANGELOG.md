@@ -4,6 +4,12 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- Home is there at once after watching. Finishing an episode, ticking a title or saving one used to make every row of that
+  person's wait for their server on the next open, Trending and Top Rated too. Now only the rows that follow what they do wait
+  (Recommended, For you and Right now, their own lists, and every row while their Watched titles leaves watched titles out
+  everywhere); Trending, Top Rated, Popular, the Services, Genres and Mixed Genre folders and the list of libraries open at once,
+  and are asked for again behind so a title just watched shows as watched by the next open. Only the rows that follow what they do
+  are made again after watching, so a busy evening asks their server for less.
 - Rows made from what someone does (Recommended, Recently Watched, Up Next, New for you) say "From your activity" ("From their
   activity" on a manager's view) instead of naming each account and "watched here"; the row's own line still says what feeds it.
   A Watchlist or a list row still names its account.
