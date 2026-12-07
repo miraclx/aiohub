@@ -263,12 +263,16 @@ function traktAnswer(request, path, body, send, answer) {
   if (path === '/users/settings') return send(200, {user: {username: 'adatrakt'}});
   // Reads for the rows the hub serves. Kept apart from the calls that write, which the tests below count exactly.
   const [where, query] = path.split('?');
+  // `down`: every read meets a fault on Trakt's side (a 503, which sets no wait), each noted as it is asked.
+  if (request.method === 'GET' && trakt.down) {trakt.reads.push({where, query, auth}); return send(503, {});}
   if (request.method === 'GET' && where === '/sync/last_activities') {trakt.reads.push({where, auth}); return trakt.refuseReads ? tooMany(answer) : send(200, trakt.activity);}
   // Her calendars (New for you): new episodes of her shows, and films on her watchlist as they come out to watch at home, for the
   // days asked for, 33 at most as Trakt allows.
   const calendar = request.method === 'GET' && /^\/calendars\/my\/(shows|dvd)\/(\d{4}-\d\d-\d\d)\/(\d+)$/.exec(where);
   if (calendar) {
     trakt.reads.push({where: `/calendars/my/${calendar[1]}`, query: `${calendar[2]}/${calendar[3]}`, auth}); if (trakt.refuseReads) return tooMany(answer);
+    // `calendarsLeft`: that many more answer, then each a fault on Trakt's side (a 503, which sets no wait).
+    if (trakt.calendarsLeft !== undefined && trakt.calendarsLeft-- <= 0) return send(503, {});
     const from = Date.parse(calendar[2]), to = from + Number(calendar[3]) * 86400e3;
     return Number(calendar[3]) > 33 ? send(400, {}) : send(200, trakt.calendar[calendar[1]].filter(item => {const at = Date.parse(item.first_aired ?? item.released); return at >= from && at < to;}));
   }
@@ -6977,6 +6981,64 @@ test('her own row with nothing in it is left out of her libraries: noted as the 
     trakt.watchlist = []; sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind LIKE 'watchlist%'"); trakt.refuseReads = true; assert.deepEqual(await row('all', 'watchlist'), []); trakt.refuseReads = false; waited();
     assert.deepEqual((await libraries()).names, all);
   } finally {trakt.refuseReads = false; waited(); trakt.watchlist = was.watchlist; lists.watchlist = was.lists; fake.home = homeOf; sql("DELETE FROM rows_cache WHERE person IN ('ada', 'ben') AND (kind LIKE '%watchlist%' OR kind = 'empty')");}
+});
+test('empty rows: a row read short just now is never noted (New for you with no calendar answering, some not, or a copy never made whole; Up Next with what she watched not known, or read short); the re-checks behind are two an answer at most, each row once a minute at most', async () => {
+  const ada = homeApp(adaKept.AccessToken), dash = id => id.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-'), hubId = sql('SELECT id FROM hubs')[0].id;
+  const base = served[0].sourceUrl.split('/catalog/')[0], row = async (type, id) => (await (await fetch(`${base}/catalog/${type}/${id}.json`)).json()).metas;
+  const notes = () => JSON.parse(sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'empty'")[0]?.items ?? '{}'), forget = () => sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'empty'");
+  const kept = sql("SELECT kind, at, items FROM rows_cache WHERE person = 'ada' AND kind IN ('ahead', 'new')"), was = {watchlist: trakt.watchlist, lists: lists.watchlist, upNext: trakt.upNext, calendar: trakt.calendar};
+  // (Up Next goes by one show looked up ahead that none she watched is; New for you has nothing found ahead.)
+  const ahead = JSON.stringify({ids: {}, shows: {999999: {t: 'x', last: 1, aired: 0, next: -1, nextAt: 0, at: Math.floor(Date.now() / 1000)}}, films: {}, fresh: [], gone: {}});
+  const refused = async (type, id) => {trakt.refuseReads = true; try {assert.deepEqual(await row(type, id), []);} finally {trakt.refuseReads = false; waited();}};
+  const nextFresh = () => sql("UPDATE rows_cache SET at = unixepoch() WHERE person = 'ada' AND kind = 'next'"), history = "person = 'ada' AND (kind = 'history' OR kind LIKE 'history.%')";
+  try {
+    trakt.watchlist = []; lists.watchlist = []; trakt.upNext = []; trakt.calendar = {shows: [], dvd: []}; forget();
+    sql(`DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE '%watchlist%' OR kind IN ('next', 'new', 'ahead')); INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'ahead', unixepoch(), '${ahead}')`);
+    // New for you: every calendar answering, empty, is a whole read: noted.
+    assert.deepEqual(await row('all', 'upnext_new'), []); assert.deepEqual(Object.keys(notes()), ['all/upnext_new']); forget();
+    // None answering: nothing noted.
+    sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'new'"); await refused('all', 'upnext_new'); assert.deepEqual(notes(), {});
+    // A copy under its time that was never made from every calendar: nothing noted.
+    sql(`INSERT OR REPLACE INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'new', unixepoch(), '{"list":[],"gone":{}}')`); assert.deepEqual(await row('all', 'upnext_new'), []); assert.deepEqual(notes(), {});
+    // The first month's calendars answering and the next not: nothing noted.
+    sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'new'"); trakt.calendarsLeft = 2;
+    try {assert.deepEqual(await row('all', 'upnext_new'), []);} finally {trakt.calendarsLeft = undefined;}
+    assert.deepEqual(notes(), {}); sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'new'");
+    // Up Next: with what she watched known whole, empty is noted.
+    assert.deepEqual(await row('series', 'up_next'), []); assert.deepEqual(Object.keys(notes()), ['series/up_next']); forget();
+    // What she watched never read and not answering (Trakt's own Up Next kept fresh, so only that is short): nothing noted.
+    sql(`DELETE FROM rows_cache WHERE ${history}`); nextFresh(); await refused('series', 'up_next'); assert.deepEqual(notes(), {});
+    // Read once, then past its time and not answering (known, but read short): nothing noted.
+    assert.deepEqual(await row('series', 'up_next'), []); forget(); sql(`UPDATE rows_cache SET at = at - 3600 WHERE ${history}`); nextFresh();
+    await refused('series', 'up_next'); assert.deepEqual(notes(), {});
+    assert.deepEqual(await row('series', 'up_next'), []); assert.deepEqual(Object.keys(notes()), ['series/up_next'], 'a whole read again');
+    // The re-checks: three of her rows noted ten minutes ago and listed by her server, each read short when looked at again (Trakt not
+    // answering, so nothing is noted and the notes stay as they were): which were looked at shows in what Trakt was asked.
+    const own = [['Watchlist', 'all', 'watchlist', '/sync/watchlist/'], ['New for you', 'all', 'upnext_new', '/calendars/my/shows/'], ['Up Next', 'series', 'up_next', '/sync/progress/up_next']], ats = own.map(([, type, id]) => `${type}/${id}`);
+    fake.home = (rest, uuid, headers) => {
+      const [path, query = ''] = rest.split('?'), views = /^\/userviews$|^\/users\/[^/]+\/views$/i.test(path) || (/^(\/users\/[^/]+)?\/items$/i.test(path) && !/parentid|recursive=true/i.test(query)), got = homeOf(views ? '/UserViews' : rest, uuid, headers);
+      return views ? {...got, Items: [...own.map(([Name, type, id]) => ({Name, ServerId: uuid, Id: dash(viewOf(type, `custom.aiohub_rows.${type}.${id}`)), Type: 'CollectionFolder'})), ...got.Items], TotalRecordCount: got.TotalRecordCount + own.length} : got;
+    };
+    const at = Math.floor(Date.now() / 1000) - 600;
+    sql(`DELETE FROM kept WHERE person = 'ada' AND ask = '/UserViews'; DELETE FROM rows_cache WHERE person = 'ada' AND kind IN ('watchlist', 'new', 'next'); INSERT OR REPLACE INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'empty', ${at}, json_object(${ats.map(one => `'${one}', ${at}`).join(', ')}))`);
+    // (Nothing written by the test from here: a write behind the Worker's back is taken as a copy just started, the minute forgotten.)
+    trakt.down = true;
+    const checked = async (headers = {}) => {
+      const from = trakt.reads.length, got = JSON.parse((await ada('/UserViews', {headers})).text); await idle();
+      assert.ok(!got.Items.some(item => own.some(([name]) => name === item.Name)), 'all three left out'); return ats.filter((_, n) => trakt.reads.slice(from).some(read => read.where.startsWith(own[n][3])));
+    };
+    // Two of the three, the first two listed.
+    assert.deepEqual(await checked(), ats.slice(0, 2)); assert.ok(own.every(([name]) => sql("SELECT body FROM kept WHERE person = 'ada' AND ask = '/UserViews'")[0].body.includes(`"${name}"`)), 'listed by her server');
+    assert.deepEqual(Object.values(notes()), [at, at, at], 'nothing noted');
+    // At once again: only the third; the two are not looked at again within the minute.
+    assert.deepEqual(await checked(), ats.slice(2));
+    // A minute on: the first again (New for you's copy from the try before is under its time, so it asks nothing), not the third.
+    assert.deepEqual(await checked({'x-test-later': '61000'}), ats.slice(0, 1));
+  } finally {
+    trakt.refuseReads = false; trakt.down = false; trakt.calendarsLeft = undefined; waited(); fake.home = homeOf; Object.assign(trakt, {watchlist: was.watchlist, upNext: was.upNext, calendar: was.calendar}); lists.watchlist = was.lists; forget();
+    sql(`DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE '%watchlist%' OR kind IN ('next', 'new', 'ahead')); DELETE FROM kept WHERE person = 'ada' AND ask = '/UserViews'`);
+    for (const one of kept) sql(`INSERT OR REPLACE INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', '${one.kind}', ${one.at}, '${one.items.replaceAll("'", "''")}')`);
+  }
 });
 test('copies are made again behind once things settle, so the next Home does not wait: only those used lately, a few people a run, and not while the server is down', async () => {
   assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync'); await afresh(); const ada = homeApp(adaKept.AccessToken, {client: 'Odin'}), ben = homeApp(benKept.AccessToken), mine = `/Items?ParentId=${LIB}`, old = `/Items?ParentId=${LIB2}`, watchlist = `/Items?ParentId=${viewOf('all', 'custom.aiohub_rows.all.watchlist')}`;
