@@ -122,7 +122,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Activity** shows what was watched: how far in, which parts were played, on which device and roughly where, and which
   version played ("1080p · 12.4 GB"), quietly beside the device, where the app said. Also downloads
   ("download stopped at about 40%"), plays an app never reported ("watched about 37 min", from how long its file was read),
-  watchlist adds, drops and clears made in the apps. Notes go after half a year.
+  watchlist adds, drops and clears made in the apps. It opens on the last week; scrolling to the end loads the week before,
+  back to the earliest note kept (it says since when). Notes go after half a year.
 - **Downloads and unreported plays count as interest**, never as watched: they seed For you and Recommended, and nothing
   downloaded or played without a report is marked watched or sent to Trakt or MDBList.
 - **Connect** Trakt or MDBList, on the Accounts page, and the hub only reads: it fills their rows and sends nothing.
