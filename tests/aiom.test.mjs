@@ -8797,7 +8797,9 @@ test('Needs a look told: the hub at its daily budget is one line of its own, nam
     assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes('#hub budget'));
     notified.calls = []; at += 900_000; await look(at); assert.deepEqual(lines(), [], 'not again while it stays');
     // A tenth more for today: the line goes, and nothing is sent.
-    assert.deepEqual((await owner('POST', '/api/hub/extra', {})).body, {added: 10, extra: 10, budget: 100, used: 100});
+    // (`used`: the hub's count today, the manager's own page requests counted too, so at least what is there now.)
+    const counted = sql(`SELECT coalesce(sum(count), 0) AS n FROM requests WHERE day = '${day}' AND hub = '${id}'`)[0].n, {used, ...gave} = (await owner('POST', '/api/hub/extra', {})).body;
+    assert.deepEqual(gave, {added: 10, extra: 10, budget: 100}); assert.ok(used >= counted && counted >= 100, `used ${used} of ${counted}`);
     at += 900_000; await look(at); assert.deepEqual(lines(), []);
   } finally {
     sql(`UPDATE hubs SET data = '${before.replaceAll("'", "''")}' WHERE id = '${id}'; DELETE FROM requests WHERE hub = '${id}'; DELETE FROM requests_people WHERE hub = '${id}'; DELETE FROM rows_cache WHERE kind = 'needs'`);
