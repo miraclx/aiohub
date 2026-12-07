@@ -96,6 +96,9 @@ const CHECK: {[K in keyof Settings]-?: (value: unknown) => Settings[K]} = {
   // A share of the hub's daily budget, in whole percent in steps of 5 (requests.ts); 0 for no limit, set on purpose.
   dailyShare: value => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100 && value % 5 === 0 ? value : bad(400, 'Daily limit is a share from 5% to 100%, in steps of 5'),
   debrid: value => text(value, 40, 'Account'), sources: value => list(value, 60, 80, 'Sources'),
+  // Each kind switched at this level, on or off (data.ts, switchesOf); a kind no longer offered is dropped.
+  forYouKinds: value => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length <= 40 && Object.values(value).every(on => typeof on === 'boolean')
+    ? Object.fromEntries(Object.entries(value as Record<string, boolean>).filter(([id]) => FOR_YOU_KINDS.some(kind => kind.id === id))) : bad(400, 'For you is not valid'),
   forYouOff: value => list(value, 20, 20, 'For you').filter(id => FOR_YOU_KINDS.some(kind => kind.id === id)),
   forYouOn: value => list(value, 20, 20, 'For you').filter(id => FOR_YOU_KINDS.some(kind => kind.id === id && kind.ask)),
   forYouOrder: value => [...new Set(list(value, 20, 20, 'For you').filter(id => FOR_YOU_KINDS.some(kind => kind.id === id)))],
@@ -105,7 +108,7 @@ const CHECK: {[K in keyof Settings]-?: (value: unknown) => Settings[K]} = {
   formatter: value => labelNamed(value) ?? (!value || typeof value !== 'object' || Array.isArray(value) ? bad(400, 'Stream label is not valid')
     : {name: text((value as Record<string, unknown>).name, 20_000, 'Stream label'), description: text((value as Record<string, unknown>).description, 20_000, 'Stream label'), ...((value as Record<string, unknown>).custom === true ? {custom: true as const} : {})}),
 };
-const LATER = new Set<keyof Settings>(['ageBadge', 'dailyShare', 'forYouOff', 'forYouOn', 'forYouOrder', 'forYouBecause']);
+const LATER = new Set<keyof Settings>(['ageBadge', 'dailyShare', 'forYouKinds', 'forYouOff', 'forYouOn', 'forYouOrder', 'forYouBecause']);
 function cleanSettings(value: unknown, whole: boolean): Overrides {
   if (!value || typeof value !== 'object' || Array.isArray(value)) bad(400, 'Settings are not valid');
   const out: Record<string, unknown> = {};

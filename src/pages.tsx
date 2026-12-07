@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {ACCENTS, SAMPLE, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isNowKind, isPlace, nowOrderOf, orderOf, ordersOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
+import {ACCENTS, SAMPLE, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isNowKind, isPlace, nowOrderOf, orderOf, ordersOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import type {Noted} from './activity';
@@ -52,6 +52,14 @@ function editor({hub, update, toast, live}: PageProps, group?: Group, person?: P
     set: (key, value, note = 'Saved') => {update(next => {(target(next) as Partial<Settings>)[key] = value;}); toast(note);},
     // At the hub level there is no level above: the value goes back to the default this site ships with.
     reset: key => {update(next => {if (level === 'hub') (target(next) as Partial<Settings>)[key] = defaultSettings()[key] as never; else delete (target(next) as Partial<Settings>)[key];}); toast(level === 'hub' ? 'Back to the default' : `Following ${person ? group!.name : HUB} again`);},
+    // A kind of pick is kept at this level only while switched here: back to the level above's (or at the hub to how it starts), it
+    // is dropped. A list saved here before (forYouOff, forYouOn) becomes this level's switches as it is read, and is not kept.
+    switchKind: (id, on, note) => {update(next => {
+      const own = target(next) as Partial<Settings>, kinds = switchesOf(own);
+      if (on === null || level === 'hub' && on === startsOn(id)) delete kinds[id]; else kinds[id] = on;
+      delete own.forYouOff; delete own.forYouOn;
+      if (Object.keys(kinds).length) own.forYouKinds = kinds; else delete own.forYouKinds;
+    }); toast(note);},
   };
 }
 function copyOf(hub: Hub, source: Person, name: string, groupId = source.groupId): Person {
@@ -820,7 +828,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
         // Any change makes this Home their own, all of it as they see it (and as it would be with what they have yet to connect).
         target.rows = withWaiting(next, target.rows ? current(target.rows) : placed(groupRows(hub, group))); delete target.picks;
       }, note)}
-      onMute={kind => props.set(FOR_YOU_KINDS.find(item => item.id === kind)?.ask ? 'forYouOn' : 'forYouOff', FOR_YOU_KINDS.find(item => item.id === kind)?.ask ? (props.resolved.values.forYouOn ?? []).filter(id => id !== kind) : [...(props.resolved.values.forYouOff ?? []), kind], `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} won’t be picked`)}
+      onMute={kind => props.switchKind(kind, false, `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} won’t be picked`)}
       // "Less" from a row: that kind one step down its side's order (both sides are saved as one list), so it is picked a little less from the next pick.
       order={props.resolved.values.forYouOrder ?? []} onLess={kind => {const now = isNowKind(kind), side = now ? nowOrderOf(order) : orderOf(order), at = side.indexOf(kind), next = moved(side, at, at + 1);
         props.set('forYouOrder', now ? ordersOf(orderOf(order), next) : ordersOf(next, nowOrderOf(order)), `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} moves down. Picks change in a few minutes.`);}}

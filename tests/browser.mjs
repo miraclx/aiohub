@@ -1690,6 +1690,7 @@ await guest.unrouteAll({behavior: 'wait'}); await guest.reload(); await guest.lo
 await guest.route('**/api/state', forYouState(false)); askedNow.length = 0;
 await guest.route('**/api/people/ada/foryou/*', route => {askedNow.push([new URL(route.request().url()).pathname, route.request().postDataJSON()]); return route.fulfill({status: 200, contentType: 'application/json', body: '{}'});});
 const adaSettings = () => owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people.find(person => person.id === 'ada').settings);
+const adaGroup = await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return hub.groups.find(group => group.id === hub.people.find(person => person.id === 'ada').groupId).name;});
 const saved = async (check, what) => {let got; for (let i = 0; i < 40 && !check(got = await adaSettings()); i++) await owner.waitForTimeout(150); assert.ok(check(got), `${what}: ${JSON.stringify(got)}`);};
 await guest.reload(); await rowOf('Because you watched Inception').getByRole('button', {name: 'Edit'}).click(); await placeSheet.getByRole('button', {name: 'Less “Because you watched”'}).click();
 await toast(guest).filter({hasText: 'Because you watched moves down. Picks change in a few minutes.'}).waitFor();
@@ -1729,17 +1730,33 @@ await guest.mouse.up(); await guest.setViewportSize({width: 390, height: 844});
 await saved(got => got.forYouOrder?.[0] === 'crew', 'dragged to the top');
 const marks = async () => Object.fromEntries((await lines('For you')).filter(line => line[2]).map(line => [line[0], line[2]]));
 assert.deepEqual(await marks(), {'More from a director': 'Row 1', 'More from a movie series': 'Row 2 · kept', 'Because you watched': 'Row 3'});
-await kinds.getByRole('switch', {name: 'Because you watched'}).click(); await saved(got => got.forYouOff?.includes('because'), 'because off');
+// Each kind's switch is her own on its own: Because you watched switched off is kept as that one switch, and says it was changed here;
+// every other kind says where it is from and follows it.
+await kinds.getByRole('switch', {name: 'Because you watched'}).click(); await saved(got => got.forYouKinds?.because === false && Object.keys(got.forYouKinds).length === 1 && !('forYouOff' in got), 'because off');
 assert.equal((await marks())['Your genres'], 'Row 3', 'no second Because: the generic kinds'); assert.deepEqual((await lines('For you')).find(line => line[0] === 'Because you watched')[1], 'Off');
-await kinds.getByRole('switch', {name: 'Because you watched'}).click(); await saved(got => !got.forYouOff?.includes('because'), 'because on');
-await card('Right now').getByRole('switch', {name: 'Top 10'}).click(); await saved(got => got.forYouOff?.includes('top10'), 'Top 10 off');
+const changedHere = () => kindsSet.locator('ol.kinds button.from.own').evaluateAll(all => all.map(one => one.getAttribute('aria-label')));
+assert.deepEqual(await changedHere(), [`Reset Because you watched to ${adaGroup}`]);
+assert.equal(await kindsSet.locator('ol.kinds span.from').count(), 11); await kindsSet.locator('ol.kinds li', {hasText: 'Your genres'}).locator('span.from').getByText('Everyone', {exact: true}).waitFor();
+// The hub switches Your genres off: it reaches her, though she changed another kind; hers stays as she set it.
+const hubKinds = kinds => owner.evaluate(async kinds => {const hub = (await (await fetch('/api/state')).json()).hub, {forYouKinds: _, ...defaults} = hub.defaults; return (await fetch('/api/hub', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({...hub, defaults: {...defaults, ...(kinds ? {forYouKinds: kinds} : {})}})})).status;}, kinds);
+assert.equal(await hubKinds({genres: false}), 200); await guest.reload(); await card('For you').scrollIntoViewIfNeeded();
+await card('For you').locator('ol.kinds li', {hasText: 'Your genres'}).getByText('Off', {exact: true}).waitFor();
+assert.deepEqual((await lines('For you')).find(line => line[0] === 'Because you watched')[1], 'Off'); assert.deepEqual(await changedHere(), [`Reset Because you watched to ${adaGroup}`]);
+// Its own reset: Because you watched follows again, and nothing of hers is kept for the kinds.
+await kindsSet.getByRole('button', {name: `Reset Because you watched to ${adaGroup}`}).click(); await toast(guest).filter({hasText: `Because you watched follows ${adaGroup} again`}).waitFor();
+await saved(got => !('forYouKinds' in got) && !('forYouOff' in got), 'because follows'); assert.deepEqual(await changedHere(), []);
+assert.equal(await hubKinds(null), 200); await guest.reload(); await card('For you').scrollIntoViewIfNeeded();
+await card('Right now').getByRole('switch', {name: 'Top 10'}).click(); await saved(got => got.forYouKinds?.top10 === false, 'Top 10 off');
 // Where Because you watched looks is no longer a choice: the day's rotation gives older watching its turn.
 assert.equal(await kindsSet.getByRole('radio', {name: 'From any time'}).count(), 0);
 if (shots) {const hidden = await guest.addStyleTag({content: '.toast { visibility: hidden !important; }'}); for (const [width, height] of [[390, 844], [1280, 900]]) {await guest.setViewportSize({width, height}); await kindsSet.scrollIntoViewIfNeeded(); await guest.waitForTimeout(300); await kindsSet.screenshot({path: `${shots}/real-19-kinds-of-pick-${width < 600 ? 'phone' : 'wide'}.png`});
   await guest.locator('.setting', {hasText: 'Not picked from'}).screenshot({path: `${shots}/real-19b-not-picked-from-${width < 600 ? 'phone' : 'wide'}.png`});} await hidden.evaluate(element => element.remove()); await guest.setViewportSize({width: 390, height: 844});}
 await guest.locator('.setting', {hasText: 'Not picked from'}).getByRole('button', {name: 'Count again'}).click(); await toast(guest).filter({hasText: '“Pulp Fiction” counts again from the next pick'}).waitFor();
 assert.deepEqual(askedNow, [['/api/people/ada/foryou/never', {seed: 'm680'}]]);
-await kindsSet.getByRole('button', {name: /^Reset Kinds of pick/}).click(); await saved(got => !('forYouOrder' in got) && !('forYouOff' in got) && !('forYouBecause' in got), 'reset');
+// The order has its own reset, which leaves the switches as they are; Top 10 then has its own.
+await kindsSet.getByRole('button', {name: `Reset order to ${adaGroup}`}).click(); await saved(got => !('forYouOrder' in got) && !('forYouBecause' in got) && got.forYouKinds?.top10 === false, 'order reset');
+assert.equal(await kindsSet.getByRole('button', {name: /^Reset order/}).count(), 0); await kindsSet.locator('.kinds-head').getByText(/^Order from /).waitFor();
+await kindsSet.getByRole('button', {name: `Reset Top 10 to ${adaGroup}`}).click(); await saved(got => !('forYouKinds' in got) && !('forYouOff' in got), 'Top 10 reset');
 await guest.unrouteAll({behavior: 'wait'}); await guest.reload(); await guest.locator('.rows li').first().waitFor();
 // The manager's Background work: a Trakt lists row asked for again (0) is under way, never "next run 1 Jan 1970". (Going to the
 // page and reloading cancels the first read, whose answer is then left unsent.)

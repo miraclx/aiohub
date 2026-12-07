@@ -71,9 +71,15 @@ export interface Settings {
   // 00:00 UTC. No budget: nothing is limited. 0: no limit, set on purpose. Missing: as the level above (the hub's missing or 0:
   // none). Set by the manager only.
   dailyShare?: number;
-  // Kinds of For you pick left out (FOR_YOU_KINDS). Missing or empty: every kind may be picked.
+  // The kinds of pick switched at this level, each on its own (FOR_YOU_KINDS id: on or off), over the level above's: a person who
+  // switches one kind still follows the hub and their group for every other. Only the kinds switched here are kept; a kind not in
+  // it is as the level above has it, and at the hub as it starts (on, or off until asked for: `ask`). Missing: none switched here.
+  forYouKinds?: Record<string, boolean>;
+  // Kinds of For you pick left out. As stored, from before forYouKinds: the kinds switched off at this level, read as that level's
+  // switches (switchesOf); no longer saved once that level switches a kind. In settings put together (settingsOf): every kind left
+  // out, from all levels. Missing or empty: every kind may be picked.
   forYouOff?: string[];
-  // Kinds that are off until asked for (FOR_YOU_KINDS, `ask`) and were. Missing or empty: none was.
+  // Kinds that are off until asked for (FOR_YOU_KINDS, `ask`) and were: stored and read as forYouOff is, switched on.
   forYouOn?: string[];
   // The kinds of pick in the order they count for (orderOf). Missing or empty: FOR_YOU_ORDER.
   forYouOrder?: string[];
@@ -582,6 +588,26 @@ export const FOR_YOU_KINDS: {id: string; title: string; now?: true; event?: true
 ];
 export const isNowKind = (kind: string) => !!FOR_YOU_KINDS.find(item => item.id === kind)?.now;
 export const isEvent = (kind: string) => !!FOR_YOU_KINDS.find(item => item.id === kind)?.event;
+/* One level's own switches of the kinds of pick: forYouKinds, over a list saved there before it (forYouOff, those kinds off;
+   forYouOn, those on), which still counts for the kinds the level has not switched since. */
+export function switchesOf(level: Partial<Settings> = {}): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  for (const id of level.forYouOn ?? []) out[id] = true;
+  for (const id of level.forYouOff ?? []) out[id] = false;
+  return {...out, ...level.forYouKinds};
+}
+/* A kind as it starts at the hub, before anyone switched it: on, or off until asked for. */
+export const startsOn = (id: string) => !FOR_YOU_KINDS.find(kind => kind.id === id)?.ask;
+/* Settings put together from the hub's down to a person's: each setting from the nearest level that has it, and each kind of pick
+   from the nearest level that switched it (switchesOf), so the switches of one level never hide the rest of the level above's.
+   forYouKinds is then every kind's switch, and forYouOff and forYouOn every kind off and every kind asked for, so offOf reads them
+   as it always has. */
+export function settingsOf(...levels: (Partial<Settings> | undefined)[]): Settings {
+  const switches: Record<string, boolean> = Object.assign({}, ...levels.map(level => switchesOf(level)));
+  const on = (id: string) => switches[id] ?? startsOn(id);
+  return {...Object.assign({}, ...levels) as Settings, forYouKinds: Object.fromEntries(FOR_YOU_KINDS.map(kind => [kind.id, on(kind.id)])),
+    forYouOff: FOR_YOU_KINDS.filter(kind => !kind.ask && !on(kind.id)).map(kind => kind.id), forYouOn: FOR_YOU_KINDS.filter(kind => kind.ask && on(kind.id)).map(kind => kind.id)};
+}
 /* The kinds not picked from: those switched off, and those off until asked for that nobody asked for. */
 export const offOf = (settings: {forYouOff?: string[]; forYouOn?: string[]}): string[] => [...new Set([...settings.forYouOff ?? [], ...FOR_YOU_KINDS.filter(kind => kind.ask && !settings.forYouOn?.includes(kind.id)).map(kind => kind.id)])];
 /* Each side's order when nobody has changed it. For you: a series, then what they watched lately, then the rest. Right now: a big
@@ -807,12 +833,14 @@ export const ACCENTS = ['violet', 'amber', 'sky', 'teal', 'rose'] as const;
 export type Accent = typeof ACCENTS[number];
 /* A share of the budget as requests a day (worker/requests.ts, limitOf): at least one; 0 without a share or a budget. */
 export const shareLimit = (share: number, budget: number) => share > 0 && budget > 0 ? Math.max(1, Math.round(share * budget / 100)) : 0;
-export interface Resolved {values: Settings; from: Record<keyof Settings, Level>}
+/* `kinds`: where each kind of pick's switch is from, as `from` is for each setting (switchesOf): the nearest level that switched it. */
+export interface Resolved {values: Settings; from: Record<keyof Settings, Level>; kinds: Record<string, Level>}
 export function resolve(hub: Hub, group?: Group, person?: Person): Resolved {
-  const values = {...hub.defaults, ...(group?.settings ?? {}), ...(person?.settings ?? {})} as Settings;
-  const from = {} as Record<keyof Settings, Level>;
+  const values = settingsOf(hub.defaults, group?.settings, person?.settings);
+  const from = {} as Record<keyof Settings, Level>, mine = switchesOf(person?.settings), theirs = switchesOf(group?.settings);
   for (const key of Object.keys({...defaultSettings(), ...hub.defaults}) as (keyof Settings)[]) from[key] = person && key in person.settings ? 'own' : group && key in group.settings ? 'group' : 'hub';
-  return {values, from};
+  const kinds = Object.fromEntries(FOR_YOU_KINDS.map(kind => [kind.id, person && kind.id in mine ? 'own' : group && kind.id in theirs ? 'group' : 'hub'])) as Record<string, Level>;
+  return {values, from, kinds};
 }
 export const groupRows = (hub: Hub, group: Group) => group.rows ?? hub.rows;
 // Trakt rows come with either Trakt connection: the hub's own (history), or the older one made through AIOMetadata (trakt).
