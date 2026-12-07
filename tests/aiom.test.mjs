@@ -6764,6 +6764,48 @@ test('for a minute after a setup is saved nothing its server says is kept, as it
   // And the two who are due wait for it too.
   assert.ok(sql("SELECT moved FROM kept_people WHERE person = 'ada'")[0].moved > 0);
 });
+test('after something they did, a row that is the same whatever they watch (Trending, Top Rated, a Services folder, the libraries) is there at once and asked for again behind, and only the rows that follow their watching (Recommended, For you) wait and are made again; with Watched titles left out everywhere, every row does, as before', async () => {
+  const [ada] = await keptAnew(), me = adaKept.User.Id, due = async () => (await owner('GET', '/api/state')).body.hub.jobs.keptDue, runs = async () => {for (let n = 0; n < 8; n++) {await cron(); await idle();}};
+  const hashed = said => {const hash = createHash('md5').update(said).digest(); hash[0] = 0xb2; return hash.toString('hex');}, dashedId = id => id.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+  // As their apps know them (AIOMetadata 4.2.3, idsCodec.ts): a library by its catalog, a folder by its collection's id and its own.
+  const rows = {trending: viewOf('movie', 'trakt.trending.movies'), top: dashedId(viewOf('series', 'tmdb.top_rated')), folder: hashed('boxset|57582437-4bcf-4241-a02e-b7d667fb7323|7283ac71-fdb0-4644-9198-091e48bf58e7'),
+    recommended: viewOf('movie', 'custom.aiohub_rows.movie.recommended'), forYou: dashedId(viewOf('movie', 'custom.aiohub_rows.movie.foryou_because_m27205'))};
+  const asks = {...Object.fromEntries(Object.entries(rows).map(([row, id]) => [row, `/Items?ParentId=${id}&Limit=20`])), views: '/UserViews'}, all = Object.keys(asks).sort(), following = ['forYou', 'recommended'];
+  const which = path => Object.keys(rows).find(row => path.toLowerCase().replaceAll('-', '').includes(rows[row].replaceAll('-', ''))) ?? (/^\/userviews/i.test(path) ? 'views' : path);
+  const editionOf = (row, name) => name.split(' ')[row === 'views' ? 2 : 1], asked = () => [...new Set(fake.homeAsked.map(which).filter(row => row in asks))].sort();
+  // Each kept and settled, under the setup she has now and made again since (so only what she does makes them due).
+  const ready = async () => {
+    fake.edition = 1; for (const ask of Object.values(asks)) await ada(ask); await idle();
+    sql("UPDATE kept_people SET moved = 0, void = 0, made = 1, setup = (SELECT substr(value, 4, 16) FROM secrets s WHERE s.hub = kept_people.hub AND s.owner = kept_people.person AND s.kind = 'aiom') WHERE person != ''"); sql('UPDATE kept SET at = at - 1000');
+    for (const [row, ask] of Object.entries(asks)) assert.match((await ada(ask)).how, /^kept/, row); await idle(); assert.equal(await due(), 0);
+  };
+  const acts = {'a stop': () => ada('/Sessions/Playing/Stopped', {method: 'POST', body: JSON.stringify({ItemId: ITEM, PositionTicks: 10e7})}), 'a tick': () => ada(`/Users/${me}/PlayedItems/${ITEM}`, {method: 'POST'})};
+  await ready(); assert.deepEqual(Object.fromEntries(sql("SELECT ask, acts FROM kept WHERE person = 'ada'").map(row => [which(row.ask), row.acts])), {trending: 0, top: 0, folder: 0, views: 0, recommended: 1, forYou: 1}, 'what each copy says of itself');
+  for (const [what, act] of Object.entries(acts)) {
+    await ready(); fake.edition = 2; fake.homeAsked = []; assert.equal((await act()).status < 300, true, what);
+    const got = {}; for (const [row, ask] of Object.entries(asks)) {const answer = await ada(ask); got[row] = [answer.how.split(' ')[0], editionOf(row, answer.name)];}
+    assert.deepEqual(got, {trending: ['kept', '1'], top: ['kept', '1'], folder: ['kept', '1'], views: ['kept', '1'], recommended: ['fresh', '2'], forYou: ['fresh', '2']}, what);
+    // The ones answered at once were asked for again behind, so the marks on their titles catch up by the next open.
+    await idle(); assert.deepEqual(asked(), all, what); const next = await ada(asks.trending); assert.deepEqual([next.how.split(' ')[0], editionOf('trending', next.name)], ['kept', '2'], what); await idle();
+  }
+  // Made again behind once it is quiet: only what follows her watching.
+  await ready(); fake.edition = 3; await acts['a stop'](); later(4 * minute); assert.equal(await due(), 1); fake.homeAsked = []; await runs();
+  assert.deepEqual(asked(), following, 'made again: only what follows her watching'); assert.equal(await due(), 0);
+  // Something moved and nothing of hers that follows it was used lately: nobody is due, nothing is asked.
+  sql(`UPDATE kept SET used = used - ${3 * 86_400_000} WHERE acts = 1`); await acts['a stop'](); later(4 * minute); assert.equal(await due(), 0); fake.homeAsked = []; await runs(); assert.deepEqual(asked(), []); sql('DELETE FROM kept');
+  // Watched titles left out everywhere (hers, or the hub's as she has none of her own; true is that too): every row waits, and every one is made again.
+  for (const [whose, set, back] of [['hers', "UPDATE people SET data = json_set(data, '$.settings.hideWatched', 'everywhere') WHERE id = 'ada'", "UPDATE people SET data = json_remove(data, '$.settings.hideWatched') WHERE id = 'ada'"],
+    ['the hub’s', "UPDATE hubs SET data = json_set(data, '$.defaults.hideWatched', json('true'))", "UPDATE hubs SET data = json_remove(data, '$.defaults.hideWatched')"]]) {
+    const was = sql("SELECT data -> '$.defaults.hideWatched' AS hides FROM hubs")[0].hides; sql(set);
+    try {
+      await ready(); fake.edition = 4; fake.homeAsked = []; await acts['a stop']();
+      for (const [row, ask] of Object.entries(asks)) {const answer = await ada(ask); assert.deepEqual([answer.how, editionOf(row, answer.name)], ['fresh', '4'], `${whose}: ${row}`);}
+      await idle(); later(4 * minute); assert.equal(await due(), 1, whose); fake.homeAsked = []; await runs(); assert.deepEqual(asked(), all, `${whose}: every one made again`);
+    } finally {sql(back); if (was !== null) sql(`UPDATE hubs SET data = json_set(data, '$.defaults.hideWatched', json('${was.replaceAll("'", "''")}'))`);}
+  }
+  // And with it as it was, Trending is at once again.
+  await ready(); await acts['a stop'](); assert.match((await ada(asks.trending)).how, /^kept/); await idle();
+});
 test('made again behind, one row or one person never stops the rest, nor does an app’s odd name', async () => {
   const [, ben] = await keptAnew(), odd = homeApp(adaKept.AccessToken, {client: 'Od%0Ain%22'}), runs = async () => {for (let n = 0; n < 30 && (n < 8 || await due()); n++) {await cron(); await idle();}}, due = async () => (await owner('GET', '/api/state')).body.hub.jobs.keptDue;
   const more = ['b2aa0000-0000-4000-8000-000000000004', 'b2aa0000-0000-4000-8000-000000000005', 'b2aa0000-0000-4000-8000-000000000006', 'b2aa0000-0000-4000-8000-000000000007'], rows = [LIB, LIB2, 'b2aa0000-0000-4000-8000-000000000003'];
@@ -6798,9 +6840,10 @@ test('a 404, or any other no: the copy stands in and stays, until the row is gon
     later(6 * minute); fake.homeDown = no; assert.match((await list()).how, /^kept/); await idle(); assert.equal(keptRows().length, 2, `${no}`); await moved(); const got = await list(); assert.deepEqual([got.status, got.how.split(' ')[0]], [200, 'down'], `${no}`); assert.match((await views()).how, /^(down|kept)/); await idle(); assert.equal(keptRows().length, 2); fake.homeDown = null; settled();
   }
   // An outage of hours in which the libraries are a 404 too: it stands in all along.
-  await list(); await views(); await idle(); sql('UPDATE kept SET gone = 0'); await moved(); fake.homeDown = 404; assert.match((await list()).how, /^down/); sql(`UPDATE kept SET gone = gone - ${5 * 3_600_000}, at = at - ${5 * 3_600_000} WHERE gone > 0; UPDATE kept SET at = at - ${5 * 3_600_000} WHERE views = 1`); await moved(); assert.match((await list()).how, /^down/, 'hours on, nothing answering'); assert.match((await views()).how, /^down/);
-  // It answers: that is over.
-  fake.homeDown = null; await list(); await views(); await idle(); assert.deepEqual(sql('SELECT gone FROM kept').map(row => row.gone), [0, 0]);
+  await list(); await views(); await idle(); sql('UPDATE kept SET gone = 0'); await moved(); fake.homeDown = 404; assert.match((await list()).how, /^down/); sql(`UPDATE kept SET gone = gone - ${5 * 3_600_000}, at = at - ${5 * 3_600_000} WHERE gone > 0; UPDATE kept SET at = at - ${5 * 3_600_000} WHERE views = 1`); await moved(); assert.match((await list()).how, /^down/, 'hours on, nothing answering'); assert.match((await views()).how, /^kept/, 'the libraries, the same whatever she does: at once, asked for again behind');
+  // It answers: that is over. (A while on: the libraries, answered at once, are asked for again behind once the wait after the last
+  // try that failed is over; a write here lets the test's Worker forget it, as minutes passing would.)
+  fake.homeDown = null; sql('UPDATE kept SET doubt = doubt'); await list(); await views(); await idle(); assert.deepEqual(sql('SELECT gone FROM kept').map(row => row.gone), [0, 0]);
   // Only this row, again hours later, with the libraries answering: it is gone, and the app is told.
   fake.homeDown = rest => rest.includes('ParentId') ? 404 : null; await moved(); assert.match((await list()).how, /^down/); await views(); await idle(); assert.match((await list()).how, /^down/, 'not yet'); sql(`UPDATE kept SET gone = gone - ${4 * 3_600_000} WHERE gone > 0`); await views(); await idle(); await moved(); const gone = await list(); assert.deepEqual([gone.status, gone.how], [404, 'fresh']); await idle(); assert.equal(keptRows().length, 1);
   // Its library no longer among their libraries, which answered since: at once.
@@ -7582,7 +7625,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   for (const secret of [PLANTED, own.password, own.uuid]) assert.ok(!seen.includes(secret), `${secret} is not in the manager’s part`);
   assert.ok(Object.values(backup.tables).flatMap(part => part.locked ?? []).every(page => page.startsWith('b1.') && !page.includes(PLANTED)));
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined)); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0074'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0075'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));

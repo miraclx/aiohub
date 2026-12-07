@@ -48,7 +48,7 @@ for one left at its end. PlaybackInfo and streams are never answered from these 
 | What changes a Home | What a copy from before it is good for |
 |---|---|
 | 5 minutes pass | used at once, asked for again behind |
-| They watch (a stop, and once a minute while the spot moves on a device), a call to Trakt goes through later, tick, un-tick, save, drop, clear, or change anything else from an app; the hub ticks, hearts or drops on their setup or adds to their MDBList | the app waits for the answer; only a stand-in. So is one asked for within a minute after |
+| They watch (a stop, and once a minute while the spot moves on a device), a call to Trakt goes through later, tick, un-tick, save, drop, clear, or change anything else from an app; the hub ticks, hearts or drops on their setup or adds to their MDBList | a row that follows what they do (Recommended, For you, Right now, all films and shows, what's coming up, any row not known to be everybody's; every row while their Watched titles leaves watched titles out everywhere): the app waits for the answer; only a stand-in. So is one asked for within a minute after. Everybody's rows (Trending, Top Rated, Popular, the Services, Genres and Mixed Genre folders) and the libraries: used at once, and asked for again behind so the marks on their titles catch up by the next open |
 | Their setup is saved: a setting, a row, a pick of the day, an update, a server change | nothing; and for a minute after, nothing is kept, as AIOMetadata may still answer by the old one |
 | Their content limit changes (their own, their group's, the hub's, another group) | nothing, from the save itself |
 | A list is shared no more, Trakt or MDBList is disconnected | nothing: every copy it could be in is deleted |
@@ -58,7 +58,9 @@ for one left at its end. PlaybackInfo and streams are never answered from these 
 | Only this row is a 404: its library left their libraries since, or again 3 hours later while the libraries answer | nothing |
 | The database takes no writes | only a stand-in, for 10 minutes after each try |
 
-Once watching, or a saved setup, has settled for 3 minutes, a person's copies used in the last 2 days are made again [in a run](#8-the-day). Someone none of whose copies answered is passed over for 30 minutes.
+Once watching, or a saved setup, has settled for 3 minutes, a person's copies used in the last 2 days are made again [in a run](#8-the-day):
+after a saved setup all of them, after watching only those that follow what they do (above). Someone none of whose copies answered is
+passed over for 30 minutes. Each copy notes as it is kept whether it follows what they do; one kept before the note is taken to.
 
 A For you or Right now place picked anew (the day's pick, or a change picked for) is another library to their apps, which no app has
 asked for yet, so making copies again would never make it. The pick notes, by hub and person, which libraries its places were and are

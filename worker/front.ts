@@ -1411,7 +1411,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     ctx.waitUntil(logged('stood', Promise.resolve(ticket!.kind ? stoodPage(env, hub) : stood(env, hub)))); return copied(page, 'down', at);
   };
   if (ticket && was?.had && was.body !== null && await writable(env, hub, Date.now() + later)) {
-    const over = Date.now() - was.had.at > FRESH ? renewing(ticket) : null;
+    // (And at once, a copy of a row that is the same whatever they do, made before something of theirs moved: `behind`, kept.ts.)
+    const over = Date.now() - was.had.at > FRESH || was.behind ? renewing(ticket) : null;
     if (over) ctx.waitUntil(logged('kept', (async () => {
       const at = Date.now(), got = await reach(seat).catch(() => null);
       if (!got?.live || got.upstream.status !== 200 || failing(got.upstream)) {
