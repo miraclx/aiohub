@@ -354,7 +354,8 @@ function traktAnswer(request, path, body, send, answer) {
   }
   // A history add (a tick): each film or episode is a play of its own, with a history id, kept as Trakt keeps it (to the second).
   if (path === '/sync/history') {
-    const second = at => new Date(Math.floor(Date.parse(at) / 1000) * 1000).toISOString();
+    // ("released", for an episode: Trakt's docs have it take the episode's first airing; kept here as the word.)
+    const second = at => at === 'released' ? at : new Date(Math.floor(Date.parse(at) / 1000) * 1000).toISOString();
     for (const movie of body.movies ?? []) trakt.added.push({id: ++trakt.playId, watched_at: second(movie.watched_at), action: 'watch', type: 'movie', movie: {ids: movie.ids}});
     for (const show of body.shows ?? []) for (const season of show.seasons ?? []) for (const episode of season.episodes ?? []) trakt.added.push({id: ++trakt.playId, watched_at: second(episode.watched_at), action: 'watch', type: 'episode', episode: {season: season.number, number: episode.number}, show: {ids: show.ids}});
   }
@@ -2621,9 +2622,9 @@ test('Trakt sync: hers to turn on, asked after her own sign-in with what she wat
   assert.deepEqual(fake.ticks.slice(ticks).map(tick => HELD[tick.id].Name), ['Heat']); assert.deepEqual(fake.positions.slice(spots).map(spot => [HELD[spot.id].Name, spot.ticks]), [['Forrest Gump', 3000e7]]);
   await pause(300); assert.deepEqual(trakt.calls, [], 'nothing from before connecting');
   // Her history is brought in as sync turns on, and that counts what Trakt lacks from before: offered on her page, each with what
-  // it is called and when, as many as the count says. Still nothing of it is sent.
+  // it is called and when, and its key (for one she unticks), as many as the count says. Still nothing of it is sent.
   const asked = await counted(), before = asked.earlier; assert.ok(before > 0, 'all her plays came before this connection');
-  assert.equal(asked.plays.length, before); assert.deepEqual(Object.keys(asked.plays[0]).sort(), ['at', 'detail', 'title']);
+  assert.equal(asked.plays.length, before); assert.deepEqual(Object.keys(asked.plays[0]).sort(), ['at', 'detail', 'key', 'title']);
   assert.ok(asked.plays.some(play => play.title === 'Memento' && play.detail === 'Movie' && Math.abs(play.at - (Date.now() / 1000 - 30 * 86400)) < 600), JSON.stringify(asked.plays));
   await pause(300); assert.ok(!trakt.calls.some(call => call.path === '/sync/history'), 'nor by bringing her history in');
   // What was synced, on her own page: each with its name, where it went, and whether it was a paused spot.
@@ -2907,7 +2908,7 @@ test('the offer is what her home has that Trakt lacks: her server’s, or with M
     sql(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, ids) SELECT id, 'ada', '${pack('movie', 'tt8840010')}', 'Home Film', 'Movie', 6000, 6000, 'Strand · Mac', 0, unixepoch() - 50 * 86400, '', '{"movie":{"ids":{"tmdb":88401,"imdb":"tt8840010"}}}' FROM hubs;
       INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, ids) SELECT id, 'ada', '${pack('movie', 'tt8840020')}', 'Both Film', 'Movie', 6000, 6000, 'Strand · Mac', 0, unixepoch() - 45 * 86400, '', '{"movie":{"ids":{"tmdb":88402,"imdb":"tt8840020"}}}' FROM hubs`);
     trakt.watchedMovies = [{plays: 1, last_watched_at: ago(45), movie: film(2, 'Both Film')}]; trakt.watched = [];
-    lists.recent = {movies: [{last_watched_at: ago(450), movie: film(6, 'Only There')}, {movie: film(7, 'Undated There')}], shows: [], episodes: [{last_watched_at: ago(420), episode: {season: 1, number: 1, show: film(8, 'There Show')}}]};
+    lists.recent = {movies: [{last_watched_at: ago(450), movie: film(6, 'Only There')}, {movie: film(7, 'Undated There')}], shows: [], episodes: [{last_watched_at: ago(420), episode: {season: 1, number: 1, show: film(8, 'There Show')}}, {episode: {season: 1, number: 2, show: film(8, 'There Show')}}]};
     sql("DELETE FROM trakt_outbox WHERE person = 'ada'; DELETE FROM level"); trakt.calls = [];
     // Her server as home (MDBList sync off): Trakt sync off and on again without what she watched before. What she watched here
     // that Trakt lacks is offered; what Trakt has is not; her MDBList is not looked at. None of it is sent.
@@ -2933,12 +2934,20 @@ test('the offer is what her home has that Trakt lacks: her server’s, or with M
     await lists_(true); assert.equal(levelRow().why, 'mdblist'); const again = await counted();
     assert.deepEqual(['Home Film', 'Only There', 'Undated There', 'There Show'].filter(name => !again.plays.some(play => play.title === name)), [], JSON.stringify(again)); assert.equal(again.earlier, both.earlier);
     await pause(300); assert.deepEqual(sent(), []);
-    // Add them: her history is brought in again with them, and each goes to Trakt once (the one with no date a little over two
-    // weeks back). Not the film Trakt has. Nothing is offered any more.
-    await turn(true, true); assert.deepEqual(await counted(), {earlier: 0, plays: []}); await heard(1);
-    assert.deepEqual([88401, 88406, 88407, 88408].filter(tmdb => !sent().includes(tmdb)), [], JSON.stringify(trakt.calls)); assert.ok(!sent().includes(88402), 'not what Trakt has');
+    // Each offered with its key, so her page can untick one.
+    const only = again.plays.find(play => play.title === 'Only There'); assert.equal(only.key, 'movie/88406');
+    // Add them with Only There unticked: her history is brought in again with the rest, and each goes to Trakt once (the film with
+    // no date a little over two weeks back; the episode with none as released, which Trakt dates by its airing). Not the film
+    // Trakt has, and not the one she unticked, which is left out for good. Nothing is offered any more.
+    assert.equal((await adaSite('POST', '/api/people/ada/matching', {on: true, earlier: true, leave: [only.key]})).status, 200); sql("UPDATE sync SET checked = 9000000000 WHERE person = 'ada'");
+    assert.deepEqual(await counted(), {earlier: 0, plays: []}); await heard(1);
+    assert.deepEqual([88401, 88407, 88408].filter(tmdb => !sent().includes(tmdb)), [], JSON.stringify(trakt.calls)); assert.ok(!sent().includes(88402), 'not what Trakt has');
     const undated = trakt.calls.flatMap(call => call.body.movies ?? []).find(movie => movie.ids.tmdb === 88407); assert.ok(Date.parse(undated.watched_at) < Date.now() - 14 * 86400e3, undated.watched_at);
-    assert.equal(sent().filter(tmdb => tmdb === 88406).length, 1);
+    const episodes = trakt.calls.flatMap(call => call.body.shows ?? []).filter(show => show.ids.tmdb === 88408).flatMap(show => show.seasons.flatMap(season => season.episodes));
+    assert.equal(episodes.find(episode => episode.number === 2).watched_at, 'released'); assert.ok(Date.parse(episodes.find(episode => episode.number === 1).watched_at) < Date.now() - 400 * 86400e3);
+    assert.ok(!sent().includes(88406), 'unticked: not sent');
+    // Never offered again: sync off and on again without what she watched before, and it is not in the offer.
+    await turn(false); await pause(1100); await turn(true); assert.ok(!(await counted()).plays.some(play => play.title === 'Only There')); await pause(300); assert.ok(!sent().includes(88406));
     // Nothing twice: brought in again, nothing more goes.
     trakt.calls = []; sql("UPDATE level SET work = '{}', next = 0 WHERE person = 'ada'"); await counted(); await pause(300); assert.deepEqual(sent(), []);
   } finally {
