@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- Subtitles, under Playback: when they come on, for a person, a group or the whole hub. The default turns them on when the audio
+  isn't in your language; the others are Always, Only forced lines, Never, and As the file says (how it was before). The apps are
+  told it, with your first subtitle language, and each version of a title starts with the subtitle it calls for. Some apps keep a
+  choice of their own; which ones follow it is still being checked. The languages setting below it is now called Subtitle languages.
 - The hub's daily budget is now a real cap: the most the hub uses in a day. Once it is reached, nothing new plays for anyone
   until the reset, even someone with plenty of their own share left; browsing still works. Needs a look says so ("The hub reached
   today's budget. Plays wait until 1:00 AM.") with Add 10% today for the hub, and you are notified once. Each person's share works

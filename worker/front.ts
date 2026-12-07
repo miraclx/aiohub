@@ -5,7 +5,8 @@
 // untouched, so video and artwork go straight from the device to where they are kept and never through here. (Some
 // poster links point at the AIOStreams host's public image cache; they carry no sign-in.)
 // Taking a token away (sign-out, pause) reaches every running copy of the Worker within about twenty seconds.
-import {FINISHED_AT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, slug} from '../src/data';
+import {FINISHED_AT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, SUBTITLE_MODES, slug} from '../src/data';
+import type {SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED} from './finished';
 import {MOUNT, TESTING, blocked, failed, getSecret, guesses, logged, newId, newToken, now, outward, pastListed, putSecret, same, seal, serverIdFor, sha, swap, unseal} from './util';
@@ -80,7 +81,7 @@ interface Answer {AccessToken: string; User: {Id: string; Name?: string}; Sessio
 // limit: the daily limit that applies to them, 0 for none (requests.ts: their share of the hub's budget; read with the seat, so a change reaches their apps
 // within twenty seconds, as a pause does).
 // from: a person's setup kept ready on another listed Home server, answering while the one in use fails (readyFor, below): that server's host.
-interface Seat {setup: string; limit: number; cap: number; hub: string; person: string; subs: string[]; audio: string[]; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean; from?: string}
+interface Seat {setup: string; limit: number; cap: number; hub: string; person: string; subs: string[]; audio: string[]; mode: SubtitleMode; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean; from?: string}
 // Kept for a few seconds per running copy of the Worker, so a page of posters is one lookup, not fifty.
 // homes: with a Home list (api.ts, setHomes), every Home server of the hub, the one in use first, then the list in order: each person's
 // setup is kept ready on each but the one it is on (readyFor). The one in use too, as what a running copy read may be a switch old.
@@ -147,8 +148,9 @@ const AIOM_PRIVATE = /^\/aiostreams\/(users|activity|history)/;
 const DEFAULT_NAME = 'AIOHub';
 /* A saved hub is looked up again on its next request here; other running copies catch up within the minute. */
 export const forgetHub = (code: string) => hubs.delete(code);
-/* Someone's connections changed: their apps here are looked up again on their next request (other copies within twenty seconds). */
-export const forgetSeats = (hub: string, person: string) => {for (const [id, seat] of seats) if (seat.hub === hub && seat.person === person) seats.delete(id); for (const key of standbys.keys()) if (key.startsWith(`${hub}/${person}/`)) standbys.delete(key);};
+/* Someone's connections or settings changed: their apps here are looked up again on their next request (other copies within twenty
+   seconds). With no person, everyone's on the hub (a group's or the hub's settings saved). */
+export const forgetSeats = (hub: string, person?: string) => {for (const [id, seat] of seats) if (seat.hub === hub && (person === undefined || seat.person === person)) seats.delete(id); for (const key of standbys.keys()) if (key.startsWith(person === undefined ? `${hub}/` : `${hub}/${person}/`)) standbys.delete(key);};
 // A hub looked up over a minute ago, but not ten, answers this request and is looked up again beside it, so nobody waits for that.
 async function hubOf(env: Env, code: string, ctx: ExecutionContext): Promise<Found | null> {
   const known = hubs.get(code), age = known ? Date.now() - known.at : Infinity;
@@ -184,15 +186,15 @@ async function mint(env: Env, hub: string, person: string, jf: string, upstream:
 }
 async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
   const known = seats.get(id); if (known && known.hub === hub && Date.now() - known.at < REMEMBER) return known;
-  const row = await env.DB.prepare("SELECT d.person, d.seen, d.app, d.name, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, coalesce(json_extract(p.data, '$.settings.languages'), json_extract(g.data, '$.settings.languages'), json_extract(h.data, '$.defaults.languages')) AS audio, p.paused OR coalesce(json_extract(g.data, '$.paused'), 0) AS paused, p.jf, s.value, m.value AS via, (SELECT substr(q.value, 4, 16) FROM secrets q WHERE q.hub = d.hub AND q.owner = d.person AND q.kind = 'aiom') AS setup, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ?")
-    .bind(LINK, VIA, id, hub).first<{person: string; seen: number; app: string; name: string; own: number | null; shared: number | null; whole: number | null; budget: number | null; subs: string | null; audio: string | null; paused: number; jf: string; value: string | null; via: string | null; setup: string | null; trakt: number; synced: number}>();
+  const row = await env.DB.prepare("SELECT d.person, d.seen, d.app, d.name, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, coalesce(json_extract(p.data, '$.settings.languages'), json_extract(g.data, '$.settings.languages'), json_extract(h.data, '$.defaults.languages')) AS audio, coalesce(json_extract(p.data, '$.settings.subtitleMode'), json_extract(g.data, '$.settings.subtitleMode'), json_extract(h.data, '$.defaults.subtitleMode')) AS mode, p.paused OR coalesce(json_extract(g.data, '$.paused'), 0) AS paused, p.jf, s.value, m.value AS via, (SELECT substr(q.value, 4, 16) FROM secrets q WHERE q.hub = d.hub AND q.owner = d.person AND q.kind = 'aiom') AS setup, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ?")
+    .bind(LINK, VIA, id, hub).first<{person: string; seen: number; app: string; name: string; own: number | null; shared: number | null; whole: number | null; budget: number | null; subs: string | null; audio: string | null; mode: string | null; paused: number; jf: string; value: string | null; via: string | null; setup: string | null; trakt: number; synced: number}>();
   seats.delete(id); if (!row) return null;
   // A device signed in before its person's sign-in changed (moved to their own AIOMetadata setup, renamed) has no session there
   // yet: one is made now, so the app carries on without being signed out.
   const kind = row.via ? VIA : 'upstream', upstream = await unseal<Upstream>(env, `${hub}/${row.person}/${kind}`, row.via ?? row.value);
   const answer = upstream?.auth ? JSON.parse(upstream.auth) as Answer : upstream ? await mint(env, hub, row.person, row.jf, upstream, kind) : null;
   if (!answer) return null;
-  const budget = budgetOf(env, row.budget), seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budget), cap: budget, hub, person: row.person, subs: languagesOf(row.subs), audio: languagesOf(row.audio), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
+  const budget = budgetOf(env, row.budget), seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budget), cap: budget, hub, person: row.person, subs: languagesOf(row.subs), audio: languagesOf(row.audio), mode: modeOf(row.mode), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
   if (seats.size > 2000) seats.clear(); seats.set(id, seat); return seat;
 }
 /* Home per request (docs/failover.md, step 5). A person's setup kept ready on each other listed Home server (native.ts, homesReady:
@@ -1216,6 +1218,55 @@ function languagesOf(saved: string | null): string[] {
   let names: unknown; try {names = saved ? JSON.parse(saved) : [];} catch {names = [];}
   return Array.isArray(names) ? names.flatMap(name => LANGUAGES.find(language => language.name === String(name))?.tracks ?? []) : [];
 }
+/* Subtitles (src/settings.tsx; learned:L-PL-02). A person's choice of when subtitles come on, as the apps read it: in the user they get
+   (signing in, /Users/Me, /Users/{id}, /Users), SubtitleMode and SubtitleLanguagePreference (their first subtitle language, else their
+   first audio one, as a track names it: "eng"), over what their server says (AIOMetadata 4.2.3 says Default and no language, for
+   everyone; an app's own POST of its settings there is kept by it, and still said over); and in each version of a title, the subtitle it
+   starts with (DefaultSubtitleStreamIndex), picked as a Jellyfin server picks it for that mode (its MediaStreamSelector), since their
+   server leaves it unset: an app that plays what the server picks follows the person's choice whatever it reads of the user. Smart: in
+   their language when the audio is in another, else only forced lines; audio that names no language is taken as theirs (most such files
+   are). Always: in their language, full lines before forced. Only forced: forced lines, theirs first. Never: none (-1). As the file
+   says (Default): left as their server gave it; so is a version with no subtitles, and one with none in their language where
+   theirs is called for. Their language is any of their subtitle languages (else audio), in their order; never
+   their per-show choices (not kept). */
+const MODES: Record<SubtitleMode, string> = {smart: 'Smart', always: 'Always', forced: 'OnlyForced', never: 'None', file: 'Default'};
+const modeOf = (saved: string | null): SubtitleMode => SUBTITLE_MODES.includes(saved as SubtitleMode) ? saved as SubtitleMode : 'smart';
+const wantedOf = (seat: Pick<Seat, 'subs' | 'audio'>) => seat.subs.length ? seat.subs : seat.audio;
+function configured(user: unknown, seat: Pick<Seat, 'subs' | 'audio' | 'mode'>) {
+  if (!user || typeof user !== 'object' || Array.isArray(user)) return;
+  const config = (user as {Configuration?: unknown}).Configuration;
+  if (config && typeof config === 'object' && !Array.isArray(config)) Object.assign(config, {SubtitleMode: MODES[seat.mode], SubtitleLanguagePreference: wantedOf(seat)[0] ?? ''});
+}
+/* The user (or the list of one) an app reads, saying the person's subtitles. Anything else as it came. */
+function subtitled(text: string, seat: Pick<Seat, 'subs' | 'audio' | 'mode'>) {
+  let user: unknown; try {user = JSON.parse(text);} catch {return text;}
+  for (const one of Array.isArray(user) ? user : [user]) configured(one, seat);
+  return JSON.stringify(user);
+}
+const USER = /^\/users(\/[^/]+)?$/;
+/* The subtitle a version starts with, by the person's mode (above): an index of its streams, -1 for none, or undefined to leave it. */
+type Track = {Type?: unknown; Index?: unknown; Language?: unknown; IsForced?: unknown};
+function subtitleIndex(source: {MediaStreams?: unknown; DefaultAudioStreamIndex?: unknown}, mode: SubtitleMode, wanted: string[]): number | undefined {
+  if (mode === 'file' || !Array.isArray(source.MediaStreams)) return undefined;
+  const streams = source.MediaStreams as Track[], lang = (track: Track) => String(track.Language ?? '').toLowerCase().split(/[-_]/)[0], theirs = (track: Track) => wanted.includes(lang(track));
+  const subs = streams.filter(track => track.Type === 'Subtitle' && typeof track.Index === 'number'), rank = (track: Track) => {const at = wanted.indexOf(lang(track)); return at < 0 ? wanted.length : at;};
+  const best = (list: Track[]) => [...list].sort((a, b) => rank(a) - rank(b))[0];
+  const audios = streams.filter(track => track.Type === 'Audio'), audio = audios.find(track => track.Index === source.DefaultAudioStreamIndex) ?? audios[0];
+  const heard = audio ? lang(audio) : '', foreign = !!heard && heard !== 'und' && !theirs(audio!);
+  const full = best(subs.filter(track => theirs(track) && !track.IsForced)) ?? best(subs.filter(theirs)), forced = best(subs.filter(track => !!track.IsForced));
+  if (!subs.length) return undefined;
+  // Theirs called for and none there: left as their server gave it (the app's own choice), as a Jellyfin server would fall back.
+  const wantsTheirs = mode === 'always' || (mode === 'smart' && foreign), picked = mode === 'never' ? undefined : mode === 'forced' ? forced : wantsTheirs ? full : forced;
+  return picked ? picked.Index as number : wantsTheirs ? undefined : -1;
+}
+function startingSubtitles(text: string, seat: Pick<Seat, 'subs' | 'audio' | 'mode'>) {
+  if (seat.mode === 'file') return text;
+  let answer: {MediaSources?: unknown}; try {answer = JSON.parse(text);} catch {return text;}
+  if (!Array.isArray(answer?.MediaSources)) return text;
+  const wanted = wantedOf(seat);
+  for (const source of answer.MediaSources as Record<string, unknown>[]) {if (source && typeof source === 'object') {const at = subtitleIndex(source, seat.mode, wanted); if (at !== undefined) source.DefaultSubtitleStreamIndex = at;}}
+  return JSON.stringify(answer);
+}
 type Stream = {Type?: unknown; IsExternal?: unknown; Language?: unknown; Title?: unknown; DisplayTitle?: unknown};
 const failedTrack = (stream: Stream) => `${stream.Language ?? ''} ${stream.Title ?? ''} ${stream.DisplayTitle ?? ''}`.includes('\u274c');
 const ofLanguage = (stream: Stream, codes: string[]) => !codes.length || codes.includes(String(stream.Language ?? '').toLowerCase().split(/[-_]/)[0]);
@@ -1290,6 +1341,12 @@ async function signIn(request: Request, env: Env, hub: string, base: string): Pr
   if (!person || !signin || !await same(String(sent.Pw ?? ''), signin.password)) {await failed(env, key); return wrong;}
   return letIn(env, hub, person, clientOf(request), whereOf(request, env), base);
 }
+/* A person's Subtitles as a seat holds them, for a sign-in's answer (letIn), before any seat is made. */
+async function subtitleChoice(env: Env, hub: string, person: string) {
+  const row = await env.DB.prepare("SELECT coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, coalesce(json_extract(p.data, '$.settings.languages'), json_extract(g.data, '$.settings.languages'), json_extract(h.data, '$.defaults.languages')) AS audio, coalesce(json_extract(p.data, '$.settings.subtitleMode'), json_extract(g.data, '$.settings.subtitleMode'), json_extract(h.data, '$.defaults.subtitleMode')) AS mode FROM people p JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp WHERE p.hub = ? AND p.id = ?")
+    .bind(hub, person).first<{subs: string | null; audio: string | null; mode: string | null}>();
+  return {subs: languagesOf(row?.subs ?? null), audio: languagesOf(row?.audio ?? null), mode: modeOf(row?.mode ?? null)};
+}
 /* Lets one app in as a person: its own token, a line under Devices, and the sign-in answer a Jellyfin app expects. */
 async function letIn(env: Env, hub: string, person: {id: string; jf: string; name: string}, client: {device: string; name: string; app: string}, where: {place: string; net: string}, base: string): Promise<Response> {
   const via = await getSecret<Upstream>(env, hub, person.id, VIA), kind = via ? VIA : 'upstream', upstream = via ?? await getSecret<Upstream>(env, hub, person.id, 'upstream');
@@ -1304,6 +1361,8 @@ async function letIn(env: Env, hub: string, person: {id: string; jf: string; nam
   ]);
   const up = answer.AccessToken, upId = answer.User.Id;
   answer.User.Name = person.name;
+  // Their Subtitles, as every later read of the user says them (subtitled).
+  configured(answer.User, await subtitleChoice(env, hub, person.id));
   if (answer.SessionInfo) Object.assign(answer.SessionInfo, {DeviceId: client.device, DeviceName: client.name, Client: client.app, UserName: person.name});
   const text = outward(JSON.stringify(answer), upId, person.jf, via ? await serverIdFor(env, hub) : '', false);
   return new Response(swap(text, [[upstream.base ?? env.UP_ORIGIN + MOUNT, base], [up, token], [upId, person.jf]]), {status: 200, headers: {'content-type': 'application/json', ...CORS}});
@@ -1749,6 +1808,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // The versions AIOStreams gave through their own setup, counted for the Servers card (servers.ts, countStreams), as they came.
   if (asked && live?.kind === VIA && !says && request.method !== 'HEAD' && asked[2]?.toLowerCase() === '/playbackinfo' && upstream.status === 200 && type.includes('json')) ctx.waitUntil(logged('streamed', countStreams(env, hub, asked[1], text)));
   if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts, kin, asked[2]?.toLowerCase() === '/playbackinfo' ? got => ctx.waitUntil(logged('noteSubtitles', noteSubtitles(env, live!.hub, live!.person, got))) : undefined);
+  // The subtitle each version starts with, and the user an app reads, by the person's Subtitles (subtitled, above).
+  if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = startingSubtitles(text, live);
+  if (live && request.method === 'GET' && upstream.status === 200 && type.includes('json') && USER.test(lower)) text = subtitled(text, live);
   // Each version's size, as the app was given it, for how far a download of it got, and each said in brief for Activity (see sized).
   if (asked && live && !says && upstream.status === 200 && type.includes('json') && (text.includes('"Size"') || text.includes('"MediaStreams"'))) {const given = text; ctx.waitUntil(logged('sized', sized(env, live, asked[1], given)));}
   // A film's intro and credits times, when the server had none (see withSkips).

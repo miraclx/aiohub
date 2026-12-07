@@ -3,7 +3,7 @@
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import {ACCENTS, HUB_NEED, hubReached, leftOf, needsOf as needsOfPeople} from '../src/data';
-import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isNow, isPlace, nowRow, STARTING_BUDGET, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
+import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isNow, isPlace, nowRow, STARTING_BUDGET, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, signed} from './passkeys';
 import {BEHIND, HOME_BEHIND, HUB_OWNER, REFUSED, REFUSED_SAYS, SETUPS, SETUPS_OWNER, SETUPS_VERSION, behindAll, leftShown, previews, refusedKind, removePlayers, syncInTurn, tryServer, unlisted, unlistedHome} from './native';
@@ -88,6 +88,8 @@ const CHECK: {[K in keyof Settings]-?: (value: unknown) => Settings[K]} = {
   languages: value => list(value, 30, 40, 'Languages'), cachedFirst: flag,
   search: value => oneOf(value, ['fast', 'balanced', 'thorough'] as const, 'Search'),
   subtitles: value => list(value, 30, 40, 'Subtitles'), skip: flag,
+  // When subtitles come on (data.ts, SUBTITLE_MODES): told to the apps in the user they read (front.ts, subtitled).
+  subtitleMode: value => oneOf(value, SUBTITLE_MODES, 'Subtitles'),
   limit: value => oneOf(value, ['all', 'teen', 'kids'] as const, 'Content limit'),
   // Watched titles: kept as the switch it grew from, with 'shown' beside it (data.ts, storedWatched); a choice sent by its name is kept so too.
   hideWatched: value => typeof value === 'boolean' || value === 'shown' ? value : storedWatched(oneOf(value, WATCHED, 'Watched titles')),
@@ -109,7 +111,7 @@ const CHECK: {[K in keyof Settings]-?: (value: unknown) => Settings[K]} = {
   formatter: value => labelNamed(value) ?? (!value || typeof value !== 'object' || Array.isArray(value) ? bad(400, 'Stream label is not valid')
     : {name: text((value as Record<string, unknown>).name, 20_000, 'Stream label'), description: text((value as Record<string, unknown>).description, 20_000, 'Stream label'), ...((value as Record<string, unknown>).custom === true ? {custom: true as const} : {})}),
 };
-const LATER = new Set<keyof Settings>(['ageBadge', 'dailyShare', 'forYouKinds', 'forYouOff', 'forYouOn', 'forYouOrder', 'forYouBecause']);
+const LATER = new Set<keyof Settings>(['ageBadge', 'subtitleMode', 'dailyShare', 'forYouKinds', 'forYouOff', 'forYouOn', 'forYouOrder', 'forYouBecause']);
 function cleanSettings(value: unknown, whole: boolean): Overrides {
   if (!value || typeof value !== 'object' || Array.isArray(value)) bad(400, 'Settings are not valid');
   const out: Record<string, unknown> = {};
@@ -505,7 +507,7 @@ async function saveHub(env: Env, who: Who, body: Body) {
     order: Array.isArray(body.order) ? body.order.filter((id): id is string => typeof id === 'string').slice(0, 40).map(id => id.slice(0, 40)) : was.order,
   };
   const done = await env.DB.prepare('UPDATE hubs SET data = ?, version = version + 1 WHERE id = ? AND version = ?').bind(JSON.stringify(data), who.hub.id, Number(body.v)).run();
-  versioned(done.meta.changes); forgetHub(who.hub.code); return {v: Number(body.v) + 1};
+  versioned(done.meta.changes); forgetHub(who.hub.code); forgetSeats(who.hub.id); return {v: Number(body.v) + 1};
 }
 async function saveGroup(env: Env, who: Who, id: string, body: Body) {
   const kept = body.v === undefined ? null : await env.DB.prepare('SELECT data FROM groups WHERE hub = ? AND id = ?').bind(who.hub.id, id).first<{data: string}>();
@@ -516,7 +518,7 @@ async function saveGroup(env: Env, who: Who, id: string, body: Body) {
     return {v: 1};
   }
   const done = await env.DB.prepare('UPDATE groups SET name = ?, data = ?, version = version + 1 WHERE hub = ? AND id = ? AND version = ?').bind(name, JSON.stringify(data), who.hub.id, id, Number(body.v)).run();
-  versioned(done.meta.changes); return {v: Number(body.v) + 1};
+  versioned(done.meta.changes); forgetSeats(who.hub.id); return {v: Number(body.v) + 1};
 }
 async function removeGroup(env: Env, who: Who, id: string) {
   const counts = await env.DB.prepare('SELECT (SELECT COUNT(*) FROM people WHERE hub = ?1 AND grp = ?2) AS members, (SELECT COUNT(*) FROM groups WHERE hub = ?1) AS groups').bind(who.hub.id, id).first<{members: number; groups: number}>();
@@ -561,7 +563,7 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
       next.settings = settings;
     }
     const done = await env.DB.prepare('UPDATE people SET name = ?, login = ?, data = ?, version = version + 1 WHERE hub = ? AND id = ? AND version = ?').bind(name, slug(name), JSON.stringify(next), hub, id, Number(body.v)).run().catch(() => bad(409, TAKEN));
-    versioned(done.meta.changes); return {v: Number(body.v) + 1};
+    versioned(done.meta.changes); forgetSeats(hub, id); return {v: Number(body.v) + 1};
   }
   const can = body.can as Record<string, unknown> | undefined, grp = text(body.groupId, 40, 'Group');
   const was = current ? JSON.parse(current.data) as PersonData : null;
@@ -584,7 +586,8 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
     return {v: 1};
   }
   const done = await env.DB.prepare('UPDATE people SET name = ?, login = ?, grp = ?, data = ?, paused = ?, version = version + 1 WHERE hub = ? AND id = ? AND version = ?').bind(name, slug(name), grp, JSON.stringify(data), flag(body.paused) ? 1 : 0, hub, id, Number(body.v)).run().catch(() => bad(409, TAKEN));
-  versioned(done.meta.changes); return {v: Number(body.v) + 1};
+  // (What their apps are told of them, their subtitles among it, is read anew on their next request: front.ts, seatOf.)
+  versioned(done.meta.changes); forgetSeats(hub, id); return {v: Number(body.v) + 1};
 }
 const forget = (env: Env, hub: string, id: string) => [forgetAnswers(env, hub, id),
   env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare('DELETE FROM sessions WHERE hub = ? AND person = ?').bind(hub, id),

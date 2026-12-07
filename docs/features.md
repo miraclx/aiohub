@@ -105,11 +105,15 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   the next version that plays as soon and that they can follow takes its place.
 - **Plays through a server restart.** When their AIOMetadata forgets a version (it restarted) or doesn't answer for its stream,
   the app is sent to the address that version had a moment before, kept six hours, sealed, for that person and title.
-- **Subtitles** from OpenSubtitles in their languages only, beside the file's own tracks. A source that failed is not shown.
+- **Subtitle languages:** subtitles from OpenSubtitles in their languages only, beside the file's own tracks. A source that failed is
+  not shown.
+- **When subtitles come on**, under Playback, Subtitles: "When the audio isn't in your language" (the default), Always, Only forced
+  lines, Never, or As the file says; for a person, a group or the whole hub. The apps are told it with the person's language, and
+  each version of a title starts with the subtitle it calls for. Some apps keep a choice of their own (Players, Subtitles on or off).
 - **Skip credits on films.** When their AIOMetadata has no markers for a film, the hub asks IntroDB for its end credits. The
   server's own markers always win, and shows are left to it.
 - **Playback settings**, under Playback: Quality (Data saver, Balanced, Best), Largest file, Audio languages, Instant streams
-  first, How long to look, Subtitles, Hide episode spoilers, Hide unreleased titles, Posters (Better Posters, an age rating).
+  first, How long to look, Subtitles, Subtitle languages, Hide episode spoilers, Hide unreleased titles, Posters (Better Posters, an age rating).
 - **Skip buttons** for intros, recaps and credits where marked: one switch for the whole hub, under the hub's Playback.
 - **Stream labels**, under Sources: Standard, Full or Compact, each shown with example streams, or Custom on the hub or a group.
   Standard and Compact start with how soon it plays (⚡ ⏳ ☁️) and the picture (🔥 4K to 💩 below 720p).
