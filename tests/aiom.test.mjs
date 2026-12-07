@@ -377,6 +377,8 @@ const standIn = async (request, answer) => {
   }
   const on = request.socket.localPort === STANDIN ? 'one' : 'two', kind = /^\/(api\/config|api\/own-page|api\/dashboard|(jellyfin|stremio)\/[0-9a-f]{8}-)/.test(request.url) ? 'aiom' : /^\/(api\/v1|jellyfin|stremio)\//.test(request.url) ? 'aios' : '';
   if (kind) fake.asked.push(`${on}:${kind} ${request.method} ${request.url.split('?')[0]}`);
+  // `during`: what else happens before one call is answered (named as `asked` has it), once: a race made to happen on cue.
+  const cue = kind && fake.during?.[fake.asked.at(-1)]; if (cue) {delete fake.during[fake.asked.at(-1)]; await cue();}
   if (kind && fake.dead.has(`${on}:${kind}`)) return request.socket.destroy();
   // What a server says it is, as the hub asks before keeping its address (api.ts, setHost).
   if (request.url === '/api/config' && request.method === 'GET') return send(200, {addonVersion: '4.2.3'});
@@ -861,6 +863,21 @@ test('a listed Streams server that keeps turning the hub’s setup down is named
   try {for (const n of [1, 2, 3]) {const one = await run(); assert.deepEqual(refusedNow(), [n]); assert.deepEqual([one.ready, one.refused], [false, n === 3 || undefined], String(n));}}
   finally {fake.turnDown = undefined;}
   const one = await run(); assert.deepEqual(refusedNow(), []); assert.deepEqual([one.ready, one.refused], [true, undefined]); assert.equal(onTwo()[0][1].config.byHand, 'turned down');
+});
+test('a run catching up a listed Streams server writes its marker only over what it read: a change synced meanwhile, or a list saved meanwhile, keeps that server behind', async () => {
+  const inUse = () => [...fake.configs.values()][0].config, save = 'two:aios PUT /api/v1/user', ready = async () => (await owner('GET', '/api/state')).body.hub.streamsAlso[0].ready;
+  // A change synced while the run saves over the setup there (the same marker written again, the setup in use with it): what the run gave
+  // is from before, so it stays behind, and the next run gives it the change.
+  inUse().byHand = 'before'; assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(behindNow(), [TWO]);
+  fake.during = {[save]: async () => {inUse().byHand = 'meanwhile'; assert.deepEqual(await syncAll(), {state: 'ok'});}};
+  assert.equal(await step('streams'), true); assert.deepEqual(fake.during, {}, 'on cue');
+  assert.equal(onTwo()[0][1].config.byHand, 'before'); assert.deepEqual(behindNow(), [TWO]); assert.equal(await ready(), false);
+  sql("UPDATE rows_cache SET at = 0 WHERE kind = 'streams-behind'"); await readyNow(); assert.equal(onTwo()[0][1].config.byHand, 'meanwhile'); assert.deepEqual(behindNow(), []); assert.equal(await ready(), true);
+  // A list saved meanwhile (its marker as setStreams writes it): what it wrote stays.
+  inUse().byHand = 'again'; assert.deepEqual(await syncAll(), {state: 'ok'}); const saved = JSON.stringify([TWO, 'http://127.0.0.1:9']);
+  fake.during = {[save]: async () => sql(`UPDATE rows_cache SET items = '${saved}' WHERE kind = 'streams-behind'`)};
+  await step('streams'); assert.deepEqual(fake.during, {}, 'on cue'); assert.equal(onTwo()[0][1].config.byHand, 'again'); assert.deepEqual(behindNow(), [TWO, 'http://127.0.0.1:9']);
+  sql("UPDATE rows_cache SET at = 0 WHERE kind = 'streams-behind'"); await readyNow(); assert.deepEqual(behindNow(), []); fake.during = undefined;
 });
 test('a stream lookup the one in use fails is asked of the next listed server at once (no answer, an error, too busy, or AIOStreams’ own error); a slow one is joined by the next after six seconds; when the first answers again it is asked first, nothing moved', async () => {
   const enc = encodeURIComponent('enc+pw/1'), two = twoSetup().uuid, path = '/stream/movie/tt0000001.json', one = `one /stremio/cfg-1/${enc}${path}`, next = `two /stremio/${two}/${enc}${path}`;
@@ -7968,6 +7985,24 @@ test('a listed Home server that keeps turning a person’s setup down is named o
   try {for (const n of [1, 2, 3]) {const one = await run(); assert.deepEqual(refusedNow(), [n]); assert.deepEqual([one.ready, one.refused], [false, n === 3 || undefined], String(n));}}
   finally {fake.refuse = null;}
   const one = await run(); assert.deepEqual(refusedNow(), []); assert.deepEqual([one.ready, one.refused], [true, undefined]); assert.equal(fake.homes.get(readyOn(TWO, 'ada').uuid).server, 'two');
+});
+test('a person’s Home marker is written only over what was read: a change synced while a run catches her up keeps her behind; caught up while a sync saves hers, she is marked behind again', async () => {
+  const was = (await shownHomes()).defaults.spoilers, setting = async on => {const state = await shownHomes(); return owner('PUT', '/api/hub', {...state, defaults: {...state.defaults, spoilers: on}});};
+  const behindOn = name => homesBehind().filter(row => row.person === name).map(row => JSON.parse(row.items)), kept = readyOn(TWO, 'ada'), sent = aiomOf('Ada').sent;
+  // Hers there behind: the run saves over it. A change synced meanwhile: what the run gave is from before, so she stays behind.
+  keepSecret('ada', `aiom@${TWO_HOST()}`, {...kept, sent: 'behind'}); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(homesBehind().map(row => row.person), ['ada']);
+  fake.during = {[`two:aiom PUT /api/config/update/${kept.uuid}`]: async () => {assert.equal((await setting(!was)).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});}};
+  await step('homes'); assert.deepEqual(fake.during, {}, 'on cue'); assert.notEqual(aiomOf('Ada').sent, sent, 'hers changed');
+  assert.equal(fake.homes.get(kept.uuid).config.blurThumbs, was); assert.deepEqual(behindOn('ada'), [[TWO]]); assert.equal((await shownHomes()).homesAlso[0].ready, false);
+  sql("UPDATE rows_cache SET at = 0 WHERE kind = 'home-behind'"); await homesNow(); assert.equal(fake.homes.get(kept.uuid).config.blurThumbs, !was); assert.deepEqual(homesBehind(), []);
+  // Caught up while a sync saves hers (the run's marker let go just then): the sync marks her behind again, as hers there is from before.
+  keepSecret('ada', `aiom@${TWO_HOST()}`, {...readyOn(TWO, 'ada'), sent: 'behind'}); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(behindOn('ada'), [[TWO]]);
+  fake.during = {[`one:aiom PUT /api/config/update/${aiomOf('Ada').uuid}`]: async () => sql("DELETE FROM rows_cache WHERE kind = 'home-behind' AND person = 'ada'")};
+  assert.equal((await setting(was)).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(fake.during, {}, 'on cue'); assert.deepEqual(behindOn('ada'), [[TWO]]);
+  // A list saved while the run catches her up (her marker as setHomes writes it, a server added): what it wrote stays.
+  const saved = [TWO, 'http://127.0.0.1:9']; fake.during = {[`two:aiom PUT /api/config/update/${readyOn(TWO, 'ada').uuid}`]: async () => sql(`UPDATE rows_cache SET items = '${JSON.stringify(saved)}' WHERE kind = 'home-behind' AND person = 'ada'`)};
+  sql("UPDATE rows_cache SET at = CASE person WHEN 'ada' THEN 0 ELSE unixepoch() + 600 END WHERE kind = 'home-behind'"); await step('homes'); assert.deepEqual(fake.during, {}, 'on cue'); assert.deepEqual(behindOn('ada'), [saved]);
+  fake.during = undefined; sql("UPDATE rows_cache SET at = 0 WHERE kind = 'home-behind'"); await homesNow(); assert.deepEqual(homesBehind(), []);
 });
 test('Use this one now on a listed Home server: everyone kept ready there in step is switched at once, in one batch with no call; one kept there behind gets their settings there first; then each one’s history is filled there from the setup they left and the copy; the one left goes to the top of the list, everyone’s setups kept there; and back, nothing made', async () => {
   const everyone = ownersOf('aiom'), was = Object.fromEntries(everyone.map(name => [name, aiomOf(name)])), ready = Object.fromEntries(everyone.map(name => [name, readyOn(TWO, name)]));

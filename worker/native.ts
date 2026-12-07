@@ -1255,19 +1255,21 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
 async function syncFronts(env: Env, vault: Vault, hub: string, people: {id: string; name: string; want: Want; jf: string; streams: string}[], keys: Keys, budget: Budget, aiom: ReturnType<typeof gate>, also: string[] = [], behind = new Map<string, string>()): Promise<{note: string; more: boolean; moved: Set<string>}> {
   let note = '', more = false;
   const writes: D1PreparedStatement[] = [], moved = new Set<string>();
-  // Behind on the listed servers: those kept there with another sent (or none there yet), in the order listed.
-  const marked = async (person: string, made: Catalogs) => {
+  // Behind on the listed servers: those kept there with another sent (or none there yet), in the order listed. Written when that differs
+  // from what was read, or when their setup changed in this pass (`was`: its sent before): a run that caught them up meanwhile, with what
+  // they had before, may have let their marker go since it was read (homesReady).
+  const marked = async (person: string, made: Catalogs, was?: string) => {
     if ((made.at ?? env.AIOM_ORIGIN) !== env.AIOM_ORIGIN) return null;
     const urls: string[] = [];
     for (const url of also) {const ready = await held<Catalogs>(env, vault, hub, person, readyKind(PLAYER, url)); if (!ready?.uuid || ready.sent !== made.sent) urls.push(url);}
-    return JSON.stringify(urls) === (behind.get(person) ?? '[]') ? null : behindRow(env, hub, person, urls);
+    return JSON.stringify(urls) === (behind.get(person) ?? '[]') && (!urls.length || made.sent === was) ? null : behindRow(env, hub, person, urls);
   };
   // A few people at a time. What each says is taken in people order, so the note shown never depends on which answered first.
   const done = await inTurn(people.map(person => async () => {
-    const one = await front(person);
+    const was = (await held<Catalogs>(env, vault, hub, person.id, PLAYER))?.sent, one = await front(person);
     // Just switched to a setup kept ready: their history is sent there (filled), after their settings.
     const fill = 'made' in one.got && one.got.made.fill ? await aiom(() => filled(env, vault, hub, person.id, (one.got as {made: Catalogs}).made, budget)) : null;
-    return {...one, fill, mark: 'made' in one.got ? await marked(person.id, one.got.made) : null};
+    return {...one, fill, mark: 'made' in one.got ? await marked(person.id, one.got.made, was) : null};
   }), AIOM_AT_ONCE);
   async function front(person: typeof people[number]) {
     const kept = await held<Catalogs>(env, vault, hub, person.id, PLAYER), client = kept?.client ?? newToken('a');
@@ -1410,9 +1412,14 @@ export async function ready(site: Env): Promise<boolean> {
   if (!row) return false;
   const data = JSON.parse(row.data) as HubData, env = hosted(site, data), hub = row.hub, listed = (data.streamsAlso ?? []).filter(one => one.url !== env.UP_ORIGIN);
   let behind: string[] = []; try {behind = JSON.parse(row.items);} catch {/* none */}
+  const raw = (await site.DB.prepare("SELECT value FROM secrets WHERE hub = ? AND owner = ? AND kind = 'players'").bind(hub, HUB_OWNER).first<{value: string}>())?.value ?? null;
+  const players = await unseal<Home>(env, `${hub}/${HUB_OWNER}/players`, raw);
+  // Written only over the marker and the setup in use as read: a list saved (api.ts, setStreams) or a change synced (setups, `behind`)
+  // while this run calls wins, and what it did is looked at again next run, as what it gave may be from before the change.
+  const asRead = "AND items = ?4 AND (SELECT value FROM secrets WHERE hub = ?1 AND owner = ?2 AND kind = 'players') IS ?5";
   const due = listed.filter(one => behind.includes(one.url)), later = (left: string[]) => left.length
-    ? site.DB.prepare('UPDATE rows_cache SET items = ?4, at = ?5 WHERE hub = ?1 AND person = ?2 AND kind = ?3').bind(hub, HUB_OWNER, BEHIND, JSON.stringify(left), now() + READY_AGAIN) : behindAll(site, hub, []);
-  const players = await getSecret<Home>(env, hub, HUB_OWNER, 'players');
+    ? site.DB.prepare(`UPDATE rows_cache SET items = ?6, at = ?7 WHERE hub = ?1 AND person = ?2 AND kind = ?3 ${asRead}`).bind(hub, HUB_OWNER, BEHIND, row.items, raw, JSON.stringify(left), now() + READY_AGAIN)
+    : site.DB.prepare(`DELETE FROM rows_cache WHERE hub = ?1 AND person = ?2 AND kind = ?3 ${asRead}`).bind(hub, HUB_OWNER, BEHIND, row.items, raw);
   // (Nothing listed is behind; or the hub is moving to another server, which its own sync does first.)
   if (!due.length || !players || (players.at ?? env.UP_ORIGIN) !== env.UP_ORIGIN) {await later(due.map(one => one.url)).run(); return false;}
   const stored = await storedOf({...players, at: players.at ?? env.UP_ORIGIN}, AT_ONCE_WAIT), done = new Set<string>(), refused = new Set<string>(), writes: D1PreparedStatement[] = [];
@@ -1440,10 +1447,10 @@ export async function ready(site: Env): Promise<boolean> {
     }
     done.add(one.url);
   }
-  // What was given is what the one in use holds, so a sync that finds it unchanged marks nothing behind again (setups, `behind`).
-  if (stored && !players.sent) writes.push(await putSecret(env, hub, HUB_OWNER, 'players', {...players, sent: (await sha(JSON.stringify(stored))).slice(0, 16)}));
-  writes.push(later(due.map(one => one.url).filter(url => !done.has(url))), ...refusedRows(env, hub, 'streams', refused, done), env.DB.prepare("INSERT INTO runs (job, at, count) VALUES ('streams-ready', ?1, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1").bind(now()));
-  await env.DB.batch(writes);
+  // What was given is what the one in use holds, so a sync that finds it unchanged marks nothing behind again (setups, `behind`). Over the
+  // one read alone, after the marker (which reads it).
+  if (stored && !players.sent) writes.push(env.DB.prepare("UPDATE secrets SET value = ? WHERE hub = ? AND owner = ? AND kind = 'players' AND value = ?").bind(await seal(env, `${hub}/${HUB_OWNER}/players`, {...players, sent: (await sha(JSON.stringify(stored))).slice(0, 16)}), hub, HUB_OWNER, raw));
+  await env.DB.batch([later(due.map(one => one.url).filter(url => !done.has(url))), ...writes, ...refusedRows(env, hub, 'streams', refused, done), env.DB.prepare("INSERT INTO runs (job, at, count) VALUES ('streams-ready', ?1, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1").bind(now())]);
   return true;
 }
 /* Each person's setup kept ready on every other listed Home server (docs/failover.md, Home), by the cron: for one hub with people behind
@@ -1466,9 +1473,14 @@ export async function homesReady(site: Env): Promise<boolean> {
   let calls = 0, worked = false;
   const load = (at: string, setup: {uuid: string; password: string}) => fetch(`${at}/api/config/load/${setup.uuid}`, {method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({password: setup.password}), signal: AbortSignal.timeout(AT_ONCE_WAIT)})
     .then(async answer => answer.status === 200 ? ((await answer.json().catch(() => null)) as {config?: Record<string, unknown>} | null)?.config ?? null : answer.status === 401 || answer.status === 404 ? 'lost' as const : null, () => null);
-  for (const {person} of due) {
+  for (const {person, items} of due) {
     const inUse = await held<Catalogs>(env, vault, hub, person, PLAYER), kinds = rows.filter(row => row.owner === person && row.kind.startsWith(`${PLAYER}${READY_HOME}`)).map(row => row.kind);
-    const later = (urls: string[], wait: number) => urls.length ? env.DB.prepare('UPDATE rows_cache SET items = ?4, at = ?5 WHERE hub = ?1 AND person = ?2 AND kind = ?3').bind(hub, person, HOME_BEHIND, JSON.stringify(urls), time + wait) : behindRow(env, hub, person, []);
+    // Written only over their marker and their setup in use as read: a list saved (api.ts, setHomes) or their setup synced while this run
+    // calls wins, and what it did is looked at again next run, as what it gave may be from before the change.
+    const raw = rows.find(row => row.owner === person && row.kind === PLAYER)?.value ?? null, asRead = `AND items = ?4 AND (SELECT value FROM secrets WHERE hub = ?1 AND owner = ?2 AND kind = '${PLAYER}') IS ?5`;
+    const later = (urls: string[], wait: number) => urls.length
+      ? env.DB.prepare(`UPDATE rows_cache SET items = ?6, at = ?7 WHERE hub = ?1 AND person = ?2 AND kind = ?3 ${asRead}`).bind(hub, person, HOME_BEHIND, items, raw, JSON.stringify(urls), time + wait)
+      : env.DB.prepare(`DELETE FROM rows_cache WHERE hub = ?1 AND person = ?2 AND kind = ?3 ${asRead}`).bind(hub, person, HOME_BEHIND, items, raw);
     // Kept on a server no longer listed: set aside. (One on the server now in use waits while they are not on it yet: Use this one now
     // switches them to it.)
     const moving = !inUse?.uuid || (inUse.at ?? origin) !== origin || vault.has(`${person}/${PLAYER}${NEW}`);
