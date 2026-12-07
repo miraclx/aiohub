@@ -4,6 +4,21 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- Servers, tiered: on each list the top is live, the first server under it that is not failing is the next in line, and only that one
+  is kept ready. Everything further down stands by with nothing made there, so everyone's keys are on two servers, not every one listed.
+  Each row says its place ("Next in line · Getting ready: 7 of 12", "Standing by"), and a failing one is greyed with since when ("Not
+  answering since 19:42").
+- A server counts as failing after two failed checks in a row, or when it fails as the hub tries to move there. A blip changes nothing.
+  A failing server sinks below the first one that passes, and nothing climbs back by itself. The new next in line is made ready within
+  about fifteen minutes; a server that stops being next in line keeps its setups a week.
+- Every listed server is checked once an hour, once for the whole site however many hubs list it. One standing by gets a lighter check.
+- After the hub moves Home by itself, the top row says why for a day ("Moved here at 19:42: Yeb stopped answering").
+- Servers block: servers are named as the uptime tracker names them. Remove asks first, and a removed server stays at the bottom,
+  greyed, "Leaving · removing setups, 9 of 12 done", until they are gone. Moving everyone asks with how many are ready ("Ready for 8 of
+  12 people. Midnight stays live for the other 4 until theirs is ready, a few minutes."). Add a server shows every server the same two
+  lines, and puts those that can't be used with your hub behind one line.
+- A hand edit in someone's Home setup on the live server now reaches the next in line within a day.
+- Plainer words across the site for the apps and the hub.
 - Activity: which version a play was ("1080p · 12.4 GB") is folded behind a small pin beside the device until you press or hover it,
   and downloads now say it too.
 - People can no longer rename themselves: their name is also how they sign in to their apps. They see it under You, set by whoever runs

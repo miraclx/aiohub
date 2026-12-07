@@ -378,6 +378,8 @@ function traktAnswer(request, path, body, send, answer) {
    on, and only that one answers for it. `dead`: '<server>:aiom' or '<server>:aios', that server's AIOMetadata or AIOStreams answers
    nothing (the connection is cut). `asked`: each call to either, as '<server>:<kind> <method> <path>'. `refuse`: {server, after, how},
    that server's AIOMetadata makes `after` setups more, then answers every one after with `how` (0: the connection is cut). */
+// Which stand-in server a request reached, by its port.
+const serverOn = request => request.socket.localPort === STANDIN ? 'one' : request.socket.localPort === THREE_PORT ? 'three' : 'two';
 const standIn = async (request, answer) => {
   const send = (status, body) => {answer.writeHead(status, {'content-type': 'application/json'}); answer.end(JSON.stringify(body));};
   let raw = ''; for await (const chunk of request) raw += chunk; let body = {}; try {body = raw ? JSON.parse(raw) : {};} catch {body = {};}
@@ -385,7 +387,7 @@ const standIn = async (request, answer) => {
     notified.calls.push({path: request.url, body: raw, headers: request.headers});
     if (!notified.status) return request.socket.destroy(); answer.writeHead(notified.status); return answer.end();
   }
-  const on = request.socket.localPort === STANDIN ? 'one' : 'two', kind = /^\/(api\/config|api\/own-page|api\/dashboard|(jellyfin|stremio)\/[0-9a-f]{8}-)/.test(request.url) ? 'aiom' : /^\/(api\/v1|jellyfin|stremio)\//.test(request.url) ? 'aios' : '';
+  const on = serverOn(request), kind = /^\/(api\/config|api\/own-page|api\/dashboard|(jellyfin|stremio)\/[0-9a-f]{8}-)/.test(request.url) ? 'aiom' : /^\/(api\/v1|jellyfin|stremio)\//.test(request.url) ? 'aios' : '';
   if (kind) fake.asked.push(`${on}:${kind} ${request.method} ${request.url.split('?')[0]}`);
   // `during`: what else happens before one call is answered (named as `asked` has it), once: a race made to happen on cue.
   const cue = kind && fake.during?.[fake.asked.at(-1)]; if (cue) {delete fake.during[fake.asked.at(-1)]; await cue();}
@@ -425,7 +427,7 @@ const standIn = async (request, answer) => {
   // (`lacks`: by server, the sources it does not offer.)
   if (request.url === '/api/v1/status') return send(200, {data: {settings: {protected: false, presets: ['custom', 'stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz'].filter(ID => !fake.lacks?.[on]?.includes(ID)).map(ID => ({ID}))}}});
   const [id, pass] = request.headers.authorization?.startsWith('Basic ') ? atob(request.headers.authorization.slice(6)).split(':') : [];
-  const mine = () => fake.configs.get(id)?.password === pass && (fake.configs.get(id).server ?? 'one') === (request.socket.localPort === STANDIN ? 'one' : 'two') ? fake.configs.get(id) : null;
+  const mine = () => fake.configs.get(id)?.password === pass && (fake.configs.get(id).server ?? 'one') === serverOn(request) ? fake.configs.get(id) : null;
   // The address a hub calls when Home changes (worker/notice.ts; the test run sends every such call here, with the address's own
   // path). Each call is kept as it came. `status`: what it answers; 0 hangs up without answering; 302 sends it elsewhere.
   if (request.url.startsWith('/notice/')) {
@@ -555,6 +557,8 @@ const standIn = async (request, answer) => {
   // A row's titles, told apart by setup, so whose answer came back shows.
   const row = /^\/stremio\/([^/]+)\/catalog\/([^/]+)\/([^/]+)\.json$/.exec(request.url);
   if (row) {fake.catalogs.push(`${row[1]}/${row[2]}/${row[3]}`); return send(200, {metas: [1, 2].map(n => ({poster: `https://img.test/${row[1]}/${row[3]}/${n}.jpg`}))});}
+  // AIOStreams' own manifest, with no setup: what a server standing by is asked (worker/check.ts, light).
+  if (request.url === '/stremio/manifest.json') return send(200, {id: 'com.aiostreams', server: on});
   if (request.url.startsWith('/stremio/')) return send(200, {metas: []});
   if (request.url.startsWith('/api/v1/user')) {
     // `turnDown`: that server turns every setup made or saved there down, as AIOStreams does one it will not take.
@@ -689,6 +693,9 @@ http.createServer(standIn).listen(STANDIN, '127.0.0.1').unref();
 // The second of each server, for moving to (worker/native.ts, moveHome): the same stand-ins at another address.
 const second = http.createServer(standIn); await new Promise(done => second.listen(0, '127.0.0.1', done)); second.unref();
 const TWO = `http://127.0.0.1:${second.address().port}`;
+// A third of each kind, for a list's third place (worker/tiers.ts: standing by).
+const third = http.createServer(standIn); await new Promise(done => third.listen(0, '127.0.0.1', done)); third.unref();
+const THREE = `http://127.0.0.1:${third.address().port}`, THREE_PORT = third.address().port;
 
 const owner = client(), at = () => `/h/${hub.code}`;
 let adaSite;
@@ -844,7 +851,7 @@ test('another Streams server listed: asked what it is first, the hub’s setup m
   for (const [list, said] of [[[UP], /in use already/], [[TWO, TWO], /on the list already/], [['http://streams.example'], /public https address/], [[TWO, TWO, TWO, TWO], /Up to 3/]]) {const got = await put(list); assert.equal(got.status, 400); assert.match(got.body.message, said);}
   fake.lacks = {two: ['meteor']};
   try {assert.equal((await put([TWO])).status, 200);} finally {fake.lacks = undefined;}
-  let hub = await shown(); assert.deepEqual(hub.streamsAlso, [{url: TWO, missing: ['meteor'], ready: false}]); assert.equal(hub.jobs.streamsBehind, 1);
+  let hub = await shown(); assert.deepEqual(hub.streamsAlso, [{url: TWO, missing: ['meteor'], ready: false, role: 'next'}]); assert.equal(hub.jobs.streamsBehind, 1);
   assert.deepEqual(onTwo(), [], 'nothing is made there until the cron does');
   await readyNow();
   const [[uuid, made]] = onTwo(), setup = twoSetup(), here = players();
@@ -852,7 +859,7 @@ test('another Streams server listed: asked what it is first, the hub’s setup m
   assert.notEqual(setup.password, vaultNow().find(row => row.owner === '#hub' && row.kind === 'players').value.password, 'a password of its own');
   // The hub's setup as the one in use holds it, but for the source it does not offer.
   assert.deepEqual({...made.config, presets: undefined}, {...here, presets: undefined}); assert.deepEqual(made.config.presets, here.presets.filter(item => item.type !== 'meteor'));
-  hub = await shown(); assert.deepEqual(hub.streamsAlso, [{url: TWO, missing: ['meteor'], ready: true}]); assert.equal(hub.jobs.streamsBehind, 0); assert.ok(hub.jobs.streamsAt > 0);
+  hub = await shown(); assert.deepEqual(hub.streamsAlso, [{url: TWO, missing: ['meteor'], ready: true, role: 'next'}]); assert.equal(hub.jobs.streamsBehind, 0); assert.ok(hub.jobs.streamsAt > 0);
   // In step: a sync and a run send nothing there.
   let from = fake.asked.length; assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(await step('streams'), false); assert.deepEqual(fake.asked.slice(from).filter(call => call.startsWith('two:')), []); assert.deepEqual(behindNow(), []);
   // A change here: the one in use at once, the other behind until the cron, then the same.
@@ -936,7 +943,7 @@ test('Use this one now: a listed Streams server is the one in use at once, with 
   await readyNow();
   // And back to the site's usual one.
   assert.equal((await owner('PUT', '/api/host', {aiostreams: '', aiometadata: ''})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); await readyNow();
-  hub = (await owner('GET', '/api/state')).body.hub; assert.equal(hub.hostUrl, ''); assert.deepEqual(hub.streamsAlso, [{url: TWO, missing: [], ready: true}]);
+  hub = (await owner('GET', '/api/state')).body.hub; assert.equal(hub.hostUrl, ''); assert.deepEqual(hub.streamsAlso, [{url: TWO, missing: [], ready: true, role: 'next'}]);
   assert.equal(vaultNow().find(row => row.owner === '#hub' && row.kind === 'players').value.uuid, first.uuid); assert.equal(twoSetup().uuid, kept.uuid); assert.equal(fake.configs.size, count);
   // Off the list: its setup there is left behind, and removed.
   assert.equal((await owner('PUT', '/api/host/streams', {list: []})).status, 200); assert.equal(twoSetup(), undefined); assert.equal((await owner('GET', '/api/state')).body.hub.streamsAlso, undefined);
@@ -7585,7 +7592,7 @@ test('another AIOMetadata server is tried before the hub moves there, by doing: 
   fake.refuse = {server: 'two', after: 0, how: 403}; let got = await tried(); fake.refuse = null;
   assert.equal(got.status, 400); assert.match(got.body.message, /^That AIOMetadata server doesn’t allow new setups/); assert.equal(await metaNow(), '');
   fake.noPlayers = true; got = await tried(); fake.noPlayers = false;
-  assert.equal(got.status, 400); assert.match(got.body.message, /^That AIOMetadata server doesn’t speak to player apps/); assert.equal(await metaNow(), '');
+  assert.equal(got.status, 400); assert.match(got.body.message, /^That AIOMetadata server has its app side turned off/); assert.equal(await metaNow(), '');
   fake.ownPages = false; got = await tried(); fake.ownPages = true;
   assert.equal(got.status, 200); assert.match(got.body.warning, /^Saved. That server can’t take people’s history along/); assert.equal(await metaNow(), TWO);
   // Four calls a try (made, asked, asked, removed) after the address is asked what it is, all to the new server; and back as it was,
@@ -8018,19 +8025,19 @@ test('another Home server listed: tried by doing when added; everyone’s setup 
   assert.ok(everyone.length >= 5, String(everyone));
   for (const [list, said] of [[[UP], /in use already/], [[TWO, TWO], /on the list already/], [['http://meta.example'], /public https address/], [[TWO, TWO, TWO, TWO], /Up to 3/]]) {const got = await put(list); assert.equal(got.status, 400, JSON.stringify(list)); assert.match(got.body.message, said);}
   fake.noPlayers = true; let got = await put([TWO]); fake.noPlayers = false;
-  assert.equal(got.status, 400); assert.match(got.body.message, /doesn’t speak to player apps/); assert.equal(fake.homes.size, homes, 'the setup tried is removed'); assert.equal((await shownHomes()).homesAlso, undefined);
+  assert.equal(got.status, 400); assert.match(got.body.message, /has its app side turned off/); assert.equal(fake.homes.size, homes, 'the setup tried is removed'); assert.equal((await shownHomes()).homesAlso, undefined);
   let asked = fake.asked.length; assert.equal((await put([TWO])).status, 200);
   // Asked what it is, then tried by doing (made, asked as an app would, pages, removed): all of it on that server alone.
   assert.equal(fake.asked.slice(asked).filter(call => call.startsWith('two:aiom')).length, 1 + 4); assert.ok(!fake.asked.slice(asked).some(call => call.startsWith('one:'))); assert.equal(fake.homes.size, homes);
-  let hub = await shownHomes(); assert.deepEqual(hub.homesAlso, [{url: TWO, ready: false, done: 0, of: everyone.length}]); assert.equal(hub.jobs.homesDue, everyone.length);
+  let hub = await shownHomes(); assert.deepEqual(hub.homesAlso, [{url: TWO, ready: false, done: 0, of: everyone.length, role: 'next'}]); assert.equal(hub.jobs.homesDue, everyone.length);
   assert.deepEqual(homesBehind().map(row => [row.person, JSON.parse(row.items)]), everyone.map(name => [name, [TWO]]));
   // Made by the cron: four people a run (two calls each: their setup in use read, theirs made there), the rest the next run.
   const made = () => everyone.filter(name => readyOn(TWO, name)?.uuid);
   asked = fake.asked.length; assert.equal(await step('homes'), true); assert.equal(made().length, 4);
   assert.deepEqual(fake.asked.slice(asked).map(call => call.split(' ').slice(0, 2).join(' ')).sort(), [...Array(4).fill('one:aiom POST'), ...Array(4).fill('two:aiom POST')]);
-  hub = await shownHomes(); assert.deepEqual(hub.homesAlso, [{url: TWO, ready: false, done: 4, of: everyone.length}]);
+  hub = await shownHomes(); assert.deepEqual(hub.homesAlso, [{url: TWO, ready: false, done: 4, of: everyone.length, role: 'next'}]);
   await homesNow(); assert.deepEqual(made(), everyone); assert.equal(await step('homes'), false); assert.deepEqual(homesBehind(), []);
-  hub = await shownHomes(); assert.deepEqual(hub.homesAlso, [{url: TWO, ready: true, done: everyone.length, of: everyone.length}]); assert.ok(hub.jobs.homesAt > 0); assert.equal(hub.jobs.homesDue, 0);
+  hub = await shownHomes(); assert.deepEqual(hub.homesAlso, [{url: TWO, ready: true, done: everyone.length, of: everyone.length, role: 'next'}]); assert.ok(hub.jobs.homesAt > 0); assert.equal(hub.jobs.homesDue, 0);
   // Each is theirs as their setup in use holds it (their name, app password, streams, rows and settings), with a password of its own, and
   // no history: that is filled at a switch.
   for (const name of everyone) {
@@ -8056,13 +8063,15 @@ test('another Home server listed: tried by doing when added; everyone’s setup 
   const ada = readyOn(TWO, 'ada'); fake.homes.delete(ada.uuid); keepSecret('ada', `aiom@${TWO_HOST()}`, {...ada, sent: 'behind'}); assert.deepEqual(await syncAll(), {state: 'ok'});
   assert.deepEqual(homesBehind().map(row => row.person), ['ada']); await step('homes'); assert.equal(readyOn(TWO, 'ada'), undefined);
   sql("UPDATE rows_cache SET at = 0 WHERE kind = 'home-behind'"); await homesNow(); assert.notEqual(readyOn(TWO, 'ada').uuid, ada.uuid); assert.equal(fake.homes.get(readyOn(TWO, 'ada').uuid).server, 'two');
-  // Within the run's calls: with a third server listed and everyone behind on both, three people a run (four calls each: theirs read, the
-  // one on the second read and written, one made on the third, which does not answer here).
+  // With a third server listed, only the next in line is kept ready (worker/tiers.ts): everyone behind on the second alone, four people a
+  // run (three calls each: theirs read, the one on the second read and written), nothing made on the third; a marker naming it is let go.
   sql(`UPDATE hubs SET data = json_set(data, '$.homesAlso', json('[{"url":"${TWO}"},{"url":"http://127.0.0.1:9"}]'))`);
   for (const name of everyone) keepSecret(name, `aiom@${TWO_HOST()}`, {...readyOn(TWO, name), sent: 'behind'});
-  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(homesBehind().length, everyone.length);
-  asked = fake.asked.length; await step('homes'); assert.equal(fake.asked.slice(asked).length, 9, fake.asked.slice(asked).join('\n'));
-  assert.equal(everyone.filter(name => readyOn(TWO, name).sent !== 'behind').length, 3);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(homesBehind().map(row => JSON.parse(row.items)), everyone.map(() => [TWO]));
+  sql(`UPDATE rows_cache SET items = '["${TWO}","http://127.0.0.1:9"]' WHERE kind = 'home-behind'`);
+  asked = fake.asked.length; await step('homes'); assert.equal(fake.asked.slice(asked).length, 12, fake.asked.slice(asked).join('\n'));
+  assert.equal(everyone.filter(name => readyOn(TWO, name).sent !== 'behind').length, 4);
+  for (const name of everyone.filter(one => readyOn(TWO, one).sent !== 'behind')) assert.ok(!homesBehind().some(row => row.person === name), `${name}: the third let go`);
   sql(`UPDATE hubs SET data = json_set(data, '$.homesAlso', json('[{"url":"${TWO}"}]'))`); assert.deepEqual(await syncAll(), {state: 'ok'}); await homesNow(); assert.deepEqual(homesBehind(), []);
   // Another hub listing the same server, with a person of the same id behind on it: nothing of this hub's is read, sent or changed.
   const hubId = sql('SELECT id FROM hubs')[0].id;
@@ -8108,6 +8117,24 @@ test('a person’s Home marker is written only over what was read: a change sync
   const saved = [TWO, 'http://127.0.0.1:9']; fake.during = {[`two:aiom PUT /api/config/update/${readyOn(TWO, 'ada').uuid}`]: async () => sql(`UPDATE rows_cache SET items = '${JSON.stringify(saved)}' WHERE kind = 'home-behind' AND person = 'ada'`)};
   sql("UPDATE rows_cache SET at = CASE person WHEN 'ada' THEN 0 ELSE unixepoch() + 600 END WHERE kind = 'home-behind'"); await step('homes'); assert.deepEqual(fake.during, {}, 'on cue'); assert.deepEqual(behindOn('ada'), [saved]);
   fake.during = undefined; sql("UPDATE rows_cache SET at = 0 WHERE kind = 'home-behind'"); await homesNow(); assert.deepEqual(homesBehind(), []);
+});
+test('a hand edit in a person’s Home setup on the live server reaches the next in line: a copy given a day ago or more is looked at again (one read), saved over only when what the live one holds differs', async () => {
+  const kept = readyOn(TWO, 'ada'), live = fake.homes.get(aiomOf('Ada').uuid), strip = calls => calls.map(call => call.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, '<setup>'));
+  assert.ok(kept?.uuid && live, 'hers kept ready on the second');
+  // Edited by hand there, nothing of the hub's changed: within the day nothing is sent.
+  live.config.handEdit = 'by hand'; assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(homesBehind(), []);
+  try {
+    // A day on, hers there is looked at again: read, found to differ, and saved over with the edit.
+    keepSecret('ada', `aiom@${TWO_HOST()}`, {...kept, v: kept.v - 2 * 86_400});
+    assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(homesBehind().map(row => row.person), ['ada']);
+    let asked = fake.asked.length; await homesNow();
+    assert.equal(fake.homes.get(kept.uuid).config.handEdit, 'by hand'); assert.ok(fake.asked.slice(asked).some(call => call.startsWith('two:aiom PUT')), fake.asked.slice(asked).join('\n'));
+    assert.deepEqual(homesBehind(), []);
+    // Nothing changed since: a day on, one read of hers in use and nothing sent there.
+    const now_ = readyOn(TWO, 'ada'); keepSecret('ada', `aiom@${TWO_HOST()}`, {...now_, v: now_.v - 2 * 86_400});
+    assert.deepEqual(await syncAll(), {state: 'ok'}); asked = fake.asked.length; await homesNow();
+    assert.deepEqual(strip(fake.asked.slice(asked)), ['one:aiom POST /api/config/load/<setup>']); assert.ok(readyOn(TWO, 'ada').v >= now_.v, 'noted as fresh');
+  } finally {delete live.config.handEdit;}
 });
 test('the cron’s own runs reach both steps: a hub behind on a listed Streams server, and someone behind on a listed Home server, are caught up by scheduled runs as they come', async () => {
   // (A Streams server of its own, as the tests before leave the first silent on purpose: one more port of the second's stand-in.)
@@ -8218,7 +8245,7 @@ const calmed = async () => {
   for (const kind of ['one:aiom', 'two:aiom', 'one:aios', 'two:aios']) fake.dead.delete(kind);
   if ((await shownHomes()).metaUrl !== UP) assert.equal((await homeOn(UP)).status, 200);
   assert.equal((await syncedAll()).state, 'ok');
-  sql(`DELETE FROM server_people; UPDATE rows_cache SET items = json_remove(items, '$.told', '$.home', '$.streams', '$.nowhere', '$.cover') WHERE kind = 'failover'; UPDATE devices SET seen = ${Math.floor(Date.now() / 1000)}`);
+  sql(`DELETE FROM server_people; UPDATE rows_cache SET items = json_remove(items, '$.told', '$.home', '$.streams', '$.nowhere') WHERE kind = 'failover'; DELETE FROM rows_cache WHERE hub = '#site' AND kind = 'servers'; UPDATE devices SET seen = ${Math.floor(Date.now() / 1000)}`);
 };
 // What the tests before left silent (the first AIOStreams server, for the test after these), put back after the last of these.
 let silentBefore = [];
@@ -8226,11 +8253,12 @@ test('a hub without a list moves nothing by itself and calls nothing, whatever f
   silentBefore = [...fake.dead]; fake.dead.clear();
   const hub = await shownHomes(); assert.equal(hub.homesAlso, undefined); assert.equal(hub.streamsAlso, undefined);
   sql('DELETE FROM server_people'); failingAt(AT(), 3); failingAt(AT(), 3, 'aiostreams'); fake.dead.add('one:aiom'); fake.dead.add('one:aios');
+  const kept = sql("SELECT hub, items FROM rows_cache WHERE kind = 'failover'");
   try {
     const asked = fake.asked.length;
     for (const at of [AT(), AT() + 60_000, AT() + 120_000]) {assert.equal(await trigger(at), false); assert.equal(await trigger(at, false), false);}
     await offMinute(AT() + 60_000);
-    assert.deepEqual(fake.asked.slice(asked), []); assert.deepEqual(sql("SELECT hub FROM rows_cache WHERE kind = 'failover'"), []); assert.equal((await shownHomes()).metaUrl, hub.metaUrl);
+    assert.deepEqual(fake.asked.slice(asked), []); assert.deepEqual(sql("SELECT hub, items FROM rows_cache WHERE kind = 'failover'"), kept, 'nothing written'); assert.equal((await shownHomes()).metaUrl, hub.metaUrl);
   } finally {fake.dead.delete('one:aiom'); fake.dead.delete('one:aios'); sql('DELETE FROM server_people');}
 });
 test('Home moves by itself only when the apps fail, its own check fails twice a minute apart and the next listed server passes: one person failing on a hub of several, or the hub reaching the server directly, moves nothing; the next not passing, the one after; everyone switched in that run, said once on the card and by notification; never back by itself, and said once in six hours', async () => {
@@ -8239,8 +8267,10 @@ test('Home moves by itself only when the apps fail, its own check fails twice a 
   assert.equal((await notifyAt('https://ntfy.sh/hub-alerts-test')).status, 200);
   await calmed(); notified.calls = [];
   let at = AT(), asked = fake.asked.length;
-  // All well: one call, the Home server in use opened directly, and nothing written. Between the fifth minutes, with no app failing, nothing.
-  assert.equal(await trigger(at), false); assert.deepEqual(stripped(fake.asked.slice(asked)), ['one:aiom GET /jellyfin/<setup>/System/Info/Public']); assert.equal(keptFailover(), null);
+  // All well: one call, the Home server in use opened directly, and its next in line's hourly check (worker/tiers.ts, the first this hour);
+  // nothing written of the hub's but its next in line. Between the fifth minutes, with no app failing, nothing.
+  assert.equal(await trigger(at), false); assert.deepEqual(stripped(fake.asked.slice(asked)).sort(), ['one:aiom GET /jellyfin/<setup>/System/Info/Public', 'two:aiom GET /jellyfin/<setup>/System/Info/Public']);
+  assert.deepEqual(keptFailover().next, {home: TWO}); assert.deepEqual([keptFailover().home, keptFailover().told], [undefined, undefined]); asked = fake.asked.length; assert.equal(await trigger(at + 60_000), false); assert.deepEqual(stripped(fake.asked.slice(asked)), ['one:aiom GET /jellyfin/<setup>/System/Info/Public'], 'once an hour');
   asked = fake.asked.length; assert.equal(await trigger(at, false), false); await offMinute(at + 60_000); assert.deepEqual(fake.asked.slice(asked), []);
   fake.dead.add('one:aiom');
   try {
@@ -8267,6 +8297,9 @@ test('Home moves by itself only when the apps fail, its own check fails twice a 
     const calls = stripped(fake.asked.slice(asked)); assert.ok(calls.includes('two:aiom GET /jellyfin/<setup>/System/Info/Public'), calls.join('\n'));
     // Use this one now's switch: the second in use, the one it was on at the top of the list, everyone switched in this run, no app turned away.
     const hub = await shownHomes(); assert.equal(hub.metaUrl, TWO); assert.deepEqual(hub.homesAlso.map(one => one.url), [UP, THIRD]);
+    // The one it left right below the new top, greyed as failing since its first failed check; the one that failed when asked at the switch
+    // greyed too (worker/tiers.ts), so neither is the next in line.
+    assert.deepEqual(hub.homesAlso.map(one => [one.role, one.failing?.why]), [['standby', 'no answer'], ['standby', 'no answer']]);
     for (const name of everyone) assert.equal(aiomOf(name).at, TWO, name);
     assert.deepEqual(await turnedAway(), []);
     // Said once: the card, and one line to the address, naming servers and counting people.
@@ -8311,7 +8344,9 @@ test('Home: with no other server passing nothing moves, It needs you is said onc
     assert.equal((await shownHomes()).metaUrl, UP); assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: It needs you');
     assert.deepEqual((await shownHomes()).failover.needs, [line]);
   } finally {fake.dead.delete('one:aiom'); fake.dead.delete('two:aiom');}
-  assert.equal(await trigger(at), false); assert.equal((await shownHomes()).failover.needs, undefined);
+  // It answers: that line goes. The one that failed when asked stays greyed, and less cover, until its own check passes (worker/tiers.ts).
+  assert.equal(await trigger(at), false); assert.deepEqual((await shownHomes()).failover.needs, [`${TWO_HOST()} no longer passes its check: Home has nowhere else to go.`]);
+  assert.equal((await shownHomes()).homesAlso[0].failing.why, 'no answer');
   // Nobody using it: no app failing to count, its own check failing twice (five minutes apart, as runs come) moves it.
   sql(`DELETE FROM server_people; UPDATE devices SET seen = 0`); fake.dead.add('one:aiom');
   try {
@@ -8444,7 +8479,7 @@ test('Home per request: a read the server in use fails (hanging up, a 5xx, a 404
   fake.sick = {one: 503}; try {assert.equal((await adaAsks('/UserViews')).from, 'ready', 'listed again: asked there at once');} finally {fake.sick = null;}
   await idle(); sql(`DELETE FROM server_minutes WHERE minute >= ${Math.floor(Date.now() / 60_000) * 60 - 120}`); await noCopies(); await calmed();
 });
-test('Streams: nothing moves, but lookups failing on the first with its own check failing twice a minute apart are said once as coming from the next that passes, on the card until it answers; with none passing, It needs you; a listed server failing its hourly check twice is less cover, said once', async () => {
+test('Streams: nothing moves, but lookups failing on the first with its own check failing twice a minute apart are said once as coming from the next that passes, on the card until it answers; with none passing, It needs you; a listed server failing its hourly check twice in a row is less cover, greyed and said once, once a blip', async () => {
   await calmed(); const before = notified.calls.length, streamsOn = (await shownHomes()).hostUrl || UP, side = streamsOn === TWO ? 'two' : 'one', other = side === 'one' ? 'two' : 'one', OTHER = side === 'one' ? TWO : UP;
   const host = url => new URL(url).host;
   assert.equal((await owner('PUT', '/api/host/streams', {list: [OTHER]})).status, 200); for (let n = 0; n < 3 && behindNow().length; n++) await step('streams'); assert.deepEqual(behindNow(), []);
@@ -8466,26 +8501,87 @@ test('Streams: nothing moves, but lookups failing on the first with its own chec
     assert.deepEqual(lines().slice(before + 1), [line]); assert.deepEqual((await shownHomes()).failover.needs, [line]);
   } finally {fake.dead.delete(`${side}:aios`); fake.dead.delete(`${other}:aios`);}
   assert.equal(await trigger(at), false); assert.equal((await shownHomes()).failover.needs, undefined);
-  // Each listed server's own check, once an hour (the run forty minutes in): the one listed failing two in a row is said once.
-  sql('DELETE FROM server_people'); const hour = Math.floor(at / 3_600_000) * 3_600_000 + 40 * 60_000;
+  // Each listed server's own check, once an hour whichever hubs list it (worker/tiers.ts): once failing is a blip, said nowhere; twice in a
+  // row it is failing, greyed on its row and said once.
+  sql('DELETE FROM server_people'); const hour = AT(3) + 10 * 60_000;
   fake.dead.add(`${other}:aios`);
   try {
     let asked = fake.asked.length; assert.equal(await trigger(hour), false);
     assert.ok(fake.asked.slice(asked).some(call => call.startsWith(`${other}:aios GET /stremio/`)), fake.asked.slice(asked).join('\n'));
-    assert.equal(lines().length, before + 2); assert.equal((await shownHomes()).failover?.needs, undefined, 'once is not yet less cover');
-    // Its row says so from the first (the card's `failing`, from what the trigger keeps).
-    assert.deepEqual((await shownHomes()).failover.failing.filter(one => one.hourly), [{side: 'streams', url: OTHER, hourly: true}]);
-    asked = fake.asked.length; assert.equal(await trigger(hour + 1_800_000), false); assert.ok(!fake.asked.slice(asked).some(call => call.startsWith(`${other}:aios`)), 'not between the hours');
-    assert.equal(await trigger(hour + 3_600_000), false); assert.equal(await trigger(hour + 7_200_000), false);
+    assert.equal(lines().length, before + 2); assert.equal((await shownHomes()).failover?.needs, undefined, 'once is a blip'); assert.equal((await shownHomes()).streamsAlso[0].failing, undefined);
+    asked = fake.asked.length; assert.equal(await trigger(hour + 1_800_000), false); assert.ok(!fake.asked.slice(asked).some(call => call.startsWith(`${other}:aios`)), 'not again within the hour');
+    assert.equal(await trigger(hour + 3_600_000), false);
     const line = `${host(OTHER)} no longer passes its check: Streams have nowhere else to go.`;
     assert.deepEqual(lines().slice(before + 2), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: It needs you'); assert.deepEqual((await shownHomes()).failover.needs, [line]);
+    assert.deepEqual((await shownHomes()).streamsAlso[0].failing, {since: Math.floor(hour / 1000), why: 'no answer'});
+    assert.equal(await trigger(hour + 7_200_000), false); assert.deepEqual(lines().slice(before + 2), [line], 'not said again');
   } finally {fake.dead.delete(`${other}:aios`);}
-  assert.equal(await trigger(hour + 3 * 3_600_000), false); assert.equal((await shownHomes()).failover?.needs, undefined); assert.ok(!(await shownHomes()).failover?.failing?.some(one => one.hourly), 'passing again: said no more');
+  assert.equal(await trigger(hour + 3 * 3_600_000), false); assert.equal((await shownHomes()).failover?.needs, undefined); assert.equal((await shownHomes()).streamsAlso[0].failing, undefined, 'passing again: said no more');
   nobodyNamed();
   // Off the list, its setup there is left behind and removed (only that one: an older one on a silent server is not due).
   const left = new Set(leftNow().map(row => row.kind)); assert.equal((await owner('PUT', '/api/host/streams', {list: []})).status, 200);
   const mine = leftNow().filter(row => !left.has(row.kind)); assert.equal(mine.length, 1);
   keepSecret(mine[0].owner, mine[0].kind, {...mine[0].value, next: 0}); await step('leaving'); assert.equal(leftNow().filter(row => row.kind === mine[0].kind).length, 0);
+  await calmed();
+});
+test('tiered readiness: only the next in line is made ready, one standing by holds nothing and has the lighter check; each server checked once an hour however many hubs list it; a blip moves nothing; two failed checks sink a server below the first that passes and the new next in line is made ready; nothing climbs back; a read the live one fails asks only servers holding her setup; setups kept a week, then left behind', async () => {
+  await calmed(); const everyone = ownersOf('aiom'), hubId = mainHub(), wasList = ((await shownHomes()).homesAlso ?? []).map(one => one.url), THREE_HOST = new URL(THREE).host;
+  const order = async () => (await shownHomes()).homesAlso.map(one => [one.url, one.role, one.failing?.why ?? null]);
+  // A third server listed: only the second, the next in line, is made ready; the third stands by with nothing made there.
+  assert.equal((await owner('PUT', '/api/host/homes', {list: [TWO, THREE]})).status, 200); await homesNow();
+  for (const name of everyone) {assert.ok(readyOn(TWO, name)?.uuid, name); assert.equal(readyOn(THREE, name), undefined, name);}
+  assert.deepEqual(await order(), [[TWO, 'next', null], [THREE, 'standby', null]]); assert.equal((await shownHomes()).homesAlso[1].done, undefined, 'only the next in line says how ready');
+  assert.deepEqual(homesBehind(), []);
+  // Each listed server once an hour: the next in line its setup's own check, the one standing by the lighter one; not again within the hour.
+  let at = AT(6), asked = fake.asked.length;
+  assert.equal(await trigger(at), false);
+  let calls = stripped(fake.asked.slice(asked));
+  assert.ok(calls.includes('two:aiom GET /jellyfin/<setup>/System/Info/Public'), calls.join('\n')); assert.ok(calls.includes('three:aiom GET /api/config'), calls.join('\n'));
+  assert.ok(!calls.some(call => call.startsWith('three:aiom GET /jellyfin')), 'nothing of the hub’s there to open');
+  asked = fake.asked.length; assert.equal(await trigger(at + 1_800_000), false); assert.ok(!fake.asked.slice(asked).some(call => /^(two|three):/.test(call)), 'not again within the hour');
+  // Another hub listing the second too: it is checked once for both.
+  sql(`INSERT INTO hubs (id, code, owner, data, created) SELECT 'tier-other', 'tier-other-code', 'tier-other-owner', json_remove(json_set(data, '$.homesAlso', json('[{"url":"${TWO}"}]')), '$.streamsAlso'), 0 FROM hubs WHERE id = '${hubId}'`);
+  try {
+    at += 3_600_000; asked = fake.asked.length; assert.equal(await trigger(at), false);
+    assert.equal(fake.asked.slice(asked).filter(call => call.startsWith('two:')).length, 1, 'once for both hubs');
+    // A read the live one fails asks only a server holding her setup: the second, never the third.
+    await noCopies(); const jf = adaJf(); fake.dead.add('one:aiom'); asked = fake.asked.length;
+    try {const got = await adaAsks(`/Users/${jf}/Items/${VERSION_CASES[0].id}`, {headers: {'x-test-hedge': '1500'}}); assert.deepEqual([got.status, got.from], [200, 'ready']);}
+    finally {fake.dead.delete('one:aiom');}
+    assert.ok(!fake.asked.slice(asked).some(call => call.startsWith('three:')), fake.asked.slice(asked).join('\n')); await noCopies();
+    fake.dead.add('two:aiom');
+    try {
+      // A blip: one failed check moves nothing, says nothing and greys nothing.
+      const sent = notified.calls.length; at += 3_600_000; assert.equal(await trigger(at), false);
+      assert.deepEqual(await order(), [[TWO, 'next', null], [THREE, 'standby', null]]); assert.equal(notified.calls.length, sent);
+      // Twice in a row: failing since the first, greyed, and sunk below the first that passes, which is the next in line now and made ready.
+      // The other hub, with nothing below it, keeps it where it is, greyed.
+      at += 3_600_000; assert.equal(await trigger(at), false);
+      const hub = await shownHomes();
+      assert.deepEqual(await order(), [[THREE, 'next', null], [TWO, 'standby', 'no answer']]); assert.equal(hub.homesAlso[1].failing.since, Math.floor((at - 3_600_000) / 1000));
+      assert.equal(JSON.parse(sql("SELECT data FROM hubs WHERE id = 'tier-other'")[0].data).homesAlso[0].url, TWO);
+      assert.deepEqual(lines().slice(sent), [`${TWO_HOST()} no longer passes its check: Home has one server fewer to go to.`], 'said once');
+      assert.deepEqual(hub.failover.needs, [`${TWO_HOST()} no longer passes its check: Home has one server fewer to go to.`]);
+      assert.deepEqual(homesBehind().map(row => [row.person, JSON.parse(row.items)]), everyone.map(name => [name, [THREE]]));
+      await homesNow(); for (const name of everyone) {assert.equal(fake.homes.get(readyOn(THREE, name)?.uuid)?.server, 'three', name); assert.ok(readyOn(TWO, name)?.uuid, `${name}: kept on the second`);}
+      assert.equal((await shownHomes()).homesAlso[0].ready, true);
+    } finally {fake.dead.delete('two:aiom');}
+    // It passes again: no longer greyed, and still standing by below (nothing climbs back by itself).
+    at += 3_600_000; assert.equal(await trigger(at), false); assert.deepEqual(await order(), [[THREE, 'next', null], [TWO, 'standby', null]]);
+    assert.deepEqual(homesBehind(), []);
+  } finally {sql("DELETE FROM hubs WHERE id = 'tier-other'; DELETE FROM rows_cache WHERE hub = 'tier-other'");}
+  // Standing by a week: its setups there are left behind for the cleanup (each held until its history is read, where that applies).
+  const standing = keptFailover().standing[`home ${TWO}`]; assert.ok(standing > 0);
+  sql(`UPDATE rows_cache SET items = json_set(items, '$.standing."home ${TWO}"', ${Math.floor(at / 1000) - 8 * 86_400}) WHERE kind = 'failover' AND hub = '${hubId}'`);
+  assert.equal(await trigger(at + 300_000), false);
+  for (const name of everyone) {assert.equal(readyOn(TWO, name), undefined, name); assert.ok(leftNow().some(row => row.owner === name && row.value.at === TWO), name);}
+  assert.ok(readyOn(THREE, 'ada')?.uuid, 'the next in line keeps hers');
+  // (Only those: an older one on a silent server, which the tests after these rest on, is not due.)
+  for (const row of leftNow().filter(one => one.value.at === TWO && !one.value.hold)) keepSecret(row.owner, row.kind, {...row.value, next: 0});
+  for (let n = 0; n < 4; n++) await step('leaving'); assert.equal(leftNow().filter(row => row.value.at === TWO && row.value.uuid && !row.value.hold).length, 0, 'removed there');
+  // As it was.
+  assert.equal((await owner('PUT', '/api/host/homes', {list: wasList})).status, 200); await homesNow();
+  assert.ok(!vaultNow().some(row => row.kind.endsWith(`@${THREE_HOST}`)), 'off the list, nothing kept ready there');
   await calmed();
 });
 test('notifications: one address, https only, proved by a code sent there before it is kept, kept sealed in the vault and shown only to the manager; ntfy gets the plain line with a title, a Discord webhook {content}, a Slack webhook {text}, anything else the plain line; Send a test says how it went', async () => {
