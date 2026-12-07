@@ -4,6 +4,14 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- Kinds of pick: each kind's switch is set on its own now. A person or group who switched one kind used to stop following the
+  hub for all of them; now they follow it for every kind they haven't changed, so a hub change to another kind reaches them. Each
+  line says where its switch is from, with its own reset, and the order has its own "Reset order".
+- The "things you've watched aren't on Trakt" offer lists each with a tick box. Add them sends the ones still ticked; one
+  unticked stays off Trakt and is never offered again. An episode with no date of its own goes to Trakt dated by its airing.
+- The AIOMetadata server picker greys out a public server whose player apps are switched off, with the reason, and it can't be
+  picked. Each server is asked once a day at most, with the uptime list.
+- Activity says which version each time played, quietly beside the device: its resolution and size ("1080p · 12.4 GB").
 - Someone's watchlist is a reason of its own for For you now, not only for people with little else to go on: one "Because X is on
   your watchlist" from the newest title on it they haven't seen is among each day's options. It is a weaker reason than something
   they watched or downloaded, so it takes a row only when no Because from those fills it.
