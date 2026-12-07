@@ -1684,7 +1684,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     if (first === 'activity' && method === 'GET') {
       const time = now(), sittings = await sittingsOf(env, who.hub.id, who.person, time);
       // A title's file fetched with no sitting to go with it was a download (front.ts, fetched): no sitting of theirs with that title,
-      // however short, from ten minutes before the fetch to ten after. One just made waits two minutes (the first report came a median 6 s after the file, measured 29 Nov), as a play's first report
+      // however short, from ten minutes before the fetch to ten after. One just made waits two minutes (learned:L-DL-08), as a play's first report
       // can come after its file was asked for. Asked for at the download address itself, it always was one.
       // Nor was one the same device's player opened (it asked for the title's intro and credits times, front.ts, opened) within a
       // minute of it: a play closed before it began.
@@ -1692,7 +1692,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       // How far each got (front.ts, fetched; migration 0047). Downloaded: with the file's size known, its furthest read was bounded
       // and reached 95% of it or more. Stopped (`stopped`, in tens of percent; 0 under 5%): it stopped short of that and nothing has
       // been read of it for ten minutes. Anything whose end cannot be seen is a download started (`started`): the size not known,
-      // its furthest read open-ended (a single `bytes=0-` read, or the download address asked once, as Streamyfin does: its
+      // its furthest read open-ended (a single `bytes=0-` read, or the download address asked once, as Streamyfin does, learned:L-DL-06: its
       // cancel throws the file away), or still under way. One from before how far was noted (`furthest` NULL), or before reads
       // were counted (`reads` 0), stays downloaded.
       const DONE = 0.95, QUIET = 600;

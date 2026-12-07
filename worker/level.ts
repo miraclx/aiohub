@@ -167,7 +167,7 @@ async function readOne(env: Env, hub: string, person: string, work: Work, what: 
     const paging: {pages: number; most: number; over?: boolean} = {pages: 0, most: MOST}, got = await read<Watched[]>(env, hub, person, `/sync/watched/${what.slice(6)}`, paging);
     if (paging.over) return {over: true};
     if (!Array.isArray(got)) return {fault: NO_ANSWER.trakt.error};
-    // Trakt answers these a hundred at a time now, and its shows without their seasons (seen 2026-12-02, whatever was asked):
+    // Trakt answers these a hundred at a time now, and its shows without their seasons (learned:L-TR-01, whatever was asked):
     // a list like that is not what was watched, so their history is read instead, as for one too long.
     if (paging.pages > 1 || (what === 'trakt:shows' && got.some(entry => !Array.isArray(entry.seasons)))) return {over: true};
     for (const entry of got) {

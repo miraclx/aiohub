@@ -347,7 +347,7 @@ export function together<L>(ticket: Pick<Ticket, 'hub' | 'person' | 'setup' | 'i
 }
 
 /* ---------- where a list ends ---------- */
-/* AIOMetadata (4.2.3, listTotal) counts a list (TotalRecordCount) as "one more page" on every page but the one it ends on, which
+/* AIOMetadata (4.2.3, listTotal; learned:L-AM-01) counts a list (TotalRecordCount) as "one more page" on every page but the one it ends on, which
    says exactly where it ends; and reads Limit=0, a count alone, as 1, so counts anything longer as 2 unless it knows the length.
    An app that pages until a page comes back empty (Strand) asks once more past the end. Where a list ends, as their server said,
    is remembered ENDS long in this running copy of the Worker, by person, setup, app and list (the request but for which page and
