@@ -19,11 +19,12 @@ This page says where AIOHub is going; not all of it is built.
   switching everyone there at once with their history following, and Check now saying what the hub would do and why (step 3);
   the hub moving everyone to the next listed Home server by itself when the one in use fails (the apps failing, its own check failing
   twice, the next passing), saying when streams come from another server, and telling the manager in one line at an address they give
-  (step 4);
+  (step 4); and until it moves, every read the Home server in use fails answered from the person's setup kept ready on the next listed
+  one, as streams are (step 5);
   Background work says how far each job is, and names a ready-made list gone or nearly empty.
 - **Not built yet:** the source graph under "How it works inside" (rows are still made the way each was first written; the steps
-  there: [the source graph](graph.md), of which the first, kept copies that say whether they follow what someone does, is built); play in
-  the gap, the hub answering a play itself in the minutes before a Home switch ([designed](failover.md)); moving a person, or a live hub, to another hub; a stand-in for every
+  there: [the source graph](graph.md), of which the first, kept copies that say whether they follow what someone does, is built); moving
+  a person, or a live hub, to another hub; a stand-in for every
   list (the ready-made rows, and the Genres folders with no TMDB theme or a list the hub can't read, still rest on one list each,
   now checked weekly).
 

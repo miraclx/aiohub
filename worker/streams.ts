@@ -59,30 +59,31 @@ export function erred(body: ArrayBuffer) {
 // may well not share; a 404 or another 4xx is an answer about what was asked.
 const answered = (got: Tried) => !!got && got.status < 500 && got.status !== 429 && got.status !== 401 && got.status !== 403 && !(got.status === 200 && erred(got.body));
 /* The first good answer of the servers, asked as above: which one gave it (`from`), or, none good, the first that answered at all, from
-   -1 (null: none did). */
-function race<T>(servers: T[], ask: (server: T, signal: AbortSignal) => Promise<Tried>): Promise<{got: Tried; from: number}> {
-  const stops = servers.map(() => new AbortController()), tried: Tried[] = [];
+   -1 (null: none did). Also Home's, per request (front.ts, step 5): its own `good`, a `hedge` of its own, no limit (`within` 0) and the
+   one in use asked before the race began (`first`: how long until the next is asked too). */
+export function race<T, R>(servers: T[], ask: (server: T, signal: AbortSignal) => Promise<R | null>, good: (got: R | null) => boolean, hedge = HEDGE, within = WITHIN, first = hedge): Promise<{got: R | null; from: number}> {
+  const stops = servers.map(() => new AbortController()), tried: (R | null)[] = [];
   return new Promise(done => {
     let next = 0, running = 0, over = false, hedged: ReturnType<typeof setTimeout> | null = null;
     const finish = (from: number) => {
-      if (over) return; over = true; if (hedged) clearTimeout(hedged); clearTimeout(end);
+      if (over) return; over = true; if (hedged) clearTimeout(hedged); if (end) clearTimeout(end);
       stops.forEach((stop, at) => {if (at !== from) stop.abort();});
-      const first = from >= 0 ? from : tried.findIndex(one => !!one);
-      done({got: first >= 0 ? tried[first] : null, from});
+      const answered = from >= 0 ? from : tried.findIndex(one => !!one);
+      done({got: answered >= 0 ? tried[answered] : null, from});
     };
     const start = (): boolean => {
       if (over || next >= servers.length) return false;
       const at = next++; running++;
-      if (hedged) clearTimeout(hedged); hedged = setTimeout(start, HEDGE);
+      if (hedged) clearTimeout(hedged); hedged = setTimeout(start, at ? hedge : first);
       void ask(servers[at], stops[at].signal).catch(() => null).then(got => {
         running--; tried[at] = got;
         if (over) return;
-        if (answered(got)) return finish(at);
+        if (good(got)) return finish(at);
         if (!start() && !running) finish(-1);
       });
       return true;
     };
-    const end = setTimeout(() => finish(-1), WITHIN);
+    const end = within ? setTimeout(() => finish(-1), within) : null;
     start();
   });
 }
@@ -131,12 +132,12 @@ export async function streams(request: Request, env: Env, ctx: ExecutionContext,
   if (manifest && fresh && now() - fresh.at < MANIFEST_FOR) return kept(fresh.items);
   const headers: Record<string, string> = {};
   for (const name of PASSED) {const value = request.headers.get(name); if (value !== null) headers[name] = value;}
-  const {got, from} = await race(servers, async (server, signal) => {
+  const {got, from} = await race<Setup & {at: string}, NonNullable<Tried>>(servers, async (server, signal) => {
     const began = Date.now(), tried = await fetch(`${server.at}/stremio/${server.uuid}/${encodeURIComponent(server.enc!)}${variant}${rest}${url.search}`, {headers, signal})
       .then(async answer => ({status: answer.status, type: answer.headers.get('content-type') ?? 'application/json', body: await answer.arrayBuffer()}), () => null);
     if (!answered(tried)) console.error('streams', hostOf(server.at), tried ? `${Math.floor(tried.status / 100)}xx` : 'no answer', Date.now() - began);
     return tried;
-  });
+  }, answered);
   // Counted after the answer, never slowing it: whether the first server failed the lookup (it erred, or another answered first).
   const counted = tally(env, owner.hub, 'aiostreams', whenOf(request, env), from === 0 ? 'ok' : 'failed', owner.person);
   if (counted) ctx.waitUntil(logged('streams tally', counted));
