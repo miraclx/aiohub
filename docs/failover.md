@@ -1,10 +1,10 @@
-# When a server fails (a design; parts built)
+# When a server fails (built, but for play in the gap)
 
 AIOHub stands between the player apps and two outside servers: **AIOMetadata**, which gives each person their Home, titles,
 search and history, and **AIOStreams**, which finds what plays. Both are run by other people, often volunteers, and both fail.
 The aim, in the owner's words: **minimize downtime, maximally**, with a sound reason for every move and nothing wasted.
 Checked against [What AIOHub is for](vision.md): "Nothing has only one way to exist. Servers can be changed," and "Say what is
-happening." Marked **(built)** where it is; the rest is designed.
+happening." Marked **(built)** where it is; the rest (play in the gap) is designed.
 
 ## What 6 December taught
 
@@ -72,6 +72,11 @@ to it, and if it fails the hub moves on.
   there; the one it was on goes to the top of the list.
 - The hub sees every stream request, by person and minute, as it sees AIOMetadata's: whether the first server failed it is counted
   (servers.ts, tally, under AIOStreams, with a keyed mark per person and minute), evidence for step 4.
+- **Said (built, 7 December, step 4: failover.ts).** Nothing is moved for Streams, so nothing is decided: only reported. With lookups
+  failing on the first lately (any person's marks), its own check (the manifest with the hub's setup there, as Check now asks it) is made
+  each run, and failing twice a minute apart says lookups have come from the first listed server that passes: "Streams are coming from
+  backup.example: streams.example stopped answering." once, and on the card under Streams until the first passes again ("Streams have
+  come from backup.example since 19:20: streams.example stopped answering."). None passing: It needs you.
 - Fixed alongside: an AIOStreams save never holds up anything of AIOMetadata's (the two steps of a sync run side by side, and a
   person's setup names the hub, not the server or their variant); hand edits in AIOStreams' own Advanced page are carried to each
   server, and to a new one on a move, as AIOMetadata moves carry them.
@@ -89,18 +94,32 @@ behind on any listed server whose copy differs (rows_cache, `home-behind`, by hu
 is not kept in step: it is filled at the switch. Taken off the list, a server's setups are left behind (unlistedHome), to be removed as old
 ones are. Someone removed takes theirs with them (dropHome).
 
-**When it moves.** All three, checked as soon as the evidence arrives, not at the next run:
-1. **The apps fail:** two or more people's apps fail on routes that are always there, within two minutes (servers.ts, people counted
-   by a keyed mark, never named: built); or the only person on a one-person hub; or, with nobody using it, the hub's own check.
-2. **The hub's own check fails twice,** a minute apart: their setup opened directly. An answer means the trouble is between, not the
-   server: nothing moves.
-3. **The next server on the list passes** the check made when a server is added; else the one after. None: nothing moves, and the
-   manager is told.
+**When it moves (built, 7 December, step 4: failover.ts).** All three:
+1. **The apps fail:** two or more people's apps fail on routes that are always there, the most in any one minute of the last three (their
+   marks land a minute late: servers.ts writes a minute when its next one begins; people counted by a keyed mark, never named, and never
+   from before the last move, as the marks name the kind of server, not which); or the only person on a one-person hub; or, with nobody's
+   app seen for twenty minutes, the hub's own check alone (check.ts, appsFail: the rule Check now says).
+2. **The hub's own check fails twice,** at least fifty seconds apart with no pass between: their setup opened directly (check.ts). An answer
+   means the trouble is between, not the server: nothing moves, and the failed checks are forgotten. A server with no setup of the hub's to
+   open is not checked.
+3. **The next server on the list passes** its own check (the listed ones checked side by side, three calls at most); else the one after.
+   None: nothing moves, the manager is told, and the card says so until the server in use answers.
 
-Target: three to five minutes from the first failures to everyone moved. The uptime tracker only passes over a next server it lists
-as down right now; it never starts a move.
+**Where each part runs, and why.** The cron alone. An app's call through the hub does what it did before: its failure is a keyed mark,
+written as its minute ends. Every run (every five minutes) looks at each hub with a list: the Home server in use's own check, one call,
+nothing written; six hubs a run in turn when there are more. Between the fifth minutes, where runs used to end at once, a run reads one
+thing, whether any app failed lately (one query), and only then looks at those hubs, so a run every minute is what a failure gets, at
+either pace. The first check comes the minute after the first marks land, the second a minute later, and that run checks the next servers,
+switches and syncs: about three minutes from the first failures to everyone switched (the 3 to 5 minutes asked), and with nobody using
+the hub, two runs five minutes apart. Kicking a check from an app's call would save at most a minute, at the cost of outside calls in the
+apps' path; and the switch, with the sync after it, belongs where the rest of the sync runs. The uptime tracker is not asked: the next
+server's own check, made now, is the better word on whether it answers, and the tracker never starts a move.
 
-**The switch (built, 7 December, by hand: Use this one now).** Everyone whose setup is kept on the next server in step is switched to it at
+**The switch (built, 7 December: Use this one now, by hand or by itself).** By itself, it is the same: the hub's data with the listed
+server in use and the one it was on at the top of the list (failover.ts, homesAfter, which setHost uses too), its setups flagged and the
+changes to pick for noted, then the sync, at once, in that run, which switches everyone kept there in step (takeUp) before anything else.
+It is not asked what it is again (it was when listed, and just passed its own check), and is written only over the data it read: a save
+by the manager meanwhile wins, and the next run looks again. Everyone whose setup is kept on the next server in step is switched to it at
 once, as the sync begins (native.ts, takeUp, switching): the hub's own records in one batch, about eight statements however many people,
 no call; their sign-in (the hub's own record of it) with it, so nothing changes for the apps until then, and nothing after but the server
 they reach. Someone whose setup there is behind gets their settings there first (a read and a write), then is switched the same way
@@ -115,7 +134,7 @@ history step when it answers (history.ts, verify), and held until then if it is 
 their history is read (built), and not at all while their server is on the list (native.ts, leaving: a person's own on a listed server is
 neither tried nor given up on).
 
-**Never back by itself.** The evening of 6 December was a server answering and failing for hours. The hub moves again only when the
+**Never back by itself (built, 7 December).** The evening of 6 December was a server answering and failing for hours. The hub moves again only when the
 one it is on fails, to the next on the list, which may be the one it left, its setups still there.
 
 **Play in the gap.** Pressing play on a title not opened lately, in those minutes, still fails. With streams through the hub, the hub
@@ -143,19 +162,32 @@ Your keys are kept on each server on these lists.                 Check now
   stay: 3 people failing, but the hub reached midnight.example directly, so the trouble is between them and it."; "Nowhere to move: no
   other Home server passed." Its own check is made once (the trigger, step 4, makes it twice a minute apart), so it says so, not
   "two checks failed". For Streams, where lookups would come from.
-- **While moving:** "Moving to other.example: 7 of 11 people so far."
-- **Needs a look**, only when the manager can act: "No other Home server answered, so everyone is still on midnight.example. Add
-  another one to the list."; "backup.example no longer passes its check: Streams have nowhere to go."; history not arrived after
-  a day (built).
+- **Moved by itself (built, 7 December):** under Home, while the hub is on the server it moved to, "Moved here by itself at 19:42 on 6 Dec:
+  midnight.example stopped answering for 3 people." (the time and date in the manager's own), until a server is picked by hand. History
+  brought over is the line already at the foot of the card ("History brought over to the new server for 11 people."), not repeated.
+- **While moving (built):** "Moving to other.example: 7 of 11 people so far." (people switched there since the move, of everyone with a
+  setup).
+- **Needs a look (built)**, above the rows, only when the manager can act: "No other Home server answered, so everyone is still on
+  midnight.example. Add another one to the list."; "No other Streams server answered, and streams.example isn't answering either. Add
+  another one to the list."; "backup.example no longer passes its check: Streams have nowhere else to go." (or "one server fewer to go to"
+  when another listed one still passes); history not arrived after a day (built).
+- **Each listed server's own check (built):** once an hour (the run forty minutes in; one hub an hour in turn when there are several),
+  every listed server besides the ones in use, Home and Streams, six calls at most. One failing two in a row (not one still getting ready)
+  is less cover than the card shows: Needs a look, and It needs you once.
+- **Background work** has a row while a list is kept, Watching servers.
 
-**Notifications:** one address the manager pastes (ntfy is the simplest; a Discord or Slack address is recognised and sent its own
-format; anything else gets the plain line), off until they do. Two kinds only, each one line, with a quiet period so a server failing
-on and off cannot send a burst:
-- **It acted:** "Moved to other.example at 19:42: midnight.example stopped answering for 3 people. History brought over for
-  everyone." / "Streams have come from backup.example since 19:20: streams.example stopped answering."
-- **It needs you:** no listed server passed; a listed server stopped passing, so there is less cover than the card shows.
+**Notifications (built, 7 December):** one address the manager pastes under Servers, Notifications (https only, a public name; kept in the
+vault by hub, as an ntfy topic is a capability, and never logged), off until they do, with Send a test. ntfy (ntfy.sh, or a host starting
+`ntfy.`) gets the line as plain text with its kind as a Title; a Discord webhook (discord.com/api/webhooks/...) `{content}`; a Slack webhook
+(hooks.slack.com/...) `{text}`; anything else the plain line. Two kinds only, each one line, and the same line is not sent again within six
+hours, so a server failing on and off cannot send a burst (a move each way is two lines at most in six hours):
+- **It acted:** "Moved to other.example: midnight.example stopped answering for 3 people." (with nobody using it, "...stopped
+  answering.") / "Streams are coming from backup.example: streams.example stopped answering."
+- **It needs you:** the Needs a look lines above.
 
-Names servers and counts people; never who, never what they watch. Nothing to configure: the rule is the configuration.
+A line carries no clock time: the hub does not know the manager's time zone, and a notification shows when it came. Nor does it wait for
+the history ("History brought over for everyone"), which takes minutes after the switch; the card says it. Names servers and counts
+people; never who, never what they watch. Nothing to configure: the rule is the configuration.
 
 ## What a member sees
 
@@ -179,13 +211,18 @@ by itself.
 1. **Built (6 December):** everyone's history copied; moves safe for history; who failed counted.
 2. **Built (7 December):** streams per request, the Streams list, AIOStreams saves on their own, hand edits carried.
 3. **Built (7 December):** Home setups ready on every listed server, the Home list, Use this one now, Check now.
-4. **The trigger and the switch,** notifications.
+4. **Built (7 December):** the trigger and the switch, Streams reported, notifications.
 5. **Play in the gap.**
 
 ## What it costs
 
-- **All well:** one call a run (the hub's own check), nothing written.
-- **Trouble:** a row per person and failing minute (built); a few calls for the checks.
+- **All well:** one call a run per hub with a Home list (the Home server in use's own check), two queries, nothing written; one query in
+  each run between the fifth minutes. Once an hour, a call per listed server (six at most) for one hub.
+- **Trouble:** a row per person and failing minute (built); a call a minute for the server in use's check (and one for Streams'), a query
+  and a write; the next servers' checks, three calls at most, side by side. All the checks of a run within twelve calls.
+- **A move by itself:** the switch (two statements, and the five queries that note changes to pick for), then the sync at once with
+  sixteen calls, as the cron's resend has: everyone in step switched with no call (takeUp), their history filled a few people a pass.
+- **A notification:** one call, five seconds at most, and one query for the address.
 - **Streams:** one request to the hub, one outside call and two queries per stream lookup (two calls when the first fails or is slow);
   a manifest under a day old, no call. One save per listed server per change, by the cron, two a run; a server added, two calls
   more once.
@@ -205,3 +242,6 @@ by itself.
 - **An old setup waits at most 30 days** (built).
 - **History is copied half an hour after watching settles,** and weekly (built).
 - **Notifications:** an address the manager gives; ntfy recommended; two kinds only.
+- **(7 Dec, building step 4)** The checks and the switch run in the cron, and in each run between the fifth minutes only after one read
+  finds apps failing lately; nothing new in an app's call. The uptime tracker is not asked (the next server's own check is fresher and
+  more direct). The same line at most once in six hours. Lines carry no clock time.

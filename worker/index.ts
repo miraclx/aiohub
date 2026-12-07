@@ -16,6 +16,7 @@ import {prune, remake} from './kept';
 import {copies} from './history';
 import {forget} from './forget';
 import {homesReady, leaving, ready} from './native';
+import {failover} from './failover';
 import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
 import {count, countAs, pick} from './requests';
@@ -53,8 +54,9 @@ export default {
   // `runs` as its lease for LEASE seconds and lets it go as it ends, so one cut short holds the next ones for LEASE at most, and a run
   // that finds it held does nothing and is not counted. (Each run counted for the day, and whether it had work: util.ts, USED.)
   // Trakt calls still waiting are tried again, and plays whose player went quiet without saying stop are
-  // stopped on Trakt for it, and a few setups left on a server a hub moved away from are removed (native.ts, leaving). Then a hub whose Home changes are waiting to reach the apps has its setups saved again (foryou.ts, resend):
-  // first of the steps that take a run to themselves, so none of them can hold it up. Then a hub whose manager set an address to call when Home changes, with a call waiting its turn, has it made (notice.ts, due): one call.
+  // stopped on Trakt for it. Then each hub with a server list has the servers in use checked, and one whose Home server fails is moved to
+  // the next listed one (failover.ts, which also runs between the fifth minutes when apps failed lately), and a few setups left on a server a hub moved away from are removed (native.ts, leaving). Then a hub whose Home changes are waiting to reach the apps has its setups saved again (foryou.ts, resend):
+  // first of the steps that take a run to themselves after a move, so none of them can hold it up. Then a hub whose manager set an address to call when Home changes, with a call waiting its turn, has it made (notice.ts, due): one call.
   // Then the oldest change to someone's For you or Right now rows is picked for (foryou.ts, pickChanged), so it is ready by the time
   // their page said. Then a hub whose AIOStreams setup changed has it given to the other Streams servers it lists (native.ts, ready). Then a
   // few people's AIOMetadata setups are given to the other Home servers their hub lists (native.ts, homesReady). Then one person's Trakt is synced with their progress (sync.ts): one cheap look at what changed,
@@ -75,9 +77,11 @@ export default {
   // What goes by the hour or the half hour goes by the clock (firstIn), so it comes as often whether runs come every minute or every five.
   async scheduled(event: ScheduledController, site: Env, ctx: ExecutionContext) {
     const env = named(site), time = event.scheduledTime, minutely = EVERY_MINUTE.test(event.cron ?? '');
-    // Every minute only with the setting on; else the runs between the fifth minutes end here.
+    // Every minute only with the setting on; else the runs between the fifth minutes end here, having read one thing: whether any app failed
+    // lately (failover.ts). Only then do they look at those hubs, so a failing Home server is moved from within minutes at either pace. Never
+    // under the lease: the run it would wait for can take minutes.
     const every = minutely && everyMinute(env) ? 60_000 : FIVE_MINUTES;
-    if (minutely && every === FIVE_MINUTES && Math.floor(time / 60_000) % 5) return;
+    if (minutely && every === FIVE_MINUTES && Math.floor(time / 60_000) % 5) {ctx.waitUntil(failover(env, time, every, false).catch(error => console.error('failover', plain(error)))); return;}
     // Each run is counted, for the Hub page, as it takes the lease: a run that finds it held ends here, uncounted. Every job below has
     // its own row under Hub, General, Background work (Background in src/pages.tsx): a job added here gets one there too.
     // With it, which steps threw when they were last tried (`step`, below).
@@ -110,6 +114,10 @@ export default {
         await prune(env, time, every).catch(loud('prune'));
         // Once a day what Activity noted over half a year ago goes (forget.ts), beside the kept copies past their age.
         await forget(env, time, every).catch(loud('forget'));
+        // A hub whose Home server in use fails, with the apps failing and its own check failing twice, is moved to the next listed server that
+        // passes, and synced at once (failover.ts): ahead of everything else, the move taking the run. Each hub with a list has the server in
+        // use checked every run, one call, nothing written; Streams reported; the manager told.
+        await step('failover', () => failover(env, time, every, true));
         await step('resend', () => resend(env, time, true));
         // (One call at most, so it shares the run with whatever follows.)
         await due(env).catch(loud('notice'));

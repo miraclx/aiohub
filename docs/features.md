@@ -171,8 +171,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 
 ## Servers and safety
 
-- **Servers card**, under Hub, General: the AIOStreams server, the AIOMetadata server and the refresh address, each with how it
-  is doing. A server that stops answering the apps properly is said, with since when, here and on People.
+- **Servers card**, under Hub, General: the AIOStreams server, the AIOMetadata server, the refresh address and where notifications go,
+  each with how it is doing. A server that stops answering the apps properly is said, with since when, here and on People.
 - **Another server, safely.** The hub tries a new AIOMetadata server first and refuses one that can't take setups. Each setup is
   made there and checked before anyone is switched, so apps stay signed in, even when the old server is down.
 - **Public servers' uptime.** Where the manager picks an AIOMetadata server (Hub, General, Servers, and the first-time setup),
@@ -204,6 +204,16 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Check now.** On the Servers card: each listed server's own check (the hub opening its setup there directly), how many people's
   apps failed lately, and one line each for Home and Streams of what the hub would do and why ("Would stay: every check
   passes.", "Would move to other.example: ...", "Nowhere to move: ..."). Nothing is changed.
+- **Moving by itself.** With a Home list, the hub moves everyone to the next listed server that passes its own check when two or
+  more people's apps fail on the one in use (the only person's on a hub of one; with nobody using it, its own check alone) and the
+  hub's own check of it fails twice, a minute apart; reaching it directly, nothing moves. The same switch as Use this one now, synced
+  at once: about three minutes from the first failures. Never back by itself. Checked every run, and every minute while apps fail;
+  each listed server once an hour. The card says "Moved here by itself", or how many people are switched so far; Needs a look when
+  no other server passed or a listed one stopped passing; under Streams, where lookups have come from while the first fails. Background
+  work has a line, Watching servers.
+- **Notifications.** One address under Servers (an ntfy topic, a Discord or Slack webhook, or anything that takes a line of text), off
+  until set, with Send a test. One line when the hub acted by itself or needs the manager, the same one at most once in six hours.
+  Servers named and people counted, never who or what they watch.
 - **AIOStreams can't hold up Home.** A sync sends Home changes to AIOMetadata whether or not AIOStreams answers.
 - **One server for the apps.** The server the apps see stays the same through a move, and an app that checks the server is
   there gets its last answer while AIOStreams doesn't answer.
