@@ -457,6 +457,7 @@ button.from.own:hover { text-decoration: underline; }
 .title { font-weight: 650; text-align: left; }
 .title:hover { text-decoration: underline; }
 .on-device { opacity: .75; font-size: 13px !important; }
+.on-device .version { color: var(--muted); }
 /* Where a play was reported from: a quiet dot after the device that unfolds the place inline when pressed (or hovered). */
 /* The pin is centred on the device text's x-height, its negative margins keeping the line from growing. The place is set at the
    top of the line, one line tall, so it sits on the device text's baseline (hiding overflow puts an inline-block's own baseline
