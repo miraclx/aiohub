@@ -464,18 +464,22 @@ button.from.own:hover { text-decoration: underline; }
 .title { font-weight: 650; text-align: left; }
 .title:hover { text-decoration: underline; }
 .on-device { opacity: .75; font-size: 13px !important; }
-.on-device .version { color: var(--muted); }
-/* Where a play was reported from: a quiet dot after the device that unfolds the place inline when pressed (or hovered). */
-/* The pin is centred on the device text's x-height, its negative margins keeping the line from growing. The place is set at the
-   top of the line, one line tall, so it sits on the device text's baseline (hiding overflow puts an inline-block's own baseline
-   at its bottom). */
-.where-pin { display: inline-grid; place-items: center; width: 22px; height: 22px; margin: -5px 0 -5px 1px; vertical-align: middle; border-radius: 6px; color: var(--muted); opacity: .7; transition: opacity .15s, color .15s; }
-.where-pin:hover, .where.open .where-pin { opacity: 1; color: var(--text); }
-/* A dot, like a bullet (•), drawn so it sits exactly on the centre. */
-.where-pin::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
-.where-text { display: inline-block; vertical-align: top; max-width: 0; opacity: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: max-width .28s ease, opacity .2s ease; }
-.where.open .where-text { max-width: 100%; opacity: 1; }
-@media (hover: hover) { .where:hover .where-text { max-width: 100%; opacity: 1; } }
+/* The device line (activity.tsx, DeviceLine): the device in short, then a quiet ⋯ that unfolds the line in place with where it was and
+   the version: pressed, the line hovered where there is a pointer, or its ⋯ reached from the keyboard. (A ⋯ just pressed keeps focus,
+   so plain focus would hold a line open after it was closed.) The ⋯ keeps the line's height. */
+.on-device .device-more { display: none; }
+.on-device.folds.open .device-more { display: inline; }
+@media (hover: hover) { .on-device.folds:hover .device-more { display: inline; } }
+.on-device.folds:has(.details:focus-visible) .device-more { display: inline; }
+/* A shortened name's full name (DeviceName): the bar's tooltip, on a pointer's hover or from the keyboard; said whole to a screen reader. */
+.device-name { position: relative; }
+@media (hover: hover) { .device-name:hover::after { content: attr(data-full); } }
+.device-name:focus-visible::after { content: attr(data-full); }
+.device-name:hover::after, .device-name:focus-visible::after { position: absolute; bottom: calc(100% + 4px); left: 0; white-space: nowrap; background: var(--text); color: var(--bg); font-size: 12px; line-height: 1; padding: 5px 8px; border-radius: 6px; pointer-events: none; z-index: 2; }
+@media (hover: none) { .device-name:hover::after { content: none; } }
+.unseen { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.on-device .details { display: inline-grid; place-items: center; min-width: 24px; height: 22px; margin: -5px 0 -5px 4px; padding: 0 4px; vertical-align: middle; border-radius: 6px; color: var(--muted); opacity: .7; font-size: 14px; line-height: 1; letter-spacing: 0; transition: opacity .15s, color .15s; }
+.on-device .details:hover, .on-device.folds.open .details { opacity: 1; color: var(--text); }
 @media (max-width: 480px) {
   .share { flex-direction: column; align-items: flex-start; }
   .setting input:not([type=range]), .setting select { max-width: 100%; }

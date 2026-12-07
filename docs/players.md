@@ -14,7 +14,7 @@ Each fact's evidence, confidence and what it led to is its entry in [learned.md]
 | One version only | | picks it by itself (right-click to choose) | | | |
 | Drop / un-drop | `POST /Users/{u}/Items/{id}/Rating?Likes=false`, `Likes=true` or `DELETE` | | | | |
 | Clear from Continue Watching | `POST /Users/{u}/Items/{id}/UserData` | `POST /UserItems/{id}/UserData` | | | |
-| Save to the watchlist | its Favorite sent nothing to the hub (learned:L-PL-01); its Watchlist goes to its own MDBList link | `FavoriteItems` | | | |
+| Save to the watchlist | its Favorite sent nothing to the hub (learned:L-PL-01); its Watchlist goes to its own MDBList link | its heart is `FavoriteItems` | its "+" is its own library: nothing reaches the hub, Trakt or MDBList (learned:L-PL-03) | | |
 | After a long pause | reports can stop, with no stop sent; the finish arrives as a tick (`PlayedItems`); playing on reads the file with no reports (learned:L-DL-05) | keeps reporting | | | |
 | Skip credits on a film | its own button; asked the hub for no markers on the one film tried | asks `MediaSegments` as the film opens | | | |
 | Next episode | a 30 s countdown that starts the next one, with its own preload: a 64 KB read of its start, one near its end minutes later (learned:L-DL-03) | | | | |

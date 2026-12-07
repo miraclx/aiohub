@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {PORT, STANDIN, UP, query} from './local.mjs';
 import {createHash} from 'node:crypto';
+import {mkdirSync} from 'node:fs';
 // A stand-in answer for a request the page gave up on (a reload, or the stand-in taken away mid-request) has nowhere to go: not a failure.
 process.on('unhandledRejection', error => {if (!/Route is already handled/.test(String(error?.message))) throw error;});
 const BASE = process.env.BASE ?? `http://localhost:${PORT}`, shots = process.argv[3];
@@ -1244,20 +1245,20 @@ for (const [kept, label] of [[true, 'Left out everywhere'], ['shown', 'Shown eve
 }
 await owner.emulateMedia({colorScheme: 'dark'}); await owner.reload(); await watchedRow.getByText(WATCHED_SAYS.false, {exact: true}).waitFor();
 
-// Activity keeps where each play was reported from behind a small pin: folded until pressed, and absent when unknown.
+// Activity says each device in short ("Odin · Living Room Apple…": its owner's possessive dropped, then capped), with one quiet ⋯ that
+// unfolds the line in place with where it was reported from and the version: pressed, hovered on a wide screen, or reached from the
+// keyboard; no ⋯ when neither is known.
 // (Plays made here directly in the local database, one sitting each: one with a made-up place, one without, one playing now with a
 // skip after a jump back, and three episodes one after another, the first also watched halfway earlier: two sittings, two entries.)
-sqlLocal("INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, place, net) SELECT id, 'ada', 'm-1', 'Paper Kites', 'Movie', 600, 6000, 'Strand · Mac', 0, CAST(strftime('%s', 'now') AS INTEGER), '', 'Lagos, NG', 'SpaceX Services, Inc.' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'm-2', 'Small Engines', 'Movie', 300, 6000, 'Odin · Apple TV', 0, CAST(strftime('%s', 'now') AS INTEGER) - 60, '' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, parts, pauses) SELECT id, 'ada', 'm-3', 'Glass Garden', 'Movie', 2700, 3000, 'Strand · iPad', 1, CAST(strftime('%s', 'now') AS INTEGER), '', '1500-2700 1210-1215 0-1200', 2 FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'e-1', 'Harbor Lights', 'Season 1 · Episode 1', 1790, 1800, 'Strand · iPad', 0, CAST(strftime('%s', 'now') AS INTEGER) - 7200, '' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'e-2', 'Harbor Lights', 'Season 1 · Episode 2', 1790, 1800, 'Strand · iPad', 0, CAST(strftime('%s', 'now') AS INTEGER) - 5400, '' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'e-3', 'Harbor Lights', 'Season 1 · Episode 3', 1790, 1800, 'Strand · iPad', 0, CAST(strftime('%s', 'now') AS INTEGER) - 3600, '' FROM hubs; INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, pauses, idle) SELECT hub, person, item, updated, device, position, playing, paused, since, updated, place, net, parts, pauses, idle FROM plays WHERE person = 'ada' AND item IN ('m-1', 'm-2', 'm-3', 'e-1', 'e-2', 'e-3'); INSERT INTO sittings (hub, person, item, started, device, position, playing, updated) SELECT id, 'ada', 'e-1', CAST(strftime('%s', 'now') AS INTEGER) - 30000, 'Strand · iPad', 900, 0, CAST(strftime('%s', 'now') AS INTEGER) - 29000 FROM hubs");
-/* The pin's centre against the device text's x-height centre, and the place's baseline against the device's (in px). A place too
-   long for the rest of the line goes whole onto the next one, on its baseline: one line height lower. */
+sqlLocal("INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, place, net) SELECT id, 'ada', 'm-1', 'Paper Kites', 'Movie', 600, 6000, 'Strand · Mac', 0, CAST(strftime('%s', 'now') AS INTEGER), '', 'Lagos, NG', 'SpaceX Services, Inc.' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'm-2', 'Small Engines', 'Movie', 300, 6000, 'Odin · Ada’s Living Room Apple TV', 0, CAST(strftime('%s', 'now') AS INTEGER) - 60, '' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, parts, pauses) SELECT id, 'ada', 'm-3', 'Glass Garden', 'Movie', 2700, 3000, 'Strand · iPad', 1, CAST(strftime('%s', 'now') AS INTEGER), '', '1500-2700 1210-1215 0-1200', 2 FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'e-1', 'Harbor Lights', 'Season 1 · Episode 1', 1790, 1800, 'Strand · iPad', 0, CAST(strftime('%s', 'now') AS INTEGER) - 7200, '' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'e-2', 'Harbor Lights', 'Season 1 · Episode 2', 1790, 1800, 'Strand · iPad', 0, CAST(strftime('%s', 'now') AS INTEGER) - 5400, '' FROM hubs; INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art) SELECT id, 'ada', 'e-3', 'Harbor Lights', 'Season 1 · Episode 3', 1790, 1800, 'Strand · iPad', 0, CAST(strftime('%s', 'now') AS INTEGER) - 3600, '' FROM hubs; INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, pauses, idle) SELECT hub, person, item, updated, device, position, playing, paused, since, updated, place, net, parts, pauses, idle FROM plays WHERE person = 'ada' AND item IN ('m-1', 'm-2', 'm-3', 'e-1', 'e-2', 'e-3'); INSERT INTO sittings (hub, person, item, started, device, position, playing, updated) SELECT id, 'ada', 'e-1', CAST(strftime('%s', 'now') AS INTEGER) - 30000, 'Strand · iPad', 900, 0, CAST(strftime('%s', 'now') AS INTEGER) - 29000 FROM hubs");
+/* The ⋯'s centre against the device text's x-height centre (in px), and whether Paper Kites' line runs onto a second. */
 const lineUp = page => page.evaluate(() => {
-  const line = document.querySelector('.where.place').closest('.on-device'), probe = () => {const mark = document.createElement('span'); mark.style.cssText = 'display:inline-block;width:0;height:1ex;vertical-align:baseline'; return mark;};
-  const own = probe(), placed = probe(), lh = parseFloat(getComputedStyle(line).lineHeight); line.insertBefore(own, line.firstChild); document.querySelector('.where.place .where-text').prepend(placed);
-  const pin = document.querySelector('.where.place .where-pin').getBoundingClientRect(), a = own.getBoundingClientRect(), b = placed.getBoundingClientRect(); own.remove(); placed.remove();
-  const gap = b.bottom - a.bottom;
-  return {pin: Math.abs(pin.top + pin.height / 2 - (a.top + a.height / 2)), text: Math.min(Math.abs(gap), Math.abs(gap - lh)), wrapped: gap > lh / 2};
+  const line = [...document.querySelectorAll('.feed li')].find(item => item.textContent.includes('Paper Kites')).querySelector('.on-device'), mark = document.createElement('span');
+  mark.style.cssText = 'display:inline-block;width:0;height:1ex;vertical-align:baseline'; line.insertBefore(mark, line.firstChild);
+  const dots = line.querySelector('.details').getBoundingClientRect(), a = mark.getBoundingClientRect(), lh = parseFloat(getComputedStyle(line).lineHeight); mark.remove();
+  return {pin: Math.abs(dots.top + dots.height / 2 - (a.top + a.height / 2)), wrapped: line.getBoundingClientRect().height > lh * 1.5};
 });
-const lined = async (page, label) => {const got = await lineUp(page); assert.ok(got.pin <= 1 && got.text <= 1, `${label}: pin and place line up with the device text (${JSON.stringify(got)})`);};
+const lined = async (page, label) => {const got = await lineUp(page); assert.ok(got.pin <= 1.5, `${label}: the ⋯ lines up with the device text (${JSON.stringify(got)})`);};
 const where = async page => {
   await page.getByText('Paper Kites').waitFor(); await page.getByText('Small Engines').waitFor();
   // Only the parts played are filled in, with a mark where it is now; a skip or a pause gets one line.
@@ -1270,16 +1271,36 @@ const where = async page => {
   if (page === owner) {assert.equal(await page.getByRole('heading', {name: 'This week', exact: true}).count(), 0); assert.equal(await page.locator('.feed.week').count(), 0);}
   else {await page.getByRole('heading', {name: 'This week', exact: true}).waitFor(); await page.getByText(/^3 episodes in a row (today|yesterday)$/).waitFor(); assert.match(await page.locator('.feed.week li').textContent(), /6 titles · .* · pressed play 7 times/);}
   assert.equal(await page.locator('.feed li', {hasText: 'Season 1 · Episode 1'}).count(), 2, 'each sitting is its own entry');
-  const pin = page.getByRole('button', {name: 'Where'}), text = page.locator('.where.place .where-text');
-  assert.equal(await pin.count(), 1, 'a pin only for the play with a place'); assert.equal(await pin.getAttribute('aria-expanded'), 'false');
-  assert.equal((await text.boundingBox())?.width ?? 0, 0, 'the place starts folded'); await lined(page, 'folded');
-  await pin.click(); assert.equal(await pin.getAttribute('aria-expanded'), 'true'); assert.equal(await text.getAttribute('aria-hidden'), 'false');
-  await text.filter({hasText: 'Lagos, NG · SpaceX'}).waitFor({state: 'visible'}); await page.waitForTimeout(400);
-  assert.ok((await text.boundingBox()).width > 60, 'the place unfolds'); assert.ok(!(await text.textContent()).includes('Inc'), 'the network is said briefly'); await lined(page, 'unfolded');
-  await pin.click(); assert.equal(await pin.getAttribute('aria-expanded'), 'false');
+  // (What the line shows: its text as drawn, less what is there for a screen reader alone.)
+  const line = title => page.locator('.feed li', {hasText: title}).locator('.on-device'), seen = async title => (await line(title).evaluate(el => [...el.querySelectorAll('.unseen')].reduce((text, node) => text.replace(node.textContent, ''), el.innerText))).replace(/\s+/g, ' ').trim();
+  assert.equal(await page.getByRole('button', {name: 'Show details'}).count(), 1, 'a ⋯ only where more is known');
+  assert.equal(await seen('Paper Kites'), 'Strand · Mac⋯'); assert.equal(await seen('Small Engines'), 'Odin · Living Room Apple…', 'her possessive dropped, then capped; nothing more known');
+  // Shortened, the full name is its tooltip (on a pointer's hover, or from the keyboard) and what a screen reader says; not shortened, nothing.
+  const full = line('Small Engines').locator('.device-name'); assert.equal(await full.getAttribute('data-full'), 'Odin · Ada’s Living Room Apple TV');
+  assert.equal(await full.locator('.unseen').textContent(), 'Odin · Ada’s Living Room Apple TV'); assert.equal(await full.locator('[aria-hidden="true"]').textContent(), 'Odin · Living Room Apple…');
+  assert.equal(await line('Paper Kites').locator('.device-name').count(), 0, 'not shortened: no tooltip');
+  if (await page.evaluate(() => matchMedia('(hover: hover)').matches)) {await full.hover(); assert.equal(await full.evaluate(el => getComputedStyle(el, '::after').content), '"Odin · Ada’s Living Room Apple TV"'); await page.mouse.move(0, 0);}
+  assert.equal(await line('Harbor Lights').first().getByRole('button').count(), 0); assert.equal((await line('Harbor Lights').first().innerText()).trim(), 'Strand · iPad', 'nothing more: no ⋯');
+  const more = line('Paper Kites').getByRole('button', {name: 'Show details'}); assert.equal(await more.getAttribute('aria-expanded'), 'false'); await lined(page, 'folded');
+  await page.mouse.move(0, 0); await more.click(); assert.equal(await more.getAttribute('aria-expanded'), 'true');
+  assert.equal(await seen('Paper Kites'), 'Strand · Mac · Lagos, NG · SpaceX⋯', 'unfolded in place, the network said briefly'); await lined(page, 'unfolded');
+  await more.click(); await page.mouse.move(0, 0); assert.equal(await more.getAttribute('aria-expanded'), 'false');
+  // Where there is a pointer, hovering the line unfolds it too.
+  if (await page.evaluate(() => matchMedia('(hover: hover)').matches)) {
+    await line('Paper Kites').hover(); assert.equal(await seen('Paper Kites'), 'Strand · Mac · Lagos, NG · SpaceX⋯'); await page.mouse.move(0, 0); assert.equal(await seen('Paper Kites'), 'Strand · Mac⋯');
+  }
+  // From the keyboard, the same, on her own page (a key pressed on the manager's would carry on into the Servers drag below, the page
+  // staying loaded across these addresses).
+  if (page === guest) {
+    await full.focus(); await page.keyboard.press('Shift'); assert.equal(await full.evaluate(el => getComputedStyle(el, '::after').content), '"Odin · Ada’s Living Room Apple TV"', 'from the keyboard'); await full.blur();
+    await more.focus(); await page.keyboard.press('Shift'); assert.equal(await seen('Paper Kites'), 'Strand · Mac · Lagos, NG · SpaceX⋯', 'reached from the keyboard'); await more.blur();
+  }
 };
 await guest.goto(BASE + '/#/me/activity'); await where(guest); await credit(guest); await shot(guest, '15-activity-own');
-await owner.goto(BASE + '/#/activity'); await where(owner); await owner.getByRole('button', {name: 'Where'}).click(); await shot(owner, '16-activity-where');
+await owner.goto(BASE + '/#/activity'); await where(owner); await owner.locator('.feed li', {hasText: 'Paper Kites'}).getByRole('button', {name: 'Show details'}).click(); await shot(owner, '16-activity-where');
+// The line itself, for the record (/tmp/aiohub-design/shots): on a phone, folded and unfolded.
+const lineShot = async (page, name) => {mkdirSync('/tmp/aiohub-design/shots', {recursive: true}); await page.locator('.feed li', {hasText: 'Paper Kites'}).screenshot({path: `/tmp/aiohub-design/shots/${name}.png`});};
+await lineShot(owner, 'activity-line-phone-open'); await owner.locator('.feed li', {hasText: 'Paper Kites'}).getByRole('button', {name: 'Show details'}).click(); await owner.mouse.move(0, 0); await lineShot(owner, 'activity-line-phone');
 // The bar holds the Show list beside Refresh whenever the hub has two people or more (activity.tsx): Wren joins for these. On a
 // phone the two are one height, the list drawn by the site (iOS Safari ignores a select's min-height), with the same look as Refresh.
 assert.equal(await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return (await fetch('/api/people/wren', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({name: 'Wren', groupId: hub.groups[0].id, rows: null, settings: {}, can: {arrange: true, add: true, playback: true}, trakt: false, lists: false})})).status;}), 200);
@@ -1318,7 +1339,9 @@ await owner.reload(); await owner.locator('.activity-bar select').waitFor();
 }
 // The same on a wide screen, folded and unfolded.
 await owner.setViewportSize({width: 1280, height: 800}); await owner.reload(); await owner.mouse.move(0, 0); await where(owner);
-assert.equal((await lineUp(owner)).wrapped, false, 'on a wide screen the place stays on the device line'); await owner.getByRole('button', {name: 'Where'}).click(); await owner.mouse.move(0, 0); await shot(owner, '16b-activity-where-wide');
+await owner.locator('.feed li', {hasText: 'Paper Kites'}).getByRole('button', {name: 'Show details'}).click(); await owner.mouse.move(0, 0);
+assert.equal((await lineUp(owner)).wrapped, false, 'on a wide screen the unfolded line stays one line'); await shot(owner, '16b-activity-where-wide'); await lineShot(owner, 'activity-line-desktop-open');
+await owner.locator('.feed li', {hasText: 'Paper Kites'}).getByRole('button', {name: 'Show details'}).click(); await owner.mouse.move(0, 0); await lineShot(owner, 'activity-line-desktop');
 // A title whose file runs longer than its listing (11 minutes listed, reports up to 17:21): four sittings, made in the local database
 // as above. The first got past the listed end, so nothing said where the end was: stopped. Of the later ones (which began knowing
 // the furthest point reached), one got near it (finished), one stopped halfway (stopped), and one sits paused now. Each bar is
@@ -1427,11 +1450,11 @@ if (shots) {
     assert.equal(await when('Midnight Quiet'), `Yesterday ${t['m-quiet'].from}, last heard ${t['m-quiet'].to}`, 'gone quiet after midnight: its start too');
     assert.equal(await when('Midnight Ended'), `Yesterday ${t['m-ended'].from} to ${t['m-ended'].to}`); assert.equal(await when('Before Midnight'), `${t['m-before'].from} to ${t['m-before'].to}`);
     assert.equal(await when('Night Before'), `${t['m-older'].fromDay} ${t['m-older'].from} to ${t['m-older'].toDay} ${t['m-older'].to}`); assert.equal(await when('Nights Ago'), `${t['m-week'].fromDay} ${t['m-week'].from} to ${t['m-week'].toDay} ${t['m-week'].to}`);
-    // Which version a sitting played, folded beside the device behind a pin until pressed (or hovered); nothing where it is not known.
-    const version = entry('Midnight Ended').getByRole('button', {name: 'Version'}), held = entry('Midnight Ended').locator('.where.version .where-text');
-    assert.equal(await version.getAttribute('aria-expanded'), 'false'); assert.equal(await held.getAttribute('aria-hidden'), 'true'); assert.equal((await held.boundingBox())?.width ?? 0, 0, 'folded');
-    await version.click(); await held.filter({hasText: '1080p · 12.4 GB'}).waitFor({state: 'visible'}); assert.equal(await version.getAttribute('aria-expanded'), 'true'); await owner.waitForTimeout(400); assert.ok((await held.boundingBox()).width > 40, 'unfolded');
-    await version.click(); assert.equal(await entry('Midnight Quiet').getByRole('button', {name: 'Version'}).count(), 0); assert.equal(await entry('Midnight Quiet').locator('.on-device').textContent(), 'Strand · iPad');
+    // Which version a sitting played, behind the line's ⋯ until pressed (or hovered); no ⋯ where nothing more is known.
+    const version = entry('Midnight Ended').getByRole('button', {name: 'Show details'}), held = entry('Midnight Ended').locator('.on-device');
+    assert.equal(await version.getAttribute('aria-expanded'), 'false'); assert.equal((await held.innerText()).trim(), 'Strand · iPad⋯', 'folded');
+    await version.click(); assert.equal(await version.getAttribute('aria-expanded'), 'true'); assert.equal((await held.innerText()).trim(), 'Strand · iPad · 1080p · 12.4 GB⋯', 'unfolded');
+    await version.click(); await owner.mouse.move(0, 0); assert.equal(await entry('Midnight Quiet').getByRole('button', {name: 'Show details'}).count(), 0); assert.equal(await entry('Midnight Quiet').locator('.on-device').textContent(), 'Strand · iPad');
     const under = async title => owner.locator('main h2.sub', {hasText: /^(Today|Yesterday|Earlier this week)$/}).evaluateAll((heads, name) => heads.find(head => [...(head.nextElementSibling?.querySelectorAll('.title') ?? [])].some(node => node.textContent === name))?.textContent, title);
     assert.deepEqual([await under('Midnight Quiet'), await under('Midnight Ended'), await under('Before Midnight'), await under('Night Before'), await under('Nights Ago')], ['Today', 'Today', 'Yesterday', 'Yesterday', 'Earlier this week']);
     // The sheet of who watched it says the same, with no second day word in front.
@@ -2302,7 +2325,8 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await at('/person/ada/activity'); await sample.locator('.plays li').first().waitFor(); assert.equal(await sample.locator('.whose-badge, .whose, .face').count(), 0);
   await at('/activity');
   // (g) A title added to a watchlist in an app, and one taken off, are lines of their own, with the device.
-  await sample.locator('.plays li', {hasText: 'added to watchlist'}).filter({hasText: 'Ada’s iPhone'}).waitFor(); await sample.locator('.plays li', {hasText: 'took off watchlist'}).waitFor();
+  // (Ada's own iPhone, said in short without her name: learned:D-AC-3.)
+  await sample.locator('.plays li', {hasText: 'added to watchlist'}).filter({hasText: 'Streamyfin · iPhone'}).first().waitFor(); assert.equal(await sample.locator('.plays .on-device').evaluateAll(lines => lines.filter(line => [...line.querySelectorAll('.unseen')].reduce((text, node) => text.replace(node.textContent, ''), line.innerText).includes('Ada’s')).length), 0, 'her possessive dropped'); await sample.locator('.plays li', {hasText: 'took off watchlist'}).waitFor();
   // (h) Five people signed in to one app within two minutes are one line: "Signed in", who (two names and how many more), then
   // the app and platform and where, as a play's lines go, at a day and time; each other app is a line of its own. Its picture slot
   // is a title's, so the words line up, and no line has a dot on its own.
@@ -2311,7 +2335,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.match(await shared.locator('time').textContent(), /^[A-Z][a-z]+day, \d{1,2}:\d\d/); assert.ok(await sample.locator('.plays li', {hasText: 'Signed in'}).count() > 1, 'other apps keep lines of their own');
   const slots = await sample.locator('.plays .thumb').evaluateAll(thumbs => thumbs.map(thumb => {const box = (thumb.querySelector('.avatar, .posters span') ?? thumb).getBoundingClientRect(); return `${Math.round(box.width)}x${Math.round(box.height)}`;}));
   assert.equal(new Set(slots).size, 1, slots.join(' ')); if (shots) {await shared.scrollIntoViewIfNeeded(); await sample.screenshot({path: `${shots}/preview-activity-signins.png`});}
-  assert.deepEqual(await sample.locator('.plays .on-device').evaluateAll(lines => lines.filter(line => !line.firstChild || line.firstChild.nodeType !== 3 || !line.firstChild.textContent.trim()).length), 0, 'no dot on its own');
+  assert.deepEqual(await sample.locator('.plays .on-device').evaluateAll(lines => lines.filter(line => !line.innerText.replace('⋯', '').trim() || line.innerText.trim().startsWith('⋯')).length), 0, 'no ⋯ on its own');
   for (const words of [/· paused for \d+ min/, /, last heard \d/, /· marked as watched/, /Runs longer than listed \(88 min\)/, /Watched \d+ of \d+ min · skipped \d+ min/, /· stopped at \d+%/, /\d{1,2}:\d\d [AP]M to \d{1,2}:\d\d [AP]M/]) await sample.locator('main').getByText(words).first().waitFor();
   await sample.getByText('A title saved to a device to watch later shows as downloaded once the whole file was read', {exact: false}).waitFor(); assert.ok(await sample.locator('.plays .posters span[style*="/posters/"]').count() > 5, 'each title has a picture');
   // Filtered to a group, the shared sign-in names only its people.

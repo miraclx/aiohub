@@ -299,11 +299,13 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Seen: no warning before the free plan's daily limit, which the whole account shares (30 Nov). Workers logs keep 3 days and
   hold `api_key` in addresses; the wrangler sign-in cannot read them (24 and 28 Nov). Static assets ignore Range, so the gate
   clip is served by the Worker (30 Nov, an iPhone).
-- Evidence: the dashboard and logs, 24 to 30 Nov.
+  The keys in those addresses are redacted by the log pipeline before the log is kept (7 Dec): in 6 hours of the copy's Workers
+  logs (7,618 events), `api_key=` appeared 1,969 times and `apikey=` 580, every value REDACTED, none raw, and no `token=` at all.
+  The 28 Nov reading saw the name `api_key`, not a key.
+- Evidence: the dashboard and logs, 24 to 30 Nov; the 7 Dec log read (6 h, 7,618 events).
 - Confidence: measured.
-- Led to: [limits.md](limits.md); the clips served by the Worker.
-- Disputed: [PRIVACY.md](../PRIVACY.md) says keys found in addresses are blanked before the log is kept; the 28 Nov reading
-  says `api_key` was in them. Re-check with the logs before either is repeated.
+- Led to: [limits.md](limits.md); the clips served by the Worker; [PRIVACY.md](../PRIVACY.md)'s line that keys found in addresses
+  are blanked before the log is kept holds (no longer disputed).
 - Code: `worker/front.ts` (gateClip), `worker/index.ts`
 
 ### L-CO-01 What an hour of watching costs in requests
@@ -358,6 +360,17 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Re-check: in Strand, Odin, Nuvio, Streamyfin, Swiftfin and jellyfin-web, a film in another language with the setting on Smart,
   then Never; and after an AIOMetadata update (it may start picking itself).
 
+### L-PL-03 Nuvio's "+" is its own library
+- Tags: players, trakt, mdblist
+- Seen: Nuvio's "+" on a title sent nothing to the hub (no FavoriteItems, no UserData in 25 minutes of logs around it) and
+  reached neither the person's Trakt nor their MDBList watchlist: it adds to Nuvio's own library. Odin's heart is FavoriteItems,
+  which reaches the hub; Strand's Favorite sent nothing (L-PL-01).
+- Evidence: logs and both watchlists, 7 Dec.
+- Confidence: measured, 1 case, Nuvio.
+- Led to: [players.md](players.md) says which apps' saves reach the hub; nothing in the hub can see Nuvio's.
+- Code: `worker/front.ts` (FAVOURITE)
+- Re-check: after a Nuvio update.
+
 ### L-PX-01 Asking AIOStreams for a poster is slow
 - Tags: cost
 - Seen: 0.2 to 1.8 s a poster.
@@ -391,3 +404,15 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   yet: "Who watched it" and the browser's own find cover it until someone often looks for a title older than the weeks
   loaded, or a hub has about 30 people watching.
 - Code: `worker/api.ts` (activity, within, sittingsOf), `src/activity.tsx` (asked)
+
+### D-AC-3 A feed says each device in short, with one ⋯ for the rest
+- Decided: 7 Dec, by the owner (option B of the details control; short names, then "just trim", then a tooltip).
+- Reason: the device line showed two unexplained dots ("Nuvio · Web • •"), and device names like "Ada's MacBook Pro" repeat
+  whose they are on a line already under that person's name and push the line long.
+- Rule: every feed (plays, unreported plays, downloads, Watching now; everyone's, a group's, a person's and a title's) says
+  "<app> · <device>", the device without its owner's possessive (the person's name or first name, with 's, ', s or nothing,
+  any case), then at most 18 characters with an ellipsis. Shortened, the full name is a tooltip on a pointer's hover or from
+  the keyboard, and what a screen reader says; nothing more on a phone. Then one quiet ⋯ (a button, "Show details",
+  aria-expanded) only when the place or the version is known; pressed, or the line hovered, or the ⋯ reached from the keyboard,
+  the line unfolds in place with them, place first ("Nuvio · Web · Lagos · 1080p · 2.1 GB"). The Devices list keeps full names.
+- Code: `src/activity.tsx` (shortDevice, DeviceName, DeviceLine), `src/styles.css`
