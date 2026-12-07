@@ -779,7 +779,7 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
   // Right now is worked out for the hub, so its Home and a group's show it too (foryou.ts, goingHere): from what is kept, no calls.
   let shownNow: Omit<Previews, 'rows'> = {};
   if (!person) {
-    if (!theirs) {limit = data.defaults.limit ?? 'all'; off = offOf(data.defaults);}
+    if (!theirs) {limit = data.defaults.limit ?? 'all'; off = offOf(settingsOf(data.defaults));}
     const order = (theirs ? {...data.defaults, ...(JSON.parse(theirs.data) as {settings?: Partial<Settings>}).settings} : data.defaults).forYouOrder;
     const got = await goingHere(env, hub.id, momentsOf((going.results[0] as {items?: string} | undefined)?.items), limit, off, order, theirs ? group : undefined);
     const said = (pick: Going): Said => ({name: pick.name, kind: pick.kind, key: pick.key, ...(pick.why ? {why: pick.why} : {}), ...(pick.tier ? {tier: pick.tier} : {}), ...(pick.each ? {each: true} : {}), posters: pick.posters});
@@ -882,7 +882,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   for (const name of data.services) {const account = SERVICE[name] ? await held<string>(env, vault, hub.id, HUB_OWNER, `debrid:${name}`) : null; if (account) accounts.set(name, account);}
   const key = accounts.get(service);
   if (!key) return {state: 'needs-key', message: `Connect ${service} under Hub, Sources, so there is something to play from.`};
-  const top: Want = {rows: data.rows, settings: data.defaults}, watching = new Map<string, string>();
+  const top: Want = {rows: data.rows, settings: settingsOf(data.defaults)}, watching = new Map<string, string>();
   // A key kept while its person moves where progress is kept (places.ts) records nothing and hides nothing: they are still on Here,
   // or on their way back to it, and ticks Here then never echo into MDBList.
   for (const name of vault.keys()) if (name.endsWith('/mdblist')) {const owner = name.slice(0, -8), own = await held<{key: string; moving?: string}>(env, vault, hub.id, owner, 'mdblist'); if (own?.key && !own.moving) watching.set(owner, own.key);}
@@ -903,14 +903,14 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     served.set(row.id, got.address); minted.push(...got.writes);
   }
   if (minted.length) await env.DB.batch(minted);
-  const groups = (groupRows.results as {id: string; name: string; data: string}[]).map(row => {const own = JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>}; return {id: row.id, name: row.name, want: {rows: own.rows ?? top.rows, settings: {...top.settings, ...own.settings}} as Want};});
+  const groups = (groupRows.results as {id: string; name: string; data: string}[]).map(row => {const own = JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>}; return {id: row.id, name: row.name, want: {rows: own.rows ?? top.rows, settings: settingsOf(top.settings, own.settings)} as Want};});
   const people = (personRows.results as {id: string; grp: string; name: string; data: string; jf: string}[]).map(row => {
     const own = JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>; trakt?: boolean; picks?: Record<string, boolean>; lists?: boolean}, group = groups.find(item => item.id === row.grp), above = group?.want ?? top;
     // Their key records and hides only while progress is kept in MDBList; with progress Here it is kept just to read their lists, on
     // their own setup.
     const at = served.get(row.id), hubTrakt = viaHub.has(row.id) && !!at, lists = own.lists ? watching.get(row.id) ?? null : null, reads = own.lists ? null : watching.get(row.id) ?? null;
     // Someone with Trakt or MDBList connected and no Home of their own gets those rows above the shared ones.
-    return {id: row.id, name: row.name, want: {rows: rowsOf(own.rows, above.rows, {trakt: hubTrakt, lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks, sharesFor(shares, row.id)), settings: {...above.settings, ...own.settings}, lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id), shares} as Want, tracks: !!lists, jf: row.jf};
+    return {id: row.id, name: row.name, want: {rows: rowsOf(own.rows, above.rows, {trakt: hubTrakt, lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks, sharesFor(shares, row.id)), settings: settingsOf(above.settings, own.settings), lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id), shares} as Want, tracks: !!lists, jf: row.jf};
   });
 
   // Home. The hub has one setup on AIOMetadata, the Home everyone starts from; each person's own is made further down (syncFronts).

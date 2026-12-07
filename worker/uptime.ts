@@ -7,7 +7,7 @@
      again after RETRY.
    - Only the tracker's AIOMetadata group, each by its exact host (the address a hub would use: lower case, no path).
    - Whether each server's Jellyfin side (what player apps talk to) is on: the file says nothing of it, so each server's own public
-     GET /api/config is asked (`jellyfinEnabled`), with the file and only then, so once a day at most and never as a page opens:
+     GET /api/config is asked (`jellyfinEnabled`), with the file and only then, so once a day at most per hub (the picker waits for it then, as for the file):
      the best ASK of them, side by side, each given CONFIG_WAIT. One that says false is kept as `players: false`, and the picker
      shows it greyed and not to be picked ("Player apps aren't switched on there"); one that does not answer, or says nothing of it,
      is shown as before, and the hub's own try when an address is saved (api.ts, setHost; native.ts, tryServer) still stands.

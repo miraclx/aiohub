@@ -3490,6 +3490,11 @@ test('a pick the hub fills comes from its own id, less what was watched, and und
   // Its titles: TMDB's recommendations for Inception, less Fight Club and The Dark Knight, which she watched.
   const metas = (await (await fetch(inception.sourceUrl)).json()).metas;
   assert.equal(metas[0].id, 'tmdb:157336'); assert.ok(!metas.some(item => ['tmdb:550', 'tmdb:155', 'tmdb:27205'].includes(item.id)) && metas.length === 10, JSON.stringify(metas.map(item => item.id)));
+  // A kind switched off as one switch (forYouKinds) reaches her setup at the next sync, before any new pick: each Because place falls
+  // back. Switched back, they return.
+  const becauses = () => playerOf('Ada')[1].config.catalogs.filter(item => /foryou_because/.test(item.id)).length;
+  await setPerson('ada', me => ({settings: {...me.settings, forYouKinds: {because: false}}})); await syncAll(); assert.equal(becauses(), 0);
+  await setPerson('ada', me => {const {forYouKinds: _, ...settings} = me.settings; return {settings};}); await syncAll(); assert.equal(becauses(), 3);
   // More from the series: The Dark Knight's films that are out, those she has not seen first, in release order, then the one she has.
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('series')}}));
   const before = playerOf('Ada')[1].config.configVersion; await cron(DEC + 90 * MIN); await settle(DEC + 95 * MIN);
