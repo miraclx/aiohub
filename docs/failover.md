@@ -41,11 +41,12 @@ person's world, is ready everywhere and **switched**, then filled.
 
 ## Lists
 
-The Servers card keeps an ordered list for **Streams** (built) and for **Home**: the one in use first, then where the hub may go. Each is
-checked when added (api.ts, setHost and setStreams; native.ts, tryServer). Listing a server means: move there if the one in use fails, and keep
+The Servers card keeps an ordered list for **Streams** (built) and for **Home** (built): the one in use first, then where the hub may go, up
+to three more. Each is checked when added (api.ts, setHost, setStreams and setHomes; native.ts, tryServer: a Home server that will not take
+setups, or whose player apps are off, is refused). Listing a server means: move there if the one in use fails, and keep
 everyone's setup ready there meanwhile, which puts their keys there; the card says so. A list of one: nothing moves by itself.
 
-Any listed server has **Use this one now** (today's manual move): to go back after an automatic move, before a server's announced
+Any listed server has **Use this one now** (built: the switch below, by hand): to go back after an automatic move, before a server's announced
 maintenance, or away from one that is slow without failing. A server chosen by hand is simply the one in use: the same rule applies
 to it, and if it fails the hub moves on.
 
@@ -79,9 +80,14 @@ to it, and if it fails the hub moves on.
 
 ## Home: ready on every listed server, switched in minutes
 
-**Ready.** Each person's setup exists on every listed Home server, made when the server is added. Settings: the one in use gets a
-change at once, the others are marked behind and caught up a few per run; at a switch, a person whose target is behind gets their
-settings there first (one call). History is not kept in step: it is filled at the switch.
+**Ready (built, 7 December).** Each person's setup exists on every listed Home server (the vault: `aiom` on the one in use,
+`aiom@<host>` on each other, its own password), made after the server is added by background runs (native.ts, homesReady: one hub
+a run, four people at most, twelve calls at most), each a copy of the person's setup in use as its server holds it (one read; hand edits
+come along), saved over the one there (a read and a write) or made there (one call, its password in the vault first). Settings: the one
+in use gets a change at once, as before; each kept one notes what was last sent to the one in use (`sent`), and the sync marks a person
+behind on any listed server whose copy differs (rows_cache, `home-behind`, by hub and person: the servers), for the runs to catch up. History
+is not kept in step: it is filled at the switch. Taken off the list, a server's setups are left behind (unlistedHome), to be removed as old
+ones are. Someone removed takes theirs with them (dropHome).
 
 **When it moves.** All three, checked as soon as the evidence arrives, not at the next run:
 1. **The apps fail:** two or more people's apps fail on routes that are always there, within two minutes (servers.ts, people counted
@@ -94,10 +100,20 @@ settings there first (one call). History is not kept in step: it is filled at th
 Target: three to five minutes from the first failures to everyone moved. The uptime tracker only passes over a next server it lists
 as down right now; it never starts a move.
 
-**The switch.** Everyone's sign-in at once to their ready setup on the next server: the hub's own records, seconds. Then each new
-setup is filled from the hub's copy (built), plus anything the failing server still gives in one short read, a few people a run.
-Meanwhile Continue Watching and where each person stopped come from the hub's own records (kept copies with places from plays,
-built). Old setups are never removed before their history is read (built), and not at all while their server is on the list.
+**The switch (built, 7 December, by hand: Use this one now).** Everyone whose setup is kept on the next server in step is switched to it at
+once, as the sync begins (native.ts, takeUp, switching): the hub's own records in one batch, about eight statements however many people,
+no call; their sign-in (the hub's own record of it) with it, so nothing changes for the apps until then, and nothing after but the server
+they reach. Someone whose setup there is behind gets their settings there first (a read and a write), then is switched the same way
+(syncHome). Someone with none there yet moves as before (moveHome: made, history, checked, switched). Then each new setup is filled
+(native.ts, filled): what the setup they left holds read into the copy in one short read, while its server answers, and the copy sent
+there, as a move sends it; five calls a person, a few people a pass. Their history stays owed until it is seen there (history.ts,
+verify). The hub's own and each group's Home setups are kept on a server only once a switch has left one there, and are taken up the
+same way; otherwise made there at the switch. Meanwhile Continue Watching and where each person stopped come from the hub's own records
+(kept copies with places from plays, built: their copies are told the new setup is theirs). The setups on the server left are kept ready
+there, as it goes to the top of the list; one whose history was not read at the switch (its server silent) is marked so, read by the
+history step when it answers (history.ts, verify), and held until then if it is taken off the list. Old setups are never removed before
+their history is read (built), and not at all while their server is on the list (native.ts, leaving: a person's own on a listed server is
+neither tried nor given up on).
 
 **Never back by itself.** The evening of 6 December was a server answering and failing for hours. The hub moves again only when the
 one it is on fails, to the next on the list, which may be the one it left, its setups still there.
@@ -120,8 +136,13 @@ Notifications  ntfy.sh/…                                          Send a test
 Your keys are kept on each server on these lists.                 Check now
 ```
 
-- **Check now** runs the checks without acting and says what the hub would do and why ("would stay: every check passes", "would move
-  to other.example: 3 people failing, two checks failed").
+- **Check now** (built, 7 December: check.ts) runs the checks without acting and says what the hub would do and why, a line for Home
+  and one for Streams: each listed server's own check (the hub opening its setup there directly, one call each, side by side), and
+  how many people's apps failed on the one in use in the last five minutes (the most in any one minute, from the keyed marks). "Would
+  stay: every check passes."; "Would move to other.example: 3 people failing, and midnight.example didn't pass its check."; "Would
+  stay: 3 people failing, but the hub reached midnight.example directly, so the trouble is between them and it."; "Nowhere to move: no
+  other Home server passed." Its own check is made once (the trigger, step 4, makes it twice a minute apart), so it says so, not
+  "two checks failed". For Streams, where lookups would come from.
 - **While moving:** "Moving to other.example: 7 of 11 people so far."
 - **Needs a look**, only when the manager can act: "No other Home server answered, so everyone is still on midnight.example. Add
   another one to the list."; "backup.example no longer passes its check: Streams have nowhere to go."; history not arrived after
@@ -157,7 +178,7 @@ by itself.
 
 1. **Built (6 December):** everyone's history copied; moves safe for history; who failed counted.
 2. **Built (7 December):** streams per request, the Streams list, AIOStreams saves on their own, hand edits carried.
-3. **Home setups ready on every listed server,** the Home list, Use this one now, Check now.
+3. **Built (7 December):** Home setups ready on every listed server, the Home list, Use this one now, Check now.
 4. **The trigger and the switch,** notifications.
 5. **Play in the gap.**
 
@@ -168,7 +189,12 @@ by itself.
 - **Streams:** one request to the hub, one outside call and two queries per stream lookup (two calls when the first fails or is slow);
   a manifest under a day old, no call. One save per listed server per change, by the cron, two a run; a server added, two calls
   more once.
-- **Ready setups:** one setup per person per listed Home server, made once; one save per listed server when settings change.
+- **Ready setups:** one setup per person per listed Home server, made once (two calls); a read and a write per person and listed server
+  when their settings change, by the runs, twelve calls a run at most; one query a run when nobody is behind. A sync adds one query
+  (who is behind) and one write per person whose standing changed.
+- **Use this one now:** the switch is about eight statements and no call; then per person five calls for their history, two more when
+  their setup there was behind.
+- **Check now:** one call per listed server, three queries.
 - **Keys:** on every listed server, as the card says.
 
 ## Decided

@@ -4,6 +4,15 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- A Home list: under Hub, General, Servers, Home and posters, add other AIOMetadata servers for the hub to fall back on. Each is
+  tried as it is added, and one whose player apps are off is refused. Everyone's Home setup is then made on each, a few people
+  every few minutes, and kept the same as the one in use after any change. Use this one now switches everyone there at once,
+  with nothing made anew; someone whose setup there missed a change gets it first, and everyone's history follows within
+  minutes, from the server they left and the copy the hub keeps. The server left goes to the top of the list, everyone's setups
+  kept there. Setups on a listed server are never removed. The card says which are ready and, while one is getting ready, for
+  how many people; Background work has a line, Keeping Homes ready.
+- Check now, on the Servers card: each server's own check, made at once, and what the hub would do and why, a line for Home and
+  one for Streams. It changes nothing; moving by itself is still to come.
 - Streams come through the hub. Each person's setup now asks the hub for a title's versions, at an address of their own, and the
   hub asks AIOStreams and hands the answer back as it came. Nothing changes in the apps. It is what lets the hub try a second
   Streams server when the first fails. The list of what AIOStreams offers is kept at the hub, so subtitles keep working while

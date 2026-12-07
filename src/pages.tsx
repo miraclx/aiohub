@@ -1182,6 +1182,9 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // The hub's AIOStreams setup given to the other Streams servers listed (worker/native.ts, ready): only while some are listed.
     ...(!hub.streamsAlso?.length ? [] : [{name: 'Keeping streams ready', line: 'Keeps the stream setup on each server on the Streams list the same as the one in use, so it can answer when that one fails.', every: 'A few minutes after the one in use changes, or a server is added.', last: ran(jobs.streamsAt ?? null),
       next: jobs.streamsBehind ? `${jobs.streamsBehind} getting ready · ${soon}` : 'after a change'}]),
+    // Each person's setup kept on the other Home servers listed (worker/native.ts, homesReady): only while some are listed.
+    ...(!hub.homesAlso?.length ? [] : [{name: 'Keeping Homes ready', line: 'Keeps everyone’s Home setup on each server on the Home list the same as the one in use, so the hub can switch everyone there at once.', every: 'A few minutes after a Home changes, or a server is added. A few people at a time.', last: ran(jobs.homesAt ?? null),
+      next: jobs.homesDue ? `${jobs.homesDue} ${jobs.homesDue === 1 ? 'person' : 'people'} getting ready · ${soon}` : 'after a change'}]),
   ];
   const syncing = [
     // As each person plays (worker/front.ts, through the outbox, which every run sends on), and once a day what never got there
@@ -1422,7 +1425,7 @@ function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   </li>;
   const server = (id: keyof typeof SERVER_NAMES, name: string) => {
     const kept = (id === 'aiostreams' ? hub.hostUrl : hub.metaUrl) ?? '', host = hostOf(kept || hub.usual?.[id]);
-    return row(id, name, [SERVER_NAMES[id], host].filter(Boolean).join(' · '), serverState(hub, id, now), <ServerAddress id={id} hub={hub} kept={kept} live={live} toast={toast} onDone={() => setOpen(null)}/>, id === 'aiostreams' ? alsoLine(hub) : '');
+    return row(id, name, [SERVER_NAMES[id], host].filter(Boolean).join(' · '), serverState(hub, id, now), <ServerAddress id={id} hub={hub} kept={kept} live={live} toast={toast} onDone={() => setOpen(null)}/>, id === 'aiostreams' ? alsoLine(hub) : homesLine(hub));
   };
   return <section>
     <div className="section-head"><div><h2>Servers</h2><p className="muted">What your hub depends on outside this site, and how each is doing. Press one to change it.</p></div></div>
@@ -1438,7 +1441,23 @@ function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     {!!(hub.jobs?.historyMoving || hub.jobs?.historyMoved) && <p className="muted small foot">{historyMovedLine(hub.jobs.historyMoved ?? 0, hub.jobs.historyMoving ?? 0)}</p>}
     {/* Setups left on a server the hub moved away from (worker/native.ts, leaving): what is still to be removed, and what stays there. */}
     {!!hub.leaving?.length && <p className="muted small foot">{hub.leaving.map(one => [one.count ? `${one.count} old ${one.count === 1 ? 'setup' : 'setups'} on ${one.host} still to be removed.` : '', one.gaveUp ? `${one.gaveUp} old ${one.gaveUp === 1 ? 'setup' : 'setups'} on ${one.host} could not be removed and ${one.gaveUp === 1 ? 'stays' : 'stay'} there.` : ''].filter(Boolean).join(' ')).join(' ')}</p>}
+    <CheckNow hub={hub} live={live} toast={toast}/>
   </section>;
+}
+/* Check now (worker/check.ts): each listed server's own check made at once, and what the hub would do and why, a line for Home and one for
+   Streams, with how each server did. Nothing is changed. */
+type Checked = {host: string; passed: boolean; why?: 'not ready' | 'no answer' | 'refused'};
+type Checks = {home?: {line: string; servers: Checked[]}; streams?: {line: string; servers: Checked[]}};
+const checkedAs = (one: Checked) => `${one.host}: ${one.passed ? 'passed' : one.why === 'not ready' ? 'not ready yet' : one.why === 'no answer' ? 'didn’t answer' : 'didn’t pass'}`;
+function CheckNow({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
+  const [got, setGot] = useState<Checks | null>(null), [busy, setBusy] = useState(false), listed = !!(hub.streamsAlso?.length || hub.homesAlso?.length);
+  const check = () => {setBusy(true); void live.call<Checks>('POST', '/api/host/check', {}).then(setGot, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
+  return <div className="server-check">
+    <div className="split"><p className="muted small">{listed ? 'Your keys are kept on each server on these lists.' : 'Checks each server now and says what the hub would do. Nothing is changed.'}</p>
+      <button type="button" className="ghost small" disabled={busy} onClick={check}>{busy ? 'Checking…' : 'Check now'}</button></div>
+    {got && <ul className="check-lines">{([['Home', got.home], ['Streams', got.streams]] as const).filter(([, one]) => one).map(([name, one]) => <li key={name}>
+      <p><strong>{name}</strong> {one!.line}</p><p className="muted small">{one!.servers.map(checkedAs).join(' · ')}</p></li>)}</ul>}
+  </div>;
 }
 /* Public AIOMetadata servers to pick from, each with how often it was up over the last 30 days (worker/uptime.ts: the uptime
    tracker's public figures, asked when this opens, kept a day), the best first, the tracker named with a link. One picked fills
@@ -1467,6 +1486,37 @@ const offeredNote = (hub: Hub, missing: string[]) => {const n = notOffered(hub, 
 function alsoLine(hub: Hub) {
   const also = hub.streamsAlso ?? [], ready = also.filter(one => one.ready), getting = also.filter(one => !one.ready);
   return [ready.length ? `Also ready: ${ready.map(one => `${hostOf(one.url)}${offeredNote(hub, one.missing)}`).join(', ')}.` : '', getting.length ? `Getting ready: ${getting.map(one => hostOf(one.url)).join(', ')}.` : ''].filter(Boolean).join(' ');
+}
+/* The other Home servers listed (worker/api.ts, setHomes), said under the Home row: those where everyone's setup is kept in step with the
+   one in use, and those still being made ready, with how many people's are (worker/native.ts, homesReady). '' for none. */
+const peopleCount = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
+function homesLine(hub: Hub) {
+  const also = hub.homesAlso ?? [], ready = also.filter(one => one.ready), getting = also.filter(one => !one.ready);
+  return [ready.length ? `Also ready: ${ready.map(one => hostOf(one.url)).join(', ')}.` : '', getting.length ? `Getting ready: ${getting.map(one => `${hostOf(one.url)} (${one.done} of ${peopleCount(one.of)})`).join(', ')}.` : ''].filter(Boolean).join(' ');
+}
+/* The Home list, under the Home row when it is open: the servers everyone's setup is kept ready on, in order. Each can be used from now on
+   (everyone switched there at once, their history following), moved up, or taken off; one added is checked first, by doing, as a new
+   address is. Saved at once, each change. */
+function HomesList({hub, live, toast, onDone}: {hub: Hub; live: Live; toast: Toast; onDone: () => void}) {
+  const also = hub.homesAlso ?? [], [draft, setDraft] = useState(''), [busy, setBusy] = useState(false);
+  const save = (list: string[], said: string) => {setBusy(true); void live.call<{warning?: string}>('PUT', '/api/host/homes', {list}).then(answer => {toast(answer.warning ?? said); setDraft(''); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
+  const use = (url: string) => {setBusy(true); void live.call<{missing: string[]}>('PUT', '/api/host', {aiostreams: hub.hostUrl, aiometadata: url}).then(() => {toast(`Home comes from ${hostOf(url)} now`); live.apps(); onDone(); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
+  const urls = also.map(one => one.url);
+  return <div className="server-field homes-list">
+    <h3>If this server fails</h3>
+    <p>Everyone’s Home setup is kept ready on each server on this list, so Use this one now switches everyone there at once, and their history follows within minutes. Your keys are kept on each server on this list.</p>
+    {!!also.length && <ol className="streams-also homes-also">{also.map((one, at) => <li key={one.url}>
+      <span><strong>{hostOf(one.url)}</strong><small className="muted">{one.ready ? 'Ready' : `Getting ready (${one.done} of ${peopleCount(one.of)})`}</small></span>
+      <span className="row-actions">
+        <button type="button" className="ghost small" disabled={busy} onClick={() => use(one.url)}>Use this one now</button>
+        {at > 0 && <button type="button" className="ghost small" disabled={busy} aria-label={`Move ${hostOf(one.url)} up`} onClick={() => save([...urls.slice(0, at - 1), one.url, urls[at - 1], ...urls.slice(at + 1)], 'Order saved')}>Up</button>}
+        <button type="button" className="ghost small" disabled={busy} aria-label={`Take ${hostOf(one.url)} off the list`} onClick={() => save(urls.filter(url => url !== one.url), `${hostOf(one.url)} taken off the list`)}>Remove</button>
+      </span></li>)}</ol>}
+    <form className="field-row" onSubmit={event => {event.preventDefault(); if (busy || !draft.trim()) return; save([...urls, draft.trim()], 'Added. The hub gets everyone’s Home ready there in the next few minutes.');}}>
+      <input type="text" aria-label="Address of a Home server to add" placeholder="https://" value={draft} onChange={event => setDraft(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/>
+      <button className="primary" disabled={busy || !draft.trim()}>{busy ? 'Checking…' : 'Check and add'}</button>
+    </form>
+  </div>;
 }
 /* The Streams list, under the Streams row when it is open: the servers the hub asks next when the one in use fails a lookup, in order.
    Each can be moved up, taken off, or used from now on; one added is checked first, as a new address is. Saved at once, each change. */
@@ -1502,7 +1552,7 @@ function ServerAddress({id, hub, kept, live, toast, onDone}: {id: keyof typeof S
     <div className="field-row"><input type="text" aria-label={`${SERVER_NAMES[id]} address`} placeholder={usual} value={draft} onChange={event => setDraft(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/><button className="primary" disabled={busy || draft.trim() === kept}>{busy ? 'Checking…' : 'Check and save'}</button></div>
     {id === 'aiometadata' && <PublicServers live={live} current={draft.trim() || usual} onPick={setDraft}/>}
     <p>{MOVING_HINT}</p>
-  </form>{id === 'aiostreams' && <StreamsList hub={hub} live={live} toast={toast} onDone={onDone}/>}</>;
+  </form>{id === 'aiostreams' ? <StreamsList hub={hub} live={live} toast={toast} onDone={onDone}/> : <HomesList hub={hub} live={live} toast={toast} onDone={onDone}/>}</>;
 }
 
 /* An address the hub calls after a Home change has reached the apps (worker/notice.ts): optional, the manager's to set. Only

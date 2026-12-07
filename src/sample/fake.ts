@@ -194,9 +194,18 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       // (A listed Streams server picked: the one it was on goes to the top of the list, as the Worker does.)
       const was = hub.hostUrl || 'https://aiostreams.example', up = String(body.aiostreams ?? '').trim(), also = hub.streamsAlso ?? [];
       if (also.some((one: Any) => one.url === up)) hub.streamsAlso = [{url: was, missing: [], ready: true}, ...also.filter((one: Any) => one.url !== up)];
-      hub.hostUrl = up; hub.metaUrl = String(body.aiometadata ?? '').trim(); return {...bump(), missing: []};
+      // (And a listed Home server, the same way.)
+      const wasMeta = hub.metaUrl || 'https://aiometadata.example', meta = String(body.aiometadata ?? '').trim(), homes = hub.homesAlso ?? [], people = hub.people.length;
+      if (homes.some((one: Any) => one.url === meta)) hub.homesAlso = [{url: wasMeta, ready: true, done: people, of: people}, ...homes.filter((one: Any) => one.url !== meta)];
+      hub.hostUrl = up; hub.metaUrl = meta; return {...bump(), missing: []};
     }
     case 'PUT host/streams': {const also = hub.streamsAlso ?? []; hub.streamsAlso = (body.list as string[]).map(url => also.find((one: Any) => one.url === url) ?? {url: String(url).trim().replace(/\/+$/, ''), missing: [], ready: true}); return bump();}
+    case 'PUT host/homes': {const also = hub.homesAlso ?? [], people = hub.people.length; hub.homesAlso = (body.list as string[]).map(url => also.find((one: Any) => one.url === url) ?? {url: String(url).trim().replace(/\/+$/, ''), ready: true, done: people, of: people}); if (!hub.homesAlso.length) delete hub.homesAlso; return bump();}
+    // (Check now: every check passes in the preview, which asks nothing outside.)
+    case 'POST host/check': {
+      const host = (url: string) => {try {return new URL(url).host;} catch {return url;}}, all = (first: string, also: {url: string}[] = []) => [first, ...also.map(one => one.url)].map(url => ({host: host(url), passed: true}));
+      return {home: {line: 'Would stay: every check passes.', failing: 0, servers: all(hub.metaUrl || 'https://aiometadata.example', hub.homesAlso)}, streams: {line: 'Would stay: every check passes.', servers: all(hub.hostUrl || 'https://aiostreams.example', hub.streamsAlso)}};
+    }
     case 'PUT keys/tmdb': hub.tmdb = true; return bump();
     case 'PUT keys/mdblist': hub.mdblist = true; return bump();
     case 'DELETE keys/mdblist': hub.mdblist = false; return bump();

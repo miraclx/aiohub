@@ -74,11 +74,13 @@ interface Work {
 }
 
 /* Starts (or starts again) bringing their places level, by hub and person. A move noted before still counts until it is done. */
-export const start = (env: Env, hub: string, person: string, why: Why) => env.DB.prepare(`INSERT INTO level (hub, person, why, work, total, done, home, at, next, started, finished, failing, fault)
-  VALUES (?1, ?2, ?3, ?4, 0, 0, 0, ?5, 0, ?5, NULL, NULL, NULL) ON CONFLICT (hub, person) DO UPDATE SET why = excluded.why,
+export const start = (env: Env, hub: string, person: string, why: Why) => startAll(env, hub, [person], why);
+/* The same for several people of one hub at once (native.ts, a switch to setups kept ready): one statement. */
+export const startAll = (env: Env, hub: string, people: string[], why: Why) => env.DB.prepare(`INSERT INTO level (hub, person, why, work, total, done, home, at, next, started, finished, failing, fault)
+  SELECT ?1, value, ?3, ?4, 0, 0, 0, ?5, 0, ?5, NULL, NULL, NULL FROM json_each(?2) WHERE true ON CONFLICT (hub, person) DO UPDATE SET why = excluded.why,
   work = CASE WHEN level.work IS NOT NULL AND json_extract(level.work, '$.moved') THEN json_set(excluded.work, '$.moved', json('true')) ELSE excluded.work END,
   total = 0, done = 0, home = 0, at = excluded.at, next = 0, started = excluded.started, finished = NULL, failing = NULL, fault = NULL`)
-  .bind(hub, person, why, JSON.stringify(why === 'move' ? {moved: true} : {}), now());
+  .bind(hub, JSON.stringify(people), why, JSON.stringify(why === 'move' ? {moved: true} : {}), now());
 
 /* While this is under way for someone, the daily steps that copy between their places wait (drift.ts; sync.ts, leftovers): this
    copies everything, and those would only go over the same ground first. One that has kept failing for over a day holds them no

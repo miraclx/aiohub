@@ -15,7 +15,9 @@ This page says where AIOHub is going; not all of it is built.
   a hub can move to another AIOMetadata or AIOStreams server, even one that is down, taking each person's history along (from a
   copy the hub keeps of everyone's, when the old server is down), and a backup of it can start a new copy; streams through the hub,
   with the hub's AIOStreams setup kept ready on each Streams server the manager lists and the next asked when one fails a lookup
-  ([failover](failover.md), step 2); Background work says how far each job is, and names a ready-made list gone or nearly empty.
+  ([failover](failover.md), step 2); everyone's Home setup kept ready on each Home server the manager lists, Use this one now
+  switching everyone there at once with their history following, and Check now saying what the hub would do and why (step 3);
+  Background work says how far each job is, and names a ready-made list gone or nearly empty.
 - **Not built yet:** the source graph under "How it works inside" (rows are still made the way each was first written; the steps
   there: [the source graph](graph.md), of which the first, kept copies that say whether they follow what someone does, is built); moving to
   another AIOMetadata server by itself when the one in use fails ([designed](failover.md)); moving a person, or a live hub, to another hub; a stand-in for every

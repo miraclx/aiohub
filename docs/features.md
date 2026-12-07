@@ -194,6 +194,16 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   or AIOStreams' own error) is asked of the next at once, and a slow one is joined by the next after six seconds, all inside the
   apps' fifteen. Nothing moves: the next lookup asks the first again. Use this one now switches at once. The card says "Also
   ready" and how many of the hub's sources a server doesn't offer, and that the keys are kept on each.
+- **A Home list.** Other AIOMetadata servers to fall back on, in order, up to three, each tried by doing as it is added (refused
+  if it won't take setups or its player apps are off). Everyone's Home setup is made on each and kept the same as the one in use
+  (hand edits too), a few people a run; Background work has a line, Keeping Homes ready. Use this one now switches everyone to
+  theirs there at once, sends their settings first to anyone whose setup there missed a change, and then fills each one's history
+  from the server they left and the hub's copy. The server left goes to the top of the list, setups kept. Setups on a listed
+  server are never removed; taken off the list, they are removed as old ones are, once their history is read. The card says
+  "Also ready", or "Getting ready" with how many people's are, and that the keys are kept on each.
+- **Check now.** On the Servers card: each listed server's own check (the hub opening its setup there directly), how many people's
+  apps failed lately, and one line each for Home and Streams of what the hub would do and why ("Would stay: every check
+  passes.", "Would move to other.example: ...", "Nowhere to move: ..."). Nothing is changed.
 - **AIOStreams can't hold up Home.** A sync sends Home changes to AIOMetadata whether or not AIOStreams answers.
 - **One server for the apps.** The server the apps see stays the same through a move, and an app that checks the server is
   there gets its last answer while AIOStreams doesn't answer.

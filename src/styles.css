@@ -537,6 +537,10 @@ a.primary.button { display: inline-flex; align-items: center; min-height: 34px; 
 .servers .streams-also li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .servers .streams-also li > span:first-child { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .servers .streams-also .row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.server-check { margin-top: 12px; }
+.server-check .split { align-items: center; gap: 8px; }
+.server-check .check-lines { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.server-check .check-lines p { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 520px) { .servers .server-row { grid-template-columns: minmax(0, 1fr) auto; } .servers .server-row .status-line { grid-column: 1 / -1; grid-row: 2; } .servers .server-edit .field-row:has(.primary) { flex-wrap: wrap; } .servers .server-edit .field-row:has(.primary) input { flex-basis: 100%; } }
 .link-back { gap: 8px; }
 .quiet-name input { min-height: 32px !important; border-color: transparent !important; background: transparent !important; font-weight: 600; padding: 0 6px !important; margin-left: -6px; }
