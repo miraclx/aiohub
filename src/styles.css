@@ -35,7 +35,7 @@ main { display: block; }
 /* A quiet credit under every page. */
 /* A row of a person's own on a hub or group Home: a place kept for whoever can fill it. No pictures of its own. */
 .rows .row.later .row-art { display: none; }
-/* Hub, General: a row per background job: its name, one plain line of what it does, and when it ran and runs next. */
+/* Hub, Health: a row per background job: its name, one plain line of what it does, and when it ran and runs next. */
 .jobs .job { flex: 1; display: grid; gap: 4px; }
 .jobs .job > div { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: baseline; }
 .jobs .job h3 { margin: 0; }
@@ -56,7 +56,11 @@ main { display: block; }
 .card.needs li.with-action { display: flex; align-items: center; gap: 4px; padding-right: 12px; }
 .card.needs li.with-action a { flex: 1; min-width: 0; }
 .card.needs li.with-action .ghost { flex: none; }
-.today-more { margin-top: 6px; }
+.today-more { margin-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+/* Add 10% today said in place, and the servers' lines (buttons: they scroll to the lists) read as the people's links do. */
+.card.needs li.with-action > span[role=status] { flex: 1; min-width: 0; padding: 8px 16px; font-size: 14px; }
+.card.needs button.link { display: block; width: 100%; text-align: left; padding: 8px 16px; min-height: var(--tap); font-size: 14px; color: var(--muted); }
+.added-today { color: var(--muted); }
 .card.needs a::after { content: ''; flex: none; width: 7px; height: 7px; margin-right: 3px; border: solid var(--muted); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
 /* A server having trouble, above the list of people. */
 .nowrap { white-space: nowrap; }
@@ -543,6 +547,9 @@ a.primary.button { display: inline-flex; align-items: center; min-height: 34px; 
 .server-order li:hover { background: color-mix(in srgb, var(--raised) 50%, var(--surface)); }
 .server-order li.first { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
 .server-order li.dragging { opacity: .5; }
+/* A failing server, wherever it sits, and one leaving its list: greyed (worker/tiers.ts). One leaving has no grip and does not open. */
+.server-order li.off > :not(.grip):not(.row-open) { opacity: .55; }
+.server-order li.leaving { grid-template-columns: minmax(0, 1fr); padding-left: 14px; border-style: dashed; }
 .server-order .grip { position: relative; z-index: 1; align-self: stretch; }
 /* The whole row opens it, as a Home row does; the grip sits above. */
 .server-order .row-open { position: absolute; inset: 0; padding: 0; border-radius: 12px; background: none; }
@@ -565,6 +572,9 @@ a.primary.button { display: inline-flex; align-items: center; min-height: 34px; 
 /* Notifications (pages.tsx, Notifications): what is on and its buttons, then the steps to set it up. */
 .notify-card, .notice-card { padding: 14px 16px; margin-bottom: 14px; }
 .notify-on { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.refresh-card .row-actions { margin-top: 10px; }
+.refresh-card .refresh-page { margin: 4px 0 0; overflow-wrap: anywhere; }
+.refresh-card .server-field { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); }
 .notify-on + .notify-setup { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); }
 .notify-card .status-line, .notice-card > .status-line { display: flex; align-items: baseline; gap: 8px; margin: 0; overflow-wrap: anywhere; }
 .row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -756,9 +766,10 @@ label.sheet-sub { display: block; }
 
 /* Public AIOMetadata servers to pick from, with their uptime (pages.tsx, PublicServers). */
 .public-servers ul { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
-.public-servers li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+.public-servers li { display: grid; gap: 1px; min-width: 0; }
+.public-servers li > * { justify-self: start; max-width: 100%; overflow-wrap: anywhere; }
 .public-servers li.unusable { opacity: .55; }
-.public-servers li.unusable > span:first-child { color: var(--muted); }
+.public-servers li.unusable > .server-name { color: var(--muted); }
 /* Add row: another For you or Right now row, as two buttons side by side at the top of the sheet (src/home.tsx). */
 .picks.quick-rows { grid-template-columns: 1fr 1fr; }
 .picks.quick-rows button { height: 100%; align-content: start; }

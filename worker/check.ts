@@ -7,6 +7,7 @@
      using it lately, its own check alone) and its own check fails too; then it moves to the first listed server that passes. Its own
      check passing says the trouble is between, not at the server: it stays.
    - Streams: each listed AIOStreams server's own check, the manifest asked with the hub's setup there (as streams.ts asks it).
+   - A server standing by holds nothing of the hub's (tiers.ts), so its check is lighter (light): asked what it is, with no setup.
    Cost: one call per server checked, side by side, each given WAIT. Nothing is written here. */
 import type {Env} from './util';
 import {MOUNT, unseal} from './util';
@@ -23,6 +24,12 @@ async function checked(url: string, setup: Setup | null, path: (setup: Setup) =>
   const body = answer?.status === 200 ? await answer.json().catch(() => null) as Record<string, unknown> | null : (await answer?.body?.cancel().catch(() => undefined), null);
   return body && good(body) ? {host: hostOf(url), passed: true} : {host: hostOf(url), passed: false, why: answer ? 'refused' : 'no answer'};
 }
+/* A server standing by, with no setup of the hub's to open (tiers.ts): Home, GET /api/config answering as AIOMetadata (its addonVersion)
+   with player apps not off there (`jellyfinEnabled`, as uptime.ts reads it); Streams, its own manifest (GET /stremio/manifest.json, an id).
+   One call, nothing of the hub's sent. */
+export const light = (side: 'home' | 'streams', url: string) => side === 'home'
+  ? checked(url, {uuid: ''}, () => '/api/config', body => typeof body.addonVersion === 'string' && body.jellyfinEnabled !== false)
+  : checked(url, {uuid: ''}, () => '/stremio/manifest.json', body => typeof body.id === 'string');
 /* The apps fail, as the rule counts it: `failing` people in one minute lately, of `count` with a setup; `used`, whether any app was seen
    lately. Two people, or the only one on a one-person hub; with nobody using it, the hub's own check alone stands for them. */
 export const appsFail = (failing: number, count: number, used: boolean) => failing >= (count === 1 ? 1 : 2) || !used;

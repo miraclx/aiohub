@@ -18,6 +18,8 @@ import {MOMENTS, momentsOf} from './moments';
 import {LINK} from './trakt';
 import {sharesFrom, sharesQuery} from './shared';
 import {LIKED_ROW, SHELF, SHELF_ROW, mdbOf, shelfFrom, shelfOn} from './shelf';
+import {healthQuery, healthsOf, nextOf} from './tiers';
+import type {Healths} from './tiers';
 import type {Shelf} from './shelf';
 import shipped from './collections.json';
 
@@ -277,7 +279,7 @@ const TRAKT_ROW: Record<string, Record<string, unknown> & {id: string; type: str
 // Kept ready on another listed Home server (READY_HOME, below): `unread`, a person's own that was in use until a switch, its history not yet
 // read into the copy here since `since` (history.ts, verify reads it). In use after a switch to one kept ready: `fill`, their history still to
 // be sent there (filled, below).
-interface Catalogs {uuid: string; password: string; v: number; sent: string; at?: string; client?: string; shape?: Record<string, string>; charts?: string[]; lost?: number; unread?: boolean; since?: number; fill?: Fill}
+interface Catalogs {uuid: string; password: string; v: number; sent: string; held?: string; at?: string; client?: string; shape?: Record<string, string>; charts?: string[]; lost?: number; unread?: boolean; since?: number; fill?: Fill}
 /* A history being sent to a setup just switched to (filled): `from`, the server of the setup they left (kept ready there, or none); `page`,
    `since`: the job sent and when; `tries`: passes its server did not answer; `fromKept`: what was sent is the copy kept here. */
 interface Fill {from?: string; page?: string; since?: number; tries?: number; fromKept?: boolean}
@@ -514,7 +516,7 @@ const wantedOf = (want: Want, keys: Keys, limit: Limit = 'all'): Wanted => ({...
   // (hearts.ts) writes the other way, onto their server, and with MDBList sync on their server passes those on too.
   jellyfinWatchlistServices: want.lists ? ['mdblist'] : ['server'],
   playbackReporting: !!want.lists, mdblistWatchTracking: !!want.lists, hideWatchedMdblist: !!want.lists && everywhere(want.settings), $lists: want.lists ?? null, ...(want.reads ? {$reads: want.reads} : {})});
-const LATER = 'AIOMetadata did not answer, so Home rows in the player apps were not updated. It will be tried again on your next change.';
+const LATER = 'AIOMetadata didn’t answer, so Home in people’s apps wasn’t updated. The hub tries again on your next change.';
 
 /* Everything the hub keeps in the vault, read in one go: a sync touches many records, and a Worker may only ask the database so often. */
 type Vault = Map<string, string>;
@@ -631,9 +633,9 @@ async function takeUp(env: Env, vault: Vault, hub: string, origin: string, also:
   await env.DB.batch(done.writes); switched(vault, done);
   return all.length;
 }
-const MOVING = 'Moving everyone to the new AIOMetadata server. Everyone stays on the old one until theirs is ready.';
+const MOVING = 'Moving everyone to the new Home server. The old one stays live for each person until theirs is ready.';
 const FILLING = 'Bringing everyone’s history to the new AIOMetadata server.', FILL_LATER = 'The new AIOMetadata server did not answer, so some people’s history is not there yet. It will be tried again on your next change.';
-const MOVE_LATER = 'The new AIOMetadata server did not answer, so some Homes are still on the old one. It will be tried again on your next change.';
+const MOVE_LATER = 'The new Home server didn’t answer, so the old one is still live for some people. The hub tries again on your next change.';
 /* A setup's own fields with what the hub owns written over them: its rows and collections, its settings, the keys. Everything else
    (a hand edit in Advanced) is left as found. `had`: the charts the hub put in it before. What it now holds of the hub's charts. */
 function ours(stored: Stored & {catalogs?: Catalog[]; collections?: {id: string}[]; apiKeys?: Record<string, string>}, rest: Record<string, unknown>, apiKeys: Record<string, string>, had: string[] = []) {
@@ -1039,7 +1041,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   const data = JSON.parse(hub.data) as HubData, service = data.defaults.debrid, env = hosted(site, data);
   // The vault, the groups and the people in one trip to the database: each trip costs as much as a call to AIOStreams.
   const listedHomes = homesOf(data, env.AIOM_ORIGIN);
-  const [secretRows, groupRows, personRows, playRows, pickRows, shelfRows, shareRows, serviceRows, behindRows] = await env.DB.batch([env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, name, data FROM groups WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, grp, name, data, jf FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
+  const [secretRows, groupRows, personRows, playRows, pickRows, shelfRows, shareRows, serviceRows, behindRows, healthRows] = await env.DB.batch([env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, name, data FROM groups WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, grp, name, data, jf FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     // Who played anything here (1), and who fetched a title's file here, played or downloaded (0).
     env.DB.prepare('SELECT DISTINCT person, 1 AS played FROM plays WHERE hub = ?1 UNION SELECT DISTINCT person, 0 FROM fetches WHERE hub = ?1 AND title IS NOT NULL').bind(hub.id), env.DB.prepare('SELECT person, picks FROM foryou WHERE hub = ?').bind(hub.id),
     env.DB.prepare('SELECT person, items FROM rows_cache WHERE hub = ? AND kind = ?').bind(hub.id, SHELF),
@@ -1047,8 +1049,11 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     sharesQuery(env, hub.id),
     env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub.id, HUB_OWNER, SERVICES_ROUND),
     // Whose setups kept on the other listed Home servers are behind (HOME_BEHIND), only while some are listed or were.
-    env.DB.prepare('SELECT person, items FROM rows_cache WHERE hub = ? AND kind = ?').bind(hub.id, HOME_BEHIND)]);
+    env.DB.prepare('SELECT person, items FROM rows_cache WHERE hub = ? AND kind = ?').bind(hub.id, HOME_BEHIND),
+    // Which listed servers are failing (tiers.ts): each side's next in line is the only one kept ready.
+    healthQuery(env)]);
   const shares = sharesFrom(shareRows.results), services = madeIn((serviceRows.results[0] as {items: string} | undefined)?.items);
+  const healths = healthsOf((healthRows.results[0] as {items?: string} | undefined)?.items), nextHome = nextOf(healths, 'home', listedHomes);
   // Each person's Trakt lists as the cron last worked them out (shelf.ts), for their My lists row.
   const shelves = new Map((shelfRows.results as {person: string; items: string}[]).map(row => [row.person, shelfFrom(row.items)]));
   // What fills each person's For you places today (foryou.ts): only what was picked and kept, so every sync writes the same.
@@ -1095,7 +1100,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
 
   // Home. The hub has one setup on AIOMetadata, the Home everyone starts from; each person's own is made further down (syncFronts).
   const known = await held<string>(env, vault, hub.id, HUB_OWNER, 'key:tmdb'), tmdb = env.AIOM_ORIGIN ? known : null;
-  let note = !env.AIOM_ORIGIN ? 'Home rows are not set up on this site.' : !tmdb ? 'Add a TMDB key under Hub, Home, so Home has rows in the player apps.' : '', more = false;
+  let note = !env.AIOM_ORIGIN ? 'Home rows are not set up on this site.' : !tmdb ? 'Add a TMDB key under Hub, Home, so Home has rows in people’s apps.' : '', more = false;
   const keys: Keys | null = tmdb ? {tmdb, mdblist: keyOf(await held<HubKey>(env, vault, hub.id, HUB_OWNER, 'key:mdblist'))} : null;
   // Use this one now on a listed Home server: everyone kept ready there in step is switched to it at once, before anything else (takeUp).
   if (keys && data.homesAlso?.length) await takeUp(env, vault, hub.id, env.AIOM_ORIGIN!, listedHomes);
@@ -1143,12 +1148,13 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     const sent = (await sha(JSON.stringify(stored))).slice(0, 16);
     if (players.sent === sent) return players;
     const now_ = {...players, sent};
-    await env.DB.batch([await putSecret(env, hub.id, HUB_OWNER, 'players', now_), behindAll(env, hub.id, also.map(one => one.url))]);
+    await env.DB.batch([await putSecret(env, hub.id, HUB_OWNER, 'players', now_), behindAll(env, hub.id, nextStreams ? [nextStreams] : [])]);
     return now_;
   };
   let streamsMoved = false;
   // The other Streams servers listed (docs/failover.md, Streams): the hub's setup is kept on each, caught up behind (ready, below).
-  const also = (data.streamsAlso ?? []).filter(one => one.url !== env.UP_ORIGIN), listed = (at: string) => also.some(one => one.url === at);
+  // Only the next in line is kept ready (tiers.ts); the setup on another listed one is kept as it is until it is left behind.
+  const also = (data.streamsAlso ?? []).filter(one => one.url !== env.UP_ORIGIN), listed = (at: string) => also.some(one => one.url === at), nextStreams = nextOf(healths, 'streams', also.map(one => one.url));
   const streams = async (): Promise<Home | Synced> => {
     let players = await held<Home>(env, vault, hub.id, HUB_OWNER, 'players'), carried: Stored | null = null;
     // The hub moved to another AIOStreams server. What the hub does not own of the setup it was on (a hand edit in its Advanced page)
@@ -1225,7 +1231,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   // hub's Home holds it up, and AIOStreams failing stops nothing of AIOMetadata's. All three are waited for before anything is answered,
   // so nothing is left half-done when the request ends.
   const behindNow = new Map((behindRows.results as {person: string; items: string}[]).map(row => [row.person, row.items]));
-  const [step, fronts, home] = await Promise.allSettled([streams(), keys ? syncFronts(env, vault, hub.id, people, keys, budget, aiom, listedHomes, behindNow) : Promise.resolve(null), homesDone]);
+  const [step, fronts, home] = await Promise.allSettled([streams(), keys ? syncFronts(env, vault, hub.id, people, keys, budget, aiom, listedHomes, behindNow, nextHome ? [nextHome] : []) : Promise.resolve(null), homesDone]);
   for (const one of [step, fronts, home]) if (one.status === 'rejected') throw one.reason;
   const up = (step as PromiseFulfilledResult<Home | Synced>).value, got = (fronts as PromiseFulfilledResult<Awaited<ReturnType<typeof syncFronts>> | null>).value;
   if (got) {
@@ -1250,19 +1256,21 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
    saved only when the result changed, so a change at the hub reaches everyone who has not changed that setting for themselves.
    Their streams come from the hub (streams.ts), which asks the hub's AIOStreams setup through their own variant: their address
    names neither the server nor the variant, so a change to either never saves their setup again. */
-/* `also`: the other Home servers listed, on each of which their setup is kept ready (homesReady, below): after their setup in use is
-   brought in step, those whose sent differs from it are behind (HOME_BEHIND), written only when that changed (`behind`, as read). Just
-   switched to one kept ready, their history is sent there (filled). */
-async function syncFronts(env: Env, vault: Vault, hub: string, people: {id: string; name: string; want: Want; jf: string; streams: string}[], keys: Keys, budget: Budget, aiom: ReturnType<typeof gate>, also: string[] = [], behind = new Map<string, string>()): Promise<{note: string; more: boolean; moved: Set<string>}> {
+/* `also`: the other Home servers listed, on each of which a setup of theirs is kept while it is listed (setAside). `ready`: the next in line
+   alone (tiers.ts), where their setup is kept ready (homesReady, below): after their setup in use is brought in step, they are behind there
+   (HOME_BEHIND) when what it holds differs from it, or was given a day ago or more (FRESH_FOR: a hand edit in their setup in use reaches it
+   that way, homesReady), written only when that changed (`behind`, as read). Just switched to one kept ready, their history is sent there
+   (filled). */
+async function syncFronts(env: Env, vault: Vault, hub: string, people: {id: string; name: string; want: Want; jf: string; streams: string}[], keys: Keys, budget: Budget, aiom: ReturnType<typeof gate>, also: string[] = [], behind = new Map<string, string>(), ready: string[] = []): Promise<{note: string; more: boolean; moved: Set<string>}> {
   let note = '', more = false;
-  const writes: D1PreparedStatement[] = [], moved = new Set<string>();
-  // Behind on the listed servers: those kept there with another sent (or none there yet), in the order listed. Written when that differs
+  const writes: D1PreparedStatement[] = [], moved = new Set<string>(), time = now();
+  // Behind on the next in line: kept there with another sent (or none there yet, or given it a day ago or more). Written when that differs
   // from what was read, or when their setup changed in this pass (`was`: its sent before): a run that caught them up meanwhile, with what
   // they had before, may have let their marker go since it was read (homesReady).
   const marked = async (person: string, made: Catalogs, was?: string) => {
     if ((made.at ?? env.AIOM_ORIGIN) !== env.AIOM_ORIGIN) return null;
     const urls: string[] = [];
-    for (const url of also) {const ready = await held<Catalogs>(env, vault, hub, person, readyKind(PLAYER, url)); if (!ready?.uuid || ready.sent !== made.sent) urls.push(url);}
+    for (const url of ready) {const one = await held<Catalogs>(env, vault, hub, person, readyKind(PLAYER, url)); if (!one?.uuid || one.sent !== made.sent || time - one.v >= FRESH_FOR) urls.push(url);}
     return JSON.stringify(urls) === (behind.get(person) ?? '[]') && (!urls.length || made.sent === was) ? null : behindRow(env, hub, person, urls);
   };
   // A few people at a time. What each says is taken in people order, so the note shown never depends on which answered first.
@@ -1316,7 +1324,7 @@ export async function tryServer(site: Env, hub: {id: string; data: string}, orig
   const [info, pages] = await Promise.all([ask(`${MOUNT}/${uuid}/System/Info/Public`), ask('/api/own-page/status')]);
   const setup = {uuid, password, at: origin};
   if (!await removed(env, 'catalogs', setup)) await (await leftOf(env, hub.id, HUB_OWNER, setup, 'catalogs')).run();
-  if (typeof info?.Id !== 'string') return {refused: 'That AIOMetadata server doesn’t speak to player apps, so the hub can’t move there. Nothing was changed.'};
+  if (typeof info?.Id !== 'string') return {refused: 'That AIOMetadata server has its app side turned off, so your hub can’t use it. Nothing was changed.'};
   return pages?.enabled === true ? {} : {warning: 'Saved. That server can’t take people’s history along, so what they watched comes back a little at a time.'};
 }
 /* Removes one setup from AIOStreams. AIOStreams answers 400 "invalid details" for a setup that is already gone (seen on staging), so a
@@ -1357,8 +1365,8 @@ export async function removePlayers(site: Env, hub: {id: string; data: string}):
    has not confirmed for LEAVE_FOR is given up on: only where it was and since when are kept (no password), so the Servers card can
    say it stays there, and that goes LEAVE_FOR later. A person's own setup left at a switch waits (`hold`) until their history is seen on
    the new one (history.ts, verify), however long that takes: it is the one place that may still hold what the copy lacks. Then its
-   LEAVE_FOR counts from that moment. A person's own on a Home server their hub lists (docs/failover.md, Home) is not removed at all while
-   it is listed: it may be the one place that holds what they had there. Answers whether it called anyone (the run's step: index.ts). */
+   LEAVE_FOR counts from that moment. A person's own on the Home server next in line on their hub's list (docs/failover.md, Home) is not
+   removed at all while it is: it may be the one place that holds what they had there. Answers whether it called anyone (the run's step: index.ts). */
 const LEAVING = 4;
 export async function leaving(env: Env, time = now()): Promise<boolean> {
   // By a range on kind ('left:' up to 'left;', the next character), so the secrets_kind index answers it: a prefix by substr read the
@@ -1366,13 +1374,15 @@ export async function leaving(env: Env, time = now()): Promise<boolean> {
   // (With whether the person is still here: one held for someone removed since goes as any other. And the Home servers their hub lists.)
   const rows = (await env.DB.prepare("SELECT s.hub, s.owner, s.kind, s.value, EXISTS (SELECT 1 FROM people p WHERE p.hub = s.hub AND p.id = s.owner) AS here, json_extract(h.data, '$.homesAlso') AS homes FROM secrets s LEFT JOIN hubs h ON h.id = s.hub WHERE s.kind >= ? AND s.kind < ?").bind(LEFT, `${LEFT.slice(0, -1)};`).all<{hub: string; owner: string; kind: string; value: string; here: number; homes: string | null}>()).results;
   const due: {row: typeof rows[number]; left: Left}[] = [], writes: D1PreparedStatement[] = [];
-  const listed = (row: typeof rows[number], at: string) => {try {return (JSON.parse(row.homes ?? '[]') as {url?: string}[]).some(one => one?.url === at);} catch {return false;}};
+  // (Only on the next in line, tiers.ts: on a server standing by nothing of theirs is kept.)
+  const healths: Healths = rows.length ? healthsOf((await healthQuery(env).first<{items: string}>())?.items) : {};
+  const listed = (row: typeof rows[number], at: string) => {try {return nextOf(healths, 'home', (JSON.parse(row.homes ?? '[]') as {url?: string}[]).map(one => String(one?.url ?? ''))) === at;} catch {return false;}};
   for (const row of rows) {
     const left = await unseal<Left>(env, `${row.hub}/${row.owner}/${row.kind}`, row.value), forget = env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(row.hub, row.owner, row.kind);
     if (!left || (left.gaveUp && time - left.gaveUp > LEAVE_FOR)) writes.push(forget);
     // Held while their history is not yet seen on their new setup: not tried, not given up on (history.ts, verify lets it go).
     else if (left.hold && row.here) continue;
-    // A person's own on a Home server listed: kept while it is listed, neither tried nor given up on.
+    // A person's own on the Home server next in line: kept while it is, neither tried nor given up on.
     else if (left.kind === PLAYER && row.here && listed(row, left.at)) continue;
     else if (!left.gaveUp && left.next <= time && due.length < LEAVING) due.push({row, left});
   }
@@ -1412,7 +1422,9 @@ export async function ready(site: Env): Promise<boolean> {
   const row = await site.DB.prepare('SELECT r.hub, r.items, h.data FROM rows_cache r JOIN hubs h ON h.id = r.hub WHERE r.kind = ? AND r.person = ? AND r.at <= ? ORDER BY r.at LIMIT 1').bind(BEHIND, HUB_OWNER, now()).first<{hub: string; items: string; data: string}>();
   if (!row) return false;
   const data = JSON.parse(row.data) as HubData, env = hosted(site, data), hub = row.hub, listed = (data.streamsAlso ?? []).filter(one => one.url !== env.UP_ORIGIN);
-  let behind: string[] = []; try {behind = JSON.parse(row.items);} catch {/* none */}
+  // Only the next in line is made ready (tiers.ts): a marker naming another listed server is let go.
+  const next = nextOf(healthsOf((await healthQuery(site).first<{items: string}>())?.items), 'streams', listed.map(one => one.url));
+  let behind: string[] = []; try {behind = (JSON.parse(row.items) as string[]).filter(url => url === next);} catch {/* none */}
   const raw = (await site.DB.prepare("SELECT value FROM secrets WHERE hub = ? AND owner = ? AND kind = 'players'").bind(hub, HUB_OWNER).first<{value: string}>())?.value ?? null;
   const players = await unseal<Home>(env, `${hub}/${HUB_OWNER}/players`, raw);
   // Written only over the marker and the setup in use as read: a list saved (api.ts, setStreams) or a change synced (setups, `behind`)
@@ -1462,12 +1474,14 @@ export async function ready(site: Env): Promise<boolean> {
    setup in use is on another server or being made again (their sync does that first). One that is not caught up is tried again a few
    minutes on; one its server no longer holds is made again. One kept on a server no longer listed (taken off, or now the one in use) is set
    aside (left behind, or kept ready: setAside). What it answers: whether it called anyone (the run's step: index.ts). */
-const HOME_PEOPLE = 4, HOME_CALLS = 12;
+const HOME_PEOPLE = 4, HOME_CALLS = 12, FRESH_FOR = 86_400;
 export async function homesReady(site: Env): Promise<boolean> {
   const time = now(), due = (await site.DB.prepare(`SELECT r.hub, r.person, r.items, h.data FROM rows_cache r JOIN hubs h ON h.id = r.hub
     WHERE r.kind = ?1 AND r.at <= ?2 AND r.hub = (SELECT hub FROM rows_cache WHERE kind = ?1 AND at <= ?2 ORDER BY at LIMIT 1) ORDER BY r.at LIMIT ${HOME_PEOPLE}`).bind(HOME_BEHIND, time).all<{hub: string; person: string; items: string; data: string}>()).results;
   if (!due.length) return false;
   const hub = due[0].hub, data = JSON.parse(due[0].data) as HubData, env = hosted(site, data), origin = env.AIOM_ORIGIN ?? '', also = homesOf(data, origin);
+  // Only the next in line is made ready (tiers.ts): a marker naming another listed server is let go.
+  const next = nextOf(healthsOf((await site.DB.prepare("SELECT items FROM rows_cache WHERE hub = '#site' AND person = '#hub' AND kind = 'servers'").first<{items: string}>())?.items), 'home', also), readyAt = next ? [next] : [];
   const rows = (await env.DB.prepare(`SELECT owner, kind, value FROM secrets WHERE hub = ?1 AND owner IN (SELECT value FROM json_each(?2)) AND (kind IN (?3, ?4) OR (kind >= ?5 AND kind < ?6))`)
     .bind(hub, JSON.stringify(due.map(row => row.person)), PLAYER, `${PLAYER}${NEW}`, `${PLAYER}${READY_HOME}`, `${PLAYER}${READY_HOME}~`).all<{owner: string; kind: string; value: string}>()).results;
   const vault = vaultFrom(rows), writes: D1PreparedStatement[] = [], took = new Set<string>(), refused = new Set<string>();
@@ -1490,9 +1504,9 @@ export async function homesReady(site: Env): Promise<boolean> {
       if (one?.uuid && one.at) writes.push(writeRows(env, hub, await sealedRows(env, hub, [setAside(person, PLAYER, one as Catalogs & {at: string}, [], time, !!one.unread)])));
       writes.push(env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind IN (?, ?)').bind(hub, person, kind, `${VIA}${kind.slice(PLAYER.length)}`));
     }
-    if (moving) {writes.push(later(also, READY_AGAIN)); continue;}
+    if (moving) {writes.push(later(readyAt, READY_AGAIN)); continue;}
     const behind: {url: string; ready: Catalogs | null}[] = [];
-    for (const url of also) {const ready = await held<Catalogs>(env, vault, hub, person, readyKind(PLAYER, url)); if (!ready?.uuid || ready.sent !== inUse.sent) behind.push({url, ready: ready?.uuid ? ready : null});}
+    for (const url of readyAt) {const ready = await held<Catalogs>(env, vault, hub, person, readyKind(PLAYER, url)); if (!ready?.uuid || ready.sent !== inUse.sent || time - ready.v >= FRESH_FOR) behind.push({url, ready: ready?.uuid ? ready : null});}
     if (!behind.length) {writes.push(later([], 0)); continue;}
     const need = 1 + behind.reduce((sum, one) => sum + (one.ready ? 2 : 1), 0);
     // (The run's share spent: the rest wait for the next run. One person always goes, whatever they need: seven calls at most.)
@@ -1500,10 +1514,12 @@ export async function homesReady(site: Env): Promise<boolean> {
     calls += need; worked = true;
     const config = await load(origin, inUse);
     if (!config || config === 'lost') {writes.push(later(behind.map(one => one.url), READY_AGAIN)); continue;}
-    const {configVersion: _, ...given} = config as Record<string, unknown> & {configVersion?: number}, done = new Set<string>();
-    const keptAs = (url: string, setup: {uuid: string; password: string}): Catalogs => ({uuid: setup.uuid, password: setup.password, v: time, sent: inUse.sent, at: url, ...(inUse.client ? {client: inUse.client} : {}), ...(inUse.shape ? {shape: inUse.shape} : {}), ...(inUse.charts ? {charts: inUse.charts} : {})});
+    // (`held`: what it holds, hashed: a copy given the same a day ago is only noted as fresh, no call to its server.)
+    const {configVersion: _, ...given} = config as Record<string, unknown> & {configVersion?: number}, done = new Set<string>(), heldNow = (await sha(JSON.stringify(given))).slice(0, 16);
+    const keptAs = (url: string, setup: {uuid: string; password: string}): Catalogs => ({uuid: setup.uuid, password: setup.password, v: time, sent: inUse.sent, held: heldNow, at: url, ...(inUse.client ? {client: inUse.client} : {}), ...(inUse.shape ? {shape: inUse.shape} : {}), ...(inUse.charts ? {charts: inUse.charts} : {})});
     for (const {url, ready} of behind) {
       const kind = readyKind(PLAYER, url);
+      if (ready && ready.sent === inUse.sent && ready.held === heldNow) {writes.push(await putSecret(env, hub, person, kind, {...ready, v: time})); done.add(url); took.add(url); continue;}
       if (ready) {
         const there = await load(url, ready);
         // Not held there any more: made again on the next try.
@@ -1543,11 +1559,26 @@ export async function unlistedHome(env: Env, hub: string, url: string): Promise<
   }
   return [...(aside.length ? [writeRows(env, hub, await sealedRows(env, hub, aside))] : []), env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND kind IN (?, ?, ?)').bind(hub, `${PLAYER}${suffix}`, `catalogs${suffix}`, `${VIA}${suffix}`)];
 }
+/* A side's next in line changed (tiers.ts; failover.ts, api.ts): it is made ready by the runs. Home: each person whose setup kept there is
+   missing or not in step with theirs in use is behind on it (HOME_BEHIND, for homesReady); one in step there costs nothing. Streams: the
+   hub's setup is behind there (BEHIND, for ready), and on no other. One query; the writes answer. */
+export async function readyNext(env: Env, hub: string, side: 'home' | 'streams', url: string): Promise<D1PreparedStatement[]> {
+  if (side === 'streams') return [behindAll(env, hub, [url])];
+  const kind = readyKind(PLAYER, url), rows = (await env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ? AND kind IN (?, ?)').bind(hub, PLAYER, kind).all<{owner: string; kind: string; value: string}>()).results;
+  const vault = vaultFrom(rows), out: D1PreparedStatement[] = [];
+  for (const row of rows.filter(one => one.kind === PLAYER)) {
+    const inUse = await held<Catalogs>(env, vault, hub, row.owner, PLAYER), ready = await held<Catalogs>(env, vault, hub, row.owner, kind);
+    if (!inUse?.uuid || (ready?.uuid && ready.sent === inUse.sent)) continue;
+    out.push(env.DB.prepare(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, json_array(?5))
+      ON CONFLICT (hub, person, kind) DO UPDATE SET items = CASE WHEN EXISTS (SELECT 1 FROM json_each(rows_cache.items) WHERE value = ?5) THEN rows_cache.items ELSE json_insert(rows_cache.items, '$[#]', ?5) END, at = min(rows_cache.at, excluded.at)`).bind(hub, row.owner, HOME_BEHIND, now(), url));
+  }
+  return out;
+}
 /* The setups left behind, for the manager (the Servers card, Background work): by server, how many are still to be removed and how many
    were given up on; and the AIOStreams setup kept while a move finishes counts as one to be removed. Nothing but hosts and counts. */
 export async function leftShown(env: Env, hub: string, homes: string[] = []) {
-  const by = new Map<string, {host: string; count: number; gaveUp: number}>(), all = await setupsOf(env, hub, true);
-  // (A person's own on a Home server listed is kept while it is listed: leaving.)
-  for (const one of all.filter(one => !(one.kind === PLAYER && homes.includes(one.at)))) {const host = hostOf(one.at), seen = by.get(host) ?? {host, count: 0, gaveUp: 0}; if (one.setup) seen.count++; else seen.gaveUp++; by.set(host, seen);}
+  const by = new Map<string, {host: string; count: number; gaveUp: number; held: number}>(), all = await setupsOf(env, hub, true);
+  // (A person's own on the Home server next in line is kept while it is: leaving. `held`: those waiting for their history to be read.)
+  for (const one of all.filter(one => !(one.kind === PLAYER && homes.includes(one.at)))) {const host = hostOf(one.at), seen = by.get(host) ?? {host, count: 0, gaveUp: 0, held: 0}; if (one.setup) {seen.count++; if ((one.setup as Partial<Left>).hold) seen.held++;} else seen.gaveUp++; by.set(host, seen);}
   return [...by.values()];
 }

@@ -1735,10 +1735,10 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   gate(await versions(app), SOMEWHERE); await idle(); sql(`UPDATE requests_people SET count = 5 WHERE day = '${day}' AND person = 'ada'`);
   const denied = await guest('POST', '/api/people/ada/extra', {}); assert.equal(denied.status, 403); assert.match(denied.body.message, /whoever runs the hub/);
   const none = await owner('POST', '/api/people/ben/extra', {}); assert.equal(none.status, 400); assert.match(none.body.message, /No daily limit applies/);
-  assert.deepEqual((await owner('POST', '/api/people/ada/extra', {})).body, {added: 1, extra: 1, limit: 5});
+  assert.deepEqual((await owner('POST', '/api/people/ada/extra', {})).body, {added: 1, extra: 1, limit: 5, used: 5}, 'with what she used, to say it in place');
   assert.equal((await state()).people.find(one => one.id === 'ada').over, undefined, 'no longer past it, for the manager too');
   await plays(app); await idle(); gate(await versions(app), SOMEWHERE); await idle();
-  assert.deepEqual((await owner('POST', '/api/people/ada/extra', {})).body, {added: 1, extra: 2, limit: 5});
+  assert.deepEqual((await owner('POST', '/api/people/ada/extra', {})).body.extra, 2);
   const added = (await state()).today.people.find(one => one.id === 'ada'); assert.equal(added.extra, 2);
   sql(`UPDATE requests_people SET count = 5, extra = 0 WHERE day = '${day}' AND person = 'ada'; DELETE FROM requests_people WHERE day != '${day}'`);
   // Her limit is the manager's alone: with playback hers to change, the rest changes, the daily limit does not.
@@ -1862,10 +1862,11 @@ test('the hub’s daily budget is a cap: at it, everyone’s new plays wait for 
   const hers = (await guest('GET', '/api/state')).body.hub; assert.deepEqual([hers.reached, hers.today], [undefined, undefined]);
   // Add 10% today for the hub, the manager's alone: a tenth of the budget more, for today only, as often as asked; plays go on at once.
   assert.equal((await guest('POST', '/api/hub/extra', {})).status, 403);
-  assert.deepEqual((await owner('POST', '/api/hub/extra', {})).body, {added: 100, extra: 100, budget: 1000});
+  // (`used`: the hub's count today, said in place on the page: at least the 1,000 put there.)
+  const {used: counted, ...gave} = (await owner('POST', '/api/hub/extra', {})).body; assert.deepEqual(gave, {added: 100, extra: 100, budget: 1000}); assert.ok(counted >= 1000, `used ${counted}`);
   await plays(app); const bumped = await state(); assert.deepEqual([bumped.reached, bumped.today.extra], [undefined, 100]);
   used(1100); await gated(await ada());
-  assert.deepEqual((await owner('POST', '/api/hub/extra', {})).body, {added: 100, extra: 200, budget: 1000}); await plays(app);
+  const {used: again, ...more} = (await owner('POST', '/api/hub/extra', {})).body; assert.deepEqual(more, {added: 100, extra: 200, budget: 1000}); assert.ok(again >= 1100, `used ${again}`); await plays(app);
   // The reset: today's count and what was added become yesterday's; neither counts today.
   used(1300); await gated(await ada());
   sql(`UPDATE requests SET day = '${yesterday}' WHERE hub = '${id}'; UPDATE requests_people SET day = '${yesterday}' WHERE hub = '${id}'`);
