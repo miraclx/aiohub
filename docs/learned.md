@@ -348,3 +348,16 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   kept. No date picker. The manager's reaches everyone's, a person's their own; downloads and unreported plays by the same
   rules in every week.
 - Code: `worker/api.ts` (activity, sittingsOf), `src/activity.tsx` (loadEarlier)
+
+### D-AC-2 Activity is read for whose it shows: everyone, a group, or one person
+- Decided: 7 Dec, by the owner.
+- Reason: with weeks loading as the reader scrolls, a person's or a group's Activity read the whole hub's weeks, so a quiet
+  person's page paged through empty weeks and "That's everything since" gave the hub's date, not theirs. Picking someone was
+  only possible by clicking a name already on screen, and the group choice was lost on Back.
+- Rule: the Worker scopes every week, its `older` and its `oldest` to the person or group asked for (the manager's choice; an
+  invited person always gets their own). A group means the people in it now, with everything kept of each, lines from before
+  they joined included. The hub's Activity has one Show list (Everyone, then each group's "All of" and its people) whose
+  choice is the address (`#/activity/person/<id>`, `#/activity/group/<id>`), so Back and a reload keep it. No title search
+  yet: "Who watched it" and the browser's own find cover it until someone often looks for a title older than the weeks
+  loaded, or a hub has about 30 people watching.
+- Code: `worker/api.ts` (activity, within, sittingsOf), `src/activity.tsx` (asked)

@@ -1270,17 +1270,41 @@ const where = async page => {
 };
 await guest.goto(BASE + '/#/me/activity'); await where(guest); await credit(guest); await shot(guest, '15-activity-own');
 await owner.goto(BASE + '/#/activity'); await where(owner); await owner.getByRole('button', {name: 'Where'}).click(); await shot(owner, '16-activity-where');
-// With more than three groups the bar holds a list of them beside Refresh (activity.tsx). On a phone the two are one height, the
-// list drawn by the site (iOS Safari ignores a select's min-height), with the same look as Refresh. This hub has fewer groups, so
-// the list is put in for the measure and taken out again.
+// The bar holds the Show list beside Refresh whenever the hub has two people or more (activity.tsx): Wren joins for these. On a
+// phone the two are one height, the list drawn by the site (iOS Safari ignores a select's min-height), with the same look as Refresh.
+assert.equal(await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return (await fetch('/api/people/wren', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({name: 'Wren', groupId: hub.groups[0].id, rows: null, settings: {}, can: {arrange: true, add: true, playback: true}, trakt: false, lists: false})})).status;}), 200);
+await owner.reload(); await owner.locator('.activity-bar select').waitFor();
 {
   const got = await owner.locator('.activity-bar').evaluate(bar => {
-    const list = document.createElement('select'); list.innerHTML = '<option>Everyone</option>'; bar.prepend(list);
-    const refresh = bar.querySelector('button.ghost.small'), a = getComputedStyle(list), b = getComputedStyle(refresh);
-    const said = {list: list.getBoundingClientRect().height, refresh: refresh.getBoundingClientRect().height, appearance: a.appearance, same: ['backgroundColor', 'borderRadius', 'fontSize', 'fontWeight', 'borderTopWidth'].filter(key => a[key] !== b[key])};
-    list.remove(); return said;
+    const list = bar.querySelector('select'), refresh = bar.querySelector('button.ghost.small'), a = getComputedStyle(list), b = getComputedStyle(refresh);
+    return {list: list.getBoundingClientRect().height, refresh: refresh.getBoundingClientRect().height, appearance: a.appearance, same: ['backgroundColor', 'borderRadius', 'fontSize', 'fontWeight', 'borderTopWidth'].filter(key => a[key] !== b[key])};
   });
   assert.deepEqual(got, {list: 34, refresh: 34, appearance: 'none', same: []});
+}
+// Whose (learned:D-AC-2): the list is Everyone, then each group's "All of" and its people, in People's order (one group: its people
+// alone). The choice is the address, so Back and a reload keep it, and the Worker is asked for that scope alone.
+{
+  const hubNow = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub), show = owner.getByRole('combobox', {name: 'Show'});
+  const want = ['Everyone', ...(hubNow.groups.length > 1 ? hubNow.groups.flatMap(group => [`All of ${group.name}`, ...hubNow.people.filter(item => item.groupId === group.id).map(item => item.name)]) : hubNow.people.map(item => item.name))];
+  assert.deepEqual(await show.locator('option').allTextContents(), want);
+  const asks = []; const note = request => {if (request.url().includes('/api/activity')) asks.push(new URL(request.url()).search);}; owner.on('request', note);
+  await show.selectOption({label: 'Ada'}); await owner.waitForURL(/#\/activity\/person\/ada$/); await owner.locator('.feed.week').waitFor();
+  assert.equal(await owner.locator('.feed.plays a.whose').count(), 0, 'every line is hers: no names'); assert.ok(asks.some(search => search === '?person=ada'), asks.join());
+  await owner.goBack(); await owner.waitForURL(/#\/activity$/); assert.equal(await show.inputValue(), '');
+  // A group: from the list when there are several (with one, its people are the list, and its own address still works).
+  const first = hubNow.groups[0];
+  if (hubNow.groups.length > 1) await show.selectOption({value: `group/${first.id}`}); else await owner.goto(BASE + `/#/activity/group/${first.id}`);
+  await owner.waitForURL(new RegExp(`#/activity/group/${first.id}$`)); await owner.reload(); await owner.locator('.plays li').first().waitFor();
+  assert.ok(owner.url().endsWith(`#/activity/group/${first.id}`) && asks.some(search => search === `?group=${first.id}`), asks.join());
+  if (hubNow.groups.length > 1) assert.equal(await owner.getByRole('combobox', {name: 'Show'}).inputValue(), `group/${first.id}`);
+  // A person's own tab asks for theirs, the week before too.
+  asks.length = 0; await owner.goto(BASE + '/#/person/ada/activity'); await owner.locator('.feed.week').waitFor(); await owner.mouse.wheel(0, 100000);
+  await owner.getByText(/^That’s everything since /).waitFor(); assert.ok(asks.length && asks.every(search => /[?&]person=ada(&|$)/.test(search)), asks.join());
+  owner.off('request', note);
+  // One the hub does not have: Everyone.
+  await owner.goto(BASE + '/#/activity/person/nobody'); await owner.waitForURL(/#\/activity$/);
+  await owner.locator('.plays li').first().waitFor();
+  assert.equal(await owner.evaluate(async () => (await fetch('/api/people/wren', {method: 'DELETE'})).status), 200); await owner.reload(); await owner.locator('.plays li').first().waitFor();
 }
 // The same on a wide screen, folded and unfolded.
 await owner.setViewportSize({width: 1280, height: 800}); await owner.reload(); await owner.mouse.move(0, 0); await where(owner);

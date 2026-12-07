@@ -1496,12 +1496,17 @@ async function ownDoors(env: Env, hub: string) {
    page's. */
 /* Activity's page: a week (api.ts, activity). */
 const WEEK = 7 * 86400;
-async function sittingsOf(env: Env, hub: string, person: string | undefined, time: number, to = time) {
-  // The manager sees everyone; an invited person sees only themselves. Each sitting of the week to `to` (front.ts), with its title;
-  // the week to now with no end (a report's time is the app's request's, never checked against the clock here).
+/* Whose lines Activity reads: one person's, a group's (the people in it now, with all that is kept of each), or, null, the hub's.
+   `within`: that as SQL on a column of person ids, its id bound at ?n (a group's people by a subquery: D1 binds 100 values at most). */
+type Whose = {kind: 'person' | 'group'; id: string} | null;
+const within = (whose: Whose, column: string, n: number) => !whose ? '' : whose.kind === 'person' ? `AND ${column} = ?${n}` : `AND ${column} IN (SELECT id FROM people WHERE hub = ?1 AND grp = ?${n})`;
+async function sittingsOf(env: Env, hub: string, person: string | undefined, time: number, to = time, whose: Whose = person ? {kind: 'person', id: person} : null) {
+  // The manager sees everyone (`person` unset), or whose they asked for; an invited person sees only themselves. Each sitting of the
+  // week to `to` (front.ts), with its title; the week to now with no end (a report's time is the app's request's, never checked
+  // against the clock here).
   const upto = to < time ? to : Number.MAX_SAFE_INTEGER;
   // `version`: the version it played, in brief ("1080p · 12.4 GB"; front.ts, versionOf), when known.
-  const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.version FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item WHERE s.hub = ?1 AND s.updated > ?2 AND s.updated <= ?3 ${person ? 'AND s.person = ?4' : ''} ORDER BY s.updated DESC LIMIT 1000`).bind(...(person ? [hub, to - WEEK, upto, person] : [hub, to - WEEK, upto])).all();
+  const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.version FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item WHERE s.hub = ?1 AND s.updated > ?2 AND s.updated <= ?3 ${within(whose, 's.person', 4)} ORDER BY s.updated DESC LIMIT 1000`).bind(...(whose ? [hub, to - WEEK, upto, whose.id] : [hub, to - WEEK, upto])).all();
   // One with too little played is left out once it is over (see brief); while it may still be playing, it shows.
   // A title marked unwatched after it was played is a line of its own (front.ts, unmarked: `undone`), always shown.
   // A stretch in which nothing was played, the player only opened again where it was left (the app back from sleep, paused on
@@ -1690,8 +1695,15 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       // `before`, the week to that moment (the page asks for the next as its reader reaches the end, learned:D-AC-1). `older`: the
       // newest moment of anything of theirs before this week, where the next week asked for ends (so weeks with nothing are
       // skipped); none, `oldest`: the earliest moment anything of theirs is kept from, for the page's last line.
+      // Whose (learned:D-AC-2): the manager may ask for one person's (`person`) or one group's (`group`), each of this hub; an
+      // invited person always gets their own, whatever is asked. Each week, `older` and `oldest` are that scope's.
+      const askedPerson = url.searchParams.get('person'), askedGroup = url.searchParams.get('group');
+      if (!who.person && askedPerson && askedGroup) bad(400, 'Ask for a person or a group, not both');
+      if (!who.person && askedPerson && !await env.DB.prepare('SELECT 1 FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, askedPerson).first()) bad(404, 'No such person');
+      if (!who.person && askedGroup && !await env.DB.prepare('SELECT 1 FROM groups WHERE hub = ? AND id = ?').bind(who.hub.id, askedGroup).first()) bad(404, 'No such group');
+      const whose: Whose = who.person ? {kind: 'person', id: who.person} : askedPerson ? {kind: 'person', id: askedPerson} : askedGroup ? {kind: 'group', id: askedGroup} : null, scoped = !who.person && !!whose;
       const time = now(), asked = Math.floor(Number(url.searchParams.get('before'))), to = asked > 0 && asked < time ? asked : time, from = to - WEEK, upto = to < time ? to : Number.MAX_SAFE_INTEGER;
-      const sittings = await sittingsOf(env, who.hub.id, who.person, time, to);
+      const sittings = await sittingsOf(env, who.hub.id, who.person, time, to, whose);
       // A title's file fetched with nothing heard around it (front.ts, fetched) was a download, or a play the app did not report
       // (`unreported`, learned:D-DL-2): rows.ts's interestRule, which For you and Recommended read them by too. Nothing heard: no
       // sitting of theirs with that title, however short, from ten minutes before the fetch to ten after, nor the same device's
@@ -1709,9 +1721,9 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
         const share = Math.min(1, (row.furthest + 1) / row.size!);
         return share >= DONE ? {} : time - row.last < QUIET ? {started: 1} : {stopped: Math.round(share * 10) * 10};
       };
-      const fetched = await env.DB.prepare(`SELECT f.person, f.item, f.at, f.last, f.reads, f.title, f.detail, f.art, f.device, f.place, f.net, f.furthest, f.open, f.size, f.version, ${PLAYED} AS played FROM fetches f WHERE f.hub = ?1 AND f.at > ?2 AND f.at <= ?5 AND f.title IS NOT NULL ${who.person ? 'AND f.person = ?4' : ''}
+      const fetched = await env.DB.prepare(`SELECT f.person, f.item, f.at, f.last, f.reads, f.title, f.detail, f.art, f.device, f.place, f.net, f.furthest, f.open, f.size, f.version, ${PLAYED} AS played FROM fetches f WHERE f.hub = ?1 AND f.at > ?2 AND f.at <= ?5 AND f.title IS NOT NULL ${within(whose, 'f.person', 4)}
         AND ${interestRule('?3')} ORDER BY f.at DESC LIMIT 200`)
-        .bind(who.hub.id, from, time - 120, who.person ?? '', upto).all<{person: string; item: string; at: number; last: number; reads: number; title: string; detail: string; art: string | null; device: string; place: string | null; net: string | null; furthest: number | null; open: number; size: number | null; version: string | null; played: number}>();
+        .bind(who.hub.id, from, time - 120, whose?.id ?? '', upto).all<{person: string; item: string; at: number; last: number; reads: number; title: string; detail: string; art: string | null; device: string; place: string | null; net: string | null; furthest: number | null; open: number; size: number | null; version: string | null; played: number}>();
       const downs = {results: fetched.results.filter(row => !row.played)};
       // A play the app did not report: when its file was first and last read (how long it was watched, about), the device, where,
       // and the version when known. No position and no finish: nothing more was heard (learned:D-DL-C).
@@ -1728,8 +1740,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       // Each app signed in during the week (a device of theirs, devices: made when the app signs in), for a line of its own.
       // Sign-ins on the same app and platform within five minutes of the first are one line (an app that signs several profiles
       // in at once, as Nuvio Web does): `people` in the order they signed in, `person` the first, `at` the latest, the place the first one known.
-      const signedIn = await env.DB.prepare(`SELECT person, app, name, place, net, created AS at FROM devices WHERE hub = ?1 AND created > ?2 AND created <= ?4 ${who.person ? 'AND person = ?3' : ''} ORDER BY created DESC LIMIT 100`)
-        .bind(who.hub.id, from, who.person ?? '', upto).all<{person: string; app: string; name: string; place: string; net: string; at: number}>();
+      const signedIn = await env.DB.prepare(`SELECT person, app, name, place, net, created AS at FROM devices WHERE hub = ?1 AND created > ?2 AND created <= ?4 ${within(whose, 'person', 3)} ORDER BY created DESC LIMIT 100`)
+        .bind(who.hub.id, from, whose?.id ?? '', upto).all<{person: string; app: string; name: string; place: string; net: string; at: number}>();
       const signins: {person: string; people: string[]; app: string; name: string; place: string; net: string; at: number; from: number}[] = [];
       for (const row of [...signedIn.results].sort((a, b) => a.at - b.at)) {
         const line = [...signins].reverse().find(line => line.app === row.app && line.name === row.name && row.at - line.from <= 300);
@@ -1743,8 +1755,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       // own. An add and a remove (a drop and an un-drop) of the same title by the same person within ten minutes undo each other,
       // and neither shows (a tap taken back); the same tap again within ten minutes is one. Read from ten minutes before the week,
       // so a pair across its start still meets.
-      const taps = await env.DB.prepare(`SELECT person, item, at, off, title, detail, art, kind, device, place, net, what FROM watchlist_taps WHERE hub = ?1 AND at > ?2 AND at <= ?4 ${who.person ? 'AND person = ?3' : ''} ORDER BY at DESC LIMIT 400`)
-        .bind(who.hub.id, from - 600, who.person ?? '', upto).all<{person: string; item: string; at: number; off: number; title: string | null; what: string}>();
+      const taps = await env.DB.prepare(`SELECT person, item, at, off, title, detail, art, kind, device, place, net, what FROM watchlist_taps WHERE hub = ?1 AND at > ?2 AND at <= ?4 ${within(whose, 'person', 3)} ORDER BY at DESC LIMIT 400`)
+        .bind(who.hub.id, from - 600, whose?.id ?? '', upto).all<{person: string; item: string; at: number; off: number; title: string | null; what: string}>();
       const standing = new Map<string, {at: number; off: number; title: string | null} | null>(), dropped = new Set<object>();
       for (const tap of [...taps.results].sort((a, b) => a.at - b.at)) {
         const key = `${tap.person}/${tap.item}/${tap.what}`, before = standing.get(key);
@@ -1754,14 +1766,14 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       const watchlist = taps.results.filter(tap => !dropped.has(tap) && tap.title && tap.at > from).slice(0, 200);
       const downloads = downs.results.map(({last, reads, furthest, open, size, version, played: _, ...row}) => ({...row, ...(version ? {version} : {}), ...endOf({last, reads, furthest, open, size})}));
       // What is kept from before this week, in the same scope: the newest of it, or with none, the earliest of all.
-      const mine = who.person ? 'AND person = ?3' : '', kept = await env.DB.prepare(`SELECT max(at) AS older, (SELECT min(at) FROM (
+      const mine = within(whose, 'person', 3), kept = await env.DB.prepare(`SELECT max(at) AS older, (SELECT min(at) FROM (
         SELECT min(updated) AS at FROM sittings WHERE hub = ?1 ${mine} UNION ALL SELECT min(at) FROM fetches WHERE hub = ?1 AND title IS NOT NULL ${mine}
         UNION ALL SELECT min(at) FROM watchlist_taps WHERE hub = ?1 ${mine} UNION ALL SELECT min(created) FROM devices WHERE hub = ?1 ${mine})) AS oldest FROM (
         SELECT max(updated) AS at FROM sittings WHERE hub = ?1 AND updated <= ?2 ${mine} UNION ALL SELECT max(at) FROM fetches WHERE hub = ?1 AND at <= ?2 AND title IS NOT NULL ${mine}
         UNION ALL SELECT max(at) FROM watchlist_taps WHERE hub = ?1 AND at <= ?2 ${mine} UNION ALL SELECT max(created) FROM devices WHERE hub = ?1 AND created <= ?2 ${mine})`)
-        .bind(...(who.person ? [who.hub.id, from, who.person] : [who.hub.id, from])).first<{older: number | null; oldest: number | null}>();
+        .bind(...(whose ? [who.hub.id, from, whose.id] : [who.hub.id, from])).first<{older: number | null; oldest: number | null}>();
       const before = kept?.older ? {older: kept.older} : kept?.oldest ? {oldest: kept.oldest} : {};
-      return reply({now: time, ...(to < time ? {to} : {}), ...before, sittings, downloads, ...(unreported.length ? {unreported} : {}), watchlist, signins, ...(to < time ? {} : {last: played, down})});
+      return reply({now: time, ...(to < time ? {to} : {}), ...before, sittings, downloads, ...(unreported.length ? {unreported} : {}), watchlist, signins, ...(to < time || scoped ? {} : {last: played, down})});
     }
     if (first === 'state' && method === 'GET') return reply(await state(env, who) ?? bad(401, 'Sign in first'));
     if (first === 'people' && second && third) {

@@ -7,6 +7,9 @@ Newest first. Dates are the commit dates on `main`.
 - Activity reaches back as far as the hub keeps (half a year). It still opens on the last week; scroll to the end and the
   week before loads by itself (or press Show earlier), until it says "That's everything since" the earliest day kept.
   Nothing was ever lost: the page only showed one week.
+- Activity's Show list now has each group's people under it, with "All of" the group first. The choice stays in the address, so
+  Back and a reload keep it, and a person's or a group's Activity reaches back through their own weeks only, ending with their
+  own earliest day.
 - Activity no longer calls a play a download because its app read the file many times. Some apps (Strand in particular) can
   play a title without saying so, and the file read over and over at watching pace was being listed as "downloaded" (the
   30 November change counted ten reads or more as a download; that was wrong). A download is now only one made through the
