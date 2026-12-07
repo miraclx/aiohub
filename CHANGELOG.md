@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- Someone who reached today's limit now has a line under Needs a look, with Add 10% today: a tenth of their limit more, for today only,
+  as often as you press it, gone at the reset. Today, under Daily budget, offers the same beside anyone near their limit. Their apps
+  now play a clip of its own past the limit: "Today's limit is reached. Try again later." A pause keeps its own.
+- With notifications on, each new line under Needs a look is sent once, naming the person ("Ada: Reached today's limit."), never what
+  anyone watched: not again while it stays, nor within a day of going. Background work has a line for it.
 - The Servers card is redesigned. Each side, Home and posters and Streams, is one list in order: the first in use (marked "In use",
   the site's usual server while you have named none), the rest standing by with each one's readiness and, where the uptime tracker
   knows it, its uptime over 30 days. Drag a row by its grip to reorder (or move it from the keyboard), as on

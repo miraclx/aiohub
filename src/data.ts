@@ -179,8 +179,8 @@ export interface Hub {
   /* Manager only: the daily budget they set under General (0 for none), and the site's allowance (DAILY_REQUESTS, 0 for none). */
   budget?: number; allowance?: number;
   /* Manager only: today's requests on this hub so far (worker/requests.ts, todayOf), by app as stored ('site' for this site,
-     'other' for an app not known, last) and by person, most first. Estimates. */
-  today?: {apps: {app: string; count: number}[]; people: {id: string; count: number}[]};
+     'other' for an app not known, last) and by person, most first, with what was added to their limit for today (`extra`). Estimates. */
+  today?: {apps: {app: string; count: number}[]; people: {id: string; count: number; extra?: number}[]};
   /* Manager only, when there was any: spans of trouble at the hub's two servers in the last two days (worker/servers.ts), from the
      app calls that passed through the hub: when each started and last saw trouble (unix seconds), its calls and failures. `stood`: kept
      copies of Homes stood in; `opened`: kept copies of titles opened lately stood in (worker/kept.ts). */
@@ -225,6 +225,8 @@ export interface Hub {
     historyAt?: number; historyKept?: number; historyBig?: number; historyToCopy?: number; historyMoving?: number; historyMoved?: number;
     // When the last backup was begun (worker/backup.ts), once there was one.
     backupAt?: number;
+    // When Needs a look was last read for the notification address (worker/needs.ts), once it was.
+    needsAt?: number | null;
     /* The lists under the ready-made folders and rows (worker/listcheck.ts): the last run, what the last whole check found gone or nearly
        empty (by where each shows, and why), how many did not answer in it, when it ended, and how many are left of the one under way. */
     listsAt?: number | null; listsBad?: string[]; listsUnknown?: number | null; listsChecked?: number | null; listsLeft?: number | null;
@@ -801,6 +803,59 @@ export const FINISHED_AT = 0.9, NEAR_END = 0.95;
    awake; one on a sleeping Mac reports only as the Mac wakes, every 16 to 17 minutes (prod, 4 Dec 2026). 45 minutes lets one such
    wake be missed (33 minutes) and leaves room, so a paused player never comes and goes between two of them. */
 export const PLAYING_HEARD = 180, PAUSED_HEARD = 2700;
+/* Whether a player is still on, as "Watching now" counts it and the People page's dot: one playing was heard in the last three
+   minutes, one paused in the last 45 (PAUSED_HEARD). One paused gives way, sooner than that, to something else begun on the same
+   device since it was last heard: an app that moved on without saying it stopped. (Here for the Worker too: worker/needs.ts.) */
+export interface Heard {person: string; device: string; item: string; started: number; updated: number; playing?: number | boolean | null; paused?: number | boolean | null; undone?: number | boolean | null}
+export const heardNow = (row: Heard, now: number, all: Heard[]) => !row.undone && !!row.playing && now - row.updated < (row.paused ? PAUSED_HEARD : PLAYING_HEARD)
+  && !(row.paused && all.some(other => other.person === row.person && other.device === row.device && other.item !== row.item && other.started > row.updated));
+/* A length of time, the one way the site writes it: "45 min", "2 h", "3 days", rounded. `most`: the largest unit it goes to, where a smaller one
+   says more (an hour and a half of a film in minutes, a week's watching in hours). A sentence about how often something runs, or what
+   a limit buys, has it in words instead ("every 5 minutes", "about 5 hours of watching a day"). */
+const minutesOf = (seconds: number) => Math.max(1, Math.round(seconds / 60));
+export const span = (seconds: number, most: 'min' | 'h' | 'days' = 'days') => {
+  const hours = Math.round(seconds / 3600), days = Math.round(seconds / 86400);
+  return most === 'min' || minutesOf(seconds) < 60 ? `${minutesOf(seconds)} min` : most === 'h' || hours < 24 ? `${hours} h` : `${days} ${days === 1 ? 'day' : 'days'}`;
+};
+/* A count as it is said when it is an estimate: two figures past a hundred. */
+export const roughly = (count: number) => (count < 100 ? count : Number(count.toPrecision(2))).toLocaleString('en-US');
+
+/* ---------- Needs a look: the one rule ---------- */
+/* What someone can do something about, on top of People and under Background work alike (src/pages.tsx, NeedsLook), and what the hub
+   tells the manager of as each comes (worker/needs.ts): a line for each thing, each the way to where it is put right: their accounts
+   (Trakt, MDBList, their history), their devices (a profile no app can sign in to yet, a player left paused), or their settings (today's
+   limit, with Add 10% today: `extra`). What waits by itself (Trakt asked for time, changes on their way to it, a server having trouble)
+   is not here. `key`: what the line is about, the same however its words change (how long a player has been paused), so it is told once.
+   How long each is let be before it is said: a sync that fails (their own page waits as long), a history that has stopped (it tries
+   again by itself, so only once it has not managed for a day), a profile still being set up after it was made. */
+export const LOOK_AFTER = 3600, STOPPED_AFTER = 86400;
+export interface NeedPerson {id: string; name: string; paused?: boolean; over?: boolean; made?: number; ready?: boolean; historyOwed?: number;
+  history?: {again: boolean} | null; matching?: {on?: boolean; failing?: number | null; why?: string | null; until?: number} | null; level?: {failing?: number | null; why?: string | null} | null}
+/* A paused player still using up requests (worker/api.ts, `used`), by device; never what was playing. */
+export interface Left {person: string; device: string; since: number; used: number; now: number}
+export interface Need<P extends NeedPerson = NeedPerson> {person: P; key: string; text: string; to: string; extra?: boolean}
+export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: number): Need<P>[] {
+  const time = now / 1000;
+  return people.flatMap(person => {
+    const out: Need<P>[] = [], matching = person.matching, on = !!matching?.on, failing = on && matching?.failing ? matching.failing : 0;
+    const add = (key: string, tab: string, text: string, extra = false) => out.push({person, key, text, to: `#/person/${person.id}/${tab}`, ...(extra ? {extra} : {})});
+    // (Trakt having asked the hub to wait, calls that fail say nothing more.)
+    if (person.history?.again) add('trakt-again', 'accounts', 'Trakt needs them to sign in again.');
+    else if (failing && (matching!.why ?? '').startsWith('MDBList')) add('mdblist-key', 'accounts', 'MDBList isn’t accepting their key.');
+    else if (failing && time - failing > LOOK_AFTER && (matching!.until ?? 0) <= time) add('sync', 'accounts', 'Their Trakt sync isn’t going through.');
+    if (person.level?.failing && person.level.why && !person.history?.again && time - person.level.failing > STOPPED_AFTER) add('level', 'accounts', 'Bringing in their history has stopped for now. It tries again by itself.');
+    // Their history, kept by the hub, not yet taken in by their setup made again (worker/history.ts): only once that is over a day.
+    if (person.historyOwed) add('owed', 'accounts', 'Their history from before their setup was made again hasn’t reached it yet. The hub keeps trying by itself.');
+    if (person.ready === false && person.made && time - person.made > LOOK_AFTER) add('profile', 'devices', 'Their profile can’t sign in to an app yet.');
+    // Past today's limit (worker/requests.ts): the manager can give them a little more for today. Not while they are paused anyway.
+    if (person.over && !person.paused) add('limit', 'settings', 'Reached today’s limit.', true);
+    for (const item of left) if (item.person === person.id) add(`paused ${item.device}`, 'devices', `${item.device ? item.device.replace(' · ', ' on ') : 'A player app'} has been paused for ${span(item.now - item.since)} and has used about ${roughly(item.used)} requests.`);
+    return out;
+  });
+}
+/* The paused players still using up requests, from Activity's sittings (worker/api.ts, sittingsOf: `used` on those): only those still on. */
+export const leftOf = <T extends Heard & {used?: number; since?: number | null}>(sittings: T[], now: number): Left[] =>
+  sittings.filter(play => heardNow(play, now, sittings)).flatMap(play => play.used && play.since ? [{person: play.person, device: play.device, since: play.since, used: play.used, now}] : []);
 /* The furthest a paused spot is sent as: Trakt and MDBList both take 80% for a watch. `spotAt`: how far in, as a spot to send. */
 export const PAUSED_MOST = 79.99;
 export const spotAt = (pct: number) => Math.min(PAUSED_MOST, Math.max(1, pct));

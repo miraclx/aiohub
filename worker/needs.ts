@@ -1,0 +1,42 @@
+/* Needs a look, told (docs/features.md, Notifications). Each new line of a hub's Needs a look (src/data.ts, needsOf: the one rule the page
+   shows, read as the manager's page reads it: api.ts, needsNow) is sent once to the hub's notification address (failover.ts, send): the
+   person's name and the line ("Ada: Reached today's limit."), never what anyone watched. A line is new when it was not there at the hub's
+   last look, or not within a day: each line still there has its time kept (by hub, rows_cache '#hub', NEEDS, `told`, by person and what it
+   is about, the same however its words change), so it is never sent again while it stays, nor within a day of going if it comes back.
+   The first look at a hub (no row yet) notes what is there and sends nothing: those lines are not new, and are on the page already.
+   Where it runs: the cron, beside the steps (index.ts), only for hubs with a confirmed notification address, a hub's turn every EVERY
+   seconds at most, HUBS hubs a run, SENDS lines a hub a look (the rest wait for the next). A look reads the hub as its page would (one
+   batch, its people's Trakt sign-ins opened, the week's sittings for its paused players) and writes one row; a line is one call, five
+   seconds at most. */
+import type {Env} from './util';
+import {hosted} from './util';
+import {HUB_OWNER} from './native';
+import {NOTIFY, send} from './failover';
+import {needsNow} from './api';
+
+export const NEEDS = 'needs';
+const EVERY = 900, HUBS = 2, SENDS = 5, DAY = 86400;
+interface Told {told?: Record<string, number>}
+export async function needsTold(site: Env, time = Date.now()): Promise<boolean> {
+  const at = Math.floor(time / 1000);
+  const hubs = (await site.DB.prepare(`SELECT h.id, h.data, k.items FROM hubs h JOIN secrets s ON s.hub = h.id AND s.owner = ?1 AND s.kind = ?2
+    LEFT JOIN rows_cache k ON k.hub = h.id AND k.person = ?1 AND k.kind = ?3 WHERE coalesce(k.at, 0) <= ?4 ORDER BY coalesce(k.at, 0), h.id LIMIT ?5`).bind(HUB_OWNER, NOTIFY, NEEDS, at - EVERY, HUBS).all<{id: string; data: string; items: string | null}>()).results;
+  for (const hub of hubs) {
+    const env = hosted(site, JSON.parse(hub.data)), first = hub.items === null;
+    let kept: Told = {}; try {kept = JSON.parse(hub.items ?? '{}') as Told;} catch {kept = {};}
+    const was = kept.told ?? {}, told: Record<string, number> = {};
+    // What went over a day ago is forgotten: back, it is new again.
+    for (const [key, when] of Object.entries(was)) if (at - when < DAY) told[key] = when;
+    let sends = 0;
+    for (const need of await needsNow(env, hub, at)) {
+      const key = `${need.person.id} ${need.key}`;
+      if (first || told[key]) {told[key] = at; continue;}
+      if (sends >= SENDS) continue;
+      sends++;
+      const result = await send(env, hub.id, 'needs', `${need.person.name}: ${need.text}`);
+      if (result !== 'off') told[key] = at;
+    }
+    await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub.id, HUB_OWNER, NEEDS, at, JSON.stringify({told})).run();
+  }
+  return false;
+}

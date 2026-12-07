@@ -54,9 +54,12 @@ beats their group's, which beats the hub's. Each person is measured against thei
 stops themselves, and shares may add up to more than 100% on purpose. With no budget at all, the slider cannot be moved,
 it says "Set a daily budget for the hub first", and nothing is limited. Past a limit, browsing still works, but each
 film or episode offers one version, "Today's limit is reached. Back at 1:00 AM." (the time where the app is, else "Back
-after midnight"), and nothing new plays or downloads until the count starts again at midnight UTC. A pause says its own
-words instead. A limit under 2,000 requests is counted to the request until it is reached; a larger one is estimated from
-one request in twenty. People shows who is past theirs. Beside the share, the setting says about how many hours of
+after midnight"), whose clip says "Today's limit is reached. Try again later.", and nothing new plays or downloads until the
+count starts again at midnight UTC. A pause says its own words, and plays its own clip, instead. A limit under 2,000 requests is
+counted to the request until it is reached; a larger one is estimated from one request in twenty. People shows who is past theirs,
+and Needs a look has a line for each, with Add 10% today: a tenth of that person's limit more, for today only (kept on their row for
+the day, so it goes by itself at midnight UTC), as often as pressed; Today offers it too beside anyone at 80% of theirs. It reaches
+their apps within twenty seconds. Beside the share, the setting says about how many hours of
 watching a day it buys ("40% · about 4 hours of watching a day"), at the hub's own rate over the last week (requests per
 hour of watching, on days with both), or at 400 requests an hour until three hours have been watched.
 

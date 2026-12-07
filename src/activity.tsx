@@ -1,6 +1,6 @@
 import {Fragment, useEffect, useState} from 'react';
 import type {ReactNode} from 'react';
-import {FINISHED_AT, NEAR_END, PAUSED_HEARD, PLAYING_HEARD} from './data';
+import {FINISHED_AT, NEAR_END, heardNow, span} from './data';
 import type {Hub, Play} from './data';
 import {picture} from './live';
 import type {Live} from './live';
@@ -51,11 +51,7 @@ function ran(row: Noted, days: number, heard: boolean, quiet: boolean, now: numb
 }
 /* How many days before today (in this device's zone) a moment was. */
 export const daysAgo = (at: Date, now: number) => {const today = new Date(now * 1000); return Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / 86400000);};
-/* Whether a player is still on, as "Watching now" counts it and the People page's dot: one playing was heard in the last three
-   minutes, one paused in the last 45 (src/data.ts, PAUSED_HEARD). One paused gives way, sooner than that, to something else begun
-   on the same device since it was last heard: an app that moved on without saying it stopped. */
-export const heardNow = (row: Noted, now: number, all: Noted[]) => !row.undone && !!row.playing && now - row.updated < (row.paused ? PAUSED_HEARD : PLAYING_HEARD)
-  && !(row.paused && all.some(other => other.person === row.person && other.device === row.device && other.item !== row.item && other.started > row.updated));
+export {heardNow} from './data';
 function told(row: Noted, now: number, code: string, all: Noted[]): Play | null {
   const days = daysAgo(new Date(row.updated * 1000), now);
   if (days > 6) return null;
@@ -140,13 +136,7 @@ function joined(parts: [number, number][]): [number, number][] {
 }
 const played = (parts: [number, number][]) => parts.reduce((sum, [a, b]) => sum + b - a, 0);
 const minutes = (seconds: number) => Math.max(1, Math.round(seconds / 60));
-/* A length of time, the one way the site writes it: "45 min", "2 h", "3 days", rounded. `most`: the largest unit it goes to, where a smaller one
-   says more (an hour and a half of a film in minutes, a week's watching in hours). A sentence about how often something runs, or what
-   a limit buys, has it in words instead ("every 5 minutes", "about 5 hours of watching a day"). */
-export const span = (seconds: number, most: 'min' | 'h' | 'days' = 'days') => {
-  const hours = Math.round(seconds / 3600), days = Math.round(seconds / 86400);
-  return most === 'min' || minutes(seconds) < 60 ? `${minutes(seconds)} min` : most === 'h' || hours < 24 ? `${hours} h` : `${days} ${days === 1 ? 'day' : 'days'}`;
-};
+export {span};
 /* One line, only when something was skipped (the gaps between the parts played, not before the first, and only those behind
    where it is now: after a jump back, what lies ahead was not skipped yet). How often or how long it was paused is not said:
    only whether it is paused now (above). */

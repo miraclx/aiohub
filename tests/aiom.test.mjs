@@ -8517,6 +8517,40 @@ test('notifications: one address, https only, proved by a code sent there before
   for (const kind of silentBefore) fake.dead.add(kind);
   assert.equal((await owner('PUT', '/api/host/homes', {list: []})).status, 200); await leaveNow();
 });
+/* Needs a look, told (worker/needs.ts): the page's own rule (src/data.ts, needsOf), read by the cron for hubs with a notification address. */
+test('Needs a look told: each new line sent once to the notification address, naming the person and nothing they watched; never again while it stays, nor within a day of going; the first look only notes what is there; no address, no look', async () => {
+  const look = async at => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs&time=${at}`, {method: 'POST'})).status, 200);
+  const [one, two] = sql(`SELECT p.id, p.name, p.hub FROM people p JOIN hubs h ON h.id = p.hub WHERE h.code = '${hub.code}' ORDER BY p.created, p.id LIMIT 2`), before = sql(`SELECT data FROM hubs WHERE id = '${one.hub}'`)[0].data, day = new Date().toISOString().slice(0, 10);
+  const past = (count, who = one) => sql(`INSERT INTO requests_people (day, hub, person, count) VALUES ('${day}', '${one.hub}', '${who.id}', ${count}) ON CONFLICT (day, hub, person) DO UPDATE SET count = excluded.count`);
+  const limits = () => notified.calls.map(call => call.body).filter(line => line.startsWith(`${one.name}: `) && line.endsWith('Reached today’s limit.'));
+  // (Nobody else on the hub counted today, so the lines told are hers alone.)
+  sql(`DELETE FROM rows_cache WHERE kind = 'needs'; DELETE FROM requests_people WHERE hub = '${one.hub}'`); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
+  let at = Date.now();
+  try {
+    await look(at); assert.deepEqual(sql("SELECT 1 AS y FROM rows_cache WHERE kind = 'needs'"), [], 'no address: not looked at');
+    sql("DELETE FROM attempts WHERE key LIKE 'notify%'"); assert.equal((await notifyAt('https://ntfy.sh/needs-test')).status, 200);
+    // (Everyone a daily limit of 5 today.)
+    // (Someone else past it already at the first look: noted, never told.)
+    sql(`UPDATE hubs SET data = json_set(data, '$.budget', 100, '$.defaults.dailyShare', 5) WHERE id = '${one.hub}'`); past(0); past(9, two);
+    notified.calls = []; await look(at); assert.deepEqual(notified.calls, [], 'the first look notes what is there');
+    assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes(`${two.id} limit`));
+    past(9); at += 60_000; await look(at); assert.deepEqual(limits(), [], 'not before its quarter hour');
+    at += 900_000; await look(at); assert.deepEqual(limits(), [`${one.name}: Reached today’s limit.`]); assert.ok(!notified.calls.some(call => call.body.startsWith(`${two.name}: `)), 'what was there at first is never told');
+    const [call] = notified.calls.filter(one_ => one_.body.endsWith('limit.')); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-test', 'AIOHub: It needs you']);
+    // (Nothing any line says is what anyone watched: no title held here is in any.)
+    const titles = sql('SELECT DISTINCT title FROM plays WHERE length(title) > 3').map(row => row.title);
+    for (const line of notified.calls.map(one_ => one_.body)) for (const title of titles) assert.ok(!line.includes(title), line);
+    const kept = JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items); assert.ok(Object.keys(kept.told).includes(`${one.id} limit`), JSON.stringify(kept));
+    notified.calls = []; at += 900_000; await look(at); assert.deepEqual(limits(), [], 'not again while it stays');
+    for (let n = 0; n < 2; n++) {at += 13 * 3_600_000; await look(at);} assert.deepEqual(limits(), [], 'not again while it stays, over a day');
+    // Gone, and back within the day: not new. Gone for over a day: new again.
+    past(0); at += 900_000; await look(at); past(9); at += 900_000; await look(at); assert.deepEqual(limits(), [], 'back within the day');
+    past(0); at += 900_000; await look(at); past(9); at += 86_400_000 + 900_000; await look(at); assert.deepEqual(limits(), [`${one.name}: Reached today’s limit.`]);
+  } finally {
+    sql(`UPDATE hubs SET data = '${before.replaceAll("'", "''")}' WHERE id = '${one.hub}'; DELETE FROM requests_people; DELETE FROM rows_cache WHERE kind = 'needs'`);
+    assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
+  }
+});
 /* ---------- a backup (worker/backup.ts; sealed and opened as the page does, src/backup.ts) ---------- */
 const PHRASE = 'amber anchor apple arrow aspen badge bamboo basil', PLANTED = 'planted-9f3a';
 let backupFile = '';
@@ -8545,7 +8579,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   for (const secret of [PLANTED, own.password, own.uuid]) assert.ok(!seen.includes(secret), `${secret} is not in the manager’s part`);
   assert.ok(Object.values(backup.tables).flatMap(part => part.locked ?? []).every(page => page.startsWith('b1.') && !page.includes(PLANTED)));
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined)); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0076'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0077'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));

@@ -1485,10 +1485,10 @@ test('requests are counted per day, hub and app, and per person, never what; the
   assert.equal(got[`${id}/Odin`], 3); assert.equal(got[`${id}/other`], 1); assert.ok(got[`${id}/site`] >= 3, JSON.stringify(got));
   assert.ok(got['/site'] >= 1 && got['/other'] >= 1, JSON.stringify(got));
   assert.deepEqual(Object.keys(sql('SELECT * FROM requests LIMIT 1')[0]).sort(), ['app', 'count', 'day', 'hub']);
-  // Each person's apps on a row of their own, for the daily limits: the day, the hub, the person and a count, nothing else. The
-  // sign-in itself is nobody's yet.
+  // Each person's apps on a row of their own, for the daily limits: the day, the hub, the person and a count, with what the manager
+  // added to their limit that day, nothing else. The sign-in itself is nobody's yet.
   assert.deepEqual(sql(`SELECT person, count FROM requests_people WHERE day = '${day}'`), [{person: 'ben', count: 3}]);
-  assert.deepEqual(Object.keys(sql('SELECT * FROM requests_people LIMIT 1')[0]).sort(), ['count', 'day', 'hub', 'person']);
+  assert.deepEqual(Object.keys(sql('SELECT * FROM requests_people LIMIT 1')[0]).sort(), ['count', 'day', 'extra', 'hub', 'person']);
   // Days older than eight go with the next count; the last eight stay.
   sql(`INSERT INTO requests (day, hub, app, count) VALUES ('${daysAgo(8)}', '${id}', 'Odin', 5), ('${daysAgo(7)}', '${id}', 'Odin', 5); INSERT INTO requests_people (day, hub, person, count) VALUES ('${daysAgo(8)}', '${id}', 'ben', 5), ('${daysAgo(7)}', '${id}', 'ben', 5)`);
   await owner('GET', '/api/state'); await idle();
@@ -1576,7 +1576,7 @@ test('the servers’ uptime: asked of the tracker only when the card or picker o
 });
 test('a daily limit: a share of the hub’s daily budget, set by the manager for a person, a group or the hub, the nearest one gives each person their own; past it browsing goes on and plays meet the gate in words of their own, counted exactly under a small limit; no budget, no limit', async () => {
   sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});
-  const at = `/h/${hub.code}`, CLIP = `${BASE}/api/gate.mp4`, GATE = '6a7e0000000000000000000000000000', day = new Date().toISOString().slice(0, 10);
+  const at = `/h/${hub.code}`, CLIP = `${BASE}/api/gate.mp4`, LIMIT = `${BASE}/api/limit.mp4`, GATE = '6a7e0000000000000000000000000000', day = new Date().toISOString().slice(0, 10);
   const LAGOS = ['Today’s limit is reached.', 'Back at 1:00 AM.'], SOMEWHERE = ['Today’s limit is reached.', 'Back after midnight.'], PAUSED = ['Not playing right now.', 'Try again later.'];
   const benPass = (await owner('GET', '/api/people/ben/signin')).body.password, benName = (await owner('GET', '/api/state')).body.hub.people.find(one => one.id === 'ben').name;
   let devices = 0;
@@ -1587,7 +1587,8 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   const versions = async (app, headers) => (await ask(app, 'POST', `/Items/film-gate/PlaybackInfo?UserId=${app.me}`, {DeviceProfile: {}}, headers)).body.MediaSources;
   const gate = (sources, lines) => {
     assert.equal(sources.length, 1); const [one] = sources;
-    assert.deepEqual([one.Id, one.Name, one.Path], [GATE, lines.join('\n'), CLIP]);
+    // (Past the limit, a clip of its own; paused, the neutral one.)
+    assert.deepEqual([one.Id, one.Name, one.Path], [GATE, lines.join('\n'), lines === PAUSED ? CLIP : LIMIT]);
     assert.deepEqual(one.MediaStreams.map(stream => [stream.Title, stream.DisplayTitle]), lines.map(line => line.replace(/\.$/, '')).map(line => [line, line]));
   };
   const plays = async app => assert.deepEqual((await versions(app)).map(source => source.Name).sort(), ['1080p', '2160p']);
@@ -1621,7 +1622,11 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   gate((await ask(app, 'GET', '/Items/film-gate/PlaybackInfo?UserId=x')).body.MediaSources, SOMEWHERE);
   gate((await ask(app, 'GET', '/Items/film-gate/MediaSources', undefined, {'x-test-zone': 'Not/A_Zone'})).body.MediaSources, SOMEWHERE);
   // Playing it: the clip. A download: refused, in the same words. Its reports: answered and dropped. Nothing asked of her server.
-  const clip = await ask(app, 'GET', `/Videos/film-gate/stream?static=true&MediaSourceId=${GATE}`); assert.deepEqual([clip.status, clip.location], [302, CLIP]);
+  const clip = await ask(app, 'GET', `/Videos/film-gate/stream?static=true&MediaSourceId=${GATE}`); assert.deepEqual([clip.status, clip.location], [302, LIMIT]);
+  // The limit's clip is one of the site's files, handed out whole and in parts as the paused one is: "Today's limit is reached. Try again later."
+  const file = readFileSync(new URL('../public/limit.mp4', import.meta.url)), whole = await fetch(LIMIT), part = await fetch(LIMIT, {headers: {range: 'bytes=0-99'}});
+  assert.deepEqual([whole.status, whole.headers.get('content-type'), Buffer.compare(Buffer.from(await whole.arrayBuffer()), file)], [200, 'video/mp4', 0]);
+  assert.deepEqual([part.status, part.headers.get('content-range'), (await part.arrayBuffer()).byteLength], [206, `bytes 0-99/${file.length}`, 100]);
   const refused = await ask(app, 'GET', '/Items/film-gate/Download', undefined, {'x-test-zone': 'Africa/Lagos'}); assert.deepEqual([refused.status, refused.body.Message], [403, LAGOS.join(' ')]);
   for (const path of ['/Sessions/Playing', '/Sessions/Playing/Progress', '/Sessions/Playing/Stopped']) assert.equal((await ask(app, 'POST', path, {ItemId: 'film-gate', MediaSourceId: GATE, PositionTicks: 4e7})).status, 204, path);
   await idle(); assert.deepEqual(served(asked), [], 'nothing asked of her server'); assert.equal(noted(), was, 'nothing noted');
@@ -1632,6 +1637,18 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   await plays(await ben());
   const now = await state(); assert.equal(now.people.find(one => one.id === 'ada').over, true); assert.equal(now.people.find(one => one.id === 'ben').over, undefined);
   assert.equal((await guest('GET', '/api/state')).body.hub.people[0].over, undefined);
+  // Add 10% today, the manager's alone: a tenth of her limit more, for today only, as often as asked. Yesterday's added counts for nothing
+  // today. With it she plays until that is used too, at once (the running copy that added it holds her to it).
+  sql(`UPDATE requests_people SET count = 5 WHERE day = '${day}' AND person = 'ada'; INSERT INTO requests_people (day, hub, person, count, extra) SELECT '${new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}', hub, 'ada', 0, 100 FROM requests_people WHERE day = '${day}' AND person = 'ada'`);
+  gate(await versions(app), SOMEWHERE); await idle(); sql(`UPDATE requests_people SET count = 5 WHERE day = '${day}' AND person = 'ada'`);
+  const denied = await guest('POST', '/api/people/ada/extra', {}); assert.equal(denied.status, 403); assert.match(denied.body.message, /whoever runs the hub/);
+  const none = await owner('POST', '/api/people/ben/extra', {}); assert.equal(none.status, 400); assert.match(none.body.message, /No daily limit applies/);
+  assert.deepEqual((await owner('POST', '/api/people/ada/extra', {})).body, {added: 1, extra: 1, limit: 5});
+  assert.equal((await state()).people.find(one => one.id === 'ada').over, undefined, 'no longer past it, for the manager too');
+  await plays(app); await idle(); gate(await versions(app), SOMEWHERE); await idle();
+  assert.deepEqual((await owner('POST', '/api/people/ada/extra', {})).body, {added: 1, extra: 2, limit: 5});
+  const added = (await state()).today.people.find(one => one.id === 'ada'); assert.equal(added.extra, 2);
+  sql(`UPDATE requests_people SET count = 5, extra = 0 WHERE day = '${day}' AND person = 'ada'; DELETE FROM requests_people WHERE day != '${day}'`);
   // Her limit is the manager's alone: with playback hers to change, the rest changes, the daily limit does not.
   await person('ada', settings => settings, {can: {...now.people.find(one => one.id === 'ada').can, playback: true}});
   const own = async settings => {const p = (await guest('GET', '/api/state')).body.hub.people[0]; return guest('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: {...p.settings, ...settings}, can: p.can, trakt: p.trakt, lists: p.lists, v: p.v});};

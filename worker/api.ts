@@ -2,7 +2,7 @@
 // What reaches the streaming server goes through ./native.
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
-import {ACCENTS} from '../src/data';
+import {ACCENTS, leftOf, needsOf as needsOfPeople} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isNow, isPlace, nowRow, STARTING_BUDGET, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, signed} from './passkeys';
@@ -30,7 +30,7 @@ import {dueQuery, keeping, voided} from './kept';
 import {BACKUP_TABLES, backupHeader, backupPage, restoreHub, restorePage, stampFor, stamped, unrestored} from './backup';
 import {FORMAT, VERSION} from '../src/backup';
 import {forgetAnswers} from './source';
-import {budgetOf, busyOf, busyQuery, countAs, limitOf, pastOf, rateOf, rateQuery, shareOf, todayOf} from './requests';
+import {added as addedToday, budgetOf, busyOf, busyQuery, countAs, limitOf, pastOf, rateOf, rateQuery, shareOf, tenth, today, todayOf} from './requests';
 import type {CountRow} from './requests';
 import type {Env} from './util';
 import {uptimeOf} from './uptime';
@@ -268,6 +268,42 @@ async function failoverShown(env: Env, hub: string, data: HubData, row: {failove
 }
 /* A person's own theme and accent (You, Appearance). */
 const lookOf = (row: unknown) => {const {theme = 'auto', accent = 'violet'} = (row ?? {}) as {theme?: string; accent?: string}; return {theme, accent};};
+/* What a few of the state's reads are, by themselves too: Needs a look's notifications read the same (needsNow, below). */
+// Whether each person's Trakt is synced and how that stands; the daily look's own failing counts too (drift.ts): whichever has failed
+// longer is said.
+const syncQuery = (env: Env, hub: string, person: string | null) => env.DB.prepare('SELECT y.person, y.matching, y.earlier, y.passed, y.good, y.failing, y.why, d.failing AS stale, d.why AS staleWhy FROM sync y LEFT JOIN drift d ON d.hub = y.hub AND d.person = y.person WHERE y.hub = ? AND y.person = coalesce(?, y.person)').bind(hub, person);
+type SyncRow = {person: string; matching: number; earlier: number; passed: number | null; good: number; failing: number | null; why: string | null; stale: number | null; staleWhy: string | null};
+const syncsOf = (rows: SyncRow[]) => new Map(rows.map(row => [row.person, row.stale && (!row.failing || row.stale < row.failing) ? {...row, failing: row.stale, why: row.staleWhy} : row]));
+// Until when Trakt asked the hub to wait (trakt.ts, traktPause); a wait over within seconds (WAIT_SAID) is not said.
+const pauseQuery = (env: Env) => env.DB.prepare('SELECT at FROM runs WHERE job = ? AND at > ? AND at - coalesce(since, 0) > ?').bind(PAUSE, now(), WAIT_SAID);
+// Bringing their places level (level.ts), while it is under way: counts only, never what.
+const levelQuery = (env: Env, hub: string, person: string | null) => env.DB.prepare('SELECT person, total, done, home, failing, fault FROM level WHERE hub = ? AND work IS NOT NULL AND person = coalesce(?, person)').bind(hub, person);
+// A copy of their history owed for over a day to a setup made again that has not taken it in (history.ts): since when, never what.
+const owedQuery = (env: Env, hub: string, person: string | null) => env.DB.prepare('SELECT person, owed FROM server_history WHERE hub = ? AND owed > 0 AND owed < ? AND person = coalesce(?, person)').bind(hub, Date.now() - 86_400_000, person);
+/* Needs a look for a hub as its manager's page has it (src/data.ts, needsOf: the one rule), read for its notifications (needs.ts): each
+   person as the state gives them (Trakt needing a sign-in, their sync, their history being brought in or owed, their profile, today's
+   limit) and the paused players Activity says use up requests. `time`: unix seconds. */
+export async function needsNow(env: Env, hub: {id: string; data: string}, time: number) {
+  const data = JSON.parse(hub.data) as HubData;
+  const [people, groups, ready, traktLinks, syncs, tolds, levels, owed, counts] = await env.DB.batch([
+    env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
+    env.DB.prepare('SELECT id, data FROM groups WHERE hub = ?').bind(hub.id),
+    env.DB.prepare("SELECT DISTINCT owner FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
+    env.DB.prepare('SELECT owner, value FROM secrets WHERE hub = ? AND kind = ?').bind(hub.id, LINK),
+    syncQuery(env, hub.id, null), pauseQuery(env), levelQuery(env, hub.id, null), owedQuery(env, hub.id, null), busyQuery(env, hub.id),
+  ]);
+  const persons = people.results as unknown as PersonRow[], linked = new Set((ready.results as {owner: string}[]).map(row => row.owner));
+  const traktOf = env.TRAKT_CLIENT_ID ? await links(env, hub.id, traktLinks.results as {owner: string; value: string}[]) : {};
+  const syncOf = syncsOf(syncs.results as SyncRow[]), told = (tolds.results[0] as {at: number} | undefined)?.at;
+  const levelOf = new Map((levels.results as {person: string; failing: number | null; fault: string | null}[]).map(row => [row.person, {failing: row.failing, why: row.fault}]));
+  const owedOf = new Map((owed.results as {person: string; owed: number}[]).map(row => [row.person, Math.floor(row.owed / 1000)]));
+  const budget = budgetOf(env, data.budget), groupShares = new Map((groups.results as {id: string; data: string}[]).map(group => [group.id, (JSON.parse(group.data) as GroupData).settings?.dailyShare]));
+  const spent = pastOf(counts.results as CountRow[], persons.map(row => ({id: row.id, limit: limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, groupShares.get(row.grp), data.defaults.dailyShare), budget)})));
+  const shown = persons.map(row => {const link = traktOf[row.id], sync = syncOf.get(row.id); return {id: row.id, name: row.name, paused: !!row.paused, made: row.created, ready: linked.has(row.id), over: spent.has(row.id),
+    ...(owedOf.has(row.id) ? {historyOwed: owedOf.get(row.id)} : {}), history: link ? {again: link.again} : null, level: levelOf.get(row.id) ?? null,
+    matching: link ? {on: !!sync?.matching, failing: sync?.failing ?? null, why: sync?.why ?? null, ...(told ? {until: told} : {})} : null};});
+  return needsOfPeople(shown, leftOf(await sittingsOf(env, hub.id, undefined, time), time), time * 1000);
+}
 async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
   const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, ...queued] = await env.DB.batch([
@@ -296,7 +332,7 @@ async function state(env: Env, who: Who) {
       (SELECT at FROM runs WHERE job = 'homes-ready') AS homesAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'home-behind') AS homesDue, (SELECT count(*) FROM secrets WHERE hub = ?1 AND kind = 'aiom') AS homesPeople,
       (SELECT json_group_object(url, n) FROM (SELECT j.value AS url, count(*) AS n FROM rows_cache r, json_each(r.items) j WHERE r.hub = ?1 AND r.kind = 'home-behind' AND json_valid(r.items) GROUP BY j.value)) AS homesBehind,
       (SELECT at FROM runs WHERE job = 'leaving') AS leftAt, (SELECT count(*) FROM secrets WHERE hub = ?1 AND (kind = 'players-was' OR substr(kind, 1, 5) = 'left:')) AS leftDue,
-      (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'backup') AS backupAt,
+      (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'backup') AS backupAt, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'needs') AS needsAt,
       (SELECT max(at) / 1000 FROM server_history WHERE hub = ?1) AS historyAt, (SELECT count(*) FROM server_history WHERE hub = ?1 AND body IS NOT NULL) AS historyKept, (SELECT count(*) FROM server_history WHERE hub = ?1 AND big > 0) AS historyBig,
       (SELECT count(*) FROM secrets s WHERE s.kind = 'aiom' AND s.hub = ?1 AND NOT EXISTS (SELECT 1 FROM server_history c WHERE c.hub = s.hub AND c.person = s.owner AND (c.body IS NOT NULL OR c.big > 0))) AS historyToCopy,
       (SELECT count(*) FROM server_history WHERE hub = ?1 AND owed > 0) AS historyMoving, (SELECT count(*) FROM server_history WHERE hub = ?1 AND owed = 0 AND verified > unixepoch() * 1000 - 2592000000) AS historyMoved,
@@ -314,18 +350,18 @@ async function state(env: Env, who: Who) {
     env.DB.prepare('SELECT person, at, items FROM rows_cache WHERE hub = ? AND kind = ? AND person = coalesce(?, person)').bind(hub.id, SHELF, mine ?? null),
     // Whether each person's Trakt is synced and how that stands, and how long their oldest call has waited for Trakt.
     // The daily look's own failing counts too (drift.ts): whichever has failed longer is said.
-    env.DB.prepare('SELECT y.person, y.matching, y.earlier, y.passed, y.good, y.failing, y.why, d.failing AS stale, d.why AS staleWhy FROM sync y LEFT JOIN drift d ON d.hub = y.hub AND d.person = y.person WHERE y.hub = ? AND y.person = coalesce(?, y.person)').bind(hub.id, mine ?? null),
+    syncQuery(env, hub.id, mine ?? null),
     // (With how many: the line that says so gives the count.)
     env.DB.prepare('SELECT person, min(made) AS since, count(*) AS n FROM trakt_outbox WHERE hub = ? AND person = coalesce(?, person) GROUP BY person').bind(hub.id, mine ?? null),
     // Until when Trakt asked the hub to wait before calling it again (trakt.ts, traktPause: one wait for the whole site, everyone's
     // calls alike), so pages can say the time. A wait over within seconds (WAIT_SAID) is not said.
-    env.DB.prepare('SELECT at FROM runs WHERE job = ? AND at > ? AND at - coalesce(since, 0) > ?').bind(PAUSE, now(), WAIT_SAID),
+    pauseQuery(env),
     // Whose "Sync my watchlist too" is on, and what the cron counted for the offer under it (their own page only, below).
     env.DB.prepare('SELECT person, found FROM favs WHERE hub = ? AND person = coalesce(?, person)').bind(hub.id, mine ?? null),
     // How many passkeys each person has. A count only: which devices, and the keys, are theirs alone.
     env.DB.prepare('SELECT person, count(*) AS n FROM person_passkeys WHERE hub = ? AND person = coalesce(?, person) GROUP BY person').bind(hub.id, mine ?? null),
     // Bringing their places level (level.ts), while it is under way: counts only, never what.
-    env.DB.prepare('SELECT person, total, done, home, failing, fault FROM level WHERE hub = ? AND work IS NOT NULL AND person = coalesce(?, person)').bind(hub.id, mine ?? null),
+    levelQuery(env, hub.id, mine ?? null),
     // Today's requests on this whole copy and this hub's people, for the busy-day warning and who is past their daily limit
     // (requests.ts): the manager's own view only.
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : busyQuery(env, hub.id),
@@ -341,7 +377,7 @@ async function state(env: Env, who: Who) {
     // What came back when titles were asked to play, the last two weeks (servers.ts, countStreams), for the Servers card.
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : streamsQuery(env, hub.id),
     // A copy of their history owed for over a day to a setup made again that has not taken it in (history.ts): since when, never what.
-    env.DB.prepare('SELECT person, owed FROM server_history WHERE hub = ? AND owed > 0 AND owed < ? AND person = coalesce(?, person)').bind(hub.id, Date.now() - 86_400_000, mine ?? null),
+    owedQuery(env, hub.id, mine ?? null),
     // Whose For you or Right now rows wait for their pick after a change, and what the time they are ready by goes on (foryou.ts,
     // pickingOf): every change waiting on the site counts, as the cron picks one person a run whatever the hub.
     ...queueAsk(env, hub.id, mine ?? null),
@@ -361,8 +397,7 @@ async function state(env: Env, who: Who) {
   for (const row of listKeys.results as {owner: string; value: string}[]) {const kept = await unseal<{key?: string; username?: string; moving?: string}>(env, `${hub.id}/${row.owner}/mdblist`, row.value); if (kept?.key) keyed.add(row.owner); if (kept?.username) listsName[row.owner] = kept.username; if (kept?.moving) moves[row.owner] = kept.moving;}
   const traktOf = env.TRAKT_CLIENT_ID ? await links(env, hub.id, traktLinks.results as {owner: string; value: string}[]) : {};
   const history = Object.fromEntries(Object.entries(traktOf).map(([id, link]) => [id, {username: link.username, again: link.again}]));
-  const syncOf = new Map((syncs.results as {person: string; matching: number; earlier: number; passed: number | null; good: number; failing: number | null; why: string | null; stale: number | null; staleWhy: string | null}[])
-    .map(row => [row.person, row.stale && (!row.failing || row.stale < row.failing) ? {...row, failing: row.stale, why: row.staleWhy} : row]));
+  const syncOf = syncsOf(syncs.results as SyncRow[]);
   const waitOf = new Map((waits.results as {person: string; since: number}[]).map(row => [row.person, row.since])), queuedOf = new Map((waits.results as {person: string; n: number}[]).map(row => [row.person, row.n]));
   const told = (tolds.results[0] as {at: number} | undefined)?.at;
   const matchingOf = (id: string): Matching | null => {
@@ -574,6 +609,17 @@ async function person(env: Env, who: Who, id: string) {
 }
 async function personAction(request: Request, env: Env, who: Who, id: string, action: string, rest: string | undefined, body: Body, origin: string) {
   const hub = who.hub.id, row = await person(env, who, id);
+  // Add 10% today (Needs a look, Today): a tenth of their daily limit more, for today only, as often as it is asked; it goes with the day's
+  // row at 00:00 UTC (requests.ts, `extra`). The manager's alone, for someone a limit applies to.
+  if (action === 'extra' && request.method === 'POST') {
+    if (who.person) bad(403, 'Only whoever runs the hub can add to a daily limit.');
+    const data = JSON.parse(who.hub.data) as HubData, group = await env.DB.prepare('SELECT data FROM groups WHERE hub = ? AND id = ?').bind(hub, row.grp).first<{data: string}>();
+    const limit = limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, group ? (JSON.parse(group.data) as GroupData).settings?.dailyShare : undefined, data.defaults.dailyShare), budgetOf(env, data.budget));
+    if (!limit) bad(400, `No daily limit applies to ${row.name}.`);
+    const add = tenth(limit), day = today(), got = await env.DB.prepare('INSERT INTO requests_people (day, hub, person, count, extra) VALUES (?1, ?2, ?3, 0, ?4) ON CONFLICT (day, hub, person) DO UPDATE SET extra = requests_people.extra + excluded.extra RETURNING extra').bind(day, hub, id, add).first<{extra: number}>();
+    addedToday(hub, id, got?.extra ?? add);
+    return {added: add, extra: got?.extra ?? add, limit};
+  }
   // How their own page looks: theirs alone, never their manager's.
   if (action === 'look' && request.method === 'PUT') {
     if (who.person !== id) bad(403, `Only ${row.name} can change how their page looks.`);
@@ -1435,6 +1481,42 @@ async function ownDoors(env: Env, hub: string) {
   }
   return doors;
 }
+/* Activity's sittings (GET /api/activity), as the page reads them, for the manager (`person` unset: everyone, with `used` on a paused player
+   still using up requests) or a person (theirs). Read for Needs a look's notifications too (needs.ts), so its paused players are the
+   page's. */
+async function sittingsOf(env: Env, hub: string, person: string | undefined, time: number) {
+  // The manager sees everyone; an invited person sees only themselves. Each sitting of the last week (front.ts), with its title.
+  // `version`: the version it played, in brief ("1080p · 12.4 GB"; front.ts, versionOf), when known.
+  const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.version FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item WHERE s.hub = ?1 AND s.updated > ?2 ${person ? 'AND s.person = ?3' : ''} ORDER BY s.updated DESC LIMIT 1000`).bind(...(person ? [hub, time - 7 * 86400, person] : [hub, time - 7 * 86400])).all();
+  // One with too little played is left out once it is over (see brief); while it may still be playing, it shows.
+  // A title marked unwatched after it was played is a line of its own (front.ts, unmarked: `undone`), always shown.
+  // A stretch in which nothing was played, the player only opened again where it was left (the app back from sleep, paused on
+  // the same spot), is no new viewing: it is folded into the one before it on that title and device, which keeps when it was
+  // last heard and says when it was opened again (`reopened`, the latest such).
+  type Row = {person: string; item: string; device: string; position: number; playing: number; paused: number; updated: number; parts: string | null; started: number; duration: number; undone: number; reopened?: number; reports: number; pace: number};
+  const idle = (row: Row) => !row.undone && !!row.parts && row.parts.split(' ').every(part => {const [a, b] = part.split('-').map(Number); return !(b - a >= 2);}), folded: Row[] = [], prior = new Map<string, Row>();
+  for (const row of [...rows.results as Row[]].sort((a, b) => a.started - b.started)) {
+    const key = `${row.person}/${row.item}/${row.device}`, before = prior.get(key);
+    if (before && !before.undone && idle(row) && Math.abs(row.position - before.position) <= 5) {Object.assign(before, {updated: Math.max(before.updated, row.updated), playing: row.playing, paused: row.paused, reopened: row.started, reports: before.reports + row.reports, pace: row.pace}); continue;}
+    prior.set(key, row); folded.push(row);
+  }
+  const kept = folded.sort((a, b) => b.updated - a.updated).filter(row => row.undone || (row.playing && time - row.updated < (row.paused ? PAUSED_HEARD : 900)) || !brief(row, row.duration));
+  // `over` and `reached` go only with a title known to run longer than listed (front.ts, note): how far any report of it got,
+  // and how far it had been reached before this sitting began. The page draws and words such a sitting by those.
+  // The parts played are kept as the reports went (front.ts, watched). For a title not known to run longer than listed they are
+  // shown up to the listed length and no further; one known to (`over`) is shown whole, its first long sitting too.
+  // (One with nothing left inside the listed length keeps an empty part there, so the page still knows parts are kept for it.)
+  const shown = (parts: string | null, length: number) => !parts || !(length > 0) ? parts : parts.split(' ').flatMap(part => {
+    const [a, b] = part.split('-').map(Number);
+    return !(b > a) ? [part] : a >= length ? [] : [`${a}-${Math.min(b, length)}`];
+  }).join(' ') || `${length}-${length}`;
+  // `used`, for the manager: a paused player still using up the day's requests (Needs a look), and how many it has used in this
+  // pause (front.ts, note). Said from USED_FROM, and only while it still reports often: OFTEN of them in the last quarter hour
+  // or so (one a minute gives 15, one every ten seconds 90), and heard within it. A sleeping Mac wakes to report once every 16
+  // or 17 minutes: one a wake, so it stops being said at its first.
+  const USED_FROM = 1000, OFTEN = 10, using = (row: Row) => !person && row.playing && row.paused && time - row.updated < 900 && row.pace >= OFTEN && row.reports >= USED_FROM;
+  return kept.map(row => {const {over, reached, undone, reports, pace: _, version, ...bare} = row as typeof row & {over: number; reached: number; version: string | null}, whole = version ? {...bare, version} : bare, rest = using(row) ? {...whole, used: reports} : whole; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
+}
 /* ---------- backups (backup.ts) ---------- */
 /* A backup is begun with the manager's password again, as Advanced is: it holds the hub's keys and everyone's app passwords. It answers
    what it starts with and a stamp for its pages (GET /api/backup/<table>), each read on its own; the page seals the file. When the last
@@ -1590,22 +1672,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       return reply(await previews(env, who.hub, who.person ?? (group ? undefined : url.searchParams.get('person') || undefined), group));
     }
     if (first === 'activity' && method === 'GET') {
-      // The manager sees everyone; an invited person sees only themselves. Each sitting of the last week (front.ts), with its title.
-      // `version`: the version it played, in brief ("1080p · 12.4 GB"; front.ts, versionOf), when known.
-      const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.version FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item WHERE s.hub = ?1 AND s.updated > ?2 ${who.person ? 'AND s.person = ?3' : ''} ORDER BY s.updated DESC LIMIT 1000`).bind(...(who.person ? [who.hub.id, now() - 7 * 86400, who.person] : [who.hub.id, now() - 7 * 86400])).all();
-      // One with too little played is left out once it is over (see brief); while it may still be playing, it shows.
-      // A title marked unwatched after it was played is a line of its own (front.ts, unmarked: `undone`), always shown.
-      // A stretch in which nothing was played, the player only opened again where it was left (the app back from sleep, paused on
-      // the same spot), is no new viewing: it is folded into the one before it on that title and device, which keeps when it was
-      // last heard and says when it was opened again (`reopened`, the latest such).
-      type Row = {person: string; item: string; device: string; position: number; playing: number; paused: number; updated: number; parts: string | null; started: number; duration: number; undone: number; reopened?: number; reports: number; pace: number};
-      const idle = (row: Row) => !row.undone && !!row.parts && row.parts.split(' ').every(part => {const [a, b] = part.split('-').map(Number); return !(b - a >= 2);}), folded: Row[] = [], prior = new Map<string, Row>();
-      for (const row of [...rows.results as Row[]].sort((a, b) => a.started - b.started)) {
-        const key = `${row.person}/${row.item}/${row.device}`, before = prior.get(key);
-        if (before && !before.undone && idle(row) && Math.abs(row.position - before.position) <= 5) {Object.assign(before, {updated: Math.max(before.updated, row.updated), playing: row.playing, paused: row.paused, reopened: row.started, reports: before.reports + row.reports, pace: row.pace}); continue;}
-        prior.set(key, row); folded.push(row);
-      }
-      const time = now(), kept = folded.sort((a, b) => b.updated - a.updated).filter(row => row.undone || (row.playing && time - row.updated < (row.paused ? PAUSED_HEARD : 900)) || !brief(row, row.duration));
+      const time = now(), sittings = await sittingsOf(env, who.hub.id, who.person, time);
       // A title's file fetched with no sitting to go with it was a download (front.ts, fetched): no sitting of theirs with that title,
       // however short, from ten minutes before the fetch to ten after. One just made waits two minutes (the first report came a median 6 s after the file, measured 29 Nov), as a play's first report
       // can come after its file was asked for. Asked for at the download address itself, it always was one.
@@ -1628,21 +1695,6 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       const downs = await env.DB.prepare(`SELECT f.person, f.item, f.at, f.last, f.reads, f.title, f.detail, f.art, f.device, f.place, f.net, f.furthest, f.open, f.size FROM fetches f WHERE f.hub = ?1 AND f.at > ?2 AND f.title IS NOT NULL ${who.person ? 'AND f.person = ?4' : ''}
         AND ${downloadRule('?3')} ORDER BY f.at DESC LIMIT 200`)
         .bind(...(who.person ? [who.hub.id, time - 7 * 86400, time - 120, who.person] : [who.hub.id, time - 7 * 86400, time - 120])).all();
-      // `over` and `reached` go only with a title known to run longer than listed (front.ts, note): how far any report of it got,
-      // and how far it had been reached before this sitting began. The page draws and words such a sitting by those.
-      // The parts played are kept as the reports went (front.ts, watched). For a title not known to run longer than listed they are
-      // shown up to the listed length and no further; one known to (`over`) is shown whole, its first long sitting too.
-      // (One with nothing left inside the listed length keeps an empty part there, so the page still knows parts are kept for it.)
-      const shown = (parts: string | null, length: number) => !parts || !(length > 0) ? parts : parts.split(' ').flatMap(part => {
-        const [a, b] = part.split('-').map(Number);
-        return !(b > a) ? [part] : a >= length ? [] : [`${a}-${Math.min(b, length)}`];
-      }).join(' ') || `${length}-${length}`;
-      // `used`, for the manager: a paused player still using up the day's requests (Needs a look), and how many it has used in this
-      // pause (front.ts, note). Said from USED_FROM, and only while it still reports often: OFTEN of them in the last quarter hour
-      // or so (one a minute gives 15, one every ten seconds 90), and heard within it. A sleeping Mac wakes to report once every 16
-      // or 17 minutes: one a wake, so it stops being said at its first.
-      const USED_FROM = 1000, OFTEN = 10, using = (row: Row) => !who.person && row.playing && row.paused && time - row.updated < 900 && row.pace >= OFTEN && row.reports >= USED_FROM;
-      const sittings = kept.map(row => {const {over, reached, undone, reports, pace: _, version, ...bare} = row as typeof row & {over: number; reached: number; version: string | null}, whole = version ? {...bare, version} : bare, rest = using(row) ? {...whole, used: reports} : whole; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
       // When each person last played or ticked anything (plays keeps one row per person and title, for good; sittings go after
       // half a year): the People page says how long ago that was. Scoped like the rest.
       const last = await env.DB.prepare(`SELECT person, max(updated) AS at FROM plays WHERE hub = ?1 ${who.person ? 'AND person = ?2' : ''} GROUP BY person`).bind(...(who.person ? [who.hub.id, who.person] : [who.hub.id])).all<{person: string; at: number}>();
