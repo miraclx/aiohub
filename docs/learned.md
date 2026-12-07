@@ -21,7 +21,7 @@ kept privately under the same ids.
   is not there.
 
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
-MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures) and a number. Confidence: measured
+MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -335,3 +335,16 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Confidence: measured.
 - Led to: each running copy remembers where a picture is for an hour, and tells browsers to keep it a day.
 - Code: `worker/front.ts` (pictures, PICTURE_KEEP)
+
+## Activity
+
+### D-AC-1 Activity shows a week at a time; everything kept is reachable
+- Decided: 7 Dec, by the owner.
+- Reason: the page only ever read the last 7 days while everything is kept half a year, so "Earlier this week" read as the
+  oldest there was and history looked lost. The week is a page's size, not how long anything is kept.
+- Rule: the page opens on the last week; as the reader reaches its end the week before loads by itself ("Loading earlier…"),
+  with a Show earlier button doing the same for a keyboard, a screen reader, or where the page cannot tell it was reached;
+  weeks with nothing in them are skipped. Once nothing older is kept it says "That's everything since" the earliest date
+  kept. No date picker. The manager's reaches everyone's, a person's their own; downloads and unreported plays by the same
+  rules in every week.
+- Code: `worker/api.ts` (activity, sittingsOf), `src/activity.tsx` (loadEarlier)

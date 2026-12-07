@@ -720,6 +720,21 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.deepEqual((await quiet()).map(row => [row.item, Math.round((row.last - row.at) / 60), row.device, row.person, row.title]), [['rsilent', 37, 'Test · Living room', 'ada', 'x']]); // (in minutes: each read's second is its own)
   assert.equal((await quiet(guest)).length, 1, 'on their own Activity too');
   assert.deepEqual(sql("SELECT count(*) AS n FROM sittings WHERE item = 'r-silent'").concat(sql("SELECT count(*) AS n FROM plays WHERE item = 'r-silent'")), [{n: 0}, {n: 0}]);
+  // Activity is a week at a time (learned:D-AC-1): a sitting ten days old is not in this week's answer, which says where the next
+  // earlier week with anything in it ends (`older`); that week, asked for, has it, with what came ten days ago, and says nothing
+  // older is kept, only since when (`oldest`). For the manager and for the person alike.
+  {
+    const hubOf = sql('SELECT id FROM hubs')[0].id, old = Math.floor(Date.now() / 1000) - 864000;
+    sql(`INSERT INTO plays (hub, person, item, title, detail, position, duration, updated) VALUES ('${hubOf}', 'ada', 'old-1', 'Old Harbour', 'Movie', 1200, 6000, ${old});
+      INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts) VALUES ('${hubOf}', 'ada', 'old-1', ${old - 2000}, 'Test · Living room', 1200, 0, 0, 0, ${old}, '0-1200')`);
+    for (const who of [owner, guest]) {
+      const week = (await who('GET', '/api/activity')).body;
+      assert.ok(!week.sittings.some(row => row.item === 'old-1') && week.older === old && !('oldest' in week) && !('to' in week), JSON.stringify({older: week.older, oldest: week.oldest}));
+      const before = (await who('GET', `/api/activity?before=${week.older}`)).body;
+      assert.deepEqual(before.sittings.map(row => row.item), ['old-1']); assert.deepEqual([before.to, before.older, before.oldest, 'last' in before], [old, undefined, old, false]);
+    }
+    sql("DELETE FROM sittings WHERE item = 'old-1'; DELETE FROM plays WHERE item = 'old-1'");
+  }
   // A fetch from before reads were counted keeps the rule it was made under.
   sql("UPDATE fetches SET reads = 0 WHERE item = 'rpeek'"); assert.deepEqual(await downItems(), ['rasked', 'ropen', 'rpeek']);
   // How far a download got (migration 0047), from the reads' ranges and the size of the version the app was told of (its

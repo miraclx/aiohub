@@ -1310,6 +1310,23 @@ assert.deepEqual(await weekOf(owner), {titles: weekBefore.titles + 1, finished: 
 // Their line on People says the same week in brief, after how lately they watched.
 await owner.goto(BASE + '/#/'); await owner.locator('.people li', {hasText: 'Ada'}).locator('.person-text small').filter({hasText: /^Watching now · (\d+ min|\d+ h) this week/}).waitFor(); await shot(owner, '16d-people-week');
 await owner.goto(BASE + '/#/person/ada/activity'); await owner.locator('.feed.week').waitFor(); await shot(owner, '16d-person-week');
+// Earlier weeks (activity.tsx, loadEarlier; learned:D-AC-1): a sitting ten days old is not in the first week shown. On a page with
+// no IntersectionObserver, only the Show earlier button brings it in; then nothing older is kept, and the page says since when.
+// With the observer, scrolling to the end brings it in by itself.
+sqlLocal(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, paused, since, updated, art, parts) SELECT id, 'ada', 'old-1', 'Old Harbour', 'Movie', 1200, 6000, 'Strand · iPad', 0, 0, 0, ${T} - 864000, '', '0-1200' FROM hubs;
+  INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts, reached) SELECT id, 'ada', 'old-1', ${T} - 866000, 'Strand · iPad', 1200, 0, 0, 0, ${T} - 864000, '0-1200', 0 FROM hubs`);
+{
+  const plain = await owner.context().newPage(); plain.on('pageerror', error => errors.push(error.message)); await plain.addInitScript(() => {delete window.IntersectionObserver;});
+  await plain.goto(BASE + '/#/activity'); await plain.getByText('Tiny Tales').first().waitFor(); await plain.getByRole('button', {name: 'Show earlier'}).waitFor();
+  assert.equal(await plain.getByText('Old Harbour').count(), 0, 'not in the first week');
+  await plain.getByRole('button', {name: 'Show earlier'}).click(); await plain.getByText('Old Harbour').first().waitFor();
+  assert.match(await plain.locator('li', {hasText: 'Old Harbour'}).textContent(), /Movie · stopped at 20%/);
+  await plain.getByText(/^That’s everything since \d{1,2} \w{3}\.$|^That’s everything since \w{3} \d{1,2}\.$/).waitFor(); assert.equal(await plain.getByRole('button', {name: 'Show earlier'}).count(), 0);
+  await plain.close();
+  await owner.goto(BASE + '/#/activity'); await owner.getByText('Tiny Tales').first().waitFor(); await owner.mouse.wheel(0, 100000);
+  await owner.getByText('Old Harbour').first().waitFor(); await owner.getByText(/^That’s everything since /).waitFor();
+  sqlLocal("DELETE FROM sittings WHERE item = 'old-1'; DELETE FROM plays WHERE item = 'old-1'");
+}
 await owner.goto(BASE + '/#/activity'); await owner.getByText('Tiny Tales').first().waitFor();
 if (shots) {
   await pausedLong.scrollIntoViewIfNeeded(); await pausedLong.screenshot({path: `${shots}/real-16d-activity-longer-paused-wide.png`}); await shot(owner, '16d-activity-longer-page-wide');

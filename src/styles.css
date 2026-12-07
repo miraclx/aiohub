@@ -335,6 +335,8 @@ input:not([type=range]):focus { outline: 2px solid var(--accent); outline-offset
 .whose:hover { text-decoration: underline; }
 .face { display: block; }
 .foot { margin-top: 18px; }
+/* Activity: where the next earlier week loads, and the line once nothing older is kept. */
+.earlier, .earlier-end { margin-top: 14px; text-align: center; }
 /* One quiet line on a Home tab, just above For you, saying what else shapes Home is under Playback. */
 .home-hint { margin: 26px 0 0; }
 .tabs a { flex: 1 0 auto; }

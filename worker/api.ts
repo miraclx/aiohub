@@ -1494,10 +1494,14 @@ async function ownDoors(env: Env, hub: string) {
 /* Activity's sittings (GET /api/activity), as the page reads them, for the manager (`person` unset: everyone, with `used` on a paused player
    still using up requests) or a person (theirs). Read for Needs a look's notifications too (needs.ts), so its paused players are the
    page's. */
-async function sittingsOf(env: Env, hub: string, person: string | undefined, time: number) {
-  // The manager sees everyone; an invited person sees only themselves. Each sitting of the last week (front.ts), with its title.
+/* Activity's page: a week (api.ts, activity). */
+const WEEK = 7 * 86400;
+async function sittingsOf(env: Env, hub: string, person: string | undefined, time: number, to = time) {
+  // The manager sees everyone; an invited person sees only themselves. Each sitting of the week to `to` (front.ts), with its title;
+  // the week to now with no end (a report's time is the app's request's, never checked against the clock here).
+  const upto = to < time ? to : Number.MAX_SAFE_INTEGER;
   // `version`: the version it played, in brief ("1080p · 12.4 GB"; front.ts, versionOf), when known.
-  const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.version FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item WHERE s.hub = ?1 AND s.updated > ?2 ${person ? 'AND s.person = ?3' : ''} ORDER BY s.updated DESC LIMIT 1000`).bind(...(person ? [hub, time - 7 * 86400, person] : [hub, time - 7 * 86400])).all();
+  const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.version FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item WHERE s.hub = ?1 AND s.updated > ?2 AND s.updated <= ?3 ${person ? 'AND s.person = ?4' : ''} ORDER BY s.updated DESC LIMIT 1000`).bind(...(person ? [hub, to - WEEK, upto, person] : [hub, to - WEEK, upto])).all();
   // One with too little played is left out once it is over (see brief); while it may still be playing, it shows.
   // A title marked unwatched after it was played is a line of its own (front.ts, unmarked: `undone`), always shown.
   // A stretch in which nothing was played, the player only opened again where it was left (the app back from sleep, paused on
@@ -1682,7 +1686,12 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       return reply(await previews(env, who.hub, who.person ?? (group ? undefined : url.searchParams.get('person') || undefined), group));
     }
     if (first === 'activity' && method === 'GET') {
-      const time = now(), sittings = await sittingsOf(env, who.hub.id, who.person, time);
+      // A week at a time (WEEK, a page's size: everything is kept half a year, front.ts and forget.ts): the week to now, or with
+      // `before`, the week to that moment (the page asks for the next as its reader reaches the end, learned:D-AC-1). `older`: the
+      // newest moment of anything of theirs before this week, where the next week asked for ends (so weeks with nothing are
+      // skipped); none, `oldest`: the earliest moment anything of theirs is kept from, for the page's last line.
+      const time = now(), asked = Math.floor(Number(url.searchParams.get('before'))), to = asked > 0 && asked < time ? asked : time, from = to - WEEK, upto = to < time ? to : Number.MAX_SAFE_INTEGER;
+      const sittings = await sittingsOf(env, who.hub.id, who.person, time, to);
       // A title's file fetched with nothing heard around it (front.ts, fetched) was a download, or a play the app did not report
       // (`unreported`, learned:D-DL-2): rows.ts's interestRule, which For you and Recommended read them by too. Nothing heard: no
       // sitting of theirs with that title, however short, from ten minutes before the fetch to ten after, nor the same device's
@@ -1700,9 +1709,9 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
         const share = Math.min(1, (row.furthest + 1) / row.size!);
         return share >= DONE ? {} : time - row.last < QUIET ? {started: 1} : {stopped: Math.round(share * 10) * 10};
       };
-      const fetched = await env.DB.prepare(`SELECT f.person, f.item, f.at, f.last, f.reads, f.title, f.detail, f.art, f.device, f.place, f.net, f.furthest, f.open, f.size, f.version, ${PLAYED} AS played FROM fetches f WHERE f.hub = ?1 AND f.at > ?2 AND f.title IS NOT NULL ${who.person ? 'AND f.person = ?4' : ''}
+      const fetched = await env.DB.prepare(`SELECT f.person, f.item, f.at, f.last, f.reads, f.title, f.detail, f.art, f.device, f.place, f.net, f.furthest, f.open, f.size, f.version, ${PLAYED} AS played FROM fetches f WHERE f.hub = ?1 AND f.at > ?2 AND f.at <= ?5 AND f.title IS NOT NULL ${who.person ? 'AND f.person = ?4' : ''}
         AND ${interestRule('?3')} ORDER BY f.at DESC LIMIT 200`)
-        .bind(...(who.person ? [who.hub.id, time - 7 * 86400, time - 120, who.person] : [who.hub.id, time - 7 * 86400, time - 120])).all<{person: string; item: string; at: number; last: number; reads: number; title: string; detail: string; art: string | null; device: string; place: string | null; net: string | null; furthest: number | null; open: number; size: number | null; version: string | null; played: number}>();
+        .bind(who.hub.id, from, time - 120, who.person ?? '', upto).all<{person: string; item: string; at: number; last: number; reads: number; title: string; detail: string; art: string | null; device: string; place: string | null; net: string | null; furthest: number | null; open: number; size: number | null; version: string | null; played: number}>();
       const downs = {results: fetched.results.filter(row => !row.played)};
       // A play the app did not report: when its file was first and last read (how long it was watched, about), the device, where,
       // and the version when known. No position and no finish: nothing more was heard (learned:D-DL-C).
@@ -1719,8 +1728,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       // Each app signed in during the week (a device of theirs, devices: made when the app signs in), for a line of its own.
       // Sign-ins on the same app and platform within five minutes of the first are one line (an app that signs several profiles
       // in at once, as Nuvio Web does): `people` in the order they signed in, `person` the first, `at` the latest, the place the first one known.
-      const signedIn = await env.DB.prepare(`SELECT person, app, name, place, net, created AS at FROM devices WHERE hub = ?1 AND created > ?2 ${who.person ? 'AND person = ?3' : ''} ORDER BY created DESC LIMIT 100`)
-        .bind(...(who.person ? [who.hub.id, time - 7 * 86400, who.person] : [who.hub.id, time - 7 * 86400])).all<{person: string; app: string; name: string; place: string; net: string; at: number}>();
+      const signedIn = await env.DB.prepare(`SELECT person, app, name, place, net, created AS at FROM devices WHERE hub = ?1 AND created > ?2 AND created <= ?4 ${who.person ? 'AND person = ?3' : ''} ORDER BY created DESC LIMIT 100`)
+        .bind(who.hub.id, from, who.person ?? '', upto).all<{person: string; app: string; name: string; place: string; net: string; at: number}>();
       const signins: {person: string; people: string[]; app: string; name: string; place: string; net: string; at: number; from: number}[] = [];
       for (const row of [...signedIn.results].sort((a, b) => a.at - b.at)) {
         const line = [...signins].reverse().find(line => line.app === row.app && line.name === row.name && row.at - line.from <= 300);
@@ -1734,17 +1743,25 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       // own. An add and a remove (a drop and an un-drop) of the same title by the same person within ten minutes undo each other,
       // and neither shows (a tap taken back); the same tap again within ten minutes is one. Read from ten minutes before the week,
       // so a pair across its start still meets.
-      const taps = await env.DB.prepare(`SELECT person, item, at, off, title, detail, art, kind, device, place, net, what FROM watchlist_taps WHERE hub = ?1 AND at > ?2 ${who.person ? 'AND person = ?3' : ''} ORDER BY at DESC LIMIT 400`)
-        .bind(...(who.person ? [who.hub.id, time - 7 * 86400 - 600, who.person] : [who.hub.id, time - 7 * 86400 - 600])).all<{person: string; item: string; at: number; off: number; title: string | null; what: string}>();
+      const taps = await env.DB.prepare(`SELECT person, item, at, off, title, detail, art, kind, device, place, net, what FROM watchlist_taps WHERE hub = ?1 AND at > ?2 AND at <= ?4 ${who.person ? 'AND person = ?3' : ''} ORDER BY at DESC LIMIT 400`)
+        .bind(who.hub.id, from - 600, who.person ?? '', upto).all<{person: string; item: string; at: number; off: number; title: string | null; what: string}>();
       const standing = new Map<string, {at: number; off: number; title: string | null} | null>(), dropped = new Set<object>();
       for (const tap of [...taps.results].sort((a, b) => a.at - b.at)) {
         const key = `${tap.person}/${tap.item}/${tap.what}`, before = standing.get(key);
         if (before && tap.at - before.at <= 600) {dropped.add(tap); if (before.off !== tap.off) {dropped.add(before); standing.set(key, null);} continue;}
         standing.set(key, tap);
       }
-      const watchlist = taps.results.filter(tap => !dropped.has(tap) && tap.title && tap.at > time - 7 * 86400).slice(0, 200);
+      const watchlist = taps.results.filter(tap => !dropped.has(tap) && tap.title && tap.at > from).slice(0, 200);
       const downloads = downs.results.map(({last, reads, furthest, open, size, version, played: _, ...row}) => ({...row, ...(version ? {version} : {}), ...endOf({last, reads, furthest, open, size})}));
-      return reply({now: time, sittings, downloads, ...(unreported.length ? {unreported} : {}), watchlist, signins, last: played, down});
+      // What is kept from before this week, in the same scope: the newest of it, or with none, the earliest of all.
+      const mine = who.person ? 'AND person = ?3' : '', kept = await env.DB.prepare(`SELECT max(at) AS older, (SELECT min(at) FROM (
+        SELECT min(updated) AS at FROM sittings WHERE hub = ?1 ${mine} UNION ALL SELECT min(at) FROM fetches WHERE hub = ?1 AND title IS NOT NULL ${mine}
+        UNION ALL SELECT min(at) FROM watchlist_taps WHERE hub = ?1 ${mine} UNION ALL SELECT min(created) FROM devices WHERE hub = ?1 ${mine})) AS oldest FROM (
+        SELECT max(updated) AS at FROM sittings WHERE hub = ?1 AND updated <= ?2 ${mine} UNION ALL SELECT max(at) FROM fetches WHERE hub = ?1 AND at <= ?2 AND title IS NOT NULL ${mine}
+        UNION ALL SELECT max(at) FROM watchlist_taps WHERE hub = ?1 AND at <= ?2 ${mine} UNION ALL SELECT max(created) FROM devices WHERE hub = ?1 AND created <= ?2 ${mine})`)
+        .bind(...(who.person ? [who.hub.id, from, who.person] : [who.hub.id, from])).first<{older: number | null; oldest: number | null}>();
+      const before = kept?.older ? {older: kept.older} : kept?.oldest ? {oldest: kept.oldest} : {};
+      return reply({now: time, ...(to < time ? {to} : {}), ...before, sittings, downloads, ...(unreported.length ? {unreported} : {}), watchlist, signins, ...(to < time ? {} : {last: played, down})});
     }
     if (first === 'state' && method === 'GET') return reply(await state(env, who) ?? bad(401, 'Sign in first'));
     if (first === 'people' && second && third) {
