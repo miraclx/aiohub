@@ -4,7 +4,7 @@ AIOHub stands between the player apps and two outside servers: **AIOMetadata**, 
 search and history, and **AIOStreams**, which finds what plays. Both are run by other people, often volunteers, and both fail.
 The aim, in the owner's words: **minimize downtime, maximally**, with a sound reason for every move and nothing wasted.
 Checked against [What AIOHub is for](vision.md): "Nothing has only one way to exist. Servers can be changed," and "Say what is
-happening." Marked **(built)** where it is: all of it, from 7 December (step 5).
+happening." Marked **(built)** where it is: all of it, from 7 December (step 5), with tiered readiness (step 6) the same day.
 
 ## What 6 December taught
 
@@ -40,12 +40,45 @@ towards moving, and never undoes its own move by itself.
 So: AIOStreams, which holds nothing of anyone's, is ready everywhere and chosen **per request**. AIOMetadata, which holds each
 person's world, is ready everywhere and **switched**, then filled.
 
+## Tiered readiness (built, 7 December, step 6)
+
+Owner's design. Keeping everyone's setup on every listed server cost calls on servers that would never be used, and put everyone's keys
+on all of them. Now, on each side's list, **the place is the role** (worker/tiers.ts):
+
+- **The top is live,** always.
+- **The next in line** is the first server under the top that is not failing: the only standby kept ready (everyone's setups made there and
+  kept current: native.ts, homesReady and ready, which now look at it alone; the sync marks people behind on it alone).
+- **Everything further down stands by:** listed, nothing made there.
+- **Failing** is a server's own fact, kept once for the whole site (rows_cache, `#site`, `servers`, by side and address: checks failed in a
+  row, since when, why): its check failed twice in a row (about an hour apart), or it failed when asked at a switch. A blip changes
+  nothing. One pass lets it go. A failing server is greyed with its reason wherever it sits ("Not answering since 19:42", "Not passing its
+  checks since 14:05").
+- **Moves happen on events only.** The live one failing: the next in line takes the top at once (the switch below), and the one it left
+  drops right below it (homesAfter) with its setups, greyed. A server becoming failing sinks below the first one under it that passes
+  (tiers.ts, sunk), for every hub that lists it. Nothing climbs back by itself: a server that passes again stays where it sank. The
+  manager's drag overrides (to the top: move everyone, asked first).
+- **When the next in line changes,** the new one is made ready at the existing pace (native.ts, readyNext: everyone whose setup there is
+  missing or not in step is behind on it; about fifteen minutes for a dozen people). Setups on a server that stopped being next in line
+  are kept a week (failover.ts, `standing`), then left behind for the cleanup (leaving), never one whose history is unread. A server that
+  becomes next in line again is made ready again. Hubs that kept everyone ready on every listed server: everything below the next in line
+  stops being caught up the first run after the update, and ages out after the week.
+- **Checks.** The live ones as before (the apps' traffic, and its own check every full run). Every listed server once an hour, once for
+  the site however many hubs list it (failover.ts, servers: the longest unchecked first, six a run at most, within the run's calls): the
+  next in line its setup's own check, opening a hub's setup there; one standing by, with nothing of the hub's there, a lighter one (check.ts,
+  light: Home, `GET /api/config` answering as AIOMetadata with its app side not off; Streams, `GET /stremio/manifest.json` answering with
+  an id). At a switch the candidates are checked again, side by side, each the way its tier allows.
+- **Step 5** (front.ts, readyFor) asks only servers holding the person's setup: the next in line, and any whose setups are still kept.
+- **A person's hand edit on the live server** reaches the next in line too: the sync only reads a person's setup when the hub changes
+  something of theirs, so a copy given a day ago or more counts as behind; the run reads theirs in use (one call) and saves it over the copy
+  only when what it holds differs from what the copy last got (`held`, a hash). So a hand edit arrives within a day, at one read per person
+  a day when nothing else changed.
+
 ## Lists
 
 The Servers card keeps an ordered list for **Streams** (built) and for **Home** (built): the one in use first, then where the hub may go, up
 to three more. Each is checked when added (api.ts, setHost, setStreams and setHomes; native.ts, tryServer: a Home server that will not take
-setups, or whose player apps are off, is refused). Listing a server means: move there if the one in use fails, and keep
-everyone's setup ready there meanwhile, which puts their keys there; the card says so. A list of one: nothing moves by itself.
+setups, or whose player apps are off, is refused). Listing a server means: move there if the ones above it fail. Only the
+next in line holds everyone's setup, and so their keys (tiered readiness, above); the card says so. A list of one: nothing moves by itself.
 
 Any listed server has **Use this one now** (built: the switch below, by hand): to go back after an automatic move, before a server's announced
 maintenance, or away from one that is slow without failing. A server chosen by hand is simply the one in use: the same rule applies
@@ -180,28 +213,33 @@ for the address and the sign-in.
 ## What the manager sees
 
 ```
-Servers
-Your hub stands on two outside services. Each has a list: the first is in use, the rest stand by with everyone's
-setup ready. If the first fails, the hub moves to the next by itself and tells you.
+Health › Servers
+Your hub stands on two outside services, each with a list. The top one is live. The next in line is kept ready,
+and if the top one fails, the hub moves everyone there by itself and tells you.
 
-Home and posters  AIOMetadata                                  Drag to reorder. The first is in use.
-  ⋮⋮ other.example          In use · Working · 99.88% up over 30 days                        ⋯
-  ⋮⋮ midnight.example       Ready for all 12 · 98.2% up over 30 days                         ⋯
-  Moved here by itself at 19:42 on 6 Dec: midnight.example stopped answering for 3 people.
+Home and posters  AIOMetadata                                  Drag to reorder. The top one is live.
+  ⋮⋮ Yeb          Moved here at 19:42: Midnight stopped answering · 99.88% up over 30 days      ›
+  ⋮⋮ Viren        Next in line · Getting ready: 7 of 12 · 98.2% up over 30 days                ›
+  ⋮⋮ Midnight     Not answering since 19:40   (greyed)                                          ›
+     Nova         Leaving · removing setups, 9 of 12 done   (greyed, no grip)
   History brought over to the new server for 12 people.
   [Add a server]
-Streams  AIOStreams                                            Drag to reorder. The first is in use.
-  ⋮⋮ streams.example        In use · Working                                                 ⋯
-  ⋮⋮ backup.example         Ready (2 sources not offered there)                              ⋯
-  Since 1 Dec: 412 titles asked to play, 3 got nothing from AIOStreams.
-  [Add a server]
-Your keys are kept on every server in these lists.
-
-Notifications        On · ntfy.sh · Sent 19:42             [Send a test] [Change] [Turn off]
-Refresh address      Not set
+Streams  AIOStreams                                            Drag to reorder. The top one is live.
+  ⋮⋮ streams.example        In use · Working                                                 ›
+  ⋮⋮ backup.example         Next in line · Ready (2 sources not offered there)               ›
+  ⋮⋮ spare.example          Standing by                                                      ›
+Your keys are kept on the live server and the next in line on each list.
 ```
 
-(Built 7 December, the Servers block redesigned.) One list a side, the same shape: the one in use first (the site's usual server
+(Built 7 December, the Servers block redesigned; rows by tier the same day: tiered readiness, above. Servers are named as the uptime
+tracker names them, the address only in a server's detail. "Moved here at 19:42: Midnight stopped answering" is the top row's status for a
+day after a move by itself, then plain In use. Remove asks first ("Remove Viren? Everyone's setups there are removed, and it stops standing
+by."); a removed server drops to the bottom, greyed, "Leaving · removing setups, 9 of 12 done" (or "saving history first" while one waits
+for its history to be read), until none is left there; one that is down is removed when it answers, given up after 30 days. The move asked
+first says "Ready for 8 of 12 people. Midnight stays live for the other 4 until theirs is ready, a few minutes. History follows within
+minutes, and Midnight stands by next.", or "Ready for everyone. ..." Add a server shows each public server in two lines, its name, then its
+address, uptime and whether it is on your list; those that can't be used with the hub are behind one line ("3 more can't be used with your
+hub").) One list a side, the same shape: the one in use first (the site's usual server
 while the hub names none), lit a little and said "In use", then the servers that stand by, each with how ready it is and its uptime
 over 30 days when the tracker knows it (uptime.ts, AIOMetadata's and AIOStreams' groups). As Home's rows are (the same grip and
 the same pattern): the grip is the one way to reorder, dragged or picked up from the keyboard, and tapping a row opens it, with its
@@ -230,9 +268,8 @@ requests there use it; other running copies within the minute, as before.
   midnight.example. Add another one to the list."; "No other Streams server answered, and streams.example isn't answering either. Add
   another one to the list."; "backup.example no longer passes its check: Streams have nowhere else to go." (or "one server fewer to go to"
   when another listed one still passes); history not arrived after a day (built).
-- **Each listed server's own check (built):** once an hour (the run forty minutes in; one hub an hour in turn when there are several),
-  every listed server besides the ones in use, Home and Streams, six calls at most. One failing two in a row (not one still getting ready)
-  is less cover than the card shows: Needs a look, and It needs you once.
+- **Each listed server's own check (built; tiered 7 December):** once an hour per distinct server for the whole site (tiered readiness,
+  above). One failing two in a row is failing: greyed on its row, sunk below the first that passes, Needs a look, and It needs you once.
 - **Background work** has a row while a list is kept, Watching servers.
 
 **Notifications (built, 7 December):** one address, under Notifications beneath the Servers card (https only, a public name; kept in the
@@ -279,6 +316,8 @@ by itself.
 3. **Built (7 December):** Home setups ready on every listed server, the Home list, Use this one now, Check now (taken out 7 December).
 4. **Built (7 December):** the trigger and the switch, Streams reported, notifications.
 5. **Built (7 December):** Home per request, from the next listed server's copy of each person's setup.
+6. **Built (7 December):** tiered readiness: only the next in line kept ready, failing servers sink, per-server hourly checks shared by
+   every hub, a server removed shown leaving until its setups are gone.
 
 ## What it costs
 
@@ -292,7 +331,7 @@ by itself.
 - **Streams:** one request to the hub, one outside call and two queries per stream lookup (two calls when the first fails or is slow);
   a manifest under a day old, no call. One save per listed server per change, by the cron, two a run; a server added, two calls
   more once.
-- **Ready setups:** one setup per person per listed Home server, made once (two calls); a read and a write per person and listed server
+- **Ready setups:** one setup per person on the next in line, made once (two calls); one read per person a day when nothing else changed; a read and a write per person and listed server
   when their settings change, by the runs, twelve calls a run at most; one query a run when nobody is behind. A sync adds one query
   (who is behind) and one write per person whose standing changed.
 - **Use this one now:** the switch is about eight statements and no call; then per person five calls for their history, two more when
@@ -301,7 +340,8 @@ by itself.
   server (the one after only if that fails too), and one query when the running copy does not remember the sign-in there; the first
   time per person and server, a sign-in there too (a call and a write). A few calls a request at most, well inside the fifty; nothing
   parsed but what the server in use's answer already was.
-- **Keys:** on every listed server, as the card says.
+- **Keys:** on the server in use and the next in line, as the card says (and for a week on one that stopped being next in line).
+- **Hourly checks:** one call per distinct listed server an hour for the whole site, not per hub.
 
 ## Decided
 

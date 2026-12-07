@@ -161,6 +161,9 @@ export interface Addon {id: string; name: string; note: string; locked?: boolean
 /* Player apps known to keep their own copy of the Home rows, by the app name a device shows under Devices (matched whatever
    the case). A label only: a quiet line beside such a device says so. No behaviour hangs off it. */
 export const KEEPS_ROWS = ['Nuvio'];
+/* A listed server's place under the top (worker/tiers.ts): the next in line, kept ready, or standing by; and whether the site's own checks
+   find it failing, since when and why. */
+export interface Tier {role: 'next' | 'standby'; failing?: {since: number; why: 'no answer' | 'refused'}}
 export interface Hub {
   /* A page the manager set for people to open (Hub, General; worker/notice.ts), sent to everyone signed in to the hub. */
   setupPage?: string;
@@ -261,15 +264,15 @@ export interface Hub {
   forYouHour?: number; syncEvery?: number; v?: number; serverName?: string; tmdb?: boolean; mdblist?: boolean; mdblistAccount?: string | null; scrobble?: boolean; webPlayer?: string; traktClient?: string; metaUrl?: string; missing?: string[];
   // The other Streams servers listed, in order, for the manager: the sources each does not offer, and whether the hub's setup there is in step.
   // `refused`: one not in step keeps turning the hub's setup down (worker/native.ts, REFUSED).
-  streamsAlso?: {url: string; missing: string[]; ready: boolean; refused?: boolean}[];
+  streamsAlso?: ({url: string; missing: string[]; ready: boolean; refused?: boolean} & Tier)[];
   // The other Home servers listed, in order, for the manager: how many of the people with a setup in use have theirs kept there in step, of how
   // many; `refused` as above.
-  homesAlso?: {url: string; ready: boolean; done: number; of: number; refused?: boolean}[];
+  homesAlso?: ({url: string; ready: boolean; done?: number; of?: number; refused?: boolean} & Tier)[];
   // What the hub did or needs by itself (worker/failover.ts), for the manager, only when there is any: the last move while it is on the
   // server it moved to (`done` of `of` switched while some are still to be), where streams come from while the first fails, Needs a look's
   // lines, the servers whose own check is failing (`failing`: the one in use, with the last time; a listed one's hourly check, `hourly`),
   // and where notifications go with how the last one went.
-  failover?: {moved?: {at: number; from: string; to: string; people: number; done?: number; of?: number}; streams?: {from: string; since: number; was: string}; needs?: string[]; failing?: {side: 'home' | 'streams'; url: string; at?: number; hourly?: true}[]; notify?: {address: string; host: string; at: number; result: string | null}}; traktLink?: string; name: string; code: string; hostUrl: string; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; groups: Group[]; people: Person[];
+  failover?: {moved?: {at: number; from: string; to: string; people: number; done?: number; of?: number}; streams?: {from: string; since: number; was: string}; needs?: string[]; failing?: {side: 'home' | 'streams'; url: string; at?: number}[]; leaving?: {side: 'home' | 'streams'; url: string; left: number; of: number; held?: true}[]; notify?: {address: string; host: string; at: number; result: string | null}}; traktLink?: string; name: string; code: string; hostUrl: string; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; groups: Group[]; people: Person[];
   me: {name: string; theme: 'dark' | 'light' | 'auto'; accent?: Accent; passkeys: {id: string; name: string; added: string}[]};
 }
 
