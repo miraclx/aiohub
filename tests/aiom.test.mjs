@@ -845,7 +845,7 @@ test('a stream lookup the one in use fails is asked of the next listed server at
   const enc = encodeURIComponent('enc+pw/1'), two = twoSetup().uuid, path = '/stream/movie/tt0000001.json', one = `one /stremio/cfg-1/${enc}${path}`, next = `two /stremio/${two}/${enc}${path}`;
   const body = async () => (await (await fetch(streamsOf('Ada') + path)).json()).streams[0].name;
   try {
-    for (const how of ['cut', {status: 503, body: {}}, {status: 429, body: {}}, {status: 200, body: {streams: [{name: '[x] AIOStreams', description: 'Your debrid key was refused', streamData: {type: 'error', id: 'aiostreamserror.k1'}, id: 'aiostreamserror.k1', externalUrl: 'stremio:///'}]}}]) {
+    for (const how of ['cut', {status: 503, body: {}}, {status: 429, body: {}}, {status: 401, body: {error: {code: 'USER_INVALID_DETAILS'}}}, {status: 403, body: {}}, {status: 200, body: {streams: [{name: '[x] AIOStreams', description: 'Your debrid key was refused', streamData: {type: 'error', id: 'aiostreamserror.k1'}, id: 'aiostreamserror.k1', externalUrl: 'stremio:///'}]}}]) {
       fake.streamAnswer = on => on === 'one' ? how : undefined;
       assert.deepEqual(await streamedBy('Ada'), [one, next], JSON.stringify(how)); assert.equal(await body(), 'from two');
     }
