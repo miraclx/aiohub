@@ -706,6 +706,8 @@ label.sheet-sub { display: block; }
 /* Public AIOMetadata servers to pick from, with their uptime (pages.tsx, PublicServers). */
 .public-servers ul { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
 .public-servers li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+.public-servers li.unusable { opacity: .55; }
+.public-servers li.unusable > span:first-child { color: var(--muted); }
 /* Add row: another For you or Right now row, as two buttons side by side at the top of the sheet (src/home.tsx). */
 .picks.quick-rows { grid-template-columns: 1fr 1fr; }
 .picks.quick-rows button { height: 100%; align-content: start; }

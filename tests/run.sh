@@ -91,9 +91,10 @@ start() {
   # TEST_SHIFT (AIOHUB_TEST_SHIFT, days): the run as if made that much later (tests/entry.ts, tests/local.mjs); unset, as made now.
   # INTRODB_API: so is IntroDB, which films' skip markers are asked of (worker/skips.ts), whatever an older .dev.vars says.
   # UPTIME_API: so is the uptime tracker the AIOMetadata server picker shows (worker/uptime.ts): the real one is never asked.
+  # SERVERS_VIA: so is each public AIOMetadata server it lists, asked whether player apps are on there (worker/uptime.ts).
   # shellcheck disable=SC2046
   (npx wrangler dev tests/entry.ts --local --port "$port" --inspector-port "$inspector" --persist-to "$state" --var TEST_WHERE:1 --var PUSH_AFTER:400 --var "SITE_ORIGIN:http://127.0.0.1:$port" \
-    --var "NOTICE_VIA:http://127.0.0.1:$up/notice" --var "FLIXPATROL_API:http://127.0.0.1:$up/flix" --var "INTRODB_API:http://127.0.0.1:$up/introdb" --var "MOMENTS:off" --var "SERVICES:off" --var "WIKIDATA:http://127.0.0.1:$up/wikidata" --var "WIKIPEDIA:http://127.0.0.1:$up/wikipedia" --var "TMDB_FILES:http://127.0.0.1:$up/tmdbfiles" --var "PAGEVIEWS:http://127.0.0.1:$up/wikimedia" --var "MDBLIST_SITE:http://127.0.0.1:$up/mdbsite" --var "UPTIME_API:http://127.0.0.1:$up/uptime" ${AIOHUB_TEST_SHIFT:+--var "TEST_SHIFT:$AIOHUB_TEST_SHIFT"} $(standins "$up") "$@" > "$LOGS/$name-dev.log" 2>&1 &)
+    --var "NOTICE_VIA:http://127.0.0.1:$up/notice" --var "FLIXPATROL_API:http://127.0.0.1:$up/flix" --var "INTRODB_API:http://127.0.0.1:$up/introdb" --var "MOMENTS:off" --var "SERVICES:off" --var "WIKIDATA:http://127.0.0.1:$up/wikidata" --var "WIKIPEDIA:http://127.0.0.1:$up/wikipedia" --var "TMDB_FILES:http://127.0.0.1:$up/tmdbfiles" --var "PAGEVIEWS:http://127.0.0.1:$up/wikimedia" --var "MDBLIST_SITE:http://127.0.0.1:$up/mdbsite" --var "UPTIME_API:http://127.0.0.1:$up/uptime" --var "SERVERS_VIA:http://127.0.0.1:$up/servers" ${AIOHUB_TEST_SHIFT:+--var "TEST_SHIFT:$AIOHUB_TEST_SHIFT"} $(standins "$up") "$@" > "$LOGS/$name-dev.log" 2>&1 &)
   # Where the part's tests find its Worker and put its stand-ins (tests/local.mjs), and where its Worker's output is kept.
   export AIOHUB_PORT="$port" AIOHUB_STANDIN="$up" AIOHUB_LOG="$LOGS/$name-dev.log"
   for i in $(seq 1 120); do curl -s -o /dev/null "http://localhost:$port/api/open" && return; sleep 0.5; done

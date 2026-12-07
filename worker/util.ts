@@ -86,6 +86,9 @@ export interface Env {
   // A stand-in address the Home change notice (notice.ts) goes to instead of the one kept. Unset: the one kept. Read only while
   // TEST_WHERE is '1'. Only the local test run sets it.
   NOTICE_VIA?: string;
+  // A stand-in address for every public AIOMetadata server the picker asks whether player apps are on there (uptime.ts): asked as
+  // <SERVERS_VIA>/<host>/api/config. Read only while TEST_WHERE is '1'. Only the local test run sets it.
+  SERVERS_VIA?: string;
 }
 /* The settings as the rest of the code reads them: the two servers under their earlier names, from the new names when those are
    set. Called once where the settings arrive (index.ts), so a site set up under either name keeps working; the new name wins. */
