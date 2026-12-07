@@ -36,7 +36,7 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   watched 76 minutes after the reads ended. Streamyfin's download is one request (L-DL-06).
 - Led to: the rule's `reads >= 10` clause (eb06bf5, 30 Nov), "Download: the whole file, as reads" for Strand in players.md, and
   "a real download (Streamyfin), some 80 reads" in front.ts. All three rest on this misreading.
-- Code: `worker/rows.ts` (downloadRule), `worker/front.ts` (fetched)
+- Code: `worker/rows.ts` (interestRule), `worker/front.ts` (fetched)
 - Superseded by: L-DL-04, L-DL-05, D-DL-1
 
 ### L-DL-01 A Strand download is one request from the app
@@ -48,7 +48,7 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Confidence: measured, 2 cases, Strand for Mac. Its Range header was not logged: whether it reads from byte 0 (`whole`) is
   not known yet. Probe it with one test download.
 - Led to: a download is `asked` or `whole` (D-DL-1).
-- Code: `worker/rows.ts` (downloadRule), `worker/front.ts` (fromStart)
+- Code: `worker/rows.ts` (interestRule), `worker/front.ts` (fromStart)
 - Re-check: the first time a Strand download is logged with its Range, and after a Strand update.
 
 ### L-DL-02 Strand opening a title
@@ -59,7 +59,7 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Confidence: measured, several opens, Strand for Mac.
 - Led to: a fetch on a device that asked for intro times within a minute was a player opening, never a download (`opened`,
   migration 0038, 587c810); a small read from the start is a peek, not a download.
-- Code: `worker/front.ts` (opened, fromStart), `worker/rows.ts` (downloadRule)
+- Code: `worker/front.ts` (opened, fromStart), `worker/rows.ts` (interestRule)
 
 ### L-DL-03 Strand getting the next episode ready
 - Tags: downloads, players
@@ -68,7 +68,7 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Evidence: 30 Nov 14:55 to 14:59 (logs).
 - Confidence: measured, 1 case seen whole, Strand for Mac.
 - Led to: peeks are not downloads (eb06bf5); two reads minutes apart are no play either (D-DL-2 needs 3 reads over 5 minutes).
-- Code: `worker/front.ts` (fromStart), `worker/rows.ts` (downloadRule)
+- Code: `worker/front.ts` (fromStart), `worker/rows.ts` (interestRule, SILENT_READS)
 
 ### L-DL-04 Strand plays read mid-file, in reconnects
 - Tags: downloads, players
@@ -81,8 +81,10 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   (11 over 37 minutes, per-read logs).
 - Confidence: measured, 4 plays, Strand for Mac.
 - Led to: the number of reads says nothing about a download (D-DL-1); a bounded read near the end is no sign the file was
-  read to its end, so "downloaded" (finished) is said only of a download (D-DL-1 keeps such fetches out).
-- Code: `worker/rows.ts` (downloadRule), `worker/front.ts` (fetched, reachOf), `worker/api.ts` (Activity, endOf)
+  read to its end, so "downloaded" (finished) is said only of a download (D-DL-1 keeps such fetches out). The hub notes a
+  fetch's reads one write each only up to 10, then a read at most every ten minutes unless it gets further into a file of
+  known size (front.ts, NOTED_READS): a write limit, so a play's last read can be noted up to ten minutes late.
+- Code: `worker/rows.ts` (interestRule), `worker/front.ts` (fetched, NOTED_READS, reachOf), `worker/api.ts` (Activity, endOf)
 - Re-check: after a Strand update, or when a fetch with no play looks odd.
 - Supersedes: L-DL-00
 
@@ -96,7 +98,7 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Confidence: measured, many plays, 2 members, Strand for Mac. Why one member's Strand never reports is not known.
 - Led to: the hub answers a failed report 204 and sends it again (L-RP-03); reads never make a download (D-DL-1); a fetch
   with 3 or more reads over 5 minutes or more and no report is shown as a play the app did not report (D-DL-2).
-- Code: `worker/rows.ts` (downloadRule), `worker/front.ts` (fetched)
+- Code: `worker/rows.ts` (interestRule), `worker/front.ts` (fetched)
 - Re-check: when that member's Strand starts reporting, or after a Strand update.
 - Supersedes: L-DL-00
 
@@ -107,7 +109,7 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Confidence: measured, 1 case.
 - Led to: the download address always counts (`asked`); a download whose end the hub cannot see says "started a download"
   (Activity).
-- Code: `worker/front.ts` (fetched), `worker/rows.ts` (downloadRule), `worker/api.ts` (endOf)
+- Code: `worker/front.ts` (fetched), `worker/rows.ts` (interestRule), `worker/api.ts` (endOf)
 
 ### L-DL-07 How Odin, Nuvio and Nuvio Web read a file
 - Tags: downloads, players
@@ -124,7 +126,7 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Evidence: 29 Nov 20:11 (database).
 - Confidence: measured, 23 plays.
 - Led to: a fetch is judged only two minutes after it began (the hold, cut from 5 to 2 minutes).
-- Code: `worker/rows.ts` (downloadRule's `fresh`), `worker/api.ts` (Activity)
+- Code: `worker/rows.ts` (interestRule's `fresh`), `worker/api.ts` (Activity)
 
 ### L-DL-09 What the hub can see of a file read
 - Tags: downloads
@@ -141,7 +143,7 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Decided: 30 Nov, by the owner.
 - Reason: someone downloading picks a version too, so asking for one (PlaybackInfo) cannot tell getting ready from a download.
 - Overrules: "PlaybackInfo shortly before a fetch means a player getting ready" (proposed that day).
-- Code: `worker/rows.ts` (downloadRule)
+- Code: `worker/rows.ts` (interestRule)
 
 ### D-DL-B A download is interest, however far it got
 - Decided: 30 Nov, by the owner.
@@ -161,9 +163,12 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Decided: 7 Dec, by the owner (after L-DL-00 was found wrong).
 - Reason: every fetch the 10-read clause caught was a play the app did not report (L-DL-05); no real download ever needed it.
 - Rule: a fetch with no play around it is a download only when the app used the download address (`asked`) or read the file
-  from its start, more than a peek (`whole`). Built in the commit after this file was made.
+  from its start, more than a peek (`whole`). Built 7 Dec. The 10 that was the clause is now only the write limit
+  (front.ts, NOTED_READS).
 - Overrules: `reads >= 10` (L-DL-00).
-- Code: `worker/rows.ts` (downloadRule)
+- Open: whether a Strand download reads from byte 0 (L-DL-01). If its first read is a bounded piece under 8 MB, Strand
+  downloads will not count until `whole` takes in pieces read on from the start.
+- Code: `worker/rows.ts` (interestRule)
 
 ### D-DL-2 A play the app never reported is shown, as interest only
 - Decided: 7 Dec, by the owner (option A of two).
@@ -173,8 +178,11 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   in Activity as a play: "watched about N min" from the first read to the last, its device, and its version when known; no
   position, no bar, no finish. It counts as interest as a download does (For you, Recommended, New for you), never as
   watched: no tick, nothing sent to Trakt or MDBList, no Up Next change. Under 3 reads, or within 5 minutes, it is a player
-  getting ready (L-DL-03) and shows nothing. Built in the commit after this file was made.
-- Code: `worker/rows.ts` (downloadRule), `worker/api.ts` (Activity), `src/activity.tsx`
+  getting ready (L-DL-03) and shows nothing. A player opened around it (intro times asked) does not hide it, as it hides a
+  download: a player that opened a title and read it that long played it. Built 7 Dec. "For you" says "Because you watched".
+  The People page counts it as when they last watched.
+- Code: `worker/rows.ts` (interestRule, PLAYED, interestOf), `worker/api.ts` (Activity), `worker/foryou.ts` (because),
+  `src/activity.tsx` (unreported)
 
 ## Play reports
 

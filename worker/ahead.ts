@@ -139,7 +139,8 @@ export async function ahead(env: Env, all: Scan): Promise<boolean> {
   const apart = (item: Item) => !keysOf(item).some(each => theirs.has(each) || hidden.has(each));
   // The shows they follow, the one watched most lately first: what they watched outside Trakt, and without Trakt every show
   // they played here (with it, only one whose finish Trakt was not told of); and every show they downloaded here (Trakt never
-  // hears of a download). `down`: the latest episode of each downloaded, which New for you does not list as new.
+  // hears of a download, nor of a play the app did not report). `down`: the latest episode of each downloaded or played so, which
+  // New for you does not list as new.
   const shows: Item[] = [], had = new Set<string>(), downloaded = interestOf([], downs.results as Download[]).filter(item => item.type === 'series'), down = new Map<string, number>();
   for (const item of downloaded) if (item.ep !== undefined) for (const each of keysOf(item)) down.set(each, Math.max(down.get(each) ?? -1, item.ep));
   for (const item of [...watched.here.shows.filter(show => !trakt || (show.done >= 0 && !show.told)), ...watched.items.filter(item => item.type === 'series' && item.by.includes('mdblist')), ...downloaded].sort((a, b) => (b.at ?? 0) - (a.at ?? 0))) {

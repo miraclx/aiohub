@@ -31,7 +31,8 @@ watched    := Trakt history (if connected) ∪ MDBList history (if connected) �
               newest first: what a row lists, or starts from
               Trakt: read back until enough different titles, 1,000 entries at most
               MDBList: the newest 2,000 titles      here: the newest 300 plays
-downloads  := files fetched here and not played, last 180 days, newest 200
+downloads  := files fetched here with no play heard, last 180 days, newest 200: a download (asked, or read from the start)
+              or a play the app never reported (3+ reads over 5+ minutes)
 interest   := watched ∪ downloads, newest first
 seen       := every film and show Trakt has as watched (read once a day; an hour after a refusal) ∪ watched ∪ everything ever finished here ∪ downloads
               one set a person: whatever suggests something new leaves it out, when it is picked and when it is served

@@ -17,7 +17,7 @@ import {dayHour} from './recs';
 import {pass, turnEvery} from './sync';
 import {SUGGEST, offered, offeredKeys, start as startLevel} from './level';
 import {clearFound, forgetHearts, foundOf, heartsOn, mayHeart, noteHearts, turnHearts} from './hearts';
-import {downloadRule, forgetWatchlist, rows} from './rows';
+import {PLAYED, forgetWatchlist, interestRule, rows} from './rows';
 import {PAIRS, copy, forgetShown, moving, saves, shown} from './places';
 import {forgetMarks, sendsMoves} from './listmoves';
 import {because} from './suggest';
@@ -1683,12 +1683,10 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     }
     if (first === 'activity' && method === 'GET') {
       const time = now(), sittings = await sittingsOf(env, who.hub.id, who.person, time);
-      // A title's file fetched with no sitting to go with it was a download (front.ts, fetched): no sitting of theirs with that title,
-      // however short, from ten minutes before the fetch to ten after. One just made waits two minutes (learned:L-DL-08), as a play's first report
-      // can come after its file was asked for. Asked for at the download address itself, it always was one.
-      // Nor was one the same device's player opened (it asked for the title's intro and credits times, front.ts, opened) within a
-      // minute of it: a play closed before it began.
-      // (The rule is rows.ts's downloadRule, which For you and Recommended read downloads by too.)
+      // A title's file fetched with nothing heard around it (front.ts, fetched) was a download, or a play the app did not report
+      // (`unreported`, learned:D-DL-2): rows.ts's interestRule, which For you and Recommended read them by too. Nothing heard: no
+      // sitting of theirs with that title, however short, from ten minutes before the fetch to ten after, nor the same device's
+      // player opened within a minute of it. One just made waits two minutes (learned:L-DL-08).
       // How far each got (front.ts, fetched; migration 0047). Downloaded: with the file's size known, its furthest read was bounded
       // and reached 95% of it or more. Stopped (`stopped`, in tens of percent; 0 under 5%): it stopped short of that and nothing has
       // been read of it for ten minutes. Anything whose end cannot be seen is a download started (`started`): the size not known,
@@ -1702,12 +1700,19 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
         const share = Math.min(1, (row.furthest + 1) / row.size!);
         return share >= DONE ? {} : time - row.last < QUIET ? {started: 1} : {stopped: Math.round(share * 10) * 10};
       };
-      const downs = await env.DB.prepare(`SELECT f.person, f.item, f.at, f.last, f.reads, f.title, f.detail, f.art, f.device, f.place, f.net, f.furthest, f.open, f.size, f.version FROM fetches f WHERE f.hub = ?1 AND f.at > ?2 AND f.title IS NOT NULL ${who.person ? 'AND f.person = ?4' : ''}
-        AND ${downloadRule('?3')} ORDER BY f.at DESC LIMIT 200`)
-        .bind(...(who.person ? [who.hub.id, time - 7 * 86400, time - 120, who.person] : [who.hub.id, time - 7 * 86400, time - 120])).all();
+      const fetched = await env.DB.prepare(`SELECT f.person, f.item, f.at, f.last, f.reads, f.title, f.detail, f.art, f.device, f.place, f.net, f.furthest, f.open, f.size, f.version, ${PLAYED} AS played FROM fetches f WHERE f.hub = ?1 AND f.at > ?2 AND f.title IS NOT NULL ${who.person ? 'AND f.person = ?4' : ''}
+        AND ${interestRule('?3')} ORDER BY f.at DESC LIMIT 200`)
+        .bind(...(who.person ? [who.hub.id, time - 7 * 86400, time - 120, who.person] : [who.hub.id, time - 7 * 86400, time - 120])).all<{person: string; item: string; at: number; last: number; reads: number; title: string; detail: string; art: string | null; device: string; place: string | null; net: string | null; furthest: number | null; open: number; size: number | null; version: string | null; played: number}>();
+      const downs = {results: fetched.results.filter(row => !row.played)};
+      // A play the app did not report: when its file was first and last read (how long it was watched, about), the device, where,
+      // and the version when known. No position and no finish: nothing more was heard (learned:D-DL-C).
+      const unreported = fetched.results.filter(row => row.played).map(({person, item, at, last, title, detail, art, device, place, net, version}) => ({person, item, at, last, title, detail, art, device, place, net, ...(version ? {version} : {})}) as Record<string, unknown>);
       // When each person last played or ticked anything (plays keeps one row per person and title, for good; sittings go after
       // half a year): the People page says how long ago that was. Scoped like the rest.
       const last = await env.DB.prepare(`SELECT person, max(updated) AS at FROM plays WHERE hub = ?1 ${who.person ? 'AND person = ?2' : ''} GROUP BY person`).bind(...(who.person ? [who.hub.id, who.person] : [who.hub.id])).all<{person: string; at: number}>();
+      // A play the app did not report is a play here too (the last week's).
+      const played = Object.fromEntries(last.results.map(row => [row.person, row.at]));
+      for (const row of fetched.results) if (row.played) played[row.person] = Math.max(played[row.person] ?? 0, row.last);
       // And when each last downloaded something, of the downloads above (the last week): the People page says so when it is newer.
       const down: Record<string, number> = {};
       for (const row of downs.results as {person: string; at: number}[]) down[row.person] = Math.max(down[row.person] ?? 0, row.at);
@@ -1738,8 +1743,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
         standing.set(key, tap);
       }
       const watchlist = taps.results.filter(tap => !dropped.has(tap) && tap.title && tap.at > time - 7 * 86400).slice(0, 200);
-      const downloads = (downs.results as {last: number; reads: number; furthest: number | null; open: number; size: number | null; version: string | null}[]).map(({last, reads, furthest, open, size, version, ...row}) => ({...row, ...(version ? {version} : {}), ...endOf({last, reads, furthest, open, size})}));
-      return reply({now: time, sittings, downloads, watchlist, signins, last: Object.fromEntries(last.results.map(row => [row.person, row.at])), down});
+      const downloads = downs.results.map(({last, reads, furthest, open, size, version, played: _, ...row}) => ({...row, ...(version ? {version} : {}), ...endOf({last, reads, furthest, open, size})}));
+      return reply({now: time, sittings, downloads, ...(unreported.length ? {unreported} : {}), watchlist, signins, last: played, down});
     }
     if (first === 'state' && method === 'GET') return reply(await state(env, who) ?? bad(401, 'Sign in first'));
     if (first === 'people' && second && third) {

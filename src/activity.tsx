@@ -84,6 +84,17 @@ function downloaded(row: Fetched, now: number, code: string): Play | null {
   return {art: row.art ? picture(code, row.art) : undefined, id: `down/${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · ${row.stopped !== undefined ? row.stopped ? `download stopped at about ${row.stopped}%` : 'download stopped near the start' : row.started ? 'started a download' : 'downloaded'}`, on: row.device || 'A player app', version: row.version || undefined, where: placeOf(row), down: true, stamp: row.at,
     when: momentOf(row.at, days), day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
 }
+/* A title an app played without reporting it (api.ts, `unreported`; learned:D-DL-2): a play's line, saying how long its file was
+   read for ("watched about 37 min") where a play says where it stopped. No bar and no finish: nothing more was heard. */
+interface Unreported {person: string; item: string; at: number; last: number; title: string; detail: string; art?: string | null; device: string; place?: string | null; net?: string | null; version?: string}
+const UNREPORTED = 'unreported/';
+function unreported(row: Unreported, now: number, code: string): Play | null {
+  const days = daysAgo(new Date(row.last * 1000), now);
+  if (days > 6) return null;
+  const when = ran({started: row.at, updated: row.last} as Noted, days, false, false, now);
+  return {art: row.art ? picture(code, row.art) : undefined, id: `${UNREPORTED}${row.person}/${row.item}/${row.device}/${row.at}`, personId: row.person, title: row.title, detail: `${row.detail} · watched about ${span(row.last - row.at, 'min')}`, on: row.device || 'A player app', version: row.version || undefined, where: placeOf(row), stamp: row.last,
+    when: when.text, dated: when.dated, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
+}
 /* A title added to or taken off someone's watchlist in an app, a show dropped or un-dropped there, or a title cleared from Continue
    Watching there (api.ts: the last week, an add and a remove within ten minutes left out; `what` says which): a line of its own,
    said like a download, with the device and where. */
@@ -224,7 +235,7 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
   const [filter, setFilter] = useState('all'), [title, setTitle] = useState<string | null>(null), [real, setReal] = useState<Play[]>([]), [turn, setTurn] = useState(0), [noted, setNoted] = useState<{now: number; sittings: Noted[]}>({now: 0, sittings: []});
   useEffect(() => {
     let on = true;
-    void live.call<{now: number; sittings: Noted[]; downloads?: Fetched[]; watchlist?: Tapped[]; signins?: SignedIn[]}>('GET', '/api/activity').then(found => {if (on) {setNoted(found); setReal([...found.sittings.map(row => told(row, found.now, hub.code, found.sittings)), ...(found.downloads ?? []).map(row => downloaded(row, found.now, hub.code)), ...(found.watchlist ?? []).map(row => tappedLine(row, found.now, hub.code)), ...(found.signins ?? []).map(row => signedIn(row, found.now))].filter((play): play is Play => !!play).sort((a, b) => (b.stamp ?? 0) - (a.stamp ?? 0))); if (turn) toast('Up to date');}}, (error: Error) => toast(error.message, true));
+    void live.call<{now: number; sittings: Noted[]; downloads?: Fetched[]; unreported?: Unreported[]; watchlist?: Tapped[]; signins?: SignedIn[]}>('GET', '/api/activity').then(found => {if (on) {setNoted(found); setReal([...found.sittings.map(row => told(row, found.now, hub.code, found.sittings)), ...(found.downloads ?? []).map(row => downloaded(row, found.now, hub.code)), ...(found.unreported ?? []).map(row => unreported(row, found.now, hub.code)), ...(found.watchlist ?? []).map(row => tappedLine(row, found.now, hub.code)), ...(found.signins ?? []).map(row => signedIn(row, found.now))].filter((play): play is Play => !!play).sort((a, b) => (b.stamp ?? 0) - (a.stamp ?? 0))); if (turn) toast('Up to date');}}, (error: Error) => toast(error.message, true));
     return () => {on = false;};
   }, [live, turn]);
   const scope = groupId ?? (filter === 'all' ? undefined : filter);
@@ -269,7 +280,7 @@ export function Activity({hub, personId, groupId, pick, toast, live}: {hub: Hub;
         {/* The title's picture everywhere, with whose it is on its corner (badge, above). */}<span className="thumb">{play.signin ? face(play) : play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}{badge(play)}</span>
         <div>{play.signin ? <strong className="title">{play.title}</strong> : <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button>}<small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<small className="on-device">{play.on}<Version version={play.version}/><Where where={play.where}/></small></div><time>{play.when}</time>{play.parts && <Bar play={play}/>}</li>)}</ul></div> : null;
     })}
-    <p className="muted small foot">Each time a title is watched, it gets its own entry, with the parts played. Carrying on after half an hour away counts as another time.{plays.some(play => play.down) ? ' A title saved to a device to watch later shows as downloaded once the whole file was read, as a download started when the hub can’t see how far it got, and with where it stopped when it ended early.' : ''}</p>
+    <p className="muted small foot">Each time a title is watched, it gets its own entry, with the parts played. Carrying on after half an hour away counts as another time.{plays.some(play => play.down) ? ' A title saved to a device to watch later shows as downloaded once the whole file was read, as a download started when the hub can’t see how far it got, and with where it stopped when it ended early.' : ''}{plays.some(play => play.id.startsWith(UNREPORTED)) ? ' When an app plays something without saying how far it got, its entry says about how long it played.' : ''}</p>
     {title && <Sheet title={title} onClose={() => setTitle(null)}>
       <p className="muted sheet-lead">Who watched it</p>
       <ul className="feed plays who">{all.filter(play => play.title === title).map(play => <li key={play.id}><span className="thumb">{personId ? <Avatar name={name(play.personId)} size={30} tile/> : <Face id={play.personId}><Avatar name={name(play.personId)} size={30} tile/></Face>}</span>
