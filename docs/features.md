@@ -184,6 +184,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Old setups cleared.** Setups left on the old server are removed in the background, once a day for up to 30 days. A
   person's own stays until their history is on the new server, and their 30 days start then. Servers says what is still there,
   and how many people's history is brought over and how many are still being brought over; Background work has a line, Leaving old servers. A setup a server lost is made again.
+- **Streams through the hub.** Each person's setup asks the hub for streams, at an address of their own that opens nothing else,
+  and the hub asks AIOStreams, passing the app's own user agent on, and hands the answer back untouched; none is kept. What
+  AIOStreams offers (its manifest) is kept at the hub and asked again daily, and answers while AIOStreams fails, so subtitles
+  stay on. Its failures are counted by person and minute, as AIOMetadata's are.
 - **One server for the apps.** The server the apps see stays the same through a move, and an app that checks the server is
   there gets its last answer while AIOStreams doesn't answer.
 - **History taken along.** For everyone, MDBList sync or not, a move takes what they watched, where they stopped, and what they

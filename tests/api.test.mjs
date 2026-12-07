@@ -146,6 +146,13 @@ const owner = client(), stranger = client(), guest = client();
 const players = () => [...fake.configs.values()][0].config;
 const hubHome = () => [...fake.homes.values()].find(home => !home.config.jellyfinUserName && !('ageRating' in home.config));
 const playerOf = name => [...fake.homes.values()].find(home => home.config.jellyfinUserName === name);
+/* Where someone's streams are asked for (worker/streams.ts): their setup's stream address is the hub's, of their own, and a title's
+   streams asked there reach AIOStreams as this (method and path), with the hub's setup and their variant, if any. */
+const streamedBy = async name => {
+  const address = playerOf(name).config.jellyfinStreamUrl; assert.match(address, new RegExp(`^${BASE}/api/streams/s[\\w-]{32}/manifest\\.json$`));
+  const from = fake.asked.length; assert.equal((await fetch(address.replace(/\/manifest\.json$/, '/stream/movie/tt0000001.json'))).status, 200);
+  return fake.asked.slice(from).filter(call => call.includes('/stremio/'));
+};
 const groupHomes = () => [...fake.homes.values()].filter(home => !home.config.jellyfinUserName && 'ageRating' in home.config);
 // Reads the local test database directly.
 const sql = command => query(command)[0].results;
@@ -351,7 +358,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.equal(fake.homes.size, 3); assert.deepEqual(playerOf('Ada L').config.catalogs.filter(row => row.source === 'tmdb' && row.id.startsWith('tmdb.top_rated')).map(row => row.name), ['Top Rated Shows', 'Top Rated Movies']); // Popular, off, is not sent
   assert.deepEqual(playerOf('Ben').config.catalogs.filter(row => row.id.startsWith('tmdb.top_rated')).map(row => row.name), ['Top Rated Movies', 'Top Rated Shows']);
   assert.deepEqual(setup.variants, []);
-  for (const name of ['Ada L', 'Ben']) assert.equal(playerOf(name).config.jellyfinStreamUrl, `${UP}/stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/manifest.json`);
+  for (const name of ['Ada L', 'Ben']) assert.deepEqual(await streamedBy(name), [`GET /stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/stream/movie/tt0000001.json`]);
   assert.deepEqual(home.catalogs.map(row => [row.id, row.type, row.name, row.enabled]).slice(0, 2), [['trakt.trending.movies', 'movie', 'Trending Movies', true], ['trakt.trending.shows', 'series', 'Trending Shows', true]]);
   // Popular is off: a TMDB search that is off is not sent at all.
   assert.deepEqual(home.catalogs.filter(row => !row.enabled).map(row => row.name), []); assert.ok(!home.catalogs.some(row => row.name.startsWith('Popular')));
@@ -992,8 +999,8 @@ test('what a group or a person changes for themselves reaches the players as the
   // is changed at all: his list is worked out against the hub, never against the group.
   assert.ok(of('hub-c-ada').includes('set preferredEncodes = ["HEVC","AV1"]')); assert.ok(of('hub-c-ada').some(line => line.startsWith('set bitrate = {"useMetadataRuntime":true')));
   assert.ok(!of('hub-c-ben').some(line => line.startsWith('set preferredEncodes') || line.startsWith('set bitrate')));
-  // Each person's own setup finds its streams at the address that names their list; AIOStreams keeps no user to hang one on.
-  for (const [name, id] of [['Ada L', 'ada'], ['Benjamin', 'ben']]) assert.equal(playerOf(name).config.jellyfinStreamUrl, `${UP}/stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/v/hub-c-${id}/manifest.json`);
+  // Each person's streams are asked for through the address that names their list; AIOStreams keeps no user to hang one on.
+  for (const [name, id] of [['Ada L', 'ada'], ['Benjamin', 'ben']]) assert.deepEqual(await streamedBy(name), [`GET /stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/v/hub-c-${id}/stream/movie/tt0000001.json`]);
   assert.deepEqual(setup.jellyfin.personas, []);
   // The spare source is in the setup, switched off for everyone else; the hub's own defaults are untouched.
   assert.equal(setup.presets.find(item => item.type === 'stremthruTorz').enabled, false); assert.deepEqual(setup.excludedResolutions, []);
@@ -1032,7 +1039,7 @@ test('what a group or a person changes for themselves reaches the players as the
   assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(fake.homes.size, homes - 1, 'the group’s'); assert.equal(groupHomes().length, 0);
   // Ada changes nothing now, so she has no list; Ben's holds his own two sources.
   assert.deepEqual(players().variants.map(item => item.id).sort(), ['hub-c-ben']);
-  assert.equal(playerOf('Ada L').config.jellyfinStreamUrl, `${UP}/stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/manifest.json`); assert.equal(playerOf('Ada L').config.ageRating, 'None');
+  assert.deepEqual(await streamedBy('Ada L'), [`GET /stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/stream/movie/tt0000001.json`]); assert.equal(playerOf('Ada L').config.ageRating, 'None');
 });
 
 /* The stream label (src/labels.json): the three ready-made ones and five streams as each shows them. The examples were rendered

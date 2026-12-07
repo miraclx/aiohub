@@ -93,7 +93,7 @@ const TMDB = {
   'movie/7656/release_dates': {results: [{iso_3166_1: 'US', release_dates: [{certification: 'R'}]}]},
   'collection/2344': {name: 'The Matrix Collection', parts: [{id: 603, title: 'The Matrix', release_date: '1999-03-30', vote_average: 8.2}, {id: 604, title: 'The Matrix Reloaded', release_date: '2003-05-15', vote_average: 7.0}]},
 };
-const fake = {pages: [], searched: [], wikipedia: [], idsAsked: [], wiki: [], died: {}, talk: {}, refuseTicks: new Set(), downTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], searches: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: [], dead: new Set(), asked: [], refuse: null};
+const fake = {streamAsks: [], pages: [], searched: [], wikipedia: [], idsAsked: [], wiki: [], died: {}, talk: {}, refuseTicks: new Set(), downTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], searches: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: [], dead: new Set(), asked: [], refuse: null};
 const notice = {calls: [], status: 204};
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
 // What Ada's own server holds: a film she watched, an episode she is partway through, one MDBList already has, and their show.
@@ -520,6 +520,18 @@ const standIn = async (request, answer) => {
     if (request.url.includes('/update/')) {if (body.baseVersion !== home.config.configVersion) return send(409, {}); home.config = {...body.config, configVersion: home.config.configVersion + 1}; return send(200, {success: true});}
     if (request.url.includes('/delete-user/')) {fake.homes.delete(request.url.split('/').pop()); return send(200, {success: true});}
   }
+  // What the hub asks of AIOStreams for someone's streams (worker/streams.ts), each ask kept whole (`streamAsks`: which server, the path as
+  // it came, the headers). `streamAnswer` (server, the path after the setup): a status and body to answer instead, 'cut' to hang up, or
+  // `late` ms to wait first. Otherwise a title's one stream from that server, or a manifest that says which server it is.
+  const streamed = /^\/stremio\/cfg-[^/]+\/[^/]+(\/.*)$/.exec(request.url);
+  if (streamed) {
+    fake.streamAsks.push({on, path: request.url, headers: {...request.headers}});
+    const how = fake.streamAnswer?.(on, streamed[1]);
+    if (how === 'cut') return request.socket.destroy();
+    if (how?.late) await new Promise(done => setTimeout(done, how.late));
+    if (how?.status) {answer.writeHead(how.status, {'content-type': 'application/json'}); return answer.end(typeof how.body === 'string' ? how.body : JSON.stringify(how.body ?? {}));}
+    return send(200, streamed[1] === '/manifest.json' ? {id: 'com.aiostreams', resources: ['stream', 'subtitles'], server: on} : {streams: [{name: `from ${on}`, url: `https://files.example/${on}.mkv`}]});
+  }
   // A row's titles, told apart by setup, so whose answer came back shows.
   const row = /^\/stremio\/([^/]+)\/catalog\/([^/]+)\/([^/]+)\.json$/.exec(request.url);
   if (row) {fake.catalogs.push(`${row[1]}/${row[2]}/${row[3]}`); return send(200, {metas: [1, 2].map(n => ({poster: `https://img.test/${row[1]}/${row[3]}/${n}.jpg`}))});}
@@ -657,6 +669,13 @@ const app = (token, device = 'phone-1') => ({authorization: `MediaBrowser Client
 const raw = async (path, token, init = {}) => {const answer = await fetch(BASE + at() + path, {...init, headers: {'content-type': 'application/json', ...app(token), ...init.headers}, redirect: 'manual'}); return {status: answer.status, text: await answer.text(), location: answer.headers.get('location')};};
 const players = () => [...fake.configs.values()][0].config;
 const playerOf = name => [...fake.homes.entries()].find(([, home]) => home.config.jellyfinUserName === name);
+/* Someone's stream address (worker/streams.ts), and where a title's streams asked there went: each ask's server and path. */
+const STREAM_ADDRESS = new RegExp(`^${BASE}/api/streams/s[\\w-]{32}/manifest\\.json$`);
+const streamsOf = name => playerOf(name)[1].config.jellyfinStreamUrl.replace(/\/manifest\.json$/, '');
+const streamedBy = async (name, path = '/stream/movie/tt0000001.json', headers = {}) => {
+  const from = fake.streamAsks.length, got = await fetch(streamsOf(name) + path, {headers}); assert.ok(got.status < 500, `${got.status} ${await got.text()}`); await got.arrayBuffer().catch(() => null);
+  return fake.streamAsks.slice(from).map(ask => `${ask.on} ${ask.path}`);
+};
 const syncAll = async () => {for (let i = 0; i < 4; i++) {const got = (await owner('POST', '/api/sync', {})).body; if (!got.more) return got;} return null;};
 
 test('a hub with two people, a debrid key and a TMDB key', async () => {
@@ -690,8 +709,10 @@ test('each person gets their own AIOMetadata setup, pointed at their own streams
   assert.equal(ada.config.jellyfinResumeSource, 'auto'); assert.deepEqual(ada.config.jellyfinUsers, []); assert.ok(ada.config.jellyfinAppPassword.length > 20);
   assert.equal(ada.config.apiKeys.tmdb, 'good-tmdb-key'); assert.equal(ada.config.blurThumbs, false); assert.equal(ben.config.blurThumbs, true);
   // Ada changes nothing, so she gets the plain stream address; Ben's group and his own changes travel as one variant.
-  assert.equal(ada.config.jellyfinStreamUrl, `${UP}/stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/manifest.json`);
-  assert.equal(ben.config.jellyfinStreamUrl, `${UP}/stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/v/hub-c-ben/manifest.json`);
+  // Each asks the hub for streams, at an address of their own (worker/streams.ts); the hub asks AIOStreams with Ben's variant for him.
+  assert.match(ada.config.jellyfinStreamUrl, STREAM_ADDRESS); assert.match(ben.config.jellyfinStreamUrl, STREAM_ADDRESS); assert.notEqual(ada.config.jellyfinStreamUrl, ben.config.jellyfinStreamUrl);
+  assert.deepEqual(await streamedBy('Ada'), [`one /stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/stream/movie/tt0000001.json`]);
+  assert.deepEqual(await streamedBy('Ben'), [`one /stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/v/hub-c-ben/stream/movie/tt0000001.json`]);
   const combined = players().variants.find(item => item.id === 'hub-c-ben');
   assert.ok(combined.script.includes('set preferredEncodes = ["HEVC","AV1"]')); assert.ok(!combined.script.includes('manifestUrl'));
   // AIOStreams only finds streams here: one variant per person who differs and nothing else of ours, no users, no Home.
@@ -716,6 +737,71 @@ test('each person gets their own AIOMetadata setup, pointed at their own streams
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual([...fake.homes.values()].map(home => home.config.configVersion), versions);
   // People move over one by one: once their own setup's sign-in is kept, AIOStreams keeps no user for them.
   assert.deepEqual(players().jellyfin?.personas ?? [], []);
+});
+test('each person’s streams come through the hub: the path, user agent and app names passed on exactly, nothing else of the app’s, and the answer back as it came; a wrong token, a rows token, or another hub’s gets nothing and asks nothing', async () => {
+  const ada = streamsOf('Ada'), ben = streamsOf('Ben'), enc = encodeURIComponent('enc+pw/1');
+  // Not their rows token: that one is in the address their rows are read from.
+  const rowsAt = playerOf('Ada')[1].config.catalogs.find(row => row.sourceUrl?.includes('/api/rows/')).sourceUrl.split('/api/rows/')[1].split('/')[0];
+  assert.ok(!ada.includes(rowsAt));
+  // An episode's id as AIOMetadata sends it (percent-encoded), and a subtitle's extras with = and & and an encoded file name: on as they came.
+  const app = {'user-agent': 'AIOStreams/aiometadata-4.2.3 (+test)', 'x-jellyfin-client': 'Infuse-Direct', 'x-jellyfin-device': 'Living Room TV', cookie: 'theirs=1', authorization: 'Bearer not-for-them', 'x-forwarded-for': '10.1.2.3'};
+  const extras = '/subtitles/series/tt0903747%3A1%3A2/filename=Breaking%20Bad%20S01E02%20%5B1080p%5D.mkv&videoSize=1234567&videoHash=ab12.json';
+  assert.deepEqual(await streamedBy('Ada', '/stream/series/tt0903747%3A1%3A2.json', app), [`one /stremio/cfg-1/${enc}/stream/series/tt0903747%3A1%3A2.json`]);
+  const heard = fake.streamAsks.at(-1).headers;
+  assert.deepEqual([heard['user-agent'], heard['x-jellyfin-client'], heard['x-jellyfin-device']], [app['user-agent'], app['x-jellyfin-client'], app['x-jellyfin-device']]);
+  assert.ok(!('cookie' in heard) && !('authorization' in heard) && heard['x-forwarded-for'] !== '10.1.2.3', JSON.stringify(heard));
+  assert.deepEqual(await streamedBy('Ben', extras, app), [`one /stremio/cfg-1/${enc}/v/hub-c-ben${extras}`]);
+  // Live TV's catalog, as any other ask under the address.
+  assert.deepEqual(await streamedBy('Ada', '/catalog/tv/aiostreams.live.json'), [`one /stremio/cfg-1/${enc}/catalog/tv/aiostreams.live.json`]);
+  // The answer back as it came: its status and its body, byte for byte.
+  try {
+    for (const [status, body] of [[200, '{"streams":[{"name":"Exact é","url":"https://files.example/x.mkv"}],"cacheMaxAge":0}'], [404, '{"error":"not a stream addon"}'], [401, '{"error":{"code":"USER_INVALID_DETAILS"}}']]) {
+      fake.streamAnswer = () => ({status, body}); const got = await fetch(`${ada}/stream/movie/tt0000002.json`);
+      assert.deepEqual([got.status, await got.text()], [status, body]);
+    }
+  } finally {fake.streamAnswer = undefined;}
+  // A wrong token, one of the wrong shape, a rows token, and a stream token kept for another hub: nothing, and nothing asked of anyone.
+  const elsewhere = `s${'B'.repeat(32)}`;
+  sql(`INSERT INTO hubs (id, code, owner, data, created) SELECT 'elsewhere', 'elsewhere-code', 'elsewhere-owner', data, 0 FROM hubs LIMIT 1; INSERT INTO rows_keys (id, hub, person) VALUES ('${createHash('sha256').update(`streams/${elsewhere}`).digest('hex')}', 'elsewhere', 'ada')`);
+  try {
+    const asked = fake.asked.length;
+    for (const path of [`/api/streams/s${'A'.repeat(32)}/stream/movie/tt0000001.json`, '/api/streams/nonsense/manifest.json', `/api/streams/${rowsAt}/manifest.json`, `/api/streams/${elsewhere}/stream/movie/tt0000001.json`, `/api/streams/${elsewhere}/manifest.json`, `/api/rows/${ada.split('/api/streams/')[1]}/manifest.json`])
+      assert.equal((await fetch(BASE + path)).status, 404, path);
+    assert.deepEqual(fake.asked.slice(asked), []);
+  } finally {sql("DELETE FROM rows_keys WHERE hub = 'elsewhere'; DELETE FROM hubs WHERE id = 'elsewhere'");}
+});
+test('a manifest is kept at the hub: answered from there for a day, open to a browser; when the server fails, the one kept answers; and the server’s failures are counted by person and minute, never by name', async () => {
+  const ada = streamsOf('Ada'), ask = async (who = ada, headers = {}) => {const got = await fetch(`${who}/manifest.json`, {headers}); return {status: got.status, cors: got.headers.get('access-control-allow-origin'), body: await got.json().catch(() => null)};};
+  sql("DELETE FROM rows_cache WHERE kind LIKE 'manifest@%'");
+  let from = fake.streamAsks.length; let got = await ask(); await idle();
+  assert.deepEqual(got, {status: 200, cors: '*', body: {id: 'com.aiostreams', resources: ['stream', 'subtitles'], server: 'one'}}); assert.equal(fake.streamAsks.length - from, 1);
+  // Kept by the hub's setup (Ben's own, with his variant), never anyone's name in what is kept.
+  assert.deepEqual(sql("SELECT person, kind FROM rows_cache WHERE kind LIKE 'manifest@%'"), [{person: '#hub', kind: `manifest@${new URL(UP).host}`}]);
+  from = fake.streamAsks.length; assert.deepEqual(await ask(), got); assert.equal(fake.streamAsks.length - from, 0, 'answered from the hub');
+  await ask(streamsOf('Ben')); await idle(); assert.deepEqual(sql("SELECT person FROM rows_cache WHERE kind LIKE 'manifest@%' ORDER BY person").map(row => row.person), ['#hub', 'ben']);
+  // A day on, it is asked again; with the server failing (an error, no answer), the one kept answers, however old.
+  sql("UPDATE rows_cache SET at = at - 86401 WHERE kind LIKE 'manifest@%'");
+  try {
+    fake.streamAnswer = () => ({status: 503, body: {}}); from = fake.streamAsks.length; assert.deepEqual(await ask(), got); assert.equal(fake.streamAsks.length - from, 1);
+    fake.streamAnswer = undefined; fake.dead.add('one:aios'); assert.deepEqual(await ask(), got);
+  } finally {fake.streamAnswer = undefined; fake.dead.delete('one:aios');}
+  // A stream asked while it fails gets its failure, never a copy: nothing of a stream answer is kept.
+  fake.streamAnswer = () => ({status: 502, body: {error: 'bad gateway'}});
+  try {const failed = await fetch(`${ada}/stream/movie/tt0000003.json`); assert.equal(failed.status, 502); assert.equal(failed.headers.get('access-control-allow-origin'), null);}
+  finally {fake.streamAnswer = undefined;}
+  assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE kind NOT LIKE 'manifest@%' AND (items LIKE '%files.example%' OR items LIKE '%streams%')"), []);
+  // Counted as AIOMetadata's are (worker/servers.ts): two failures in a minute ten minutes ago, then a call a minute on to close it: one mark.
+  sql('DELETE FROM server_trouble; DELETE FROM server_minutes; DELETE FROM server_people');
+  fake.streamAnswer = () => ({status: 500, body: {}});
+  if (Date.now() % 60_000 > 50_000) await pause(60_500 - Date.now() % 60_000);
+  const minute = Math.floor((Date.now() - 600_000) / 60_000) * 60;
+  try {for (let n = 0; n < 2; n++) assert.equal((await fetch(`${ada}/stream/movie/tt0000004.json`, {headers: {'x-test-ago': '600'}})).status, 500);}
+  finally {fake.streamAnswer = undefined;}
+  await fetch(`${ada}/stream/movie/tt0000004.json`, {headers: {'x-test-ago': '-60'}}); await idle();
+  const marks = sql(`SELECT server, mark FROM server_people WHERE minute = ${minute}`), ids = sql('SELECT id FROM people').map(row => row.id);
+  assert.deepEqual(marks.map(row => row.server), ['aiostreams']); assert.match(marks[0].mark, /^[0-9a-f]{16}$/); assert.ok(!ids.some(id => marks[0].mark.includes(id)));
+  assert.deepEqual(sql(`SELECT server, calls, failed FROM server_minutes WHERE minute = ${minute}`), [{server: 'aiostreams', calls: 2, failed: 2}]);
+  sql('DELETE FROM server_trouble; DELETE FROM server_minutes; DELETE FROM server_people');
 });
 test('a change at the hub reaches everyone who has not changed it for themselves', async () => {
   const state = (await owner('GET', '/api/state')).body.hub;
@@ -742,10 +828,10 @@ test('the stream label reaches AIOStreams: Standard to start with, another for w
   assert.equal((await owner('GET', '/api/state')).body.hub.defaults.formatter, 'standard'); assert.deepEqual(players().formatter, as(labels.standard));
   // Ada picks Compact: it travels as her one change, at her own stream address. Following the hub again takes it away.
   assert.equal(await putAda({formatter: 'compact'}), 200); assert.deepEqual(await syncAll(), {state: 'ok'});
-  assert.deepEqual(adas(), [line(labels.compact)]); assert.ok(playerOf('Ada')[1].config.jellyfinStreamUrl.endsWith('/v/hub-c-ada/manifest.json')); assert.deepEqual(players().formatter, as(labels.standard));
+  assert.deepEqual(adas(), [line(labels.compact)]); assert.deepEqual(await streamedBy('Ada'), [`one /stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/v/hub-c-ada/stream/movie/tt0000001.json`]); assert.deepEqual(players().formatter, as(labels.standard));
   // The names the ready-made labels had for a day both mean Standard now: no change of hers from a hub on Standard.
   for (const was of ['detailed', 'short']) {assert.equal(await putAda({formatter: 'compact'}), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(adas(), [line(labels.compact)]); assert.equal(await putAda({formatter: was}), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(adas(), [], was);}
-  assert.equal(await putAda({formatter: undefined}), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(adas(), []); assert.ok(!playerOf('Ada')[1].config.jellyfinStreamUrl.includes('/v/'));
+  assert.equal(await putAda({formatter: undefined}), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(adas(), []); assert.ok(!(await streamedBy('Ada'))[0].includes('/v/'));
   // The manager's own text goes as written.
   const own = {name: '{stream.resolution}', description: '{stream.filename}', custom: true};
   assert.equal(await putHub(own), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as({name: own.name, description: own.description}));
@@ -7347,7 +7433,9 @@ test('moving both servers at once, the old ones silent: a new AIOStreams setup i
   await inSteps('both silent');
   const rows = vaultNow(), streams = rows.find(row => row.owner === '#hub' && row.kind === 'players').value;
   assert.equal(streams.at, TWO); assert.equal(fake.configs.get(streams.uuid).server, 'two');
-  for (const name of MOVERS) {assert.equal(aiomOf(name).at, TWO); assert.ok(fake.homes.get(aiomOf(name).uuid).config.jellyfinStreamUrl.startsWith(`${TWO}/stremio/${streams.uuid}/`), name);}
+  for (const name of MOVERS) {assert.equal(aiomOf(name).at, TWO); assert.match(fake.homes.get(aiomOf(name).uuid).config.jellyfinStreamUrl, STREAM_ADDRESS, name);}
+  // Their streams are asked of the new AIOStreams setup, through the hub.
+  assert.deepEqual(await streamedBy('Ada'), [`two /stremio/${streams.uuid}/${encodeURIComponent('enc+pw/1')}/stream/movie/tt0000001.json`]);
   // Kept while setups still found streams through it; once all did, left behind with the old AIOMetadata ones.
   assert.ok(!rows.some(row => row.kind === 'players-was')); assert.deepEqual(leftNow().filter(row => row.value.kind === 'players').map(row => [row.value.uuid, row.value.at]), [[streamsWere.uuid, UP]]);
   fake.dead.delete('one:aiom'); await leaveNow();

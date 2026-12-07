@@ -9,6 +9,7 @@ import {MOUNT, gate, getSecret, hosted, inTurn, newToken, now, plain, putSecret,
 import {keyOf, type HubKey} from './mdblist';
 import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouRow, hubMade, servedOf, serviceRow, sharedServed} from './rows';
 import {SERVICES_ROUND, madeIn, serviceCatalog, serviceFor} from './services';
+import {STREAMS, manifestsStale, streamsOf, variantOf, type Streamed} from './streams';
 import {goingHere, placePick} from './foryou';
 import {saved} from './kept';
 import {exported, keeping, keptFile, sent as sendHistory, sentState, switchedTo} from './history';
@@ -837,8 +838,9 @@ export const SETUPS_OWNER = NOBODY;
    10: Services and Genres are one row each, films and shows together, and some folders' sources (2026-12-03).
    11: the Services folders the hub makes, and what the Zombie and Creature folders hold (2026-12-04).
    12: a service's folder under a content limit asks for what is on it in the US, as every other Services folder does (2026-12-04).
-   13: the Genres folders the hub makes (2026-12-04). */
-export const SETUPS_VERSION = 13, SETUPS = 'setups';
+   13: the Genres folders the hub makes (2026-12-04).
+   14: each person's streams come through the hub (streams.ts), at an address of their own (2026-12-07). */
+export const SETUPS_VERSION = 14, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {
@@ -898,9 +900,13 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   // Each person's own rows are read from this site's address. Without one (a sync started by no visit, and no SITE_ORIGIN) everyone's
   // own rows would be dropped from their Home, so nothing is changed.
   if (!rowsAt) return {state: 'error', message: 'The site’s own address is not known, so the apps were left as they are.'};
+  // And their streams from the hub too (streams.ts), at another address of their own, so a leaked one opens nothing else.
+  const streamed = new Map<string, {address: string; kept: Streamed}>();
   for (const row of personRows.results as {id: string; data: string}[]) {
     const got = await addressOf(env, hub.id, row.id, rowsAt, await held<string>(env, vault, hub.id, row.id, ROWS));
     served.set(row.id, got.address); minted.push(...got.writes);
+    const stream = await streamsOf(env, hub.id, row.id, rowsAt, await held<Streamed>(env, vault, hub.id, row.id, STREAMS));
+    streamed.set(row.id, stream); minted.push(...stream.writes);
   }
   if (minted.length) await env.DB.batch(minted);
   const groups = (groupRows.results as {id: string; name: string; data: string}[]).map(row => {const own = JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>}; return {id: row.id, name: row.name, want: {rows: own.rows ?? top.rows, settings: settingsOf(top.settings, own.settings)} as Want};});
@@ -910,7 +916,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     // their own setup.
     const at = served.get(row.id), hubTrakt = viaHub.has(row.id) && !!at, lists = own.lists ? watching.get(row.id) ?? null : null, reads = own.lists ? null : watching.get(row.id) ?? null;
     // Someone with Trakt or MDBList connected and no Home of their own gets those rows above the shared ones.
-    return {id: row.id, name: row.name, want: {rows: rowsOf(own.rows, above.rows, {trakt: hubTrakt, lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks, sharesFor(shares, row.id)), settings: settingsOf(above.settings, own.settings), lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id), shares} as Want, tracks: !!lists, jf: row.jf};
+    return {id: row.id, name: row.name, want: {rows: rowsOf(own.rows, above.rows, {trakt: hubTrakt, lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks, sharesFor(shares, row.id)), settings: settingsOf(above.settings, own.settings), lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id), shares} as Want, tracks: !!lists, jf: row.jf, streams: streamed.get(row.id)!.address};
   });
 
   // Home. The hub has one setup on AIOMetadata, the Home everyone starts from; each person's own is made further down (syncFronts).
@@ -947,7 +953,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   const variants: Variant[] = [], extras = extrasOf(data);
   for (const person of people) {
     const lines = differences(top.settings, person.want.settings, accounts, extras, !!known);
-    if (lines.length) variants.push({id: `${OURS}c-${person.id}`, name: `Streams: ${person.name}`, enabled: true, script: lines.join('\n')});
+    if (lines.length) variants.push({id: variantOf(person.id), name: `Streams: ${person.name}`, enabled: true, script: lines.join('\n')});
   }
 
   // Whoever has their own setup's sign-in signs in there. Everyone else (someone just added, or whose setup AIOMetadata has not
@@ -986,7 +992,17 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
           return {state: 'error', message: `AIOStreams did not accept the change${why ? `: ${why}` : '.'} Your changes are saved here and will be sent on the next try.`};
         }
         budget.wrote++;
+        // What it offers may have changed with it (subtitles): the manifests kept for its stream addresses are asked again (streams.ts).
+        await manifestsStale(env, hub.id).run();
       }
+    }
+    // The stream address the hub asks for everyone carries AIOStreams' own form of the setup's password, which only AIOStreams can make.
+    // Asked for once (streams.ts reads it).
+    if (!players.enc) {
+      const read = await fetch(`${players.at ?? env.UP_ORIGIN}/api/v1/user`, {headers: basic(players)}).catch(() => null);
+      const enc = read?.status === 200 ? ((await read.json().catch(() => null)) as {data?: {encryptedPassword?: string}} | null)?.data?.encryptedPassword : null;
+      if (!enc) return {state: 'error', message: 'AIOStreams did not answer, so the players were not brought in step. It will be tried again on your next change.'};
+      players = {...players, enc}; await (await putSecret(env, hub.id, HUB_OWNER, 'players', players)).run();
     }
     // Each person signs in upstream under this setup with their own name. The kept sign-in answer, if any, is left in place.
     // Only those without a setup of their own yet keep one; the rest sign in to their own AIOMetadata setup.
@@ -996,14 +1012,19 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
       const user = `${players.uuid}/${person.name}`, base = `${players.at ?? env.UP_ORIGIN}${MOUNT}`, had = await held<{user: string; pass: string; auth?: string; base?: string}>(env, vault, hub.id, person.id, 'upstream');
       if (!had || had.user !== user || had.pass !== players.password || had.base !== base) signedUp.add(person.id), writes.push(await putSecret(env, hub.id, person.id, 'upstream', {...(had?.user.split('/')[0] === players.uuid ? had : {}), user, pass: players.password, base}));
     }
+    // Whether each person's streams go through their variant, now that AIOStreams holds it (streams.ts reads it with their token).
+    for (const person of people) {
+      const kept = streamed.get(person.id)!.kept, variant = variants.some(item => item.id === variantOf(person.id));
+      if (!!kept.variant !== variant) writes.push(await putSecret(env, hub.id, person.id, STREAMS, {...kept, variant}));
+    }
     if (writes.length) await env.DB.batch(writes);
     return players;
   };
-  // Everyone's own setup waits only for the AIOStreams step (their stream address names their variant there), never for the hub's
-  // Home. Both are waited for before anything is answered, so nothing is left half-done when the request ends.
+  // Everyone's own setup waits only for the AIOStreams step, never for the hub's Home. Both are waited for before anything is answered,
+  // so nothing is left half-done when the request ends.
   const fronted = (async () => {
     const up = await streams();
-    return {up, got: 'state' in up || !keys ? null : await syncFronts(env, vault, hub.id, people, up, variants, keys, budget, aiom)};
+    return {up, got: 'state' in up || !keys ? null : await syncFronts(env, vault, hub.id, people, keys, budget, aiom)};
   })();
   const [step, home] = await Promise.allSettled([fronted, homesDone]);
   if (step.status === 'rejected') throw step.reason;
@@ -1028,22 +1049,15 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
 
 /* Each person's own Jellyfin server on AIOMetadata. Worked out again on every sync from the hub, their group and themselves, and
    saved only when the result changed, so a change at the hub reaches everyone who has not changed that setting for themselves.
-   Their streams come from the hub's one AIOStreams setup, through their own variant. */
-async function syncFronts(env: Env, vault: Vault, hub: string, people: {id: string; name: string; want: Want; jf: string}[], players: Home, variants: Variant[], keys: Keys, budget: Budget, aiom: ReturnType<typeof gate>): Promise<{note: string; more: boolean; moved: Set<string>}> {
-  let note = '', more = false, streams = players.enc ? players : null;
-  if (!streams) {
-    // The stream address carries AIOStreams' own form of the setup's password, which only AIOStreams can make. Asked for once.
-    const read = await fetch(`${env.UP_ORIGIN}/api/v1/user`, {headers: basic(players)}).catch(() => null);
-    const enc = read?.status === 200 ? ((await read.json().catch(() => null)) as {data?: {encryptedPassword?: string}} | null)?.data?.encryptedPassword : null;
-    if (!enc) return {note: 'AIOStreams did not answer, so the players were not brought in step. It will be tried again on your next change.', more: false, moved: new Set()};
-    streams = {...players, enc}; await (await putSecret(env, hub, HUB_OWNER, 'players', streams)).run();
-  }
-  const base = `${env.UP_ORIGIN}/stremio/${players.uuid}/${encodeURIComponent(streams.enc!)}`, writes = [], moved = new Set<string>();
+   Their streams come from the hub (streams.ts), which asks the hub's AIOStreams setup through their own variant: their address
+   names neither the server nor the variant, so a change to either never saves their setup again. */
+async function syncFronts(env: Env, vault: Vault, hub: string, people: {id: string; name: string; want: Want; jf: string; streams: string}[], keys: Keys, budget: Budget, aiom: ReturnType<typeof gate>): Promise<{note: string; more: boolean; moved: Set<string>}> {
+  let note = '', more = false;
+  const writes = [], moved = new Set<string>();
   // A few people at a time. What each says is taken in people order, so the note shown never depends on which answered first.
   const done = await inTurn(people.map(person => async () => {
     const kept = await held<Catalogs>(env, vault, hub, person.id, PLAYER), client = kept?.client ?? newToken('a');
-    const variant = variants.some(item => item.id === `${OURS}c-${person.id}`) ? `/v/${OURS}c-${person.id}` : '';
-    const wanted: Wanted = {...wantedOf(person.want, keys, person.want.settings.limit), jellyfinUserName: person.name, jellyfinAppPassword: client, jellyfinStreamUrl: `${base}${variant}/manifest.json`, jellyfinResumeSource: 'auto', jellyfinUsers: [],
+    const wanted: Wanted = {...wantedOf(person.want, keys, person.want.settings.limit), jellyfinUserName: person.name, jellyfinAppPassword: client, jellyfinStreamUrl: person.streams, jellyfinResumeSource: 'auto', jellyfinUsers: [],
       // What production carries on AIOStreams' Home address and in its personas, here set on the person's own server.
       ageRating: RATING[person.want.settings.limit] ?? 'None', jellyfinSkipSource: person.want.settings.skip ? 'auto' : 'off',
       // Kids: a title with no rating could be anything, so it is left out too. Only then is it set, so nobody else's setup changes.
