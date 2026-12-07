@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- Home fails over per request, as streams do. With a Home list, anything an app reads that the server in use fails (no answer, an
+  error, or nothing in ten seconds) is answered from that person's setup kept ready on the next server on the list, with the same
+  ids, so a Home, a title not opened lately and play all go on in the minutes before the hub moves. The hub's own copies still stand
+  in first, as they hold what people watched. Play reports, ticks and other changes stay with the server in use. Nothing changes
+  while it answers, or for a hub without a Home list.
 - A server on the Streams or Home list that keeps refusing the hub's setup now says so under its row on the Servers card, instead of
   getting ready forever. One that is only down still just says getting ready.
 - The hub moves Home by itself. With a Home list, when two or more people's apps fail on the server in use (or the only person's, on

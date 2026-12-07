@@ -571,6 +571,10 @@ const standIn = async (request, answer) => {
       if (!home.config.jellyfinAppPassword || body.Pw !== home.config.jellyfinAppPassword) return send(401, {});
       fake.signIns++; return send(200, {AccessToken: `aiom-token-${uuid}`, ServerId: uuid, User: {Id: uuid, Name: home.config.jellyfinUserName, ServerId: uuid}, SessionInfo: {UserId: uuid, Id: uuid.replace(/-/g, '')}});
     }
+    // `sick`, by server: every call to a setup there but a sign-in answered with that status, or 'hang': nothing, then cut off `sickFor` ms on.
+    const sick = fake.sick?.[on];
+    if (sick === 'hang') {await new Promise(done => setTimeout(done, fake.sickFor ?? 15_000).unref()); return request.socket.destroy();}
+    if (sick) return send(sick, {});
     // `lost`: the server answers "not found" to everything; a list under GONE is not found whatever else it answers.
     if (fake.lost) return send(404, {});
     if (!(request.headers.authorization ?? '').includes(`Token="aiom-token-${uuid}"`)) return send(401, {});
@@ -6760,7 +6764,7 @@ test('a pick reads only the answers it wants, by key: a hub with two thousand ke
 // by `fake.edition`, with the setup's id and address where AIOMetadata puts them.
 const LIB = 'b2aa0000-0000-4000-8000-000000000001', LIB2 = 'b2aa0000-0000-4000-8000-000000000002';
 const viewOf = (type, catalog) => {const hash = createHash('md5').update(`view|${type}|${catalog}`).digest(); hash[0] = 0xb2; return hash.toString('hex');};
-const homeItem = (uuid, name, extra = {}) => ({Name: name, ServerId: uuid, Id: 'a1110100-0000-0000-0100-ffffff010000', Type: 'Movie', Etag: `${uuid.replace(/-/g, '')}-1`, UserData: {Key: uuid, Played: !!fake.ticked}, ...(fake.mark ? {Overview: 'a {{aiohub:person}} b'} : {}), Poster: `${UP}/jellyfin/${uuid}/Items/x/Images/Primary`, ...extra});
+const homeItem = (uuid, name, extra = {}) => ({Name: name, ServerId: uuid, Id: 'a1110100-0000-0000-0100-ffffff010000', Type: 'Movie', Etag: `${uuid.replace(/-/g, '')}-1`, UserData: {Key: uuid, Played: !!fake.ticked}, ...(fake.mark ? {Overview: 'a {{aiohub:person}} b'} : {}), Poster: `${fake.homes.get(uuid)?.server === 'two' ? TWO : UP}/jellyfin/${uuid}/Items/x/Images/Primary`, ...extra});
 // Pages past Home (`fake.pastHome`): Continue Watching, Next Up, a title (with a version whose address and subtitles are secrets, and
 // `fake.overview` characters of overview), its seasons and episodes, told apart by setup and `fake.edition`. With `fake.empty` the lists
 // have nothing in them, as AIOMetadata 4.2.3 answers when it cannot read the title.
@@ -7968,6 +7972,17 @@ const homeOn = async url => owner('PUT', '/api/host', {aiostreams: (await shownH
 const syncedAll = async () => {for (let n = 0; n < 12; n++) {const got = (await owner('POST', '/api/sync', {})).body; if (!got.more) return got;} return null;};
 // The cron's step for it run alone until nobody is behind (or what is waits for its next try).
 const homesNow = async () => {for (let n = 0; n < 8 && sql(`SELECT 1 AS y FROM rows_cache WHERE kind = 'home-behind' AND at <= ${Math.floor(Date.now() / 1000)}`).length; n++) await step('homes');};
+/* ---------- Home per request (worker/front.ts, readyFor; docs/failover.md, step 5) ---------- */
+// One person's app (Ada's, as the move tests signed her in), its answer as it came and whether a setup kept ready gave it (x-hub-from).
+const adaAsks = async (path, init = {}) => {const began = Date.now(), answer = await fetch(`${BASE}${at()}${path}`, {...init, headers: {'content-type': 'application/json', authorization: `MediaBrowser Client="Strand", Device="Mac", DeviceId="move-Ada", Token="${tokens.Ada}"`, ...init.headers}, redirect: 'manual'}); return {status: answer.status, text: await answer.text(), from: answer.headers.get('x-hub-from'), how: answer.headers.get('x-hub-kept'), location: answer.headers.get('location'), ms: Date.now() - began};};
+const adaJf = () => sql("SELECT jf FROM people WHERE id = 'ada'")[0].jf, noCopies = async () => {await idle(); sql('DELETE FROM kept; DELETE FROM kept_people');};
+test('a hub without a Home list: a read the server in use fails gets its answer as it came, and nothing else is asked', async () => {
+  assert.equal((await shownHomes()).homesAlso, undefined); await noCopies();
+  const asked = fake.asked.length; fake.sick = {one: 503};
+  try {for (const path of ['/UserViews', `/Users/${adaJf()}/Items/${VERSION_CASES[0].id}`]) assert.deepEqual([(await adaAsks(path)).status], [503], path);}
+  finally {fake.sick = null;}
+  assert.deepEqual(fake.asked.slice(asked).filter(call => !call.startsWith('one:aiom GET /jellyfin/')), []); assert.equal(vaultNow().filter(row => row.kind.startsWith('upstream-aiom@')).length, 0);
+});
 test('another Home server listed: tried by doing when added; everyone’s setup made there behind, a few people a run within the run’s calls; a change reaches the one in use at once and the others after; in step, nothing is sent; another hub’s list never touches this one', async () => {
   // (Five people at least, so a run's share shows: Hal joins if there are fewer.)
   if (ownersOf('aiom').length < 5) {assert.equal((await owner('PUT', '/api/people/hal', {rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, trakt: false, lists: false, name: 'Hal', groupId: 'mein'})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});}
@@ -8317,6 +8332,106 @@ test('Home: with no other server passing nothing moves, It needs you is said onc
     for (const table of ['hubs WHERE id', 'secrets WHERE hub', 'devices WHERE hub', 'server_people WHERE hub', 'rows_cache WHERE hub', 'foryou_sync WHERE hub', 'ops WHERE hub']) sql(`DELETE FROM ${table} = '${solo}'`);
   }
   await calmed(); nobodyNamed();
+});
+test('Home per request: a read the server in use fails (hanging up, a 5xx, a 404 where the route is always there, nothing in time) is answered by the setup kept ready on the next listed server, with the same ids, shown as the hub’s; signed in there once, kept; a kept copy first; a 404 or 401 of its own, a report and a write go nowhere else; the server in use still counted as failing, nobody named', async () => {
+  // (Her sign-ins' brake let go: the moves before used it up.)
+  await calmed(); await noCopies(); sql("DELETE FROM secrets WHERE kind LIKE 'upstream-aiom@%'; DELETE FROM attempts WHERE key LIKE 'mint:%'");
+  const jf = adaJf(), there = readyOn(TWO, 'ada'), mine = aiomOf('Ada'), dm = VERSION_CASES[0], HOST = TWO_HOST(), logFrom = readFileSync(process.env.AIOHUB_LOG, 'utf8').length;
+  assert.ok(there?.uuid && there.client && there.uuid !== mine.uuid, 'kept ready there, with her app password');
+  const home = ['/UserViews', `/Users/${jf}/Items?ParentId=${LIB}&Limit=20`], title = `/Users/${jf}/Items/${dm.id}`;
+  const versions = (headers = {}) => adaAsks(`/Items/${dm.id}/PlaybackInfo?UserId=${jf}`, {method: 'POST', body: JSON.stringify({UserId: jf}), headers});
+  const sources = text => JSON.parse(text).MediaSources.map(one => one.Path).sort(), titled = text => {const {Id, Name, Type, ServerId} = JSON.parse(text); return {Id, Name, Type, ServerId};};
+  const twoCalls = from => fake.asked.slice(from).filter(call => call.startsWith('two:aiom'));
+  const signedThere = () => vaultNow().find(row => row.owner === 'ada' && row.kind === `upstream-aiom@${HOST}`)?.value;
+  // All well: hers answers, and nothing is asked of the second or read for it.
+  let from = fake.asked.length; const was = {};
+  for (const path of [...home, title]) {const got = await adaAsks(path); assert.deepEqual([got.status, got.from], [200, null], path); was[path] = got.text;}
+  const given = await versions(); assert.deepEqual([given.status, given.from], [200, null]);
+  assert.deepEqual(twoCalls(from), []); assert.equal(signedThere(), undefined); await noCopies();
+  const signIns = fake.signIns; from = fake.asked.length;
+  const cases = [['hanging up', () => fake.dead.add('one:aiom'), () => fake.dead.delete('one:aiom')], ['a 503', () => {fake.sick = {one: 503};}, () => {fake.sick = null;}],
+    ['nothing in time', () => {fake.sick = {one: 'hang'}; fake.sickFor = 5000;}, () => {fake.sick = null; fake.sickFor = undefined;}]];
+  for (const [how, fail, mend] of cases) {
+    fail();
+    try {
+      // (Her server not answering: the next asked once it has said nothing for the hedge, 1.5 s here, SLOW otherwise; well before it is cut off.)
+      const hedge = {'x-test-hedge': '1500'};
+      for (const path of [...home, title]) {
+        const got = await adaAsks(path, {headers: hedge});
+        assert.deepEqual([got.status, got.from], [200, 'ready'], `${how}: ${path}`); assert.ok(got.ms < 4000, `${how}: ${path} took ${got.ms} ms`);
+        if (path === title) assert.deepEqual(titled(got.text), titled(was[path]), how); else assert.equal(got.text, was[path], `${how}: ${path}`);
+        for (const secret of [there.uuid, there.uuid.replace(/-/g, ''), `aiom-token-${there.uuid}`, TWO, there.client]) assert.ok(!got.text.includes(secret), `${how}: ${path} holds ${secret}`);
+      }
+      sql("DELETE FROM rows_cache WHERE kind LIKE 'stream:%'");
+      const got = await versions(hedge); assert.deepEqual([got.status, got.from], [200, 'ready'], how); assert.deepEqual(sources(got.text), sources(given.text), how);
+      // Its versions' addresses are kept as hers are: her app's play of one goes there while her server fails, and nothing is asked of the second.
+      await idle(); const asked = fake.asked.length, [first] = JSON.parse(got.text).MediaSources, play = await adaAsks(`/Videos/${dm.id}/stream.mkv?mediaSourceId=${first.Id}&static=true`, {headers: {'x-test-wait': '1500'}});
+      assert.deepEqual([play.status, play.location], [302, first.Path], how); assert.deepEqual(twoCalls(asked), [], how);
+      // Nothing of hers kept from it: copies are only ever her own server's.
+      await idle(); assert.deepEqual(sql("SELECT ask FROM kept WHERE person = 'ada'"), [], how);
+    } finally {mend();}
+    await noCopies();
+  }
+  // Signed in there once, for everything, and kept as her sign-in is: in the vault, by hub and person, for that setup.
+  assert.equal(fake.signIns - signIns, 1); assert.equal(twoCalls(from).filter(call => call.endsWith('/Users/AuthenticateByName')).length, 1);
+  const hers = vaultNow().find(row => row.owner === 'ada' && row.kind === 'upstream-aiom').value;
+  assert.deepEqual([signedThere().base, signedThere().pass, signedThere().user], [`${TWO}/jellyfin/${there.uuid}`, there.client, hers.user]); assert.notEqual(JSON.parse(signedThere().auth).AccessToken, JSON.parse(hers.auth).AccessToken);
+  // A 404 where the route is always there (how the 2 Dec outage answered) is its failure; a title's 404 is an answer about that title.
+  fake.sick = {one: 404}; from = fake.asked.length;
+  try {
+    const views = await adaAsks('/UserViews'); assert.deepEqual([views.status, views.from, views.text], [200, 'ready', was['/UserViews']]);
+    from = fake.asked.length; const gone = await adaAsks(title); assert.deepEqual([gone.status, gone.from], [404, null]); assert.deepEqual(twoCalls(from), []);
+  } finally {fake.sick = null;}
+  await noCopies();
+  // A kept copy stands in first: it has her history, which the one kept ready gets only at a switch.
+  assert.equal((await adaAsks('/UserViews')).how, 'fresh'); await idle(); fake.sick = {one: 503}; from = fake.asked.length;
+  try {const got = await adaAsks('/UserViews'); assert.match(got.how ?? '', /^(kept|down) /); assert.equal(got.from, null); assert.deepEqual(twoCalls(from), []);}
+  finally {fake.sick = null;}
+  await noCopies();
+  // A report while her server fails is answered 204 by the hub and sent to hers once more, never to the second; a write goes nowhere else.
+  fake.sick = {one: 503}; from = fake.asked.length;
+  try {
+    assert.equal((await adaAsks('/Sessions/Playing', {method: 'POST', body: JSON.stringify({ItemId: dm.id, PositionTicks: 0}), headers: {'x-test-wait': '500'}})).status, 204);
+    assert.equal((await adaAsks(`/Users/${jf}/PlayedItems/${dm.id}`, {method: 'POST'})).status, 503);
+    await pause(2500); await idle();
+    assert.deepEqual(twoCalls(from), []); assert.ok(fake.asked.slice(from).filter(call => call.startsWith('one:aiom POST') && call.endsWith('/Sessions/Playing')).length >= 2, 'sent to hers again');
+  } finally {fake.sick = null;}
+  // A 401 of its own (its sign-in refused, signed in anew and refused again) goes back as it came: never a sign-in of the second's.
+  fake.sick = {one: 401}; from = fake.asked.length;
+  try {const got = await adaAsks(title); assert.deepEqual([got.status, got.from], [401, null]); assert.deepEqual(twoCalls(from), []);}
+  finally {fake.sick = null; sql("DELETE FROM attempts WHERE key LIKE 'mint:%'");}
+  // A running copy that remembers nothing (x-test-cold) signs in there no more: it reads the one kept. One turned away there is made anew, once.
+  fake.sick = {one: 503}; const before = fake.signIns;
+  try {
+    let got = await adaAsks('/UserViews', {headers: {'x-test-cold': '1'}}); assert.deepEqual([got.status, got.from, fake.signIns - before], [200, 'ready', 0]);
+    const signed = signedThere(); keepSecret('ada', `upstream-aiom@${HOST}`, {...signed, auth: JSON.stringify({...JSON.parse(signed.auth), AccessToken: 'stale'})});
+    got = await adaAsks('/UserViews', {headers: {'x-test-cold': '1'}}); assert.deepEqual([got.status, got.from, fake.signIns - before], [200, 'ready', 1]); assert.notEqual(JSON.parse(signedThere().auth).AccessToken, 'stale');
+    // Refused there even so: never passed on (the app would take it for its own sign-in); hers as it came.
+    fake.sick = {one: 503, two: 401}; got = await adaAsks('/UserViews', {headers: {'x-test-cold': '1'}}); assert.deepEqual([got.status, got.from], [503, null]);
+  } finally {fake.sick = null;}
+  await noCopies();
+  // Counted as failing all the same, the second's answers never as hers: a minute two hours back, with two of her reads answered there while
+  // hers said nothing (two lists: the same one asked again while the first is on its way shares its call), and a call after it, as the Worker
+  // writes a minute when the next begins. Counted as the second answers, not when hers is given up on (20 s on here). One keyed mark, naming
+  // nobody.
+  const minute = Math.floor((Date.now() - 7200_000) / 60_000) * 60, counted = () => sql(`SELECT calls, failed FROM server_minutes WHERE server = 'aiometadata' AND minute = ${minute}`);
+  sql(`DELETE FROM server_minutes WHERE minute = ${minute}; DELETE FROM server_people WHERE minute = ${minute}`);
+  fake.sick = {one: 'hang'}; fake.sickFor = 20_000;
+  try {for (const path of home) assert.equal((await adaAsks(path, {headers: {'x-test-ago': '7200', 'x-test-hedge': '1500'}})).from, 'ready', path);}
+  finally {fake.sick = null; fake.sickFor = undefined;}
+  await adaAsks('/System/Info'); for (let n = 0; n < 40 && !counted().length; n++) await pause(100);
+  assert.deepEqual(counted(), [{calls: 2, failed: 2}]); await idle();
+  const marks = sql(`SELECT mark FROM server_people WHERE server = 'aiometadata' AND minute = ${minute}`); assert.equal(marks.length, 1);
+  for (const name of [...sql('SELECT id, name FROM people').flatMap(row => [row.id, row.name])]) assert.ok(!marks[0].mark.includes(name.toLowerCase()), name);
+  sql(`DELETE FROM server_minutes WHERE minute = ${minute}; DELETE FROM server_people WHERE minute = ${minute}`); await noCopies();
+  // Never logged: no sign-in, token, setup or app password of either.
+  const log = readFileSync(process.env.AIOHUB_LOG, 'utf8').slice(logFrom);
+  for (const secret of [there.uuid, mine.uuid, there.client, `aiom-token-${there.uuid}`, tokens.Ada]) assert.ok(!log.includes(secret), 'logged a secret');
+  assert.match(log, /"home":"ready"/);
+  // Taken off the list, the sign-in made there goes with the setups kept there; listed again, they are made again behind.
+  assert.equal((await owner('PUT', '/api/host/homes', {list: []})).status, 200); assert.equal(signedThere(), undefined);
+  // (The setups set aside there are left for the leaving step, which the tests after this one run with the first AIOStreams server silent.)
+  assert.equal((await owner('PUT', '/api/host/homes', {list: [TWO]})).status, 200); await homesNow(); assert.deepEqual(homesBehind(), []); await calmed();
 });
 test('Streams: nothing moves, but lookups failing on the first with its own check failing twice a minute apart are said once as coming from the next that passes, on the card until it answers; with none passing, It needs you; a listed server failing its hourly check twice is less cover, said once', async () => {
   await calmed(); const before = notified.calls.length, streamsOn = (await shownHomes()).hostUrl || UP, side = streamsOn === TWO ? 'two' : 'one', other = side === 'one' ? 'two' : 'one', OTHER = side === 'one' ? TWO : UP;

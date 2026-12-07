@@ -593,7 +593,8 @@ async function switching(env: Env, hub: string, origin: string, also: string[], 
     // (One its server lost holds nothing to keep or remove.)
     if (!one.was.lost) rows.push(setAside(one.owner, one.kind, {...one.was, at: one.was.at ?? origin}, also, time, player, player));
     gone.push([one.owner, readyKind(one.kind, origin)]);
-    if (player) players.push(one.owner);
+    // (With it, the sign-in the apps' requests made there while it stood in: front.ts, readyFor. Theirs there is made anew.)
+    if (player) {players.push(one.owner); gone.push([one.owner, readyKind(VIA, origin)]);}
   }
   const sealed = await sealedRows(env, hub, rows);
   const moved = all.filter(one => one.kind === PLAYER).map(one => [one.owner, one.sealedWas.slice(3, 19), sealed.find(([owner, kind]) => owner === one.owner && kind === PLAYER)![2].slice(3, 19)]);
@@ -1487,7 +1488,7 @@ export async function homesReady(site: Env): Promise<boolean> {
     for (const kind of kinds.filter(kind => !also.some(url => readyKind(PLAYER, url) === kind) && !(moving && kind === readyKind(PLAYER, origin)))) {
       const one = await held<Catalogs>(env, vault, hub, person, kind);
       if (one?.uuid && one.at) writes.push(writeRows(env, hub, await sealedRows(env, hub, [setAside(person, PLAYER, one as Catalogs & {at: string}, [], time, !!one.unread)])));
-      writes.push(env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(hub, person, kind));
+      writes.push(env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind IN (?, ?)').bind(hub, person, kind, `${VIA}${kind.slice(PLAYER.length)}`));
     }
     if (moving) {writes.push(later(also, READY_AGAIN)); continue;}
     const behind: {url: string; ready: Catalogs | null}[] = [];
@@ -1531,7 +1532,8 @@ export async function homesReady(site: Env): Promise<boolean> {
   return worked;
 }
 /* A Home server taken off the list (api.ts, setHomes): every setup kept ready there is set aside, to be removed by the cron (leaving) as any
-   old one, a person's own held until its history is read when it was in use until a switch (unread). One query; the writes answer. */
+   old one, a person's own held until its history is read when it was in use until a switch (unread); the sign-ins made there while one stood
+   in (front.ts, readyFor) go. One query; the writes answer. */
 export async function unlistedHome(env: Env, hub: string, url: string): Promise<D1PreparedStatement[]> {
   const suffix = `${READY_HOME}${hostOf(url)}`, rows = (await env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ? AND kind IN (?, ?)').bind(hub, `${PLAYER}${suffix}`, `catalogs${suffix}`).all<{owner: string; kind: string; value: string}>()).results;
   const aside: [string, string, unknown][] = [];
@@ -1539,7 +1541,7 @@ export async function unlistedHome(env: Env, hub: string, url: string): Promise<
     const one = await unseal<Catalogs>(env, `${hub}/${row.owner}/${row.kind}`, row.value), kind = row.kind.slice(0, -suffix.length);
     if (one?.uuid) aside.push(setAside(row.owner, kind, {...one, at: one.at ?? url}, [], now(), kind === PLAYER && !!one.unread));
   }
-  return [...(aside.length ? [writeRows(env, hub, await sealedRows(env, hub, aside))] : []), env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND kind IN (?, ?)').bind(hub, `${PLAYER}${suffix}`, `catalogs${suffix}`)];
+  return [...(aside.length ? [writeRows(env, hub, await sealedRows(env, hub, aside))] : []), env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND kind IN (?, ?, ?)').bind(hub, `${PLAYER}${suffix}`, `catalogs${suffix}`, `${VIA}${suffix}`)];
 }
 /* The setups left behind, for the manager (the Servers card, Background work): by server, how many are still to be removed and how many
    were given up on; and the AIOStreams setup kept while a move finishes counts as one to be removed. Nothing but hosts and counts. */

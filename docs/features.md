@@ -214,6 +214,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   each listed server once an hour. The card says "Moved here by itself", or how many people are switched so far; Needs a look when
   no other server passed or a listed one stopped passing; under Streams, where lookups have come from while the first fails. Background
   work has a line, Watching servers.
+- **Home per request.** With a Home list, until the hub moves, a read the server in use fails (no answer, an error, or nothing in ten
+  seconds) is asked of the person's setup kept ready on the next listed server, with the same ids, and its answer shown as the hub's:
+  a Home, a title, its versions, play. The hub's kept copies stand in first. Reports, ticks and other changes stay with the server in
+  use. The hub signs in there the first time it is needed and keeps that sign-in. The server in use is still counted as failing.
 - **Notifications.** One address under Servers (an ntfy topic, a Discord or Slack webhook, or anything that takes a line of text), off
   until set, with Send a test. One line when the hub acted by itself or needs the manager, the same one at most once in six hours.
   Servers named and people counted, never who or what they watch.

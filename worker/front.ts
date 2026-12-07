@@ -27,7 +27,8 @@ import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
 import {HEDGE, askedOf, forgetSearch, searchFor, warm} from './search';
 import type {Server} from './servers';
-import {countStreams, judge, tally} from './servers';
+import {SLOW, countStreams, judge, tally} from './servers';
+import {race} from './streams';
 import type {Look} from './kept';
 import {FRESH, PATIENCE, WAIT, writable, wrote, bared, ended, failing, filled, keep, listed, look, missing, movedNow, pastEnd, playing, refuses, renewing, resumed, saysNothing, shown, standIn, stood, stoodPage, ticketOf, together, unwritten} from './kept';
 
@@ -78,9 +79,12 @@ interface Answer {AccessToken: string; User: {Id: string; Name?: string}; Sessio
 // too, so what they play is passed on to Trakt (see scrobble, below, which asks again each time).
 // limit: the daily limit that applies to them, 0 for none (requests.ts: their share of the hub's budget; read with the seat, so a change reaches their apps
 // within twenty seconds, as a pause does).
-interface Seat {setup: string; limit: number; hub: string; person: string; subs: string[]; audio: string[]; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean}
+// from: a person's setup kept ready on another listed Home server, answering while the one in use fails (readyFor, below): that server's host.
+interface Seat {setup: string; limit: number; hub: string; person: string; subs: string[]; audio: string[]; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean; from?: string}
 // Kept for a few seconds per running copy of the Worker, so a page of posters is one lookup, not fifty.
-interface Found {id: string; up: string; at: number; pictures: string; name: string}
+// homes: with a Home list (api.ts, setHomes), every Home server of the hub, the one in use first, then the list in order: each person's
+// setup is kept ready on each but the one it is on (readyFor). The one in use too, as what a running copy read may be a switch old.
+interface Found {id: string; up: string; at: number; pictures: string; name: string; homes: string[]}
 const hubs = new Map<string, Found>(), seats = new Map<string, Seat>();
 /* A person's top-level libraries on their own server, asked for once and kept ten minutes per running copy. */
 const libraries = new Map<string, {ids: Set<string>; at: number}>();
@@ -142,7 +146,7 @@ const DEFAULT_NAME = 'AIOHub';
 /* A saved hub is looked up again on its next request here; other running copies catch up within the minute. */
 export const forgetHub = (code: string) => hubs.delete(code);
 /* Someone's connections changed: their apps here are looked up again on their next request (other copies within twenty seconds). */
-export const forgetSeats = (hub: string, person: string) => {for (const [id, seat] of seats) if (seat.hub === hub && seat.person === person) seats.delete(id);};
+export const forgetSeats = (hub: string, person: string) => {for (const [id, seat] of seats) if (seat.hub === hub && seat.person === person) seats.delete(id); for (const key of standbys.keys()) if (key.startsWith(`${hub}/${person}/`)) standbys.delete(key);};
 // A hub looked up over a minute ago, but not ten, answers this request and is looked up again beside it, so nobody waits for that.
 async function hubOf(env: Env, code: string, ctx: ExecutionContext): Promise<Found | null> {
   const known = hubs.get(code), age = known ? Date.now() - known.at : Infinity;
@@ -156,16 +160,18 @@ async function readHub(env: Env, code: string): Promise<Found | null> {
   const row = await env.DB.prepare("SELECT h.id, h.data, s.value FROM hubs h LEFT JOIN secrets s ON s.hub = h.id AND s.owner = '#hub' AND s.kind = 'catalogs' WHERE h.code = ?").bind(code).first<{id: string; data: string; value: string | null}>();
   if (!row) return null;
   // Each hub can use its own AIOStreams server; everything below talks to that one.
-  const data = JSON.parse(row.data) as {hostUrl?: string; metaUrl?: string; serverName?: string}, home = await unseal<{uuid: string; at?: string}>(env, `${row.id}/#hub/catalogs`, row.value);
+  const data = JSON.parse(row.data) as {hostUrl?: string; metaUrl?: string; serverName?: string; homesAlso?: {url?: string}[]}, home = await unseal<{uuid: string; at?: string}>(env, `${row.id}/#hub/catalogs`, row.value);
   const pictures = home ? `${home.at ?? data.metaUrl ?? env.AIOM_ORIGIN}/jellyfin/${home.uuid}` : '';
-  const found = {id: row.id, up: data.hostUrl || env.UP_ORIGIN, at: Date.now(), pictures, name: data.serverName || DEFAULT_NAME};
+  const also = (data.homesAlso ?? []).map(one => String(one.url ?? '')).filter(Boolean), homes = also.length ? [...new Set([data.metaUrl || env.AIOM_ORIGIN || '', ...also].filter(Boolean))] : [];
+  const found = {id: row.id, up: data.hostUrl || env.UP_ORIGIN, at: Date.now(), pictures, name: data.serverName || DEFAULT_NAME, homes};
   hubs.set(code, found); return found;
 }
 /* Signs in to AIOStreams as this person and keeps the answer, so it happens once and not on every app sign-in. */
 async function mint(env: Env, hub: string, person: string, jf: string, upstream: Upstream, kind = 'upstream'): Promise<Answer | null> {
   // A brake: AIOStreams allows only a few sign-ins per address, so one person gets at most two there in ten minutes, however often
   // it says no. Their own AIOMetadata setup has no such limit, so a few more are allowed (each device may need one after a change).
-  const brake: [string, number][] = [[`mint:${hub}:${person}`, kind === VIA ? 6 : 2]];
+  // (A sign-in to a setup kept ready on another listed server, READY_SIGNIN, counts with theirs: the same six.)
+  const brake: [string, number][] = [[`mint:${hub}:${person}`, kind.startsWith(VIA) ? 6 : 2]];
   if (await blocked(env, brake)) return null;
   await failed(env, brake);
   const answer = await fetch(`${upstream.base ?? env.UP_ORIGIN + MOUNT}/Users/AuthenticateByName`, {method: 'POST', headers: {'content-type': 'application/json', authorization: `MediaBrowser Client="AIOHub", Device="AIOHub", DeviceId="hub-${jf}", Version="1"`}, body: JSON.stringify({Username: upstream.user, Pw: upstream.pass})});
@@ -187,9 +193,42 @@ async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
   const seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budgetOf(env, row.budget)), hub, person: row.person, subs: languagesOf(row.subs), audio: languagesOf(row.audio), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
   if (seats.size > 2000) seats.clear(); seats.set(id, seat); return seat;
 }
+/* Home per request (docs/failover.md, step 5). A person's setup kept ready on each other listed Home server (native.ts, homesReady:
+   `aiom@<host>`) holds their settings, their Jellyfin user name and their app password (`client`), and gives the apps the same ids as the
+   one in use: so a request their server in use fails can be asked of it unchanged but for the address and the sign-in. The sign-in there is
+   made only when it is first needed and kept as theirs is (READY_SIGNIN, by hub and person, `upstream-aiom@<host>`), within their sign-ins'
+   brake (mint); each running copy remembers it REMEMBER, as it does a seat. One for each of the hub's Home servers (Found.homes) but the one
+   their setup is on, in order, each looked up only when it is to be asked (`refused`: the token it just turned away, to sign in anew). One
+   vault read for them all, when the first is. Nothing of it logged. */
+export const READY_SIGNIN = `${VIA}@`;
+const standbys = new Map<string, {seat: Seat; at: number}>();
+const hostOf = (url: string) => {try {return new URL(url).host;} catch {return url;}};
+function readyFor(env: Env, seat: Seat, homes: string[]): ((refused?: string) => Promise<Seat | null>)[] {
+  const own = new URL(seat.base).origin, where = (kind: string) => `${seat.hub}/${seat.person}/${kind}`;
+  let rows: Promise<Map<string, string>> | null = null;
+  const read = () => rows ??= env.DB.prepare('SELECT kind, value FROM secrets WHERE hub = ?1 AND owner = ?2 AND (kind = ?3 OR (kind >= ?4 AND kind < ?5) OR (kind >= ?6 AND kind < ?7))')
+    .bind(seat.hub, seat.person, VIA, 'aiom@', 'aiom@~', READY_SIGNIN, `${READY_SIGNIN}~`).all<{kind: string; value: string}>().then(got => new Map(got.results.map(row => [row.kind, row.value])), () => new Map());
+  return homes.filter(url => url !== own).map(url => async (refused?: string) => {
+    const host = hostOf(url), key = `${seat.hub}/${seat.person}/${host}`, known = standbys.get(key);
+    if (!refused && known && Date.now() - known.at < REMEMBER) return known.seat;
+    standbys.delete(key);
+    const vault = await read(), ready = await unseal<{uuid?: string; client?: string}>(env, where(`aiom@${host}`), vault.get(`aiom@${host}`));
+    // (One still being made there: not ready to answer.)
+    if (!ready?.uuid || !ready.client) return null;
+    const kind = `${READY_SIGNIN}${host}`, base = `${url}${MOUNT}/${ready.uuid}`, via = await unseal<Upstream>(env, where(VIA), vault.get(VIA)), kept = await unseal<Upstream>(env, where(kind), vault.get(kind));
+    if (!via?.user) return null;
+    const had = kept?.auth && kept.base === base && kept.pass === ready.client ? JSON.parse(kept.auth) as Answer : null;
+    const answer = had && had.AccessToken !== refused ? had : await mint(env, seat.hub, seat.person, seat.jf, {user: via.user, pass: ready.client, base}, kind);
+    if (!answer) return null;
+    const standby: Seat = {...seat, up: answer.AccessToken, upId: answer.User.Id, base, from: host};
+    if (standbys.size > 2000) standbys.clear(); standbys.set(key, {seat: standby, at: Date.now()}); return standby;
+  });
+}
 /* Activity: players report what they are playing and how far in. The hub notes the latest state per person and title as those
    reports pass through: on start, on stop, and at most once a minute in between (once in ten minutes while it sits paused).
    Nothing is sent on a person's behalf unless their Trakt is connected and they turned its sync on (scrobble, below). */
+// A title's versions, asked for with a POST: a read all the same (Home per request, step 5, in front).
+const PLAYBACK_INFO = /^\/items\/[^/]+\/playbackinfo$/;
 /* Sent by apps all the time, and changing nothing a Home shows. */
 const QUIET_POSTS = /^\/(sessions\/(capabilities|playing\/ping|viewing|logout)|clientlog|displaypreferences|livestreams|syncplay|quickconnect|items\/[^/]+\/playbackinfo|users\/authenticate)/;
 const REPORTS: Record<string, 'start' | 'progress' | 'stop'> = {'/sessions/playing': 'start', '/sessions/playing/progress': 'progress', '/sessions/playing/stopped': 'stop'};
@@ -1215,7 +1254,9 @@ async function rightFirst(env: Env, seat: Seat, item: string, text: string, name
   if (sources.length < 2) return pair ? JSON.stringify({...answer, MediaSources: shown}) : text;
   const late = new Promise<undefined>(done => setTimeout(() => done(undefined), LATE_FACTS));
   const known = (facts ? await Promise.race([facts, late]) : undefined) ?? itemFacts(answer);
-  if (!known) return text;
+  // Not arranged (no facts in time: their server failing them, step 5, or slow): in the server's order, but each by the id an exchange kept
+  // for the title says, as a play of one is turned back by it (front, pairOf); else a play by its own id would be another version's.
+  if (!known) {const held = pair ?? await pairOf(env, seat, item); return held ? JSON.stringify({...answer, MediaSources: sources.map(source => typeof source.Id === 'string' ? {...source, Id: exchanged(held, source.Id)} : source)}) : text;}
   if (!facts && answer.Type === 'Movie') {if (kept.size > 500) kept.clear(); kept.set(`${seat.hub}/${seat.person}/f:${item.toLowerCase()}`, {at: Date.now(), got: Promise.resolve(known)});}
   const reader = seat.audio.length ? {audio: seat.audio, subtitles: seat.subs, marks: Object.values(MARKS)} : undefined;
   const got = arranged(sources, known, item, kin ? await Promise.race([kin, late]) : null, reader);
@@ -1372,20 +1413,24 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // A stream asked of their AIOMetadata: the address kept for that version (by the server's id; none named, the title's own), read
   // beside the request, used only if their server fails it (below).
   const standBy = seat?.kind === VIA && !says && streamed?.[1] && (request.method === 'GET' || request.method === 'HEAD') ? keptStreams(env, seat, streamed[1]).then(kept => kept[version || streamed[1]] ?? kept[Object.keys(kept).find(id => sameId(id, version || streamed[1])) ?? ''] ?? null, () => null) : null;
-  const send = (live: Seat | null, at?: string) => {
+  const send = (live: Seat | null, at?: string, signal?: AbortSignal) => {
     const headers = new Headers(), inbound: [string, string][] = live ? [[token, live.up], [live.jf, live.upId]] : [];
     for (const name of [...AUTH_HEADERS, 'content-type', 'accept', 'user-agent', 'range', 'accept-language']) {const value = request.headers.get(name); if (value) headers.set(name, swap(value, AUTH_HEADERS.includes(name) ? inbound : []));}
     const target = (live?.base ?? env.UP_ORIGIN + MOUNT) + (at ?? swap(forward, inbound) + swap(search, inbound));
     if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') return fetch(target, {headers: {upgrade: 'websocket'}});
-    return fetch(target, {method: request.method, headers, body: body === undefined ? undefined : swap(body, inbound), redirect: 'manual'});
+    return fetch(target, {method: request.method, headers, body: body === undefined ? undefined : swap(body, inbound), redirect: 'manual', signal});
   };
   // How the server answered, for the Servers card (servers.ts), by the server the call went to. Kept going after an app that stopped
   // waiting hung up, so a server slow enough to be given up on is still counted. A sign-in it refused (401) is not its trouble: the
   // try after that one is what counts.
   const server: Server = seat?.kind === VIA ? 'aiometadata' : 'aiostreams';
+  // Counted once: as it answers, or, when a setup kept ready answered first (step 5, below), as no answer then (`given`).
+  let given = () => {};
   const ask = (live: Seat | null) => {
     const answer = send(live), began = Date.now();
-    const told = (status: number) => {const verdict = judge(request.method, path + url.search, status, Date.now() - began); return verdict && tally(env, hub, server, whenOf(request, env), verdict, seat?.person);};
+    let counted = false;
+    const told = (status: number) => {if (counted) return null; counted = true; const verdict = judge(request.method, path + url.search, status, Date.now() - began); return verdict && tally(env, hub, server, whenOf(request, env), verdict, seat?.person);};
+    given = () => {const work = told(0); if (work) ctx.waitUntil(logged('servers', work));};
     ctx.waitUntil(logged('servers', answer.then(got => told(got.status), () => told(0))));
     return answer;
   };
@@ -1460,7 +1505,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // (/Search/Hints) the same, in their shape; their server's, from a server seen to have none of its own, are its search's
   // (see hinted, below). The words TMDB's search reads by are read behind a person's first request to this running copy, or by
   // the first search that needs them. (The tests may ask for a copy that has read nothing yet.)
-  if (seat?.kind === VIA && TESTING(env) && request.headers.get('x-test-cold')) {forgetSearch(); hintless.clear();}
+  if (seat?.kind === VIA && TESTING(env) && request.headers.get('x-test-cold')) {forgetSearch(); hintless.clear(); standbys.clear();}
   if (seat?.kind === VIA) warm(env, ctx, hub);
   const sought = seat && !says && seat.kind === VIA && request.method === 'GET' && !ticket ? askedOf(url, lower) : null;
   // The same list asked for again while the first is on its way: one call, shared (kept.ts, together), with this app's own sign-in.
@@ -1469,6 +1514,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const noHints = seat && !says && seat.kind === VIA && request.method === 'GET' && lower === '/search/hints' && (hintless.get(new URL(seat.base).origin) ?? 0) > Date.now() && hintsAsked(url, seat.upId) ? {live: seat, upstream: new Response(JSON.stringify({SearchHints: [], TotalRecordCount: 0}), {status: 200, headers: {'content-type': 'application/json'}})} : null;
   // Their server is asked at once, but for a search: only when it is to answer.
   const askedAt = Date.now();
+  // Whether a setup kept ready may answer for their server (step 5, below), and how long theirs is waited for first.
+  const backing = seat?.kind === VIA && found.homes.length > 0 && (reading || PLAYBACK_INFO.test(lower)) && !request.headers.get('upgrade') && !!judge(request.method, path, 0, 0);
+  const hedge = Number(TESTING(env) && request.headers.get('x-test-hedge')) || SLOW;
   type Reaching = Promise<{live: Seat | null; upstream: Response}>;
   let reaching: Reaching | null = null;
   const reachNow = () => reaching ??= noHints ? Promise.resolve(noHints) : !sharing ? reach(seat) : !joined ? sharing.reaching : sharing.reaching.then(got => ({...got, live: got.live && seat ? {...seat, up: got.live.up, upId: got.live.upId} : got.live}));
@@ -1488,7 +1536,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       return new Response(text, {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-search': mine.how, 'x-hub-total-ms': String(Date.now() - started)}});
     }
   }
-  let reached: {live: Seat | null; upstream: Response} | null = null;
+  type Reached = {live: Seat | null; upstream: Response};
+  let reached: Reached | null = null;
   // The copy standing in for what their server gave (`got`; null: nothing in time, or no answer at all), if it still may. A row their
   // server says is not there is noted (and let go once gone for good) in the same trip as the copy is read.
   const standing = async (got: {live: Seat | null; upstream: Response} | null) => {
@@ -1507,7 +1556,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // A page past Home: what is kept is waited for only once their server failed it (see hearing). With nothing to stand in, the app
   // gets what their server gave, or waits on for it.
   if (ticket?.kind) {
-    const first = await Promise.race([reachNow().then(got => ({got}), () => ({got: null})), pause(PATIENCE).then(() => null)]);
+    // (With no copy to stand in and a setup kept ready to ask, not past SLOW: step 5, below, asks it.)
+    const late = backing ? hearing.then(heard => pause(heard?.stands ? PATIENCE : hedge)) : pause(PATIENCE);
+    const first = await Promise.race([reachNow().then(got => ({got}), () => ({got: null})), late.then(() => null)]);
     if (first?.got && !failing(first.got.upstream)) reached = first.got;
     else {
       was = await hearing;
@@ -1560,6 +1611,35 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     }
     if (got) reached = got;
   }
+  // Home per request (docs/failover.md, step 5): a read (or a title's versions) their server in use fails (no answer, a 5xx, or a 404 where
+  // every such server has the route: judge's failure), with no kept copy standing in above, is asked of their setup kept ready on the next
+  // listed Home server, then the one after (readyFor), as streams.ts asks the next Streams server: at once when it fails, too when it has
+  // not answered in SLOW (where the call counts as failed anyway), and the first good answer taken; the late one let go. A 404 elsewhere, a
+  // 401 (signed in anew above), any other 4xx is an answer about what was asked. Not a report or any other write (a report is answered 204
+  // above; history is filled at the switch), nor pictures, video or a live connection (judge looks at none of them: a version's stream
+  // has its kept address, standBy, which a version given here keeps too). Its answer is shown as theirs would be (`live`, below), never
+  // kept as a copy of theirs; their server is counted as failing all the same (`given`), so the switch (failover.ts) still comes. Nothing
+  // asked of anyone more when their server answers, or for a hub with no Home list. (The test run may hedge sooner: x-test-hedge.)
+  const down = (got: Reached | null) => !got || got.upstream.status >= 500 || (got.upstream.status === 404 && judge(request.method, path + url.search, 404, 0) === 'failed');
+  if (backing && seat && (!reached || down(reached))) {
+    const first = reached ? Promise.resolve(reached) : reachNow().catch(() => null), ready = readyFor(env, seat, found.homes);
+    const standby = async (at: number, signal: AbortSignal): Promise<Reached | null> => {
+      if (!at) return first;
+      let live = await ready[at - 1](), got = live && await send(live, undefined, signal).catch(() => null);
+      // A sign-in there no longer taken (its setup made again, or signed out): made anew once.
+      if (live && got?.status === 401) {await got.body?.cancel(); live = await ready[at - 1](live.up); got = live && await send(live, undefined, signal).catch(() => null);}
+      if (!live || !got) return null;
+      // (A refusal there is never passed on: the app would take it for its own sign-in.)
+      if (down({live, upstream: got}) || got.status === 401 || got.status === 403) {await got.body?.cancel(); return null;}
+      return {live, upstream: got};
+    };
+    const won = await race([0, ...ready.map((_, at) => at + 1)], standby, got => !down(got), hedge, 0, Math.max(0, hedge - (Date.now() - askedAt)));
+    if (won.from > 0) {
+      reached = won.got; given();
+      ctx.waitUntil(logged('ready', first.then(late => late?.upstream.body?.cancel())));
+      console.log(JSON.stringify({home: 'ready', ms: Date.now() - started}));
+    } else reached = await first;
+  }
   try {reached ??= await reachNow();} catch (error) {await touch(); throw error;}
   const {live, upstream} = reached;
   if (upstream.status === 101) return upstream;
@@ -1597,6 +1677,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const location = upstream.headers.get('location'), from = live?.base ?? env.UP_ORIGIN + MOUNT;
   if (location) out.set('location', location.startsWith(from) ? base + location.slice(from.length) : location);
   out.set('x-hub-upstream-ms', String(Date.now() - started));
+  if (live?.from) out.set('x-hub-from', 'ready');
   if (picture && upstream.status === 302 && location && !location.startsWith(env.UP_ORIGIN)) {
     if (pictures.size > 5000) pictures.clear();
     pictures.set(picture, {location, until: Date.now() + 3_600_000}); out.set('cache-control', PICTURE_KEEP);
@@ -1615,7 +1696,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       if (body !== null) return stoodIn(body);
     }
     out.set('x-hub-kept', 'fresh');
-    if (upstream.status === 200 && !failing(upstream) && !joined) ctx.waitUntil(logged('keep', keeps(live, text, askedAt)));
+    if (upstream.status === 200 && !failing(upstream) && !joined && !live.from) ctx.waitUntil(logged('keep', keeps(live, text, askedAt)));
     if (upstream.status === 200 && type.includes('json')) text = await shown(ticket, was, text, recheckEmpty, Date.now() + later);
   }
   // Suggestions as someone types (/Search/Hints), which some apps search by alone: AIOMetadata has none unless its server has LumiereDB

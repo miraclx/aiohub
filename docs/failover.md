@@ -1,10 +1,10 @@
-# When a server fails (built, but for play in the gap)
+# When a server fails (built)
 
 AIOHub stands between the player apps and two outside servers: **AIOMetadata**, which gives each person their Home, titles,
 search and history, and **AIOStreams**, which finds what plays. Both are run by other people, often volunteers, and both fail.
 The aim, in the owner's words: **minimize downtime, maximally**, with a sound reason for every move and nothing wasted.
 Checked against [What AIOHub is for](vision.md): "Nothing has only one way to exist. Servers can be changed," and "Say what is
-happening." Marked **(built)** where it is; the rest (play in the gap) is designed.
+happening." Marked **(built)** where it is: all of it, from 7 December (step 5).
 
 ## What 6 December taught
 
@@ -18,7 +18,8 @@ happening." Marked **(built)** where it is; the rest (play in the gap) is design
 
 ## What it must be
 
-1. **As little downtime as there can be.** Minutes for Home, none for streams.
+1. **As little downtime as there can be.** None for streams; none for reading Home either while another listed server answers (step 5);
+   minutes for what is written there (a tick, a heart), until the switch.
 2. **Never without a reason.** A move needs evidence that cannot come from one person's app, one blip, or the hub's own path.
 3. **Cheap when nothing is wrong.** One call a run.
 4. **Said once, to the right person.** The manager hears when the hub acted on its own or needs them; a member hears nothing unless
@@ -33,7 +34,7 @@ towards moving, and never undoes its own move by itself.
 | --- | --- | --- |
 | What the hub keeps there | a setup for each person (Home, sign-in, history) and the hub's own | one setup for the hub, a variant per person who differs |
 | State only there | each person's history (copied here, built) | none: rebuilt from the hub's settings on each save |
-| Down, apps get | last good Home, Continue Watching, Next Up, titles opened lately (kept copies, built); nothing else, no play | Home as usual; play gets nothing |
+| Down, apps get | last good Home, Continue Watching, Next Up, titles opened lately (kept copies, built); with a Home list, everything else read, play too, from the next listed server (step 5, built); without one, nothing else, no play | Home as usual; play gets nothing |
 | The hub sees it fail | the apps' calls pass through it (servers.ts, built) | every stream lookup passes through it (streams.ts, built) |
 
 So: AIOStreams, which holds nothing of anyone's, is ready everywhere and chosen **per request**. AIOMetadata, which holds each
@@ -105,8 +106,8 @@ ones are. Someone removed takes theirs with them (dropHome).
 3. **The next server on the list passes** its own check (the listed ones checked side by side, three calls at most); else the one after.
    None: nothing moves, the manager is told, and the card says so until the server in use answers.
 
-**Where each part runs, and why.** The cron alone. An app's call through the hub does what it did before: its failure is a keyed mark,
-written as its minute ends. Every run (every five minutes) looks at each hub with a list: the Home server in use's own check, one call,
+**Where each part runs, and why.** The cron alone. An app's call through the hub does what it did before (but for step 5, below: a
+read the server fails is asked of the next): its failure is a keyed mark, written as its minute ends. Every run (every five minutes) looks at each hub with a list: the Home server in use's own check, one call,
 nothing written; six hubs a run in turn when there are more. Between the fifth minutes, where runs used to end at once, a run reads one
 thing, whether any app failed lately (one query), and only then looks at those hubs, so a run every minute is what a failure gets, at
 either pace. The first check comes the minute after the first marks land, the second a minute later, and that run checks the next servers,
@@ -137,8 +138,44 @@ neither tried nor given up on).
 **Never back by itself (built, 7 December).** The evening of 6 December was a server answering and failing for hours. The hub moves again only when the
 one it is on fails, to the next on the list, which may be the one it left, its setups still there.
 
-**Play in the gap.** Pressing play on a title not opened lately, in those minutes, still fails. With streams through the hub, the hub
-can answer play itself (it can ask AIOStreams for that title). The last step: it closes the only downtime left.
+**Home per request (built, 7 December, step 5).** As Streams are: a request the server in use fails is asked of the next listed server,
+from the person's setup kept ready there, and the first good answer is the app's (front.ts, readyFor; the race is streams.ts's). So the
+minutes before the switch have no gap for anything the apps read: a Home, a title not opened lately, its versions, play. It replaces "play
+in the gap" (the hub answering play itself), which covered play alone. Seen on the test hub (7 Dec): the same person's setups on two
+AIOMetadata 4.2 servers give the apps the same ids, the user's, a film's, a show's and an episode's; so a request goes there unchanged but
+for the address and the sign-in.
+- **What goes there:** an app's read (GET, HEAD) and a title's versions (PlaybackInfo, a POST), for someone on their own setup, on a hub
+  with a Home list: the routes the tally looks at. Not a playback report: the hub already answers it 204 when their server fails and sends
+  it there once more, and history comes along at the switch. Nor any other write: a tick or a heart there would live only on that copy,
+  lost if the server in use comes back. Not pictures: posters go to the hub's own Home setup by a redirect made with no call, so there is
+  no failure to see, and sending them to a person's copy would hand the app that copy's address. Not video: a version's stream has its
+  kept address (the stream stand-in), and a version the copy gives keeps its address the same way, so play goes on. Nor a live connection.
+- **What counts as failing:** no answer, a 5xx, or a 404 on a route every such server has (the libraries, Continue Watching, Next Up, the
+  newest, server and user info: how the 2 December outage answered). That is the tally's own failure (servers.ts, judge), one meaning. A
+  404 elsewhere (a title that is gone), a 401 (signed in again first, as ever; a sign-in refused is not the server's trouble, and the
+  trigger does not count it either), and any other 4xx are answers, and go back as they came.
+- **Slow:** when theirs has said nothing in 10 seconds (SLOW, where the tally counts the call failed anyway), the next is asked too, theirs
+  still welcome, and the first good answer taken; the one after that 10 seconds later. Not sooner: a Home row can take seconds on a cold
+  cache, the copy there has no history yet (their own answer is the better one), and the apps' own limits are unknown and vary, so a
+  sooner hedge would put a second call on a volunteer's server for every slow answer and win little. A page past Home with no copy to
+  stand in waits 10 seconds for theirs, not 20 (PATIENCE), when there is somewhere else to ask.
+- **Kept copies first.** Where the hub has a copy that stands in (a Home, Continue Watching, Next Up, titles opened lately), it does, as
+  before: it holds their history and where they stopped, which the setup on the next server gets only at the switch. The next server
+  answers what has no copy.
+- **Shown as theirs:** the answer is rewritten as the one in use's is (its address to the hub's, its user id to theirs, its sign-in to the
+  app's, its server id to the hub's), so the app sees the same ids and the same server; `x-hub-from: ready` says where it came from.
+  Never kept as a copy of theirs (those are the server in use's); a version's address is kept as any is, so a play of it works.
+- **Sign-in there:** made the first time it is needed, with their Jellyfin user name and app password (the copy holds both), kept as their
+  own is (the vault, `upstream-aiom@<host>`, by hub and person) and remembered by each running copy 20 seconds; within their sign-in brake
+  (six in ten minutes, shared); one turned away there is made again once; a refusal there never reaches the app. It goes with the server
+  taken off the list, the copy there set aside, a switch to that server, the person and the hub. Never logged.
+- **Behind** (a change not yet carried there): asked all the same. The ids are the same, and an older Home beats none.
+- **Counted all the same:** the server in use is counted as failing the request (servers.ts, tally): as it answers, or, when the next
+  answered first while it said nothing, at that moment, so one that never answers is still counted. The next one's answers are never
+  counted as its. The people marks are as before, naming nobody, so the trigger (step 4) moves the hub as it did.
+- **Nothing more when all is well:** no call and no query while the server in use answers within 10 seconds; nothing at all for a hub
+  with no Home list.
+- **Not said on the card:** the gap lasts minutes, the switch is said (step 4), and there is nothing for the manager to do meanwhile.
 
 ## What the manager sees
 
@@ -192,7 +229,9 @@ people; never who, never what they watch. Nothing to configure: the rule is the 
 ## What a member sees
 
 - **Nothing, almost always.** Home is there, places are kept, plays keep coming.
-- **In the minutes before a Home switch:** their last good Home and titles opened lately.
+- **In the minutes before a Home switch:** with a Home list, everything as usual, from the next server's copy of their setup where the hub
+  has no copy of its own; what they watched shows only where the hub has a copy (their history reaches that server at the switch), and a
+  tick or a heart fails until then. Without one, their last good Home and titles opened lately.
 - **If every Streams server fails:** a placeholder naming the hub: "Your hub can't reach a stream source right now. Try again in a
   few minutes."
 - **On their own page,** only what touches them: "Your history from before your setup was made again hasn't reached it yet. The hub
@@ -212,7 +251,7 @@ by itself.
 2. **Built (7 December):** streams per request, the Streams list, AIOStreams saves on their own, hand edits carried.
 3. **Built (7 December):** Home setups ready on every listed server, the Home list, Use this one now, Check now.
 4. **Built (7 December):** the trigger and the switch, Streams reported, notifications.
-5. **Play in the gap.**
+5. **Built (7 December):** Home per request, from the next listed server's copy of each person's setup.
 
 ## What it costs
 
@@ -232,6 +271,10 @@ by itself.
 - **Use this one now:** the switch is about eight statements and no call; then per person five calls for their history, two more when
   their setup there was behind.
 - **Check now:** one call per listed server, three queries.
+- **Home per request:** nothing while the server in use answers within 10 seconds. Per request it fails, one call to the next listed
+  server (the one after only if that fails too), and one query when the running copy does not remember the sign-in there; the first
+  time per person and server, a sign-in there too (a call and a write). A few calls a request at most, well inside the fifty; nothing
+  parsed but what the server in use's answer already was.
 - **Keys:** on every listed server, as the card says.
 
 ## Decided
@@ -245,3 +288,6 @@ by itself.
 - **(7 Dec, building step 4)** The checks and the switch run in the cron, and in each run between the fifth minutes only after one read
   finds apps failing lately; nothing new in an app's call. The uptime tracker is not asked (the next server's own check is fresher and
   more direct). The same line at most once in six hours. Lines carry no clock time.
+- **(7 Dec, step 5)** Play in the gap dropped: Home fails over per request instead, which covers play and everything else read. Reads
+  and a title's versions only; reports and writes stay with the server in use. Failing is the tally's failure; slow is SLOW, 10
+  seconds. Kept copies first. A copy behind is used anyway. Nothing on the card.
