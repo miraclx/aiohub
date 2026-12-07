@@ -4,6 +4,16 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- The Servers card is redesigned. Each side, Home and posters and Streams, is one list in order: the first in use (marked "In use",
+  the site's usual server while you have named none), the rest standing by with each one's readiness and, where the uptime tracker
+  knows it, its uptime over 30 days. Drag a row by its grip to reorder (or move it from the keyboard), as on
+  Home; tap a row to open it, with Remove at its foot. The top is the one in use: moving another Home server to the top asks first
+  ("Move everyone to X now?") and moves everyone; for Streams it only changes which is asked first for each title's versions, at once. Add a server lists the tracker's public servers for that side, AIOStreams ones now
+  too, or takes an address. Check now is gone: the hub checks its servers by itself, so each row now says what it found ("Didn't
+  answer the hub's check at 14:05", "Didn't pass its hourly check"). Notifications and the refresh address are cards of
+  their own, and notifications are now set up by a code: with ntfy, step by step (install it, subscribe to a topic the hub makes,
+  press Send me a code and type it back), or any other address the same way. Nothing is kept until the code comes back. An address
+  set before keeps working. A change to a list now reaches the apps at once instead of up to a minute later.
 - Home fails over per request, as streams do. With a Home list, anything an app reads that the server in use fails (no answer, an
   error, or nothing in ten seconds) is answered from that person's setup kept ready on the next server on the list, with the same
   ids, so a Home, a title not opened lately and play all go on in the minutes before the hub moves. The hub's own copies still stand

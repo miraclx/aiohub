@@ -74,7 +74,7 @@ to it, and if it fails the hub moves on.
 - The hub sees every stream request, by person and minute, as it sees AIOMetadata's: whether the first server failed it is counted
   (servers.ts, tally, under AIOStreams, with a keyed mark per person and minute), evidence for step 4.
 - **Said (built, 7 December, step 4: failover.ts).** Nothing is moved for Streams, so nothing is decided: only reported. With lookups
-  failing on the first lately (any person's marks), its own check (the manifest with the hub's setup there, as Check now asks it) is made
+  failing on the first lately (any person's marks), its own check (the manifest with the hub's setup there, as check.ts asks it) is made
   each run, and failing twice a minute apart says lookups have come from the first listed server that passes: "Streams are coming from
   backup.example: streams.example stopped answering." once, and on the card under Streams until the first passes again ("Streams have
   come from backup.example since 19:20: streams.example stopped answering."). None passing: It needs you.
@@ -99,7 +99,7 @@ ones are. Someone removed takes theirs with them (dropHome).
 1. **The apps fail:** two or more people's apps fail on routes that are always there, the most in any one minute of the last three (their
    marks land a minute late: servers.ts writes a minute when its next one begins; people counted by a keyed mark, never named, and never
    from before the last move, as the marks name the kind of server, not which); or the only person on a one-person hub; or, with nobody's
-   app seen for twenty minutes, the hub's own check alone (check.ts, appsFail: the rule Check now says).
+   app seen for twenty minutes, the hub's own check alone (check.ts, appsFail).
 2. **The hub's own check fails twice,** at least fifty seconds apart with no pass between: their setup opened directly (check.ts). An answer
    means the trouble is between, not the server: nothing moves, and the failed checks are forgotten. A server with no setup of the hub's to
    open is not checked.
@@ -181,30 +181,52 @@ for the address and the sign-in.
 
 ```
 Servers
-What your hub depends on outside this site. If one stops working, the hub moves to the next by itself.
+Your hub stands on two outside services. Each has a list: the first is in use, the rest stand by with everyone's
+setup ready. If the first fails, the hub moves to the next by itself and tells you.
 
-Streams   streams.example                                        Working
-          Also ready: backup.example (2 sources not offered there)
-Home      other.example                                           Working
-          Moved here by itself at 19:42 on 6 Dec: midnight.example stopped answering for 3 people.
-          History brought over for everyone. Also ready: yeb.example, midnight.example
-Notifications  ntfy.sh/…                                          Send a test
-Your keys are kept on each server on these lists.                 Check now
+Home and posters  AIOMetadata                                  Drag to reorder. The first is in use.
+  ⋮⋮ other.example          In use · Working · 99.88% up over 30 days                        ⋯
+  ⋮⋮ midnight.example       Ready for all 12 · 98.2% up over 30 days                         ⋯
+  Moved here by itself at 19:42 on 6 Dec: midnight.example stopped answering for 3 people.
+  History brought over to the new server for 12 people.
+  [Add a server]
+Streams  AIOStreams                                            Drag to reorder. The first is in use.
+  ⋮⋮ streams.example        In use · Working                                                 ⋯
+  ⋮⋮ backup.example         Ready (2 sources not offered there)                              ⋯
+  Since 1 Dec: 412 titles asked to play, 3 got nothing from AIOStreams.
+  [Add a server]
+Your keys are kept on every server in these lists.
+
+Notifications        On · ntfy.sh · Sent 19:42             [Send a test] [Change] [Turn off]
+Refresh address      Not set
 ```
 
-- **Check now** (built, 7 December: check.ts) runs the checks without acting and says what the hub would do and why, a line for Home
-  and one for Streams: each listed server's own check (the hub opening its setup there directly, one call each, side by side), and
-  how many people's apps failed on the one in use in the last five minutes (the most in any one minute, from the keyed marks). "Would
-  stay: every check passes."; "Would move to other.example: 3 people failing, and midnight.example didn't pass its check."; "Would
-  stay: 3 people failing, but the hub reached midnight.example directly, so the trouble is between them and it."; "Nowhere to move: no
-  other Home server passed." Its own check is made once (the trigger, step 4, makes it twice a minute apart), so it says so, not
-  "two checks failed". For Streams, where lookups would come from.
+(Built 7 December, the Servers block redesigned.) One list a side, the same shape: the one in use first (the site's usual server
+while the hub names none), lit a little and said "In use", then the servers that stand by, each with how ready it is and its uptime
+over 30 days when the tracker knows it (uptime.ts, AIOMetadata's and AIOStreams' groups). As Home's rows are (the same grip and
+the same pattern): the grip is the one way to reorder, dragged or picked up from the keyboard, and tapping a row opens it, with its
+address, how it stands, its uptime, how many people are ready there (Home) or which sources it doesn't offer (Streams), what the hub's own
+checks last found, and Remove at its foot; the one in use says it can't be removed until another is moved to the top. The place is the
+meaning: the top is the one in use. A new top is, for Home, the switch, asked first ("Move everyone to X now?", saying what waits there
+when not everyone's setup is ready: they are made there first, their apps on the one in use meanwhile; called off, it goes back); for
+Streams only the order each title's versions are asked in, done at once ("X is in use now"): nothing moves.
+Add a server lists the tracker's public servers for that side, greyed when they can't be used (player apps off, or listed already),
+and takes an address; each is checked as setHomes and setStreams check it and goes to the end. What the hub's own checks found is on
+each row (below). Notifications is a card of its own (set up by a code sent to the address, below), and the refresh address another. A change to
+a list or to the server in use is read again at once by the running copy that saved it (front.ts, forgetHub), so the apps' next
+requests there use it; other running copies within the minute, as before.
+
+- **The hub's own checks, on each row (built, 7 December; Check now, built the same day, was taken out the same day: it said what the hub
+  already does by itself).** The server in use not passing the hub's own check, which the trigger makes every run while it fails (step 4):
+  "In use · Didn't answer the hub's check at 14:05", the time of its last try. A listed server failing its hourly check: "Ready for all 12 ·
+  Didn't pass its hourly check". Both from what the trigger keeps (failover.ts, `home`, `streams`, `cover`), read with the card: no call and
+  no write for them.
 - **Moved by itself (built, 7 December):** under Home, while the hub is on the server it moved to, "Moved here by itself at 19:42 on 6 Dec:
   midnight.example stopped answering for 3 people." (the time and date in the manager's own), until a server is picked by hand. History
-  brought over is the line already at the foot of the card ("History brought over to the new server for 11 people."), not repeated.
+  brought over is the line under the Home list ("History brought over to the new server for 11 people."), not repeated.
 - **While moving (built):** "Moving to other.example: 7 of 11 people so far." (people switched there since the move, of everyone with a
   setup).
-- **Needs a look (built)**, above the rows, only when the manager can act: "No other Home server answered, so everyone is still on
+- **Needs a look (built)**, above the lists, only when the manager can act: "No other Home server answered, so everyone is still on
   midnight.example. Add another one to the list."; "No other Streams server answered, and streams.example isn't answering either. Add
   another one to the list."; "backup.example no longer passes its check: Streams have nowhere else to go." (or "one server fewer to go to"
   when another listed one still passes); history not arrived after a day (built).
@@ -213,8 +235,13 @@ Your keys are kept on each server on these lists.                 Check now
   is less cover than the card shows: Needs a look, and It needs you once.
 - **Background work** has a row while a list is kept, Watching servers.
 
-**Notifications (built, 7 December):** one address the manager pastes under Servers, Notifications (https only, a public name; kept in the
-vault by hub, as an ntfy topic is a capability, and never logged), off until they do, with Send a test. ntfy (ntfy.sh, or a host starting
+**Notifications (built, 7 December):** one address, under Notifications beneath the Servers card (https only, a public name; kept in the
+vault by hub, as an ntfy topic is a capability, and never logged), off until it is set, with Send a test. Proved before it is kept (built
+7 December, with the redesign): with ntfy, the page makes a long random topic (`aiohub-` and 24 hex digits) and links to subscribe to it,
+on the web and in the app (`ntfy://`); Send me a code sends six digits there (api.ts, notifyCode: that line and nothing else) and answers a
+stamp of the code, the address and fifteen minutes; typing the code back with the stamp keeps the address (setNotify). Nothing is kept
+meanwhile. Any other address the same way. Wrong codes are wrong guesses (eight in ten minutes by hub); codes sent, five. An address kept
+before this keeps working. ntfy (ntfy.sh, or a host starting
 `ntfy.`) gets the line as plain text with its kind as a Title; a Discord webhook (discord.com/api/webhooks/...) `{content}`; a Slack webhook
 (hooks.slack.com/...) `{text}`; anything else the plain line. Two kinds only, each one line, and the same line is not sent again within six
 hours, so a server failing on and off cannot send a burst (a move each way is two lines at most in six hours):
@@ -242,14 +269,14 @@ people; never who, never what they watch. Nothing to configure: the rule is the 
 AIOManager (a self-hosted Stremio account manager) fails over by switching addons in a Stremio account's addon list when a
 manifest stops loading, and switches back by itself. It cannot do this job: the apps here are Jellyfin-style, pointed at one hub
 address, so there is no addon list to switch; history lives in each AIOMetadata setup, not in an account; a manifest loading says
-little about rows and streams. Taken from it: **Check now**, and recognising a notification address's format. Not taken: moving back
+little about rows and streams. Taken from it: **Check now** (since taken out again: the hub checks by itself, and each row says what it found), and recognising a notification address's format. Not taken: moving back
 by itself.
 
 ## In what order
 
 1. **Built (6 December):** everyone's history copied; moves safe for history; who failed counted.
 2. **Built (7 December):** streams per request, the Streams list, AIOStreams saves on their own, hand edits carried.
-3. **Built (7 December):** Home setups ready on every listed server, the Home list, Use this one now, Check now.
+3. **Built (7 December):** Home setups ready on every listed server, the Home list, Use this one now, Check now (taken out 7 December).
 4. **Built (7 December):** the trigger and the switch, Streams reported, notifications.
 5. **Built (7 December):** Home per request, from the next listed server's copy of each person's setup.
 
@@ -270,7 +297,6 @@ by itself.
   (who is behind) and one write per person whose standing changed.
 - **Use this one now:** the switch is about eight statements and no call; then per person five calls for their history, two more when
   their setup there was behind.
-- **Check now:** one call per listed server, three queries.
 - **Home per request:** nothing while the server in use answers within 10 seconds. Per request it fails, one call to the next listed
   server (the one after only if that fails too), and one query when the running copy does not remember the sign-in there; the first
   time per person and server, a sign-in there too (a call and a write). A few calls a request at most, well inside the fifty; nothing

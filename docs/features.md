@@ -171,16 +171,29 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 
 ## Servers and safety
 
-- **Servers card**, under Hub, General: the AIOStreams server, the AIOMetadata server, the refresh address and where notifications go,
-  each with how it is doing. A server that stops answering the apps properly is said, with since when, here and on People.
+- **Servers card**, under Hub, General: "Your hub stands on two outside services." A list for each side, Home and posters
+  (AIOMetadata) and Streams (AIOStreams), the same shape: the first in use (the site's usual server while the hub names none), the
+  rest standing by with everyone's setup ready. Each row is a host and a line: "In use" and how it is doing on the first, how ready
+  each other one is ("Ready for all 12", "Getting ready: 7 of 12"), and its uptime over 30 days when the tracker knows it. A server
+  that stops answering the apps properly is said, with since when, here and on People. As Home's rows: the grip is the one way to reorder
+  (pointer, touch or keyboard), and tapping a row opens it (address, uptime, people ready there or sources not offered, what the hub's
+  own checks found, Remove at its foot; the one in use can't be removed). The top is the one in use: a new top is, for Home, the switch,
+  asked first ("Move everyone to X now?", saying what waits when not everyone's setup is ready there; called off, it goes back); for
+  Streams only the order each title's versions are asked in, done at once ("X is in use now"): nothing moves. Add a server
+  offers the tracker's public servers for that side, greyed when they don't work with player apps or are listed already, and a
+  paste field; each is checked and goes to the end. Under Home: a move by itself, history brought over, old setups still to be
+  removed (on the row of the server they are on). Under Streams: what came back when titles were asked to play. No Check now: the
+  hub checks its servers by itself, and each row says what it found ("Didn't answer the hub's check at 14:05", "Didn't pass its hourly
+  check"), from what it keeps, with no call more. Notifications and the refresh address are cards of their own beneath. A change to either list,
+  or to the server in use, reaches the apps through the running copy that saved it at once, and the others within the minute.
 - **Another server, safely.** The hub tries a new AIOMetadata server first and refuses one that can't take setups. Each setup is
   made there and checked before anyone is switched, so apps stay signed in, even when the old server is down.
-- **Public servers' uptime.** Where the manager picks an AIOMetadata server (Hub, General, Servers, and the first-time setup),
-  the public ones are listed with how much of the last 30 days each was up, from the IbbyLabs Uptime Tracker (credited with a
-  link), asked when the list opens and kept a day. Picking one fills the address, checked as any other. `SERVER_UPTIME` set to
-  `off` turns it off; off or not answering, no list and no figure. A server whose AIOMetadata has player apps switched off
-  (Jellyfin off there, as it says itself) is greyed and can't be picked: "Player apps aren't switched on there". Asked of each
-  server with the list, so once a day at most.
+- **Public servers' uptime.** Where the manager picks a server (Add a server, under each list, and the first-time setup's AIOMetadata),
+  the public ones are listed with how much of the last 30 days each was up, from the IbbyLabs Uptime Tracker (credited with a link),
+  AIOMetadata's and AIOStreams' groups, asked when the Servers card or the list opens and kept a day; each listed server's row shows
+  its own figure. `SERVER_UPTIME` set to `off` turns it off; off or not answering, no list and no figure. A server whose AIOMetadata
+  has player apps switched off (Jellyfin off there, as it says itself) is greyed and can't be picked: "Player apps aren't switched on
+  there". Asked of each AIOMetadata server with the list, so once a day at most.
 - **Old setups cleared.** Setups left on the old server are removed in the background, once a day for up to 30 days. A
   person's own stays until their history is on the new server, and their 30 days start then. Servers says what is still there,
   and how many people's history is brought over and how many are still being brought over; Background work has a line, Leaving old servers. A setup a server lost is made again.
@@ -204,9 +217,6 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **A listed server that turns the setup down.** A Streams or Home server on a list that refuses the hub's setup (an answer, not
   silence) three runs in a row is named under its row: "<host> didn't accept the hub's setup, so it can't stand in yet." Until
   then, and while it is only silent, it is just getting ready. One it takes clears it.
-- **Check now.** On the Servers card: each listed server's own check (the hub opening its setup there directly), how many people's
-  apps failed lately, and one line each for Home and Streams of what the hub would do and why ("Would stay: every check
-  passes.", "Would move to other.example: ...", "Nowhere to move: ..."). Nothing is changed.
 - **Moving by itself.** With a Home list, the hub moves everyone to the next listed server that passes its own check when two or
   more people's apps fail on the one in use (the only person's on a hub of one; with nobody using it, its own check alone) and the
   hub's own check of it fails twice, a minute apart; reaching it directly, nothing moves. The same switch as Use this one now, synced
@@ -218,9 +228,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   seconds) is asked of the person's setup kept ready on the next listed server, with the same ids, and its answer shown as the hub's:
   a Home, a title, its versions, play. The hub's kept copies stand in first. Reports, ticks and other changes stay with the server in
   use. The hub signs in there the first time it is needed and keeps that sign-in. The server in use is still counted as failing.
-- **Notifications.** One address under Servers (an ntfy topic, a Discord or Slack webhook, or anything that takes a line of text), off
-  until set, with Send a test. One line when the hub acted by itself or needs the manager, the same one at most once in six hours.
-  Servers named and people counted, never who or what they watch.
+- **Notifications.** A card of its own under Servers, off until set up. With ntfy, step by step: install it, subscribe to a topic the
+  page makes (long and random, with a link and one for the app), press Send me a code, and type back the six digits that arrive.
+  Any other address (a Discord or Slack webhook, or anything that takes a line of text) the same way: paste, Send a code, type it
+  back. Nothing is kept, and nothing but the code is sent, until then; wrong codes are limited like passwords. Send a test, Change
+  and Turn off once it is on. One line when the hub acted by itself or needs the manager, the same one at most once in six hours.
+  Servers named and people counted, never who or what they watch. An address kept before codes were asked for keeps working.
 - **AIOStreams can't hold up Home.** A sync sends Home changes to AIOMetadata whether or not AIOStreams answers.
 - **One server for the apps.** The server the apps see stays the same through a move, and an app that checks the server is
   there gets its last answer while AIOStreams doesn't answer.

@@ -265,8 +265,9 @@ export interface Hub {
   homesAlso?: {url: string; ready: boolean; done: number; of: number; refused?: boolean}[];
   // What the hub did or needs by itself (worker/failover.ts), for the manager, only when there is any: the last move while it is on the
   // server it moved to (`done` of `of` switched while some are still to be), where streams come from while the first fails, Needs a look's
-  // lines, and where notifications go with how the last one went.
-  failover?: {moved?: {at: number; from: string; to: string; people: number; done?: number; of?: number}; streams?: {from: string; since: number; was: string}; needs?: string[]; notify?: {address: string; host: string; at: number; result: string | null}}; traktLink?: string; name: string; code: string; hostUrl: string; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; groups: Group[]; people: Person[];
+  // lines, the servers whose own check is failing (`failing`: the one in use, with the last time; a listed one's hourly check, `hourly`),
+  // and where notifications go with how the last one went.
+  failover?: {moved?: {at: number; from: string; to: string; people: number; done?: number; of?: number}; streams?: {from: string; since: number; was: string}; needs?: string[]; failing?: {side: 'home' | 'streams'; url: string; at?: number; hourly?: true}[]; notify?: {address: string; host: string; at: number; result: string | null}}; traktLink?: string; name: string; code: string; hostUrl: string; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; groups: Group[]; people: Person[];
   me: {name: string; theme: 'dark' | 'light' | 'auto'; accent?: Accent; passkeys: {id: string; name: string; added: string}[]};
 }
 

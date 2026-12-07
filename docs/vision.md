@@ -16,7 +16,7 @@ This page says where AIOHub is going; not all of it is built.
   copy the hub keeps of everyone's, when the old server is down), and a backup of it can start a new copy; streams through the hub,
   with the hub's AIOStreams setup kept ready on each Streams server the manager lists and the next asked when one fails a lookup
   ([failover](failover.md), step 2); everyone's Home setup kept ready on each Home server the manager lists, Use this one now
-  switching everyone there at once with their history following, and Check now saying what the hub would do and why (step 3);
+  switching everyone there at once with their history following (step 3);
   the hub moving everyone to the next listed Home server by itself when the one in use fails (the apps failing, its own check failing
   twice, the next passing), saying when streams come from another server, and telling the manager in one line at an address they give
   (step 4); and until it moves, every read the Home server in use fails answered from the person's setup kept ready on the next listed
