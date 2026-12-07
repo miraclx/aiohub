@@ -69,7 +69,7 @@ function whereOf(request: Request, env: Env) {
 /* When a report was made: now. The test run may say it was made some seconds ago (x-test-ago), to play through an evening in seconds. */
 const whenOf = (request: Request, env: Env) => Date.now() - (env.TEST_WHERE === '1' ? Number(request.headers.get('x-test-ago')) * 1000 || 0 : 0);
 
-// Where each picture lives. Asking AIOStreams costs 0.2-1.8 s per poster (measured 2026-11-18), and the answer is a redirect that
+// Where each picture lives. Asking AIOStreams is slow (learned:L-PX-01), and the answer is a redirect that
 // rarely changes, so each running copy of the Worker remembers it for an hour and browsers keep it for a day. Adds no requests.
 const pictures = new Map<string, {location: string; until: number}>(), PICTURE = /^\/items\/[^/]+\/images\//, PICTURE_KEEP = 'public, max-age=86400';
 interface Upstream {user: string; pass: string; auth?: string; base?: string}
@@ -237,7 +237,7 @@ const REPORTS: Record<string, 'start' | 'progress' | 'stop'> = {'/sessions/playi
 /* A report (these, a Ping, or the older forms below) their server could not take (5xx, no answer, or none within REPORT_WAIT) is
    answered as Jellyfin answers it, 204, and sent once more AGAIN_AFTER later, then let go: the next report carries the position
    anyway. An app told its report failed may stop reporting that play: Strand sent nothing more for a whole play after its start
-   came back 502 (4 Dec), so Activity had a start that went quiet. A refusal (4xx: signed out, say) still goes back as it came. */
+   came back 502 (learned:L-RP-03), so Activity had a start that went quiet. A refusal (4xx: signed out, say) still goes back as it came. */
 const REPORT_WAIT = 5000, AGAIN_AFTER = 2000;
 /* The older way of reporting the same (Jellyfin's PlayingItems, with or without /Users/{id} in front): POST to start, POST
    /Progress, DELETE to stop, the title in the address and the rest in the body or the address's query. None was seen from any
@@ -836,9 +836,9 @@ async function calledBy(seat: Seat, item: string) {
    from the middle; which fetches were downloads is worked out when Activity is read (rows.ts, downloadRule), from whether a
    sitting goes with it and from how the file was read (migration 0045). Each read is a request here (answered with a 302 to the
    file), so the reads are counted (`reads`), and a read from the start of the file that is no small peek is noted (`whole`: see
-   fromStart). Seen 30 Nov: Strand getting the next episode ready read 64 KB from the start and once more near the end; Odin
-   starting a play, 1 KB; Nuvio, 256 or 512 KB, then a read from mid-file each time it seeked; a real download (Streamyfin), some
-   80 reads. `asked`: the app used the download address itself. Once a fetch is known to be a download (asked, whole, or
+   fromStart). How apps read a file: Strand opening a title, learned:L-DL-02; getting the next episode ready, learned:L-DL-03;
+   playing, mid-file in reconnects, learned:L-DL-04; Odin and Nuvio, learned:L-DL-07; a Streamyfin download, one `/Download`,
+   learned:L-DL-06; what a read shows the hub, learned:L-DL-09. `asked`: the app used the download address itself. Once a fetch is known to be a download (asked, whole, or
    DOWNLOAD_READS reads), asked again within ten minutes by the same running copy is not noted again; until then each read is one
    write. The title's name is asked for once.
    How far the file was read (migration 0047): the furthest byte any read asked for (`furthest`, see reachOf), and the file's size
@@ -957,7 +957,7 @@ async function sized(env: Env, seat: Seat, id: string, text: string) {
     .bind(seat.hub, seat.person, item, now(), items, JSON.stringify({s, d, one, od})), ...tidy]);
 }
 /* A title's intro and credits times asked for by an app (migration 0038): only a player asks for those, as it opens the title, so
-   a file fetched by that device around then was a play, however soon it was closed, and never a download (api.ts). Kept on the
+   a file fetched by that device around then was a play, however soon it was closed, and never a download (api.ts; learned:L-DL-02). Kept on the
    title's own fetch row (`opened`; `at` 0 until its file is asked for). Matched by device and time rather than title, as an app
    asks for the times under the title's id and may fetch another version's file. */
 const SEGMENTS = /^\/mediasegments\/([\w-]{1,80})$/;

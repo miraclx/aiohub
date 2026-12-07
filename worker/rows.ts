@@ -385,8 +385,8 @@ function stream(lists: [Source, Item[]][]): Seen[] {
    And only a file read as a download reads (migration 0045, counted by fetched): read from the start with no small peek (`whole`),
    or read DOWNLOAD_READS times or more. Anything less, with no play, was a player getting a title ready (the next episode, as
    the one before it ends) or carrying on from the middle, never a download, and is not listed at all. Which version was asked
-   for (PlaybackInfo) decides nothing: a downloader asks that too. A fetch from before reads were counted (`reads` 0) keeps the
-   rule it was made under. */
+   for (PlaybackInfo) decides nothing: a downloader asks that too (learned:D-DL-A). A fetch from before reads were counted (`reads` 0)
+   keeps the rule it was made under. The reads clause rests on learned:L-DL-00, found wrong; learned:D-DL-1 takes it out. */
 export const DOWNLOAD_READS = 10;
 export const downloadRule = (fresh: string) => `(f.asked = 1 OR (f.at < ${fresh} AND (f.reads = 0 OR f.whole = 1 OR f.reads >= ${DOWNLOAD_READS}) AND NOT EXISTS (SELECT 1 FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND replace(lower(s.item), '-', '') = f.item AND s.undone = 0 AND s.started <= f.last + 600 AND s.updated >= f.at - 600)
   AND NOT EXISTS (SELECT 1 FROM fetches o WHERE o.hub = f.hub AND o.person = f.person AND o.device = f.device AND o.opened BETWEEN f.at - 60 AND f.last + 60)))`;

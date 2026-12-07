@@ -800,7 +800,7 @@ export function suggestedFor(has: (id: string) => boolean, limit: Limit, lists: 
 export const FINISHED_AT = 0.9, NEAR_END = 0.95;
 /* How long after a player was last heard from it still counts as on (Activity's Watching now, People's dot; worker/api.ts), in
    seconds. Playing, it reports every few seconds and is noted once a minute. Paused, it is noted once in ten minutes while it is
-   awake; one on a sleeping Mac reports only as the Mac wakes, every 16 to 17 minutes (prod, 4 Dec 2026). 45 minutes lets one such
+   awake; one on a sleeping Mac reports only as the Mac wakes, every 16 to 17 minutes (learned:L-CO-01). 45 minutes lets one such
    wake be missed (33 minutes) and leaves room, so a paused player never comes and goes between two of them. */
 export const PLAYING_HEARD = 180, PAUSED_HEARD = 2700;
 /* Whether a player is still on, as "Watching now" counts it and the People page's dot: one playing was heard in the last three

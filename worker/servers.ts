@@ -6,7 +6,7 @@
    The rule is plain functions over plain values, nothing read or kept, so saved traffic can be tried against it (spansOf):
    - judge: how one call went. Pictures, video files and live connections are not looked at, nor a sign-in refused (401).
      Sure routes are ones every such server answers with nothing that can be gone: the libraries, Continue Watching, the newest
-     added, Next Up, server and user info. "Not found" (404), an error of the server's own (5xx), no answer or more than SLOW fails.
+     added, Next Up, server and user info. "Not found" (404; learned:L-AM-02), an error of the server's own (5xx), no answer or more than SLOW fails.
      Lists of titles fail the same way but for a 404. That 404, a sure route's 404 when it was asked for by something that can be
      gone (NAMED: a show, a row), and any such failure on every other route (a title, its versions, a play report) is put aside: a
      title can be gone, and a player can go on reporting one for hours. Any other answer is fine.

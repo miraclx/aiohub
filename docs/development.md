@@ -51,6 +51,17 @@ before the site's files.
 an `input` over 8 KB now and then stops partway through the pipe and both sides wait for good. A statement not answered
 within a minute fails, naming it.
 
+## What the hub has learned
+
+[learned.md](learned.md) holds one entry per thing learned about the apps and services the hub talks to, and per decision
+made on it, with its evidence, what it led to and where that code is.
+
+- Before changing an area, read its entries (search for the area and for the files you will change).
+- A comment or doc that rests on one of those facts cites it as `learned:<id>` rather than restating it.
+- A change that adds to, contradicts or overturns an entry updates it, or marks it superseded, in the same commit.
+
+`node tests/learned.mjs` checks that every cited id has an entry and every file an entry names exists; the `api` part runs it.
+
 ## Layout
 
 | Path | What it is |
@@ -58,7 +69,7 @@ within a minute fails, naming it.
 | `src/` | The site: React and hand-written CSS. |
 | `worker/` | The Worker: the site's API, the sign-in front that player apps talk to, and the code that keeps AIOStreams and AIOMetadata matching. |
 | `migrations/` | The database tables. New ones are only ever added. |
-| `tests/` | The three test parts and their stand-in servers. |
+| `tests/` | The test parts, their stand-in servers, and the check of learned.md (`learned.mjs`). |
 | `public/` | Pictures the site shows: poster backdrops and collection covers. |
 | `setup.mjs` | The terminal setup script. |
 | `scripts/default-home.mjs` | Prints the rows a new hub's Home starts with. |

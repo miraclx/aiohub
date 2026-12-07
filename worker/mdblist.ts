@@ -1,6 +1,6 @@
 /* MDBList, read and written with a key (a person's own, or the hub's). Its lists that come in pages (what they watched, their
    watchlist, the lists they liked) are read only here, so no reader takes a first page for the whole list again (one that did
-   saw 501 of 4,679 watched, 3 Dec). Each says whether it read everything (`more`): a reader that acts on what is missing only
+   saw 501 of 4,679 watched: learned:L-MD-01). Each says whether it read everything (`more`): a reader that acts on what is missing only
    does so after a whole read. */
 import type {Env} from './util';
 import {now, seal, unseal} from './util';

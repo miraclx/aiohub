@@ -1,0 +1,329 @@
+# What the hub has learned
+
+One entry per thing learned about the apps and services the hub talks to, and per decision made on it. Each holds the one
+statement of that fact, how it was found and how sure it is, what it led to and where that code is. Longer material stays
+where it is (the tables in [players.md](players.md), the designs in [failover.md](failover.md)) and cites the entry.
+
+Entries never name people or what they watched. The raw evidence (whose, which title, the log lines and database reads) is
+kept privately under the same ids.
+
+## How to use it
+
+- **Before changing an area,** read its entries: search this file for the area's tag and for the files you will change (each
+  entry lists its Code). A brief for someone else names those ids.
+- **A rule cites what it rests on.** A comment or doc that relies on one of these facts cites it as `learned:<id>`
+  (`learned:L-DL-04`) instead of restating the measurement. An observation a rule needs that has no entry gets one first,
+  with its evidence and an honest confidence.
+- **Same change, same commit.** A change that adds to, contradicts or overturns an entry updates it. One that overturns an
+  entry marks it superseded, and checks everything its Led to and Code list.
+- **A known behaviour in a brief is checked here,** not taken from memory. When the two disagree, say so before building.
+- `node tests/learned.mjs` (also run by the api tests) fails when a cited id has no entry, or an entry's Code names a file that
+  is not there.
+
+Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
+MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures) and a number. Confidence: measured
+(seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
+
+## Downloads and file reads
+
+### L-DL-00 "Many reads means a download" (superseded)
+- Tags: downloads
+- Seen: 30 Nov, a fetch of 82 file reads over 24 minutes with no play report, no version asked for and no intro times, taken
+  then for a real download, and put down to Streamyfin.
+- Evidence: logs and database, 30 Nov; re-read 7 Dec.
+- Confidence: wrong. On 7 Dec the same fetch turned out to be a Strand play resumed after a long pause: the person had paused
+  that episode 25 minutes in the night before, the reads covered about the 30 minutes left, and the episode was ticked as
+  watched 76 minutes after the reads ended. Streamyfin's download is one request (L-DL-06).
+- Led to: the rule's `reads >= 10` clause (eb06bf5, 30 Nov), "Download: the whole file, as reads" for Strand in players.md, and
+  "a real download (Streamyfin), some 80 reads" in front.ts. All three rest on this misreading.
+- Code: `worker/rows.ts` (downloadRule), `worker/front.ts` (fetched)
+- Superseded by: L-DL-04, L-DL-05, D-DL-1
+
+### L-DL-01 A Strand download is one request from the app
+- Tags: downloads, players
+- Seen: one `GET /Videos/{id}/stream.mkv?static=true` with the app's own user-agent (the one its other requests use), not the
+  player's `Strand/1.0`; after the version was asked for (PlaybackInfo), with no play report. The bytes come straight from the
+  stream's own address (the hub answers with a redirect). Not the `/Download` address.
+- Evidence: two downloads on the owner's Mac, 24 Nov 12:37 and 29 Nov 19:27 (logs, database).
+- Confidence: measured, 2 cases, Strand for Mac. Its Range header was not logged: whether it reads from byte 0 (`whole`) is
+  not known yet. Probe it with one test download.
+- Led to: a download is `asked` or `whole` (D-DL-1).
+- Code: `worker/rows.ts` (downloadRule), `worker/front.ts` (fromStart)
+- Re-check: the first time a Strand download is logged with its Range, and after a Strand update.
+
+### L-DL-02 Strand opening a title
+- Tags: downloads, players
+- Seen: PlaybackInfo, then the title's intro and credits times (MediaSegments), then a 64 KB read of the file's start
+  (`bytes=0-65535`). Opened and closed at once, it is back on Home within a second, having sent no report.
+- Evidence: 29 Nov 15:05 and 30 Nov (logs).
+- Confidence: measured, several opens, Strand for Mac.
+- Led to: a fetch on a device that asked for intro times within a minute was a player opening, never a download (`opened`,
+  migration 0038, 587c810); a small read from the start is a peek, not a download.
+- Code: `worker/front.ts` (opened, fromStart), `worker/rows.ts` (downloadRule)
+
+### L-DL-03 Strand getting the next episode ready
+- Tags: downloads, players
+- Seen: during an episode's credits, PlaybackInfo for the next one and a 64 KB read of its start, then minutes later one
+  open-ended read near its end. Nobody pressed play.
+- Evidence: 30 Nov 14:55 to 14:59 (logs).
+- Confidence: measured, 1 case seen whole, Strand for Mac.
+- Led to: peeks are not downloads (eb06bf5); two reads minutes apart are no play either (D-DL-2 needs 3 reads over 5 minutes).
+- Code: `worker/front.ts` (fromStart), `worker/rows.ts` (downloadRule)
+
+### L-DL-04 Strand plays read mid-file, in reconnects
+- Tags: downloads, players
+- Seen: through the hub, an open-ended read from an advancing mid-file offset every 3 to 8 minutes, each with a bounded 1 MB
+  read at another offset (sometimes near the end), all with the player's user-agent `Strand/1.0`. Between them the player
+  reads the stream's own address directly: on one play it went from the 64 KB peek to reading at 274 MB with nothing between
+  through the hub. The open-ended offsets advance at or under the file's own rate (about 200 KB/s on a 351 KB/s file), as
+  a play does; a download would read from the start, faster than real time.
+- Evidence: 2 Dec (a play with reports, 8 reads over 27 minutes; another, 6 over 25), 5 Dec (19 over 2 h 15) and 7 Dec
+  (11 over 37 minutes, per-read logs).
+- Confidence: measured, 4 plays, Strand for Mac.
+- Led to: the number of reads says nothing about a download (D-DL-1); a bounded read near the end is no sign the file was
+  read to its end, so "downloaded" (finished) is said only of a download (D-DL-1 keeps such fetches out).
+- Code: `worker/rows.ts` (downloadRule), `worker/front.ts` (fetched, reachOf), `worker/api.ts` (Activity, endOf)
+- Re-check: after a Strand update, or when a fetch with no play looks odd.
+- Supersedes: L-DL-00
+
+### L-DL-05 Strand can play without sending reports
+- Tags: downloads, reports, players
+- Seen: three ways. After a long pause, reports stop and the finish arrives as a tick (`PlayedItems`), L-RP-02. After a start
+  the person's server failed, nothing for the rest of the play, L-RP-03. And one member's Strand has never sent a play report
+  at all (17 Nov to 7 Dec): no plays, no sittings, only file reads, title after title, each read at watching pace over about
+  the title's length (episodes back to back, films over 1 h 46 to 2 h 13).
+- Evidence: database and logs, 26 Nov to 7 Dec; of the fetches the 10-read clause caught, every one was such a play.
+- Confidence: measured, many plays, 2 members, Strand for Mac. Why one member's Strand never reports is not known.
+- Led to: the hub answers a failed report 204 and sends it again (L-RP-03); reads never make a download (D-DL-1); a fetch
+  with 3 or more reads over 5 minutes or more and no report is shown as a play the app did not report (D-DL-2).
+- Code: `worker/rows.ts` (downloadRule), `worker/front.ts` (fetched)
+- Re-check: when that member's Strand starts reporting, or after a Strand update.
+- Supersedes: L-DL-00
+
+### L-DL-06 A Streamyfin download is one `/Download` request
+- Tags: downloads, players
+- Seen: one `/Items/{id}/Download`, read whole. No pause; cancelling throws the file away; starting again starts over.
+- Evidence: 30 Nov 21:23, on the owner's phone (logs, database).
+- Confidence: measured, 1 case.
+- Led to: the download address always counts (`asked`); a download whose end the hub cannot see says "started a download"
+  (Activity).
+- Code: `worker/front.ts` (fetched), `worker/rows.ts` (downloadRule), `worker/api.ts` (endOf)
+
+### L-DL-07 How Odin, Nuvio and Nuvio Web read a file
+- Tags: downloads, players
+- Seen: Odin peeks 1 KB, then plays with no reads through the hub; its next episode makes none at all. Nuvio reads 256 or
+  512 KB of the start, then one mid-file read each time it seeks. Nuvio Web carrying on from the middle makes one mid-file read.
+- Evidence: 30 Nov 18:47 and 21:23 (logs).
+- Confidence: measured, a few plays each.
+- Led to: none of these is a download (fromStart: under 8 MB from the start is a peek).
+- Code: `worker/front.ts` (fromStart)
+
+### L-DL-08 The first play report follows the file within seconds
+- Tags: downloads, reports
+- Seen: an app's first play report came a median 6 s after its first file read; 19 of 23 within a minute.
+- Evidence: 29 Nov 20:11 (database).
+- Confidence: measured, 23 plays.
+- Led to: a fetch is judged only two minutes after it began (the hold, cut from 5 to 2 minutes).
+- Code: `worker/rows.ts` (downloadRule's `fresh`), `worker/api.ts` (Activity)
+
+### L-DL-09 What the hub can see of a file read
+- Tags: downloads
+- Seen: the path (`/Videos/{id}/stream` or `/Items/{id}/Download`), the query (`static`, the version, the play session), the
+  Range and user-agent headers, the time, the device and roughly where. Not the bytes, not the length (the answer is a bare
+  redirect), and not the reads the app makes straight at the stream's address. So `reads` counts how often an app came back,
+  not how much it read.
+- Evidence: the code (front.ts, the file branch) and the 2 Dec play (L-DL-04).
+- Confidence: read from source, borne out by the logs.
+- Led to: what fetches keep (`reads`, `whole`, `furthest`, `size`); the user-agent is seen but not kept or used.
+- Code: `worker/front.ts` (fetched, fromStart, reachOf)
+
+### D-DL-A Which version was asked for decides nothing
+- Decided: 30 Nov, by the owner.
+- Reason: someone downloading picks a version too, so asking for one (PlaybackInfo) cannot tell getting ready from a download.
+- Overrules: "PlaybackInfo shortly before a fetch means a player getting ready" (proposed that day).
+- Code: `worker/rows.ts` (downloadRule)
+
+### D-DL-B A download is interest, however far it got
+- Decided: 30 Nov, by the owner.
+- Reason: how far a download got mostly reflects the Wi-Fi, not taste.
+- Overrules: a proposed "under 25% is not interest" cut-off. How far it got only sets Activity's wording (downloaded, stopped
+  at about N%, started a download).
+- Code: `worker/rows.ts` (interestOf), `worker/api.ts` (endOf)
+
+### D-DL-C Say no more than was seen
+- Decided: 24 Nov, by the owner.
+- Reason: a download cannot always be told from a start that failed, and Activity should not claim one it cannot tell.
+- Led to: "started a download" where the end cannot be seen; a play the app did not report shows how long its file was read
+  for, never a position or a finish (D-DL-2).
+- Code: `worker/api.ts` (endOf), `src/activity.tsx`
+
+### D-DL-1 Reads never make a download
+- Decided: 7 Dec, by the owner (after L-DL-00 was found wrong).
+- Reason: every fetch the 10-read clause caught was a play the app did not report (L-DL-05); no real download ever needed it.
+- Rule: a fetch with no play around it is a download only when the app used the download address (`asked`) or read the file
+  from its start, more than a peek (`whole`). Built in the commit after this file was made.
+- Overrules: `reads >= 10` (L-DL-00).
+- Code: `worker/rows.ts` (downloadRule)
+
+### D-DL-2 A play the app never reported is shown, as interest only
+- Decided: 7 Dec, by the owner (option A of two).
+- Reason: with reads no longer making a download, a member whose app never reports would have an empty Activity and nothing
+  to seed For you; what was seen should still show, without claiming more than was seen (D-DL-C).
+- Rule: a fetch with no play report around it, not a download, with 3 or more reads spread over 5 minutes or more, is shown
+  in Activity as a play: "watched about N min" from the first read to the last, its device, and its version when known; no
+  position, no bar, no finish. It counts as interest as a download does (For you, Recommended, New for you), never as
+  watched: no tick, nothing sent to Trakt or MDBList, no Up Next change. Under 3 reads, or within 5 minutes, it is a player
+  getting ready (L-DL-03) and shows nothing. Built in the commit after this file was made.
+- Code: `worker/rows.ts` (downloadRule), `worker/api.ts` (Activity), `src/activity.tsx`
+
+## Play reports
+
+### L-RP-01 How often apps report a play
+- Tags: reports, players
+- Seen: Strand every 10 s while playing, and while paused too; Odin every 5 to 6 s, playing and paused (7 Dec). Streamyfin, in
+  one session (24 Nov): quiet on a pause, a skip arriving as a pause, position and play at once, no stop on closing. From their
+  own source (7 Dec, not measured): jellyfin-web every 10 s, paused too; Jellyfin for Android stops while paused; Android TV
+  3 s, 15 s paused; Swiftfin 5 s; Findroid 5 s; Finamp a 150 s heartbeat; the Jellyfin server stops a play it has not heard
+  from for 5 minutes.
+- Evidence: logs and test plays, 24 Nov and 7 Dec; the clients' source, 7 Dec.
+- Confidence: measured for Strand and Odin; Streamyfin from one session, not measured since; read from source for the rest.
+- Led to: a pause counts only from a minute, so a skip is no pause (front.ts, watched); a player counts as on for 3 minutes
+  after its last report while playing and 45 while paused (PLAYING_HEARD, PAUSED_HEARD: a sleeping Mac reports every 16 to
+  17 minutes, L-CO-01); Trakt is told a play stopped after 30 minutes silent (QUIET).
+- Code: `worker/front.ts` (note, watched), `src/data.ts` (heardNow), `worker/trakt.ts` (QUIET)
+- Home: [players.md](players.md).
+
+### L-RP-02 Plays go quiet
+- Tags: reports, players
+- Seen: in the week to 2 Dec, 22 of 67 Strand plays never sent a stop, 16 of them left on a pause; the finish came as a tick.
+- Evidence: database, week to 2 Dec.
+- Confidence: measured, 67 plays.
+- Led to: Activity shows what was heard (when it was paused, when it was last heard) and the tick as a line of its own; it
+  never makes up the minutes between.
+- Code: `worker/front.ts`, `worker/api.ts`, `src/activity.tsx`
+
+### L-RP-03 A failed start silences Strand
+- Tags: reports, players
+- Seen: when the person's server answered the start of a play 502, Strand sent no progress and no stop for the whole 59
+  minutes. A failed progress report does no harm: the next comes 10 s later. 17 of about 9,300 reports from Strand and Odin
+  came back 502 in the four days to then.
+- Evidence: 4 Dec (logs).
+- Confidence: measured, 1 silenced play.
+- Led to: a report the server fails (or does not answer within 5 s) is answered 204, as Jellyfin answers it, and sent on
+  once more by the hub ([flows.md](flows.md), 4).
+- Code: `worker/front.ts` (REPORT_WAIT)
+
+## Watched marks, Trakt and MDBList
+
+### L-MK-01 Who marks a title watched
+- Tags: mdblist, trakt, aiom
+- Seen: AIOMetadata marks a title watched on MDBList at the first progress report at 80% or more; later reports only move when
+  it was last watched. The hub tells Trakt start, pause and stop, and Trakt marks it watched at the stop. Each once, none twice.
+- Evidence: 30 Nov, test plays of two episodes on the owner's accounts.
+- Confidence: measured, 2 plays.
+- Led to: the hub sends MDBList nothing for a play (the setup passes it on), and Trakt only start, pause (held under 80%)
+  and stop; a stop at 80% or more is kept as watched, and not ticked again within 12 hours.
+- Code: `worker/front.ts` (scrobble), `src/data.ts` (PAUSED_MOST), `worker/trakt.ts`
+
+### L-TR-01 Trakt limits and gaps
+- Tags: trakt
+- Seen: 429s with a Retry-After of 85 to 590 s, about 70 in 30 hours on `/sync/last_activities` (28 Nov). Shows can come
+  without their seasons (2 Dec).
+- Evidence: logs, 28 Nov; a read, 2 Dec.
+- Confidence: measured.
+- Led to: after a 429, nothing is asked of Trakt, for anyone, until the time it named plus a second (a day at most; with no
+  time named, 5 minutes, doubling to an hour); a list of shows without their seasons is not taken as what was watched, and
+  their history is read instead.
+- Code: `worker/trakt.ts` (traktPause, retryOf), `worker/level.ts`
+
+### L-MD-01 An MDBList read can come back short
+- Tags: mdblist
+- Seen: a read of someone's watched titles gave 501 of 4,679.
+- Evidence: 3 Dec.
+- Confidence: measured, 1 case.
+- Led to: MDBList's paged lists are read in one place, each read says whether it read everything (`more`), and a reader acts
+  on what is missing only after a whole read.
+- Code: `worker/mdblist.ts`
+
+### D-MD-A Adds may be wrong; removals may not
+- Decided: 30 Nov, by the owner.
+- Reason: an add that is wrong does no harm; a removal that is wrong loses someone's history.
+- Led to: sync only adds; a removal goes out only when an app asks for it (a tap), never because a read lacked something
+  (L-MD-01).
+- Code: `worker/sync.ts`, `worker/front.ts`
+
+## AIOMetadata
+
+### L-AM-01 AIOMetadata counts a list one page long
+- Tags: aiom, players
+- Seen: AIOMetadata 4.2.3 counts a list as one page more than it has given, until the page it ends on. It gives 50 a page to
+  an app asking for more than 100, and reads `Limit=0` as 1.
+- Evidence: 4 Dec, with the player test script on a test hub.
+- Confidence: measured.
+- Led to: once a list's last page has said where it ends, the hub answers pages past it and corrects the count; a count is
+  never lowered on a page that goes on (Odin would stop at 50).
+- Code: `worker/kept.ts`
+- Home: [players.md](players.md).
+
+### L-AM-02 What a failing AIOMetadata looks like
+- Tags: aiom, failover
+- Seen: during the 2 Dec outage, 404 on routes every server has. The same title ids hold across two 4.2 servers (7 Dec).
+- Evidence: logs, 2 Dec; two servers read side by side, 7 Dec.
+- Confidence: measured.
+- Led to: a 404 on a route every server has is a failure (a list's 404 is put aside); the next server can answer unchanged.
+- Code: `worker/servers.ts` (judge)
+- Home: [failover.md](failover.md).
+
+### L-AM-03 Extra subtitles come with the first version only
+- Tags: aiom, versions
+- Seen: OpenSubtitles extras appeared on the first of 30 versions only.
+- Evidence: 29 Nov.
+- Confidence: measured, 1 title.
+- Led to: nothing yet. Ordering versions judges each by its own subtitle tracks, unaware that only the first carries the
+  extras; moving another version first may lose them.
+- Code: `worker/versions.ts` (followed)
+- Re-check: before changing how versions are ordered.
+
+## Hosting and cost
+
+### L-CF-01 Cloudflare limits and logs
+- Tags: cloudflare, cost
+- Seen: no warning before the free plan's daily limit, which the whole account shares (30 Nov). Workers logs keep 3 days and
+  hold `api_key` in addresses; the wrangler sign-in cannot read them (24 and 28 Nov). Static assets ignore Range, so the gate
+  clip is served by the Worker (30 Nov, an iPhone).
+- Evidence: the dashboard and logs, 24 to 30 Nov.
+- Confidence: measured.
+- Led to: [limits.md](limits.md); the clips served by the Worker.
+- Disputed: [PRIVACY.md](../PRIVACY.md) says keys found in addresses are blanked before the log is kept; the 28 Nov reading
+  says `api_key` was in them. Re-check with the logs before either is repeated.
+- Code: `worker/front.ts` (gateClip), `worker/index.ts`
+
+### L-CO-01 What an hour of watching costs in requests
+- Tags: cost, players
+- Seen: about 350 requests an hour of watching on Strand or Nuvio, about 620 on Odin. An Odin left open overnight sent about
+  2,600. Odin asks for its libraries two or three times as it opens, and the newest films and shows twice. A sleeping Mac
+  reports only as it wakes, every 16 to 17 minutes (4 Dec).
+- Evidence: logs, 30 Nov (a first rough count) and 4 Dec.
+- Confidence: measured.
+- Led to: the busy-day rate of 400 an hour until a hub has its own (requests.ts); the same request asked again while the
+  first is on its way is one call (kept.ts, together); Needs a look names a player past a thousand reports in a pause.
+- Code: `worker/requests.ts`, `worker/kept.ts` (together), `worker/api.ts`, `src/data.ts` (needsOf)
+
+## Player state and pictures
+
+### L-PL-01 Strand keeps state of its own
+- Tags: players
+- Seen: its Favorite sent nothing to the hub (2 Dec). With its own tracking on, its watched list can differ from the
+  server's (30 Nov).
+- Evidence: test taps, 2 Dec; one show, 30 Nov.
+- Confidence: measured, 1 case each.
+- Led to: the watchlist goes by the taps that do arrive; [players.md](players.md) says both.
+- Code: `worker/front.ts`
+
+### L-PX-01 Asking AIOStreams for a poster is slow
+- Tags: cost
+- Seen: 0.2 to 1.8 s a poster.
+- Evidence: 18 Nov.
+- Confidence: measured.
+- Led to: each running copy remembers where a picture is for an hour, and tells browsers to keep it a day.
+- Code: `worker/front.ts` (pictures, PICTURE_KEEP)

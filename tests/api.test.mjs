@@ -2667,3 +2667,22 @@ test('a running copy’s first read of search’s words, and reading a long hist
   // Bounds well over what was measured (the machine running the tests is often loaded), to catch a change that multiplies it.
   assert.ok(words.median < 30 && read.median < 40, JSON.stringify({words, read}));
 });
+/* The learned-behaviour corpus (docs/learned.md; tests/learned.mjs): every id cited is an entry, and every file an entry's Code
+   names is there. Checked on this checkout, and on a made-up one where a citation dangles and an entry names a file gone. */
+test('the learned corpus holds: every learned id cited has an entry, every file an entry names exists; a missing one fails', async () => {
+  const {check} = await import('./learned.mjs'), {mkdtempSync, mkdirSync, writeFileSync, rmSync} = await import('node:fs'), {tmpdir} = await import('node:os'), {join} = await import('node:path');
+  assert.deepEqual(check(new URL('..', import.meta.url).pathname), []);
+  // (The made-up ids are put together here, so this file cites none the real check would look for.)
+  const cite = id => `learned:${id}`, root = mkdtempSync(join(tmpdir(), 'learned-'));
+  try {
+    mkdirSync(join(root, 'docs')); mkdirSync(join(root, 'worker'));
+    writeFileSync(join(root, 'worker', 'here.ts'), `// rests on ${cite('L-ZZ-01')}\n// and on ${cite('L-ZZ-02')}\n`);
+    const entry = (id, code, more = '') => `### ${id} A thing\n- Seen: it.\n- Code: ${code}\n${more}\n`;
+    writeFileSync(join(root, 'docs', 'learned.md'), `# Learned\n\n${entry('L-ZZ-01', '`worker/here.ts` (x)')}`);
+    assert.deepEqual(check(root), [`worker/here.ts:2 cites ${cite('L-ZZ-02')}, which docs/learned.md has no entry for`]);
+    writeFileSync(join(root, 'docs', 'learned.md'), `# Learned\n\n${entry('L-ZZ-01', '`worker/here.ts`, `worker/gone.ts`', '- Superseded by: L-ZZ-03')}${entry('L-ZZ-02', '`worker/here.ts`')}`);
+    assert.deepEqual(check(root), ['docs/learned.md: L-ZZ-01 names worker/gone.ts, which is not there', 'docs/learned.md: L-ZZ-01 points at L-ZZ-03, which has no entry']);
+    writeFileSync(join(root, 'docs', 'learned.md'), `# Learned\n\n${entry('L-ZZ-01', '`worker/here.ts`')}${entry('L-ZZ-02', '`worker/here.ts`')}`);
+    assert.deepEqual(check(root), []);
+  } finally {rmSync(root, {recursive: true, force: true});}
+});

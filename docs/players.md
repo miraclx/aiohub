@@ -1,25 +1,27 @@
 # How the player apps behave
 
 What each app was seen doing through the hub, from its request logs and from watching along on test and live hubs between
-2026-11-24 and 2026-12-02. The hub's handling (worker/front.ts) is written against these. Re-check after a big app update.
+2026-11-24 and 2026-12-07. The hub's handling (worker/front.ts) is written against these. Re-check after a big app update.
+Each fact's evidence, confidence and what it led to is its entry in [learned.md](learned.md), cited here as `learned:<id>`.
 
 | | Strand | Odin | Nuvio | Nuvio Web | Streamyfin |
 |---|---|---|---|---|---|
-| Progress reports | every 10 s while playing, and every 10 s while paused too (measured 7 Dec) | every 5 to 6 s, while playing and while paused (measured 7 Dec) | every 10 s while playing | not measured | not measured |
-| Opening a title | PlaybackInfo, then a 64 KB read of the file's start, sometimes its end | PlaybackInfo, a 1 KB peek; plays with no file reads through the hub | a 512 KB read of the start; the player reads mid-file | | |
-| Resume | | | | one read from the middle | |
-| Download | the whole file, as reads | | | | one `/Download` request; no pause; cancel throws the file away |
+| Progress reports (learned:L-RP-01) | every 10 s while playing, and every 10 s while paused too | every 5 to 6 s, while playing and while paused | every 10 s while playing | not measured | not measured |
+| Opening a title (learned:L-DL-02, learned:L-DL-07) | PlaybackInfo, intro times, then a 64 KB read of the file's start | PlaybackInfo, a 1 KB peek; plays with no file reads through the hub | a 256 or 512 KB read of the start; one mid-file read each seek | | |
+| Playing (learned:L-DL-04) | an open-ended read from further into the file every 3 to 8 min, each with a 1 MB read elsewhere; reads straight from the stream between | none through the hub | | | |
+| Resume (learned:L-DL-07) | | | | one read from the middle | |
+| Download | one file request from the app's own side, not the player's (learned:L-DL-01); its range not seen yet | | | | one `/Download` request; no pause; cancel throws the file away (learned:L-DL-06) |
 | One version only | | picks it by itself (right-click to choose) | | | |
 | Drop / un-drop | `POST /Users/{u}/Items/{id}/Rating?Likes=false`, `Likes=true` or `DELETE` | | | | |
 | Clear from Continue Watching | `POST /Users/{u}/Items/{id}/UserData` | `POST /UserItems/{id}/UserData` | | | |
-| Save to the watchlist | its Favorite sent nothing to the hub (2026-12-02); its Watchlist goes to its own MDBList link | `FavoriteItems` | | | |
-| After a long pause | reports can stop, with no stop sent; the finish arrives as a tick (`PlayedItems`) | keeps reporting | | | |
+| Save to the watchlist | its Favorite sent nothing to the hub (learned:L-PL-01); its Watchlist goes to its own MDBList link | `FavoriteItems` | | | |
+| After a long pause | reports can stop, with no stop sent; the finish arrives as a tick (`PlayedItems`); playing on reads the file with no reports (learned:L-DL-05) | keeps reporting | | | |
 | Skip credits on a film | its own button; asked the hub for no markers on the one film tried | asks `MediaSegments` as the film opens | | | |
-| Next episode | a 30 s countdown that starts the next one, with its own preload | | | | |
+| Next episode | a 30 s countdown that starts the next one, with its own preload: a 64 KB read of its start, one near its end minutes later (learned:L-DL-03) | | | | |
 | Search | `/Users/{u}/Items` for films, shows, videos and music videos, 20, at each key from the second letter, dropping the one before | `/Search/Hints` (8) at each key, then `/Items` (30) | `/Items` for films and for shows apart (30), each sent twice, at each key from the second letter | | |
-| Watched state | can keep its own, apart from the server, when its own tracking is on | | | | |
+| Watched state | can keep its own, apart from the server, when its own tracking is on (learned:L-PL-01) | | | | |
 
-Other clients, as their own code says they report (read from their source on 7 Dec 2026, not measured through the hub):
+Other clients, as their own code says they report (read from their source on 7 Dec 2026, not measured through the hub; learned:L-RP-01):
 
 | Client | Progress reports while playing | While paused |
 |---|---|---|
@@ -36,18 +38,18 @@ between one every 5 s and one every 15 s (Needs a look names one past a thousand
 
 What this means for the hub:
 
-- **A play can go quiet.** In the week to 2026-12-02, 22 of 67 Strand plays never sent a stop, 16 of them left on a pause. The hub
+- **A play can go quiet** (learned:L-RP-02). In the week to 2026-12-02, 22 of 67 Strand plays never sent a stop, 16 of them left on a pause. The hub
   shows what it heard (when it was paused) and the tick as a line of its own; it never makes up the minutes between.
-- **A failed start silences Strand.** When the start of a play came back 502 from the person's server (2026-12-04), Strand
+- **A failed start silences Strand** (learned:L-RP-03). When the start of a play came back 502 from the person's server (2026-12-04), Strand
   sent no progress and no stop for the whole 59 minutes; a failed progress report is harmless, the next comes 10 s later.
   In the four days to then, 17 of about 9,300 reports from Strand and Odin came back 502. So the hub answers a report the
   server fails 204, as Jellyfin does, and sends it on once more by itself (flows.md, 4).
-- **Requests:** about 350 an hour of watching on Strand or Nuvio, about 620 on Odin. A player left open and paused keeps
+- **Requests** (learned:L-CO-01): about 350 an hour of watching on Strand or Nuvio, about 620 on Odin. A player left open and paused keeps
   sending reports: an Odin left overnight sent about 2,600. The hub answers them, so they count towards the day's requests.
   One on a sleeping Mac reports only as the Mac wakes, every 16 to 17 minutes (seen 2026-12-04): nothing to speak of.
 - **Downloads:** a fetch counts as one when the app asks for it (`/Download`, `/File`), reads from the start of the file
   (no Range, `bytes=0-`, or a first read of 8 MB or more), or reads ten times or more. Short peeks from the start are not
-  downloads.
+  downloads. The last of these rests on a misreading (learned:L-DL-00) and goes (learned:D-DL-1).
 - **The gate:** a paused person, or one past today's limit, is offered one version named with the message. No app shows a
   refusal well (one shows no versions, one says no streams, one crashes), so playing it plays an 8 s clip of the message.
 - **The first version plays by itself** in most apps, so the hub orders versions (worker/versions.ts): probably another
@@ -70,7 +72,7 @@ What this means for the hub:
   where its search found titles, only its search is asked (one call, not two).
   Before (race at 9aeca41, which waited up to 1.5 s): Nuvio's search p50 425 to 647 ms, p90 829 to 1623 ms; the hub's list
   reached the app on 6 of 16 first asks (TEST, 4 Dec).
-- **Lists as their server counts them** (worker/kept.ts, ended; measured with players.mjs on TEST, 4 Dec 2026): AIOMetadata
+- **Lists as their server counts them** (learned:L-AM-01; worker/kept.ts, ended; measured with players.mjs on TEST, 4 Dec 2026): AIOMetadata
   (4.2.3, listTotal) counts a list as one page more than it has given, until the page it ends on, which says exactly where it
   ends. It gives 50 a page to an app that asks for more than 100 (Odin asks for 500, and asks once more from where the answer
   ended, never a third time: so 100 of a library), and reads `Limit=0`, Odin's count under a folder's tile, as 1, so counts
@@ -85,5 +87,5 @@ What this means for the hub:
 - **Unwatched across every library** (Odin's random unwatched row of 240): AIOMetadata reads "unwatched" only within a
   library, so 8 of 240 came ticked, 6 of them twice. The hub leaves out what is ticked and what came twice (front.ts,
   unwatchedOnly).
-- **Watched marks:** AIOMetadata marks MDBList watched at the first progress report at 80% or more. The hub sends Trakt
+- **Watched marks** (learned:L-MK-01): AIOMetadata marks MDBList watched at the first progress report at 80% or more. The hub sends Trakt
   start, pause and stop, and Trakt marks it watched at stop.
