@@ -8022,6 +8022,8 @@ test('the leaving step never removes a person’s setup on a listed Home server;
   const stray = '00000000-0000-4000-8000-00000000beef'; fake.homes.set(stray, {server: 'two', password: 'stray-pw', config: {}});
   keepSecret('ada', `left:${stray}`, {uuid: stray, password: 'stray-pw', at: TWO, kind: 'aiom', since: Math.floor(Date.now() / 1000) - 3 * 86_400, next: 0, tries: 0});
   await leaveNow(); assert.ok(fake.homes.has(stray)); assert.equal(leftNow().filter(row => row.kind === `left:${stray}`).length, 1); assert.deepEqual(((await shownHomes()).leaving ?? []).filter(one => one.host === TWO_HOST()), []);
+  // Background work's count to remove is the Servers card's (one meaning).
+  const told = await shownHomes(); assert.equal(told.jobs.leftDue ?? 0, (told.leaving ?? []).reduce((sum, one) => sum + one.count, 0));
   // Switched to the second with the first silent: the setups left there are kept ready, their history not read yet.
   fake.dead.add('one:aiom');
   try {
