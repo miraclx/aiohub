@@ -12,6 +12,7 @@ function client() {
   };
 }
 import http from 'node:http';
+import net from 'node:net';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {readFileSync, readdirSync} from 'node:fs';
@@ -159,6 +160,17 @@ const sql = command => query(command)[0].results;
 // Sets the Worker's DAILY_REQUESTS for the tests that follow ({} for unset), through the test Worker's own route (tests/entry.ts).
 const vars = async set => {const got = await fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)}); assert.equal(got.status, 200);};
 let hub, link, password, offer;
+
+// The tests' SQL (tests/local.mjs, query): a large one comes back whole, and one that is never answered (a server that takes the
+// request and says nothing; it is this process's, which waits on curl, so it could not answer anyway) fails within its wait, named.
+test('the tests’ SQL: a large statement goes and comes back whole; one never answered fails within its wait, naming it', async () => {
+  const text = 'x'.repeat(60_000); assert.equal(sql(`SELECT '${text}' AS v`)[0].v, text);
+  const silent = net.createServer(() => {}); await new Promise(done => silent.listen(0, '127.0.0.1', done));
+  const began = Date.now();
+  try {assert.throws(() => query('SELECT 1 AS never', {wait: 1, port: silent.address().port}), /^Error: sql: no answer in 1 s to POST \/api\/__test\/sql: SELECT 1 AS never$/);}
+  finally {silent.close();}
+  assert.ok(Date.now() - began < 7_000, `${Date.now() - began} ms`);
+});
 
 // The settings as the Worker reads them (worker/util.ts), loaded straight from the source where this Node can (22.18 and later).
 test('the servers are read under their new names, and under the earlier ones when those are all that is set; the web player link can be changed or turned off', {skip: !process.features.typescript}, async () => {
