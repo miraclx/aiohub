@@ -31,6 +31,7 @@
      stand in (unwritten, below).
    - An empty answer, or fewer libraries than kept, replaces a copy only if it comes back so over a minute later (`doubt`): AIOMetadata
      answers an empty list when it cannot read its own catalogs. An empty one is never kept.
+   - A list of the libraries, from a copy or not, leaves out their own rows the hub serves that are empty (their empty rows, below).
    - Made again behind (remake, the cron): after something moved or a setup was saved, once it has been quiet, the copies a person's
      apps used in the last two days: after a setup saved, all of them; after something moved alone, those that follow what they do.
      Otherwise every evening's watching and every day's picks would leave the next Home to wait.
@@ -56,7 +57,7 @@
      theirs go before any of their Home's when the share is full. */
 import type {Env} from './util';
 import {FIVE_MINUTES, MOUNT, firstIn, hex, inTurn, now, outward, serverIdFor, sha, swap, unseal} from './util';
-import {OWN_LISTS, customId} from './rows';
+import {EMPTY, OWN_LISTS, customId, ownCatalog} from './rows';
 import {everybodys} from './native';
 
 /* RECIPE: raised when what is kept, or how it is made from an answer, changes: a copy from before is asked for anew, never used.
@@ -196,7 +197,8 @@ export async function ticketOf(env: Env, url: URL, lower: string, seat: {hub: st
    used at once though something of theirs moved since (its row is the same whatever they do), asked for again behind however fresh,
    so the marks on its titles catch up by the next open. */
 // `had.gone`: when their server last said there is no such thing (missing); `had.moved`: when something of theirs last moved.
-export interface Look {setup: string; lim: string; had: {at: number; hash: string; titles: number; doubt: number; used: number; gone: number; moved: number} | null; same: boolean; body: string | null; stands: boolean; behind: boolean}
+// `empty`: for a list of the libraries, their own rows noted as empty (rows.ts, EMPTY; shown, below), null when none are.
+export interface Look {setup: string; lim: string; had: {at: number; hash: string; titles: number; doubt: number; used: number; gone: number; moved: number} | null; same: boolean; body: string | null; stands: boolean; behind: boolean; empty: string | null}
 // A setup's version: the start of what the vault keeps of it, made anew (its random part) each time the setup is saved (native.ts, syncHome).
 const SETUP = "substr(s.value, 4, 16)", LIMIT = "coalesce(json_extract(p.data, '$.settings.limit'), json_extract(g.data, '$.settings.limit'), json_extract(h.data, '$.defaults.limit'), 'all')";
 /* Their Watched titles leaves watched titles out everywhere (theirs, else their group's, else the hub's; true is that too: src/data.ts,
@@ -206,15 +208,16 @@ const HIDES = "coalesce(json_extract(p.data, '$.settings.hideWatched'), json_ext
 // 'old': their setup was saved since the sign-in this is asked with was read, so an answer may be the old one's.
 export async function look(env: Env, ticket: Ticket, time = Date.now()): Promise<Look | 'old' | null> {
   // (A copy whose row is the same whatever they do, while watched titles are not left out everywhere, is used whatever moved: `acts`.)
-  const row = await env.DB.prepare(`SELECT ${SETUP} AS setup, ${LIMIT} AS lim, k.setup AS was, k.lim AS under, k.v, k.at, k.hash, k.titles, k.doubt, k.used, k.gone, coalesce(m.moved, 0) AS moved, max(coalesce(m.void, 0), coalesce(a.void, 0)) AS void, coalesce(k.acts, 1) = 1 OR ${HIDES} AS acts,
+  const row = await env.DB.prepare(`SELECT ${SETUP} AS setup, ${LIMIT} AS lim, CASE WHEN ?7 = 1 THEN e.items END AS empty, k.setup AS was, k.lim AS under, k.v, k.at, k.hash, k.titles, k.doubt, k.used, k.gone, coalesce(m.moved, 0) AS moved, max(coalesce(m.void, 0), coalesce(a.void, 0)) AS void, coalesce(k.acts, 1) = 1 OR ${HIDES} AS acts,
       CASE WHEN k.own = 0 AND k.down = 0 AND k.v = ?4 AND k.setup = ${SETUP} AND k.lim = ${LIMIT} AND k.at > ?5 AND k.at > max(coalesce(m.void, 0), coalesce(a.void, 0)) AND (k.at > coalesce(m.moved, 0) + ?6 OR (k.acts = 0 AND NOT ${HIDES})) THEN k.body END AS body
     FROM people p JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'aiom'
       LEFT JOIN kept_people m ON m.hub = p.hub AND m.person = p.id LEFT JOIN kept_people a ON a.hub = p.hub AND a.person = '' LEFT JOIN kept k ON k.hub = p.hub AND k.person = p.id AND k.id = ?3
-    WHERE p.hub = ?1 AND p.id = ?2`).bind(ticket.hub, ticket.person, ticket.id, RECIPE, time - AGE, SETTLE).first<{setup: string | null; lim: string; was: string | null; under: string; v: number; at: number; hash: string; titles: number; doubt: number; used: number; gone: number; moved: number; void: number; acts: number; body: string | null}>();
+      LEFT JOIN rows_cache e ON e.hub = p.hub AND e.person = p.id AND e.kind = '${EMPTY}'
+    WHERE p.hub = ?1 AND p.id = ?2`).bind(ticket.hub, ticket.person, ticket.id, RECIPE, time - AGE, SETTLE, ticket.views ? 1 : 0).first<{setup: string | null; lim: string; empty: string | null; was: string | null; under: string; v: number; at: number; hash: string; titles: number; doubt: number; used: number; gone: number; moved: number; void: number; acts: number; body: string | null}>();
   if (!row?.setup) return null;
   if (row.setup !== ticket.setup) return 'old';
   const same = row.was === row.setup && row.under === row.lim && row.v === RECIPE && row.at > row.void, acts = row.acts !== 0, here = movedHere.get(`${ticket.hub}/${ticket.person}`)?.at ?? 0;
-  return {setup: row.setup, lim: row.lim, had: row.was === null ? null : {at: row.at, hash: row.hash, titles: row.titles, doubt: row.doubt, used: row.used, gone: row.gone, moved: row.moved}, same, body: time < deadUntil || (acts && row.at <= here + SETTLE) ? null : row.body, stands: same && row.at > time - AGE, behind: !acts && row.at <= Math.max(row.moved, here) + SETTLE};
+  return {setup: row.setup, lim: row.lim, had: row.was === null ? null : {at: row.at, hash: row.hash, titles: row.titles, doubt: row.doubt, used: row.used, gone: row.gone, moved: row.moved}, same, body: time < deadUntil || (acts && row.at <= here + SETTLE) ? null : row.body, stands: same && row.at > time - AGE, behind: !acts && row.at <= Math.max(row.moved, here) + SETTLE, empty: row.empty && row.empty !== '{}' ? row.empty : null};
 }
 /* A copy to stand in, if it still may as it is read (their server may have taken long not to answer). `why`: how their server answered,
    0 for not at all: a title's copy stands in for a 404 only within FOUND (see the top). `first`: writes made in the same trip, before it
@@ -392,6 +395,37 @@ export function ended(ticket: Ticket, text: string, time = Date.now()) {
   return text.slice(0, at) + `"TotalRecordCount":${end}` + text.slice(at + said[0].length);
 }
 
+/* ---------- their empty rows ---------- */
+/* A list of their libraries (`views`: UserViews, or /Items with no library), from a copy or as their server gave it, leaves out
+   any of their own rows the hub serves (rows.ts, ownCatalog) whose first page last came back empty from a whole read (rows.ts,
+   EMPTY, read with the copy: look), and its count says so: a library with nothing in it is an empty tile or row in every app. By
+   hub and person, as noted; nothing is left out of anything else, nor any row of everybody's, nor when the notes could not be
+   read. What is kept is the whole answer, so a row is back as soon as its note goes.
+   An app never asks for a library it cannot see, so a note over FRESH old of one left out is looked at again behind: `again`
+   is handed RECHECK at most an answer (each one once a minute at most here), for the hub to answer that row again itself
+   (rows.ts, recheck), which notes it anew or lets the note go; a row that has filled is there at the next list of libraries. */
+const RECHECK = 2, checking = new Map<string, number>();
+export async function shown(ticket: Ticket, was: Look | null, text: string, again: (catalogs: string[]) => void, time = Date.now()): Promise<string> {
+  if (!ticket.views || !was?.empty) return text;
+  let notes: Record<string, unknown>, page: {Items?: unknown; TotalRecordCount?: unknown};
+  try {notes = JSON.parse(was.empty); page = JSON.parse(text);} catch {return text;}
+  if (!Array.isArray(page.Items)) return text;
+  const views = new Map<string, {at: string; when: number}>();
+  for (const [at, when] of Object.entries(notes)) {
+    const [type, id] = at.split('/');
+    if (typeof when === 'number' && id && ownCatalog(type, id)) views.set(await viewId(type, customId({type: type as 'all', id})), {at, when});
+  }
+  const left: {at: string; when: number}[] = [], items = (page.Items as {Id?: unknown}[]).filter(item => {const note = typeof item?.Id === 'string' ? views.get(bareId(item.Id)) : undefined; if (note) left.push(note); return !note;});
+  if (!left.length) return text;
+  page.Items = items;
+  if (typeof page.TotalRecordCount === 'number') page.TotalRecordCount = Math.max(0, page.TotalRecordCount - left.length);
+  const due = left.filter(note => time - note.when * 1000 > FRESH && (checking.get(`${ticket.hub}/${ticket.person}/${note.at}`) ?? 0) <= time).slice(0, RECHECK);
+  if (checking.size > 2000) checking.clear();
+  for (const note of due) checking.set(`${ticket.hub}/${ticket.person}/${note.at}`, time + LIVES);
+  if (due.length) again(due.map(note => note.at));
+  return JSON.stringify(page);
+}
+
 /* ---------- what empties it ---------- */
 // Someone's line, for a person (or the hub, '') that is still here: a request answered as they are removed leaves none behind.
 // (`also`: another field set to the same.)
@@ -484,7 +518,7 @@ export async function resumed(env: Env, ticket: Ticket, body: string, at: number
   return changed ? JSON.stringify(page) : body;
 }
 /* The tests change the database behind the Worker's back (tests/entry.ts). */
-export const forgetKept = () => {under.clear(); told.clear(); spots.clear(); noted.clear(); openedAt.clear(); movedHere.clear(); flying.clear(); ends.clear(); deadUntil = 0; wroteAt = 0;};
+export const forgetKept = () => {under.clear(); checking.clear(); told.clear(); spots.clear(); noted.clear(); openedAt.clear(); movedHere.clear(); flying.clear(); ends.clear(); deadUntil = 0; wroteAt = 0;};
 
 /* ---------- made again behind: a cron step ---------- */
 /* Whose copies are due: something of theirs moved, or their setup was saved, since they were last made again (kept_people.made,
@@ -586,7 +620,7 @@ export async function remake(env: Env): Promise<boolean> {
         if (failing(got)) {failed++; await got.body?.cancel(); if (refuses(got.status)) writes.push(...missing(env, ticket, asked)); return;}
         const text = bared(await got.text(), ticket, seat, server, streams); came++;
         // (A row made ahead has nothing kept yet: `had` only brings its `used` along, ahead.)
-        writes.push(...await keep(env, ticket, {setup, lim, had: {...row, gone: 0, moved: 0}, same: !!row.same, body: null, stands: false, behind: false}, asked, text, false));
+        writes.push(...await keep(env, ticket, {setup, lim, had: {...row, gone: 0, moved: 0}, same: !!row.same, body: null, stands: false, behind: false, empty: null}, asked, text, false));
       } catch {failed++;}
     }), AT_ONCE);
     // Nothing of theirs answered: they are passed over for a while, and the run goes on to the next.

@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- One of someone's own rows with nothing in it (an empty Watchlist, say) is left out of their libraries in the apps, instead of
+  showing as an empty tile or row. The hub looks at it again every few minutes while their apps are open, and it is back once it
+  has something in it. A list that couldn't be read is never taken for empty, and rows everyone shares are never left out.
 - Kinds of pick: each kind's switch is set on its own now. A person or group who switched one kind used to stop following the
   hub for all of them; now they follow it for every kind they haven't changed, so a hub change to another kind reaches them. Each
   line says where its switch is from, with its own reset, and the order has its own "Reset order".

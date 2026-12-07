@@ -6705,6 +6705,59 @@ test('an empty answer, or fewer libraries, replaces a copy only when it comes so
   later(6 * minute); fake.empty = true; fake.views = 1; await all(); later(2 * minute); await all(); got = await all(); assert.ok(/"Items":\[\]/.test(got[0].text) && got[2].text === '[]', 'twice: so it is'); assert.equal(got[1].text.split('"Name"').length - 1, 1);
   fake.empty = false; fake.views = 3;
 });
+test('her own row with nothing in it is left out of her libraries: noted as the hub answers it empty from a whole read, from her server or a copy, count and all; looked at again behind, it is back once it has titles; never for a read that failed, a row of everybody’s, or another person’s note', async () => {
+  // (Her Trakt connected to the hub, as a test before may have left it otherwise, and her setup saved for it settled first.)
+  if (!sql("SELECT 1 AS n FROM secrets WHERE owner = 'ada' AND kind = 'trakt-scrobble'").length) {await connect(); await idle(); assert.deepEqual(await syncAll(), {state: 'ok'});}
+  await afresh(); adaKept = await signInAs('Ada'); benKept = await signInAs('Ben'); const ada = homeApp(adaKept.AccessToken), ben = homeApp(benKept.AccessToken), me = adaKept.User.Id, dash = id => id.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+  // Her server lists four more libraries: her Watchlist and Recently Watched (the hub's rows), Recommended Movies, and Trending (AIOMetadata's own). /Items with no library and not recursive is the same list.
+  const more = [['Watchlist', viewOf('all', 'custom.aiohub_rows.all.watchlist')], ['Recently Watched', viewOf('all', 'custom.aiohub_rows.all.history')], ['Recommended Movies', viewOf('movie', 'custom.aiohub_rows.movie.recommended')], ['Trending', VIEW]];
+  fake.home = (rest, uuid, headers) => {
+    const [path, query = ''] = rest.split('?'), views = /^\/userviews$|^\/users\/[^/]+\/views$/i.test(path) || (/^(\/users\/[^/]+)?\/items$/i.test(path) && !/parentid|recursive=true/i.test(query)), got = homeOf(views ? '/UserViews' : rest, uuid, headers);
+    return views ? {...got, Items: [...more.map(([Name, id]) => ({Name, ServerId: uuid, Id: dash(id), Type: 'CollectionFolder'})), ...got.Items], TotalRecordCount: got.TotalRecordCount + more.length} : got;
+  };
+  const libraries = async (as = ada, path = '/UserViews') => {const got = await as(path), body = JSON.parse(got.text); await idle(); return {how: got.how.split(' ')[0], names: body.Items.map(item => item.Name), total: body.TotalRecordCount};};
+  const base = served[0].sourceUrl.split('/catalog/')[0], row = async (type, id) => (await (await fetch(`${base}/catalog/${type}/${id}.json`)).json()).metas;
+  const notes = (who = 'ada') => JSON.parse(sql(`SELECT items FROM rows_cache WHERE person = '${who}' AND kind = 'empty'`)[0]?.items ?? '{}'), reads = () => trakt.reads.filter(read => read.where === '/sync/watchlist/all/added/desc').length;
+  const older = (seconds, who = 'ada') => sql(`UPDATE rows_cache SET items = (SELECT json_group_object(key, value - ${seconds}) FROM json_each(rows_cache.items)) WHERE person = '${who}' AND kind = 'empty'`);
+  const was = {watchlist: trakt.watchlist, lists: lists.watchlist}, all = ['Watchlist', 'Recently Watched', 'Recommended Movies', 'Trending', 'Library 0 1', 'Library 1 1', 'Library 2 1'];
+  try {
+    trakt.watchlist = []; lists.watchlist = []; sql("DELETE FROM rows_cache WHERE person IN ('ada', 'ben') AND (kind LIKE '%watchlist%' OR kind = 'empty')");
+    assert.deepEqual(await libraries(), {how: 'fresh', names: all, total: 7});
+    // Trakt not answering: an empty answer, and nothing noted.
+    trakt.refuseReads = true; assert.deepEqual(await row('all', 'watchlist'), []); trakt.refuseReads = false; waited(); assert.deepEqual(notes(), {});
+    assert.deepEqual((await libraries()).names, all);
+    // Empty from a whole read: noted, and left out of her libraries, from the copy and from her server, with the count to match.
+    assert.deepEqual(await row('all', 'watchlist'), []); assert.deepEqual(Object.keys(notes()), ['all/watchlist']);
+    assert.deepEqual(await libraries(), {how: 'kept', names: all.slice(1), total: 6});
+    sql("DELETE FROM kept WHERE person = 'ada'"); assert.deepEqual(await libraries(), {how: 'fresh', names: all.slice(1), total: 6});
+    assert.deepEqual((await libraries(ada, `/Users/${me}/Items`)).names, all.slice(1)); assert.deepEqual((await libraries(ada, `/Users/${me}/Items?Recursive=true`)).names.length, 1, 'never from anything else');
+    // The notes not read in time (a slow database): nothing is left out.
+    const slow = JSON.parse((await ada('/UserViews', {headers: {'x-test-slow': '1500'}})).text); await idle(); assert.equal(slow.Items.length, 7);
+    // What is kept is her server's whole answer: the row is back as soon as its note goes.
+    assert.ok(sql("SELECT body FROM kept WHERE person = 'ada' AND ask = '/UserViews'")[0].body.includes('"Watchlist"'));
+    // Ben's libraries are his: her note leaves nothing out of them, and his note nothing out of hers.
+    assert.deepEqual((await libraries(ben)).names, all);
+    sql(`INSERT INTO rows_cache (hub, person, kind, at, items) SELECT hub, 'ben', 'empty', unixepoch(), '{"all/history":' || unixepoch() || '}' FROM people WHERE id = 'ben'`);
+    assert.deepEqual((await libraries()).names, all.slice(1)); assert.deepEqual((await libraries(ben)).names, all.filter(name => name !== 'Recently Watched'));
+    // A row of everybody's (a Top 10 with nothing charted), a list someone else shared, Recommended or a For you place is never
+    // noted, empty or not, nor left out with a note made by hand.
+    assert.deepEqual(await row('movie', 'foryou_top10_zz_none_movies'), []); assert.deepEqual(await row('all', 'list_shared_000000000000'), []); assert.deepEqual(Object.keys(notes()), ['all/watchlist']);
+    sql(`UPDATE rows_cache SET items = json_set(items, '$."movie/recommended"', unixepoch(), '$."movie/tmdb.trending"', unixepoch(), '$."movie/foryou_crew_999999999"', unixepoch()) WHERE person = 'ada' AND kind = 'empty'`);
+    assert.deepEqual((await libraries()).names, all.slice(1));
+    // Under five minutes old, nothing is asked again. Over that, the list still leaves it out, and the hub answers the row again behind:
+    // still empty, the note is made anew, and the lists after it ask nothing.
+    sql("UPDATE rows_cache SET at = at - 900 WHERE person = 'ada' AND kind LIKE 'watchlist%'"); let before = reads(); await libraries(); assert.equal(reads(), before);
+    older(400); const old = notes()['all/watchlist']; assert.deepEqual((await libraries()).names, all.slice(1)); assert.equal(reads(), before + 1); assert.ok(notes()['all/watchlist'] > old + 300, 'noted again');
+    before = reads(); await libraries(); await libraries(); assert.equal(reads(), before);
+    // Something on it now: looked at again behind with no app asking for it, the note goes, and the next list has it.
+    trakt.watchlist = [{type: 'movie', listed_at: ago(1), movie: MOVIE.inception}]; sql("UPDATE rows_cache SET at = at - 900 WHERE person = 'ada' AND kind LIKE 'watchlist%'"); older(400);
+    assert.deepEqual((await libraries()).names, all.slice(1)); assert.deepEqual(Object.keys(notes()).filter(at => at.startsWith('all/')), []);
+    assert.deepEqual(await libraries(), {how: 'kept', names: all, total: 7}); assert.deepEqual(await row('all', 'watchlist'), [{id: 'tt1375666', type: 'movie', name: 'Inception'}]);
+    // A read that fails after: what was there stays, and so does the row.
+    trakt.watchlist = []; sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind LIKE 'watchlist%'"); trakt.refuseReads = true; assert.deepEqual(await row('all', 'watchlist'), []); trakt.refuseReads = false; waited();
+    assert.deepEqual((await libraries()).names, all);
+  } finally {trakt.refuseReads = false; waited(); trakt.watchlist = was.watchlist; lists.watchlist = was.lists; fake.home = homeOf; sql("DELETE FROM rows_cache WHERE person IN ('ada', 'ben') AND (kind LIKE '%watchlist%' OR kind = 'empty')");}
+});
 test('copies are made again behind once things settle, so the next Home does not wait: only those used lately, a few people a run, and not while the server is down', async () => {
   assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync'); await afresh(); const ada = homeApp(adaKept.AccessToken, {client: 'Odin'}), ben = homeApp(benKept.AccessToken), mine = `/Items?ParentId=${LIB}`, old = `/Items?ParentId=${LIB2}`, watchlist = `/Items?ParentId=${viewOf('all', 'custom.aiohub_rows.all.watchlist')}`;
   for (const path of [mine, old, `${mine}&StartIndex=20`, watchlist]) await ada(path); await ben(mine); await idle(); sql("UPDATE kept_people SET setup = (SELECT substr(value, 4, 16) FROM secrets s WHERE s.owner = kept_people.person AND s.kind = 'aiom')"); sql(`INSERT OR REPLACE INTO kept_people (hub, person, setup, made) SELECT p.hub, p.id, substr(s.value, 4, 16), 1 FROM people p JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'aiom'`);

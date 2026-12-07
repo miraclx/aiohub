@@ -70,6 +70,15 @@ apps went unused for two days has nothing made ahead either. So the
 row's first open is from a copy, after the app's first request since the save (which reads its sign-in anew). Nothing of the pick waits
 for it; a note never used goes after 3 days.
 
+**Empty rows:** one of their own rows the hub serves (the Watchlist and its MDBList side, Recently Watched, Up Next, New for you,
+their own or liked Trakt lists) whose first page the rows address last answered empty from a whole read (nothing it is made from read
+short just now, and the list read to its end, or every title of it rated and none within their limit) is noted, by hub and person
+(`rows_cache`, `empty`), and a list of their libraries, from a copy or not, leaves it out, its count with it; a first page with titles
+lets the note go. As no app asks for a library it cannot see, a note over 5 minutes old of one left out is answered again behind by
+the hub itself (two an answer at most, each once a minute at most in a running copy), which notes it anew or lets it go, and the next
+list of libraries has it. Never a row of everybody's, Recommended, a For you or Right now place, a list someone else shared, nor
+anything but the list of libraries; nothing is left out when the notes are not read in time.
+
 **Rules:** hub lookup remembered 1 minute, then used up to 10 while read again beside the request. Sign-in remembered 20 seconds.
 Row age: Up Next, Recently Watched 5 minutes; Watchlist 10; Recommended, New for you, Trakt lists 15; For you 1 hour. The setup is told
 the same times. Long lists: 100 titles a read, 10 pages, 4 reads an ask. MDBList's watched list: 4 reads an ask, kept longer the more

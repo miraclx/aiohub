@@ -60,12 +60,14 @@ const dayAt = (day: string | undefined) => Math.floor(Date.parse(`${day ?? ''}T0
 const beyond = (item: Seen, trakt: boolean) => !trakt || (!item.by.includes('trakt') && !(item.by.includes('here') && item.told));
 const following = (watched: Watching) => watched.items.filter(item => item.type === 'series' && item.ep !== undefined && beyond(item, watched.trakt)).sort((a, b) => (b.epAt ?? b.at) - (a.epAt ?? a.at));
 /* Up Next: Trakt's own (`theirs`, when it is connected), then the shows with an episode out after the one they finished most
-   lately, the show watched most lately first. Nothing kept for them: Trakt's as it is, and nothing more is read. */
-export async function nextHere(env: Env, hub: string, person: string, link: {again?: boolean} | null, theirs: Item[]): Promise<Item[]> {
+   lately, the show watched most lately first. Nothing kept for them: Trakt's as it is, and nothing more is read. `told.short`:
+   what they watched is not known whole just now (rows.ts, fill). */
+export async function nextHere(env: Env, hub: string, person: string, link: {again?: boolean} | null, theirs: Item[], told?: {short?: boolean}): Promise<Item[]> {
   const kept = await keptOf(env, hub, person), time = now();
   if (!Object.keys(kept.shows).length) return theirs;
-  const held = new Set(theirs.flatMap(keysOf));
-  return [...theirs, ...following(await watchedOf(env, hub, person, undefined, link)).filter(item => {
+  const held = new Set(theirs.flatMap(keysOf)), watched = await watchedOf(env, hub, person, undefined, link);
+  if (told && (!watched.known || watched.unfinished || watched.short)) told.short = true;
+  return [...theirs, ...following(watched).filter(item => {
     const look = kept.shows[idOf(kept, item)];
     return !!look && !keysOf(item).some(key => held.has(key)) && (look.last > item.ep! || (look.next > item.ep! && look.nextAt > 0 && look.nextAt <= time));
   })];
