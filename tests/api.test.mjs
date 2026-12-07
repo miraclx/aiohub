@@ -38,6 +38,8 @@ const INTRODB = {
   tt0000010: {imdb_id: 'tt0000010', media_type: 'movie', is_movie: true, intro: null, recap: {start_ms: 0, end_ms: 60000}, outro: {start_ms: 6000000, end_ms: 6500000}, post_credits: {start_ms: 6200000, end_ms: 6260000}},
 };
 // What a player's server says of a title, by its id.
+// What AIOMetadata 4.2.3 tells the apps of a user's subtitles (its jellyfin/dto.ts, userConfiguration), with a field the hub leaves alone.
+const USER_CONFIGURATION = {SubtitleMode: 'Default', SubtitleLanguagePreference: '', PlayDefaultAudioTrack: true};
 const TITLES = {
   'film-9': {Name: 'Paper Kites', Type: 'Movie', RunTimeTicks: 3000 * 1e7},
   'ep-7': {Name: 'The One With The Test', Type: 'Episode', SeriesName: 'Harbor Lights', SeriesId: 'show-3', ParentIndexNumber: 2, IndexNumber: 4, RunTimeTicks: 3000 * 1e7},
@@ -56,6 +58,13 @@ const TITLES = {
     {Id: 'vq-1', Name: '[TB+] 4K HDR', Size: 12.4e9, MediaStreams: [{Type: 'Video', Width: 1920, Height: 800}, {Type: 'Audio'}], Path: 'https://streams.example/vq1.mkv', Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'},
     {Id: 'vq-2', Name: '[RD+] 720p WEB', Size: 1.5e9, Path: 'https://streams.example/vq2.mkv', Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'},
     {Id: 'vq-3', Name: 'Copper.Bay.2026.2160p.WEB-DL.mkv', Path: 'https://streams.example/vq3.mkv', Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}]},
+  // A film whose versions name their tracks' languages, for the subtitle each starts with (worker/front.ts, subtitleIndex): one in Japanese
+  // with English forced lines, English and French; one in English with English forced lines and English.
+  'film-subs': {Name: 'Night Ferry', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: [
+    {Id: 'subs-jp', Name: 'JP', Path: 'https://streams.example/jp.mkv', Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', DefaultAudioStreamIndex: 0, DefaultSubtitleStreamIndex: null,
+      MediaStreams: [{Type: 'Audio', Index: 0, Language: 'jpn'}, {Type: 'Subtitle', Index: 1, Language: 'eng', IsForced: true}, {Type: 'Subtitle', Index: 2, Language: 'eng'}, {Type: 'Subtitle', Index: 3, Language: 'fre'}]},
+    {Id: 'subs-en', Name: 'EN', Path: 'https://streams.example/en.mkv', Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', DefaultAudioStreamIndex: 0, DefaultSubtitleStreamIndex: null,
+      MediaStreams: [{Type: 'Audio', Index: 0, Language: 'eng'}, {Type: 'Subtitle', Index: 1, Language: 'eng', IsForced: true}, {Type: 'Subtitle', Index: 2, Language: 'eng'}]}]},
   'film-gate': {Name: 'Lantern Road', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: ['1080p', '2160p'].map((name, n) => ({Id: `src${n}0000000000000000000000000000`, Name: name, Path: `https://streams.example/${n}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}))},
 };
 http.createServer(async (request, answer) => {
@@ -117,7 +126,7 @@ http.createServer(async (request, answer) => {
     if (rest === '/Users/AuthenticateByName') {
       if (!home.config.jellyfinAppPassword || body.Username !== home.config.jellyfinUserName || body.Pw !== home.config.jellyfinAppPassword) return send(401, {});
       fake.signIns++; home.token = `aiom-token-${fake.signIns}`;
-      return send(200, {AccessToken: home.token, ServerId: uuid, User: {Id: uuid, Name: home.config.jellyfinUserName, ServerId: uuid}, SessionInfo: {UserId: uuid, Id: uuid.replace(/-/g, '')}});
+      return send(200, {AccessToken: home.token, ServerId: uuid, User: {Id: uuid, Name: home.config.jellyfinUserName, ServerId: uuid, Configuration: {...USER_CONFIGURATION}}, SessionInfo: {UserId: uuid, Id: uuid.replace(/-/g, '')}});
     }
     if (fake.refuseAll || /Token="([^"]+)"/.exec(request.headers.authorization ?? '')?.[1] !== home.token) return send(401, {});
     if (rest === '/System/Info') return send(200, {Id: uuid, ServerName: 'AIOMetadata', LocalAddress: `${UP}/jellyfin/${uuid}`});
@@ -129,6 +138,7 @@ http.createServer(async (request, answer) => {
     const item = rest.startsWith(`/Users/${uuid}/Items/`) ? rest.split('/').pop().split('?')[0] : '';
     if (TITLES[item]) return send(200, TITLES[item]);
     if (item === AIOM_ITEM) return send(200, {Id: AIOM_ITEM, Name: 'Meta Movie', ServerId: uuid, UserData: {Key: uuid}, Poster: `${UP}/jellyfin/${uuid}/Items/${AIOM_ITEM}/Images/Primary`});
+    if (rest === '/Users/Me' || rest === `/Users/${uuid}`) return send(200, {Id: uuid, Name: home.config.jellyfinUserName, ServerId: uuid, Via: `${UP}/jellyfin/${uuid}/thing`, Configuration: {...USER_CONFIGURATION}});
     return send(200, {Id: uuid, Name: 'x', Via: `${UP}/jellyfin/${uuid}/thing`});
   }
   // AIOStreams' own Jellyfin server, for someone with no setup of their own yet: only a user the hub's setup lists.
@@ -1781,6 +1791,45 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
 
   for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE device = 'limit-${n}'`);
   sql('DELETE FROM requests; DELETE FROM requests_people');
+});
+test('subtitles, per person and inherited: the user every app reads (signing in, Users/Me, Users/{id}) says when subtitles come on and in which language, and each version starts with the subtitle that says; a change reaches the apps; As the file says leaves it to the file', async () => {
+  const at = `/h/${hub.code}`;
+  let devices = 0;
+  const signIn = async () => {const device = `subs-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id, user: got.body.User};};
+  const ask = async (app, path, method = 'GET', body) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: app.auth}, body: body === undefined ? undefined : JSON.stringify(body)}); return {status: got.status, body: await got.json().catch(() => null)};};
+  const said = user => [user.Configuration.SubtitleMode, user.Configuration.SubtitleLanguagePreference];
+  const everywhere = async app => {const me = await ask(app, '/Users/Me'), byId = await ask(app, `/Users/${app.me}`); assert.equal(me.status, 200); assert.deepEqual(said(byId.body), said(me.body)); assert.equal(me.body.Configuration.PlayDefaultAudioTrack, true, 'the rest as their server says'); return said(me.body);};
+  const starts = async app => Object.fromEntries((await ask(app, `/Items/film-subs/PlaybackInfo?UserId=${app.me}`, 'POST', {DeviceProfile: {}})).body.MediaSources.map(source => [source.Name, source.DefaultSubtitleStreamIndex]));
+  const state = async () => (await owner('GET', '/api/state')).body.hub;
+  const person = async change => {const p = (await state()).people.find(one => one.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: change(p.settings), can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v})).status, 200);};
+  const group = async change => {const p = (await state()).people.find(one => one.id === 'ada'), g = (await state()).groups.find(one => one.id === p.groupId); assert.equal((await owner('PUT', `/api/groups/${g.id}`, {name: g.name, rows: g.rows, settings: change(g.settings), paused: !!g.paused, v: g.v})).status, 200);};
+  const everyone = async change => {const h = await state(); assert.equal((await owner('PUT', '/api/hub', {...h, defaults: change(h.defaults), order: h.groups.map(one => one.id), v: h.v})).status, 200);};
+  const without = (...keys) => settings => {const rest = {...settings}; for (const key of keys) delete rest[key]; return rest;};
+  // (As the tests before left them, put back at the end.)
+  const had = await state(), hers = had.people.find(one => one.id === 'ada'), hersGroup = had.groups.find(one => one.id === hers.groupId);
+  const back = {person: hers.settings, group: hersGroup.settings, hub: had.defaults};
+  await person(without('subtitleMode', 'subtitles', 'languages')); await group(without('subtitleMode', 'subtitles', 'languages'));
+  await everyone(defaults => ({...without('subtitleMode')(defaults), subtitles: ['English'], languages: ['English']}));
+
+  // Nothing set anywhere: when the audio isn't in her language (Smart), in her first subtitle language. In the sign-in's user too.
+  let app = await signIn(); assert.deepEqual(said(app.user), ['Smart', 'eng']); assert.deepEqual(await everywhere(app), ['Smart', 'eng']);
+  // Each version starts with it: the Japanese one with full English subtitles, the English one with only its forced lines.
+  assert.deepEqual(await starts(app), {JP: 2, EN: 1});
+  // A setting the page can choose and nothing else.
+  {const p = (await state()).people.find(one => one.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: {...p.settings, subtitleMode: 'sometimes'}, can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v})).status, 400);}
+  // The hub's choice for everyone, then her group's, then her own: the nearest wins, as for any setting. Each reaches the app she is
+  // already signed in on, with no new sign-in.
+  await everyone(defaults => ({...defaults, subtitleMode: 'always'})); assert.deepEqual(await everywhere(app), ['Always', 'eng']); assert.deepEqual(await starts(app), {JP: 2, EN: 2});
+  await group(settings => ({...settings, subtitleMode: 'forced', subtitles: ['French', 'English']})); assert.deepEqual(await everywhere(app), ['OnlyForced', 'fre']); assert.deepEqual(await starts(app), {JP: 1, EN: 1});
+  await person(settings => ({...settings, subtitleMode: 'never'})); assert.deepEqual(await everywhere(app), ['None', 'fre']); assert.deepEqual(await starts(app), {JP: -1, EN: -1});
+  await person(settings => ({...settings, subtitleMode: 'always'})); assert.deepEqual(await starts(app), {JP: 3, EN: 2}, 'French first, then English where there is no French');
+  await person(settings => ({...settings, subtitleMode: 'file'})); assert.deepEqual(await everywhere(app), ['Default', 'fre']); assert.deepEqual(await starts(app), {JP: null, EN: null}, 'as the file and their server say');
+  // No subtitle languages: her first audio one.
+  await person(settings => ({...settings, subtitleMode: 'smart', subtitles: [], languages: ['Japanese', 'English']})); assert.deepEqual(await everywhere(app), ['Smart', 'jpn']);
+  assert.deepEqual(said((await signIn()).user), ['Smart', 'jpn'], 'a new sign-in says the same');
+
+  await person(() => back.person); await group(() => back.group); await everyone(() => back.hub);
+  for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE device = 'subs-${n}'`);
 });
 test('the hub’s daily budget is a cap: at it, everyone’s new plays wait for the reset, whatever is left of their own share, browsing still answers; Add 10% today for the hub lets plays through; the reset clears it; no budget, no cap', async () => {
   sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});

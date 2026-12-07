@@ -343,6 +343,21 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Led to: the watchlist goes by the taps that do arrive; [players.md](players.md) says both.
 - Code: `worker/front.ts`
 
+### L-PL-02 Which apps follow the server's subtitle choice
+- Tags: players, aiom
+- Seen: AIOMetadata 4.2.3 tells every app SubtitleMode "Default" with no SubtitleLanguagePreference (its jellyfin/dto.ts,
+  userConfiguration; and GET /Users/<id> on the test hub), keeps a Configuration an app POSTs and merges it into the user, and
+  gives every version DefaultSubtitleStreamIndex null (streams.ts): nothing server-side picks a subtitle. A Jellyfin server picks
+  one per version by the user's mode (its MediaStreamSelector). Which player apps read either, and which keep a setting of their
+  own, is not known: none was tried.
+- Evidence: AIOMetadata's source, 4.2.3 (read 7 Dec); the test hub's user object (7 Dec).
+- Confidence: read from source for AIOMetadata; unverified for every app.
+- Led to: the owner's Subtitles setting (7 Dec, default Smart, no per-show memory) is said both ways: in the user the apps read
+  (signing in, /Users/Me, /Users/{id}, /Users) and as each version's starting subtitle, so an app following either follows it.
+- Code: `worker/front.ts` (subtitled, subtitleIndex, configured), `src/settings.tsx` (SubtitleMode)
+- Re-check: in Strand, Odin, Nuvio, Streamyfin, Swiftfin and jellyfin-web, a film in another language with the setting on Smart,
+  then Never; and after an AIOMetadata update (it may start picking itself).
+
 ### L-PX-01 Asking AIOStreams for a poster is slow
 - Tags: cost
 - Seen: 0.2 to 1.8 s a poster.

@@ -4,8 +4,8 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
 import {resetTime} from './live';
-import {FOR_YOU_KINDS, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, fillPlaces, isNow, labelKind, labelText, nowOrderOf, offOf, orderOf, ordersOf, said, shareLimit, signUp, storedWatched, watchedTitles} from './data';
-import type {ForYouDetail, Hub, Label, Reach, Resolved, Settings, Shown, Watched} from './data';
+import {FOR_YOU_KINDS, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, fillPlaces, isNow, labelKind, labelText, nowOrderOf, offOf, orderOf, ordersOf, said, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles} from './data';
+import type {ForYouDetail, Hub, Label, Reach, Resolved, Settings, Shown, SubtitleMode, Watched} from './data';
 import {Chips, Confirm, FromPill, Segments, Setting, Switch, hash} from './ui';
 import type {Scope, Toast} from './ui';
 import {Grip, moved} from './home';
@@ -60,7 +60,8 @@ export function PlaybackEditor({resolved: {values, from}, scope, set, reset, min
     </div>
     <h3 className="sub">In the player</h3>
     <div className="card settings">
-      <Setting column title="Subtitles" hint="Found on OpenSubtitles in these languages and offered in the player. Tracks inside the file are always offered too." {...line('subtitles')}><Chips all={languages} value={values.subtitles} onChange={value => set('subtitles', value)}/></Setting>
+      <SubtitleMode values={values} scope={scope} mine={mine} line={line('subtitleMode')} set={set}/>
+      <Setting column title="Subtitle languages" hint="Found on OpenSubtitles in these languages and offered in the player. Tracks inside the file are always offered too." {...line('subtitles')}><Chips all={languages} value={values.subtitles} onChange={value => set('subtitles', value)}/></Setting>
       {/* AIOStreams holds this once for the whole setup, so it is a Defaults-only switch. */}
       {scope.level === 'hub' && <Setting title="Skip buttons" hint="Skip intro, recap and credits, where the title has them marked." {...line('skip')}><Switch label="Skip buttons" checked={values.skip} onChange={value => set('skip', value)}/></Setting>}
     </div>
@@ -82,6 +83,19 @@ export function PlaybackEditor({resolved: {values, from}, scope, set, reset, min
   </section>;
 }
 
+/* Subtitles (worker/front.ts, subtitled): when the apps turn subtitles on, inherited like the rest (person, group, hub). The hub says it in
+   the user the apps read (SubtitleMode, and SubtitleLanguagePreference from the first subtitle language, else the first audio one): an app
+   that follows the server's setting goes by it, one with its own setting may not (docs/players.md, learned:L-PL-02). The language named
+   is the one that decides; at the hub and a group, each person's own. */
+const SUBTITLE_MODES: {value: SubtitleMode; label: string}[] = [{value: 'smart', label: 'When the audio isn’t in your language'}, {value: 'always', label: 'Always'}, {value: 'forced', label: 'Only forced lines'}, {value: 'never', label: 'Never'}, {value: 'file', label: 'As the file says'}];
+function SubtitleMode({values, scope, mine, line, set}: Pick<EditorProps, 'scope' | 'mine' | 'set'> & {values: Settings; line: Omit<Parameters<typeof Setting>[0], 'title' | 'hint' | 'children'>}) {
+  const mode = values.subtitleMode ?? 'smart', named = scope.level === 'own' ? subtitleLanguage(values) : '', your = mine ? 'your' : scope.level === 'own' ? 'their' : 'each person’s';
+  const shown = named || `${your} first subtitle language`;
+  const hint = mode === 'smart' ? `Subtitles in ${shown} come on when the audio is in another language.` : mode === 'always' ? `Subtitles in ${shown} come on whenever there are some.`
+    : mode === 'forced' ? 'Only the lines meant to be read anyway, such as signs or a few words in another language.' : mode === 'never' ? 'Off until turned on in the player.' : 'Whatever the file marks to show.';
+  return <Setting title="Subtitles" hint={`${hint} Some apps keep a choice of their own instead.`} {...line}>
+    <select aria-label="Subtitles" value={mode} onChange={event => set('subtitleMode', event.target.value as SubtitleMode, 'Subtitles saved')}>{SUBTITLE_MODES.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></Setting>;
+}
 /* The daily limit (worker/requests.ts): a share of the hub's daily budget, in steps of 5%; set on a group or the hub, each person
    in it gets that share, measured against their own count. With Pause playing in a person's and a group's Settings, under the
    daily budget for the hub, and on a person's own page under You. The manager sets it at any level, with a slider whose far left is no

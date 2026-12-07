@@ -60,9 +60,18 @@ export const WATCHED = ['suggestions', 'everywhere', 'shown'] as const;
 export type Watched = typeof WATCHED[number];
 export const watchedTitles = (settings: {hideWatched?: unknown}): Watched => settings.hideWatched === true || settings.hideWatched === 'everywhere' ? 'everywhere' : settings.hideWatched === 'shown' ? 'shown' : 'suggestions';
 export const storedWatched = (value: Watched): boolean | 'shown' => value === 'shown' ? 'shown' : value === 'everywhere';
+/* When subtitles come on (src/settings.tsx, Subtitles; worker/front.ts, subtitled), as Jellyfin's SubtitleMode: when the audio isn't in
+   their language (Smart, the default), always, only forced lines (OnlyForced), never (None), or as the file says (Default). */
+export const SUBTITLE_MODES = ['smart', 'always', 'forced', 'never', 'file'] as const;
+export type SubtitleMode = typeof SUBTITLE_MODES[number];
+/* The language subtitles are wanted in, as the apps are told it (SubtitleLanguagePreference): the first subtitle language, else the first
+   audio one; '' for none. */
+export const subtitleLanguage = (settings: {subtitles?: string[]; languages?: string[]}) => settings.subtitles?.[0] ?? settings.languages?.[0] ?? '';
 export interface Settings {
   quality: 'saver' | 'balanced' | 'best'; maxSizeGb: number; languages: string[]; cachedFirst: boolean; search: 'fast' | 'balanced' | 'thorough';
   subtitles: string[]; skip: boolean;
+  // When subtitles come on (SUBTITLE_MODES), inherited like the rest; missing everywhere: 'smart'.
+  subtitleMode?: SubtitleMode;
   limit: 'all' | 'teen' | 'kids'; hideWatched: boolean | 'shown'; spoilers: boolean; unreleased: boolean; posters: 'better' | 'plain'; ageBadge?: boolean;
   debrid: string; sources: string[]; formatter: Label;
   // The daily limit: a share of the hub's daily budget (Hub's dailyBudget), in whole percent from 5 to 100 in steps of 5
@@ -882,7 +891,7 @@ export const defaultAddons = (): Addon[] => [
 ];
 export const defaultSettings = (): Settings => ({
   quality: 'balanced', maxSizeGb: 25, languages: ['English'], cachedFirst: true, search: 'balanced',
-  subtitles: ['English'], skip: true,
+  subtitles: ['English'], subtitleMode: 'smart', skip: true,
   limit: 'all', hideWatched: false, spoilers: false, unreleased: true, posters: 'better', ageBadge: false, dailyShare: 40,
   debrid: 'TorBox', sources: ['library', 'torrentio', 'comet', 'meteor'], formatter: 'standard', forYouOff: [], forYouOrder: [],
 });

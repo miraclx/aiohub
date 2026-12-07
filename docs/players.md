@@ -52,6 +52,12 @@ What this means for the hub:
   (learned:D-DL-1). Short peeks from the start are not downloads.
 - **Plays the app never reported:** three or more reads over five minutes or more with no report and no download is a play
   (learned:D-DL-2): Activity shows it with about how long it played, and it counts as interest, never as watched.
+- **Subtitles on or off** (learned:L-PL-02, unverified): the hub tells every app, in the user it reads (signing in,
+  `/Users/Me`, `/Users/{id}`), the person's Subtitles setting as Jellyfin's `SubtitleMode` (Smart by default: on when the audio
+  isn't in their language) and their first subtitle language as `SubtitleLanguagePreference`; and it gives each version the
+  subtitle that mode starts with (`DefaultSubtitleStreamIndex`), which their AIOMetadata leaves unset. Which apps follow either
+  is not known: none was tried, and an app with a subtitle setting of its own may keep it. Re-check in each app with a film in
+  another language, on Smart and then on Never.
 - **The gate:** a paused person, or one past today's limit, is offered one version named with the message. No app shows a
   refusal well (one shows no versions, one says no streams, one crashes), so playing it plays an 8 s clip of the message.
 - **The first version plays by itself** in most apps, so the hub orders versions (worker/versions.ts): probably another
