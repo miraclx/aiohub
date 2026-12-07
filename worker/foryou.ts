@@ -2,7 +2,8 @@
    withForYou, withNow). For you's kinds come from what they watch, Right now's from what is going on (moments.ts, the season, what is
    new and on top). Once a day per person (a cron step after HOUR UTC, one person a run), and again within minutes of a change to
    their places, kinds of pick or content limit, the kinds of pick are worked out, and their places that are on fill by one rule
-   (fillPlaces in data.ts): each row the next kind in its side's order with something today, a For you row with nothing of For you's
+   (fillPlaces in data.ts): each row the next kind in its side's order with something today (For you's generic kinds, Your genres and
+   Something different, after the rest and a second Because you watched: fillOrder), a For you row with nothing of For you's
    taking Right now's next. Within minutes of a finished watch one of those places is picked again. The picks are kept here (the foryou table) and become catalogs in their own AIOMetadata setup at the next sync
    (native.ts), which this cron starts for their hub once its people are picked.
    A pick names its row and says what fills it in the same catalog: a row the hub serves itself (rows.ts) whose catalog id carries

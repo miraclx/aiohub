@@ -1699,6 +1699,7 @@ await saved(got => got.forYouOrder?.join() === 'series,pickup,because,crew,genre
 const kindsSet = guest.locator('.for-you-set'), card = name => kindsSet.locator('.kinds-card', {has: guest.getByRole('heading', {name, exact: true})});
 const lines = name => card(name).locator('ol.kinds > li').evaluateAll(items => items.map(item => [item.querySelector('strong').textContent, item.querySelector('.give')?.textContent.replace(/^ · /, '') ?? item.querySelector('small')?.textContent ?? '', [...item.querySelectorAll('.mark')].map(mark => mark.textContent).join()]));
 await card('For you').scrollIntoViewIfNeeded();
+await card('For you').getByText('From what you watch: each For you row takes the next kind below with something today. Your genres and Something different come after the rest, and after a second Because you watched.', {exact: true}).waitFor();
 assert.deepEqual(await lines('For you'), [['More from a movie series', 'More from The Dark Knight', 'Row 2 · kept'], ['Pick back up', 'Nothing left partway in the last year', ''], ['Because you watched', 'Inception', 'Row 1'],
   ['More from a director', 'More from Christopher Nolan', 'Row 3'], ['Your genres', 'Drama', ''], ['Something different', 'Western', '']]);
 // Right now: the season was off at the day's pick; someone remembered is on unless switched off, and comes first among what is going on,
@@ -1715,20 +1716,21 @@ await about('Right now', 'Top 10', 'What’s most watched on a streaming service
 await about('Right now', 'New to stream', 'Films out to stream or buy in the last month, where you last played or downloaded something.');
 // Downloads are interest, never watched, and the page says so.
 await guest.getByText('Downloads count as interest, not as watched. Nothing you download is marked watched or sent to Trakt or MDBList.', {exact: true}).waitFor();
-// Dragged by its handle, Something different goes to the top, and the rows say so at once (the kept row stays).
+// Dragged by its handle, More from a director goes to the top, and the rows say so at once (the kept row stays). (The drag orders kinds
+// within their group: Something different dragged up would still come after the kinds from a title of hers.)
 // (A tall window with the whole list in it, away from its edges: near one, a drag scrolls the page.)
 const kinds = card('For you').locator('ol.kinds');
 await guest.setViewportSize({width: 390, height: 2000}); await kinds.evaluate(list => window.scrollTo(0, list.getBoundingClientRect().top + window.scrollY - 450));
-const grip = kinds.getByRole('button', {name: 'Move Something different'}), top = kinds.locator('li').first();
+const grip = kinds.getByRole('button', {name: 'Move More from a director'}), top = kinds.locator('li').first();
 const [from, to] = [await grip.boundingBox(), await top.boundingBox()];
 await guest.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await guest.mouse.down();
 for (let step = 1; step <= 12; step++) {await guest.mouse.move(from.x + from.width / 2, from.y + (to.y + 4 - from.y) * step / 12); await guest.waitForTimeout(30);}
 await guest.mouse.up(); await guest.setViewportSize({width: 390, height: 844});
-await saved(got => got.forYouOrder?.[0] === 'different', 'dragged to the top');
+await saved(got => got.forYouOrder?.[0] === 'crew', 'dragged to the top');
 const marks = async () => Object.fromEntries((await lines('For you')).filter(line => line[2]).map(line => [line[0], line[2]]));
-assert.deepEqual(await marks(), {'Something different': 'Row 1', 'More from a movie series': 'Row 2 · kept', 'Because you watched': 'Row 3'});
+assert.deepEqual(await marks(), {'More from a director': 'Row 1', 'More from a movie series': 'Row 2 · kept', 'Because you watched': 'Row 3'});
 await kinds.getByRole('switch', {name: 'Because you watched'}).click(); await saved(got => got.forYouOff?.includes('because'), 'because off');
-assert.equal((await marks())['More from a director'], 'Row 3'); assert.deepEqual((await lines('For you')).find(line => line[0] === 'Because you watched')[1], 'Off');
+assert.equal((await marks())['Your genres'], 'Row 3', 'no second Because: the generic kinds'); assert.deepEqual((await lines('For you')).find(line => line[0] === 'Because you watched')[1], 'Off');
 await kinds.getByRole('switch', {name: 'Because you watched'}).click(); await saved(got => !got.forYouOff?.includes('because'), 'because on');
 await card('Right now').getByRole('switch', {name: 'Top 10'}).click(); await saved(got => got.forYouOff?.includes('top10'), 'Top 10 off');
 // Where Because you watched looks is no longer a choice: the day's rotation gives older watching its turn.

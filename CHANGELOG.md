@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- For you rows go to the kinds made from someone's own titles first (a movie series, Because you watched, Pick back up, a
+  director), then a second Because you watched, from another title of theirs, before Your genres and Something different. A
+  second reason of their own says more than a genre. The order under Kinds of pick still orders the kinds within those two groups,
+  and the card says so.
 - Home is there at once after watching. Finishing an episode, ticking a title or saving one used to make every row of that
   person's wait for their server on the next open, Trending and Top Rated too. Now only the rows that follow what they do wait
   (Recommended, For you and Right now, their own lists, and every row while their Watched titles leaves watched titles out

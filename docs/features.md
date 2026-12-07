@@ -43,7 +43,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Watched titles** is one choice under Playback (the hub's, a group's or their own): left out of suggestions, left out
   everywhere, or shown everywhere. Rows for an occasion or a chart (a season, a Top 10, Right now) always show everything.
 - **For you.** Rows the hub picks daily for each person from what they watch: More from a movie series, Because you watched or
-  downloaded, Pick back up, More from a director, Your genres, Something different. Each says why it was picked.
+  downloaded, Pick back up, More from a director, Your genres, Something different; the kinds from a title of theirs first, and a
+  second Because you watched before the two generic ones. Each says why it was picked.
 - **Right now.** Rows picked daily from what is going on in film: Before a big release, the season, New to stream, a Top 10 from
   the streaming services charted where they watch. A Home can have several, added from Add row like For you's: the two buttons
   at its top, Another For you row and Another Right now row.

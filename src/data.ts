@@ -602,14 +602,24 @@ export const nowOrderOf = (saved: string[] = []) => orderOf(saved, NOW_ORDER);
 export const ordersOf = (you: string[], now: string[]) => [...you, ...now];
 /* The order For you rows fill in (foryou.ts picks with it; Kinds of pick shows it ahead with it): the best of the first kind in
    `order` that has something, then the best of the next, a kind with nothing skipped; then round again from the top for a second of
-   each, and so on. `found` is best first within each kind. A kept pick stays where it is and counts as its kind's pick in that round.
-   What follows the last of them (`rest`, the stand-ins) comes after. */
+   each, and so on. But the first round goes by what each kind says of the person: the kinds made from a particular title or show of
+   theirs (a series, Because you watched, Pick back up, a director: all but GENERIC) take their first turn, in `order`; then a second
+   Because you watched (AGAIN: another of their titles), as one reason of theirs says more than a genre; then Your genres and Something
+   different, in `order`. The second Because is its turn of the second round, taken early: never a third before the generic kinds, and
+   the rounds after go as before. (Right now's kinds are none of these: its order is as it was.) `found` is best first within each
+   kind. A kept pick stays where it is and counts as its kind's pick in a round, the early second Because's too. What follows the last
+   of them (`rest`, the stand-ins) comes after. */
+export const GENERIC = ['genres', 'different'], AGAIN = 'because';
 export function fillOrder<T extends {kind: string; key: string}>(found: T[], order: string[], kept: {kind: string; key: string}[] = [], rest: T[] = []): T[] {
   const taken = new Set(kept.map(pick => pick.key)), left = new Map<string, T[]>(), had = new Map<string, number>(), out: T[] = [];
   for (const pick of kept) had.set(pick.kind, (had.get(pick.kind) ?? 0) + 1);
   for (const item of found) if (!taken.has(item.key)) {taken.add(item.key); left.set(item.kind, [...left.get(item.kind) ?? [], item]);}
-  for (let round = 0; order.some(kind => left.get(kind)?.length); round++)
-    for (const kind of order) if (left.get(kind)?.length && (had.get(kind) ?? 0) <= round) out.push(left.get(kind)!.shift()!);
+  // A kind's turn in a round: taken while it has something, and has had fewer than that round's picks (kept ones among them).
+  const turn = (kind: string, round: number) => {if (left.get(kind)?.length && (had.get(kind) ?? 0) <= round) {out.push(left.get(kind)!.shift()!); had.set(kind, (had.get(kind) ?? 0) + 1);}};
+  for (let round = 0; order.some(kind => left.get(kind)?.length); round++) {
+    for (const kind of order) if (round || !GENERIC.includes(kind)) turn(kind, round);
+    if (!round) {if (order.includes(AGAIN)) turn(AGAIN, 1); for (const kind of order) if (GENERIC.includes(kind)) turn(kind, 0);}
+  }
   return [...out, ...rest.filter(item => !taken.has(item.key))];
 }
 /* The one rule both sides fill by (foryou.ts picks with it, the site shows it ahead with it, and the hub's and a group's Home with what

@@ -193,6 +193,8 @@ Right now  := from what's going on      kinds  1 ahead    2 seasonal  3 new     
               (an order saved before the two sides keeps each side's kinds in their order; Before a big release, which none held, first)
 
 each row  := the best of the next kind in its side's order that has something today, a kind with nothing skipped, then round again
+             For you's first round: series, because, pickup, crew (in its order); then a second because (another seed); then genres,
+                different (in its order); never a third because before them; the rounds after as before
              Right now's rows first, then For you's, in Home order
              a For you row with nothing of For you's takes Right now's next; still nothing: a stand-in
              a Right now row with nothing holds nothing, and is on no Home in the apps; the site says so: on a person's Home
