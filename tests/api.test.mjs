@@ -49,6 +49,12 @@ const TITLES = {
   // Films whose versions say their size (Size, in bytes), for how far a download of one got (worker/front.ts, sized): 100 MiB each.
   ...Object.fromEntries([['r-full', ['src-full-1', 'src-full-2']], ['r-part', ['r-part']], ['r-live', ['other-version']], ['r-whole', ['r-whole']]].map(([id, versions]) =>
     [id, {Name: `Sized ${id}`, Type: 'Movie', RunTimeTicks: 3000 * 1e7, MediaSources: versions.map((version, n) => ({Id: version, Name: `v${n}`, Path: `https://streams.example/${version}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', Size: n ? 99 : 100 * 1048576}))}])),
+  // A film with three versions as AIOStreams names them, for which one each sitting played (worker/front.ts, versionOf): one with its
+  // video track's size (wide, 1920x800), one whose label names its resolution, one whose label is a file's name, with no size.
+  'film-sized': {Name: 'Copper Bay', Type: 'Movie', RunTimeTicks: 3000 * 1e7, MediaSources: [
+    {Id: 'vq-1', Name: '[TB+] 4K HDR', Size: 12.4e9, MediaStreams: [{Type: 'Video', Width: 1920, Height: 800}, {Type: 'Audio'}], Path: 'https://streams.example/vq1.mkv', Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'},
+    {Id: 'vq-2', Name: '[RD+] 720p WEB', Size: 1.5e9, Path: 'https://streams.example/vq2.mkv', Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'},
+    {Id: 'vq-3', Name: 'Copper.Bay.2026.2160p.WEB-DL.mkv', Path: 'https://streams.example/vq3.mkv', Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}]},
   'film-gate': {Name: 'Lantern Road', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: ['1080p', '2160p'].map((name, n) => ({Id: `src${n}0000000000000000000000000000`, Name: name, Path: `https://streams.example/${n}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}))},
 };
 http.createServer(async (request, answer) => {
@@ -691,7 +697,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   const chunks = async (path, count, ago) => {for (let n = 0; n < count; n++) await read(path, `bytes=${n * MB4}-${(n + 1) * MB4 - 1}`, ago - n);};
   // Each version's size is kept by the id the app was shown; a title with one version gives that one to a read that names none.
   await offer('r-full', 1700); await offer('r-part', 1700); await offer('r-live', 500); await offer('r-whole', 1700);
-  assert.deepEqual(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'size:rfull'")[0].items), {s: {srcfull1: 100 * 1048576, srcfull2: 99}});
+  assert.deepEqual(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'size:rfull'")[0].items), {s: {srcfull1: 100 * 1048576, srcfull2: 99}, d: {srcfull1: '105 MB', srcfull2: '1 MB'}});
   await chunks('/Videos/r-full/stream.mkv?static=true&MediaSourceId=src-full-1', 25, 1600); // to the end, 25 reads
   await chunks('/Videos/r-part/stream.mkv?static=true', 10, 1600); // 40 of its 100 MiB, half an hour ago
   await chunks('/Videos/r-live/stream.mkv?static=true', 10, 400); // 40%, still going a few minutes ago
@@ -708,6 +714,21 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   // were counted does (rpeek, above).
   sql("UPDATE fetches SET furthest = NULL WHERE item IN ('rpart', 'rasked')");
   assert.deepEqual(await ends(), {rfull: 'downloaded', rpart: 'downloaded', rlive: 'started', rwhole: 'started', rchunks: 'started', ropen: 'started', rasked: 'downloaded', rpeek: 'downloaded'});
+  // Which version each sitting played, in brief (front.ts, versionOf; migration 0076): the resolution from its video track (wide
+  // 1920x800 is 1080p, whatever its label says), else the one its label names, and its size; nothing else of the label, never its
+  // address. Kept with the sitting from the version its report names, and shown on Activity.
+  await offer('film-sized', 300);
+  assert.deepEqual(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'size:filmsized'")[0].items).d, {vq1: '1080p · 12.4 GB', vq2: '720p · 1.5 GB', vq3: '2160p'});
+  const sat = async () => {for (let i = 0; i < 50 && !sql("SELECT count(*) AS n FROM sittings WHERE item = 'film-sized'")[0].n; i++) await new Promise(done => setTimeout(done, 100)); return sql("SELECT version FROM sittings WHERE item = 'film-sized'");};
+  assert.equal((await say('/Sessions/Playing', {ItemId: 'film-sized', MediaSourceId: 'vq-2', PositionTicks: 0}, 'Ibadan', 290)).status, 204);
+  assert.deepEqual(await sat(), [{version: '720p · 1.5 GB'}]);
+  // A later report naming a version not known keeps it as it was.
+  await say('/Sessions/Playing/Progress', {ItemId: 'film-sized', MediaSourceId: 'vq-9', PositionTicks: 600e7}, 'Ibadan', 200); await new Promise(done => setTimeout(done, 300));
+  assert.deepEqual(await sat(), [{version: '720p · 1.5 GB'}]);
+  const playedAs = (await owner('GET', '/api/activity')).body.sittings.find(row => row.item === 'film-sized');
+  assert.equal(playedAs.version, '720p · 1.5 GB'); assert.ok(!JSON.stringify(playedAs).includes('streams.example') && !JSON.stringify(playedAs).includes('RD+'));
+  assert.ok((await owner('GET', '/api/activity')).body.sittings.filter(row => row.item !== 'film-sized').every(row => !('version' in row)), 'none when not known');
+  sql("DELETE FROM sittings WHERE item = 'film-sized'"); sql("DELETE FROM plays WHERE item = 'film-sized'");
   sql("DELETE FROM rows_cache WHERE kind LIKE 'size:%'");
   sql("DELETE FROM fetches WHERE item LIKE 'r%'");
   // A title added to or taken off the watchlist in an app is a line of its own, for everyone, whatever their switches.

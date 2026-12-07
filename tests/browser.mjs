@@ -1324,7 +1324,7 @@ if (shots) {
   {
     const zero = new Date(); zero.setHours(0, 0, 0, 0); const m = Math.floor(zero.getTime() / 1000), MIN = 60, DAY = 86400;
     const row = (item, title, started, updated, playing) => ({person: 'ada', item, started, title, detail: 'Movie', position: 1200, duration: 6000, device: 'Strand · iPad', playing, paused: 0, since: started, updated, art: '', place: '', net: '', parts: '0-1200', pauses: 0, idle: 0});
-    const rows = [row('m-quiet', 'Midnight Quiet', m - 20 * MIN, m + 10 * MIN, 1), row('m-ended', 'Midnight Ended', m - 50 * MIN, m + 5 * MIN, 0), row('m-before', 'Before Midnight', m - 60 * MIN, m - 30 * MIN, 1),
+    const rows = [row('m-quiet', 'Midnight Quiet', m - 20 * MIN, m + 10 * MIN, 1), {...row('m-ended', 'Midnight Ended', m - 50 * MIN, m + 5 * MIN, 0), version: '1080p · 12.4 GB'}, row('m-before', 'Before Midnight', m - 60 * MIN, m - 30 * MIN, 1),
       row('m-older', 'Night Before', m - DAY - 20 * MIN, m - DAY + 10 * MIN, 0), row('m-week', 'Nights Ago', m - 3 * DAY - 20 * MIN, m - 3 * DAY + 10 * MIN, 0)];
     const late = route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({now: m + 40 * MIN, sittings: rows, downloads: []})});
     await owner.route('**/api/activity', late); await owner.reload(); await owner.getByText('Midnight Quiet').waitFor();
@@ -1333,6 +1333,9 @@ if (shots) {
     assert.equal(await when('Midnight Quiet'), `Yesterday ${t['m-quiet'].from}, last heard ${t['m-quiet'].to}`, 'gone quiet after midnight: its start too');
     assert.equal(await when('Midnight Ended'), `Yesterday ${t['m-ended'].from} to ${t['m-ended'].to}`); assert.equal(await when('Before Midnight'), `${t['m-before'].from} to ${t['m-before'].to}`);
     assert.equal(await when('Night Before'), `${t['m-older'].fromDay} ${t['m-older'].from} to ${t['m-older'].toDay} ${t['m-older'].to}`); assert.equal(await when('Nights Ago'), `${t['m-week'].fromDay} ${t['m-week'].from} to ${t['m-week'].toDay} ${t['m-week'].to}`);
+    // Which version a sitting played, quietly beside the device; nothing where it is not known.
+    assert.equal(await entry('Midnight Ended').locator('.on-device').textContent(), 'Strand · iPad · 1080p · 12.4 GB'); assert.equal(await entry('Midnight Ended').locator('.on-device .version').count(), 1);
+    assert.equal(await entry('Midnight Quiet').locator('.on-device').textContent(), 'Strand · iPad');
     const under = async title => owner.locator('main h2.sub', {hasText: /^(Today|Yesterday|Earlier this week)$/}).evaluateAll((heads, name) => heads.find(head => [...(head.nextElementSibling?.querySelectorAll('.title') ?? [])].some(node => node.textContent === name))?.textContent, title);
     assert.deepEqual([await under('Midnight Quiet'), await under('Midnight Ended'), await under('Before Midnight'), await under('Night Before'), await under('Nights Ago')], ['Today', 'Today', 'Yesterday', 'Yesterday', 'Earlier this week']);
     // The sheet of who watched it says the same, with no second day word in front.

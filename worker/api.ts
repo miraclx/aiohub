@@ -1413,7 +1413,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     }
     if (first === 'activity' && method === 'GET') {
       // The manager sees everyone; an invited person sees only themselves. Each sitting of the last week (front.ts), with its title.
-      const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item WHERE s.hub = ?1 AND s.updated > ?2 ${who.person ? 'AND s.person = ?3' : ''} ORDER BY s.updated DESC LIMIT 1000`).bind(...(who.person ? [who.hub.id, now() - 7 * 86400, who.person] : [who.hub.id, now() - 7 * 86400])).all();
+      // `version`: the version it played, in brief ("1080p · 12.4 GB"; front.ts, versionOf), when known.
+      const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.version FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item WHERE s.hub = ?1 AND s.updated > ?2 ${who.person ? 'AND s.person = ?3' : ''} ORDER BY s.updated DESC LIMIT 1000`).bind(...(who.person ? [who.hub.id, now() - 7 * 86400, who.person] : [who.hub.id, now() - 7 * 86400])).all();
       // One with too little played is left out once it is over (see brief); while it may still be playing, it shows.
       // A title marked unwatched after it was played is a line of its own (front.ts, unmarked: `undone`), always shown.
       // A stretch in which nothing was played, the player only opened again where it was left (the app back from sleep, paused on
@@ -1463,7 +1464,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       // or so (one a minute gives 15, one every ten seconds 90), and heard within it. A sleeping Mac wakes to report once every 16
       // or 17 minutes: one a wake, so it stops being said at its first.
       const USED_FROM = 1000, OFTEN = 10, using = (row: Row) => !who.person && row.playing && row.paused && time - row.updated < 900 && row.pace >= OFTEN && row.reports >= USED_FROM;
-      const sittings = kept.map(row => {const {over, reached, undone, reports, pace: _, ...whole} = row as typeof row & {over: number; reached: number}, rest = using(row) ? {...whole, used: reports} : whole; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
+      const sittings = kept.map(row => {const {over, reached, undone, reports, pace: _, version, ...bare} = row as typeof row & {over: number; reached: number; version: string | null}, whole = version ? {...bare, version} : bare, rest = using(row) ? {...whole, used: reports} : whole; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
       // When each person last played or ticked anything (plays keeps one row per person and title, for good; sittings go after
       // half a year): the People page says how long ago that was. Scoped like the rest.
       const last = await env.DB.prepare(`SELECT person, max(updated) AS at FROM plays WHERE hub = ?1 ${who.person ? 'AND person = ?2' : ''} GROUP BY person`).bind(...(who.person ? [who.hub.id, who.person] : [who.hub.id])).all<{person: string; at: number}>();

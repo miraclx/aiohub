@@ -220,7 +220,7 @@ const EVERY = 60_000, PAUSED_EVERY = 600_000, APART = 1800;
    player that reports every ten seconds is counted whole and costs no write of its own. PACE: `pace` fades over this long. */
 const resting = new Map<string, {n: number; at: number}>(), PACE = 900;
 async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', text: string, where: {place: string; net: string}, origin: string, when = Date.now(), asked?: Called | null) {
-  let report: {ItemId?: string; PositionTicks?: number; IsPaused?: boolean};
+  let report: {ItemId?: string; PositionTicks?: number; IsPaused?: boolean; MediaSourceId?: unknown};
   try {report = JSON.parse(text);} catch {return;}
   const item = String(report.ItemId ?? '').slice(0, 200), key = `${hub}/${seat.person}/${item}`, last = noted.get(key) ?? 0, paused = report.IsPaused === true;
   // For Trakt, a pause (or carrying on after one) counts as it happens, not at the next once-a-minute note.
@@ -268,13 +268,17 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // minutes, so it stays one sitting; so is one on a sleeping Mac, which reports only as that wakes, while it is still paused and no
   // more than PAUSED_HEARD apart. One that goes quiet while paused and carries on hours later starts another. Another device
   // has its own. (Apps make a new PlaySessionId each time the player opens, so it says nothing about a sitting.)
+  // The version the app plays, said in brief (sized, versionOf), as the sitting keeps it for Activity: the one the report names
+  // (MediaSourceId), or the title's only one when it names none; kept as it was when not known. Not for a tick.
+  const titled = kind === 'mark' ? '' : idOf(item), source = typeof report.MediaSourceId === 'string' ? sourceOf(report.MediaSourceId) : '';
+  const version = (hub: string, person: string, title: string, named: string) => `(SELECT CASE WHEN ${named} <> '' THEN json_extract(c.items, '$.d."' || ${named} || '"') ELSE json_extract(c.items, '$.od') END FROM rows_cache c WHERE c.hub = ${hub} AND c.person = ${person} AND c.kind = 'size:' || ${title})`;
   const sitting = (length: number, at: number, over: number) => {
     if (goes) {
       const got = watched({...goes, duration: length, art: '', over}, kind, at, pausedNow, stamp, before && kind !== 'start' ? before : undefined, true), from = kind === 'progress' && goes.paused === pausedNow && goes.since ? goes.since : stamp;
       // How many of its reports this pause has taken (SQLite reads the row as it was: a pause that has just begun starts from none).
       const count = resting.get(tally), reports = !pausedNow ? 0 : goes.paused && count && count.at / 1000 >= goes.since ? count.n : 1; resting.delete(tally);
       return [env.DB.prepare(`UPDATE sittings SET position = ?1, playing = ?2, reports = CASE WHEN ?3 AND paused THEN reports ELSE 0 END + ?15, pace = CASE WHEN ?3 AND paused THEN pace * max(0.0, 1 - (?5 - updated) / ${PACE}.0) ELSE 0 END + ?15,
-        paused = ?3, since = ?4, updated = ?5, place = ?6, net = ?7, parts = ?8, pauses = ?9, idle = ?10 WHERE hub = ?11 AND person = ?12 AND item = ?13 AND started = ?14`).bind(at, playing, pausedNow, from, stamp, where.place, where.net, kind === 'mark' ? `${got.parts.replace(/ ?marked/g, '')} marked`.trim() : got.parts, got.pauses, got.idle, hub, seat.person, item, goes.started, reports)];
+        paused = ?3, since = ?4, updated = ?5, place = ?6, net = ?7, parts = ?8, pauses = ?9, idle = ?10, version = coalesce(${version('?11', '?12', '?16', '?17')}, version) WHERE hub = ?11 AND person = ?12 AND item = ?13 AND started = ?14`).bind(at, playing, pausedNow, from, stamp, where.place, where.net, kind === 'mark' ? `${got.parts.replace(/ ?marked/g, '')} marked`.trim() : got.parts, got.pauses, got.idle, hub, seat.person, item, goes.started, reports, titled, source)];
     }
     // A stop with no sitting under way opens none: nothing was watched just then. A tick as watched is a line of its own
     // (parts "marked"), so Activity still shows it.
@@ -282,8 +286,8 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     // A new sitting holds the empty part where it began (see watched). Not if another report opened one since this one looked:
     // two can arrive at once.
     // It keeps how far the title had been reached before it began (`reached`), which is what says whether it got to the end.
-    return [env.DB.prepare('INSERT OR IGNORE INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, reached) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?4, ?4, ?9, ?10, ?11, ?13 WHERE NOT EXISTS (SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND device = ?5 AND undone = 0 AND started > ?12)')
-      .bind(hub, seat.person, item, stamp, seat.on, at, playing, pausedNow, where.place, where.net, kind === 'mark' ? 'marked' : `${at}-${at}`, latest?.started ?? -1, had)];
+    return [env.DB.prepare(`INSERT OR IGNORE INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, reached, version) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?4, ?4, ?9, ?10, ?11, ?13, ${version('?1', '?2', '?14', '?15')} WHERE NOT EXISTS (SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND device = ?5 AND undone = 0 AND started > ?12)`)
+      .bind(hub, seat.person, item, stamp, seat.on, at, playing, pausedNow, where.place, where.net, kind === 'mark' ? 'marked' : `${at}-${at}`, latest?.started ?? -1, had, titled, source)];
   };
   // Sittings not heard from in 180 days go, now and then (and what is left of the starts once kept, migration 0010).
   const tidy = Math.random() < 0.02 ? [env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND updated < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND at < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND last < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM watchlist_taps WHERE hub = ? AND at < ?').bind(hub, stamp - 180 * 86400)] : [];
@@ -873,25 +877,41 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
    `one`, the size when the latest answer held a single version (an app that asks for the file without naming a version gets
    that one; an answer with several takes it away).
    A version with no Size, or none that makes sense, is not known. Written only when the answer says something this copy has not
-   written in the last hour; gone after a week. */
+   written in the last hour; gone after a week.
+   With them, each version said in brief (`d`, by its id; `od` for the single version, as `one`), which a sitting that plays it
+   keeps for Activity (note, `version`): versionOf. */
 const sizesAt = new Map<string, {items: string; at: number}>();
+/* A version in brief, for Activity: its resolution and its size ("1080p · 12.4 GB", "2160p", "3.1 GB"). The resolution from its
+   video track's width and height (a wide film 1920x800 is 1080p), else one its label names (1080p, 4K); never anything else of
+   the label, and never its file's name or address. '' when neither is known. */
+export function versionOf(source: {Name?: unknown; Size?: unknown; MediaStreams?: unknown}): string {
+  const video = Array.isArray(source.MediaStreams) ? (source.MediaStreams as {Type?: unknown; Width?: unknown; Height?: unknown}[]).find(stream => stream?.Type === 'Video') : undefined;
+  const w = Number(video?.Width) || 0, h = Number(video?.Height) || 0;
+  const named = typeof source.Name === 'string' ? /(?:^|[^a-z0-9])(2160p|4k|uhd|1440p|1080p|720p|576p|480p)(?![a-z0-9])/i.exec(source.Name)?.[1].toLowerCase() : undefined;
+  const sharp = w >= 3200 || h >= 1800 ? '2160p' : w >= 2400 || h >= 1300 ? '1440p' : w >= 1700 || h >= 1000 ? '1080p' : w >= 1200 || h >= 700 ? '720p' : h > 0 ? 'SD'
+    : named === '4k' || named === 'uhd' ? '2160p' : named ?? '';
+  const size = Number(source.Size), weight = Number.isSafeInteger(size) && size > 0 ? size >= 1e9 ? `${(size / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(size / 1e6))} MB` : '';
+  return [sharp, weight].filter(Boolean).join(' · ');
+}
 async function sized(env: Env, seat: Seat, id: string, text: string) {
   let sources: unknown;
   try {sources = (JSON.parse(text) as {MediaSources?: unknown})?.MediaSources;} catch {return;}
   if (!Array.isArray(sources) || !sources.length) return;
-  const s: Record<string, number> = {};
-  for (const source of sources as {Id?: unknown; Size?: unknown}[]) {
-    const at = typeof source?.Id === 'string' ? sourceOf(source.Id) : '', size = Number(source?.Size);
+  const s: Record<string, number> = {}, d: Record<string, string> = {};
+  for (const source of sources as {Id?: unknown; Size?: unknown; Name?: unknown; MediaStreams?: unknown}[]) {
+    const at = typeof source?.Id === 'string' ? sourceOf(source.Id) : '', size = Number(source?.Size), said = at ? versionOf(source) : '';
     if (at && Number.isSafeInteger(size) && size > 0) s[at] = size;
+    if (said) d[at] = said;
   }
-  if (!Object.keys(s).length) return;
-  const item = idOf(id), one = sources.length === 1 ? Object.values(s)[0] : null, items = JSON.stringify(one ? {s, one} : {s}), key = `${seat.hub}/${seat.person}/${item}`, known = sizesAt.get(key);
+  if (!Object.keys(s).length && !Object.keys(d).length) return;
+  const single = sources.length === 1, one = single ? Object.values(s)[0] ?? null : null, od = single ? Object.values(d)[0] ?? null : null;
+  const item = idOf(id), items = JSON.stringify({s, d, ...(one ? {one} : {}), ...(od ? {od} : {})}), key = `${seat.hub}/${seat.person}/${item}`, known = sizesAt.get(key);
   if (known && known.items === items && Date.now() - known.at < 3_600_000) return;
   if (sizesAt.size > 5000) sizesAt.clear();
   sizesAt.set(key, {items, at: Date.now()});
   const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND kind LIKE 'size:%' AND at < ?").bind(seat.hub, now() - 7 * 86400)] : [];
   await env.DB.batch([env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, 'size:' || ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = json_patch(rows_cache.items, ?6)")
-    .bind(seat.hub, seat.person, item, now(), items, JSON.stringify({s, one})), ...tidy]);
+    .bind(seat.hub, seat.person, item, now(), items, JSON.stringify({s, d, one, od})), ...tidy]);
 }
 /* A title's intro and credits times asked for by an app (migration 0038): only a player asks for those, as it opens the title, so
    a file fetched by that device around then was a play, however soon it was closed, and never a download (api.ts). Kept on the
@@ -1629,8 +1649,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // The versions AIOStreams gave through their own setup, counted for the Servers card (servers.ts, countStreams), as they came.
   if (asked && live?.kind === VIA && !says && request.method !== 'HEAD' && asked[2]?.toLowerCase() === '/playbackinfo' && upstream.status === 200 && type.includes('json')) ctx.waitUntil(logged('streamed', countStreams(env, hub, asked[1], text)));
   if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts, kin, asked[2]?.toLowerCase() === '/playbackinfo' ? got => ctx.waitUntil(logged('noteSubtitles', noteSubtitles(env, live!.hub, live!.person, got))) : undefined);
-  // Each version's size, as the app was given it, for how far a download of it got (see sized).
-  if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"Size"')) {const given = text; ctx.waitUntil(logged('sized', sized(env, live, asked[1], given)));}
+  // Each version's size, as the app was given it, for how far a download of it got, and each said in brief for Activity (see sized).
+  if (asked && live && !says && upstream.status === 200 && type.includes('json') && (text.includes('"Size"') || text.includes('"MediaStreams"'))) {const given = text; ctx.waitUntil(logged('sized', sized(env, live, asked[1], given)));}
   // A film's intro and credits times, when the server had none (see withSkips).
   if (segments && live && upstream.ok && type.includes('json')) {const filled = await withSkips(env, ctx, path.split('/')[2], url, text); if (filled !== text) {text = filled; out.delete('etag'); out.delete('last-modified');}}
   // Where a list ends (kept.ts, ended); and unwatched across every library as asked (unwatchedOnly).
