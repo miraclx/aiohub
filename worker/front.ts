@@ -20,7 +20,7 @@ import {changed as homeChanged} from './notice';
 import {TMDB_OWNER, finished, unfinished} from './foryou';
 import {watchedMore} from './ahead';
 import {where as whereKey} from './places';
-import {budgetOf, charge, countAs, counting, exact, known as knownCount, limitOf, past, shareOf} from './requests';
+import {budgetOf, charge, countAs, counting, exact, hubKnown, hubPast, known as knownCount, limitOf, past, shareOf, whole} from './requests';
 import type {Facts, Kin, Listed, Pair, Source} from './versions';
 import {arranged, episodeFacts, exchanged, itemFacts, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
@@ -80,7 +80,7 @@ interface Answer {AccessToken: string; User: {Id: string; Name?: string}; Sessio
 // limit: the daily limit that applies to them, 0 for none (requests.ts: their share of the hub's budget; read with the seat, so a change reaches their apps
 // within twenty seconds, as a pause does).
 // from: a person's setup kept ready on another listed Home server, answering while the one in use fails (readyFor, below): that server's host.
-interface Seat {setup: string; limit: number; hub: string; person: string; subs: string[]; audio: string[]; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean; from?: string}
+interface Seat {setup: string; limit: number; cap: number; hub: string; person: string; subs: string[]; audio: string[]; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean; from?: string}
 // Kept for a few seconds per running copy of the Worker, so a page of posters is one lookup, not fifty.
 // homes: with a Home list (api.ts, setHomes), every Home server of the hub, the one in use first, then the list in order: each person's
 // setup is kept ready on each but the one it is on (readyFor). The one in use too, as what a running copy read may be a switch old.
@@ -192,7 +192,7 @@ async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
   const kind = row.via ? VIA : 'upstream', upstream = await unseal<Upstream>(env, `${hub}/${row.person}/${kind}`, row.via ?? row.value);
   const answer = upstream?.auth ? JSON.parse(upstream.auth) as Answer : upstream ? await mint(env, hub, row.person, row.jf, upstream, kind) : null;
   if (!answer) return null;
-  const seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budgetOf(env, row.budget)), hub, person: row.person, subs: languagesOf(row.subs), audio: languagesOf(row.audio), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
+  const budget = budgetOf(env, row.budget), seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budget), cap: budget, hub, person: row.person, subs: languagesOf(row.subs), audio: languagesOf(row.audio), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
   if (seats.size > 2000) seats.clear(); seats.set(id, seat); return seat;
 }
 /* Home per request (docs/failover.md, step 5). A person's setup kept ready on each other listed Home server (native.ts, homesReady:
@@ -994,7 +994,8 @@ async function withSkips(env: Env, ctx: ExecutionContext, id: string, url: URL, 
    a paused person, or one naming the gate's version or play, is answered and dropped (no play, sitting, fetch, Trakt or MDBList,
    and their server never hears it, so no resume point moves). Someone past today's daily limit (requests.ts) meets the same gate,
    in words of its own (spent, below), and a clip of its own (public/limit.mp4, at /api/limit.mp4), until the count starts again at 00:00
-   UTC or the manager adds to their limit for today (requests.ts, `extra`); a pause, when both apply, says its own. A download is still refused outright, so nobody keeps the clip as
+   UTC or the manager adds to their limit for today (requests.ts, `extra`); a pause, when both apply, says its own. The hub at its daily
+   budget (requests.ts, hubPast) gates everyone on it with the same words and clip, until the reset or the manager adds to the hub's. A download is still refused outright, so nobody keeps the clip as
    the title. A whole-file play (`static=true`) cannot be told from a download as it is asked for (see fetched), so it gets the
    clip like any play.
    The clip: one 1280x720 frame of the message, white on near-black in Helvetica Neue, drawn by headless Chrome (the ffmpeg at
@@ -1342,7 +1343,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // goes on that person's count for their daily limit as this copy last knew it (below, once the sign-in is looked up).
   const token = tokenOf(request, url), id = token ? await sha(token) : '', remembered = id ? seats.get(id) : undefined, held = remembered?.hub === hub ? remembered : undefined;
   if (counting(request)) countAs(request, hub, held?.app);
-  if (held) charge(request, hub, held.person, exact(held.limit, knownCount(hub, held.person, held.limit)));
+  if (held) {charge(request, hub, held.person, exact(held.limit, knownCount(hub, held.person, held.limit))); whole(request, exact(held.cap, hubKnown(hub, held.cap)));}
   const lower = path.toLowerCase(), base = `${url.origin}/h/${code}`, started = Date.now(), reading = request.method === 'GET' || request.method === 'HEAD';
   // Things the hub answers itself.
   // Player apps link Quick Connect to Jellyfin's web page (/web/#/quickconnect?code=…). Here the site asks who the TV is for: the
@@ -1363,9 +1364,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const seat = token ? await seatOf(env, hub, id) : null;
   if (token && !seat) return json(401, {Message: 'Unauthorized'});
   if (!seat && !reading) return json(401, {Message: 'Unauthorized'});
-  // Past today's limit (requests.ts): browsing goes on, playing meets the gate (below) in words of its own. A pause comes first.
-  const over = !!seat && !seat.paused && await past(env, hub, seat.person, seat.limit);
-  if (seat) {countAs(request, hub, seat.app); charge(request, hub, seat.person, exact(seat.limit, over));}
+  // Past today's limit (requests.ts): browsing goes on, playing meets the gate (below) in words of its own. A pause comes first. The hub
+  // at its daily budget (the cap: requests.ts, hubPast) gates everyone on it the same way, whatever is left of their own.
+  const ownSpent = !!seat && !seat.paused && await past(env, hub, seat.person, seat.limit), hubSpent = !!seat && !seat.paused && await hubPast(env, hub, seat.cap), over = ownSpent || hubSpent;
+  if (seat) {countAs(request, hub, seat.app); charge(request, hub, seat.person, exact(seat.limit, ownSpent)); whole(request, exact(seat.cap, hubSpent));}
   const says = seat?.paused ? PAUSED : over ? spent(zoneOf(request, env)) : null;
   // Who asked, for the copy owner's own request log at Cloudflare, which blanks sign-ins and ids itself: the person's id within
   // the hub (people.id) and nothing else, never a sign-in, key, hub code, device or address. One line a request, from what is

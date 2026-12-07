@@ -4,7 +4,7 @@ import {QRCodeSVG} from 'qrcode.react';
 import {ACCENTS, SAMPLE, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isNowKind, isPlace, nowOrderOf, orderOf, ordersOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
-import {leftOf, needsOf, roughly} from './data';
+import {hubReached, leftOf, needsOf, roughly} from './data';
 import type {Left, Need} from './data';
 import type {Noted} from './activity';
 import {DragDropProvider} from '@dnd-kit/react';
@@ -125,11 +125,12 @@ function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'
   return {text: days <= 0 ? `${did} today` : days === 1 ? `${did} yesterday` : days <= 30 ? `${last} ${span(days * 86400)} ago` : `${last} over a month ago`, dot: days <= 0 ? 'today' : ''};
 }
 /* Needs a look (src/data.ts, needsOf: the one rule, the Worker's too, worker/needs.ts): a person's name once, with each of their lines
-   beneath it, each its own link; a line for today's limit has Add 10% today beside it (AddToday). */
-function NeedsLook({needs, live, toast}: {needs: Need<Person>[]; live: Live; toast: Toast}) {
-  if (!needs.length) return null;
+   beneath it, each its own link; a line for today's limit has Add 10% today beside it (AddToday). First, the hub's own line when it reached
+   its daily budget (HubReached). */
+function NeedsLook({needs, hub, live, toast}: {needs: Need<Person>[]; hub?: Hub; live: Live; toast: Toast}) {
+  if (!needs.length && !hub?.reached) return null;
   const people = [...new Map(needs.map(need => [need.person.id, need.person])).values()];
-  return <div className="card needs"><h3>Needs a look</h3><ul>{people.map(person => <li key={person.id}><strong>{person.name}</strong>
+  return <div className="card needs"><h3>Needs a look</h3><ul>{hub?.reached && <HubReached live={live} toast={toast}/>}{people.map(person => <li key={person.id}><strong>{person.name}</strong>
     <ul>{needs.filter(need => need.person.id === person.id).map(need => <li key={need.key} className={need.extra ? 'with-action' : undefined}><a href={need.to}>{need.text}</a>{need.extra && <AddToday person={person} live={live} toast={toast}/>}</li>)}</ul></li>)}</ul></div>;
 }
 /* Add 10% today (worker/api.ts, extraToday): a tenth more of that person's daily limit, for today only (it goes at the reset), as often
@@ -137,6 +138,13 @@ function NeedsLook({needs, live, toast}: {needs: Need<Person>[]; live: Live; toa
 function AddToday({person, live, toast}: {person: Person; live: Live; toast: Toast}) {
   const [busy, setBusy] = useState(false);
   return <button type="button" className="ghost small" disabled={busy} aria-label={`Add 10% today for ${person.name}`} onClick={() => {setBusy(true); void live.call<{added: number}>('POST', `/api/people/${person.id}/extra`, {}).then(got => {toast(`${person.name} has ${got.added.toLocaleString()} more requests today`); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));}}>Add 10% today</button>;
+}
+/* The hub at its daily budget (src/data.ts, hubReached; worker/requests.ts, the cap): plays wait until the reset, in this device's time. Its
+   link goes to the budget (Hub, General); Add 10% today gives the hub a tenth of its budget more, for today only, as often as it is pressed
+   (worker/api.ts, hubExtra). The manager's alone. */
+function HubReached({live, toast}: {live: Live; toast: Toast}) {
+  const [busy, setBusy] = useState(false);
+  return <li className="with-action"><a href="#/hub/general">{hubReached(resetTime())}</a><button type="button" className="ghost small" disabled={busy} aria-label="Add 10% today for the hub" onClick={() => {setBusy(true); void live.call<{added: number}>('POST', '/api/hub/extra', {}).then(got => {toast(`The hub has ${got.added.toLocaleString()} more requests today`); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));}}>Add 10% today</button></li>;
 }
 /* A server having trouble right now (worker/servers.ts), said plainly above the list of people: nobody here needs to act. On a
    clock of its own, so it stops being said on a page left open too. */
@@ -167,7 +175,7 @@ export function PeoplePage(page: PageProps) {
     <PasskeyOffer page={page}/>
     <div className="page-head"><div className="title-row"><h1>People</h1>{hub.groups.length > 1 && <button type="button" className="link" onClick={() => setOrdering(true)}>Reorder groups</button>}</div><p className="muted">Everyone you share streaming with. Each person gets their own Home.</p></div>
     <ServerTrouble hub={hub}/>
-    <NeedsLook needs={needs} live={page.live} toast={toast}/>
+    <NeedsLook needs={needs} hub={hub} live={page.live} toast={toast}/>
     {hub.groups.map(group => {
       const people = hub.people.filter(person => person.groupId === group.id);
       return <section key={group.id} className="group">
@@ -1263,7 +1271,7 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
       : runs.warn === 'copy' ? <p className="notice background-runs" role="status"><span>{runs.line} It has needed over {Math.round(BUSY_RUNS * 100)}% of its runs for {BUSY_DAYS} days, even running every minute: this copy has more people than it keeps up with, so rows and syncs come later than they should. Moving some people to a hub on a second copy of the site would help.</span></p>
       : runs.line && <p className="muted small background-runs">{runs.line}</p>}
     {waited && <p className={waited.warn ? 'notice background-trakt' : 'muted small background-trakt'} role="status">{waited.warn ? <span>{waited.line} That is more than usual: until each wait ends nothing goes to Trakt.</span> : waited.line}</p>}
-    <NeedsLook needs={needs} live={live} toast={toast}/>
+    <NeedsLook needs={needs} hub={hub} live={live} toast={toast}/>
     {levels.length > 0 && <div className="card levels"><h3>Bringing in history</h3>
       <ul>{levels.map(person => {const level = person.level!, share = level.total ? Math.min(100, Math.round(level.done / level.total * 100)) : 0;
         return <li key={person.id}><div className="level-head"><span>{person.name}</span><span className="muted small">{level.total ? `${count(level.done)} of ${count(level.total)}` : 'Getting started'}</span></div>
@@ -1294,11 +1302,11 @@ function Today({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     return <li key={key}><div className="level-head"><span>{name}</span><span className="muted small">about {roughly(count)} · {share}%</span></div>
       <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${label}: ${share}%`}><i style={{width: `${share}%`}}/></span>{hint && <p className="muted small">{hint}</p>}</li>;};
   // Those whose apps have made too few for one to be among the one in twenty counted.
-  const uncounted = hub.people.length > people.length, share = budget ? Math.min(100, Math.round(total / budget * 100)) : 0;
+  const uncounted = hub.people.length > people.length, share = budget ? Math.min(100, Math.round(total / (budget + (hub.today!.extra ?? 0)) * 100)) : 0;
   return <div className="card today">
-    <h3>{total ? `About ${roughly(total)}${budget ? ` of ${budget.toLocaleString()} used` : ''} today` : 'Nothing counted yet today'}</h3>
+    <h3>{total ? `About ${roughly(total)}${budget ? ` of ${(budget + (hub.today!.extra ?? 0)).toLocaleString()} used` : ''} today` : 'Nothing counted yet today'}</h3>
     {budget > 0 && total > 0 && <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${share}% of today’s budget used`}><i style={{width: `${share}%`}}/></span>}
-    <p className="muted small">Starts again at {resetTime()}.</p>
+    <p className="muted small">{budget && hub.today!.extra ? `${hub.today!.extra.toLocaleString()} added today. ` : ''}Starts again at {resetTime()}.</p>
     {apps.length > 0 && <><h4>By app</h4><ul>{apps.map(app => {const name = APP_NAMES[app.app] ?? app.app; return line(app.app, name, name, app.count, total, app.app === 'other' ? 'Posters and the like, asked for by apps that don’t say which they are.' : undefined);})}</ul></>}
     {people.length > 0 && <><h4>By person</h4><ul>{people.map(person => {
       const name = names.get(person.id) ?? person.id, link = <a className="link" href={`#/person/${person.id}`}>{name}</a>, own = limitFor(person.id), cap = own + (own ? person.extra ?? 0 : 0);
@@ -1317,7 +1325,7 @@ function DailyBudget({props}: {props: EditorProps}) {
   const {hub, update, toast} = props;
   const site = hub.allowance ?? 0, now = budgetOf(hub);
   return <section>
-    <div className="section-head"><div><h2>Daily budget</h2><p className="muted">The requests this hub may use in a day. A daily limit is a person’s share of it.</p></div></div>
+    <div className="section-head"><div><h2>Daily budget</h2><p className="muted">The most this hub uses in a day. Once it’s reached, nothing new plays until {resetTime()}; browsing still works. A daily limit is a person’s share of it.</p></div></div>
     <div className="card settings">
       <Setting title="Daily budget" hint={`${site ? `This site allows ${site.toLocaleString()} a day. A smaller number here counts instead.` : 'Empty for no budget.'} ${now ? `Now ${now.toLocaleString()} requests a day.` : 'With no budget, nothing is limited.'}`}>
         <NumberField value={hub.budget ?? 0} label="Daily budget in requests" empty={site ? site.toLocaleString() : 'No budget'} onSave={value => {update(next => {next.budget = value;}); toast(value ? 'Daily budget saved' : 'No daily budget');}}/></Setting>

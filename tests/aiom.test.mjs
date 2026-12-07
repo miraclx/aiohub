@@ -8656,6 +8656,33 @@ test('Needs a look told: each new line sent once to the notification address, na
     assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   }
 });
+/* The hub at its daily budget (worker/requests.ts, the cap), told as Needs a look's other lines are: its own line, naming nobody, once. */
+test('Needs a look told: the hub at its daily budget is one line of its own, naming nobody, sent once; gone once more is added for today', async () => {
+  const look = async at => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs&time=${at}`, {method: 'POST'})).status, 200);
+  const [{id}] = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`), before = sql(`SELECT data FROM hubs WHERE id = '${id}'`)[0].data, day = new Date().toISOString().slice(0, 10);
+  const LINE = 'The hub reached today’s budget. Plays wait until midnight UTC.', lines = () => notified.calls.map(call => call.body).filter(line => line.includes('budget'));
+  sql(`DELETE FROM rows_cache WHERE kind = 'needs'; DELETE FROM requests WHERE hub = '${id}'; DELETE FROM requests_people WHERE hub = '${id}'`); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
+  let at = Date.now();
+  try {
+    sql("DELETE FROM attempts WHERE key LIKE 'notify%'"); assert.equal((await notifyAt('https://ntfy.sh/needs-hub-test')).status, 200);
+    // A budget of 100 and no one's own limit: under it, nothing; the first look notes what is there.
+    sql(`UPDATE hubs SET data = json_set(data, '$.budget', 100, '$.defaults.dailyShare', 0) WHERE id = '${id}'`);
+    sql(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 60)`);
+    notified.calls = []; await look(at); assert.deepEqual(lines(), []);
+    // At it: told once, the line alone.
+    sql(`UPDATE requests SET count = 100 WHERE day = '${day}' AND hub = '${id}'`);
+    at += 900_000; await look(at); assert.deepEqual(lines(), [LINE]);
+    const [call] = notified.calls.filter(one => one.body === LINE); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-hub-test', 'AIOHub: It needs you']);
+    assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes('#hub budget'));
+    notified.calls = []; at += 900_000; await look(at); assert.deepEqual(lines(), [], 'not again while it stays');
+    // A tenth more for today: the line goes, and nothing is sent.
+    assert.deepEqual((await owner('POST', '/api/hub/extra', {})).body, {added: 10, extra: 10, budget: 100});
+    at += 900_000; await look(at); assert.deepEqual(lines(), []);
+  } finally {
+    sql(`UPDATE hubs SET data = '${before.replaceAll("'", "''")}' WHERE id = '${id}'; DELETE FROM requests WHERE hub = '${id}'; DELETE FROM requests_people WHERE hub = '${id}'; DELETE FROM rows_cache WHERE kind = 'needs'`);
+    assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
+  }
+});
 /* ---------- a backup (worker/backup.ts; sealed and opened as the page does, src/backup.ts) ---------- */
 const PHRASE = 'amber anchor apple arrow aspen badge bamboo basil', PLANTED = 'planted-9f3a';
 let backupFile = '';

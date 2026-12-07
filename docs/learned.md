@@ -317,6 +317,21 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   first is on its way is one call (kept.ts, together); Needs a look names a player past a thousand reports in a pause.
 - Code: `worker/requests.ts`, `worker/kept.ts` (together), `worker/api.ts`, `src/data.ts` (needsOf)
 
+### D-CO-1 The hub's daily budget is a cap
+- Decided: 7 Dec, by the owner.
+- Reason: the budget only sized each person's share, and shares may add up past 100% on purpose, so nothing held the hub's own
+  total; the manager could not say "this much a day and no more".
+- Rule: the budget (requests.ts, budgetOf: the hub's own or the site's allowance, whichever is smaller) is the most the hub uses in
+  a day. Once the hub's count for the UTC day (the per-app rows the Today card shows) reaches it plus what the manager added for
+  today (Add 10% today for the hub, a tenth of the budget each press, on the hub's own `#hub` row in requests_people), new plays meet
+  the daily limit's gate for everyone on the hub until 00:00 UTC; browsing still answers. Shares work inside it. No budget, no cap.
+  How close it holds: exact under 2,000 (every signed-in request counted while not reached); above, the one in twenty, about
+  sqrt(19 x budget) either way (3% at 20,000), each running copy seeing the others within 20 s. Counting exactly only near the cap
+  was weighed and left out: the sampling error already in the count stays. The site's allowance (DAILY_REQUESTS) keeps its busy-day
+  warning. Built 7 Dec.
+- Code: `worker/requests.ts` (hubPast, hubUsed, whole, HUB), `worker/front.ts` (hubSpent), `worker/api.ts` (hubExtra, needsNow),
+  `worker/needs.ts`, `src/data.ts` (hubReached), `src/pages.tsx` (HubReached)
+
 ## Player state and pictures
 
 ### L-PL-01 Strand keeps state of its own

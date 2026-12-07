@@ -2,7 +2,7 @@
 // What reaches the streaming server goes through ./native.
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
-import {ACCENTS, leftOf, needsOf as needsOfPeople} from '../src/data';
+import {ACCENTS, HUB_NEED, hubReached, leftOf, needsOf as needsOfPeople} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isNow, isPlace, nowRow, STARTING_BUDGET, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, signed} from './passkeys';
@@ -30,7 +30,7 @@ import {dueQuery, keeping, voided} from './kept';
 import {BACKUP_TABLES, backupHeader, backupPage, restoreHub, restorePage, stampFor, stamped, unrestored} from './backup';
 import {FORMAT, VERSION} from '../src/backup';
 import {forgetAnswers} from './source';
-import {added as addedToday, budgetOf, busyOf, busyQuery, countAs, limitOf, pastOf, rateOf, rateQuery, shareOf, tenth, today, todayOf} from './requests';
+import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded, hubToday, limitOf, pastOf, rateOf, rateQuery, shareOf, tenth, today, todayOf} from './requests';
 import type {CountRow} from './requests';
 import type {Env} from './util';
 import {uptimeOf} from './uptime';
@@ -282,8 +282,10 @@ const levelQuery = (env: Env, hub: string, person: string | null) => env.DB.prep
 const owedQuery = (env: Env, hub: string, person: string | null) => env.DB.prepare('SELECT person, owed FROM server_history WHERE hub = ? AND owed > 0 AND owed < ? AND person = coalesce(?, person)').bind(hub, Date.now() - 86_400_000, person);
 /* Needs a look for a hub as its manager's page has it (src/data.ts, needsOf: the one rule), read for its notifications (needs.ts): each
    person as the state gives them (Trakt needing a sign-in, their sync, their history being brought in or owed, their profile, today's
-   limit) and the paused players Activity says use up requests. `time`: unix seconds. */
-export async function needsNow(env: Env, hub: {id: string; data: string}, time: number) {
+   limit) and the paused players Activity says use up requests; first, the hub at its daily budget (requests.ts, hubToday: the same count
+   the gate goes by), as the hub's own line (person HUB_OWNER, no name), said with the reset as midnight UTC: a notification has no time
+   zone of its reader's. `time`: unix seconds. */
+export async function needsNow(env: Env, hub: {id: string; data: string}, time: number): Promise<{person: {id: string; name: string}; key: string; text: string}[]> {
   const data = JSON.parse(hub.data) as HubData;
   const [people, groups, ready, traktLinks, syncs, tolds, levels, owed, counts] = await env.DB.batch([
     env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
@@ -302,7 +304,8 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const shown = persons.map(row => {const link = traktOf[row.id], sync = syncOf.get(row.id); return {id: row.id, name: row.name, paused: !!row.paused, made: row.created, ready: linked.has(row.id), over: spent.has(row.id),
     ...(owedOf.has(row.id) ? {historyOwed: owedOf.get(row.id)} : {}), history: link ? {again: link.again} : null, level: levelOf.get(row.id) ?? null,
     matching: link ? {on: !!sync?.matching, failing: sync?.failing ?? null, why: sync?.why ?? null, ...(told ? {until: told} : {})} : null};});
-  return needsOfPeople(shown, leftOf(await sittingsOf(env, hub.id, undefined, time), time), time * 1000);
+  const total = hubToday(counts.results as CountRow[], hub.id), reached = budget > 0 && total.count >= budget + total.extra;
+  return [...(reached ? [{person: {id: HUB_OWNER, name: ''}, key: HUB_NEED, text: hubReached('midnight UTC')}] : []), ...needsOfPeople(shown, leftOf(await sittingsOf(env, hub.id, undefined, time), time), time * 1000)];
 }
 async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
@@ -460,7 +463,9 @@ async function state(env: Env, who: Who) {
       dailyBudget: budget,
       // For the manager: the budget they set under General (0 for none), the site's allowance (DAILY_REQUESTS, 0 for none), and
       // today's requests here so far, by app and by person (requests.ts, todayOf).
-      ...(mine ? {} : {budget: data.budget ?? 0, allowance: allowance(env), today: todayOf(counts.results as CountRow[], hub.id, new Set(persons.map(row => row.id)))}),
+      // With them, what was added to the hub's budget for today (`extra`), and whether the hub reached it (`reached`: requests.ts, the cap;
+      // Needs a look's hub line), by the same count the gate goes by.
+      ...(mine ? {} : (total => ({budget: data.budget ?? 0, allowance: allowance(env), today: {...todayOf(counts.results as CountRow[], hub.id, new Set(persons.map(row => row.id))), ...(total.extra ? {extra: total.extra} : {})}, ...(budget > 0 && total.count >= budget + total.extra ? {reached: true} : {})}))(hubToday(counts.results as CountRow[], hub.id))),
       // For the manager, when there was any: the spans of trouble at the hub's AIOStreams and AIOMetadata servers that ended in the
       // last two days (servers.ts), each with when it started and last saw trouble (unix seconds), and its calls and failures.
       ...(leaving.length ? {leaving} : {}),
@@ -609,6 +614,15 @@ const ownPassword = (given: string, stored: string, signin: SignIn) => stored ? 
 async function person(env: Env, who: Who, id: string) {
   if (who.person && who.person !== id) bad(403, 'Not allowed');
   return await env.DB.prepare('SELECT id, grp, name, data, joined, paused, version FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, id).first<PersonRow>() ?? bad(404, 'This person is gone');
+}
+/* Add 10% today for the hub (Needs a look): a tenth of its daily budget more, for today only, as often as it is asked; on the hub's own row
+   for the day (requests.ts, HUB), so it goes at 00:00 UTC with the day's count, as a person's does. The manager's alone (the route is). */
+async function hubExtra(env: Env, who: Who) {
+  const budget = budgetOf(env, (JSON.parse(who.hub.data) as HubData).budget);
+  if (!budget) bad(400, 'The hub has no daily budget.');
+  const add = tenth(budget), got = await env.DB.prepare('INSERT INTO requests_people (day, hub, person, count, extra) VALUES (?1, ?2, ?3, 0, ?4) ON CONFLICT (day, hub, person) DO UPDATE SET extra = requests_people.extra + excluded.extra RETURNING extra').bind(today(), who.hub.id, HUB, add).first<{extra: number}>();
+  hubAdded(who.hub.id, got?.extra ?? add);
+  return {added: add, extra: got?.extra ?? add, budget};
 }
 async function personAction(request: Request, env: Env, who: Who, id: string, action: string, rest: string | undefined, body: Body, origin: string) {
   const hub = who.hub.id, row = await person(env, who, id);
@@ -1796,6 +1810,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     if (first === 'uptime' && method === 'GET') return reply(await uptimeOf(env, who.hub.id));
     if (first === 'hub' && method === 'PUT') return await saved(saveHub(env, who, body));
     if (first === 'hub' && method === 'POST' && second === 'advanced') return reply(await advanced(request, env, who, body));
+    if (first === 'hub' && method === 'POST' && second === 'extra') return reply(await hubExtra(env, who));
     if (first === 'host' && second === 'streams' && method === 'PUT') return reply(await setStreams(env, who, body));
     if (first === 'host' && second === 'homes' && method === 'PUT') return reply(await setHomes(env, who, body));
     if (first === 'host' && second === 'notify' && !third && method === 'PUT') return reply(await setNotify(env, who, body, url));

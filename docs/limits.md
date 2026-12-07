@@ -51,7 +51,17 @@ whichever is smaller (either alone when only one is set). In a person's or a gro
 for the whole hub, a manager can set a daily limit: a share of that budget, from 5% to 100% in steps of 5, on a slider whose far left is no limit.
 It passes down like any other setting: set on a group or the hub, each person in it gets that share, and a person's own
 beats their group's, which beats the hub's. Each person is measured against their own count, so one busy person only
-stops themselves, and shares may add up to more than 100% on purpose. With no budget at all, the slider cannot be moved,
+stops themselves, and shares may add up to more than 100% on purpose: the budget itself holds the total.
+
+The budget is the most the hub uses in a day. Once the hub's count for the day reaches it, nothing new plays for anyone on the
+hub until midnight UTC, whatever is left of their own share: each title offers the same one version as past a limit, and browsing
+still works. Needs a look says "The hub reached today's budget. Plays wait until 1:00 AM." (the time in the manager's own), with
+Add 10% today for the hub: a tenth of the budget more, for today only, as often as pressed, kept on the hub's own row for the day so
+it goes by itself at midnight UTC; a notification says it once. With no budget, there is no cap. The count is the one under Today:
+a budget under 2,000 holds to the request (every request of a signed-in app counted, as a small limit is); above that it is the one
+in twenty, so the cap holds to within about 3% at 20,000 and 1.4% at 100,000 (one standard deviation either way), and each running
+copy sees the others' requests within twenty seconds. The count goes on past the budget by what browsing and plays already going add,
+so on a busy evening the day ends a little over it. With no budget at all, the slider cannot be moved,
 it says "Set a daily budget for the hub first", and nothing is limited. Past a limit, browsing still works, but each
 film or episode offers one version, "Today's limit is reached. Back at 1:00 AM." (the time where the app is, else "Back
 after midnight"), whose clip says "Today's limit is reached. Try again later.", and nothing new plays or downloads until the
