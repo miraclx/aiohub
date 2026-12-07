@@ -201,11 +201,6 @@ function reply(method: string, path: string, body: Any, as: string): Any {
     }
     case 'PUT host/streams': {const also = hub.streamsAlso ?? []; hub.streamsAlso = (body.list as string[]).map(url => also.find((one: Any) => one.url === url) ?? {url: String(url).trim().replace(/\/+$/, ''), missing: [], ready: true}); return bump();}
     case 'PUT host/homes': {const also = hub.homesAlso ?? [], people = hub.people.length; hub.homesAlso = (body.list as string[]).map(url => also.find((one: Any) => one.url === url) ?? {url: String(url).trim().replace(/\/+$/, ''), ready: true, done: people, of: people}); if (!hub.homesAlso.length) delete hub.homesAlso; return bump();}
-    // (Check now: every check passes in the preview, which asks nothing outside.)
-    case 'POST host/check': {
-      const host = (url: string) => {try {return new URL(url).host;} catch {return url;}}, all = (first: string, also: {url: string}[] = []) => [first, ...also.map(one => one.url)].map(url => ({host: host(url), passed: true}));
-      return {home: {line: 'Would stay: every check passes.', failing: 0, servers: all(hub.metaUrl || 'https://aiometadata.example', hub.homesAlso)}, streams: {line: 'Would stay: every check passes.', servers: all(hub.hostUrl || 'https://aiostreams.example', hub.streamsAlso)}};
-    }
     case 'PUT keys/tmdb': hub.tmdb = true; return bump();
     case 'PUT keys/mdblist': hub.mdblist = true; return bump();
     case 'DELETE keys/mdblist': hub.mdblist = false; return bump();
@@ -213,7 +208,8 @@ function reply(method: string, path: string, body: Any, as: string): Any {
     case 'DELETE notice': hub.jobs.notice = null; return {};
     case 'PUT notice/page': hub.setupPage = address(body).address; return {};
     case 'DELETE notice/page': hub.setupPage = ''; return {};
-    // (Notifications: kept, and a test said to have gone, as nothing outside is asked.)
+    // (Notifications: kept, and a test said to have gone, as nothing outside is asked. No code is sent anywhere: any six digits do.)
+    case 'POST host/notify/code': address(body); return {proof: 'preview'};
     case 'PUT host/notify': hub.failover = {...hub.failover, notify: {...address(body), at: 0, result: null}}; return {};
     case 'DELETE host/notify': {const {notify: _, ...rest} = hub.failover ?? {}; hub.failover = Object.keys(rest).length ? rest : undefined; return {};}
     case 'POST host/notify/test': hub.failover.notify = {...hub.failover.notify, at: Math.floor(Date.now() / 1000), result: 'ok'}; return {result: 'ok'};

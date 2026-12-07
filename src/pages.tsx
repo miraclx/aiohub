@@ -5,7 +5,9 @@ import {ACCENTS, SAMPLE, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, sai
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import type {Noted} from './activity';
-import {GroupOrder, HomeEditor, moved} from './home';
+import {DragDropProvider} from '@dnd-kit/react';
+import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
+import {GroupOrder, Grip, HomeEditor, moved} from './home';
 import {Catalogs, DailyLimit, ForYouEditor, HomeHint, NumberField, PlaybackEditor, SourcesEditor} from './settings';
 import type {EditorProps} from './settings';
 import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs, outside, passkeyOffer, resetTime, usePasskey} from './live';
@@ -1370,21 +1372,10 @@ function ServerName({hub, update, toast}: {hub: Hub; update: PageProps['update']
 const SERVER_DOES = {aiostreams: 'Finds the streams and is what the player apps talk to behind your hub’s address.', aiometadata: 'Builds the Home rows, collections and search.'};
 /* An address as its host name, to name a server by ('' when it is not an address). */
 const hostOf = (address: string | undefined) => {try {return new URL(address ?? '').hostname;} catch {return '';}};
-/* What moving to another server does, as the Worker does it (worker/native.ts, moveHome): each setup is made on the new server and
-   checked (a person's by signing in as them) before anyone is switched to it, in one step with the sign-in their apps then use, so no
-   app is turned away and nobody is without a Home in between. The old setups are left behind and removed by the hub afterwards (leaving),
-   once a day for up to 30 days, so a server that is down stops nothing; a person's own only once their history is seen on the new one. Watched marks are kept by the server each person's apps sign
-   in to: their own AIOMetadata setup. Everyone's whole history goes with them before they are switched (worker/history.ts): read from
-   the old setup, or, with that server down, from the copy the hub keeps; with MDBList sync on, the new setup also reads what was watched
-   from their MDBList; and the hub adds what it knows was watched since, a little each run (worker/level.ts). */
-const MOVING_HINT = 'Moving makes everyone’s setups on the new server and checks each one before anyone is switched to it, so apps stay signed in and nobody is left without a Home. Each person’s old setup stays until their history is on the new server, then it is removed, even if that server is down: the hub keeps trying for 30 days. Everything set here carries over, Trakt and MDBList connections too. Watched marks are kept on the AIOMetadata server. Each person’s history (what they watched, where they stopped, what they saved, dropped and rated) goes with them before they are switched: from the old server, or if it is down, from the copy the hub keeps. With MDBList sync on, what they watched comes back from MDBList too. Without any of these, the hub puts back what was watched here, a little at a time.';
 /* After a move: how many people's history is on their new setup, and how many are still being brought over. */
 const peopleOf = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
 const historyMovedLine = (done: number, waiting: number) => !waiting ? `History brought over to the new server for ${peopleOf(done)}.`
   : `History ${done ? `brought over to the new server for ${peopleOf(done)}, and ` : ''}still being brought over for ${peopleOf(waiting)}. ${waiting === 1 ? 'Their old setup stays' : 'Their old setups stay'} until it’s there.`;
-/* The servers the hub depends on (manager only): the two its setups live on, and the address it calls when Home changes. Each is a
-   row: its short name and host, and how it is doing, from the app calls that pass through the hub (worker/servers.ts). Pressed, it
-   opens to be changed in place, one at a time. */
 const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
 const SERVER_NAMES = {aiostreams: 'AIOStreams', aiometadata: 'AIOMetadata'} as const;
 /* A server's trouble as it stands: the span still going (until TROUBLE_QUIET after its last bad minute), else the last one that
@@ -1413,164 +1404,257 @@ function lastCall(notice: {at: number; result: string | null} | null | undefined
   const at = new Date(notice.at * 1000), days = daysAgo(at, now / 1000), when = days === 0 ? clock(+at) : `${days === 1 ? 'yesterday' : at.toLocaleDateString(undefined, {day: 'numeric', month: 'short'})} at ${clock(+at)}`;
   return notice.result === 'ok' ? `Sent ${when}` : notice.result === 'none' ? `No answer · ${when}` : `Refused (${notice.result}) · ${when}`;
 }
-function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
-  const [open, setOpen] = useState<string | null>(null), [now, setNow] = useState(Date.now());
-  useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
-  const notice = hub.jobs?.notice ?? null, notify = hub.failover?.notify ?? null;
-  // A render function, not a component: a row keeps what is typed in it as the page ticks.
-  const row = (id: string, name: string, what: string, state: {dot: string; text: string}, edit: ReactNode, under = '') => <li key={id} className="stacked">
-    <button type="button" className="server-row" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>
-      <span><strong>{name}</strong><small>{what}</small></span>
-      <span className="status-line small"><span className={`dot ${state.dot}`} aria-hidden="true"/><span>{state.text}</span></span>
-      <span className="link small">{open === id ? 'Close' : 'Change'}</span>
-    </button>
-    {under && <p className="muted small server-also">{under}</p>}
-    {open === id && <div className="server-edit">{edit}</div>}
-  </li>;
-  const server = (id: keyof typeof SERVER_NAMES, name: string) => {
-    const kept = (id === 'aiostreams' ? hub.hostUrl : hub.metaUrl) ?? '', host = hostOf(kept || hub.usual?.[id]);
-    return row(id, name, [SERVER_NAMES[id], host].filter(Boolean).join(' · '), serverState(hub, id, now), <ServerAddress id={id} hub={hub} kept={kept} live={live} toast={toast} onDone={() => setOpen(null)}/>, [actedLine(hub, id), id === 'aiostreams' ? alsoLine(hub) : homesLine(hub)].filter(Boolean).join(' '));
-  };
-  return <section>
-    <div className="section-head"><div><h2>Servers</h2><p className="muted">What your hub depends on outside this site, and how each is doing. Press one to change it.</p></div></div>
-    {/* What only the manager can put right (worker/failover.ts, needsOf): no other server passed, or a listed one stopped passing. */}
-    {!!hub.failover?.needs?.length && <div className="card needs"><h3>Needs a look</h3><ul>{hub.failover.needs.map(line => <li key={line}>{line}</li>)}</ul></div>}
-    <ul className="accounts servers">
-      {server('aiostreams', 'Streams')}
-      {server('aiometadata', 'Home and posters')}
-      {row('notice', 'Refresh address', notice ? notice.host : 'Called when Home changes', {dot: !notice ? 'off' : notice.result === 'ok' ? 'ok' : notice.result ? 'bad' : 'wait', text: lastCall(notice, now)}, <Notice hub={hub} live={live} toast={toast}/>)}
-      {row('notify', 'Notifications', notify ? notify.host : 'When the hub acts or needs you', {dot: !notify ? 'off' : notify.result === 'ok' ? 'ok' : notify.result ? 'bad' : 'wait', text: lastCall(notify, now)}, <Notify hub={hub} live={live} toast={toast}/>)}
-    </ul>
-    {/* What AIOStreams gave when titles were asked to play (worker/servers.ts, countStreams): its trouble never shows as app calls. */}
-    {hub.streams && <p className="muted small foot">Streams, since {new Date(`${hub.streams.since}T12:00:00Z`).toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}: {hub.streams.asked} {hub.streams.asked === 1 ? 'title' : 'titles'} asked to play, {hub.streams.failed} got nothing from AIOStreams{hub.streams.none ? `, and ${hub.streams.none} little-known ${hub.streams.none === 1 ? 'title' : 'titles'} had none` : ''}.</p>}
-    {/* After a move, each person's history on their new setup (worker/history.ts, verify): how many are brought over (in the last 30
-        days) and how many still being brought over, whose old setups stay until it is. Counts only. */}
-    {!!(hub.jobs?.historyMoving || hub.jobs?.historyMoved) && <p className="muted small foot">{historyMovedLine(hub.jobs.historyMoved ?? 0, hub.jobs.historyMoving ?? 0)}</p>}
-    {/* Setups left on a server the hub moved away from (worker/native.ts, leaving): what is still to be removed, and what stays there. */}
-    {!!hub.leaving?.length && <p className="muted small foot">{hub.leaving.map(one => [one.count ? `${one.count} old ${one.count === 1 ? 'setup' : 'setups'} on ${one.host} still to be removed.` : '', one.gaveUp ? `${one.gaveUp} old ${one.gaveUp === 1 ? 'setup' : 'setups'} on ${one.host} could not be removed and ${one.gaveUp === 1 ? 'stays' : 'stay'} there.` : ''].filter(Boolean).join(' ')).join(' ')}</p>}
-    <CheckNow hub={hub} live={live} toast={toast}/>
-  </section>;
-}
-/* Check now (worker/check.ts): each listed server's own check made at once, and what the hub would do and why, a line for Home and one for
-   Streams, with how each server did. Nothing is changed. */
-type Checked = {host: string; passed: boolean; why?: 'not ready' | 'no answer' | 'refused'};
-type Checks = {home?: {line: string; servers: Checked[]}; streams?: {line: string; servers: Checked[]}};
-const checkedAs = (one: Checked) => `${one.host}: ${one.passed ? 'passed' : one.why === 'not ready' ? 'not ready yet' : one.why === 'no answer' ? 'didn’t answer' : 'didn’t pass'}`;
-function CheckNow({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
-  const [got, setGot] = useState<Checks | null>(null), [busy, setBusy] = useState(false), listed = !!(hub.streamsAlso?.length || hub.homesAlso?.length);
-  const check = () => {setBusy(true); void live.call<Checks>('POST', '/api/host/check', {}).then(setGot, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
-  return <div className="server-check">
-    <div className="split"><p className="muted small">{listed ? 'Your keys are kept on each server on these lists.' : 'Checks each server now and says what the hub would do. Nothing is changed.'}</p>
-      <button type="button" className="ghost small" disabled={busy} onClick={check}>{busy ? 'Checking…' : 'Check now'}</button></div>
-    {got && <ul className="check-lines">{([['Home', got.home], ['Streams', got.streams]] as const).filter(([, one]) => one).map(([name, one]) => <li key={name}>
-      <p><strong>{name}</strong> {one!.line}</p><p className="muted small">{one!.servers.map(checkedAs).join(' · ')}</p></li>)}</ul>}
-  </div>;
-}
-/* Public AIOMetadata servers to pick from, each with how often it was up over the last 30 days (worker/uptime.ts: the uptime
-   tracker's public figures, asked when this opens, kept a day), the best first, the tracker named with a link. One picked fills
-   the address, to be checked and saved as any other. The one in the field is marked by its exact host. One whose AIOMetadata says
-   player apps are off there (`players: false`, asked with the tracker's figures and kept with them) is greyed, says so, and cannot
-   be picked, after the rest. Nothing from the tracker (switched off, or not answering): nothing shown, and the field is as it was. */
-type Uptimes = {servers: {host: string; name: string; d30: number; players?: false}[]; from?: {name: string; url: string}};
+/* The Servers block (manager only; docs/failover.md, What the manager sees). The hub stands on two outside services, Home (AIOMetadata) and
+   Streams (AIOStreams), each a list in order: the first in use, the rest standing by with everyone's setup kept ready there (worker/native.ts,
+   homesReady and ready). A row says its host, then a status line: a quiet "In use" on the first with how it is doing (from the app calls
+   through the hub: worker/servers.ts), how ready each other one is, and its uptime over 30 days when the tracker knows it (worker/uptime.ts).
+   The site's usual server, while the hub names none, is the first row. Like Home's rows (home.tsx, RowCard): the grip is the one way to
+   reorder (dragged by a pointer or a finger, or picked up from the keyboard, as the shared Grip and @dnd-kit give it), and tapping a row
+   opens it (ServerSheet: its address, uptime, readiness, what the hub's own checks found, Remove at the foot). The place is the meaning:
+   the top is the one in use. A new top is, for Home, the switch (Use this one now: worker/api.ts, setHost), asked first, and called off
+   it goes back; for Streams only the order each title's versions are asked in (setHost too: nothing moves), done at once and said. The
+   rest's order is the list's (setHomes, setStreams), saved at once. Added from
+   the tracker's public servers for that side, or by address, checked first, at the end. Under each list, what the hub did by itself and what
+   follows from it. No Check now: the hub checks its servers by itself (worker/failover.ts), and what those checks found is on each row
+   (`failover.failing`): the one in use not answering the hub's own check, a listed one failing its hourly check. Then Notifications, and
+   the refresh address, each a card. */
+type Side = 'home' | 'streams';
+const SIDES = {
+  home: {title: 'Home and posters', server: 'aiometadata', name: 'AIOMetadata', at: '/api/host/homes', order: 'Drag to reorder. The first is in use.', added: 'Added. The hub gets everyone’s Home ready there in the next few minutes.', made: 'Picking one checks it first, then adds it to the end of the list. Everyone’s setup is made there within a few minutes.'},
+  streams: {title: 'Streams', server: 'aiostreams', name: 'AIOStreams', at: '/api/host/streams', order: 'Drag to reorder. The first is in use.', added: 'Added. The hub gets it ready in the next few minutes.', made: 'Picking one checks it first, then adds it to the end of the list. The hub’s setup is made there within a few minutes.'},
+} as const;
+/* Public servers' uptime (worker/uptime.ts), asked once when the card opens; null until it answers, and in the preview, which asks nothing
+   outside its own made-up hub. */
+type Uptime = {host: string; name: string; d30: number; players?: false};
+type Uptimes = {servers: Uptime[]; streams?: Uptime[]; from?: {name: string; url: string}};
 const hostIn = (address: string) => {try {return new URL(address.trim()).host.toLowerCase();} catch {return '';}};
-function PublicServers({live, current, onPick}: {live: Live; current: string; onPick: (address: string) => void}) {
+function useUptimes(live: Live) {
   const [got, setGot] = useState<Uptimes | null>(null);
-  // (Not in the preview, which asks nothing outside its own made-up hub: no list there.)
   useEffect(() => {let on = true; if (!SAMPLE) void live.call<Uptimes>('GET', '/api/uptime').then(found => {if (on) setGot(found);}, () => {}); return () => {on = false;};}, []);
-  if (!got?.servers.length) return null;
-  const mine = hostIn(current), servers = [...got.servers].sort((a, b) => Number(a.players === false) - Number(b.players === false) || b.d30 - a.d30 || a.host.localeCompare(b.host));
-  return <div className="public-servers">
-    <p className="small">Public AIOMetadata servers, and how much of the last 30 days each was up:</p>
-    <ul>{servers.map(one => <li key={one.host} className={one.players === false ? 'unusable' : undefined}>{one.players === false ? <span className="small">{one.host}</span> : <button type="button" className="link small" onClick={() => onPick(`https://${one.host}`)}>{one.host}</button>}
-      <span className="muted small"> {one.name} · {one.d30.toLocaleString(undefined, {maximumFractionDigits: 2})}% up{one.players === false ? ' · Player apps aren’t switched on there' : ''}{one.host === mine ? ' · this one' : ''}</span></li>)}</ul>
-    {got.from && <p className="muted small">Uptime from the <a className="link" href={got.from.url} target="_blank" rel="noreferrer">{got.from.name}</a>.</p>}
+  return got;
+}
+const uptimesOf = (got: Uptimes | null | undefined, side: Side) => (side === 'home' ? got?.servers : got?.streams) ?? [];
+const percent = (d30: number) => `${d30.toLocaleString(undefined, {maximumFractionDigits: 2})}%`;
+function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
+  const [now, setNow] = useState(Date.now()), uptimes = useUptimes(live);
+  useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
+  const list = (side: Side) => <ServerList side={side} hub={hub} live={live} toast={toast} now={now} uptimes={uptimes}/>;
+  return <>
+    <section className="servers">
+      <div className="section-head"><div><h2>Servers</h2><p className="muted">Your hub stands on two outside services. Each has a list: the first is in use, the rest stand by with everyone’s setup ready. If the first fails, the hub moves to the next by itself and tells you.</p></div></div>
+      {/* What only the manager can put right (worker/failover.ts, needsOf): no other server passed, or a listed one stopped passing. */}
+      {!!hub.failover?.needs?.length && <div className="card needs"><h3>Needs a look</h3><ul>{hub.failover.needs.map(line => <li key={line}>{line}</li>)}</ul></div>}
+      {list('home')}
+      {list('streams')}
+      <p className="muted small keys-line">Your keys are kept on every server in these lists.</p>
+    </section>
+    <Notifications hub={hub} live={live} toast={toast} now={now}/>
+    <RefreshAddress hub={hub} live={live} toast={toast} now={now}/>
+  </>;
+}
+/* One server on a list, as its row shows it: the first by how it is doing (the apps' calls, then the hub's own check failing: its last time),
+   each other by how ready it is, then its hourly check failing. */
+type Listed = {url: string; ready: boolean; refused?: boolean; done?: number; of?: number; missing?: string[]};
+function stateOf(hub: Hub, side: Side, url: string, one: Listed | null, now: number): {dot: string; text: string} {
+  const failing = hub.failover?.failing?.find(item => item.side === side && item.url === url), was = readyOf(hub, side, one, now);
+  if (!failing) return was;
+  const said = failing.hourly ? 'Didn’t pass its hourly check' : `Didn’t answer the hub’s check at ${clock((failing.at ?? 0) * 1000)}`;
+  return {dot: 'bad', text: was.text === 'Working' ? said : `${was.text} · ${said}`};
+}
+function readyOf(hub: Hub, side: Side, one: Listed | null, now: number): {dot: string; text: string} {
+  if (!one) return serverState(hub, SIDES[side].server, now);
+  if (one.ready) return {dot: 'ok', text: side === 'streams' ? `Ready${offeredNote(hub, one.missing ?? [])}` : (one.of ?? 0) > 1 ? `Ready for all ${one.of}` : 'Ready'};
+  if (one.refused) return {dot: 'bad', text: 'Didn’t accept the hub’s setup, so it can’t stand in yet. The hub tries again every few minutes.'};
+  return {dot: 'wait', text: side === 'streams' ? `Getting ready${offeredNote(hub, one.missing ?? [])}` : `Getting ready: ${one.done ?? 0} of ${one.of ?? 0}`};
+}
+/* One side's list. Each change is saved at once; making another first asks before it does. */
+function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hub; live: Live; toast: Toast; now: number; uptimes: Uptimes | null}) {
+  const what = SIDES[side], inUse = (side === 'home' ? hub.metaUrl : hub.hostUrl) || hub.usual?.[what.server] || '';
+  const others: Listed[] = (side === 'home' ? hub.homesAlso : hub.streamsAlso) ?? [], urls = inUse ? [inUse, ...others.map(one => one.url)] : [];
+  const [busy, setBusy] = useState(false), [adding, setAdding] = useState(false), [draft, setDraft] = useState(''), [first, setFirst] = useState<{url: string; rest: string[]} | null>(null);
+  // A drag moves the rows on the page as it goes: the list is drawn afresh whenever its order changes, or a move is called off.
+  const [round, setRound] = useState(0), unasked = () => {setFirst(null); setRound(round + 1);};
+  // The row opened (ServerSheet), by its address.
+  const [opened, setOpened] = useState('');
+  const saveRest = (rest: string[], said: string) => {setBusy(true); return live.call<{warning?: string}>('PUT', what.at, {list: rest}).then(answer => {toast(answer.warning ?? said); void live.reload(); return true;}, (error: Error) => {toast(error.message, true); return false;}).finally(() => setBusy(false));};
+  // The first changed: Home is switched (everyone moved there, their history following), Streams only asked in that order. The one it was on
+  // goes to the top of the rest (setHost); a different order dragged for the rest is saved after.
+  const makeFirst = ({url, rest}: {url: string; rest: string[]}) => {
+    setFirst(null); setBusy(true);
+    void live.call('PUT', '/api/host', {aiostreams: side === 'streams' ? url : hub.hostUrl, aiometadata: side === 'home' ? url : hub.metaUrl ?? ''}).then(async () => {
+      toast(side === 'home' ? `Home comes from ${hostOf(url)} now` : `${hostOf(url)} is in use now`); live.apps();
+      if (rest.join(' ') !== urls.filter(one => one !== url).join(' ')) await live.call('PUT', what.at, {list: rest}).catch((error: Error) => toast(error.message, true));
+      return live.reload();
+    }, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));
+  };
+  const arrange = (next: string[]) => {if (next[0] !== urls[0]) {if (side === 'home') setFirst({url: next[0], rest: next.slice(1)}); else makeFirst({url: next[0], rest: next.slice(1)});} else if (next.join(' ') !== urls.join(' ')) void saveRest(next.slice(1), 'Order saved');};
+  const add = (url: string) => void saveRest([...urls.slice(1), url], what.added).then(done => {if (done) {setAdding(false); setDraft('');}});
+  const picked = first && others.find(one => one.url === first.url);
+  // What waits at a switch to a Home server not ready for everyone: the rest are made there first, their apps on the one in use meanwhile.
+  const waits = picked && side === 'home' && !picked.ready ? `Setups are ready there for ${picked.done ?? 0} of ${peopleOf(picked.of ?? 0)}. The hub makes the rest there first, which takes a few minutes; their apps stay on ${hostOf(inUse)} until theirs is ready. ` : '';
+  const under = side === 'home' ? [actedLine(hub, 'aiometadata'),
+    // After a move, each person's history on their new setup (worker/history.ts, verify): counts only.
+    hub.jobs?.historyMoving || hub.jobs?.historyMoved ? historyMovedLine(hub.jobs.historyMoved ?? 0, hub.jobs.historyMoving ?? 0) : '',
+    // Old setups on a server no longer listed (worker/native.ts, leaving); those on a listed one are said on its row.
+    leavingLine((hub.leaving ?? []).filter(one => !urls.some(url => hostIn(url) === one.host)))]
+    : [actedLine(hub, 'aiostreams'),
+      // What AIOStreams gave when titles were asked to play (worker/servers.ts, countStreams): its trouble never shows as app calls.
+      hub.streams ? `Since ${new Date(`${hub.streams.since}T12:00:00Z`).toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}: ${hub.streams.asked} ${hub.streams.asked === 1 ? 'title' : 'titles'} asked to play, ${hub.streams.failed} got nothing from AIOStreams${hub.streams.none ? `, and ${hub.streams.none} little-known ${hub.streams.none === 1 ? 'title' : 'titles'} had none` : ''}.` : ''];
+  return <div className={`card server-list ${side}`}>
+    <header><h3>{what.title} <small>{what.name}</small></h3>{urls.length > 1 && <span className="muted small">{what.order}</span>}</header>
+    {!urls.length ? <p className="muted small">This site has no {what.name} server set up.</p>
+      : <DragDropProvider key={`${round} ${urls.join(' ')}`} onDragEnd={event => {
+        if (event.canceled || busy || !isSortableOperation(event.operation) || !event.operation.source) return;
+        const from = urls.indexOf(String(event.operation.source.id)), to = event.operation.source.index;
+        if (from >= 0 && from !== to) arrange(moved(urls, from, to));
+      }}><ol className="server-order" aria-label={`${what.title} servers, in order`}>{urls.map((url, at) => {
+        const one = at ? others[at - 1] : null, state = stateOf(hub, side, url, one, now), up = uptimesOf(uptimes, side).find(item => item.host === hostIn(url)), left = (hub.leaving ?? []).find(item => item.host === hostIn(url));
+        return <ServerLine key={url} url={url} index={at} disabled={busy || urls.length < 2} onOpen={() => setOpened(url)}
+          status={<><span className={`dot ${state.dot}`} aria-hidden="true"/><span>{at === 0 && <span className="muted">In use · </span>}{state.text}{up ? ` · ${percent(up.d30)} up over 30 days` : ''}</span></>}
+          notes={left ? [leavingLine([left])] : []}/>;
+      })}</ol></DragDropProvider>}
+    {under.filter(Boolean).map(line => <p key={line} className="muted small server-also">{line}</p>)}
+    {!!urls.length && <button type="button" className="ghost small add-server" disabled={busy} onClick={() => setAdding(true)}>Add a server</button>}
+    {opened && urls.includes(opened) && (at => <ServerSheet side={side} hub={hub} url={opened} at={at} state={stateOf(hub, side, opened, at ? others[at - 1] : null, now)} up={uptimesOf(uptimes, side).find(item => item.host === hostIn(opened))}
+      left={(hub.leaving ?? []).find(item => item.host === hostIn(opened))} onClose={() => setOpened('')}
+      onRemove={() => {setOpened(''); void saveRest(urls.slice(1).filter(other => other !== opened), `${hostOf(opened)} taken off the list`);}}/>)(urls.indexOf(opened))}
+    {adding && <Sheet title={`Add a ${side === 'home' ? 'Home' : 'Streams'} server`} onClose={() => setAdding(false)}>
+      <p className="muted small sheet-lead">{what.made}</p>
+      <PublicServers live={live} got={uptimes} side={side} taken={urls} onPick={add}/>
+      <form className="field-row" onSubmit={event => {event.preventDefault(); if (!busy && draft.trim()) add(draft.trim());}}>
+        <input type="text" aria-label={`Address of a ${side === 'home' ? 'Home' : 'Streams'} server to add`} placeholder="Or paste another address" value={draft} onChange={event => setDraft(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/>
+        <button className="primary" disabled={busy || !draft.trim()}>{busy ? 'Checking…' : 'Check and add'}</button>
+      </form>
+    </Sheet>}
+    {first && <Confirm plain title={`Move everyone to ${hostOf(first.url)} now?`} action="Move everyone now" onClose={unasked} onYes={() => makeFirst(first)}
+      body={`${waits || 'Their setups are ready there, so their apps carry on without signing in again. '}Their history follows within minutes. ${hostOf(urls[0])} stands by next, with everyone’s setup kept ready.`}/>}
   </div>;
 }
-/* What the hub did by itself (worker/failover.ts), said first under its row: Home moved to the server it is on (while everyone is being switched
-   there, how many so far), or streams coming from another listed server while the first fails. '' for none. */
+/* One row, as a Home row is (home.tsx, RowCard): its grip, its host and status, notes (old setups still there), and a ›: anywhere on it
+   opens it. Nothing else on the row. */
+function ServerLine({url, index, disabled, status, notes, onOpen}: {url: string; index: number; disabled: boolean; status: ReactNode; notes: string[]; onOpen: () => void}) {
+  const sortable = useSortable({id: url, index, disabled});
+  return <li ref={sortable.ref} className={`${index === 0 ? 'first' : ''}${sortable.isDragging ? ' dragging' : ''}`}>
+    <Grip handleRef={sortable.handleRef} label={`Move ${hostOf(url)}`}/>
+    <button type="button" className="row-open" aria-label={`About ${hostOf(url)}`} onClick={onOpen}/>
+    <div className="server-text"><strong>{hostOf(url)}</strong><span className="status-line small">{status}</span>{notes.map(note => <small key={note}>{note}</small>)}</div>
+    <span className="row-more" aria-hidden="true">›</span>
+  </li>;
+}
+/* A server opened: its address, how it is doing or how ready it is, its uptime over 30 days, what the hub's own checks found, old setups
+   still on it, and Remove at the foot; the one in use can't be removed until another is moved to the top. */
+function ServerSheet({side, hub, url, at, state, up, left, onRemove, onClose}: {side: Side; hub: Hub; url: string; at: number; state: {text: string}; up?: Uptime; left?: {host: string; count: number; gaveUp: number}; onRemove: () => void; onClose: () => void}) {
+  const one = at ? ((side === 'home' ? hub.homesAlso : hub.streamsAlso) ?? [])[at - 1] as Listed | undefined : undefined, failing = hub.failover?.failing?.find(item => item.side === side && item.url === url);
+  const missing = side === 'streams' ? notOffered(hub, at ? one?.missing ?? [] : hub.missing ?? []) : 0;
+  return <Sheet title={hostOf(url)} onClose={onClose}>
+    <dl className="server-facts">
+      <dt>Address</dt><dd>{url}</dd>
+      <dt>{at === 0 ? 'In use' : 'Standing by'}</dt><dd>{state.text}</dd>
+      {side === 'home' && one && <><dt>People ready there</dt><dd>{(one.of ?? 0) ? `${Math.min(one.done ?? 0, one.of ?? 0)} of ${peopleCount(one.of ?? 0)}` : 'Nobody has a Home yet'}</dd></>}
+      {side === 'streams' && <><dt>Sources</dt><dd>{missing ? `${missing} of the hub’s sources ${missing === 1 ? 'isn’t' : 'aren’t'} offered there` : 'Every source the hub uses is offered there'}</dd></>}
+      <dt>Uptime</dt><dd>{up ? `${percent(up.d30)} over the last 30 days` : 'The uptime tracker doesn’t list it'}</dd>
+      <dt>The hub’s own checks</dt><dd>{failing ? failing.hourly ? 'Didn’t pass its hourly check' : `Didn’t answer at ${clock((failing.at ?? 0) * 1000)}` : 'Nothing wrong lately'}</dd>
+      {left && <><dt>Old setups</dt><dd>{leavingLine([left])}</dd></>}
+    </dl>
+    {at === 0 ? <p className="muted small">This is the one in use, so it can’t be removed. Move another to the top first.</p>
+      : <div className="split"><button type="button" className="ghost" onClick={onRemove}>Remove</button></div>}
+  </Sheet>;
+}
+/* Setups left on servers the hub moved away from (worker/native.ts, leaving): what is still to be removed there, and what stays. */
+const leavingLine = (all: {host: string; count: number; gaveUp: number}[]) => all.map(one => [one.count ? `${one.count} old ${one.count === 1 ? 'setup' : 'setups'} on ${one.host} still to be removed.` : '', one.gaveUp ? `${one.gaveUp} old ${one.gaveUp === 1 ? 'setup' : 'setups'} on ${one.host} could not be removed and ${one.gaveUp === 1 ? 'stays' : 'stay'} there.` : ''].filter(Boolean).join(' ')).join(' ');
+/* Public servers to pick from, for one side, each with how often it was up over the last 30 days (worker/uptime.ts: the tracker's figures,
+   kept a day), the best first, the tracker named with a link. One whose AIOMetadata says player apps are off there (`players: false`), or
+   one already listed (`taken`), is greyed, says so, and cannot be picked, after the rest. The one `current` names is marked. Nothing from the
+   tracker (switched off, or not answering): nothing shown. Given its figures (`got`, the Servers card's), it asks for none itself. */
+function PublicServers({live, got: given, side = 'home', current = '', taken = [], onPick}: {live: Live; got?: Uptimes | null; side?: Side; current?: string; taken?: string[]; onPick: (address: string) => void}) {
+  const [asked, setAsked] = useState<Uptimes | null>(null);
+  useEffect(() => {let on = true; if (given === undefined && !SAMPLE) void live.call<Uptimes>('GET', '/api/uptime').then(found => {if (on) setAsked(found);}, () => {}); return () => {on = false;};}, []);
+  const got = given === undefined ? asked : given, listed = new Set(taken.map(hostIn)), off = (one: Uptime) => one.players === false || listed.has(one.host);
+  const servers = [...uptimesOf(got, side)].sort((a, b) => Number(off(a)) - Number(off(b)) || b.d30 - a.d30 || a.host.localeCompare(b.host)), mine = hostIn(current);
+  if (!servers.length) return null;
+  return <div className="public-servers">
+    <p className="small">Public {SIDES[side].name} servers, and how much of the last 30 days each was up:</p>
+    <ul>{servers.map(one => <li key={one.host} className={off(one) ? 'unusable' : undefined}>{off(one) ? <span className="small">{one.host}</span> : <button type="button" className="link small" onClick={() => onPick(`https://${one.host}`)}>{one.host}</button>}
+      <span className="muted small"> {one.name} · {percent(one.d30)} up{one.players === false ? ' · Player apps aren’t switched on there' : listed.has(one.host) ? ' · On your list' : ''}{one.host === mine ? ' · this one' : ''}</span></li>)}</ul>
+    {got?.from && <p className="muted small">Uptime from the <a className="link" href={got.from.url} target="_blank" rel="noreferrer">{got.from.name}</a>.</p>}
+  </div>;
+}
+/* What the hub did by itself (worker/failover.ts), said first under its list: Home moved to the server it is on (while everyone is being
+   switched there, how many so far), or streams coming from another listed server while the first fails. '' for none. */
 function actedLine(hub: Hub, id: keyof typeof SERVER_NAMES) {
   const moved = hub.failover?.moved, streams = hub.failover?.streams;
   if (id === 'aiometadata' && moved) return moved.of ? `Moving to ${moved.to}: ${moved.done ?? 0} of ${peopleCount(moved.of)} so far.`
     : `Moved here by itself at ${clock(moved.at * 1000)} on ${new Date(moved.at * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}: ${moved.from} stopped answering${moved.people ? ` for ${peopleCount(moved.people)}` : ''}.`;
   return id === 'aiostreams' && streams ? `Streams have come from ${streams.from} since ${clock(streams.since * 1000)}: ${streams.was} stopped answering.` : '';
 }
-/* The other Streams servers listed (worker/api.ts, setStreams), said under the Streams row: those whose setup is in step with the one in use,
-   with how many of the hub's sources each does not offer, those still being made ready (worker/native.ts, ready), and those that keep
-   turning the hub's setup down. '' for none. */
+/* How many of the hub's sources a listed Streams server does not offer (worker/api.ts, setStreams). */
 const notOffered = (hub: Hub, missing: string[]) => missing.filter(id => id === 'library' || hub.defaults.sources.includes(id)).length;
 const offeredNote = (hub: Hub, missing: string[]) => {const n = notOffered(hub, missing); return n ? ` (${n} ${n === 1 ? 'source' : 'sources'} not offered there)` : '';};
-function alsoLine(hub: Hub) {
-  const also = hub.streamsAlso ?? [], ready = also.filter(one => one.ready), getting = also.filter(one => !one.ready);
-  return [ready.length ? `Also ready: ${ready.map(one => `${hostOf(one.url)}${offeredNote(hub, one.missing)}`).join(', ')}.` : '', getting.length ? `Getting ready: ${getting.map(one => hostOf(one.url)).join(', ')}.` : '', refusedLine(also)].filter(Boolean).join(' ');
-}
-/* A listed server that keeps turning the hub's setup down (worker/native.ts, REFUSED): said plainly, as it can't stand in until it takes it. */
-const refusedLine = (also: {url: string; refused?: boolean}[]) => also.filter(one => one.refused).map(one => `${hostOf(one.url)} didn’t accept the hub’s setup, so it can’t stand in yet. The hub tries again every few minutes.`).join(' ');
-/* The other Home servers listed (worker/api.ts, setHomes), said under the Home row: those where everyone's setup is kept in step with the
-   one in use, and those still being made ready, with how many people's are (worker/native.ts, homesReady). '' for none. */
 const peopleCount = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
-function homesLine(hub: Hub) {
-  const also = hub.homesAlso ?? [], ready = also.filter(one => one.ready), getting = also.filter(one => !one.ready);
-  return [ready.length ? `Also ready: ${ready.map(one => hostOf(one.url)).join(', ')}.` : '', getting.length ? `Getting ready: ${getting.map(one => `${hostOf(one.url)} (${one.done} of ${peopleCount(one.of)})`).join(', ')}.` : '', refusedLine(also)].filter(Boolean).join(' ');
+
+/* Where the hub's notifications go (worker/failover.ts; worker/needs.ts): one address, proved before it is kept. Set up with ntfy, step by
+   step: install it, subscribe to a topic the page makes (long and random, so nobody can guess it; kept in this tab until it is used, so a
+   reload while installing keeps it), then Send me a code (worker/api.ts, notifyCode) sends a six-digit code there, and typing it back turns
+   notifications on (setNotify). Any other address (Discord, Slack, anything that takes a line of text) the same way: paste, Send a code,
+   type it back. Nothing is kept, and nothing but the code is sent, until then. An address kept before codes were asked for stays as it is. */
+const NTFY = 'ntfy.sh';
+function topicFor(code: string) {
+  const key = `aiohub-topic-${code}`;
+  let topic = ''; try {topic = sessionStorage.getItem(key) ?? '';} catch {/* none kept */}
+  if (!/^aiohub-[0-9a-f]{24}$/.test(topic)) {topic = `aiohub-${[...crypto.getRandomValues(new Uint8Array(12))].map(byte => byte.toString(16).padStart(2, '0')).join('')}`; try {sessionStorage.setItem(key, topic);} catch {/* not kept */}}
+  return topic;
 }
-/* The Home list, under the Home row when it is open: the servers everyone's setup is kept ready on, in order. Each can be used from now on
-   (everyone switched there at once, their history following), moved up, or taken off; one added is checked first, by doing, as a new
-   address is. Saved at once, each change. */
-function HomesList({hub, live, toast, onDone}: {hub: Hub; live: Live; toast: Toast; onDone: () => void}) {
-  const also = hub.homesAlso ?? [], [draft, setDraft] = useState(''), [busy, setBusy] = useState(false);
-  const save = (list: string[], said: string) => {setBusy(true); void live.call<{warning?: string}>('PUT', '/api/host/homes', {list}).then(answer => {toast(answer.warning ?? said); setDraft(''); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
-  const use = (url: string) => {setBusy(true); void live.call<{missing: string[]}>('PUT', '/api/host', {aiostreams: hub.hostUrl, aiometadata: url}).then(() => {toast(`Home comes from ${hostOf(url)} now`); live.apps(); onDone(); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
-  const urls = also.map(one => one.url);
-  return <div className="server-field homes-list">
-    <h3>If this server fails</h3>
-    <p>Everyone’s Home setup is kept ready on each server on this list, so Use this one now switches everyone there at once, and their history follows within minutes. Your keys are kept on each server on this list.</p>
-    {!!also.length && <ol className="streams-also homes-also">{also.map((one, at) => <li key={one.url}>
-      <span><strong>{hostOf(one.url)}</strong><small className="muted">{one.ready ? 'Ready' : `Getting ready (${one.done} of ${peopleCount(one.of)})`}</small></span>
-      <span className="row-actions">
-        <button type="button" className="ghost small" disabled={busy} onClick={() => use(one.url)}>Use this one now</button>
-        {at > 0 && <button type="button" className="ghost small" disabled={busy} aria-label={`Move ${hostOf(one.url)} up`} onClick={() => save([...urls.slice(0, at - 1), one.url, urls[at - 1], ...urls.slice(at + 1)], 'Order saved')}>Up</button>}
-        <button type="button" className="ghost small" disabled={busy} aria-label={`Take ${hostOf(one.url)} off the list`} onClick={() => save(urls.filter(url => url !== one.url), `${hostOf(one.url)} taken off the list`)}>Remove</button>
-      </span></li>)}</ol>}
-    <form className="field-row" onSubmit={event => {event.preventDefault(); if (busy || !draft.trim()) return; save([...urls, draft.trim()], 'Added. The hub gets everyone’s Home ready there in the next few minutes.');}}>
-      <input type="text" aria-label="Address of a Home server to add" placeholder="https://" value={draft} onChange={event => setDraft(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/>
-      <button className="primary" disabled={busy || !draft.trim()}>{busy ? 'Checking…' : 'Check and add'}</button>
-    </form>
-  </div>;
+function Notifications({hub, live, toast, now}: {hub: Hub; live: Live; toast: Toast; now: number}) {
+  const notify = hub.failover?.notify ?? null, [open, setOpen] = useState(!notify), [busy, setBusy] = useState(false), [topic] = useState(() => topicFor(hub.code));
+  const [other, setOther] = useState(''), [sent, setSent] = useState<{address: string; proof: string} | null>(null), [code, setCode] = useState(''), [removing, setRemoving] = useState(false);
+  useEffect(() => {setOpen(!notify); setSent(null);}, [!!notify]);
+  const ntfy = `https://${NTFY}/${topic}`;
+  const sendCode = (address: string) => {setBusy(true); void live.call<{proof: string}>('POST', '/api/host/notify/code', {address}).then(got => {setSent({address, proof: got.proof}); setCode(''); toast(`A code went to ${hostIn(address)}. Type it here.`);}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
+  const turnOn = () => {if (!sent) return; setBusy(true); void live.call('PUT', '/api/host/notify', {address: sent.address, code, proof: sent.proof}).then(() => {toast('Notifications are on'); try {sessionStorage.removeItem(`aiohub-topic-${hub.code}`);} catch {/* none */} return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
+  const test = () => {setBusy(true); void live.call<{result: string}>('POST', '/api/host/notify/test', {}).then(got => {toast(got.result === 'ok' ? 'Sent. It should be there now.' : got.result === 'none' ? 'Nothing answered at that address.' : `That address refused it (${got.result}).`, got.result !== 'ok'); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
+  const typing = sent && <form className="field-row code-row" onSubmit={event => {event.preventDefault(); if (!busy && /^\d{6}$/.test(code.trim())) turnOn();}}>
+    <input type="text" aria-label="Code" placeholder="6-digit code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ''))}/>
+    <button className="primary" disabled={busy || code.length !== 6}>Turn on</button></form>;
+  return <section className="notifications">
+    <div className="section-head"><div><h2>Notifications</h2><p className="muted">One line when the hub moves to another server by itself, or its servers need you. It names servers and counts people, never who or what anyone watches.</p></div></div>
+    <div className="card notify-card">
+      {notify && <div className="notify-on">
+        <p className="status-line small"><span className={`dot ${notify.result === 'ok' || !notify.result ? 'ok' : 'bad'}`} aria-hidden="true"/><span>On · {notify.host} · {lastCall(notify, now)}</span></p>
+        <div className="row-actions"><button type="button" className="ghost small" disabled={busy} onClick={test}>{busy ? 'Sending…' : 'Send a test'}</button>
+          <button type="button" className="ghost small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Keep this one' : 'Change'}</button>
+          <button type="button" className="ghost small" onClick={() => setRemoving(true)}>Turn off</button></div>
+      </div>}
+      {open && <div className="notify-setup">
+        <ol className="guide">
+          <li><strong>Install ntfy</strong> on your phone. It’s free and needs no account: <a className="link" href={`https://${NTFY}/`} target="_blank" rel="noreferrer">{NTFY}</a>.</li>
+          <li><strong>Subscribe to your hub’s topic.</strong> Open <a className="link" href={ntfy} target="_blank" rel="noreferrer">{`${NTFY}/${topic}`}</a> on your phone, or <a className="link" href={`ntfy://${NTFY}/${topic}`}>open it in the app</a>. The hub made this topic for you: long and random, so nobody can guess it.</li>
+          <li><strong>Once subscribed,</strong> <button type="button" className="ghost small" disabled={busy} onClick={() => sendCode(ntfy)}>Send me a code</button> and type the 6-digit code it gets.
+            {sent?.address === ntfy && typing}</li>
+        </ol>
+        <details className="other-address"><summary>Use Discord, Slack or another address instead</summary>
+          <p className="muted small">Paste its address. The hub sends a code there the same way, and turns on once you type it back.</p>
+          <form className="field-row" onSubmit={event => {event.preventDefault(); if (!busy && other.trim()) sendCode(other.trim());}}>
+            <input type="text" inputMode="url" aria-label="Address for notifications" placeholder="https://" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={other} onChange={event => setOther(event.target.value)}/>
+            <button className="ghost small" disabled={busy || !other.trim()}>Send a code</button></form>
+          {sent && sent.address !== ntfy && typing}
+        </details>
+        <p className="muted small">Nothing is kept, and nothing but the code is sent, until you type it back.</p>
+      </div>}
+    </div>
+    {removing && <Confirm title="Turn notifications off?" body="The hub stops sending them. You can set them up again any time." action="Turn off" onClose={() => setRemoving(false)} onYes={() => {setRemoving(false); void live.call('DELETE', '/api/host/notify').then(() => {toast('Notifications are off'); return live.reload();}, (error: Error) => toast(error.message, true));}}/>}
+  </section>;
 }
-/* The Streams list, under the Streams row when it is open: the servers the hub asks next when the one in use fails a lookup, in order.
-   Each can be moved up, taken off, or used from now on; one added is checked first, as a new address is. Saved at once, each change. */
-function StreamsList({hub, live, toast, onDone}: {hub: Hub; live: Live; toast: Toast; onDone: () => void}) {
-  const also = hub.streamsAlso ?? [], [draft, setDraft] = useState(''), [busy, setBusy] = useState(false);
-  const save = (list: string[], said: string) => {setBusy(true); void live.call('PUT', '/api/host/streams', {list}).then(() => {toast(said); setDraft(''); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
-  const use = (url: string) => {setBusy(true); void live.call<{missing: string[]}>('PUT', '/api/host', {aiostreams: url, aiometadata: hub.metaUrl ?? ''}).then(() => {toast(`Streams come from ${hostOf(url)} now`); live.apps(); onDone(); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
-  const urls = also.map(one => one.url);
-  return <div className="server-field streams-list">
-    <h3>If this server fails</h3>
-    <p>When a title’s streams don’t come from the server above, or come too slowly, the hub asks the next one on this list straight away. Nothing changes in the apps. Your keys are kept on each server on this list.</p>
-    {!!also.length && <ol className="streams-also">{also.map((one, at) => <li key={one.url}>
-      <span><strong>{hostOf(one.url)}</strong><small className="muted">{one.ready ? 'Ready' : 'Getting ready'}{offeredNote(hub, one.missing)}</small></span>
-      <span className="row-actions">
-        <button type="button" className="ghost small" disabled={busy} onClick={() => use(one.url)}>Use this one now</button>
-        {at > 0 && <button type="button" className="ghost small" disabled={busy} aria-label={`Move ${hostOf(one.url)} up`} onClick={() => save([...urls.slice(0, at - 1), one.url, urls[at - 1], ...urls.slice(at + 1)], 'Order saved')}>Up</button>}
-        <button type="button" className="ghost small" disabled={busy} aria-label={`Take ${hostOf(one.url)} off the list`} onClick={() => save(urls.filter(url => url !== one.url), `${hostOf(one.url)} taken off the list`)}>Remove</button>
-      </span></li>)}</ol>}
-    <form className="field-row" onSubmit={event => {event.preventDefault(); if (busy || !draft.trim()) return; save([...urls, draft.trim()], 'Added. The hub gets it ready in the next few minutes.');}}>
-      <input type="text" aria-label="Address of a server to add" placeholder="https://" value={draft} onChange={event => setDraft(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/>
-      <button className="primary" disabled={busy || !draft.trim()}>{busy ? 'Checking…' : 'Check and add'}</button>
-    </form>
-  </div>;
-}
-/* One of the two servers' address, changed in place: checked by the site before it is kept, the other server's left as it is. */
-function ServerAddress({id, hub, kept, live, toast, onDone}: {id: keyof typeof SERVER_NAMES; hub: Hub; kept: string; live: Live; toast: Toast; onDone: () => void}) {
-  const [draft, setDraft] = useState(kept), [busy, setBusy] = useState(false), usual = hub.usual?.[id] ?? '', addresses = {aiostreams: hub.hostUrl, aiometadata: hub.metaUrl ?? ''};
-  return <><form onSubmit={event => {
-    event.preventDefault(); if (busy || draft.trim() === kept) return; setBusy(true);
-    void live.call<{missing: string[]; warning?: string}>('PUT', '/api/host', {...addresses, [id]: draft}).then(answer => {toast(answer.warning ?? (answer.missing.length ? 'Saved. Some sources are not offered there and are off.' : 'Saved')); live.apps(); onDone(); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));
-  }}>
-    <p>{SERVER_DOES[id]}{usual ? ` Leave it empty to use this site’s usual server (${hostOf(usual)}).` : ''}</p>
-    <div className="field-row"><input type="text" aria-label={`${SERVER_NAMES[id]} address`} placeholder={usual} value={draft} onChange={event => setDraft(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/><button className="primary" disabled={busy || draft.trim() === kept}>{busy ? 'Checking…' : 'Check and save'}</button></div>
-    {id === 'aiometadata' && <PublicServers live={live} current={draft.trim() || usual} onPick={setDraft}/>}
-    <p>{MOVING_HINT}</p>
-  </form>{id === 'aiostreams' ? <StreamsList hub={hub} live={live} toast={toast} onDone={onDone}/> : <HomesList hub={hub} live={live} toast={toast} onDone={onDone}/>}</>;
+/* The address the hub calls after a Home change has reached the apps (worker/notice.ts), its own small card: how its last call went, and
+   the address with the page beside it. */
+function RefreshAddress({hub, live, toast, now}: {hub: Hub; live: Live; toast: Toast; now: number}) {
+  const notice = hub.jobs?.notice ?? null;
+  return <section className="refresh">
+    <div className="section-head"><div><h2>Refresh address</h2><p className="muted">For tools that refresh player apps. Optional.</p></div></div>
+    <div className="card notice-card">
+      <p className="status-line small"><span className={`dot ${!notice ? 'off' : notice.result === 'ok' ? 'ok' : notice.result ? 'bad' : 'wait'}`} aria-hidden="true"/><span>{notice ? `${notice.host} · ` : ''}{lastCall(notice, now)}</span></p>
+      <Notice hub={hub} live={live} toast={toast}/>
+    </div>
+  </section>;
 }
 
 /* An address the hub calls after a Home change has reached the apps (worker/notice.ts): optional, the manager's to set. Only
@@ -1584,16 +1668,6 @@ function Notice({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     <div className="server-field"><h3>A page people can open to set this up</h3><p>If the address above belongs to something people sign up to themselves, put its page here. It is offered to people whose apps need it.</p>
       <AddressField kept={hub.setupPage ?? ''} label="Page people can open to set this up" at="/api/notice/page" said={['Page saved', 'Page replaced', 'Page removed']} ask={['Remove the page?', 'People are no longer offered it.']} live={live} toast={toast}/></div>
   </>;
-}
-/* Where the hub's notifications go (worker/failover.ts): one address, off until it is set, and Send a test. */
-function Notify({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
-  const kept = hub.failover?.notify?.address ?? '', [busy, setBusy] = useState(false);
-  const test = () => {setBusy(true); void live.call<{result: string}>('POST', '/api/host/notify/test', {}).then(got => {toast(got.result === 'ok' ? 'Sent. It should be there now.' : got.result === 'none' ? 'Nothing answered at that address.' : `That address refused it (${got.result}).`, got.result !== 'ok'); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
-  return <div className="server-field"><h3>Send a line here when the hub acts or needs you</h3>
-    <p>One line when the hub moves Home to another server by itself, when streams come from another server, and when no other server passes or a listed one stops passing. It names servers and counts people, never who or what they watch. An ntfy topic, a Discord or Slack webhook, or any address that takes a line of text. Leave empty for nothing.</p>
-    <AddressField kept={kept} label="Address for notifications" at="/api/host/notify" said={['Address saved', 'Address replaced', 'Address removed']} ask={['Remove the address?', 'The hub stops sending notifications.']} live={live} toast={toast}/>
-    {kept && <div className="split"><span/><button type="button" className="ghost small" disabled={busy} onClick={test}>{busy ? 'Sending…' : 'Send a test'}</button></div>}
-  </div>;
 }
 /* One of the two: the kept address in a plain field. Save shows while the text differs from what is kept; saved empty, it is
    removed, after asking. A long address scrolls inside the field. */

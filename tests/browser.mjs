@@ -1392,143 +1392,176 @@ if (shots) {
 }
 await credit(owner, true); assert.equal(await owner.getByText('Test build').count(), 0, 'no test-build banner');
 await owner.goto(BASE + '/#/hub/general'); await owner.getByRole('heading', {name: 'Background work'}).waitFor(); await shot(owner, '16c-general-wide');
-// The Servers card: a row each for the two servers and the refresh address, with its host and how it is doing, from the app calls
-// that passed through (worker/servers.ts; spans put in directly here). Pressed, a row opens to be changed in place, one at a time;
-// it names this site's own servers as it is set up (the local stand-in here), and says what moving does.
-const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRole('button', {name: new RegExp(`^${name}`)})}), openServer = async (page, name) => {const button = serverRow(page, name).getByRole('button').first(); await button.waitFor(); if (await button.getAttribute('aria-expanded') !== 'true') await button.click();};
+// The Servers block: a list for each side, the first in use (the site's usual server here, as the hub names none), with how it is doing,
+// from the app calls that passed through (worker/servers.ts; spans put in directly here). Each other row says how ready it is. As Home's
+// rows: the grip is the one way to reorder (a pointer, a finger, or the keyboard), and a row opens on a tap, with Remove at its foot. A new
+// top is, for Home, asked first; for Streams done at once. Added from the tracker's public list for that side, or by address. No Check now:
+// what the hub's own checks found is on each row. Notifications and the refresh address are cards of their own beneath.
+const openServer = async page => {await page.locator('section.refresh .server-field').first().scrollIntoViewIfNeeded();};
+const serverRows = (page, side) => page.locator(`.server-list.${side} .server-order > li`), statusOf = (page, side, n) => serverRows(page, side).nth(n).locator('.status-line').innerText();
+const opened = async (page, side, n) => {await serverRows(page, side).nth(n).getByRole('button', {name: /^About /}).click(); const sheet = page.locator('dialog.sheet[open]'); await sheet.locator('.server-facts').waitFor(); return sheet;};
 {
-  const card = owner.locator('section', {has: owner.getByRole('heading', {name: 'Servers', exact: true})}), state = name => serverRow(owner, name).locator('.status-line').innerText();
+  const card = owner.locator('section.servers'), rows = side => serverRows(owner, side), state = (side, n = 0) => statusOf(owner, side, n);
   const snap = async name => {if (shots) {await owner.locator('.toast').first().waitFor({state: 'detached', timeout: 8000}).catch(() => {}); await card.screenshot({path: `${shots}/${name}.png`});}};
-  await serverRow(owner, 'Streams').getByText('AIOStreams · 127.0.0.1', {exact: true}).waitFor(); await serverRow(owner, 'Home and posters').getByText('AIOMetadata · 127.0.0.1', {exact: true}).waitFor();
-  sqlLocal('DELETE FROM server_trouble'); await owner.reload(); await serverRow(owner, 'Streams').waitFor();
-  assert.deepEqual([await state('Streams'), await state('Home and posters'), await state('Refresh address')], ['Working', 'Working', 'Not set']); assert.equal(await card.locator('input').count(), 0, 'no field until a row is pressed'); await snap('real-16d-servers-card');
-  // Trouble going on now: since when and how much of it, on the card and on top of People. It is the server's, nobody's here.
+  const shownHub = async () => (await (await owner.request.get(BASE + '/api/state')).json()).hub;
+  await rows('home').first().locator('strong').getByText('127.0.0.1', {exact: true}).waitFor(); await rows('streams').first().locator('strong').getByText('127.0.0.1', {exact: true}).waitFor();
+  sqlLocal('DELETE FROM server_trouble'); await owner.reload(); await rows('streams').first().waitFor();
+  assert.deepEqual([await state('home'), await state('streams')], ['In use · Working', 'In use · Working']); assert.equal(await card.locator('input').count(), 0, 'no field until one is added');
+  assert.equal(await rows('home').first().getAttribute('class'), 'first'); await owner.locator('section.refresh .status-line').getByText('Not set', {exact: true}).waitFor();
+  let text = await card.textContent(); assert.ok(text.includes('Your hub stands on two outside services.') && text.includes('Your keys are kept on every server in these lists.') && !/—|cloudflare|IN USE/.test(text), text);
+  await snap('real-16d-servers-card');
+  // Trouble going on now: since when and how much of it, on the row and on top of People. It is the server's, nobody's here.
   const minute = Math.floor(Date.now() / 60_000) * 60, at = s => owner.evaluate(ms => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), s * 1000);
   sqlLocal(`INSERT INTO server_trouble (hub, server, started, ended, failed, total, minutes) SELECT id, 'aiometadata', ${minute - 1200}, ${minute}, 100, 300, 2 FROM hubs`);
   // (One bad minute alone says nothing, of either server.)
   sqlLocal(`INSERT INTO server_trouble (hub, server, started, ended, failed, total, minutes) SELECT id, 'aiostreams', ${minute - 60}, ${minute}, 12, 12, 1 FROM hubs`);
-  await owner.reload(); await serverRow(owner, 'Home and posters').getByText(`Having trouble since ${await at(minute - 1200)}: 1 in 3 app calls failing`, {exact: true}).waitFor(); assert.equal(await state('Streams'), 'Working'); await snap('real-16d-servers-trouble');
+  await owner.reload(); await rows('home').first().getByText(`Having trouble since ${await at(minute - 1200)}: 1 in 3 app calls failing`, {exact: false}).waitFor(); assert.equal(await state('streams'), 'In use · Working'); await snap('real-16d-servers-trouble');
   // What stood in meanwhile (kept copies): titles opened lately, then Homes too, then nothing again.
   const kept = (stood, opened) => sqlLocal(`INSERT INTO kept_people (hub, person, stood, opened) SELECT id, '', ${stood}, ${opened} FROM hubs WHERE true ON CONFLICT (hub, person) DO UPDATE SET stood = excluded.stood, opened = excluded.opened`);
   for (const [stood, opened, says] of [[0, minute - 600, '. Titles opened lately show their last good copy'], [minute - 300, minute - 600, '. Homes and titles opened lately show their last good copy'], [minute - 300, 0, '. Homes show their last good copy'], [0, minute - 7200, '']]) {
-    kept(stood, opened); await owner.reload(); await serverRow(owner, 'Home and posters').getByText(`Having trouble since ${await at(minute - 1200)}: 1 in 3 app calls failing${says}`, {exact: true}).waitFor();
+    kept(stood, opened); await owner.reload(); await rows('home').first().waitFor(); assert.equal(await state('home'), `In use · Having trouble since ${await at(minute - 1200)}: 1 in 3 app calls failing${says}`);
   }
   kept(0, 0);
   const line = `AIOMetadata’s server has been having trouble since ${await at(minute - 1200)}.`;
   // (Needs a look is read once the activity answer is in, so a paused player would count too; what it says, if anything, is shown.)
-  await owner.goto(BASE + '/#/'); await owner.locator('.server-trouble').getByText(line, {exact: true}).waitFor(); await owner.locator('ul.people li', {hasText: 'Ada'}).locator('small').filter({hasText: /\S/}).waitFor(); assert.deepEqual(await owner.locator('.card.needs').allTextContents(), [], 'nobody here can do anything about it'); for (const size of SIZES) await looked(owner, '16d-people-server-trouble', ...size); await owner.goto(BASE + '/#/hub/general'); await serverRow(owner, 'Streams').waitFor();
+  await owner.goto(BASE + '/#/'); await owner.locator('.server-trouble').getByText(line, {exact: true}).waitFor(); await owner.locator('ul.people li', {hasText: 'Ada'}).locator('small').filter({hasText: /\S/}).waitFor(); assert.deepEqual(await owner.locator('.card.needs').allTextContents(), [], 'nobody here can do anything about it'); for (const size of SIZES) await looked(owner, '16d-people-server-trouble', ...size); await owner.goto(BASE + '/#/hub/general'); await rows('streams').first().waitFor();
   // Over: when it was, for the rest of the day, and nothing on People. (Times said on the page's own clock, held at noon of a day.)
   const noon = await owner.evaluate(() => {const day = new Date(); day.setHours(12, 0, 0, 0); return day.getTime() / 1000;});
   sqlLocal(`UPDATE server_trouble SET started = ${noon - 7200}, ended = ${noon - 3600}`);
   const held = await owner.context().newPage(); await held.setViewportSize({width: 1280, height: 900}); await held.clock.setFixedTime(noon * 1000); await held.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.trouble = [{server: 'aiometadata', since: noon - 7200, until: noon - 3600, failed: 100, total: 300}]; await route.fulfill({response: got, json: body});});
   await held.goto(BASE + '/#/hub/general'); const [from, to] = [await at(noon - 7200), await at(noon - 3600)], short = from.replace(/\s*[ap]m$/i, '');
-  await serverRow(held, 'Home and posters').getByText(`Had trouble ${/am$/i.test(from) === /am$/i.test(to) ? short : from}–${to}`, {exact: true}).waitFor();
-  if (shots) await held.locator('section', {has: held.getByRole('heading', {name: 'Servers', exact: true})}).screenshot({path: `${shots}/real-16d-servers-had-trouble.png`});
+  await serverRows(held, 'home').first().waitFor(); assert.equal(await statusOf(held, 'home', 0), `In use · Had trouble ${/am$/i.test(from) === /am$/i.test(to) ? short : from}–${to}`);
+  if (shots) await held.locator('section.servers').screenshot({path: `${shots}/real-16d-servers-had-trouble.png`});
   await held.goto(BASE + '/#/'); await held.locator('ul.people li').first().waitFor(); assert.equal(await held.getByText('having trouble', {exact: false}).count(), 0); await held.close();
   // Ten minutes after its last bad minute it stops being said, on a page left open too.
   const left = await owner.context().newPage(); left.on('pageerror', error => errors.push(error.message)); await left.clock.install({time: noon * 1000}); await left.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.trouble = [{server: 'aiometadata', since: noon - 1200, until: noon - 540, failed: 100, total: 300}]; await route.fulfill({response: got, json: body});});
   await left.goto(BASE + '/#/'); await left.getByText('has been having trouble since', {exact: false}).waitFor(); await left.clock.fastForward(91_000); await left.getByText('has been having trouble since', {exact: false}).waitFor({state: 'detached'}); await left.close(); sqlLocal('DELETE FROM server_trouble');
-  // Pressed, a row opens to be changed; pressing another closes it; pressing it again closes it.
-  await owner.reload(); await openServer(owner, 'Streams'); await owner.getByLabel('AIOStreams address').waitFor(); let text = await card.textContent();
-  assert.ok(text.includes('Leave it empty to use this site’s usual server (127.0.0.1).') && !text.includes('ForTheWeak'), text); assert.equal(await owner.getByLabel('AIOStreams address').getAttribute('placeholder'), UP);
-  assert.ok(text.includes('makes everyone’s setups on the new server and checks each one before anyone is switched to it') && text.includes('apps stay signed in') && text.includes('even if that server is down') && !text.includes('stays behind') && !/—|cloudflare/i.test(text), text);
-  const check = card.getByRole('button', {name: 'Check and save'}); assert.ok(await check.isDisabled(), 'nothing changed yet'); await snap('real-16d-servers-edit');
-  await owner.getByLabel('AIOStreams address').fill('http://streams.one.example'); await check.click(); await toast(owner).filter({hasText: 'The AIOStreams address must be a public https address'}).waitFor(); assert.equal(await owner.getByLabel('AIOStreams address').inputValue(), 'http://streams.one.example', 'what was typed stays to be mended');
-  await openServer(owner, 'Home and posters'); assert.equal(await owner.getByLabel('AIOMetadata address').getAttribute('placeholder'), UP); assert.equal(await owner.getByLabel('AIOStreams address').count(), 0, 'one at a time');
-  await serverRow(owner, 'Home and posters').getByRole('button').first().click(); assert.equal(await card.locator('input').count(), 0);
-  // On a phone the status drops under the name, and nothing runs off the side.
-  await owner.setViewportSize({width: 390, height: 844}); await openServer(owner, 'Streams'); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); await snap('real-16d-servers-phone'); await serverRow(owner, 'Streams').getByRole('button').first().click();
-  // The Streams list: under the Streams row, the servers the hub asks next when the one in use fails a lookup. Each added is checked first,
-  // then says it is getting ready until the hub's setup is made there (worker/native.ts, ready); the card says the keys go with it.
-  await owner.setViewportSize({width: 1280, height: 900}); await openServer(owner, 'Streams');
-  const list = card.locator('.streams-list'), also = () => list.locator('.streams-also li'), [one, two] = backups, add = list.getByRole('button', {name: 'Check and add'});
-  await list.getByRole('heading', {name: 'If this server fails'}).waitFor(); text = await list.textContent();
-  assert.ok(text.includes('the hub asks the next one on this list straight away') && text.includes('Your keys are kept on each server on this list.') && !/—|cloudflare/i.test(text), text);
-  assert.equal(await also().count(), 0); assert.ok(await add.isDisabled(), 'nothing typed');
-  await list.getByLabel('Address of a server to add').fill(UP); await add.click(); await toast(owner).filter({hasText: 'That one is in use already.'}).waitFor();
-  await list.getByLabel('Address of a server to add').fill(one); await add.click(); await toast(owner).filter({hasText: 'Added. The hub gets it ready in the next few minutes.'}).waitFor();
-  await also().first().getByText('Getting ready (1 source not offered there)', {exact: true}).waitFor(); assert.equal(await list.getByLabel('Address of a server to add').inputValue(), '');
-  await serverRow(owner, 'Streams').locator('.server-also').getByText('Getting ready: 127.0.0.1.', {exact: true}).waitFor();
+  // A row has nothing on it but its grip, its host and status, and a ›: pressed, it opens. The one in use can't be removed, and says so.
+  await owner.reload(); await rows('home').first().locator('.grip').waitFor(); assert.equal(await rows('home').first().getByRole('button').count(), 2, 'the grip and the row itself');
+  let sheet = await opened(owner, 'home', 0); text = await sheet.textContent();
+  assert.ok(text.includes(`Address${UP}`) && text.includes('In useWorking') && text.includes('This is the one in use, so it can’t be removed. Move another to the top first.') && !/—|cloudflare/i.test(text), text);
+  assert.equal(await sheet.getByRole('button', {name: 'Remove'}).count(), 0); await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'});
+  // The Streams list: each added is checked first, then says it is getting ready until the hub's setup is made there (worker/native.ts,
+  // ready). Add a server offers the tracker's public AIOStreams servers.
+  const add = async (side, address) => {
+    await card.locator(`.server-list.${side}`).getByRole('button', {name: 'Add a server'}).click(); const sheet = owner.getByRole('dialog', {name: side === 'home' ? 'Add a Home server' : 'Add a Streams server'});
+    await sheet.getByLabel(side === 'home' ? 'Address of a Home server to add' : 'Address of a Streams server to add').fill(address); await sheet.getByRole('button', {name: 'Check and add'}).click(); return sheet;
+  };
+  const [one, two] = backups;
+  sheet = await add('streams', UP); await toast(owner).filter({hasText: 'That one is in use already.'}).waitFor();
+  assert.deepEqual((await sheet.locator('.public-servers li').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['streams-three.example Three · 100% up']); await sheet.getByRole('button', {name: 'Close'}).click();
+  sheet = await add('streams', one); await toast(owner).filter({hasText: 'Added. The hub gets it ready in the next few minutes.'}).waitFor(); await sheet.waitFor({state: 'detached'});
+  await rows('streams').nth(1).waitFor(); assert.equal(await state('streams', 1), 'Getting ready (1 source not offered there)');
   // Made ready there (as the cron does): it says so, with what it does not offer; Background work has a row for it.
-  sqlLocal("DELETE FROM rows_cache WHERE kind = 'streams-behind'"); await owner.reload(); await serverRow(owner, 'Streams').locator('.server-also').getByText('Also ready: 127.0.0.1 (1 source not offered there).', {exact: true}).waitFor();
+  sqlLocal("DELETE FROM rows_cache WHERE kind = 'streams-behind'"); await owner.reload(); await rows('streams').nth(1).waitFor(); assert.equal(await state('streams', 1), 'Ready (1 source not offered there)');
   await job('Keeping streams ready').getByText('Keeps the stream setup on each server on the Streams list the same as the one in use, so it can answer when that one fails.', {exact: true}).waitFor(); await job('Keeping streams ready').getByText('after a change', {exact: true}).waitFor();
   await snap('real-16d-servers-also');
-  // A second, moved up above the first, then taken off; the state holds the order the card shows.
-  await openServer(owner, 'Streams'); await list.getByLabel('Address of a server to add').fill(two); await add.click(); await toast(owner).filter({hasText: 'Added.'}).waitFor();
-  const order = async () => (await (await owner.request.get(BASE + '/api/state')).json()).hub.streamsAlso.map(item => item.url);
-  await also().nth(1).waitFor(); assert.deepEqual(await order(), [one, two]);
-  await also().nth(1).getByRole('button', {name: /^Move .* up$/}).click(); await toast(owner).filter({hasText: 'Order saved'}).waitFor(); assert.deepEqual(await order(), [two, one]);
-  assert.equal(await also().first().getByRole('button', {name: /up$/}).count(), 0, 'the first has nowhere to go up');
-  await also().first().getByRole('button', {name: /^Take .* off the list$/}).click(); await toast(owner).filter({hasText: 'taken off the list'}).waitFor(); assert.deepEqual(await order(), [one]);
-  if (shots) await card.screenshot({path: `${shots}/real-16d-servers-list.png`});
-  // Use this one now: it is the one in use, and the one it was on goes to the top of the list.
-  await also().first().getByRole('button', {name: 'Use this one now'}).click(); await toast(owner).filter({hasText: 'Streams come from 127.0.0.1 now'}).waitFor();
-  let now = (await (await owner.request.get(BASE + '/api/state')).json()).hub; assert.equal(now.hostUrl, one); assert.deepEqual(now.streamsAlso.map(item => item.url), [UP]);
-  // On a phone, the list's buttons go under each server, and nothing runs off the side.
-  await owner.setViewportSize({width: 390, height: 844}); await openServer(owner, 'Streams'); await also().first().waitFor(); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  // A second, moved up above the first from its menu, then taken off; the state holds the order the card shows.
+  await add('streams', two); await toast(owner).filter({hasText: 'Added.'}).waitFor();
+  const order = async () => (await shownHub()).streamsAlso.map(item => item.url);
+  await rows('streams').nth(2).waitFor(); assert.deepEqual(await order(), [one, two]);
+  // From the keyboard, as any of the site's lists: the grip picked up with Space, moved with the arrows, put down with Space.
+  const keyed = async (side, n, key) => {await rows(side).nth(n).locator('.grip').focus(); await owner.keyboard.press('Space'); await owner.waitForTimeout(200); await owner.keyboard.press(key); await owner.waitForTimeout(200); await owner.keyboard.press('Space');};
+  await keyed('streams', 2, 'ArrowUp'); await toast(owner).filter({hasText: 'Order saved'}).waitFor(); assert.deepEqual(await order(), [two, one]);
+  // Opened, a listed one says what it is and how it stands, and Remove at its foot takes it off.
+  sheet = await opened(owner, 'streams', 2); text = await sheet.textContent();
+  assert.ok(text.includes('Standing byReady (1 source not offered there)') && text.includes('Sources1 of the hub’s sources isn’t offered there') && text.includes('The hub’s own checksNothing wrong lately'), text);
+  await sheet.getByRole('button', {name: 'Remove'}).click(); await toast(owner).filter({hasText: 'taken off the list'}).waitFor(); assert.deepEqual(await order(), [two]);
+  // Dragged by its grip, the same: the second back above the first is the order asked; dragged to the top, it is the one in use at once
+  // (nothing moves for Streams: each title's versions are asked of it first), said, and the one it was on stands by first.
+  const drag = async (side, from, to) => {
+    await owner.waitForTimeout(400); const grip = rows(side).nth(from).locator('.grip'), target = await rows(side).nth(to).boundingBox(), box = await grip.boundingBox();
+    await owner.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await owner.mouse.down();
+    const y = target.y + (to < from ? 4 : target.height - 4);
+    for (let n = 1; n <= 12; n++) {await owner.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + (y - box.y - box.height / 2) * n / 12); await owner.waitForTimeout(30);}
+    await owner.mouse.up();
+  };
+  await add('streams', one); await toast(owner).filter({hasText: 'Added.'}).waitFor(); await rows('streams').nth(2).waitFor(); assert.deepEqual(await order(), [two, one]);
+  await drag('streams', 2, 1); await toast(owner).filter({hasText: 'Order saved'}).waitFor(); assert.deepEqual(await order(), [one, two]);
+  await drag('streams', 2, 1); await toast(owner).filter({hasText: 'Order saved'}).waitFor(); assert.deepEqual(await order(), [two, one]);
+  await drag('streams', 1, 0); await toast(owner).filter({hasText: '127.0.0.1 is in use now'}).waitFor(); assert.equal(await owner.getByRole('dialog').count(), 0, 'nothing asked');
+  let now = await shownHub(); assert.equal(now.hostUrl, two); assert.deepEqual(now.streamsAlso.map(item => item.url), [UP, one]); await rows('streams').nth(2).waitFor(); assert.equal(await state('streams'), 'In use · Working');
+  sheet = await opened(owner, 'streams', 2); await sheet.getByRole('button', {name: 'Remove'}).click(); await toast(owner).filter({hasText: 'taken off the list'}).waitFor(); assert.deepEqual(await order(), [UP]);
+  // From the keyboard to the top: the same as the drag.
+  sqlLocal("UPDATE hubs SET data = json_set(json_set(data, '$.hostUrl', ''), '$.streamsAlso', json_array(json_object('url', '" + one + "', 'missing', json_array('meteor')))); DELETE FROM rows_cache WHERE kind = 'streams-behind'"); await owner.reload(); await rows('streams').nth(1).waitFor();
+  await keyed('streams', 1, 'ArrowUp'); await toast(owner).filter({hasText: '127.0.0.1 is in use now'}).waitFor();
+  now = await shownHub(); assert.equal(now.hostUrl, one); assert.deepEqual(now.streamsAlso.map(item => item.url), [UP]);
+  // On a phone nothing runs off the side, a row opened too.
+  await owner.setViewportSize({width: 390, height: 844}); await rows('streams').nth(1).waitFor(); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  sheet = await opened(owner, 'streams', 1); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); if (shots) await owner.screenshot({path: `${shots}/real-16d-servers-opened-phone.png`});
+  await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'});
   // As it was: the site's usual server, nothing listed.
-  sqlLocal("UPDATE hubs SET data = json_remove(json_set(data, '$.hostUrl', ''), '$.streamsAlso', '$.missing'); DELETE FROM rows_cache WHERE kind = 'streams-behind'"); await owner.reload(); await serverRow(owner, 'Streams').waitFor();
-  now = (await (await owner.request.get(BASE + '/api/state')).json()).hub; assert.equal(now.hostUrl, ''); assert.equal(now.streamsAlso, undefined); assert.equal(await serverRow(owner, 'Streams').locator('.server-also').count(), 0);
-  // The Home list: under the Home row, the servers everyone's setup is kept ready on (worker/native.ts, homesReady). Each added is tried
-  // first, by doing; each says how many people's setups are ready there; the card says the keys go with it.
-  await owner.setViewportSize({width: 1280, height: 900}); await owner.reload(); await openServer(owner, 'Home and posters');
-  const homes = card.locator('.homes-list'), homesAlso = () => homes.locator('.homes-also li'), [first, second] = metaBackups, addHome = homes.getByRole('button', {name: 'Check and add'});
-  await homes.getByRole('heading', {name: 'If this server fails'}).waitFor(); text = await homes.textContent();
-  assert.ok(text.includes('so Use this one now switches everyone there at once') && text.includes('Your keys are kept on each server on this list.') && !/—|cloudflare/i.test(text), text);
-  assert.equal(await homesAlso().count(), 0); assert.ok(await addHome.isDisabled(), 'nothing typed');
-  await homes.getByLabel('Address of a Home server to add').fill(UP); await addHome.click(); await toast(owner).filter({hasText: 'That one is in use already.'}).waitFor();
-  await homes.getByLabel('Address of a Home server to add').fill(first); await addHome.click(); await toast(owner).filter({hasText: 'Added. The hub gets everyone’s Home ready there in the next few minutes.'}).waitFor();
-  const shownHome = async () => (await (await owner.request.get(BASE + '/api/state')).json()).hub;
-  let listed = (await shownHome()).homesAlso; assert.equal(listed.length, 1); assert.equal(listed[0].url, first); assert.equal(listed[0].done, 0);
-  await homesAlso().first().getByText(listed[0].ready ? 'Ready' : `Getting ready (0 of ${listed[0].of} ${listed[0].of === 1 ? 'person' : 'people'})`, {exact: true}).waitFor();
+  sqlLocal("UPDATE hubs SET data = json_remove(json_set(data, '$.hostUrl', ''), '$.streamsAlso', '$.missing'); DELETE FROM rows_cache WHERE kind = 'streams-behind'"); await owner.setViewportSize({width: 1280, height: 900}); await owner.reload(); await rows('streams').first().waitFor();
+  now = await shownHub(); assert.equal(now.hostUrl, ''); assert.equal(now.streamsAlso, undefined); assert.equal(await rows('streams').count(), 1);
+  // The Home list: the servers everyone's setup is kept ready on (worker/native.ts, homesReady). Each added is tried first, by doing; each
+  // says how many people's setups are ready there.
+  const [first, second] = metaBackups;
+  sheet = await add('home', UP); await toast(owner).filter({hasText: 'That one is in use already.'}).waitFor();
+  // The public ones: the tracker's AIOMetadata servers, one with player apps off greyed and last.
+  assert.deepEqual((await sheet.locator('.public-servers li').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['meta-two.example Two · 99.97% up', 'meta-one.example One · 98.5% up', 'meta-off.example Off · 100% up · Player apps aren’t switched on there']);
+  await sheet.getByRole('button', {name: 'Close'}).click();
+  await add('home', first); await toast(owner).filter({hasText: 'Added. The hub gets everyone’s Home ready there in the next few minutes.'}).waitFor();
+  let listed = (await shownHub()).homesAlso; assert.equal(listed.length, 1); assert.equal(listed[0].url, first); assert.equal(listed[0].done, 0);
+  await rows('home').nth(1).waitFor(); assert.equal(await state('home', 1), listed[0].ready ? 'Ready' : `Getting ready: 0 of ${listed[0].of}`);
   await job('Keeping Homes ready').getByText('Keeps everyone’s Home setup on each server on the Home list the same as the one in use, so the hub can switch everyone there at once.', {exact: true}).waitFor();
-  // How it reads while some are getting ready, and once all are (the counts as the state gives them).
+  // How it reads while some are getting ready, once all are, one that keeps turning their setups down (worker/native.ts, REFUSED), and its
+  // uptime when the tracker knows it (the stand-in's figures, said of this host here).
   const counted = await owner.context().newPage(); await counted.setViewportSize({width: 1280, height: 900});
-  // (And one that keeps turning their setups down: worker/native.ts, REFUSED.)
-  for (const [done, line, refused] of [[1, 'Getting ready: 127.0.0.1 (1 of 3 people).'], [3, 'Also ready: 127.0.0.1.'], [1, 'Getting ready: 127.0.0.1 (1 of 3 people). 127.0.0.1 didn’t accept the hub’s setup, so it can’t stand in yet. The hub tries again every few minutes.', true]]) {
+  for (const [done, line, refused] of [[1, 'Getting ready: 1 of 3 · 98.5% up over 30 days'], [3, 'Ready for all 3 · 98.5% up over 30 days'], [1, 'Didn’t accept the hub’s setup, so it can’t stand in yet. The hub tries again every few minutes. · 98.5% up over 30 days', true]]) {
     await counted.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.homesAlso = [{url: first, ready: done === 3, done, of: 3, ...(refused ? {refused} : {})}]; await route.fulfill({response: got, json: body});});
-    await counted.goto(BASE + '/#/hub/general'); await serverRow(counted, 'Home and posters').locator('.server-also').getByText(line, {exact: true}).waitFor(); await counted.unrouteAll();
+    await counted.route('**/api/uptime', route => route.fulfill({json: {servers: [{host: new URL(first).host, name: 'One', d30: 98.5}], from: {name: 'IbbyLabs Uptime Tracker', url: 'https://uptime.example'}}}));
+    await counted.goto(BASE + '/#/hub/general'); await counted.reload(); await serverRows(counted, 'home').nth(1).getByText(line, {exact: true}).waitFor(); await counted.unrouteAll();
   }
   await counted.close();
   // A second, moved up above the first, then taken off; the state holds the order the card shows.
-  await homes.getByLabel('Address of a Home server to add').fill(second); await addHome.click(); await toast(owner).filter({hasText: 'Added.'}).waitFor();
-  const homeOrder = async () => (await shownHome()).homesAlso.map(item => item.url);
-  await homesAlso().nth(1).waitFor(); assert.deepEqual(await homeOrder(), [first, second]);
-  await homesAlso().nth(1).getByRole('button', {name: /^Move .* up$/}).click(); await toast(owner).filter({hasText: 'Order saved'}).waitFor(); assert.deepEqual(await homeOrder(), [second, first]);
-  await homesAlso().first().getByRole('button', {name: /^Take .* off the list$/}).click(); await toast(owner).filter({hasText: 'taken off the list'}).waitFor(); assert.deepEqual(await homeOrder(), [first]);
+  await add('home', second); await toast(owner).filter({hasText: 'Added.'}).waitFor();
+  const homeOrder = async () => (await shownHub()).homesAlso.map(item => item.url);
+  await rows('home').nth(2).waitFor(); assert.deepEqual(await homeOrder(), [first, second]);
+  await keyed('home', 2, 'ArrowUp'); await toast(owner).filter({hasText: 'Order saved'}).waitFor(); assert.deepEqual(await homeOrder(), [second, first]);
+  sheet = await opened(owner, 'home', 1); text = await sheet.textContent(); assert.match(text, /People ready there(0 of \d+ (person|people)|Nobody has a Home yet)/);
+  if (shots) await owner.screenshot({path: `${shots}/real-16d-servers-opened-wide.png`});
+  await sheet.getByRole('button', {name: 'Remove'}).click(); await toast(owner).filter({hasText: 'taken off the list'}).waitFor(); assert.deepEqual(await homeOrder(), [first]);
   if (shots) await card.screenshot({path: `${shots}/real-16d-servers-homes.png`});
-  // Check now: each server checked at once, and what the hub would do, a line for Home and one for Streams; nothing changes.
-  const checks = card.locator('.server-check'); await checks.getByText('Your keys are kept on each server on these lists.', {exact: true}).waitFor();
-  await checks.getByRole('button', {name: 'Check now'}).click(); const lines = checks.locator('.check-lines li'); await lines.nth(1).waitFor();
-  const said = await lines.allInnerTexts(); assert.match(said[0], /^Home (Would stay|Would move|Nowhere to move)/); assert.match(said[1], /^Streams (Would stay|Streams would come|Nowhere to move)/);
-  assert.ok(said[0].includes(`${new URL(first).host}: not ready yet`), said[0]); assert.ok(said.every(line => !/—|cloudflare/i.test(line)), String(said));
-  assert.equal((await shownHome()).metaUrl, '', 'nothing moved');
-  // Use this one now: the hub is asked to use it from now on, keeping its Streams server as it is. (Answered here: the move itself is the
-  // Worker's, tried in tests/aiom.test.mjs.)
+  assert.equal(await card.getByRole('button', {name: 'Check now'}).count(), 0, 'the hub checks by itself'); assert.equal((await shownHub()).metaUrl, '', 'nothing moved');
+  // A new top: for Home the switch, asked first, saying what waits there (nobody's setup is ready on it yet), then the hub is asked to use it,
+  // keeping its Streams server as it is. (Answered here: the move itself is the Worker's, tried in tests/aiom.test.mjs.)
   let asked = null; await owner.route('**/api/host', async route => {if (route.request().method() !== 'PUT') return route.fallback(); asked = route.request().postDataJSON(); await route.fulfill({json: {v: 1, missing: []}});});
-  await homesAlso().first().getByRole('button', {name: 'Use this one now'}).click(); await toast(owner).filter({hasText: 'Home comes from 127.0.0.1 now'}).waitFor(); await owner.unroute('**/api/host');
+  // (Dragged to the top it asks the same; called off, the list is as it was, the one in use still on top.)
+  const before = await state('home', 1); await drag('home', 1, 0); await owner.getByRole('dialog', {name: 'Move everyone to 127.0.0.1 now?'}).getByRole('button', {name: 'Cancel'}).click();
+  await owner.getByRole('dialog').waitFor({state: 'detached'}); assert.deepEqual([await state('home', 0), await state('home', 1)], ['In use · Working', before]); assert.equal((await shownHub()).metaUrl, '', 'nothing moved');
+  // From the keyboard, the same: asked first.
+  listed = (await shownHub()).homesAlso; await keyed('home', 1, 'ArrowUp'); let sure = owner.getByRole('dialog', {name: 'Move everyone to 127.0.0.1 now?'});
+  text = await sure.textContent(); assert.ok((listed[0].ready ? text.includes('Their setups are ready there, so their apps carry on without signing in again.') : /Setups are ready there for 0 of \d+ (person|people)\. The hub makes the rest there first/.test(text)) && text.includes('Their history follows within minutes.') && !/—|cloudflare/i.test(text), text);
+  await sure.getByRole('button', {name: 'Move everyone now'}).click(); await toast(owner).filter({hasText: 'Home comes from 127.0.0.1 now'}).waitFor(); await owner.unroute('**/api/host');
   assert.deepEqual(asked, {aiostreams: '', aiometadata: first});
-  // On a phone, the list's buttons go under each server, and nothing runs off the side.
-  await owner.setViewportSize({width: 390, height: 844}); await owner.reload(); await openServer(owner, 'Home and posters'); await homesAlso().first().waitFor(); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  // On a phone, nothing runs off the side.
+  await owner.setViewportSize({width: 390, height: 844}); await owner.reload(); await rows('home').nth(1).waitFor(); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  if (shots) {await card.screenshot({path: `${shots}/real-16d-servers-phone.png`}); await owner.setViewportSize({width: 1280, height: 900}); await owner.reload(); await rows('home').nth(1).waitFor(); await card.screenshot({path: `${shots}/real-16d-servers-wide.png`});}
   // As it was: nothing listed.
   await owner.setViewportSize({width: 1280, height: 900}); assert.equal((await owner.request.put(BASE + '/api/host/homes', {data: {list: []}, headers: {origin: BASE}})).status(), 200);
-  await owner.reload(); now = await shownHome(); assert.equal(now.homesAlso, undefined); assert.equal(await serverRow(owner, 'Home and posters').locator('.server-also').count(), 0);
-  // Moving by itself (worker/failover.ts), as the card says it from the state: the move under the Home row (while everyone is being switched,
-  // how many so far), where streams come from under the Streams row, Needs a look above the rows, and Background work's row while a list
+  await owner.reload(); now = await shownHub(); assert.equal(now.homesAlso, undefined); assert.equal(await card.locator('.server-list.home .server-also').count(), 0);
+  // Moving by itself (worker/failover.ts), as the card says it from the state: the move under the Home list (while everyone is being switched,
+  // how many so far), where streams come from under the Streams list, Needs a look above the lists, and Background work's row while a list
   // is kept. (The moves themselves are the Worker's, tried in tests/aiom.test.mjs.)
   const acted = await owner.context().newPage(); await acted.setViewportSize({width: 1280, height: 900}); acted.on('pageerror', error => errors.push(error.message));
   const movedAt = Math.floor(Date.now() / 1000) - 600, NOWHERE = 'No other Home server answered, so everyone is still on midnight.example. Add another one to the list.';
   const shownAs = async shown => {await acted.unrouteAll(); await acted.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.failover = shown; body.hub.homesAlso = [{url: first, ready: true, done: 3, of: 3}]; await route.fulfill({response: got, json: body});}); await acted.goto(BASE + '/#/hub/general'); await acted.reload();};
-  for (const [shown, name, line] of [
-    [{moved: {at: movedAt, from: 'midnight.example', to: '127.0.0.1', people: 3}}, 'Home and posters', /^Moved here by itself at .+ on .+: midnight\.example stopped answering for 3 people\. Also ready: 127\.0\.0\.1\.$/],
-    [{moved: {at: movedAt, from: 'midnight.example', to: '127.0.0.1', people: 0}}, 'Home and posters', /^Moved here by itself at .+ on .+: midnight\.example stopped answering\. Also ready/],
-    [{moved: {at: movedAt, from: 'midnight.example', to: '127.0.0.1', people: 3, done: 7, of: 11}}, 'Home and posters', /^Moving to 127\.0\.0\.1: 7 of 11 people so far\. Also ready: 127\.0\.0\.1\.$/],
-    [{streams: {from: 'backup.example', since: movedAt, was: 'streams.example'}}, 'Streams', /^Streams have come from backup\.example since .+: streams\.example stopped answering\.$/],
+  for (const [shown, side, line] of [
+    [{moved: {at: movedAt, from: 'midnight.example', to: '127.0.0.1', people: 3}}, 'home', /^Moved here by itself at .+ on .+: midnight\.example stopped answering for 3 people\.$/],
+    [{moved: {at: movedAt, from: 'midnight.example', to: '127.0.0.1', people: 0}}, 'home', /^Moved here by itself at .+ on .+: midnight\.example stopped answering\.$/],
+    [{moved: {at: movedAt, from: 'midnight.example', to: '127.0.0.1', people: 3, done: 7, of: 11}}, 'home', /^Moving to 127\.0\.0\.1: 7 of 11 people so far\.$/],
+    [{streams: {from: 'backup.example', since: movedAt, was: 'streams.example'}}, 'streams', /^Streams have come from backup\.example since .+: streams\.example stopped answering\.$/],
   ]) {
-    await shownAs(shown); const said = serverRow(acted, name).locator('.server-also'); await said.waitFor(); const text = await said.textContent();
-    assert.match(text, line); assert.ok(!/—|cloudflare/i.test(text), text);
+    await shownAs(shown); const said = acted.locator(`.server-list.${side} .server-also`).first(); await said.waitFor(); const text = await said.textContent();
+    assert.match(text, line); assert.ok(!/—|cloudflare/i.test(text), text); assert.equal(await statusOf(acted, 'home', 1), 'Ready for all 3');
   }
-  await shownAs({needs: [NOWHERE]}); const needs = acted.locator('section', {has: acted.getByRole('heading', {name: 'Servers', exact: true})}).locator('.needs');
+  // What the hub's own checks found, on each row (worker/api.ts, failoverShown: no Check now): the server in use not answering the hub's
+  // check, with when it last tried; a listed one failing its hourly check.
+  const checkAt = await acted.evaluate(ms => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), movedAt * 1000);
+  await shownAs({failing: [{side: 'home', url: UP, at: movedAt}, {side: 'home', url: first, hourly: true}]}); await serverRows(acted, 'home').nth(1).waitFor();
+  assert.deepEqual([await statusOf(acted, 'home', 0), await statusOf(acted, 'home', 1)], [`In use · Didn’t answer the hub’s check at ${checkAt}`, 'Ready for all 3 · Didn’t pass its hourly check']);
+  assert.equal(await serverRows(acted, 'home').first().locator('.dot').getAttribute('class'), 'dot bad'); if (shots) await acted.locator('section.servers').screenshot({path: `${shots}/real-16d-servers-checks.png`});
+  await shownAs({needs: [NOWHERE]}); const needs = acted.locator('section.servers .needs');
   await needs.getByRole('heading', {name: 'Needs a look'}).waitFor(); await needs.getByText(NOWHERE, {exact: true}).waitFor();
   const watching = acted.locator('.job', {has: acted.getByRole('heading', {name: 'Watching servers', exact: true})}); await watching.waitFor();
   assert.ok((await watching.textContent()).includes('Moves Home to the next server on its list when the one in use stops answering'), await watching.textContent());
@@ -1536,17 +1569,36 @@ const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRo
   await acted.close();
   // With no list, no row for it.
   assert.equal(await job('Watching servers').count(), 0);
-  // Notifications: an address pasted under Servers, off until then; Send a test sends one line there and says how it went.
-  await owner.reload(); const notifyRow = serverRow(owner, 'Notifications'); await notifyRow.getByText('When the hub acts or needs you', {exact: true}).waitFor(); await notifyRow.getByText('Not set', {exact: true}).waitFor();
-  await openServer(owner, 'Notifications'); await owner.getByLabel('Address for notifications').waitFor(); text = await notifyRow.locator('.server-edit').textContent();
-  assert.ok(text.includes('It names servers and counts people, never who or what they watch.') && !/—|cloudflare/i.test(text), text); assert.equal(await notifyRow.getByRole('button', {name: 'Send a test'}).count(), 0, 'nothing to send to yet');
-  await owner.getByLabel('Address for notifications').fill('http://ntfy.sh/browser-alerts'); await notifyRow.getByRole('button', {name: 'Save'}).click(); await toast(owner).filter({hasText: 'The address must start with https://.'}).waitFor();
-  await owner.getByLabel('Address for notifications').fill('https://ntfy.sh/browser-alerts'); await notifyRow.getByRole('button', {name: 'Save'}).click(); await toast(owner).filter({hasText: 'Address saved'}).waitFor();
-  await notifyRow.getByText('ntfy.sh', {exact: true}).waitFor(); await notifyRow.getByText('Nothing sent yet', {exact: true}).waitFor();
-  notifications.length = 0; await notifyRow.getByRole('button', {name: 'Send a test'}).click(); await toast(owner).filter({hasText: 'Sent. It should be there now.'}).waitFor();
-  assert.deepEqual(notifications, [{url: '/notify/ntfy.sh/browser-alerts', title: 'AIOHub: A test', body: 'A test from your hub. Its notifications come here.'}]); await notifyRow.getByText(/^Sent /).waitFor();
-  await owner.setViewportSize({width: 390, height: 844}); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); await owner.setViewportSize({width: 1280, height: 900});
-  assert.equal((await owner.request.delete(BASE + '/api/host/notify', {headers: {origin: BASE}})).status(), 200); await owner.reload(); await serverRow(owner, 'Notifications').getByText('Not set', {exact: true}).waitFor();
+  // Notifications: a card of its own, off until set up. ntfy step by step: a topic made here, long and random, with a link to subscribe;
+  // Send me a code sends six digits there and nothing else; typed back, it is on. Nothing is kept before. Send a test sends one line.
+  await owner.reload(); const notify = owner.locator('section.notifications'), steps = notify.locator('.guide li');
+  await steps.nth(2).waitFor(); assert.equal(await steps.count(), 3); text = await notify.textContent();
+  assert.ok(text.includes('It names servers and counts people, never who or what anyone watches.') && text.includes('Nothing is kept, and nothing but the code is sent, until you type it back.') && !/—|cloudflare/i.test(text), text);
+  assert.equal(await notify.getByRole('button', {name: 'Send a test'}).count(), 0, 'nothing to send to yet');
+  const topic = await steps.nth(1).getByRole('link', {name: /^ntfy\.sh\/aiohub-/}).getAttribute('href'); assert.match(topic, /^https:\/\/ntfy\.sh\/aiohub-[0-9a-f]{24}$/);
+  assert.equal(await steps.nth(1).getByRole('link', {name: 'open it in the app'}).getAttribute('href'), topic.replace('https://', 'ntfy://'));
+  await owner.reload(); await steps.nth(1).waitFor(); assert.equal(await steps.nth(1).getByRole('link', {name: /^ntfy\.sh\/aiohub-/}).getAttribute('href'), topic, 'the same topic after a reload');
+  if (shots) await notify.screenshot({path: `${shots}/real-16g-notify-setup.png`});
+  const codeOf = () => /\b(\d{6})\b/.exec(notifications.at(-1)?.body ?? '')?.[1];
+  notifications.length = 0; await steps.nth(2).getByRole('button', {name: 'Send me a code'}).click(); await toast(owner).filter({hasText: 'A code went to ntfy.sh. Type it here.'}).waitFor();
+  assert.equal(notifications.length, 1); assert.equal(notifications[0].url, `/notify/${topic.replace('https://', '')}`); assert.equal(notifications[0].title, 'AIOHub: Your code'); const code = codeOf(); assert.ok(code, notifications[0].body);
+  assert.equal((await shownHub()).failover?.notify, undefined, 'nothing kept before the code is typed');
+  await notify.getByLabel('Code').fill(code === '000000' ? '111111' : '000000'); await notify.getByRole('button', {name: 'Turn on'}).click(); await toast(owner).filter({hasText: 'That code isn’t right. Check it, or send a new one.'}).waitFor();
+  await notify.getByLabel('Code').fill(code); await notify.getByRole('button', {name: 'Turn on'}).click(); await toast(owner).filter({hasText: 'Notifications are on'}).waitFor();
+  await notify.getByText(/^On · ntfy\.sh · Nothing sent yet$/).waitFor(); assert.equal(await steps.count(), 0, 'the steps fold away');
+  notifications.length = 0; await notify.getByRole('button', {name: 'Send a test'}).click(); await toast(owner).filter({hasText: 'Sent. It should be there now.'}).waitFor();
+  assert.deepEqual(notifications, [{url: `/notify/${topic.replace('https://', '')}`, title: 'AIOHub: A test', body: 'A test from your hub. Its notifications come here.'}]); await notify.getByText(/^On · ntfy\.sh · Sent /).waitFor();
+  if (shots) await notify.screenshot({path: `${shots}/real-16g-notify-on.png`});
+  // Another address: the same way, from Change. Refused unless https; the one kept stays until the new one is proved.
+  await notify.getByRole('button', {name: 'Change'}).click(); await notify.locator('.other-address summary').click();
+  await notify.getByLabel('Address for notifications').fill('http://hooks.slack.example/in'); await notify.getByRole('button', {name: 'Send a code'}).click(); await toast(owner).filter({hasText: 'The address must start with https://.'}).waitFor();
+  notifications.length = 0; await notify.getByLabel('Address for notifications').fill('https://hooks.slack.example/in/browser'); await notify.getByRole('button', {name: 'Send a code'}).click(); await toast(owner).filter({hasText: 'A code went to hooks.slack.example.'}).waitFor();
+  assert.equal(notifications[0].url, '/notify/hooks.slack.example/in/browser'); assert.equal((await shownHub()).failover.notify.host, 'ntfy.sh', 'the one kept stays meanwhile');
+  await notify.getByLabel('Code').fill(codeOf()); await notify.getByRole('button', {name: 'Turn on'}).click(); await toast(owner).filter({hasText: 'Notifications are on'}).waitFor(); await notify.getByText(/^On · hooks\.slack\.example · /).waitFor();
+  await owner.setViewportSize({width: 390, height: 844}); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); if (shots) await notify.screenshot({path: `${shots}/real-16g-notify-phone.png`}); await owner.setViewportSize({width: 1280, height: 900});
+  // Turned off, after asking: the steps again.
+  await notify.getByRole('button', {name: 'Turn off'}).click(); await owner.getByRole('dialog', {name: 'Turn notifications off?'}).getByRole('button', {name: 'Turn off'}).click(); await toast(owner).filter({hasText: 'Notifications are off'}).waitFor();
+  await steps.nth(2).waitFor(); assert.equal((await shownHub()).failover?.notify, undefined);
 }
 // A backup (src/pages.tsx, BackupCard, BackupSheet): under General, begun with the password again and a passphrase offered as eight words
 // (or one of their own, 12 characters or more); offered again before Delete this hub. Made and restored in tests/aiom.test.mjs.

@@ -1,6 +1,6 @@
 /* Moving by itself (docs/failover.md, step 4): Home moved to the next listed server when the one in use fails, Streams reported when lookups
    come from another, and the manager told, in one line, when the hub acted or needs them.
-   - Home moves only when all three hold (check.ts, appsFail and the checks Check now makes): the apps fail (two people or more in one
+   - Home moves only when all three hold (check.ts, appsFail and each server's own check): the apps fail (two people or more in one
      minute lately, from server_people's keyed marks, servers.ts; the only person on a one-person hub; with nobody using it, its own check
      alone); its own check fails twice, at least APART apart, with no pass between (an answer means the trouble is between: nothing moves);
      and the next listed server passes its own check, else the one after. None passes: nothing moves, and the manager is told.
@@ -36,7 +36,7 @@ import type {Checked} from './check';
 
 export const FAILOVER = 'failover', NOTIFY = 'key:notify';
 // LATELY: the marks looked at, from minutes that began this long before the run (they land a minute late: "within two minutes"). APART: the
-// two checks' least distance (runs come on the minute). FRESH: a run of failed checks older than this starts again. (USED, as Check now has
+// two checks' least distance (runs come on the minute). FRESH: a run of failed checks older than this starts again. (USED, as appsFail has
 // it: nobody's app seen for that long is nobody using it.) HUBS: hubs looked at a run when all is well. CHECKS: the checks' calls a run, at
 // most. COVER, COVER_AT, COVERS: how often (seconds), in which run of that time (ms into it) and for how many hubs at once the listed servers'
 // own checks are made (six calls a hub at most). QUIET: the same line not sent again within it. MOVE_CALLS: the calls the sync after a switch
@@ -90,13 +90,16 @@ export function shaped(address: string, title: string, line: string): {headers: 
   if (host === 'ntfy.sh' || host.startsWith('ntfy.')) return {headers: {'content-type': 'text/plain; charset=utf-8', title}, body: line};
   return {headers: {'content-type': 'text/plain; charset=utf-8'}, body: line};
 }
-const TITLES = {acted: 'AIOHub: It acted', needs: 'AIOHub: It needs you', test: 'AIOHub: A test'};
+const TITLES = {acted: 'AIOHub: It acted', needs: 'AIOHub: It needs you', test: 'AIOHub: A test', code: 'AIOHub: Your code'};
 /* One line sent to the hub's address: 'ok', the status's class ('4xx'), 'none' (no answer), or 'off' (no address). Never throws, and says
    nothing of the address. (NOTIFY_VIA: only the local test run sets it, and only there is it read: the request goes to that stand-in, as
    <NOTIFY_VIA>/<host><path>.) */
 export async function send(env: Env, hub: string, kind: keyof typeof TITLES, line: string): Promise<string> {
   const address = await getSecret<string>(env, hub, HUB_OWNER, NOTIFY).catch(() => null);
-  if (!address) return 'off';
+  return address ? sendTo(env, address, kind, line) : 'off';
+}
+/* The same, to an address given: the code that proves one before it is kept (api.ts, notifyCode). */
+export async function sendTo(env: Env, address: string, kind: keyof typeof TITLES, line: string): Promise<string> {
   try {
     const {headers, body} = shaped(address, TITLES[kind], line), url = new URL(address);
     const answer = await fetch(TESTING(env) && env.NOTIFY_VIA ? `${env.NOTIFY_VIA}/${url.host}${url.pathname}` : address, {method: 'POST', redirect: 'manual', headers: {...headers, 'user-agent': 'AIOHub/1.0'}, body, signal: AbortSignal.timeout(WAIT)});

@@ -1538,18 +1538,19 @@ test('requests are counted per day, hub and app, and per person, never what; the
   sql('DELETE FROM requests; DELETE FROM requests_people');
 });
 /* The AIOMetadata server picker's uptime (worker/uptime.ts), from a stand-in of the tracker's public file: the real one is never asked. */
-test('the AIOMetadata server picker’s uptime: asked of the tracker only when it opens, with whether each server has player apps on (once, with it), by a plain GET that says nothing of the hub, kept a day as host, name and 30-day figure for its AIOMetadata group alone, each by its exact host; the manager’s alone; nothing shown while it does not answer, asked again later; switched off, never asked', async () => {
+test('the servers’ uptime: asked of the tracker only when the card or picker opens, with whether each AIOMetadata server has player apps on (once, with it), by a plain GET that says nothing of the hub, kept a day as host, name and 30-day figure for its AIOMetadata and AIOStreams groups alone, each by its exact host; the manager’s alone; nothing shown while it does not answer, asked again later; switched off, never asked', async () => {
   const service = (host, group, d30, hoster, scheme = 'https') => ({id: `x-${host}`, name: `${group} (${hoster})`, url: `${scheme}://${host}/configure/`, group, hoster, last: {state: 'UP'}, uptimeWindows: {h24: 100, d7: 100, d30}, days: [{date: '2026-12-01', uptime: d30}]});
   fake.uptime = {generatedAt: '2026-12-05T00:00:00Z', source: {name: 'IbbyLabs Uptime Tracker', url: 'https://elsewhere.example'}, services: [
     service('aiometadata.fortheweak.cloud', 'AIOMetadata', 98.93, 'Yeb'), service('AIOMetadata.ElfHosted.com', 'AIOMetadata', 100, 'ElfHosted'),
-    // Another group, a plain http address, a figure that is none, and the same host again: left out.
-    service('aiostreams.fortheweak.cloud', 'AIOStreams', 99.5, 'Yeb'), service('plain.example', 'AIOMetadata', 99, 'Plain', 'http'), service('odd.example', 'AIOMetadata', 'x', 'Odd'), service('aiometadata.fortheweak.cloud', 'AIOMetadata', 10, 'Again'),
+    // AIOStreams' group too, named as the tracker names it in brackets; another group, a plain http address, a figure that is none, and
+    // the same host again: left out.
+    {...service('aiostreams.fortheweak.cloud', 'AIOStreams', 99.5, 'Yeb'), name: 'AIOStreams (Yeb Nightly)'}, service('debrid.example', 'Debrid Services', 99, 'Deb'), service('plain.example', 'AIOMetadata', 99, 'Plain', 'http'), service('odd.example', 'AIOMetadata', 'x', 'Odd'), service('aiometadata.fortheweak.cloud', 'AIOMetadata', 10, 'Again'),
     // A host that only ends like a known one is its own server, never taken for it.
     service('aiometadata.fortheweak.cloud.elsewhere.example', 'AIOMetadata', 50.123, 'Else')]};
   sql("DELETE FROM rows_cache WHERE kind = 'uptime'"); fake.uptimeAsked = 0; fake.configAsked = [];
   // Each server's own AIOMetadata asked whether player apps are on there: one says Jellyfin is off, one on, one nothing.
   fake.serverConfigs = {'aiometadata.fortheweak.cloud': {addonVersion: '4.2.3', jellyfinEnabled: false}, 'aiometadata.elfhosted.com': {addonVersion: '4.2.3', jellyfinEnabled: true}};
-  const shown = {servers: [{host: 'aiometadata.fortheweak.cloud', name: 'Yeb', d30: 98.93, players: false}, {host: 'aiometadata.elfhosted.com', name: 'ElfHosted', d30: 100}, {host: 'aiometadata.fortheweak.cloud.elsewhere.example', name: 'Else', d30: 50.12}], from: {name: 'IbbyLabs Uptime Tracker', url: UP}};
+  const shown = {servers: [{host: 'aiometadata.fortheweak.cloud', name: 'Yeb', d30: 98.93, players: false}, {host: 'aiometadata.elfhosted.com', name: 'ElfHosted', d30: 100}, {host: 'aiometadata.fortheweak.cloud.elsewhere.example', name: 'Else', d30: 50.12}], streams: [{host: 'aiostreams.fortheweak.cloud', name: 'Yeb Nightly', d30: 99.5}], from: {name: 'IbbyLabs Uptime Tracker', url: UP}};
   try {
     assert.equal(fake.uptimeAsked, 0, 'not asked before the picker opens');
     assert.deepEqual((await owner('GET', '/api/uptime')).body, shown); assert.equal(fake.uptimeAsked, 1);
@@ -1559,7 +1560,7 @@ test('the AIOMetadata server picker’s uptime: asked of the tracker only when i
     assert.deepEqual(fake.uptimeHeard, {method: 'GET', url: '/uptime', body: '', cookie: '', auth: ''});
     // Kept a day, by hub, as those figures alone: opened again, not asked.
     assert.deepEqual((await owner('GET', '/api/uptime')).body, shown); assert.equal(fake.uptimeAsked, 1); assert.equal(fake.configAsked.length, 3, 'the servers not asked again either');
-    assert.deepEqual(sql("SELECT person, items FROM rows_cache WHERE kind = 'uptime'").map(row => [row.person, JSON.parse(row.items)]), [['#hub', shown.servers]]);
+    assert.deepEqual(sql("SELECT person, items FROM rows_cache WHERE kind = 'uptime'").map(row => [row.person, JSON.parse(row.items)]), [['#hub', [shown.servers[0], shown.servers[1], {...shown.streams[0], streams: true}, shown.servers[2]]]]);
     // The manager's alone.
     assert.equal((await guest('GET', '/api/uptime')).status, 403);
     // A day on, asked again. Not answering: nothing shown, and not asked again for a while; then it is.

@@ -7,8 +7,7 @@ import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as cur
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, signed} from './passkeys';
 import {BEHIND, HOME_BEHIND, HUB_OWNER, REFUSED, REFUSED_SAYS, SETUPS, SETUPS_OWNER, SETUPS_VERSION, behindAll, leftShown, previews, refusedKind, removePlayers, syncInTurn, tryServer, unlisted, unlistedHome} from './native';
-import {checkNow} from './check';
-import {FAILOVER, NOTIFY, homesAfter, keptOf, needsOf, send as notify} from './failover';
+import {FAILOVER, NOTIFY, homesAfter, keptOf, needsOf, send as notify, sendTo} from './failover';
 import {NOTICE, NOTICE_PAGE, cleanAddress, changed as homeChanged} from './notice';
 import {forgetHub, forgetSeats} from './front';
 import {EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
@@ -254,10 +253,15 @@ async function failoverShown(env: Env, hub: string, data: HubData, row: {failove
   const kept = keptOf(row.failover), meta = data.metaUrl || env.AIOM_ORIGIN || '', up = data.hostUrl || env.UP_ORIGIN || '';
   const moved = kept.moved?.to === hostIn(meta) ? kept.moved : null, of = Number(row.homesPeople) || 0, done = Math.min(of, Number(row.movedOn) || 0), needs = needsOf(env, data, kept);
   const address = notifying ? await getSecret<string>(env, hub, HUB_OWNER, NOTIFY) ?? '' : '';
+  const failing = [...(kept.home?.at === meta ? [{side: 'home' as const, url: meta, at: kept.home.last}] : []), ...(kept.streams?.at === up ? [{side: 'streams' as const, url: up, at: kept.streams.last}] : []),
+    ...Object.entries(kept.cover ?? {}).flatMap(([key, n]) => {const [side, url] = key.split(' '); return n > 0 && (side === 'home' ? (data.homesAlso ?? []) : (data.streamsAlso ?? [])).some(one => one.url === url) ? [{side: side as 'home' | 'streams', url, hourly: true as const}] : [];})];
   const out = {
     ...(moved ? {moved: {at: moved.at, from: moved.from, to: moved.to, people: moved.people, ...(done < of ? {done, of} : {})}} : {}),
     ...(kept.streams?.from && kept.streams.at === up ? {streams: {from: kept.streams.from, since: kept.streams.first, was: hostIn(up)}} : {}),
     ...(needs.length ? {needs} : {}),
+    // What the hub's own checks found lately, for each server's row (failover.ts, kept): the server in use failing its check (each run, as
+    // long as it keeps failing: the last time), and a listed one failing its hourly check. Nothing written for it.
+    ...(failing.length ? {failing} : {}),
     ...(address ? {notify: {address, host: hostIn(address), at: kept.sent?.at ?? 0, result: kept.sent?.result ?? null}} : {}),
   };
   return Object.keys(out).length ? {failover: out} : {};
@@ -1259,6 +1263,8 @@ async function setHost(env: Env, who: Who, body: Body) {
   // (A move made by hand: the card no longer says the hub moved here by itself, failover.ts.)
   await env.DB.batch([env.DB.prepare('UPDATE hubs SET data = ?, version = version + 1 WHERE id = ?').bind(JSON.stringify(next), who.hub.id),
     ...(nowMeta !== wasMeta ? [env.DB.prepare("UPDATE rows_cache SET items = json_remove(items, '$.moved') WHERE hub = ? AND person = ? AND kind = ? AND json_valid(items)").bind(who.hub.id, HUB_OWNER, FAILOVER)] : [])]);
+  // The servers the apps reach, posters' address and the Home list, as this running copy reads them at once (front.ts, hubOf).
+  forgetHub(who.hub.code);
   return {v: who.hub.version + 1, missing, ...(tried.warning ? {warning: tried.warning} : {})};
 }
 /* The other Home (AIOMetadata) servers listed, in order (docs/failover.md, Home): everyone's setup is kept ready on each (native.ts,
@@ -1297,6 +1303,7 @@ async function setHomes(env: Env, who: Who, body: Body) {
     // (And how often it refused them goes: listed again, it starts afresh.)
     ...gone.map(one => env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, refusedKind('homes', one.url))),
     env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND kind = ? AND items = '[]'").bind(who.hub.id, HOME_BEHIND)]);
+  forgetHub(who.hub.code);
   return {v: who.hub.version + 1, ...(warning ? {warning} : {})};
 }
 /* The other Streams servers listed, in order (docs/failover.md, Streams): the hub's AIOStreams setup is kept on each, and a stream lookup the
@@ -1321,6 +1328,7 @@ async function setStreams(env: Env, who: Who, body: Body) {
   const next: HubData = {...data, streamsAlso: list.length ? list : undefined};
   await env.DB.batch([env.DB.prepare('UPDATE hubs SET data = ?, version = version + 1 WHERE id = ?').bind(JSON.stringify(next), who.hub.id),
     ...(await Promise.all(gone.map(one => unlisted(env, who.hub.id, one.url)))).flat(), ...gone.map(one => env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, refusedKind('streams', one.url))), behindAll(env, who.hub.id, list.map(one => one.url).filter(url => added.includes(url) || behind.includes(url)))]);
+  forgetHub(who.hub.code);
   return {v: who.hub.version + 1};
 }
 /* The address the hub calls after a Home change has reached the apps (notice.ts). It carries a token, so it goes into the vault
@@ -1353,11 +1361,30 @@ async function dropNotice(env: Env, who: Who) {
   await env.DB.batch([env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, NOTICE), env.DB.prepare('DELETE FROM notices WHERE hub = ?').bind(who.hub.id)]);
   return {};
 }
-/* The address the hub's notifications go to (failover.ts, Servers: It acted, It needs you): under the same rules as the address above, kept
-   in the vault by hub (an ntfy topic is a capability, so it is never logged), sent back only to the manager's own session. Nothing is asked of
-   it when it is saved; Send a test sends one line, and says how it went. */
+/* The address the hub's notifications go to (failover.ts, Servers: It acted, It needs you; needs.ts, Needs a look): under the same rules as
+   the address above, kept in the vault by hub (an ntfy topic is a capability, so it is never logged), sent back only to the manager's own
+   session. Proved before it is kept: Send a code (notifyCode) sends a six-digit code there and nothing else, and answers a stamp of it, the
+   address and its time (CODE_FOR); nothing is kept meanwhile, here or in the page beyond its own state. The code typed back with the stamp
+   turns notifications on (setNotify). Wrong codes count as wrong guesses (eight in ten minutes, by hub); codes sent, a few in ten minutes.
+   Send a test sends one line, and says how it went. An address kept before this asked for a code keeps working as it is. */
+const CODE_FOR = 900, CODES = 5;
+const codeStamp = (env: Env, hub: string, address: string, code: string, until: number) => stamp(env, `notify-code:${hub}:${until}:${code}:${address}`);
+async function notifyCode(env: Env, who: Who, body: Body, site: URL) {
+  const clean = typedAddress(env, body, site), brake: [string, number][] = [[`notify-code:${who.hub.id}`, CODES]];
+  if (await blocked(env, brake)) bad(429, 'Too many codes sent. Wait ten minutes.');
+  await failed(env, brake);
+  const code = newPin(), until = now() + CODE_FOR;
+  const result = await sendTo(env, clean.address, 'code', `Your hub’s code is ${code}. Type it on the hub’s page to turn notifications on.`);
+  if (result !== 'ok') bad(400, result === 'none' ? 'Nothing answered at that address. Check it and send again.' : `That address refused the code (${result}). Check it and send again.`);
+  return {proof: `${until}.${await codeStamp(env, who.hub.id, clean.address, code, until)}`};
+}
 async function setNotify(env: Env, who: Who, body: Body, site: URL) {
-  const clean = typedAddress(env, body, site);
+  const clean = typedAddress(env, body, site), key: [string, number][] = [[`notify:${who.hub.id}`, 8]];
+  const [until, made] = String(body.proof ?? '').split('.'), at = Number(until), code = String(body.code ?? '').replace(/\s/g, '');
+  if (!made || !Number.isInteger(at)) bad(400, 'Send a code there first.');
+  if (at <= now()) bad(400, 'That code is too old. Send a new one.');
+  if (await blocked(env, key)) bad(429, 'Too many tries. Wait ten minutes.');
+  if (!/^\d{6}$/.test(code) || !await same(made, await codeStamp(env, who.hub.id, clean.address, code, at))) {await failed(env, key); bad(400, 'That code isn’t right. Check it, or send a new one.');}
   await env.DB.batch([await putSecret(env, who.hub.id, HUB_OWNER, NOTIFY, clean.address), env.DB.prepare("UPDATE rows_cache SET items = json_remove(items, '$.sent') WHERE hub = ? AND person = ? AND kind = ? AND json_valid(items)").bind(who.hub.id, HUB_OWNER, FAILOVER)]);
   return {};
 }
@@ -1552,6 +1579,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       // answer. Whether anything was written is the hub's own business, and no part of the answer.
       const told = logged('notice', homeChanged(env, who.hub.id, {...got, changed}));
       if (ctx) ctx.waitUntil(told); else await told;
+      // The hub's own Home setup may be on another server now (Use this one now, taken up by this sync): posters' address read again here.
+      forgetHub(who.hub.code);
       return reply(got);
     }
     // An invited person gets their own rows; the manager can ask for anyone's.
@@ -1673,8 +1702,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     if (first === 'hub' && method === 'POST' && second === 'advanced') return reply(await advanced(request, env, who, body));
     if (first === 'host' && second === 'streams' && method === 'PUT') return reply(await setStreams(env, who, body));
     if (first === 'host' && second === 'homes' && method === 'PUT') return reply(await setHomes(env, who, body));
-    if (first === 'host' && second === 'check' && method === 'POST') return reply(await checkNow(env, who.hub));
     if (first === 'host' && second === 'notify' && !third && method === 'PUT') return reply(await setNotify(env, who, body, url));
+    if (first === 'host' && second === 'notify' && third === 'code' && method === 'POST') return reply(await notifyCode(env, who, body, url));
     if (first === 'host' && second === 'notify' && !third && method === 'DELETE') return reply(await dropNotify(env, who));
     if (first === 'host' && second === 'notify' && third === 'test' && method === 'POST') return reply(await testNotify(env, who));
     if (first === 'host' && method === 'PUT') return await saved(setHost(env, who, body));
