@@ -2016,7 +2016,14 @@ test('For you and Right now: an order saved before the two sides carries over, e
 });
 /* Homes saved while Services and Genres were two rows each (until 2026-12-03), read as they are now: the Worker's own reading (worker/native.ts,
    homeOf) and the site's (src/data.ts), bundled together. tests/collections-before.json is what those Homes were made from. */
-const bundled = async entry => {const {build} = await import('esbuild'), out = await build({stdin: {contents: entry, resolveDir: process.cwd(), loader: 'ts'}, bundle: true, format: 'esm', write: false, logLevel: 'silent', external: ['cloudflare:*']}); return import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);};
+// (esbuild's service can stop answering while the rest of the suite runs beside it, seen 7 Dec: a build that has not answered in a minute
+// is given up on, the service stopped, and the build asked once more of a new one.)
+const bundled = async entry => {
+  const esbuild = await import('esbuild'), once = () => Promise.race([esbuild.build({stdin: {contents: entry, resolveDir: process.cwd(), loader: 'ts'}, bundle: true, format: 'esm', write: false, logLevel: 'silent', external: ['cloudflare:*']}),
+    new Promise((_, fail) => setTimeout(() => fail(new Error('esbuild did not answer')), 60_000).unref())]);
+  const out = await once().catch(async () => {await esbuild.stop(); return once();});
+  return import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);
+};
 const BEFORE = JSON.parse(readFileSync('tests/collections-before.json', 'utf8')), SHIPPED = JSON.parse(readFileSync('src/collections.json', 'utf8'));
 const oldRow = (id, extra = {}) => {const was = BEFORE.find(item => item.row === id); return {id, title: was.title, kind: 'Collection', source: `${was.folders.length} folders`, origin: 'hub', on: true, core: true, covers: structuredClone(was.folders), ...extra};};
 test('a Home saved with a row of films and one of shows has the one row of both, and nothing that was on is gone', async () => {
