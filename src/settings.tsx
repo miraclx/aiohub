@@ -277,7 +277,7 @@ function noneOf(kind: string, code: string, words: Words) {
 }
 /* The kinds of pick, on the Home tab under the rows: For you's, from what someone watches, and Right now's, from what is going on,
    each a card with one list in its order. Every row of a side takes the next kind with something today (fillPlaces in data.ts, the
-   picker's own rule): each line says what it would give now and which rows it is on, worked out here as the order or a switch
+   picker's own rule; For you's generic kinds after the rest and a second Because you watched, fillOrder, which the card's lead says): each line says what it would give now and which rows it is on, worked out here as the order or a switch
    changes, from what the hub already has (nothing is asked of it). On a person's page that is their day's picks and options
    (foryou.ts); on the hub's or a group's, what is going on there (`going`, foryou.ts goingHere), and For you's kinds say they are each
    person's. Set for the hub or a group, or changed for one person, like any setting: one order (forYouOrder, both sides' kinds) and
@@ -324,7 +324,7 @@ export function ForYouEditor({resolved: {values, from}, scope, set, reset, mine,
   const standIn = detail && places.filter(place => !isNow(place) && !holds(place)).map(number);
   return <div className="for-you-set">
     <h3 className="sub kinds-head">Kinds of pick<FromPill title="Kinds of pick" from={at} scope={scope} changed={changed} onReset={() => keys.forEach(key => reset(key))}/></h3>
-    {card('you', yours, 'For you', `From what ${person ? words.you : 'each person'} ${person && mine ? 'watch' : person ? 'watch' : 'watches'}: each For you row takes the next kind below with something today.`,
+    {card('you', yours, 'For you', `From what ${person ? words.you : 'each person'} ${person && mine ? 'watch' : person ? 'watch' : 'watches'}: each For you row takes the next kind below with something today. Your genres and Something different come after the rest, and after a second Because you watched.`,
       `${standIn?.length ? `${said(standIn)} ${standIn.length === 1 ? 'holds' : 'hold'} popular titles until there’s more to go on. ` : ''}Downloads count as interest, not as watched. Nothing ${words.you} download is marked watched or sent to Trakt or MDBList.`)}
     {card('now', ours, 'Right now', 'From what’s going on in film: each Right now row, and a For you row with nothing else, takes the next kind below with something today.',
       `Among releases and people, someone who just died comes first, then a series ${words.youve} seen some of.`)}

@@ -3972,10 +3972,10 @@ test('rows fill from the top of the order of the kinds, round again when there a
   assert.deepEqual(nows.map(pick => pick.kind), NOW_IN_ORDER.filter(kind => !none[kind]).slice(0, 2), JSON.stringify(picksOf('ada'))); assert.equal(new Set(Object.values(picksOf('ada')).map(pick => pick.key)).size, Object.keys(picksOf('ada')).length);
   await settle(day + 66 * MIN); assert.ok(nows.every(pick => fyOf('Ada').some(item => item.name === pick.name)), JSON.stringify(fyOf('Ada').map(item => item.name)));
   await setPerson('ada', () => ({rows: null}));
-  // One moved to the top fills the first row.
-  await setPerson('ada', me => ({settings: {...me.settings, forYouOrder: ['different', 'series', 'pickup', 'because', 'crew', 'genres', 'seasonal', 'top10']}}));
+  // One moved to the top of the kinds from a title of hers fills the first row; Something different above it still comes after them.
+  await setPerson('ada', me => ({settings: {...me.settings, forYouOrder: ['different', 'crew', 'series', 'pickup', 'because', 'genres', 'seasonal', 'top10']}}));
   await repick(day + 70 * MIN);
-  assert.equal(picksOf('ada')['for-you-1'].kind, 'different', JSON.stringify(picksOf('ada')));
+  assert.equal(picksOf('ada')['for-you-1'].kind, 'crew', JSON.stringify(picksOf('ada')));
   // Two kinds on for three rows: round again from the top, a second of the first kind (another title), before any stand-in.
   await setPerson('ada', me => {const {forYouOrder: _, ...settings} = me.settings; return {settings: {...settings, forYouOff: only('because', 'crew')}};}); await repick(day + 71 * MIN);
   const two = Object.values(ownOf('ada'));

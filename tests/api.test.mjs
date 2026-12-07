@@ -1977,7 +1977,7 @@ test('Up Next goes by the furthest episode finished: a rewatch of an early one, 
 test('For you and Right now: an order saved before the two sides carries over, each side in its own; each row takes the next kind with something, Right now’s events by how near they are, nothing twice, an empty For you row from Right now', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
-  const {FOR_YOU_ORDER, NOW_ORDER, fillPlaces, nowOrderOf, offOf, orderOf, ordersOf} = await import('../src/data.ts'); hooks.deregister();
+  const {FOR_YOU_ORDER, NOW_ORDER, fillOrder, fillPlaces, nowOrderOf, offOf, orderOf, ordersOf} = await import('../src/data.ts'); hooks.deregister();
   // Every saved shape: none, empty, the old default written out, the old nine in another order, a partial one, one with all twelve.
   const both = saved => [orderOf(saved), nowOrderOf(saved)];
   assert.deepEqual(FOR_YOU_ORDER, ['series', 'because', 'pickup', 'crew', 'genres', 'different']); assert.deepEqual(NOW_ORDER, ['ahead', 'seasonal', 'new', 'top10', 'remember', 'talked']);
@@ -1993,10 +1993,22 @@ test('For you and Right now: an order saved before the two sides carries over, e
   const p = (kind, key, extra = {}) => ({kind, key: `${kind}:${key}`, ...extra}), keys = picks => Object.fromEntries(Object.entries(picks).map(([place, pick]) => [place, pick.key]));
   const HOME = ['right-now', 'for-you-1', 'for-you-2', 'for-you-3'], STAND = [p('popular', 'movie'), p('popular', 'series'), p('acclaimed', 'movie')];
   const found = [p('series', 'dune', {serve: 'foryou_series_9'}), p('because', 'a'), p('because', 'b'), p('genres', '18'), p('ahead', 'dune', {serve: 'foryou_before_upnext_9_1'}), p('ahead', 'bond', {serve: 'foryou_before_upnext_7_2'}), p('seasonal', 'christmas'), p('new', 'gb'), p('top10', 'netflix')];
-  // Someone who watches: For you's own kinds in its order; Right now its first; the series For you holds is not Right now's too.
+  // Someone who watches: For you's own kinds in its order, a second Because you watched before Your genres; Right now its first; the
+  // series For you holds is not Right now's too.
   {const {picks, left} = fillPlaces(found, HOME, undefined, [], STAND);
-    assert.deepEqual(keys(picks), {'for-you-1': 'series:dune', 'for-you-2': 'because:a', 'for-you-3': 'genres:18', 'right-now': 'ahead:bond'});
-    assert.deepEqual(left.map(item => item.key), ['because:b', 'seasonal:christmas', 'new:gb', 'top10:netflix']); assert.equal(new Set(Object.values(picks).map(pick => pick.key)).size, 4);}
+    assert.deepEqual(keys(picks), {'for-you-1': 'series:dune', 'for-you-2': 'because:a', 'for-you-3': 'because:b', 'right-now': 'ahead:bond'});
+    assert.deepEqual(left.map(item => item.key), ['genres:18', 'seasonal:christmas', 'new:gb', 'top10:netflix']); assert.equal(new Set(Object.values(picks).map(pick => pick.key)).size, 4);}
+  // Only Because you watched and the two generic kinds have something: because, because, genres (never the other way, whatever the
+  // saved order); a third Because only in its own later round, after a second of each generic kind.
+  {const mine = [p('because', 'a'), p('because', 'b'), p('because', 'c'), p('genres', '18'), p('genres', '35'), p('different', '99')], at = (places, saved, kept) => Object.values(fillPlaces(mine, places, saved, kept, STAND).picks).map(pick => pick.key);
+    assert.deepEqual(at(['for-you-1', 'for-you-2', 'for-you-3']), ['because:a', 'because:b', 'genres:18']);
+    assert.deepEqual(at(['for-you-1', 'for-you-2', 'for-you-3'], ['different', 'genres', 'because']), ['because:a', 'because:b', 'different:99'], 'the drag order orders kinds within each group');
+    assert.deepEqual(fillOrder(mine, FOR_YOU_ORDER).map(pick => pick.key), ['because:a', 'because:b', 'genres:18', 'different:99', 'genres:35', 'because:c']);
+    // A Because kept on another row is its kind's first: one more before the generic kinds, not two.
+    assert.deepEqual(at(['for-you-1', 'for-you-2'], undefined, [p('because', 'kept')]), ['because:a', 'genres:18']);
+    assert.deepEqual(fillOrder([p('series', 'x'), p('pickup', 'y'), p('crew', 'z'), ...mine], ['crew', 'genres', 'pickup', 'because', 'different', 'series']).map(pick => pick.key), ['crew:z', 'pickup:y', 'because:a', 'series:x', 'because:b', 'genres:18', 'different:99', 'genres:35', 'because:c']);
+    // Right now's order is as it was.
+    const going = [p('seasonal', 'a'), p('seasonal', 'b'), p('new', 'gb'), p('top10', 'n')]; assert.deepEqual(fillOrder(going, NOW_ORDER).map(pick => pick.key), ['seasonal:a', 'new:gb', 'top10:n', 'seasonal:b']);}
   // Several Right now rows, each the next kind: nothing on two rows.
   {const {picks} = fillPlaces(found, [...HOME, 'right-now-2', 'right-now-3'], undefined, [], STAND);
     assert.deepEqual([picks['right-now'].key, picks['right-now-2'].key, picks['right-now-3'].key], ['ahead:bond', 'seasonal:christmas', 'new:gb']);}
