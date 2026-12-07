@@ -47,6 +47,10 @@ routes exist only in `tests/entry.ts`, the Worker the test run starts
 they refuse to answer unless `TEST_WHERE` is on. They sit under `/api/` because only `/api/*` and `/h/*` reach the Worker
 before the site's files.
 
+`tests/local.mjs` sends that SQL with curl from a file, not on curl's standard input: on macOS, Node's `execFileSync` with
+an `input` over 8 KB now and then stops partway through the pipe and both sides wait for good. A statement not answered
+within a minute fails, naming it.
+
 ## Layout
 
 | Path | What it is |
