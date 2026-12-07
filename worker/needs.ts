@@ -1,6 +1,7 @@
 /* Needs a look, told (docs/features.md, Notifications). Each new line of a hub's Needs a look (src/data.ts, needsOf: the one rule the page
    shows, read as the manager's page reads it: api.ts, needsNow) is sent once to the hub's notification address (failover.ts, send): the
-   person's name and the line ("Ada: Reached today's limit."), never what anyone watched. A line is new when it was not there at the hub's
+   person's name and the line ("Ada: Reached today's limit."), or the hub's own line alone ("The hub reached today's budget. Plays wait until
+   midnight UTC."), never what anyone watched. A line is new when it was not there at the hub's
    last look, or not within a day: each line still there has its time kept (by hub, rows_cache '#hub', NEEDS, `told`, by person and what it
    is about, the same however its words change), so it is never sent again while it stays, nor within a day of going if it comes back.
    The first look at a hub (no row yet) notes what is there and sends nothing: those lines are not new, and are on the page already.
@@ -33,7 +34,8 @@ export async function needsTold(site: Env, time = Date.now()): Promise<boolean> 
       if (first || told[key]) {told[key] = at; continue;}
       if (sends >= SENDS) continue;
       sends++;
-      const result = await send(env, hub.id, 'needs', `${need.person.name}: ${need.text}`);
+      // (The hub's own line, at its daily budget, names nobody.)
+      const result = await send(env, hub.id, 'needs', need.person.id === HUB_OWNER ? need.text : `${need.person.name}: ${need.text}`);
       if (result !== 'off') told[key] = at;
     }
     await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub.id, HUB_OWNER, NEEDS, at, JSON.stringify({told})).run();

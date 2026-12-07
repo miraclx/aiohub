@@ -13,9 +13,17 @@
      which their daily limit is measured against. While that limit is small (under EXACT_UNDER) and not yet reached, every request
      is written, as one, so a limit of a few hundred holds to the request; otherwise their row is estimated with the same one in
      twenty.
+   - Per hub (the cap, learned:D-CO-1): the hub's daily budget (budgetOf) is the most it uses in a day. Its total is the per-app rows' for the hub
+     (the Today card's), so a hub's apps meet the same gate as a person past their limit once it reaches the budget plus what the manager added
+     for today (Add 10% today for the hub: `extra` on the hub's own row in requests_people, person HUB, as a person's is on theirs). While the
+     budget is small (under EXACT_UNDER) and not reached, a signed-in app's every request goes on it, as one (`whole`), so it holds to the
+     request; above that it is the one in twenty, whose estimate is within about sqrt(19 x budget) either way (one standard deviation:
+     about 3% of 20,000, 1.4% of 100,000). Counting exactly only near the cap would not narrow that: the error is in what was counted before.
+     Each running copy reads the total at most every TRUST ms and adds what it counts itself, so other copies' requests reach it within that.
+     Browsing still answers past it, so the count goes on past the budget by what browsing and plays under way add.
    The writes go after the answer (waitUntil), and nothing about them can slow or fail one. Counts only: never what was asked for or
    anything watched. At 11% of the Free plan's allowance that is about 550 sampled writes a day, at 60% about 3,000; a small limit
-   adds at most its own size a day for each person it covers. */
+   adds at most its own size a day for each person it covers, and a small hub budget its own size for the hub. */
 import type {Env} from './util';
 import {TESTING, allowance, warnedAt} from './util';
 
@@ -45,7 +53,7 @@ export const limitOf = (share: number, budget: number) => share > 0 && budget > 
 interface Charge {hub: string; person: string; exact: boolean}
 /* Who a request was for, filled in as it is answered: by front.ts (the hub, the app of the signed-in device, and the person) and
    api.ts (the hub of whoever is signed in; the app is this site). `sampled`: picked as one of the one in twenty. */
-interface Slot {hub: string; app: string; agent: string; sampled: boolean; weight: number; charge?: Charge}
+interface Slot {hub: string; app: string; agent: string; sampled: boolean; weight: number; charge?: Charge; whole?: boolean}
 const slots = new WeakMap<Request, Slot>();
 export const counting = (request: Request) => !!slots.get(request)?.sampled;
 export function countAs(request: Request, hub: string, app?: string) {
@@ -57,6 +65,8 @@ export function charge(request: Request, hub: string, person: string, exact: boo
   const slot = slots.get(request); if (slot) slot.charge = {hub, person, exact};
 }
 export const exact = (limit: number, over: boolean) => limit > 0 && limit < EXACT_UNDER && !over;
+/* The request goes on its hub's total as one, whatever the coin says: the hub's budget is small and not reached (`exact`). */
+export function whole(request: Request, yes: boolean) {const slot = slots.get(request); if (slot) slot.whole = yes;}
 export const today = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 10);
 /* Every request gets a slot; whether it is one of the one in twenty is a coin toss, nothing more. `app`: what it counts as until
    told otherwise. */
@@ -95,8 +105,32 @@ export const known = (hub: string, person: string, limit: number) => {const kept
 export const added = (hub: string, person: string, extra: number) => {const kept = tallies.get(tallyKey(hub, person)); if (kept?.day === today()) kept.extra = Math.max(kept.extra, extra);};
 /* A tenth of their limit, at least one: what Add 10% today adds each time it is pressed. */
 export const tenth = (limit: number) => Math.max(1, Math.round(limit / 10));
+/* The hub's own row in requests_people: `extra`, what the manager added to the hub's budget for today; its `count` stays 0 (the hub's total
+   is the per-app rows', requests). Never a person's id: theirs are slugs (api.ts, cleanId), as HUB_OWNER is for their kept rows. */
+export const HUB = '#hub';
+/* The hub's total today and what was added to its budget for today, as this running copy knows them: read at most every TRUST ms, as a
+   person's is (used), and added to as this copy counts (count). */
+const hubTallies = new Map<string, {day: string; count: number; extra: number; read: number}>();
+export async function hubUsed(env: Env, hub: string): Promise<{count: number; extra: number}> {
+  const day = today(), kept = hubTallies.get(hub), had = kept?.day === day ? kept : null;
+  if (had && Date.now() - had.read < TRUST) return had;
+  // A read that fails holds nobody back, as for a person.
+  const read = await env.DB.prepare('SELECT (SELECT coalesce(sum(count), 0) FROM requests WHERE day = ?1 AND hub = ?2) AS n, (SELECT extra FROM requests_people WHERE day = ?1 AND hub = ?2 AND person = ?3) AS extra').bind(day, hub, HUB).first<{n: number; extra: number | null}>().catch(() => null);
+  if (hubTallies.size > 500) hubTallies.clear();
+  const now_ = {day, count: Math.max(had?.count ?? 0, read?.n ?? 0), extra: Math.max(had?.extra ?? 0, read?.extra ?? 0), read: read ? Date.now() : 0}; hubTallies.set(hub, now_); return now_;
+}
+/* Whether the hub reached its budget today (`cap`: budgetOf, 0 for none), with what was added to it for today. No budget: no. */
+export const hubPast = async (env: Env, hub: string, cap: number) => {if (!(cap > 0)) return false; const got = await hubUsed(env, hub); return got.count >= cap + got.extra;};
+/* Whether this copy knows the hub to be at its budget, without asking: for a request answered before its sign-in is looked up. */
+export const hubKnown = (hub: string, cap: number) => {const kept = hubTallies.get(hub); return cap > 0 && kept?.day === today() && kept.count >= cap + kept.extra;};
+/* More for the hub today, added by the manager (api.ts): this copy lets plays through at once. */
+export const hubAdded = (hub: string, extra: number) => {const kept = hubTallies.get(hub); if (kept?.day === today()) kept.extra = Math.max(kept.extra, extra);};
+/* The hub's total today and what was added for today, from the rows the manager's page reads (busyQuery): the same numbers the gate goes by. */
+export function hubToday(rows: CountRow[], hub: string) {
+  return {count: rows.filter(row => !row.person && row.hub === hub).reduce((sum, row) => sum + row.count, 0), extra: rows.find(row => row.person === HUB)?.extra ?? 0};
+}
 /* The tests change the database behind the Worker's back (tests/entry.ts): what this copy kept is read again. */
-export const forgetTallies = () => tallies.clear();
+export const forgetTallies = () => {tallies.clear(); hubTallies.clear();};
 
 /* A hub's app names (devices), kept ten minutes by each running copy, so a page of posters asks once. Read again each time in the
    test run, whose devices come and go. */
@@ -113,11 +147,14 @@ let pruned = '';
 export async function count(env: Env, request: Request) {
   const slot = slots.get(request); if (!slot) return;
   slots.delete(request);
-  const to = slot.charge, add = to ? (to.exact ? 1 : slot.sampled ? slot.weight : 0) : 0;
-  if (!slot.sampled && !add) return;
+  const to = slot.charge, add = to ? (to.exact ? 1 : slot.sampled ? slot.weight : 0) : 0, app = slot.hub && slot.whole ? 1 : slot.sampled ? slot.weight : 0;
+  if (!app && !add) return;
   const day = today(), statements: D1PreparedStatement[] = [];
-  if (slot.sampled && slot.hub && slot.app === 'other' && slot.agent) slot.app = agentApp(slot.agent, await appsOf(env, slot.hub)).slice(0, 60) || 'other';
-  if (slot.sampled) statements.push(env.DB.prepare('INSERT INTO requests (day, hub, app, count) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (day, hub, app) DO UPDATE SET count = requests.count + excluded.count').bind(day, slot.hub, slot.app, slot.weight));
+  if (app && slot.hub && slot.app === 'other' && slot.agent) slot.app = agentApp(slot.agent, await appsOf(env, slot.hub)).slice(0, 60) || 'other';
+  if (app) {
+    const kept = slot.hub ? hubTallies.get(slot.hub) : undefined; if (kept?.day === day) kept.count += app;
+    statements.push(env.DB.prepare('INSERT INTO requests (day, hub, app, count) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (day, hub, app) DO UPDATE SET count = requests.count + excluded.count').bind(day, slot.hub, slot.app, app));
+  }
   if (to && add) {
     const kept = tallies.get(tallyKey(to.hub, to.person)); if (kept?.day === day) kept.count += add;
     statements.push(env.DB.prepare('INSERT INTO requests_people (day, hub, person, count) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (day, hub, person) DO UPDATE SET count = requests_people.count + excluded.count').bind(day, to.hub, to.person, add));

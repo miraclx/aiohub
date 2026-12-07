@@ -1695,7 +1695,7 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   // A budget of 100 a day, and Ada's own share of 5%: 5 requests. Under 2,000, every request of hers is counted, as one, whatever
   // the one-in-twenty coin says.
   await budget(100); assert.deepEqual([(await state()).budget, (await state()).dailyBudget], [100, 100]);
-  await person('ada', settings => ({...settings, dailyShare: 5})); sql('DELETE FROM requests_people');
+  await person('ada', settings => ({...settings, dailyShare: 5})); sql('DELETE FROM requests; DELETE FROM requests_people');
   app = await ada(); await browse(app, 5, () => ({'x-test-every': '20', 'x-test-toss': '0.9'})); await idle();
   assert.equal(mine(), 5, 'counted exactly');
   // The sixth: her apps are offered the gate, saying so, and when it starts again where the app is (after midnight, when not known).
@@ -1746,13 +1746,13 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   await person('ada', settings => settings, {paused: true}); gate(await versions(await ada()), PAUSED);
   await person('ada', settings => settings, {paused: false});
   // Over 2,000 (all of a budget of 5,000), her requests are estimated from one in twenty, as twenty, like everyone's.
-  await budget(5000); await person('ada', settings => ({...settings, dailyShare: 100})); sql('DELETE FROM requests_people');
+  await budget(5000); await person('ada', settings => ({...settings, dailyShare: 100})); sql('DELETE FROM requests; DELETE FROM requests_people');
   app = await ada(); await browse(app, 10, n => ({'x-test-every': '20', 'x-test-toss': n % 2 ? '0.9' : '0'})); await idle();
   assert.equal(mine(), 100, 'five of ten picked, each as twenty'); await plays(app);
 
   // Inheritance, as for any setting: a group's share gives each person in it that much, each against their own count. With a budget
   // of 60, 5% is 3: Ada uses her 3; Ben, in the same group, still has all of his.
-  await budget(60); await person('ada', without); await group('family', settings => ({...settings, dailyShare: 5})); sql('DELETE FROM requests_people');
+  await budget(60); await person('ada', without); await group('family', settings => ({...settings, dailyShare: 5})); sql('DELETE FROM requests; DELETE FROM requests_people');
   app = await ada(); await browse(app, 3); gate(await versions(app), SOMEWHERE);
   const benny = await ben(); await plays(benny); await browse(benny, 2); gate(await versions(benny), SOMEWHERE);
   // Another group's limit is not theirs.
@@ -1762,11 +1762,12 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   await person('ada', settings => ({...settings, dailyShare: 0})); await plays(await ada()); gate(await versions(await ben()), SOMEWHERE);
   await person('ada', settings => ({...settings, dailyShare: 35})); await plays(await ada());
   // The hub's applies to each person without one nearer, each against their own count: 5% of 40 is 2.
-  await budget(40); await person('ada', without); await group('family', without); await everyone(5); sql('DELETE FROM requests_people');
+  await budget(40); await person('ada', without); await group('family', without); await everyone(5); sql('DELETE FROM requests; DELETE FROM requests_people');
   app = await ada(); await browse(app, 2); gate(await versions(app), SOMEWHERE);
   const other = await ben(); await plays(other); await browse(other, 1); gate(await versions(other), SOMEWHERE);
   await idle(); assert.deepEqual((await state()).people.filter(one => one.over).map(one => one.id).sort(), ['ada', 'ben']);
-  // Shares may add up to more than 100%: everyone's 100% is each person's whole budget, against their own count.
+  // Shares may add up to more than 100%: everyone's 100% is each person's whole budget, against their own count, inside the hub's own
+  // cap (the next test). (Each count started again above, the hub's with it, so only the shares are tried here.)
   await everyone(100); await plays(await ada()); await plays(await ben()); assert.ok((await state()).people.every(one => !one.over));
   await everyone(5);
   // No budget (none set here, no allowance for the site): shares stay as set, and limit nobody.
@@ -1779,6 +1780,56 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   await everyone(0); await budget(0); await plays(await ada());
 
   for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE device = 'limit-${n}'`);
+  sql('DELETE FROM requests; DELETE FROM requests_people');
+});
+test('the hub’s daily budget is a cap: at it, everyone’s new plays wait for the reset, whatever is left of their own share, browsing still answers; Add 10% today for the hub lets plays through; the reset clears it; no budget, no cap', async () => {
+  sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});
+  const at = `/h/${hub.code}`, {id} = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0], day = new Date().toISOString().slice(0, 10), yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const SPENT = ['Today’s limit is reached.', 'Back after midnight.'], LIMIT = `${BASE}/api/limit.mp4`;
+  let devices = 0;
+  const ada = async () => {const device = `cap-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
+  const ask = async (app, method, path, body, headers = {}) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: app.auth, ...headers}, body: body === undefined ? undefined : JSON.stringify(body)}); const text = await got.text(); let json = null; try {json = JSON.parse(text);} catch {/* not json */} return {status: got.status, body: json};};
+  const versions = async app => (await ask(app, 'POST', `/Items/film-gate/PlaybackInfo?UserId=${app.me}`, {DeviceProfile: {}})).body.MediaSources;
+  const plays = async app => assert.deepEqual((await versions(app)).map(source => source.Name).sort(), ['1080p', '2160p']);
+  const gated = async app => {const sources = await versions(app); assert.equal(sources.length, 1); assert.deepEqual([sources[0].Name, sources[0].Path], [SPENT.join('\n'), LIMIT]);};
+  const state = async () => (await owner('GET', '/api/state')).body.hub;
+  const hubAt = async (budget, dailyShare) => {const h = await state(); assert.equal((await owner('PUT', '/api/hub', {...h, budget, defaults: {...h.defaults, dailyShare}, order: h.groups.map(one => one.id), v: h.v})).status, 200);};
+  const total = () => sql(`SELECT coalesce(sum(count), 0) AS n FROM requests WHERE day = '${day}' AND hub = '${id}'`)[0].n;
+  const used = n => sql(`DELETE FROM requests WHERE hub = '${id}'; INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', ${n})`);
+
+  // A budget of 1,000, and everyone's own share all of it: under the budget, plays go on. A small budget (under 2,000) counts every
+  // request of the hub's apps as one, whatever the one-in-twenty coin says, as the Today card shows it.
+  await hubAt(1000, 100); used(0);
+  let app = await ada(); await plays(app); await idle(); const was = total();
+  for (let n = 0; n < 5; n++) assert.equal((await ask(app, 'GET', `/Users/${app.me}/Items/film-9`, undefined, {'x-test-every': '20', 'x-test-toss': '0.9'})).status, 200);
+  await idle(); assert.equal(total(), was + 5, 'counted exactly');
+  // At the budget: Ada, far under her own share, meets the same gate and clip as someone past their limit; browsing still answers.
+  used(1000); app = await ada();
+  await gated(app);
+  assert.equal((await ask(app, 'GET', `/Users/${app.me}/Items/film-9`)).status, 200);
+  assert.equal(sql(`SELECT coalesce(sum(count), 0) AS n FROM requests_people WHERE day = '${day}' AND person = 'ada'`)[0].n < 100, true, 'far under her own');
+  // The manager's page: the hub reached it (Needs a look's hub line), no one is past their own; a person's page says none of it.
+  const capped = await state(); assert.equal(capped.reached, true); assert.ok(capped.people.every(one => !one.over));
+  const hers = (await guest('GET', '/api/state')).body.hub; assert.deepEqual([hers.reached, hers.today], [undefined, undefined]);
+  // Add 10% today for the hub, the manager's alone: a tenth of the budget more, for today only, as often as asked; plays go on at once.
+  assert.equal((await guest('POST', '/api/hub/extra', {})).status, 403);
+  assert.deepEqual((await owner('POST', '/api/hub/extra', {})).body, {added: 100, extra: 100, budget: 1000});
+  await plays(app); const bumped = await state(); assert.deepEqual([bumped.reached, bumped.today.extra], [undefined, 100]);
+  used(1100); await gated(await ada());
+  assert.deepEqual((await owner('POST', '/api/hub/extra', {})).body, {added: 100, extra: 200, budget: 1000}); await plays(app);
+  // The reset: today's count and what was added become yesterday's; neither counts today.
+  used(1300); await gated(await ada());
+  sql(`UPDATE requests SET day = '${yesterday}' WHERE hub = '${id}'; UPDATE requests_people SET day = '${yesterday}' WHERE hub = '${id}'`);
+  await plays(await ada()); const reset = await state(); assert.deepEqual([reset.reached, reset.today.extra], [undefined, undefined]);
+  // Above 2,000 the hub's count is the one in twenty again.
+  await hubAt(5000, 100); app = await ada(); await idle(); const before = total();
+  for (let n = 0; n < 4; n++) assert.equal((await ask(app, 'GET', `/Users/${app.me}/Items/film-9`, undefined, {'x-test-every': '20', 'x-test-toss': n % 2 ? '0.9' : '0'})).status, 200);
+  await idle(); assert.equal(total(), before + 40, 'two of four picked, each as twenty');
+  // No budget: no cap, however many.
+  await hubAt(0, 0); used(1_000_000); await plays(await ada()); assert.equal((await state()).reached, undefined);
+  const none = await owner('POST', '/api/hub/extra', {}); assert.equal(none.status, 400); assert.match(none.body.message, /no daily budget/);
+
+  for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE device = 'cap-${n}'`);
   sql('DELETE FROM requests; DELETE FROM requests_people');
 });
 test('what a daily limit buys is said in hours of watching: the hub’s own requests per hour of watching over its last week, on the days with both, or 400 an hour with under three hours watched', async () => {

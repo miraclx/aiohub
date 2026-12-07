@@ -179,8 +179,12 @@ export interface Hub {
   /* Manager only: the daily budget they set under General (0 for none), and the site's allowance (DAILY_REQUESTS, 0 for none). */
   budget?: number; allowance?: number;
   /* Manager only: today's requests on this hub so far (worker/requests.ts, todayOf), by app as stored ('site' for this site,
-     'other' for an app not known, last) and by person, most first, with what was added to their limit for today (`extra`). Estimates. */
-  today?: {apps: {app: string; count: number}[]; people: {id: string; count: number; extra?: number}[]};
+     'other' for an app not known, last) and by person, most first, with what was added to their limit for today (`extra`), and what was
+     added to the hub's budget for today (`extra` beside them). Estimates. */
+  today?: {apps: {app: string; count: number}[]; people: {id: string; count: number; extra?: number}[]; extra?: number};
+  /* Manager only, when it did: the hub reached its daily budget today (worker/requests.ts, the cap), with what was added for today
+     (`today.extra`). Plays wait until the reset; Needs a look says so, with Add 10% today for the hub. */
+  reached?: boolean;
   /* Manager only, when there was any: spans of trouble at the hub's two servers in the last two days (worker/servers.ts), from the
      app calls that passed through the hub: when each started and last saw trouble (unix seconds), its calls and failures. `stood`: kept
      copies of Homes stood in; `opened`: kept copies of titles opened lately stood in (worker/kept.ts). */
@@ -853,6 +857,11 @@ export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: nu
     return out;
   });
 }
+/* The hub at its daily budget (worker/requests.ts, the cap): one line of its own on top of Needs a look, with Add 10% today for the hub
+   (src/pages.tsx, NeedsLook), told once as the others are (worker/needs.ts, by HUB_NEED). `until`: when plays come back, in the page's own
+   time (live.ts, resetTime), or "midnight UTC" in a notification. */
+export const HUB_NEED = 'budget';
+export const hubReached = (until: string) => `The hub reached today’s budget. Plays wait until ${until}.`;
 /* The paused players still using up requests, from Activity's sittings (worker/api.ts, sittingsOf: `used` on those): only those still on. */
 export const leftOf = <T extends Heard & {used?: number; since?: number | null}>(sittings: T[], now: number): Left[] =>
   sittings.filter(play => heardNow(play, now, sittings)).flatMap(play => play.used && play.since ? [{person: play.person, device: play.device, since: play.since, used: play.used, now}] : []);

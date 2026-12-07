@@ -442,6 +442,16 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
   await owner.goto(BASE + '/#/hub/general'); const adaToday = today.locator('li', {hasText: 'Ada'}); await adaToday.getByText('about 1,000 of 1,100, 100 added today', {exact: true}).waitFor();
   await adaToday.getByRole('button', {name: 'Add 10% today for Ada'}).click(); await adaToday.getByText('about 1,000 of 1,200, 200 added today', {exact: true}).waitFor(); await shot(owner, '5g-today-added');
   sqlLocal(`UPDATE requests_people SET extra = 0`);
+  // The hub at its daily budget (worker/requests.ts, the cap): a line of its own on top of Needs a look, saying when plays come back in
+  // this browser's time, linked to the budget, with Add 10% today for the hub; pressed, a tenth of the budget more for today, the line
+  // goes, and Today counts against the budget with it.
+  sqlLocal(`DELETE FROM requests; INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 10000)`);
+  await owner.goto(BASE + '/#/'); await owner.reload(); const capped = owner.locator('.card.needs > ul > li.with-action', {hasText: 'The hub reached today’s budget.'}); await capped.waitFor();
+  assert.equal(await capped.getByRole('link').innerText(), `The hub reached today’s budget. Plays wait until ${reset}.`); assert.equal(await capped.getByRole('link').getAttribute('href'), '#/hub/general');
+  assert.equal(await owner.locator('.card.needs > ul > li').first().evaluate(el => el.classList.contains('with-action')), true, 'on top'); await shot(owner, '5h-needs-hub');
+  await capped.getByRole('button', {name: 'Add 10% today for the hub'}).click(); await toast(owner).filter({hasText: 'The hub has 1,000 more requests today'}).waitFor(); await capped.waitFor({state: 'detached'});
+  await owner.goto(BASE + '/#/hub/general'); await today.getByRole('heading', {name: 'About 10,000 of 11,000 used today', exact: true}).waitFor(); await today.getByText(`1,000 added today. Starts again at ${reset}.`, {exact: true}).waitFor();
+  sqlLocal(`DELETE FROM requests_people WHERE person = '#hub'; DELETE FROM requests WHERE hub = '${id}'`);
   // Back to no limit: Ada's own far left, then reset to the group's; the hub's far left; the budget emptied.
   await owner.goto(BASE + '/#/person/ada/settings'); await slider.waitFor(); await slider.fill('0'); await slider.blur(); await toast(owner).filter({hasText: 'No daily limit'}).waitFor();
   assert.equal(await hint(), none('this person')); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, 0]);

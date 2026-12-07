@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- The hub's daily budget is now a real cap: the most the hub uses in a day. Once it is reached, nothing new plays for anyone
+  until the reset, even someone with plenty of their own share left; browsing still works. Needs a look says so ("The hub reached
+  today's budget. Plays wait until 1:00 AM.") with Add 10% today for the hub, and you are notified once. Each person's share works
+  as before, inside it. With no budget, nothing changes.
 - Activity reaches back as far as the hub keeps (half a year). It still opens on the last week; scroll to the end and the
   week before loads by itself (or press Show earlier), until it says "That's everything since" the earliest day kept.
   Nothing was ever lost: the page only showed one week.
