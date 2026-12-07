@@ -1304,12 +1304,10 @@ const where = async page => {
   if (await page.evaluate(() => matchMedia('(hover: hover)').matches)) {
     await line('Paper Kites').hover(); assert.equal(await seen('Paper Kites'), 'Strand · Mac · Lagos, NG · SpaceX⋯'); await page.mouse.move(0, 0); assert.equal(await seen('Paper Kites'), 'Strand · Mac⋯');
   }
-  // From the keyboard, the same, on her own page (a key pressed on the manager's would carry on into the Servers drag below, the page
-  // staying loaded across these addresses).
-  if (page === guest) {
-    await full.focus(); await page.keyboard.press('Shift'); assert.equal(await full.evaluate(el => getComputedStyle(el, '::after').content), '"Odin · Ada’s Living Room Apple TV"', 'from the keyboard'); await full.blur();
-    await more.focus(); await page.keyboard.press('Shift'); assert.equal(await seen('Paper Kites'), 'Strand · Mac · Lagos, NG · SpaceX⋯', 'reached from the keyboard'); await more.blur();
-  }
+  // From the keyboard, the same, on her page and the manager's. (The manager's page stays loaded across these addresses, so the keys
+  // pressed here come before the Servers drags further on, which still go through: a key pressed elsewhere leaves the drag as it was.)
+  await full.focus(); await page.keyboard.press('Shift'); assert.equal(await full.evaluate(el => getComputedStyle(el, '::after').content), '"Odin · Ada’s Living Room Apple TV"', 'from the keyboard'); await full.blur();
+  await more.focus(); await page.keyboard.press('Shift'); assert.equal(await seen('Paper Kites'), 'Strand · Mac · Lagos, NG · SpaceX⋯', 'reached from the keyboard'); await more.blur();
 };
 await guest.goto(BASE + '/#/me/activity'); await where(guest); await credit(guest); await shot(guest, '15-activity-own');
 await owner.goto(BASE + '/#/activity'); await where(owner); await owner.locator('.feed li', {hasText: 'Paper Kites'}).getByRole('button', {name: 'Show details'}).click(); await shot(owner, '16-activity-where');
