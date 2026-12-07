@@ -15,7 +15,7 @@ import {services} from './services';
 import {prune, remake} from './kept';
 import {copies} from './history';
 import {forget} from './forget';
-import {leaving, ready} from './native';
+import {homesReady, leaving, ready} from './native';
 import {rate} from './limit';
 import {sweep, waitOut} from './trakt';
 import {count, countAs, pick} from './requests';
@@ -56,7 +56,8 @@ export default {
   // stopped on Trakt for it, and a few setups left on a server a hub moved away from are removed (native.ts, leaving). Then a hub whose Home changes are waiting to reach the apps has its setups saved again (foryou.ts, resend):
   // first of the steps that take a run to themselves, so none of them can hold it up. Then a hub whose manager set an address to call when Home changes, with a call waiting its turn, has it made (notice.ts, due): one call.
   // Then the oldest change to someone's For you or Right now rows is picked for (foryou.ts, pickChanged), so it is ready by the time
-  // their page said. Then a hub whose AIOStreams setup changed has it given to the other Streams servers it lists (native.ts, ready). Then one person's Trakt is synced with their progress (sync.ts): one cheap look at what changed,
+  // their page said. Then a hub whose AIOStreams setup changed has it given to the other Streams servers it lists (native.ts, ready). Then a
+  // few people's AIOMetadata setups are given to the other Home servers their hub lists (native.ts, homesReady). Then one person's Trakt is synced with their progress (sync.ts): one cheap look at what changed,
   // and a few writes only when something did. A run that step left alone
   // hearts a few titles from one person's Trakt watchlist on their own server, if they turned that on (hearts.ts). A run that left alone too takes a step of the day's look at whether Trakt and MDBList
   // agree (drift.ts), each on its own so it never holds those up. A run those left alone takes a step of the day's For you picks
@@ -123,6 +124,9 @@ export default {
         // The hub's AIOStreams setup given to the other Streams servers listed, after a change or a hand edit on the one in use (native.ts,
         // ready): one hub a run, two servers at most, so each is ready to answer a stream lookup the first fails (streams.ts).
         await step('streams', () => ready(env));
+        // Each person's AIOMetadata setup kept on the other Home servers listed, made and caught up after a change (native.ts, homesReady):
+        // one hub a run, a few people, twelve calls at most, so a switch to one finds everyone's there (docs/failover.md, Home).
+        await step('homes', () => homesReady(env));
         await step('match', () => match(env, time));
         await step('hearts', () => hearts(env));
         await step('drift', () => drift(env, time));

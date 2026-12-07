@@ -80,6 +80,19 @@ const backups = await Promise.all([['meteor'], []].map(lacks => new Promise(done
     answer.writeHead(200, {'content-type': 'application/json'}); answer.end(JSON.stringify({data: {settings: {protected: false, presets: ['custom', 'stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz'].filter(ID => !lacks.includes(ID)).map(ID => ({ID}))}}}));
   }).listen(0, '127.0.0.1', () => done(`http://127.0.0.1:${server.address().port}`)); server.unref();
 })));
+// Two more AIOMetadata servers, for the Home list (worker/api.ts, setHomes): each says what it is and takes the setup the hub tries there
+// (made, asked for its player apps' info, pages on, removed). Nothing else answers, so nobody's setup is ever made on them here.
+const metaBackups = await Promise.all([1, 2].map(() => new Promise(done => {
+  const server = http.createServer((request, answer) => {
+    const send = body => {answer.writeHead(200, {'content-type': 'application/json'}); answer.end(JSON.stringify(body));};
+    if (request.url === '/api/config' && request.method === 'GET') return send({addonVersion: '4.2.3'});
+    if (request.url === '/api/config/save' && request.method === 'POST') return send({success: true, userUUID: '00000000-0000-4000-8000-0000000000b1'});
+    if (/^\/jellyfin\/[0-9a-f-]{36}\/System\/Info\/Public$/.test(request.url)) return send({Id: 'backup', ServerName: 'AIOMetadata'});
+    if (request.url === '/api/own-page/status') return send({enabled: true});
+    if (request.url.startsWith('/api/config/delete-user/')) return send({success: true});
+    request.socket.destroy();
+  }).listen(0, '127.0.0.1', () => done(`http://127.0.0.1:${server.address().port}`)); server.unref();
+})));
 const owner = await open();
 await owner.goto(BASE + '/'); await owner.getByRole('heading', {name: 'Sign in'}).waitFor(); await shot(owner, '1-signin');
 // A quiet credit under every page, signed in or not.
@@ -1453,6 +1466,49 @@ const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRo
   // As it was: the site's usual server, nothing listed.
   sqlLocal("UPDATE hubs SET data = json_remove(json_set(data, '$.hostUrl', ''), '$.streamsAlso', '$.missing'); DELETE FROM rows_cache WHERE kind = 'streams-behind'"); await owner.reload(); await serverRow(owner, 'Streams').waitFor();
   now = (await (await owner.request.get(BASE + '/api/state')).json()).hub; assert.equal(now.hostUrl, ''); assert.equal(now.streamsAlso, undefined); assert.equal(await serverRow(owner, 'Streams').locator('.server-also').count(), 0);
+  // The Home list: under the Home row, the servers everyone's setup is kept ready on (worker/native.ts, homesReady). Each added is tried
+  // first, by doing; each says how many people's setups are ready there; the card says the keys go with it.
+  await owner.setViewportSize({width: 1280, height: 900}); await owner.reload(); await openServer(owner, 'Home and posters');
+  const homes = card.locator('.homes-list'), homesAlso = () => homes.locator('.homes-also li'), [first, second] = metaBackups, addHome = homes.getByRole('button', {name: 'Check and add'});
+  await homes.getByRole('heading', {name: 'If this server fails'}).waitFor(); text = await homes.textContent();
+  assert.ok(text.includes('so Use this one now switches everyone there at once') && text.includes('Your keys are kept on each server on this list.') && !/—|cloudflare/i.test(text), text);
+  assert.equal(await homesAlso().count(), 0); assert.ok(await addHome.isDisabled(), 'nothing typed');
+  await homes.getByLabel('Address of a Home server to add').fill(UP); await addHome.click(); await toast(owner).filter({hasText: 'That one is in use already.'}).waitFor();
+  await homes.getByLabel('Address of a Home server to add').fill(first); await addHome.click(); await toast(owner).filter({hasText: 'Added. The hub gets everyone’s Home ready there in the next few minutes.'}).waitFor();
+  const shownHome = async () => (await (await owner.request.get(BASE + '/api/state')).json()).hub;
+  let listed = (await shownHome()).homesAlso; assert.equal(listed.length, 1); assert.equal(listed[0].url, first); assert.equal(listed[0].done, 0);
+  await homesAlso().first().getByText(listed[0].ready ? 'Ready' : `Getting ready (0 of ${listed[0].of} ${listed[0].of === 1 ? 'person' : 'people'})`, {exact: true}).waitFor();
+  await job('Keeping Homes ready').getByText('Keeps everyone’s Home setup on each server on the Home list the same as the one in use, so the hub can switch everyone there at once.', {exact: true}).waitFor();
+  // How it reads while some are getting ready, and once all are (the counts as the state gives them).
+  const counted = await owner.context().newPage(); await counted.setViewportSize({width: 1280, height: 900});
+  for (const [done, line] of [[1, 'Getting ready: 127.0.0.1 (1 of 3 people).'], [3, 'Also ready: 127.0.0.1.']]) {
+    await counted.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.homesAlso = [{url: first, ready: done === 3, done, of: 3}]; await route.fulfill({response: got, json: body});});
+    await counted.goto(BASE + '/#/hub/general'); await serverRow(counted, 'Home and posters').locator('.server-also').getByText(line, {exact: true}).waitFor(); await counted.unrouteAll();
+  }
+  await counted.close();
+  // A second, moved up above the first, then taken off; the state holds the order the card shows.
+  await homes.getByLabel('Address of a Home server to add').fill(second); await addHome.click(); await toast(owner).filter({hasText: 'Added.'}).waitFor();
+  const homeOrder = async () => (await shownHome()).homesAlso.map(item => item.url);
+  await homesAlso().nth(1).waitFor(); assert.deepEqual(await homeOrder(), [first, second]);
+  await homesAlso().nth(1).getByRole('button', {name: /^Move .* up$/}).click(); await toast(owner).filter({hasText: 'Order saved'}).waitFor(); assert.deepEqual(await homeOrder(), [second, first]);
+  await homesAlso().first().getByRole('button', {name: /^Take .* off the list$/}).click(); await toast(owner).filter({hasText: 'taken off the list'}).waitFor(); assert.deepEqual(await homeOrder(), [first]);
+  if (shots) await card.screenshot({path: `${shots}/real-16d-servers-homes.png`});
+  // Check now: each server checked at once, and what the hub would do, a line for Home and one for Streams; nothing changes.
+  const checks = card.locator('.server-check'); await checks.getByText('Your keys are kept on each server on these lists.', {exact: true}).waitFor();
+  await checks.getByRole('button', {name: 'Check now'}).click(); const lines = checks.locator('.check-lines li'); await lines.nth(1).waitFor();
+  const said = await lines.allInnerTexts(); assert.match(said[0], /^Home (Would stay|Would move|Nowhere to move)/); assert.match(said[1], /^Streams (Would stay|Streams would come|Nowhere to move)/);
+  assert.ok(said[0].includes(`${new URL(first).host}: not ready yet`), said[0]); assert.ok(said.every(line => !/—|cloudflare/i.test(line)), String(said));
+  assert.equal((await shownHome()).metaUrl, '', 'nothing moved');
+  // Use this one now: the hub is asked to use it from now on, keeping its Streams server as it is. (Answered here: the move itself is the
+  // Worker's, tried in tests/aiom.test.mjs.)
+  let asked = null; await owner.route('**/api/host', async route => {if (route.request().method() !== 'PUT') return route.fallback(); asked = route.request().postDataJSON(); await route.fulfill({json: {v: 1, missing: []}});});
+  await homesAlso().first().getByRole('button', {name: 'Use this one now'}).click(); await toast(owner).filter({hasText: 'Home comes from 127.0.0.1 now'}).waitFor(); await owner.unroute('**/api/host');
+  assert.deepEqual(asked, {aiostreams: '', aiometadata: first});
+  // On a phone, the list's buttons go under each server, and nothing runs off the side.
+  await owner.setViewportSize({width: 390, height: 844}); await owner.reload(); await openServer(owner, 'Home and posters'); await homesAlso().first().waitFor(); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  // As it was: nothing listed.
+  await owner.setViewportSize({width: 1280, height: 900}); assert.equal((await owner.request.put(BASE + '/api/host/homes', {data: {list: []}, headers: {origin: BASE}})).status(), 200);
+  await owner.reload(); now = await shownHome(); assert.equal(now.homesAlso, undefined); assert.equal(await serverRow(owner, 'Home and posters').locator('.server-also').count(), 0);
 }
 // A backup (src/pages.tsx, BackupCard, BackupSheet): under General, begun with the password again and a passphrase offered as eight words
 // (or one of their own, 12 characters or more); offered again before Delete this hub. Made and restored in tests/aiom.test.mjs.
