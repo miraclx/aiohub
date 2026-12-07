@@ -1,7 +1,7 @@
 // The hub's own setup on the streaming server (AIOStreams): created once per hub, then kept in step with what the site holds.
 // The hub only ever talks to a setup it created itself, whose id and password it keeps in the vault. Nothing here names an id in an
 // error or a log line. Each request shape was proven by script against a live server first.
-import {CERTS, LANGUAGES, POPULAR, current, folderFits, isPlace, isShared, isSharedList, labelText, offOf, partId, rowsOf, serviceOf, sharesFor, suggestionOf, tilesOf, watchedTitles, withKids} from '../src/data';
+import {CERTS, LANGUAGES, POPULAR, current, folderFits, isPlace, isShared, isSharedList, labelText, offOf, partId, rowsOf, serviceOf, settingsOf, sharesFor, suggestionOf, tilesOf, watchedTitles, withKids} from '../src/data';
 import {start as startLevel} from './level';
 import type {Addon, Kind, Limit, Part, Row, Settings, Shared} from '../src/data';
 import type {Env} from './util';
@@ -763,7 +763,7 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
     const mine = JSON.parse(row.mine) as {rows: Row[] | null; trakt?: boolean; picks?: Record<string, boolean>; settings?: Partial<Settings>}, theirs = JSON.parse(row.theirs) as {rows: Row[] | null; settings?: Partial<Settings>}, shared = theirs.rows ?? data.rows;
     // Their own setup is made under their content limit (see plainOf): the rows are looked up as it holds them.
     limit = {...data.defaults, ...theirs.settings, ...mine.settings}.limit ?? 'all';
-    off = offOf({...data.defaults, ...theirs.settings, ...mine.settings});
+    off = offOf(settingsOf(data.defaults, theirs.settings, mine.settings));
     const viaHub = !!env.TRAKT_CLIENT_ID && !((await held<{again?: boolean}>(env, vault, hub.id, person, LINK)) ?? {again: true}).again;
     // Only where the row is (its catalog id) matters here, never the address itself.
     served = vault.has(`${person}/${ROWS}`) ? {at: 'https://hub.invalid', trakt: viaHub, lists: vault.has(`${person}/mdblist`)} : null; trakt = !!mine.trakt;
@@ -773,7 +773,7 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
   const theirs = grouped.results[0] as {data: string} | undefined;
   if (!person && theirs) {
     const own = JSON.parse(theirs.data) as {rows: Row[] | null; settings?: Partial<Settings>};
-    limit = {...data.defaults, ...own.settings}.limit ?? 'all'; off = offOf({...data.defaults, ...own.settings});
+    limit = {...data.defaults, ...own.settings}.limit ?? 'all'; off = offOf(settingsOf(data.defaults, own.settings));
     rows = withKids(own.rows ?? data.rows, {...data.defaults, ...own.settings}.limit === 'kids'); owners = [groupOwner(group!), HUB_OWNER];
   }
   // Right now is worked out for the hub, so its Home and a group's show it too (foryou.ts, goingHere): from what is kept, no calls.

@@ -179,6 +179,12 @@ test('the manager builds a hub', async () => {
   assert.equal((await owner('PUT', '/api/groups/family', {name: 'Family', rows: null, settings: {}})).status, 409);
   assert.equal((await owner('PUT', '/api/groups/friends', {name: 'Friends', rows: null, settings: {quality: 'saver'}})).status, 200);
   assert.equal((await owner('PUT', '/api/groups/friends', {name: 'Friends', rows: null, settings: {quality: 'ultra'}, v: 1})).status, 400);
+  // Kinds of pick switched at a level are kept as sent, kinds no longer offered dropped; anything but on or off refused.
+  assert.equal((await owner('PUT', '/api/groups/kinds', {name: 'Kinds', rows: null, settings: {forYouKinds: {because: false, talked: true, bogus: true}}})).status, 200);
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.groups.find(group => group.id === 'kinds').settings.forYouKinds, {because: false, talked: true});
+  assert.equal((await owner('PUT', '/api/groups/kinds', {name: 'Kinds', rows: null, settings: {forYouKinds: {because: 'off'}}, v: 1})).status, 400);
+  assert.equal((await owner('PUT', '/api/groups/kinds', {name: 'Kinds', rows: null, settings: {forYouKinds: ['because']}, v: 1})).status, 400);
+  assert.equal((await owner('DELETE', '/api/groups/kinds')).status, 200);
   const person = {name: 'Ada', groupId: 'family', rows: null, settings: {}, can: {arrange: true, add: false, playback: false}, trakt: false, lists: false};
   assert.equal((await owner('PUT', '/api/people/ada', person)).status, 200);
   assert.equal((await owner('PUT', '/api/people/ada', {...person, name: 'Ada L', v: 1})).status, 200);
@@ -2025,6 +2031,26 @@ test('For you and Right now: an order saved before the two sides carries over, e
   // A row kept stays, a kind that moved side included, and counts as its kind's pick: the season is not on another row as well.
   {const kept = {...p('seasonal', 'christmas'), keep: true}, {picks} = fillPlaces(found.filter(item => item.key !== kept.key), ['right-now', 'for-you-1', 'for-you-3'], undefined, [kept], STAND);
     assert.deepEqual(keys(picks), {'for-you-1': 'series:dune', 'for-you-3': 'because:a', 'right-now': 'ahead:bond'}); assert.ok(!Object.values(picks).some(pick => pick.kind === 'seasonal'));}
+});
+test('kinds of pick: each kind switched at a level on its own, over the level above; a list saved before counts as that level\'s switches', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {offOf, settingsOf, switchesOf} = await import('../src/data.ts'); hooks.deregister();
+  // Nothing switched anywhere: every kind as it starts (Someone in the news off until asked for).
+  assert.deepEqual(offOf(settingsOf({}, {}, {})), ['talked']);
+  // A person who switched one kind keeps following the hub for the rest, and a hub change to another kind reaches them.
+  const hub = {forYouKinds: {seasonal: false}}, person = {forYouKinds: {because: false}};
+  assert.deepEqual(offOf(settingsOf(hub, {}, person)).sort(), ['because', 'seasonal', 'talked']);
+  assert.deepEqual(offOf(settingsOf({forYouKinds: {seasonal: false, genres: false}}, {}, person)).sort(), ['because', 'genres', 'seasonal', 'talked']);
+  // The nearest level wins for each kind: a group switching the season on again, a person asking for Someone in the news.
+  assert.deepEqual(offOf(settingsOf(hub, {forYouKinds: {seasonal: true}}, {forYouKinds: {talked: true}})), []);
+  // Lists saved before (forYouOff, forYouOn) read as that level's switches, and only those kinds: the rest follow the level above.
+  assert.deepEqual(switchesOf({forYouOff: ['because', 'crew'], forYouOn: ['talked']}), {because: false, crew: false, talked: true});
+  assert.deepEqual(offOf(settingsOf({forYouOff: ['seasonal']}, {}, {forYouOff: ['because']})).sort(), ['because', 'seasonal', 'talked']);
+  assert.deepEqual(offOf(settingsOf({forYouOff: ['seasonal', 'top10', 'crew']})), ['crew', 'seasonal', 'top10', 'talked'], 'a hub\'s list as it was');
+  // A switch saved since wins over the list saved there before; put together, forYouOff and forYouOn are every kind off and asked for.
+  const put = settingsOf({forYouOff: ['seasonal'], forYouKinds: {seasonal: true, new: false}}, {forYouOn: ['talked']});
+  assert.deepEqual([put.forYouOff, put.forYouOn, put.forYouKinds.seasonal, put.forYouKinds.talked], [['new'], ['talked'], true, true]);
 });
 /* Homes saved while Services and Genres were two rows each (until 2026-12-03), read as they are now: the Worker's own reading (worker/native.ts,
    homeOf) and the site's (src/data.ts), bundled together. tests/collections-before.json is what those Homes were made from. */

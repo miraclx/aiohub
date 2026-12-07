@@ -27,7 +27,7 @@
    TMDB is asked with the hub's own key, and its answers are kept per hub, each as long as it is good (answers: source.ts, and SHAPES
    below): they are not personal.
    Workers Free allows about fifty outside calls and database queries per run, so a person's picking makes at most CALLS of them. */
-import {FOR_YOU_KINDS, FOR_YOU_ORDER, NOW, NOW_ORDER, PICK_MARGIN, PICK_RUN, PLACE, POPULAR, fillPlaces, isEvent, isNow, isNowKind, isPlace, nowOrderOf, offOf, orderOf, rowsOf, runAfter, runFrom} from '../src/data';
+import {FOR_YOU_KINDS, FOR_YOU_ORDER, NOW, NOW_ORDER, PICK_MARGIN, PICK_RUN, PLACE, POPULAR, fillPlaces, isEvent, isNow, isNowKind, isPlace, nowOrderOf, offOf, orderOf, rowsOf, runAfter, runFrom, settingsOf} from '../src/data';
 import type {ForYouDetail, Limit, Picking, Row, Settings, Shown, Why} from '../src/data';
 import type {Env} from './util';
 import {FAILED, RESTS as STEP_RESTS, TESTING, getSecret, now, oldestFirst, plain} from './util';
@@ -735,7 +735,7 @@ export function homesOf(env: Env, hub: string, groups: {id: string; data: string
   for (const row of people) {
     const theirs = of.get(row.grp), own = JSON.parse(row.data) as PersonData;
     if (!theirs) continue;
-    const {places, sig} = placesOf(own, theirs.rows ?? top.rows, {...top.defaults, ...theirs.settings, ...own.settings} as Settings);
+    const {places, sig} = placesOf(own, theirs.rows ?? top.rows, settingsOf(top.defaults, theirs.settings, own.settings));
     if (places.length) {out.everyone++; if (!isDue(had.get(row.id), sig, day, picking)) out.picked++;}
   }
   return out;
@@ -754,7 +754,7 @@ function homesIn(env: Env, time: number, hubs: HubRow[], groups: GroupRow[], peo
     const hub = hubData.get(row.hub), group = groups.find(item => item.hub === row.hub && item.id === row.grp);
     if (!hub || !group) return [];
     const top = JSON.parse(hub.data) as {rows: Row[]; defaults: Settings}, theirs = JSON.parse(group.data) as {rows: Row[] | null; settings: Partial<Settings>}, own = JSON.parse(row.data) as PersonData;
-    const settings = {...top.defaults, ...theirs.settings, ...own.settings} as Settings, {places, sig} = placesOf(own, theirs.rows ?? top.rows, settings), before = had.get(`${row.hub}/${row.id}`);
+    const settings = settingsOf(top.defaults, theirs.settings, own.settings), {places, sig} = placesOf(own, theirs.rows ?? top.rows, settings), before = had.get(`${row.hub}/${row.id}`);
     const due = isDue(before, sig, day, picking);
     return [{hub: row.hub, person: row.id, places, sig, settings, before, day: picking || !before ? day : before.day, due, changed: due && (!before || before.sig !== sig)}];
   });
@@ -1044,7 +1044,7 @@ async function dueHubs(env: Env, time: number): Promise<Set<string>> {
     const hub = (hubs.results as {id: string; data: string}[]).find(item => item.id === row.hub), group = (groups.results as {hub: string; id: string; data: string}[]).find(item => item.hub === row.hub && item.id === row.grp);
     if (!hub || !group) continue;
     const top = JSON.parse(hub.data) as {rows: Row[]; defaults: Settings}, theirs = JSON.parse(group.data) as {rows: Row[] | null; settings: Partial<Settings>}, own = JSON.parse(row.data) as PersonData;
-    const {places, sig} = placesOf(own, theirs.rows ?? top.rows, {...top.defaults, ...theirs.settings, ...own.settings} as Settings), before = had.get(`${row.hub}/${row.id}`);
+    const {places, sig} = placesOf(own, theirs.rows ?? top.rows, settingsOf(top.defaults, theirs.settings, own.settings)), before = had.get(`${row.hub}/${row.id}`);
     // Only someone with a place to pick for: anyone else is done in passing, and changes nothing in the apps.
     if (places.length && isDue(before, sig, day, picking)) out.add(row.hub);
   }
