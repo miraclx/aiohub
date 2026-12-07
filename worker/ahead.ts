@@ -31,7 +31,7 @@ import type {Row, Settings} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now, oldestFirst, plain} from './util';
 import {downloadsOf, goneKey, hiddenShows, interestOf, keysOf, listedApart, nth, startedIn, startedOf, upNextOf, watchedOf} from './rows';
-import type {Download, Fresh, Item, Seen, Watching} from './rows';
+import type {Download, Fresh, Item, Opened, Seen, Watching} from './rows';
 import {FIND_OF, SHOW_OF, TMDB_OWNER, answered, askFor, readAhead, show, tmdb} from './foryou';
 import type {Ask} from './foryou';
 import {AHEAD, dayHour, recommend, scan} from './recs';
@@ -62,10 +62,10 @@ const following = (watched: Watching) => watched.items.filter(item => item.type 
 /* Up Next: Trakt's own (`theirs`, when it is connected), then the shows with an episode out after the one they finished most
    lately, the show watched most lately first. Nothing kept for them: Trakt's as it is, and nothing more is read. `told.short`:
    what they watched is not known whole just now (rows.ts, fill). */
-export async function nextHere(env: Env, hub: string, person: string, link: {again?: boolean} | null, theirs: Item[], told?: {short?: boolean}): Promise<Item[]> {
+export async function nextHere(env: Env, hub: string, person: string, link: {again?: boolean} | null, theirs: Item[], told?: {short?: boolean}, opened?: Opened): Promise<Item[]> {
   const kept = await keptOf(env, hub, person), time = now();
   if (!Object.keys(kept.shows).length) return theirs;
-  const held = new Set(theirs.flatMap(keysOf)), watched = await watchedOf(env, hub, person, undefined, link);
+  const held = new Set(theirs.flatMap(keysOf)), watched = await watchedOf(env, hub, person, undefined, link, undefined, opened);
   if (told && (!watched.known || watched.unfinished || watched.short)) told.short = true;
   return [...theirs, ...following(watched).filter(item => {
     const look = kept.shows[idOf(kept, item)];

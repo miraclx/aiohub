@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- Their own rows (the Watchlist, Recently Watched, Up Next, New for you and Trakt lists) now open at once from what the hub last read
+  of Trakt and MDBList, even while Trakt is slow or down. What is a few minutes old is read again in the background.
 - Activity: which version a play was ("1080p · 12.4 GB") is folded behind a small pin beside the device until you press or hover it,
   and downloads now say it too.
 - People can no longer rename themselves: their name is also how they sign in to their apps. They see it under You, set by whoever runs

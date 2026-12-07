@@ -12,8 +12,9 @@ Two layers, wired by hand.
   - The hub, for For you, Right now, Recommended, and the Services and Genres blends. Their outside answers (TMDB, FlixPatrol)
     are sources already (worker/source.ts, **built**): each with an age, a last good copy, ways to be made, kept per hub and
     shared by everyone in it.
-  - Trakt and MDBList pages, for Watchlist, Recently Watched, Up Next and New for you, read when the row is asked for and its page
-    is 5 to 15 minutes old (rows.ts, fill). So opening those rows can wait on Trakt.
+  - Trakt and MDBList pages, for Watchlist, Recently Watched, Up Next and New for you: kept per person, each with its age. A row
+    asked for is answered from them at once, and a page past its age is read again behind (rows.ts, Opened: step 2, **built**).
+    Before, opening those rows waited on Trakt whenever a page was 5 to 15 minutes old.
   - Each person's AIOMetadata setup, for Trending, Top Rated, Popular and Mixed Genre Collections, on its own cache. The hub
     cannot share these, refresh them, or stand in for them, and Mixed Genre Collections rests on one list per folder.
 - **What answers the app: the kept copies** (kept.ts, **built**): one per person and request, answered at once, asked again behind
@@ -62,8 +63,17 @@ Trending stale for everyone at once, and nothing else.
    pick, so a place that lists watched titles too, a Top 10 or the season's, still waits); the libraries do not. Watched titles is
    read as a copy is looked at, not noted with it, so a change of it counts at once. A copy used at once after a move is also asked
    for again behind, so the watched marks on its titles catch up by the next open.
-2. **The hub's own rows become sources.** Watchlist, Recently Watched, Up Next and New for you are made behind like the rest, each
-   from its declared inputs, so opening a row never waits on Trakt or MDBList. Gains: no row makes a call when opened.
+2. **The hub's own rows become sources (built).** Watchlist, Recently Watched, Up Next and New for you are made behind like the rest,
+   each from its declared inputs, so opening a row never waits on Trakt or MDBList. Gains: no row makes a call when opened. As built
+   (rows.ts, Opened; 7 Dec): the sources are the pages the hub already kept of each list (`rows_cache`, by hub, person and list, each
+   with its age, 5 to 15 minutes). A row asked for reads them however old and answers at once; a page past its age is read again
+   behind, on the request's waitUntil, with the same calls, reads and writes the request made before, after the answer instead of
+   before it, one at a time for a hub, person and list in a running copy. A page never read (just connected, or a further page the
+   first time) is still read while asked, as nothing kept can stand in; New for you likewise until every calendar it asked for has
+   answered once. The same rule covers their Trakt lists, Recommended's Trakt side and For you's look at what they watched. An empty
+   page past its age is not known empty now, so it notes nothing (rows.ts, ownCatalog); the next ask, or kept.ts's recheck, does.
+   No cron step: one that read every person's pages on age would read Trakt for rows nobody opens, and 50 calls a run (the Free
+   plan) would cover a few people a run. The cron's readers (recs.ts, ahead.ts, hearts.ts) and the recheck read as before.
 3. **The AIOMetadata-made rows move under the hub.** The hub serves Trending, Top Rated, Popular and each Mixed Genre folder as it
    serves Recommended (rows.ts, `/api/rows/<token>`): made once per hub and content limit, shared, with a stand-in each (a second
    list, or TMDB's own for the theme, as the Genres folders have). Each person's setup goes on giving the apps their posters and
@@ -75,7 +85,19 @@ Trending stale for everyone at once, and nothing else.
 ## What it costs
 
 - Step 1: a column on each kept copy and a tighter rule where copies are set aside and remade.
-- Step 2: the four rows' pages read behind instead of on request; a little more each run, much less on each Home.
+- Step 2 (built, measured 7 Dec): the same reads, writes and calls as before, moved after the answer; no cron step. The scale
+  harness, one hub, a third of people with Trakt and MDBList, 5-minute runs, day 1, with AIOMetadata asking each person's own rows
+  as their Home opens (each no more often than the `cacheTTL` it was given):
+
+  | People | Rows read a day, before / after | Rows written a day, before / after | Of which the rows asked for (asks: read, written) | Trakt reads for them |
+  | --- | --- | --- | --- | --- |
+  | 50 | 341,617 / 341,562 | 5,924 / 5,905 | 398: 25,237 / 25,220, 588 / 571 | 119 / 119 |
+  | 100 | 765,384 / 765,342 | 7,623 / 7,589 | 792: 73,866 / 73,832, 1,184 / 1,150 | 268 / 268 |
+
+  The few writes fewer are pages two asks at once no longer both read again. With every Trakt read answered two seconds late (50
+  people, day 1, 397 asks): before, 85 asks waited over a second (90th percentile 2.0 s, longest 6.0 s, 242 s waited in all);
+  after, none (90th percentile 11 ms, longest 68 ms, 3.6 s in all). On day 0, with nothing kept yet, both wait alike: a page
+  never read is read while asked.
 - Step 3: one request to the hub per such row per setup cache period (AIOMetadata keeps each answer for its `cacheTTL`), against
   one outside call per person today; the shared row is made once.
 - Step 4: the graph's edges are declared once in code; the triggers that exist today are removed as each node takes them over.

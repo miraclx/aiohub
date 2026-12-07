@@ -2,9 +2,11 @@
    hub itself from its own Trakt connection (trakt.ts) and their own MDBList key, as a small Stremio addon that only lists titles. Their AIOMetadata setup reads it as imported catalogs and fills in
    the rest itself (details, art, ratings, the content limit), so AIOMetadata needs no Trakt connection of its own.
    The address carries a random token per person. The token is kept in the vault; only its hash is kept here to find whose it is.
-   Answers are kept in the database for a few minutes, and AIOMetadata keeps them as long again, so Trakt is asked rarely. While
-   Trakt is not answering (it turns away the shared addresses Workers call from for a while at times), a row shows the last list
-   Trakt gave rather than nothing. MDBList is read the same way, on demand only, and kept as long.
+   Each page of their Trakt and MDBList lists is kept in the database by hub, person and list. A row asked for is answered from
+   those pages at once, however old, and one past its time (a few minutes) is read again behind (Opened, below), so opening a row
+   never waits on Trakt or MDBList; AIOMetadata keeps each answer as long again, so Trakt is asked rarely. While Trakt is not
+   answering (it turns away the shared addresses Workers call from for a while at times), the last list it gave stays. MDBList is
+   read the same way, only when a row of theirs is asked for.
    What a person watched is one list, whoever asks (watchedOf, below): their Trakt history when Trakt is connected to the hub,
    their MDBList's when they keep a key of their own, and what they finished or ticked here, newest first, each title once.
    Recently Watched is that list. For you and Recommended start from it; Up Next and New for you follow its shows. (What they leave
@@ -15,7 +17,7 @@
    their watching here knows of added after (ahead.ts); without Trakt they come from the same list, looked up ahead (ahead.ts). */
 import type {Env} from './util';
 import {FINISHED} from './finished';
-import {getSecret, newToken, now, putSecret, sha} from './util';
+import {getSecret, logged, newToken, now, putSecret, sha} from './util';
 import {LINK, read, readPages} from './trakt';
 import {mdblist, watchedPage, watchlistPage} from './mdblist';
 import {unpacked} from './here';
@@ -161,26 +163,31 @@ const RETRY = 60, READS = 4;
 // part: what has been read of a list that takes several looks, for want of any whole one (MDBList's watched list).
 interface Held {at: number; items: Item[]; part?: boolean; read?: number}
 /* The first `want` titles of a row (the whole of a short one), from what was read lately; Trakt is asked for a page only when it is
-   needed and what was kept of it is older than the row's time. Each page is kept on its own: `watchlist`, `watchlist.2`, …
+   needed and what was kept of it is older than the row's time (`opened`: behind, the kept page answering meanwhile; a page never
+   read, at once). Each page is kept on its own: `watchlist`, `watchlist.2`, …
    `told`, when given, hears whether what came back is the whole list (every page of it kept, up to the empty page that ends
    it), how many pages were asked for just now, and whether a page it needed could not be read just now (`short`: never read and
    not answering, not answering now, or past the pages one look may ask for). */
 interface Told {whole: boolean; reads: number; short?: boolean}
-async function itemsOf(env: Env, hub: string, person: string, row: Served, want: number, key = '', told?: Told, had?: Map<string, Held>): Promise<Item[]> {
+async function itemsOf(env: Env, hub: string, person: string, row: Served, want: number, key = '', told?: Told, had?: Map<string, Held>, opened?: Opened): Promise<Item[]> {
   const base = row.cache ?? row.kind, most = PAGES[row.kind] ?? 1, kinds = Array.from({length: most}, (_, n) => n ? `${base}.${n + 1}` : base);
   // `had`: the pages kept, read already by whoever asks (watchedOf); what is read now is put in it.
   const held = had ?? heldOf((await env.DB.prepare(`SELECT kind, at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (${kinds.map(() => '?').join(', ')})`).bind(hub, person, ...kinds).all<{kind: string; at: number; items: string}>()).results);
-  const out: Item[] = [], seen = new Set<string>();
+  const out: Item[] = [], seen = new Set<string>(), late: number[] = [];
   let reads = READS;
   for (let n = 0; n < most && (!n || out.length < want); n++) {
     let page = held.get(kinds[n]), failed = false;
     // An empty page after the first marks the end of the list. It stays until the page before it is read again.
     if (!page || (now() - page.at >= row.ttl && (!n || page.items.length))) {
-      if (!reads--) {if (told) told.short = true; break;}
-      if (told) told.reads++;
-      const got = await readPage(env, hub, person, row, n + 1, kinds, page, key);
-      if (!got) {if (told) told.short = true; break;}
-      page = got; failed = !got.ok; if (told && failed) told.short = true; held.set(kinds[n], got); if (got.end) held.set(kinds[n + 1], {at: got.at, items: []});
+      // A row opened: the page kept stands in, however old, and is read again behind (Opened, below). Not known fresh: short.
+      if (page && opened) {late.push(n); if (told) told.short = true;}
+      else {
+        if (!reads--) {if (told) told.short = true; break;}
+        if (told) told.reads++;
+        const got = await readPage(env, hub, person, row, n + 1, kinds, page, key);
+        if (!got) {if (told) told.short = true; break;}
+        page = got; failed = !got.ok; if (told && failed) told.short = true; held.set(kinds[n], got); if (got.end) held.set(kinds[n + 1], {at: got.at, items: []});
+      }
     }
     for (const item of page.items) if (!seen.has(item.id)) {seen.add(item.id); out.push(item);}
     // Past an empty page, or one Trakt did not answer for just now, nothing more is asked this time.
@@ -189,6 +196,7 @@ async function itemsOf(env: Env, hub: string, person: string, row: Served, want:
     if (told && !failed && n > 0 && !page.items.length) told.whole = true;
     if (!page.items.length || failed) break;
   }
+  if (late.length) opened!.behind(`${hub}/${person}/${base}`, async () => {for (const n of late) if (!(await readPage(env, hub, person, row, n + 1, kinds, held.get(kinds[n]), key))?.ok) break;});
   return out;
 }
 const heldOf = (pages: {kind: string; at: number; items: string}[]) => new Map<string, Held>(pages.flatMap(page => {try {return [[page.kind, {at: page.at, items: JSON.parse(page.items) as Item[]}]];} catch {return [];}}));
@@ -337,14 +345,14 @@ export interface Seen extends Item {at: number; by: Source[]}
 // `short`: a page of an account's list that was needed could not be read just now (itemsOf), so what was kept of it stands in.
 export interface Watching {items: Seen[]; known: boolean; unfinished: boolean; short: boolean; trakt: boolean; mdblist: boolean; here: Here; since: number}
 const MDB_HISTORY: Served = {...SERVED['recently-watched'], kind: 'mdb_history'};
-export async function watchedOf(env: Env, hub: string, person: string, want = PAGE, link?: {again?: boolean} | null, calls?: {left: number}): Promise<Watching> {
+export async function watchedOf(env: Env, hub: string, person: string, want = PAGE, link?: {again?: boolean} | null, calls?: {left: number}, opened?: Opened): Promise<Watching> {
   const mine = link === undefined ? await linkOf(env, hub, person) : link, trakt = !!mine && !mine.again, key = (await getSecret<{key?: string}>(env, hub, person, 'mdblist'))?.key ?? '';
   const [kept, plays] = await env.DB.batch([env.DB.prepare("SELECT kind, at, items FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'history' OR kind LIKE 'history.%' OR kind = 'mdb_history')").bind(hub, person), env.DB.prepare(HERE).bind(hub, person)]);
   const held = heldOf(kept.results as {kind: string; at: number; items: string}[]), here = hereOf(plays.results as Play[]), told: Told = {whole: false, reads: 0}, apart: Told = {whole: false, reads: 0};
   // Trakt wanting to be connected again cannot be read: what was kept of it still counts. Not connected: nothing of Trakt's.
-  const first = trakt ? await itemsOf(env, hub, person, SERVED['recently-watched'], want, '', told, held) : [];
+  const first = trakt ? await itemsOf(env, hub, person, SERVED['recently-watched'], want, '', told, held, opened) : [];
   const further = mine ? [...held].filter(([kind]) => kind === 'history' || kind.startsWith('history.')).sort((a, b) => Number(a[0].slice(8) || 1) - Number(b[0].slice(8) || 1)).flatMap(([, page]) => page.items) : [];
-  const theirs = key ? await itemsOf(env, hub, person, MDB_HISTORY, want, key, apart, held) : [];
+  const theirs = key ? await itemsOf(env, hub, person, MDB_HISTORY, want, key, apart, held, opened) : [];
   // The calls that took past the one a short list takes are charged to the run that asked, where it says what it may make.
   const lists = held.get('mdb_history');
   if (calls) calls.left -= Math.max(0, (lists?.read ?? 0) - 1);
@@ -508,7 +516,7 @@ export function startedHere(plays: {item: string; ids: string | null; detail: st
 /* With Trakt connected: Trakt's own calendars, then what the hub found for the titles Trakt does not know of (ahead.ts, kept
    by hub and person and read with the rest), each title once, newest first. With nothing found it is Trakt's list as it is.
    `told.short`: not every calendar asked for answered just now, or what is kept was never made from all of them (`full`). */
-async function freshOf(env: Env, hub: string, person: string, row: Served, told?: {short?: boolean}): Promise<Fresh[]> {
+async function freshOf(env: Env, hub: string, person: string, row: Served, told?: {short?: boolean}, opened?: Opened): Promise<Fresh[]> {
   const [had, hid, plays, more] = await env.DB.batch([env.DB.prepare('SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, NEW),
     env.DB.prepare('SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, HIDDEN),
     env.DB.prepare('SELECT item, ids, detail, position, parts FROM plays WHERE hub = ? AND person = ? AND unwatched = 0 ORDER BY updated DESC LIMIT 300').bind(hub, person),
@@ -523,43 +531,52 @@ async function freshOf(env: Env, hub: string, person: string, row: Served, told?
   let kept: Kept = {list: [], gone: {}};
   try {kept = before ? JSON.parse(before.items) as Kept : kept;} catch { /* kept as nothing */ }
   if (before && time - before.at < row.ttl) {if (told && !kept.full) told.short = true; return added(kept.list.filter(item => !startedIn(here, item)));}
-  // As many calendars back as the time since the last look needs.
-  const months = Math.min(BACK, kept.full ? Math.max(1, Math.ceil((time - kept.full) / (WINDOW * DAY))) : BACK), found = new Map(kept.list.map(item => [item.id, item]));
-  let answered = 0;
-  for (let n = 0; n < months; n++) {
-    const from = new Date((time - ((n + 1) * WINDOW - 1) * DAY) * 1000).toISOString().slice(0, 10);
-    const shows = await read<Aired[]>(env, hub, person, `/calendars/my/shows/${from}/${WINDOW}`), movies = Array.isArray(shows) ? await read<Aired[]>(env, hub, person, `/calendars/my/dvd/${from}/${WINDOW}`) : null;
-    // Trakt not answering: what was kept stays, and it is asked again in a minute rather than on every look.
-    if (!Array.isArray(shows)) break;
-    answered++;
-    const out = [...shows.map(entry => ({entry, item: itemOf(entry.show, 'series', entry.first_aired)})), ...(Array.isArray(movies) ? movies : []).map(entry => ({entry, item: itemOf(entry.movie, 'movie', entry.released)}))];
-    for (const {entry, item} of out) {
-      // Only what is out already; a special is not a new episode.
-      if (!item?.at || item.at > time || (item.type === 'series' && !(Number(entry.episode?.season) > 0))) continue;
-      const fresh: Fresh = {...item, at: item.at, ...(item.type === 'series' ? {season: Number(entry.episode!.season), episode: Number(entry.episode!.number) || 0} : {})};
-      if (!found.has(item.id) || found.get(item.id)!.at < fresh.at) found.set(item.id, fresh);
+  // Read again: as many calendars back as the time since the last look needs, then her latest plays and what she hid.
+  const renew = async (): Promise<Fresh[]> => {
+    const months = Math.min(BACK, kept.full ? Math.max(1, Math.ceil((time - kept.full) / (WINDOW * DAY))) : BACK), found = new Map(kept.list.map(item => [item.id, item]));
+    let answered = 0;
+    for (let n = 0; n < months; n++) {
+      const from = new Date((time - ((n + 1) * WINDOW - 1) * DAY) * 1000).toISOString().slice(0, 10);
+      const shows = await read<Aired[]>(env, hub, person, `/calendars/my/shows/${from}/${WINDOW}`), movies = Array.isArray(shows) ? await read<Aired[]>(env, hub, person, `/calendars/my/dvd/${from}/${WINDOW}`) : null;
+      // Trakt not answering: what was kept stays, and it is asked again in a minute rather than on every look.
+      if (!Array.isArray(shows)) break;
+      answered++;
+      const out = [...shows.map(entry => ({entry, item: itemOf(entry.show, 'series', entry.first_aired)})), ...(Array.isArray(movies) ? movies : []).map(entry => ({entry, item: itemOf(entry.movie, 'movie', entry.released)}))];
+      for (const {entry, item} of out) {
+        // Only what is out already; a special is not a new episode.
+        if (!item?.at || item.at > time || (item.type === 'series' && !(Number(entry.episode?.season) > 0))) continue;
+        const fresh: Fresh = {...item, at: item.at, ...(item.type === 'series' ? {season: Number(entry.episode!.season), episode: Number(entry.episode!.number) || 0} : {})};
+        if (!found.has(item.id) || found.get(item.id)!.at < fresh.at) found.set(item.id, fresh);
+      }
     }
-  }
-  if (!answered) {
+    if (!answered) {
+      if (told) told.short = true;
+      await store(env, hub, person, NEW, time - row.ttl + RETRY, kept).run();
+      return added(kept.list.filter(item => !startedIn(here, item)));
+    }
+    // What Trakt has them as having watched lately, and the shows they dropped or hid there.
+    const there: Started = {movies: new Set(), shows: new Map()}, since = new Date((time - months * WINDOW * DAY) * 1000).toISOString();
+    const watched = await readPages<Raw[number]>(env, hub, person, `/sync/history?start_at=${encodeURIComponent(since)}`, {limit: 100, pages: months > 1 ? PLAYS : 1});
+    for (const entry of watched?.items ?? []) if (entry.type === 'movie') note(there, 'movie', entry.movie?.ids); else note(there, 'series', entry.show?.ids, entry.episode?.season, entry.episode?.number);
+    const hidden = new Set((await hiddenOf(env, hub, person, hid.results[0] as {at: number; items: string} | undefined, time)).keys);
+    const gone = Object.fromEntries(Object.entries(kept.gone ?? {}).filter(([, at]) => at > time - (BACK * WINDOW + 7) * DAY));
+    const list = [...found.values()].filter(item => {
+      if (keysOf(item).some(key => hidden.has(key)) || gone[goneKey(item)]) return false;
+      if (startedIn(there, item) || startedIn(here, item)) {gone[goneKey(item)] = item.at; return false;}
+      return true;
+    }).sort((a, b) => b.at - a.at).slice(0, NEW_MOST);
+    // Every calendar asked for answered: the next look needs only what came out since. Else the same ones are asked for again.
+    if (told && answered < months) told.short = true;
+    await store(env, hub, person, NEW, time, {list, gone, full: answered === months ? time : kept.full}).run();
+    return added(list);
+  };
+  // A row opened: what was kept stands in once every calendar asked for has answered at some time (`full`), and is read again behind.
+  if (opened && kept.full) {
+    opened.behind(`${hub}/${person}/${NEW}`, renew);
     if (told) told.short = true;
-    await store(env, hub, person, NEW, time - row.ttl + RETRY, kept).run();
     return added(kept.list.filter(item => !startedIn(here, item)));
   }
-  // What Trakt has them as having watched lately, and the shows they dropped or hid there.
-  const there: Started = {movies: new Set(), shows: new Map()}, since = new Date((time - months * WINDOW * DAY) * 1000).toISOString();
-  const watched = await readPages<Raw[number]>(env, hub, person, `/sync/history?start_at=${encodeURIComponent(since)}`, {limit: 100, pages: months > 1 ? PLAYS : 1});
-  for (const entry of watched?.items ?? []) if (entry.type === 'movie') note(there, 'movie', entry.movie?.ids); else note(there, 'series', entry.show?.ids, entry.episode?.season, entry.episode?.number);
-  const hidden = new Set((await hiddenOf(env, hub, person, hid.results[0] as {at: number; items: string} | undefined, time)).keys);
-  const gone = Object.fromEntries(Object.entries(kept.gone ?? {}).filter(([, at]) => at > time - (BACK * WINDOW + 7) * DAY));
-  const list = [...found.values()].filter(item => {
-    if (keysOf(item).some(key => hidden.has(key)) || gone[goneKey(item)]) return false;
-    if (startedIn(there, item) || startedIn(here, item)) {gone[goneKey(item)] = item.at; return false;}
-    return true;
-  }).sort((a, b) => b.at - a.at).slice(0, NEW_MOST);
-  // Every calendar asked for answered: the next look needs only what came out since. Else the same ones are asked for again.
-  if (told && answered < months) told.short = true;
-  await store(env, hub, person, NEW, time, {list, gone, full: answered === months ? time : kept.full}).run();
-  return added(list);
+  return renew();
 }
 const store = (env: Env, hub: string, person: string, kind: string, at: number, value: unknown) => env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items')
   .bind(hub, person, kind, at, JSON.stringify(value));
@@ -587,6 +604,20 @@ export async function hiddenShows(env: Env, hub: string, person: string, calls?:
   return got.known ? new Set(got.keys) : null;
 }
 
+/* ---------- a row opened: from what is kept ---------- */
+/* A row AIOMetadata asks for (rows, below) is answered from the pages kept of Trakt's and MDBList's lists, however old, so opening
+   it never waits on either (docs/graph.md, step 2): Watchlist, Recently Watched, Up Next, New for you, a Trakt list, Recommended's
+   Trakt side, and For you's look at what they watched. A page past its time is read again behind, after the answer (`behind`: the
+   request's waitUntil), with the same reads and writes the request made before it, at most one at a time for a hub, person and list
+   in a running copy; the next ask has it. A page never read (just connected; a further page, read for the first time) is still read
+   while asked: nothing kept can stand in. The kept.ts recheck and the cron's readers (recs.ts, ahead.ts, hearts.ts) read as before. */
+export interface Opened {behind: (key: string, work: () => Promise<unknown>) => void}
+const renewing = new Set<string>();
+const openedBy = (later: (work: Promise<unknown>) => void): Opened => ({behind: (key, work) => {
+  if (renewing.has(key)) return;
+  renewing.add(key); later(logged('rows behind', work()).finally(() => renewing.delete(key)));
+}});
+
 /* ---------- the addon ---------- */
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*'}});
 /* The rows whose first page turns four times a day (turn.ts): Recommended Movies and Shows, and For you's "Because you watched,
@@ -594,8 +625,9 @@ const answer = (status: number, body: unknown) => new Response(JSON.stringify(bo
 const turns = (row: Served, mine: boolean) => row.kind === 'movies' || row.kind === 'shows' || (mine && row.id.startsWith('foryou_because_'));
 /* /api/rows/<token>/manifest.json and /api/rows/<token>/catalog/<type>/<id>[/skip=N].json. Whose rows they are comes only from the token.
    `ago`: the request's x-test-ago, read only in the local test run (turn.ts, turnTime). */
-/* `heard`: told the hub the rows are for, so the request is counted as that hub's (requests.ts). */
-export async function rows(env: Env, path: string[], ago: string | null = null, heard?: (hub: string) => void): Promise<Response> {
+/* `heard`: told the hub the rows are for, so the request is counted as that hub's (requests.ts). `later`: the request's waitUntil,
+   for what is read again behind (Opened). */
+export async function rows(env: Env, path: string[], ago: string | null = null, heard?: (hub: string) => void, later: (work: Promise<unknown>) => void = () => {}): Promise<Response> {
   const [token, what, type, id, extra] = path;
   if (!token) return answer(404, {err: 'Not found'});
   const owner = await env.DB.prepare('SELECT hub, person FROM rows_keys WHERE id = ?').bind(await sha(token)).first<{hub: string; person: string}>();
@@ -603,7 +635,7 @@ export async function rows(env: Env, path: string[], ago: string | null = null, 
   heard?.(owner.hub);
   if (what === 'manifest.json' && !type) return answer(200, {id: MANIFEST, version: '1.0.0', name: 'AIOHub rows', description: 'Your watchlist, what you watched lately, recommendations, what’s next and what’s new, from the hub.',
     resources: ['catalog'], types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb'], catalogs: Object.values(SERVED).map(row => ({type: row.type, id: row.id, name: row.name, extra: [{name: 'skip'}]}))});
-  return rowOf(env, owner, what, type, id, extra, ago);
+  return rowOf(env, owner, what, type, id, extra, ago, openedBy(later));
 }
 /* Their own rows, by catalog (`type/id`, as their setup asks the addon for it): the ones whose emptiness is noted (EMPTY, below),
    so the list of their libraries can leave an empty one out (kept.ts, shown). Their Watchlist (and its MDBList side on its own),
@@ -629,7 +661,7 @@ export async function recheck(env: Env, hub: string, person: string, catalogs: s
   for (const at of catalogs) {const [type, id] = at.split('/'); if (ownCatalog(type, id)) await rowOf(env, {hub, person}, 'catalog', type, `${id}.json`, undefined, null);}
 }
 /* One row, of someone's. */
-async function rowOf(env: Env, owner: {hub: string; person: string}, what: string, type: string, id: string, extra: string | undefined, ago: string | null): Promise<Response> {
+async function rowOf(env: Env, owner: {hub: string; person: string}, what: string, type: string, id: string, extra: string | undefined, ago: string | null, opened?: Opened): Promise<Response> {
   const name = (extra ?? id ?? '').replace(/\.json$/, ''), catalog = extra ? id : name;
   const list = /^list_(mine|liked)_(\d{1,12})$/.exec(catalog ?? ''), shared = /^list_shared_([a-f0-9]{12})$/.exec(catalog ?? '');
   const mine = what === 'catalog' && forYouRow(catalog ?? '', type ?? '');
@@ -645,7 +677,7 @@ async function rowOf(env: Env, owner: {hub: string; person: string}, what: strin
   // `sure.short`: something one of their own rows is made from could not be read whole just now (fill).
   const own = !mine && !service && ownCatalog(type, catalog), sure: Told = {whole: false, reads: 0};
   const listed = async (want: number) => {
-    const all = service ? await serviceTitles(env, owner.hub, row.id) : mine ? await forYouServed(env, owner.hub, owner.person, row.id, row.type as 'movie' | 'series') : await fill(env, owner.hub, owner.person, row, want, sure);
+    const all = service ? await serviceTitles(env, owner.hub, row.id) : mine ? await forYouServed(env, owner.hub, owner.person, row.id, row.type as 'movie' | 'series', opened) : await fill(env, owner.hub, owner.person, row, want, sure, opened);
     return row.type === 'all' ? all : all.filter(item => item.type === row.type);
   };
   /* THE ONE WAY OUT: every list the hub hands to a person's apps is filtered here by their content limit (limit.ts), whatever
@@ -673,30 +705,30 @@ async function rowOf(env: Env, owner: {hub: string; person: string}, what: strin
    rows (ownCatalog): something it is made from could not be read just now, or is not known whole, so what came may be less than
    there is. */
 const linkOf = async (env: Env, hub: string, person: string) => env.TRAKT_CLIENT_ID ? getSecret<{again?: boolean}>(env, hub, person, LINK) : null;
-async function fill(env: Env, hub: string, person: string, row: Served, want: number, told?: Told): Promise<Item[]> {
+async function fill(env: Env, hub: string, person: string, row: Served, want: number, told?: Told, opened?: Opened): Promise<Item[]> {
   // A list someone in their hub shared: found by this hub and its id (never another hub's), and read as the sharer's own list,
   // with the sharer's login, from the one copy kept of it for them (shared.ts). Nothing of the sharer's goes out but its titles.
-  if (row.shared) {const found = await shareOf(env, hub, row.shared), list = LIST_ROW.exec(found?.list ?? ''); return found && list ? itemsOf(env, hub, found.person, listServed(list[1], list[2]), want) : [];}
+  if (row.shared) {const found = await shareOf(env, hub, row.shared), list = LIST_ROW.exec(found?.list ?? ''); return found && list ? itemsOf(env, hub, found.person, listServed(list[1], list[2]), want, '', undefined, undefined, opened) : [];}
   const link = await linkOf(env, hub, person);
   // Recommended: what was worked out for them, with Trakt's own mixed in when it is connected (recs.ts), one way under a limit or not.
-  if (row.kind === 'movies' || row.kind === 'shows') return recommendedOf(env, hub, person, row.type as 'movie' | 'series', link ? await itemsOf(env, hub, person, row, want) : []);
+  if (row.kind === 'movies' || row.kind === 'shows') return recommendedOf(env, hub, person, row.type as 'movie' | 'series', link ? await itemsOf(env, hub, person, row, want, '', undefined, undefined, opened) : []);
   // New for you and Up Next: Trakt's when it is connected, and what the hub found for the shows Trakt does not know of after;
   // without Trakt, all of it from what they watched and what was looked up ahead (ahead.ts).
-  if (row.kind === 'fresh') return link ? freshOf(env, hub, person, row, told) : freshHere(env, hub, person);
-  if (row.kind === 'next') return nextHere(env, hub, person, link ?? null, link ? await itemsOf(env, hub, person, row, want, '', told) : [], told);
-  if (row.kind === 'list') return link ? itemsOf(env, hub, person, row, want, '', told) : [];
+  if (row.kind === 'fresh') return link ? freshOf(env, hub, person, row, told, opened) : freshHere(env, hub, person);
+  if (row.kind === 'next') return nextHere(env, hub, person, link ?? null, link ? await itemsOf(env, hub, person, row, want, '', told, undefined, opened) : [], told, opened);
+  if (row.kind === 'list') return link ? itemsOf(env, hub, person, row, want, '', told, undefined, opened) : [];
   // Recently Watched: what they watched, wherever it is known from (watchedOf), as far as it is in order for sure.
   if (row.kind === 'history') {
-    const watched = await watchedOf(env, hub, person, want, link ?? null);
+    const watched = await watchedOf(env, hub, person, want, link ?? null, undefined, opened);
     if (told && (!watched.known || watched.unfinished || watched.short)) told.short = true;
     return watched.since ? watched.items.filter(item => item.at >= watched.since) : watched.items;
   }
   // Their MDBList watchlist alone (an address from before), or the Watchlist: Trakt's, MDBList's, or both as one.
-  const {mine, theirs} = await watchlists(env, hub, person, row.kind === 'mdb_watchlist' ? null : link, want, told);
+  const {mine, theirs} = await watchlists(env, hub, person, row.kind === 'mdb_watchlist' ? null : link, want, told, opened);
   return mine.length && theirs.length ? merged(mine, theirs) : mine.length ? mine : theirs;
 }
 /* The two watchlists, each as far as its first `want` titles: Trakt's when it is connected, MDBList's with their own key. */
-async function watchlists(env: Env, hub: string, person: string, link: unknown, want: number, told?: Told): Promise<{mine: Item[]; theirs: Item[]}> {
+async function watchlists(env: Env, hub: string, person: string, link: unknown, want: number, told?: Told, opened?: Opened): Promise<{mine: Item[]; theirs: Item[]}> {
   const key = (await getSecret<{key?: string}>(env, hub, person, 'mdblist'))?.key ?? '';
-  return {mine: link ? await itemsOf(env, hub, person, SERVED.watchlist, want, '', told) : [], theirs: key ? await itemsOf(env, hub, person, MDB_WATCHLIST, want, key, told) : []};
+  return {mine: link ? await itemsOf(env, hub, person, SERVED.watchlist, want, '', told, undefined, opened) : [], theirs: key ? await itemsOf(env, hub, person, MDB_WATCHLIST, want, key, told, undefined, opened) : []};
 }

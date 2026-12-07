@@ -1633,7 +1633,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     }
     // A person's Trakt rows, read by their AIOMetadata setup. The token in the address is the only key (see rows.ts).
     // Counted as the hub's whose rows they are, under AIOMetadata, which reads them (requests.ts): never as no hub's.
-    if (first === 'rows' && method === 'GET') return await rows(env, path.slice(1), request.headers.get('x-test-ago'), hub => countAs(request, hub, 'AIOMetadata'));
+    if (first === 'rows' && method === 'GET') return await rows(env, path.slice(1), request.headers.get('x-test-ago'), hub => countAs(request, hub, 'AIOMetadata'), work => ctx?.waitUntil(work));
     // Starting a copy with no hub from a backup (backup.ts): behind the same setup code a new hub needs, and only into an empty copy.
     if (first === 'restore' && method === 'POST') {const got = await restore(request, env, second ?? '', body); return reply(got.answer, 200, got.account ? await startSession(env, {account: got.account}) : {});}
     const who = await whoIs(request, env);
