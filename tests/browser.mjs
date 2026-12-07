@@ -31,9 +31,11 @@ http.createServer(async (request, answer) => {
   const send = (status, body) => {answer.writeHead(status, {'content-type': 'application/json'}); answer.end(JSON.stringify(body));};
   let raw = ''; for await (const chunk of request) raw += chunk;
   if (request.url === '/trakt/oauth/revoke') return send(200, {});
-  // The uptime tracker's public status (worker/uptime.ts), made up: two AIOMetadata servers and one of another group.
+  // The uptime tracker's public status (worker/uptime.ts), made up: three AIOMetadata servers and one of another group; and each
+  // server's own settings as it answers them (SERVERS_VIA): on meta-off, Jellyfin is off, so player apps can't use it.
   if (request.url.startsWith('/uptime')) return send(200, {services: [{group: 'AIOMetadata', url: 'https://meta-one.example/configure/', hoster: 'One', uptimeWindows: {d30: 98.5}},
-    {group: 'AIOMetadata', url: 'https://meta-two.example/configure', hoster: 'Two', uptimeWindows: {d30: 99.97}}, {group: 'AIOStreams', url: 'https://streams-three.example/', hoster: 'Three', uptimeWindows: {d30: 100}}]});
+    {group: 'AIOMetadata', url: 'https://meta-two.example/configure', hoster: 'Two', uptimeWindows: {d30: 99.97}}, {group: 'AIOMetadata', url: 'https://meta-off.example/', hoster: 'Off', uptimeWindows: {d30: 100}}, {group: 'AIOStreams', url: 'https://streams-three.example/', hoster: 'Three', uptimeWindows: {d30: 100}}]});
+  if (request.url.startsWith('/servers/')) return send(200, {addonVersion: '4.2.3', jellyfinEnabled: !request.url.startsWith('/servers/meta-off.example/')});
   // Ada's own Trakt lists (one private) and one she liked, read through the hub's Trakt link once she connects it: more than Add
   // row shows at first.
   if (request.url.startsWith('/trakt/users/me/lists')) return send(200, [{name: 'Heist nights', privacy: 'private', item_count: 12, ids: {trakt: 501}},
@@ -103,7 +105,9 @@ await owner.getByRole('heading', {name: 'Which servers should your hub use?'}).w
   // Public AIOMetadata servers to pick from, each with its uptime over 30 days, the best first, the tracker credited with a link
   // (worker/uptime.ts; a stand-in of its file here). One picked fills the address; the one in the field is marked.
   const listed = owner.locator('.public-servers li');
-  await listed.first().waitFor(); assert.deepEqual((await listed.allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['meta-two.example Two · 99.97% up', 'meta-one.example One · 98.5% up']);
+  await listed.first().waitFor(); assert.deepEqual((await listed.allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['meta-two.example Two · 99.97% up', 'meta-one.example One · 98.5% up', 'meta-off.example Off · 100% up · Player apps aren’t switched on there']);
+  // One whose AIOMetadata has player apps off: greyed, last whatever its uptime, and not to be picked.
+  assert.equal(await listed.filter({hasText: 'meta-off.example'}).getByRole('button').count(), 0); assert.equal(await listed.filter({hasText: 'meta-off.example'}).getAttribute('class'), 'unusable');
   assert.equal(await owner.locator('.public-servers').getByRole('link', {name: 'IbbyLabs Uptime Tracker'}).getAttribute('href'), new URL(UP).origin);
   await listed.getByRole('button', {name: 'meta-one.example'}).click(); assert.equal(await meta.inputValue(), 'https://meta-one.example');
   await listed.filter({hasText: 'meta-one.example'}).getByText(/· this one$/).waitFor(); await meta.fill(usual);

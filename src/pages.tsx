@@ -1438,20 +1438,21 @@ function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
 }
 /* Public AIOMetadata servers to pick from, each with how often it was up over the last 30 days (worker/uptime.ts: the uptime
    tracker's public figures, asked when this opens, kept a day), the best first, the tracker named with a link. One picked fills
-   the address, to be checked and saved as any other. The one in the field is marked by its exact host. Nothing from the tracker
-   (switched off, or not answering): nothing shown, and the field is as it was. */
-type Uptimes = {servers: {host: string; name: string; d30: number}[]; from?: {name: string; url: string}};
+   the address, to be checked and saved as any other. The one in the field is marked by its exact host. One whose AIOMetadata says
+   player apps are off there (`players: false`, asked with the tracker's figures and kept with them) is greyed, says so, and cannot
+   be picked, after the rest. Nothing from the tracker (switched off, or not answering): nothing shown, and the field is as it was. */
+type Uptimes = {servers: {host: string; name: string; d30: number; players?: false}[]; from?: {name: string; url: string}};
 const hostIn = (address: string) => {try {return new URL(address.trim()).host.toLowerCase();} catch {return '';}};
 function PublicServers({live, current, onPick}: {live: Live; current: string; onPick: (address: string) => void}) {
   const [got, setGot] = useState<Uptimes | null>(null);
   // (Not in the preview, which asks nothing outside its own made-up hub: no list there.)
   useEffect(() => {let on = true; if (!SAMPLE) void live.call<Uptimes>('GET', '/api/uptime').then(found => {if (on) setGot(found);}, () => {}); return () => {on = false;};}, []);
   if (!got?.servers.length) return null;
-  const mine = hostIn(current), servers = [...got.servers].sort((a, b) => b.d30 - a.d30 || a.host.localeCompare(b.host));
+  const mine = hostIn(current), servers = [...got.servers].sort((a, b) => Number(a.players === false) - Number(b.players === false) || b.d30 - a.d30 || a.host.localeCompare(b.host));
   return <div className="public-servers">
     <p className="small">Public AIOMetadata servers, and how much of the last 30 days each was up:</p>
-    <ul>{servers.map(one => <li key={one.host}><button type="button" className="link small" onClick={() => onPick(`https://${one.host}`)}>{one.host}</button>
-      <span className="muted small"> {one.name} · {one.d30.toLocaleString(undefined, {maximumFractionDigits: 2})}% up{one.host === mine ? ' · this one' : ''}</span></li>)}</ul>
+    <ul>{servers.map(one => <li key={one.host} className={one.players === false ? 'unusable' : undefined}>{one.players === false ? <span className="small">{one.host}</span> : <button type="button" className="link small" onClick={() => onPick(`https://${one.host}`)}>{one.host}</button>}
+      <span className="muted small"> {one.name} · {one.d30.toLocaleString(undefined, {maximumFractionDigits: 2})}% up{one.players === false ? ' · Player apps aren’t switched on there' : ''}{one.host === mine ? ' · this one' : ''}</span></li>)}</ul>
     {got.from && <p className="muted small">Uptime from the <a className="link" href={got.from.url} target="_blank" rel="noreferrer">{got.from.name}</a>.</p>}
   </div>;
 }
