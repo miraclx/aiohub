@@ -215,6 +215,8 @@ export interface Hub {
     forgotAt?: number | null;
     // When setups left on an old server were last removed, and how many of this hub's wait (worker/native.ts, leaving): only once there were any.
     leftAt?: number | null; leftDue?: number;
+    // When the hub's AIOStreams setup was last given to another listed Streams server, and how many are behind (worker/native.ts, ready).
+    streamsAt?: number | null; streamsBehind?: number;
     /* Copies of people's history on their own servers (worker/history.ts), only once there is one: when the last was made (unix seconds), how many are
        kept, and how many were too big to keep (the copy kept before stays). */
     historyAt?: number; historyKept?: number; historyBig?: number; historyToCopy?: number; historyMoving?: number; historyMoved?: number;
@@ -251,7 +253,9 @@ export interface Hub {
   // forYouHour: the UTC hour the day's For you picking starts.
   // syncEvery: about how many minutes pass between one person's looks at Trakt while they use their apps (worker/sync.ts, turnEvery;
   // about an hour otherwise).
-  forYouHour?: number; syncEvery?: number; v?: number; serverName?: string; tmdb?: boolean; mdblist?: boolean; mdblistAccount?: string | null; scrobble?: boolean; webPlayer?: string; traktClient?: string; metaUrl?: string; missing?: string[]; traktLink?: string; name: string; code: string; hostUrl: string; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; groups: Group[]; people: Person[];
+  forYouHour?: number; syncEvery?: number; v?: number; serverName?: string; tmdb?: boolean; mdblist?: boolean; mdblistAccount?: string | null; scrobble?: boolean; webPlayer?: string; traktClient?: string; metaUrl?: string; missing?: string[];
+  // The other Streams servers listed, in order, for the manager: the sources each does not offer, and whether the hub's setup there is in step.
+  streamsAlso?: {url: string; missing: string[]; ready: boolean}[]; traktLink?: string; name: string; code: string; hostUrl: string; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; groups: Group[]; people: Person[];
   me: {name: string; theme: 'dark' | 'light' | 'auto'; accent?: Accent; passkeys: {id: string; name: string; added: string}[]};
 }
 

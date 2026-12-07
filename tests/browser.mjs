@@ -72,6 +72,14 @@ async function traktIn(context) {
     : route.request().url().endsWith('/users/settings') && route.request().headers().authorization === 'Bearer access' && route.request().headers()['trakt-api-key'] === 'local-trakt-client' ? json(route, 200, {user: {username: 'adatrakt'}}) : json(route, 401, {}));
 }
 
+// Two more AIOStreams servers, for the Streams list (worker/api.ts, setStreams): each says what it is, as the hub asks before listing
+// it; the first does not offer Meteor. Nothing else answers, so the hub's setup is never made on them here.
+const backups = await Promise.all([['meteor'], []].map(lacks => new Promise(done => {
+  const server = http.createServer((request, answer) => {
+    if (request.url !== '/api/v1/status') return request.socket.destroy();
+    answer.writeHead(200, {'content-type': 'application/json'}); answer.end(JSON.stringify({data: {settings: {protected: false, presets: ['custom', 'stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz'].filter(ID => !lacks.includes(ID)).map(ID => ({ID}))}}}));
+  }).listen(0, '127.0.0.1', () => done(`http://127.0.0.1:${server.address().port}`)); server.unref();
+})));
 const owner = await open();
 await owner.goto(BASE + '/'); await owner.getByRole('heading', {name: 'Sign in'}).waitFor(); await shot(owner, '1-signin');
 // A quiet credit under every page, signed in or not.
@@ -1414,6 +1422,37 @@ const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRo
   await serverRow(owner, 'Home and posters').getByRole('button').first().click(); assert.equal(await card.locator('input').count(), 0);
   // On a phone the status drops under the name, and nothing runs off the side.
   await owner.setViewportSize({width: 390, height: 844}); await openServer(owner, 'Streams'); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); await snap('real-16d-servers-phone'); await serverRow(owner, 'Streams').getByRole('button').first().click();
+  // The Streams list: under the Streams row, the servers the hub asks next when the one in use fails a lookup. Each added is checked first,
+  // then says it is getting ready until the hub's setup is made there (worker/native.ts, ready); the card says the keys go with it.
+  await owner.setViewportSize({width: 1280, height: 900}); await openServer(owner, 'Streams');
+  const list = card.locator('.streams-list'), also = () => list.locator('.streams-also li'), [one, two] = backups, add = list.getByRole('button', {name: 'Check and add'});
+  await list.getByRole('heading', {name: 'If this server fails'}).waitFor(); text = await list.textContent();
+  assert.ok(text.includes('the hub asks the next one on this list straight away') && text.includes('Your keys are kept on each server on this list.') && !/—|cloudflare/i.test(text), text);
+  assert.equal(await also().count(), 0); assert.ok(await add.isDisabled(), 'nothing typed');
+  await list.getByLabel('Address of a server to add').fill(UP); await add.click(); await toast(owner).filter({hasText: 'That one is in use already.'}).waitFor();
+  await list.getByLabel('Address of a server to add').fill(one); await add.click(); await toast(owner).filter({hasText: 'Added. The hub gets it ready in the next few minutes.'}).waitFor();
+  await also().first().getByText('Getting ready (1 source not offered there)', {exact: true}).waitFor(); assert.equal(await list.getByLabel('Address of a server to add').inputValue(), '');
+  await serverRow(owner, 'Streams').locator('.server-also').getByText('Getting ready: 127.0.0.1.', {exact: true}).waitFor();
+  // Made ready there (as the cron does): it says so, with what it does not offer; Background work has a row for it.
+  sqlLocal("DELETE FROM rows_cache WHERE kind = 'streams-behind'"); await owner.reload(); await serverRow(owner, 'Streams').locator('.server-also').getByText('Also ready: 127.0.0.1 (1 source not offered there).', {exact: true}).waitFor();
+  await job('Keeping streams ready').getByText('Keeps the stream setup on each server on the Streams list the same as the one in use, so it can answer when that one fails.', {exact: true}).waitFor(); await job('Keeping streams ready').getByText('after a change', {exact: true}).waitFor();
+  await snap('real-16d-servers-also');
+  // A second, moved up above the first, then taken off; the state holds the order the card shows.
+  await openServer(owner, 'Streams'); await list.getByLabel('Address of a server to add').fill(two); await add.click(); await toast(owner).filter({hasText: 'Added.'}).waitFor();
+  const order = async () => (await (await owner.request.get(BASE + '/api/state')).json()).hub.streamsAlso.map(item => item.url);
+  await also().nth(1).waitFor(); assert.deepEqual(await order(), [one, two]);
+  await also().nth(1).getByRole('button', {name: /^Move .* up$/}).click(); await toast(owner).filter({hasText: 'Order saved'}).waitFor(); assert.deepEqual(await order(), [two, one]);
+  assert.equal(await also().first().getByRole('button', {name: /up$/}).count(), 0, 'the first has nowhere to go up');
+  await also().first().getByRole('button', {name: /^Take .* off the list$/}).click(); await toast(owner).filter({hasText: 'taken off the list'}).waitFor(); assert.deepEqual(await order(), [one]);
+  if (shots) await card.screenshot({path: `${shots}/real-16d-servers-list.png`});
+  // Use this one now: it is the one in use, and the one it was on goes to the top of the list.
+  await also().first().getByRole('button', {name: 'Use this one now'}).click(); await toast(owner).filter({hasText: 'Streams come from 127.0.0.1 now'}).waitFor();
+  let now = (await (await owner.request.get(BASE + '/api/state')).json()).hub; assert.equal(now.hostUrl, one); assert.deepEqual(now.streamsAlso.map(item => item.url), [UP]);
+  // On a phone, the list's buttons go under each server, and nothing runs off the side.
+  await owner.setViewportSize({width: 390, height: 844}); await openServer(owner, 'Streams'); await also().first().waitFor(); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  // As it was: the site's usual server, nothing listed.
+  sqlLocal("UPDATE hubs SET data = json_remove(json_set(data, '$.hostUrl', ''), '$.streamsAlso', '$.missing'); DELETE FROM rows_cache WHERE kind = 'streams-behind'"); await owner.reload(); await serverRow(owner, 'Streams').waitFor();
+  now = (await (await owner.request.get(BASE + '/api/state')).json()).hub; assert.equal(now.hostUrl, ''); assert.equal(now.streamsAlso, undefined); assert.equal(await serverRow(owner, 'Streams').locator('.server-also').count(), 0);
 }
 // A backup (src/pages.tsx, BackupCard, BackupSheet): under General, begun with the password again and a passphrase offered as eight words
 // (or one of their own, 12 characters or more); offered again before Delete this hub. Made and restored in tests/aiom.test.mjs.

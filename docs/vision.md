@@ -13,12 +13,12 @@ This page says where AIOHub is going; not all of it is built.
   each person has seen, and one choice, Watched titles, for what is done with it everywhere; For you and Right now, picked by one
   engine; Services, and the Genres folders with a TMDB theme, made from several sources, each with a stand-in;
   a hub can move to another AIOMetadata or AIOStreams server, even one that is down, taking each person's history along (from a
-  copy the hub keeps of everyone's, when the old server is down), and a backup of it can start a new copy; Background work says how far each job is, and names a ready-made list gone or
-  nearly empty.
+  copy the hub keeps of everyone's, when the old server is down), and a backup of it can start a new copy; streams through the hub,
+  with the hub's AIOStreams setup kept ready on each Streams server the manager lists and the next asked when one fails a lookup
+  ([failover](failover.md), step 2); Background work says how far each job is, and names a ready-made list gone or nearly empty.
 - **Not built yet:** the source graph under "How it works inside" (rows are still made the way each was first written; the steps
   there: [the source graph](graph.md), of which the first, kept copies that say whether they follow what someone does, is built); moving to
-  another AIOMetadata server by itself when the one in use fails, and AIOStreams kept ready on each server the manager lists and
-  chosen per request ([designed](failover.md)); moving a person, or a live hub, to another hub; a stand-in for every
+  another AIOMetadata server by itself when the one in use fails ([designed](failover.md)); moving a person, or a live hub, to another hub; a stand-in for every
   list (the ready-made rows, and the Genres folders with no TMDB theme or a list the hub can't read, still rest on one list each,
   now checked weekly).
 

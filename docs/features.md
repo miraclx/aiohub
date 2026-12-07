@@ -188,6 +188,13 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   and the hub asks AIOStreams, passing the app's own user agent on, and hands the answer back untouched; none is kept. What
   AIOStreams offers (its manifest) is kept at the hub and asked again daily, and answers while AIOStreams fails, so subtitles
   stay on. Its failures are counted by person and minute, as AIOMetadata's are.
+- **A Streams list.** Other AIOStreams servers to fall back on, in order, each checked as it is added. The hub's stream setup is
+  kept on each (its own sign-in there), the same as the one in use, hand edits in AIOStreams' Advanced page too, a few minutes
+  after a change; Background work has a line, Keeping streams ready. A lookup the one in use fails (no answer, an error, too busy,
+  or AIOStreams' own error) is asked of the next at once, and a slow one is joined by the next after six seconds, all inside the
+  apps' fifteen. Nothing moves: the next lookup asks the first again. Use this one now switches at once. The card says "Also
+  ready" and how many of the hub's sources a server doesn't offer, and that the keys are kept on each.
+- **AIOStreams can't hold up Home.** A sync sends Home changes to AIOMetadata whether or not AIOStreams answers.
 - **One server for the apps.** The server the apps see stays the same through a move, and an app that checks the server is
   there gets its last answer while AIOStreams doesn't answer.
 - **History taken along.** For everyone, MDBList sync or not, a move takes what they watched, where they stopped, and what they

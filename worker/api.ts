@@ -6,7 +6,7 @@ import {ACCENTS} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isNow, isPlace, nowRow, STARTING_BUDGET, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, signed} from './passkeys';
-import {HUB_OWNER, SETUPS, SETUPS_OWNER, SETUPS_VERSION, leftShown, previews, removePlayers, syncInTurn, tryServer} from './native';
+import {BEHIND, HUB_OWNER, SETUPS, SETUPS_OWNER, SETUPS_VERSION, behindAll, leftShown, previews, removePlayers, syncInTurn, tryServer, unlisted} from './native';
 import {NOTICE, NOTICE_PAGE, cleanAddress, changed as homeChanged} from './notice';
 import {forgetHub, forgetSeats} from './front';
 import {EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
@@ -125,7 +125,8 @@ const cleanId = (value: string) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(value) ? val
 const cleanPassword = (value: unknown) => typeof value === 'string' && value.length >= 8 && value.length <= 200 ? value : bad(400, 'Use a password of at least 8 characters');
 
 /* ---------- rows as stored ---------- */
-interface HubData {hostUrl: string; serverName?: string; budget?: number; metaUrl?: string; missing?: string[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; order?: string[]}
+// `streamsAlso`: the other Streams servers listed, in order, each with the sources it does not offer (setStreams).
+interface HubData {hostUrl: string; serverName?: string; budget?: number; metaUrl?: string; missing?: string[]; streamsAlso?: {url: string; missing: string[]}[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; order?: string[]}
 interface GroupData {rows: Row[] | null; settings: Overrides; paused?: boolean}
 // picks: rows they switched on or off before any change made a Home of their own (see rowsOf in data.ts); read, and no longer made.
 interface PersonData {rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; trakt: boolean; lists: boolean}
@@ -214,7 +215,9 @@ const names = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]
 // `used`: the background work's runs on each whole day before today, newest first (util.ts, USED), as [day, runs with work, runs].
 // `traktWaited`: the seconds Trakt held this copy today (WAITED). Both for the whole copy, every hub together.
 const usedOf = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]')) as unknown; return Array.isArray(got) ? got.filter((row): row is [string, number, number] => Array.isArray(row) && typeof row[0] === 'string').map(([day, used, runs]) => ({day, used: Number(used) || 0, runs: Number(runs) || 0})) : [];} catch {return [];}};
-const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, historyToCopy, historyMoving, historyMoved, used, traktWaited, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number; every: number}, address: string) => ({...rest, ...hours,
+/* The Streams servers listed whose setup is behind (native.ts, BEHIND), as kept. */
+const behindOf = (items: unknown): string[] => {try {const got = JSON.parse(String(items ?? '[]')); return Array.isArray(got) ? got.map(String) : [];} catch {return [];}};
+const jobsOf = ({streamsAt, streamsBehind, syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, historyToCopy, historyMoving, historyMoved, used, traktWaited, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number; every: number}, address: string) => ({...rest, ...hours,
   used: usedOf(used), traktWaited: Math.max(0, Number(traktWaited) || 0),
   // Copies of people's history on their own servers (history.ts): only once there is one.
   ...(historyAt ? {historyAt: Math.floor(Number(historyAt)), historyKept: Number(historyKept) || 0, historyBig: Number(historyBig) || 0} : {}),
@@ -225,6 +228,8 @@ const jobsOf = ({syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noti
   ...(Number(historyMoving) || Number(historyMoved) ? {historyMoving: Number(historyMoving) || 0, historyMoved: Number(historyMoved) || 0} : {}),
   // Setups left on a server the hub moved away from (native.ts, leaving): only once there ever were any.
   ...(Number(leftDue) || leftAt ? {leftAt: leftAt ?? null, leftDue: Number(leftDue) || 0} : {}),
+  // The hub's AIOStreams setup kept ready on the other Streams servers listed (native.ts, ready): when that last ran, and how many are behind.
+  ...(streamsAt || behindOf(streamsBehind).length ? {streamsAt: streamsAt ?? null, streamsBehind: behindOf(streamsBehind).length} : {}),
   // When the last backup was begun (backup.ts), once there was one.
   ...(backupAt ? {backupAt} : {}), updating: Number(setups ?? -1) !== SETUPS_VERSION, listsBad: names(listsBad), servicesMissed: names(servicesMissed),
   notice: typeof noticeHost === 'string' ? {address, host: noticeHost, at: Number(noticeAt) || 0, result: noticeResult ?? null, waiting: noticeWanted === 2, again: noticeWanted === 2 && noticeRetry === 1} : null}) as unknown as Hub['jobs'];
@@ -252,6 +257,7 @@ async function state(env: Env, who: Who) {
       (SELECT max(day) FROM drift WHERE hub = ?1 AND work IS NULL) AS checked, (SELECT count(*) FROM drift WHERE hub = ?1 AND day = (SELECT max(day) FROM drift WHERE hub = ?1) AND work IS NULL) AS people, (SELECT count(*) FROM drift WHERE hub = ?1 AND work IS NOT NULL) AS checking,
       (SELECT max(at) FROM foryou WHERE hub = ?1) AS pickedAt, (SELECT count(*) FROM foryou_sync WHERE hub = ?1) AS syncing, (SELECT min(at) FROM foryou_sync WHERE hub = ?1) AS syncingSince, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = ?4 AND kind = ?5) AS setups, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recsAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recs, (SELECT min(at) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recsDue, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheadAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheads, (SELECT min(at) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheadDue, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'certs') AS ratedAt, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'titles') AS titlesAt, (SELECT at FROM runs WHERE job = 'forget') AS forgotAt, (SELECT json_extract(items, '$.ran') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsAt, (SELECT json_extract(items, '$.bad') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsBad, (SELECT json_extract(items, '$.unknown') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsUnknown, (SELECT json_extract(items, '$.checked') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsChecked, (SELECT json_array_length(items, '$.todo') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsLeft, (SELECT json_extract(items, '$.missed') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesMissed, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'moments') AS momentsAt, (SELECT json_extract(items, '$.ran') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesAt, (SELECT json_extract(items, '$.of') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesOf, (SELECT json_array_length(items, '$.todo') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesLeft, (SELECT coalesce(sum(json_array_length(items, '$.want')), 0) FROM rows_cache WHERE hub = ?1 AND kind = 'certs') AS rating, (SELECT max(at) FROM rows_cache WHERE hub = ?1 AND kind = 'shelf') AS shelved, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'shelf') AS shelves, (SELECT max(good) FROM sync WHERE hub = ?1 AND matching = 1) AS matched, (SELECT count(*) FROM sync WHERE hub = ?1 AND matching = 1) AS matching, (SELECT max(good) FROM favs WHERE hub = ?1) AS hearted, (SELECT count(*) FROM favs f WHERE f.hub = ?1 AND EXISTS (SELECT 1 FROM secrets s WHERE s.hub = f.hub AND s.owner = f.person AND s.kind = ?3)) AS hearting, (SELECT count(*) FROM sync y JOIN secrets s ON s.hub = y.hub AND s.owner = y.person AND s.kind = ?3 WHERE y.matching = 1) AS syncAll, (SELECT max(lists_at) FROM drift WHERE hub = ?1) AS listed, (SELECT count(*) FROM people p JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'mdblist' WHERE p.hub = ?1 AND json_extract(p.data, '$.lists') = 1) AS listers, (SELECT max(at) FROM level WHERE hub = ?1) AS levelAt, (SELECT count(*) FROM level WHERE hub = ?1 AND work IS NOT NULL) AS levelling, (SELECT min(c.at) FROM rows_cache c JOIN people p ON p.hub = c.hub AND p.id = c.person WHERE c.hub = ?1 AND c.kind = 'shelf' AND EXISTS (SELECT 1 FROM json_each(p.data, '$.rows') r WHERE json_extract(r.value, '$.id') IN ('trakt-lists', 'trakt-liked-lists') AND json_extract(r.value, '$.on') = 1)) AS shelfDue,
       (SELECT host FROM notices WHERE hub = ?1) AS noticeHost, (SELECT called FROM notices WHERE hub = ?1) AS noticeAt, (SELECT result FROM notices WHERE hub = ?1) AS noticeResult, (SELECT wanted FROM notices WHERE hub = ?1) AS noticeWanted, (SELECT retry FROM notices WHERE hub = ?1) AS noticeRetry,
+      (SELECT at FROM runs WHERE job = 'streams-ready') AS streamsAt, (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'streams-behind') AS streamsBehind,
       (SELECT at FROM runs WHERE job = 'leaving') AS leftAt, (SELECT count(*) FROM secrets WHERE hub = ?1 AND (kind = 'players-was' OR substr(kind, 1, 5) = 'left:')) AS leftDue,
       (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'backup') AS backupAt,
       (SELECT max(at) / 1000 FROM server_history WHERE hub = ?1) AS historyAt, (SELECT count(*) FROM server_history WHERE hub = ?1 AND body IS NOT NULL) AS historyKept, (SELECT count(*) FROM server_history WHERE hub = ?1 AND big > 0) AS historyBig,
@@ -349,7 +355,10 @@ async function state(env: Env, who: Who) {
   return {
     role: mine ? 'person' : 'owner', personId: mine ?? null,
     hub: {
-      name: '', serverName: data.serverName ?? '', code: hub.code, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [], traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: data.addons, defaults: data.defaults, rows: data.rows, v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'),
+      name: '', serverName: data.serverName ?? '', code: hub.code, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [],
+      // The other Streams servers listed, for the manager: each with the sources it does not offer and whether the hub's setup there is in
+      // step with the one in use (native.ts, ready).
+      ...(mine || !data.streamsAlso?.length ? {} : {streamsAlso: (data.streamsAlso ?? []).map(one => ({url: one.url, missing: one.missing ?? [], ready: !behindOf((jobs.results[0] as {streamsBehind?: string}).streamsBehind).includes(one.url)}))}), traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: data.addons, defaults: data.defaults, rows: data.rows, v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'),
       ...(account === null ? {} : {mdblistAccount: account}), scrobble: !!env.TRAKT_CLIENT_ID, traktClient: env.TRAKT_CLIENT_ID ?? '',
       // The web player the Devices page links to (WEB_PLAYER, util.ts), '' for none.
       webPlayer: webPlayer(env),
@@ -399,7 +408,7 @@ const versioned = (changes: number) => {if (!changes) bad(409, 'This changed som
 async function saveHub(env: Env, who: Who, body: Body) {
   const was = JSON.parse(who.hub.data) as HubData, data: HubData = {
     // Which servers the hub uses is changed on its own, after they have been checked; never as part of a page save.
-    hostUrl: was.hostUrl, metaUrl: was.metaUrl, missing: was.missing,
+    hostUrl: was.hostUrl, metaUrl: was.metaUrl, missing: was.missing, streamsAlso: was.streamsAlso,
     // Accounts are added and removed with their key, one at a time, never as part of a page save.
     services: was.services,
     // What apps and Trakt call the hub. Empty means the usual name.
@@ -1171,27 +1180,56 @@ function origin(value: unknown, what: string, env?: Env): string {
   if (url.protocol !== 'https:' || !url.hostname.includes('.') || /^[\d.]+$/.test(url.hostname) || url.hostname.includes(':') || url.username || url.port) bad(400, `${what} must be a public https address`);
   return url.origin;
 }
+const asked = (address: string) => fetch(address, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, redirect: 'manual'}).then(answer => answer.status === 200 ? answer.json() : null, () => null) as Promise<Record<string, any> | null>;
+/* An AIOStreams server asked what it is before the hub uses or lists it: the sources it does not offer, or why it will not do. */
+async function streamsServer(up: string): Promise<string[]> {
+  const status = await asked(`${up}/api/v1/status`), presets = status?.data?.settings?.presets as {ID: string; DISABLED?: unknown}[] | undefined;
+  if (!Array.isArray(presets)) bad(400, 'That address did not answer as an AIOStreams server');
+  if (status!.data.settings.protected) bad(400, 'That AIOStreams server asks for a password to make new setups, which the hub cannot give.');
+  const offered = new Set(presets!.filter(item => !item.DISABLED).map(item => item.ID));
+  if (!offered.has('custom')) bad(400, 'That AIOStreams server does not allow addons by link, which Home rows need.');
+  return Object.entries(STREAM_TYPES).filter(([, type]) => !offered.has(type)).map(([id]) => id);
+}
 async function setHost(env: Env, who: Who, body: Body) {
-  const data = JSON.parse(who.hub.data) as HubData, up = origin(body.aiostreams, 'The AIOStreams address', env), meta = origin(body.aiometadata, 'The AIOMetadata address', env);
-  const ask = (address: string) => fetch(address, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, redirect: 'manual'}).then(answer => answer.status === 200 ? answer.json() : null, () => null) as Promise<Record<string, any> | null>;
-  let missing: string[] = [];
-  if (up) {
-    const status = await ask(`${up}/api/v1/status`), presets = status?.data?.settings?.presets as {ID: string; DISABLED?: unknown}[] | undefined;
-    if (!Array.isArray(presets)) bad(400, 'That address did not answer as an AIOStreams server');
-    if (status!.data.settings.protected) bad(400, 'That AIOStreams server asks for a password to make new setups, which the hub cannot give.');
-    const offered = new Set(presets!.filter(item => !item.DISABLED).map(item => item.ID));
-    if (!offered.has('custom')) bad(400, 'That AIOStreams server does not allow addons by link, which Home rows need.');
-    missing = Object.entries(STREAM_TYPES).filter(([, type]) => !offered.has(type)).map(([id]) => id);
-  }
+  const data = JSON.parse(who.hub.data) as HubData, up = origin(body.aiostreams, 'The AIOStreams address', env), meta = origin(body.aiometadata, 'The AIOMetadata address', env), ask = asked;
+  const missing = up ? await streamsServer(up) : [];
   if (meta && typeof (await ask(`${meta}/api/config`))?.addonVersion !== 'string') bad(400, 'That address did not answer as an AIOMetadata server');
   // Moving the hub's setups to another AIOMetadata server (it has some, and the address it would use changes): that server is tried first,
   // by doing (native.ts, tryServer). One that will not take setups, or will not speak to player apps, keeps everything as it was.
   const there = meta || env.AIOM_ORIGIN || '', moving = !!there && there !== (data.metaUrl || env.AIOM_ORIGIN) && !!await env.DB.prepare("SELECT 1 FROM secrets WHERE hub = ? AND kind IN ('catalogs', 'aiom') LIMIT 1").bind(who.hub.id).first();
   const tried = moving ? await tryServer(env, who.hub, there) : {};
   if (tried.refused) bad(400, tried.refused);
-  const next: HubData = {...data, hostUrl: up, metaUrl: meta, missing};
+  // A listed Streams server picked (Use this one now): the one in use from now on, its setup kept there taken up as it is (native.ts), and
+  // the one it was on goes to the top of the list, kept ready. Another address entirely: the hub moves there, as ever.
+  const wasUp = data.hostUrl || env.UP_ORIGIN, nowUp = up || env.UP_ORIGIN, also = data.streamsAlso ?? [], picked = also.some(one => one.url === nowUp);
+  const streamsAlso = nowUp === wasUp ? also : [...(picked ? [{url: wasUp, missing: data.missing ?? []}] : []), ...also.filter(one => one.url !== nowUp)];
+  const next: HubData = {...data, hostUrl: up, metaUrl: meta, missing, ...(streamsAlso.length ? {streamsAlso} : {streamsAlso: undefined})};
   await env.DB.prepare('UPDATE hubs SET data = ?, version = version + 1 WHERE id = ?').bind(JSON.stringify(next), who.hub.id).run();
   return {v: who.hub.version + 1, missing, ...(tried.warning ? {warning: tried.warning} : {})};
+}
+/* The other Streams servers listed, in order (docs/failover.md, Streams): the hub's AIOStreams setup is kept on each, and a stream lookup the
+   one in use fails is asked of the next (streams.ts). `list`: their addresses. One new to the list is asked what it is first, as setHost
+   asks; the setup there is made by the cron, which this marks behind (native.ts, ready). One taken off has the setup kept there left
+   behind, to be removed by the cron (leaving). */
+const ALSO_MOST = 3;
+async function setStreams(env: Env, who: Who, body: Body) {
+  const data = JSON.parse(who.hub.data) as HubData, inUse = data.hostUrl || env.UP_ORIGIN, was = data.streamsAlso ?? [];
+  const sent = Array.isArray(body.list) ? body.list : bad(400, 'Not valid');
+  if (sent.length > ALSO_MOST) bad(400, `Up to ${ALSO_MOST} more servers can be listed.`);
+  const list: {url: string; missing: string[]}[] = [];
+  for (const typed of sent) {
+    const url = origin(typed, 'The AIOStreams address', env) || bad(400, 'Paste the address');
+    if (url === inUse) bad(400, 'That one is in use already.');
+    if (list.some(one => one.url === url)) bad(400, 'That one is on the list already.');
+    list.push(was.find(one => one.url === url) ?? {url, missing: await streamsServer(url)});
+  }
+  const kept = await env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, BEHIND).first<{items: string}>();
+  let behind: string[] = []; try {behind = JSON.parse(kept?.items ?? '[]');} catch {/* none */}
+  const gone = was.filter(one => !list.some(item => item.url === one.url)), added = list.filter(one => !was.some(item => item.url === one.url)).map(one => one.url);
+  const next: HubData = {...data, streamsAlso: list.length ? list : undefined};
+  await env.DB.batch([env.DB.prepare('UPDATE hubs SET data = ?, version = version + 1 WHERE id = ?').bind(JSON.stringify(next), who.hub.id),
+    ...(await Promise.all(gone.map(one => unlisted(env, who.hub.id, one.url)))).flat(), behindAll(env, who.hub.id, list.map(one => one.url).filter(url => added.includes(url) || behind.includes(url)))]);
+  return {v: who.hub.version + 1};
 }
 /* The address the hub calls after a Home change has reached the apps (notice.ts). It carries a token, so it goes into the vault
    and is never logged; it is sent back only to the manager's own session, with the page (state, above), never in this answer. Nothing is asked of it when it is saved. A new
@@ -1522,6 +1560,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     if (first === 'uptime' && method === 'GET') return reply(await uptimeOf(env, who.hub.id));
     if (first === 'hub' && method === 'PUT') return await saved(saveHub(env, who, body));
     if (first === 'hub' && method === 'POST' && second === 'advanced') return reply(await advanced(request, env, who, body));
+    if (first === 'host' && second === 'streams' && method === 'PUT') return reply(await setStreams(env, who, body));
     if (first === 'host' && method === 'PUT') return await saved(setHost(env, who, body));
     if (first === 'hub' && method === 'POST' && second === 'delete') return reply(await removeHub(request, env, who, body), 200, cookie('', 0));
     if (first === 'backup' && method === 'POST' && !second) return reply(await startBackup(request, env, who, body, url));
