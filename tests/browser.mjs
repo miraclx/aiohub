@@ -1588,11 +1588,15 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   await asking.getByRole('button', {name: 'Remove'}).click(); await toast(owner).filter({hasText: 'is leaving the list'}).waitFor(); assert.deepEqual(await order(), [two]);
   // Dragged by its grip, the same: the second back above the first is the order asked; dragged to the top, it is the one in use at once
   // (nothing moves for Streams: each title's versions are asked of it first), said, and the one it was on stands by first.
+  // (The pointer follows the list as the page scrolls under it: with the top row near the top of the window, the drag scrolls the page by
+  // itself (dnd-kit's AutoScroller, as it should for a person), and a pointer left where it was planned ended above the top row, so nothing
+  // was asked. Whether the page sat scrolled there depended on what ran before.)
   const drag = async (side, from, to) => {
-    await owner.waitForTimeout(400); const grip = rows(side).nth(from).locator('.grip'), target = await rows(side).nth(to).boundingBox(), box = await grip.boundingBox();
+    await owner.waitForTimeout(400); const list = owner.locator(`.server-list.${side} .server-order`), top = async () => (await list.boundingBox()).y;
+    const grip = rows(side).nth(from).locator('.grip'), target = await rows(side).nth(to).boundingBox(), box = await grip.boundingBox(), was = await top();
     await owner.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await owner.mouse.down();
     const y = target.y + (to < from ? 4 : target.height - 4);
-    for (let n = 1; n <= 12; n++) {await owner.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + (y - box.y - box.height / 2) * n / 12); await owner.waitForTimeout(30);}
+    for (let n = 1; n <= 12; n++) {const moved = await top() - was; await owner.mouse.move(box.x + box.width / 2, moved + box.y + box.height / 2 + (y - box.y - box.height / 2) * n / 12); await owner.waitForTimeout(30);}
     await owner.mouse.up();
   };
   await add('streams', one); await toast(owner).filter({hasText: 'Added to the end of the list.'}).waitFor(); await rows('streams').nth(2).waitFor(); assert.deepEqual(await order(), [two, one]);
