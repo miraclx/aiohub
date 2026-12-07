@@ -735,6 +735,41 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
     }
     sql("DELETE FROM sittings WHERE item = 'old-1'; DELETE FROM plays WHERE item = 'old-1'");
   }
+  // Whose (learned:D-AC-2): the manager may ask for one person's Activity or one group's, and each week, `older` and `oldest` are
+  // that scope's. Zed (Zeds) watched ten days ago and now; Ada twenty days ago. A sign-in line of both lists only whose was asked.
+  {
+    const hubOf = sql('SELECT id FROM hubs')[0].id, t = Math.floor(Date.now() / 1000), ada20 = t - 20 * 86400, zed10 = t - 10 * 86400;
+    const play = (who, item, at) => `INSERT INTO plays (hub, person, item, title, detail, position, duration, updated) VALUES ('${hubOf}', '${who}', '${item}', 'T ${item}', 'Movie', 1200, 6000, ${at});
+      INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts) VALUES ('${hubOf}', '${who}', '${item}', ${at - 1300}, 'Test · Den', 1200, 0, 0, 0, ${at}, '0-1200');`;
+    sql(`INSERT INTO people (hub, id, grp, name, data, jf, invite, created) VALUES ('${hubOf}', 'zed', 'zeds', 'Zed', '{}', 'jf-zed', 'inv-zed', ${t});
+      INSERT INTO groups (hub, id, name, data, created) VALUES ('${hubOf}', 'zeds', 'Zeds', '{}', ${t}), ('${hubOf}', 'quiet', 'Quiet', '{}', ${t});
+      INSERT INTO devices (id, ref, hub, person, app, name, seen, created) VALUES ('dz', 'rz', '${hubOf}', 'zed', 'Nuvio', 'Web', ${t - 300}, ${t - 300}), ('da', 'ra', '${hubOf}', 'ada', 'Nuvio', 'Web', ${t - 290}, ${t - 290});
+      ${play('ada', 'ada-20', ada20)} ${play('zed', 'zed-10', zed10)} ${play('zed', 'zed-now', t - 100)}`);
+    try {
+      const week = async (query, who = owner) => (await who('GET', `/api/activity?${query}`)).body;
+      const zed = await week('person=zed'), lines = answer => ['sittings', 'downloads', 'unreported', 'watchlist'].flatMap(key => answer[key] ?? []);
+      assert.deepEqual(zed.sittings.map(row => row.item), ['zed-now']); assert.ok(lines(zed).every(row => row.person === 'zed'));
+      assert.deepEqual(zed.signins.filter(row => row.app === 'Nuvio').map(row => row.people), [['zed']]); assert.ok(!('last' in zed) && !('down' in zed), 'People reads the hub unscoped');
+      // The next week of hers is hers (Zed's ten days ago is passed over), and nothing of hers is older: since then.
+      const ada = await week('person=ada'); assert.equal(ada.older, ada20);
+      const adaBefore = await week(`person=ada&before=${ada.older}`); assert.deepEqual([adaBefore.sittings.map(row => row.item), adaBefore.older, adaBefore.oldest], [['ada-20'], undefined, ada20]);
+      assert.deepEqual([(await week(`person=zed&before=${zed.older}`)).sittings.map(row => row.item), zed.older], [['zed-10'], zed10]);
+      // A group is its people now: Zed under Zeds. A group with nobody in it: an empty week, nothing older, nothing kept.
+      assert.deepEqual((await week('group=zeds')).sittings.map(row => row.person), ['zed']);
+      const quiet = await week('group=quiet'); assert.deepEqual([quiet.sittings, quiet.downloads, quiet.signins, 'older' in quiet, 'oldest' in quiet], [[], [], [], false, false]);
+      // Moved to Quiet, his lines go with him, earlier ones too.
+      sql("UPDATE people SET grp = 'quiet' WHERE id = 'zed'");
+      assert.deepEqual([(await week('group=zeds')).sittings, (await week('group=zeds')).older], [[], undefined]);
+      const moved = await week('group=quiet'); assert.deepEqual([moved.sittings.map(row => row.item), moved.older], [['zed-now'], zed10]);
+      // Ada, signed in as herself, gets her own whatever she asks for.
+      assert.ok((await week('person=zed', guest)).sittings.every(row => row.person === 'ada'));
+      // Not of this hub, or both at once: refused.
+      assert.equal((await owner('GET', '/api/activity?person=nobody')).status, 404); assert.equal((await owner('GET', '/api/activity?group=nobody')).status, 404);
+      assert.equal((await owner('GET', '/api/activity?person=ada&group=zeds')).status, 400);
+    } finally {
+      sql("DELETE FROM sittings WHERE item IN ('ada-20', 'zed-10', 'zed-now'); DELETE FROM plays WHERE item IN ('ada-20', 'zed-10', 'zed-now'); DELETE FROM devices WHERE id IN ('dz', 'da'); DELETE FROM people WHERE id = 'zed'; DELETE FROM groups WHERE id IN ('zeds', 'quiet')");
+    }
+  }
   // A fetch from before reads were counted keeps the rule it was made under.
   sql("UPDATE fetches SET reads = 0 WHERE item = 'rpeek'"); assert.deepEqual(await downItems(), ['rasked', 'ropen', 'rpeek']);
   // How far a download got (migration 0047), from the reads' ranges and the size of the version the app was told of (its
