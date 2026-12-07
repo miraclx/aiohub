@@ -545,6 +545,8 @@ const standIn = async (request, answer) => {
   if (row) {fake.catalogs.push(`${row[1]}/${row[2]}/${row[3]}`); return send(200, {metas: [1, 2].map(n => ({poster: `https://img.test/${row[1]}/${row[3]}/${n}.jpg`}))});}
   if (request.url.startsWith('/stremio/')) return send(200, {metas: []});
   if (request.url.startsWith('/api/v1/user')) {
+    // `turnDown`: that server turns every setup made or saved there down, as AIOStreams does one it will not take.
+    if (fake.turnDown === on && (request.method === 'POST' || request.method === 'PUT')) return send(400, {success: false, error: {code: 'USER_INVALID_CONFIG', message: 'not taken here'}});
     if (request.method === 'POST') {let n = fake.configs.size + 1; while (fake.configs.has(`cfg-${n}`)) n++; const uuid = `cfg-${n}`; fake.configs.set(uuid, {server: on, password: body.password, config: body.config}); return send(201, {success: true, data: {uuid}});}
     if (!mine()) return send(401, {});
     if (request.method === 'GET') return send(200, {success: true, data: {userData: {...mine().config}, encryptedPassword: 'enc+pw/1'}});
@@ -847,6 +849,18 @@ test('another Streams server listed: asked what it is first, the hub’s setup m
   fake.configs.delete(uuid); [...fake.configs.values()][0].config.byHand = 'again'; assert.deepEqual(await syncAll(), {state: 'ok'}); await readyNow(); sql("UPDATE rows_cache SET at = 0 WHERE kind = 'streams-behind'"); await readyNow();
   assert.equal(onTwo().length, 1); assert.notEqual(twoSetup().password, setup.password, 'made anew'); assert.equal(onTwo()[0][1].config.byHand, 'again');
   assert.equal((await owner('PUT', '/api/hub', {...(await shown()), defaults: {...state.defaults, quality: state.defaults.quality}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); await readyNow();
+});
+test('a listed Streams server that keeps turning the hub’s setup down is named on the card from the third run in a row, never one only silent; one it takes lets that go', async () => {
+  const refusedNow = () => sql(`SELECT items FROM rows_cache WHERE kind = 'refused:streams@${TWO_HOST()}'`).map(row => Number(row.items));
+  const run = async () => {sql("UPDATE rows_cache SET at = 0 WHERE kind = 'streams-behind'"); await step('streams'); return (await owner('GET', '/api/state')).body.hub.streamsAlso[0];};
+  // A hand edit on the one in use: the other is behind.
+  [...fake.configs.values()][0].config.byHand = 'turned down'; assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(behindNow(), [TWO]);
+  // Silent: nothing said, however often.
+  fake.dead.add('two:aios'); try {for (let n = 0; n < 3; n++) assert.deepEqual([(await run()).refused, refusedNow()], [undefined, []]);} finally {fake.dead.delete('two:aios');}
+  fake.turnDown = 'two';
+  try {for (const n of [1, 2, 3]) {const one = await run(); assert.deepEqual(refusedNow(), [n]); assert.deepEqual([one.ready, one.refused], [false, n === 3 || undefined], String(n));}}
+  finally {fake.turnDown = undefined;}
+  const one = await run(); assert.deepEqual(refusedNow(), []); assert.deepEqual([one.ready, one.refused], [true, undefined]); assert.equal(onTwo()[0][1].config.byHand, 'turned down');
 });
 test('a stream lookup the one in use fails is asked of the next listed server at once (no answer, an error, too busy, or AIOStreams’ own error); a slow one is joined by the next after six seconds; when the first answers again it is asked first, nothing moved', async () => {
   const enc = encodeURIComponent('enc+pw/1'), two = twoSetup().uuid, path = '/stream/movie/tt0000001.json', one = `one /stremio/cfg-1/${enc}${path}`, next = `two /stremio/${two}/${enc}${path}`;
@@ -7942,6 +7956,18 @@ test('someone removed takes the setups kept for them on the listed Home servers 
   await homesNow(); const inUse = aiomOf('Fay'), ready = readyOn(TWO, 'fay'); assert.ok(inUse?.uuid && ready?.uuid && fake.homes.get(ready.uuid)?.server === 'two');
   assert.equal((await owner('DELETE', '/api/people/fay')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(readyOn(TWO, 'fay'), undefined);
   await leaveNow(); assert.ok(!fake.homes.has(inUse.uuid) && !fake.homes.has(ready.uuid)); assert.deepEqual(leftNow().filter(row => row.owner === 'fay'), []); assert.deepEqual(homesBehind().filter(row => row.person === 'fay'), []);
+});
+test('a listed Home server that keeps turning a person’s setup down is named on the card from the third run in a row, never one only silent; one it takes lets that go', async () => {
+  const refusedNow = () => sql(`SELECT items FROM rows_cache WHERE kind = 'refused:homes@${TWO_HOST()}'`).map(row => Number(row.items));
+  const run = async () => {sql("UPDATE rows_cache SET at = 0 WHERE kind = 'home-behind'"); await step('homes'); return (await shownHomes()).homesAlso[0];};
+  // Hers there lost and forgotten: to be made there again.
+  const ada = readyOn(TWO, 'ada'); fake.homes.delete(ada.uuid); sql(`DELETE FROM secrets WHERE owner = 'ada' AND kind = 'aiom@${TWO_HOST()}'`);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(homesBehind().map(row => row.person), ['ada']);
+  fake.dead.add('two:aiom'); try {for (let n = 0; n < 3; n++) assert.deepEqual([(await run()).refused, refusedNow()], [undefined, []]);} finally {fake.dead.delete('two:aiom');}
+  fake.refuse = {server: 'two', after: 0, how: 400};
+  try {for (const n of [1, 2, 3]) {const one = await run(); assert.deepEqual(refusedNow(), [n]); assert.deepEqual([one.ready, one.refused], [false, n === 3 || undefined], String(n));}}
+  finally {fake.refuse = null;}
+  const one = await run(); assert.deepEqual(refusedNow(), []); assert.deepEqual([one.ready, one.refused], [true, undefined]); assert.equal(fake.homes.get(readyOn(TWO, 'ada').uuid).server, 'two');
 });
 test('Use this one now on a listed Home server: everyone kept ready there in step is switched at once, in one batch with no call; one kept there behind gets their settings there first; then each one’s history is filled there from the setup they left and the copy; the one left goes to the top of the list, everyone’s setups kept there; and back, nothing made', async () => {
   const everyone = ownersOf('aiom'), was = Object.fromEntries(everyone.map(name => [name, aiomOf(name)])), ready = Object.fromEntries(everyone.map(name => [name, readyOn(TWO, name)]));

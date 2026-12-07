@@ -1391,6 +1391,15 @@ export async function leaving(env: Env, time = now()): Promise<boolean> {
    behind and is tried again a few minutes on; one its server no longer holds is made again. A server taken off the list is not caught up
    (api.ts, setStreams, leaves its setup to be removed). What it answers: whether it called anyone (the run's step: index.ts). */
 const READY_AT_ONCE = 2, READY_AGAIN = 300;
+/* A listed server that keeps turning the hub's setup down: an answer, not silence (a make or a save refused with a 4xx; not a 401 or 404,
+   which say the setup is lost there, and it is made again). How many tries in a row it refused, by hub and server (rows_cache, under
+   '#hub', `refused:<side>@<host>`), until a run where it takes one; from REFUSED_SAYS the Servers card says so (api.ts). */
+export const REFUSED = 'refused:', REFUSED_SAYS = 3;
+export const refusedKind = (side: 'streams' | 'homes', url: string) => `${REFUSED}${side}@${hostOf(url)}`;
+const turnedDown = (status: number | undefined) => !!status && status >= 400 && status < 500 && status !== 401 && status !== 404;
+const refusedRows = (env: Env, hub: string, side: 'streams' | 'homes', refused: Set<string>, took: Set<string>) => [
+  ...[...took].map(url => env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, HUB_OWNER, refusedKind(side, url))),
+  ...[...refused].filter(url => !took.has(url)).map(url => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, '1') ON CONFLICT (hub, person, kind) DO UPDATE SET items = CAST(rows_cache.items AS INTEGER) + 1").bind(hub, HUB_OWNER, refusedKind(side, url), now()))];
 /* A Streams server taken off the list: the setup kept ready there is left behind, to be removed by the cron (leaving), as any old one. */
 export async function unlisted(env: Env, hub: string, url: string): Promise<D1PreparedStatement[]> {
   const kind = `${READY}${hostOf(url)}`, setup = await getSecret<Home>(env, hub, HUB_OWNER, kind);
@@ -1406,7 +1415,7 @@ export async function ready(site: Env): Promise<boolean> {
   const players = await getSecret<Home>(env, hub, HUB_OWNER, 'players');
   // (Nothing listed is behind; or the hub is moving to another server, which its own sync does first.)
   if (!due.length || !players || (players.at ?? env.UP_ORIGIN) !== env.UP_ORIGIN) {await later(due.map(one => one.url)).run(); return false;}
-  const stored = await storedOf({...players, at: players.at ?? env.UP_ORIGIN}, AT_ONCE_WAIT), done = new Set<string>(), writes: D1PreparedStatement[] = [];
+  const stored = await storedOf({...players, at: players.at ?? env.UP_ORIGIN}, AT_ONCE_WAIT), done = new Set<string>(), refused = new Set<string>(), writes: D1PreparedStatement[] = [];
   if (stored) for (const one of due.slice(0, READY_AT_ONCE)) {
     const kind = `${READY}${hostOf(one.url)}`, there = {...env, UP_ORIGIN: one.url}, config = forServer(structuredClone(stored), one.missing);
     let setup = await getSecret<Home>(env, hub, HUB_OWNER, kind);
@@ -1414,12 +1423,13 @@ export async function ready(site: Env): Promise<boolean> {
       const write = await fetch(`${one.url}/api/v1/user`, {method: 'PUT', headers: {...basic(setup), 'content-type': 'application/json'}, body: JSON.stringify({config}), signal: AbortSignal.timeout(AT_ONCE_WAIT)}).catch(() => null);
       // Not held there any more: made again on the next try.
       if (write?.status === 401 || write?.status === 404) {writes.push(env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(hub, HUB_OWNER, kind)); continue;}
-      if (write?.status !== 200) continue;
+      if (write?.status !== 200) {if (turnedDown(write?.status)) refused.add(one.url); continue;}
     } else {
       // A make that never heard back holds its claim LOST_AGAIN, then it is made again (the first may be left there, unknown).
       await env.DB.prepare("DELETE FROM ops WHERE hub = ? AND kind = 'create-players' AND target = ? AND state = 'requested' AND created <= ?").bind(hub, `ready@${hostOf(one.url)}`, now() - LOST_AGAIN).run();
       const made = await create(there, hub, config, data.defaults.debrid, `ready@${hostOf(one.url)}`, [env.DB.prepare("DELETE FROM ops WHERE hub = ? AND kind = 'create-players' AND target = ?").bind(hub, `ready@${hostOf(one.url)}`)], kind);
-      if ('state' in made) continue;
+      // (An error is an answer turning it down: create.)
+      if ('state' in made) {if (made.state === 'error') refused.add(one.url); continue;}
       setup = made;
     }
     if (!setup.enc) {
@@ -1432,7 +1442,7 @@ export async function ready(site: Env): Promise<boolean> {
   }
   // What was given is what the one in use holds, so a sync that finds it unchanged marks nothing behind again (setups, `behind`).
   if (stored && !players.sent) writes.push(await putSecret(env, hub, HUB_OWNER, 'players', {...players, sent: (await sha(JSON.stringify(stored))).slice(0, 16)}));
-  writes.push(later(due.map(one => one.url).filter(url => !done.has(url))), env.DB.prepare("INSERT INTO runs (job, at, count) VALUES ('streams-ready', ?1, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1").bind(now()));
+  writes.push(later(due.map(one => one.url).filter(url => !done.has(url))), ...refusedRows(env, hub, 'streams', refused, done), env.DB.prepare("INSERT INTO runs (job, at, count) VALUES ('streams-ready', ?1, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1").bind(now()));
   await env.DB.batch(writes);
   return true;
 }
@@ -1452,7 +1462,7 @@ export async function homesReady(site: Env): Promise<boolean> {
   const hub = due[0].hub, data = JSON.parse(due[0].data) as HubData, env = hosted(site, data), origin = env.AIOM_ORIGIN ?? '', also = homesOf(data, origin);
   const rows = (await env.DB.prepare(`SELECT owner, kind, value FROM secrets WHERE hub = ?1 AND owner IN (SELECT value FROM json_each(?2)) AND (kind IN (?3, ?4) OR (kind >= ?5 AND kind < ?6))`)
     .bind(hub, JSON.stringify(due.map(row => row.person)), PLAYER, `${PLAYER}${NEW}`, `${PLAYER}${READY_HOME}`, `${PLAYER}${READY_HOME}~`).all<{owner: string; kind: string; value: string}>()).results;
-  const vault = vaultFrom(rows), writes: D1PreparedStatement[] = [];
+  const vault = vaultFrom(rows), writes: D1PreparedStatement[] = [], took = new Set<string>(), refused = new Set<string>();
   let calls = 0, worked = false;
   const load = (at: string, setup: {uuid: string; password: string}) => fetch(`${at}/api/config/load/${setup.uuid}`, {method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({password: setup.password}), signal: AbortSignal.timeout(AT_ONCE_WAIT)})
     .then(async answer => answer.status === 200 ? ((await answer.json().catch(() => null)) as {config?: Record<string, unknown>} | null)?.config ?? null : answer.status === 401 || answer.status === 404 ? 'lost' as const : null, () => null);
@@ -1487,7 +1497,7 @@ export async function homesReady(site: Env): Promise<boolean> {
         if (there === 'lost') {writes.push(env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(hub, person, kind)); continue;}
         if (!there) continue;
         const write = await fetch(`${url}/api/config/update/${ready.uuid}`, {method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({config: given, password: ready.password, baseVersion: there.configVersion}), signal: AbortSignal.timeout(AT_ONCE_WAIT)}).catch(() => null);
-        if (write?.status !== 200) continue;
+        if (write?.status !== 200) {if (turnedDown(write?.status)) refused.add(url); continue;}
         const {unread: _u, since: _s, ...was} = ready;
         writes.push(await putSecret(env, hub, person, kind, {...was, ...keptAs(url, ready), ...(ready.unread ? {unread: true, since: ready.since} : {})}));
       } else {
@@ -1496,15 +1506,15 @@ export async function homesReady(site: Env): Promise<boolean> {
         await (await putSecret(env, hub, person, kind, {uuid: '', password, at: url, v: 0, sent: ''})).run();
         const answer = await fetch(`${url}/api/config/save`, {method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({config: given, password}), signal: AbortSignal.timeout(AT_ONCE_WAIT * 2)}).catch(() => null);
         const uuid = answer?.status === 200 ? ((await answer.json().catch(() => null)) as {userUUID?: string} | null)?.userUUID : null;
-        if (!uuid) continue;
+        if (!uuid) {if (turnedDown(answer?.status)) refused.add(url); continue;}
         writes.push(await putSecret(env, hub, person, kind, keptAs(url, {uuid, password})));
       }
-      done.add(url);
+      done.add(url); took.add(url);
     }
     const left = behind.map(one => one.url).filter(url => !done.has(url));
     writes.push(later(left, left.length ? READY_AGAIN : 0));
   }
-  writes.push(env.DB.prepare("INSERT INTO runs (job, at, count) VALUES ('homes-ready', ?1, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1").bind(time));
+  writes.push(...refusedRows(env, hub, 'homes', refused, took), env.DB.prepare("INSERT INTO runs (job, at, count) VALUES ('homes-ready', ?1, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1").bind(time));
   await env.DB.batch(writes);
   return worked;
 }

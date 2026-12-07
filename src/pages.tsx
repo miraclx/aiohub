@@ -1495,19 +1495,22 @@ function actedLine(hub: Hub, id: keyof typeof SERVER_NAMES) {
   return id === 'aiostreams' && streams ? `Streams have come from ${streams.from} since ${clock(streams.since * 1000)}: ${streams.was} stopped answering.` : '';
 }
 /* The other Streams servers listed (worker/api.ts, setStreams), said under the Streams row: those whose setup is in step with the one in use,
-   with how many of the hub's sources each does not offer, and those still being made ready (worker/native.ts, ready). '' for none. */
+   with how many of the hub's sources each does not offer, those still being made ready (worker/native.ts, ready), and those that keep
+   turning the hub's setup down. '' for none. */
 const notOffered = (hub: Hub, missing: string[]) => missing.filter(id => id === 'library' || hub.defaults.sources.includes(id)).length;
 const offeredNote = (hub: Hub, missing: string[]) => {const n = notOffered(hub, missing); return n ? ` (${n} ${n === 1 ? 'source' : 'sources'} not offered there)` : '';};
 function alsoLine(hub: Hub) {
   const also = hub.streamsAlso ?? [], ready = also.filter(one => one.ready), getting = also.filter(one => !one.ready);
-  return [ready.length ? `Also ready: ${ready.map(one => `${hostOf(one.url)}${offeredNote(hub, one.missing)}`).join(', ')}.` : '', getting.length ? `Getting ready: ${getting.map(one => hostOf(one.url)).join(', ')}.` : ''].filter(Boolean).join(' ');
+  return [ready.length ? `Also ready: ${ready.map(one => `${hostOf(one.url)}${offeredNote(hub, one.missing)}`).join(', ')}.` : '', getting.length ? `Getting ready: ${getting.map(one => hostOf(one.url)).join(', ')}.` : '', refusedLine(also)].filter(Boolean).join(' ');
 }
+/* A listed server that keeps turning the hub's setup down (worker/native.ts, REFUSED): said plainly, as it can't stand in until it takes it. */
+const refusedLine = (also: {url: string; refused?: boolean}[]) => also.filter(one => one.refused).map(one => `${hostOf(one.url)} didn’t accept the hub’s setup, so it can’t stand in yet. The hub tries again every few minutes.`).join(' ');
 /* The other Home servers listed (worker/api.ts, setHomes), said under the Home row: those where everyone's setup is kept in step with the
    one in use, and those still being made ready, with how many people's are (worker/native.ts, homesReady). '' for none. */
 const peopleCount = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
 function homesLine(hub: Hub) {
   const also = hub.homesAlso ?? [], ready = also.filter(one => one.ready), getting = also.filter(one => !one.ready);
-  return [ready.length ? `Also ready: ${ready.map(one => hostOf(one.url)).join(', ')}.` : '', getting.length ? `Getting ready: ${getting.map(one => `${hostOf(one.url)} (${one.done} of ${peopleCount(one.of)})`).join(', ')}.` : ''].filter(Boolean).join(' ');
+  return [ready.length ? `Also ready: ${ready.map(one => hostOf(one.url)).join(', ')}.` : '', getting.length ? `Getting ready: ${getting.map(one => `${hostOf(one.url)} (${one.done} of ${peopleCount(one.of)})`).join(', ')}.` : '', refusedLine(also)].filter(Boolean).join(' ');
 }
 /* The Home list, under the Home row when it is open: the servers everyone's setup is kept ready on, in order. Each can be used from now on
    (everyone switched there at once, their history following), moved up, or taken off; one added is checked first, by doing, as a new

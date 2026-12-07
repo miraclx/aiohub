@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- A server on the Streams or Home list that keeps refusing the hub's setup now says so under its row on the Servers card, instead of
+  getting ready forever. One that is only down still just says getting ready.
 - The hub moves Home by itself. With a Home list, when two or more people's apps fail on the server in use (or the only person's, on
   a hub of one; with nobody using it, its own check alone), and the hub can't open its own setup there either, twice, a minute
   apart, everyone is switched to the next server on the list that passes its check, exactly as Use this one now does, in about three

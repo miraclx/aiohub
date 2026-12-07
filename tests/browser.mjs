@@ -1484,8 +1484,9 @@ const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRo
   await job('Keeping Homes ready').getByText('Keeps everyone’s Home setup on each server on the Home list the same as the one in use, so the hub can switch everyone there at once.', {exact: true}).waitFor();
   // How it reads while some are getting ready, and once all are (the counts as the state gives them).
   const counted = await owner.context().newPage(); await counted.setViewportSize({width: 1280, height: 900});
-  for (const [done, line] of [[1, 'Getting ready: 127.0.0.1 (1 of 3 people).'], [3, 'Also ready: 127.0.0.1.']]) {
-    await counted.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.homesAlso = [{url: first, ready: done === 3, done, of: 3}]; await route.fulfill({response: got, json: body});});
+  // (And one that keeps turning their setups down: worker/native.ts, REFUSED.)
+  for (const [done, line, refused] of [[1, 'Getting ready: 127.0.0.1 (1 of 3 people).'], [3, 'Also ready: 127.0.0.1.'], [1, 'Getting ready: 127.0.0.1 (1 of 3 people). 127.0.0.1 didn’t accept the hub’s setup, so it can’t stand in yet. The hub tries again every few minutes.', true]]) {
+    await counted.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.homesAlso = [{url: first, ready: done === 3, done, of: 3, ...(refused ? {refused} : {})}]; await route.fulfill({response: got, json: body});});
     await counted.goto(BASE + '/#/hub/general'); await serverRow(counted, 'Home and posters').locator('.server-also').getByText(line, {exact: true}).waitFor(); await counted.unrouteAll();
   }
   await counted.close();
