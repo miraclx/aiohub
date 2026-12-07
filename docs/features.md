@@ -201,6 +201,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   from the server they left and the hub's copy. The server left goes to the top of the list, setups kept. Setups on a listed
   server are never removed; taken off the list, they are removed as old ones are, once their history is read. The card says
   "Also ready", or "Getting ready" with how many people's are, and that the keys are kept on each.
+- **A listed server that turns the setup down.** A Streams or Home server on a list that refuses the hub's setup (an answer, not
+  silence) three runs in a row is named under its row: "<host> didn't accept the hub's setup, so it can't stand in yet." Until
+  then, and while it is only silent, it is just getting ready. One it takes clears it.
 - **Check now.** On the Servers card: each listed server's own check (the hub opening its setup there directly), how many people's
   apps failed lately, and one line each for Home and Streams of what the hub would do and why ("Would stay: every check
   passes.", "Would move to other.example: ...", "Nowhere to move: ..."). Nothing is changed.

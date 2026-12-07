@@ -258,9 +258,11 @@ export interface Hub {
   // about an hour otherwise).
   forYouHour?: number; syncEvery?: number; v?: number; serverName?: string; tmdb?: boolean; mdblist?: boolean; mdblistAccount?: string | null; scrobble?: boolean; webPlayer?: string; traktClient?: string; metaUrl?: string; missing?: string[];
   // The other Streams servers listed, in order, for the manager: the sources each does not offer, and whether the hub's setup there is in step.
-  streamsAlso?: {url: string; missing: string[]; ready: boolean}[];
-  // The other Home servers listed, in order, for the manager: how many of the people with a setup in use have theirs kept there in step, of how many.
-  homesAlso?: {url: string; ready: boolean; done: number; of: number}[];
+  // `refused`: one not in step keeps turning the hub's setup down (worker/native.ts, REFUSED).
+  streamsAlso?: {url: string; missing: string[]; ready: boolean; refused?: boolean}[];
+  // The other Home servers listed, in order, for the manager: how many of the people with a setup in use have theirs kept there in step, of how
+  // many; `refused` as above.
+  homesAlso?: {url: string; ready: boolean; done: number; of: number; refused?: boolean}[];
   // What the hub did or needs by itself (worker/failover.ts), for the manager, only when there is any: the last move while it is on the
   // server it moved to (`done` of `of` switched while some are still to be), where streams come from while the first fails, Needs a look's
   // lines, and where notifications go with how the last one went.
