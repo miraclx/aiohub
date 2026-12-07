@@ -8672,6 +8672,26 @@ test('tiered readiness: only the next in line is made ready, one standing by hol
   assert.ok(!vaultNow().some(row => row.kind.endsWith(`@${THREE_HOST}`)), 'off the list, nothing kept ready there');
   await calmed();
 });
+test('a server taken off a list is noted as leaving only while the hub has setups there: once they are gone its note goes from what is kept, the rest of the record untouched', async () => {
+  const id = sql('SELECT id FROM hubs')[0].id, at = Math.floor(Date.now() / 1000), GONE = 'https://gone.example', STAYS = 'https://stays.example';
+  const record = () => JSON.parse(sql(`SELECT items FROM rows_cache WHERE hub = '${id}' AND person = '#hub' AND kind = 'failover'`)[0]?.items ?? 'null');
+  const had = sql(`SELECT items FROM rows_cache WHERE hub = '${id}' AND person = '#hub' AND kind = 'failover'`)[0]?.items;
+  sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${id}', '#hub', 'failover', ${at}, '{}') ON CONFLICT (hub, person, kind) DO NOTHING`);
+  sql(`UPDATE rows_cache SET items = json_set(items, '$.leaving."home ${GONE}"', json_object('of', 3, 'at', ${at}), '$.leaving."streams ${STAYS}"', json_object('of', 2, 'at', ${at}), '$.told."prune-test"', ${at}) WHERE hub = '${id}' AND person = '#hub' AND kind = 'failover'`);
+  keepSecret('ada', 'left:prune-test', {uuid: '00000000-0000-4000-8000-0000000000aa', password: 'pw', at: STAYS, kind: 'players', since: at, next: at + 86_400, tries: 0});
+  try {
+    // One with a setup still there is shown and kept; the one with none left goes from the record, nothing else of it.
+    assert.deepEqual(((await shownHomes()).failover?.leaving ?? []).filter(one => one.url === GONE || one.url === STAYS), [{side: 'streams', url: STAYS, left: 1, of: 2}]);
+    assert.deepEqual(Object.keys(record().leaving).filter(key => key.endsWith(GONE) || key.endsWith(STAYS)), [`streams ${STAYS}`]); assert.equal(record().told['prune-test'], at);
+    // Its last setup removed: nothing is shown, and the record keeps no leaving note for it.
+    sql("DELETE FROM secrets WHERE kind = 'left:prune-test'");
+    assert.equal(((await shownHomes()).failover?.leaving ?? []).some(one => one.url === STAYS), false); assert.equal(Object.keys(record()?.leaving ?? {}).some(key => key.endsWith(STAYS)), false);
+    assert.equal(record().told['prune-test'], at, 'the rest of the record untouched');
+  } finally {
+    sql("DELETE FROM secrets WHERE kind = 'left:prune-test'");
+    sql(had === undefined ? `DELETE FROM rows_cache WHERE hub = '${id}' AND person = '#hub' AND kind = 'failover'` : `UPDATE rows_cache SET items = '${had.replace(/'/g, "''")}' WHERE hub = '${id}' AND person = '#hub' AND kind = 'failover'`);
+  }
+});
 test('notifications: one address, https only, proved by a code sent there before it is kept, kept sealed in the vault and shown only to the manager; ntfy gets the plain line with a title, a Discord webhook {content}, a Slack webhook {text}, anything else the plain line; Send a test says how it went', async () => {
   // Proved before it is kept: a code sent there and nothing else, nothing kept until it comes back right, for that address alone, in time.
   const ADDRESS = 'https://ntfy.sh/hub-code-test', code_ = address => owner('POST', '/api/host/notify/code', {address}), confirm = body => owner('PUT', '/api/host/notify', body);

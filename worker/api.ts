@@ -276,6 +276,13 @@ async function failoverShown(env: Env, hub: string, data: HubData, row: {failove
     const [side, url] = key.split(' '), there = left.find(item => item.host === hostIn(url)), listed = (side === 'home' ? data.homesAlso : data.streamsAlso) ?? [];
     return there?.count && !listed.some(item => item.url === url) ? [{side: side as 'home' | 'streams', url, left: there.count, of: Math.max(one.of, there.count), ...(there.held ? {held: true} : {})}] : [];
   });
+  // Once its setups there are gone (or given up on: the list's own line says those stay), or it is listed again, its note goes from what is
+  // kept: only those keys (all of `leaving` when none is shown), so a cron run writing the record meanwhile loses nothing. Here, as the card
+  // is read, since the failover step looks only at hubs that list other servers, and a hub may have taken off its last.
+  const stale = Object.keys(kept.leaving ?? {}).filter(key => !leaving.some(one => healthKey(one.side, one.url) === key));
+  const paths = leaving.length ? stale.map(key => `$.leaving."${key.replace(/"/g, '')}"`) : stale.length ? ['$.leaving'] : [];
+  if (paths.length) await env.DB.prepare(`UPDATE rows_cache SET items = json_remove(items, ${paths.map((_, n) => `?${n + 4}`).join(', ')}) WHERE hub = ?1 AND person = ?2 AND kind = ?3 AND json_valid(items)`)
+    .bind(hub, HUB_OWNER, FAILOVER, ...paths).run();
   const out = {
     ...(moved ? {moved: {at: moved.at, from: name(moved.from), to: name(moved.to), people: moved.people, ...(done < of ? {done, of} : {})}} : {}),
     ...(kept.streams?.from && kept.streams.at === up ? {streams: {from: name(kept.streams.from), since: kept.streams.first, was: name(up)}} : {}),
