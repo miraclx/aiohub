@@ -8004,6 +8004,22 @@ test('a person’s Home marker is written only over what was read: a change sync
   sql("UPDATE rows_cache SET at = CASE person WHEN 'ada' THEN 0 ELSE unixepoch() + 600 END WHERE kind = 'home-behind'"); await step('homes'); assert.deepEqual(fake.during, {}, 'on cue'); assert.deepEqual(behindOn('ada'), [saved]);
   fake.during = undefined; sql("UPDATE rows_cache SET at = 0 WHERE kind = 'home-behind'"); await homesNow(); assert.deepEqual(homesBehind(), []);
 });
+test('the cron’s own runs reach both steps: a hub behind on a listed Streams server, and someone behind on a listed Home server, are caught up by scheduled runs as they come', async () => {
+  // (A Streams server of its own, as the tests before leave the first silent on purpose: one more port of the second's stand-in.)
+  const third = http.createServer(standIn); await new Promise(done => third.listen(0, '127.0.0.1', done));
+  const THIRD = `http://127.0.0.1:${third.address().port}`, there = () => vaultNow().find(row => row.owner === '#hub' && row.kind === `players@${new URL(THIRD).host}`)?.value;
+  try {
+    assert.equal((await owner('PUT', '/api/host/streams', {list: [THIRD]})).status, 200); assert.deepEqual(behindNow(), [THIRD]);
+    keepSecret('ada', `aiom@${TWO_HOST()}`, {...readyOn(TWO, 'ada'), sent: 'behind'}); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(homesBehind().map(row => row.person), ['ada']);
+    const asked = fake.asked.length;
+    for (let n = 0; n < 6 && (behindNow().length || homesBehind().length); n++) {await cron(); await idle();}
+    assert.deepEqual([behindNow(), homesBehind()], [[], []]); assert.ok(there()?.uuid && there().enc); assert.equal(readyOn(TWO, 'ada').sent, aiomOf('Ada').sent);
+    assert.equal(fake.configs.get(there().uuid)?.server, 'two'); assert.ok(fake.asked.slice(asked).includes(`two:aiom PUT /api/config/update/${readyOn(TWO, 'ada').uuid}`));
+    // As it was: no Streams list, the setup made there removed (by itself: none other is due then).
+    assert.equal((await owner('PUT', '/api/host/streams', {list: []})).status, 200); const left = leftNow().find(row => row.value.uuid === there()?.uuid || row.value.at === THIRD);
+    assert.ok(left); keepSecret(left.owner, left.kind, {...left.value, next: 0}); await step('leaving'); assert.equal(leftNow().some(row => row.kind === left.kind), false);
+  } finally {third.close();}
+});
 test('Use this one now on a listed Home server: everyone kept ready there in step is switched at once, in one batch with no call; one kept there behind gets their settings there first; then each one’s history is filled there from the setup they left and the copy; the one left goes to the top of the list, everyone’s setups kept there; and back, nothing made', async () => {
   const everyone = ownersOf('aiom'), was = Object.fromEntries(everyone.map(name => [name, aiomOf(name)])), ready = Object.fromEntries(everyone.map(name => [name, readyOn(TWO, name)]));
   // (Someone besides Ada, whose setup kept there is behind.)
