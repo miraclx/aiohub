@@ -182,7 +182,8 @@ async function readOne(env: Env, hub: string, person: string, work: Work, what: 
   const body = await watchedPage<{last_watched_at?: string; movie?: Media}, {last_watched_at?: string; episode?: {season?: number; number?: number; show?: Media}}>(mdblist(env, key), {}, cursor);
   if (!body) return {fault: NO_ANSWER.mdblist.error};
   // A mark with no date is kept with none (0): it is never taken for one from after Trakt sync was turned on, so it goes to Trakt only
-  // once they said yes to what they watched before, and wherever it goes it is dated a little over two weeks back (entryOf).
+  // once they said yes to what they watched before, and wherever it goes it is dated a little over two weeks back (entryOf), but an
+  // episode going to Trakt, which goes as released (bodyOf).
   const held = () => Object.values(work.seen!).filter(([, mask]) => mask & LISTS).length, was = held();
   for (const item of body.movies ?? []) {const t = titleOf(w, 'movie', item.movie?.ids, item.movie?.title); if (t) saw(work, t, secs(item.last_watched_at), LISTS);}
   for (const item of body.episodes ?? []) {const t = titleOf(w, 'show', item.episode?.show?.ids, item.episode?.show?.title), k = t && episodeKey(t, item.episode?.season, item.episode?.number); if (k) saw(work, k, secs(item.last_watched_at), LISTS);}
@@ -246,14 +247,15 @@ const offerOf = (work: Work, keys: string[]): Offer => {
 /* The offer as their page asks for it: how many, and the newest hundred (what each is called, its line, and when, if known). What
    happened since it was worked out counts: one sent to Trakt by another pass, marked unwatched in an app, or left out on their page
    is no longer offered. Nothing with Trakt sync off, or before this has worked it out. */
-export async function offered(env: Env, hub: string, person: string): Promise<{earlier: number; plays: {title: string; detail: string; at: number}[]}> {
+export async function offered(env: Env, hub: string, person: string): Promise<{earlier: number; plays: {key: string; title: string; detail: string; at: number}[]}> {
   const kept = await env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, EARLIER).first<{items: string}>();
   let offer: Offer | null = null;
   try {offer = kept ? JSON.parse(kept.items) as Offer : null;} catch {offer = null;}
   if (!offer?.keys?.length) return {earlier: 0, plays: []};
   const [skip, gone, sent] = [watchedIn(await skippedOf(env, hub, person)), await unmarks(env, hub, person), watchedIn(await ledger(env, hub, person, 'trakt'))];
   const left = offer.keys.filter(([key, at]) => !skip.has(key) && !(gone.has(key) && before(gone, key, at)) && !sent.has(key));
-  return {earlier: left.length, plays: left.slice(0, 100).map(([key, at]) => {const got = parts(key)!; return {title: offer!.names[got.t] || 'Untitled', detail: detail(got.season, got.episode), at};})};
+  // Each with its key, so one unticked on their page can be left out for good (api.ts, 'matching': `leave`).
+  return {earlier: left.length, plays: left.slice(0, 100).map(([key, at]) => {const got = parts(key)!; return {key, title: offer!.names[got.t] || 'Untitled', detail: detail(got.season, got.episode), at};})};
 }
 
 /* ---------- writing ---------- */
@@ -261,12 +263,17 @@ const entryOf = (work: Work, key: string) => {
   const got = parts(key)!, title = work.titles![got.t] ?? {name: ''}, at = work.seen![key]?.[0] || work.began! - 15 * DAY;
   return {kind: got.kind, ids: {...(title.tmdb ? {tmdb: title.tmdb} : {}), ...(title.imdb ? {imdb: title.imdb} : {})} as Ids, ...(got.season != null ? {season: got.season, episode: got.episode} : {}), at: iso(at), name: title.name || 'Untitled'};
 };
-/* Films on their own, episodes under their show and season, each with its date: as Trakt and MDBList both take them. */
-function bodyOf(work: Work, keys: string[]) {
+/* Films on their own, episodes under their show and season, each with its date: as Trakt and MDBList both take them. `released`, for
+   Trakt: an episode with no date of its own goes as "released", which Trakt's /sync/history takes for the episode's first airing
+   plus its runtime (its docs, watched_at: "Set to `released` to automatically use the initial release date + runtime (episodes
+   only)"), rather than a made-up date. A film with no date still goes a little over two weeks before this began (entryOf): the
+   docs say episodes only. MDBList is given no such word. */
+function bodyOf(work: Work, keys: string[], released = false) {
   const movies: {ids: Ids; watched_at: string}[] = [], shows = new Map<string, {ids: Ids; seasons: Map<number, {number: number; watched_at: string}[]>}>();
   for (const key of keys) {
     const entry = entryOf(work, key), t = parts(key)!.t;
     if (entry.kind === 'movie') {movies.push({ids: entry.ids, watched_at: entry.at}); continue;}
+    if (released && !work.seen![key]?.[0]) entry.at = 'released';
     const show = shows.get(t) ?? shows.set(t, {ids: entry.ids, seasons: new Map()}).get(t)!, season = show.seasons.get(entry.season!) ?? show.seasons.set(entry.season!, []).get(entry.season!)!;
     season.push({number: entry.episode!, watched_at: entry.at});
   }
@@ -422,7 +429,7 @@ async function step(env: Env, hub: string, person: string, work: Work, row: {tot
     if (todo.trakt.length && places.trakt) todo.trakt = await meanwhile('trakt', todo.trakt);
     if (todo.lists.length) todo.lists = await meanwhile('mdblist', todo.lists);
     if (todo.trakt.length && places.trakt) {
-      const batch = todo.trakt.slice(0, TRAKT_BATCH), how = await deliver(env, hub, person, 'level', {kind: 'mark', path: '/sync/history', body: bodyOf(work, batch)}); calls += 2;
+      const batch = todo.trakt.slice(0, TRAKT_BATCH), how = await deliver(env, hub, person, 'level', {kind: 'mark', path: '/sync/history', body: bodyOf(work, batch, true)}); calls += 2;
       if (how === 'off') {total -= todo.trakt.length; todo.trakt = [];}
       else {todo.trakt = todo.trakt.slice(batch.length); done += batch.length; await sentNow('trakt', batch.map(key => said(work, key, 'w')));}
     } else if (todo.trakt.length && places.traktHeld && !todo.lists.length && !todo.here.length) fault = 'Trakt needs you to sign in again.';

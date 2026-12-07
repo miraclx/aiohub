@@ -568,6 +568,8 @@ label.sheet-sub { display: block; }
 :is(.accounts, .sync-card) .listed { display: grid; gap: 6px; margin-top: 8px; max-height: 260px; overflow-y: auto; }
 :is(.accounts, .sync-card) .listed p { margin: 0; font-size: 13px; }
 :is(.accounts, .sync-card) .listed strong { color: var(--text); font-weight: 600; }
+:is(.accounts, .sync-card) .listed .pick-play { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; cursor: pointer; }
+:is(.accounts, .sync-card) .listed .pick-play input { margin: 2px 0 0; accent-color: var(--accent); flex: none; width: 16px; height: 16px; }
 .accounts .under-tick { margin: -6px 0 0 32px; }
 :is(.accounts, .sync-card) .synced > p { margin: 8px 0 0; }
 /* Connected as …: its own line, cut short with an ellipsis when long. */

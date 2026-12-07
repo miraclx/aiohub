@@ -453,9 +453,10 @@ function SharedLists({page, person}: {page: PageProps; person: Person}) {
    - `earlier`: what their history has that Trakt lacks and that goes only once they say yes, for the one-off line under the
      switch (worker/level.ts, offered: their MDBList's history too while MDBList sync is on). Asked for only with sync on, once
      their history has been brought in, while they have neither agreed to send them nor said "Not now" (`later`, kept by the hub
-     for that set).
+     for that set). Each comes with its key: Add them sends the ones still ticked, and the hub leaves out for good any unticked
+     (`leave`, worker/drift.ts skip), so those are never sent or offered again.
    - `catching`: a round of catching up under way from this page: how many went to Trakt of about how many. */
-type Early = {n: number; plays: {title: string; detail: string; at: number}[]};
+type Early = {n: number; plays: {key: string; title: string; detail: string; at: number}[]};
 function useTraktSync(page: PageProps, person: Person, mine: boolean) {
   const {hub, toast, live} = page, link = person.history, matching = person.matching ?? null, on = !!link && !link.again, whose = `${hub.code}/${person.id}`;
   const [catching, setCatching] = useState<{sent: number; total: number} | null>(null), running = useRef(false), planned = useRef(0), [busy, setBusy] = useState(false);
@@ -488,12 +489,12 @@ function useTraktSync(page: PageProps, person: Person, mine: boolean) {
   // has asked the hub to wait.
   useEffect(() => {if (mine && on && matching?.on && Date.now() / 1000 - matching.good > AGAIN_PASS && !((matching.until ?? 0) > Date.now() / 1000)) {const total = planned.current; planned.current = 0; void catchUp(false, total);}}, [person.id, matching?.on]);
   const found = offered && early?.who === whose && early.found.n ? early.found : null;
-  const turn = async (yes: boolean, add = false) => {
+  const turn = async (yes: boolean, add = false, leave: string[] = []) => {
     if (busy) return;
-    const was = !!matching?.on, agreed = yes && add ? found?.n ?? 0 : 0;
+    const was = !!matching?.on, agreed = yes && add ? Math.max(0, (found?.n ?? 0) - leave.length) : 0;
     setBusy(true);
     // Once agreed to, earlier plays stay agreed to while sync stays on.
-    try {await live.call('POST', `/api/people/${person.id}/matching`, {on: yes, earlier: yes && (add || (was && !!matching?.earlier))});} catch (error) {setBusy(false); return toast((error as Error).message, true);}
+    try {await live.call('POST', `/api/people/${person.id}/matching`, {on: yes, earlier: yes && (add || (was && !!matching?.earlier)), ...(add && leave.length ? {leave} : {})});} catch (error) {setBusy(false); return toast((error as Error).message, true);}
     setBusy(false);
     // Not now, at the question after connecting; or turned off, which stops both directions at once.
     if (!yes) {toast(was ? 'Trakt sync is off. Nothing is sent to Trakt and nothing comes back.' : 'Trakt sync is off. You can turn it on here any time.'); return void live.reload();}
@@ -610,6 +611,8 @@ function Synced({page, person}: {page: PageProps; person: Person}) {
 function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'mdblist' | 'foot'; page: PageProps; person: Person; mine: boolean; trakt: ReturnType<typeof useTraktSync>; lists: ReturnType<typeof useListsSync>}) {
   const {hub, toast, live} = page, link = person.history, matching = person.matching ?? null;
   const [listing, setListing] = useState(false), [going, setGoing] = useState(false), [sure, setSure] = useState<'' | 'plays' | 'saves'>('');
+  // The earlier plays unticked in the list: Add them leaves them out for good. All ticked to start with.
+  const [unticked, setUnticked] = useState<Set<string>>(new Set()), tick = (key: string, on: boolean) => {const next = new Set(unticked); if (on) next.delete(key); else next.add(key); setUnticked(next);};
   const you = mine ? 'you' : 'they', your = mine ? 'your' : 'their', keep = `${mine ? 'You' : 'They'} can keep watching.`;
   // Theirs to set, or their manager's while they have not joined. Trakt sync is theirs alone.
   const sets = mine || !person.joined;
@@ -618,6 +621,8 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
   const watching = on && !!matching?.on;
   const hearts = person.hearts ?? null;
   const {catching, earlier} = trakt, {copying, stopped} = lists;
+  // Of the earlier plays, those unticked in the list as it is now, and how many Add them sends.
+  const leave = earlier ? earlier.plays.filter(play => unticked.has(play.key)).map(play => play.key) : [], adding = earlier ? earlier.n - leave.length : 0;
   // After their own sign-in, until they turn sync on: the Trakt row carries a Recommended tag (never on their manager's view).
   const asking = mine && on && !!matching?.ask && !matching.on;
   /* Under the Trakt switch. Unusual: told to wait (by Trakt, with the time), not answering, their MDBList key refused, nothing
@@ -689,11 +694,14 @@ function SyncRows({part, page, person, mine, trakt, lists}: {part: 'trakt' | 'md
       {earlier && !catching && <div className="offer">
         <p>{things(earlier.n)} you’ve watched {earlier.n === 1 ? 'isn’t' : 'aren’t'} on Trakt.</p>
         <div className="offer-actions"><button type="button" className="link small" aria-expanded={listing} onClick={() => setListing(!listing)}>{listing ? 'Hide them' : 'Show them'}</button>
-          <button type="button" className="link small" disabled={trakt.busy} onClick={() => setSure('plays')}>Add them</button>
+          <button type="button" className="link small" disabled={trakt.busy || !adding} onClick={() => setSure('plays')}>Add them</button>
           <button type="button" className="link small" disabled={trakt.busy} onClick={() => {setListing(false); trakt.later();}}>Not now</button></div>
-        {listing && <div className="listed">{earlier.plays.map((play, n) => <p key={n}><strong>{play.title}</strong> · {play.detail}{play.at ? ` · ${dateOf(play.at * 1000)}` : ''}</p>)}{earlier.n > earlier.plays.length && <p>and {earlier.n - earlier.plays.length} more</p>}</div>}
+        {/* Each ticked to start with: one unticked is left off Trakt for good, and not offered again. */}
+        {listing && <div className="listed">{earlier.plays.map(play => <label key={play.key} className="pick-play"><input type="checkbox" checked={!unticked.has(play.key)} onChange={event => tick(play.key, event.target.checked)}/>
+          <span><strong>{play.title}</strong> · {play.detail}{play.at ? ` · ${dateOf(play.at * 1000)}` : ''}</span></label>)}{earlier.n > earlier.plays.length && <p>and {earlier.n - earlier.plays.length} more</p>}
+          {!!leave.length && <p className="muted">{things(leave.length)} unticked {leave.length === 1 ? 'stays' : 'stay'} off Trakt and won’t be offered again.</p>}</div>}
       </div>}
-      {sure === 'plays' && earlier && <Confirm plain title={`Add ${things(earlier.n)} to Trakt?`} body="Trakt can’t undo this in one go." action="Add them" onYes={() => {setSure(''); setListing(false); void trakt.turn(true, true);}} onClose={() => setSure('')}/>}
+      {sure === 'plays' && earlier && <Confirm plain title={`Add ${things(adding)} to Trakt?`} body="Trakt can’t undo this in one go." action="Add them" onYes={() => {setSure(''); setListing(false); void trakt.turn(true, true, leave);}} onClose={() => setSure('')}/>}
     </div>}
     {/* The Trakt watchlist in their apps (worker/hearts.ts): only offered when it can be had (the hub says). */}
     {hearts && <div className="sync-row under">

@@ -682,7 +682,9 @@ await traktRow.locator('.status-line').waitFor({state: 'detached'}); await isOn(
 const offer = traktRow.locator('.offer');
 const EARLIER = '2 things you’ve watched aren’t on Trakt.'; await offer.getByText(EARLIER, {exact: true}).waitFor(); assert.equal(await guest.getByText('Trakt can’t undo this in one go.').count(), 0, 'only in the confirm');
 assert.deepEqual(await offer.locator('.offer-actions button').allTextContents(), ['Show them', 'Add them', 'Not now']); assert.equal(await offer.locator('.listed').count(), 0);
-await offer.getByRole('button', {name: 'Show them'}).click(); const listed = await offer.locator('.listed p').allTextContents();
+// Each with a tick box, all ticked to start with.
+await offer.getByRole('button', {name: 'Show them'}).click(); const listed = await offer.locator('.listed .pick-play').allTextContents();
+assert.deepEqual(await offer.locator('.listed input[type=checkbox]').evaluateAll(all => all.map(box => box.checked)), [true, true]);
 assert.equal(listed.length, 2, 'as many as the line says'); assert.match(listed[0], /^Old Show · Season 1 · Episode 2 · \S/); assert.match(listed[1], /^Old Film · Movie · \S/);
 assert.deepEqual(turned.at(-1), {on: true, earlier: false}, 'looking sends nothing'); await offer.getByRole('button', {name: 'Hide them'}).click();
 assert.deepEqual(await said(), ['Sync', EARLIER, 'Show them', 'Add them', 'Not now', ...FOOT.trakt, 'What was synced']); await both(guest, 'simple-05-offer-earlier-plays', accountCards);
@@ -703,7 +705,12 @@ await offer.getByText(EARLIER, {exact: true}).waitFor(); const rounds = passed.n
 const sure = guest.locator('dialog.sheet'); await offer.getByRole('button', {name: 'Add them'}).click(); await sure.getByRole('heading', {name: 'Add 2 things to Trakt?'}).waitFor();
 await sure.getByText('Trakt can’t undo this in one go.', {exact: true}).waitFor(); await both(guest, 'simple-05b-offer-earlier-plays-confirm', sure);
 await sure.getByRole('button', {name: 'Cancel'}).click(); await sure.waitFor({state: 'detached'}); assert.deepEqual(turned.at(-1), {on: true, earlier: false}, 'nothing sent'); await offer.getByText(EARLIER, {exact: true}).waitFor();
-await offer.getByRole('button', {name: 'Add them'}).click(); await sure.getByRole('button', {name: 'Add them'}).click(); await toast(guest).filter({hasText: 'Adding 2 things to Trakt'}).waitFor(); assert.deepEqual(turned.at(-1), {on: true, earlier: true});
+// One unticked: Add them sends the other, and the hub leaves that one out for good (never sent, never offered again).
+await offer.getByRole('button', {name: 'Show them'}).click(); await offer.locator('.pick-play', {hasText: 'Old Film'}).getByRole('checkbox').uncheck();
+await offer.getByText('1 thing unticked stays off Trakt and won’t be offered again.', {exact: true}).waitFor();
+await offer.getByRole('button', {name: 'Add them'}).click(); await sure.getByRole('heading', {name: 'Add 1 thing to Trakt?'}).waitFor(); await sure.getByRole('button', {name: 'Add them'}).click();
+await toast(guest).filter({hasText: 'Adding 1 thing to Trakt'}).waitFor(); assert.deepEqual(turned.at(-1), {on: true, earlier: true, leave: ['movie/9002']});
+assert.ok(JSON.parse(sqlLocal("SELECT skipped FROM drift WHERE person = 'ada'")[0].results[0]?.skipped ?? '[]').includes('w:movie/9002'), 'left out for good');
 await offer.waitFor({state: 'detached'}); await guest.waitForTimeout(400); assert.equal(passed.n, rounds + 1, 'one more round, for them'); await guest.unroute(passAt, passing);
 sqlLocal("DELETE FROM plays WHERE item LIKE 'old-%'");
 await guest.reload(); await isOn(); assert.equal(await tag.count(), 0, 'no tag again'); assert.equal(await offer.count(), 0);

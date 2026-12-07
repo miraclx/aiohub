@@ -656,6 +656,10 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
       // was sent before is never sent twice.
       // The offer goes with sync off, and is worked out again when it starts again.
       const again = on && (!was || (earlier && !had?.earlier));
+      // Add them with some unticked: those are left out for good, as the compare view's `leave` does (drift.ts, skip), so they are
+      // neither sent nor offered again (level.ts, offered and plan). Kept under the key the ledgers use (level.ts, watchedIn).
+      const leave = earlier && Array.isArray(body.leave) ? body.leave.slice(0, 200).map(key => text(key, 200, 'Play')) : [];
+      if (leave.length) await skip(env, hub, id, leave.map(key => `w:${key}`));
       await env.DB.batch([...(!on || again ? [forgetEarlier(env, hub, id)] : []), ...(again ? [startLevel(env, hub, id, 'trakt')] : []),
         env.DB.prepare(`INSERT INTO sync (hub, person, matching, earlier) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (hub, person) DO UPDATE SET matching = excluded.matching, earlier = excluded.earlier,
         stamps = CASE WHEN sync.matching = 0 THEN NULL ELSE sync.stamps END, marks = CASE WHEN sync.matching = 0 THEN NULL ELSE sync.marks END, checked = 0, failing = NULL, why = NULL`).bind(hub, id, on ? 1 : 0, earlier ? 1 : 0),
