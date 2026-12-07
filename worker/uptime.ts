@@ -1,5 +1,5 @@
 /* Each public AIOMetadata and AIOStreams server's uptime over the last 30 days, for the manager choosing one and reading their lists (Hub,
-   General, Servers: each listed server's row, and Add a server; the first-time setup: src/pages.tsx, PublicServers). From the IbbyLabs
+   Health, Servers: each listed server's row, and Add a server; the first-time setup: src/pages.tsx, PublicServers). From the IbbyLabs
    Uptime Tracker's public status (UPTIME_API, about 535 KB), credited with a link where it is shown.
    - Asked only when the Servers card or the picker opens and nothing is kept, with a plain GET that says nothing about the hub or anyone
      in it.

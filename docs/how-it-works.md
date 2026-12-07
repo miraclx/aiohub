@@ -27,7 +27,7 @@ video and artwork go straight from the device to where they are kept
 - **Someone presses play.** The app reports progress to the hub. That is what fills Activity, Recently Watched and,
   with sync on, their Trakt or MDBList.
 - **Every five minutes** (every minute with `RUN_EVERY_MINUTE` on) a scheduled run does the slow work, a person at a time: the day's For you picks, the
-  Recommended rows, Trakt and MDBList sync, and anything that has to be tried again. Hub, General, Background work
+  Recommended rows, Trakt and MDBList sync, and anything that has to be tried again. Hub, Health, Background work
   shows each job, when it last ran and when it runs next.
 
 ## What is stored

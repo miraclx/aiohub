@@ -6,9 +6,11 @@ import {ACCENTS, HUB_NEED, hubReached, leftOf, needsOf as needsOfPeople} from '.
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isNow, isPlace, nowRow, STARTING_BUDGET, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, signed} from './passkeys';
-import {BEHIND, HOME_BEHIND, HUB_OWNER, REFUSED, REFUSED_SAYS, SETUPS, SETUPS_OWNER, SETUPS_VERSION, behindAll, leftShown, previews, refusedKind, removePlayers, syncInTurn, tryServer, unlisted, unlistedHome} from './native';
-import {FAILOVER, NOTIFY, homesAfter, keptOf, needsOf, send as notify, sendTo} from './failover';
-import {NOTICE, NOTICE_PAGE, cleanAddress, changed as homeChanged} from './notice';
+import {BEHIND, HOME_BEHIND, HUB_OWNER, REFUSED, REFUSED_SAYS, SETUPS, SETUPS_OWNER, SETUPS_VERSION, behindAll, leftShown, previews, refusedKind, readyNext, removePlayers, syncInTurn, tryServer, unlisted, unlistedHome} from './native';
+import {FAILOVER, NOTIFY, homesAfter, keptOf, namer, needsOf, send as notify, sendTo} from './failover';
+import {failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tiers';
+import type {Healths, Side} from './tiers';
+import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
 import {forgetHub, forgetSeats} from './front';
 import {EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
@@ -219,16 +221,28 @@ const names = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]
 // `used`: the background work's runs on each whole day before today, newest first (util.ts, USED), as [day, runs with work, runs].
 // `traktWaited`: the seconds Trakt held this copy today (WAITED). Both for the whole copy, every hub together.
 const usedOf = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]')) as unknown; return Array.isArray(got) ? got.filter((row): row is [string, number, number] => Array.isArray(row) && typeof row[0] === 'string').map(([day, used, runs]) => ({day, used: Number(used) || 0, runs: Number(runs) || 0})) : [];} catch {return [];}};
-/* The Home servers listed, each with how many people's setups are kept there in step (`done`) of how many have one in use (`of`). */
-const homesShown = (data: HubData, counts: {homesBehind?: string; homesPeople?: number; refused?: string}) => {
+/* Each listed server's place (tiers.ts): the next in line ('next'), made ready, or standing by ('standby'); and whether it is failing, since
+   when and why (`failing`). Only the next in line says how ready it is. */
+const tierOf = (healths: Healths, side: Side, list: string[], url: string) => {
+  const failing = failingOf(healths, side, url);
+  return {role: url === nextOf(healths, side, list) ? 'next' as const : 'standby' as const, ...(failing ? {failing: {since: failing.failing!, why: failing.why ?? 'no answer'}} : {})};
+};
+/* The Home servers listed, each with its place, and for the next in line how many people's setups are kept there in step (`done`) of how
+   many have one in use (`of`). */
+const homesShown = (data: HubData, counts: {homesBehind?: string; homesPeople?: number; refused?: string}, healths: Healths) => {
   let behind: Record<string, number> = {}; try {behind = JSON.parse(counts.homesBehind ?? '{}') ?? {};} catch {/* none */}
-  const of = Number(counts.homesPeople) || 0, refused = behindOf(counts.refused);
-  return (data.homesAlso ?? []).map(one => {const done = Math.max(0, of - (Number(behind[one.url]) || 0)); return {url: one.url, ready: done >= of, done, of, ...(done < of && refused.includes(refusedKind('homes', one.url)) ? {refused: true} : {})};});
+  const of = Number(counts.homesPeople) || 0, refused = behindOf(counts.refused), list = (data.homesAlso ?? []).map(one => one.url);
+  return (data.homesAlso ?? []).map(one => {
+    const tier = tierOf(healths, 'home', list, one.url);
+    if (tier.role !== 'next') return {url: one.url, ready: false, ...tier};
+    const done = Math.max(0, of - (Number(behind[one.url]) || 0));
+    return {url: one.url, ready: done >= of, done, of, ...tier, ...(done < of && refused.includes(refusedKind('homes', one.url)) ? {refused: true} : {})};
+  });
 };
 /* The Streams servers listed whose setup is behind (native.ts, BEHIND), as kept; or the listed servers that keep refusing the hub's setup
    (native.ts, REFUSED), as their kinds. */
 const behindOf = (items: unknown): string[] => {try {const got = JSON.parse(String(items ?? '[]')); return Array.isArray(got) ? got.map(String) : [];} catch {return [];}};
-const jobsOf = ({failover: _failover, movedOn: _moved, refused: _refused, homesAt, homesDue, homesBehind: _homes, homesPeople: _people, streamsAt, streamsBehind, syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, historyToCopy, historyMoving, historyMoved, used, traktWaited, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number; every: number}, address: string) => ({...rest, ...hours,
+const jobsOf = ({failover: _failover, movedOn: _moved, refused: _refused, health: _health, names: _names, homesAt, homesDue, homesBehind: _homes, homesPeople: _people, streamsAt, streamsBehind, syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, historyToCopy, historyMoving, historyMoved, used, traktWaited, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number; every: number}, address: string) => ({...rest, ...hours,
   used: usedOf(used), traktWaited: Math.max(0, Number(traktWaited) || 0),
   // Copies of people's history on their own servers (history.ts): only once there is one.
   ...(historyAt ? {historyAt: Math.floor(Number(historyAt)), historyKept: Number(historyKept) || 0, historyBig: Number(historyBig) || 0} : {}),
@@ -251,19 +265,25 @@ const jobsOf = ({failover: _failover, movedOn: _moved, refused: _refused, homesA
    still on the server it moved to (`done` of `of` people switched there, while some are still to be), where streams come from while the
    first fails, the Needs a look lines, and the notifications address with how the last one went. */
 const hostIn = (origin: string) => {try {return new URL(origin).host;} catch {return origin;}};
-async function failoverShown(env: Env, hub: string, data: HubData, row: {failover?: string | null; movedOn?: number; homesPeople?: number}, notifying: boolean) {
-  const kept = keptOf(row.failover), meta = data.metaUrl || env.AIOM_ORIGIN || '', up = data.hostUrl || env.UP_ORIGIN || '';
-  const moved = kept.moved?.to === hostIn(meta) ? kept.moved : null, of = Number(row.homesPeople) || 0, done = Math.min(of, Number(row.movedOn) || 0), needs = needsOf(env, data, kept);
+async function failoverShown(env: Env, hub: string, data: HubData, row: {failover?: string | null; movedOn?: number; homesPeople?: number; names?: string | null}, notifying: boolean, healths: Healths, left: {host: string; count: number; held?: number}[]) {
+  const kept = keptOf(row.failover), meta = data.metaUrl || env.AIOM_ORIGIN || '', up = data.hostUrl || env.UP_ORIGIN || '', name = namer(row.names);
+  const moved = kept.moved?.to === hostIn(meta) ? kept.moved : null, of = Number(row.homesPeople) || 0, done = Math.min(of, Number(row.movedOn) || 0), needs = needsOf(env, data, kept, healths, name);
   const address = notifying ? await getSecret<string>(env, hub, HUB_OWNER, NOTIFY) ?? '' : '';
-  const failing = [...(kept.home?.at === meta ? [{side: 'home' as const, url: meta, at: kept.home.last}] : []), ...(kept.streams?.at === up ? [{side: 'streams' as const, url: up, at: kept.streams.last}] : []),
-    ...Object.entries(kept.cover ?? {}).flatMap(([key, n]) => {const [side, url] = key.split(' '); return n > 0 && (side === 'home' ? (data.homesAlso ?? []) : (data.streamsAlso ?? [])).some(one => one.url === url) ? [{side: side as 'home' | 'streams', url, hourly: true as const}] : [];})];
+  const failing = [...(kept.home?.at === meta ? [{side: 'home' as const, url: meta, at: kept.home.last}] : []), ...(kept.streams?.at === up ? [{side: 'streams' as const, url: up, at: kept.streams.last}] : [])];
+  // A server taken off a list while its setups there go (setHomes, setStreams: how many there were), until none is left to remove; `held`,
+  // some wait for the history they hold to be read first (native.ts, leaving).
+  const leaving = Object.entries(kept.leaving ?? {}).flatMap(([key, one]) => {
+    const [side, url] = key.split(' '), there = left.find(item => item.host === hostIn(url)), listed = (side === 'home' ? data.homesAlso : data.streamsAlso) ?? [];
+    return there?.count && !listed.some(item => item.url === url) ? [{side: side as 'home' | 'streams', url, left: there.count, of: Math.max(one.of, there.count), ...(there.held ? {held: true} : {})}] : [];
+  });
   const out = {
-    ...(moved ? {moved: {at: moved.at, from: moved.from, to: moved.to, people: moved.people, ...(done < of ? {done, of} : {})}} : {}),
-    ...(kept.streams?.from && kept.streams.at === up ? {streams: {from: kept.streams.from, since: kept.streams.first, was: hostIn(up)}} : {}),
+    ...(moved ? {moved: {at: moved.at, from: name(moved.from), to: name(moved.to), people: moved.people, ...(done < of ? {done, of} : {})}} : {}),
+    ...(kept.streams?.from && kept.streams.at === up ? {streams: {from: name(kept.streams.from), since: kept.streams.first, was: name(up)}} : {}),
     ...(needs.length ? {needs} : {}),
-    // What the hub's own checks found lately, for each server's row (failover.ts, kept): the server in use failing its check (each run, as
-    // long as it keeps failing: the last time), and a listed one failing its hourly check. Nothing written for it.
+    // What the hub's own check found lately of the servers in use (failover.ts, kept): failing its check (each run, as long as it keeps
+    // failing: the last time). A listed one's own checks are on its row (homesAlso, streamsAlso: `failing`). Nothing written for it.
     ...(failing.length ? {failing} : {}),
+    ...(leaving.length ? {leaving} : {}),
     ...(address ? {notify: {address, host: hostIn(address), at: kept.sent?.at ?? 0, result: kept.sent?.result ?? null}} : {}),
   };
   return Object.keys(out).length ? {failover: out} : {};
@@ -333,6 +353,7 @@ async function state(env: Env, who: Who) {
       (SELECT host FROM notices WHERE hub = ?1) AS noticeHost, (SELECT called FROM notices WHERE hub = ?1) AS noticeAt, (SELECT result FROM notices WHERE hub = ?1) AS noticeResult, (SELECT wanted FROM notices WHERE hub = ?1) AS noticeWanted, (SELECT retry FROM notices WHERE hub = ?1) AS noticeRetry,
       (SELECT json_group_array(kind) FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind >= '${REFUSED}' AND kind < '${REFUSED.slice(0, -1)};' AND CAST(items AS INTEGER) >= ${REFUSED_SAYS}) AS refused,
       (SELECT at FROM runs WHERE job = 'streams-ready') AS streamsAt, (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'streams-behind') AS streamsBehind,
+      (SELECT items FROM rows_cache WHERE hub = '#site' AND person = '#hub' AND kind = 'servers') AS health, (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'uptime') AS names,
       (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'failover') AS failover, (SELECT count(*) FROM server_history WHERE hub = ?1 AND switched >= 1000 * json_extract((SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'failover' AND json_valid(items)), '$.moved.at')) AS movedOn,
       (SELECT at FROM runs WHERE job = 'homes-ready') AS homesAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'home-behind') AS homesDue, (SELECT count(*) FROM secrets WHERE hub = ?1 AND kind = 'aiom') AS homesPeople,
       (SELECT json_group_object(url, n) FROM (SELECT j.value AS url, count(*) AS n FROM rows_cache r, json_each(r.items) j WHERE r.hub = ?1 AND r.kind = 'home-behind' AND json_valid(r.items) GROUP BY j.value)) AS homesBehind,
@@ -432,17 +453,18 @@ async function state(env: Env, who: Who) {
   // For the manager, while there are any: the setups left on servers the hub moved away from, by server: how many are still to be
   // removed, and how many could not be (native.ts, leftShown). Background work's count to remove is the same one (a setup kept on a
   // listed Home server is neither).
-  const leaving = !mine && Number((jobs.results[0] as {leftDue?: number}).leftDue) ? await leftShown(env, hub.id, (data.homesAlso ?? []).map(one => one.url)) : [];
+  const healths = healthsOf((jobs.results[0] as {health?: string}).health), nextHome = nextOf(healths, 'home', (data.homesAlso ?? []).map(one => one.url).filter(url => url !== (data.metaUrl || env.AIOM_ORIGIN)));
+  const leaving = !mine && Number((jobs.results[0] as {leftDue?: number}).leftDue) ? await leftShown(env, hub.id, nextHome ? [nextHome] : []) : [];
   return {
     role: mine ? 'person' : 'owner', personId: mine ?? null,
     hub: {
       name: '', serverName: data.serverName ?? '', code: hub.code, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [],
       // The other Streams servers listed, for the manager: each with the sources it does not offer and whether the hub's setup there is in
       // step with the one in use (native.ts, ready); one not, that keeps refusing it, says so (`refused`).
-      ...(mine || !data.streamsAlso?.length ? {} : {streamsAlso: (data.streamsAlso ?? []).map(one => {const ready = !behindOf((jobs.results[0] as {streamsBehind?: string}).streamsBehind).includes(one.url); return {url: one.url, missing: one.missing ?? [], ready, ...(!ready && behindOf((jobs.results[0] as {refused?: string}).refused).includes(refusedKind('streams', one.url)) ? {refused: true} : {})};})}),
+      ...(mine || !data.streamsAlso?.length ? {} : {streamsAlso: (data.streamsAlso ?? []).map(one => {const tier = tierOf(healths, 'streams', (data.streamsAlso ?? []).map(other => other.url), one.url), ready = tier.role === 'next' && !behindOf((jobs.results[0] as {streamsBehind?: string}).streamsBehind).includes(one.url); return {url: one.url, missing: one.missing ?? [], ready, ...tier, ...(tier.role === 'next' && !ready && behindOf((jobs.results[0] as {refused?: string}).refused).includes(refusedKind('streams', one.url)) ? {refused: true} : {})};})}),
       // The other Home servers listed, for the manager: for each, how many of the people with a setup in use have theirs kept there in step
       // (native.ts, homesReady), of how many; one not ready that keeps refusing them says so (`refused`).
-      ...(mine || !data.homesAlso?.length ? {} : {homesAlso: homesShown(data, jobs.results[0] as {homesBehind?: string; homesPeople?: number; refused?: string})}), traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: data.addons, defaults: data.defaults, rows: data.rows, v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'),
+      ...(mine || !data.homesAlso?.length ? {} : {homesAlso: homesShown(data, jobs.results[0] as {homesBehind?: string; homesPeople?: number; refused?: string}, healths)}), traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: data.addons, defaults: data.defaults, rows: data.rows, v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'),
       ...(account === null ? {} : {mdblistAccount: account}), scrobble: !!env.TRAKT_CLIENT_ID, traktClient: env.TRAKT_CLIENT_ID ?? '',
       // The web player the Devices page links to (WEB_PLAYER, util.ts), '' for none.
       webPlayer: webPlayer(env),
@@ -455,7 +477,7 @@ async function state(env: Env, who: Who) {
       // the manager's view of a person's page included.
       ...(mine ? {manager: !!who.manager} : {jobs: jobsOf({...jobs.results[0] as Record<string, unknown>, leftDue: leaving.reduce((sum, one) => sum + one.count, 0), ...(told ? {traktUntil: told} : {}), ...(keptNow ? {keptAt: keptNow.made ? Math.floor(keptNow.made / 1000) : null, keptDue: keptNow.due} : {}), ...homesOf(env, hub.data, groups.results as unknown as GroupRow[], people.results as unknown as PersonRow[], picked.results as {person: string; day: string; sig: string}[])}, {forYouHour: pickHour(env), dailyHour: DAILY_HOUR, recsHour: dayHour(env), every: runEvery(env) / 1000}, typeof (jobs.results[0] as {noticeHost?: unknown}).noticeHost === 'string' ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE) ?? '' : '')}),
       // For the manager, when there is any: what the hub did or needs by itself, and where its notifications go (failoverShown).
-      ...(mine ? {} : await failoverShown(env, hub.id, data, jobs.results[0] as {failover?: string | null; movedOn?: number; homesPeople?: number}, keys.results.some(row => (row as {kind: string}).kind === NOTIFY))),
+      ...(mine ? {} : await failoverShown(env, hub.id, data, jobs.results[0] as {failover?: string | null; movedOn?: number; homesPeople?: number; names?: string | null}, keys.results.some(row => (row as {kind: string}).kind === NOTIFY), healths, leaving)),
       // The page the manager set for people to open (notice.ts, NOTICE_PAGE): a link meant for them, so everyone signed in to
       // this hub gets it.
       setupPage: keys.results.some(row => (row as {kind: string}).kind === NOTICE_PAGE) ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE_PAGE) ?? '' : '',
@@ -470,7 +492,7 @@ async function state(env: Env, who: Who) {
       ...(mine ? {} : (total => ({budget: data.budget ?? 0, allowance: allowance(env), today: {...todayOf(counts.results as CountRow[], hub.id, new Set(persons.map(row => row.id))), ...(total.extra ? {extra: total.extra} : {})}, ...(budget > 0 && total.count >= budget + total.extra ? {reached: true} : {})}))(hubToday(counts.results as CountRow[], hub.id))),
       // For the manager, when there was any: the spans of trouble at the hub's AIOStreams and AIOMetadata servers that ended in the
       // last two days (servers.ts), each with when it started and last saw trouble (unix seconds), and its calls and failures.
-      ...(leaving.length ? {leaving} : {}),
+      ...(leaving.length ? {leaving: leaving.map(({held: _, ...one}) => one)} : {}),
       // For the manager, once any title was asked to play: what AIOStreams gave the last two weeks (servers.ts, countStreams).
       ...(!mine && Number((streamed.results[0] as {asked?: number} | undefined)?.asked) ? {streams: streamed.results[0] as {asked: number; failed: number; none: number; since: string}} : {}),
       ...(!mine && trouble.results.length ? {trouble: (trouble.results as Trouble[]).map(span => span.server !== 'aiometadata' ? span : {...span, ...(during(keptNow?.stood, span) ? {stood: true} : {}), ...(during(keptNow?.opened, span) ? {opened: true} : {})})} : {}),
@@ -623,9 +645,14 @@ async function person(env: Env, who: Who, id: string) {
 async function hubExtra(env: Env, who: Who) {
   const budget = budgetOf(env, (JSON.parse(who.hub.data) as HubData).budget);
   if (!budget) bad(400, 'The hub has no daily budget.');
-  const add = tenth(budget), got = await env.DB.prepare('INSERT INTO requests_people (day, hub, person, count, extra) VALUES (?1, ?2, ?3, 0, ?4) ON CONFLICT (day, hub, person) DO UPDATE SET extra = requests_people.extra + excluded.extra RETURNING extra').bind(today(), who.hub.id, HUB, add).first<{extra: number}>();
-  hubAdded(who.hub.id, got?.extra ?? add);
-  return {added: add, extra: got?.extra ?? add, budget};
+  const add = tenth(budget), day = today(), [added, counted] = await env.DB.batch([
+    env.DB.prepare('INSERT INTO requests_people (day, hub, person, count, extra) VALUES (?1, ?2, ?3, 0, ?4) ON CONFLICT (day, hub, person) DO UPDATE SET extra = requests_people.extra + excluded.extra RETURNING extra').bind(day, who.hub.id, HUB, add),
+    env.DB.prepare('SELECT coalesce(sum(count), 0) AS used FROM requests WHERE day = ? AND hub = ?').bind(day, who.hub.id),
+  ]), extra = (added.results[0] as {extra: number} | undefined)?.extra ?? add;
+  hubAdded(who.hub.id, extra);
+  // (`used`: the hub's count for today, as Today says it, for the page to say it in place as a person's is: "Added 2,000 for today: 21,000
+  // of 22,000 used".)
+  return {added: add, extra, budget, used: (counted.results[0] as {used: number} | undefined)?.used ?? 0};
 }
 async function personAction(request: Request, env: Env, who: Who, id: string, action: string, rest: string | undefined, body: Body, origin: string) {
   const hub = who.hub.id, row = await person(env, who, id);
@@ -636,9 +663,10 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     const data = JSON.parse(who.hub.data) as HubData, group = await env.DB.prepare('SELECT data FROM groups WHERE hub = ? AND id = ?').bind(hub, row.grp).first<{data: string}>();
     const limit = limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, group ? (JSON.parse(group.data) as GroupData).settings?.dailyShare : undefined, data.defaults.dailyShare), budgetOf(env, data.budget));
     if (!limit) bad(400, `No daily limit applies to ${row.name}.`);
-    const add = tenth(limit), day = today(), got = await env.DB.prepare('INSERT INTO requests_people (day, hub, person, count, extra) VALUES (?1, ?2, ?3, 0, ?4) ON CONFLICT (day, hub, person) DO UPDATE SET extra = requests_people.extra + excluded.extra RETURNING extra').bind(day, hub, id, add).first<{extra: number}>();
+    const add = tenth(limit), day = today(), got = await env.DB.prepare('INSERT INTO requests_people (day, hub, person, count, extra) VALUES (?1, ?2, ?3, 0, ?4) ON CONFLICT (day, hub, person) DO UPDATE SET extra = requests_people.extra + excluded.extra RETURNING extra, count').bind(day, hub, id, add).first<{extra: number; count: number}>();
     addedToday(hub, id, got?.extra ?? add);
-    return {added: add, extra: got?.extra ?? add, limit};
+    // (`used`: what they used today so far, as counted, for the page to say it in place: "Added 800 for today: 8,460 of 8,800 used".)
+    return {added: add, extra: got?.extra ?? add, limit, used: got?.count ?? 0};
   }
   // How their own page looks: theirs alone, never their manager's.
   if (action === 'look' && request.method === 'PUT') {
@@ -1312,7 +1340,7 @@ async function streamsServer(up: string): Promise<string[]> {
 async function homeServer(meta: string) {
   const config = await asked(`${meta}/api/config`);
   if (typeof config?.addonVersion !== 'string') bad(400, 'That address did not answer as an AIOMetadata server');
-  if (config!.jellyfinEnabled === false) bad(400, 'That AIOMetadata server doesn’t speak to player apps, so the hub can’t move there. Nothing was changed.');
+  if (config!.jellyfinEnabled === false) bad(400, 'That AIOMetadata server has its app side turned off, so your hub can’t use it. Nothing was changed.');
 }
 async function setHost(env: Env, who: Who, body: Body) {
   const data = JSON.parse(who.hub.data) as HubData, up = origin(body.aiostreams, 'The AIOStreams address', env), meta = origin(body.aiometadata, 'The AIOMetadata address', env);
@@ -1367,17 +1395,29 @@ async function setHomes(env: Env, who: Who, body: Body) {
   }
   const gone = was.filter(one => !list.some(item => item.url === one.url)), added = list.filter(one => !was.some(item => item.url === one.url)).map(one => one.url);
   const next: HubData = {...data, homesAlso: list.length ? list : undefined};
+  // Only the next in line is made ready (tiers.ts): when the list's changes give it another, everyone not in step there is behind on it.
+  const healths = healthsOf((await healthQuery(env).first<{items: string}>())?.items), nextBefore = nextOf(healths, 'home', was.map(one => one.url)), nextNow = nextOf(healths, 'home', list.map(one => one.url));
   await env.DB.batch([env.DB.prepare('UPDATE hubs SET data = ?, version = version + 1 WHERE id = ?').bind(JSON.stringify(next), who.hub.id),
     ...(await Promise.all(gone.map(one => unlistedHome(env, who.hub.id, one.url)))).flat(),
-    // Everyone with a setup in use is behind on each server added (the cron makes theirs there), and on none taken off.
-    ...added.map(url => env.DB.prepare(`INSERT INTO rows_cache (hub, person, kind, at, items) SELECT ?1, owner, ?2, ?3, json_array(?4) FROM secrets WHERE hub = ?1 AND kind = 'aiom'
-      ON CONFLICT (hub, person, kind) DO UPDATE SET items = CASE WHEN EXISTS (SELECT 1 FROM json_each(rows_cache.items) WHERE value = ?4) THEN rows_cache.items ELSE json_insert(rows_cache.items, '$[#]', ?4) END, at = min(rows_cache.at, excluded.at)`).bind(who.hub.id, HOME_BEHIND, now(), url)),
+    ...(nextNow && nextNow !== nextBefore ? await readyNext(env, who.hub.id, 'home', nextNow) : []),
     ...gone.map(one => env.DB.prepare("UPDATE rows_cache SET items = (SELECT json_group_array(value) FROM json_each(rows_cache.items) WHERE value != ?3) WHERE hub = ?1 AND kind = ?2").bind(who.hub.id, HOME_BEHIND, one.url)),
     // (And how often it refused them goes: listed again, it starts afresh.)
     ...gone.map(one => env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, refusedKind('homes', one.url))),
     env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND kind = ? AND items = '[]'").bind(who.hub.id, HOME_BEHIND)]);
+  await leavingNoted(env, who.hub.id, 'home', gone.map(one => one.url), added);
   forgetHub(who.hub.code);
   return {v: who.hub.version + 1, ...(warning ? {warning} : {})};
+}
+/* A server taken off a list: how many setups it has to remove there, noted for its Leaving row (failoverShown); one listed again is no
+   longer leaving. */
+async function leavingNoted(env: Env, hub: string, side: Side, gone: string[], added: string[]) {
+  if (!gone.length && !added.length) return;
+  const left = gone.length ? await leftShown(env, hub) : [], at = now();
+  const path = (url: string) => `$.leaving."${healthKey(side, url).replace(/"/g, '')}"`;
+  await env.DB.batch([env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, '{}') ON CONFLICT (hub, person, kind) DO NOTHING").bind(hub, HUB_OWNER, FAILOVER, at),
+    ...gone.map(url => env.DB.prepare("UPDATE rows_cache SET items = json_set(CASE WHEN json_valid(items) THEN items ELSE '{}' END, ?4, json_object('of', ?5, 'at', ?6)) WHERE hub = ?1 AND person = ?2 AND kind = ?3")
+      .bind(hub, HUB_OWNER, FAILOVER, path(url), left.find(one => one.host === hostIn(url))?.count ?? 0, at)),
+    ...added.map(url => env.DB.prepare('UPDATE rows_cache SET items = json_remove(items, ?4) WHERE hub = ?1 AND person = ?2 AND kind = ?3 AND json_valid(items)').bind(hub, HUB_OWNER, FAILOVER, path(url)))]);
 }
 /* The other Streams servers listed, in order (docs/failover.md, Streams): the hub's AIOStreams setup is kept on each, and a stream lookup the
    one in use fails is asked of the next (streams.ts). `list`: their addresses. One new to the list is asked what it is first, as setHost
@@ -1395,12 +1435,15 @@ async function setStreams(env: Env, who: Who, body: Body) {
     if (list.some(one => one.url === url)) bad(400, 'That one is on the list already.');
     list.push(was.find(one => one.url === url) ?? {url, missing: await streamsServer(url)});
   }
-  const kept = await env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, BEHIND).first<{items: string}>();
-  let behind: string[] = []; try {behind = JSON.parse(kept?.items ?? '[]');} catch {/* none */}
+  const [kept, health] = await env.DB.batch([env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, BEHIND), healthQuery(env)]);
+  let behind: string[] = []; try {behind = JSON.parse((kept.results[0] as {items?: string} | undefined)?.items ?? '[]');} catch {/* none */}
   const gone = was.filter(one => !list.some(item => item.url === one.url)), added = list.filter(one => !was.some(item => item.url === one.url)).map(one => one.url);
   const next: HubData = {...data, streamsAlso: list.length ? list : undefined};
+  // Only the next in line is made ready (tiers.ts): behind there when it is new to that place, or was behind already.
+  const healths = healthsOf((health.results[0] as {items?: string} | undefined)?.items), nextNow = nextOf(healths, 'streams', list.map(one => one.url)), nextBefore = nextOf(healths, 'streams', was.map(one => one.url));
   await env.DB.batch([env.DB.prepare('UPDATE hubs SET data = ?, version = version + 1 WHERE id = ?').bind(JSON.stringify(next), who.hub.id),
-    ...(await Promise.all(gone.map(one => unlisted(env, who.hub.id, one.url)))).flat(), ...gone.map(one => env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, refusedKind('streams', one.url))), behindAll(env, who.hub.id, list.map(one => one.url).filter(url => added.includes(url) || behind.includes(url)))]);
+    ...(await Promise.all(gone.map(one => unlisted(env, who.hub.id, one.url)))).flat(), ...gone.map(one => env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, refusedKind('streams', one.url))), behindAll(env, who.hub.id, nextNow && (nextNow !== nextBefore || behind.includes(nextNow)) ? [nextNow] : [])]);
+  await leavingNoted(env, who.hub.id, 'streams', gone.map(one => one.url), added);
   forgetHub(who.hub.code);
   return {v: who.hub.version + 1};
 }
@@ -1832,6 +1875,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     if (first === 'keys' && second === 'mdblist' && method === 'DELETE') return await saved(dropKey(env, who, second));
     if (first === 'notice' && !second && method === 'PUT') return reply(await setNotice(env, who, body, url));
     if (first === 'notice' && !second && method === 'DELETE') return reply(await dropNotice(env, who));
+    // Call it now (the Refresh address card): the call the hub makes after a Home change, made now, within the same five minutes between calls.
+    if (first === 'notice' && second === 'call' && method === 'POST') return reply({result: await callNow(env, who.hub.id)});
     if (first === 'notice' && second === 'page' && method === 'PUT') return reply(await setNoticePage(env, who, body, url));
     if (first === 'notice' && second === 'page' && method === 'DELETE') return reply(await dropNoticePage(env, who));
     if (first === 'account') return reply(await account(request, env, who, second, third, body, url.origin));
