@@ -723,7 +723,14 @@ assert.deepEqual(await offer.locator('.offer-actions button').allTextContents(),
 await offer.getByRole('button', {name: 'Show them'}).click(); const listed = await offer.locator('.listed .pick-play').allTextContents();
 assert.deepEqual(await offer.locator('.listed input[type=checkbox]').evaluateAll(all => all.map(box => box.checked)), [true, true]);
 assert.equal(listed.length, 2, 'as many as the line says'); assert.match(listed[0], /^Old Show · Season 1 · Episode 2 · \S/); assert.match(listed[1], /^Old Film · Movie · \S/);
-assert.deepEqual(turned.at(-1), {on: true, earlier: false}, 'looking sends nothing'); await offer.getByRole('button', {name: 'Hide them'}).click();
+assert.deepEqual(turned.at(-1), {on: true, earlier: false}, 'looking sends nothing');
+// Every one unticked: the button is Leave these off (all of them, for good), asked first; Cancel leaves it as it was.
+for (const box of await offer.locator('.listed input[type=checkbox]').all()) await box.uncheck();
+assert.deepEqual(await offer.locator('.offer-actions button').allTextContents(), ['Hide them', 'Leave these off', 'Not now']);
+await offer.getByRole('button', {name: 'Leave these off'}).click(); const leaving = guest.getByRole('dialog', {name: 'Leave 2 things off Trakt?'}); await leaving.getByText('They won’t be sent to Trakt or offered again.', {exact: true}).waitFor();
+await leaving.getByRole('button', {name: 'Cancel'}).click(); assert.ok(!asks.includes('POST matching/leave'), 'nothing left off');
+for (const box of await offer.locator('.listed input[type=checkbox]').all()) await box.check();
+assert.deepEqual(await offer.locator('.offer-actions button').allTextContents(), ['Hide them', 'Add them', 'Not now']); await offer.getByRole('button', {name: 'Hide them'}).click();
 assert.deepEqual(await said(), ['Sync', EARLIER, 'Show them', 'Add them', 'Not now', ...FOOT.trakt, 'What was synced']); await both(guest, 'simple-05-offer-earlier-plays', accountCards);
 // Not now hides the line for good for those plays: through a reload, and the hub remembers it.
 await offer.getByRole('button', {name: 'Not now'}).click(); await offer.waitFor({state: 'detached'}); assert.ok(asks.includes('POST matching/later'));
@@ -946,6 +953,9 @@ await sheet.getByRole('button', {name: 'Close'}).click();
   sqlLocal("UPDATE hubs SET data = json_set(data, '$.budget', 10000, '$.defaults.dailyShare', 10), version = version + 1"); await guest.goto(BASE + '/#/me/you'); await guest.reload();
   const own = guest.locator('.setting', {has: guest.getByRole('heading', {name: 'Daily limit'})}); await own.getByText('10% of the hub’s budget', {exact: true}).waitFor(); assert.equal(await guest.locator('input[type=range]').count(), 0);
   assert.match(await own.locator('p').innerText(), /^10% · about 3 hours of watching a day\. Set by whoever runs the hub\./);
+  // Their name, the same: shown, not a field (worker/api.ts refuses a rename from them).
+  const named = guest.locator('.setting', {has: guest.getByRole('heading', {name: 'Name', exact: true})}); await named.getByText('Your name is set by whoever runs the hub.', {exact: true}).waitFor();
+  assert.equal(await named.locator('input').count(), 0); assert.equal(await named.locator('.setting-value').innerText(), (await (await guest.request.get(BASE + '/api/state')).json()).hub.people[0].name);
   for (const size of SIZES) await looked(guest, '5h-own-daily-limit', ...size);
   sqlLocal(`UPDATE hubs SET data = '${was.replace(/'/g, "''")}', version = version + 1`);
 }
@@ -1231,9 +1241,9 @@ sqlLocal("INSERT INTO plays (hub, person, item, title, detail, position, duratio
 /* The pin's centre against the device text's x-height centre, and the place's baseline against the device's (in px). A place too
    long for the rest of the line goes whole onto the next one, on its baseline: one line height lower. */
 const lineUp = page => page.evaluate(() => {
-  const line = document.querySelector('.where').closest('.on-device'), probe = () => {const mark = document.createElement('span'); mark.style.cssText = 'display:inline-block;width:0;height:1ex;vertical-align:baseline'; return mark;};
-  const own = probe(), placed = probe(), lh = parseFloat(getComputedStyle(line).lineHeight); line.insertBefore(own, line.firstChild); document.querySelector('.where-text').prepend(placed);
-  const pin = document.querySelector('.where-pin').getBoundingClientRect(), a = own.getBoundingClientRect(), b = placed.getBoundingClientRect(); own.remove(); placed.remove();
+  const line = document.querySelector('.where.place').closest('.on-device'), probe = () => {const mark = document.createElement('span'); mark.style.cssText = 'display:inline-block;width:0;height:1ex;vertical-align:baseline'; return mark;};
+  const own = probe(), placed = probe(), lh = parseFloat(getComputedStyle(line).lineHeight); line.insertBefore(own, line.firstChild); document.querySelector('.where.place .where-text').prepend(placed);
+  const pin = document.querySelector('.where.place .where-pin').getBoundingClientRect(), a = own.getBoundingClientRect(), b = placed.getBoundingClientRect(); own.remove(); placed.remove();
   const gap = b.bottom - a.bottom;
   return {pin: Math.abs(pin.top + pin.height / 2 - (a.top + a.height / 2)), text: Math.min(Math.abs(gap), Math.abs(gap - lh)), wrapped: gap > lh / 2};
 });
@@ -1250,7 +1260,7 @@ const where = async page => {
   if (page === owner) {assert.equal(await page.getByRole('heading', {name: 'This week', exact: true}).count(), 0); assert.equal(await page.locator('.feed.week').count(), 0);}
   else {await page.getByRole('heading', {name: 'This week', exact: true}).waitFor(); await page.getByText(/^3 episodes in a row (today|yesterday)$/).waitFor(); assert.match(await page.locator('.feed.week li').textContent(), /6 titles · .* · pressed play 7 times/);}
   assert.equal(await page.locator('.feed li', {hasText: 'Season 1 · Episode 1'}).count(), 2, 'each sitting is its own entry');
-  const pin = page.getByRole('button', {name: 'Where'}), text = page.locator('.where-text');
+  const pin = page.getByRole('button', {name: 'Where'}), text = page.locator('.where.place .where-text');
   assert.equal(await pin.count(), 1, 'a pin only for the play with a place'); assert.equal(await pin.getAttribute('aria-expanded'), 'false');
   assert.equal((await text.boundingBox())?.width ?? 0, 0, 'the place starts folded'); await lined(page, 'folded');
   await pin.click(); assert.equal(await pin.getAttribute('aria-expanded'), 'true'); assert.equal(await text.getAttribute('aria-hidden'), 'false');
@@ -1366,9 +1376,11 @@ if (shots) {
     assert.equal(await when('Midnight Quiet'), `Yesterday ${t['m-quiet'].from}, last heard ${t['m-quiet'].to}`, 'gone quiet after midnight: its start too');
     assert.equal(await when('Midnight Ended'), `Yesterday ${t['m-ended'].from} to ${t['m-ended'].to}`); assert.equal(await when('Before Midnight'), `${t['m-before'].from} to ${t['m-before'].to}`);
     assert.equal(await when('Night Before'), `${t['m-older'].fromDay} ${t['m-older'].from} to ${t['m-older'].toDay} ${t['m-older'].to}`); assert.equal(await when('Nights Ago'), `${t['m-week'].fromDay} ${t['m-week'].from} to ${t['m-week'].toDay} ${t['m-week'].to}`);
-    // Which version a sitting played, quietly beside the device; nothing where it is not known.
-    assert.equal(await entry('Midnight Ended').locator('.on-device').textContent(), 'Strand · iPad · 1080p · 12.4 GB'); assert.equal(await entry('Midnight Ended').locator('.on-device .version').count(), 1);
-    assert.equal(await entry('Midnight Quiet').locator('.on-device').textContent(), 'Strand · iPad');
+    // Which version a sitting played, folded beside the device behind a pin until pressed (or hovered); nothing where it is not known.
+    const version = entry('Midnight Ended').getByRole('button', {name: 'Version'}), held = entry('Midnight Ended').locator('.where.version .where-text');
+    assert.equal(await version.getAttribute('aria-expanded'), 'false'); assert.equal(await held.getAttribute('aria-hidden'), 'true'); assert.equal((await held.boundingBox())?.width ?? 0, 0, 'folded');
+    await version.click(); await held.filter({hasText: '1080p · 12.4 GB'}).waitFor({state: 'visible'}); assert.equal(await version.getAttribute('aria-expanded'), 'true'); await owner.waitForTimeout(400); assert.ok((await held.boundingBox()).width > 40, 'unfolded');
+    await version.click(); assert.equal(await entry('Midnight Quiet').getByRole('button', {name: 'Version'}).count(), 0); assert.equal(await entry('Midnight Quiet').locator('.on-device').textContent(), 'Strand · iPad');
     const under = async title => owner.locator('main h2.sub', {hasText: /^(Today|Yesterday|Earlier this week)$/}).evaluateAll((heads, name) => heads.find(head => [...(head.nextElementSibling?.querySelectorAll('.title') ?? [])].some(node => node.textContent === name))?.textContent, title);
     assert.deepEqual([await under('Midnight Quiet'), await under('Midnight Ended'), await under('Before Midnight'), await under('Night Before'), await under('Nights Ago')], ['Today', 'Today', 'Yesterday', 'Yesterday', 'Earlier this week']);
     // The sheet of who watched it says the same, with no second day word in front.

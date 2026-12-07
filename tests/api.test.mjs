@@ -721,6 +721,9 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   // were counted does (rpeek, above).
   sql("UPDATE fetches SET furthest = NULL WHERE item IN ('rpart', 'rasked')");
   assert.deepEqual(await ends(), {rfull: 'downloaded', rpart: 'downloaded', rlive: 'started', rwhole: 'started', rchunks: 'started', ropen: 'started', rasked: 'downloaded', rpeek: 'downloaded'});
+  // A download says which version it fetched, in brief, as a sitting does (migration 0078); one never offered, nothing.
+  const fetchedAs = Object.fromEntries((await downs()).filter(row => row.item.startsWith('r')).map(row => [row.item, row.version ?? null]));
+  assert.equal(fetchedAs.rfull, '105 MB'); assert.equal(fetchedAs.rasked, null);
   // Which version each sitting played, in brief (front.ts, versionOf; migration 0076): the resolution from its video track (wide
   // 1920x800 is 1080p, whatever its label says), else the one its label names, and its size; nothing else of the label, never its
   // address. Kept with the sitting from the version its report names, and shown on Activity.
@@ -1654,6 +1657,9 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   const own = async settings => {const p = (await guest('GET', '/api/state')).body.hub.people[0]; return guest('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: {...p.settings, ...settings}, can: p.can, trakt: p.trakt, lists: p.lists, v: p.v});};
   const raised = await own({dailyShare: 50}); assert.equal(raised.status, 403); assert.equal(raised.body.message, 'Your daily limit is set for you');
   assert.equal((await own({dailyShare: 0})).status, 403);
+  // Nor their name, whatever else they may change: it is their sign-in name too. Sent as it is, nothing is refused.
+  {const p = (await guest('GET', '/api/state')).body.hub.people[0], renamed = await guest('PUT', '/api/people/ada', {name: `${p.name} Renamed`, groupId: p.groupId, rows: p.rows, settings: p.settings, can: p.can, trakt: p.trakt, lists: p.lists, v: p.v});
+    assert.equal(renamed.status, 403); assert.equal(renamed.body.message, 'Your name is set by whoever runs the hub'); assert.equal((await guest('GET', '/api/state')).body.hub.people[0].name, p.name);}
   // What she sees of it: her share and the budget it is of, never the manager's own numbers or anyone's counts.
   const hers = (await guest('GET', '/api/state')).body.hub; assert.deepEqual([hers.people[0].settings.dailyShare, hers.dailyBudget, hers.budget, hers.allowance, hers.today], [5, 100, undefined, undefined, undefined]); assert.equal((await own({quality: 'saver'})).status, 200);
   await person('ada', settings => ({...settings, quality: undefined}), {can: {...now.people.find(one => one.id === 'ada').can, playback: false}});

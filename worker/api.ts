@@ -15,7 +15,7 @@ import type {Link} from './trakt';
 import {checkKey, hubAccount, keyOf, mdblist, type HubKey} from './mdblist';
 import {dayHour} from './recs';
 import {pass, turnEvery} from './sync';
-import {SUGGEST, offered, start as startLevel} from './level';
+import {SUGGEST, offered, offeredKeys, start as startLevel} from './level';
 import {clearFound, forgetHearts, foundOf, heartsOn, mayHeart, noteHearts, turnHearts} from './hearts';
 import {downloadRule, forgetWatchlist, rows} from './rows';
 import {PAIRS, copy, forgetShown, moving, saves, shown} from './places';
@@ -526,6 +526,9 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
   if (who.person) {
     // An invited person changes only themselves, and only what the manager allowed.
     if (who.person !== id || !current) bad(403, 'Not allowed');
+    // Their name is their sign-in name too (signIn, the apps'), and how the hub knows them on every page: the manager's to set, as the daily
+    // limit is. One sent as it is changes nothing.
+    if (name !== current!.name) bad(403, 'Your name is set by whoever runs the hub');
     const before = JSON.parse(current!.data) as PersonData, next: PersonData = {...before};
     // (What they sent is under today's row ids; what was kept may be under ones from before, which is no change of theirs.)
     if (JSON.stringify(rows) !== JSON.stringify(before.rows && currentRows(before.rows))) {
@@ -739,6 +742,13 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     if (request.method === 'GET' && !rest) return await syncOn(env, hub, id) ? offered(env, hub, id) : {earlier: 0, plays: []};
     // "Not now" to adding what they watched before sync was turned on: kept against this turning on, so the same plays are not
     // offered again (a later turning on offers its own). Nothing is sent and nothing else changes.
+    // "Leave these off", with every play the offer lists unticked: all it holds left out for good, as one unticked is with Add them
+    // (drift.ts, skip), so none is sent or offered again; nothing is sent.
+    if (request.method === 'POST' && rest === 'leave') {
+      const keys = await offeredKeys(env, hub, id);
+      await skip(env, hub, id, keys.map(key => `w:${key}`)); await forgetEarlier(env, hub, id).run();
+      return {left: keys.length};
+    }
     if (request.method === 'POST' && rest === 'later') {await env.DB.batch([env.DB.prepare('UPDATE sync SET passed = ? WHERE hub = ? AND person = ?').bind(sendingSince(link!), hub, id), forgetEarlier(env, hub, id)]); return {};}
     if (request.method === 'POST' && rest === 'pass') {
       const got = await pass(env, hub, id, (JSON.parse(row.data) as PersonData).lists);
@@ -1692,7 +1702,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
         const share = Math.min(1, (row.furthest + 1) / row.size!);
         return share >= DONE ? {} : time - row.last < QUIET ? {started: 1} : {stopped: Math.round(share * 10) * 10};
       };
-      const downs = await env.DB.prepare(`SELECT f.person, f.item, f.at, f.last, f.reads, f.title, f.detail, f.art, f.device, f.place, f.net, f.furthest, f.open, f.size FROM fetches f WHERE f.hub = ?1 AND f.at > ?2 AND f.title IS NOT NULL ${who.person ? 'AND f.person = ?4' : ''}
+      const downs = await env.DB.prepare(`SELECT f.person, f.item, f.at, f.last, f.reads, f.title, f.detail, f.art, f.device, f.place, f.net, f.furthest, f.open, f.size, f.version FROM fetches f WHERE f.hub = ?1 AND f.at > ?2 AND f.title IS NOT NULL ${who.person ? 'AND f.person = ?4' : ''}
         AND ${downloadRule('?3')} ORDER BY f.at DESC LIMIT 200`)
         .bind(...(who.person ? [who.hub.id, time - 7 * 86400, time - 120, who.person] : [who.hub.id, time - 7 * 86400, time - 120])).all();
       // When each person last played or ticked anything (plays keeps one row per person and title, for good; sittings go after
@@ -1728,7 +1738,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
         standing.set(key, tap);
       }
       const watchlist = taps.results.filter(tap => !dropped.has(tap) && tap.title && tap.at > time - 7 * 86400).slice(0, 200);
-      const downloads = (downs.results as {last: number; reads: number; furthest: number | null; open: number; size: number | null}[]).map(({last, reads, furthest, open, size, ...row}) => ({...row, ...endOf({last, reads, furthest, open, size})}));
+      const downloads = (downs.results as {last: number; reads: number; furthest: number | null; open: number; size: number | null; version: string | null}[]).map(({last, reads, furthest, open, size, version, ...row}) => ({...row, ...(version ? {version} : {}), ...endOf({last, reads, furthest, open, size})}));
       return reply({now: time, sittings, downloads, watchlist, signins, last: Object.fromEntries(last.results.map(row => [row.person, row.at])), down});
     }
     if (first === 'state' && method === 'GET') return reply(await state(env, who) ?? bad(401, 'Sign in first'));
