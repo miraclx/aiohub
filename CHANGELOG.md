@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- Someone's watchlist is a reason of its own for For you now, not only for people with little else to go on: one "Because X is on
+  your watchlist" from the newest title on it they haven't seen is among each day's options. It is a weaker reason than something
+  they watched or downloaded, so it takes a row only when no Because from those fills it.
 - For you rows go to the kinds made from someone's own titles first (a movie series, Because you watched, Pick back up, a
   director), then a second Because you watched, from another title of theirs, before Your genres and Something different. A
   second reason of their own says more than a genre. The order under Kinds of pick still orders the kinds within those two groups,
