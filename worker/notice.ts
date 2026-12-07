@@ -58,6 +58,15 @@ export async function due(env: Env): Promise<void> {
     if (next) await call(env, next.hub);
   } catch {console.error('notice', 'not looked at');}
 }
+/* Call it now, from the manager's page: wanted and made at once, unless one went in the last EVERY seconds ('later': the cron makes it then,
+   as any other). What it answers: how the call went ('ok', a status's class, 'none'), 'later', or 'off' with no address. */
+export async function callNow(env: Env, hub: string): Promise<string> {
+  const row = await env.DB.prepare('UPDATE notices SET wanted = 2, retry = 0 WHERE hub = ? RETURNING called').bind(hub).first<{called: number}>();
+  if (!row) return 'off';
+  if (row.called > now() - EVERY) return 'later';
+  await call(env, hub);
+  return (await env.DB.prepare('SELECT result FROM notices WHERE hub = ?').bind(hub).first<{result: string | null}>())?.result ?? 'none';
+}
 /* The one call. Claimed first, in one write, so two resends ending together make one call and the time between calls holds. */
 async function call(env: Env, hub: string): Promise<void> {
   const time = now(), claim = await env.DB.prepare('UPDATE notices SET wanted = 0, called = ?2 WHERE hub = ?1 AND wanted = 2 AND called <= ?2 - ?3 RETURNING retry').bind(hub, time, EVERY).first<{retry: number}>();

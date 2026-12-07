@@ -6510,6 +6510,11 @@ test('the address to call when Home changes: the manager sets, replaces and remo
   // Replaced: the new host shows, and one address is kept. Removed: nothing is left of it.
   assert.equal((await put(owner, `https://other.two.example:8443/x/${TOKEN}`)).status, 200); assert.equal((await noticeOf()).host, 'other.two.example'); assert.equal((await noticeOf()).address, `https://other.two.example:8443/x/${TOKEN}`); assert.equal(sql("SELECT value FROM secrets WHERE kind = 'key:notice'").length, 1);
   assert.notEqual(sql("SELECT value FROM secrets WHERE kind = 'key:notice'")[0].value, kept[0].value);
+  // Call it now (the Refresh address card): made at once and said how it went, not again within five minutes; a member may not.
+  sql('UPDATE notices SET called = 0'); const before = notice.calls.length, made = await owner('POST', '/api/notice/call', {});
+  assert.deepEqual([made.status, made.body], [200, {result: 'ok'}]); assert.equal(notice.calls.length, before + 1); assert.equal((await noticeOf()).result, 'ok');
+  assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result: 'later'}); assert.equal(notice.calls.length, before + 1);
+  assert.equal((await adaSite('POST', '/api/notice/call', {})).status, 403);
   const gone = await owner('DELETE', '/api/notice'); assert.equal(gone.status, 200); assert.deepEqual(gone.body, {}); assert.equal(await noticeOf(), null);
   assert.deepEqual(sql('SELECT hub FROM notices'), []); assert.deepEqual(sql("SELECT kind FROM secrets WHERE kind = 'key:notice'"), []);
 });

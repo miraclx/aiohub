@@ -125,18 +125,26 @@ function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'
   return {text: days <= 0 ? `${did} today` : days === 1 ? `${did} yesterday` : days <= 30 ? `${last} ${span(days * 86400)} ago` : `${last} over a month ago`, dot: days <= 0 ? 'today' : ''};
 }
 /* Needs a look (src/data.ts, needsOf: the one rule, the Worker's too, worker/needs.ts): a person's name once, with each of their lines
-   beneath it, each its own link; a line for today's limit has Add 10% today beside it (AddToday). */
-function NeedsLook({needs, live, toast}: {needs: Need<Person>[]; live: Live; toast: Toast}) {
-  if (!needs.length) return null;
-  const people = [...new Map(needs.map(need => [need.person.id, need.person])).values()];
+   beneath it, each its own link; a line for today's limit has Add 10% today beside it (AddToday). On Health, the servers' lines too
+   (worker/failover.ts, needsOf), under Servers. A person given more today keeps a line saying so, with Add 10% more, once their own line
+   has gone: it is said where it was pressed. */
+function NeedsLook({needs, servers = [], live, toast}: {needs: Need<Person>[]; servers?: string[]; live: Live; toast: Toast}) {
+  const [added, setAdded] = useState<Record<string, {name: string; said: string}>>({});
+  const people = [...new Map(needs.map(need => [need.person.id, need.person])).values()], gave = (person: {id: string; name: string}) => (said: string) => setAdded(was => ({...was, [person.id]: {name: person.name, said}}));
+  const after = Object.entries(added).filter(([id]) => !people.some(person => person.id === id));
+  if (!people.length && !servers.length && !after.length) return null;
   return <div className="card needs"><h3>Needs a look</h3><ul>{people.map(person => <li key={person.id}><strong>{person.name}</strong>
-    <ul>{needs.filter(need => need.person.id === person.id).map(need => <li key={need.key} className={need.extra ? 'with-action' : undefined}><a href={need.to}>{need.text}</a>{need.extra && <AddToday person={person} live={live} toast={toast}/>}</li>)}</ul></li>)}</ul></div>;
+    <ul>{needs.filter(need => need.person.id === person.id).map(need => <li key={need.key} className={need.extra ? 'with-action' : undefined}>{need.extra && added[person.id] ? <span role="status">{added[person.id].said}</span> : <a href={need.to}>{need.text}</a>}{need.extra && <AddToday person={person} live={live} toast={toast} again={!!added[person.id]} onAdded={gave(person)}/>}</li>)}</ul></li>)}
+    {after.map(([id, one]) => <li key={id}><strong>{one.name}</strong><ul><li className="with-action"><span role="status">{one.said}</span><AddToday person={{id, name: one.name}} live={live} toast={toast} again onAdded={gave({id, name: one.name})}/></li></ul></li>)}
+    {servers.length > 0 && <li><strong>Servers</strong><ul>{servers.map(line => <li key={line}><button type="button" className="link" onClick={() => document.getElementById('servers')?.scrollIntoView({behavior: 'smooth'})}>{line}</button></li>)}</ul></li>}</ul></div>;
 }
 /* Add 10% today (worker/api.ts, extraToday): a tenth more of that person's daily limit, for today only (it goes at the reset), as often
-   as it is pressed. The manager's alone. */
-function AddToday({person, live, toast}: {person: Person; live: Live; toast: Toast}) {
-  const [busy, setBusy] = useState(false);
-  return <button type="button" className="ghost small" disabled={busy} aria-label={`Add 10% today for ${person.name}`} onClick={() => {setBusy(true); void live.call<{added: number}>('POST', `/api/people/${person.id}/extra`, {}).then(got => {toast(`${person.name} has ${got.added.toLocaleString()} more requests today`); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));}}>Add 10% today</button>;
+   as it is pressed. The manager's alone. Said in place: how much was added and how much of today's now is used ("Added 800 for today: 8,460
+   of 8,800 used"), and the button is then Add 10% more. */
+const addedSaid = (got: {added: number; used?: number; limit: number; extra: number}) => `Added ${got.added.toLocaleString()} for today: ${got.used !== undefined ? `${roughly(got.used)} of ` : ''}${(got.limit + got.extra).toLocaleString()}${got.used !== undefined ? ' used' : ' in all'}`;
+function AddToday({person, live, toast, again = false, onAdded}: {person: {id: string; name: string}; live: Live; toast: Toast; again?: boolean; onAdded?: (said: string) => void}) {
+  const [busy, setBusy] = useState(false), [said, setSaid] = useState('');
+  return <>{said && !onAdded && <span className="small added-today" role="status">{said}</span>}<button type="button" className="ghost small" disabled={busy} aria-label={`${again || said ? 'Add 10% more' : 'Add 10% today'} for ${person.name}`} onClick={() => {setBusy(true); void live.call<{added: number; used?: number; limit: number; extra: number}>('POST', `/api/people/${person.id}/extra`, {}).then(got => {const line = addedSaid(got); setSaid(line); onAdded?.(line); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));}}>{again || said ? 'Add 10% more' : 'Add 10% today'}</button></>;
 }
 /* A server having trouble right now (worker/servers.ts), said plainly above the list of people: nobody here needs to act. On a
    clock of its own, so it stops being said on a page left open too. */
@@ -964,14 +972,16 @@ export function HubPage(page: PageProps & {tab: string}) {
   return <>
     <a className="back" href="#/">← People</a>
     <div className="page-head"><h1>Hub</h1><p className="muted">What every group starts with, where things play from, and the hub’s own setup. A group or a person can change anything for themselves.</p></div>
-    <Tabs base="/hub" tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['general', 'General']]}/>
+    <Tabs base="/hub" tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['health', 'Health'], ['general', 'General']]}/>
     {/* The two keys the rows are built from sit above them (Catalogs). What the MDBList one adds is said there, so nothing
         below repeats it. */}
     {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(hub.rows))} order={props.resolved.values.forYouOrder} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}
       onFollow={fromStart(hub.rows) ? () => {update(next => {next.rows = defaultRows();}); toast('Back to the starting Home');} : undefined} followLabel="Back to the starting Home" followBody={BACK_TO_START}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props} going={goingOf('').going} goingOff={goingOf('').off} places={withForYou(placed(hub.rows)).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback="#/hub/playback"/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
-    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><Servers hub={hub} live={page.live} toast={toast}/><DailyBudget props={props}/><Advanced live={page.live} toast={toast}/><BackupCard hub={hub} live={page.live} toast={toast}/><Background hub={hub} live={page.live} toast={toast}/></>}
+    {/* Health: how it all stands and what needs a look. General: the hub's own settings. */}
+    {tab === 'health' && <Health hub={hub} live={page.live} toast={toast}/>}
+    {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><DailyBudget props={props}/><BackupCard hub={hub} live={page.live} toast={toast}/><RefreshAddress hub={hub} live={page.live} toast={toast}/><Advanced live={page.live} toast={toast}/></>}
   </>;
 }
 
@@ -1116,7 +1126,9 @@ const BUSY_RUNS = 0.7, BUSY_DAYS = 3, FIVE_RUNS = 288;
 export function runsOf(used: NonNullable<Hub['jobs']>['used'], now: number, minutely = false) {
   const day = (back: number) => new Date(now - back * DAY_MS).toISOString().slice(0, 10), of = (back: number) => used?.find(row => row.day === day(back));
   const yesterday = of(1), full = [1, 2, 3].slice(0, BUSY_DAYS).map(of), over = full.every(row => row && row.runs > 0 && row.used / row.runs > BUSY_RUNS);
+  // (`tenths`: in how many of every ten runs it had work, the least of those days.)
   return {line: yesterday?.runs ? `Yesterday the background work needed ${yesterday.used.toLocaleString()} of ${yesterday.runs.toLocaleString()} runs.` : '',
+    tenths: over ? Math.floor(Math.min(...full.map(row => row!.used / row!.runs)) * 10) : 0,
     warn: !over ? null : !minutely ? 'minute' as const : full.every(row => row!.runs > FIVE_RUNS) ? 'copy' as const : null};
 }
 /* How often the background work runs, in words, from how many seconds apart (jobs.every). */
@@ -1124,7 +1136,8 @@ const paceOf = (every = 300) => every <= 60 ? 'every minute' : `every ${Math.rou
 /* What Trakt's waits cost today (worker/trakt.ts: the whole copy is held while Trakt asks it to wait), said from a minute in the
    site's one way of writing a length (activity.tsx, span: "45 min", "2 h"), and a warning past TRAKT_LONG. */
 const TRAKT_LONG = 3 * 3600;
-export const waitedOf = (seconds = 0) => seconds < 60 ? null : {line: `Trakt made this copy wait ${span(seconds, 'h')} today; plays reached Trakt late.`, warn: seconds > TRAKT_LONG};
+// Said only when it matters: an hour or more today.
+export const waitedOf = (seconds = 0) => seconds < 3600 ? null : {line: `Trakt made the hub wait ${span(seconds, 'h')} today; plays reached Trakt late.`, warn: seconds > TRAKT_LONG};
 /* For you: one person a background run from its hour (UTC), then the hub's apps are brought in step. Someone just added, or
    whose places, kinds of pick or limit changed, is picked for at any hour, and one row of someone who just finished something. */
 // How far the picks are while several Homes are being done ("4 of 11 Homes").
@@ -1135,6 +1148,19 @@ function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: numbe
   const done = picked >= everyone, waiting = !done;
   return {name: 'For you and Right now', line: 'Picks your For you and Right now rows each day, after reading all you’ve watched.', every: `Every day at ${time(start)}, and for one person within minutes when they change their rows or finish something.`, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
     next: waiting ? 'under way' : jobs.syncing ? 'updating apps' : `next run ${day(done || now >= start ? start + DAY_MS : start)}`, busy: waiting};
+}
+/* Hub, Health: what needs a look first (people and servers, one card), then the Servers lists, Notifications, Background work, and Today. */
+function Health({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
+  const [now, setNow] = useState(Date.now()), seen = useSeen(live, hub.v);
+  useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
+  const needs = needsOf(hub.people, seen?.left ?? [], seen ? seen.now * 1000 : now);
+  return <>
+    <NeedsLook needs={needs} servers={hub.failover?.needs} live={live} toast={toast}/>
+    <Servers hub={hub} live={live} toast={toast}/>
+    <Notifications hub={hub} live={live} toast={toast} now={now}/>
+    <Background hub={hub} live={live} toast={toast}/>
+    {hub.today && <section className="today-section"><div className="section-head"><div><h2>Today</h2><p className="muted">The requests this hub has used so far today, by app and by person.</p></div></div><Today hub={hub} live={live} toast={toast}/></section>}
+  </>;
 }
 function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   const jobs = hub.jobs, [now, setNow] = useState(Date.now()), [often, setOften] = useState(false);
@@ -1160,7 +1186,7 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
       next: jobs.keptDue ? `${jobs.keptDue} ${jobs.keptDue === 1 ? 'Home' : 'Homes'} to do · ${soon}` : 'when something changes'}]),
     (notice => {
       const turn = notice ? Math.max(next, Math.ceil((notice.at + 300) * 1000 / step) * step) : next;
-      return {name: 'Telling apps to refresh', line: 'Calls your refresh address after Home changes. Off unless you set one under Servers.', every: 'At most once every 5 minutes.',
+      return {name: 'Telling apps to refresh', line: 'Calls your refresh address after Home changes. Off unless you set one under General.', every: 'At most once every 5 minutes.',
         last: lastCall(notice, now),
         next: !notice ? 'once an address is set' : notice.waiting ? `${notice.again ? 'one more try' : 'next one'} in ${span(Math.ceil((turn - now) / 60_000) * 60)}` : 'when a Home changes'};
     })(jobs.notice ?? null),
@@ -1259,11 +1285,9 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     <div className="section-head"><div><h2>Background work</h2><p className="muted">The hub does these by itself for everyone, one person at a time. Buttons on a person’s own page act for that person only, right away.</p></div></div>
     {hub.busy && <p className="background-busy">{busyLine(hub.busy)}{hub.busy.others !== undefined && <> Other hubs on this site: {hub.busy.others}%.</>}</p>}
     <p className="background-state" role="status">{top}</p>
-    {runs.warn === 'minute' ? <p className="notice background-runs" role="status"><span>{runs.line} It has needed over {Math.round(BUSY_RUNS * 100)}% of its runs for {BUSY_DAYS} days, so rows and syncs come later than they should. Running it every minute instead of every 5 would help: set RUN_EVERY_MINUTE to on in the site’s settings.</span></p>
-      : runs.warn === 'copy' ? <p className="notice background-runs" role="status"><span>{runs.line} It has needed over {Math.round(BUSY_RUNS * 100)}% of its runs for {BUSY_DAYS} days, even running every minute: this copy has more people than it keeps up with, so rows and syncs come later than they should. Moving some people to a hub on a second copy of the site would help.</span></p>
-      : runs.line && <p className="muted small background-runs">{runs.line}</p>}
+    {/* How much of its runs the background work needed: said only when it is falling behind. */}
+    {runs.warn && <p className="notice background-runs" role="status"><span>The background work is falling behind: it had work in {runs.tenths} of every 10 runs for {BUSY_DAYS} days{runs.warn === 'minute' ? '. Running it every minute (RUN_EVERY_MINUTE) lets it keep up.' : ', even running every minute. Moving some people to a hub on a second copy of the site lets it keep up.'}</span></p>}
     {waited && <p className={waited.warn ? 'notice background-trakt' : 'muted small background-trakt'} role="status">{waited.warn ? <span>{waited.line} That is more than usual: until each wait ends nothing goes to Trakt.</span> : waited.line}</p>}
-    <NeedsLook needs={needs} live={live} toast={toast}/>
     {levels.length > 0 && <div className="card levels"><h3>Bringing in history</h3>
       <ul>{levels.map(person => {const level = person.level!, share = level.total ? Math.min(100, Math.round(level.done / level.total * 100)) : 0;
         return <li key={person.id}><div className="level-head"><span>{person.name}</span><span className="muted small">{level.total ? `${count(level.done)} of ${count(level.total)}` : 'Getting started'}</span></div>
@@ -1323,7 +1347,6 @@ function DailyBudget({props}: {props: EditorProps}) {
         <NumberField value={hub.budget ?? 0} label="Daily budget in requests" empty={site ? site.toLocaleString() : 'No budget'} onSave={value => {update(next => {next.budget = value;}); toast(value ? 'Daily budget saved' : 'No daily budget');}}/></Setting>
       <DailyLimit {...props}/>
     </div>
-    {hub.today && <Today hub={hub} live={props.live} toast={toast}/>}
   </section>;
 }
 /* The accents' names, as the swatches are read out (Account, Appearance). */
@@ -1651,16 +1674,27 @@ function Notifications({hub, live, toast, now}: {hub: Hub; live: Live; toast: To
     {removing && <Confirm title="Turn notifications off?" body="The hub stops sending them. You can set them up again any time." action="Turn off" onClose={() => setRemoving(false)} onYes={() => {setRemoving(false); void live.call('DELETE', '/api/host/notify').then(() => {toast('Notifications are off'); return live.reload();}, (error: Error) => toast(error.message, true));}}/>}
   </section>;
 }
-/* The address the hub calls after a Home change has reached the apps (worker/notice.ts), its own small card: how its last call went, and
-   the address with the page beside it. */
-function RefreshAddress({hub, live, toast, now}: {hub: Hub; live: Live; toast: Toast; now: number}) {
-  const notice = hub.jobs?.notice ?? null;
+/* The address the hub calls after a Home change has reached the apps (worker/notice.ts), a card in the Notifications card's pattern: what it
+   is in one line, how it stands ("On · host · Last called 6:06 PM", "Off", "Last call didn't go through"), the page people can open under it,
+   and Call it now (worker/api.ts, callNotice), Change (the address and the page, in place) and Turn off (asked first). */
+function RefreshAddress({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
+  const notice = hub.jobs?.notice ?? null, [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [removing, setRemoving] = useState(false);
+  const failed = !!notice?.result && notice.result !== 'ok';
+  const status = !notice ? 'Off' : failed ? 'Last call didn’t go through' : `On · ${notice.host}${notice.at && notice.result ? ` · Last called ${clock(notice.at * 1000)}` : ''}`;
+  const callNow = () => {setBusy(true); void live.call<{result: string}>('POST', '/api/notice/call', {}).then(got => {toast(got.result === 'ok' ? 'Called. It went through.' : got.result === 'later' ? 'Called a few minutes ago. The hub calls again within 5 minutes.' : 'Called, but it didn’t go through.', got.result !== 'ok' && got.result !== 'later'); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
   return <section className="refresh">
-    <div className="section-head"><div><h2>Refresh address</h2><p className="muted">For tools that refresh player apps. Optional.</p></div></div>
-    <div className="card notice-card">
-      <p className="status-line small"><span className={`dot ${!notice ? 'off' : notice.result === 'ok' ? 'ok' : notice.result ? 'bad' : 'wait'}`} aria-hidden="true"/><span>{notice ? `${notice.host} · ` : ''}{lastCall(notice, now)}</span></p>
-      <Notice hub={hub} live={live} toast={toast}/>
+    <div className="section-head"><div><h2>Refresh address</h2><p className="muted">Tells a refresher tool to reload people’s apps when Home changes.</p></div></div>
+    <div className="card notify-card refresh-card">
+      <p className="status-line small"><span className={`dot ${!notice ? 'off' : failed ? 'bad' : 'ok'}`} aria-hidden="true"/><span>{status}</span></p>
+      {notice && hub.setupPage && !open && <p className="muted small refresh-page">Page people can open: {hostOf(hub.setupPage)}</p>}
+      <div className="row-actions">
+        {notice && <button type="button" className="ghost small" disabled={busy} onClick={callNow}>{busy ? 'Calling…' : 'Call it now'}</button>}
+        <button type="button" className="ghost small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Done' : notice ? 'Change' : 'Set up'}</button>
+        {notice && <button type="button" className="ghost small" onClick={() => setRemoving(true)}>Turn off</button>}
+      </div>
+      {open && <Notice hub={hub} live={live} toast={toast}/>}
     </div>
+    {removing && <Confirm title="Turn the refresh address off?" body="The hub stops calling it when Home changes." action="Turn off" onClose={() => setRemoving(false)} onYes={() => {setRemoving(false); void live.call('DELETE', '/api/notice').then(() => {toast('Refresh address is off'); return live.reload();}, (error: Error) => toast(error.message, true));}}/>}
   </section>;
 }
 
@@ -1764,7 +1798,7 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
       work(live.call('PUT', '/api/host', {aiostreams: ownUp, aiometadata: ownMeta}).then(() => live.reload()), () => {setUpTyped(null); setMetaTyped(null); setStep(step + 1);});
     }}>
       <div className="notice"><span>Your hub code is <strong>{hub.code}</strong>. You need it with your password to sign in, so save it now. It’s also on your account page.</span></div>
-      <h1>Which servers should your hub use?</h1><p className="muted">Your hub keeps its setups on two servers. The two filled in below are the ones this site recommends. You can change them later under Hub, General.</p>
+      <h1>Which servers should your hub use?</h1><p className="muted">Your hub keeps its setups on two servers. The two filled in below are the ones this site recommends. You can change them later under Hub, Health.</p>
       <label htmlFor="setup-aiostreams">AIOStreams address{usual.aiostreams && !ownUp ? <span className="muted"> (recommended)</span> : null}</label><input id="setup-aiostreams" value={up} onChange={event => setUpTyped(event.target.value)} placeholder={usual.aiostreams} autoComplete="off" inputMode="url"/>
       <p className="muted small">{SERVER_DOES.aiostreams}{ownUp && hostOf(usual.aiostreams) ? ` The recommended one is ${hostOf(usual.aiostreams)}.` : ''}</p>
       <label htmlFor="setup-aiometadata">AIOMetadata address{usual.aiometadata && !ownMeta ? <span className="muted"> (recommended)</span> : null}</label><input id="setup-aiometadata" value={meta} onChange={event => setMetaTyped(event.target.value)} placeholder={usual.aiometadata} autoComplete="off" inputMode="url"/>

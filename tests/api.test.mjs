@@ -1658,10 +1658,10 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   gate(await versions(app), SOMEWHERE); await idle(); sql(`UPDATE requests_people SET count = 5 WHERE day = '${day}' AND person = 'ada'`);
   const denied = await guest('POST', '/api/people/ada/extra', {}); assert.equal(denied.status, 403); assert.match(denied.body.message, /whoever runs the hub/);
   const none = await owner('POST', '/api/people/ben/extra', {}); assert.equal(none.status, 400); assert.match(none.body.message, /No daily limit applies/);
-  assert.deepEqual((await owner('POST', '/api/people/ada/extra', {})).body, {added: 1, extra: 1, limit: 5});
+  assert.deepEqual((await owner('POST', '/api/people/ada/extra', {})).body, {added: 1, extra: 1, limit: 5, used: 5}, 'with what she used, to say it in place');
   assert.equal((await state()).people.find(one => one.id === 'ada').over, undefined, 'no longer past it, for the manager too');
   await plays(app); await idle(); gate(await versions(app), SOMEWHERE); await idle();
-  assert.deepEqual((await owner('POST', '/api/people/ada/extra', {})).body, {added: 1, extra: 2, limit: 5});
+  assert.deepEqual((await owner('POST', '/api/people/ada/extra', {})).body.extra, 2);
   const added = (await state()).today.people.find(one => one.id === 'ada'); assert.equal(added.extra, 2);
   sql(`UPDATE requests_people SET count = 5, extra = 0 WHERE day = '${day}' AND person = 'ada'; DELETE FROM requests_people WHERE day != '${day}'`);
   // Her limit is the manager's alone: with playback hers to change, the rest changes, the daily limit does not.

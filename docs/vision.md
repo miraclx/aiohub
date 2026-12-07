@@ -14,9 +14,10 @@ This page says where AIOHub is going; not all of it is built.
   engine; Services, and the Genres folders with a TMDB theme, made from several sources, each with a stand-in;
   a hub can move to another AIOMetadata or AIOStreams server, even one that is down, taking each person's history along (from a
   copy the hub keeps of everyone's, when the old server is down), and a backup of it can start a new copy; streams through the hub,
-  with the hub's AIOStreams setup kept ready on each Streams server the manager lists and the next asked when one fails a lookup
-  ([failover](failover.md), step 2); everyone's Home setup kept ready on each Home server the manager lists, Use this one now
-  switching everyone there at once with their history following (step 3);
+  with the hub's AIOStreams setup kept ready on the next Streams server in line and the next asked when one fails a lookup
+  ([failover](failover.md), step 2); everyone's Home setup kept ready on the next Home server in line, Use this one now
+  switching everyone there at once with their history following (step 3); only the next in line kept ready, failing servers sinking
+  below the first that passes, each listed server checked hourly once for the whole site (tiered readiness, step 6);
   the hub moving everyone to the next listed Home server by itself when the one in use fails (the apps failing, its own check failing
   twice, the next passing), saying when streams come from another server, and telling the manager in one line at an address they give
   (step 4); and until it moves, every read the Home server in use fails answered from the person's setup kept ready on the next listed

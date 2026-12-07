@@ -6,11 +6,11 @@ import {ACCENTS, leftOf, needsOf as needsOfPeople} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isNow, isPlace, nowRow, STARTING_BUDGET, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, signed} from './passkeys';
-import {NOTICE, NOTICE_PAGE, cleanAddress, changed as homeChanged} from './notice';
 import {BEHIND, HOME_BEHIND, HUB_OWNER, REFUSED, REFUSED_SAYS, SETUPS, SETUPS_OWNER, SETUPS_VERSION, behindAll, leftShown, previews, refusedKind, readyNext, removePlayers, syncInTurn, tryServer, unlisted, unlistedHome} from './native';
 import {FAILOVER, NOTIFY, homesAfter, keptOf, namer, needsOf, send as notify, sendTo} from './failover';
 import {failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tiers';
 import type {Healths, Side} from './tiers';
+import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
 import {forgetHub, forgetSeats} from './front';
 import {EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
@@ -641,9 +641,10 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     const data = JSON.parse(who.hub.data) as HubData, group = await env.DB.prepare('SELECT data FROM groups WHERE hub = ? AND id = ?').bind(hub, row.grp).first<{data: string}>();
     const limit = limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, group ? (JSON.parse(group.data) as GroupData).settings?.dailyShare : undefined, data.defaults.dailyShare), budgetOf(env, data.budget));
     if (!limit) bad(400, `No daily limit applies to ${row.name}.`);
-    const add = tenth(limit), day = today(), got = await env.DB.prepare('INSERT INTO requests_people (day, hub, person, count, extra) VALUES (?1, ?2, ?3, 0, ?4) ON CONFLICT (day, hub, person) DO UPDATE SET extra = requests_people.extra + excluded.extra RETURNING extra').bind(day, hub, id, add).first<{extra: number}>();
+    const add = tenth(limit), day = today(), got = await env.DB.prepare('INSERT INTO requests_people (day, hub, person, count, extra) VALUES (?1, ?2, ?3, 0, ?4) ON CONFLICT (day, hub, person) DO UPDATE SET extra = requests_people.extra + excluded.extra RETURNING extra, count').bind(day, hub, id, add).first<{extra: number; count: number}>();
     addedToday(hub, id, got?.extra ?? add);
-    return {added: add, extra: got?.extra ?? add, limit};
+    // (`used`: what they used today so far, as counted, for the page to say it in place: "Added 800 for today: 8,460 of 8,800 used".)
+    return {added: add, extra: got?.extra ?? add, limit, used: got?.count ?? 0};
   }
   // How their own page looks: theirs alone, never their manager's.
   if (action === 'look' && request.method === 'PUT') {
@@ -1817,6 +1818,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     if (first === 'keys' && second === 'mdblist' && method === 'DELETE') return await saved(dropKey(env, who, second));
     if (first === 'notice' && !second && method === 'PUT') return reply(await setNotice(env, who, body, url));
     if (first === 'notice' && !second && method === 'DELETE') return reply(await dropNotice(env, who));
+    // Call it now (the Refresh address card): the call the hub makes after a Home change, made now, within the same five minutes between calls.
+    if (first === 'notice' && second === 'call' && method === 'POST') return reply({result: await callNow(env, who.hub.id)});
     if (first === 'notice' && second === 'page' && method === 'PUT') return reply(await setNoticePage(env, who, body, url));
     if (first === 'notice' && second === 'page' && method === 'DELETE') return reply(await dropNoticePage(env, who));
     if (first === 'account') return reply(await account(request, env, who, second, third, body, url.origin));

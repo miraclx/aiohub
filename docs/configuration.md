@@ -19,7 +19,7 @@ and Secrets. Change a var in `wrangler.jsonc` and deploy. A var added in the das
 
 | Name | Default | What it does |
 | --- | --- | --- |
-| `AIOSTREAMS_ORIGIN` | `https://aiostreams.fortheweak.cloud` | The AIOStreams server a hub uses until its manager chooses another under Hub, General. |
+| `AIOSTREAMS_ORIGIN` | `https://aiostreams.fortheweak.cloud` | The AIOStreams server a hub uses until its manager chooses another under Hub, Health. |
 | `AIOMETADATA_ORIGIN` | `https://aiometadata.fortheweak.cloud` | The same, for AIOMetadata. |
 | `MAX_HUBS` | `1` | How many hubs this copy carries. At the limit, the sign-up page says the site is full. Raise it only if you mean to host hubs for other people; see [Cost and limits](limits.md#hosting-for-others). |
 | `KEPT_MB` | `300` | The most all kept copies of Homes may take, in MB, on this copy of the site together (the database holds 500 MB on the Free plan). |
@@ -27,7 +27,7 @@ and Secrets. Change a var in `wrangler.jsonc` and deploy. A var added in the das
 | `WEB_PLAYER` | `https://web.aiostreams.org` | Where the "Watch in a browser" link on a person's Devices page goes. Any Jellyfin web player works. Set it to `off` to hide the link. |
 | `SERVER_UPTIME` | on | `off`: the AIOMetadata server picker lists no public servers and shows no uptime, and the uptime tracker (`https://uptime.ibbylabs.dev/v1/status`) is never asked. On, it is asked with a plain request, saying nothing about the hub, only when a manager opens the picker, at most once a day for each hub. |
 | `DAILY_REQUESTS` | unset: no limit, warned at 60% of `100000` | How many requests a day your plan answers, every hub on this copy together. Cloudflare's Free plan allows `100000` a day, starting again at midnight UTC. A hub's manager sees a line on People and under Background work once a day passes 60% of it; unset, that warning takes the Free plan's `100000` and says so, and `0` turns it off. `setup.mjs` asks for it. It is also each hub's daily budget, unless a hub's manager sets a smaller one under Hub, General; the daily limits in a person's or group's Settings are shares of that budget. |
-| `RUN_EVERY_MINUTE` | unset: every five minutes | `on`: the background work runs every minute instead of every five, so a copy with more people keeps up. Background work under Hub, General says when to turn it on. It reads more of the database each day; see [Cost and limits](limits.md#every-minute-runs). |
+| `RUN_EVERY_MINUTE` | unset: every five minutes | `on`: the background work runs every minute instead of every five, so a copy with more people keeps up. Background work under Hub, Health says when to turn it on. It reads more of the database each day; see [Cost and limits](limits.md#every-minute-runs). |
 | `SITE_ORIGIN` | the address the site is opened on | The site's public address. Set it only if the site is reached at more than one address and the apps should always be given one of them. |
 
 `UP_ORIGIN` and `AIOM_ORIGIN` are the old names of the first two. A copy that still sets them keeps working.

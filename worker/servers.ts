@@ -1,4 +1,4 @@
-/* How the two outside servers behind a hub are doing, for the Servers card (Hub, General) and the line on People: worked out
+/* How the two outside servers behind a hub are doing, for the Servers card (Hub, Health) and the line on People: worked out
    from the app calls already passing through the hub (front.ts), never a call of its own to either server.
    Which server: the one the call went to. An app signed in to a person's own AIOMetadata setup goes to AIOMetadata; anything else
    (an app whose person has no setup there yet, a request before sign-in) goes to AIOStreams.

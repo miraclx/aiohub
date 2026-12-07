@@ -146,7 +146,7 @@ export function busyOf(env: Env, rows: CountRow[], hub: string) {
   const others = apps.filter(row => row.hub && row.hub !== hub).reduce((sum, row) => sum + row.count, 0);
   return {share: Math.round(total / site * 100), top, ...(others ? {others: Math.round(others / site * 100)} : {}), ...(assumed ? {assumed: site} : {})};
 }
-/* Today on this hub so far, for the manager's Today card (Hub, General, Background work), from the same rows: the hub's own
+/* Today on this hub so far, for the manager's Today card (Hub, Health), from the same rows: the hub's own
    requests by app (one line for each app name, however many rows it came in) and by person (only people still on the hub), each
    with its count, most first, with 'other' (an app not known) last. Estimates, as counted: one in twenty above a small limit. */
 export function todayOf(rows: CountRow[], hub: string, people: Set<string>) {

@@ -1,5 +1,7 @@
 # Features
 
+**Your hub keeps working when a server fails: streams switch per request, Home moves everyone in about three minutes, and you are told.**
+
 ![The manager's People page](images/people.png)
 
 ## What the hub adds on top of the servers
@@ -170,7 +172,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   ("40% · about 4 hours of watching a day"). Past it, each title says when it's back, and plays a clip of its own: "Today's limit is
   reached. Try again later." A new hub starts at 40% of 20,000. **Add 10% today**, the manager's, beside someone who reached their
   limit under Needs a look and beside anyone near it (80%) under Today: a tenth of their limit more, for today only, as often as
-  pressed; it goes at the reset (00:00 UTC) and reaches their apps within twenty seconds.
+  pressed; it goes at the reset (00:00 UTC) and reaches their apps within twenty seconds. It is said in place ("Added 800 for today:
+  8,460 of 8,800 used") and the button is then Add 10% more; the Reached line leaves Needs a look once they are under their limit.
 - **People** says where each person is in plain words ("Hasn't joined yet", "Watched today · 6 h this week", "Past today's
   limit"), with a green dot while they are watching. Each person's own Activity opens with their week.
 - **Theme and accent.** Each person picks their own, under You.
@@ -178,21 +181,29 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 
 ## Servers and safety
 
-- **Servers card**, under Hub, General: "Your hub stands on two outside services." A list for each side, Home and posters
-  (AIOMetadata) and Streams (AIOStreams), the same shape: the first in use (the site's usual server while the hub names none), the
-  rest standing by with everyone's setup ready. Each row is a host and a line: "In use" and how it is doing on the first, how ready
-  each other one is ("Ready for all 12", "Getting ready: 7 of 12"), and its uptime over 30 days when the tracker knows it. A server
-  that stops answering the apps properly is said, with since when, here and on People. As Home's rows: the grip is the one way to reorder
-  (pointer, touch or keyboard), and tapping a row opens it (address, uptime, people ready there or sources not offered, what the hub's
-  own checks found, Remove at its foot; the one in use can't be removed). The top is the one in use: a new top is, for Home, the switch,
-  asked first ("Move everyone to X now?", saying what waits when not everyone's setup is ready there; called off, it goes back); for
-  Streams only the order each title's versions are asked in, done at once ("X is in use now"): nothing moves. Add a server
-  offers the tracker's public servers for that side, greyed when they don't work with player apps or are listed already, and a
-  paste field; each is checked and goes to the end. Under Home: a move by itself, history brought over, old setups still to be
-  removed (on the row of the server they are on). Under Streams: what came back when titles were asked to play. No Check now: the
-  hub checks its servers by itself, and each row says what it found ("Didn't answer the hub's check at 14:05", "Didn't pass its hourly
-  check"), from what it keeps, with no call more. Notifications and the refresh address are cards of their own beneath. A change to either list,
-  or to the server in use, reaches the apps through the running copy that saved it at once, and the others within the minute.
+- **Health and General.** The hub's tabs are Home, Playback, Sources, Health and General. Health is how it all stands: Needs a look on
+  top (people and servers in one card), the Servers lists, Notifications, Background work and Today. General is the hub's own settings:
+  its name, the daily budget, backups, the refresh address and Advanced.
+- **Servers card**, under Hub, Health: "Your hub stands on two outside services, each with a list." A list for each side, Home and
+  posters (AIOMetadata) and Streams (AIOStreams), the same shape, and the place is the role: the top one is live; the first server under
+  it that is not failing is the next in line, the only one kept ready ("Next in line · Getting ready: 7 of 12", "Next in line · Ready");
+  everything further down is "Standing by", with nothing made there. A server whose checks failed twice in a row, or that failed as the
+  hub tried to move there, is greyed wherever it sits ("Not answering since 19:42", "Not passing its checks since 14:05") and sinks below
+  the first one that passes; nothing climbs back by itself. Each listed server is checked once an hour, once for the whole site. Rows
+  are named as the uptime tracker names the server (Yeb, Midnight, Viren), with its uptime over 30 days; the address is in its detail.
+  For a day after the hub moved Home by itself, the top row says why ("Moved here at 19:42: Yeb stopped answering"). As Home's rows:
+  the grip is the one way to reorder (pointer, touch or keyboard), and tapping a row opens it (address, place, uptime, people ready there,
+  or for Streams which sources it offers: "Offers all 5 sources your hub uses", "4 of 5 sources (Torrentio isn't offered)"). The top is
+  the live one: a new top is, for Home, the move, asked first ("Move everyone to Yeb now?", "Ready for 8 of 12 people. Midnight stays live
+  for the other 4 until theirs is ready, a few minutes. History follows within minutes, and Midnight stands by next."); for Streams only
+  the order each title's versions are asked in, done at once. Remove asks first ("Remove Viren? Everyone's setups there are removed, and
+  it stops standing by."); the server then sits at the bottom, greyed, "Leaving · removing setups, 9 of 12 done" (or "saving history
+  first"), until they are gone; one that is down is removed when it answers. Add a server lists the tracker's public servers, each as
+  its name, then its address, uptime and whether it is on your list; those that can't be used with the hub are behind one line ("3 more
+  can't be used with your hub"). A change to either list, or to the live server, reaches the apps through the running copy that saved it
+  at once, and the others within the minute.
+- **Refresh address**, under Hub, General: "Tells a refresher tool to reload people's apps when Home changes", with how it stands ("On ·
+  host · Last called 6:06 PM", "Off", "Last call didn't go through"), the page people can open, and Call it now, Change and Turn off.
 - **Another server, safely.** The hub tries a new AIOMetadata server first and refuses one that can't take setups. Each setup is
   made there and checked before anyone is switched, so apps stay signed in, even when the old server is down.
 - **Public servers' uptime.** Where the manager picks a server (Add a server, under each list, and the first-time setup's AIOMetadata),
@@ -235,7 +246,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   seconds) is asked of the person's setup kept ready on the next listed server, with the same ids, and its answer shown as the hub's:
   a Home, a title, its versions, play. The hub's kept copies stand in first. Reports, ticks and other changes stay with the server in
   use. The hub signs in there the first time it is needed and keeps that sign-in. The server in use is still counted as failing.
-- **Notifications.** A card of its own under Servers, off until set up. With ntfy, step by step: install it, subscribe to a topic the
+- **Notifications.** A card of its own under Hub, Health, below the Servers lists, off until set up. With ntfy, step by step: install it, subscribe to a topic the
   page makes (long and random, with a link and one for the app), press Send me a code, and type back the six digits that arrive.
   Any other address (a Discord or Slack webhook, or anything that takes a line of text) the same way: paste, Send a code, type it
   back. Nothing is kept, and nothing but the code is sent, until then; wrong codes are limited like passwords. Send a test, Change
@@ -268,17 +279,16 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Needs a look**, on top of People and under Background work, only when there is something to do: Trakt or MDBList to sign in
   to again, a sync not going through, history not in for a day, a profile no app can sign in to, a paused player using requests,
   someone who reached today's limit (with Add 10% today). One rule for the page and for the notifications that tell of each new line.
-- **Background work**, under Hub, General: how it all stands, and every job the hub runs by itself in three groups, each with
+- **Background work**, under Hub, Health: how it all stands, and every job the hub runs by itself in three groups, each with
   when it last ran, when it runs next and how far it is ("4 of 11 Homes"). It names a ready-made list gone or nearly empty.
-  Above the jobs, for the whole copy: how many of yesterday's runs the background work needed ("212 of 288", or "of 1,440" running
-  every minute), with a warning and what helps once it needed over 70% three days running: running every minute, by its setting's
-  name (`RUN_EVERY_MINUTE`), while it runs every five; once it runs every minute and is still over, more people than one copy keeps
-  up with, a second copy for some of them. Days that ran every five minutes say nothing more once it is turned on. And how long
-  Trakt made this copy wait today, with a warning past three hours.
+  Above the jobs, only when it is falling behind: "The background work is falling behind: it had work in 8 of every 10 runs for 3 days.
+  Running it every minute (RUN_EVERY_MINUTE) lets it keep up." (once it runs every minute and is still over, a second copy of the site
+  for some people); days that ran every five minutes say nothing more once it is turned on. And, only when it matters (an hour or more),
+  "Trakt made the hub wait 3 h today; plays reached Trakt late.", with a warning past three hours.
 - **Activity**, for the whole hub or a group: who is watching what right now, and what was watched before. A name or picture
   opens that person's own Activity. Which version a play or a download was ("1080p · 12.4 GB") sits folded behind a small pin
   beside the device, unfolding when pressed or hovered, as where it was does.
-- **Daily budget**, under Hub, General: today's requests by app and by person against the budget, and when it starts again. With
+- **Daily budget**, under Hub, General, with Today under Hub, Health: today's requests by app and by person against the budget, and when it starts again. With
   A busy day is said on People once it passes about 60% of `DAILY_REQUESTS`, or of the free plan's 100,000 while it is unset.
 - **Debrid accounts.** The hub holds several, and each group or person uses the one picked for them. Nobody else sees the keys.
 - **Advanced**, under Hub, General, lists every person's own setup with its way in, joined or not, as whoever runs the hub keeps
