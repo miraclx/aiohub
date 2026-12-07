@@ -8,6 +8,12 @@ Newest first. Dates are the commit dates on `main`.
   hub asks AIOStreams and hands the answer back as it came. Nothing changes in the apps. It is what lets the hub try a second
   Streams server when the first fails. The list of what AIOStreams offers is kept at the hub, so subtitles keep working while
   AIOStreams has a bad moment, and the hub counts when it fails, as it does for AIOMetadata.
+- A Streams list: under Hub, General, Servers, Streams, add other AIOStreams servers for the hub to fall back on. The hub keeps its
+  stream setup on each, kept the same as the one in use (changes made in AIOStreams' own Advanced page too) a few minutes after any
+  change. When a title's streams don't come from the one in use, or come too slowly, the next is asked straight away, and the app
+  never knows; the next play asks the first again. Use this one now switches to a listed one at once, with nothing made anew.
+  The card says which are ready, and how many of your sources one doesn't offer.
+- A sync no longer waits for AIOStreams: while it doesn't answer, Home changes still reach everyone's apps.
 - One of someone's own rows with nothing in it (an empty Watchlist, say) is left out of their libraries in the apps, instead of
   showing as an empty tile or row. The hub looks at it again every few minutes while their apps are open, and it is back once it
   has something in it. A list that couldn't be read is never taken for empty, and rows everyone shares are never left out.

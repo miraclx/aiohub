@@ -403,7 +403,8 @@ const standIn = async (request, answer) => {
     if (!board[3]) return send(200, {writes});
     home.job = {status: fake.importAs ?? 'done', done: writes, total: writes}; return send(202, {writes, job: {status: 'running'}});
   }
-  if (request.url === '/api/v1/status') return send(200, {data: {settings: {protected: false, presets: ['custom', 'stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz'].map(ID => ({ID}))}}});
+  // (`lacks`: by server, the sources it does not offer.)
+  if (request.url === '/api/v1/status') return send(200, {data: {settings: {protected: false, presets: ['custom', 'stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz'].filter(ID => !fake.lacks?.[on]?.includes(ID)).map(ID => ({ID}))}}});
   const [id, pass] = request.headers.authorization?.startsWith('Basic ') ? atob(request.headers.authorization.slice(6)).split(':') : [];
   const mine = () => fake.configs.get(id)?.password === pass && (fake.configs.get(id).server ?? 'one') === (request.socket.localPort === STANDIN ? 'one' : 'two') ? fake.configs.get(id) : null;
   // The address a hub calls when Home changes (worker/notice.ts; the test run sends every such call here, with the address's own
@@ -802,6 +803,101 @@ test('a manifest is kept at the hub: answered from there for a day, open to a br
   assert.deepEqual(marks.map(row => row.server), ['aiostreams']); assert.match(marks[0].mark, /^[0-9a-f]{16}$/); assert.ok(!ids.some(id => marks[0].mark.includes(id)));
   assert.deepEqual(sql(`SELECT server, calls, failed FROM server_minutes WHERE minute = ${minute}`), [{server: 'aiostreams', calls: 2, failed: 2}]);
   sql('DELETE FROM server_trouble; DELETE FROM server_minutes; DELETE FROM server_people');
+});
+/* ---------- the Streams list: the hub's AIOStreams setup kept on each listed server, chosen per lookup (worker/streams.ts, native.ts ready) ---------- */
+const TWO_HOST = () => new URL(TWO).host, behindNow = () => JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'streams-behind'")[0]?.items ?? '[]');
+// The cron's step for it (worker/native.ts, ready) run alone (tests/entry.ts), so no other step a later test does not expect runs with it,
+// until nothing listed is behind, or what is has its next try later (a few minutes on).
+const step = async name => {const got = await (await fetch(`${BASE}/api/__test/step?name=${name}`, {method: 'POST'})).json(); await idle(); return got.worked;};
+const readyNow = async () => {for (let n = 0; n < 8 && sql(`SELECT 1 AS y FROM rows_cache WHERE kind = 'streams-behind' AND at <= ${Math.floor(Date.now() / 1000)}`).length; n++) await step('streams');};
+const twoSetup = () => vaultNow().find(row => row.owner === '#hub' && row.kind === `players@${TWO_HOST()}`)?.value;
+const onTwo = () => [...fake.configs.entries()].filter(([, one]) => one.server === 'two');
+test('another Streams server listed: asked what it is first, the hub’s setup made there behind and caught up after a change here or a hand edit in AIOStreams on the one in use, without the sources it does not offer; in step, nothing is sent', async () => {
+  const put = list => owner('PUT', '/api/host/streams', {list}), shown = async () => (await owner('GET', '/api/state')).body.hub;
+  for (const [list, said] of [[[UP], /in use already/], [[TWO, TWO], /on the list already/], [['http://streams.example'], /public https address/], [[TWO, TWO, TWO, TWO], /Up to 3/]]) {const got = await put(list); assert.equal(got.status, 400); assert.match(got.body.message, said);}
+  fake.lacks = {two: ['meteor']};
+  try {assert.equal((await put([TWO])).status, 200);} finally {fake.lacks = undefined;}
+  let hub = await shown(); assert.deepEqual(hub.streamsAlso, [{url: TWO, missing: ['meteor'], ready: false}]); assert.equal(hub.jobs.streamsBehind, 1);
+  assert.deepEqual(onTwo(), [], 'nothing is made there until the cron does');
+  await readyNow();
+  const [[uuid, made]] = onTwo(), setup = twoSetup(), here = players();
+  assert.deepEqual(setup && [setup.uuid, setup.at, setup.enc, setup.password === made.password], [uuid, TWO, 'enc+pw/1', true]);
+  assert.notEqual(setup.password, vaultNow().find(row => row.owner === '#hub' && row.kind === 'players').value.password, 'a password of its own');
+  // The hub's setup as the one in use holds it, but for the source it does not offer.
+  assert.deepEqual({...made.config, presets: undefined}, {...here, presets: undefined}); assert.deepEqual(made.config.presets, here.presets.filter(item => item.type !== 'meteor'));
+  hub = await shown(); assert.deepEqual(hub.streamsAlso, [{url: TWO, missing: ['meteor'], ready: true}]); assert.equal(hub.jobs.streamsBehind, 0); assert.ok(hub.jobs.streamsAt > 0);
+  // In step: a sync and a run send nothing there.
+  let from = fake.asked.length; assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(await step('streams'), false); assert.deepEqual(fake.asked.slice(from).filter(call => call.startsWith('two:')), []); assert.deepEqual(behindNow(), []);
+  // A change here: the one in use at once, the other behind until the cron, then the same.
+  const state = await shown(); assert.equal((await owner('PUT', '/api/hub', {...state, defaults: {...state.defaults, quality: 'best'}})).status, 200);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.notDeepEqual(onTwo()[0][1].config.preferredResolutions, players().preferredResolutions); assert.deepEqual(behindNow(), [TWO]);
+  assert.equal((await shown()).streamsAlso[0].ready, false);
+  await readyNow(); assert.deepEqual(onTwo()[0][1].config.preferredResolutions, players().preferredResolutions); assert.equal(onTwo().length, 1, 'saved over, not made again');
+  // A hand edit in AIOStreams' own Advanced page on the one in use is carried there too, at the next sync.
+  [...fake.configs.values()][0].config.byHand = 'set in Advanced'; assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(behindNow(), [TWO]);
+  await readyNow(); assert.equal(onTwo()[0][1].config.byHand, 'set in Advanced');
+  // Its server lost it: made there again.
+  fake.configs.delete(uuid); [...fake.configs.values()][0].config.byHand = 'again'; assert.deepEqual(await syncAll(), {state: 'ok'}); await readyNow(); sql("UPDATE rows_cache SET at = 0 WHERE kind = 'streams-behind'"); await readyNow();
+  assert.equal(onTwo().length, 1); assert.notEqual(twoSetup().password, setup.password, 'made anew'); assert.equal(onTwo()[0][1].config.byHand, 'again');
+  assert.equal((await owner('PUT', '/api/hub', {...(await shown()), defaults: {...state.defaults, quality: state.defaults.quality}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); await readyNow();
+});
+test('a stream lookup the one in use fails is asked of the next listed server at once (no answer, an error, too busy, or AIOStreams’ own error); a slow one is joined by the next after six seconds; when the first answers again it is asked first, nothing moved', async () => {
+  const enc = encodeURIComponent('enc+pw/1'), two = twoSetup().uuid, path = '/stream/movie/tt0000001.json', one = `one /stremio/cfg-1/${enc}${path}`, next = `two /stremio/${two}/${enc}${path}`;
+  const body = async () => (await (await fetch(streamsOf('Ada') + path)).json()).streams[0].name;
+  try {
+    for (const how of ['cut', {status: 503, body: {}}, {status: 429, body: {}}, {status: 200, body: {streams: [{name: '[x] AIOStreams', description: 'Your debrid key was refused', streamData: {type: 'error', id: 'aiostreamserror.k1'}, id: 'aiostreamserror.k1', externalUrl: 'stremio:///'}]}}]) {
+      fake.streamAnswer = on => on === 'one' ? how : undefined;
+      assert.deepEqual(await streamedBy('Ada'), [one, next], JSON.stringify(how)); assert.equal(await body(), 'from two');
+    }
+    // An answer with a real version beside an error, and a 404 of its own, are answers: the next is not asked.
+    fake.streamAnswer = on => on === 'one' ? {status: 200, body: {streams: [{name: 'real', url: 'https://files.example/r.mkv'}, {name: 'err', id: 'aiostreamserror.k2'}]}} : undefined;
+    assert.deepEqual(await streamedBy('Ada'), [one]);
+    fake.streamAnswer = on => on === 'one' ? {status: 404, body: {}} : undefined; assert.deepEqual(await streamedBy('Ada'), [one]);
+    // Slow: the next is asked at six seconds too, and the first good answer is taken.
+    fake.streamAnswer = on => on === 'one' ? {late: 9000} : undefined;
+    const began = Date.now(), slow = await fetch(streamsOf('Ada') + path), took = Date.now() - began;
+    assert.equal((await slow.json()).streams[0].name, 'from two'); assert.ok(took >= 5800 && took < 8000, String(took));
+    // Both failing: the one in use's answer, as it came.
+    fake.streamAnswer = on => ({status: on === 'one' ? 502 : 503, body: {from: on}}); const both = await fetch(streamsOf('Ada') + path); assert.deepEqual([both.status, await both.json()], [502, {from: 'one'}]);
+    // The first answers again: asked first, and alone.
+    fake.streamAnswer = undefined; assert.deepEqual(await streamedBy('Ada'), [one]); assert.equal(await body(), 'from one');
+    // A manifest the first fails comes from the next, and is kept for it.
+    sql("DELETE FROM rows_cache WHERE kind LIKE 'manifest@%'"); fake.streamAnswer = on => on === 'one' ? {status: 500, body: {}} : undefined;
+    const kept = await (await fetch(`${streamsOf('Ada')}/manifest.json`)).json(); await idle(); assert.equal(kept.server, 'two');
+    assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE kind LIKE 'manifest@%'").map(row => row.kind), [`manifest@${TWO_HOST()}`]);
+  } finally {fake.streamAnswer = undefined; await fetch(streamsOf('Ada') + path, {headers: {'x-test-ago': '-60'}}); await idle(); sql('DELETE FROM server_trouble; DELETE FROM server_minutes; DELETE FROM server_people');}
+});
+test('Use this one now: a listed Streams server is the one in use at once, with the setup kept there and nothing made; the one it was on is kept ready at the top of the list; and back; taken off the list, its setup is removed', async () => {
+  const enc = encodeURIComponent('enc+pw/1'), path = '/stream/movie/tt0000001.json', count = fake.configs.size, kept = twoSetup(), first = vaultNow().find(row => row.owner === '#hub' && row.kind === 'players').value;
+  assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: ''})).status, 200);
+  let hub = (await owner('GET', '/api/state')).body.hub; assert.equal(hub.hostUrl, TWO); assert.deepEqual(hub.streamsAlso.map(one => one.url), [UP]);
+  // At once, before any sync: streams come from it first.
+  assert.deepEqual(await streamedBy('Ada'), [`two /stremio/${kept.uuid}/${enc}${path}`]);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(fake.configs.size, count, 'nothing made');
+  const inUse = vaultNow().find(row => row.owner === '#hub' && row.kind === 'players').value; assert.deepEqual([inUse.uuid, inUse.at], [kept.uuid, TWO]);
+  assert.equal(vaultNow().find(row => row.owner === '#hub' && row.kind === `players@${new URL(UP).host}`)?.value.uuid, first.uuid); assert.equal(twoSetup(), undefined);
+  assert.deepEqual(await streamedBy('Ada'), [`two /stremio/${kept.uuid}/${enc}${path}`]);
+  // The first one failing now, the one it was on answers.
+  fake.dead.add('two:aios'); try {assert.deepEqual(await streamedBy('Ada'), [`one /stremio/${first.uuid}/${enc}${path}`]);} finally {fake.dead.delete('two:aios');}
+  await readyNow();
+  // And back to the site's usual one.
+  assert.equal((await owner('PUT', '/api/host', {aiostreams: '', aiometadata: ''})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); await readyNow();
+  hub = (await owner('GET', '/api/state')).body.hub; assert.equal(hub.hostUrl, ''); assert.deepEqual(hub.streamsAlso, [{url: TWO, missing: [], ready: true}]);
+  assert.equal(vaultNow().find(row => row.owner === '#hub' && row.kind === 'players').value.uuid, first.uuid); assert.equal(twoSetup().uuid, kept.uuid); assert.equal(fake.configs.size, count);
+  // Off the list: its setup there is left behind, and removed.
+  assert.equal((await owner('PUT', '/api/host/streams', {list: []})).status, 200); assert.equal(twoSetup(), undefined); assert.equal((await owner('GET', '/api/state')).body.hub.streamsAlso, undefined);
+  assert.deepEqual(leftNow().map(row => row.value.uuid), [kept.uuid]); for (const row of leftNow()) keepSecret(row.owner, row.kind, {...row.value, next: 0});
+  assert.equal(await step('leaving'), true); assert.deepEqual(leftNow(), []); assert.deepEqual(onTwo(), []);
+  assert.deepEqual(await streamedBy('Ada'), [`one /stremio/${first.uuid}/${enc}${path}`]);
+});
+test('AIOStreams not answering holds up nothing of AIOMetadata’s: a change reaches everyone’s Home all the same, and the sync says what is wrong', async () => {
+  const state = (await owner('GET', '/api/state')).body.hub, was = playerOf('Ada')[1].config.blurThumbs;
+  assert.equal((await owner('PUT', '/api/hub', {...state, defaults: {...state.defaults, spoilers: !state.defaults.spoilers}})).status, 200);
+  fake.dead.add('one:aios');
+  try {const got = (await owner('POST', '/api/sync', {})).body; assert.equal(got.state, 'error'); assert.match(got.message, /^AIOStreams did not answer/);}
+  finally {fake.dead.delete('one:aios');}
+  assert.equal(playerOf('Ada')[1].config.blurThumbs, !was); assert.equal(playerOf('Ben')[1].config.blurThumbs, !was);
+  assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, defaults: state.defaults})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 test('a change at the hub reaches everyone who has not changed it for themselves', async () => {
   const state = (await owner('GET', '/api/state')).body.hub;
