@@ -234,7 +234,7 @@ each row  := the best of the next kind in its side's order that has something to
 |---|---|---|---|
 | **series** · More from X | the film series of their 4 newest films, all that is out: what is left first | 1 left, and 1 seen | hub |
 | **pickup** · Pick back up | shows last watched 3 weeks to a year ago with an episode left − watched again since | 1 | hub |
-| **because** · Because you watched | TMDB recommendations of 4 newest seeds and 2 older ones − seen | 4 left | hub |
+| **because** · Because you watched | TMDB recommendations of 4 newest seeds and 2 older ones − seen; and one more from the newest title on their watchlist they have not seen (of the first 2 with enough), "Because X is on your watchlist", after every other of the kind | 4 left | hub |
 | **crew** · More from a director | films the directors of their 2 newest films directed, by popularity − seen | 4 left | hub, or * |
 | **genres** · Your genres | the genre most of their 4 newest films share, best rated − seen | 4 left | hub, or * |
 | **different** | a genre they haven't been watching, a different one each day, best rated − seen | 4 left | hub, or * |

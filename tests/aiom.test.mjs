@@ -3802,9 +3802,10 @@ test('older watching has its turn in because-you-watched: two titles from months
   // From nothing kept: neither her history nor TMDB's answers.
   sql("DELETE FROM rows_cache WHERE (person = 'ada' AND kind LIKE 'history%') OR person = '#tmdb'; DELETE FROM answers"); fake.tmdb = []; trakt.reads = [];
   await pickDay(day5);
-  // Her four newest titles and two of the older ones seed rows: still six asks. Trakt was read two pages deep for them, not more.
-  const first = olderAsked();
-  assert.equal(new Set(first).size, 2, JSON.stringify(fake.tmdb)); assert.equal(fake.tmdb.filter(where => /recommendations$/.test(where)).length, 6, JSON.stringify(fake.tmdb));
+  // Her four newest titles and two of the older ones seed rows: still six asks, and one for the newest title on her watchlist (TMDB
+  // 603: its one Because, after hers). Trakt was read two pages deep for them, not more.
+  const first = olderAsked(), recs = fake.tmdb.filter(where => /recommendations$/.test(where));
+  assert.equal(new Set(first).size, 2, JSON.stringify(fake.tmdb)); assert.deepEqual([recs.length, recs.filter(where => where === 'movie/603/recommendations').length], [7, 1], JSON.stringify(fake.tmdb));
   assert.equal(historyReads(), 2);
   const names = Object.values(picksOf('ada')).map(pick => pick.name);
   // The next day another two: the one left out yesterday is among them.
@@ -4103,23 +4104,31 @@ test('downloads are interest, never watched: someone who only downloads gets Bec
   for (const row of sql("SELECT person, kind FROM rows_cache WHERE kind IN ('recs', 'ahead')")) if (!had.has(`${row.person}/${row.kind}`)) sql(`DELETE FROM rows_cache WHERE person = '${row.person}' AND kind = '${row.kind}'`);
   assert.equal((await owner('DELETE', '/api/people/dee')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
-test('with fewer than four titles watched or downloaded, one on a watchlist seeds “Because it is on your watchlist”; with four, none does', async () => {
+test('a title on a watchlist seeds one “Because it is on your watchlist” for anyone with one, never one they have seen, and after every Because from what they watched or downloaded: it has a place only when none of those fills it', async () => {
   const hubId = sql('SELECT id FROM hubs')[0].id, day = DEC + 21 * 86400e3, now_ = Math.floor(Date.now() / 1000), was = {recent: lists.recent, watchlist: lists.watchlist};
-  // Gus keeps an MDBList key (the one the stand-in takes): nothing watched there, Inception on his watchlist.
-  lists.recent = {movies: [], shows: [], episodes: []}; lists.watchlist = [{id: 27205, mediatype: 'movie', imdb_id: 'tt1375666', title: 'Inception', watchlist_at: ago(2)}];
-  assert.equal((await owner('PUT', '/api/people/gus', {...DEE, name: 'Gus', settings: {forYouOff: only('because')}})).status, 200);
-  assert.equal((await owner('POST', '/api/people/gus/mdblist', {key: 'ada-mdblist-key'})).status, 200);
-  await pickDay(day);
-  const saved = [...Object.values(picksOf('gus')), ...poolOf('gus').options].filter(pick => pick.why?.how === 'saved');
-  assert.deepEqual(saved.map(pick => [pick.name, pick.seed]), [['Because Inception is on your watchlist', 'm27205']], JSON.stringify(picksOf('gus')));
-  // Four films downloaded: enough to go on, so the watchlist seeds nothing.
-  const down = (tmdb, title) => `('${hubId}', 'gus', '${packedId(1, tmdb).replace(/-/g, '')}', 'tv', ${now_ - DAY}, ${now_ - DAY}, '${title}', 'Movie', 1, '')`;
-  sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, place) VALUES ${[down(155, 'The Dark Knight'), down(550, 'Fight Club'), down(603, 'The Matrix'), down(680, 'Pulp Fiction')].join(', ')}`);
-  await pickDay(day + 86400e3);
-  const all = [...Object.values(picksOf('gus')), ...poolOf('gus').options].filter(pick => pick.kind !== 'popular');
-  assert.ok(all.length && !all.some(pick => pick.why?.how === 'saved') && all.every(pick => pick.why?.how === 'downloaded'), JSON.stringify(all));
-  assert.equal((await owner('DELETE', '/api/people/gus')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
-  Object.assign(lists, was);
+  const savedOf = () => [...Object.values(picksOf('gus')), ...poolOf('gus').options].filter(pick => pick.why?.how === 'saved').map(pick => [pick.name, pick.seed]);
+  const places = () => Object.entries(picksOf('gus')).filter(([place]) => place.startsWith('for-you')).map(([, pick]) => pick.why?.how ?? pick.kind);
+  // Gus keeps an MDBList key (the one the stand-in takes): nothing watched there; on his watchlist, newest added first, Pulp Fiction,
+  // Inception and The Matrix, each with something to suggest.
+  const listed = (tmdb, imdb, title, days) => ({id: tmdb, mediatype: 'movie', imdb_id: imdb, title, watchlist_at: ago(days)});
+  lists.recent = {movies: [], shows: [], episodes: []}; lists.watchlist = [listed(680, 'tt0110912', 'Pulp Fiction', 1), listed(27205, 'tt1375666', 'Inception', 2), listed(603, 'tt0133093', 'The Matrix', 3)];
+  try {
+    assert.equal((await owner('PUT', '/api/people/gus', {...DEE, name: 'Gus', settings: {forYouOff: only('because')}})).status, 200);
+    assert.equal((await owner('POST', '/api/people/gus/mdblist', {key: 'ada-mdblist-key'})).status, 200);
+    // Four films downloaded, two with something to suggest, Pulp Fiction among them: it seeds as a download, and is seen, so the
+    // watchlist's one Because is the next title on it, never two. Both downloaded ones come first; the watchlist's has the place they leave.
+    const down = (tmdb, title) => `('${hubId}', 'gus', '${packedId(1, tmdb).replace(/-/g, '')}', 'tv', ${now_ - DAY}, ${now_ - DAY}, '${title}', 'Movie', 1, '')`;
+    sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, place) VALUES ${[down(155, 'The Dark Knight'), down(680, 'Pulp Fiction'), down(272, 'Batman Begins'), down(604, 'The Matrix Reloaded')].join(', ')}`);
+    await pickDay(day);
+    assert.deepEqual(places(), ['downloaded', 'downloaded', 'saved'], JSON.stringify(picksOf('gus'))); assert.deepEqual(savedOf(), [['Because Inception is on your watchlist', 'm27205']]);
+    // Two more with something to suggest: the watchlist's has no place, nor is it among the day's three of its kind.
+    sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, place) VALUES ${[down(550, 'Fight Club'), down(13, 'Forrest Gump')].join(', ')}`);
+    await pickDay(day + 86400e3);
+    assert.deepEqual(places(), ['downloaded', 'downloaded', 'downloaded'], JSON.stringify(picksOf('gus'))); assert.deepEqual(savedOf(), []);
+  } finally {
+    assert.equal((await owner('DELETE', '/api/people/gus')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+    Object.assign(lists, was);
+  }
 });
 test('under a content limit every kind may be picked: a Top 10 is the hub’s, from the kids chart where her country has one, and counts only titles rated for the limit; one not rated yet is looked up for a later pick', async () => {
   const hubId = sql('SELECT id FROM hubs')[0].id, day = DEC + 23 * 86400e3, now_ = Math.floor(Date.now() / 1000), metas = async url => (await (await fetch(url)).json()).metas.map(item => item.id);
