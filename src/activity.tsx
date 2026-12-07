@@ -170,16 +170,35 @@ function brief(net?: string | null) {
   for (let shorter = name.replace(ENDINGS, ''); shorter && shorter !== name; shorter = name.replace(ENDINGS, '')) name = shorter;
   return name;
 }
-/* Where the device was when it last reported this play, and the version it played or fetched ("1080p · 12.4 GB"), each kept folded behind
-   a small pin until asked for: pressed (or hovered), it unfolds inline; its button says what it holds to a screen reader, and whether it
-   is open. */
-function Folded({text, label, kind}: {text?: string; label: string; kind: string}) {
-  const [open, setOpen] = useState(false);
-  if (!text) return null;
-  return <span className={`where ${kind}${open ? ' open' : ''}`}><button type="button" className="where-pin" aria-label={label} aria-expanded={open} onClick={() => setOpen(!open)}></button><span className="where-text" aria-hidden={!open}>{text}</span></span>;
+/* A device as a feed says it (learned:D-AC-3): "<app> · <device>", the device's name without its owner's possessive ("Ada's MacBook Pro",
+   "Adas MacBook Pro" and "Ada Lovelace's MacBook Pro" are "MacBook Pro" for Ada, whatever the case), then at most DEVICE_SHORT
+   characters, with an ellipsis. A name otherwise kept as it is (one the manager gave it under Devices, where the full name always
+   shows). One rule for every feed: plays, unreported plays, downloads, Watching now, and a person's, a group's and a title's. */
+const DEVICE_SHORT = 18;
+export function shortDevice(on: string, owner = '') {
+  const at = on.indexOf(' · '), app = at < 0 ? '' : on.slice(0, at), device = at < 0 ? on : on.slice(at + 3);
+  const names = [owner.trim(), owner.trim().split(/\s+/)[0]].filter(Boolean).map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const bare = names.length ? device.replace(new RegExp(`^(?:${names.join('|')})(?:['’]s|['’]|s)?\\s+(?=\\S)`, 'i'), '') : device;
+  const short = [...bare].length > DEVICE_SHORT ? `${[...bare].slice(0, DEVICE_SHORT - 1).join('').trimEnd()}…` : bare;
+  return app ? `${app} · ${short}` : short;
 }
-const Where = ({where}: {where?: string}) => <Folded text={where} label="Where" kind="place"/>;
-const Version = ({version}: {version?: string}) => <Folded text={version} label="Version" kind="version"/>;
+/* A device's name as a feed shows it: in short, and where that left something out, the full name for a pointer's hover or the keyboard
+   (the site's own tooltip, as a bar's parts have) and for a screen reader; nothing more on a phone. Not shortened: the name alone. */
+function DeviceName({on, short}: {on: string; short: string}) {
+  if (short === on) return <>{on}</>;
+  return <span className="device-name" tabIndex={0} data-full={on}><span aria-hidden="true">{short}</span><span className="unseen">{on}</span></span>;
+}
+/* The device line: the device in short (shortDevice), then one quiet ⋯ when more is known: where it was when it last reported (place ·
+   network), then the version it played or fetched ("1080p · 12.4 GB"). Pressed (a phone), the line hovered (a pointer) or its ⋯
+   reached from the keyboard, the line unfolds in place: "Nuvio · Web · Lagos · 1080p · 2.1 GB". Neither known, no ⋯.
+   `after`: anything said after it either way ("watching on 2 devices"). */
+function DeviceLine({on, owner, where, version, after}: {on: string; owner?: string; where?: string; version?: string; after?: string}) {
+  const [open, setOpen] = useState(false), short = shortDevice(on, owner), more = [where, version].filter(Boolean).join(' · ');
+  const device = <DeviceName on={on} short={short}/>;
+  if (!more) return <small className="on-device">{device}{after}</small>;
+  return <small className={`on-device folds${open ? ' open' : ''}`}>{device}<span className="device-more" aria-hidden={!open}> · {more}</span>{after}
+    <button type="button" className="details" aria-label="Show details" aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button></small>;
+}
 /* A week per person, shown on their own Activity and, in brief, under their name on People, from the same notes: how many titles, roughly how long (the parts played in each sitting, or, for one noted
    before parts were kept, up to where it was last left), how many were finished, how many times they sat down to watch, and the
    device used most. Rough on purpose; it is for spotting who watches what, not for billing. */
@@ -308,14 +327,14 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
   // One line of the feed, this week's or an earlier one's.
   const entry = (play: Play) => <li key={play.id}>
     {/* The title's picture everywhere, with whose it is on its corner (badge, above). */}<span className="thumb">{play.signin ? face(play) : play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}{badge(play)}</span>
-    <div>{play.signin ? <strong className="title">{play.title}</strong> : <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button>}<small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<small className="on-device">{play.on}<Version version={play.version}/><Where where={play.where}/></small></div><time>{play.when}</time>{play.parts && <Bar play={play}/>}</li>;
+    <div>{play.signin ? <strong className="title">{play.title}</strong> : <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button>}<small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version}/></div><time>{play.when}</time>{play.parts && <Bar play={play}/>}</li>;
   const nobody = !!groupId && !hub.people.some(item => item.groupId === groupId), group = hub.groups.find(item => item.id === groupId)?.name ?? '';
   if (!plays.length && !before.some(week => week.plays.length) && !next.older) return <section>{head}<p className="empty">{nobody ? `Nobody is in ${group} yet.` : `Nothing watched yet. It shows up here once ${personId && name(personId) ? name(personId) : 'someone'} presses play.`}</p></section>;
   return <section>
     {head}
     {week && <WeekOf week={week}/>}
     {!!now.length && <><h2 className="sub">Watching now</h2><ul className="now">{now.map(play => <li key={play.id}><span className="now-thumb">{play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}{badge(play)}</span><div className="now-text">
-      <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button><small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<small className="on-device">{play.on}<Version version={play.version}/><Where where={play.where}/>{atOnce(play.personId) > 1 ? ` · watching on ${atOnce(play.personId)} devices` : ''}</small><time>{play.when}</time>
+      <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button><small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version} after={atOnce(play.personId) > 1 ? ` · watching on ${atOnce(play.personId)} devices` : ''}/><time>{play.when}</time>
       <Bar play={play}/></div></li>)}</ul></>}
     {days.map(day => {
       const items = plays.filter(play => play.day === day && !play.live);
@@ -331,7 +350,7 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
     {title && <Sheet title={title} onClose={() => setTitle(null)}>
       <p className="muted sheet-lead">Who watched it</p>
       <ul className="feed plays who">{all.filter(play => play.title === title).map(play => <li key={play.id}><span className="thumb">{personId ? <Avatar name={name(play.personId)} size={30} tile/> : <Face id={play.personId}><Avatar name={name(play.personId)} size={30} tile/></Face>}</span>
-        <div><strong className="title">{personId ? name(play.personId) : <Whose id={play.personId} name={name(play.personId)}/>}</strong><small>{play.live ? `${play.detail} · watching now, ${play.clock ? `at ${play.clock}` : `${play.progress}% in`}` : play.detail}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<small className="on-device">{play.on}<Version version={play.version}/><Where where={play.where}/></small></div>
+        <div><strong className="title">{personId ? name(play.personId) : <Whose id={play.personId} name={name(play.personId)}/>}</strong><small>{play.live ? `${play.detail} · watching now, ${play.clock ? `at ${play.clock}` : `${play.progress}% in`}` : play.detail}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version}/></div>
         <time>{play.live || play.quiet || play.dated || play.day === 'Earlier this week' ? play.when : `${play.day}, ${play.when}`}</time>{(play.live || play.parts) && <Bar play={play}/>}</li>)}</ul>
     </Sheet>}
   </section>;

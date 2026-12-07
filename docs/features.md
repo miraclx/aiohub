@@ -290,8 +290,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   up with, a second copy for some of them. Days that ran every five minutes say nothing more once it is turned on. And how long
   Trakt made this copy wait today, with a warning past three hours.
 - **Activity**, for the whole hub or a group: who is watching what right now, and what was watched before. A name or picture
-  opens that person's own Activity. Which version a play or a download was ("1080p · 12.4 GB") sits folded behind a small pin
-  beside the device, unfolding when pressed or hovered, as where it was does.
+  opens that person's own Activity. Each device is said in short ("Strand · MacBook Pro", without
+  its owner's name, at most 18 characters; the full name on hover). Where it was and which version played ("Lagos · 1080p ·
+  12.4 GB") sit behind one quiet ⋯ at the end of the line, unfolding it in place when pressed or hovered.
 - **Daily budget**, under Hub, General: today's requests by app and by person against the budget, and when it starts again. With
   A busy day is said on People once it passes about 60% of `DAILY_REQUESTS`, or of the free plan's 100,000 while it is unset.
 - **Debrid accounts.** The hub holds several, and each group or person uses the one picked for them. Nobody else sees the keys.

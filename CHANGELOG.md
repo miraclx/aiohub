@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- Activity's device line is shorter: "Strand · MacBook Pro" rather than "Strand · Ada's MacBook Pro", at most 18 characters
+  (hover for the full name). Where it was and which version played are behind one ⋯ at the end of the line instead of two
+  dots; press or hover it and the line unfolds: "Nuvio · Web · Lagos · 1080p · 2.1 GB".
 - Subtitles, under Playback: when they come on, for a person, a group or the whole hub. The default turns them on when the audio
   isn't in your language; the others are Always, Only forced lines, Never, and As the file says (how it was before). The apps are
   told it, with your first subtitle language, and each version of a title starts with the subtitle it calls for. Some apps keep a
