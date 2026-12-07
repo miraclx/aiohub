@@ -95,6 +95,9 @@ const TMDB = {
 };
 const fake = {streamAsks: [], pages: [], searched: [], wikipedia: [], idsAsked: [], wiki: [], died: {}, talk: {}, refuseTicks: new Set(), downTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], searches: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: [], dead: new Set(), asked: [], refuse: null};
 const notice = {calls: [], status: 204};
+// The hub's notifications (worker/failover.ts): the test run sends each to the stand-in as /notify/<host><path>. Each is kept as it came;
+// `status`: what it answers, 0 hangs up.
+const notified = {calls: [], status: 200};
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
 // What Ada's own server holds: a film she watched, an episode she is partway through, one MDBList already has, and their show.
 const FILM = 'a1110100-0000-eaf7-78ff-ffffff050000', LEFT = 'a1110100-0000-eaf7-78ff-ffffff060000', EP3 = 'a1110100-0000-eaf7-78ff-ffffff070000';
@@ -367,7 +370,11 @@ function traktAnswer(request, path, body, send, answer) {
    that server's AIOMetadata makes `after` setups more, then answers every one after with `how` (0: the connection is cut). */
 const standIn = async (request, answer) => {
   const send = (status, body) => {answer.writeHead(status, {'content-type': 'application/json'}); answer.end(JSON.stringify(body));};
-  let raw = ''; for await (const chunk of request) raw += chunk; const body = raw ? JSON.parse(raw) : {};
+  let raw = ''; for await (const chunk of request) raw += chunk; let body = {}; try {body = raw ? JSON.parse(raw) : {};} catch {body = {};}
+  if (request.url.startsWith('/notify/')) {
+    notified.calls.push({path: request.url, body: raw, headers: request.headers});
+    if (!notified.status) return request.socket.destroy(); answer.writeHead(notified.status); return answer.end();
+  }
   const on = request.socket.localPort === STANDIN ? 'one' : 'two', kind = /^\/(api\/config|api\/own-page|api\/dashboard|(jellyfin|stremio)\/[0-9a-f]{8}-)/.test(request.url) ? 'aiom' : /^\/(api\/v1|jellyfin|stremio)\//.test(request.url) ? 'aios' : '';
   if (kind) fake.asked.push(`${on}:${kind} ${request.method} ${request.url.split('?')[0]}`);
   if (kind && fake.dead.has(`${on}:${kind}`)) return request.socket.destroy();
@@ -8033,6 +8040,211 @@ test('the leaving step never removes a person’s setup on a listed Home server;
   // Back on the first, as the tests after this one have it. (Each app signed in again to the setup it is on first: a switch keeps their
   // sign-in, not an answer to it, so the hub signs in for an app at its next call; inSteps counts only the sync's own calls.)
   assert.deepEqual(await turnedAway(), []); assert.equal((await homeOn(UP)).status, 200); await inSteps('back'); await leaveNow(); assert.deepEqual(homesBehind(), []);
+});
+/* ---------- moving by itself, and saying so (worker/failover.ts) ---------- */
+// The trigger's step alone at `at` (ms): a run on the fifth minute, or with `full` false one between them. `offMinute`: the real cron's
+// run between the fifth minutes (worker/index.ts), which only then looks.
+const trigger = async (at, full = true) => {const got = await (await fetch(`${BASE}/api/__test/step?name=failover&time=${at}&full=${full ? 1 : 0}`, {method: 'POST'})).json(); await idle(); return got.worked;};
+const offMinute = async at => {await fetch(`${BASE}/cdn-cgi/handler/scheduled?cron=${encodeURIComponent('* * * * *')}&time=${at}`).then(answer => answer.text()); await idle();};
+const mainHub = () => sql('SELECT id FROM hubs ORDER BY created LIMIT 1')[0].id;
+// `n` people's apps failing on a Home (aiometadata) or Streams (aiostreams) server in the minute before `at`, as keyed marks (servers.ts).
+const failingAt = (at, n, server = 'aiometadata', hub = mainHub()) => sql(`INSERT OR IGNORE INTO server_people (hub, server, minute, mark) VALUES ${Array.from({length: n}, (_, k) => `('${hub}', '${server}', ${Math.floor(at / 60_000) * 60 - 60}, 'f${k}')`).join(', ')}`);
+const keptFailover = () => JSON.parse(sql(`SELECT items FROM rows_cache WHERE kind = 'failover' AND hub = '${mainHub()}'`)[0]?.items ?? 'null');
+// Seventeen minutes into an hour some hours ago: between fifth minutes, and not the run that checks the listed servers (forty minutes in).
+const AT = (hours = 0) => Math.floor((Date.now() - 4 * 3_600_000) / 3_600_000) * 3_600_000 + hours * 3_600_000 + 17 * 60_000;
+const stripped = calls => calls.map(call => call.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, '<setup>'));
+const lines = () => notified.calls.map(call => call.body);
+const nobodyNamed = () => {const names = sql('SELECT name FROM people').map(row => row.name); for (const body of lines()) for (const name of names) assert.ok(!body.includes(name), `${body}: ${name}`);};
+// Back on the first, nothing failing, nothing said lately. (Old setups are not cleared here: the one the tests before left on a silent
+// server stays for the test after these.)
+const calmed = async () => {
+  for (const kind of ['one:aiom', 'two:aiom', 'one:aios', 'two:aios']) fake.dead.delete(kind);
+  if ((await shownHomes()).metaUrl !== UP) assert.equal((await homeOn(UP)).status, 200);
+  assert.equal((await syncedAll()).state, 'ok');
+  sql(`DELETE FROM server_people; UPDATE rows_cache SET items = json_remove(items, '$.told', '$.home', '$.streams', '$.nowhere', '$.cover') WHERE kind = 'failover'; UPDATE devices SET seen = ${Math.floor(Date.now() / 1000)}`);
+};
+// What the tests before left silent (the first AIOStreams server, for the test after these), put back after the last of these.
+let silentBefore = [];
+test('a hub without a list moves nothing by itself and calls nothing, whatever fails', async () => {
+  silentBefore = [...fake.dead]; fake.dead.clear();
+  const hub = await shownHomes(); assert.equal(hub.homesAlso, undefined); assert.equal(hub.streamsAlso, undefined);
+  sql('DELETE FROM server_people'); failingAt(AT(), 3); failingAt(AT(), 3, 'aiostreams'); fake.dead.add('one:aiom'); fake.dead.add('one:aios');
+  try {
+    const asked = fake.asked.length;
+    for (const at of [AT(), AT() + 60_000, AT() + 120_000]) {assert.equal(await trigger(at), false); assert.equal(await trigger(at, false), false);}
+    await offMinute(AT() + 60_000);
+    assert.deepEqual(fake.asked.slice(asked), []); assert.deepEqual(sql("SELECT hub FROM rows_cache WHERE kind = 'failover'"), []); assert.equal((await shownHomes()).metaUrl, hub.metaUrl);
+  } finally {fake.dead.delete('one:aiom'); fake.dead.delete('one:aios'); sql('DELETE FROM server_people');}
+});
+test('Home moves by itself only when the apps fail, its own check fails twice a minute apart and the next listed server passes: one person failing on a hub of several, or the hub reaching the server directly, moves nothing; the next not passing, the one after; everyone switched in that run, said once on the card and by notification; never back by itself, and said once in six hours', async () => {
+  const everyone = ownersOf('aiom'), THIRD = 'http://127.0.0.1:9', THIRD_HOST = new URL(THIRD).host;
+  assert.equal((await owner('PUT', '/api/host/homes', {list: [TWO]})).status, 200); await homesNow(); assert.deepEqual(homesBehind(), []);
+  assert.equal((await owner('PUT', '/api/host/notify', {address: 'https://ntfy.sh/hub-alerts-test'})).status, 200);
+  await calmed(); notified.calls = [];
+  let at = AT(), asked = fake.asked.length;
+  // All well: one call, the Home server in use opened directly, and nothing written. Between the fifth minutes, with no app failing, nothing.
+  assert.equal(await trigger(at), false); assert.deepEqual(stripped(fake.asked.slice(asked)), ['one:aiom GET /jellyfin/<setup>/System/Info/Public']); assert.equal(keptFailover(), null);
+  asked = fake.asked.length; assert.equal(await trigger(at, false), false); await offMinute(at + 60_000); assert.deepEqual(fake.asked.slice(asked), []);
+  fake.dead.add('one:aiom');
+  try {
+    // One person's apps failing on a hub of several, the server silent: its check fails twice, a minute apart, and nothing moves.
+    for (let n = 0; n < 2; n++, at += 60_000) {failingAt(at, 1); assert.equal(await trigger(at), false);}
+    assert.equal(keptFailover().home.n, 2); assert.equal((await shownHomes()).metaUrl, UP);
+    // Nobody failing and the server silent while people use it: the same.
+    sql('DELETE FROM server_people'); assert.equal(await trigger(at), false); at += 60_000; assert.equal((await shownHomes()).metaUrl, UP);
+  } finally {fake.dead.delete('one:aiom');}
+  // Three failing while the hub reaches it directly: the trouble is between them and it. Nothing moves, and the failed checks are forgotten.
+  failingAt(at, 3); assert.equal(await trigger(at), false); assert.equal(keptFailover().home, undefined); assert.equal((await shownHomes()).metaUrl, UP); at += 60_000;
+  assert.deepEqual(notified.calls, []);
+  // A third server listed ahead of the second (a setup of the hub's there, its server silent): the next not passing, it moves to the one after.
+  keepSecret('ada', `aiom@${THIRD_HOST}`, {...readyOn(TWO, 'ada'), at: THIRD}); sql(`UPDATE hubs SET data = json_set(data, '$.homesAlso', json('[{"url":"${THIRD}"},{"url":"${TWO}"}]'))`);
+  fake.dead.add('one:aiom');
+  try {
+    // The first failed check made by a run between the fifth minutes, as apps' failures have landed; the second too soon after it; the third a
+    // minute after the first.
+    assert.ok(Math.floor(at / 60_000) % 5, 'between fifth minutes'); failingAt(at, 3); await offMinute(at); assert.equal(keptFailover().home.n, 1);
+    at += 30_000; failingAt(at, 3); assert.equal(await trigger(at), false, 'not a minute apart yet');
+    at += 30_000; failingAt(at, 3); asked = fake.asked.length; assert.equal(await trigger(at), true);
+    const calls = stripped(fake.asked.slice(asked)); assert.ok(calls.includes('two:aiom GET /jellyfin/<setup>/System/Info/Public'), calls.join('\n'));
+    // Use this one now's switch: the second in use, the one it was on at the top of the list, everyone switched in this run, no app turned away.
+    const hub = await shownHomes(); assert.equal(hub.metaUrl, TWO); assert.deepEqual(hub.homesAlso.map(one => one.url), [UP, THIRD]);
+    for (const name of everyone) assert.equal(aiomOf(name).at, TWO, name);
+    assert.deepEqual(await turnedAway(), []);
+    // Said once: the card, and one line to the address, naming servers and counting people.
+    assert.deepEqual(hub.failover.moved, {at: Math.floor(at / 1000), from: UP_HOST(), to: TWO_HOST(), people: 3});
+    assert.equal(notified.calls.length, 1); const [call] = notified.calls;
+    assert.equal(call.path, '/notify/ntfy.sh/hub-alerts-test'); assert.equal(call.headers.title, 'AIOHub: It acted'); assert.equal(call.body, `Moved to ${TWO_HOST()}: ${UP_HOST()} stopped answering for 3 people.`);
+    assert.deepEqual(hub.failover.notify, {address: 'https://ntfy.sh/hub-alerts-test', host: 'ntfy.sh', at: Math.floor(at / 1000), result: 'ok'});
+  } finally {fake.dead.delete('one:aiom');}
+  sql(`UPDATE hubs SET data = json_set(data, '$.homesAlso', json('[{"url":"${UP}"}]')); DELETE FROM secrets WHERE kind = 'aiom@${THIRD_HOST}'; UPDATE rows_cache SET items = (SELECT json_group_array(value) FROM json_each(rows_cache.items) WHERE value != '${THIRD}') WHERE kind = 'home-behind'; DELETE FROM rows_cache WHERE kind = 'home-behind' AND items = '[]'`);
+  assert.equal((await syncedAll()).state, 'ok'); whole('moved by itself');
+  // The apps' failures from before the move say nothing of the server it is on now: that one silent, its check failing twice, it stays.
+  fake.dead.add('two:aiom');
+  try {at += 30_000; assert.equal(await trigger(at), false); at += 60_000; assert.equal(await trigger(at), false); assert.equal(keptFailover().home.n, 2); assert.equal((await shownHomes()).metaUrl, TWO);}
+  finally {fake.dead.delete('two:aiom');}
+  // Never back by itself: the first answers again, people fail (between them and it), and it stays.
+  at += 120_000; failingAt(at, 3); assert.equal(await trigger(at), false); assert.equal((await shownHomes()).metaUrl, TWO);
+  // The one it is on failing: it moves to the next on the list, the one it left, everyone kept ready there; said again (another server).
+  sql('DELETE FROM server_people'); fake.dead.add('two:aiom');
+  try {
+    for (let n = 0; n < 2; n++) {at += 60_000; failingAt(at, 2); assert.equal(await trigger(at), n === 1);}
+    assert.equal((await shownHomes()).metaUrl, UP); for (const name of everyone) assert.equal(aiomOf(name).at, UP, name);
+    assert.deepEqual(lines().slice(1), [`Moved to ${UP_HOST()}: ${TWO_HOST()} stopped answering for 2 people.`]);
+  } finally {fake.dead.delete('two:aiom');}
+  assert.equal((await syncedAll()).state, 'ok');
+  // On and off: that one failing again moves it again, but the same line is not said twice in six hours.
+  fake.dead.add('one:aiom');
+  try {
+    for (let n = 0; n < 2; n++) {at += 60_000; failingAt(at, 2); assert.equal(await trigger(at), n === 1);}
+    assert.equal((await shownHomes()).metaUrl, TWO); assert.equal(notified.calls.length, 2);
+  } finally {fake.dead.delete('one:aiom');}
+  nobodyNamed(); await calmed(); whole('back by hand');
+  // Moved back by hand: the card no longer says it moved by itself.
+  assert.equal((await shownHomes()).failover?.moved, undefined);
+});
+test('Home: with no other server passing nothing moves, It needs you is said once and Needs a look stays until the server answers; with nobody using it, its own check alone moves it; a hub of one moves on its one person', async () => {
+  await calmed(); const before = notified.calls.length, hubId = mainHub(); let at = AT(1);
+  fake.dead.add('one:aiom'); fake.dead.add('two:aiom');
+  try {
+    for (let n = 0; n < 3; n++, at += 60_000) {failingAt(at, 3); assert.equal(await trigger(at), false);}
+    const line = `No other Home server answered, so everyone is still on ${UP_HOST()}. Add another one to the list.`;
+    assert.equal((await shownHomes()).metaUrl, UP); assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: It needs you');
+    assert.deepEqual((await shownHomes()).failover.needs, [line]);
+  } finally {fake.dead.delete('one:aiom'); fake.dead.delete('two:aiom');}
+  assert.equal(await trigger(at), false); assert.equal((await shownHomes()).failover.needs, undefined);
+  // Nobody using it: no app failing to count, its own check failing twice (five minutes apart, as runs come) moves it.
+  sql(`DELETE FROM server_people; UPDATE devices SET seen = 0`); fake.dead.add('one:aiom');
+  try {
+    at += 60_000; assert.equal(await trigger(at), false); at += 300_000; assert.equal(await trigger(at), true);
+    assert.equal((await shownHomes()).metaUrl, TWO); assert.equal(lines().at(-1), `Moved to ${TWO_HOST()}: ${UP_HOST()} stopped answering.`);
+    assert.equal((await shownHomes()).failover.moved.people, 0);
+  } finally {fake.dead.delete('one:aiom');}
+  await calmed();
+  // A hub of one person (another hub here, made for this): that person's apps failing, with its check failing twice, moves it. This hub, its
+  // server as silent and nobody's apps failing, stays; and nothing of either is said to the other's address.
+  const solo = 'solo-hub', ada = aiomOf('Ada'), there = readyOn(TWO, 'ada'), now = Math.floor(Date.now() / 1000), sent = notified.calls.length;
+  sql(`INSERT INTO hubs (id, code, owner, data, created) SELECT '${solo}', 'solo-code', 'solo-owner', json_remove(json_set(data, '$.metaUrl', '${UP}', '$.homesAlso', json('[{"url":"${TWO}"}]')), '$.streamsAlso'), ${now} FROM hubs WHERE id = '${hubId}';
+    INSERT INTO secrets (hub, owner, kind, value) VALUES ('${solo}', 'p1', 'aiom', '${sealed(`${solo}/p1/aiom`, ada)}'), ('${solo}', 'p1', 'aiom@${TWO_HOST()}', '${sealed(`${solo}/p1/aiom@${TWO_HOST()}`, there)}');
+    INSERT INTO devices (id, ref, hub, person, seen, created) VALUES ('solo-device', 'solo-device', '${solo}', 'p1', ${now}, ${now})`);
+  fake.dead.add('one:aiom');
+  try {
+    for (let n = 0; n < 2; n++) {at += 60_000; failingAt(at, 1, 'aiometadata', solo); assert.equal(await trigger(at), n === 1);}
+    assert.equal(sql(`SELECT json_extract(data, '$.metaUrl') AS url FROM hubs WHERE id = '${solo}'`)[0].url, TWO); assert.equal((await shownHomes()).metaUrl, UP);
+    assert.equal(notified.calls.length, sent);
+  } finally {
+    fake.dead.delete('one:aiom');
+    for (const table of ['hubs WHERE id', 'secrets WHERE hub', 'devices WHERE hub', 'server_people WHERE hub', 'rows_cache WHERE hub', 'foryou_sync WHERE hub', 'ops WHERE hub']) sql(`DELETE FROM ${table} = '${solo}'`);
+  }
+  await calmed(); nobodyNamed();
+});
+test('Streams: nothing moves, but lookups failing on the first with its own check failing twice a minute apart are said once as coming from the next that passes, on the card until it answers; with none passing, It needs you; a listed server failing its hourly check twice is less cover, said once', async () => {
+  await calmed(); const before = notified.calls.length, streamsOn = (await shownHomes()).hostUrl || UP, side = streamsOn === TWO ? 'two' : 'one', other = side === 'one' ? 'two' : 'one', OTHER = side === 'one' ? TWO : UP;
+  const host = url => new URL(url).host;
+  assert.equal((await owner('PUT', '/api/host/streams', {list: [OTHER]})).status, 200); for (let n = 0; n < 3 && behindNow().length; n++) await step('streams'); assert.deepEqual(behindNow(), []);
+  let at = AT(2);
+  fake.dead.add(`${side}:aios`);
+  try {
+    for (let n = 0; n < 3; n++, at += 60_000) {failingAt(at, 1, 'aiostreams'); assert.equal(await trigger(at), false);}
+    const line = `Streams are coming from ${host(OTHER)}: ${host(streamsOn)} stopped answering.`;
+    assert.deepEqual(lines().slice(before), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: It acted');
+    const hub = await shownHomes(); assert.equal(hub.hostUrl || UP, streamsOn, 'nothing moved'); assert.deepEqual(hub.failover.streams, {from: host(OTHER), since: Math.floor(AT(2) / 1000), was: host(streamsOn)});
+  } finally {fake.dead.delete(`${side}:aios`);}
+  // It answers again: the card no longer says so.
+  assert.equal(await trigger(at), false); assert.equal((await shownHomes()).failover.streams, undefined); at += 60_000;
+  // None passing: It needs you, once.
+  fake.dead.add(`${side}:aios`); fake.dead.add(`${other}:aios`);
+  try {
+    for (let n = 0; n < 3; n++, at += 60_000) {failingAt(at, 2, 'aiostreams'); assert.equal(await trigger(at), false);}
+    const line = `No other Streams server answered, and ${host(streamsOn)} isn’t answering either. Add another one to the list.`;
+    assert.deepEqual(lines().slice(before + 1), [line]); assert.deepEqual((await shownHomes()).failover.needs, [line]);
+  } finally {fake.dead.delete(`${side}:aios`); fake.dead.delete(`${other}:aios`);}
+  assert.equal(await trigger(at), false); assert.equal((await shownHomes()).failover.needs, undefined);
+  // Each listed server's own check, once an hour (the run forty minutes in): the one listed failing two in a row is said once.
+  sql('DELETE FROM server_people'); const hour = Math.floor(at / 3_600_000) * 3_600_000 + 40 * 60_000;
+  fake.dead.add(`${other}:aios`);
+  try {
+    let asked = fake.asked.length; assert.equal(await trigger(hour), false);
+    assert.ok(fake.asked.slice(asked).some(call => call.startsWith(`${other}:aios GET /stremio/`)), fake.asked.slice(asked).join('\n'));
+    assert.equal(lines().length, before + 2); assert.equal((await shownHomes()).failover?.needs, undefined, 'once is not yet less cover');
+    asked = fake.asked.length; assert.equal(await trigger(hour + 1_800_000), false); assert.ok(!fake.asked.slice(asked).some(call => call.startsWith(`${other}:aios`)), 'not between the hours');
+    assert.equal(await trigger(hour + 3_600_000), false); assert.equal(await trigger(hour + 7_200_000), false);
+    const line = `${host(OTHER)} no longer passes its check: Streams have nowhere else to go.`;
+    assert.deepEqual(lines().slice(before + 2), [line], 'once'); assert.equal(notified.calls.at(-1).headers.title, 'AIOHub: It needs you'); assert.deepEqual((await shownHomes()).failover.needs, [line]);
+  } finally {fake.dead.delete(`${other}:aios`);}
+  assert.equal(await trigger(hour + 3 * 3_600_000), false); assert.equal((await shownHomes()).failover?.needs, undefined);
+  nobodyNamed();
+  // Off the list, its setup there is left behind and removed (only that one: an older one on a silent server is not due).
+  const left = new Set(leftNow().map(row => row.kind)); assert.equal((await owner('PUT', '/api/host/streams', {list: []})).status, 200);
+  const mine = leftNow().filter(row => !left.has(row.kind)); assert.equal(mine.length, 1);
+  keepSecret(mine[0].owner, mine[0].kind, {...mine[0].value, next: 0}); await step('leaving'); assert.equal(leftNow().filter(row => row.kind === mine[0].kind).length, 0);
+  await calmed();
+});
+test('notifications: one address, https only, kept sealed in the vault and shown only to the manager; ntfy gets the plain line with a title, a Discord webhook {content}, a Slack webhook {text}, anything else the plain line; Send a test says how it went', async () => {
+  const put = address => owner('PUT', '/api/host/notify', {address}), test_ = async () => (await owner('POST', '/api/host/notify/test', {})).body, line = 'A test from your hub. Its notifications come here.';
+  for (const [address, said] of [['http://ntfy.sh/x', /https/], ['https://localhost/x', /public website name/], ['not an address', /not a web address/]]) {const got = await put(address); assert.equal(got.status, 400, address); assert.match(got.body.message, said);}
+  for (const [address, path, type, body, title] of [
+    ['https://ntfy.sh/hub-alerts-test', '/notify/ntfy.sh/hub-alerts-test', 'text/plain; charset=utf-8', line, 'AIOHub: A test'],
+    ['https://discord.com/api/webhooks/123/abc', '/notify/discord.com/api/webhooks/123/abc', 'application/json', JSON.stringify({content: line})],
+    ['https://hooks.slack.com/services/T0/B0/xyz', '/notify/hooks.slack.com/services/T0/B0/xyz', 'application/json', JSON.stringify({text: line})],
+    ['https://alerts.example.org/hook', '/notify/alerts.example.org/hook', 'text/plain; charset=utf-8', line],
+  ]) {
+    notified.calls = []; assert.equal((await put(address)).status, 200);
+    assert.deepEqual(await test_(), {result: 'ok'}); assert.equal(notified.calls.length, 1, address);
+    const [call] = notified.calls; assert.deepEqual([call.path, call.headers['content-type'], call.body, call.headers.title], [path, type, body, title], address);
+  }
+  // Kept sealed, never in the clear; a manager's page shows it, with how the last went.
+  const kept = sql("SELECT value FROM secrets WHERE kind = 'key:notify'"); assert.equal(kept.length, 1); assert.ok(kept[0].value.startsWith('v1.') && !kept[0].value.includes('example'));
+  assert.deepEqual({...(await shownHomes()).failover.notify, at: 0}, {address: 'https://alerts.example.org/hook', host: 'alerts.example.org', at: 0, result: 'ok'});
+  notified.status = 500; try {assert.deepEqual(await test_(), {result: '5xx'});} finally {notified.status = 200;}
+  notified.status = 0; try {assert.deepEqual(await test_(), {result: 'none'});} finally {notified.status = 200;}
+  assert.equal((await shownHomes()).failover.notify.result, 'none');
+  // Removed: off, and a test has nowhere to go.
+  assert.equal((await owner('DELETE', '/api/host/notify')).status, 200); assert.equal((await shownHomes()).failover?.notify, undefined);
+  const got = await owner('POST', '/api/host/notify/test', {}); assert.equal(got.status, 400); assert.match(got.body.message, /Paste the address first/);
+  assert.deepEqual(sql("SELECT value FROM secrets WHERE kind = 'key:notify'"), []);
+  // Back as the tests before had it: what was silent silent again, and no list, the setups kept there removed.
+  for (const kind of silentBefore) fake.dead.add(kind);
+  assert.equal((await owner('PUT', '/api/host/homes', {list: []})).status, 200); await leaveNow();
 });
 /* ---------- a backup (worker/backup.ts; sealed and opened as the page does, src/backup.ts) ---------- */
 const PHRASE = 'amber anchor apple arrow aspen badge bamboo basil', PLANTED = 'planted-9f3a';

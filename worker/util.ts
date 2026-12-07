@@ -86,6 +86,8 @@ export interface Env {
   // A stand-in address the Home change notice (notice.ts) goes to instead of the one kept. Unset: the one kept. Read only while
   // TEST_WHERE is '1'. Only the local test run sets it.
   NOTICE_VIA?: string;
+  // The same for the notifications address (failover.ts): asked as <NOTIFY_VIA>/<host><path>, so the stand-in sees which kind it was.
+  NOTIFY_VIA?: string;
   // A stand-in address for every public AIOMetadata server the picker asks whether player apps are on there (uptime.ts): asked as
   // <SERVERS_VIA>/<host>/api/config. Read only while TEST_WHERE is '1'. Only the local test run sets it.
   SERVERS_VIA?: string;
@@ -152,7 +154,8 @@ export const enc = new TextEncoder(), dec = new TextDecoder();
 export const hosted = (env: Env, data: {hostUrl?: string; metaUrl?: string}): Env => ({...env, UP_ORIGIN: data.hostUrl || env.UP_ORIGIN, AIOM_ORIGIN: data.metaUrl || env.AIOM_ORIGIN});
 export const now = () => Math.floor(Date.now() / 1000);
 /* How often the background work runs, in milliseconds (index.ts): every minute with RUN_EVERY_MINUTE on, else every five. The schedule
-   (wrangler.jsonc) is every minute either way: with the setting off, a run between the fifth minutes ends at once, reading nothing. */
+   (wrangler.jsonc) is every minute either way: with the setting off, a run between the fifth minutes ends at once, after one read
+   (index.ts: whether any app failed lately, failover.ts). */
 export const FIVE_MINUTES = 300_000, ONE_MINUTE = 60_000;
 export const everyMinute = (env: Env) => ['on', '1', 'true'].includes((env.RUN_EVERY_MINUTE ?? '').trim().toLowerCase());
 export const runEvery = (env: Env) => everyMinute(env) ? ONE_MINUTE : FIVE_MINUTES;

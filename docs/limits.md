@@ -29,7 +29,8 @@ a week), about 50 rows written a day, and one row read each time a folder is ope
 
 - **Requests in** come from the player apps (browsing Home, opening a title, reporting progress while something
   plays) and from the site's own pages. The background work's schedule adds 1,440 a day: it wakes the Worker every minute,
-  and unless `RUN_EVERY_MINUTE` is on only 288 of those do the work (the rest end at once, reading nothing). That is 1.4% of the
+  and unless `RUN_EVERY_MINUTE` is on only 288 of those do the work (the rest end at once, after one
+  read: whether any app failed lately, for moving a Home by itself, docs/failover.md; 1,152 queries a day). That is 1.4% of the
   Free plan's requests, taken here as counted like any other request, as Cloudflare's own pricing examples count a scheduled
   run. Opening the site's pages themselves is free and not counted.
 - **Calls out** go to AIOStreams, AIOMetadata, TMDB, MDBList and Trakt: about 9,000 on that day. Cloudflare does not

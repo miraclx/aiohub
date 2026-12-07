@@ -8,6 +8,7 @@ import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, signed} from './passkeys';
 import {BEHIND, HOME_BEHIND, HUB_OWNER, SETUPS, SETUPS_OWNER, SETUPS_VERSION, behindAll, leftShown, previews, removePlayers, syncInTurn, tryServer, unlisted, unlistedHome} from './native';
 import {checkNow} from './check';
+import {FAILOVER, NOTIFY, homesAfter, keptOf, needsOf, send as notify} from './failover';
 import {NOTICE, NOTICE_PAGE, cleanAddress, changed as homeChanged} from './notice';
 import {forgetHub, forgetSeats} from './front';
 import {EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
@@ -225,7 +226,7 @@ const homesShown = (data: HubData, counts: {homesBehind?: string; homesPeople?: 
 };
 /* The Streams servers listed whose setup is behind (native.ts, BEHIND), as kept. */
 const behindOf = (items: unknown): string[] => {try {const got = JSON.parse(String(items ?? '[]')); return Array.isArray(got) ? got.map(String) : [];} catch {return [];}};
-const jobsOf = ({homesAt, homesDue, homesBehind: _homes, homesPeople: _people, streamsAt, streamsBehind, syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, historyToCopy, historyMoving, historyMoved, used, traktWaited, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number; every: number}, address: string) => ({...rest, ...hours,
+const jobsOf = ({failover: _failover, movedOn: _moved, homesAt, homesDue, homesBehind: _homes, homesPeople: _people, streamsAt, streamsBehind, syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, historyToCopy, historyMoving, historyMoved, used, traktWaited, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number; every: number}, address: string) => ({...rest, ...hours,
   used: usedOf(used), traktWaited: Math.max(0, Number(traktWaited) || 0),
   // Copies of people's history on their own servers (history.ts): only once there is one.
   ...(historyAt ? {historyAt: Math.floor(Number(historyAt)), historyKept: Number(historyKept) || 0, historyBig: Number(historyBig) || 0} : {}),
@@ -244,6 +245,22 @@ const jobsOf = ({homesAt, homesDue, homesBehind: _homes, homesPeople: _people, s
   // When the last backup was begun (backup.ts), once there was one.
   ...(backupAt ? {backupAt} : {}), updating: Number(setups ?? -1) !== SETUPS_VERSION, listsBad: names(listsBad), servicesMissed: names(servicesMissed),
   notice: typeof noticeHost === 'string' ? {address, host: noticeHost, at: Number(noticeAt) || 0, result: noticeResult ?? null, waiting: noticeWanted === 2, again: noticeWanted === 2 && noticeRetry === 1} : null}) as unknown as Hub['jobs'];
+/* What the hub did or needs by itself (failover.ts), for the manager's Servers card, only when there is any: the last move while the hub is
+   still on the server it moved to (`done` of `of` people switched there, while some are still to be), where streams come from while the
+   first fails, the Needs a look lines, and the notifications address with how the last one went. */
+const hostIn = (origin: string) => {try {return new URL(origin).host;} catch {return origin;}};
+async function failoverShown(env: Env, hub: string, data: HubData, row: {failover?: string | null; movedOn?: number; homesPeople?: number}, notifying: boolean) {
+  const kept = keptOf(row.failover), meta = data.metaUrl || env.AIOM_ORIGIN || '', up = data.hostUrl || env.UP_ORIGIN || '';
+  const moved = kept.moved?.to === hostIn(meta) ? kept.moved : null, of = Number(row.homesPeople) || 0, done = Math.min(of, Number(row.movedOn) || 0), needs = needsOf(env, data, kept);
+  const address = notifying ? await getSecret<string>(env, hub, HUB_OWNER, NOTIFY) ?? '' : '';
+  const out = {
+    ...(moved ? {moved: {at: moved.at, from: moved.from, to: moved.to, people: moved.people, ...(done < of ? {done, of} : {})}} : {}),
+    ...(kept.streams?.from && kept.streams.at === up ? {streams: {from: kept.streams.from, since: kept.streams.first, was: hostIn(up)}} : {}),
+    ...(needs.length ? {needs} : {}),
+    ...(address ? {notify: {address, host: hostIn(address), at: kept.sent?.at ?? 0, result: kept.sent?.result ?? null}} : {}),
+  };
+  return Object.keys(out).length ? {failover: out} : {};
+}
 /* A person's own theme and accent (You, Appearance). */
 const lookOf = (row: unknown) => {const {theme = 'auto', accent = 'violet'} = (row ?? {}) as {theme?: string; accent?: string}; return {theme, accent};};
 async function state(env: Env, who: Who) {
@@ -254,7 +271,7 @@ async function state(env: Env, who: Who) {
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
     env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(hub.owner),
     env.DB.prepare("SELECT owner, kind FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
-    env.DB.prepare("SELECT kind, CASE WHEN kind = 'key:mdblist' THEN value END AS value FROM secrets WHERE hub = ? AND owner = ? AND kind IN ('key:tmdb', 'key:mdblist', 'key:posters', ?)").bind(hub.id, HUB_OWNER, NOTICE_PAGE),
+    env.DB.prepare("SELECT kind, CASE WHEN kind = 'key:mdblist' THEN value END AS value FROM secrets WHERE hub = ? AND owner = ? AND kind IN ('key:tmdb', 'key:mdblist', 'key:posters', ?, ?)").bind(hub.id, HUB_OWNER, NOTICE_PAGE, NOTIFY),
     // The passkeys of whoever is signed in: the manager's own, or a person's own (theirs however that tab signed in as them: it
     // took their password or passkey). A manager's own view is given how many each person has (below), nothing more.
     who.account ? env.DB.prepare('SELECT substr(id, 1, 16) AS id, name, created FROM passkeys WHERE account = ? ORDER BY created').bind(who.account.id)
@@ -269,6 +286,7 @@ async function state(env: Env, who: Who) {
       (SELECT max(at) FROM foryou WHERE hub = ?1) AS pickedAt, (SELECT count(*) FROM foryou_sync WHERE hub = ?1) AS syncing, (SELECT min(at) FROM foryou_sync WHERE hub = ?1) AS syncingSince, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = ?4 AND kind = ?5) AS setups, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recsAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recs, (SELECT min(at) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recsDue, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheadAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheads, (SELECT min(at) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheadDue, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'certs') AS ratedAt, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'titles') AS titlesAt, (SELECT at FROM runs WHERE job = 'forget') AS forgotAt, (SELECT json_extract(items, '$.ran') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsAt, (SELECT json_extract(items, '$.bad') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsBad, (SELECT json_extract(items, '$.unknown') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsUnknown, (SELECT json_extract(items, '$.checked') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsChecked, (SELECT json_array_length(items, '$.todo') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsLeft, (SELECT json_extract(items, '$.missed') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesMissed, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'moments') AS momentsAt, (SELECT json_extract(items, '$.ran') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesAt, (SELECT json_extract(items, '$.of') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesOf, (SELECT json_array_length(items, '$.todo') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesLeft, (SELECT coalesce(sum(json_array_length(items, '$.want')), 0) FROM rows_cache WHERE hub = ?1 AND kind = 'certs') AS rating, (SELECT max(at) FROM rows_cache WHERE hub = ?1 AND kind = 'shelf') AS shelved, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'shelf') AS shelves, (SELECT max(good) FROM sync WHERE hub = ?1 AND matching = 1) AS matched, (SELECT count(*) FROM sync WHERE hub = ?1 AND matching = 1) AS matching, (SELECT max(good) FROM favs WHERE hub = ?1) AS hearted, (SELECT count(*) FROM favs f WHERE f.hub = ?1 AND EXISTS (SELECT 1 FROM secrets s WHERE s.hub = f.hub AND s.owner = f.person AND s.kind = ?3)) AS hearting, (SELECT count(*) FROM sync y JOIN secrets s ON s.hub = y.hub AND s.owner = y.person AND s.kind = ?3 WHERE y.matching = 1) AS syncAll, (SELECT max(lists_at) FROM drift WHERE hub = ?1) AS listed, (SELECT count(*) FROM people p JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'mdblist' WHERE p.hub = ?1 AND json_extract(p.data, '$.lists') = 1) AS listers, (SELECT max(at) FROM level WHERE hub = ?1) AS levelAt, (SELECT count(*) FROM level WHERE hub = ?1 AND work IS NOT NULL) AS levelling, (SELECT min(c.at) FROM rows_cache c JOIN people p ON p.hub = c.hub AND p.id = c.person WHERE c.hub = ?1 AND c.kind = 'shelf' AND EXISTS (SELECT 1 FROM json_each(p.data, '$.rows') r WHERE json_extract(r.value, '$.id') IN ('trakt-lists', 'trakt-liked-lists') AND json_extract(r.value, '$.on') = 1)) AS shelfDue,
       (SELECT host FROM notices WHERE hub = ?1) AS noticeHost, (SELECT called FROM notices WHERE hub = ?1) AS noticeAt, (SELECT result FROM notices WHERE hub = ?1) AS noticeResult, (SELECT wanted FROM notices WHERE hub = ?1) AS noticeWanted, (SELECT retry FROM notices WHERE hub = ?1) AS noticeRetry,
       (SELECT at FROM runs WHERE job = 'streams-ready') AS streamsAt, (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'streams-behind') AS streamsBehind,
+      (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'failover') AS failover, (SELECT count(*) FROM server_history WHERE hub = ?1 AND switched >= 1000 * json_extract((SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'failover' AND json_valid(items)), '$.moved.at')) AS movedOn,
       (SELECT at FROM runs WHERE job = 'homes-ready') AS homesAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'home-behind') AS homesDue, (SELECT count(*) FROM secrets WHERE hub = ?1 AND kind = 'aiom') AS homesPeople,
       (SELECT json_group_object(url, n) FROM (SELECT j.value AS url, count(*) AS n FROM rows_cache r, json_each(r.items) j WHERE r.hub = ?1 AND r.kind = 'home-behind' AND json_valid(r.items) GROUP BY j.value)) AS homesBehind,
       (SELECT at FROM runs WHERE job = 'leaving') AS leftAt, (SELECT count(*) FROM secrets WHERE hub = ?1 AND (kind = 'players-was' OR substr(kind, 1, 5) = 'left:')) AS leftDue,
@@ -386,6 +404,8 @@ async function state(env: Env, who: Who) {
       // The address called when Home changes is read from the vault for the manager's own session only: never for a person's,
       // the manager's view of a person's page included.
       ...(mine ? {manager: !!who.manager} : {jobs: jobsOf({...jobs.results[0] as Record<string, unknown>, ...(told ? {traktUntil: told} : {}), ...(keptNow ? {keptAt: keptNow.made ? Math.floor(keptNow.made / 1000) : null, keptDue: keptNow.due} : {}), ...homesOf(env, hub.data, groups.results as unknown as GroupRow[], people.results as unknown as PersonRow[], picked.results as {person: string; day: string; sig: string}[])}, {forYouHour: pickHour(env), dailyHour: DAILY_HOUR, recsHour: dayHour(env), every: runEvery(env) / 1000}, typeof (jobs.results[0] as {noticeHost?: unknown}).noticeHost === 'string' ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE) ?? '' : '')}),
+      // For the manager, when there is any: what the hub did or needs by itself, and where its notifications go (failoverShown).
+      ...(mine ? {} : await failoverShown(env, hub.id, data, jobs.results[0] as {failover?: string | null; movedOn?: number; homesPeople?: number}, keys.results.some(row => (row as {kind: string}).kind === NOTIFY))),
       // The page the manager set for people to open (notice.ts, NOTICE_PAGE): a link meant for them, so everyone signed in to
       // this hub gets it.
       setupPage: keys.results.some(row => (row as {kind: string}).kind === NOTICE_PAGE) ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE_PAGE) ?? '' : '',
@@ -1221,7 +1241,7 @@ async function setHost(env: Env, who: Who, body: Body) {
   // takeUp, by the sync that follows), and the one it was on goes to the top of the list, everyone's setup there kept ready. It was checked
   // when it was added and holds everyone's setup, so it is not tried again.
   const wasMeta = data.metaUrl || env.AIOM_ORIGIN || '', nowMeta = meta || env.AIOM_ORIGIN || '', homes = data.homesAlso ?? [], pickedHome = homes.some(one => one.url === nowMeta);
-  const homesAlso = nowMeta === wasMeta ? homes : [...(pickedHome && wasMeta ? [{url: wasMeta}] : []), ...homes.filter(one => one.url !== nowMeta)];
+  const homesAlso = homesAfter(homes, wasMeta, nowMeta);
   // Moving the hub's setups to another AIOMetadata server (it has some, and the address it would use changes): that server is tried first,
   // by doing (native.ts, tryServer). One that will not take setups, or will not speak to player apps, keeps everything as it was.
   const there = nowMeta, moving = !!there && there !== wasMeta && !pickedHome && !!await env.DB.prepare("SELECT 1 FROM secrets WHERE hub = ? AND kind IN ('catalogs', 'aiom') LIMIT 1").bind(who.hub.id).first();
@@ -1232,7 +1252,9 @@ async function setHost(env: Env, who: Who, body: Body) {
   const wasUp = data.hostUrl || env.UP_ORIGIN, nowUp = up || env.UP_ORIGIN, also = data.streamsAlso ?? [], picked = also.some(one => one.url === nowUp);
   const streamsAlso = nowUp === wasUp ? also : [...(picked ? [{url: wasUp, missing: data.missing ?? []}] : []), ...also.filter(one => one.url !== nowUp)];
   const next: HubData = {...data, hostUrl: up, metaUrl: meta, missing, ...(streamsAlso.length ? {streamsAlso} : {streamsAlso: undefined}), ...(homesAlso.length ? {homesAlso} : {homesAlso: undefined})};
-  await env.DB.prepare('UPDATE hubs SET data = ?, version = version + 1 WHERE id = ?').bind(JSON.stringify(next), who.hub.id).run();
+  // (A move made by hand: the card no longer says the hub moved here by itself, failover.ts.)
+  await env.DB.batch([env.DB.prepare('UPDATE hubs SET data = ?, version = version + 1 WHERE id = ?').bind(JSON.stringify(next), who.hub.id),
+    ...(nowMeta !== wasMeta ? [env.DB.prepare("UPDATE rows_cache SET items = json_remove(items, '$.moved') WHERE hub = ? AND person = ? AND kind = ? AND json_valid(items)").bind(who.hub.id, HUB_OWNER, FAILOVER)] : [])]);
   return {v: who.hub.version + 1, missing, ...(tried.warning ? {warning: tried.warning} : {})};
 }
 /* The other Home (AIOMetadata) servers listed, in order (docs/failover.md, Home): everyone's setup is kept ready on each (native.ts,
@@ -1324,6 +1346,25 @@ async function setNotice(env: Env, who: Who, body: Body, site: URL) {
 async function dropNotice(env: Env, who: Who) {
   await env.DB.batch([env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, NOTICE), env.DB.prepare('DELETE FROM notices WHERE hub = ?').bind(who.hub.id)]);
   return {};
+}
+/* The address the hub's notifications go to (failover.ts, Servers: It acted, It needs you): under the same rules as the address above, kept
+   in the vault by hub (an ntfy topic is a capability, so it is never logged), sent back only to the manager's own session. Nothing is asked of
+   it when it is saved; Send a test sends one line, and says how it went. */
+async function setNotify(env: Env, who: Who, body: Body, site: URL) {
+  const clean = typedAddress(env, body, site);
+  await env.DB.batch([await putSecret(env, who.hub.id, HUB_OWNER, NOTIFY, clean.address), env.DB.prepare("UPDATE rows_cache SET items = json_remove(items, '$.sent') WHERE hub = ? AND person = ? AND kind = ? AND json_valid(items)").bind(who.hub.id, HUB_OWNER, FAILOVER)]);
+  return {};
+}
+async function dropNotify(env: Env, who: Who) {
+  await env.DB.batch([env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, NOTIFY), env.DB.prepare("UPDATE rows_cache SET items = json_remove(items, '$.sent') WHERE hub = ? AND person = ? AND kind = ? AND json_valid(items)").bind(who.hub.id, HUB_OWNER, FAILOVER)]);
+  return {};
+}
+async function testNotify(env: Env, who: Who) {
+  const result = await notify(env, who.hub.id, 'test', 'A test from your hub. Its notifications come here.');
+  if (result === 'off') bad(400, 'Paste the address first.');
+  await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, json_object('sent', json_object('at', ?4, 'result', ?5))) ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(CASE WHEN json_valid(rows_cache.items) THEN rows_cache.items ELSE '{}' END, '$.sent', json_object('at', ?4, 'result', ?5))")
+    .bind(who.hub.id, HUB_OWNER, FAILOVER, now(), result).run();
+  return {result};
 }
 async function dropKey(env: Env, who: Who, name: string) {
   await env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, `key:${name}`).run();
@@ -1627,6 +1668,9 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     if (first === 'host' && second === 'streams' && method === 'PUT') return reply(await setStreams(env, who, body));
     if (first === 'host' && second === 'homes' && method === 'PUT') return reply(await setHomes(env, who, body));
     if (first === 'host' && second === 'check' && method === 'POST') return reply(await checkNow(env, who.hub));
+    if (first === 'host' && second === 'notify' && !third && method === 'PUT') return reply(await setNotify(env, who, body, url));
+    if (first === 'host' && second === 'notify' && !third && method === 'DELETE') return reply(await dropNotify(env, who));
+    if (first === 'host' && second === 'notify' && third === 'test' && method === 'POST') return reply(await testNotify(env, who));
     if (first === 'host' && method === 'PUT') return await saved(setHost(env, who, body));
     if (first === 'hub' && method === 'POST' && second === 'delete') return reply(await removeHub(request, env, who, body), 200, cookie('', 0));
     if (first === 'backup' && method === 'POST' && !second) return reply(await startBackup(request, env, who, body, url));

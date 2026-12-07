@@ -38,5 +38,5 @@ and Secrets. Change a var in `wrangler.jsonc` and deploy. A var added in the das
 you.
 
 The schedule in `wrangler.jsonc` (`* * * * *`) wakes the Worker every minute. Leave it as it is. With `RUN_EVERY_MINUTE`
-unset, the background work runs every five minutes and the wakings in between end at once, reading nothing; with it on, every
-minute. A copy still on the older schedule (`*/5 * * * *`) runs every five minutes whatever the setting.
+unset, the background work runs every five minutes and the wakings in between end at once, after one read (whether any app
+failed lately; only then do they check the servers, docs/failover.md); with it on, every minute. A copy still on the older schedule (`*/5 * * * *`) runs every five minutes whatever the setting.

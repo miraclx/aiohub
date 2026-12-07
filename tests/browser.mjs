@@ -27,10 +27,13 @@ const vars = async set => assert.equal((await fetch(`${BASE}/api/__test/vars`, {
 // Stand-ins for the accounts a person connects: MDBList's check of a key, and Trakt's revoke.
 // Nothing else answers, so the players never get set up here; that is not tested here. Trakt itself is answered inside the browser
 // (traktIn, below), where the page calls it.
+// The hub's notifications (worker/failover.ts: the test run sends each here as /notify/<host><path>), as they came.
+const notifications = [];
 http.createServer(async (request, answer) => {
   const send = (status, body) => {answer.writeHead(status, {'content-type': 'application/json'}); answer.end(JSON.stringify(body));};
   let raw = ''; for await (const chunk of request) raw += chunk;
   if (request.url === '/trakt/oauth/revoke') return send(200, {});
+  if (request.url.startsWith('/notify/')) {notifications.push({url: request.url, title: request.headers.title, body: raw}); answer.writeHead(200); return answer.end();}
   // The uptime tracker's public status (worker/uptime.ts), made up: three AIOMetadata servers and one of another group; and each
   // server's own settings as it answers them (SERVERS_VIA): on meta-off, Jellyfin is off, so player apps can't use it.
   if (request.url.startsWith('/uptime')) return send(200, {services: [{group: 'AIOMetadata', url: 'https://meta-one.example/configure/', hoster: 'One', uptimeWindows: {d30: 98.5}},
@@ -1509,6 +1512,40 @@ const serverRow = (page, name) => page.locator('.servers li', {has: page.getByRo
   // As it was: nothing listed.
   await owner.setViewportSize({width: 1280, height: 900}); assert.equal((await owner.request.put(BASE + '/api/host/homes', {data: {list: []}, headers: {origin: BASE}})).status(), 200);
   await owner.reload(); now = await shownHome(); assert.equal(now.homesAlso, undefined); assert.equal(await serverRow(owner, 'Home and posters').locator('.server-also').count(), 0);
+  // Moving by itself (worker/failover.ts), as the card says it from the state: the move under the Home row (while everyone is being switched,
+  // how many so far), where streams come from under the Streams row, Needs a look above the rows, and Background work's row while a list
+  // is kept. (The moves themselves are the Worker's, tried in tests/aiom.test.mjs.)
+  const acted = await owner.context().newPage(); await acted.setViewportSize({width: 1280, height: 900}); acted.on('pageerror', error => errors.push(error.message));
+  const movedAt = Math.floor(Date.now() / 1000) - 600, NOWHERE = 'No other Home server answered, so everyone is still on midnight.example. Add another one to the list.';
+  const shownAs = async shown => {await acted.unrouteAll(); await acted.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.failover = shown; body.hub.homesAlso = [{url: first, ready: true, done: 3, of: 3}]; await route.fulfill({response: got, json: body});}); await acted.goto(BASE + '/#/hub/general'); await acted.reload();};
+  for (const [shown, name, line] of [
+    [{moved: {at: movedAt, from: 'midnight.example', to: '127.0.0.1', people: 3}}, 'Home and posters', /^Moved here by itself at .+ on .+: midnight\.example stopped answering for 3 people\. Also ready: 127\.0\.0\.1\.$/],
+    [{moved: {at: movedAt, from: 'midnight.example', to: '127.0.0.1', people: 0}}, 'Home and posters', /^Moved here by itself at .+ on .+: midnight\.example stopped answering\. Also ready/],
+    [{moved: {at: movedAt, from: 'midnight.example', to: '127.0.0.1', people: 3, done: 7, of: 11}}, 'Home and posters', /^Moving to 127\.0\.0\.1: 7 of 11 people so far\. Also ready: 127\.0\.0\.1\.$/],
+    [{streams: {from: 'backup.example', since: movedAt, was: 'streams.example'}}, 'Streams', /^Streams have come from backup\.example since .+: streams\.example stopped answering\.$/],
+  ]) {
+    await shownAs(shown); const said = serverRow(acted, name).locator('.server-also'); await said.waitFor(); const text = await said.textContent();
+    assert.match(text, line); assert.ok(!/—|cloudflare/i.test(text), text);
+  }
+  await shownAs({needs: [NOWHERE]}); const needs = acted.locator('section', {has: acted.getByRole('heading', {name: 'Servers', exact: true})}).locator('.needs');
+  await needs.getByRole('heading', {name: 'Needs a look'}).waitFor(); await needs.getByText(NOWHERE, {exact: true}).waitFor();
+  const watching = acted.locator('.job', {has: acted.getByRole('heading', {name: 'Watching servers', exact: true})}); await watching.waitFor();
+  assert.ok((await watching.textContent()).includes('Moves Home to the next server on its list when the one in use stops answering'), await watching.textContent());
+  await acted.setViewportSize({width: 390, height: 844}); await needs.waitFor(); assert.equal(await acted.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await acted.close();
+  // With no list, no row for it.
+  assert.equal(await job('Watching servers').count(), 0);
+  // Notifications: an address pasted under Servers, off until then; Send a test sends one line there and says how it went.
+  await owner.reload(); const notifyRow = serverRow(owner, 'Notifications'); await notifyRow.getByText('When the hub acts or needs you', {exact: true}).waitFor(); await notifyRow.getByText('Not set', {exact: true}).waitFor();
+  await openServer(owner, 'Notifications'); await owner.getByLabel('Address for notifications').waitFor(); text = await notifyRow.locator('.server-edit').textContent();
+  assert.ok(text.includes('It names servers and counts people, never who or what they watch.') && !/—|cloudflare/i.test(text), text); assert.equal(await notifyRow.getByRole('button', {name: 'Send a test'}).count(), 0, 'nothing to send to yet');
+  await owner.getByLabel('Address for notifications').fill('http://ntfy.sh/browser-alerts'); await notifyRow.getByRole('button', {name: 'Save'}).click(); await toast(owner).filter({hasText: 'The address must start with https://.'}).waitFor();
+  await owner.getByLabel('Address for notifications').fill('https://ntfy.sh/browser-alerts'); await notifyRow.getByRole('button', {name: 'Save'}).click(); await toast(owner).filter({hasText: 'Address saved'}).waitFor();
+  await notifyRow.getByText('ntfy.sh', {exact: true}).waitFor(); await notifyRow.getByText('Nothing sent yet', {exact: true}).waitFor();
+  notifications.length = 0; await notifyRow.getByRole('button', {name: 'Send a test'}).click(); await toast(owner).filter({hasText: 'Sent. It should be there now.'}).waitFor();
+  assert.deepEqual(notifications, [{url: '/notify/ntfy.sh/browser-alerts', title: 'AIOHub: A test', body: 'A test from your hub. Its notifications come here.'}]); await notifyRow.getByText(/^Sent /).waitFor();
+  await owner.setViewportSize({width: 390, height: 844}); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); await owner.setViewportSize({width: 1280, height: 900});
+  assert.equal((await owner.request.delete(BASE + '/api/host/notify', {headers: {origin: BASE}})).status(), 200); await owner.reload(); await serverRow(owner, 'Notifications').getByText('Not set', {exact: true}).waitFor();
 }
 // A backup (src/pages.tsx, BackupCard, BackupSheet): under General, begun with the password again and a passphrase offered as eight words
 // (or one of their own, 12 characters or more); offered again before Delete this hub. Made and restored in tests/aiom.test.mjs.

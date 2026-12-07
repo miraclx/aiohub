@@ -1185,6 +1185,9 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // Each person's setup kept on the other Home servers listed (worker/native.ts, homesReady): only while some are listed.
     ...(!hub.homesAlso?.length ? [] : [{name: 'Keeping Homes ready', line: 'Keeps everyone’s Home setup on each server on the Home list the same as the one in use, so the hub can switch everyone there at once.', every: 'A few minutes after a Home changes, or a server is added. A few people at a time.', last: ran(jobs.homesAt ?? null),
       next: jobs.homesDue ? `${jobs.homesDue} ${jobs.homesDue === 1 ? 'person' : 'people'} getting ready · ${soon}` : 'after a change'}]),
+    // The servers in use checked, Home moved by itself, Streams reported (worker/failover.ts): only while a list exists.
+    ...(!hub.streamsAlso?.length && !hub.homesAlso?.length ? [] : [{name: 'Watching servers', line: 'Checks the servers in use. Moves Home to the next server on its list when the one in use stops answering, and says when streams come from another.', every: `${(jobs.every ?? 300) <= 60 ? 'Every minute' : `Every ${Math.round((jobs.every ?? 300) / 60)} minutes, and every minute while apps are failing`}. Each server on the lists once an hour.`, last: ran(jobs.last ?? null),
+      next: soon}]),
   ];
   const syncing = [
     // As each person plays (worker/front.ts, through the outbox, which every run sends on), and once a day what never got there
@@ -1402,8 +1405,9 @@ function serverState(hub: Hub, server: keyof typeof SERVER_NAMES, now: number): 
   // Both in the same half of the day: it is said once.
   return {dot: 'wait', text: `Had trouble ${half.exec(from)?.[0] === half.exec(to)?.[0] ? from.replace(half, '') : from}–${to}`};
 }
-/* The refresh address's last call (worker/notice.ts), as Background work and the Servers card say it. */
-function lastCall(notice: NonNullable<Hub['jobs']>['notice'], now: number) {
+/* The refresh address's last call (worker/notice.ts), as Background work and the Servers card say it; the notifications address's last
+   line (worker/failover.ts) the same. */
+function lastCall(notice: {at: number; result: string | null} | null | undefined, now: number) {
   if (!notice) return 'Not set';
   if (!notice.result || !notice.at) return 'Nothing sent yet';
   const at = new Date(notice.at * 1000), days = daysAgo(at, now / 1000), when = days === 0 ? clock(+at) : `${days === 1 ? 'yesterday' : at.toLocaleDateString(undefined, {day: 'numeric', month: 'short'})} at ${clock(+at)}`;
@@ -1412,7 +1416,7 @@ function lastCall(notice: NonNullable<Hub['jobs']>['notice'], now: number) {
 function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   const [open, setOpen] = useState<string | null>(null), [now, setNow] = useState(Date.now());
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
-  const notice = hub.jobs?.notice ?? null;
+  const notice = hub.jobs?.notice ?? null, notify = hub.failover?.notify ?? null;
   // A render function, not a component: a row keeps what is typed in it as the page ticks.
   const row = (id: string, name: string, what: string, state: {dot: string; text: string}, edit: ReactNode, under = '') => <li key={id} className="stacked">
     <button type="button" className="server-row" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>
@@ -1425,14 +1429,17 @@ function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   </li>;
   const server = (id: keyof typeof SERVER_NAMES, name: string) => {
     const kept = (id === 'aiostreams' ? hub.hostUrl : hub.metaUrl) ?? '', host = hostOf(kept || hub.usual?.[id]);
-    return row(id, name, [SERVER_NAMES[id], host].filter(Boolean).join(' · '), serverState(hub, id, now), <ServerAddress id={id} hub={hub} kept={kept} live={live} toast={toast} onDone={() => setOpen(null)}/>, id === 'aiostreams' ? alsoLine(hub) : homesLine(hub));
+    return row(id, name, [SERVER_NAMES[id], host].filter(Boolean).join(' · '), serverState(hub, id, now), <ServerAddress id={id} hub={hub} kept={kept} live={live} toast={toast} onDone={() => setOpen(null)}/>, [actedLine(hub, id), id === 'aiostreams' ? alsoLine(hub) : homesLine(hub)].filter(Boolean).join(' '));
   };
   return <section>
     <div className="section-head"><div><h2>Servers</h2><p className="muted">What your hub depends on outside this site, and how each is doing. Press one to change it.</p></div></div>
+    {/* What only the manager can put right (worker/failover.ts, needsOf): no other server passed, or a listed one stopped passing. */}
+    {!!hub.failover?.needs?.length && <div className="card needs"><h3>Needs a look</h3><ul>{hub.failover.needs.map(line => <li key={line}>{line}</li>)}</ul></div>}
     <ul className="accounts servers">
       {server('aiostreams', 'Streams')}
       {server('aiometadata', 'Home and posters')}
       {row('notice', 'Refresh address', notice ? notice.host : 'Called when Home changes', {dot: !notice ? 'off' : notice.result === 'ok' ? 'ok' : notice.result ? 'bad' : 'wait', text: lastCall(notice, now)}, <Notice hub={hub} live={live} toast={toast}/>)}
+      {row('notify', 'Notifications', notify ? notify.host : 'When the hub acts or needs you', {dot: !notify ? 'off' : notify.result === 'ok' ? 'ok' : notify.result ? 'bad' : 'wait', text: lastCall(notify, now)}, <Notify hub={hub} live={live} toast={toast}/>)}
     </ul>
     {/* What AIOStreams gave when titles were asked to play (worker/servers.ts, countStreams): its trouble never shows as app calls. */}
     {hub.streams && <p className="muted small foot">Streams, since {new Date(`${hub.streams.since}T12:00:00Z`).toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}: {hub.streams.asked} {hub.streams.asked === 1 ? 'title' : 'titles'} asked to play, {hub.streams.failed} got nothing from AIOStreams{hub.streams.none ? `, and ${hub.streams.none} little-known ${hub.streams.none === 1 ? 'title' : 'titles'} had none` : ''}.</p>}
@@ -1478,6 +1485,14 @@ function PublicServers({live, current, onPick}: {live: Live; current: string; on
       <span className="muted small"> {one.name} · {one.d30.toLocaleString(undefined, {maximumFractionDigits: 2})}% up{one.players === false ? ' · Player apps aren’t switched on there' : ''}{one.host === mine ? ' · this one' : ''}</span></li>)}</ul>
     {got.from && <p className="muted small">Uptime from the <a className="link" href={got.from.url} target="_blank" rel="noreferrer">{got.from.name}</a>.</p>}
   </div>;
+}
+/* What the hub did by itself (worker/failover.ts), said first under its row: Home moved to the server it is on (while everyone is being switched
+   there, how many so far), or streams coming from another listed server while the first fails. '' for none. */
+function actedLine(hub: Hub, id: keyof typeof SERVER_NAMES) {
+  const moved = hub.failover?.moved, streams = hub.failover?.streams;
+  if (id === 'aiometadata' && moved) return moved.of ? `Moving to ${moved.to}: ${moved.done ?? 0} of ${peopleCount(moved.of)} so far.`
+    : `Moved here by itself at ${clock(moved.at * 1000)} on ${new Date(moved.at * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}: ${moved.from} stopped answering${moved.people ? ` for ${peopleCount(moved.people)}` : ''}.`;
+  return id === 'aiostreams' && streams ? `Streams have come from ${streams.from} since ${clock(streams.since * 1000)}: ${streams.was} stopped answering.` : '';
 }
 /* The other Streams servers listed (worker/api.ts, setStreams), said under the Streams row: those whose setup is in step with the one in use,
    with how many of the hub's sources each does not offer, and those still being made ready (worker/native.ts, ready). '' for none. */
@@ -1566,6 +1581,16 @@ function Notice({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     <div className="server-field"><h3>A page people can open to set this up</h3><p>If the address above belongs to something people sign up to themselves, put its page here. It is offered to people whose apps need it.</p>
       <AddressField kept={hub.setupPage ?? ''} label="Page people can open to set this up" at="/api/notice/page" said={['Page saved', 'Page replaced', 'Page removed']} ask={['Remove the page?', 'People are no longer offered it.']} live={live} toast={toast}/></div>
   </>;
+}
+/* Where the hub's notifications go (worker/failover.ts): one address, off until it is set, and Send a test. */
+function Notify({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
+  const kept = hub.failover?.notify?.address ?? '', [busy, setBusy] = useState(false);
+  const test = () => {setBusy(true); void live.call<{result: string}>('POST', '/api/host/notify/test', {}).then(got => {toast(got.result === 'ok' ? 'Sent. It should be there now.' : got.result === 'none' ? 'Nothing answered at that address.' : `That address refused it (${got.result}).`, got.result !== 'ok'); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
+  return <div className="server-field"><h3>Send a line here when the hub acts or needs you</h3>
+    <p>One line when the hub moves Home to another server by itself, when streams come from another server, and when no other server passes or a listed one stops passing. It names servers and counts people, never who or what they watch. An ntfy topic, a Discord or Slack webhook, or any address that takes a line of text. Leave empty for nothing.</p>
+    <AddressField kept={kept} label="Address for notifications" at="/api/host/notify" said={['Address saved', 'Address replaced', 'Address removed']} ask={['Remove the address?', 'The hub stops sending notifications.']} live={live} toast={toast}/>
+    {kept && <div className="split"><span/><button type="button" className="ghost small" disabled={busy} onClick={test}>{busy ? 'Sending…' : 'Send a test'}</button></div>}
+  </div>;
 }
 /* One of the two: the kept address in a plain field. Save shows while the text differs from what is kept; saved empty, it is
    removed, after asking. A long address scrolls inside the field. */

@@ -213,6 +213,10 @@ function reply(method: string, path: string, body: Any, as: string): Any {
     case 'DELETE notice': hub.jobs.notice = null; return {};
     case 'PUT notice/page': hub.setupPage = address(body).address; return {};
     case 'DELETE notice/page': hub.setupPage = ''; return {};
+    // (Notifications: kept, and a test said to have gone, as nothing outside is asked.)
+    case 'PUT host/notify': hub.failover = {...hub.failover, notify: {...address(body), at: 0, result: null}}; return {};
+    case 'DELETE host/notify': {const {notify: _, ...rest} = hub.failover ?? {}; hub.failover = Object.keys(rest).length ? rest : undefined; return {};}
+    case 'POST host/notify/test': hub.failover.notify = {...hub.failover.notify, at: Math.floor(Date.now() / 1000), result: 'ok'}; return {result: 'ok'};
     // The keys to the hub's setups: the recorded ones, for whoever is still in the hub. Any password opens them here.
     case 'POST hub/advanced': {const doors = s.answers.owner['POST /api/hub/advanced']; return {...doors, own: (doors.own ?? []).filter((door: Any) => (door.group ? hub.groups : hub.people).some((item: Any) => item.name === door.name))};}
     // Deleting the hub leaves this browser signed out, with a new hub to make. Reset brings the sample one back.

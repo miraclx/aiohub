@@ -97,6 +97,12 @@ The address is encrypted before it is stored, like a key. Only the manager is sh
 
 Beside it the manager can enter a second address: a page people can open to set the same thing up for themselves. It is stored the same way. It is a link meant for the hub's own people, so everyone signed in to the hub is sent it, and it shows on their Devices page beside an app it helps with. Nobody who is not signed in to the hub is shown it, and the hub never calls it. The hub keeps when it last called the address and whether that worked.
 
+## Notifications
+
+A manager can enter one more address, under Servers, Notifications: where the hub tells them, in one line, when it acted by itself (it moved Home to another server, or streams came from another server) or needs them (no other server passed its check, or a listed one stopped passing). Nothing is sent until an address is set, and Send a test sends one line when the manager asks. A line names servers by their address and counts people ("Moved to other.example: midnight.example stopped answering for 3 people."); it never names anyone and never says what anyone watches. It goes only to the address entered: an ntfy topic to that ntfy server, a Discord or Slack webhook to Discord or Slack, any other address to wherever it points, and whoever runs that service can read it. The same line is sent at most once in six hours.
+
+The address is encrypted before it is stored, like a key (an ntfy topic lets anyone who knows it read what is sent there). Only the manager is shown it, under Servers, where they can change or remove it; it is never written to logs. The hub keeps when it last sent a line and whether that worked.
+
 ## A backup
 
 A manager can download a backup of the hub under Hub, General: people, groups, settings, the keys the hub itself holds, everyone's app passwords, and what Activity shows. It is locked in the manager's browser with a passphrase the site never sees. What only a person may see (their own sign-in to the site, their MDBList key and their own setup, what was synced, saved or dropped for them, the titles they asked never to be picked) is in it locked again with this copy's own key, so it opens only on a copy of the site with that key; the manager's file holds it only as ciphertext. Trakt sign-ins are never in it. The site keeps nothing of the file, only when the last one was made.
@@ -106,6 +112,8 @@ A backup can start a new copy of the site that has no hub yet. Nobody's Trakt or
 ## Moving to another server
 
 When the hub moves to another AIOStreams or AIOMetadata server, everyone's setup is made again there before the old one is removed. Everyone's history goes with them: read from the old setup, or from the copy the hub keeps (above) if the old server does not answer, and sent only to their new setup. Each person's old setup is kept until their history is seen on the new one, and read once more into the copy if it answers. Once it is, the hub removes the old setup, trying once a day for 30 days if that server does not answer; its operator may still hold them after that, and the manager is told where.
+
+With a Home list, the hub also moves by itself when the server in use fails, the same way as Use this one now. To decide, it uses the marks for people whose apps failed (counted, never named: above) and its own checks of the servers, each opening a setup of the hub's there, as an app would. It keeps, for the hub, when the server in use last failed those checks, its last move by itself (when, from and to which server, and how many people's apps were failing), which listed servers stopped passing their hourly check, and which lines it sent and when: servers and counts, never who.
 
 ## Where it lives
 

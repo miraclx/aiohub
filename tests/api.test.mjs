@@ -1978,12 +1978,13 @@ test('the background work runs every five minutes, or every minute with RUN_EVER
       return {runs, prune: times('DELETE FROM kept WHERE at < ?1'), forget: said.filter(sql => sql === 'SELECT at FROM runs WHERE job = ?').length, rateFirst: times(RATE) - runs, levelOut: runs - times(LEVEL)};
     };
     const hourly = {prune: 1, forget: 1, rateFirst: 2, levelOut: 3};
-    assert.deepEqual(await anHour('* * * * *'), {runs: 12, ...hourly}, 'unset: every five minutes; the minutes between read nothing');
+    assert.deepEqual(await anHour('* * * * *'), {runs: 12, ...hourly}, 'unset: every five minutes; the minutes between read one thing');
     assert.deepEqual(await anHour('* * * * *', 'off'), {runs: 12, ...hourly});
     assert.deepEqual(await anHour('* * * * *', 'on'), {runs: 60, ...hourly}, 'on: every minute, and the hourly work no more often');
     assert.deepEqual(await anHour('*/5 * * * *', 'on'), {runs: 12, ...hourly}, 'woken every five minutes, it runs every five whatever the setting');
-    // A minute between the fifth ones, with the setting off: nothing at all, not even the count.
-    {const {env, counts} = await memoryDb(); counts.db = 0; await go(env, hour + 60_000); assert.equal(counts.db, 0);}
+    // A minute between the fifth ones, with the setting off: not even the count, only one read, whether any app failed lately (failover.ts:
+    // with none, nothing more).
+    {const {env, counts} = await memoryDb(); counts.db = 0; await go(env, hour + 60_000); assert.equal(counts.db, 1);}
     // One run at a time. Held by a run still going (or cut short): this one does nothing and is not counted; the lease runs out after
     // 240 seconds; a run that ends lets it go at once, so the next minute's runs; and a lease row gone is made again by the next run.
     const {env, run} = await memoryDb(), said = [], db = {...env, DB: watched(env.DB, said)}, cron = () => run("SELECT count, until FROM runs WHERE job = 'cron'", []).results[0];

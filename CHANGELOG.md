@@ -4,6 +4,17 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-07
 
+- The hub moves Home by itself. With a Home list, when two or more people's apps fail on the server in use (or the only person's, on
+  a hub of one; with nobody using it, its own check alone), and the hub can't open its own setup there either, twice, a minute
+  apart, everyone is switched to the next server on the list that passes its check, exactly as Use this one now does, in about three
+  minutes from the first failures. If the hub can still reach the server, the trouble is between, and nothing moves. It never moves
+  back by itself: only when the one it is on fails. Under Home the card says "Moved here by itself at 19:42 on 6 Dec: midnight.example
+  stopped answering for 3 people.", and while it switches, how many people so far. With no other server passing, nothing moves and
+  Needs a look says so. Streams still go to the next server per lookup; the card now says when they have come from another one.
+  Once an hour every listed server is checked, and one that stops passing is said. Background work has a line, Watching servers.
+- Notifications: paste one address under Servers (an ntfy topic, a Discord or Slack webhook, or any address that takes a line), and
+  the hub sends one line when it acted by itself or needs you. It names servers and counts people, never who or what they watch,
+  and the same line comes at most once in six hours. Send a test checks it. Off until an address is set.
 - A Home list: under Hub, General, Servers, Home and posters, add other AIOMetadata servers for the hub to fall back on. Each is
   tried as it is added, and one whose player apps are off is refused. Everyone's Home setup is then made on each, a few people
   every few minutes, and kept the same as the one in use after any change. Use this one now switches everyone there at once,
@@ -12,7 +23,7 @@ Newest first. Dates are the commit dates on `main`.
   kept there. Setups on a listed server are never removed. The card says which are ready and, while one is getting ready, for
   how many people; Background work has a line, Keeping Homes ready.
 - Check now, on the Servers card: each server's own check, made at once, and what the hub would do and why, a line for Home and
-  one for Streams. It changes nothing; moving by itself is still to come.
+  one for Streams. It changes nothing.
 - Streams come through the hub. Each person's setup now asks the hub for a title's versions, at an address of their own, and the
   hub asks AIOStreams and hands the answer back as it came. Nothing changes in the apps. It is what lets the hub try a second
   Streams server when the first fails. The list of what AIOStreams offers is kept at the hub, so subtitles keep working while
