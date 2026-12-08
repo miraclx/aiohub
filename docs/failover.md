@@ -244,7 +244,7 @@ are still coming and for a day after the last arrived (it read on for 30 days); 
 day after a move by itself, then plain In use. Remove asks first ("Remove Viren? Everyone's setups there are removed, and it stops standing
 by."); a removed server drops to the bottom, greyed, "Leaving · removing setups, 9 of 12 done" (or "saving history first" while one waits
 for its history to be read), until none is left there, when its note goes from the hub's failover record too (api.ts, failoverShown, as
-the card is read); one that is down is removed when it answers, given up after 30 days. The move asked
+the card is read); one that is down is removed when it answers, tried weekly after 30 days and never given up on. The move asked
 first says "Ready for 8 of 12 people. Midnight stays live for the other 4 until theirs is ready, a few minutes. History follows within
 minutes, and Midnight stands by next.", or "Ready for everyone. ..." Add a server shows each public server in two lines, its name, then its
 address, uptime and whether it is on your list; those that can't be used with the hub are behind one line ("3 more can't be used with your
@@ -357,7 +357,9 @@ by itself.
 - **Act from the first day,** on the three conditions; every move reported. (6 Dec: a week watching first was dropped, as downtime
   by choice.)
 - **A hub of one person may move** on that person's evidence, with the hub's own check agreeing.
-- **An old setup waits at most 30 days** (built).
+- **An old setup is never given up on** (8 Dec, owner; learned:D-FO-2): tried daily for 30 days, then weekly, its password kept, until its
+  server confirms it gone (200, 401 or 404); the manager told once at 30 days. Until then it was given up at 30 days and its password
+  dropped, so a server back later kept the keys for good.
 - **History is copied half an hour after watching settles,** and weekly (built).
 - **Notifications:** an address the manager gives; ntfy recommended; two kinds only.
 - **(7 Dec, building step 4)** The checks and the switch run in the cron, and in each run between the fifth minutes only after one read
