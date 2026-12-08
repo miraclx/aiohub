@@ -1125,6 +1125,15 @@ await luFolders.getByRole('button', {name: 'Close'}).click();
 await owner.getByRole('button', {name: '+ Add row'}).click(); await ofAda.getByRole('button', {name: /^All of Ada’s lists.*On Home$/}).and(owner.locator(':disabled')).waitFor(); await ofAda.scrollIntoViewIfNeeded(); await shot(owner, 'home-7-add-shared');
 await ofAda.getByRole('button', {name: /^Sunday westerns\s*List, as a row of its own$/}).click(); await toast(owner).filter({hasText: 'Added “Sunday westerns”'}).waitFor();
 const luList = owner.locator('.rows .row', {has: owner.locator('h3', {hasText: /^Sunday westerns$/})}); await luList.getByText('List · Shared by Ada', {exact: true}).waitFor(); assert.match(sharedOf(await luSaved(lu => sharedOf(lu, 'shared.'), 'the list'), 'shared.').id, /^shared\.[a-f0-9]{12}$/); await shot(owner, 'home-8-shared-list-row');
+// Every switch alike, on and off, in a sheet and in the list, dark and light (screenshots only): a folder switched off, Show on Home on.
+if (shots) {
+  for (const [row, name, file] of [[owner.locator('.rows .row', {has: owner.locator('h3', {hasText: /^Shared by Ada$/})}), 'Shared by Ada', 'switch-sheet-folders'], [luList, 'Sunday westerns', 'switch-sheet-row']]) {
+    await row.getByRole('button', {name: 'Edit'}).click(); const sheet = owner.getByRole('dialog', {name});
+    for (const theme of ['dark', 'light']) await looked(owner, file, theme, 390, 844, sheet);
+    await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'});
+  }
+  for (const theme of ['dark', 'light']) await looked(owner, 'switch-list', theme, 390, 844, owner.locator('ol.rows'));
+}
 // How it is shown on her Home (data.ts, shuffles): in the list's order to start; shuffled each day by choice, kept on the row.
 await luList.getByRole('button', {name: 'Edit'}).click(); const luListSheet = owner.getByRole('dialog', {name: 'Sunday westerns'}), order = luListSheet.getByRole('radiogroup', {name: 'Order of Sunday westerns'});
 await order.getByRole('radio', {name: 'In the list’s order', checked: true}).waitFor(); await order.getByRole('radio', {name: 'Shuffled each day'}).click(); await toast(owner).filter({hasText: '“Sunday westerns” is shuffled each day'}).waitFor();
