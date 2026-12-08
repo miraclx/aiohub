@@ -123,6 +123,8 @@ function nowsOf(rows: Row[], level: Level, home = '', order?: string[]): Record<
 /* A place on a person's own Home with nothing in it: its first pick is on its way (a place just added is picked within a few runs: what
    is picked for depends on the places), or nothing was good enough today, so it is on none of their apps until something is. */
 const SOON = `${PLACE_SHOWN.title} · Picked soon`, NOTHING = 'Nothing good enough today, so it’s on none of the apps. It fills when something is';
+// On the row itself the first words are enough: its Picked pill says what the row is, and its sheet says the rest (NOTHING).
+const NOTHING_ROW = 'Nothing good enough today';
 const BARRED = 'Nothing that’s going on is known to fit this content limit', UNLESS = 'Unless something of their own is better';
 /* What a place on a hub's or a group's Home holds, in a line: what is going on, or a kind that goes by where each person watches, or
    that it is each person's own. */
@@ -159,8 +161,11 @@ function RowArt({row, limit, lists, person, all}: {row: Row; limit: Limit; lists
 /* A row on Home: one line, to drag, switch on or off, or open (its sheet has the rest: every picture, what it is, its name,
    Remove). Where it comes from is said in grey before its kind: the account it is from, or "Yours" (lineOf, above). */
 /* `mark`: how this row differs from the Home above, on a Home with its own changes (data.ts, differences): a filled dot for a row
-   on here only, an outlined one for a row moved, renamed or arranged here; its words on hover, or on a tap of the dot. */
-function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'all', times, lists, kept, reason = '', waiting, mark, onToggle, onOpen}: {row: Row; index: number; tag?: string; pill?: string; locked: boolean; later?: boolean; held?: Held; person?: string; limit?: Limit; times?: Times; lists?: Folder[]; kept?: boolean; reason?: string; waiting?: string; mark?: Differences['marks'][string]; onToggle: () => void; onOpen: () => void}) {
+   on here only, an outlined one for a row moved, renamed or arranged here; its words on hover, or on a tap of the dot.
+   `place`: a pick place's number among those on this Home, as Kinds of pick numbers them (settings.tsx, ForYouEditor), in the same
+   pill, where other rows have their switch: a pick place has none (Remove only switches it off). It tells a row named by its pick
+   ("Remembering Michael Caine") from the rest. */
+function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'all', times, lists, kept, reason = '', waiting, mark, place, onToggle, onOpen}: {row: Row; index: number; tag?: string; pill?: string; locked: boolean; later?: boolean; held?: Held; person?: string; limit?: Limit; times?: Times; lists?: Folder[]; kept?: boolean; reason?: string; waiting?: string; mark?: Differences['marks'][string]; place?: number; onToggle: () => void; onOpen: () => void}) {
   const none = emptyOf(row, limit, lists), sortable = useSortable({id: row.id, index, disabled: locked}), [word, setWord] = useState(false);
   // Rows that are always current (the watchlist, lists, Recently Watched) say nothing of times.
   // A pick place is named by today's pick, and says why it is there (reasonOf): the pick is today's, not the row's.
@@ -175,6 +180,7 @@ function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'a
     </button>
     <div className="row-text"><h3>{name}{mark && <button type="button" className={`diff ${mark.added ? 'added' : 'changed'}`} title={mark.says} aria-label={mark.says} aria-expanded={word} onClick={() => setWord(!word)}/>}{mark && word && <small className="diff-word">{mark.says}</small>}</h3><p>{said && <em className="whence">{said}</em>}<span>{held ? heldLine(held) : later ? laterOf(row) : none || line}</span></p></div>
     {!locked && !isPlace(row.id) && <Switch checked={row.on} onChange={onToggle} label={`Show ${row.title} on Home`}/>}
+    {place && <em className="mark picked"><span>Picked</span><span className="sep"> · </span><span>Row {place}</span></em>}
     <span className="row-more" aria-hidden="true">›</span>
   </li>;
 }
@@ -242,8 +248,8 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
   // see it, just added: when it is ready by), nothing good enough today (it was there at their last pick), or picked soon. undefined
   // for any other row.
   const picking = level === 'own' ? times?.picking : undefined, beingPicked = (row: Row) => !!picking && (!!picking.due || !picking.places.includes(row.id));
-  const waitingOf = (row: Row) => level !== 'own' || !times || row.pick || !isPlace(row.id) ? undefined : beingPicked(row) ? `${PLACE_SHOWN.title} · ${pickingWords(picking!)}`
-    : forYou && (!picking || picking.places.includes(row.id)) ? NOTHING : SOON;
+  const waitingOf = (row: Row, short = false) => level !== 'own' || !times || row.pick || !isPlace(row.id) ? undefined : beingPicked(row) ? `${PLACE_SHOWN.title} · ${pickingWords(picking!)}`
+    : forYou && (!picking || picking.places.includes(row.id)) ? short ? NOTHING_ROW : NOTHING : SOON;
   // While a change of theirs is being picked, the page is read again at the time it is ready by, then every minute until it is filled
   // (the hub says so), so the row swaps to its pick where it is. Never while the page is hidden: it is read on coming back (App.tsx).
   const due = !!picking?.due, dueAt = useRef(0); dueAt.current = picking?.at ?? 0;
@@ -274,6 +280,8 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
     : row.origin === level && !row.core ? <button type="button" className="ghost risky remove" onClick={() => {setArranging(null); setDropping(row);}}>Remove</button> : null;
   const nows = nowsOf(rows, level, person, order), strip = (row: Row) => nows?.[row.id]?.now?.posters.length ? <div className="strip"><Posters seed={goingArt(nows[row.id].now!.key)} person={person}/></div> : !placeHeld(row, level) && !emptyOf(row, limit, listsOf(row)) && <div className="strip"><RowArt row={row} limit={limit} lists={listsOf(row)} person={person} all/></div>;
   const folder = rows.find(row => row.id === arranging), inside = folder && foldersOf(folder, listsOf(folder)), placesOn = rows.filter(row => isPlace(row.id) && row.on).length;
+  // Each pick place on Home by its number, as Kinds of pick says which kind fills which (settings.tsx, ForYouEditor).
+  const numbered = on.filter(row => isPlace(row.id)).map(row => row.id);
   // How this Home differs from the one above, where it has its own changes; nothing where it follows it.
   const diff = above && differences(rows, above.rows, level, above.name), [showOnly, setShowOnly] = useState(false);
   // Under a content limit the rows for children come first, open; without one they wait folded at the end.
@@ -308,7 +316,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
       const next = moved(on, from, to)[Symbol.iterator]();
       if (from >= 0 && from !== to) onChange(rows.map(row => row.on ? next.next().value! : row), 'Order saved');
     }}>
-      <ol className="rows"><FirstRow/>{on.map((row, index) => <RowCard key={row.id} row={row} index={index} tag={tag(row)} pill={pill?.(row)} locked={!canArrange} later={placeHeld(row, level)} held={nows?.[row.id]} person={person} limit={limit} times={times} lists={listsOf(row)} kept={!!forYou?.places[row.id]?.keep} reason={forYou?.places[row.id] ? reasonOf(forYou.places[row.id], mine) : ''} waiting={waitingOf(row)} mark={diff?.marks[row.id]}
+      <ol className="rows"><FirstRow/>{on.map((row, index) => <RowCard key={row.id} row={row} index={index} tag={tag(row)} pill={pill?.(row)} locked={!canArrange} later={placeHeld(row, level)} held={nows?.[row.id]} person={person} limit={limit} times={times} lists={listsOf(row)} kept={!!forYou?.places[row.id]?.keep} reason={forYou?.places[row.id] ? reasonOf(forYou.places[row.id], mine) : ''} waiting={waitingOf(row, true)} mark={diff?.marks[row.id]} place={numbered.indexOf(row.id) + 1 || undefined}
         onToggle={() => set(row.id, {on: false}, `“${row.title}” is off Home`)}
         onOpen={() => isPlace(row.id) && canArrange && row.pick && (onMute || onPlace) ? setPlaceOpen(row.id) : setArranging(row.id)}/>)}</ol>
     </DragDropProvider>
