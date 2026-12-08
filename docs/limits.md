@@ -74,31 +74,43 @@ paid plan set it to what the plan allows (`setup.mjs` asks); `0` turns the warni
 
 ### What the picks cost
 
-The picks (one pool and five places since 8 December: rows.md, Picked rows) were measured with the local scale harness, as each step
-of the source graph was (graph.md): one hub, a third of people with Trakt and MDBList sync, 5-minute runs, day 1, everyone without a
-limit, AIOMetadata asking each person's rows as their Home opens. Before is the code just before the redesign (bc50db7), after is the
-redesign whole (bba7d76); "now" is the same day's code with everything else of 8 December (d861411: the database's reads fixed).
-learned:L-CO-03.
+The picks (one pool and five places since 8 December: rows.md, Picked rows) are measured with the local scale harness, as each step
+of the source graph was (graph.md): one hub, a third of people with Trakt and MDBList sync, 100 plays of history each (a third films,
+the rest episodes, over half a year), 5-minute runs, day 1, everyone without a limit, AIOMetadata asking each person's rows as their
+Home opens. Before is the code of 8 December (a3b4e5e), after is the same with a pick reading a person's plays once (e99bacc,
+migration 0085). learned:L-CO-03.
 
-| People | Rows read a day, before / after / now | Rows written a day, before / after / now | Of which the picks, now (read, written; of the writes, the day's log) | Outside calls a day, before / after (release dates) |
+| People | Rows read a day, before / after | Rows written a day, before / after | Read by the picks a day, before / after (a pick) | Outside calls a day |
 | --- | --- | --- | --- | --- |
-| 50 | 345,182 / 341,927 / 312,322 | 6,093 / 6,128 / 6,675 | 90,348, 759 (131) | 1,374 / 1,389 (1) |
-| 100 | 767,101 / 761,896 / 705,976 | 7,900 / 8,034 / 8,973 | 205,095, 1,296 (248) | 1,320 / 1,364 (1) |
+| 50 | 1,918,858 / 599,004 | 10,286 / 10,304 | 937,796 / 94,717 (11,578 / 1,169) | 1,465, the same |
+| 100 | 5,918,840 / 1,469,961 | 9,656 / 9,709 | 3,176,822 / 162,038 (21,759 / 1,110) | 1,510, the same |
+| 6, about 3,090 plays each | 705,373 / 382,593 | 2,028 / 2,047 | 179,563 / 69,365 (17,956 / 6,936) | the same |
 
-- **The redesign costs about the same.** Rows read moved by under 1% (which steps get the day's runs moves a little), rows written
-  by under 2% more: the day's log (`pick_days`), one row a pick, 131 a day at 50 people and 248 at 100 (each person's daily pick, and
-  a place picked again after a finished watch). Outside calls are 1% and 3% more: the pool asks what the old picks asked (TMDB's answers
-  are kept per hub), and the release dates by country come with each big release's details, once a day, 3 at most a hub (one film
-  here). Nobody is picked for more than before: 130 runs a day at 50 people, 200 at 100, as before; none of the changes step's runs on
-  day 1, so nothing re-picks in a loop.
-- **The picks are a large share of the background work's reads,** about 29% at 100 people (about 1,030 rows read, 6.5 written and
-  5 outside calls a pick). Over half of that is reading the person's own plays twice a pick (what they watched, and where), about four
-  rows read for each play they have: someone with 3,000 plays costs about 24,000 rows a pick. Next is everyone's people and picks
-  rows read in each run the step takes (about 300 rows a run at 100 people).
-- **The log's size:** about 2.6 KB a row, so 60 days of 100 people is about 16 MB (3% of the database's 500 MB); 12 people, about 2 MB.
-  Letting the old days go reads every row of it once a day (6,000 at 100 people).
+- **What a pick read was the whole hub's plays.** The two reads of a person's latest 300 plays (what they watched, and where: rows.ts,
+  HERE, and foryou.ts) went by the hub's index of plays by time, stepping over everyone's plays newest first until 300 were theirs:
+  every play of the hub for anyone with fewer, twice a pick (10,302 plays a read at 100 people). Now they are one read, by an index
+  of the person's own plays (migration 0085), 300 rows at most. What they have seen (seen.ts), every title they ever finished here,
+  was read whole twice a pick at about two rows a play (its GROUP BY sorted every play once more); now once a pick, at one row a
+  play, and once more in their daily seen turn when it is due. So a pick costs about 1,000 rows and one for each play they have at
+  each of those reads: someone with 3,000 plays, about 6,900 rows a pick, the day's seen turn counted in (it was about 18,000 on a
+  hub of six such people, and grew with everyone's plays).
+- **The same picks.** Each run's `pick_days` and `foryou` rows, every pick and every candidate with its parts, are the same before and
+  after, at 6, 50 and 100 people over both days, but for the harness's own jitter: it dates each run's history by the clock as it
+  runs, so a play's time can be a few seconds apart, and with it a seed's age (`seen`) and, at a rounding edge, a score's tenth.
+- **The cost of the index:** a play's report that moves its time writes the index too, one row more: 134 a day at 50 people, 224 at
+  100 (written rows are 100,000 a day on the Free plan; the day writes about 10,000).
+- **The picks are now about 14% of the background work's reads** at 100 people (75% before). The largest reader left is the hub's
+  setups saved again (`resend`): who has played anything, read from every play of the hub (`SELECT DISTINCT person FROM plays`),
+  about 790,000 rows a day at 100 people.
+- **Earlier numbers.** The table measured with the redesign (8 December: before bc50db7, after bba7d76) had no history on the hub (the
+  harness wrote it under no hub's id), so its reads leave out what each play costs: about 312,000 and 706,000 rows a day at 50 and 100
+  people for d861411. What it compared still holds: the redesign wrote the day's log (`pick_days`), one row a pick (131 a day at 50
+  people, 248 at 100), and called out 1% and 3% more (the release dates by country, once a day, 3 at most a hub); nobody is picked
+  for more than before (130 runs a day at 50 people, 200 at 100).
+- **The log's size:** about 2.6 KB a row (4 KB with this history), so 60 days of 100 people is about 16 to 25 MB (3 to 5% of the
+  database's 500 MB); 12 people, about 2 to 3 MB. Letting the old days go reads every row of it once a day (6,000 at 100 people).
 - **A new way of scoring re-picks everyone once** (`PICKS_VERSION`): one pick more for each person, through the day's runs one a run,
-  ahead of their other steps. At 100 people about 100,000 rows read, 650 written and 500 calls, once, and about 100 runs of a day
+  ahead of their other steps. At 100 people about 110,000 rows read, 650 written and 500 calls, once, and about 100 runs of a day
   where the step already takes 200 of 288.
 
 ### Daily limits for people
