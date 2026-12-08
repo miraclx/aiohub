@@ -235,6 +235,8 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
    Off until a key is given; kept in the vault, never sent back; replaced or removed here. What it costs in privacy and in lookups is
    said beside it, and where to get one. A server in use without SubSource's preset is said here too (and on the Servers card). */
 const SUBSOURCE_KEY = 'https://subsource.net/dashboard/profile';
+// The add-on's own page, where it asks for support (in the note the hub takes out of its files: worker/cue.ts).
+const SUBSOURCE_ADDON = 'https://subsource.strem.top/configure';
 function SubSourceKey({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   const [value, setValue] = useState(''), [replacing, setReplacing] = useState(false), [ask, setAsk] = useState(false);
   const done = (note: string) => {toast(note); live.apps(); return live.reload();}, failed = (error: Error) => toast(error.message, true);
@@ -248,6 +250,7 @@ function SubSourceKey({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) 
     <ul className="accounts"><li className={!hub.subsource || replacing ? 'stacked' : ''}><div><h3>SubSource</h3>
       <p>{!hub.subsource ? `Optional. ${does}` : absent ? 'Your AIOStreams server doesn’t offer SubSource, so it’s left out. OpenSubtitles goes on.' : does}</p>
       <p className="muted small">Through SubSource’s public add-on server, which sees the key and the titles asked for. 7,200 lookups a day for the whole hub.</p>
+      <p className="muted small">The add-on’s own note is taken out of each file. <a className="link" href={SUBSOURCE_ADDON} target="_blank" rel="noreferrer">Support the add-on</a> on its page.</p>
       {!hub.subsource && <p className="muted small"><a className="link" href={SUBSOURCE_KEY} target="_blank" rel="noreferrer">Get a key</a> on subsource.net, in your account’s API tab.</p>}</div>
       {!hub.subsource ? field('Connect') : replacing ? field('Save') : <button type="button" className="ghost small" onClick={() => {setReplacing(true); setValue('');}}>Replace key</button>}
       {hub.subsource && !replacing && <button type="button" className="ghost small" onClick={() => setAsk(true)}>Remove</button>}</li></ul>
