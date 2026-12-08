@@ -1088,11 +1088,23 @@ await owner.getByRole('button', {name: '+ Add row'}).click(); await ofAda.getByR
 await ofAda.getByRole('button', {name: /^Sunday westerns\s*List, as a row of its own$/}).click(); await toast(owner).filter({hasText: 'Added “Sunday westerns”'}).waitFor();
 const luList = owner.locator('.rows .row', {has: owner.locator('h3', {hasText: /^Sunday westerns$/})}); await luList.getByText('List · Shared by Ada', {exact: true}).waitFor(); assert.match(sharedOf(await luSaved(lu => sharedOf(lu, 'shared.'), 'the list'), 'shared.').id, /^shared\.[a-f0-9]{12}$/); await shot(owner, 'home-8-shared-list-row');
 await guest.goto(BASE + '/#/me/home'); await guest.locator('.rows li').first().waitFor(); assert.equal(await guest.locator('.rows li', {hasText: 'Shared by'}).count(), 0); await openAdd(); assert.equal(await addSheet.getByRole('heading', {name: 'Shared in this hub'}).count(), 0); await closeSheet();
+// The hub's Home: Add row offers what was shared there too, everyone's (learned:D-SH-1), and Up Next says whom it reaches (learned:D-RW-1).
+await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.getByRole('button', {name: '+ Add row'}).click();
+const hubSheet = owner.getByRole('dialog', {name: 'Add a row'}); await hubSheet.getByRole('heading', {name: 'Shared in this hub'}).waitFor();
+await hubSheet.locator('.switched-off li', {hasText: 'Up Next'}).getByText('Shown only to people whose Trakt sync is off').waitFor();
+await hubSheet.locator('.pick-section', {has: owner.getByRole('heading', {name: 'Ada', exact: true})}).getByRole('button', {name: /^All of Ada’s lists, as a collection/}).click(); await toast(owner).filter({hasText: 'Added “Shared by Ada”'}).waitFor();
+const hubShared = owner.locator('.rows .row', {hasText: 'Shared by Ada'}); await hubShared.getByText('Collection · 2 lists · Trakt').waitFor(); assert.equal(await hubShared.locator('.row-art .covers span').count(), 2, 'a wide tile a list');
+const hubRows = async () => owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.rows.map(row => row.id));
+for (let i = 0; i < 60 && !(await hubRows()).some(id => id.startsWith('shared-by.')); i++) await owner.waitForTimeout(250); assert.ok((await hubRows()).some(id => id.startsWith('shared-by.')), 'saved on the hub’s Home');
+await owner.goto(BASE + '/#/person/lu/home');
 // She stops sharing both: the row and the list leave Lu's Home.
 await guest.goto(BASE + '/#/me/accounts'); await sharing.locator('.share-open').click();
 for (const name of ['Heist nights', 'Sunday westerns']) {await shareSheet.getByRole('switch', {name: `Share ${name} with the hub`}).click(); await toast(guest).filter({hasText: `Stopped sharing “${name}”`}).waitFor(); await shareSheet.getByRole('switch', {name: `Share ${name} with the hub`, checked: false}).waitFor();}
 await shareSheet.getByRole('button', {name: 'Close'}).click(); await sharing.getByRole('button', {name: 'Shared with the hub: None'}).waitFor();
 await owner.reload(); await owner.getByRole('button', {name: '+ Add row'}).waitFor(); assert.equal(await owner.getByText('Shared by Ada').count(), 0); assert.equal(await luList.count(), 0);
+// Gone from the hub's Home as from Lu's (kept there by id only until the hub's Home is next saved: taken off here by hand).
+await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.getByRole('button', {name: '+ Add row'}).waitFor(); assert.equal(await hubShared.count(), 0);
+assert.equal(await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; return (await fetch('/api/hub', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({...hub, rows: hub.rows.filter(row => !row.id.startsWith('shared'))})})).status;}), 200);
 assert.equal(await owner.evaluate(async () => (await fetch('/api/people/lu', {method: 'DELETE'})).status), 200);
 await guest.goto(BASE + '/#/me/accounts'); await trakt.getByText('Connected as adatrakt').waitFor();
 // With sync off nothing is compared with Trakt or offered to add by hand: the switch is off, and the page asks the hub nothing more.

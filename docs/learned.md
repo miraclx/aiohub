@@ -21,7 +21,8 @@ kept privately under the same ids.
   is not there.
 
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
-MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity, FO failover, PK picks, HM Home editing, RF the refresher) and a number. Confidence: measured
+MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity, FO failover, PK picks, HM Home editing,
+RW Home rows, SH lists shared with the hub, RF the refresher) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -648,3 +649,31 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   stored for it. "Reset to <Home>" is a quiet link in the header, only when there is something to reset (asked first, the old way
   back). Nothing on a Home that follows. The hub's own Home has its "Back to the starting Home" there too.
 - Code: `src/data.ts` (differences, addFrom), `src/home.tsx` (Ghost, RowCard), `src/pages.tsx`
+## Home rows and shared lists
+
+### D-RW-1 Up Next is offered only where the app's own Next Up can't cover it
+- Decided: 8 Dec, by the owner.
+- Reason: the player's own Next Up knows what was played in that app. With Trakt sync on, what they watch anywhere is marked there
+  too; without Trakt, the hub's Up Next is made from what they play here, as the app's is. Only with Trakt connected and its sync off
+  does the hub's Up Next (Trakt's progress) show something the app's can't.
+- Rule: Up Next stays off by default everywhere. On a person's Home it is listed in Add row only with Trakt connected and Trakt sync
+  off; anyone who has it on keeps it, to switch off, and once their sync is on it says "Your app's Next Up covers this now." On the
+  hub's or a group's Home it says "Shown only to people whose Trakt sync is off", and with it on there it reaches only them; a Home
+  made someone's own from one keeps it off for anyone else. Switched on the old way, as a choice on top of the Home above, it stays.
+- Code: `src/data.ts` (nextFor, rowsOf, personRows, quietOf, withWaiting), `src/pages.tsx` (PersonSections), `src/home.tsx` (LATER),
+  `worker/native.ts` (setups, previews), `worker/ahead.ts`
+
+### D-SH-1 A shared list can be on the hub's and groups' Homes; the sharer sees each list once
+- Decided: 8 Dec, by the owner (the hub's and groups' Homes); the sharer's own Home as built.
+- Reason: a list shared with the hub could only be added to a person's Home, one at a time. The manager wanted to put it before
+  everyone at once, as any other row.
+- Rule: the manager can add a sharer's "Shared by" row, or one of the lists as a row of its own, to the hub's Home or a group's, from
+  Add row; everyone following that Home gets it, as any row there. A list no longer shared (stopped, deleted or made private on
+  Trakt, the sharer gone or Trakt disconnected) leaves every Home that had it, and the setups follow within minutes (foryou.ts, flag).
+  Each person's content limit applies to what they are handed; everything goes by hub and id, never across hubs. The sharer is never
+  offered their own, but one can reach them from the Home above: there it holds only the lists their own My lists or Lists I liked
+  row on that Home does not show (so no list is there twice, and turning those rows off brings the lists back to it); with none left
+  it is not sent, and their page says "On this Home already, in My lists or Lists I liked." Nothing new is told to anyone: the
+  manager's view of the sharer's Home shows the row whole, as only the sharer and the Worker know which list each is.
+- Code: `worker/shared.ts`, `src/data.ts` (sharesFor, onceOn, sharesOn, rowsOf, quietOf), `worker/native.ts` (homeOf, setups),
+  `src/pages.tsx`, `src/home.tsx` (HomeEditor)
