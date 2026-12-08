@@ -139,6 +139,10 @@ http.createServer(async (request, answer) => {
     if (rest.startsWith('/MediaSegments/')) {const items = TITLES[rest.split('/')[2].split('?')[0]]?.Segments ?? []; return send(200, {Items: items, TotalRecordCount: items.length, StartIndex: 0});}
     const offered = /^\/Items\/([^/?]+)\/(?:PlaybackInfo|MediaSources)(?:\?|$)/.exec(rest);
     if (offered && TITLES[offered[1]]?.MediaSources) return send(200, {MediaSources: TITLES[offered[1]].MediaSources, PlaySessionId: 'ps1'});
+    // One title by its Id: a version's Id is no title's, so it is not found, as a server says it.
+    const one = request.method === 'GET' ? /^\/(?:Users\/[^/]+\/)?Items\/([^/?]+)(?:\?|$)/.exec(rest)?.[1] : '';
+    if (one && !TITLES[one] && Object.values(TITLES).some(title => title.MediaSources?.some(source => source.Id === one))) return send(404, {});
+    if (one && TITLES[one] && !rest.startsWith('/Users/')) return send(200, TITLES[one]);
     const item = rest.startsWith(`/Users/${uuid}/Items/`) ? rest.split('/').pop().split('?')[0] : '';
     if (TITLES[item]) return send(200, TITLES[item]);
     if (item === AIOM_ITEM) return send(200, {Id: AIOM_ITEM, Name: 'Meta Movie', ServerId: uuid, UserData: {Key: uuid}, Poster: `${UP}/jellyfin/${uuid}/Items/${AIOM_ITEM}/Images/Primary`});
@@ -800,7 +804,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   const chunks = async (path, count, ago) => {for (let n = 0; n < count; n++) await read(path, `bytes=${n * MB8}-${(n + 1) * MB8 - 1}`, ago - n);};
   // Each version's size is kept by the id the app was shown; a title with one version gives that one to a read that names none.
   await offer('r-full', 1700); await offer('r-part', 1700); await offer('r-live', 500); await offer('r-whole', 1700);
-  assert.deepEqual(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'size:rfull'")[0].items), {s: {srcfull1: 100 * 1048576, srcfull2: 99}, d: {srcfull1: '105 MB', srcfull2: '1 MB'}});
+  assert.deepEqual(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'size:rfull'")[0].items), {s: {srcfull1: 100 * 1048576, srcfull2: 99}, d: {srcfull1: '105 MB', srcfull2: '1 MB'}, v: ['srcfull1', 'srcfull2'], t: 'r-full'});
   await chunks('/Videos/r-full/stream.mkv?static=true&MediaSourceId=src-full-1', 12, 1600); // 96 of its 100 MiB, 12 reads
   await chunks('/Videos/r-part/stream.mkv?static=true', 5, 1600); // 40 of its 100 MiB, half an hour ago
   await chunks('/Videos/r-live/stream.mkv?static=true', 5, 400); // 40%, still going a few minutes ago
@@ -1826,6 +1830,12 @@ test('subtitles, per person and inherited: the user every app reads (signing in,
   // A track's name says what it holds before its flag does: in Japanese the full lines (named Full, flagged forced), dubbed the signs and
   // songs (named so, not flagged).
   assert.deepEqual(await starts(app, 'film-anime'), {JPN: 1, ENG: 2});
+  // A title asked for by one of its versions' Ids, which their server does not know (8 Dec, Odin on Home refreshes): answered as the
+  // title it belongs to, and said as a version's (front.ts, asTitle). An Id the hub has not offered stays not found, said as unknown.
+  let byVersion; for (let i = 0; i < 30; i++) {byVersion = await fetch(`${BASE}${at}/Items/anime-eng?userId=${app.me}`, {headers: {authorization: app.auth}}); if (byVersion.status === 200) break; await new Promise(done => setTimeout(done, 100));}
+  assert.deepEqual([byVersion.status, (await byVersion.json()).Name, byVersion.headers.get('x-hub-item')], [200, 'Blue Lantern', 'version']);
+  const unknown = await fetch(`${BASE}${at}/Items/vq-1?userId=${app.me}`, {headers: {authorization: app.auth}}); await unknown.body?.cancel();
+  assert.deepEqual([unknown.status, unknown.headers.get('x-hub-item')], [404, 'unknown']);
   // A setting the page can choose and nothing else.
   {const p = (await state()).people.find(one => one.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: {...p.settings, subtitleMode: 'sometimes'}, can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v})).status, 400);}
   // The hub's choice for everyone, then her group's, then her own: the nearest wins, as for any setting. Each reaches the app she is
