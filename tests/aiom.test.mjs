@@ -647,6 +647,10 @@ const standIn = async (request, answer) => {
       return send(200, show ? {Id: item.id, Type: 'Episode', Name: show.seasons[item.season - 1][item.episode - 1], SeriesName: show.name, SeriesId: show.id, ParentIndexNumber: item.season, IndexNumber: item.episode, RunTimeTicks: show.runtime * 6e8, MediaSources}
         : {Id: item.id, Type: 'Movie', Name: item.name, ProductionYear: item.year, RunTimeTicks: item.runtime * 6e8, MediaSources});
     }
+    // A subtitle source's file, as AIOMetadata 4.2.3 serves one it fetched and converted (subtitleHandler): `subtitleFiles`, by its
+    // address, its type and body (bytes); each ask noted (`subtitleAsks`).
+    const subtitleFile = /^\/Videos\/[^/?]+\/[^/?]+\/Subtitles\/\d+\/(?:\d+\/)?Stream\.\w+(?:\?|$)/.test(rest) && fake.subtitleFiles?.[rest.split('?')[0]];
+    if (subtitleFile) {(fake.subtitleAsks ??= []).push(rest.split('?')[0]); answer.writeHead(200, {'content-type': subtitleFile.type, etag: 'W/"5e-subtitle"', 'cache-control': 'private, max-age=3600'}); return answer.end(subtitleFile.body);}
     const streamed = /^\/Videos\/([^/?]+)\/stream(?:\.\w+)?(?:\?|$)/.exec(rest), playing = streamed && VERSIONS.get(decodeURIComponent(streamed[1]));
     if (playing) {
       const named = [...new URLSearchParams(rest.split('?')[1] ?? '')].find(([key]) => key.toLowerCase() === 'mediasourceid')?.[1] ?? '';
@@ -1387,6 +1391,54 @@ test('a subtitle track from SubSource is named so in the apps, as AIOMetadata na
       [2, 'English - Film.2026.en', 'Film.2026.en'], [3, 'English (external)', 'English'], [4, 'English (SubSource)', 'SubSource'], [5, 'English - SDH (SubSource 2)', 'SubSource 2'],
       [6, 'English - Film.2026.ENG - Forced (SubSource)', 'SubSource · Film.2026.ENG']]);
   } finally {VERSIONS.delete(id);}
+});
+/* SubSource's add-on's own cue (worker/cue.ts; learned:D-SS-1): its name and version and a supporter's note at the start of each of its
+   files, as the owner saw it (8 Dec). An app fetches a track's file from the hub, by the address AIOMetadata gave it; AIOMetadata
+   answers with the file converted to the format asked. */
+test('SubSource’s add-on’s own cue (its name, version and a supporter’s note) is taken out of its subtitle files as the apps fetch them, in SRT, WebVTT, ASS and Jellyfin’s JSON, with or without a byte-order mark, the translator’s first line kept; a file without it, and OpenSubtitles’, come byte for byte; nothing of a file is logged', async () => {
+  const id = packedId(1, 990312), file = (index, format) => `/Videos/${id}/${id}/Subtitles/${index}/0/Stream.${format}`, bytes = text => Buffer.from(text, 'utf8');
+  const CUE = ['• SubSource Subtitles v1.4.2 •', 'David Sols ($250) – 17 days ago', '…great work. here’s a little contribution. Keep it up!'], FIRST = 'Where were you, Teodora?';
+  const srt = (cue, nl = '\n') => [...(cue ? [`1${nl}00:00:00,000 --> 00:00:08,000${nl}${CUE.join(nl)}${nl}`] : []), `2${nl}00:00:12,500 --> 00:00:14,000${nl}${FIRST}${nl}`, `3${nl}00:00:15,000 --> 00:00:16,500${nl}<i>At home.</i>${nl}`].join(nl);
+  const vtt = cue => `WEBVTT\n\n${srt(cue).replace(/(\d\d),(\d{3})/g, '$1.$2')}`;
+  const events = 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n';
+  const ass = cue => `[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize\nStyle: Default,Arial,20\n\n[Events]\n${events}${cue ? `Dialogue: 0,0:00:00.00,0:00:08.00,Default,,0,0,0,,{\\an8}${CUE.join('\\N')}\n` : ''}Dialogue: 0,0:00:12.50,0:00:14.00,Default,,0,0,0,,${FIRST}\nDialogue: 0,0:00:15.00,0:00:16.50,Default,,0,0,0,,At home.\n`;
+  const json = cue => JSON.stringify({TrackEvents: [...(cue ? [{Id: '1', Text: CUE.join('\n'), StartPositionTicks: 0, EndPositionTicks: 80_000_000}] : []), {Id: '2', Text: FIRST, StartPositionTicks: 125_000_000, EndPositionTicks: 140_000_000}]});
+  // OpenSubtitles' file, with its own advert first: not the add-on's, so left as it is.
+  const opensubtitles = `1\n00:00:01,000 --> 00:00:04,000\nAdvertise your product or brand here\ncontact www.OpenSubtitles.org today\n\n${srt(false)}`;
+  const SRT = 'application/x-subrip; charset=utf-8', VTT = 'text/vtt; charset=utf-8', ASS = 'text/x-ssa; charset=utf-8', JSON_TYPE = 'application/json; charset=utf-8';
+  fake.subtitleFiles = {
+    [file(10, 'srt')]: {type: SRT, body: bytes(`\uFEFF${srt(true, '\r\n')}`)}, [file(11, 'vtt')]: {type: VTT, body: bytes(vtt(true))}, [file(12, 'ass')]: {type: ASS, body: bytes(ass(true))},
+    [file(13, 'js')]: {type: JSON_TYPE, body: bytes(json(true))}, [file(14, 'srt')]: {type: SRT, body: bytes(srt(false))}, [file(15, 'vtt')]: {type: VTT, body: bytes(`\uFEFF${vtt(false)}`)},
+    [file(16, 'srt')]: {type: SRT, body: bytes(opensubtitles)}, [file(17, 'ass')]: {type: ASS, body: bytes(ass(false))},
+    // (With the cue, but a byte that is not UTF-8 after it: where to cut could not be told, so it is left as it is.)
+    [file(18, 'srt')]: {type: SRT, body: Buffer.concat([bytes(srt(true)), Buffer.from([0xe9, 0x0a])])},
+  };
+  const logFrom = readFileSync(process.env.AIOHUB_LOG, 'utf8').length;
+  const fetched = async (index, format) => {const got = await fetch(`${BASE}${at()}${file(index, format)}?api_key=${token}`, {headers: app(token)}); return {status: got.status, type: got.headers.get('content-type'), etag: got.headers.get('etag'), body: Buffer.from(await got.arrayBuffer())};};
+  try {
+    // The cue taken out, the translator's lines from the first on exactly as they were (numbering, line breaks, byte-order mark kept).
+    const cleaned = {
+      10: `\uFEFF${srt(false, '\r\n')}`, 11: vtt(false), 12: ass(false), 13: json(false),
+    };
+    for (const [index, format] of [[10, 'srt'], [11, 'vtt'], [12, 'ass'], [13, 'js']]) {
+      const got = await fetched(index, format), text = got.body.toString('utf8');
+      assert.equal(got.status, 200, format); assert.equal(got.type, fake.subtitleFiles[file(index, format)].type, format); assert.equal(got.etag, null, `${format}: the file changed`);
+      assert.deepEqual(got.body, bytes(cleaned[index]), format);
+      assert.ok(!text.includes('SubSource') && !text.includes('David Sols') && !text.includes('contribution'), format); assert.ok(text.includes(FIRST), format);
+    }
+    // A file without the cue (with a byte-order mark or not), OpenSubtitles' with its own advert, ASS without it, and one not in UTF-8:
+    // byte for byte.
+    for (const [index, format] of [[14, 'srt'], [15, 'vtt'], [16, 'srt'], [17, 'ass'], [18, 'srt']]) {
+      const got = await fetched(index, format);
+      assert.equal(got.status, 200); assert.deepEqual(got.body, fake.subtitleFiles[file(index, format)].body, `${index}.${format}`); assert.equal(got.etag, 'W/"5e-subtitle"');
+    }
+    // One ask of AIOMetadata a file, and nothing more of anyone.
+    assert.equal(fake.subtitleAsks.filter(path => path.startsWith(`/Videos/${id}/`)).length, 9);
+  } finally {fake.subtitleFiles = undefined;}
+  // Nothing of a file in the log, nor its address in a line of the hub's own (the local server's request lines name every path).
+  await idle(); const log = readFileSync(process.env.AIOHUB_LOG, 'utf8').slice(logFrom), own = log.split('\n').filter(line => !line.startsWith('[wrangler:info]')).join('\n');
+  for (const said of [...CUE, FIRST, 'Advertise', 'At home']) assert.ok(!log.includes(said), said);
+  for (const said of ['/Subtitles/', id]) assert.ok(!own.includes(said), said);
 });
 // The right file first, with what TMDB lists under the show's own name and her languages (front.ts, kinOf; versions.ts): one TMDB
 // search a show, asked when it is first opened and kept by hub and show, so no later play asks TMDB.

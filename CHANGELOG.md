@@ -14,6 +14,11 @@ Newest first. Dates are the commit dates on `main`.
   both; a show's with its details). Ratings kept from before are judged as before until a row lists the title again and the ratings
   step looks it up. AIOMetadata's own rows still go by the US rating alone; docs/features.md, Content limits, says where the two
   differ (learned:D-LM-1, L-LM-01). Setups are unchanged.
+- SubSource's subtitle files reach the apps without the add-on server's own cue at their start (its name, version and a supporter's
+  note). The translator's lines are left exactly as they are; a file without that cue, and every OpenSubtitles file, comes byte for
+  byte. Done as the file passes through the hub, with no request or call more (docs/limits.md, What SubSource's cue costs). Sources
+  says so under SubSource and links to the add-on's own page to support it: "The add-on's own note is taken out of each file.
+  Support the add-on on its page."
 - For you picks read far less of the database: about 1,100 rows a pick instead of about 21,800 at 100 people, the same picks. A pick read
   everyone's plays on the hub to find a person's latest ones, twice, and read everything the person had seen twice; it now reads their
   own latest plays once, by an index of their own (migration 0085), and what they have seen once. A day of the local test hub at 100
