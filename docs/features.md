@@ -139,7 +139,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Subtitle languages:** subtitles from OpenSubtitles in their languages only, beside the file's own tracks. A source that failed is
   not shown.
 - **SubSource subtitles**, with the hub's SubSource key, under Sources, Subtitles: SubSource's tracks beside OpenSubtitles', in each
-  person's subtitle languages (five names at most), shown in the apps as "English (SubSource)" or "English - <release> (SubSource)". Off
+  person's subtitle languages (five names at most), shown in the apps as "English (SubSource)" or "English - <release> (SubSource)", or in apps that name a track by its language and title (Strand), "English - SubSource", "English - SubSource 2". Off
   until a key is given; replaced or removed there, and never shown again. SubSource's come after OpenSubtitles' and two of a language at
   most, so the apps' limit of tracks a language never pushes out OpenSubtitles' best match. A Streams server without SubSource leaves it
   out, and the Servers card says so. One key is the whole hub's daily allowance (7,200 lookups on a free key).

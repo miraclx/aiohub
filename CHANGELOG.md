@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- A SubSource subtitle track's title is "SubSource", "SubSource 2" or "SubSource · <release>", so apps that name a track by its
+  language and title read "English - SubSource 2" instead of "English - 2 (SubSource)", and list it after the file's own tracks.
 - Before a big release goes by the day it opens in cinemas where each person watches, as before; with no day listed for their
   country, or no country known yet (and on a hub's or a group's Home), it goes by TMDB's own date and now says whose: "out 18 Dec in
   the US". A release that opens somewhere two or more weeks after TMDB's date stays on there for its week after, and is over for each

@@ -572,7 +572,7 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
   that says more than the format, where it came from for one from a subtitle source, and Forced or SDH by its flags ("English ·
   OpenSubtitles", "French · Forced"). DisplayTitle always, Title where it had none. A name with its language stays as it is. Since
   SubSource (D-SS-1) a subtitle source's track is OpenSubtitles' unless the hub marked it SubSource's; SubSource's are named in
-  AIOMetadata's way with the source where it says "(external)": "English (SubSource)", "English - <release> (SubSource)".
+  AIOMetadata's way with the source where it says "(external)": "English (SubSource)", "English - <release> (SubSource)". Its Title is "SubSource", "SubSource 2" or "SubSource · <release>": Strand shows "<language> - <Title>" with the language taken off the Title's front, and sorts by Title (seen 8 Dec: a Title of "English 2 (SubSource)" read "English - 2 (SubSource)" and sorted above the file's own tracks). The add-on server puts a cue of its own at the start of each file (its name, version and a supporter's note, seen 8 Dec); the hub leaves the files as they come.
 - Code: `worker/front.ts` (trackNamed, trackSource, subsourceNamed, namedTracks)
 - Re-check: in Strand on a title with such a track; and on the first play with a SubSource key, that its tracks read so.
 
