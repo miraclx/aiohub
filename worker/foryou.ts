@@ -32,7 +32,7 @@
    TMDB is asked with the hub's own key, and its answers are kept per hub, each as long as it is good (answers: source.ts, and SHAPES
    below): they are not personal.
    Workers Free allows about fifty outside calls and database queries per run, so a person's picking makes at most CALLS of them. */
-import {ABOUT_THEM, FOR_YOU_KINDS, PICK_MARGIN, PICK_ORDER, PICK_RUN, POPULAR, REASON, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, recency, rowsOf, runAfter, runFrom, scoreOf, settingsOf} from '../src/data';
+import {ABOUT_THEM, FOR_YOU_KINDS, PICKS_VERSION, PICK_MARGIN, PICK_ORDER, PICK_RUN, POPULAR, REASON, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, recency, rowsOf, runAfter, runFrom, scoreOf, settingsOf} from '../src/data';
 import type {ForYouDetail, Limit, Parts, Picking, Row, Settings, Shown, Why} from '../src/data';
 import type {Env} from './util';
 import {FAILED, RESTS as STEP_RESTS, TESTING, getSecret, now, oldestFirst, plain} from './util';
@@ -784,13 +784,13 @@ const logged = (env: Env, item: {hub: string; person: string; day: string}, pick
 /* ---------- the daily step ---------- */
 interface PersonData {rows: Row[] | null; picks?: Record<string, boolean>; settings: Partial<Settings>}
 /* A person's For you places that are on, in Home order, and what their picks depend on. The order of the kinds counts only once
-   changed, so a sig kept from before it could be still matches. */
+   changed, so a sig kept from before it could be still matches. Last, how picks are scored (PICKS_VERSION): a new one re-picks everyone. */
 export function placesOf(own: PersonData, shared: Row[], settings: Settings) {
   const places = rowsOf(own.rows, shared, {trakt: false, lists: false, watched: false, kids: settings.limit === 'kids'}, own.picks).filter(row => row.on && isPlace(row.id)).map(row => row.id);
   // ('lately' stands where the retired forYouBecause was, so a sig kept from before still matches. The order only once changed, so
   // nobody who left it alone is picked for again when the kinds went into one order.)
   const order = orderOf(settings.forYouOrder), changed = order.join() !== PICK_ORDER.join();
-  return {places, sig: JSON.stringify([settings.limit, [...(settings.forYouOff ?? [])].sort(), places, ...(settings.forYouOn?.length ? [[...settings.forYouOn].sort().join()] : []), ...(changed ? [order, 'lately'] : [])])};
+  return {places, sig: JSON.stringify([settings.limit, [...(settings.forYouOff ?? [])].sort(), places, ...(settings.forYouOn?.length ? [[...settings.forYouOn].sort().join()] : []), ...(changed ? [order, 'lately'] : []), ['picks', PICKS_VERSION]])};
 }
 // Only what fills the places counts: a score, a reason or a place kept changes nothing in the apps.
 const bare = (picks: Record<string, Pick>) => JSON.stringify(Object.entries(picks).map(([place, {score: _, parts: _p, why: _w, seed: _s, keep: _k, ...pick}]) => [place, pick]));

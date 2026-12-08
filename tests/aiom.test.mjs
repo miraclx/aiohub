@@ -1548,7 +1548,7 @@ const rowsOf = config => config.catalogs.filter(item => /^(trakt|custom)\./.test
 test('Trakt is connected one way, to the hub: the older way, a Token ID from AIOMetadata’s own Trakt page, is gone, and nothing of AIOMetadata’s own Trakt reaches her setup', async () => {
   // Ada and Ben were picked for long ago (with nothing picked) for the places and limit they have, so a run before five leaves them
   // be until the For you tests; someone never picked for, or whose places, kinds of pick or limit changed, would be picked at any hour.
-  sql(`INSERT INTO foryou (hub, person, day, sig) SELECT hub, id, '2000-01-01', json_array(CASE id WHEN 'ben' THEN 'kids' ELSE 'all' END, json_array(), json_array('right-now', 'for-you-1', 'for-you-2', 'for-you-3', 'for-you-4')) FROM people`);
+  sql(`INSERT INTO foryou (hub, person, day, sig) SELECT hub, id, '2000-01-01', json_array(CASE id WHEN 'ben' THEN 'kids' ELSE 'all' END, json_array(), json_array('right-now', 'for-you-1', 'for-you-2', 'for-you-3', 'for-you-4'), json_array('picks', 2)) FROM people`);
   // No route takes a Token ID (or removes one), whoever asks, and AIOMetadata is never asked about one.
   const asked = fake.tokenInfo ?? 0;
   for (const [method, body] of [['POST', {tokenId: 'aiom-trakt-token-id-1'}], ['DELETE', undefined]]) {assert.equal((await adaSite(method, '/api/people/ada/trakt', body)).status, 404, method); assert.equal((await owner(method, '/api/people/ada/trakt', body)).status, 404, method);}
@@ -4074,6 +4074,12 @@ test('a change to someone’s places or kinds of pick is picked for on the next 
   const held = Object.keys(picksOf('ada')); assert.deepEqual(held, ['right-now', 'for-you-1', 'for-you-2', 'for-you-3', 'for-you-4'].slice(0, held.length)); assert.equal(fyOf('Ada').length, held.length);
   // Nothing else changed: nobody is picked for again before five.
   const kept = sql('SELECT person, at FROM foryou ORDER BY person'); await cron(early + 40 * MIN); assert.deepEqual(sql('SELECT person, at FROM foryou ORDER BY person'), kept);
+  // How picks are scored changed (PICKS_VERSION, last in each sig, as kept before it was bumped): every Home is a change, waiting its
+  // pick; the sig as it is, nobody (learned:D-PK-3).
+  {const sigs = sql('SELECT person, sig FROM foryou ORDER BY person'), due = async () => (await owner('GET', '/api/state')).body.hub.people.filter(person => person.picking?.due).map(person => person.id).sort();
+    assert.deepEqual(sigs.map(row => JSON.parse(row.sig).at(-1)), [['picks', 2], ['picks', 2]]); assert.deepEqual(await due(), []);
+    sql(`UPDATE foryou SET sig = json_remove(sig, '$[#-1]')`); assert.deepEqual(await due(), ['ada', 'ben'], 'a new way of scoring: everyone');
+    for (const row of sigs) sql(`UPDATE foryou SET sig = '${row.sig.replaceAll("'", "''")}' WHERE person = '${row.person}'`); assert.deepEqual(await due(), [], 'nothing else');}
   // She keeps only because-you-watched: the next run picks for her alone, and the run after brings her setup in step.
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('because')}}));
   await cron(early + 45 * MIN);

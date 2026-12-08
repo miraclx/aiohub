@@ -587,6 +587,15 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Code: `src/data.ts` (scoreOf, arrange, ABOUT_THEM, TIMELY, orderOf, reasonOf), `worker/foryou.ts` (candidates, goingFrom, choose),
   `worker/moments.ts`, `worker/ahead.ts` (homeOf), `worker/native.ts` (forYouOf), `worker/forget.ts`
 
+### D-PK-3 A new way of scoring re-picks everyone once
+- Decided: 8 Dec, by the owner.
+- Reason: the picks redesign (D-PK-1) shipped and 10 of 12 people kept the day's old picks until the next daily pick: only Homes whose
+  places, kinds of pick or limit changed were re-picked, as only those were in what a pick depends on (its sig).
+- Rule: how picks are scored is a number (PICKS_VERSION) in every person's sig, so bumping it makes every Home a change, picked through
+  the changes queue one person a run, as any change is. Bump it with any change to scoring, choosing or candidates. Set to 2 on 8 Dec,
+  so the next deploy re-picks everyone once, those still on picks from before the redesign among them.
+- Code: `src/data.ts` (PICKS_VERSION), `worker/foryou.ts` (placesOf)
+
 ### D-PK-2 The owner's answers to the picks design
 - Decided: 8 Dec, by the owner.
 - Rule: (1) five pick places, two right after Watchlist, then one each after Trending Shows, the Genres folders and Top Rated Shows;
