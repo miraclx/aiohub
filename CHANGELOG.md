@@ -13,6 +13,7 @@ Newest first. Dates are the commit dates on `main`.
   "Foreign parts" only the forced ones. Always now picks an anime release's full English lines even when they are flagged forced, and
   a dub still starts with its signs and songs.
 - Activity's details say which subtitle each play started with, and why: "Subtitles: English · Full (Always)".
+- The list of earlier plays to add to Trakt has each tick box beside its title, one compact row each.
 - Old setups are never given up on. After 30 days the hub keeps trying once a week until the server confirms they are gone, and
   says so: "couldn't be removed yet. The hub keeps trying weekly; your keys may still be there."
 - Trending, Top Rated and Popular now come from the hub, made once for everyone with the same content limit. Each opens at once
