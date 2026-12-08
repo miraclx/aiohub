@@ -7389,6 +7389,30 @@ test('what a person’s apps may have kept is bounded: known names and values on
   fake.many = 1; sql(`DELETE FROM kept; INSERT INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, body) SELECT h.id, 'ada', 'x' || j.value, '/Items', 'x', 0, 0, 'x', 'all', 2, 1, j.value, 'x', 0, '{}' FROM hubs h, json_each('[${Array.from({length: 170}, (_, n) => n)}]') j`);
   await ada(`/Items?ParentId=${LIB}`); await idle(); assert.equal(sizes().n, 150);
 });
+/* Each person's copies counted as they are written (migration 0082: triggers on kept), so keeping one reads their copies only when they
+   are past what they may keep: under it, a few rows (their counts, and how many share the site's bytes), not every copy of theirs. The
+   counts are always what is there, however copies come and go (written, changed, let go, deleted by hand). */
+test('a person’s copies are counted as they are written: keeping one reads them all only when past the share, and the counts are always what is there', async () => {
+  const [ada] = await keptAnew(), counts = () => sql("SELECT copies, bytes, down_copies AS down, down_bytes AS downBytes FROM kept_people WHERE person = 'ada'")[0];
+  const real = () => sql("SELECT count(*) AS copies, coalesce(sum(octet_length(body)), 0) AS bytes, coalesce(sum(down = 1), 0) AS down, coalesce(sum((down = 1) * octet_length(body)), 0) AS downBytes FROM kept WHERE person = 'ada'")[0];
+  const readsLog = async () => (await fetch(`${BASE}/api/__test/reads`)).json(), trims = log => log.filter(one => /^DELETE FROM kept WHERE hub = \?1 AND person = \?2 (AND down = 1 )?AND id IN/.test(one.sql));
+  // Twenty copies of hers (a few rows each), then one more asked for: under her share, the look at her copies reads next to nothing.
+  sql(`INSERT INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, body) SELECT h.id, 'ada', 'x' || j.value, '/Items', 'x', 0, 0, 'x', 'all', 2, 1, j.value, 'x', 0, '{"pad":"${'p'.repeat(500)}"}' FROM hubs h, json_each('[${Array.from({length: 20}, (_, n) => n)}]') j`);
+  assert.deepEqual(counts(), real()); await idle(); await readsLog();
+  await ada(`/Items?ParentId=${LIB}&Limit=7`); await idle();
+  const under = trims(await readsLog()); assert.ok(under.length && under.every(one => one.read <= 20), JSON.stringify(under));
+  assert.deepEqual(counts(), real()); assert.equal(counts().copies, 21);
+  // Past it (copies over the most: 150), the look reads them and lets the oldest go, as ever.
+  sql(`INSERT INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, body) SELECT h.id, 'ada', 'y' || j.value, '/Items', 'x', 0, 0, 'x', 'all', 2, 1, j.value, 'x', 0, '{}' FROM hubs h, json_each('[${Array.from({length: 140}, (_, n) => n)}]') j`);
+  await readsLog(); await ada(`/Items?ParentId=${LIB}&Limit=8`); await idle();
+  const over = trims(await readsLog()); assert.ok(over.some(one => one.read > 150), JSON.stringify(over)); assert.deepEqual(counts(), real()); assert.equal(counts().copies, 150);
+  // Changed, made a page past Home, deleted by hand, all deleted: the counts follow.
+  sql("UPDATE kept SET body = body || 'more', down = 1 WHERE person = 'ada' AND id IN ('y139', 'y138'); DELETE FROM kept WHERE person = 'ada' AND id LIKE 'y5%'"); assert.deepEqual(counts(), real()); assert.equal(counts().down, 2);
+  // A row made again while copies are there (by anything) counts what is there.
+  sql("DELETE FROM kept_people WHERE person = 'ada'; INSERT INTO kept_people (hub, person) SELECT id, 'ada' FROM hubs"); assert.deepEqual(counts(), real());
+  sql("DELETE FROM kept WHERE person = 'ada'"); assert.deepEqual(counts(), {copies: 0, bytes: 0, down: 0, downBytes: 0});
+  await afresh();
+});
 test('for a minute after a setup is saved nothing its server says is kept, as it may still answer by the old one', async () => {
   const [ada] = await keptAnew(), list = () => ada(`/Items?ParentId=${LIB}`), state = (await owner('GET', '/api/state')).body.hub; await list(); await idle(); settled(); await list(); await idle(); assert.equal(keptRows().length, 1);
   assert.equal((await owner('PUT', '/api/hub', {...state, defaults: {...state.defaults, unreleased: !state.defaults.unreleased}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
