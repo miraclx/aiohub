@@ -6882,16 +6882,19 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
   // On Ada's Home as soon as she is picked for: the film's series alone, whatever else is going on, until her manager asks for the others.
   // (What is going on in her apps, in the order of her places.)
   const now = () => fyOf('Ada').filter(item => /^(Before|Remembering)|in the news$/.test(item.name)).map(item => item.name);
-  sql("UPDATE foryou SET day = '' WHERE person = 'ada'");
+  // (The new film is on her MDBList watchlist.)
+  const watchlistWas = lists.watchlist; lists.watchlist = [...watchlistWas ?? [], {id: 5001, mediatype: 'movie', imdb_id: 'tt8805001', title: 'Sand: Part Three', watchlist_at: new Date().toISOString()}];
+  sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind LIKE 'mdb_watchlist%'; UPDATE foryou SET day = '' WHERE person = 'ada'");
   const settle = async wanted => {for (let n = 0; n < 30 && !(await idle(), wanted()); n++) await cron(Date.UTC(2026, 0, 1, 6)); };
   await settle(() => now().length); assert.deepEqual(now(), ['Before Sand: Part Three']);
   const before = (await (await fetch(fyOf('Ada').find(item => item.name === 'Before Sand: Part Three').sourceUrl)).json()).metas.map(item => item.id); assert.deepEqual(before, ['tmdb:5003', 'tmdb:5004']);
   // Its id says upnext, so AIOMetadata hides nothing watched from it either, and it still has rating posters.
   assert.match(fyOf('Ada').find(item => item.name === 'Before Sand: Part Three').sourceUrl, /foryou_before_upnext_5100_5001\.json$/); assert.equal(fyOf('Ada').find(item => item.name === 'Before Sand: Part Three').metadata.useShowPosterForUpNext, true);
-  // She has seen the two earlier films: about her (30) and ten days out (20), it is her best pick, in her first place, and says why.
+  // The new film is on her watchlist and she has seen the two earlier ones: about her (40, the most), it is her best pick, in her first
+  // place, and says why. (Its timeliness goes by the day of the pick: this test's runs are dated 1 Jan 2026, a year before it.)
   const mine = JSON.parse(sql("SELECT picks FROM foryou WHERE person = 'ada'")[0].picks); assert.equal(mine['right-now'].kind, 'ahead');
-  // (Its timeliness goes by the day of the pick: this test's runs are dated 1 Jan 2026, a year before it.)
-  assert.deepEqual([mine['right-now'].parts.A, mine['right-now'].why.had, mine['right-now'].why.out], [30, ['Sand', 'Sand: Part Two'], inDays(10)], JSON.stringify(mine['right-now']));
+  assert.deepEqual([mine['right-now'].parts.A, mine['right-now'].why.list, mine['right-now'].why.had, mine['right-now'].why.out], [40, true, ['Sand', 'Sand: Part Two'], inDays(10)], JSON.stringify(mine['right-now']));
+  lists.watchlist = watchlistWas;
   const hubNow = (await owner('GET', '/api/state')).body.hub;
   // Someone remembered is on unless switched off (here it was): switched on again. forYouOn keeps only the kinds off until asked for.
   assert.equal((await owner('PUT', '/api/hub', {...hubNow, defaults: {...hubNow.defaults, forYouOff: ['seasonal', 'new', 'top10'], forYouOn: ['remember', 'nonsense', 'genres']}})).status, 200);
