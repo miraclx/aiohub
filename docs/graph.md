@@ -192,7 +192,8 @@ Trending stale for everyone at once, and nothing else.
        catalog.
      - **Budget:** its making fits one run's calls (22 for the pick, the watchlist's 2 among them; 3 a day per hub for release dates in
        moments.ts); the scheduler gives it a whole run, one person a run, as now. Measured 8 Dec (limits.md, What the picks cost):
-       about 1,030 rows read, 6.5 written and 5 outside calls a pick, 29% of the background work's reads at 100 people. Its history
+       about 1,110 rows read and 5 outside calls a pick, and one row more for each play the person has; 14% of the background work's
+       reads at 100 people (learned:L-CO-03). Its history
        (`pick_days`, 60 days) is the replay any change to its scoring is checked against.
    - **As built** (8 Dec):
      - **src/graph.ts** declares the nodes above, each with its inputs, its edges (`remakes`: all, one with a `most` a day, the parts
