@@ -273,7 +273,7 @@ const jobsOf = ({failover: _failover, readyHosts: _ready, movedOn: _moved, refus
    still on the server it moved to (`done` of `of` people switched there, while some are still to be), where streams come from while the
    first fails, the Needs a look lines, and the notifications address with how the last one went. */
 const hostIn = (origin: string) => {try {return new URL(origin).host;} catch {return origin;}};
-async function failoverShown(env: Env, hub: string, data: HubData, row: {failover?: string | null; movedOn?: number; homesPeople?: number; names?: string | null}, notifying: boolean, healths: Healths, left: {host: string; count: number; held?: number}[]) {
+async function failoverShown(env: Env, hub: string, data: HubData, row: {failover?: string | null; movedOn?: number; homesPeople?: number; names?: string | null}, notifying: boolean, healths: Healths, left: {side: Side; host: string; count: number; held?: number}[]) {
   const kept = keptOf(row.failover), meta = data.metaUrl || env.AIOM_ORIGIN || '', up = data.hostUrl || env.UP_ORIGIN || '', name = namer(row.names);
   const moved = kept.moved?.to === hostIn(meta) ? kept.moved : null, of = Number(row.homesPeople) || 0, done = Math.min(of, Number(row.movedOn) || 0), needs = needsOf(env, data, kept, healths, name);
   const address = notifying ? await getSecret<string>(env, hub, HUB_OWNER, NOTIFY) ?? '' : '';
@@ -281,7 +281,7 @@ async function failoverShown(env: Env, hub: string, data: HubData, row: {failove
   // A server taken off a list while its setups there go (setHomes, setStreams: how many there were), until none is left to remove; `held`,
   // some wait for the history they hold to be read first (native.ts, leaving).
   const leaving = Object.entries(kept.leaving ?? {}).flatMap(([key, one]) => {
-    const [side, url] = key.split(' '), there = left.find(item => item.host === hostIn(url)), listed = (side === 'home' ? data.homesAlso : data.streamsAlso) ?? [];
+    const [side, url] = key.split(' '), there = left.find(item => item.host === hostIn(url) && item.side === side), listed = (side === 'home' ? data.homesAlso : data.streamsAlso) ?? [];
     return there?.count && !listed.some(item => item.url === url) ? [{side: side as 'home' | 'streams', url, left: there.count, of: Math.max(one.of, there.count), ...(there.held ? {held: true} : {})}] : [];
   });
   // Once its setups there are gone (or given up on: the list's own line says those stay), or it is listed again, its note goes from what is
@@ -1435,7 +1435,7 @@ async function leavingNoted(env: Env, hub: string, side: Side, gone: string[], a
   const path = (url: string) => `$.leaving."${healthKey(side, url).replace(/"/g, '')}"`;
   await env.DB.batch([env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, '{}') ON CONFLICT (hub, person, kind) DO NOTHING").bind(hub, HUB_OWNER, FAILOVER, at),
     ...gone.map(url => env.DB.prepare("UPDATE rows_cache SET items = json_set(CASE WHEN json_valid(items) THEN items ELSE '{}' END, ?4, json_object('of', ?5, 'at', ?6)) WHERE hub = ?1 AND person = ?2 AND kind = ?3")
-      .bind(hub, HUB_OWNER, FAILOVER, path(url), left.find(one => one.host === hostIn(url))?.count ?? 0, at)),
+      .bind(hub, HUB_OWNER, FAILOVER, path(url), left.find(one => one.host === hostIn(url) && one.side === side)?.count ?? 0, at)),
     ...added.map(url => env.DB.prepare('UPDATE rows_cache SET items = json_remove(items, ?4) WHERE hub = ?1 AND person = ?2 AND kind = ?3 AND json_valid(items)').bind(hub, HUB_OWNER, FAILOVER, path(url)))]);
 }
 /* The other Streams servers listed, in order (docs/failover.md, Streams): the hub's AIOStreams setup is kept on each, and a stream lookup the

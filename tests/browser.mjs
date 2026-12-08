@@ -1705,7 +1705,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   // names where keys are (each server once). Old setups on the live one are said by its name under the list, never on its row as if it
   // were failing.
   const until = movedAt + 6 * 86_400, untilDay = await acted.evaluate(s => new Date(s * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'}), until);
-  await shownAs({homesAlso: [{url: first, role: 'next', ready: true, done: 3, of: 3}, {url: 'https://viren.example', role: 'standby', ready: false, until}], left: [{host: new URL(UP).host, count: 7, gaveUp: 0}]});
+  await shownAs({homesAlso: [{url: first, role: 'next', ready: true, done: 3, of: 3}, {url: 'https://viren.example', role: 'standby', ready: false, until}], left: [{side: 'home', host: new URL(UP).host, count: 7, gaveUp: 0}]});
   await serverRows(acted, 'home').nth(2).locator('.status-line').getByText(`Standing by · ready until ${untilDay}`, {exact: true}).waitFor();
   assert.equal(await serverRows(acted, 'home').first().locator('small').count(), 0, 'nothing more on the live row');
   assert.ok((await acted.locator('.server-list.home .server-also').allTextContents()).includes('7 old setups on 127.0.0.1 still to be removed.'));

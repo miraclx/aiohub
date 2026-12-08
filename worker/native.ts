@@ -1592,12 +1592,13 @@ export async function readyNext(env: Env, hub: string, side: 'home' | 'streams',
    many have been for over LEAVE_FOR (`late`: tried weekly now), and how many were given up on before 8 Dec; and the AIOStreams setup kept
    while a move finishes counts as one to be removed. Nothing but hosts and counts. */
 export async function leftShown(env: Env, hub: string, homes: string[] = []) {
-  const by = new Map<string, {host: string; count: number; gaveUp: number; held: number; late: number}>(), all = await setupsOf(env, hub, true);
+  const by = new Map<string, {side: 'home' | 'streams'; host: string; count: number; gaveUp: number; held: number; late: number}>(), all = await setupsOf(env, hub, true);
   // (A person's own on the Home server next in line is kept while it is: leaving. `held`: those waiting for their history to be read.)
+  // By side as well as host: one host may serve both (an AIOStreams setup is the hub's 'players'; the rest are Home's).
   for (const one of all.filter(one => !(one.kind === PLAYER && homes.includes(one.at)))) {
-    const host = hostOf(one.at), seen = by.get(host) ?? {host, count: 0, gaveUp: 0, held: 0, late: 0}, left = one.setup as Partial<Left> | null;
+    const host = hostOf(one.at), side = one.kind === 'players' ? 'streams' as const : 'home' as const, seen = by.get(`${side} ${host}`) ?? {side, host, count: 0, gaveUp: 0, held: 0, late: 0}, left = one.setup as Partial<Left> | null;
     if (left) {seen.count++; if (left.hold) seen.held++; if (left.late) seen.late++;} else seen.gaveUp++;
-    by.set(host, seen);
+    by.set(`${side} ${host}`, seen);
   }
   return [...by.values()];
 }
