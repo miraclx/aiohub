@@ -348,9 +348,13 @@ export interface Seen extends Item {at: number; by: Source[]}
 // `short`: a page of an account's list that was needed could not be read just now (itemsOf), so what was kept of it stands in.
 export interface Watching {items: Seen[]; known: boolean; unfinished: boolean; short: boolean; trakt: boolean; mdblist: boolean; here: Here; since: number}
 const MDB_HISTORY: Served = {...SERVED['recently-watched'], kind: 'mdb_history'};
+/* The kept pages of someone's history (`history`, `history.2`, …, and `mdb_history`; ?1 the hub, ?2 the person), by the table's key: each
+   kind with the hub and person beside it and the numbered ones as a range, which SQLite looks up one by one. A LIKE, or the hub and
+   person said once outside the kinds, reads every row kept for the person instead. */
+export const HISTORY_OF = "(hub = ?1 AND person = ?2 AND kind = 'history') OR (hub = ?1 AND person = ?2 AND kind >= 'history.' AND kind < 'history/') OR (hub = ?1 AND person = ?2 AND kind = 'mdb_history')";
 export async function watchedOf(env: Env, hub: string, person: string, want = PAGE, link?: {again?: boolean} | null, calls?: {left: number}, opened?: Opened): Promise<Watching> {
   const mine = link === undefined ? await linkOf(env, hub, person) : link, trakt = !!mine && !mine.again, key = (await getSecret<{key?: string}>(env, hub, person, 'mdblist'))?.key ?? '';
-  const [kept, plays] = await env.DB.batch([env.DB.prepare("SELECT kind, at, items FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'history' OR kind LIKE 'history.%' OR kind = 'mdb_history')").bind(hub, person), env.DB.prepare(HERE).bind(hub, person)]);
+  const [kept, plays] = await env.DB.batch([env.DB.prepare(`SELECT kind, at, items FROM rows_cache WHERE ${HISTORY_OF}`).bind(hub, person), env.DB.prepare(HERE).bind(hub, person)]);
   const held = heldOf(kept.results as {kind: string; at: number; items: string}[]), here = hereOf(plays.results as Play[]), told: Told = {whole: false, reads: 0}, apart: Told = {whole: false, reads: 0};
   // Trakt wanting to be connected again cannot be read: what was kept of it still counts. Not connected: nothing of Trakt's.
   const first = trakt ? await itemsOf(env, hub, person, SERVED['recently-watched'], want, '', told, held, opened) : [];
