@@ -1,7 +1,7 @@
 // The hub's own setup on the streaming server (AIOStreams): created once per hub, then kept in step with what the site holds.
 // The hub only ever talks to a setup it created itself, whose id and password it keeps in the vault. Nothing here names an id in an
 // error or a log line. Each request shape was proven by script against a live server first.
-import {CERTS, LANGUAGES, POPULAR, current, folderFits, isPlace, isShared, isSharedList, labelText, offOf, partId, rowsOf, serviceOf, settingsOf, sharesFor, suggestionOf, tilesOf, watchedTitles, withKids} from '../src/data';
+import {CERTS, LANGUAGES, POPULAR, current, folderFits, isPlace, isShared, isSharedList, labelText, offOf, onceOn, partId, rowsOf, serviceOf, settingsOf, sharesFor, suggestionOf, tilesOf, watchedTitles, withKids} from '../src/data';
 import {start as startLevel, startAll} from './level';
 import type {Addon, Kind, Limit, Part, Row, Settings, Shared} from '../src/data';
 import type {Env} from './util';
@@ -419,6 +419,8 @@ export function homeOf(rows: Row[], lists: boolean, trakt = false, served: Serve
   const catalogs: Catalog[] = [], collections: {id: string; [key: string]: unknown}[] = [], sources = new Map<string, Catalog>();
   let above: {id: string; type: string} | undefined;
   for (const row of current(rows)) {
+    // A shared list as a row of its own goes only while `shares` holds it: not to its sharer when their own lists rows have it (onceOn).
+    if (isSharedList(row.id) && !shares.some(share => share.lists.some(list => list.id === row.id))) continue;
     const plain = plainOf(row, lists, trakt, served, limit, picks, off), item = COLLECTIONS.get(row.id), picked = !plain ? suggestionOf(row.id) : undefined;
     // Two places never hold the same catalog (a pick not allowed under a new limit falls back, and may meet a pick of the same).
     if (plain && isPlace(row.id) && catalogs.some(made => made.id === plain.id && made.type === plain.type)) continue;
@@ -954,7 +956,7 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
     const viaHub = !!env.TRAKT_CLIENT_ID && !((await held<{again?: boolean}>(env, vault, hub.id, person, LINK)) ?? {again: true}).again;
     // Only where the row is (its catalog id) matters here, never the address itself.
     served = vault.has(`${person}/${ROWS}`) ? {at: 'https://hub.invalid', trakt: viaHub, lists: vault.has(`${person}/mdblist`)} : null; trakt = !!mine.trakt;
-    rows = rowsOf(mine.rows, shared, {trakt: trakt || viaHub, lists: vault.has(`${person}/mdblist`), watched: viaHub || vault.has(`${person}/mdblist`) || !!(plays.results[0] as {played?: number} | undefined)?.played, interest: !!(plays.results[0] as {fetched?: number} | undefined)?.fetched, kids: {...data.defaults, ...theirs.settings, ...mine.settings}.limit === 'kids'}, mine.picks, sharesFor(sharesFrom(shares.results), person)); owners = [person, groupOwner(row.grp), HUB_OWNER];
+    rows = rowsOf(mine.rows, shared, {trakt: trakt || viaHub, lists: vault.has(`${person}/mdblist`), watched: viaHub || vault.has(`${person}/mdblist`) || !!(plays.results[0] as {played?: number} | undefined)?.played, interest: !!(plays.results[0] as {fetched?: number} | undefined)?.fetched, kids: {...data.defaults, ...theirs.settings, ...mine.settings}.limit === 'kids'}, mine.picks, sharesFor(sharesFrom(shares.results))); owners = [person, groupOwner(row.grp), HUB_OWNER];
   }
   // A group's Home as someone in it starts with: from the group's own setup while it differs from the hub's (see homes in syncPlayers).
   const theirs = grouped.results[0] as {data: string} | undefined;
@@ -1112,7 +1114,9 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     // their own setup.
     const at = served.get(row.id), hubTrakt = viaHub.has(row.id) && !!at, lists = own.lists ? watching.get(row.id) ?? null : null, reads = own.lists ? null : watching.get(row.id) ?? null;
     // Someone with Trakt or MDBList connected and no Home of their own gets those rows above the shared ones.
-    return {id: row.id, name: row.name, want: {art: rowsAt, rows: rowsOf(own.rows, above.rows, {trakt: hubTrakt, lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks, sharesFor(shares, row.id)), settings: settingsOf(above.settings, own.settings), lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id), shares} as Want, tracks: !!lists, jf: row.jf, streams: streamed.get(row.id)!.address};
+    const rows = rowsOf(own.rows, above.rows, {trakt: hubTrakt, lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks, sharesFor(shares));
+    // A row of their own shared lists, from the Home above, holds only what their own lists rows there do not (data.ts, onceOn).
+    return {id: row.id, name: row.name, want: {art: rowsAt, rows, settings: settingsOf(above.settings, own.settings), lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id), shares: onceOn(shares, row.id, rows, hubTrakt ? shelves.get(row.id) : [])} as Want, tracks: !!lists, jf: row.jf, streams: streamed.get(row.id)!.address};
   });
 
   // Home. The hub has one setup on AIOMetadata, the Home everyone starts from; each person's own is made further down (syncFronts).

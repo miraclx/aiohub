@@ -21,7 +21,8 @@ kept privately under the same ids.
   is not there.
 
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
-MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity, FO failover, PK picks) and a number. Confidence: measured
+MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity, FO failover, PK picks, SH lists
+shared with the hub) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -598,3 +599,20 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   a Before row stays about a week after the release; a director's row is "Denis Villeneuve, director of Dune", the name shortened to
   the surname before "director of" is dropped, at 40 characters; every pick shows its reason.
 - Code: `src/data.ts` (PICK_ORDER, defaultRows, directorRow), `worker/foryou.ts`
+
+## Shared lists
+
+### D-SH-1 A shared list can be on the hub's and groups' Homes; the sharer sees each list once
+- Decided: 8 Dec, by the owner (the hub's and groups' Homes); the sharer's own Home as built.
+- Reason: a list shared with the hub could only be added to a person's Home, one at a time. The manager wanted to put it before
+  everyone at once, as any other row.
+- Rule: the manager can add a sharer's "Shared by" row, or one of the lists as a row of its own, to the hub's Home or a group's, from
+  Add row; everyone following that Home gets it, as any row there. A list no longer shared (stopped, deleted or made private on
+  Trakt, the sharer gone or Trakt disconnected) leaves every Home that had it, and the setups follow within minutes (foryou.ts, flag).
+  Each person's content limit applies to what they are handed; everything goes by hub and id, never across hubs. The sharer is never
+  offered their own, but one can reach them from the Home above: there it holds only the lists their own My lists or Lists I liked
+  row on that Home does not show (so no list is there twice, and turning those rows off brings the lists back to it); with none left
+  it is not sent, and their page says "On this Home already, in My lists or Lists I liked." Nothing new is told to anyone: the
+  manager's view of the sharer's Home shows the row whole, as only the sharer and the Worker know which list each is.
+- Code: `worker/shared.ts`, `src/data.ts` (sharesFor, onceOn, sharesOn, rowsOf, quietOf), `worker/native.ts` (homeOf, setups),
+  `src/pages.tsx`, `src/home.tsx` (HomeEditor)

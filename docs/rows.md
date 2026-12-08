@@ -100,6 +100,7 @@ Recommended Shows      − seen − watchlist (first 100); one recommended by mo
 My lists            := their Trakt ∪ MDBList lists, a folder each; 16 at most with Lists I liked
 Lists I liked       := lists they liked on either
 Shared by someone   := that person's Trakt list, read with that person's sign-in, under the viewer's limit
+                       on any Home; on the sharer's own − what their My lists or Lists I liked shows
                                                                              ⟶ hub (Trakt), AIOMetadata (MDBList)
 Continue watching   := the player's own. The hub adds nothing
 Upcoming            := the player's own. The hub adds nothing

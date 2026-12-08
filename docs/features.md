@@ -88,7 +88,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Ready-made rows.** Add row offers rows for film series, studios, seasons and more, and marks "Because you watched or saved"
   those holding something the person watched or saved.
 - **Lists shared with the hub.** A person can share their own Trakt lists, and lists they liked there, from their Accounts page.
-  Others add them from Add row ("Shared by Ada"), read with the sharer's Trakt and under the viewer's content limit.
+  Others add them from Add row ("Shared by Ada"), read with the sharer's Trakt and under the viewer's content limit. The manager
+  can add them to a person's Home, a group's or the hub's, where they reach everyone who follows it. The sharer sees each of their
+  lists once: one already in their My lists or Lists I liked is left out of the shared row on their Home. A list no longer
+  shared leaves every Home that had it.
 - **The hub's and a group's Home** show in their picked rows what is going on that is good enough for anyone, with its posters, and
   say each person's own picks may come first.
 
