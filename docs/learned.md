@@ -21,7 +21,7 @@ kept privately under the same ids.
   is not there.
 
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
-MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity) and a number. Confidence: measured
+MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity, FO failover) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -361,6 +361,20 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   warning. Built 7 Dec.
 - Code: `worker/requests.ts` (hubPast, hubUsed, whole, HUB), `worker/front.ts` (hubSpent), `worker/api.ts` (hubExtra, needsNow),
   `worker/needs.ts`, `src/data.ts` (hubReached), `src/pages.tsx` (HubReached)
+
+## Failover
+
+### D-FO-1 Tiered readiness: the place on the list is the role
+- Decided: 7 Dec, by the owner (the Servers block and tiered readiness, step 6 of [failover.md](failover.md)).
+- Reason: keeping everyone's setup on every listed server cost calls on servers that would never be used, and put everyone's keys on
+  all of them.
+- Rule: on each side's list the top is live and the first server under it that is not failing is the next in line, the only one kept
+  ready; everything further down stands by with nothing made there. A server fails after two failed checks in a row (or failing as the
+  hub moves there) and is greyed with since when wherever it sits; a failing server sinks below the first one under it that passes, and
+  nothing climbs back by itself: one that passes again stays where it sank. The manager's drag is the override (to the top: move
+  everyone, asked first). Setups on a server that stops being next in line are kept a week, then removed.
+- Code: `worker/tiers.ts` (nextOf, sunk), `worker/failover.ts` (standing, servers), `worker/native.ts` (readyNext, homesReady), `src/pages.tsx`
+- Home: [failover.md](failover.md), Tiered readiness.
 
 ## Player state and pictures
 
