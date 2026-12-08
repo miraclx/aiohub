@@ -30,6 +30,7 @@ import type {Trouble} from './servers';
 import {QUIET, streamsQuery, troubleQuery} from './servers';
 import {dueQuery, keeping, voided} from './kept';
 import {marks, spread} from './graph';
+import {DAILY_HOUR} from '../src/graph';
 import {BACKUP_TABLES, backupHeader, backupPage, restoreHub, restorePage, stampFor, stamped, unrestored} from './backup';
 import {FORMAT, VERSION} from '../src/backup';
 import {forgetAnswers} from './source';
@@ -38,7 +39,7 @@ import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded
 import type {CountRow} from './requests';
 import type {Env} from './util';
 import {uptimeOf} from './uptime';
-import {DAILY_HOUR, TESTING, USED, WAITED, allowance, runEvery, blocked, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
+import {TESTING, USED, WAITED, allowance, runEvery, blocked, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
 
 const TAKEN = 'Someone in this hub already has that name';
 class Bad extends Error {constructor(public status: number, message: string, public until = 0) {super(message);}}

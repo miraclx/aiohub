@@ -281,7 +281,7 @@ export interface Hub {
     /* For you (each person's apps on their own AIOMetadata only): people picked for today of everyone, the last pick, whether the
        hub's apps are waiting to be brought in step, and the UTC hour picking starts. */
     picked?: number; pickedAt?: number | null; everyone?: number; syncing?: number; syncingSince?: number | null; forYouHour?: number;
-    /* The UTC hour the day's other work starts (worker/util.ts, DAILY_HOUR), and the Recommended rows' own (recs.ts, dayHour). */
+    /* The UTC hour the day's other work starts (src/graph.ts, DAILY_HOUR), and the Recommended rows' own (recs.ts, dayHour). */
     dailyHour?: number; recsHour?: number;
     /* Trakt sync (worker/sync.ts): the last good pass for anyone here, and how many have it on. */
     matched?: number | null; matching?: number;

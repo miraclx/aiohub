@@ -27,8 +27,9 @@ export interface Node {
 }
 export type NodeId = 'answers' | 'pages' | 'seen' | 'moments' | 'services' | 'everyone' | 'recs' | 'ahead' | 'shelf' | 'picks' | 'ratings' | 'setups' | 'kept' | 'history' | 'ready' | 'refresher' | 'titles' | 'lists';
 
-/* The hour (UTC) the day's work that is not a node starts from (the daily Trakt and MDBList look and sends: worker/drift.ts,
-   worker/sync.ts), and Recommended's and Up Next's unless RECS_HOUR moves them. */
+/* The hour (UTC) from which the day's work is done, a person a run: the work that is not a node (Trakt and MDBList compared, drift.ts;
+   what never reached either sent, sync.ts), and Recommended's and Up Next's, unless RECS_HOUR moves those alone. The picks have an
+   hour of their own. */
 export const DAILY_HOUR = 4;
 const DAY = 86_400;
 
