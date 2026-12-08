@@ -85,7 +85,7 @@ function Passkeys({page: {hub, live, toast}, person}: {page: PageProps; person?:
   if (!canPasskey()) return null;
   return <><h3 className="sub">Passkeys</h3>
     {ask && <Confirm title={ask.title} body={ask.body} action="Remove" onYes={() => {const yes = ask.yes; setAsk(null); yes();}} onClose={() => setAsk(null)}/>}
-    <ul className="accounts">{hub.me.passkeys.map(key => <li key={key.id}><div><h3>{key.name}</h3><p>Added {key.added}</p></div><button type="button" className="ghost small" onClick={() => setAsk({title: `Remove the passkey on ${key.name}?`, body: 'That device can no longer sign in with it. Your password and other passkeys still work.', yes: () => void live.call('DELETE', `${at}/${key.id}`).then(() => live.reload()).then(() => toast('Passkey removed'), fail(toast))})}>Remove</button></li>)}
+    <ul className="accounts">{hub.me.passkeys.map(key => <li key={key.id}><div><h3>{key.name}</h3><p>Added {key.added}</p></div><button type="button" className="ghost small" onClick={() => setAsk({title: `Remove the passkey on ${key.name}?`, body: 'That device can no longer sign in with it. Your password and other passkeys still work.', yes: () => void live.call('DELETE', `${at}/${encodeURIComponent(key.id)}`).then(() => live.reload()).then(() => toast('Passkey removed'), fail(toast))})}>Remove</button></li>)}
       <li><div><h3>Add a passkey</h3><p>{person ? 'Sign in with your fingerprint, face or screen lock on this device, with no password to type.' : 'Sign in with your fingerprint, face or screen lock on this device, with no hub code to type.'} Optional; the password always works.</p></div><button type="button" className="ghost small" disabled={adding} onClick={() => {setAdding(true); void addPasskey(person).then(() => {passkeyOffer.done(hub.code, person ?? ''); return live.reload();}).then(() => toast('Passkey added'), (error: Error) => toast(notAdded(error))).finally(() => setAdding(false));}}>Add</button></li></ul>
     <p className="muted small under">A passkey works only at this site’s address. If the site ever moves to a new one, sign in with your password and add a passkey again.</p></>;
 }
@@ -252,7 +252,8 @@ function Devices({page, person, mine}: {page: PageProps; person: Person; mine: b
   const who = mine ? 'you' : person.name;
   return <section>
     <div className="section-head"><div><h2>Devices</h2><p className="muted">Any Jellyfin app works: on a phone, a TV or a laptop.</p></div></div>
-    {!person.ready && <div className="notice"><span>{mine ? 'Your' : `${person.name}’s`} profile can’t sign in to a player app yet. It is being set up on the streaming server; if this stays, check that a debrid account is connected under Hub, Sources.</span></div>}
+    {/* Only whoever runs the hub can open Hub, Sources: on someone's own page (but not in a tab held beside the manager's) the fix is said as theirs. */}
+    {!person.ready && <div className="notice"><span>{mine ? 'Your' : `${person.name}’s`} profile can’t sign in to a player app yet. It is being set up on the streaming server; {mine && !page.hub.manager ? 'if this stays, whoever runs the hub needs to check its debrid account.' : 'if this stays, check that a debrid account is connected under Hub, Sources.'}</span></div>}
     <h3 className="sub first">Sign in to an app</h3>
     <dl className="card creds">
       <div><dt>Server</dt><dd><code>{`${location.origin}/h/${page.hub.code}`}</code><button type="button" className="ghost small" onClick={copy(`${location.origin}/h/${page.hub.code}`)}>Copy</button></dd></div>
@@ -270,9 +271,10 @@ function Devices({page, person, mine}: {page: PageProps; person: Person; mine: b
     </form>
     <h3 className="sub">Signed in</h3>
     {ask && <Confirm title={ask.title} body={ask.body} action={ask.action} onYes={() => {const yes = ask.yes; setAsk(null); yes();}} onClose={() => setAsk(null)}/>}
-    {person.devices.length ? <><ul className="feed">{person.devices.map(device => <li key={device.id}><div className="quiet-name"><NameField label={`Name of ${device.name}`} value={device.name} onSave={value => act(live.call('PUT', `${at}/devices/${device.id}`, {name: value}), 'Renamed')}/><small>{device.app} · {device.seen === 'Now' ? 'active now' : `last used ${device.seen.toLowerCase()}`}{seenAt(device)}</small>{KEEPS_ROWS.some(app => device.app.toLowerCase().includes(app.toLowerCase())) && <small className="keeps-rows">This app only shows new rows after its libraries are refreshed.{page.hub.setupPage?.startsWith('https://') && <> <a className="link" href={page.hub.setupPage} target="_blank" rel="noopener noreferrer">Set up automatic refresh</a></>}</small>}</div><button type="button" className="ghost small" onClick={() => setAsk({title: `Sign out ${device.name}?`, body: `The app on ${device.name} has to sign in again before it plays anything. Nothing else changes.`, action: 'Sign out', yes: () => act(live.call('DELETE', `${at}/devices/${device.id}`), `${device.name} signed out`)})}>Sign out</button></li>)}</ul>
-      <button type="button" className="link below" onClick={() => act(live.call('POST', `${at}/rotate`, {}), 'Signed out everywhere. New password set.')}>Sign {who} out everywhere</button></>
+    {person.devices.length ? <><ul className="feed">{person.devices.map(device => <li key={device.id}><div className="quiet-name"><NameField label={`Name of ${device.name}`} value={device.name} onSave={value => act(live.call('PUT', `${at}/devices/${device.id}`, {name: value}), 'Renamed')}/><small>{device.app} · {device.seen === 'Now' ? 'active now' : `last used ${device.seen.toLowerCase()}`}{seenAt(device)}</small>{KEEPS_ROWS.some(app => device.app.toLowerCase().includes(app.toLowerCase())) && <small className="keeps-rows">This app only shows new rows after its libraries are refreshed.{page.hub.setupPage?.startsWith('https://') && <> <a className="link" href={page.hub.setupPage} target="_blank" rel="noopener noreferrer">Set up automatic refresh</a></>}</small>}</div><button type="button" className="ghost small" onClick={() => setAsk({title: `Sign out ${device.name}?`, body: `The app on ${device.name} has to sign in again before it plays anything. Nothing else changes.`, action: 'Sign out', yes: () => act(live.call('DELETE', `${at}/devices/${device.id}`), `${device.name} signed out`)})}>Sign out</button></li>)}</ul></>
       : <p className="muted">No device yet.</p>}
+    {/* Always there: with no device listed, the app password may still be written down somewhere, and this is how it is retired. */}
+    <button type="button" className="link below" onClick={() => act(live.call('POST', `${at}/rotate`, {}), person.devices.length ? 'Signed out everywhere. New password set.' : 'New app password set.')}>Sign {who} out everywhere</button>
   </section>;
 }
 /* Which account is connected, on its own line under the name: a long username is cut short there, not mid-sentence. */
@@ -869,11 +871,15 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
     {tab === 'accounts' && <Accounts page={page} person={person} mine={mine}/>}
   </>;
 }
+/* New link (worker/api.ts, newInvite): for a link that went somewhere it shouldn't. The old one stops opening anything; their password,
+   passkeys and sign-ins stay. Reset (Forgotten password) makes a new one too. */
 function Invite({page, person}: {page: PageProps; person: Person}) {
-  const [creds] = useCreds(page, person), link = creds?.link ?? '';
+  const [creds, refresh] = useCreds(page, person), link = creds?.link ?? '', [asking, setAsking] = useState(false), [busy, setBusy] = useState(false);
+  const replace = () => {setBusy(true); void page.live.call('POST', `/api/people/${person.id}/invite`, {}).then(() => {refresh(); page.toast('New link made. The old one no longer works.');}, fail(page.toast)).finally(() => setBusy(false));};
   return <div className="card share"><div className={`qr${link ? '' : ' wait'}`}>{link && <QRCodeSVG value={link} size={112} bgColor="#ffffff" fgColor="#111111" marginSize={2}/>}</div>
+    {asking && <Confirm title="Make a new link?" body={`The link ${person.name} has now stops working.${person.joined ? ` To open their page on a new device they need the new one; their password, passkeys and the devices they are signed in on stay as they are.` : ' Send them the new one.'}`} action="Make a new link" onClose={() => setAsking(false)} onYes={() => {setAsking(false); replace();}}/>}
     <div className="share-text"><p>{person.joined ? `${person.name} has joined. The link still opens their page on a new device.` : `Send ${person.name} this link, or let them scan the code. They choose a password and set up their own side. Setting it up for them? Open the link here and choose the password yourself.`}</p><code className={link ? '' : 'wait'} aria-busy={!link}>{link}</code>
-      <div className="share-actions"><button type="button" className="primary" disabled={!link} onClick={() => {void navigator.clipboard?.writeText(link).catch(() => {}); page.toast('Link copied');}}>Copy link</button>{/* Opened here, it asks for the page's password like anywhere else (JoinGate). */}{link && <a className="ghost" href={link}>Open link</a>}</div></div></div>;
+      <div className="share-actions"><button type="button" className="primary" disabled={!link} onClick={() => {void navigator.clipboard?.writeText(link).catch(() => {}); page.toast('Link copied');}}>Copy link</button>{/* Opened here, it asks for the page's password like anywhere else (JoinGate). */}{link && <a className="ghost" href={link}>Open link</a>}<button type="button" className="ghost" disabled={!link || busy} onClick={() => setAsking(true)}>New link</button></div></div></div>;
 }
 export function PersonPage(page: PageProps & {id: string; tab: string}) {
   const {hub, go, update, toast, id, tab, live} = page;
@@ -913,7 +919,7 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
       <div className="card settings">
         <Setting title="Name"><NameField label="Name" value={person.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
         {hub.groups.length > 1 && <Setting title="Group" hint="Moving keeps their own changes and follows the new group for the rest."><select aria-label="Group" value={person.groupId} onChange={event => edit(target => {target.groupId = event.target.value;}, 'Moved')}>{hub.groups.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Setting>}
-        {person.joined && <Setting title="Forgotten password" hint={`Lets ${person.name} choose a new password for their page through the invite link.${person.passkeys ? ` Their ${person.passkeys === 1 ? 'passkey is' : `${person.passkeys} passkeys are`} removed too.` : ''} Their apps stay signed in.`}><button type="button" className="ghost small" onClick={() => void live.call('POST', `/api/people/${id}/reset`, {}).then(() => live.reload()).then(() => toast('They can choose a new password with their link'), fail(toast))}>Reset</button></Setting>}
+        {person.joined && <Setting title="Forgotten password" hint={`Makes a new invite link, through which ${person.name} chooses a new password for their page. The old link stops working.${person.passkeys ? ` Their ${person.passkeys === 1 ? 'passkey is' : `${person.passkeys} passkeys are`} removed too.` : ''} Their apps stay signed in.`}><button type="button" className="ghost small" onClick={() => void live.call('POST', `/api/people/${id}/reset`, {}).then(() => live.reload()).then(() => toast('Send them the new link above. They choose a new password with it.'), fail(toast))}>Reset</button></Setting>}
         <Setting title="Make a copy" hint="A new person with the same Home, playback and permissions. Accounts and devices are not copied."><button type="button" className="ghost small" onClick={() => {setCopying(true); setName('');}}>Copy</button></Setting>
         <Setting title="Pause playing" hint={group.paused && !person.paused ? `All of ${group.name} is paused, ${person.name} with them. Turn it off in the group’s settings.` : person.paused ? `${person.name} can browse and search, but nothing plays. Something already playing runs to its end.` : 'They can still browse and search, but nothing new plays. Their history, settings and devices stay as they are.'}><Switch label="Pause playing" checked={!!person.paused} onChange={value => edit(target => {target.paused = value;}, value ? `${person.name} is paused` : `${person.name} can play again`)}/></Setting>
         <DailyLimit {...editor(page, group, person)}/>
@@ -926,7 +932,7 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
         <button className="primary" disabled={!name.trim()}>Create copy</button>
       </form>
     </Sheet>}
-    {removing && <Confirm title={`Remove ${person.name}?`} body="Their Home, connections and sign-in are deleted. What they watched is kept and comes back if you add them again." action="Remove" onClose={() => setRemoving(false)} onYes={() => {update(next => {next.people = next.people.filter(item => item.id !== id);}); toast(`${person.name} removed`); go('/');}}/>}
+    {removing && <Confirm title={`Remove ${person.name}?`} body="Their Home, connections, sign-in and devices are deleted, with what they watched here: their history and Activity. Adding them again starts them fresh. Nothing is removed from their own Trakt or MDBList." action="Remove" onClose={() => setRemoving(false)} onYes={() => {update(next => {next.people = next.people.filter(item => item.id !== id);}); toast(`${person.name} removed`); go('/');}}/>}
   </>;
 }
 
@@ -970,7 +976,7 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
         <Setting title="Make a copy" hint="A new group with the same Home, playback and sources. No people."><button type="button" className="ghost small" onClick={() => {let next = slug(`${group.name} copy`); while (hub.groups.some(item => item.id === next)) next += '-2'; update(draft => {draft.groups.push({id: next, name: `${group.name} copy`, rows: structuredClone(group.rows), settings: structuredClone(group.settings)});}); toast('Group copied'); go(`/group/${next}/settings`);}}>Copy</button></Setting>
       </div>
       <button type="button" className="danger" disabled={!!members.length || hub.groups.length < 2} onClick={() => setRemoving(true)}>Remove this group</button>
-      {!!members.length && <p className="muted small">Move or remove its people first.</p>}
+      {hub.groups.length < 2 ? <p className="muted small">It’s the hub’s only group, and a hub needs one. Add another group first.</p> : !!members.length && <p className="muted small">Move or remove its people first.</p>}
     </section>}
     {removing && <Confirm title={`Remove ${group.name}?`} body="The group and its settings are deleted." action="Remove" onClose={() => setRemoving(false)} onYes={() => {update(next => {next.groups = next.groups.filter(item => item.id !== id);}); toast('Group removed'); go('/');}}/>}
   </>;
@@ -1781,6 +1787,10 @@ function AddressField({kept, label, at, said, ask, live, toast}: {kept: string; 
 /* ---------- the manager's own account ---------- */
 export function AccountPage({hub, update, toast, go, live}: PageProps) {
   const [codes, setCodes] = useState<string[] | null>(null), [changing, setChanging] = useState(false), [ending, setEnding] = useState(false), [pass, setPass] = useState(''), [busy, setBusy] = useState(false);
+  // How many recovery codes are left (GET /api/account/recovery): said beside them, and New codes asks first while any are.
+  const [left, setLeft] = useState<number | null>(null), [renewing, setRenewing] = useState(false);
+  useEffect(() => {let on = true; void live.call<{left: number}>('GET', '/api/account/recovery').then(got => {if (on) setLeft(got.left);}, () => {}); return () => {on = false;};}, [live]);
+  const makeCodes = () => void live.call<{codes: string[]}>('POST', '/api/account/recovery', {}).then(made => {setCodes(made.codes); setLeft(made.codes.length);}, fail(toast));
   // What stays on a server that did not confirm removing its setups, as the hub said it (removeHub): then the button deletes anyway.
   const [stays, setStays] = useState('');
   const [backing, setBacking] = useState(false);
@@ -1790,11 +1800,12 @@ export function AccountPage({hub, update, toast, go, live}: PageProps) {
     <div className="card settings">
       <Setting title="Hub code" hint="You sign in with this code and your password."><span className="secret"><code>{hub.code}</code><button type="button" className="ghost small" onClick={() => {void navigator.clipboard?.writeText(hub.code).catch(() => {}); toast('Copied');}}>Copy</button></span></Setting>
       <Setting title="Password" hint="Works on any device and in a password manager."><button type="button" className="ghost small" onClick={() => setChanging(true)}>Change</button></Setting>
-      <Setting title="Recovery codes" hint="Ten spare keys for the day you lose your password. Any one gets you back in, once. They are shown only when made; making new ones retires the old."><button type="button" className="ghost small" onClick={() => void live.call<{codes: string[]}>('POST', '/api/account/recovery', {}).then(made => setCodes(made.codes), fail(toast))}>New codes</button></Setting>
+      <Setting title="Recovery codes" hint={<>Ten spare keys for the day you lose your password. Any one gets you back in, once, with a new password; your passkeys are removed then, and every other sign-in ends. They are shown only when made; making new ones retires the old.{left !== null && <> <strong>{left ? `${left} of 10 left.` : 'None made yet.'}</strong></>}</>}><button type="button" className="ghost small" onClick={() => left ? setRenewing(true) : makeCodes()}>New codes</button></Setting>
     </div>
     <Passkeys page={{hub, update, toast, go, live}}/>
     <Appearance hub={hub} update={update}/>
     <button type="button" className="ghost signout" onClick={() => void live.call('POST', '/api/signout', {}).then(() => {leaveAs(); go('/'); return live.reload();}, fail(toast))}>Sign out</button>
+    {renewing && <Confirm title="Make new recovery codes?" body={`Your ${left === 1 ? 'last code stops' : `${left} codes stop`} working. The ten new ones are shown once: save them then.`} action="Make new codes" onClose={() => setRenewing(false)} onYes={() => {setRenewing(false); makeCodes();}}/>}
     {codes && <Sheet title="Recovery codes" onClose={() => setCodes(null)}><p className="muted sheet-lead">Any one of these, with your hub code, gets you back in. Each works once. Save them now: they are not shown again.</p><ul className="codes">{codes.map(code => <li key={code}><code>{code}</code></li>)}</ul></Sheet>}
     {changing && <PasswordSheet toast={toast} onClose={() => setChanging(false)} onSave={(old, password) => live.call('POST', '/api/account/password', {old, password})}/>}
     <h3 className="sub">Danger</h3><div className="card settings"><Setting title="Delete this hub" hint="Removes the hub, everyone in it and its setup on the streaming server. There is no undo."><button type="button" className="ghost small risky" onClick={() => {setEnding(true); setPass('');}}>Delete</button></Setting></div>
@@ -1832,9 +1843,10 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
   // The keys get a step each: what plays the streams, then what fills Home.
   const names = ['You', 'Servers', 'Streams', 'Home', 'Quality', 'First person'], at = names[step];
   // Or the hub from a backup, while this copy of the site has none (offered with the first step).
-  const [restoring, setRestoring] = useState(false);
+  const [restoring, setRestoring] = useState(false), [ending, setEnding] = useState(false);
   if (restoring) return <div className="setup"><RestoreForm live={live} toast={toast} needCode={needCode} linkCode={linkCode} onBack={() => setRestoring(false)}/></div>;
   return <div className="setup">
+    {ending && <EndUnfinished live={live} toast={toast} onClose={() => setEnding(false)} onGone={() => {hubCode.forget(); go(linkCode ? `/setup/${linkCode}` : '/setup'); return live.reload();}}/>}
     <ol className="steps" aria-label="Progress">{names.map((label, index) => <li key={label} className={index === step ? 'on' : index < step ? 'done' : ''}>{label}</li>)}</ol>
     {at === 'You' && <form className="stack" onSubmit={event => {event.preventDefault(); work(live.call('POST', '/api/signup', {password: pass, code, hub: mine, proof}).then(() => {hubCode.set(mine); return live.reload();}), () => setStep(1));}}>
       <h1>Create your hub</h1><p className="muted">Choose a password. You sign in with it and the hub code below, which is made for you. Save both.</p>
@@ -1902,7 +1914,24 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
       <label htmlFor="setup-first">Name</label><input id="setup-first" value={first} onChange={event => setFirst(event.target.value)} autoComplete="off" autoFocus placeholder="e.g. Sam"/>
       <div className="split">{back}<button className="primary big" disabled={busy || !first.trim()}>Finish</button></div>
     </form>}
+    {/* Once the first step has made the hub, a way out of the rest: sign out (signing in again comes back here), or delete what was
+        started, for someone who began by mistake or meant to start from a backup, which is offered only while the site has no hub. */}
+    {hub.code && <p className="muted small center-text setup-out"><button type="button" className="link" onClick={() => void live.call('POST', '/api/signout', {}).then(() => {leaveAs(); go('/'); return live.reload();}, fail(toast))}>Sign out</button> · <button type="button" className="link" onClick={() => setEnding(true)}>Delete this hub</button></p>}
   </div>;
+}
+/* Deleting a hub whose setup never finished (SetupPage): the hub's own delete (worker/api.ts, removeHub), behind the password, as on the
+   account page. Setups on the servers are made only once the first person is added, so there is normally nothing there; the delete
+   still asks each server, and says so as the account page does if one did not confirm. Afterwards the site is empty again, back at
+   its first page, where Start from a backup is offered. */
+function EndUnfinished({live, toast, onClose, onGone}: {live: Live; toast: Toast; onClose: () => void; onGone: () => Promise<unknown>}) {
+  const [pass, setPass] = useState(''), [busy, setBusy] = useState(false), [stays, setStays] = useState('');
+  return <Sheet title="Delete this hub?" onClose={onClose}><form className="stack" onSubmit={event => {event.preventDefault(); setBusy(true);
+    void live.call('POST', '/api/hub/delete', {password: pass, ...(stays ? {anyway: true} : {})}).then(() => {toast('Hub deleted'); return onGone();}, (error: Error & {status?: number}) => {if (error.status === 409) setStays(error.message); else fail(toast)(error); setBusy(false);});}}>
+    <p className="muted sheet-lead">The hub you started is deleted, with its code and any keys you gave it. Nobody has been added yet, so nothing else goes. You can then create a hub again, or start from a backup. Type your password to confirm.</p>
+    <label htmlFor="unfinished-pass">Password</label><input id="unfinished-pass" type="password" value={pass} onChange={event => setPass(event.target.value)} autoComplete="current-password" autoFocus/>
+    {stays && <div className="notice" role="status"><span>{stays}</span></div>}
+    <button className="primary danger-fill" disabled={busy || !pass}>{busy ? 'Deleting…' : stays ? 'Delete anyway' : 'Delete'}</button>
+  </form></Sheet>;
 }
 
 /* ---------- what an invited person sees ---------- */
@@ -1965,7 +1994,7 @@ export function JoinGate({token, live, toast, manager, signedAs, onIn}: {token: 
     <button className="primary big" disabled={busy || pass.length < least}>Continue</button>
     {/* Only once they have joined: a passkey is added from their own page, after a password. Only their own opens this link. */}
     {info.joined && canPasskey() && <button type="button" className="ghost big" disabled={busy} onClick={() => {setBusy(true); void usePasskey(token).then(who => {passkeyOffer.signed('passkey', who); onIn();}, (error: Error) => toast(error.name === 'NotAllowedError' ? 'No passkey was used' : error.message, true)).finally(() => setBusy(false));}}>Use a passkey</button>}
-    <p className="muted small center-text">{info.joined ? 'Forgot it? Whoever invited you can let you choose a new one.' : 'Player apps get their own password, which you’ll find inside.'}</p>
+    <p className="muted small center-text">{info.joined ? 'Forgot it? Whoever invited you can send you a new link to choose a new one.' : 'Player apps get their own password, which you’ll find inside.'}</p>
     {/* The hub's manager is signed in on this browser: back to their own view, as from any person's page. */}
     {beside && <a className="link center-text" href="#/">Back to People</a>}
   </form>;
@@ -2020,7 +2049,7 @@ export function SignInPage({live, toast, canCreate}: {live: Live; toast: Toast; 
   // This browser remembers the last hub code used on it, so signing out never loses it.
   const [user, setUser] = useState(() => hubCode.get()), [pass, setPass] = useState(''), [code, setCode] = useState(''), [lost, setLost] = useState(false), [busy, setBusy] = useState(false);
   return <form className="setup stack gate" onSubmit={event => {event.preventDefault(); setBusy(true); void live.call('POST', '/api/signin', lost ? {username: user, recovery: code, password: pass} : {username: user, password: pass}).then(() => {passkeyOffer.signed('password', ''); hubCode.set(user.trim().toLowerCase()); return live.reload();}, fail(toast)).finally(() => setBusy(false));}}>
-    <h1>{lost ? 'Use a recovery code' : 'Sign in'}</h1><p className="muted">{lost ? 'A recovery code works once. Choose a new password with it.' : canPasskey() ? 'For the person who runs the hub. Invited? Open the link you were sent, or use your passkey below.' : 'For the person who runs the hub. Invited? Open the link you were sent.'}</p>
+    <h1>{lost ? 'Use a recovery code' : 'Sign in'}</h1><p className="muted">{lost ? 'A recovery code works once. Choose a new password with it. Your passkeys are removed, and every other sign-in ends.' : canPasskey() ? 'For the person who runs the hub. Invited? Open the link you were sent, or use your passkey below.' : 'For the person who runs the hub. Invited? Open the link you were sent.'}</p>
     <label htmlFor="in-user">Hub code</label><input id="in-user" value={user} onChange={event => setUser(event.target.value)} autoComplete="username" autoCapitalize="none" autoFocus/>
     <p className="muted small">The short code you got when you created the hub.</p>
     {lost && <><label htmlFor="in-code">Recovery code</label><input id="in-code" value={code} onChange={event => setCode(event.target.value)} autoComplete="off"/></>}

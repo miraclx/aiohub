@@ -50,8 +50,9 @@ interface Persona {id: string; name: string; [key: string]: unknown}
 interface Preset {type: string; instanceId: string; enabled: boolean; options: Record<string, unknown>}
 interface Stored {services?: unknown; presets?: Preset[]; formatter?: unknown; jellyfin?: {primary?: unknown; personas?: Persona[]; segments?: boolean}; [key: string]: unknown}
 // `changed`: at least one setup was written (made or saved again) on AIOStreams or AIOMetadata. For the hub itself (notice.ts);
-// never part of what a page is answered.
-export interface Synced {state: 'ok' | 'partial' | 'needs-key' | 'stuck' | 'error'; message?: string; more?: boolean; changed?: boolean}
+// never part of what a page is answered. `others`: what anyone but the hub's manager is told instead of `message`, where that asks
+// for something only the manager can do (they alone open Hub, Sources): api.ts, sync.
+export interface Synced {state: 'ok' | 'partial' | 'needs-key' | 'stuck' | 'error'; message?: string; others?: string; more?: boolean; changed?: boolean}
 
 const basic = (home: Home) => ({authorization: `Basic ${btoa(`${home.uuid}:${home.password}`)}`, accept: 'application/json', 'user-agent': 'AIOHub/1.0'});
 const short = () => [...crypto.getRandomValues(new Uint8Array(2))].map(n => n.toString(16).padStart(2, '0')).join('').slice(0, 3);
@@ -281,7 +282,7 @@ async function create(env: Env, hub: string, config: Stored, service: string, ta
     // AIOStreams tries the debrid key while checking a new setup; a key it cannot use is by far the usual reason for a refusal.
     const why = unkeyed(answer.status === 429 ? '' : ((await answer.json().catch(() => null)) as {error?: {message?: string}} | null)?.error?.message ?? '', config);
     if (answer.status === 429) return {state: 'error', message: 'AIOStreams is not taking new setups right now. Try again in an hour.'};
-    if (/401|403|unauthori[sz]ed|forbidden/i.test(why)) return {state: 'error', message: `${service} did not accept the key. Replace it under Hub, Sources.`};
+    if (/401|403|unauthori[sz]ed|forbidden/i.test(why)) return {state: 'error', message: `${service} did not accept the key. Replace it under Hub, Sources.`, others: `${service} did not accept the hub’s key, so nothing can play yet. Whoever runs the hub needs to replace it.`};
     console.error('create refused', answer.status, plain(why));
     return {state: 'error', message: 'AIOStreams refused the setup. Nothing was created; it will be tried again on your next change.'};
   }
@@ -1069,10 +1070,12 @@ export const SETUPS_OWNER = NOBODY;
    17: so do the Kids' Channels and Animation Studios folders' posters (data.ts, posterOf; 2026-12-08).
    18: Up Next on the hub's or a group's Home reaches only those with Trakt and its sync off (data.ts, nextFor; 2026-12-08).
    19: every picture at its new address, filed by its source (public/art; the old ones answer with a redirect: public/_redirects; 2026-12-08).
-   20: SubSource beside OpenSubtitles, in each person's subtitle languages, on a hub with a SubSource key (learned:D-SS-1; 2026-12-08).
+   20: the Standard and Full stream labels put each line break inside its line's condition, so a stream lacking a line's parts
+   (no sound, channels or languages, say) never ends on an empty line (src/labels.json; 2026-12-08).
+   21: SubSource beside OpenSubtitles, in each person's subtitle languages, on a hub with a SubSource key (learned:D-SS-1; 2026-12-08).
    Only a hub with a key holds anything new; every hub is saved again once all the same, and a hub without one writes nothing,
    its setups being unchanged. */
-export const SETUPS_VERSION = 20, SETUPS = 'setups';
+export const SETUPS_VERSION = 21, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {
@@ -1121,7 +1124,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   const vault = vaultFrom(secretRows.results), accounts = new Map<string, string>();
   for (const name of data.services) {const account = SERVICE[name] ? await held<string>(env, vault, hub.id, HUB_OWNER, `debrid:${name}`) : null; if (account) accounts.set(name, account);}
   const key = accounts.get(service);
-  if (!key) return {state: 'needs-key', message: `Connect ${service} under Hub, Sources, so there is something to play from.`};
+  if (!key) return {state: 'needs-key', message: `Connect ${service} under Hub, Sources, so there is something to play from.`, others: `Nothing can play yet: whoever runs the hub needs to connect ${service}.`};
   const top: Want = {rows: data.rows, settings: settingsOf(data.defaults)}, watching = new Map<string, string>();
   // A key kept while its person moves where progress is kept (places.ts) records nothing and hides nothing: they are still on Here,
   // or on their way back to it, and ticks Here then never echo into MDBList.
