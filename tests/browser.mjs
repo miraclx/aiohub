@@ -2344,16 +2344,16 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
 }
 
 // ---------- the preview (/?sample): this same site, with a pretend hub in the browser behind it ----------
-// Nothing it does reaches the hub: every request it makes is looked at, and none is to the hub or to another site (public cover
-// art for the rows of folders aside, as on a real hub). What it has no answer for it says
-// on the console, and that is counted too.
+// Nothing it does reaches the hub: every request it makes is looked at, and none is to the hub or to another site. Its only pictures
+// are the folders' art, from the site's own files (public/art), and the titles' posters, drawn in the page (src/sample/fake.ts):
+// its titles are made up, so no real poster would fit. What it has no answer for it says on the console, and that is counted too.
 {
-  const context = await browser.newContext({viewport: {width: 1280, height: 820}, colorScheme: 'dark'}), sample = await context.newPage(), asked = [], unanswered = [];
+  const context = await browser.newContext({viewport: {width: 1280, height: 820}, colorScheme: 'dark'}), sample = await context.newPage(), asked = [], unanswered = [], pictures = new Set();
   // Mid-afternoon, whenever this runs: the recorded evening then falls on one day, as it does for most visitors. (Just after
   // midnight a play that began before it is worded differently, on a real hub too.)
   const noon = new Date(); noon.setHours(15, 0, 0, 0); await context.clock.install({time: noon});
   sample.on('pageerror', error => errors.push(`preview: ${error.message}`)); sample.on('console', message => {if (/^sample:/.test(message.text())) unanswered.push(message.text());});
-  sample.on('request', request => {const url = new URL(request.url()); if (/^\/(api|h)\//.test(url.pathname) || (url.origin !== new URL(BASE).origin && request.resourceType() !== 'image')) asked.push(request.url());});
+  sample.on('request', request => {const url = new URL(request.url()); if (request.resourceType() === 'image') pictures.add(request.url()); if (/^\/(api|h)\//.test(url.pathname) || url.origin !== new URL(BASE).origin) asked.push(request.url());});
   const at = async hash => {await sample.goto(`${BASE}/?sample#${hash}`); await sample.locator('.preview-bar').waitFor();}, snap = async name => {if (shots) await sample.screenshot({path: `${shots}/preview-${name}.png`});};
   const said = text => toast(sample).filter({hasText: text}).waitFor(), rowSwitch = name => sample.getByRole('switch', {name: `Show ${name} on Home`});
   await at('/'); await sample.getByText('Add someone to Family').waitFor();
@@ -2421,7 +2421,11 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.equal(new Set(slots).size, 1, slots.join(' ')); if (shots) {await shared.scrollIntoViewIfNeeded(); await sample.screenshot({path: `${shots}/preview-activity-signins.png`});}
   assert.deepEqual(await sample.locator('.plays .on-device').evaluateAll(lines => lines.filter(line => !line.innerText.replace('⋯', '').trim() || line.innerText.trim().startsWith('⋯')).length), 0, 'no ⋯ on its own');
   for (const words of [/· paused for \d+ min/, /, last heard \d/, /· marked as watched/, /Runs longer than listed \(88 min\)/, /Watched \d+ of \d+ min · skipped \d+ min/, /· stopped at \d+%/, /\d{1,2}:\d\d [AP]M to \d{1,2}:\d\d [AP]M/]) await sample.locator('main').getByText(words).first().waitFor();
-  await sample.getByText('A title saved to a device to watch later shows as downloaded once the whole file was read', {exact: false}).waitFor(); assert.ok(await sample.locator('.plays .posters span[style*="/posters/"]').count() > 5, 'each title has a picture');
+  await sample.getByText('A title saved to a device to watch later shows as downloaded once the whole file was read', {exact: false}).waitFor(); const drawn = await sample.locator('.plays li').evaluateAll(lines => lines.map(line => [line.querySelector('.title')?.textContent ?? '', line.querySelector('.posters span')?.style.backgroundImage ?? '']).filter(([, art]) => art));
+  assert.ok(drawn.length > 5 && drawn.every(([, art]) => art.startsWith('url("data:image/svg+xml,')), 'each title has a poster, drawn in the page');
+  // Two titles, two posters; the same title (a series' episodes), the same one.
+  const byTitle = new Map(); for (const [title, art] of drawn) {assert.ok(!byTitle.has(title) || byTitle.get(title) === art, title); byTitle.set(title, art);}
+  assert.ok(byTitle.size > 1 && new Set(byTitle.values()).size === byTitle.size, [...byTitle.keys()].join(', '));
   // Filtered to a group, the shared sign-in names only its people.
   await at('/group/friends/activity'); await sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Dev and Eve'}).waitFor(); assert.equal(await sample.getByText(/and 3 others/).count(), 0);
   // A group of two still says whose each line is.
@@ -2537,7 +2541,8 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
     await sample.locator('.for-you-set .kinds-head', {hasText: /^Kinds of pick/}).waitFor(); assert.deepEqual(await sample.locator('.home-hint a').evaluateAll(links => links.map(link => link.getAttribute('href'))), id === 'eve' ? [] : ['#/me/playback'], id);
     await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();}
   assert.equal((await sample.locator('.toast span').allTextContents()).join(''), '', 'no page says something went wrong just for being opened');
-  assert.deepEqual(unanswered, [], 'the preview answers everything the pages ask'); assert.deepEqual(asked, [], 'the preview asks the network for nothing but the site’s own files and public cover art');
+  assert.deepEqual(unanswered, [], 'the preview answers everything the pages ask'); assert.deepEqual(asked, [], 'the preview asks the network for nothing but the site’s own files');
+  assert.ok(pictures.size > 0, 'the folders’ art is shown'); assert.deepEqual([...pictures].filter(url => !url.startsWith(`${BASE}/art/`) && !url.startsWith('data:') && url !== `${BASE}/favicon.svg`), [], 'its pictures: the folders’ art from public/art, and posters drawn in the page');
   // The pretend hub is its own file, fetched only for the preview: the real site never loads it.
   const real = await open(), files = []; real.on('request', request => files.push(new URL(request.url()).pathname)); await real.goto(BASE + '/'); await real.getByRole('heading', {name: 'Sign in'}).waitFor(); assert.ok(files.includes('/app.js') && !files.some(file => file.startsWith('/sample-')), JSON.stringify(files)); await real.close();
   await context.close();
