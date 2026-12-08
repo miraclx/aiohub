@@ -9,6 +9,10 @@ Newest first. Dates are the commit dates on `main`.
 - Old setups are named by their server, under its list, not on its row. One the server no longer holds now counts as removed, so
   those left behind by an earlier move clear by themselves.
 - "History brought over to Yeb for 12 people" shows while a move's history is coming and for a day after, not for a month.
+- Subtitles read a track's name before its forced flag: "Full", "Dialogue" or "SDH" is every line, "Signs", "Songs", "Forced" or
+  "Foreign parts" only the forced ones. Always now picks an anime release's full English lines even when they are flagged forced, and
+  a dub still starts with its signs and songs.
+- Activity's details say which subtitle each play started with, and why: "Subtitles: English · Full (Always)".
 - Old setups are never given up on. After 30 days the hub keeps trying once a week until the server confirms they are gone, and
   says so: "couldn't be removed yet. The hub keeps trying weekly; your keys may still be there."
 - Trending, Top Rated and Popular now come from the hub, made once for everyone with the same content limit. Each opens at once
