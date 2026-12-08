@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- For you picks read far less of the database: about 1,100 rows a pick instead of about 21,800 at 100 people, the same picks. A pick read
+  everyone's plays on the hub to find a person's latest ones, twice, and read everything the person had seen twice; it now reads their
+  own latest plays once, by an index of their own (migration 0085), and what they have seen once. A day of the local test hub at 100
+  people reads about 1.5 million rows instead of 5.9 million (the Free plan's database answers 5 million a day). docs/limits.md, What
+  the picks cost, has the numbers, and corrects the earlier ones, which were measured with no history on the hub.
 - Before a big release goes by the day it opens in cinemas where each person watches, as before; with no day listed for their
   country, or no country known yet (and on a hub's or a group's Home), it goes by TMDB's own date and now says whose: "out 18 Dec in
   the US". A release that opens somewhere two or more weeks after TMDB's date stays on there for its week after, and is over for each
