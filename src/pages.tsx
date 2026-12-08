@@ -4,7 +4,7 @@ import {QRCodeSVG} from 'qrcode.react';
 import {ACCENTS, SAMPLE, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
-import {hubReached, leftOf, needsOf, roughly} from './data';
+import {hubNeedsOf, hubReached, leftOf, needsOf, roughly} from './data';
 import type {Left, Need} from './data';
 import type {Noted} from './activity';
 import {DragDropProvider} from '@dnd-kit/react';
@@ -132,8 +132,10 @@ function NeedsLook({needs, hub, servers = [], live, toast}: {needs: Need<Person>
   const [added, setAdded] = useState<Record<string, {name: string; said: string}>>({}), [hubSaid, setHubSaid] = useState('');
   const people = [...new Map(needs.map(need => [need.person.id, need.person])).values()], gave = (person: {id: string; name: string}) => (said: string) => setAdded(was => ({...was, [person.id]: {name: person.name, said}}));
   const after = Object.entries(added).filter(([id]) => !people.some(person => person.id === id)), reached = !!hub?.reached || !!hubSaid;
-  if (!reached && !people.length && !servers.length && !after.length) return null;
-  return <div className="card needs"><h3>Needs a look</h3><ul>{reached && <HubReached said={hubSaid} live={live} toast={toast} onAdded={setHubSaid}/>}{people.map(person => <li key={person.id}><strong>{person.name}</strong>
+  // The hub's own lines, after its budget's (src/data.ts, hubNeedsOf): old setups still there past 30 days, a backup due.
+  const own = hub ? hubNeedsOf({late: [...new Map((hub.leaving ?? []).filter(one => one.late).map(one => [one.host, {host: one.host, name: one.name || one.host}])).values()], backupAt: hub.jobs?.backupAt, made: hub.jobs?.made}, Date.now()) : [];
+  if (!reached && !own.length && !people.length && !servers.length && !after.length) return null;
+  return <div className="card needs"><h3>Needs a look</h3><ul>{reached && <HubReached said={hubSaid} live={live} toast={toast} onAdded={setHubSaid}/>}{own.map(line => <li key={line.key}><a href={line.to}>{line.text}</a></li>)}{people.map(person => <li key={person.id}><strong>{person.name}</strong>
     <ul>{needs.filter(need => need.person.id === person.id).map(need => <li key={need.key} className={need.extra ? 'with-action' : undefined}>{need.extra && added[person.id] ? <span role="status">{added[person.id].said}</span> : <a href={need.to}>{need.text}</a>}{need.extra && <AddToday person={person} live={live} toast={toast} again={!!added[person.id]} onAdded={gave(person)}/>}</li>)}</ul></li>)}
     {after.map(([id, one]) => <li key={id}><strong>{one.name}</strong><ul><li className="with-action"><span role="status">{one.said}</span><AddToday person={{id, name: one.name}} live={live} toast={toast} again onAdded={gave({id, name: one.name})}/></li></ul></li>)}
     {servers.length > 0 && <li><strong>Servers</strong><ul>{servers.map(line => <li key={line}><button type="button" className="link" onClick={() => document.getElementById('servers')?.scrollIntoView({behavior: 'smooth'})}>{line}</button></li>)}</ul></li>}</ul></div>;
@@ -1396,8 +1398,10 @@ const SERVER_DOES = {aiostreams: 'Finds the streams, and answers apps behind you
 const hostOf = (address: string | undefined) => {try {return new URL(address ?? '').hostname;} catch {return '';}};
 /* After a move: how many people's history is on their new setup, and how many are still being brought over. */
 const peopleOf = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
-const historyMovedLine = (done: number, waiting: number) => !waiting ? `History brought over to the new server for ${peopleOf(done)}.`
-  : `History ${done ? `brought over to the new server for ${peopleOf(done)}, and ` : ''}still being brought over for ${peopleOf(waiting)}. ${waiting === 1 ? 'Their old setup stays' : 'Their old setups stay'} until it’s there.`;
+const historyMovedLine = (done: number, waiting: number, to: string) => !waiting ? `History brought over to ${to} for ${peopleOf(done)}.`
+  : `History ${done ? `brought over to ${to} for ${peopleOf(done)}, and ` : ''}still being brought over for ${peopleOf(waiting)}. ${waiting === 1 ? 'Their old setup stays' : 'Their old setups stay'} until it’s there.`;
+const dayOf = (seconds: number) => new Date(seconds * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'});
+const listOf = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
 const SERVER_NAMES = {aiostreams: 'AIOStreams', aiometadata: 'AIOMetadata'} as const;
 /* A server's trouble as it stands: the span still going (until TROUBLE_QUIET after its last bad minute), else the last one that
@@ -1466,8 +1470,22 @@ function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     <div className="section-head"><div><h2>Servers</h2><p className="muted">Your hub stands on two outside services, each with a list. The top one is live. The next in line is kept ready, and if the top one fails, the hub moves everyone there by itself and tells you.</p></div></div>
     {list('home')}
     {list('streams')}
-    <p className="muted small keys-line">Your keys are kept on the live server and the next in line on each list.</p>
+    <p className="muted small keys-line">{keysLine(hub, uptimes, now)}</p>
   </section>;
+}
+/* Where everyone's keys are, as the setups the hub holds put them (each setup carries them): the live server and the next in line on each
+   list; a server that stopped being the next in line, until its week is up (`until`: worker/api.ts, keptUntil); and a server with old
+   setups still to be removed (worker/native.ts, leftShown), until they are. Each server named once, where its keys stay longest. */
+function keysLine(hub: Hub, uptimes: Uptimes | null, now: number) {
+  const said = new Set<string>(), named = (side: Side, url: string) => {const name = nameOf(uptimes, side, url); if (said.has(name)) return ''; said.add(name); return name;};
+  const sides = (['home', 'streams'] as const).map(side => ({side, top: (side === 'home' ? hub.metaUrl : hub.hostUrl) || hub.usual?.[SIDES[side].server] || '', rest: ((side === 'home' ? hub.homesAlso : hub.streamsAlso) ?? []) as Listed[]}));
+  const live = sides.flatMap(({side, top, rest}) => [top ? named(side, top) : '', ...rest.filter(one => one.role === 'next').map(one => named(side, one.url))]).filter(Boolean);
+  const until = new Map<string, string[]>();
+  for (const {side, rest} of sides) for (const one of rest) if (one.role !== 'next' && one.until && one.until * 1000 > now) {const name = named(side, one.url); if (name) until.set(dayOf(one.until), [...until.get(dayOf(one.until)) ?? [], name]);}
+  const left = (hub.leaving ?? []).filter(one => one.count || one.gaveUp).map(one => named(one.side, `https://${one.host}`)).filter(Boolean);
+  const parts = [live.length ? `Your keys are kept on ${listOf(live)}` : 'Your keys are kept on the servers your hub uses', ...[...until].map(([day, names]) => `on ${listOf(names)} until ${day}`),
+    ...(left.length ? [`on ${listOf(left)} until the old setups there are removed`] : [])];
+  return `${parts.length > 2 ? `${parts.slice(0, -1).join('; ')}; and ${parts[parts.length - 1]}` : parts.join(', and ')}.`;
 }
 /* One server on a list, as its row says it (worker/tiers.ts: the place is the role). The top: live, how it is doing (the apps' calls, then
    the hub's own check failing: its last time), or for a day after the hub moved there by itself, why. The next in line: how ready it is.
@@ -1477,7 +1495,8 @@ const DAY_S = 86_400;
 function stateOf(hub: Hub, side: Side, url: string, one: Listed | null, now: number, named: (url: string) => string): {dot: string; text: string; off?: boolean} {
   if (one?.failing) return {dot: 'bad', off: true, text: `${one.failing.why === 'refused' ? 'Not passing its checks' : 'Not answering'} since ${clock(one.failing.since * 1000)}`};
   if (one) {
-    if (one.role !== 'next') return {dot: 'off', text: 'Standing by'};
+    // (Kept ready a week after it stopped being the next in line: worker/api.ts, keptUntil.)
+    if (one.role !== 'next') return {dot: 'off', text: one.until && one.until * 1000 > now ? `Standing by · ready until ${dayOf(one.until)}` : 'Standing by'};
     if (one.ready) return {dot: 'ok', text: `Next in line · Ready${side === 'streams' ? offeredNote(hub, one.missing ?? []) : ''}`};
     if (one.refused) return {dot: 'bad', text: 'Next in line · Didn’t accept the hub’s setup yet. The hub tries again every few minutes.'};
     return {dot: 'wait', text: side === 'streams' ? `Next in line · Getting ready${offeredNote(hub, one.missing ?? [])}` : `Next in line · Getting ready: ${one.done ?? 0} of ${one.of ?? 0}`};
@@ -1518,12 +1537,13 @@ function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hu
     : `Ready for everyone. History follows within minutes, and ${live_} stands by next.`;
   // Taken off a list while its setups there go (worker/api.ts, failoverShown): greyed at the bottom until they are gone.
   const leaving = (hub.failover?.leaving ?? []).filter(one => one.side === side && !urls.includes(one.url));
+  // Old setups still on a server (worker/native.ts, leaving), by its name, under the list: on a row they read as that server's trouble (the
+  // live one's, as often as not: the setups it held before a move away and back). Not one leaving its list: its greyed row says it.
+  const hostName = (host: string) => named(`https://${host}`), left = leavingLine((hub.leaving ?? []).filter(one => one.side === side && !leaving.some(item => hostIn(item.url) === one.host)), hostName);
   const under = side === 'home' ? [actedLine(hub, 'aiometadata', named),
-    // After a move, each person's history on their new setup (worker/history.ts, verify): counts only.
-    hub.jobs?.historyMoving || hub.jobs?.historyMoved ? historyMovedLine(hub.jobs.historyMoved ?? 0, hub.jobs.historyMoving ?? 0) : '',
-    // Old setups on a server no longer listed (worker/native.ts, leaving), not one leaving its list (its row says it); those on a listed one are said on its row.
-    leavingLine((hub.leaving ?? []).filter(one => !urls.some(url => hostIn(url) === one.host) && !leaving.some(item => hostIn(item.url) === one.host)))]
-    : [actedLine(hub, 'aiostreams', named),
+    // After a move, each person's history on their new setup (worker/history.ts, verify): counts only, for a day after the last arrived.
+    hub.jobs?.historyMoving || hub.jobs?.historyMoved ? historyMovedLine(hub.jobs.historyMoved ?? 0, hub.jobs.historyMoving ?? 0, named(urls[0] ?? '')) : '', left]
+    : [actedLine(hub, 'aiostreams', named), left,
       // What AIOStreams gave when titles were asked to play (worker/servers.ts, countStreams): its trouble never shows as app calls.
       hub.streams ? `Since ${new Date(`${hub.streams.since}T12:00:00Z`).toLocaleDateString(undefined, {day: 'numeric', month: 'short'})}: ${hub.streams.asked} ${hub.streams.asked === 1 ? 'title' : 'titles'} asked to play, ${hub.streams.failed} got nothing from AIOStreams${hub.streams.none ? `, and ${hub.streams.none} little-known ${hub.streams.none === 1 ? 'title' : 'titles'} had none` : ''}.` : ''];
   return <div className={`card server-list ${side}`}>
@@ -1534,17 +1554,16 @@ function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hu
         const from = urls.indexOf(String(event.operation.source.id)), to = event.operation.source.index;
         if (from >= 0 && from !== to) arrange(moved(urls, from, to));
       }}><ol className="server-order" aria-label={`${what.title} servers, in order`}>{urls.map((url, at) => {
-        const one = at ? others[at - 1] : null, state = stateOf(hub, side, url, one, now, named), up = uptimesOf(uptimes, side).find(item => item.host === hostIn(url)), left = (hub.leaving ?? []).find(item => item.host === hostIn(url));
+        const one = at ? others[at - 1] : null, state = stateOf(hub, side, url, one, now, named), up = uptimesOf(uptimes, side).find(item => item.host === hostIn(url));
         return <ServerLine key={url} url={url} name={named(url)} index={at} disabled={busy || urls.length < 2} off={!!state.off} onOpen={() => setOpened(url)}
-          status={<><span className={`dot ${state.dot}`} aria-hidden="true"/><span>{state.text}{up ? ` · ${percent(up.d30)} up over 30 days` : ''}</span></>}
-          notes={left ? [leavingLine([left])] : []}/>;
+          status={<><span className={`dot ${state.dot}`} aria-hidden="true"/><span>{state.text}{up ? ` · ${percent(up.d30)} up over 30 days` : ''}</span></>}/>;
       })}
         {leaving.map(one => <li key={one.url} className="off leaving"><div className="server-text"><strong>{named(one.url)}</strong><span className="status-line small"><span className="dot off" aria-hidden="true"/><span>{one.held ? 'Leaving · saving history first' : `Leaving · removing setups, ${Math.max(0, one.of - one.left)} of ${one.of} done`}</span></span></div></li>)}
       </ol></DragDropProvider>}
     {under.filter(Boolean).map(line => <p key={line} className="muted small server-also">{line}</p>)}
     {!!urls.length && <button type="button" className="ghost small add-server" disabled={busy} onClick={() => setAdding(true)}>Add a server</button>}
     {opened && urls.includes(opened) && (at => <ServerSheet side={side} hub={hub} url={opened} name={named(opened)} at={at} state={stateOf(hub, side, opened, at ? others[at - 1] : null, now, named)} up={uptimesOf(uptimes, side).find(item => item.host === hostIn(opened))}
-      left={(hub.leaving ?? []).find(item => item.host === hostIn(opened))} onClose={() => setOpened('')}
+      left={(hub.leaving ?? []).find(item => item.host === hostIn(opened) && item.side === side)} onClose={() => setOpened('')}
       onRemove={() => {setOpened(''); setRemoving(opened);}}/>)(urls.indexOf(opened))}
     {removing && <Confirm title={`Remove ${named(removing)}?`} body={what.gone} action="Remove" onClose={() => setRemoving('')}
       onYes={() => {const url = removing; setRemoving(''); void saveRest(urls.slice(1).filter(other => other !== url), `${named(url)} is leaving the list`);}}/>}
@@ -1559,20 +1578,20 @@ function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hu
     {first && <Confirm plain title={`Move everyone to ${named(first.url)} now?`} action="Move everyone now" onClose={unasked} onYes={() => makeFirst(first)} body={moveBody}/>}
   </div>;
 }
-/* One row, as a Home row is (home.tsx, RowCard): its grip, its name and status, notes (old setups still there), and a ›: anywhere on it
-   opens it. A failing one is greyed (`off`). Nothing else on the row. */
-function ServerLine({url, name, index, disabled, off, status, notes, onOpen}: {url: string; name: string; index: number; disabled: boolean; off: boolean; status: ReactNode; notes: string[]; onOpen: () => void}) {
+/* One row, as a Home row is (home.tsx, RowCard): its grip, its name and status, and a ›: anywhere on it opens it. A failing one is greyed
+   (`off`). Nothing else on the row. */
+function ServerLine({url, name, index, disabled, off, status, onOpen}: {url: string; name: string; index: number; disabled: boolean; off: boolean; status: ReactNode; onOpen: () => void}) {
   const sortable = useSortable({id: url, index, disabled});
   return <li ref={sortable.ref} className={`${index === 0 ? 'first' : ''}${off ? ' off' : ''}${sortable.isDragging ? ' dragging' : ''}`}>
     <Grip handleRef={sortable.handleRef} label={`Move ${name}`}/>
     <button type="button" className="row-open" aria-label={`About ${name}`} onClick={onOpen}/>
-    <div className="server-text"><strong>{name}</strong><span className="status-line small">{status}</span>{notes.map(note => <small key={note}>{note}</small>)}</div>
+    <div className="server-text"><strong>{name}</strong><span className="status-line small">{status}</span></div>
     <span className="row-more" aria-hidden="true">›</span>
   </li>;
 }
 /* A server opened: its address, its place and how it stands, its uptime over 30 days, old setups still on it, and Remove at the foot (asked
    first); the live one can't be removed until another is moved to the top. */
-function ServerSheet({side, hub, url, name, at, state, up, left, onRemove, onClose}: {side: Side; hub: Hub; url: string; name: string; at: number; state: {text: string}; up?: Uptime; left?: {host: string; count: number; gaveUp: number}; onRemove: () => void; onClose: () => void}) {
+function ServerSheet({side, hub, url, name, at, state, up, left, onRemove, onClose}: {side: Side; hub: Hub; url: string; name: string; at: number; state: {text: string}; up?: Uptime; left?: {side: Side; host: string; count: number; gaveUp: number; late?: number}; onRemove: () => void; onClose: () => void}) {
   const one = at ? ((side === 'home' ? hub.homesAlso : hub.streamsAlso) ?? [])[at - 1] as Listed | undefined : undefined;
   return <Sheet title={name} onClose={onClose}>
     <dl className="server-facts">
@@ -1581,14 +1600,17 @@ function ServerSheet({side, hub, url, name, at, state, up, left, onRemove, onClo
       {side === 'home' && one?.role === 'next' && <><dt>People ready there</dt><dd>{(one.of ?? 0) ? `${Math.min(one.done ?? 0, one.of ?? 0)} of ${peopleCount(one.of ?? 0)}` : 'Nobody has a Home yet'}</dd></>}
       {side === 'streams' && <><dt>Sources</dt><dd>{sourcesLine(hub, at ? one?.missing ?? [] : hub.missing ?? [])}</dd></>}
       <dt>Uptime</dt><dd>{up ? `${percent(up.d30)} over the last 30 days` : 'The uptime tracker doesn’t list it'}</dd>
-      {left && <><dt>Old setups</dt><dd>{leavingLine([left])}</dd></>}
+      {left && <><dt>Old setups</dt><dd>{leavingLine([left], () => name)}</dd></>}
     </dl>
     {at === 0 ? <p className="muted small">This is the live one, so it can’t be removed. Move another to the top first.</p>
       : <div className="split"><button type="button" className="ghost" onClick={onRemove}>Remove</button></div>}
   </Sheet>;
 }
 /* Setups left on servers the hub moved away from (worker/native.ts, leaving): what is still to be removed there, and what stays. */
-const leavingLine = (all: {host: string; count: number; gaveUp: number}[]) => all.map(one => [one.count ? `${one.count} old ${one.count === 1 ? 'setup' : 'setups'} on ${one.host} still to be removed.` : '', one.gaveUp ? `${one.gaveUp} old ${one.gaveUp === 1 ? 'setup' : 'setups'} on ${one.host} could not be removed and ${one.gaveUp === 1 ? 'stays' : 'stay'} there.` : ''].filter(Boolean).join(' ')).join(' ');
+/* Over 30 days there (`late`): still tried, weekly (worker/native.ts, leaving: never given up on since 8 Dec), said as Needs a look says it. */
+const setups = (n: number) => `${n} old ${n === 1 ? 'setup' : 'setups'}`;
+const leavingLine = (all: {host: string; count: number; gaveUp: number; late?: number}[], name: (host: string) => string) => all.map(one => [one.count > (one.late ?? 0) ? `${setups(one.count - (one.late ?? 0))} on ${name(one.host)} still to be removed.` : '',
+  one.late ? `${setups(one.late)} on ${name(one.host)} couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.` : '', one.gaveUp ? `${one.gaveUp} old ${one.gaveUp === 1 ? 'setup' : 'setups'} on ${name(one.host)} could not be removed and ${one.gaveUp === 1 ? 'stays' : 'stay'} there.` : ''].filter(Boolean).join(' ')).join(' ');
 /* Public servers to pick from, for one side, each with how often it was up over the last 30 days (worker/uptime.ts: the tracker's figures,
    kept a day), the best first, the tracker named with a link. Every row the same two lines: its name, then its address, uptime and whether it
    is on your list. One already listed (`taken`) is greyed and can't be picked; one that can't be used with the hub at all (its AIOMetadata
@@ -1689,7 +1711,9 @@ function RefreshAddress({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}
   const notice = hub.jobs?.notice ?? null, [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [removing, setRemoving] = useState(false);
   const failed = !!notice?.result && notice.result !== 'ok';
   const status = !notice ? 'Off' : failed ? 'Last call didn’t go through' : `On · ${notice.host}${notice.at && notice.result ? ` · Last called ${clock(notice.at * 1000)}` : ''}`;
-  const callNow = () => {setBusy(true); void live.call<{result: string}>('POST', '/api/notice/call', {}).then(got => {toast(got.result === 'ok' ? 'Called. It went through.' : got.result === 'later' ? 'Called a few minutes ago. The hub calls again within 5 minutes.' : 'Called, but it didn’t go through.', got.result !== 'ok' && got.result !== 'later'); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
+  // Too soon (worker/notice.ts, callNow): when the last call was, in this device's time, and when it can be called again.
+  const soon = (at: number, wait: number) => {const minutes = Math.max(1, Math.ceil(wait / 60)); return `Called at ${clock(at * 1000)}. You can call again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`;};
+  const callNow = () => {setBusy(true); void live.call<{result: string; at?: number; wait?: number}>('POST', '/api/notice/call', {}).then(got => {toast(got.result === 'ok' ? 'Called. It went through.' : got.result === 'later' ? soon(got.at ?? 0, got.wait ?? 0) : 'Called, but it didn’t go through.', got.result !== 'ok' && got.result !== 'later'); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
   return <section className="refresh">
     <div className="section-head"><div><h2>Refresh address</h2><p className="muted">Tells a refresher tool to reload people’s apps when Home changes.</p></div></div>
     <div className="card notify-card refresh-card">

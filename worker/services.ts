@@ -56,7 +56,7 @@ const SERVICES: Record<string, Service> = {
   hbo: {image: '/covers/03.jpg', ask: '1899', has: [1899, 1825], flix: 'hbo-max', blend: ['movie', 'series']},
   prime: {image: '/covers/04.jpg', ask: '9', has: [9, 2100], flix: 'amazon-prime', blend: ['movie', 'series']},
   crunchyroll: {image: '/covers/06.jpg', ask: '283', has: [283, 1968], flix: 'crunchyroll', blend: ['movie'], overall: true},
-  discovery: {image: 'https://raw.githubusercontent.com/itsrenoria/fusion-starter-kit/f2dfa43ed0b35394fe70a25b2b39349d582ba5d0/resources/widgets/streaming/wide/rdnoni/tinted/discoveryplus-wide-tinted.png', ask: '520', has: [520, 584], flix: 'discovery-plus', blend: ['series'], overall: true, reality: true},
+  discovery: {image: '/covers/discovery-63cad8e1.jpg', ask: '520', has: [520, 584], flix: 'discovery-plus', blend: ['series'], overall: true, reality: true},
 };
 // `slug`: an MDBList list's on its site, which the hub reads it by. `theme`, `tail`: a genre's TMDB search, as above.
 interface Opened {catalog?: {type: string}; slug?: string; part?: {type: string; params: Record<string, string>}; theme?: Record<string, string>; tail?: Record<string, string>}

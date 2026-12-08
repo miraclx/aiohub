@@ -48,7 +48,7 @@ for one left at its end. PlaybackInfo and streams are never answered from these 
 | What changes a Home | What a copy from before it is good for |
 |---|---|
 | 5 minutes pass | used at once, asked for again behind |
-| They watch (a stop, and once a minute while the spot moves on a device), a call to Trakt goes through later, tick, un-tick, save, drop, clear, or change anything else from an app; the hub ticks, hearts or drops on their setup or adds to their MDBList | a row that follows what they do (Recommended, For you, Right now, all films and shows, what's coming up, any row not known to be everybody's; every row while their Watched titles leaves watched titles out everywhere): the app waits for the answer; only a stand-in. So is one asked for within a minute after. Everybody's rows (Trending, Top Rated, Popular, the Services, Genres and Mixed Genre folders) and the libraries: used at once, and asked for again behind so the marks on their titles catch up by the next open |
+| They watch (a stop, and once a minute while the spot moves on a device), a call to Trakt goes through later, tick, un-tick, save, drop, clear, or change anything else from an app; the hub ticks, hearts or drops on their setup or adds to their MDBList | a row that follows what they do (Recommended, picked rows, all films and shows, what's coming up, any row not known to be everybody's; every row while their Watched titles leaves watched titles out everywhere): the app waits for the answer; only a stand-in. So is one asked for within a minute after. Everybody's rows (Trending, Top Rated, Popular, the Services, Genres and Mixed Genre folders) and the libraries: used at once, and asked for again behind so the marks on their titles catch up by the next open |
 | Their setup is saved: a setting, a row, a pick of the day, an update, a server change | nothing; and for a minute after, nothing is kept, as AIOMetadata may still answer by the old one |
 | Their content limit changes (their own, their group's, the hub's, another group) | nothing, from the save itself |
 | A list is shared no more, Trakt or MDBList is disconnected | nothing: every copy it could be in is deleted |
@@ -399,7 +399,7 @@ ratings and paused spots all are (MDBList sync brings back watched marks only), 
    kind as the copy (titles' states, viewings, what is on the watchlist, ratings, drops). Each person's outcome is kept
    (`server_history`: `switched`, `carried` old, copy or none, `verified`), and the Servers card says how many people's history is
    brought over and how many are still being brought over. Until it is seen there, the setup they left is kept (`hold` on the `left:`
-   row: never removed, never given up on); its thirty days to be removed count from the moment it is. A try, in the history step
+   row: never removed); its thirty days of daily tries count from the moment it is, weekly ones after (learned:D-FO-2). A try, in the history step
    (7 calls at most): the new setup read (2 calls) and put together with the copy, every try, so someone with no copy before has one;
    a setup they left, not read since, read too while it answers and put together with the copy (2 calls, once; one the switch read
    already is not read again); enough of each kind and every setup they left read: seen there, and those setups let go. A setup they

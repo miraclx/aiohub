@@ -65,6 +65,10 @@ const TITLES = {
       MediaStreams: [{Type: 'Audio', Index: 0, Language: 'jpn'}, {Type: 'Subtitle', Index: 1, Language: 'eng', IsForced: true}, {Type: 'Subtitle', Index: 2, Language: 'eng'}, {Type: 'Subtitle', Index: 3, Language: 'fre'}]},
     {Id: 'subs-en', Name: 'EN', Path: 'https://streams.example/en.mkv', Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', DefaultAudioStreamIndex: 0, DefaultSubtitleStreamIndex: null,
       MediaStreams: [{Type: 'Audio', Index: 0, Language: 'eng'}, {Type: 'Subtitle', Index: 1, Language: 'eng', IsForced: true}, {Type: 'Subtitle', Index: 2, Language: 'eng'}]}]},
+  // Anime as releases label it (learned:L-PL-04): the full English lines flagged forced and named so, the signs and songs not flagged; one
+  // version in Japanese, one dubbed in English.
+  'film-anime': {Name: 'Blue Lantern', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: ['jpn', 'eng'].map(audio => ({Id: `anime-${audio}`, Name: audio.toUpperCase(), Path: `https://streams.example/anime-${audio}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', DefaultAudioStreamIndex: 0, DefaultSubtitleStreamIndex: null,
+    MediaStreams: [{Type: 'Audio', Index: 0, Language: audio}, {Type: 'Subtitle', Index: 1, Language: 'eng', IsForced: true, Title: 'English - Full (Forced)'}, {Type: 'Subtitle', Index: 2, Language: 'eng', IsForced: false, Title: 'English - Signs-Songs'}]}))},
   'film-gate': {Name: 'Lantern Road', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: ['1080p', '2160p'].map((name, n) => ({Id: `src${n}0000000000000000000000000000`, Name: name, Path: `https://streams.example/${n}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}))},
 };
 http.createServer(async (request, answer) => {
@@ -135,6 +139,10 @@ http.createServer(async (request, answer) => {
     if (rest.startsWith('/MediaSegments/')) {const items = TITLES[rest.split('/')[2].split('?')[0]]?.Segments ?? []; return send(200, {Items: items, TotalRecordCount: items.length, StartIndex: 0});}
     const offered = /^\/Items\/([^/?]+)\/(?:PlaybackInfo|MediaSources)(?:\?|$)/.exec(rest);
     if (offered && TITLES[offered[1]]?.MediaSources) return send(200, {MediaSources: TITLES[offered[1]].MediaSources, PlaySessionId: 'ps1'});
+    // One title by its Id: a version's Id is no title's, so it is not found, as a server says it.
+    const one = request.method === 'GET' ? /^\/(?:Users\/[^/]+\/)?Items\/([^/?]+)(?:\?|$)/.exec(rest)?.[1] : '';
+    if (one && !TITLES[one] && Object.values(TITLES).some(title => title.MediaSources?.some(source => source.Id === one))) return send(404, {});
+    if (one && TITLES[one] && !rest.startsWith('/Users/')) return send(200, TITLES[one]);
     const item = rest.startsWith(`/Users/${uuid}/Items/`) ? rest.split('/').pop().split('?')[0] : '';
     if (TITLES[item]) return send(200, TITLES[item]);
     if (item === AIOM_ITEM) return send(200, {Id: AIOM_ITEM, Name: 'Meta Movie', ServerId: uuid, UserData: {Key: uuid}, Poster: `${UP}/jellyfin/${uuid}/Items/${AIOM_ITEM}/Images/Primary`});
@@ -437,7 +445,8 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.deepEqual(listed.collections[0].folders.map(item => [item.title, item.sources.map(source => source.type).join(' '), item.mergeMode]), [...['Apple TV', 'Netflix', 'Disney+', 'HBO Max', 'Prime Video', 'Paramount+', 'Crunchyroll', 'K-Drama+'].map(name => [name, 'movie series', 'interleaved']), ['Discovery+', 'series', undefined]]);
   assert.ok(listed.collections.flatMap(item => item.folders.flatMap(folder => folder.sources)).every(source => listed.catalogs.some(item => item.id === source.catalogId && item.type === source.type && item.enabled && !item.showInHome)));
   assert.deepEqual(listed.collections[0].after, {id: 'trakt.trending.movies', type: 'movie'}); // Trending Shows is off above, so not sent assert.deepEqual(listed.collections[2].after, {id: 'tmdb.top_rated', type: 'series'});
-  const folder = listed.collections[0].folders[0]; assert.equal(folder.title, 'Apple TV'); assert.match(folder.coverImageUrl, /^https:\/\//);
+  // Its picture from the hub's own address, at twice the site's size (scripts/covers.py).
+  const folder = listed.collections[0].folders[0]; assert.equal(folder.title, 'Apple TV'); assert.match(folder.coverImageUrl, /^https?:\/\/[^/]+\/covers\/apple-tv-2x-[0-9a-f]{8}\.jpg$/);
   assert.equal(listed.catalogs.find(item => item.id === folder.sources[0].catalogId && item.type === folder.sources[0].type).showInHome, false);
   assert.deepEqual(playerOf('Benjamin').config.collections.map(item => item.title), ['Services', 'Genres', 'Mixed Genre Collections']);
   assert.deepEqual(players().catalogModifications, [], 'AIOStreams shows no rows');
@@ -795,7 +804,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   const chunks = async (path, count, ago) => {for (let n = 0; n < count; n++) await read(path, `bytes=${n * MB8}-${(n + 1) * MB8 - 1}`, ago - n);};
   // Each version's size is kept by the id the app was shown; a title with one version gives that one to a read that names none.
   await offer('r-full', 1700); await offer('r-part', 1700); await offer('r-live', 500); await offer('r-whole', 1700);
-  assert.deepEqual(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'size:rfull'")[0].items), {s: {srcfull1: 100 * 1048576, srcfull2: 99}, d: {srcfull1: '105 MB', srcfull2: '1 MB'}});
+  assert.deepEqual(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'size:rfull'")[0].items), {s: {srcfull1: 100 * 1048576, srcfull2: 99}, d: {srcfull1: '105 MB', srcfull2: '1 MB'}, v: ['srcfull1', 'srcfull2'], t: 'r-full'});
   await chunks('/Videos/r-full/stream.mkv?static=true&MediaSourceId=src-full-1', 12, 1600); // 96 of its 100 MiB, 12 reads
   await chunks('/Videos/r-part/stream.mkv?static=true', 5, 1600); // 40 of its 100 MiB, half an hour ago
   await chunks('/Videos/r-live/stream.mkv?static=true', 5, 400); // 40%, still going a few minutes ago
@@ -1802,7 +1811,7 @@ test('subtitles, per person and inherited: the user every app reads (signing in,
   const ask = async (app, path, method = 'GET', body) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: app.auth}, body: body === undefined ? undefined : JSON.stringify(body)}); return {status: got.status, body: await got.json().catch(() => null)};};
   const said = user => [user.Configuration.SubtitleMode, user.Configuration.SubtitleLanguagePreference];
   const everywhere = async app => {const me = await ask(app, '/Users/Me'), byId = await ask(app, `/Users/${app.me}`); assert.equal(me.status, 200); assert.deepEqual(said(byId.body), said(me.body)); assert.equal(me.body.Configuration.PlayDefaultAudioTrack, true, 'the rest as their server says'); return said(me.body);};
-  const starts = async app => Object.fromEntries((await ask(app, `/Items/film-subs/PlaybackInfo?UserId=${app.me}`, 'POST', {DeviceProfile: {}})).body.MediaSources.map(source => [source.Name, source.DefaultSubtitleStreamIndex]));
+  const starts = async (app, item = 'film-subs') => Object.fromEntries((await ask(app, `/Items/${item}/PlaybackInfo?UserId=${app.me}`, 'POST', {DeviceProfile: {}})).body.MediaSources.map(source => [source.Name, source.DefaultSubtitleStreamIndex]));
   const state = async () => (await owner('GET', '/api/state')).body.hub;
   const person = async change => {const p = (await state()).people.find(one => one.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: change(p.settings), can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v})).status, 200);};
   const group = async change => {const p = (await state()).people.find(one => one.id === 'ada'), g = (await state()).groups.find(one => one.id === p.groupId); assert.equal((await owner('PUT', `/api/groups/${g.id}`, {name: g.name, rows: g.rows, settings: change(g.settings), paused: !!g.paused, v: g.v})).status, 200);};
@@ -1818,12 +1827,35 @@ test('subtitles, per person and inherited: the user every app reads (signing in,
   let app = await signIn(); assert.deepEqual(said(app.user), ['Smart', 'eng']); assert.deepEqual(await everywhere(app), ['Smart', 'eng']);
   // Each version starts with it: the Japanese one with full English subtitles, the English one with only its forced lines.
   assert.deepEqual(await starts(app), {JP: 2, EN: 1});
+  // A track's name says what it holds before its flag does: in Japanese the full lines (named Full, flagged forced), dubbed the signs and
+  // songs (named so, not flagged).
+  assert.deepEqual(await starts(app, 'film-anime'), {JPN: 1, ENG: 2});
+  // A title asked for by one of its versions' Ids, which their server does not know (8 Dec, Odin on Home refreshes): answered as the
+  // title it belongs to, and said as a version's (front.ts, asTitle). An Id the hub has not offered stays not found, said as unknown.
+  let byVersion; for (let i = 0; i < 30; i++) {byVersion = await fetch(`${BASE}${at}/Items/anime-eng?userId=${app.me}`, {headers: {authorization: app.auth}}); if (byVersion.status === 200) break; await new Promise(done => setTimeout(done, 100));}
+  assert.deepEqual([byVersion.status, (await byVersion.json()).Name, byVersion.headers.get('x-hub-item')], [200, 'Blue Lantern', 'version']);
+  const unknown = await fetch(`${BASE}${at}/Items/vq-1?userId=${app.me}`, {headers: {authorization: app.auth}}); await unknown.body?.cancel();
+  assert.deepEqual([unknown.status, unknown.headers.get('x-hub-item')], [404, 'unknown']);
   // A setting the page can choose and nothing else.
   {const p = (await state()).people.find(one => one.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: {...p.settings, subtitleMode: 'sometimes'}, can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v})).status, 400);}
   // The hub's choice for everyone, then her group's, then her own: the nearest wins, as for any setting. Each reaches the app she is
   // already signed in on, with no new sign-in.
   await everyone(defaults => ({...defaults, subtitleMode: 'always'})); assert.deepEqual(await everywhere(app), ['Always', 'eng']); assert.deepEqual(await starts(app), {JP: 2, EN: 2});
+  // Always is the full lines, never the signs and songs (8 Dec: picked for Always while the full lines were flagged forced).
+  assert.deepEqual(await starts(app, 'film-anime'), {JPN: 1, ENG: 1});
+  // The choice is kept on the sitting that plays it and shown in Activity's details: the track, and why.
+  assert.equal((await ask(app, '/Sessions/Playing', 'POST', {ItemId: 'film-anime', MediaSourceId: 'anime-eng', PositionTicks: 0})).status, 204);
+  const subsOf = async () => {for (let i = 0; i < 50 && !sql("SELECT count(*) AS n FROM sittings WHERE item = 'film-anime'")[0].n; i++) await new Promise(done => setTimeout(done, 100)); return sql("SELECT subtitles FROM sittings WHERE item = 'film-anime'").map(row => row.subtitles);};
+  assert.deepEqual(await subsOf(), ['English · Full (Always)']);
+  assert.equal((await owner('GET', '/api/activity')).body.sittings.find(row => row.item === 'film-anime')?.subtitles, 'English · Full (Always)');
+  // A sitting begun before the choice was known takes it from its next report noted (a stop is, always).
+  sql("UPDATE sittings SET subtitles = NULL WHERE item = 'film-anime'");
+  assert.equal((await ask(app, '/Sessions/Playing/Stopped', 'POST', {ItemId: 'film-anime', MediaSourceId: 'anime-eng', PositionTicks: 600e7})).status, 204);
+  for (let i = 0; i < 30 && !sql("SELECT subtitles FROM sittings WHERE item = 'film-anime'")[0]?.subtitles; i++) await new Promise(done => setTimeout(done, 100));
+  assert.deepEqual(await subsOf(), ['English · Full (Always)'], 'from the next report');
+  sql("DELETE FROM sittings WHERE item = 'film-anime'; DELETE FROM plays WHERE item = 'film-anime'");
   await group(settings => ({...settings, subtitleMode: 'forced', subtitles: ['French', 'English']})); assert.deepEqual(await everywhere(app), ['OnlyForced', 'fre']); assert.deepEqual(await starts(app), {JP: 1, EN: 1});
+  assert.deepEqual(await starts(app, 'film-anime'), {JPN: 2, ENG: 2});
   await person(settings => ({...settings, subtitleMode: 'never'})); assert.deepEqual(await everywhere(app), ['None', 'fre']); assert.deepEqual(await starts(app), {JP: -1, EN: -1});
   await person(settings => ({...settings, subtitleMode: 'always'})); assert.deepEqual(await starts(app), {JP: 3, EN: 2}, 'French first, then English where there is no French');
   await person(settings => ({...settings, subtitleMode: 'file'})); assert.deepEqual(await everywhere(app), ['Default', 'fre']); assert.deepEqual(await starts(app), {JP: null, EN: null}, 'as the file and their server say');
@@ -2410,7 +2442,7 @@ test('folders hold what they say: where each is filled from, and what a Home kep
   for (const [n, item] of SHIPPED.entries()) {assert.equal(new Set(item.folders.map(folder => folder.image)).size, item.folders.length); assert.deepEqual(item.folders.map(folder => [folder.title, folder.image, folder.kinds]), made[n].folders.map(folder => [folder.title, folder.image, folder.parts.map(part => part.part?.type ?? part.catalog.type)]));}
   // Two were renamed and their pictures, which carry the old names, replaced: a Home kept before says the new one, in its place, hidden as it was; a
   // name of someone's own stays.
-  const kept = (id, change) => current([oldRow(id, {covers: structuredClone(BEFORE.find(item => item.row === id).folders).map(change)})])[0], stop = 'https://raw.githubusercontent.com/itsrenoria/fusion-starter-kit/f2dfa43ed0b35394fe70a25b2b39349d582ba5d0/resources/widgets/genres/square/orangebyte/color/documentary-square-color.png';
+  const kept = (id, change) => current([oldRow(id, {covers: structuredClone(BEFORE.find(item => item.row === id).folders).map(change)})])[0], stop = SHIPPED.find(item => item.row === 'movies-by-genre').folders.find(folder => folder.title === 'Stop Motion').image;
   assert.deepEqual(kept('movies-by-genre', cover => cover.title === 'Arthouse Animation' ? {...cover, hidden: true} : cover).covers[9], {title: 'Stop Motion', image: stop, hidden: true});
   assert.equal(kept('movies-by-genre', cover => cover.title === 'Arthouse Animation' ? {...cover, title: 'Clay'} : cover).covers[9].title, 'Clay');
   assert.deepEqual(kept('mixed-genre', cover => cover).covers.map(cover => cover.title), ['Historical Blockbusters', 'Learning Corner', 'Myths and Legends', 'Techno Thrillers', 'Whodunits']);
@@ -2418,6 +2450,28 @@ test('folders hold what they say: where each is filled from, and what a Home kep
   const between = current([oldRow('mixed-genre', {covers: [{title: 'History, in order', image: SHIPPED.find(item => item.row === 'mixed-genre').folders.find(folder => folder.title === 'Learning Corner').was[0]}]})])[0].covers;
   assert.deepEqual(between.map(cover => [cover.title, cover.image]).find(([title]) => title === 'Learning Corner'), ['Learning Corner', '/covers/33.jpg']);
   assert.ok(!kept('mixed-genre', cover => cover).covers.some(cover => folderFits('mixed-genre', cover.image, 'kids'))); assert.deepEqual(homeOf([oldRow('mixed-genre')], true, false, null, 'kids').collections, []);
+});
+/* Every folder's picture is the hub's own (scripts/covers.py; learned:D-PX-1): the site's at its row's house size, the apps' twice that, each
+   a JPEG in public/covers under a size cap. 8 Dec: 45 came from GitHub as PNGs of about 400 KB (Discovery+ 2.5 MB), kept 5 minutes. */
+const jpegSize = bytes => {
+  assert.ok(bytes[0] === 0xff && bytes[1] === 0xd8, 'a JPEG');
+  for (let at = 2; at < bytes.length;) {const mark = bytes[at + 1], length = bytes.readUInt16BE(at + 2); if (mark >= 0xc0 && mark <= 0xc3) return [bytes.readUInt16BE(at + 7), bytes.readUInt16BE(at + 5)]; at += 2 + length;}
+  return null;
+};
+test('every folder’s picture is the hub’s own: a JPEG here, at its row’s house size for the site and twice that for the apps, under a size cap', () => {
+  const made = JSON.parse(readFileSync('worker/collections.json', 'utf8')), HOUSE = {'movies-by-service': [420, 242]}, read = path => readFileSync(`public${path}`);
+  for (const [n, row] of SHIPPED.entries()) {
+    const [w, h] = HOUSE[row.row] ?? [420, 235];
+    for (const [m, folder] of row.folders.entries()) {
+      const cover = made[n].folders[m].cover, what = `${row.title}: ${folder.title}`;
+      assert.match(folder.image, /^\/covers\/[\w-]+\.jpg$/, what); assert.match(cover, /^\/covers\/[\w-]+-2x-[0-9a-f]{8}\.jpg$/, what);
+      const one = read(folder.image), two = read(cover);
+      assert.deepEqual(jpegSize(one), [w, h], what); assert.ok(one.length <= 70_000, `${what}: ${one.length} bytes`);
+      assert.deepEqual(jpegSize(two), [w * 2, h * 2], what); assert.ok(two.length <= 200_000, `${what}, for the apps: ${two.length} bytes`);
+    }
+  }
+  // Kept for good by browsers and apps: a name is never given other art.
+  assert.match(readFileSync('public/_headers', 'utf8'), /\n\/covers\/\*\n {2}! Cache-Control\n {2}Cache-Control: public, max-age=31536000, immutable\n/);
 });
 /* The Services folders (worker/services.ts, worker/blend.ts). tests/service-blends.json: for the ten kinds made, what each list said in the US
    on 3 December 2026 and the sixty that came out of it, as measured then. */

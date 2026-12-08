@@ -7,3 +7,7 @@
 # The clip a paused person's apps play (worker/front.ts, gateFor): any player may fetch it.
 /gate.mp4
   Access-Control-Allow-Origin: *
+# Folder pictures (scripts/covers.py): a file here is never changed, new art gets a new name, so browsers and apps keep each for good.
+/covers/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable

@@ -144,7 +144,7 @@ export interface Levelling {total: number; done: number; home: number; suggest: 
    seconds; manager only). */
 /* historyOwed: since when (unix seconds) the copy of their history kept by the hub has been owed to their setup, made again, that has not
    taken it in (worker/history.ts), once that is over a day; the hub keeps sending it by itself. */
-export interface Person {historyOwed?: number; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
+export interface Person {historyOwed?: number; silent?: {device: string; since: number | null}[]; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
@@ -175,8 +175,9 @@ export interface Addon {id: string; name: string; note: string; locked?: boolean
    the case). A label only: a quiet line beside such a device says so. No behaviour hangs off it. */
 export const KEEPS_ROWS = ['Nuvio'];
 /* A listed server's place under the top (worker/tiers.ts): the next in line, kept ready, or standing by; and whether the site's own checks
-   find it failing, since when and why. */
-export interface Tier {role: 'next' | 'standby'; failing?: {since: number; why: 'no answer' | 'refused'}}
+   find it failing, since when and why. `until`: one standing by that was the next in line still holds its setups until then (unix
+   seconds), a week after (worker/api.ts, keptUntil). */
+export interface Tier {role: 'next' | 'standby'; failing?: {since: number; why: 'no answer' | 'refused'}; until?: number}
 export interface Hub {
   /* A page the manager set for people to open (Hub, General; worker/notice.ts), sent to everyone signed in to the hub. */
   setupPage?: string;
@@ -206,8 +207,9 @@ export interface Hub {
      copies of Homes stood in; `opened`: kept copies of titles opened lately stood in (worker/kept.ts). */
   trouble?: {server: 'aiostreams' | 'aiometadata'; since: number; until: number; failed: number; total: number; stood?: boolean; opened?: boolean}[];
   /* Manager only, while there are any: setups left on servers the hub moved away from (worker/native.ts, leftShown), by server: how
-     many are still to be removed, and how many could not be and stay there. */
-  leaving?: {host: string; count: number; gaveUp: number}[];
+     many are still to be removed, of them how many for over 30 days (`late`: tried weekly until the server confirms them gone), and how
+     many were given up on before 8 Dec and stay there. By side (`side`): one host may serve both. */
+  leaving?: {side: 'home' | 'streams'; host: string; count: number; gaveUp: number; late?: number; name?: string}[];
   /* Manager only, once any title was asked to play: what came back from AIOStreams through people's own setups, the last two weeks
      (worker/servers.ts, countStreams): asked, none because AIOStreams failed, none for a title nobody here has played; since (UTC day). */
   streams?: {asked: number; failed: number; none: number; since: string};
@@ -243,8 +245,9 @@ export interface Hub {
     /* Copies of people's history on their own servers (worker/history.ts), only once there is one: when the last was made (unix seconds), how many are
        kept, and how many were too big to keep (the copy kept before stays). */
     historyAt?: number; historyKept?: number; historyBig?: number; historyToCopy?: number; historyMoving?: number; historyMoved?: number;
-    // When the last backup was begun (worker/backup.ts), once there was one.
-    backupAt?: number;
+    // When the last backup was begun (worker/backup.ts), once there was one; when the hub was made (unix seconds), for Needs a look's
+    // backup line (hubNeedsOf).
+    backupAt?: number; made?: number;
     // When Needs a look was last read for the notification address (worker/needs.ts), once it was.
     needsAt?: number | null;
     /* The lists under the ready-made folders and rows (worker/listcheck.ts): the last run, what the last whole check found gone or nearly
@@ -544,9 +547,10 @@ export function withWaiting(rows: Row[], before: Row[]): Row[] {
    films alone, or its shows. Kids get only the folders made for children: the others are filtered title by title after fetching, so
    they come thin, and shows with a rating read loosely slip through. Teen loses Adult Animation. The site shows the same folders the
    player apps get (native.ts). */
-const FRK = `${ART}resources/widgets/genres/wide/dannyrutledge/`;
+// (By the folder's name, as its picture is named by its content: scripts/covers.py.)
+const GENRE = (title: string) => COLLECTION.get('movies-by-genre')!.folders.find(folder => folder.title === title)!.image;
 const KIDS_ONLY: Record<string, {[K in Kind]?: string[]}> = {
-  'movies-by-genre': {movie: [`${FRK}kids-wide.png`, `${FRK}family-movie-night-wide.png`, `${FRK}favorite-cartoons-wide.png`, `${FRK}lovable-monsters-wide.png`, '/covers/20.jpg', '/covers/21.jpg'], series: [`${FRK}kids-wide.png`, `${FRK}nature-wide.png`]},
+  'movies-by-genre': {movie: ['Kids', 'Family Movie Night', 'Favorite Cartoons', 'Lovable Monsters', 'Animated Comedies', 'Animation'].map(GENRE), series: ['Kids', 'Nature'].map(GENRE)},
 };
 const NOT_FOR_TEEN: Record<string, {[K in Kind]?: string[]}> = {'movies-by-genre': {movie: ['/covers/17.jpg']}};
 /* By-service folders under a limit come from TMDB's where-to-watch instead of the public lists, asking for rated films only (and
@@ -950,7 +954,9 @@ export const roughly = (count: number) => (count < 100 ? count : Number(count.to
    How long each is let be before it is said: a sync that fails (their own page waits as long), a history that has stopped (it tries
    again by itself, so only once it has not managed for a day), a profile still being set up after it was made. */
 export const LOOK_AFTER = 3600, STOPPED_AFTER = 86400;
-export interface NeedPerson {id: string; name: string; paused?: boolean; over?: boolean; made?: number; ready?: boolean; historyOwed?: number;
+/* `silent`: an app of theirs that stopped reporting plays (worker/api.ts, silentQuery): by device ("Strand · Mac"), when it last reported
+   one (unix seconds; null for never). */
+export interface NeedPerson {id: string; name: string; paused?: boolean; over?: boolean; made?: number; ready?: boolean; historyOwed?: number; silent?: {device: string; since: number | null}[];
   history?: {again: boolean} | null; matching?: {on?: boolean; failing?: number | null; why?: string | null; until?: number} | null; level?: {failing?: number | null; why?: string | null} | null}
 /* A paused player still using up requests (worker/api.ts, `used`), by device; never what was playing. */
 export interface Left {person: string; device: string; since: number; used: number; now: number}
@@ -971,8 +977,31 @@ export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: nu
     // Past today's limit (worker/requests.ts): the manager can give them a little more for today. Not while they are paused anyway.
     if (person.over && !person.paused) add('limit', 'settings', 'Reached today’s limit.', true);
     for (const item of left) if (item.person === person.id) add(`paused ${item.device}`, 'devices', `${item.device ? item.device.replace(' · ', ' on ') : 'A player app'} has been paused for ${span(item.now - item.since)} and has used about ${roughly(item.used)} requests.`);
+    // An app that plays without reporting (learned:L-DL-05): until it reports again. The date in UTC, as a notification says it too.
+    for (const item of person.silent ?? []) add(`silent ${item.device}`, 'devices', `${item.device.replace(' · ', ' on ')} hasn’t reported plays${item.since ? ` since ${new Date(item.since * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'})}` : ''}. Ask them to check ${item.device.split(' · ')[0]} is up to date.`);
     return out;
   });
+}
+/* The hub's own lines, nobody's (Needs a look on top, told as the rest: worker/needs.ts, under the hub): old setups on a server still
+   there after 30 days (`late`, by host with the server's name: worker/native.ts, leaving), and no backup downloaded in BACKUP_EVERY (the
+   last begun, else when the hub was made: a new hub is not asked at once). Its busy day is told too (busySaid), not shown here: the bar on
+   People says it. */
+export const BACKUP_EVERY = 30 * 86400;
+export interface HubNeed {key: string; text: string; to: string}
+export const lateSaid = (name: string) => `Old setups on ${name} couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.`;
+export function hubNeedsOf(hub: {late?: {host: string; name: string}[]; backupAt?: number | null; made?: number}, now: number): HubNeed[] {
+  const time = now / 1000, out: HubNeed[] = [], last = hub.backupAt || hub.made || 0;
+  for (const one of hub.late ?? []) out.push({key: `late ${one.host}`, text: lateSaid(one.name), to: '#/hub/health'});
+  if (last && time - last > BACKUP_EVERY) out.push({key: 'backup', text: 'No backup downloaded in 30 days.', to: '#/hub/general'});
+  return out;
+}
+/* A busy day (worker/requests.ts, busyOf), one way for the bar on People (src/live.ts, busyLine, in the page's time) and the notification
+   (`until`: "midnight UTC"): told once a day, by the day (worker/api.ts, needsNow). */
+export function busySaid(busy: {share: number; top: string; assumed?: number}, until: string) {
+  const by = busy.top === 'site' ? 'this site' : busy.top;
+  // With no allowance set, the plan's free 100,000 is taken (worker/util.ts, warnedAt), and the line says so.
+  const of = busy.assumed ? `the ${busy.assumed.toLocaleString('en-US')} requests a day the free plan allows` : 'today’s allowance';
+  return `Busy day: about ${Math.round(busy.share / 10) * 10}% of ${of} is used${by ? `, mostly by ${by}` : ''}. If it runs out, apps stop until ${until}.`;
 }
 /* The hub at its daily budget (worker/requests.ts, the cap): one line of its own on top of Needs a look, with Add 10% today for the hub
    (src/pages.tsx, NeedsLook), told once as the others are (worker/needs.ts, by HUB_NEED). `until`: when plays come back, in the page's own
@@ -1090,4 +1119,4 @@ export function newPerson(hub: Hub, name: string, groupId: string): Person {
 export const emptyHub = (): Hub => ({name: '', code: '', hostUrl: '', services: [], addons: defaultAddons(), defaults: defaultSettings(), rows: defaultRows(), groups: [], people: [], me: {name: '', theme: 'auto', passkeys: []}});
 
 /* One entry on Activity, in the words the screen uses (src/activity.tsx). What a player last reported, not a full play-by-play log. */
-export interface Play {art?: string; id: string; personId: string; title: string; detail: string; when: string; dated?: boolean; live?: boolean; quiet?: boolean; day: 'Today' | 'Yesterday' | 'Earlier this week'; progress?: number; on: string; version?: string; where?: string; parts?: [number, number][]; ranges?: string[]; mark?: number; line?: string; longer?: string; clock?: string; down?: boolean; signin?: boolean; people?: string[]; stamp?: number}
+export interface Play {art?: string; id: string; personId: string; title: string; detail: string; when: string; dated?: boolean; live?: boolean; quiet?: boolean; day: 'Today' | 'Yesterday' | 'Earlier this week'; progress?: number; on: string; version?: string; subtitles?: string; where?: string; parts?: [number, number][]; ranges?: string[]; mark?: number; line?: string; longer?: string; clock?: string; down?: boolean; signin?: boolean; people?: string[]; stamp?: number}

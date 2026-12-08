@@ -220,23 +220,31 @@ and if the top one fails, the hub moves everyone there by itself and tells you.
 Home and posters  AIOMetadata                                  Drag to reorder. The top one is live.
   ⋮⋮ Yeb          Moved here at 19:42: Midnight stopped answering · 99.88% up over 30 days      ›
   ⋮⋮ Viren        Next in line · Getting ready: 7 of 12 · 98.2% up over 30 days                ›
+  ⋮⋮ Elf          Standing by · ready until 15 Dec                                              ›
   ⋮⋮ Midnight     Not answering since 19:40   (greyed)                                          ›
      Nova         Leaving · removing setups, 9 of 12 done   (greyed, no grip)
-  History brought over to the new server for 12 people.
+  History brought over to Yeb for 12 people.
+  7 old setups on Midnight still to be removed.
   [Add a server]
 Streams  AIOStreams                                            Drag to reorder. The top one is live.
   ⋮⋮ streams.example        In use · Working                                                 ›
   ⋮⋮ backup.example         Next in line · Ready (2 sources not offered there)               ›
   ⋮⋮ spare.example          Standing by                                                      ›
-Your keys are kept on the live server and the next in line on each list.
+Your keys are kept on Yeb, streams.example, Viren and backup.example; on Elf until 15 Dec; and on Midnight until the old setups
+there are removed.
 ```
 
 (Built 7 December, the Servers block redesigned; rows by tier the same day: tiered readiness, above. Servers are named as the uptime
-tracker names them, the address only in a server's detail. "Moved here at 19:42: Midnight stopped answering" is the top row's status for a
+tracker names them, the address only in a server's detail. 8 December: one that stopped being the next in line says until when its setups
+stay (api.ts, keptUntil: only while the hub still holds some there); the keys line names where keys are, each server once (pages.tsx,
+keysLine), where it read "on the live server and the next in line" through that week; old setups are a line under their list by the
+server's name, not a note on its row (on the live row they read as its fault); "History brought over" is the last move's, shown while some
+are still coming and for a day after the last arrived (it read on for 30 days); and a 401 to a removal counts as gone, as a read takes it
+(native.ts, removed: seven left on a server that no longer held them were "still to be removed" for good). "Moved here at 19:42: Midnight stopped answering" is the top row's status for a
 day after a move by itself, then plain In use. Remove asks first ("Remove Viren? Everyone's setups there are removed, and it stops standing
 by."); a removed server drops to the bottom, greyed, "Leaving · removing setups, 9 of 12 done" (or "saving history first" while one waits
 for its history to be read), until none is left there, when its note goes from the hub's failover record too (api.ts, failoverShown, as
-the card is read); one that is down is removed when it answers, given up after 30 days. The move asked
+the card is read); one that is down is removed when it answers, tried weekly after 30 days and never given up on. The move asked
 first says "Ready for 8 of 12 people. Midnight stays live for the other 4 until theirs is ready, a few minutes. History follows within
 minutes, and Midnight stands by next.", or "Ready for everyone. ..." Add a server shows each public server in two lines, its name, then its
 address, uptime and whether it is on your list; those that can't be used with the hub are behind one line ("3 more can't be used with your
@@ -349,7 +357,9 @@ by itself.
 - **Act from the first day,** on the three conditions; every move reported. (6 Dec: a week watching first was dropped, as downtime
   by choice.)
 - **A hub of one person may move** on that person's evidence, with the hub's own check agreeing.
-- **An old setup waits at most 30 days** (built).
+- **An old setup is never given up on** (8 Dec, owner; learned:D-FO-2): tried daily for 30 days, then weekly, its password kept, until its
+  server confirms it gone (200, 401 or 404); the manager told once at 30 days. Until then it was given up at 30 days and its password
+  dropped, so a server back later kept the keys for good.
 - **History is copied half an hour after watching settles,** and weekly (built).
 - **Notifications:** an address the manager gives; ntfy recommended; two kinds only.
 - **(7 Dec, building step 4)** The checks and the switch run in the cron, and in each run between the fifth minutes only after one read
