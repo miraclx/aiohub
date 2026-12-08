@@ -454,16 +454,29 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
   people in 8 of 200 picks; now from the day. After the change (e99bacc): about 1,110 rows a pick at 100 people (1.47 million rows a
   day), 1,170 at 50 (0.60 million), and about 6,900 for someone with 3,090 plays (17,950 before, on a hub of six such people); the
   picks the same (one at 100 people made 20 minutes later, the order of who goes next following the clock).
+  The same trap, hub-wide (8 Dec): sending the setups asked who had played anything as `SELECT DISTINCT person FROM plays WHERE hub = ?
+  UNION SELECT DISTINCT person FROM fetches WHERE hub = ? AND title IS NOT NULL`, every play and named fetch of the hub (10,363 rows a
+  send at 100 people, 798,000 a day: 54% of the day's reads, 66% of the background work's, once the picks were fixed). Asked of each person with the
+  people instead (`CASE WHEN EXISTS (their plays) THEN 1 WHEN EXISTS (their fetches with a title) THEN 0 END`), SQLite's plan is a
+  SEARCH of plays_person_recent (hub=? AND person=?) and of a partial index of named fetches (hub=? AND person=?), each EXISTS
+  stopping at its first row: 100 rows a send. Without the partial index it took fetches_person_at (hub, person, at), where titles
+  opened and never fetched (no title, `at` 0) come first, so someone who only opened titles read them all. The day at 100 people:
+  1.49 million rows read before, 0.69 million after; at 50, 0.60 and 0.35 million.
 - Evidence: the harness's runs of a3b4e5e and e99bacc at 6 (3,500 plays of history each), 50 and 100 people, 8 Dec, each run's
   `pick_days` and `foryou` compared row by row (a first run with the index oldest first changed one person's seed: plays of the same
-  second came the other way round); each statement measured on a local hub of 13,000 plays (Miniflare's D1). Kept privately.
+  second came the other way round); each statement measured on a local hub of 13,000 plays (Miniflare's D1). Who played: the
+  harness's runs of 05464cd and 55e997c at 50 and 100 people, the played and fetched sets compared in each run's database; the plans
+  and rows of every statement asking for named fetches (Activity, Needs a look, Recommended's scan, a person's setup) with and
+  without the partial index, on a local hub of 100 people, 8,000 plays and 7,700 fetches, 5,000 of them opened and never fetched
+  (only the per-person EXISTS changed plan). Kept privately.
 - Confidence: measured (local, Miniflare's D1).
 - Led to: migration 0085 (plays_person_recent, newest first like plays_recent, so plays of the same second keep their order: read the
   other way, one person's pick took another seed); one read of the latest plays a pick (HERE carries `place`); the seen turn reads what
   is kept before reading what they have seen; each title taken once in the Worker, in the order the GROUP BY gave
-  ([limits.md](limits.md), What the picks cost).
+  ([limits.md](limits.md), What the picks cost); who played asked of each person as the setups are sent, and migration 0087
+  (fetches_titled) ([limits.md](limits.md), What sending the setups costs).
 - Code: `worker/foryou.ts` (gathered), `worker/rows.ts` (HERE, hereOf), `worker/seen.ts` (seenAsk, once, refreshSeen),
-  `migrations/0085_plays_person_recent.sql`
+  `migrations/0085_plays_person_recent.sql`, `worker/native.ts` (WHO_PLAYED), `migrations/0087_fetches_titled.sql`
 
 ### D-CO-1 The hub's daily budget is a cap
 - Decided: 7 Dec, by the owner.

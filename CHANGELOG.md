@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- Sending the hub's setups again reads a row a person to learn who has played or fetched anything, not every play on the hub. It
+  read every play and named fetch each time, about 800,000 rows a day at 100 people, the background work's largest read; now about
+  7,600. A day of the local test hub reads about 690,000 rows instead of 1.49 million at 100 people, and 350,000 instead of 600,000
+  at 50; who counts as having played or fetched is the same. Migration 0087 adds an index of the fetches with a title, so someone who
+  only opened titles is not read row by row. docs/limits.md, What sending the setups costs.
 - For you picks read far less of the database: about 1,100 rows a pick instead of about 21,800 at 100 people, the same picks. A pick read
   everyone's plays on the hub to find a person's latest ones, twice, and read everything the person had seen twice; it now reads their
   own latest plays once, by an index of their own (migration 0085), and what they have seen once. A day of the local test hub at 100
