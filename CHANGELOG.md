@@ -4,6 +4,20 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- Picked rows: For you and Right now are one kind of row now. Each day everything that could be picked for someone goes in one pool
+  and is scored by how much it is about them (their watchlist, a series they've seen, what they watched lately), how timely it is (a
+  release this week in their country, someone remembered, the season) and the kind's place in the order. Only what is good enough is
+  shown, the best highest, never two of a kind side by side; a row with nothing good enough that day is left off Home in the apps. A
+  quiet day still has one row: this week's Top 10 or what's new to stream. The popular stand-ins are gone.
+- Every pick says why it is there: "On your watchlist · you've seen Dune and Dune: Part Two · out 15 Dec".
+- A big release goes by its day in your country, and stays about a week after it is out.
+- New kind: More with an actor, someone in two or more of the films you watched lately.
+- A director's row is named "Denis Villeneuve, director of Dune".
+- Five picked rows on a new Home: two right after Watchlist, then one each after Trending Shows, Genres and Top Rated Shows. The hub's
+  Home gets the fifth, after Top Rated Shows. Homes of your own keep their rows where they are.
+- Kinds of pick is one list: higher counts for more. Switch any kind off, drag to reorder, Reset order.
+- Each day's picks are kept 60 days so how they are chosen can be tuned, then deleted.
+
 - Trending, Top Rated and Popular now come from the hub, made once for everyone with the same content limit. Each opens at once
   from the last list the hub kept, and a fresh one is fetched in the background. While its source is down that list stays, and with
   none kept another source stands in: TMDB's trending for Trakt's, Trakt's charts for TMDB's. Posters and details still come from

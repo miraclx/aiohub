@@ -27,8 +27,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   back to Family's Home" for a person, "Use the hub's Home again" for a group, and for the hub's own "Back to the starting
   Home", the one a new hub starts with, after saying what it replaces.
 - **Opens at once.** The hub answers an app from the last good copy of that person's Home and asks for a fresh one behind it.
-  After they watch, tick, save, drop or change a setting, the app waits for the new answer, so nothing looks undone. A For you or
-  Right now row just picked is made ahead too, once its pick reaches their setup, so its first open is from a copy as well.
+  After they watch, tick, save, drop or change a setting, the app waits for the new answer, so nothing looks undone. A picked row
+  just picked is made ahead too, once its pick reaches their setup, so its first open is from a copy as well.
 - **There while AIOMetadata is down.** The last good copy stands in, up to three days old, and the Servers card says so.
   Background work has a line, Homes kept ready. (`KEPT` set to `off` turns kept copies off.)
 - **Titles opened lately open while AIOMetadata is down.** Continue Watching, Next Up, and the page, seasons and episodes of a
@@ -55,23 +55,26 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **One meaning of seen.** Every film and show Trakt has them as watched, their MDBList, everything finished here and their
   downloads, as one set per person that every row suggesting something new leaves out. Known by IMDb or TMDB id alike.
 - **Watched titles** is one choice under Playback (the hub's, a group's or their own): left out of suggestions, left out
-  everywhere, or shown everywhere. Rows for an occasion or a chart (a season, a Top 10, Right now) always show everything.
-- **For you.** Rows the hub picks daily for each person from what they watch: More from a movie series, Because you watched or
-  downloaded, Pick back up, More from a director, Your genres, Something different; the kinds from a title of theirs first, and a
-  second Because you watched before the two generic ones. A title on their watchlist gives one more Because, after all of those.
-  Each says why it was picked.
-- **Right now.** Rows picked daily from what is going on in film: Before a big release, the season, New to stream, a Top 10 from
-  the streaming services charted where they watch. A Home can have several, added from Add row like For you's: the two buttons
-  at its top, Another For you row and Another Right now row.
-- **Remembering someone** and **Someone in the news** are Right now kinds about an actor, from public data only. Off until
-  switched on under Kinds of pick.
-- **Kinds of pick.** Two cards under the rows, For you and Right now: each kind in order, what it gives today and which row
-  holds it. Drag to reorder, switch a kind off. A For you row with nothing of the person's own takes Right now's next. Each
-  kind's switch is set on its own, for the hub, a group or one person: someone who switches one kind still follows the hub or
-  their group for every other, and each line says where its switch is from, with its own reset. The order has its own reset.
-- **A pick is theirs to change.** Keep it, swap it for one of the day's other options, or ask never to be picked for from a
-  title again. A Right now row with nothing going on says so, on the site and in Add row before it is added.
-- **A change is picked in the next run.** A For you or Right now row added, or kinds or a limit changed, is picked within minutes,
+  everywhere, or shown everywhere. Rows for an occasion or a chart (a season, a Top 10, a big release, someone remembered) always show everything.
+- **Picked rows.** Rows the hub fills daily for each person with the best of everything it could show them, from what they watch
+  and what is going on in film: More from a movie series, Before a big release, Because you watched or downloaded, Pick back up,
+  Remembering someone, More with an actor, a director's films ("Denis Villeneuve, director of Dune"), the season, New to stream, a
+  Top 10 where they watch, their genres, Something different. Each is scored by how much it is about them (their watchlist, a series
+  they've seen, what they watched lately), how timely it is (a release in their country this week, a death, the season) and the
+  kind's place in the order. Only one good enough is shown, the best highest, never two of a kind side by side; a row with nothing
+  good enough that day is left off Home in the apps. A quiet day still has one row: this week's Top 10 or what is new to stream.
+  Each says why it is there ("On your watchlist · you've seen Dune and Dune: Part Two · out 15 Dec").
+- **Five places.** A new Home has two picked rows right after Watchlist, then one each after Trending Shows, Genres and Top Rated
+  Shows. Add row adds another ("A picked row"); Remove switches one off.
+- **Remembering someone** and **Someone in the news** are kinds about an actor, from public data only. Someone in the news is off
+  until switched on under Kinds of pick.
+- **Kinds of pick.** One list under the rows: each kind in order, what it gives today and why, and which row holds it. Higher in
+  the list counts for more; drag to reorder, switch a kind off (its place keeps its weight), Reset order. Each kind's switch is set
+  on its own, for the hub, a group or one person: someone who switches one kind still follows the hub or their group for every
+  other, and each line says where its switch is from, with its own reset.
+- **A pick is theirs to change.** Keep it, swap it for one of the day's other options (best first, each with why, those good
+  enough first), or ask never to be picked for from a title or a person again. A row with nothing good enough today says so.
+- **A change is picked in the next run.** A picked row added, or kinds or a limit changed, is picked within minutes,
   ahead of the rest of the background work. The row says when it is ready by, in the viewer's own time, as Add row's toast does,
   says so if it is taking longer, and fills where it is without a reload.
 - **Rows that turn.** Recommended and Because you watched show a different part of their first page four times a day, so the
@@ -86,7 +89,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   those holding something the person watched or saved.
 - **Lists shared with the hub.** A person can share their own Trakt lists, and lists they liked there, from their Accounts page.
   Others add them from Add row ("Shared by Ada"), read with the sharer's Trakt and under the viewer's content limit.
-- **The hub's and a group's Home** show Right now as most people will see it, with its posters, and say each person's may differ.
+- **The hub's and a group's Home** show in their picked rows what is going on that is good enough for anyone, with its posters, and
+  say each person's own picks may come first.
 
 ## Search
 
@@ -136,7 +140,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   watchlist adds, drops and clears made in the apps. It opens on the last week; scrolling to the end loads the week before,
   back to the earliest note kept (it says since when). Its Show list picks everyone, a group or one person, kept in the
   address. Notes go after half a year.
-- **Downloads and unreported plays count as interest**, never as watched: they seed For you and Recommended, and nothing
+- **Downloads and unreported plays count as interest**, never as watched: they seed picked rows and Recommended, and nothing
   downloaded or played without a report is marked watched or sent to Trakt or MDBList.
 - **Connect** Trakt or MDBList, on the Accounts page, and the hub only reads: it fills their rows and sends nothing.
   (Trakt is offered only where the copy has its own Trakt app, `TRAKT_CLIENT_ID`.)
@@ -282,7 +286,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **A kept copy of each history.** For everyone, made at once, then half an hour after something of theirs changed and weekly
   regardless, a few people a run, locked with the site's own key, never replaced by a smaller answer. If a new setup didn't take it
   in, it is sent again by itself. Background work: Keeping history safe.
-- **When TMDB is down**, For you, Right now, Recommended, Up Next and the Services folders go on its last answers, up to a month
+- **When TMDB is down**, picked rows, Recommended, Up Next and the Services folders go on its last answers, up to a month
   old. Each answer is kept as long as it is good, so TMDB is asked far less.
 - **Changes always land.** A change saved on the site reaches the apps even if the page was closed or AIOMetadata was down: the
   hub sends it, trying again less often while it can't. After an update, setups are brought up to date by themselves.

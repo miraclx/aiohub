@@ -9,7 +9,7 @@ that each ship alone. Marked **(built)** where it is.
 Two layers, wired by hand.
 
 - **What makes a row's titles.** Three makers:
-  - The hub, for For you, Right now, Recommended, and the Services and Genres blends. Their outside answers (TMDB, FlixPatrol)
+  - The hub, for the picked rows, Recommended, and the Services and Genres blends. Their outside answers (TMDB, FlixPatrol)
     are sources already (worker/source.ts, **built**): each with an age, a last good copy, ways to be made, kept per hub and
     shared by everyone in it.
   - Trakt and MDBList pages, for Watchlist, Recently Watched, Up Next and New for you: kept per person, each with its age. A row
@@ -45,7 +45,8 @@ whose inputs are other sources, blended, with what is left out and the order.
 | Their accounts' lists (Trakt watchlist, history, up next, calendar; MDBList) | none | their page's age passes; a change made here | per person |
 | Their settings (content limit, Watched titles, languages) | none | saved | per person (inherited) |
 | A shared row (Trending, Top Rated, Popular, a folder) | outside answers, their content limit | an input is stale | per hub and limit |
-| A personal row (Recommended, For you, Up Next, Watchlist) | their activity, their accounts' lists, outside answers | an input is stale | per person |
+| A personal row (Recommended, Up Next, Watchlist) | their activity, their accounts' lists, outside answers | an input is stale | per person |
+| A person's picks (every pick place, one pool: learned:D-PK-1) | their activity, their accounts' lists, their settings and places, what is going on, outside answers, the clock | the next pick hour; an input, by the edges below | per person; last good copy `foryou`, history `pick_days` |
 | What leaves out watched titles | a row, their activity, Watched titles | either input is stale | per person, only where Watched titles says |
 | A kept copy (what the app is answered) | its row as the app asked for it | its row is stale | per person and request |
 
@@ -56,11 +57,11 @@ Trending stale for everyone at once, and nothing else.
 ## In what order
 
 1. **Each kept copy says what it depends on (built).** When a copy is kept, the hub notes whether its row reads the person's activity:
-   their own lists, the hub's personal rows (Recommended, For you, New for you, Up Next, Recently Watched), and every row when
+   their own lists, the hub's personal rows (Recommended, the picked rows, New for you, Up Next, Recently Watched), and every row when
    Watched titles leaves them out everywhere. A move of theirs sets aside and remakes only those; the rest stay answered at once and
    are asked again behind on age, as now. Smallest step; the served layer of the graph. Gains: Home instant after watching; fewer
    remakes. As built (kept.ts, `acts`; 7 Dec): everybody's rows are named by their catalog or folder (native.ts, everybodys), and any
-   row not named counts as reading their activity, a For you or Right now place among them (its catalog changes with each day's
+   row not named counts as reading their activity, a pick place among them (its catalog changes with each day's
    pick, so a place that lists watched titles too, a Top 10 or the season's, still waits); the libraries do not. Watched titles is
    read as a copy is looked at, not noted with it, so a change of it counts at once. A copy used at once after a move is also asked
    for again behind, so the watched marks on its titles catch up by the next open.
@@ -71,7 +72,7 @@ Trending stale for everyone at once, and nothing else.
    behind, on the request's waitUntil, with the same calls, reads and writes the request made before, after the answer instead of
    before it, one at a time for a hub, person and list in a running copy. A page never read (just connected, or a further page the
    first time) is still read while asked, as nothing kept can stand in; New for you likewise until every calendar it asked for has
-   answered once. The same rule covers their Trakt lists, Recommended's Trakt side and For you's look at what they watched. An empty
+   answered once. The same rule covers their Trakt lists, Recommended's Trakt side and the picks' look at what they watched. An empty
    page past its age is not known empty now, so it notes nothing (rows.ts, ownCatalog); the next ask, or kept.ts's recheck, does.
    No cron step: one that read every person's pages on age would read Trakt for rows nobody opens, and 50 calls a run (the Free
    plan) would cover a few people a run. The cron's readers (recs.ts, ahead.ts, hearts.ts) and the recheck read as before.
@@ -109,7 +110,24 @@ Trending stale for everyone at once, and nothing else.
      would need a study like the Genres folders' first.
 4. **Change spreads along the inputs.** A background step marks stale what depends on what changed, and remakes only that, within
    each run's calls. The hand-written hours and `moved` go. Gains: one rule instead of many; the Background work rows say what each
-   node waits on.
+   node waits on. What it must declare for **a person's picks** (one node since 8 Dec: every candidate of every kind in one pool,
+   scored, placed; worker/foryou.ts):
+   - **Inputs:** their activity (plays, finished sittings, fetches: the seeds and what they have seen); their accounts' lists
+     (watchlist, history, hidden shows, Up Next); their settings (content limit, the kinds on, the order, their places); and nodes per
+     hub: what is going on (moments.ts), the kept TMDB answers it reads (recommendations, film series, credits with the first four
+     billed, searches, release dates by country), the Top 10 charts.
+   - **A clock input.** Unlike the other nodes, picks go stale with time alone: their timeliness changes daily (a release comes
+     closer, a death recedes, a season starts). The step needs a node kind that is stale at a time (here: the next pick hour), beside
+     stale when an input is.
+   - **Which input changes re-pick, and how much,** as declared edges with their limits, not "any input stale: remake": a finished
+     watch re-picks one place (`again`, 3 a day); a change of settings or places re-picks all (`changed`); a new moment or a watchlist
+     change waits for the daily pick (deliberate: a pick that moves under someone mid-evening is worse than one a day late).
+   - **Outputs:** the place catalogs, which feed each person's setup (a remote write on AIOMetadata, the costliest edge, already batched
+     per hub by `flag` and `resend`) and their kept copies (kept.ts, `picked`). A pick that changes nothing the apps see (a reason, a
+     score) must not take the setup edge (`same`, `bare`). A place with no pick sends no catalog.
+   - **Budget:** its making fits one run's calls (22 for the pick, the watchlist's 2 among them; 3 a day per hub for release dates in
+     moments.ts); the scheduler gives it a whole run, one person a run, as now. Its history (`pick_days`, 60 days) is the replay any
+     change to its scoring is checked against.
 
 ## What it costs
 
