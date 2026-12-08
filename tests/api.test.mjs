@@ -2278,7 +2278,7 @@ test('picks: one pool scored by the order as a weight, about them and timely, ov
   // Off stays off and moves no weight; Someone in the news off until asked for.
   assert.deepEqual(offOf({forYouOff: ['seasonal', 'top10', 'crew']}), ['seasonal', 'top10', 'crew', 'talked']); assert.deepEqual(offOf({forYouOff: [], forYouOn: ['talked']}), []);
   // Each part's formula at its edges.
-  assert.deepEqual([15, 14, 0, -7, -8, -15, -17].map(TIMELY.release), [15, 16, 30, 30, 27, 6, 0], 'a release: before, on the day and the week after, then 3 less a day');
+  assert.deepEqual([15, 14, 0, -3, -7, -8, -15, -17].map(TIMELY.release), [15, 16, 30, 30, 30, 27, 6, 0], 'a release: before, on the day and the week after, then 3 less a day');
   assert.deepEqual([0, 7, 8].map(TIMELY.death), [30, 2, 0]); assert.deepEqual([TIMELY.season(true), TIMELY.season(false), TIMELY.chart(), TIMELY.news(0), TIMELY.news(25)], [28, 14, 15, 20, 0]);
   const at = 1_796_706_000; assert.equal(recency(at, at), 1); assert.equal(recency(at - 100 * 86400, at), 0.35, 'never under its floor'); assert.equal(recency(undefined, at), 0.35);
   assert.deepEqual([ABOUT_THEM.ahead(true, true, true), ABOUT_THEM.ahead(false, true, true), ABOUT_THEM.ahead(false, false, true), ABOUT_THEM.ahead(false, false, false)], [40, 30, 20, 0]);
