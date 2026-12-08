@@ -82,9 +82,9 @@ migration 0085). learned:L-CO-03.
 
 | People | Rows read a day, before / after | Rows written a day, before / after | Read by the picks a day, before / after (a pick) | Outside calls a day |
 | --- | --- | --- | --- | --- |
-| 50 | 1,918,858 / 599,004 | 10,286 / 10,304 | 937,796 / 94,717 (11,578 / 1,169) | 1,465, the same |
-| 100 | 5,918,840 / 1,469,961 | 9,656 / 9,709 | 3,176,822 / 162,038 (21,759 / 1,110) | 1,510, the same |
-| 6, about 3,090 plays each | 705,373 / 382,593 | 2,028 / 2,047 | 179,563 / 69,365 (17,956 / 6,936) | the same |
+| 50 | 1,919,097 / 599,144 | 10,288 / 10,307 | 937,796 / 94,717 (11,578 / 1,169) | 1,465, the same |
+| 100 | 5,919,192 / 1,470,259 | 9,660 / 9,709 | 3,176,822 / 162,038 (21,759 / 1,110) | 1,510, the same |
+| 6, about 3,090 plays each | 705,661 / 382,859 | 2,033 / 2,041 | 179,563 / 69,365 (17,956 / 6,936) | the same |
 
 - **What a pick read was the whole hub's plays.** The two reads of a person's latest 300 plays (what they watched, and where: rows.ts,
   HERE, and foryou.ts) went by the hub's index of plays by time, stepping over everyone's plays newest first until 300 were theirs:
@@ -95,9 +95,11 @@ migration 0085). learned:L-CO-03.
   each of those reads: someone with 3,000 plays, about 6,900 rows a pick, the day's seen turn counted in (it was about 18,000 on a
   hub of six such people, and grew with everyone's plays).
 - **The same picks.** Each run's `pick_days` and `foryou` rows, every pick and every candidate with its parts, are the same before and
-  after, at 6, 50 and 100 people over both days, but for the harness's own jitter: it dates each run's history by the clock as it
-  runs, so a play's time can be a few seconds apart, and with it a seed's age (`seen`) and, at a rounding edge, a score's tenth.
-- **The cost of the index:** a play's report that moves its time writes the index too, one row more: 134 a day at 50 people, 224 at
+  after over both days: all of them at 6 and 50 people, and 199 of 200 at 100, where one person's pick was made 20 minutes later
+  (which of those waiting goes first follows the clock, and a run of the faster code takes fewer seconds) and so scored its seed a
+  tenth older. The harness writes every play at the same second in both runs (its history and setup are dated from the day, not
+  from the clock as it runs). Plays of the same second keep their order: the new index is newest first, as plays_recent is.
+- **The cost of the index:** a play's report that moves its time writes the index too, one row more: 128 a day at 50 people, 227 at
   100 (written rows are 100,000 a day on the Free plan; the day writes about 10,000).
 - **The picks are now about 14% of the background work's reads** at 100 people (75% before). The largest reader left is the hub's
   setups saved again (`resend`): who has played anything, read from every play of the hub (`SELECT DISTINCT person FROM plays`),
