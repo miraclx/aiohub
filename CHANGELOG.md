@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- Background work, under How often each runs, says what each row waits for ("Waits for 5:00 AM each day. A finished watch picks one row
+  again (3 a day); ..."), from one declaration of what each thing the hub makes reads and when it goes stale (docs/graph.md, step 4).
+  What's going on in film is looked up an hour before the day's picks wherever FORYOU_HOUR puts them, not at 4:00 whatever it is.
 - A change to how picks are scored re-picks everyone once, a person a run, as any Home change is; this update does so, so nobody keeps
   picks made the old way until the next daily pick.
 - Refresh address: the card says what the refresher answered. Its "not this address" (404) says to use its ping address, and Change

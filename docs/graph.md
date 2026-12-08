@@ -21,9 +21,9 @@ Two layers, wired by hand.
 - **What answers the app: the kept copies** (kept.ts, **built**): one per person and request, answered at once, asked again behind
   when over five minutes old, made again by a background run when the person did something (only the copies that read what they do:
   step 1, **built**).
-- **Triggers are written by hand:** "they did something" (`moved`) set aside every copy of theirs and remade all of it (now only those
-  that read their activity: step 1); daily
-  hours (01:00 Services and Genres, 04:00 Recommended and look-ups, 05:00 picks); a setup saved.
+- **Triggers were written by hand** (until step 4, which declares them once): "they did something" (`moved`) set aside every copy of
+  theirs and remade all of it (now only those that read their activity: step 1); daily hours (01:00 Services and Genres, 04:00
+  Recommended and look-ups, 05:00 picks); a setup saved.
 
 What that costs:
 - **Not instant when it matters most:** after someone finished an episode, every row of theirs waited for the server on their next
@@ -108,9 +108,10 @@ Trending stale for everyone at once, and nothing else.
    - **Left as it is:** the four Mixed Genre folders on Letterboxd lists. The hub has no way to read Letterboxd; AIOMetadata reads them
      through a public StremThru server, which would be a new outside service for the hub (the owner's call). A TMDB theme for each
      would need a study like the Genres folders' first.
-4. **Change spreads along the inputs.** A change marks stale what depends on it, and only that is made again, within each run's
-   calls. The hand-written hours and triggers go into one declaration. Gains: one rule instead of many; the Background work rows say
-   what each node waits on. The design (8 Dec), then what it must declare for a person's picks (the first node it was written for).
+4. **Change spreads along the inputs (built).** A change marks stale what depends on it, and only that is made again, within each
+   run's calls. The hand-written hours and triggers go into one declaration. Gains: one rule instead of many; the Background work rows
+   say what each node waits on. The design (8 Dec), then what it must declare for a person's picks (the first node it was written for),
+   then what was built.
    - **Not a generic engine.** One would keep a row for every node of every person (hub, person, node, a stale mark), write one for
      each node a change reaches, and have the scheduler read the stale ones by an index. On the Workers Free plan it buys little:
      calls are already spent only on what is due, each step within its own budget, so it saves no calls; and it adds reads and writes
@@ -125,7 +126,7 @@ Trending stale for everyone at once, and nothing else.
        its outputs and its calls a run.
      - **A change names what changed** (worker/graph.ts, `spread`): "they finished a title", "a Home was saved", "their watchlist
        moved". It reaches each node the declaration says, by that node's own mark: no new table, no new read.
-     - **One scheduler reads one list** (worker/graph.ts, the steps in order, each with its node and when it may run): index.ts walks
+     - **One scheduler reads one list** (worker/steps.ts, the steps in order, each with its node and when it may run): index.ts walks
        it, as it walked its hand-written calls.
      - **Each node keeps its own mark,** which is its "stale" already: a pick's `fresh.due` and its noted change (`foryou_changed`),
        the copies' `kept_people.moved` against `made`, Up Next's kept row at 0, the setups' flag (`foryou_sync`).
@@ -191,8 +192,26 @@ Trending stale for everyone at once, and nothing else.
      - **Budget:** its making fits one run's calls (22 for the pick, the watchlist's 2 among them; 3 a day per hub for release dates in
        moments.ts); the scheduler gives it a whole run, one person a run, as now. Its history (`pick_days`, 60 days) is the replay any
        change to its scoring is checked against.
-   - **Measured** with the scale harness (What it costs): rows read and written and outside calls a day, before and after, at 50 and
-     100 people. Nothing reads more: the marks are the statements the triggers wrote before.
+   - **As built** (8 Dec):
+     - **src/graph.ts** declares the nodes above, each with its inputs, its edges (`remakes`: all, one with a `most` a day, the parts
+       that read it, or nothing until its clock; `mark`: written by the change, else the node compares as it looks for who is due), its
+       clock or age, its outputs and its calls a run. The steps read their hour, their limit and their budget from it: the picks' hour
+       and 3 a day (foryou.ts), what is going on an hour before (moments.ts), the folders' 01:00 (services.ts), Recommended and Up Next
+       at 04:00 (recs.ts, ahead.ts; DAILY_HOUR, util.ts, is the graph's), the copies' three quiet minutes and the history copy's half
+       hour and week (kept.ts, history.ts), and every node's calls.
+     - **worker/graph.ts** (`spread`, `marks`, `follow`): a finish (front.ts), a Home saved (api.ts) or the hub moved to another Home
+       server (failover.ts), an account or a sync switched, a list shared or no longer shared (api.ts, rows.ts), something sent to Trakt
+       (trakt.ts), a watchlist kept in step (hearts.ts, places.ts) each name their change; the marks are the statements written by hand
+       before, so nothing reads or writes more.
+     - **worker/steps.ts** is the background work's one list, each step with its node; index.ts walks it in the order it had.
+     - **Background work** says, under "How often each runs", what each node's row waits for, from its declaration ("Waits for 5:00 AM
+       each day. A finished watch picks one row again (3 a day); ...").
+     - **Left as it was:** the picks' own edge to the setups (foryou.ts flags them where it keeps a pick that changes what the apps see,
+       as before), and the jobs that are not nodes. `moved` is now the stamp of their activity, written by the change; the kept copies
+       and the history copy compare their `made` with it, as they did.
+     - **Tests:** api.test.mjs pins the declared edges, the clocks and that every edge a change marks has its mark; aiom.test.mjs pins
+       that a save that changes nothing, or a watchlist that moved, re-picks nothing before the day's pick, and that a change of kinds
+       of pick re-picks every place on the next run (beside the finished watch's one place, 3 a day, pinned already).
 
 ## What it costs
 
