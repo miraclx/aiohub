@@ -956,13 +956,13 @@ async function sized(env: Env, seat: Seat, id: string, text: string) {
   }
   if (!Object.keys(s).length && !Object.keys(d).length && !Object.keys(u).length) return;
   const single = sources.length === 1, one = single ? Object.values(s)[0] ?? null : null, od = single ? Object.values(d)[0] ?? null : null, ou = single ? Object.values(u)[0] ?? null : null;
-  const item = idOf(id), items = JSON.stringify({s, d, u, ...(one ? {one} : {}), ...(od ? {od} : {}), ...(ou ? {ou} : {})}), key = `${seat.hub}/${seat.person}/${item}`, known = sizesAt.get(key);
+  const uu = Object.keys(u).length ? {u} : {}, item = idOf(id), items = JSON.stringify({s, d, ...uu, ...(one ? {one} : {}), ...(od ? {od} : {}), ...(ou ? {ou} : {})}), key = `${seat.hub}/${seat.person}/${item}`, known = sizesAt.get(key);
   if (known && known.items === items && Date.now() - known.at < 3_600_000) return;
   if (sizesAt.size > 5000) sizesAt.clear();
   sizesAt.set(key, {items, at: Date.now()});
   const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND kind LIKE 'size:%' AND at < ?").bind(seat.hub, now() - 7 * 86400)] : [];
   await env.DB.batch([env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, 'size:' || ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = json_patch(rows_cache.items, ?6)")
-    .bind(seat.hub, seat.person, item, now(), items, JSON.stringify({s, d, u, one, od, ou})), ...tidy]);
+    .bind(seat.hub, seat.person, item, now(), items, JSON.stringify({s, d, ...uu, one, od, ou})), ...tidy]);
 }
 /* A title's intro and credits times asked for by an app (migration 0038): only a player asks for those, as it opens the title, so
    a file fetched by that device around then was a play, however soon it was closed, and never a download (api.ts; learned:L-DL-02). Kept on the
