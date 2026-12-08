@@ -845,13 +845,13 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       because={own.because} limit={props.resolved.values.limit} listsOk={!!hub.mdblist || person.lists} keyHint={mine ? 'Your own MDBList key, under Accounts, works too.' : <>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>}
       onChange={(next: Row[], note) => edit(target => {
         // Any change makes this Home their own, all of it as they see it (and as it would be with what they have yet to connect).
-        target.rows = withWaiting(next, target.rows ? current(target.rows) : placed(groupRows(hub, group))); delete target.picks;
+        target.rows = withWaiting(next, target.rows ? current(target.rows) : placed(groupRows(hub, group)), has); delete target.picks;
       }, note)}
       onMute={kind => props.switchKind(kind, false, `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} won’t be picked`)}
       // "Less" from a row: that kind one step down the order of kinds (a little less weight), so it is picked a little less from the next pick.
       order={props.resolved.values.forYouOrder ?? []} onLess={kind => {const all = orderOf(order), at = all.indexOf(kind);
         props.set('forYouOrder', moved(all, at, at + 1), `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} moves down. Picks change in a few minutes.`);}}
-      times={hub.forYouHour !== undefined ? {hour: hub.forYouHour, pickedAt: person.pickedAt, shelfAt: person.shelfAt, tiles: person.shelfTiles, picking: person.picking} : undefined} shared={once} notes={quietOf(rows, once)} onRefresh={page.live.reload}
+      times={hub.forYouHour !== undefined ? {hour: hub.forYouHour, pickedAt: person.pickedAt, shelfAt: person.shelfAt, tiles: person.shelfTiles, picking: person.picking} : undefined} shared={once} notes={quietOf(rows, has, once, mine)} onRefresh={page.live.reload}
       forYou={person.forYouDetail}
       onPlace={(place, asked, note) => void page.live.call('POST', `/api/people/${person.id}/foryou/${place}`, asked).then(() => toast(note), fail(toast)).then(() => page.live.reload())}
       onCheckLists={() => ask('shelf', mine ? 'Checking your lists. Your apps have them in a few minutes.' : 'Checking their lists. Their apps have them in a few minutes.')}

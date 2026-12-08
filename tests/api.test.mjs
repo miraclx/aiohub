@@ -2119,7 +2119,7 @@ test('the Watchlist says Trakt and MDBList only where both fill it, and a season
 test('a shared list on the hub’s or a group’s Home reaches everyone following it, as any row there; one no longer shared leaves every Home; its sharer sees each list once', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
-  const {defaultRows, defaultSettings, newPerson, onceOn, personRows, quietOf, sharedWith, sharesOn} = await import('../src/data.ts'); hooks.deregister();
+  const {defaultRows, defaultSettings, linkedOf, newPerson, onceOn, personRows, quietOf, sharedWith, sharesOn} = await import('../src/data.ts'); hooks.deregister();
   const ADA = 'shared-by.aaaaaaaaaaaa', HEIST = 'shared.111111111111', LIKED = 'shared.222222222222';
   const shared = [{id: ADA, from: 'Ada', by: 'ada', lists: [{id: HEIST, title: 'Heist nights', list: 'trakt-mine.501'}, {id: LIKED, title: 'Liked one', list: 'trakt-liked.777'}]}];
   const onHub = {id: ADA, title: 'Shared by Ada', kind: 'Collection · 1 list', source: 'Trakt', origin: 'hub', on: true}, onGroup = {id: LIKED, title: 'Liked one', kind: 'List', source: 'Shared by Ada', origin: 'group', on: true};
@@ -2146,14 +2146,45 @@ test('a shared list on the hub’s or a group’s Home reaches everyone followin
   assert.deepEqual(left(rowsOn(ada, ['trakt-lists'], {on: false})), [HEIST, LIKED], 'switched off, they show nothing');
   assert.deepEqual(left(rowsOn(ada, ['trakt-lists'], {tiles: [{id: 'trakt-mine.501', hidden: true}]})), [HEIST, LIKED], 'hidden there, it is not shown there');
   const both = rowsOn(ada, ['trakt-lists', 'trakt-liked-lists']), once = onceOn(shared, 'ada', both, shelf);
-  assert.deepEqual(once[0].lists, []); assert.deepEqual(quietOf(both, once), {[ADA]: 'On this Home already, in My lists or Lists I liked.'});
+  assert.deepEqual(once[0].lists, []); assert.deepEqual(quietOf(both, linkedOf(hub, ada), once), {[ADA]: 'On this Home already, in My lists or Lists I liked.'});
   // A list of hers as a row of its own, from her group's Home: the same.
   const adaF = who('Ada', 'f', {id: 'ada', history: {username: 'a', again: false}}), liked = rowsOn(adaF, ['trakt-liked-lists']);
-  assert.deepEqual(quietOf(liked, onceOn(shared, 'ada', liked, shelf)), {[LIKED]: 'On this Home already, in My lists or Lists I liked.'});
+  assert.deepEqual(quietOf(liked, linkedOf(hub, adaF), onceOn(shared, 'ada', liked, shelf)), {[LIKED]: 'On this Home already, in My lists or Lists I liked.'});
   // Nobody else's is cut, whatever their own lists hold (Ben liked the same list); and without which list each is (the manager's
   // view), nothing is.
   assert.deepEqual(left(rowsOn(ben, ['trakt-liked-lists']), 'ben'), [HEIST, LIKED]);
   assert.deepEqual(left(both, 'ada', [{...shared[0], lists: shared[0].lists.map(({list: _, ...rest}) => rest)}]), [HEIST, LIKED]);
+});
+/* Up Next (src/data.ts, nextFor; learned:D-RW-1). */
+test('Up Next is offered only with Trakt connected and its sync off; switched on it stays, saying when the app’s own Next Up covers it; from the Home above it reaches only those it is offered to', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {defaultRows, defaultSettings, linkedOf, newPerson, personRows, placed, quietOf, rowsOf, withWaiting} = await import('../src/data.ts'); hooks.deregister();
+  const on = rows => rows.map(row => row.id === 'up-next' ? {...row, on: true} : row), hub = {rows: defaultRows(), defaults: defaultSettings(), groups: [{id: 'g', name: 'G', rows: null, settings: {}}], people: []};
+  const who = (extra = {}, at = hub) => ({...newPerson(at, 'Ada', 'g'), ...extra}), upNext = (person, at = hub) => personRows(at, person).find(row => row.id === 'up-next');
+  // (Without Trakt, once they played something here: no row of their own is filled before.)
+  const trakt = {history: {username: 'a', again: false}}, synced = {...trakt, matching: {on: true}}, none = {played: true};
+  // Off by default, and listed (in Add row) only with Trakt connected and its sync off.
+  assert.equal(defaultRows().find(row => row.id === 'up-next').on, false);
+  assert.equal(upNext(who(none)), undefined); assert.equal(upNext(who(synced)), undefined); assert.equal(upNext(who(trakt)).on, false);
+  // The same on a Home of their own with it off: not listed for those it is not offered to.
+  for (const extra of [none, synced]) assert.equal(upNext(who({...extra, rows: defaultRows()})), undefined, JSON.stringify(extra)); assert.equal(upNext(who({...trakt, rows: defaultRows()})).on, false);
+  // On a Home of their own and on: kept, whatever. With sync on it says the app's own Next Up covers it now.
+  for (const extra of [none, trakt, synced]) assert.equal(upNext(who({...extra, rows: on(defaultRows())})).on, true, JSON.stringify(extra));
+  const note = (extra, mine) => {const person = who({...extra, rows: on(defaultRows())}); return quietOf(personRows(hub, person), linkedOf(hub, person), [], mine);};
+  assert.deepEqual(note(synced), {'up-next': 'Your app’s Next Up covers this now.'}); assert.deepEqual(note(synced, false), {'up-next': 'Their app’s Next Up covers this now.'});
+  assert.deepEqual(note(trakt), {}); assert.deepEqual(note(none), {});
+  // On the hub's Home and on: only those it is offered to get it. Switched on the old way, on top of the Home above, it stays.
+  const hubOn = {...hub, rows: on(hub.rows)};
+  assert.equal(upNext(who(none, hubOn), hubOn), undefined); assert.equal(upNext(who(synced, hubOn), hubOn), undefined); assert.equal(upNext(who(trakt, hubOn), hubOn).on, true);
+  assert.equal(upNext(who({...none, picks: {'up-next': true}}, hubOn), hubOn).on, true);
+  // A Home made their own from it (the site saves what they see, and what waits as the Home above had it): off for those not offered
+  // it, as it was for those who are.
+  const saved = extra => {const person = who(extra, hubOn); return withWaiting(personRows(hubOn, person), placed(hubOn.rows), linkedOf(hubOn, person)).find(row => row.id === 'up-next')?.on;};
+  assert.deepEqual([saved(none), saved(synced), saved(trakt)], [false, false, true]);
+  // The Worker's own (rowsOf, as native.ts and ahead.ts call it): the same.
+  const sent = has => rowsOf(null, hubOn.rows, {lists: false, watched: true, ...has}).find(row => row.id === 'up-next')?.on;
+  assert.deepEqual([sent({trakt: true}), sent({trakt: true, synced: true}), sent({trakt: false})], [true, undefined, undefined]);
 });
 test('the lists under the ready-made folders and rows are checked once a week with the hub’s MDBList key, a few a run, and those gone or nearly empty are named', {skip: !process.features.typescript}, async () => {
   const {env, run, counts} = await memoryDb(), work = await bundled("export {listcheck, CURATED} from './worker/listcheck'; export {putSecret} from './worker/util';"), was = {fetch: globalThis.fetch, now: Date.now};

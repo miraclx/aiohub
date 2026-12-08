@@ -21,8 +21,8 @@ kept privately under the same ids.
   is not there.
 
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
-MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity, FO failover, PK picks, SH lists
-shared with the hub) and a number. Confidence: measured
+MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity, FO failover, PK picks, RW Home rows,
+SH lists shared with the hub) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -600,7 +600,19 @@ shared with the hub) and a number. Confidence: measured
   the surname before "director of" is dropped, at 40 characters; every pick shows its reason.
 - Code: `src/data.ts` (PICK_ORDER, defaultRows, directorRow), `worker/foryou.ts`
 
-## Shared lists
+## Home rows and shared lists
+
+### D-RW-1 Up Next is offered only where the app's own Next Up can't cover it
+- Decided: 8 Dec, by the owner.
+- Reason: the player's own Next Up knows what was played in that app. With Trakt sync on, what they watch anywhere is marked there
+  too; without Trakt, the hub's Up Next is made from what they play here, as the app's is. Only with Trakt connected and its sync off
+  does the hub's Up Next (Trakt's progress) show something the app's can't.
+- Rule: Up Next stays off by default everywhere. On a person's Home it is listed in Add row only with Trakt connected and Trakt sync
+  off; anyone who has it on keeps it, to switch off, and once their sync is on it says "Your app's Next Up covers this now." On the
+  hub's or a group's Home it says "Shown only to people whose Trakt sync is off", and with it on there it reaches only them; a Home
+  made someone's own from one keeps it off for anyone else. Switched on the old way, as a choice on top of the Home above, it stays.
+- Code: `src/data.ts` (nextFor, rowsOf, personRows, quietOf, withWaiting), `src/pages.tsx` (PersonSections), `src/home.tsx` (LATER),
+  `worker/native.ts` (setups, previews), `worker/ahead.ts`
 
 ### D-SH-1 A shared list can be on the hub's and groups' Homes; the sharer sees each list once
 - Decided: 8 Dec, by the owner (the hub's and groups' Homes); the sharer's own Home as built.

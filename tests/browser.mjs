@@ -1046,9 +1046,10 @@ await owner.getByRole('button', {name: '+ Add row'}).click(); await ofAda.getByR
 await ofAda.getByRole('button', {name: /^Sunday westerns\s*List, as a row of its own$/}).click(); await toast(owner).filter({hasText: 'Added “Sunday westerns”'}).waitFor();
 const luList = owner.locator('.rows .row', {has: owner.locator('h3', {hasText: /^Sunday westerns$/})}); await luList.getByText('List · Shared by Ada', {exact: true}).waitFor(); assert.match(sharedOf(await luSaved(lu => sharedOf(lu, 'shared.'), 'the list'), 'shared.').id, /^shared\.[a-f0-9]{12}$/); await shot(owner, 'home-8-shared-list-row');
 await guest.goto(BASE + '/#/me/home'); await guest.locator('.rows li').first().waitFor(); assert.equal(await guest.locator('.rows li', {hasText: 'Shared by'}).count(), 0); await openAdd(); assert.equal(await addSheet.getByRole('heading', {name: 'Shared in this hub'}).count(), 0); await closeSheet();
-// The hub's Home: Add row offers what was shared there too, everyone's (learned:D-SH-1).
+// The hub's Home: Add row offers what was shared there too, everyone's (learned:D-SH-1), and Up Next says whom it reaches (learned:D-RW-1).
 await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.getByRole('button', {name: '+ Add row'}).click();
 const hubSheet = owner.getByRole('dialog', {name: 'Add a row'}); await hubSheet.getByRole('heading', {name: 'Shared in this hub'}).waitFor();
+await hubSheet.locator('.switched-off li', {hasText: 'Up Next'}).getByText('Shown only to people whose Trakt sync is off').waitFor();
 await hubSheet.locator('.pick-section', {has: owner.getByRole('heading', {name: 'Ada', exact: true})}).getByRole('button', {name: /^All of Ada’s lists, as a collection/}).click(); await toast(owner).filter({hasText: 'Added “Shared by Ada”'}).waitFor();
 const hubShared = owner.locator('.rows .row', {hasText: 'Shared by Ada'}); await hubShared.getByText('Collection · 2 lists · Trakt').waitFor(); assert.equal(await hubShared.locator('.row-art .covers span').count(), 2, 'a wide tile a list');
 const hubRows = async () => owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.rows.map(row => row.id));

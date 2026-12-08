@@ -90,6 +90,7 @@ New for you         := Trakt?  new episodes and releases of what they follow, la
                        newest 50                                             ⟶ hub
 Up Next             := Trakt?  Trakt's up next ∪ shows Trakt doesn't know of − dropped
                        none?   shows whose newest episode is after the furthest one they finished
+                       offered only | Trakt connected and Trakt sync off; kept where on
                                                                              ⟶ hub
 Recently Watched    := watched, newest first                                 ⟶ hub
 Recommended Movies  := TMDB's recommendations for their 10 newest seeds − dropped − left out ("Not from this title again")
