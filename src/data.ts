@@ -868,10 +868,15 @@ export type Section = typeof SECTIONS[number]['id'];
 const TODAY = '__tmdb_date__:today:to';
 const tmdbOnly = (parts: Suggestion['parts']) => parts.every(item => !('mdblist' in item.part));
 const one = (id: string, title: string, kind: string, part: Part, extra: Partial<Suggestion> & {section: Section}): Suggestion => ({id, title, kind, source: 'mdblist' in part ? 'MDBList' : 'TMDB', parts: [{title, part}], ...extra});
-// Folder art for suggested collections, shown as each folder's tile in the apps: Kometa's default images (pinned), and ours where it
-// has none (public/covers in this repository; the 2023 CBBC logo is public domain).
-const KOMETA = 'https://raw.githubusercontent.com/Kometa-Team/Default-Images/ab842c454921a738121e7744209e38def7e2a27d/';
-const OWN_ART = 'https://raw.githubusercontent.com/miraclx/aiohub/main/public/covers/';
+// Folder art for suggested collections, shown as each folder's tile in the apps, from the hub's own address at twice the size an app
+// shows it (worker/native.ts; learned:D-PX-1): Kometa's default images (Kometa-Team/Default-Images at ab842c4), and ours where it has
+// none (public/covers/cbbc.jpg; the 2023 CBBC logo is public domain), each made 400x600 by ffmpeg as scripts/covers.py makes the rest.
+const POSTERS: Record<string, string> = {'Disney Channel': 'disney-channel-ece46951', 'Disney Junior': 'disney-junior-8f0c11ec', 'Disney XD': 'disney-xd-48825d3f',
+  'Cartoon Network': 'cartoon-network-28a94c0c', Nickelodeon: 'nickelodeon-89fa1263', 'Nick Jr.': 'nick-jr-df993fbe', 'PBS Kids': 'pbs-kids-d9c48f2f',
+  CBeebies: 'cbeebies-f5a0567e', CBBC: 'cbbc-2668f513', Pixar: 'pixar-0b81b86a', 'Disney Animation': 'disney-animation-97158fdc', DreamWorks: 'dreamworks-4db7f7db',
+  Illumination: 'illumination-a0077e91', 'Sony Animation': 'sony-animation-e52a5090', 'Studio Ghibli': 'studio-ghibli-21e9ad35', Aardman: 'aardman-6c0d3df1',
+  LAIKA: 'laika-a8972fc2'};
+export const posterOf = (title: string) => `/covers/poster-${POSTERS[title]}.jpg`;
 const tabs = (id: string, title: string, parts: Suggestion['parts'], extra: Partial<Suggestion> & {section: Section}): Suggestion => ({id, title, kind: `Collection · ${parts.length} folders`, source: tmdbOnly(parts) ? 'TMDB' : 'mdblist' in parts[0].part && parts.every(item => 'mdblist' in item.part) ? 'MDBList' : 'TMDB and MDBList', parts, ...extra});
 const list = (id: number, type: 'movie' | 'series', title: string, extra: Partial<Suggestion> & {section: Section}) => one(`mdblist.${id}.${type}`, title, type === 'movie' ? 'Movies' : 'Series', {mdblist: id, type}, extra);
 // The order is the fixed popularity order: what most households reach for first.
@@ -894,10 +899,10 @@ export const SUGGESTED: Suggestion[] = [
   list(86934, 'movie', 'New on Digital', {section: 'acclaimed', hide: ['kids']}),
   // Kids' TV channels and animation studios, from TMDB (network and company ids checked on 2026-11-21): under a limit each folder
   // asks TMDB for rated titles only, so they come full.
-  tabs('sg.kids-channels', 'Kids’ Channels', ([['Disney Channel', 54], ['Disney Junior', 281], ['Disney XD', 44], ['Cartoon Network', 56], ['Nickelodeon', 13], ['Nick Jr.', 35, 'Nick Jr'], ['PBS Kids', 122], ['CBeebies', 166, 'Cbeebies'], ['CBBC', 15, null]] as [string, number, (string | null)?][])
-    .map(([title, id, art]) => ({title, cover: art === null ? `${OWN_ART}cbbc.jpg` : `${KOMETA}network/color/${encodeURIComponent(art ?? title)}.jpg`, part: {discover: `network-${id}`, type: 'series' as const, params: {with_networks: String(id), sort_by: 'popularity.desc', 'vote_count.gte': '5'}}})), {section: 'studios'}),
-  tabs('sg.animation-studios', 'Animation Studios', ([['Pixar', 3], ['Disney Animation', 6125, 'Walt Disney Animation Studios'], ['DreamWorks', 521, 'DreamWorks Pictures'], ['Illumination', 6704, 'Illumination Entertainment'], ['Sony Animation', 2251, 'Sony Pictures Animation'], ['Studio Ghibli', 10342], ['Aardman', 297], ['LAIKA', 11537, 'Laika Entertainment']] as [string, number, string?][])
-    .map(([title, id, art]) => ({title, cover: `${KOMETA}studio/${encodeURIComponent(art ?? title)}.jpg`, part: {discover: `studio-${id}`, type: 'movie' as const, params: {with_companies: String(id), sort_by: 'popularity.desc', 'with_runtime.gte': '40', 'primary_release_date.lte': TODAY}}})), {section: 'studios'}),
+  tabs('sg.kids-channels', 'Kids’ Channels', ([['Disney Channel', 54], ['Disney Junior', 281], ['Disney XD', 44], ['Cartoon Network', 56], ['Nickelodeon', 13], ['Nick Jr.', 35], ['PBS Kids', 122], ['CBeebies', 166], ['CBBC', 15]] as [string, number][])
+    .map(([title, id]) => ({title, cover: posterOf(title), part: {discover: `network-${id}`, type: 'series' as const, params: {with_networks: String(id), sort_by: 'popularity.desc', 'vote_count.gte': '5'}}})), {section: 'studios'}),
+  tabs('sg.animation-studios', 'Animation Studios', ([['Pixar', 3], ['Disney Animation', 6125], ['DreamWorks', 521], ['Illumination', 6704], ['Sony Animation', 2251], ['Studio Ghibli', 10342], ['Aardman', 297], ['LAIKA', 11537]] as [string, number][])
+    .map(([title, id]) => ({title, cover: posterOf(title), part: {discover: `studio-${id}`, type: 'movie' as const, params: {with_companies: String(id), sort_by: 'popularity.desc', 'with_runtime.gte': '40', 'primary_release_date.lte': TODAY}}})), {section: 'studios'}),
   // For children. Suggested only, never on by default. (The hub's "Popular Animated Shows" list is not for children.)
   list(13621, 'movie', 'Kids’ Movies, around 7', {section: 'children'}),
   list(154863, 'series', 'Kids’ Shows, around 7', {section: 'children'}),

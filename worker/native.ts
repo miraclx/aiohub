@@ -477,11 +477,12 @@ export function homeOf(rows: Row[], lists: boolean, trakt = false, served: Serve
     } else if (picked && row.on) {
       // A suggested row with tabs: a collection, one tab per part. Without MDBList only its TMDB tabs come; with none left, nothing.
       // (A folder's id goes by its place among the parts, as it always did, wherever this Home put it.)
+      // A folder's poster from the hub's own address (data.ts, posterOf; learned:D-PX-1); with no address known, none, and its name shows.
       const parts = tilesOf(picked.parts.map((item, n) => ({...item, n, id: partId(item.part), was: item.title})), row.tiles).filter(({part, hidden}) => !hidden && (lists || !('mdblist' in part))).map(({title, part, cover, n, was}) => ({title, cover, n, catalog: partOf(part, `${picked.title}: ${was}`, limit)}));
       if (!parts.length) continue;
       const id = `${MINE}${row.id.replace(/[^a-z0-9-]/g, '-')}`;
       collections.push({kind: 'collection', id, title: row.title, hideTitle: false, backdropImageUrl: '', pinToTop: false, viewMode: 'TABBED_GRID', showAllTab: false, focusGlowEnabled: true, ...(above ? {after: above} : {}),
-        folders: parts.map(({title, catalog, cover, n}) => ({id: `${id}-${n + 1}`, title, shape: 'POSTER', hideTitle: !!cover, coverImageUrl: cover ?? '', coverEmoji: '', sources: [{name: catalog.name, type: catalog.type, genre: 'None', baseType: catalog.type, catalogId: catalog.id}]}))});
+        folders: parts.map(({title, catalog, cover, n}) => ({id: `${id}-${n + 1}`, title, shape: 'POSTER', hideTitle: !!(cover && art), coverImageUrl: cover && art ? `${art}${cover}` : '', coverEmoji: '', sources: [{name: catalog.name, type: catalog.type, genre: 'None', baseType: catalog.type, catalogId: catalog.id}]}))});
       for (const {catalog} of parts) sources.set(`${catalog.id}/${catalog.type}`, {...catalog, enabled: true, showInHome: false});
     }
   }
@@ -1026,8 +1027,9 @@ export const SETUPS_OWNER = NOBODY;
    13: the Genres folders the hub makes (2026-12-04).
    14: each person's streams come through the hub (streams.ts), at an address of their own (2026-12-07).
    15: Trending, Top Rated, Popular and the Learning Corner folder come from the hub (everyone.ts; docs/graph.md, step 3; 2026-12-08).
-   16: every folder's picture comes from the hub's own address, not GitHub's (scripts/covers.py; learned:D-PX-1; 2026-12-08). */
-export const SETUPS_VERSION = 16, SETUPS = 'setups';
+   16: every folder's picture comes from the hub's own address, not GitHub's (scripts/covers.py; learned:D-PX-1; 2026-12-08).
+   17: so do the Kids' Channels and Animation Studios folders' posters (data.ts, posterOf; 2026-12-08). */
+export const SETUPS_VERSION = 17, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {
