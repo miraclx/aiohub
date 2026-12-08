@@ -1642,6 +1642,22 @@ test('requests are counted per day, hub and app, and per person, never what; the
   sql('DELETE FROM requests; DELETE FROM requests_people');
 });
 /* The AIOMetadata server picker's uptime (worker/uptime.ts), from a stand-in of the tracker's public file: the real one is never asked. */
+/* The database's own day (worker/reads.ts): every statement's answer says how many rows it read, as the plan counts them, and the Worker
+   adds them to the day's row for this copy (runs, `reads:<day>`). `first()` is counted as `all()` is. */
+const readsLog = async () => (await fetch(`${BASE}/api/__test/reads`)).json();
+test('every answer of the database is counted as the plan counts it: the day’s row grows by what the Worker’s statements read', async () => {
+  const day = new Date().toISOString().slice(0, 10), row = () => sql(`SELECT count, since FROM runs WHERE job = 'reads:${day}'`)[0] ?? {count: 0, since: 0};
+  await idle(); await readsLog(); const before = row().count;
+  assert.equal((await owner('GET', '/api/state')).status, 200); await idle();
+  const log = await readsLog(), read = log.reduce((sum, one) => sum + one.read, 0);
+  assert.ok(log.length > 10 && read > 0, JSON.stringify(log.slice(0, 3)));
+  assert.ok(log.some(one => /^SELECT \(SELECT at FROM runs WHERE job = 'cron'\)/.test(one.sql)), 'a batch’s statements are each in it');
+  // Written after the answer: what the page read is on the day's row (with whatever its work after the answer read since).
+  assert.equal((await owner('GET', '/api/state')).status, 200); await idle();
+  assert.ok(row().count - before >= read, JSON.stringify([row(), before, read]));
+  // Pages read through first() (the sign-in, here) answer as before.
+  assert.equal((await owner('GET', '/api/state')).body.role, 'owner');
+});
 test('the servers’ uptime: asked of the tracker only when the card or picker opens, with whether each AIOMetadata server has player apps on (once, with it), by a plain GET that says nothing of the hub, kept a day as host, name and 30-day figure for its AIOMetadata and AIOStreams groups alone, each by its exact host; the manager’s alone; nothing shown while it does not answer, asked again later; switched off, never asked', async () => {
   const service = (host, group, d30, hoster, scheme = 'https') => ({id: `x-${host}`, name: `${group} (${hoster})`, url: `${scheme}://${host}/configure/`, group, hoster, last: {state: 'UP'}, uptimeWindows: {h24: 100, d7: 100, d30}, days: [{date: '2026-12-01', uptime: d30}]});
   fake.uptime = {generatedAt: '2026-12-05T00:00:00Z', source: {name: 'IbbyLabs Uptime Tracker', url: 'https://elsewhere.example'}, services: [
