@@ -6316,7 +6316,7 @@ test('the one-person-a-run steps serve whoever waited longest, whatever their hu
     assert.deepEqual(order, ['pia', 'fay', 'quin']);
   } finally {await idle(); sql(gone);}
 });
-// Background work's "needed 212 of 288 runs" (worker/index.ts, util.ts USED): every run counted for its UTC day, as used when some
+// Background work's "kept up yesterday" (212 of 288 runs) (worker/index.ts, util.ts USED): every run counted for its UTC day, as used when some
 // step had work (it took the run, or threw), in one row a day; the days a week old go.
 test('each cron run is counted for its day, used only when some step had work: a run every step sat out is not, one whose step threw is; a day older than a week goes', async () => {
   const STEPS = ['resend', 'changed', 'match', 'hearts', 'drift', 'rate', 'moments', 'foryou', 'leftovers', 'nightly', 'level', 'services', 'titles', 'lists', 'kept', 'history'];

@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- Background work says what yesterday meant: "Background work kept up yesterday, with room to spare.", "only just kept up" or
+  "fell behind yesterday: syncs and rows came later.", with how many runs had work on hover.
 - Picked rows: For you and Right now are one kind of row now. Each day everything that could be picked for someone goes in one pool
   and is scored by how much it is about them (their watchlist, a series they've seen, what they watched lately), how timely it is (a
   release this week in their country, someone remembered, the season) and the kind's place in the order. Only what is good enough is

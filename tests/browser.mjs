@@ -351,14 +351,20 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
 // still over, and nothing for days that ran every five just after it was turned on. Trakt's wait from a minute, a warning past three hours.
 {
   const day = back => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10), runs = (back, used, made = 288) => `('used:${day(back)}', 0, ${used}, ${made})`;
-  const line = work.locator('.background-runs'), trakt = work.locator('.background-trakt');
+  const line = work.locator('.background-runs'), trakt = work.locator('.background-trakt'), daily = work.locator('.background-day');
   sqlLocal(`DELETE FROM runs WHERE job LIKE 'used:%' OR job LIKE 'trakt-waited:%'; INSERT INTO runs (job, at, count, since) VALUES ${runs(1, 212)}, ${runs(2, 150)}, ${runs(3, 260)}; INSERT INTO runs (job, at, count) VALUES ('trakt-waited:${day(0)}', 0, 7800)`);
   // Two days of three over 70%: nothing said of the runs. Trakt's wait over an hour: said, not warned.
   await owner.reload(); await trakt.getByText('Trakt made the hub wait 2 h today; plays reached Trakt late.', {exact: true}).waitFor(); assert.equal(await line.count(), 0, 'not falling behind: not said');
   assert.equal(await trakt.evaluate(el => el.classList.contains('notice')), false, 'under three hours: said, not warned');
+  // Yesterday in words, the count on hover: 212 of 288 is past 70%, so only just; under it, room to spare; past 95%, behind.
+  await daily.getByText('Background work only just kept up yesterday.', {exact: true}).waitFor(); assert.equal(await daily.getAttribute('title'), 'It had work in 212 of its 288 runs.');
+  for (const [used, said] of [[150, 'Background work kept up yesterday, with room to spare.'], [280, 'Background work fell behind yesterday: syncs and rows came later.']]) {
+    sqlLocal(`UPDATE runs SET count = ${used} WHERE job = 'used:${day(1)}'`); await owner.reload(); await daily.getByText(said, {exact: true}).waitFor();
+  }
+  sqlLocal(`UPDATE runs SET count = 212 WHERE job = 'used:${day(1)}'`);
   sqlLocal(`UPDATE runs SET count = 220 WHERE job = 'used:${day(2)}'; UPDATE runs SET count = 11400 WHERE job = 'trakt-waited:${day(0)}'`);
   await owner.reload(); await line.getByText('The background work is falling behind: it had work in 7 of every 10 runs for 3 days. Running it every minute (RUN_EVERY_MINUTE) lets it keep up.', {exact: true}).waitFor();
-  assert.ok(await line.evaluate(el => el.classList.contains('notice'))); assert.ok(!/cloudflare/i.test(await line.textContent()));
+  assert.ok(await line.evaluate(el => el.classList.contains('notice'))); assert.ok(!/cloudflare/i.test(await line.textContent())); assert.equal(await daily.count(), 0, 'the warning says it instead');
   await trakt.getByText(/^Trakt made the hub wait 3 h today; plays reached Trakt late\. That is more than usual/).waitFor(); assert.ok(await trakt.evaluate(el => el.classList.contains('notice')));
   await shot(owner, '5f-runs-and-trakt');
   // Turned on: the days that ran every five minutes say nothing more; three days every minute and still over, a second copy.
@@ -373,7 +379,7 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
   sqlLocal(`UPDATE runs SET count = 1800 WHERE job = 'trakt-waited:${day(0)}'`); await owner.reload(); await line.waitFor(); assert.equal(await trakt.count(), 0, 'under an hour: not said');
   await vars({});
   sqlLocal("DELETE FROM runs WHERE job LIKE 'used:%' OR job LIKE 'trakt-waited:%'"); await owner.reload(); await work.locator('.background-state').waitFor(); await owner.waitForLoadState('networkidle');
-  assert.equal(await line.count() + await trakt.count(), 0, 'nothing to say: nothing said');
+  assert.equal(await line.count() + await trakt.count() + await daily.count(), 0, 'nothing to say: nothing said');
 }
 // The daily limit, with Pause playing in a person's and a group's Settings and under the daily budget for the hub: a share of that
 // budget (Hub, General), on a slider in steps of 5% whose far left is no limit, saved when it is let go (never while it
