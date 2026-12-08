@@ -178,7 +178,7 @@ function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'a
     <button type="button" className="row-open" aria-label={`${locked ? 'About' : 'Edit'} ${row.title}`} onClick={onOpen}>
       <span className="row-art" aria-hidden="true">{going ? !!going.posters.length && <Posters seed={goingArt(going.key)} person={person}/> : !later && !none && <RowArt row={row} limit={limit} lists={lists} person={person}/>}</span>
     </button>
-    <div className="row-text"><h3>{name}{mark && <button type="button" className={`diff ${mark.added ? 'added' : 'changed'}`} title={mark.says} aria-label={mark.says} aria-expanded={word} onClick={() => setWord(!word)}/>}{mark && word && <small className="diff-word">{mark.says}</small>}</h3><p>{said && <em className="whence">{said}</em>}<span>{held ? heldLine(held) : later ? laterOf(row) : none || line}</span></p></div>
+    <div className="row-text">{mark ? <div className="row-name"><h3>{name}</h3><button type="button" className={`diff ${mark.added ? 'added' : 'changed'}`} title={mark.says} aria-label={mark.says} aria-expanded={word} onClick={() => setWord(!word)}/>{word && <small className="diff-word">{mark.says}</small>}</div> : <h3>{name}</h3>}<p>{said && <em className="whence">{said}</em>}<span>{held ? heldLine(held) : later ? laterOf(row) : none || line}</span></p></div>
     {!locked && !isPlace(row.id) && <Switch checked={row.on} onChange={onToggle} label={`Show ${row.title} on Home`}/>}
     {place && <em className="mark picked"><span>Picked</span><span className="sep"> · </span><span>Row {place}</span></em>}
     <span className="row-more" aria-hidden="true">›</span>

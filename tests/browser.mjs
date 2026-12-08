@@ -608,7 +608,8 @@ await owner.setViewportSize({width: 390, height: 844}); await shot(owner, '5c-hu
     await owner.goto(BASE + '/#/group/family/home'); await owner.reload(); await groupRow('Top Rated Movies').waitFor(); assert.equal(await said.count(), 0, 'following the hub’s: nothing');
     await rename('Top Rated Movies', 'Best Films'); await said.getByText('1 change from the hub’s Home', {exact: true}).waitFor();
     const dot = groupRow('Best Films').getByRole('button', {name: 'Renamed from Top Rated Movies'}); assert.equal(await dot.getAttribute('title'), 'Renamed from Top Rated Movies'); assert.equal(await dot.getAttribute('class'), 'diff changed');
-    await dot.click(); await groupRow('Best Films').locator('.diff-word').getByText('Renamed from Top Rated Movies', {exact: true}).waitFor(); await dot.click();
+    await dot.click(); await groupRow('Best Films').locator('.diff-word').getByText('Renamed from Top Rated Movies', {exact: true}).waitFor(); assert.equal(await dot.getAttribute('aria-expanded'), 'true');
+    await dot.click(); await groupRow('Best Films').locator('.diff-word').waitFor({state: 'detached'});
     await owner.getByRole('switch', {name: 'Show Trending Shows on Home'}).click(); await toast(owner).filter({hasText: '“Trending Shows” is off Home'}).waitFor();
     await said.getByText('2 changes from the hub’s Home', {exact: true}).waitFor(); await said.getByText('1 row only the hub’s Home has', {exact: true}).waitFor();
     // The hub adds a row; the group's Home, its own, lists it to add.
