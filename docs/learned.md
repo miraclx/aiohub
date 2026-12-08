@@ -640,11 +640,11 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Reason: a person's or group's Home with its own changes said only "This Home has its own changes", so nobody could tell what was
   theirs, and a row added above after a Home went its own way never reached it, unnoticed.
 - Rule: each Home against the one it would follow only (a person's: their group's, or the hub's where the group follows it; a
-  group's: the hub's). A filled accent dot beside a row on there and not above; an outlined one beside a row moved (outside the
-  longest run both keep in order), renamed (never a pick place, which takes its pick's name) or with its folders arranged; the words
-  on hover or a tap. Above the rows "N changes from <Home> · Reset" (Reset is the old way back, asked first), "N rows only <Home>
-  has · Show" for rows switched off there, and "New on <Home>" for rows above that the Home does not hold at all, each with Add
-  here. A row from above can only be switched off below, never removed, so a row it lacks was added above later: nothing is stored
-  for it. No labels or panel beyond these; nothing on a Home that follows. The hub's own Home keeps its one line, against the
-  starting Home.
-- Code: `src/data.ts` (differences, addFrom), `src/home.tsx` (Different, RowCard), `src/pages.tsx`
+  group's: the hub's), in the list itself, nothing above the rows (the owner, 8 Dec: no box). A filled accent dot beside a row on
+  there and not above; an outlined one beside a row moved (outside the longest run both keep in order), renamed (never a pick place,
+  which takes its pick's name) or with its folders arranged; the words on hover or a tap. Rows switched off there that the Home above
+  shows, and rows above that the Home does not hold at all, stand dimmed at their places ("Only on <Home>", "New on <Home>"), each
+  with Add here. A row from above can only be switched off below, never removed, so a row it lacks was added above later: nothing is
+  stored for it. "Reset to <Home>" is a quiet link in the header, only when there is something to reset (asked first, the old way
+  back). Nothing on a Home that follows. The hub's own Home has its "Back to the starting Home" there too.
+- Code: `src/data.ts` (differences, addFrom), `src/home.tsx` (Ghost, RowCard), `src/pages.tsx`
