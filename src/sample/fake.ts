@@ -39,15 +39,43 @@ function moved(value: Any): Any {
 }
 
 /* ---------- pictures ---------- */
-/* The recording names pictures on the test run's stand-in servers, which no browser can reach. Each becomes one of the
-   pictures shipped with the site (public/posters), the same one every time. */
-const poster = (n: number) => `/posters/${String(n % 56).padStart(2, '0')}.webp`;
-const drawn = (url: string) => {const [, row = url, n = '0'] = /^https:\/\/img\.test\/(.+)\/(\d+)\.jpg$/.exec(url) ?? []; return poster(hash(row) + Number(n) * 5);};
-export const picture = (art: string) => poster(hash(art));
+/* The recording names pictures on the test run's stand-in servers, which no browser can reach, and its titles are made up, so no
+   real poster fits them. Each is drawn here instead, as an SVG in the page itself, in the look of the posters a real Home shows
+   (Better Posters, worker/native.ts BETTER): 2:3, a calm gradient and the title in the site's type, and a strip along the bottom with
+   a genre and a score. The recording has neither, so both are made up from the title like the rest; a title it has (Activity's) is
+   drawn under its name, a row's picture, which has none, under a made-up one. The same title is the same poster every time. */
+const FIRST = ['Quiet', 'Paper', 'Copper', 'Northern', 'Last', 'Silver', 'Hidden', 'Long', 'Glass', 'Winter', 'Golden', 'Distant'];
+const LAST = ['Harbor', 'Orbit', 'Engines', 'Garden', 'Signal', 'Comet', 'Summer', 'Road', 'Lanterns', 'Meadow', 'Tide', 'Station'];
+const GENRES = ['Drama', 'Comedy', 'Thriller', 'Sci-Fi', 'Animation', 'Mystery', 'Adventure', 'Romance', 'Documentary', 'Fantasy'];
+const named = (seed: string) => {const h = hash(seed); return `The ${FIRST[h % 12]} ${LAST[(h >>> 5) % 12]}`;};
+const TYPE = "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif", safe = (text: string) => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+// The title in up to three lines of about 13 letters, the last one cut short if it runs over.
+function lines(title: string) {
+  const out: string[] = [];
+  for (const word of title.split(/\s+/)) {const last = out.length - 1; if (last >= 0 && (out[last] + ' ' + word).length <= 13) out[last] += ` ${word}`; else out.push(word);}
+  return out.length > 3 ? [...out.slice(0, 2), `${out[2]}…`] : out;
+}
+function drawn(title: string) {
+  const h = hash(title), hue = (h >>> 3) % 360, genre = GENRES[(h >>> 11) % GENRES.length], score = (5.8 + ((h >>> 17) % 32) / 10).toFixed(1);
+  const rows = lines(title), size = rows.some(row => row.length > 10) ? 21 : 26;
+  const words = rows.map((row, n) => `<tspan x="16" dy="${n ? size * 1.12 : 0}">${safe(row)}</tspan>`).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300" width="200" height="300"><defs><linearGradient id="g" x1="0" y1="0" x2=".5" y2="1">`
+    + `<stop offset="0" stop-color="hsl(${hue},38%,40%)"/><stop offset="1" stop-color="hsl(${(hue + 35) % 360},45%,11%)"/></linearGradient></defs><rect width="200" height="300" fill="url(#g)"/>`
+    + `<text y="70" font-family="${TYPE}" font-size="${size}" font-weight="700" letter-spacing="-.4" fill="#fff">${words}</text>`
+    + `<rect y="264" width="200" height="36" fill="#000" fill-opacity=".72"/><text x="12" y="287" font-family="${TYPE}" font-size="13" fill="#ddd">${genre}</text>`
+    + `<text x="188" y="287" text-anchor="end" font-family="${TYPE}" font-size="14" font-weight="700" fill="#f5c518">★ ${score}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+// A title the recording has, by its picture's id (its plays, downloads and watchlist in Activity).
+let titles: Map<string, string> | undefined;
+const titleOf = (art: string) => (titles ??= new Map(Object.values(fixture.answers.owner['GET /api/activity'] ?? {}).flatMap((list: Any) => Array.isArray(list) ? list : [])
+  .filter((item: Any) => typeof item?.art === 'string' && typeof item.title === 'string').map((item: Any) => [item.art, item.title]))).get(art);
+const rowPicture = (url: string) => {const [, row = url, n = '0'] = /^https:\/\/img\.test\/(.+)\/(\d+)\.jpg$/.exec(url) ?? []; return drawn(named(`${row}/${n}`));};
+export const picture = (art: string) => drawn(titleOf(art) ?? named(art));
 function posters(rows: Record<string, string[]> | undefined, home: Any[]): Record<string, string[]> {
-  const out = Object.fromEntries(Object.entries(rows ?? {}).map(([id, list]) => [id, list.map(drawn)]));
+  const out = Object.fromEntries(Object.entries(rows ?? {}).map(([id, list]) => [id, list.map(rowPicture)]));
   // A row added in the preview gets pictures too, unless it is a row of folders (drawn from its own covers) or one that waits on someone's account.
-  for (const row of home) if (!out[row.id] && !row.covers && !row.core && !/^(for-you-|trakt-l)/.test(row.id)) out[row.id] = Array.from({length: 7}, (_, n) => poster(hash(row.id) + n * 5));
+  for (const row of home) if (!out[row.id] && !row.covers && !row.core && !/^(for-you-|trakt-l)/.test(row.id)) out[row.id] = Array.from({length: 7}, (_, n) => drawn(named(`${row.id}/${n}`)));
   return out;
 }
 

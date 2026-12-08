@@ -49,14 +49,16 @@ const KINDS: Kind[] = ['movie', 'series'], TALK = '10767,10763,10766';
 /* A service by its folder's picture: `ask`, the id TMDB's search takes for it; `has`, every id that is it (with ads, through another);
    `flix`, FlixPatrol's; `overall`: it has one Top 10 of both kinds; `blend`, the kinds made here. Ids as TMDB gave them for the US. */
 interface Service {image: string; ask: string; has: number[]; flix: string; blend: Kind[]; overall?: boolean; reality?: boolean}
+// (A folder's picture by its name, as it is named by its content: scripts/covers.py.)
+const SERVICE = (title: string) => (shipped as unknown as {row: string; folders: {title: string; image: string}[]}[]).find(item => item.row === ROW)!.folders.find(folder => folder.title === title)!.image;
 const SERVICES: Record<string, Service> = {
-  apple: {image: '/covers/00.jpg', ask: '350', has: [350, 2243], flix: 'apple-tv', blend: ['movie']},
-  netflix: {image: '/covers/01.jpg', ask: '8', has: [8], flix: 'netflix', blend: ['movie']},
-  disney: {image: '/covers/02.jpg', ask: '337', has: [337], flix: 'disney', blend: ['movie', 'series']},
-  hbo: {image: '/covers/03.jpg', ask: '1899', has: [1899, 1825], flix: 'hbo-max', blend: ['movie', 'series']},
-  prime: {image: '/covers/04.jpg', ask: '9', has: [9, 2100], flix: 'amazon-prime', blend: ['movie', 'series']},
-  crunchyroll: {image: '/covers/06.jpg', ask: '283', has: [283, 1968], flix: 'crunchyroll', blend: ['movie'], overall: true},
-  discovery: {image: '/covers/discovery-63cad8e1.jpg', ask: '520', has: [520, 584], flix: 'discovery-plus', blend: ['series'], overall: true, reality: true},
+  apple: {image: SERVICE('Apple TV'), ask: '350', has: [350, 2243], flix: 'apple-tv', blend: ['movie']},
+  netflix: {image: SERVICE('Netflix'), ask: '8', has: [8], flix: 'netflix', blend: ['movie']},
+  disney: {image: SERVICE('Disney+'), ask: '337', has: [337], flix: 'disney', blend: ['movie', 'series']},
+  hbo: {image: SERVICE('HBO Max'), ask: '1899', has: [1899, 1825], flix: 'hbo-max', blend: ['movie', 'series']},
+  prime: {image: SERVICE('Prime Video'), ask: '9', has: [9, 2100], flix: 'amazon-prime', blend: ['movie', 'series']},
+  crunchyroll: {image: SERVICE('Crunchyroll'), ask: '283', has: [283, 1968], flix: 'crunchyroll', blend: ['movie'], overall: true},
+  discovery: {image: SERVICE('Discovery+'), ask: '520', has: [520, 584], flix: 'discovery-plus', blend: ['series'], overall: true, reality: true},
 };
 // `slug`: an MDBList list's on its site, which the hub reads it by. `theme`, `tail`: a genre's TMDB search, as above.
 interface Opened {catalog?: {type: string}; slug?: string; part?: {type: string; params: Record<string, string>}; theme?: Record<string, string>; tail?: Record<string, string>}

@@ -8,6 +8,16 @@
 /gate.mp4
   Access-Control-Allow-Origin: *
 # Folder pictures (scripts/covers.py): a file here is never changed, new art gets a new name, so browsers and apps keep each for good.
-/covers/*
+/art/*
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
+# Except each source's credits, which grow as its pictures do.
+/art/aiohub/CREDITS.md
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate
+/art/fusion-starter-kit/CREDITS.md
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate
+/art/kometa/CREDITS.md
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate

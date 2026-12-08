@@ -446,7 +446,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.ok(listed.collections.flatMap(item => item.folders.flatMap(folder => folder.sources)).every(source => listed.catalogs.some(item => item.id === source.catalogId && item.type === source.type && item.enabled && !item.showInHome)));
   assert.deepEqual(listed.collections[0].after, {id: 'trakt.trending.movies', type: 'movie'}); // Trending Shows is off above, so not sent assert.deepEqual(listed.collections[2].after, {id: 'tmdb.top_rated', type: 'series'});
   // Its picture from the hub's own address, at twice the site's size (scripts/covers.py).
-  const folder = listed.collections[0].folders[0]; assert.equal(folder.title, 'Apple TV'); assert.match(folder.coverImageUrl, /^https?:\/\/[^/]+\/covers\/apple-tv-2x-[0-9a-f]{8}\.jpg$/);
+  const folder = listed.collections[0].folders[0]; assert.equal(folder.title, 'Apple TV'); assert.match(folder.coverImageUrl, /^https?:\/\/[^/]+\/art\/fusion-starter-kit\/apple-tv-2x-[0-9a-f]{8}\.jpg$/);
   assert.equal(listed.catalogs.find(item => item.id === folder.sources[0].catalogId && item.type === folder.sources[0].type).showInHome, false);
   assert.deepEqual(playerOf('Benjamin').config.collections.map(item => item.title), ['Services', 'Genres', 'Mixed Genre Collections']);
   assert.deepEqual(players().catalogModifications, [], 'AIOStreams shows no rows');
@@ -2310,9 +2310,9 @@ test('the background work runs every five minutes, or every minute with RUN_EVER
   } finally {Date.now = was.now; globalThis.fetch = was.fetch;}
 });
 test('a service’s folder under a content limit asks for what is on it in the one country every Services folder goes by, the US', {skip: !process.features.typescript}, async () => {
-  const {serviceOf} = await bundled("export {serviceOf} from './src/data';"), images = [0, 1, 2, 3, 4, 5].map(n => `/covers/0${n}.jpg`);
+  const {serviceOf} = await bundled("export {serviceOf} from './src/data';"), images = JSON.parse(readFileSync('src/collections.json', 'utf8'))[0].folders.slice(0, 6).map(folder => folder.image);
   for (const limit of ['kids', 'teen']) assert.deepEqual(images.map(image => serviceOf('movies-by-service', image, limit)), ['350', '8', '337', '1899', '9', '2303'].map(provider => ({provider, region: 'US'})), limit);
-  assert.equal(serviceOf('movies-by-service', '/covers/01.jpg', 'all'), null);
+  assert.equal(serviceOf('movies-by-service', images[1], 'all'), null);
 });
 test('Up Next goes by the furthest episode finished: a rewatch of an early one, here, on MDBList or across the two, never takes it back', {skip: !process.features.typescript}, async () => {
   const {env, run} = await memoryDb(), work = await bundled("export {watchedOf} from './worker/rows'; export {putSecret} from './worker/util';"), was = globalThis.fetch;
@@ -2336,7 +2336,7 @@ test('Up Next goes by the furthest episode finished: a rewatch of an early one, 
 test('Home differences: added, switched on, gone above, moved, renamed, arranged, only above, and new above since; a pick place’s name is never a rename; add here lands after the row before it', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
-  const {addFrom, differences} = await import('../src/data.ts'); hooks.deregister();
+  const {addFrom, current, differences} = await import('../src/data.ts'); hooks.deregister();
   const r = (id, extra = {}) => ({id, title: id.toUpperCase(), kind: 'Movies', source: 'TMDB', origin: 'hub', on: true, ...extra}), ids = rows => rows.map(row => row.id);
   const above = [r('a'), r('b'), r('c'), r('d'), r('e'), r('f', {on: false}), r('for-you-1'), r('new'), r('off', {on: false}), r('g')];
   // b and a swapped (one of two said moved: here the later); c renamed; d off here; e's folders arranged; f switched on; mine added here; old gone above; for-you-1 named by its pick.
@@ -2352,6 +2352,15 @@ test('Home differences: added, switched on, gone above, moved, renamed, arranged
   // Moved and renamed, both said; the same Home says nothing.
   assert.deepEqual(differences([r('a'), r('c'), r('b', {title: 'BEE'})], [r('a'), r('b'), r('c')], 'own', 'x').marks, {b: {added: false, says: 'Moved here · Renamed from B'}});
   assert.deepEqual(differences(above, above, 'own', 'x'), {marks: {}, only: [], fresh: [], count: 0});
+  // A Home saved before the pictures moved (public/art) names its folders by the old pictures: the same folders, not arranged here,
+  // whether it was read as it is now (current) or not; folders it did arrange are still said.
+  const genres = JSON.parse(readFileSync('src/collections.json', 'utf8')).find(item => item.row === 'movies-by-genre').folders;
+  const now = genres.map(({title, image}) => ({title, image})), then = genres.map(({title, image, was, titles}) => ({title: titles?.[0] ?? title, image: was?.at(-1) ?? image}));
+  assert.ok(then.every((cover, n) => cover.image !== now[n].image), 'every folder had another picture');
+  const g = covers => r('movies-by-genre', {kind: 'Collection', covers});
+  assert.deepEqual(differences([g(then)], [g(now)], 'group', 'x').marks, {}); assert.deepEqual(differences([g(now)], [g(then)], 'own', 'x').marks, {});
+  assert.deepEqual(differences(current([g(then)]), current([g(now)]), 'group', 'x').marks, {});
+  assert.deepEqual(differences([g([...then].reverse())], [g(now)], 'group', 'x').marks, {'movies-by-genre': {added: false, says: 'Folders arranged here'}});
   // Add here: after the nearest row before it above that this Home holds (off ones count), else first; on.
   assert.deepEqual(ids(addFrom(here, above, r('new'))), ['b', 'a', 'c', 'd', 'e', 'f', 'mine', 'old', 'for-you-1', 'new', 'g']);
   assert.deepEqual(ids(addFrom([r('z')], [r('n'), r('z')], r('n', {on: false}))), ['n', 'z']); assert.equal(addFrom([r('z')], [r('n'), r('z')], r('n', {on: false}))[0].on, true);
@@ -2469,7 +2478,8 @@ test('a Home saved with a row of films and one of shows has the one row of both,
   // As everyone has it: one row, in the place of the first, on.
   const one = service([plain('trending-movies'), films, shows, plain('top-movies')]);
   assert.deepEqual([one.title, one.source, one.kind, one.on, names(one)], ['Services', '9 folders', 'Collection', true, ALL]);
-  assert.deepEqual(one.covers.slice(0, 2).map(cover => cover.image), ['/covers/00.jpg', '/covers/01.jpg']);
+  // (Known by their pictures as they were then, /covers/00.jpg and on: read as the pictures they have now.)
+  assert.deepEqual(one.covers.slice(0, 2).map(cover => cover.image), SHIPPED[0].folders.slice(0, 2).map(folder => folder.image)); assert.match(one.covers[0].image, /^\/art\/fusion-starter-kit\/apple-tv-[0-9a-f]{8}\.jpg$/);
   assert.deepEqual(tell([plain('trending-movies'), films, shows, plain('top-movies')]), ['trending-movies', 'movies-by-service', 'top-movies']);
   // Shows first, the two apart, either off, both off.
   assert.deepEqual(tell([shows, plain('a'), films]), ['movies-by-service', 'a']); assert.deepEqual(names(service([shows, films])), ALL);
@@ -2477,7 +2487,7 @@ test('a Home saved with a row of films and one of shows has the one row of both,
   assert.deepEqual(tell([{...films, on: false}, {...shows, on: false}]), ['movies-by-service off']);
   // Only one of them: as it was, with the folders it never had after its own.
   assert.deepEqual(names(service([films])), ALL.slice(0, 8)); assert.deepEqual(tell([plain('a'), {...shows, on: false}]), ['a', 'movies-by-service off']);
-  assert.deepEqual(service([shows]).covers.map(cover => cover.image).slice(0, 2), ['/covers/00.jpg', '/covers/01.jpg']); assert.equal(service([shows]).title, 'Services');
+  assert.deepEqual(service([shows]).covers.map(cover => cover.image).slice(0, 2), SHIPPED[0].folders.slice(0, 2).map(folder => folder.image)); assert.equal(service([shows]).title, 'Services');
   // A folder is hidden only if both hid it; one only a row had is as it was there. The films' order, then those only shows had.
   const with_ = (row, change) => ({...row, covers: change(structuredClone(row.covers))}), hide = (...titles) => covers => covers.map(cover => titles.includes(cover.title) ? {...cover, hidden: true} : cover);
   assert.deepEqual(names(service([with_(films, hide('Netflix', 'Disney+')), with_(shows, hide('Netflix', 'Discovery+', 'Apple TV'))])), ALL.map(name => ['Netflix', 'Discovery+'].includes(name) ? `${name} hidden` : name));
@@ -2543,34 +2553,73 @@ test('folders hold what they say: where each is filled from, and what a Home kep
   assert.deepEqual(kept('mixed-genre', cover => cover).covers.map(cover => cover.title), ['Historical Blockbusters', 'Learning Corner', 'Myths and Legends', 'Techno Thrillers', 'Whodunits']);
   // Learning Corner, called History, in order from 3 to 7 December: a Home kept then says Learning Corner again, with its own picture.
   const between = current([oldRow('mixed-genre', {covers: [{title: 'History, in order', image: SHIPPED.find(item => item.row === 'mixed-genre').folders.find(folder => folder.title === 'Learning Corner').was[0]}]})])[0].covers;
-  assert.deepEqual(between.map(cover => [cover.title, cover.image]).find(([title]) => title === 'Learning Corner'), ['Learning Corner', '/covers/33.jpg']);
+  assert.deepEqual(between.map(cover => [cover.title, cover.image]).find(([title]) => title === 'Learning Corner'), ['Learning Corner', SHIPPED[2].folders.find(folder => folder.title === 'Learning Corner').image]);
   assert.ok(!kept('mixed-genre', cover => cover).covers.some(cover => folderFits('mixed-genre', cover.image, 'kids'))); assert.deepEqual(homeOf([oldRow('mixed-genre')], true, false, null, 'kids').collections, []);
 });
-/* Every folder's picture is the hub's own (scripts/covers.py; learned:D-PX-1): the site's at its row's house size, the apps' twice that, each
-   a JPEG in public/covers under a size cap. 8 Dec: 45 came from GitHub as PNGs of about 400 KB (Discovery+ 2.5 MB), kept 5 minutes. */
+/* Every picture the site or the apps show is the hub's own (scripts/covers.py; learned:D-PX-1), filed by where it came from: a JPEG in
+   public/art/<source>, listed in that folder's CREDITS.md, at the size it is shown, under a size cap, named by its content. The site's
+   folder pictures at their row's house size, the apps' twice that; the Kids' Channels and Animation Studios posters 400x600 for both.
+   8 Dec: 45 came from GitHub as PNGs of about 400 KB (Discovery+ 2.5 MB), kept 5 minutes; then all lay in one heap, public/covers. */
 const jpegSize = bytes => {
   assert.ok(bytes[0] === 0xff && bytes[1] === 0xd8, 'a JPEG');
   for (let at = 2; at < bytes.length;) {const mark = bytes[at + 1], length = bytes.readUInt16BE(at + 2); if (mark >= 0xc0 && mark <= 0xc3) return [bytes.readUInt16BE(at + 7), bytes.readUInt16BE(at + 5)]; at += 2 + length;}
   return null;
 };
-test('every folder’s picture is the hub’s own: a JPEG here, at its row’s house size for the site and twice that for the apps, under a size cap', () => {
+const SOURCES = ['aiohub', 'fusion-starter-kit', 'kometa'], ART = /^\/art\/(aiohub|fusion-starter-kit|kometa)\/([\w-]+-([0-9a-f]{8})\.jpg)$/;
+test('every picture the site and the apps show is the hub’s own, filed by its source and credited there, at the size it is shown', () => {
   const made = JSON.parse(readFileSync('worker/collections.json', 'utf8')), HOUSE = {'movies-by-service': [420, 242]}, read = path => readFileSync(`public${path}`);
+  const credits = Object.fromEntries(SOURCES.map(source => [source, readFileSync(`public/art/${source}/CREDITS.md`, 'utf8')])), used = new Set();
+  // Here, under its source, named by its content, and listed in that source's credits.
+  const filed = (path, [w, h], cap, what) => {
+    const [, source, name, hash] = ART.exec(path) ?? assert.fail(`${what}: ${path}`), bytes = read(path); used.add(`${source}/${name}`);
+    assert.equal(createHash('sha256').update(bytes).digest('hex').slice(0, 8), hash, `${what}: named by its content`);
+    assert.ok(credits[source].includes(`\n| ${name} | `), `${what}: ${name} is in ${source}/CREDITS.md`);
+    assert.deepEqual(jpegSize(bytes), [w, h], what); assert.ok(bytes.length <= cap, `${what}: ${bytes.length} bytes`);
+  };
   for (const [n, row] of SHIPPED.entries()) {
     const [w, h] = HOUSE[row.row] ?? [420, 235];
     for (const [m, folder] of row.folders.entries()) {
-      const cover = made[n].folders[m].cover, what = `${row.title}: ${folder.title}`;
-      assert.match(folder.image, /^\/covers\/[\w-]+\.jpg$/, what); assert.match(cover, /^\/covers\/[\w-]+-2x-[0-9a-f]{8}\.jpg$/, what);
-      const one = read(folder.image), two = read(cover);
-      assert.deepEqual(jpegSize(one), [w, h], what); assert.ok(one.length <= 70_000, `${what}: ${one.length} bytes`);
-      assert.deepEqual(jpegSize(two), [w * 2, h * 2], what); assert.ok(two.length <= 200_000, `${what}, for the apps: ${two.length} bytes`);
+      const twin = made[n].folders[m], what = `${row.title}: ${folder.title}`;
+      assert.equal(twin.image, folder.image, what); assert.match(twin.cover, /-2x-[0-9a-f]{8}\.jpg$/, what);
+      filed(folder.image, [w, h], 70_000, what); filed(twin.cover, [w * 2, h * 2], 200_000, `${what}, for the apps`);
     }
   }
-  // So are the Kids' Channels and Animation Studios folders' posters (data.ts, POSTERS), 400x600 for the apps, which show them as posters.
-  const posters = [...readFileSync('src/data.ts', 'utf8').match(/const POSTERS: Record<string, string> = \{([^}]*)\}/)[1].matchAll(/'([\w-]+-[0-9a-f]{8})'/g)].map(found => found[1]);
+  // The Kids' Channels and Animation Studios folders' posters (data.ts, POSTERS): the apps show them as posters, the site as tiles.
+  const posters = [...readFileSync('src/data.ts', 'utf8').match(/const POSTERS: Record<string, string> = \{([^}]*)\}/)[1].matchAll(/'((?:kometa|aiohub)\/[\w-]+-[0-9a-f]{8})'/g)].map(found => `/art/${found[1]}.jpg`);
   assert.equal(posters.length, 17);
-  for (const name of posters) {const bytes = read(`/covers/poster-${name}.jpg`); assert.deepEqual(jpegSize(bytes), [400, 600], name); assert.ok(bytes.length <= 40_000, `${name}: ${bytes.length} bytes`);}
-  // Kept for good by browsers and apps: a name is never given other art.
-  assert.match(readFileSync('public/_headers', 'utf8'), /\n\/covers\/\*\n {2}! Cache-Control\n {2}Cache-Control: public, max-age=31536000, immutable\n/);
+  for (const path of posters) filed(path, [400, 600], 40_000, path);
+  // Nothing else is kept there, and each source's credits list nothing that is not; no picture is anywhere else (the site's icons aside).
+  for (const source of SOURCES) {
+    assert.deepEqual(readdirSync(`public/art/${source}`).filter(name => name !== 'CREDITS.md' && !used.has(`${source}/${name}`)), [], `public/art/${source}: each file is shown`);
+    assert.deepEqual([...credits[source].matchAll(/^\| ([\w-]+\.jpg) \|/gm)].map(found => found[1]).filter(name => !used.has(`${source}/${name}`)), [], `${source}/CREDITS.md: each file is there`);
+    assert.match(credits[source], /\n- Source: /); assert.match(credits[source], /\n- Terms: /); assert.match(credits[source], /\n- Kept here: [^]*at the size/);
+  }
+  assert.deepEqual(readdirSync('public/art').sort(), SOURCES);
+  assert.deepEqual(readdirSync('public', {recursive: true}).filter(name => /\.(jpe?g|png|webp|gif|svg|avif)$/.test(name) && !name.startsWith('art/')).sort(), ['apple-touch-icon.png', 'favicon.svg']);
+  assert.match(credits.aiohub, /This product uses the TMDB API but is not endorsed or certified by TMDB\./);
+  // Kept for good by browsers and apps: a name is never given other art. The credits are read afresh.
+  const headers = readFileSync('public/_headers', 'utf8');
+  assert.match(headers, /\n\/art\/\*\n {2}! Cache-Control\n {2}Cache-Control: public, max-age=31536000, immutable\n/);
+  for (const source of SOURCES) assert.ok(headers.includes(`\n/art/${source}/CREDITS.md\n  ! Cache-Control\n  Cache-Control: public, max-age=0, must-revalidate\n`), source);
+});
+/* Each address a picture had before (public/covers, until 8 Dec) answers for good with where it is now (public/_redirects): saved
+   Homes, setups not yet sent again and browsers may still ask for one. A folder's old picture leads to its picture now. */
+test('every old picture address answers with a 301 to where its picture is now', async () => {
+  const lines = readFileSync('public/_redirects', 'utf8').split('\n').filter(line => line && !line.startsWith('#')).map(line => line.split(' ')), to = new Map(lines.map(([from, where]) => [from, where]));
+  for (const [from, where, code, ...rest] of lines) {assert.equal(code, '301', from); assert.deepEqual(rest, [], from); assert.match(from, /^\/covers\//); assert.match(where, ART, from); readFileSync(`public${where}`);}
+  assert.equal(to.size, lines.length, 'each once'); assert.ok(to.size >= 182, `${to.size} addresses`);
+  // A folder known by an old picture of ours, on a Home saved then: that address leads to the folder's picture now.
+  for (const row of SHIPPED) for (const folder of row.folders) for (const was of (folder.was ?? []).filter(one => one.startsWith('/'))) assert.equal(to.get(was), folder.image, `${row.title}: ${folder.title} (${was})`);
+  for (const row of BEFORE) for (const folder of row.folders) if (folder.image.startsWith('/')) assert.ok(to.has(folder.image), folder.image);
+  // The posters' and the site's old Kids' Channels copies too (all the names covers.py and 3d5ef77 gave them).
+  for (const name of ['poster-cbbc-2668f513', 'poster-laika-a8972fc2', 'kids/cbbc', 'kids/walt-disney-animation-studios', 'cbbc', 'stop-motion-2x-5b3b47ca', 'apple-tv-2x-528e84ff']) assert.ok(to.has(`/covers/${name}.jpg`), name);
+  // As the site answers them: the old address, then the picture, kept for good.
+  const old = await fetch(`${BASE}/covers/00.jpg`, {redirect: 'manual'}); await old.arrayBuffer();
+  assert.equal(old.status, 301); assert.equal(new URL(old.headers.get('location'), BASE).pathname, SHIPPED[0].folders[0].image);
+  const now = await fetch(new URL(old.headers.get('location'), BASE)), bytes = Buffer.from(await now.arrayBuffer());
+  assert.equal(now.status, 200); assert.match(now.headers.get('content-type'), /^image\/jpeg/); assert.deepEqual(jpegSize(bytes), [420, 242]); assert.match(now.headers.get('cache-control'), /immutable/);
+  const kids = await fetch(`${BASE}/covers/kids/pixar.jpg`, {redirect: 'manual'}); await kids.arrayBuffer(); assert.equal(kids.status, 301); assert.match(kids.headers.get('location'), /\/art\/kometa\/poster-pixar-[0-9a-f]{8}\.jpg$/);
+  const said = await fetch(`${BASE}/art/kometa/CREDITS.md`); await said.arrayBuffer(); assert.equal(said.status, 200); assert.doesNotMatch(said.headers.get('cache-control') ?? '', /immutable/);
 });
 /* The Services folders (worker/services.ts, worker/blend.ts). tests/service-blends.json: for the ten kinds made, what each list said in the US
    on 3 December 2026 and the sixty that came out of it, as measured then. */

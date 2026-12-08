@@ -3659,12 +3659,12 @@ test('under the Kids limit Trending asks TMDB for rated titles, and only the fol
   // Ben gets the rows for children too, on, right after his own rows, without anyone adding them; switching one off is his choice (kept on top
   // of his group's Home here, as it was until 2026-12-03; on a Home of his own, below).
   assert.deepEqual(collectionsOf('Ben').filter(item => /sg-(kids-channels|animation-studios)$/.test(item.id)).map(item => [item.title, item.folders.length]), [['Kids’ Channels', 9], ['Animation Studios', 8]]);
-  // Each folder has its own tile: Kometa's art, ours for CBBC, as posters from the hub's own address (learned:D-PX-1); the art carries the name,
+  // Each folder has its own tile: Kometa's art, ours for CBBC (public/art, by source), as posters from the hub's own address (learned:D-PX-1); the art carries the name,
   // so the title is hidden.
   const tiles = collectionsOf('Ben').filter(item => /sg-(kids-channels|animation-studios)$/.test(item.id)).flatMap(item => item.folders);
-  assert.ok(tiles.every(folder => /^https?:\/\/[^/]+\/covers\/poster-[\w-]+-[0-9a-f]{8}\.jpg$/.test(folder.coverImageUrl) && !folder.coverImageUrl.includes('githubusercontent') && folder.hideTitle), JSON.stringify(tiles.map(folder => folder.coverImageUrl)));
-  assert.match(tiles.find(folder => folder.title === 'CBBC').coverImageUrl, /\/covers\/poster-cbbc-[0-9a-f]{8}\.jpg$/);
-  assert.match(tiles.find(folder => folder.title === 'Nick Jr.').coverImageUrl, /\/covers\/poster-nick-jr-[0-9a-f]{8}\.jpg$/);
+  assert.ok(tiles.every(folder => /^https?:\/\/[^/]+\/art\/(kometa|aiohub)\/poster-[\w-]+-[0-9a-f]{8}\.jpg$/.test(folder.coverImageUrl) && !folder.coverImageUrl.includes('githubusercontent') && folder.hideTitle), JSON.stringify(tiles.map(folder => folder.coverImageUrl)));
+  assert.match(tiles.find(folder => folder.title === 'CBBC').coverImageUrl, /\/art\/aiohub\/poster-cbbc-[0-9a-f]{8}\.jpg$/);
+  assert.match(tiles.find(folder => folder.title === 'Nick Jr.').coverImageUrl, /\/art\/kometa\/poster-nick-jr-[0-9a-f]{8}\.jpg$/);
   // (Nothing for a row of shows: TMDB's search for them takes no rating, so it is never asked for one.)
   assert.equal(catalogsOf('Ben').find(item => item.id === 'tmdb.discover.series.network-166.aiohub').metadata.discover.params.certification, undefined);
   const ben = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
