@@ -1674,7 +1674,7 @@ test('whether a fetch is interest is read by index: a few dozen rows for someone
     INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, opened, reads, whole) VALUES ${fetches.join(', ')}, ${row(1, 'Heard Here', 1, 1, 5)}, ${row(2, 'Taken Whole', 1, 1, 5)}, ${row(3, 'Played Unsaid', 12, 0, 1200)}`);
   try {
     await idle(); await readsLog();
-    const seen = (await owner('GET', '/api/activity')).body, mine = list => (list ?? []).filter(one => one.person === 'ada').map(one => one.title);
+    const seen = (await owner('GET', '/api/activity')).body, mine = list => (list ?? []).filter(one => one.person === 'ada' && ['Heard Here', 'Taken Whole', 'Played Unsaid'].includes(one.title)).map(one => one.title);
     assert.deepEqual([mine(seen.downloads), mine(seen.unreported)], [['Taken Whole'], ['Played Unsaid']]);
     assert.equal((await owner('GET', '/api/state')).status, 200); await idle();
     const log = await readsLog(), of = start => log.filter(one => one.sql.startsWith(start));

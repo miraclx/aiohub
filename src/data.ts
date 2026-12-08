@@ -187,6 +187,8 @@ export interface Hub {
      estimate in whole percent, the app this hub's requests came from most ('site' for this site, '' when not known), and the copy's
      other hubs together, when there are any. `assumed`: the allowance taken as the Free plan's, DAILY_REQUESTS being unset. */
   busy?: {share: number; top: string; others?: number; assumed?: number};
+  // The hub's database today, against the Free plan's reads (worker/reads.ts, readsOf): the manager's only, and only on the Free plan.
+  reads?: {read: number; share: number; past: boolean};
   /* Requests per hour of watching on this hub over its last seven days (worker/requests.ts, rateOf; 400 with too little watching
      to go on), for what a daily limit buys. */
   perHour?: number;
@@ -994,12 +996,19 @@ export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: nu
 export const BACKUP_EVERY = 30 * 86400;
 export interface HubNeed {key: string; text: string; to: string}
 export const lateSaid = (name: string) => `Old setups on ${name} couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.`;
-export function hubNeedsOf(hub: {late?: {host: string; name: string}[]; backupAt?: number | null; made?: number}, now: number): HubNeed[] {
+export function hubNeedsOf(hub: {late?: {host: string; name: string}[]; backupAt?: number | null; made?: number; reads?: {share: number; until: string} | null}, now: number): HubNeed[] {
   const time = now / 1000, out: HubNeed[] = [], last = hub.backupAt || hub.made || 0;
+  // The hub's database past 70% of the reads it may make today (worker/reads.ts): first, as it stops everything when it runs out.
+  if (hub.reads) out.push({key: 'reads', text: readsSaid(hub.reads.share, hub.reads.until), to: '#/hub/health'});
   for (const one of hub.late ?? []) out.push({key: `late ${one.host}`, text: lateSaid(one.name), to: '#/hub/health'});
   if (last && time - last > BACKUP_EVERY) out.push({key: 'backup', text: 'No backup downloaded in 30 days.', to: '#/hub/general'});
   return out;
 }
+/* The hub's database past 70% of today's reads (worker/reads.ts): on Needs a look and told once a day, as `until` says it ("1:00 AM" on the
+   page, "midnight UTC" in a notification). Every hub on this copy shares the database, so it is the copy's day, whichever hub reads most. */
+// The Today card's line, on the Free plan, whatever the share: so the manager can see the day coming before it is a Needs a look line.
+export const readsToday = (reads: {read: number; share: number}) => `The hub’s database has read about ${roughly(reads.read)} of the 5,000,000 rows it may read a day (${reads.share}%).`;
+export const readsSaid = (share: number, until: string) => `The hub’s database has used ${share}% of what it may read today. If it runs out, apps and this site stop until ${until}.`;
 /* A busy day (worker/requests.ts, busyOf), one way for the bar on People (src/live.ts, busyLine, in the page's time) and the notification
    (`until`: "midnight UTC"): told once a day, by the day (worker/api.ts, needsNow). */
 export function busySaid(busy: {share: number; top: string; assumed?: number}, until: string) {
