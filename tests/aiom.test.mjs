@@ -4667,9 +4667,14 @@ test('a play the app never reported is interest, never watched: it seeds Because
     const picks = Object.values(picksOf('fay')), because = picks.filter(pick => pick.kind === 'because');
     assert.deepEqual(because.map(pick => [pick.name, pick.why.how, pick.seed]), [['Because you watched Inception', undefined, 'm27205'], ['Because you watched Fight Club', undefined, 'm550']], JSON.stringify(picks));
     assert.ok(![...picks, ...poolOf('fay').options ?? []].some(pick => pick.seed === 'm603'), JSON.stringify(poolOf('fay')));
-    // The row leaves out what she played so as seen: Fight Club is among Inception's.
+    // The row leaves out what she played so as seen: Fight Club is among Inception's. What she has seen is read by the keys of what is
+    // kept for her (seen.ts): her history's pages and her fetches alone, never every row kept for her (here two hundred more).
+    sql(`INSERT INTO rows_cache (hub, person, kind, at, items) SELECT '${hubId}', 'fay', 'filler.' || j.value, 1, '[]' FROM json_each('[${Array.from({length: 200}, (_, n) => n)}]') j`);
+    await idle(); await fetch(`${BASE}/api/__test/reads`);
     const row = fyOf('Fay').find(item => item.id === 'custom.aiohub_rows.movie.foryou_because_m27205'), listed = await metas(row.sourceUrl);
     assert.ok(listed.length > 4 && !listed.includes('tmdb:550') && !listed.includes('tmdb:27205'), listed.join());
+    const seenReads = (await (await fetch(`${BASE}/api/__test/reads`)).json()).filter(one => /^SELECT kind, coalesce\(ids|^SELECT f\.item, f\.title/.test(one.sql));
+    assert.ok(seenReads.length >= 2 && seenReads.every(one => one.read < 30), JSON.stringify(seenReads)); sql("DELETE FROM rows_cache WHERE person = 'fay' AND kind LIKE 'filler.%'");
     // Nothing of it is watched: no play or sitting, nothing waiting for Trakt or sent anywhere, no Recently Watched.
     assert.deepEqual(sql("SELECT (SELECT count(*) FROM plays WHERE person = 'fay') AS plays, (SELECT count(*) FROM sittings WHERE person = 'fay') AS sittings, (SELECT count(*) FROM trakt_outbox WHERE person = 'fay') AS outbox, (SELECT count(*) FROM sent WHERE person = 'fay') AS sent"), [{plays: 0, sittings: 0, outbox: 0, sent: 0}]);
     assert.ok(!rowsOf(playerOf('Fay')[1].config).some(item => item[0] === 'custom.aiohub_rows.all.history'));
@@ -7480,6 +7485,30 @@ test('what a person’s apps may have kept is bounded: known names and values on
   fake.many = 1; sql(`DELETE FROM kept; INSERT INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, body) SELECT h.id, 'ada', 'x' || j.value, '/Items', 'x', 0, 0, 'x', 'all', 2, 1, j.value, 'x', 0, '{}' FROM hubs h, json_each('[${Array.from({length: 170}, (_, n) => n)}]') j`);
   await ada(`/Items?ParentId=${LIB}`); await idle(); assert.equal(sizes().n, 150);
 });
+/* Each person's copies counted as they are written (migration 0082: triggers on kept), so keeping one reads their copies only when they
+   are past what they may keep: under it, a few rows (their counts, and how many share the site's bytes), not every copy of theirs. The
+   counts are always what is there, however copies come and go (written, changed, let go, deleted by hand). */
+test('a person’s copies are counted as they are written: keeping one reads them all only when past the share, and the counts are always what is there', async () => {
+  const [ada] = await keptAnew(), counts = () => sql("SELECT copies, bytes, down_copies AS down, down_bytes AS downBytes FROM kept_people WHERE person = 'ada'")[0];
+  const real = () => sql("SELECT count(*) AS copies, coalesce(sum(octet_length(body)), 0) AS bytes, coalesce(sum(down = 1), 0) AS down, coalesce(sum((down = 1) * octet_length(body)), 0) AS downBytes FROM kept WHERE person = 'ada'")[0];
+  const readsLog = async () => (await fetch(`${BASE}/api/__test/reads`)).json(), trims = log => log.filter(one => /^DELETE FROM kept WHERE hub = \?1 AND person = \?2 (AND down = 1 )?AND id IN/.test(one.sql));
+  // Twenty copies of hers (a few rows each), then one more asked for: under her share, the look at her copies reads next to nothing.
+  sql(`INSERT INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, body) SELECT h.id, 'ada', 'x' || j.value, '/Items', 'x', 0, 0, 'x', 'all', 2, 1, j.value, 'x', 0, '{"pad":"${'p'.repeat(500)}"}' FROM hubs h, json_each('[${Array.from({length: 20}, (_, n) => n)}]') j`);
+  assert.deepEqual(counts(), real()); await idle(); await readsLog();
+  await ada(`/Items?ParentId=${LIB}&Limit=7`); await idle();
+  const under = trims(await readsLog()); assert.ok(under.length && under.every(one => one.read <= 20), JSON.stringify(under));
+  assert.deepEqual(counts(), real()); assert.equal(counts().copies, 21);
+  // Past it (copies over the most: 150), the look reads them and lets the oldest go, as ever.
+  sql(`INSERT INTO kept (hub, person, id, ask, app, own, views, setup, lim, v, at, used, hash, titles, body) SELECT h.id, 'ada', 'y' || j.value, '/Items', 'x', 0, 0, 'x', 'all', 2, 1, j.value, 'x', 0, '{}' FROM hubs h, json_each('[${Array.from({length: 140}, (_, n) => n)}]') j`);
+  await readsLog(); await ada(`/Items?ParentId=${LIB}&Limit=8`); await idle();
+  const over = trims(await readsLog()); assert.ok(over.some(one => one.read > 150), JSON.stringify(over)); assert.deepEqual(counts(), real()); assert.equal(counts().copies, 150);
+  // Changed, made a page past Home, deleted by hand, all deleted: the counts follow.
+  sql("UPDATE kept SET body = body || 'more', down = 1 WHERE person = 'ada' AND id IN ('y139', 'y138'); DELETE FROM kept WHERE person = 'ada' AND id LIKE 'y5%'"); assert.deepEqual(counts(), real()); assert.equal(counts().down, 2);
+  // A row made again while copies are there (by anything) counts what is there.
+  sql("DELETE FROM kept_people WHERE person = 'ada'; INSERT INTO kept_people (hub, person) SELECT id, 'ada' FROM hubs"); assert.deepEqual(counts(), real());
+  sql("DELETE FROM kept WHERE person = 'ada'"); assert.deepEqual(counts(), {copies: 0, bytes: 0, down: 0, downBytes: 0});
+  await afresh();
+});
 test('for a minute after a setup is saved nothing its server says is kept, as it may still answer by the old one', async () => {
   const [ada] = await keptAnew(), list = () => ada(`/Items?ParentId=${LIB}`), state = (await owner('GET', '/api/state')).body.hub; await list(); await idle(); settled(); await list(); await idle(); assert.equal(keptRows().length, 1);
   assert.equal((await owner('PUT', '/api/hub', {...state, defaults: {...state.defaults, unreleased: !state.defaults.unreleased}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
@@ -9112,6 +9141,34 @@ test('Needs a look told: a busy day once a day, old setups still there past 30 d
     assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   }
 });
+/* The hub's database past 70% of the reads it may make today (worker/reads.ts: the Worker's own count, on the day's row in `runs`): on
+   Needs a look and the Today card for the manager, told once a day. Only on the Free plan: not with DAILY_REQUESTS saying a larger plan,
+   nor with warnings off. */
+test('the hub’s database past 70% of today’s reads: on Needs a look and Today, told once a day; under it Today says how far; not on a larger plan', async () => {
+  const look = async at => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs&time=${at}`, {method: 'POST'})).status, 200);
+  const vars = set => fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)}), day = new Date().toISOString().slice(0, 10);
+  const setRead = n => sql(`INSERT INTO runs (job, at, count, since) VALUES ('reads:${day}', 1, ${n}, 0) ON CONFLICT (job) DO UPDATE SET count = excluded.count`);
+  const reads = async () => (await owner('GET', '/api/state')).body.hub.reads, said = () => notified.calls.map(call => call.body).filter(line => line.startsWith('The hub’s database'));
+  const was = sql(`SELECT count FROM runs WHERE job = 'reads:${day}'`)[0]?.count ?? 0;
+  sql("DELETE FROM rows_cache WHERE kind = 'needs'"); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
+  try {
+    sql("DELETE FROM attempts WHERE key LIKE 'notify%'"); assert.equal((await notifyAt('https://ntfy.sh/needs-reads-test')).status, 200);
+    let at = Date.now(); notified.calls = []; await look(at);
+    // Under 70%: Today says how far, Needs a look nothing.
+    setRead(3_000_000); const under = await reads(); assert.ok(under.read >= 3_000_000 && under.share >= 60 && !under.past, JSON.stringify(under));
+    at += 900_000; await look(at); assert.deepEqual(said(), []);
+    // Past it: on the page as a line, and told once.
+    setRead(3_600_000); const past = await reads(); assert.ok(past.past && past.share >= 72, JSON.stringify(past));
+    at += 900_000; await look(at); assert.equal(said().length, 1); assert.match(said()[0], /^The hub’s database has used 7\d% of what it may read today\. If it runs out, apps and this site stop until midnight UTC\.$/);
+    notified.calls = []; at += 900_000; await look(at); assert.deepEqual(said(), [], 'not again that day');
+    // A larger plan (DAILY_REQUESTS over the Free plan's), or warnings off: nothing said at all.
+    await vars({DAILY_REQUESTS: '10000000'}); assert.equal(await reads(), undefined);
+    await vars({DAILY_REQUESTS: '0'}); assert.equal(await reads(), undefined);
+  } finally {
+    await vars({}); sql(`UPDATE runs SET count = ${was} WHERE job = 'reads:${day}'; DELETE FROM rows_cache WHERE kind = 'needs'`);
+    assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
+  }
+});
 /* ---------- a backup (worker/backup.ts; sealed and opened as the page does, src/backup.ts) ---------- */
 const PHRASE = 'amber anchor apple arrow aspen badge bamboo basil', PLANTED = 'planted-9f3a';
 let backupFile = '';
@@ -9140,7 +9197,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   for (const secret of [PLANTED, own.password, own.uuid]) assert.ok(!seen.includes(secret), `${secret} is not in the manager’s part`);
   assert.ok(Object.values(backup.tables).flatMap(part => part.locked ?? []).every(page => page.startsWith('b1.') && !page.includes(PLANTED)));
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined)); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0080'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0083'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));

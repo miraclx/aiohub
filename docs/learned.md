@@ -21,8 +21,8 @@ kept privately under the same ids.
   is not there.
 
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
-MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity, FO failover, PK picks, HM Home editing,
-RW Home rows, SH lists shared with the hub, RF the refresher) and a number. Confidence: measured
+MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
+HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -364,6 +364,33 @@ RW Home rows, SH lists shared with the hub, RF the refresher) and a number. Conf
 - Led to: the busy-day rate of 400 an hour until a hub has its own (requests.ts); the same request asked again while the
   first is on its way is one call (kept.ts, together); Needs a look names a player past a thousand reports in a pause.
 - Code: `worker/requests.ts`, `worker/kept.ts` (together), `worker/api.ts`, `src/data.ts` (needsOf)
+
+### L-CO-02 What the database reads, and what makes SQLite read it all
+- Tags: cost, cloudflare, database
+- Seen: the hub's database read 2,910,000 rows on 7 Dec (58% of the Free plan's 5,000,000) at 12 people, 0.86 to 1.7 million on the
+  days before. Eight statements read two thirds of it, each reading far more rows than it returned: whether a fetch is interest (a
+  NOT EXISTS over all of a person's sittings, and an EXISTS over all of their fetches, for each fetch: about 1,000,000 with the cron's
+  hub-wide look); trimming a person's kept copies with window sums over all of them on every write (about 400,000, nearly always to
+  let none go); what someone has seen taking each history page apart with json_each, one row read for each title, on every For you row
+  served (about 320,000); and Background work's status, the watching rate and a LIKE over kept previews on each page the manager opens.
+  What D1 counts as a row read is every row SQLite steps over, in a table or an index, and every element json_each yields.
+  How SQLite's planner (D1's, as the local workerd's, with no ANALYZE) gets there, each checked in the local database:
+  - An index on an expression (`replace(lower(item), '-', '')`) is not used for a comparison with a column that has an affinity
+    (fetches.item, TEXT): the expression has none. With the same CAST on both sides it is.
+  - `hub = ? AND (A OR B)`, or the same with `hub = ?` written in each branch, is read by the key's `hub` alone: every row of the hub.
+    With `+hub` (or an owner in each branch) each branch is looked up by its own index.
+  - A condition that names no table of the scan (a guard on a count kept elsewhere) is still tried on every row of the scan. Read as a
+    table joined first (`(SELECT 1) LEFT JOIN kept_people c … CROSS JOIN kept k`, the guard on `c`), it is tried once.
+- Evidence: Cloudflare's d1QueriesAdaptiveGroups for 1 to 8 Dec (rows read and calls by statement); each fix measured on the local
+  database (Miniflare's D1, the same engine) with a hub of prod's size, and by the tests through the Worker's own count
+  (worker/reads.ts, /api/__test/reads). Private notes under the same id.
+- Confidence: measured.
+- Led to: migrations 0081 (interest by index), 0082 (each person's copies counted as written, by trigger), 0083 (history pages carry
+  their titles' ids); secrets and kept previews read by key; the watching rate kept ten minutes a running copy; the Worker counting
+  its own reads, with a Needs a look line past 70% of the Free plan's ([limits.md](limits.md)).
+- Code: `worker/rows.ts` (interestRule, HISTORY_OF), `worker/kept.ts` (keep, prune), `worker/seen.ts` (seenAsk), `worker/recs.ts` (scan),
+  `worker/native.ts` (setupsOf, previews), `worker/check.ts` (vaultQuery), `worker/api.ts` (state), `worker/reads.ts`,
+  `worker/requests.ts` (rateAsk)
 
 ### D-CO-1 The hub's daily budget is a cap
 - Decided: 7 Dec, by the owner.

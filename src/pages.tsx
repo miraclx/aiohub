@@ -4,7 +4,7 @@ import {QRCodeSVG} from 'qrcode.react';
 import {ACCENTS, SAMPLE, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, onceOn, quietOf, sharesOn, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles, rowsOf, sharesFor} from './data';
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
-import {hubNeedsOf, hubReached, leftOf, needsOf, roughly} from './data';
+import {hubNeedsOf, hubReached, leftOf, needsOf, readsToday, roughly} from './data';
 import type {Left, Need} from './data';
 import type {Noted} from './activity';
 import {DragDropProvider} from '@dnd-kit/react';
@@ -132,8 +132,9 @@ function NeedsLook({needs, hub, servers = [], live, toast}: {needs: Need<Person>
   const [added, setAdded] = useState<Record<string, {name: string; said: string}>>({}), [hubSaid, setHubSaid] = useState('');
   const people = [...new Map(needs.map(need => [need.person.id, need.person])).values()], gave = (person: {id: string; name: string}) => (said: string) => setAdded(was => ({...was, [person.id]: {name: person.name, said}}));
   const after = Object.entries(added).filter(([id]) => !people.some(person => person.id === id)), reached = !!hub?.reached || !!hubSaid;
-  // The hub's own lines, after its budget's (src/data.ts, hubNeedsOf): old setups still there past 30 days, a backup due.
-  const own = hub ? hubNeedsOf({late: [...new Map((hub.leaving ?? []).filter(one => one.late).map(one => [one.host, {host: one.host, name: one.name || one.host}])).values()], backupAt: hub.jobs?.backupAt, made: hub.jobs?.made}, Date.now()) : [];
+  // The hub's own lines, after its budget's (src/data.ts, hubNeedsOf): its database past 70% of today's reads, old setups still there past
+  // 30 days, a backup due.
+  const own = hub ? hubNeedsOf({late: [...new Map((hub.leaving ?? []).filter(one => one.late).map(one => [one.host, {host: one.host, name: one.name || one.host}])).values()], backupAt: hub.jobs?.backupAt, made: hub.jobs?.made, reads: hub.reads?.past ? {share: hub.reads.share, until: resetTime()} : null}, Date.now()) : [];
   if (!reached && !own.length && !people.length && !servers.length && !after.length) return null;
   return <div className="card needs"><h3>Needs a look</h3><ul>{reached && <HubReached said={hubSaid} live={live} toast={toast} onAdded={setHubSaid}/>}{own.map(line => <li key={line.key}><a href={line.to}>{line.text}</a></li>)}{people.map(person => <li key={person.id}><strong>{person.name}</strong>
     <ul>{needs.filter(need => need.person.id === person.id).map(need => <li key={need.key} className={need.extra ? 'with-action' : undefined}>{need.extra && added[person.id] ? <span role="status">{added[person.id].said}</span> : <a href={need.to}>{need.text}</a>}{need.extra && <AddToday person={person} live={live} toast={toast} again={!!added[person.id]} onAdded={gave(person)}/>}</li>)}</ul></li>)}
@@ -1340,6 +1341,7 @@ function Today({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     <h3>{total ? `About ${roughly(total)}${budget ? ` of ${(budget + (hub.today!.extra ?? 0)).toLocaleString()} used` : ''} today` : 'Nothing counted yet today'}</h3>
     {budget > 0 && total > 0 && <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${share}% of today’s budget used`}><i style={{width: `${share}%`}}/></span>}
     <p className="muted small">{budget && hub.today!.extra ? `${hub.today!.extra.toLocaleString()} added today. ` : ''}Starts again at {resetTime()}.</p>
+    {hub.reads && <p className="muted small">{readsToday(hub.reads)}</p>}
     {apps.length > 0 && <><h4>By app</h4><ul>{apps.map(app => {const name = APP_NAMES[app.app] ?? app.app; return line(app.app, name, name, app.count, total, app.app === 'other' ? 'Posters and the like, asked for by apps that don’t say which they are.' : undefined);})}</ul></>}
     {people.length > 0 && <><h4>By person</h4><ul>{people.map(person => {
       const name = names.get(person.id) ?? person.id, link = <a className="link" href={`#/person/${person.id}`}>{name}</a>, own = limitFor(person.id), cap = own + (own ? person.extra ?? 0 : 0);

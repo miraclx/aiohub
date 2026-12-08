@@ -22,7 +22,7 @@ import {watchedTitles} from '../src/data';
 import type {Watched} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now, plain, unseal} from './util';
-import {DONE, downloadsOf} from './rows';
+import {DONE, HISTORY_OF, downloadsOf} from './rows';
 import type {Download} from './rows';
 import {LINK, readPages} from './trakt';
 import type {Link} from './trakt';
@@ -72,9 +72,10 @@ export interface Seen {
 export const seenAsk = (env: Env, hub: string, person: string) => [
   env.DB.prepare("SELECT kind, value FROM secrets WHERE hub = ? AND owner = ? AND kind IN (?, 'mdblist')").bind(hub, person, LINK),
   env.DB.prepare('SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, SEEN),
-  // The kept pages, each title's ids and day alone.
-  env.DB.prepare(`SELECT kind, (SELECT json_group_array(json_array(json_extract(value, '$.id'), json_extract(value, '$.type'), json_extract(value, '$.tmdb'), json_extract(value, '$.at'))) FROM json_each(CASE WHEN json_valid(items) THEN items ELSE '[]' END)) AS items
-    FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'history' OR kind LIKE 'history.%' OR kind = 'mdb_history')`).bind(hub, person),
+  // The kept pages, each title's ids and day alone: as kept beside each page when it was written (`ids`, migration 0083), else taken
+  // out of the page here. By the pages' own keys, never every row kept for them.
+  env.DB.prepare(`SELECT kind, coalesce(ids, (SELECT json_group_array(json_array(json_extract(value, '$.id'), json_extract(value, '$.type'), json_extract(value, '$.tmdb'), json_extract(value, '$.at'))) FROM json_each(CASE WHEN json_valid(items) THEN items ELSE '[]' END))) AS items
+    FROM rows_cache WHERE ${HISTORY_OF}`).bind(hub, person),
   // Every title finished or ticked here, once: by what Trakt was told it is, and by its id on their own server (here.ts; an
   // episode's carries its show's, and differs from the show's only in its kind and what follows the id).
   env.DB.prepare(`SELECT CASE WHEN json_valid(ids) THEN coalesce(json_extract(ids, '$.movie.ids'), json_extract(ids, '$.show.ids')) END AS ids, CASE WHEN json_valid(ids) THEN json_type(ids, '$.movie') END AS movie,

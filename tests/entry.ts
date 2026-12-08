@@ -2,7 +2,7 @@
 // /api/__test/sql reads and changes the local database directly, /api/__test/idle answers once the work the Worker carries on
 // with after its answers (waitUntil) is over, and /api/__test/vars sets a few of the Worker's settings (its vars) for the tests that
 // follow, over what the run started it with: so one Worker can be tried with a setting and without it; /api/__test/tally says how many
-// kept answers it has read (worker/source.ts); /api/__test/step runs one step of the background work alone (`streams`, `homes`, `leaving`, `failover` or `needs`), so
+// kept answers it has read (worker/source.ts); /api/__test/reads what every statement since the last look read (worker/reads.ts); /api/__test/step runs one step of the background work alone (`streams`, `homes`, `leaving`, `failover` or `needs`), so
 // a test of it starts no picks or syncs a later test does not expect. Only tests/run.sh starts this file (`wrangler dev tests/entry.ts`). A deploy never
 // carries the routes: wrangler.jsonc's main is worker/index.ts, and nothing else names this file. Even run by mistake, they answer
 // only with TEST_WHERE on (the local test run's switch, worker/util.ts) and only on this machine's own address. (They sit under
@@ -12,6 +12,7 @@ import type {Env} from '../worker/util';
 import {forgetTallies} from '../worker/requests';
 import {forgetKept} from '../worker/kept';
 import {tally} from '../worker/source';
+import {flush as flushReads, log as readsLog} from '../worker/reads';
 import {forgetServerIds, named, runEvery} from '../worker/util';
 import {homesReady, leaving, ready} from '../worker/native';
 import {failover} from '../worker/failover';
@@ -72,6 +73,11 @@ export default {
     }
     // How many kept answers the Worker has read since it started, and in how many queries (worker/source.ts).
     if (url.pathname === '/api/__test/tally' && request.method === 'GET') return Response.json(tally);
+    // Every statement the Worker sent the database since the last look (worker/reads.ts): its SQL's start, the rows it read and wrote.
+    // The list goes with the look, so the next says only what came after it.
+    if (url.pathname === '/api/__test/reads' && request.method === 'GET') return Response.json(readsLog.splice(0));
+    // What the Worker counted, written to the day's row now (as it is every 2,000 rows or 5 minutes).
+    if (url.pathname === '/api/__test/reads' && request.method === 'POST') {await flushReads(env, true); return Response.json({flushed: true});}
     // One step of the cron alone (worker/index.ts names it the same), and whether it called anyone.
     if (url.pathname === '/api/__test/step' && request.method === 'POST') {
       // (`failover`: at `time` (ms, now when not given), a full run's or, with full=0, one between the fifth minutes'.)

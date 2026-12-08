@@ -33,8 +33,9 @@ export const light = (side: 'home' | 'streams', url: string) => side === 'home'
 /* The apps fail, as the rule counts it: `failing` people in one minute lately, of `count` with a setup; `used`, whether any app was seen
    lately. Two people, or the only one on a one-person hub; with nobody using it, the hub's own check alone stands for them. */
 export const appsFail = (failing: number, count: number, used: boolean) => failing >= (count === 1 ? 1 : 2) || !used;
-/* The setups of the hub's a check opens, read in one query: each person's in use and kept ready, and the hub's own. */
-export const vaultQuery = (env: Env, hub: string) => env.DB.prepare("SELECT owner, kind, value FROM secrets WHERE hub = ?1 AND (kind = 'aiom' OR (kind >= 'aiom@' AND kind < 'aiom@~') OR (owner = '#hub' AND (kind IN ('catalogs', 'players') OR (kind >= 'players@' AND kind < 'players@~')))) ORDER BY owner = '#hub'").bind(hub);
+/* The setups of the hub's a check opens, read in one query: each person's in use and kept ready, and the hub's own. By kind (`+hub`: else
+   SQLite reads every secret of the hub by the key), in the key's order within the two groups, as before. */
+export const vaultQuery = (env: Env, hub: string) => env.DB.prepare("SELECT owner, kind, value FROM secrets WHERE +hub = ?1 AND (kind = 'aiom' OR (kind >= 'aiom@' AND kind < 'aiom@~') OR (owner = '#hub' AND kind IN ('catalogs', 'players')) OR (owner = '#hub' AND kind >= 'players@' AND kind < 'players@~')) ORDER BY owner = '#hub', owner, kind").bind(hub);
 type VaultRow = {owner: string; kind: string; value: string};
 /* Each server's own check, side by side, in the order given: `homes` against `meta` (the Home server in use) and `streams` against `up`
    (the Streams server in use), each opening the first setup of the hub's there (`rows`: vaultQuery's). One call each. */
