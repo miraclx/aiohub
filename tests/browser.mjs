@@ -1877,7 +1877,7 @@ await owner.setViewportSize({width: 390, height: 844});
   await status.getByText(/^Tried at \d.* and it didn’t go through\.$/).waitFor(); assert.equal(await dot(), 'bad'); assert.equal(await refresh.getByRole('button', {name: 'Call it now'}).isEnabled(), true); await shot(owner, '16e-refresh-failed');
   // 404: the refresher did not know the address. Calling again cannot help, so Call it now goes and Change is the one thing to do.
   await callAgain(404, ''); await toast(owner).filter({hasText: 'The refresher didn’t recognise this address. Use its ping address (it ends in /ping/…).'}).waitFor();
-  await status.getByText('The refresher didn’t recognise this address. Use its ping address (it ends in /ping/…).', {exact: true}).waitFor(); assert.equal(await dot(), 'bad'); await owner.reload(); assert.deepEqual(await actions(), ['Change']); await shot(owner, '16e-refresh-not-ping');
+  await status.getByText('The refresher didn’t recognise this address. Use its ping address (it ends in /ping/…).', {exact: true}).waitFor(); assert.equal(await dot(), 'bad'); await owner.reload(); await refresh.getByRole('button', {name: 'Change'}).waitFor(); assert.deepEqual(await actions(), ['Change']); await shot(owner, '16e-refresh-not-ping');
   await jobSays(/^Refused \(404\) · /);
   refresher.status = 202; refresher.body = '{"wanted":true}'; await owner.goto(BASE + '/#/hub/general');
   await owner.reload(); await openServer(owner, 'Refresh address'); await item.waitFor(); assert.equal(await field.inputValue(), 'https://hooks.one.example/in/browser-token'); assert.equal(await save.count(), 0);
