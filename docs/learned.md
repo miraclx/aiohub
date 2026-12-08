@@ -44,12 +44,17 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Seen: one `GET /Videos/{id}/stream.mkv?static=true` with the app's own user-agent (the one its other requests use), not the
   player's `Strand/1.0`; after the version was asked for (PlaybackInfo), with no play report. The bytes come straight from the
   stream's own address (the hub answers with a redirect). Not the `/Download` address.
-- Evidence: two downloads on the owner's Mac, 24 Nov 12:37 and 29 Nov 19:27 (logs, database).
-- Confidence: measured, 2 cases, Strand for Mac. Its Range header was not logged: whether it reads from byte 0 (`whole`) is
-  not known yet. Probe it with one test download.
-- Led to: a download is `asked` or `whole` (D-DL-1).
+- And (8 Dec, three test downloads: an episode, a film, and one cancelled halfway): one request each with no Range at all, under the
+  app's own user-agent ("Strand Mac Lab/122"; its player says `Strand/1.0`), so each was noted as read from the start (`whole`) and
+  counted as a download. A cancelled one looks the same at the hub: nothing more is sent. A download paused for over ten minutes and
+  resumed sends nothing more to the hub either (the app goes on from the address the hub redirected it to): one fetch, one download.
+- Evidence: two downloads on the owner's Mac, 24 Nov 12:37 and 29 Nov 19:27 (logs, database); the owner's three test downloads, 8 Dec
+  00:37 to 00:38, and a paused one resumed after 01:27 (logs, database).
+- Confidence: measured, 5 cases, Strand for Mac.
+- Led to: a download is `asked` or `whole` (D-DL-1), which Strand's are; a cancelled one is said as downloaded (nothing tells it
+  apart); a resumed one is not counted twice.
 - Code: `worker/rows.ts` (interestRule), `worker/front.ts` (fromStart)
-- Re-check: the first time a Strand download is logged with its Range, and after a Strand update.
+- Re-check: after a Strand update, and on another platform's Strand.
 
 ### L-DL-02 Strand opening a title
 - Tags: downloads, players
@@ -166,8 +171,7 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   from its start, more than a peek (`whole`). Built 7 Dec. The 10 that was the clause is now only the write limit
   (front.ts, NOTED_READS).
 - Overrules: `reads >= 10` (L-DL-00).
-- Open: whether a Strand download reads from byte 0 (L-DL-01). If its first read is a bounded piece under 8 MB, Strand
-  downloads will not count until `whole` takes in pieces read on from the start.
+- Settled (8 Dec): a Strand download asks for the whole file with no Range, so it is `whole` and counts (L-DL-01).
 - Code: `worker/rows.ts` (interestRule)
 
 ### D-DL-2 A play the app never reported is shown, as interest only

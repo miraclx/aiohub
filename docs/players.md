@@ -10,7 +10,7 @@ Each fact's evidence, confidence and what it led to is its entry in [learned.md]
 | Opening a title (learned:L-DL-02, learned:L-DL-07) | PlaybackInfo, intro times, then a 64 KB read of the file's start | PlaybackInfo, a 1 KB peek; plays with no file reads through the hub | a 256 or 512 KB read of the start; one mid-file read each seek | | |
 | Playing (learned:L-DL-04) | an open-ended read from further into the file every 3 to 8 min, each with a 1 MB read elsewhere; reads straight from the stream between | none through the hub | | | |
 | Resume (learned:L-DL-07) | | | | one read from the middle | |
-| Download | one file request from the app's own side, not the player's (learned:L-DL-01); its range not seen yet | | | | one `/Download` request; no pause; cancel throws the file away (learned:L-DL-06) |
+| Download | one file request from the app's own side, not the player's, no Range; paused and resumed, or cancelled, sends nothing more (learned:L-DL-01) | | | | one `/Download` request; no pause; cancel throws the file away (learned:L-DL-06) |
 | One version only | | picks it by itself (right-click to choose) | | | |
 | Drop / un-drop | `POST /Users/{u}/Items/{id}/Rating?Likes=false`, `Likes=true` or `DELETE` | | | | |
 | Clear from Continue Watching | `POST /Users/{u}/Items/{id}/UserData` | `POST /UserItems/{id}/UserData` | | | |
