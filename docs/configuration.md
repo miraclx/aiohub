@@ -37,6 +37,9 @@ and Secrets. Change a var in `wrangler.jsonc` and deploy. A var added in the das
 `DB` is the D1 database and `ASSETS` is the built site. Both are declared in `wrangler.jsonc` and need no values from
 you.
 
+`wrangler.jsonc` also sets the compatibility flag `global_fetch_strictly_public`. Keep it: without it the hub cannot reach a
+refresher or server that is another Worker on your own workers.dev subdomain (learned:L-CF-02).
+
 The schedule in `wrangler.jsonc` (`* * * * *`) wakes the Worker every minute. Leave it as it is. With `RUN_EVERY_MINUTE`
 unset, the background work runs every five minutes and the wakings in between end at once, after one read (whether any app
 failed lately; only then do they check the servers, docs/failover.md); with it on, every minute. A copy still on the older schedule (`*/5 * * * *`) runs every five minutes whatever the setting.
