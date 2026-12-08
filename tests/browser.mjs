@@ -618,8 +618,9 @@ await owner.setViewportSize({width: 390, height: 844}); await shot(owner, '5c-hu
     assert.equal(hubSaid, 200); await owner.reload(); await said.getByText('New on the hub’s Home', {exact: true}).waitFor(); assert.deepEqual(await said.locator('.differences-list li span').allTextContents(), ['James Bond']);
     if (shots) {const calm = await owner.addStyleTag({content: '.toast { visibility: hidden !important; }'}); await said.scrollIntoViewIfNeeded(); await shot(owner, 'differences-1-group'); await wide(owner, 'differences-1-group-wide'); await calm.evaluate(node => node.remove());}
     await said.getByRole('button', {name: 'Add James Bond here'}).click(); await toast(owner).filter({hasText: 'Added “James Bond”'}).waitFor(); await said.getByText('New on the hub’s Home').waitFor({state: 'detached'});
-    const saved = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.groups.find(group => group.id === 'family').rows.map(row => row.id));
-    assert.equal(saved[saved.indexOf('trending-series') + 1], 'sg.bond', 'right after the row before it on the hub’s Home');
+    let saved = []; for (let n = 0; n < 60 && !saved.includes('sg.bond'); n++) {saved = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.groups.find(group => group.id === 'family').rows.map(row => row.id)); if (!saved.includes('sg.bond')) await owner.waitForTimeout(250);}
+    // Right after the row before it on the hub's Home as shown: the pick place that follows Trending Shows there.
+    assert.deepEqual(saved.slice(saved.indexOf('sg.bond') - 2, saved.indexOf('sg.bond') + 1).map(id => id.replace(/^for-you-\d+$/, 'place')), ['trending-series', 'place', 'sg.bond']);
     // Reset asks first, as going back to the hub's Home always did; then there is nothing to say.
     await said.getByRole('button', {name: 'Reset', exact: true}).click(); const asked = owner.getByRole('dialog', {name: 'Use the hub’s Home again?'}); await asked.getByRole('button', {name: 'Use the hub’s Home again'}).click();
     await toast(owner).filter({hasText: 'Back to the hub’s Home'}).waitFor(); await said.waitFor({state: 'detached'}); assert.equal(await owner.locator('.rows .diff').count(), 0);
