@@ -678,6 +678,10 @@ label.sheet-sub { display: block; }
 .kinds li.dim .kind-open strong, .kinds li.dim .kind-open .give { color: var(--muted); }
 .kinds li.dim .kind-open strong { font-weight: 550; }
 .marks { display: flex; flex-wrap: wrap; gap: 4px; }
+/* A kind in two rows or more: each row's number with its pick, one a line (settings.tsx, KindLine). */
+.marks.each { flex-basis: 100%; flex-direction: column; align-items: flex-start; gap: 3px; margin-bottom: 4px; }
+.marks .placed { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; }
+.marks .placed .give { color: var(--muted); font-size: 14px; }
 .mark { font-style: normal; font-size: 12px; font-weight: 650; padding: 2px 8px; border-radius: 999px; white-space: nowrap; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
 .kinds .about { flex-basis: 100%; margin: 0 0 6px; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .never { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }

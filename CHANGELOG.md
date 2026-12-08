@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- Kinds of pick: a kind holding two rows names each row's pick beside its number, one a line, so the second is as readable as the
+  first.
 - Picked rows on the site's Home editor say "Picked · Row 2" where other rows have their switch, the same number Kinds of pick shows,
   so a row named by today's pick is told from the rest. An empty one reads "Nothing good enough today".
 - Home differences: a person's or a group's Home of its own says how it differs from the one above it: "3 changes from the hub's
