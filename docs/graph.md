@@ -127,7 +127,7 @@ Trending stale for everyone at once, and nothing else.
   people, day 1, 397 asks): before, 85 asks waited over a second (90th percentile 2.0 s, longest 6.0 s, 242 s waited in all);
   after, none (90th percentile 11 ms, longest 68 ms, 3.6 s in all). On day 0, with nothing kept yet, both wait alike: a page
   never read is read while asked.
-- Step 3 (built, measured 8 Dec): the same harness, day 0 and day 1, everyone without a limit, AIOMetadata asking each person's rows
+- Step 3 (built, measured 8 Dec): the same harness, day 1, everyone without a limit, AIOMetadata asking each person's rows
   the hub serves (these now among them) as their Home opens, each no more often than its `cacheTTL`:
 
   | People | Rows read a day, before / after | Rows written a day, before / after | Asks of the rows address (of which these rows) | The hub's outside calls for them a day |
