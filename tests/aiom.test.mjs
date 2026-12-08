@@ -2805,6 +2805,31 @@ test('lists shared with the hub on the hub’s Home and a group’s: everyone fo
     await syncAll();
   }
 });
+/* Up Next as the apps get it (learned:D-RW-1): Ada with Trakt, Ben without. Both are put back as they were after. */
+test('Up Next on the hub’s Home reaches only someone with Trakt connected and its sync off; on a Home of their own it stays as they set it', async () => {
+  trakt.expiresIn = 7 * 86400; await connect();
+  const hubId = sql('SELECT id FROM hubs')[0].id, state = async () => (await owner('GET', '/api/state')).body.hub, was = await state(), syncWas = sql("SELECT matching FROM sync WHERE person = 'ada'")[0]?.matching ?? null;
+  const kept = Object.fromEntries(['ada', 'ben'].map(id => [id, was.people.find(person => person.id === id)]));
+  const upNext = name => catalogsOf(name).find(item => item.id === 'custom.aiohub_rows.series.up_next'), on = rows => rows.some(row => row.id === 'up-next') ? rows.map(row => row.id === 'up-next' ? {...row, on: true} : row) : [...rows, {id: 'up-next', title: 'Up Next', kind: 'Series', source: 'Trakt', origin: 'hub', on: true, core: true}];
+  const synced = value => sql(`INSERT INTO sync (hub, person, matching, checked) VALUES ('${hubId}', 'ada', ${value}, 9000000000) ON CONFLICT (hub, person) DO UPDATE SET matching = ${value}, checked = 9000000000`);
+  try {
+    for (const id of ['ada', 'ben']) await setPerson(id, () => ({rows: null, picks: null}));
+    synced(0); assert.equal((await owner('PUT', '/api/hub', {...await state(), rows: on(was.rows)})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+    // Trakt and its sync off: hers. No Trakt: the app's own Next Up has the same, so none for Ben.
+    assert.equal(upNext('Ada')?.enabled, true); assert.equal(upNext('Ben'), undefined);
+    // Her sync on: the app's Next Up covers it now, so the hub's Home gives it to her no more.
+    synced(1); await syncAll(); assert.equal(upNext('Ada'), undefined);
+    // Switched on on a Home of her own, it stays, sync on or not. (Without Trakt the same: tests/api.test.mjs.)
+    {const rows = on((await state()).rows); await setPerson('ada', () => ({rows}));} await syncAll(); assert.equal(upNext('Ada')?.enabled, true);
+    synced(0); await syncAll(); assert.equal(upNext('Ada')?.enabled, true);
+  } finally {
+    if (syncWas === null) sql("DELETE FROM sync WHERE person = 'ada'"); else synced(syncWas);
+    await owner('PUT', '/api/hub', {...await state(), rows: was.rows});
+    for (const id of ['ada', 'ben']) await setPerson(id, () => ({rows: kept[id].rows, picks: kept[id].picks ?? null}));
+    if (sql("SELECT 1 FROM secrets WHERE owner = 'ada' AND kind = 'trakt-scrobble'").length) await adaSite('DELETE', '/api/people/ada/scrobble');
+    await syncAll();
+  }
+});
 /* AIOMetadata's id for a film, a show or an episode (under its show), as the hub works it out (worker/here.ts). */
 const pack = (kind, imdb, season, episode) => {
   const b = Buffer.alloc(16); b[0] = 0xa1; b[1] = ({movie: 1, series: 2, episode: 4}[kind] << 4) | 1; b[2] = kind === 'movie' ? 1 : 2; b.writeUIntBE(Number(imdb.slice(2)), 3, 6);

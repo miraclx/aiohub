@@ -416,7 +416,12 @@ export function aboutRow(row: {id: string; source: string}, mine = true, limit: 
 /* Which accounts a person has connected: Trakt (to the hub, or the older way through AIOMetadata), and an MDBList key; whether
    the hub can show something they watched (Trakt connected to the hub, an MDBList key, or a play here); and `interest`, whether a
    title's file was fetched here (played or downloaded), which Recommended and New for you go on too. */
-export interface Linked {trakt: boolean; lists: boolean; watched: boolean; kids?: boolean; interest?: boolean}
+export interface Linked {trakt: boolean; lists: boolean; watched: boolean; kids?: boolean; interest?: boolean; synced?: boolean}
+/* Up Next (Trakt's progress, made by the hub) is offered only to someone with Trakt connected and their Trakt sync off: the one case
+   their app's own Next Up cannot cover, as it knows only what they play here. With sync on, what they watch anywhere is marked here
+   too; without Trakt, the hub's Up Next is what they play here, as the app's is. A hub's or group's Home with it on gives it to those
+   people alone; a Home of someone's own with it on keeps it, to switch off (learned:D-RW-1). `synced`: their Trakt sync is on. */
+export const nextFor = (has: Linked) => has.trakt && !has.synced;
 /* Whether a person's own row can be filled for them: the Watchlist with Trakt or MDBList, Recently Watched once there is something
    to put in it (from Trakt, else MDBList, else what they played here), Up Next with Trakt or once they watched something, and
    Recommended and New for you also once they downloaded something (a download is interest, never watched). None of them needs
@@ -532,7 +537,8 @@ export function sharesOn(rows: Row[], shared: Shared[] | undefined): Row[] {
    above instead; where one is still kept it is read as it was, and becomes a Home of their own at the next change (hasOwnHome).
    A row they gain after making a Home of their own comes at its end, off; the Watchlist at the top, on.
    `shares`: every list shared in their hub, as rows (sharesFor). None is on a Home until it is added, to theirs or to the hub's or
-   their group's Home they follow; one no longer shared leaves, wherever it was (learned:D-SH-1). */
+   their group's Home they follow; one no longer shared leaves, wherever it was (learned:D-SH-1).
+   Up Next from the Home above reaches only someone it is offered to (nextFor); switched on by them it stays, as on a Home of their own. */
 export function rowsOf(own: Row[] | null, shared: Row[], has: Linked, picks?: Record<string, boolean>, shares: Row[] = []): Row[] {
   const offered = new Map(shares.map(row => [row.id, row]));
   const fits = (row: Row) => (!TRAKT_IDS.has(row.id) || reaches(row.id, has)) && (!fromShare(row.id) || offered.has(row.id)), chosen = currentPicks(picks, has);
@@ -546,18 +552,19 @@ export function rowsOf(own: Row[] | null, shared: Row[], has: Linked, picks?: Re
     for (const row of traktRows()) if (reaches(row.id, has) && !out.some(item => item.id === row.id)) {if (row.id === 'watchlist') out.unshift(row); else out.push({...row, on: false});}
     return named(out);
   }
-  const above = withForYou(withKids(placed(shared), !!has.kids)).filter(fits).map(now);
+  const above = withForYou(withKids(placed(shared), !!has.kids)).filter(row => fits(row) && (row.id !== 'up-next' || nextFor(has) || chosen[row.id] === true)).map(now);
   return named([...above, ...shares.filter(row => isShared(row.id) && chosen[row.id] && !above.some(item => item.id === row.id))].map(row => pickable(row.id) && chosen[row.id] !== undefined ? {...row, on: chosen[row.id]} : row));
 }
 /* Whether a person's Home is their own, not the Home above: a change was made on it, kept whole or (before) as picks. */
 export const hasOwnHome = (person: {rows: Row[] | null; picks?: Record<string, boolean>}) => !!person.rows || !!Object.keys(person.picks ?? {}).length;
 /* A person's changed Home as it is saved: with the rows of `before` that wait for an account or for watching of theirs (so are not
-   shown yet) each kept after the row it followed, so one comes where the Home above had it, on or off as it was. */
-export function withWaiting(rows: Row[], before: Row[]): Row[] {
+   shown yet) each kept after the row it followed, so one comes where the Home above had it, on or off as it was; but Up Next not
+   offered to them (`has`: nextFor) off, whatever the Home above had, so making a Home their own never switches it on for them. */
+export function withWaiting(rows: Row[], before: Row[], has?: Linked): Row[] {
   const out = [...rows];
   before.forEach((row, n) => {
     if (!TRAKT_IDS.has(row.id) || out.some(item => item.id === row.id)) return;
-    out.splice(before.slice(0, n).reduce((at, item) => {const found = out.findIndex(each => each.id === item.id); return found < 0 ? at : found + 1;}, 0), 0, row);
+    out.splice(before.slice(0, n).reduce((at, item) => {const found = out.findIndex(each => each.id === item.id); return found < 0 ? at : found + 1;}, 0), 0, row.id === 'up-next' && has && !nextFor(has) ? {...row, on: false} : row);
   });
   return out;
 }
@@ -1118,7 +1125,7 @@ export const fedBy = (source: string) => ({trakt: /^Trakt\b/.test(source), lists
 export type Reach = 'whole' | 'mdblist' | 'none';
 export const watchedReach = (person: Person): Reach => person.lists ? (hubTrakt(person) ? 'mdblist' : 'whole') : 'none';
 /* What can be filled for a person, from their accounts and their watching. */
-export const linkedOf = (hub: Hub, person: Person): Linked => ({trakt: hasTrakt(person), lists: hasLists(person), watched: hasLists(person) || !!person.history && !person.history.again || !!person.played, interest: !!person.fetched,
+export const linkedOf = (hub: Hub, person: Person): Linked => ({trakt: hasTrakt(person), lists: hasLists(person), watched: hasLists(person) || !!person.history && !person.history.again || !!person.played, interest: !!person.fetched, synced: !!person.matching?.on,
   kids: resolve(hub, hub.groups.find(item => item.id === person.groupId), person).values.limit === 'kids'});
 /* Where each of a person's own rows comes from, as their Home says it: the one Watchlist from whichever of Trakt and MDBList they
    have, Recommended from Trakt or else from what they watched, Recently Watched, Up Next and New for you from what feeds them
@@ -1129,14 +1136,17 @@ const fromOf = (id: string, person: Person): string | undefined => id === 'recen
   : id === 'recommended-movies' || id === 'recommended-series' ? (hasTrakt(person) ? 'Trakt' : 'What was watched')
   : id === 'up-next' || id === 'new-for-you' ? (hasTrakt(person) && !hubTrakt(person) ? 'Trakt' : feedOf(person))
   : SHELF_TITLES[id] ? (hubTrakt(person) ? hasLists(person) ? 'Trakt and MDBList' : 'Trakt' : hasLists(person) ? 'MDBList' : 'Trakt') : undefined;
-export const personRows = (hub: Hub, person: Person) => rowsOf(person.rows, groupRows(hub, hub.groups.find(item => item.id === person.groupId)!), linkedOf(hub, person), person.picks, sharesFor(hub.shared))
-  .map(row => fromOf(row.id, person) ? {...row, source: fromOf(row.id, person)!} : isPlace(row.id) && person.forYou?.[row.id] ? {...row, title: person.forYou[row.id], pick: person.forYouKinds?.[row.id] ?? 'popular'} : row);
-/* A quiet line for a row on someone's Home that is there and adds nothing now: a row of their own shared lists whose every list their
-   own lists rows there show already (`once`: the lists as onceOn left them). */
-export function quietOf(rows: Row[], once: Shared[]): Record<string, string> {
+/* As their page shows them: Up Next switched off is listed (in Add row) only where it is offered (nextFor). */
+export const personRows = (hub: Hub, person: Person) => {const has = linkedOf(hub, person); return rowsOf(person.rows, groupRows(hub, hub.groups.find(item => item.id === person.groupId)!), has, person.picks, sharesFor(hub.shared))
+  .filter(row => row.id !== 'up-next' || row.on || nextFor(has)).map(row => fromOf(row.id, person) ? {...row, source: fromOf(row.id, person)!} : isPlace(row.id) && person.forYou?.[row.id] ? {...row, title: person.forYou[row.id], pick: person.forYouKinds?.[row.id] ?? 'popular'} : row);};
+/* A quiet line for a row on someone's Home that is there and adds nothing now: Up Next while their Trakt sync is on (nextFor), and a
+   row of their own shared lists whose every list their own lists rows there show already (`once`: the lists as onceOn left them).
+   `mine`: said to the person themselves. */
+export function quietOf(rows: Row[], has: Linked, once: Shared[], mine = true): Record<string, string> {
   const left = new Set(once.flatMap(share => share.lists.map(list => list.id))), out: Record<string, string> = {};
   for (const row of rows) {
-    if (isShared(row.id) && once.some(share => share.id === row.id && !share.lists.length) || isSharedList(row.id) && !left.has(row.id)) out[row.id] = 'On this Home already, in My lists or Lists I liked.';
+    if (row.id === 'up-next' && row.on && has.trakt && has.synced) out[row.id] = `${mine ? 'Your' : 'Their'} app’s Next Up covers this now.`;
+    else if (isShared(row.id) && once.some(share => share.id === row.id && !share.lists.length) || isSharedList(row.id) && !left.has(row.id)) out[row.id] = 'On this Home already, in My lists or Lists I liked.';
   }
   return out;
 }

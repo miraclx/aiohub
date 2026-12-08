@@ -8,7 +8,9 @@ Newest first. Dates are the commit dates on `main`.
   who follows that Home gets them, each under their own content limit. The person who shared them sees each list once: one already
   in their My lists or Lists I liked is left out of the shared row on their Home, and a row with nothing left says so. A list no
   longer shared leaves every Home that had it, the hub's and the groups' included.
-
+- Up Next is offered in Add row only to someone with Trakt connected and Trakt sync off, the one case their app's own Next Up can't
+  cover. Anyone who has it on keeps it; once their sync is on it says "Your app's Next Up covers this now." On the hub's or a group's
+  Home it says "Shown only to people whose Trakt sync is off", and with it on there only those people get it.
 
 - Picked rows: For you and Right now are one kind of row now. Each day everything that could be picked for someone goes in one pool
   and is scored by how much it is about them (their watchlist, a series they've seen, what they watched lately), how timely it is (a

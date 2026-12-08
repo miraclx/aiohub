@@ -16,7 +16,8 @@ const LATER: Record<string, string> = {
   'recently-watched': 'Fills for each person from Trakt, MDBList or what they play here',
   'watchlist': 'Appears once someone connects Trakt or MDBList. With both, it is one list',
   'recommended-movies': 'Fills for each person from what they watch, and from Trakt', 'recommended-series': 'Fills for each person from what they watch, and from Trakt',
-  'up-next': 'Fills for each person from Trakt, or from what they watch here', 'new-for-you': 'Fills for each person from Trakt, or from what they watch here and their watchlist',
+  // Up Next reaches only those whose app's own Next Up can't cover it (data.ts, nextFor).
+  'up-next': 'Shown only to people whose Trakt sync is off', 'new-for-you': 'Fills for each person from Trakt, or from what they watch here and their watchlist',
 };
 // On a hub or group Home a pick place is kept for each person too: what fills it is picked for them every day.
 const laterOf = (row: Row) => isPlace(row.id) ? `${PLACE_SHOWN.title} · ${EACH}` : LATER[row.id] ?? `${row.source} · Appears once someone connects Trakt`;

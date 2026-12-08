@@ -49,7 +49,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   for you, a Trakt list) is left out of their libraries in the apps, rather than showing as an empty tile or row. It is looked at
   again every few minutes while their apps are open, and is back once it has something. A list that couldn't be read is never
   taken for empty, and rows everyone shares are never left out.
-- **Up Next** goes by the furthest episode they finished, so watching an early one again doesn't take a show back.
+- **Up Next** goes by the furthest episode they finished, so watching an early one again doesn't take a show back. It starts off,
+  and is offered only to someone with Trakt connected and Trakt sync off: then their app's own Next Up knows only what they play
+  here. Anyone who has it on keeps it; once their sync is on it says "Your app's Next Up covers this now." On the hub's or a group's
+  Home it says it is shown only to people whose Trakt sync is off, and reaches only them.
 - **Recommended** is the hub's own, worked out daily from what they watched, mixed one for one with Trakt's where Trakt is
   connected; titles both suggest come first.
 - **One meaning of seen.** Every film and show Trakt has them as watched, their MDBList, everything finished here and their
