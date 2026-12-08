@@ -250,6 +250,24 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   their history is read instead.
 - Code: `worker/trakt.ts` (traktPause, retryOf), `worker/level.ts`
 
+### L-TR-02 Trakt's refusals are not the hub's pace
+- Tags: trakt
+- Seen: on 7 Dec Trakt refused the hub 112 times (86 separate moments, 3 to 12 an hour all day; together their Retry-After made
+  4.2 hours of waiting, the hub said about 3 h). Each was Cloudflare's answer in front of Trakt (server cloudflare, no x-ratelimit),
+  asking 16 s to 592 s (184 s typical). 108 of the 112 were the first call that running copy had made to Trakt in its five minutes
+  (`calls=1`); none came during a wait, and most came 5 to 60 minutes after the last ended. By call: /sync/last_activities 31 (the
+  cron's look, at the start of a run), the calendars of New for you 23, Trakt's recommendations 24, the watchlist 16, plays sent
+  (start, pause, stop) 16, the rest 2. No backfill: one read of a whole history.
+- Evidence: the copy's Workers logs for 7 Dec (`trakt 429` lines; private evidence under this id).
+- Confidence: measured, 1 day. Whose calls they were is not logged (by design), so one person is neither shown nor ruled out; the
+  reads that drew them are each a person's own, of several people.
+- Led to: the pace is not what draws them: the limit is the address in front of Trakt, shared with others' Workers
+  (L-TR-01), and a call is refused even as the first in minutes. Waiting what Trakt asks stays. What helps is fewer calls, each one
+  a chance of a wait for everyone: Trakt's recommendations are read every six hours, not every 15 minutes, and New for you's calendars
+  hourly (rows.ts, `reads`); what is done with them here (their plays, their limit) still counts at every page.
+- Code: `worker/rows.ts` (SERVED, readAge, freshOf), `worker/trakt.ts` (refused, hold)
+- Re-check: Background work's "Trakt made the hub wait" over the next days, and the `trakt 429` lines by call.
+
 ### L-MD-01 An MDBList read can come back short
 - Tags: mdblist
 - Seen: a read of someone's watched titles gave 501 of 4,679.

@@ -37,17 +37,22 @@ const MANIFEST = 'aiohub.rows', PAGE = 20;
 type Kind = 'watchlist' | 'movies' | 'shows' | 'next' | 'fresh' | 'history' | 'list' | 'mdb_watchlist' | 'mdb_history';
 // `ask` and `cache`: for one of their Trakt lists, where Trakt has it and what it is kept as here (by list); `list`, the list as
 // their lists rows know it. `shared`: a list someone in the hub shared (shared.ts), by its served id, read as the sharer's own.
-export interface Served {id: string; type: 'movie' | 'series' | 'all'; name: string; ttl: number; kind: Kind; ask?: string; cache?: string; list?: string; shared?: string}
+// `reads`: how long what Trakt gave for it stays good here, where that is longer than the row's own time (`ttl`, also how long
+// their setup keeps a page): what Trakt changes slowly is asked for less, as every call to Trakt can draw a wait for the whole
+// site (learned:L-TR-02). What is done here with it (their plays, their limit) still counts at each page.
+export interface Served {id: string; type: 'movie' | 'series' | 'all'; name: string; ttl: number; kind: Kind; ask?: string; cache?: string; list?: string; shared?: string; reads?: number}
+const readAge = (row: Served) => row.reads ?? row.ttl;
 // Each Home row the hub can serve, by the site's row id. Names are only defaults; the person's own row titles are what AIOMetadata shows.
 // AIOMetadata leaves watched titles in any row whose id says watchlist, up next or history, as it does with its own Trakt rows.
 // New for you says upnext for that: a show they are part way through is what it is for.
 export const SERVED: Record<string, Served> = {
   'watchlist': {id: 'watchlist', type: 'all', name: 'Watchlist', ttl: 600, kind: 'watchlist'},
   'recently-watched': {id: 'history', type: 'all', name: 'Recently Watched', ttl: 300, kind: 'history'},
-  'recommended-movies': {id: 'recommended', type: 'movie', name: 'Recommended Movies', ttl: 900, kind: 'movies'},
-  'recommended-series': {id: 'recommended', type: 'series', name: 'Recommended Shows', ttl: 900, kind: 'shows'},
+  // Trakt's recommendations change as their history does, slowly: read every six hours. Its calendars, for New for you: hourly.
+  'recommended-movies': {id: 'recommended', type: 'movie', name: 'Recommended Movies', ttl: 900, kind: 'movies', reads: 6 * 3600},
+  'recommended-series': {id: 'recommended', type: 'series', name: 'Recommended Shows', ttl: 900, kind: 'shows', reads: 6 * 3600},
   'up-next': {id: 'up_next', type: 'series', name: 'Up Next', ttl: 300, kind: 'next'},
-  'new-for-you': {id: 'upnext_new', type: 'all', name: 'New for you', ttl: 900, kind: 'fresh'},
+  'new-for-you': {id: 'upnext_new', type: 'all', name: 'New for you', ttl: 900, kind: 'fresh', reads: 3600},
 };
 /* Their own lists: what fills these moves by itself, so they are never answered from a copy while their server answers (kept.ts). */
 export const OWN_LISTS = ['watchlist', 'recently-watched', 'up-next', 'new-for-you'].map(id => SERVED[id]);
@@ -181,7 +186,7 @@ async function itemsOf(env: Env, hub: string, person: string, row: Served, want:
   for (let n = 0; n < most && (!n || out.length < want); n++) {
     let page = held.get(kinds[n]), failed = false;
     // An empty page after the first marks the end of the list. It stays until the page before it is read again.
-    if (!page || (now() - page.at >= row.ttl && (!n || page.items.length))) {
+    if (!page || (now() - page.at >= readAge(row) && (!n || page.items.length))) {
       // A row opened: the page kept stands in, however old, and is read again behind (Opened, below). Not known fresh: short.
       if (page && opened) {late.push(n); if (told) told.short = true;}
       else {
@@ -214,7 +219,7 @@ async function readPage(env: Env, hub: string, person: string, row: Served, page
   if (!got && !last) return null;
   // One that took several calls to read (MDBList's watched list) is kept that many times as long, so a long one asks no more of
   // their daily allowance than a short one. (What they watch here is never waited for: it counts as it is played.)
-  const ok = !!got, at = ok ? now() + ((got.pages ?? 1) - 1) * row.ttl : now() - row.ttl + RETRY, items = got ? got.items : last?.items ?? [];
+  const ok = !!got, at = ok ? now() + ((got.pages ?? 1) - 1) * readAge(row) : now() - readAge(row) + RETRY, items = got ? got.items : last?.items ?? [];
   const keep = (kind: string, list: Item[]) => env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items')
     .bind(hub, person, kind, at, JSON.stringify(list));
   // The last page: an empty one is kept after it. Otherwise any such end after it goes, so the list can grow.
@@ -544,7 +549,7 @@ async function freshOf(env: Env, hub: string, person: string, row: Served, told?
   };
   let kept: Kept = {list: [], gone: {}};
   try {kept = before ? JSON.parse(before.items) as Kept : kept;} catch { /* kept as nothing */ }
-  if (before && time - before.at < row.ttl) {if (told && !kept.full) told.short = true; return added(kept.list.filter(item => !startedIn(here, item)));}
+  if (before && time - before.at < readAge(row)) {if (told && !kept.full) told.short = true; return added(kept.list.filter(item => !startedIn(here, item)));}
   // Read again: as many calendars back as the time since the last look needs, then her latest plays and what she hid.
   const renew = async (): Promise<Fresh[]> => {
     const months = Math.min(BACK, kept.full ? Math.max(1, Math.ceil((time - kept.full) / (WINDOW * DAY))) : BACK), found = new Map(kept.list.map(item => [item.id, item]));
@@ -565,7 +570,7 @@ async function freshOf(env: Env, hub: string, person: string, row: Served, told?
     }
     if (!answered) {
       if (told) told.short = true;
-      await store(env, hub, person, NEW, time - row.ttl + RETRY, kept).run();
+      await store(env, hub, person, NEW, time - readAge(row) + RETRY, kept).run();
       return added(kept.list.filter(item => !startedIn(here, item)));
     }
     // What Trakt has them as having watched lately, and the shows they dropped or hid there.
