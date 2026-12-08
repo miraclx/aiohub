@@ -1308,6 +1308,44 @@ function startingSubtitles(text: string, seat: Pick<Seat, 'subs' | 'audio' | 'mo
   for (const source of answer.MediaSources as Record<string, unknown>[]) {if (source && typeof source === 'object') {const at = subtitleIndex(source, seat.mode, wanted); if (at !== undefined) source.DefaultSubtitleStreamIndex = at;}}
   return JSON.stringify(answer);
 }
+/* A subtitle track's name, for one whose name says no language (learned:L-PL-06): AIOMetadata names a file's own track by its raw
+   language and format, so one with no language is "subrip", and a code is "eng subrip"; Strand shows that as it is. Such a track is
+   named the language's name, what its own title says beside the format, where it came from (an external track is OpenSubtitles':
+   the only subtitle source the hub puts in a setup, native.ts, SUBTITLES) and its flags: "English · OpenSubtitles", "Unknown
+   language · Forced". A track whose name says its language already (AIOMetadata's for one from OpenSubtitles, "English (external)",
+   or a release's) is left as it is. DisplayTitle is what apps show; Title is filled only where there is none. */
+type Named = {Type?: unknown; IsExternal?: unknown; Language?: unknown; Title?: unknown; DisplayTitle?: unknown; IsForced?: unknown; IsHearingImpaired?: unknown};
+const FORMATS = /\b(subrip|srt|ass|ssa|webvtt|vtt|pgs|pgssub|hdmv_pgs_subtitle|dvdsub|dvd_subtitle|vobsub|mov_text|tx3g|ttml|subtitles?|external|und|unknown)\b/gi;
+// (Intl's names for the codes LANGUAGES does not list, made at first use: a runtime without them names those by the table alone.)
+let spoken: Intl.DisplayNames | null | undefined;
+export function languageName(code: string): string {
+  const plain = code.trim().toLowerCase();
+  if (!plain || plain === 'und') return '';
+  const listed = LANGUAGES.find(one => one.tracks.includes(plain.split(/[-_]/)[0]))?.name;
+  if (listed) return listed;
+  try {spoken ??= new Intl.DisplayNames(['en'], {type: 'language', fallback: 'none'}); return spoken.of(plain) ?? '';} catch {spoken = null; return '';}
+}
+// A name with the formats, a code and the marks between words taken out: what it says beyond them.
+const beyond = (text: string, code: string) => (code ? text.replace(new RegExp(`\\b${code.replace(/[^a-z]/gi, '')}\\b`, 'gi'), ' ') : text).replace(FORMATS, ' ').replace(/[\s()[\]\-–:·|,.]+/g, ' ').trim();
+export function trackNamed<T extends Named>(track: T): T {
+  if (track?.Type !== 'Subtitle') return track;
+  const code = String(track.Language ?? '').split(/[-_]/)[0], language = languageName(String(track.Language ?? '')), shown = `${track.DisplayTitle ?? ''} ${track.Title ?? ''}`;
+  // Named already: its language's name is in it, or, with no language known, anything beyond the format.
+  if (language ? new RegExp(`\\b${language.replace(/[^a-z ]/gi, '')}\\b`, 'i').test(shown) : beyond(shown, code)) return track;
+  // Its own title as it is, where it says more than the format and the code (a release's name keeps its dots).
+  const own = typeof track.Title === 'string' && beyond(track.Title, code) ? track.Title.trim() : '';
+  const name = [language || 'Unknown language', own, track.IsExternal === true ? 'OpenSubtitles' : '', track.IsForced === true && !/forced/i.test(own) ? 'Forced' : '',
+    track.IsHearingImpaired === true && !/\bsdh\b/i.test(own) ? 'SDH' : ''].filter(Boolean).join(' · ');
+  return {...track, DisplayTitle: name, ...(typeof track.Title === 'string' && track.Title.trim() ? {} : {Title: name})};
+}
+// Every version's subtitle tracks named (trackNamed), and the answer's own list of them.
+function namedTracks(text: string) {
+  let answer: {MediaSources?: unknown; MediaStreams?: unknown}; try {answer = JSON.parse(text);} catch {return text;}
+  const named = (list: unknown) => Array.isArray(list) ? list.map(track => trackNamed(track as Named)) : list;
+  if (Array.isArray(answer?.MediaSources)) for (const source of answer.MediaSources as {MediaStreams?: unknown}[]) if (source && typeof source === 'object') source.MediaStreams = named(source.MediaStreams);
+  if (answer && Array.isArray(answer.MediaStreams)) answer.MediaStreams = named(answer.MediaStreams);
+  return JSON.stringify(answer);
+}
 type Stream = {Type?: unknown; IsExternal?: unknown; Language?: unknown; Title?: unknown; DisplayTitle?: unknown};
 const failedTrack = (stream: Stream) => `${stream.Language ?? ''} ${stream.Title ?? ''} ${stream.DisplayTitle ?? ''}`.includes('\u274c');
 const ofLanguage = (stream: Stream, codes: string[]) => !codes.length || codes.includes(String(stream.Language ?? '').toLowerCase().split(/[-_]/)[0]);
@@ -1862,7 +1900,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (asked && live?.kind === VIA && !says && request.method !== 'HEAD' && asked[2]?.toLowerCase() === '/playbackinfo' && upstream.status === 200 && type.includes('json')) ctx.waitUntil(logged('streamed', countStreams(env, hub, asked[1], text)));
   if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts, kin, asked[2]?.toLowerCase() === '/playbackinfo' ? got => ctx.waitUntil(logged('noteSubtitles', noteSubtitles(env, live!.hub, live!.person, got))) : undefined);
   // The subtitle each version starts with, and the user an app reads, by the person's Subtitles (subtitled, above).
-  if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = startingSubtitles(text, live);
+  if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = startingSubtitles(namedTracks(text), live);
   if (live && request.method === 'GET' && upstream.status === 200 && type.includes('json') && USER.test(lower)) text = subtitled(text, live);
   // Each version's size, as the app was given it, for how far a download of it got, and each said in brief for Activity (see sized).
   if (asked && live && !says && upstream.status === 200 && type.includes('json') && (text.includes('"Size"') || text.includes('"MediaStreams"'))) {const given = text; ctx.waitUntil(logged('sized', sized(env, live, asked[1], given)));}

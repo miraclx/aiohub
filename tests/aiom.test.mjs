@@ -1240,9 +1240,13 @@ test('subtitles offered at each play: only her languages from the subtitle sourc
   // Her languages are the hub's English: the Turkish one from a subtitle source and the failed one are left out; the file's own
   // Turkish track and the unnamed ones stay, each with its own Index.
   assert.deepEqual(JSON.parse(got.text).MediaSources.map(source => source.MediaStreams.map(stream => [stream.Index, stream.Language ?? '', stream.IsExternal])), [[[2, '', false], [3, '', false]], [[2, 'eng', false]], [[2, 'eng', true], [4, 'tur', false]]]);
+  // Each named as the apps show it (learned:L-PL-06): one with no language is not "subrip"; a name with its language stays; one from
+  // OpenSubtitles says so; a code alone is its language's name.
+  assert.deepEqual(JSON.parse(got.text).MediaSources.map(source => source.MediaStreams.map(stream => stream.DisplayTitle)), [['Unknown language', 'Unknown language'], ['English subrip'], ['English · Subtitled.2026.en · OpenSubtitles', 'Turkish']]);
+  assert.deepEqual(JSON.parse((await play(own)).text).MediaSources[0].MediaStreams.map(stream => [stream.DisplayTitle, stream.Title]), [['English', 'English'], ['French · Forced', 'French · Forced']]);
   assert.equal((await raw(`/Users/${jf}/Items/${mixed}`, token)).status, 200);
-  let after = sum(); for (let i = 0; i < 50 && after.asked < before.asked + 4; i++) {await new Promise(done => setTimeout(done, 100)); after = sum();}
-  assert.deepEqual(Object.fromEntries(Object.keys(before).map(key => [key, after[key] - before[key]])), {asked: 4, found: 1, failed: 1, none: 2, unlabelled: 1, itself: 1, empty: 1});
+  let after = sum(); for (let i = 0; i < 50 && after.asked < before.asked + 5; i++) {await new Promise(done => setTimeout(done, 100)); after = sum();}
+  assert.deepEqual(Object.fromEntries(Object.keys(before).map(key => [key, after[key] - before[key]])), {asked: 5, found: 1, failed: 1, none: 3, unlabelled: 1, itself: 2, empty: 1});
   // Counts only: the table holds no title, item or track.
   assert.deepEqual(sql("SELECT name FROM pragma_table_info('subtitles')").map(row => row.name), ['hub', 'person', 'hour', 'asked', 'found', 'failed', 'none', 'unlabelled', 'itself', 'empty']);
   VERSIONS.delete(mixed); VERSIONS.delete(bare); VERSIONS.delete(own); VERSIONS.delete(empty);
