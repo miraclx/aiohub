@@ -202,15 +202,20 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 ![Activity: who is watching what, and which parts were played](images/activity.png)
 
 - **Invites.** Add a person, then send them a link or a code to scan. They choose their own password. To set a page up for a
-  child or a shared TV, Open link on their Invite card and choose it yourself.
+  child or a shared TV, Open link on their Invite card and choose it yourself. A link that went somewhere it shouldn't is replaced
+  with New link, on the same card: the old one stops working at once, and their password and sign-ins stay.
 - **Groups.** Family, Friends, anything. Settings and Home rows pass from the hub to a group to a person, and each level can
   change anything for itself. A person or a group can be copied with Make a copy. A hub has no set number of people.
 - **Signing in.** Phones and laptops: the hub address, their name and an app password, on their Devices page. TVs: Quick Connect,
   a six-digit code they approve on the site. The site: their password, or a passkey (fingerprint, face, screen lock).
 - **Their page is theirs.** A person's page always asks for their own password or passkey, the manager's browser included. Once
   they have joined, only they connect or disconnect their accounts and turn their syncs on.
-- **Forgotten password.** The manager can reset a person's password (and passkeys) from their Settings.
-- **Devices.** Every signed-in app with its name, when it was last seen and roughly where. Rename one or sign it out.
+- **Forgotten password.** The manager can reset a person's password (and passkeys) from their Settings. Reset makes a new invite
+  link, which they choose a new password through; the old link stops working, so nobody else who has it can choose one.
+- **Passkeys** sign in only once per challenge, and one whose device's count of signatures goes back is refused as a possible
+  copy (sign in with the password, then add it again). Ten at most for each person and for the manager.
+- **Devices.** Every signed-in app with its name, when it was last seen and roughly where. Rename one or sign it out. Sign out
+  everywhere, there even with no device listed, signs every app out and replaces the app password.
 - **Content limits.** Kids or Teens for a person or a group. Rows, folders and search then show only titles rated for it, and
   Kids get rows and folders made for children. The manager decides whether a person may change their own.
 - **Pause playing**, in a person's or a group's Settings. They can still browse; each title offers one version, "Not playing
@@ -368,5 +373,6 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   them working. Each person sees only their own.
 - **A call when Home changes.** On the Servers card, an address the hub sends one empty request after a Home change reached the
   apps, at most every five minutes, for apps that look for new rows only when told. Off unless set.
-- **A safe account.** Passkeys and one-time recovery codes for the manager.
+- **A safe account.** Passkeys and one-time recovery codes for the manager. The account page says how many codes are left, and
+  asks before New codes replaces them. Signing in with a code also removes the account's passkeys and ends every other sign-in.
 - **The preview.** `/?sample` is the whole site on made-up data, kept only in that browser.

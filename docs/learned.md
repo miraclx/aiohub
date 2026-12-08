@@ -590,7 +590,7 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
   spent SubSource shows as a failed source (dropped, counted); SubSource's terms forbid altering subtitles, and AIOMetadata converts
   their format (as it does every source's); SubSource's tracks are told apart by their files' address on subsource.strem.top, which was
   not seen with a key (inferred from SubSense and the preset): if its files come from elsewhere they are taken as OpenSubtitles', so
-  neither ordered nor named. Every hub's setups are saved again once (SETUPS_VERSION 20); a hub without a key writes nothing.
+  neither ordered nor named. Every hub's setups are saved again once (SETUPS_VERSION 21); a hub without a key writes nothing.
 - Code: `worker/native.ts` (SUBSOURCE, subsourceNames, patch, differences, forServer, withoutSubsource), `worker/streams.ts` (SUBSOURCE_AT, arranged),
   `worker/front.ts` (trackSource, subsourceNamed), `worker/api.ts` (subsourceKey, OFFERED_TYPES), `src/settings.tsx` (SubSourceKey),
   `src/pages.tsx` (ServerSheet), `src/data.ts` (LANGUAGES), `PRIVACY.md`, `tests/aiom.test.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`

@@ -114,7 +114,7 @@ const credit = async (page, sponsor = false) => {
 const wide = async (page, name) => {if (!shots) return; const was = page.viewportSize(); await page.setViewportSize({width: 1280, height: 820}); await page.waitForTimeout(300); await page.screenshot({path: `${shots}/${name}.png`}); await page.setViewportSize(was);};
 await credit(owner);
 await owner.getByRole('link', {name: 'Create a hub'}).click(); await owner.getByRole('heading', {name: 'Create your hub'}).waitFor();
-const shownCode = await owner.getByLabel('Hub code').inputValue(); assert.match(shownCode, /^[a-z0-9]{6}$/);
+let shownCode = await owner.getByLabel('Hub code').inputValue(); assert.match(shownCode, /^[a-z0-9]{6}$/);
 await owner.getByLabel('Password').fill('correct horse'); await owner.getByLabel('Setup code').fill('wrong');
 await owner.getByRole('button', {name: 'Continue'}).click(); await toast(owner).filter({hasText: 'setup code'}).waitFor();
 // A copy with no hub can start from a backup instead (src/pages.tsx, RestoreForm): the file and its passphrase first; Back returns.
@@ -124,6 +124,16 @@ assert.ok(await owner.getByRole('button', {name: 'Open it'}).isDisabled()); for 
 assert.deepEqual(await owner.getByLabel('Passphrase for the file').evaluate(field => ['name', 'autocomplete', 'data-1p-ignore', 'data-lpignore', 'data-bwignore'].map(name => field.getAttribute(name))), ['backup-words', 'off', '', 'true', 'true']);
 await owner.getByRole('button', {name: 'Back', exact: true}).click(); await owner.getByRole('heading', {name: 'Create your hub'}).waitFor();
 await owner.goto(BASE + '/#/setup/local-claim'); assert.equal(await owner.getByLabel('Setup code').count(), 0); await owner.getByRole('button', {name: 'Continue'}).click();
+// Begun by mistake, or meant to start from a backup: once the first step has made the hub, Sign out and Delete this hub sit under every
+// step. Delete (behind the password) takes the site back to its first page, where Start from a backup is offered, with a new code.
+{
+  const out = owner.locator('.setup-out'); await owner.getByRole('heading', {name: 'Which servers should your hub use?'}).waitFor(); await out.getByRole('button', {name: 'Sign out'}).waitFor();
+  await out.getByRole('button', {name: 'Delete this hub'}).click(); const sheet = owner.getByRole('dialog', {name: 'Delete this hub?'}); await sheet.getByText('Nobody has been added yet, so nothing else goes.', {exact: false}).waitFor();
+  await sheet.getByLabel('Password').fill('correct horse'); await sheet.getByRole('button', {name: 'Delete', exact: true}).click();
+  await owner.getByRole('heading', {name: 'Create your hub'}).waitFor(); await owner.getByRole('button', {name: 'Start from a backup'}).waitFor(); assert.equal(await out.count(), 0);
+  const again = await owner.getByLabel('Hub code').inputValue(); assert.notEqual(again, shownCode); shownCode = again;
+  await owner.getByLabel('Password').fill('correct horse'); await owner.getByRole('button', {name: 'Continue'}).click();
+}
 // The servers come first, before anything is set up on one: the site's own two, filled in and marked as recommended, by the
 // addresses this site is set up with (the local stand-ins here), never a name written into the page.
 await owner.getByRole('heading', {name: 'Which servers should your hub use?'}).waitFor(); const hubCode = await owner.locator('.notice strong').textContent(); assert.equal(hubCode, shownCode, 'the code shown before creating must be the one the hub gets');
@@ -185,6 +195,8 @@ assert.equal(await owner.getByRole('switch', {name: 'Change playback'}).getAttri
   await owner.setViewportSize({width: 390, height: 844});
 }
 await owner.goto(BASE + '/#/person/ada/devices'); await owner.getByRole('button', {name: 'Show'}).click();
+// No device yet, and still a way to retire the app password: it may be written down somewhere.
+await owner.getByText('No device yet.', {exact: true}).waitFor(); await owner.getByRole('button', {name: 'Sign Ada out everywhere'}).waitFor();
 await owner.getByLabel('Password', {exact: true}).filter({hasText: /^[a-z]+-[a-z]+-[a-z]+-\d\d$/}).waitFor(); const password = await owner.getByLabel('Password', {exact: true}).textContent(); await shot(owner, '4-devices');
 await owner.goto(BASE + '/#/hub/playback'); await owner.getByRole('radio', {name: 'Best'}).click().catch(() => owner.getByText('Best', {exact: true}).first().click()); await owner.waitForTimeout(900);
 await owner.goto(BASE + '/#/hub/sources'); await owner.getByText('TorBox').first().waitFor(); await shot(owner, '5-sources');
@@ -316,6 +328,9 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
 // away on this browser until the next UTC day. It says when the day starts again (00:00 UTC) in this browser's own time.
 {
   const {id} = sqlLocal('SELECT id FROM hubs LIMIT 1')[0].results[0], day = new Date().toISOString().slice(0, 10);
+  // (The hub deleted mid-setup above left its requests in the copy's count, as any deleted hub's stay: put away here, so the lines
+  // below are this hub's alone, with no "Other hubs on this site".)
+  sqlLocal(`DELETE FROM requests WHERE hub != '' AND hub != '${id}'`);
   // With DAILY_REQUESTS set to 0, nothing is said, however busy the day. Unset, the free plan's 100,000 is taken, and the line says so.
   await vars({DAILY_REQUESTS: '0'});
   sqlLocal(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 90000) ON CONFLICT (day, hub, app) DO UPDATE SET count = 90000`);
@@ -2284,6 +2299,9 @@ await guest.getByRole('radiogroup', {name: 'Theme'}).getByRole('radio', {name: '
 await owner.goto(BASE + '/#/account'); await owner.getByRole('button', {name: 'New codes'}).click(); await owner.locator('.codes li').nth(9).waitFor(); await shot(owner, '9-codes');
 const state = await owner.evaluate(() => fetch('/api/state').then(answer => answer.text()));
 assert.ok(!state.includes(password) && !state.includes('tb-key') && !state.includes('tmdb-key') && !state.includes(link.split('/join/')[1]) && JSON.parse(state).hub.defaults.quality === 'best', 'state leaks or did not save');
+// How many are left is said beside them, and New codes asks first while any are: it retires them.
+await owner.keyboard.press('Escape'); await owner.locator('.setting', {hasText: 'Recovery codes'}).getByText('10 of 10 left.', {exact: true}).waitFor();
+await owner.getByRole('button', {name: 'New codes'}).click(); const renew = owner.getByRole('dialog', {name: 'Make new recovery codes?'}); await renew.getByText('Your 10 codes stop working.', {exact: false}).waitFor(); await renew.getByRole('button', {name: 'Cancel'}).click();
 // Sign out, then back in with the hub code and password.
 await owner.keyboard.press('Escape'); await owner.getByRole('button', {name: 'Sign out'}).click(); await owner.getByRole('heading', {name: 'Sign in'}).waitFor();
 assert.equal(await owner.getByLabel('Hub code').inputValue(), hubCode, 'sign-in should remember the hub code on this browser');
@@ -2348,7 +2366,7 @@ await owner.waitForURL(/#\/person\/ada-two/); await owner.getByRole('heading', {
   await two.goto(twoLink); await two.getByText('Type your password to open your page, or use a passkey.').waitFor(); await snap('3-join');
   await usePasskey.click(); await mine.waitFor(); assert.equal(await passkeyLine(two).count(), 0);
   // "Reset" by her manager takes her passkey with her password: the device still offers it, and the site no longer knows it.
-  await owner.locator('.setting', {hasText: 'Forgotten password'}).getByRole('button', {name: 'Reset'}).click(); await toast(owner).filter({hasText: 'They can choose a new password with their link'}).waitFor();
+  await owner.locator('.setting', {hasText: 'Forgotten password'}).getByRole('button', {name: 'Reset'}).click(); await toast(owner).filter({hasText: 'Send them the new link above. They choose a new password with it.'}).waitFor();
   await two.goto(BASE + '/'); await two.reload(); await two.getByRole('heading', {name: 'Sign in'}).waitFor(); await usePasskey.click(); await toast(two).filter({hasText: 'That passkey is not one this site knows'}).waitFor();
   await context.close();
 }
