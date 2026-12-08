@@ -72,6 +72,35 @@ Cloudflare does not warn you before the daily limit, so the hub does: its manage
 `DAILY_REQUESTS`, or of the Free plan's `100000` while it is unset (the line then says it took the free plan's number). On a
 paid plan set it to what the plan allows (`setup.mjs` asks); `0` turns the warning off. Unset, nobody is limited by it.
 
+### What the picks cost
+
+The picks (one pool and five places since 8 December: rows.md, Picked rows) were measured with the local scale harness, as each step
+of the source graph was (graph.md): one hub, a third of people with Trakt and MDBList sync, 5-minute runs, day 1, everyone without a
+limit, AIOMetadata asking each person's rows as their Home opens. Before is the code just before the redesign (bc50db7), after is the
+redesign whole (bba7d76); "now" is the same day's code with everything else of 8 December (d861411: the database's reads fixed).
+learned:L-CO-03.
+
+| People | Rows read a day, before / after / now | Rows written a day, before / after / now | Of which the picks, now (read, written; of the writes, the day's log) | Outside calls a day, before / after (release dates) |
+| --- | --- | --- | --- | --- |
+| 50 | 345,182 / 341,927 / 312,322 | 6,093 / 6,128 / 6,675 | 90,348, 759 (131) | 1,374 / 1,389 (1) |
+| 100 | 767,101 / 761,896 / 705,976 | 7,900 / 8,034 / 8,973 | 205,095, 1,296 (248) | 1,320 / 1,364 (1) |
+
+- **The redesign costs about the same.** Rows read moved by under 1% (which steps get the day's runs moves a little), rows written
+  by under 2% more: the day's log (`pick_days`), one row a pick, 131 a day at 50 people and 248 at 100 (each person's daily pick, and
+  a place picked again after a finished watch). Outside calls are 1% and 3% more: the pool asks what the old picks asked (TMDB's answers
+  are kept per hub), and the release dates by country come with each big release's details, once a day, 3 at most a hub (one film
+  here). Nobody is picked for more than before: 130 runs a day at 50 people, 200 at 100, as before; none of the changes step's runs on
+  day 1, so nothing re-picks in a loop.
+- **The picks are a large share of the background work's reads,** about 29% at 100 people (about 1,030 rows read, 6.5 written and
+  5 outside calls a pick). Over half of that is reading the person's own plays twice a pick (what they watched, and where), about four
+  rows read for each play they have: someone with 3,000 plays costs about 24,000 rows a pick. Next is everyone's people and picks
+  rows read in each run the step takes (about 300 rows a run at 100 people).
+- **The log's size:** about 2.6 KB a row, so 60 days of 100 people is about 16 MB (3% of the database's 500 MB); 12 people, about 2 MB.
+  Letting the old days go reads every row of it once a day (6,000 at 100 people).
+- **A new way of scoring re-picks everyone once** (`PICKS_VERSION`): one pick more for each person, through the day's runs one a run,
+  ahead of their other steps. At 100 people about 100,000 rows read, 650 written and 500 calls, once, and about 100 runs of a day
+  where the step already takes 200 of 288.
+
 ### Daily limits for people
 
 A hub has a daily budget: `DAILY_REQUESTS` when it is set, or a number its manager sets under Hub, General, Daily budget,

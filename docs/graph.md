@@ -190,8 +190,9 @@ Trending stale for everyone at once, and nothing else.
        changes nothing the apps see (a reason, a score) does not take the setup edge (`same`, `bare`). A place with no pick sends no
        catalog.
      - **Budget:** its making fits one run's calls (22 for the pick, the watchlist's 2 among them; 3 a day per hub for release dates in
-       moments.ts); the scheduler gives it a whole run, one person a run, as now. Its history (`pick_days`, 60 days) is the replay any
-       change to its scoring is checked against.
+       moments.ts); the scheduler gives it a whole run, one person a run, as now. Measured 8 Dec (limits.md, What the picks cost):
+       about 1,030 rows read, 6.5 written and 5 outside calls a pick, 29% of the background work's reads at 100 people. Its history
+       (`pick_days`, 60 days) is the replay any change to its scoring is checked against.
    - **As built** (8 Dec):
      - **src/graph.ts** declares the nodes above, each with its inputs, its edges (`remakes`: all, one with a `most` a day, the parts
        that read it, or nothing until its clock; `mark`: written by the change, else the node compares as it looks for who is due), its
@@ -260,5 +261,8 @@ Trending stale for everyone at once, and nothing else.
   run in the order they did, and nothing new is read. What it buys is not rows or calls but one place that says what each node reads
   and when it goes stale. (Step 3's figures were taken on an earlier copy of the hub, before the day's later changes; the pair here is
   what compares.)
+- A person's picks (one pool, measured 8 Dec, the same harness and day as step 3): rows read and written and outside calls a day
+  within 1 to 3% of the picks before it, at 50 and 100 people; the day's log writes one row a pick (131 and 248 a day). The table is
+  in limits.md, What the picks cost.
 
 Measured as the history copy was (docs/limits.md): rows read and written a day at 50 and 100 people, before and after each step.

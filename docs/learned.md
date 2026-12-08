@@ -421,6 +421,17 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
   `worker/native.ts` (setupsOf, previews), `worker/check.ts` (vaultQuery), `worker/api.ts` (state), `worker/reads.ts`,
   `worker/requests.ts` (rateAsk)
 
+### L-CO-03 What the picks cost
+- Tags: cost, picks, database
+- Seen: with the local scale harness (one hub, a third synced, 5-minute runs, day 1), the one-pool picks read and wrote within 2% of the
+  picks before them, and called out 1% (50 people) and 3% (100) more; the day's log writes one row a pick (about 2.6 KB). The picks
+  read about 1,030 rows a pick, 29% of the background work's reads at 100 people, over half of it the person's own plays read twice
+  (about four rows a play); 200 of the day's 288 runs at 100 people. No pick loop: as many pick runs as before.
+- Evidence: the harness's runs of bc50db7, bba7d76 and d861411 at 50 and 100 people, 8 Dec; kept privately.
+- Confidence: measured (local, Miniflare's D1).
+- Led to: [limits.md](limits.md), What the picks cost.
+- Code: `worker/foryou.ts` (gathered, forYou), `worker/rows.ts` (HERE), `worker/forget.ts`
+
 ### D-CO-1 The hub's daily budget is a cap
 - Decided: 7 Dec, by the owner.
 - Reason: the budget only sized each person's share, and shares may add up past 100% on purpose, so nothing held the hub's own
