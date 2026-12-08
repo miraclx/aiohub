@@ -7,7 +7,7 @@
 ## What the hub adds on top of the servers
 
 AIOStreams finds what plays. AIOMetadata builds the rows and answers the player apps. Trakt and MDBList remember what was watched.
-TMDB, MDBList, FlixPatrol, Wikipedia, IntroDB and OpenSubtitles know about titles. Each of them serves one setup at a time.
+TMDB, MDBList, FlixPatrol, Wikipedia, IntroDB, OpenSubtitles and (with a key) SubSource know about titles. Each of them serves one setup at a time.
 
 AIOHub puts a household or a group of friends on one address that any Jellyfin player app can sign in to. It gives each person a
 setup of their own on those servers and keeps every one of them matching what is chosen on a small website. On top of what the
@@ -138,6 +138,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   the app is sent to the address that version had a moment before, kept six hours, sealed, for that person and title.
 - **Subtitle languages:** subtitles from OpenSubtitles in their languages only, beside the file's own tracks. A source that failed is
   not shown.
+- **SubSource subtitles**, with the hub's SubSource key, under Sources, Subtitles: SubSource's tracks beside OpenSubtitles', in each
+  person's subtitle languages (five names at most), shown in the apps as "English (SubSource)" or "English - <release> (SubSource)". Off
+  until a key is given; replaced or removed there, and never shown again. SubSource's come after OpenSubtitles' and two of a language at
+  most, so the apps' limit of tracks a language never pushes out OpenSubtitles' best match. A Streams server without SubSource leaves it
+  out, and the Servers card says so. One key is the whole hub's daily allowance (7,200 lookups on a free key).
 - **When subtitles come on**, under Playback, Subtitles: "When the audio isn't in your language" (the default), Always, Only forced
   lines, Never, or As the file says; for a person, a group or the whole hub. The apps are told it with the person's language, and
   each version of a title starts with the subtitle it calls for. Some apps keep a choice of their own (Players, Subtitles on or off).

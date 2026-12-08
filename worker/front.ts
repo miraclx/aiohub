@@ -1310,10 +1310,13 @@ function startingSubtitles(text: string, seat: Pick<Seat, 'subs' | 'audio' | 'mo
 }
 /* A subtitle track's name, for one whose name says no language (learned:L-PL-06): AIOMetadata names a file's own track by its raw
    language and format, so one with no language is "subrip", and a code is "eng subrip"; Strand shows that as it is. Such a track is
-   named the language's name, what its own title says beside the format, where it came from (an external track is OpenSubtitles':
-   the only subtitle source the hub puts in a setup, native.ts, SUBTITLES) and its flags: "English · OpenSubtitles", "Unknown
-   language · Forced". A track whose name says its language already (AIOMetadata's for one from OpenSubtitles, "English (external)",
-   or a release's) is left as it is. DisplayTitle is what apps show; Title is filled only where there is none. */
+   named the language's name, what its own title says beside the format, where it came from, and its flags: "English · OpenSubtitles",
+   "Unknown language · Forced". A track whose name says its language already (AIOMetadata's for one from OpenSubtitles, "English
+   (external)", or a release's) is left as it is. DisplayTitle is what apps show; Title is filled only where there is none.
+   Where a track came from: a file's own, or a subtitle source's (external): SubSource's when its title starts with SubSource's name
+   (the hub's streams address puts it there: streams.ts, arranged; learned:D-SS-1), else OpenSubtitles'. SubSource's name is taken out
+   of where AIOMetadata put it and said at the end, as AIOMetadata says "(external)": "English (SubSource)", "English 2 (SubSource)",
+   "English - <release> - SDH (SubSource)"; its Title is the release's name, else that. */
 type Named = {Type?: unknown; IsExternal?: unknown; Language?: unknown; Title?: unknown; DisplayTitle?: unknown; IsForced?: unknown; IsHearingImpaired?: unknown};
 const FORMATS = /\b(subrip|srt|ass|ssa|webvtt|vtt|pgs|pgssub|hdmv_pgs_subtitle|dvdsub|dvd_subtitle|vobsub|mov_text|tx3g|ttml|subtitles?|external|und|unknown)\b/gi;
 // (Intl's names for the codes LANGUAGES does not list, made at first use: a runtime without them names those by the table alone.)
@@ -1327,14 +1330,29 @@ export function languageName(code: string): string {
 }
 // A name with the formats, a code and the marks between words taken out: what it says beyond them.
 const beyond = (text: string, code: string) => (code ? text.replace(new RegExp(`\\b${code.replace(/[^a-z]/gi, '')}\\b`, 'gi'), ' ') : text).replace(FORMATS, ' ').replace(/[\s()[\]\-–:·|,.]+/g, ' ').trim();
+// SubSource's name where the hub put it, first in the title: alone (AIOMetadata numbering a repeat, "SubSource (2)"), or before a release.
+const SUBSOURCE_SAID = /^SubSource(?: \((\d+)\))?$/, SUBSOURCE_FIRST = /^SubSource · /;
+export const trackSource = (track: Named) => track?.IsExternal !== true ? '' : typeof track.Title === 'string' && (SUBSOURCE_SAID.test(track.Title.trim()) || SUBSOURCE_FIRST.test(track.Title.trim())) ? 'SubSource' : 'OpenSubtitles';
+function subsourceNamed<T extends Named>(track: T, language: string): T {
+  const title = String(track.Title).trim(), release = title.replace(SUBSOURCE_FIRST, '').replace(SUBSOURCE_SAID, '').trim();
+  // AIOMetadata's display: its language label, then the title, then the flags, joined by " - " (subtitles.ts, subtitleTitles).
+  let parts = typeof track.DisplayTitle === 'string' && track.DisplayTitle.trim() ? track.DisplayTitle.split(' - ').map(part => part.trim()) : [language || 'Unknown language', title];
+  const at = parts.findIndex(part => SUBSOURCE_SAID.test(part) || SUBSOURCE_FIRST.test(part)), repeat = at >= 0 ? SUBSOURCE_SAID.exec(parts[at])?.[1] : undefined;
+  if (at >= 0) parts = release ? parts.map((part, n) => n === at ? part.replace(SUBSOURCE_FIRST, '') : part) : parts.filter((_, n) => n !== at);
+  if (repeat && parts.length) parts[0] = `${parts[0]} ${repeat}`;
+  const name = `${parts.filter(Boolean).join(' - ') || language || 'Unknown language'} (SubSource)`;
+  return {...track, DisplayTitle: name, Title: release || name};
+}
 export function trackNamed<T extends Named>(track: T): T {
   if (track?.Type !== 'Subtitle') return track;
-  const code = String(track.Language ?? '').split(/[-_]/)[0], language = languageName(String(track.Language ?? '')), shown = `${track.DisplayTitle ?? ''} ${track.Title ?? ''}`;
+  const code = String(track.Language ?? '').split(/[-_]/)[0], language = languageName(String(track.Language ?? '')), from = trackSource(track);
+  if (from === 'SubSource') return subsourceNamed(track, language);
+  const shown = `${track.DisplayTitle ?? ''} ${track.Title ?? ''}`;
   // Named already: its language's name is in it, or, with no language known, anything beyond the format.
   if (language ? new RegExp(`\\b${language.replace(/[^a-z ]/gi, '')}\\b`, 'i').test(shown) : beyond(shown, code)) return track;
   // Its own title as it is, where it says more than the format and the code (a release's name keeps its dots).
   const own = typeof track.Title === 'string' && beyond(track.Title, code) ? track.Title.trim() : '';
-  const name = [language || 'Unknown language', own, track.IsExternal === true ? 'OpenSubtitles' : '', track.IsForced === true && !/forced/i.test(own) ? 'Forced' : '',
+  const name = [language || 'Unknown language', own, from, track.IsForced === true && !/forced/i.test(own) ? 'Forced' : '',
     track.IsHearingImpaired === true && !/\bsdh\b/i.test(own) ? 'SDH' : ''].filter(Boolean).join(' · ');
   return {...track, DisplayTitle: name, ...(typeof track.Title === 'string' && track.Title.trim() ? {} : {Title: name})};
 }

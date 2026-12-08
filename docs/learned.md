@@ -22,7 +22,7 @@ kept privately under the same ids.
 
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
-HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher) and a number. Confidence: measured
+HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -558,10 +558,44 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher) a
 - Confidence: told by the owner (which tracks, not seen: nothing was read of a live play); the naming read from source. The likely
   ones are a file's own tracks with no language, which Strand lists beside the others.
 - Led to: a subtitle track whose name says no language is named: its language's name (else "Unknown language"), its own title where
-  that says more than the format, "OpenSubtitles" for one from a subtitle source, and Forced or SDH by its flags ("English ·
-  OpenSubtitles", "French · Forced"). DisplayTitle always, Title where it had none. A name with its language stays as it is.
-- Code: `worker/front.ts` (trackNamed, namedTracks)
-- Re-check: in Strand on a title with such a track; and if another subtitle source is added to setups (it would not be OpenSubtitles').
+  that says more than the format, where it came from for one from a subtitle source, and Forced or SDH by its flags ("English ·
+  OpenSubtitles", "French · Forced"). DisplayTitle always, Title where it had none. A name with its language stays as it is. Since
+  SubSource (D-SS-1) a subtitle source's track is OpenSubtitles' unless the hub marked it SubSource's; SubSource's are named in
+  AIOMetadata's way with the source where it says "(external)": "English (SubSource)", "English - <release> (SubSource)".
+- Code: `worker/front.ts` (trackNamed, trackSource, subsourceNamed, namedTracks)
+- Re-check: in Strand on a title with such a track; and on the first play with a SubSource key, that its tracks read so.
+
+### D-SS-1 SubSource subtitles, with the hub's key, beside OpenSubtitles
+- Decided: 8 Dec, by the owner (approved the shape and has a key; he pastes it himself after deploy).
+- Reason: OpenSubtitles alone misses some titles and languages; AIOStreams ships a SubSource preset, so nothing new is hosted.
+- Rule: off until the manager gives a SubSource API key under Hub, Sources, Subtitles (vault 'key:subsource', never sent back; replaced
+  or removed there). With one, every person's AIOStreams setup holds AIOStreams' own `subsource` preset (never the custom-addon path,
+  which asks only for streams), in their subtitle languages as OpenSubtitles is (by the preset's names, five at most, each language's
+  first name first: data.ts, LANGUAGES), every type of subtitle, hearing impaired included (the hub has no setting for it), 8 s to
+  answer, and its server named (subsource.strem.top) so the key goes only there. Its option names and manifest come from AIOStreams
+  v2.38.1's presets/subsource.ts (the latest release on 8 Dec; the hub reads a server's status but keeps no version), read as text. A
+  Streams server whose status lists no `subsource` preset has it noted in its `missing` (asked when the key is saved, and whenever a
+  server is set or listed), and the hub leaves SubSource out there; Sources and the Servers card say so. Removing the key takes the
+  preset, and the key, out at the next sync. AIOStreams reads every add-on's manifest before it keeps a setup (v2.38.1, validateConfig),
+  so SubSource's server failing would turn down every change: a refusal that names SubSource is sent once more without it (and without
+  variants' lines about it), and the next sync puts it back.
+- Crowding: AIOStreams answers with every subtitle source's tracks in one list, in the order the sources answered, and AIOMetadata 4.2.3
+  keeps the first 10 of a language the apps prefer, 3 of each other, 40 in all, before the hub's language filter. SubSource answering
+  first would push OpenSubtitles' best match (often the one matched to the file) out of a language. So the hub's streams address puts
+  SubSource's tracks after the others and keeps two of a language at most, marking each "SubSource" first in its label, the one field
+  that reaches the apps; front.ts reads that back for the name. Tested with AIOMetadata's picking as a fake.
+- Risks, accepted: the key sits base64-encoded, not encrypted, in the add-on's manifest address, seen by AIOStreams, the add-on server
+  and any log of either; that server is closed source and run by one person (with analytics on its configure page), and sees each title
+  asked for and the file's name, size and fingerprint; one free key is 7,200 lookups a day for the whole hub (60 a minute), and a slow or
+  spent SubSource shows as a failed source (dropped, counted); SubSource's terms forbid altering subtitles, and AIOMetadata converts
+  their format (as it does every source's); SubSource's tracks are told apart by their files' address on subsource.strem.top, which was
+  not seen with a key (inferred from SubSense and the preset): if its files come from elsewhere they are taken as OpenSubtitles', so
+  neither ordered nor named. Every hub's setups are saved again once (SETUPS_VERSION 21); a hub without a key writes nothing.
+- Code: `worker/native.ts` (SUBSOURCE, subsourceNames, patch, differences, forServer, withoutSubsource), `worker/streams.ts` (SUBSOURCE_AT, arranged),
+  `worker/front.ts` (trackSource, subsourceNamed), `worker/api.ts` (subsourceKey, OFFERED_TYPES), `src/settings.tsx` (SubSourceKey),
+  `src/pages.tsx` (ServerSheet), `src/data.ts` (LANGUAGES), `PRIVACY.md`, `tests/aiom.test.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
+- Re-check: the first play with the key: SubSource's tracks reach the app named so and after OpenSubtitles' (a track's file address);
+  the hourly subtitle counts for failures; after an AIOStreams update, that its preset's options are unchanged.
 
 ### L-PX-01 Asking AIOStreams for a poster is slow
 - Tags: cost

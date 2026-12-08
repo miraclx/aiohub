@@ -7,6 +7,12 @@ Newest first. Dates are the commit dates on `main`.
 - Background work, under How often each runs, says what each row waits for ("Waits for 5:00 AM each day. A finished watch picks one row
   again (3 a day); ..."), from one declaration of what each thing the hub makes reads and when it goes stale (docs/graph.md, step 4).
   What's going on in film is looked up an hour before the day's picks wherever FORYOU_HOUR puts them, not at 4:00 whatever it is.
+- SubSource subtitles, with a SubSource API key the manager gives under Hub, Sources, Subtitles: AIOStreams' own SubSource add-on beside
+  OpenSubtitles in everyone's setup, in each person's subtitle languages (five at most), named "English (SubSource)" in the apps.
+  OpenSubtitles' tracks come first and SubSource's at most two a language, so OpenSubtitles' best match is never pushed out. Off until
+  a key is given; a hub without one changes nothing (every hub's setups are saved again once, and those without a key write nothing).
+  A Streams server without SubSource leaves it out, and its card on Servers says so; SubSource's server down never holds up a change
+  (it is left out until it answers). The key goes to a public SubSource add-on server (PRIVACY.md, SubSource subtitles).
 - Reset (Forgotten password) makes a new invite link, and the old one stops working: whoever held it could otherwise choose the new
   password before the person did. The Invite card has New link too, to replace a link that went somewhere it shouldn't; their
   password, passkeys and signed-in pages stay.

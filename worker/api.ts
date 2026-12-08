@@ -7,7 +7,7 @@ import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as cur
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, firstUse, signed} from './passkeys';
 import type {Scope} from './passkeys';
-import {BEHIND, HOME_BEHIND, HUB_OWNER, REFUSED, REFUSED_SAYS, SETUPS, SETUPS_OWNER, SETUPS_VERSION, behindAll, leftShown, previews, refusedKind, readyNext, removePlayers, syncInTurn, tryServer, unlisted, unlistedHome} from './native';
+import {BEHIND, HOME_BEHIND, HUB_OWNER, SUBSOURCE, REFUSED, REFUSED_SAYS, SETUPS, SETUPS_OWNER, SETUPS_VERSION, behindAll, leftShown, previews, refusedKind, readyNext, removePlayers, syncInTurn, tryServer, unlisted, unlistedHome} from './native';
 import {FAILOVER, NOTIFY, homesAfter, keptOf, namer, needsOf, send as notify, sendTo} from './failover';
 import {KEEP, failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tiers';
 import type {Healths, Side} from './tiers';
@@ -383,7 +383,7 @@ async function state(env: Env, who: Who) {
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
     env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(hub.owner),
     env.DB.prepare("SELECT owner, kind FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
-    env.DB.prepare("SELECT kind, CASE WHEN kind = 'key:mdblist' THEN value END AS value FROM secrets WHERE hub = ? AND owner = ? AND kind IN ('key:tmdb', 'key:mdblist', 'key:posters', ?, ?)").bind(hub.id, HUB_OWNER, NOTICE_PAGE, NOTIFY),
+    env.DB.prepare("SELECT kind, CASE WHEN kind = 'key:mdblist' THEN value END AS value FROM secrets WHERE hub = ? AND owner = ? AND kind IN ('key:tmdb', 'key:mdblist', 'key:posters', 'key:subsource', ?, ?)").bind(hub.id, HUB_OWNER, NOTICE_PAGE, NOTIFY),
     // The passkeys of whoever is signed in: the manager's own, or a person's own (theirs however that tab signed in as them: it
     // took their password or passkey). A manager's own view is given how many each person has (below), nothing more.
     // Each by its whole id, which Remove names (a short one matched two passkeys whose ids began alike). Theirs to see: their device
@@ -520,7 +520,7 @@ async function state(env: Env, who: Who) {
       ...(mine || !data.streamsAlso?.length ? {} : {streamsAlso: (data.streamsAlso ?? []).map(one => {const tier = tierOf(healths, 'streams', (data.streamsAlso ?? []).map(other => other.url), one.url, held), ready = tier.role === 'next' && !behindOf((jobs.results[0] as {streamsBehind?: string}).streamsBehind).includes(one.url); return {url: one.url, missing: one.missing ?? [], ready, ...tier, ...(tier.role === 'next' && !ready && behindOf((jobs.results[0] as {refused?: string}).refused).includes(refusedKind('streams', one.url)) ? {refused: true} : {})};})}),
       // The other Home servers listed, for the manager: for each, how many of the people with a setup in use have theirs kept there in step
       // (native.ts, homesReady), of how many; one not ready that keeps refusing them says so (`refused`).
-      ...(mine || !data.homesAlso?.length ? {} : {homesAlso: homesShown(data, jobs.results[0] as {homesBehind?: string; homesPeople?: number; refused?: string}, healths, held)}), traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: data.addons, defaults: data.defaults, rows: data.rows, v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'),
+      ...(mine || !data.homesAlso?.length ? {} : {homesAlso: homesShown(data, jobs.results[0] as {homesBehind?: string; homesPeople?: number; refused?: string}, healths, held)}), traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: data.addons, defaults: data.defaults, rows: data.rows, v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'), subsource: keys.results.some(row => (row as {kind: string}).kind === 'key:subsource'),
       ...(account === null ? {} : {mdblistAccount: account}), scrobble: !!env.TRAKT_CLIENT_ID, traktClient: env.TRAKT_CLIENT_ID ?? '',
       // The web player the Devices page links to (WEB_PLAYER, util.ts), '' for none.
       webPlayer: webPlayer(env),
@@ -1394,6 +1394,8 @@ async function findList(env: Env, who: Who, body: Body) {
 /* Which AIOStreams and AIOMetadata servers the hub uses. Each address is asked what it is before it is kept, and the sources the
    AIOStreams server does not offer are noted so they are never asked of it. Blank means the site's own choice. */
 const STREAM_TYPES: Record<string, string> = {library: 'stremthruStore', torrentio: 'torrentio', comet: 'comet', meteor: 'meteor', torz: 'stremthruTorz'};
+// And SubSource's subtitles (native.ts, SUBSOURCE): a server without its preset is noted so too, and the hub leaves SubSource out there.
+const OFFERED_TYPES: Record<string, string> = {...STREAM_TYPES, [SUBSOURCE]: SUBSOURCE};
 function origin(value: unknown, what: string, env?: Env): string {
   const typed = text(value ?? '', 300, what).trim(); if (!typed) return '';
   // (The test run's stand-in servers listen on this machine's own address: only there, and only then.)
@@ -1410,7 +1412,7 @@ async function streamsServer(up: string): Promise<string[]> {
   if (status!.data.settings.protected) bad(400, 'That AIOStreams server asks for a password to make new setups, which the hub cannot give.');
   const offered = new Set(presets!.filter(item => !item.DISABLED).map(item => item.ID));
   if (!offered.has('custom')) bad(400, 'That AIOStreams server does not allow addons by link, which Home rows need.');
-  return Object.entries(STREAM_TYPES).filter(([, type]) => !offered.has(type)).map(([id]) => id);
+  return Object.entries(OFFERED_TYPES).filter(([, type]) => !offered.has(type)).map(([id]) => id);
 }
 /* An AIOMetadata server asked what it is before the hub uses or lists it: one that does not answer as one, or says its player apps are off
    (`jellyfinEnabled` false, as uptime.ts reads it), will not do. One call. */
@@ -1591,6 +1593,25 @@ async function testNotify(env: Env, who: Who) {
   await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, json_object('sent', json_object('at', ?4, 'result', ?5))) ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(CASE WHEN json_valid(rows_cache.items) THEN rows_cache.items ELSE '{}' END, '$.sent', json_object('at', ?4, 'result', ?5))")
     .bind(who.hub.id, HUB_OWNER, FAILOVER, now(), result).run();
   return {result};
+}
+/* The hub's SubSource key (native.ts, SUBSOURCE; learned:D-SS-1), under Hub, Sources: kept in the vault, never sent back, never logged. It is
+   not checked with SubSource, which would spend one of the hub's daily lookups and send the key one place more; AIOStreams' preset takes
+   it as given. Each Streams server the hub lists is asked first whether it offers SubSource (its status, one call each): one that does
+   not, or does not answer, has SubSource noted among what it does not offer (`missing`), so the hub leaves it out there and says so on
+   the Servers card. The one in use not answering saves nothing. */
+async function subsourceKey(env: Env, who: Who, body: Body) {
+  const key = text(body.key, 200, 'Key').trim() || bad(400, 'Paste the key');
+  if (!/^[\x21-\x7e]{8,200}$/.test(key)) bad(400, 'That doesn’t look like a SubSource API key. Copy it from the API tab of your SubSource account.');
+  const data = JSON.parse(who.hub.data) as HubData, up = hosted(env, data).UP_ORIGIN;
+  const offers = async (url: string) => {const presets = (await asked(`${url}/api/v1/status`))?.data?.settings?.presets; return Array.isArray(presets) ? presets.some(item => item?.ID === SUBSOURCE && !item.DISABLED) : null;};
+  const here = up ? await offers(up) : null;
+  if (here === null) bad(502, 'Your AIOStreams server didn’t answer, so the key wasn’t saved. Try again in a moment.');
+  const noted = (missing: string[] = [], offered: boolean) => offered ? missing.filter(id => id !== SUBSOURCE) : [...missing.filter(id => id !== SUBSOURCE), SUBSOURCE];
+  const also = await Promise.all((data.streamsAlso ?? []).map(async one => ({...one, missing: noted(one.missing, !!await offers(one.url))})));
+  const next: HubData = {...data, missing: noted(data.missing, !!here), ...(also.length ? {streamsAlso: also} : {})};
+  await env.DB.batch([await putSecret(env, who.hub.id, HUB_OWNER, 'key:subsource', key), env.DB.prepare('UPDATE hubs SET data = ?, version = version + 1 WHERE id = ?').bind(JSON.stringify(next), who.hub.id)]);
+  forgetHub(who.hub.code);
+  return here ? {} : {warning: 'Saved. Your AIOStreams server doesn’t offer SubSource, so the hub leaves it out there.'};
 }
 async function dropKey(env: Env, who: Who, name: string) {
   await env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, `key:${name}`).run();
@@ -1960,7 +1981,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     if (first === 'people' && second && method === 'DELETE') return await saved(removePerson(env, who, second));
     if (first === 'services' && second) return await saved(service(request, env, who, second, body));
     if (first === 'keys' && second && KEYS[second] && method === 'PUT') return await saved(catalogKey(env, who, second, body));
-    if (first === 'keys' && second === 'mdblist' && method === 'DELETE') return await saved(dropKey(env, who, second));
+    if (first === 'keys' && second === SUBSOURCE && method === 'PUT') return await saved(subsourceKey(env, who, body));
+    if (first === 'keys' && (second === 'mdblist' || second === SUBSOURCE) && method === 'DELETE') return await saved(dropKey(env, who, second));
     if (first === 'notice' && !second && method === 'PUT') return reply(await setNotice(env, who, body, url));
     if (first === 'notice' && !second && method === 'DELETE') return reply(await dropNotice(env, who));
     // Call it now (the Refresh address card): the call the hub makes after a Home change, made now, within the same five minutes between calls.
