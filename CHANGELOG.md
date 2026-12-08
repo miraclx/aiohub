@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- SubSource's subtitle files reach the apps without the add-on server's own cue at their start (its name, version and a supporter's
+  note). The translator's lines are left exactly as they are; a file without that cue, and every OpenSubtitles file, comes byte for
+  byte. Done as the file passes through the hub, with no request or call more (docs/limits.md, What SubSource's cue costs). Sources
+  says so under SubSource and links to the add-on's own page to support it: "The add-on's own note is taken out of each file.
+  Support the add-on on its page."
 - A member can leave a hub: Leave this hub, under You on their own page, after a confirm that says what happens. Only they can; their
   manager's view of them has no such button (the manager has Remove). At once their apps are signed out (their app password is
   replaced) and nothing plays; their Trakt and MDBList syncs stop with their connections kept; and the background work passes them by:
