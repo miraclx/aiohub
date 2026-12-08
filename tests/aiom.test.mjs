@@ -4580,9 +4580,14 @@ test('a play the app never reported is interest, never watched: it seeds Because
     const picks = Object.values(picksOf('fay')), because = picks.filter(pick => pick.kind === 'because');
     assert.deepEqual(because.map(pick => [pick.name, pick.why.how, pick.seed]), [['Because you watched Inception', undefined, 'm27205'], ['Because you watched Fight Club', undefined, 'm550']], JSON.stringify(picks));
     assert.ok(![...picks, ...poolOf('fay').options ?? []].some(pick => pick.seed === 'm603'), JSON.stringify(poolOf('fay')));
-    // The row leaves out what she played so as seen: Fight Club is among Inception's.
+    // The row leaves out what she played so as seen: Fight Club is among Inception's. What she has seen is read by the keys of what is
+    // kept for her (seen.ts): her history's pages and her fetches alone, never every row kept for her (here two hundred more).
+    sql(`INSERT INTO rows_cache (hub, person, kind, at, items) SELECT '${hubId}', 'fay', 'filler.' || j.value, 1, '[]' FROM json_each('[${Array.from({length: 200}, (_, n) => n)}]') j`);
+    await idle(); await fetch(`${BASE}/api/__test/reads`);
     const row = fyOf('Fay').find(item => item.id === 'custom.aiohub_rows.movie.foryou_because_m27205'), listed = await metas(row.sourceUrl);
     assert.ok(listed.length > 4 && !listed.includes('tmdb:550') && !listed.includes('tmdb:27205'), listed.join());
+    const seenReads = (await (await fetch(`${BASE}/api/__test/reads`)).json()).filter(one => /^SELECT kind, coalesce\(ids|^SELECT f\.item, f\.title/.test(one.sql));
+    assert.ok(seenReads.length >= 2 && seenReads.every(one => one.read < 30), JSON.stringify(seenReads)); sql("DELETE FROM rows_cache WHERE person = 'fay' AND kind LIKE 'filler.%'");
     // Nothing of it is watched: no play or sitting, nothing waiting for Trakt or sent anywhere, no Recently Watched.
     assert.deepEqual(sql("SELECT (SELECT count(*) FROM plays WHERE person = 'fay') AS plays, (SELECT count(*) FROM sittings WHERE person = 'fay') AS sittings, (SELECT count(*) FROM trakt_outbox WHERE person = 'fay') AS outbox, (SELECT count(*) FROM sent WHERE person = 'fay') AS sent"), [{plays: 0, sittings: 0, outbox: 0, sent: 0}]);
     assert.ok(!rowsOf(playerOf('Fay')[1].config).some(item => item[0] === 'custom.aiohub_rows.all.history'));

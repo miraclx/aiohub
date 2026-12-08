@@ -1683,6 +1683,22 @@ test('whether a fetch is interest is read by index: a few dozen rows for someone
     for (const one of [...activity, ...silent]) assert.ok(one.read < 80, `${one.read} rows: ${one.sql.slice(0, 120)}`);
   } finally {sql(`DELETE FROM sittings WHERE hub = '${hubId}' AND person = 'ada' AND lower(item) LIKE '%-aaaa-bbbb-cccc-ddddeeeeffff'; DELETE FROM fetches WHERE hub = '${hubId}' AND person = 'ada' AND item LIKE '%aaaabbbbccccddddeeeeffff'`);}
 });
+/* A kept page of someone's history has what each title is beside it (migration 0083, `ids`), made from the page as it is written, with the
+   expression what they have seen was read by before (worker/seen.ts): the same text, so the same set; made again only when the page's
+   titles change. */
+test('a kept history page carries each title’s ids beside it, made as it is written and only when its titles change: the same text the page gives', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, P = "(SELECT json_group_array(json_array(json_extract(value, '$.id'), json_extract(value, '$.type'), json_extract(value, '$.tmdb'), json_extract(value, '$.at'))) FROM json_each(CASE WHEN json_valid(items) THEN items ELSE '[]' END))";
+  const page = n => JSON.stringify(Array.from({length: n}, (_, i) => ({id: `tt${1000 + i}`, type: i % 2 ? 'movie' : 'series', tmdb: i % 3 ? 500 + i : undefined, name: `T${i}`, at: 1_700_000_000 + i, poster: 'p'})));
+  const both = () => sql(`SELECT kind, ids, ${P} AS made FROM rows_cache WHERE person = 'ben' AND kind IN ('history', 'history.2', 'mdb_history', 'watchlist') ORDER BY kind`);
+  const put = (kind, items) => sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ben', '${kind}', 1, '${items}') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`);
+  try {
+    put('history', page(5)); put('history.2', page(3)); put('mdb_history', 'not json'); put('watchlist', page(2));
+    for (const row of both()) if (row.kind === 'watchlist') assert.equal(row.ids, null); else assert.equal(row.ids, row.made, row.kind);
+    // Written again the same: left as it was. With other titles: made again.
+    sql(`UPDATE rows_cache SET ids = 'kept' WHERE person = 'ben' AND kind = 'history'`); put('history', page(5)); assert.equal(both().find(row => row.kind === 'history').ids, 'kept');
+    put('history', page(7)); const now = both().find(row => row.kind === 'history'); assert.equal(now.ids, now.made); assert.equal(JSON.parse(now.ids).length, 7);
+  } finally {sql("DELETE FROM rows_cache WHERE person = 'ben' AND kind IN ('history', 'history.2', 'mdb_history', 'watchlist')");}
+});
 test('the servers’ uptime: asked of the tracker only when the card or picker opens, with whether each AIOMetadata server has player apps on (once, with it), by a plain GET that says nothing of the hub, kept a day as host, name and 30-day figure for its AIOMetadata and AIOStreams groups alone, each by its exact host; the manager’s alone; nothing shown while it does not answer, asked again later; switched off, never asked', async () => {
   const service = (host, group, d30, hoster, scheme = 'https') => ({id: `x-${host}`, name: `${group} (${hoster})`, url: `${scheme}://${host}/configure/`, group, hoster, last: {state: 'UP'}, uptimeWindows: {h24: 100, d7: 100, d30}, days: [{date: '2026-12-01', uptime: d30}]});
   fake.uptime = {generatedAt: '2026-12-05T00:00:00Z', source: {name: 'IbbyLabs Uptime Tracker', url: 'https://elsewhere.example'}, services: [
