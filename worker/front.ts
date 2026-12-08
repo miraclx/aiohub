@@ -1339,9 +1339,10 @@ function subsourceNamed<T extends Named>(track: T, language: string): T {
   let parts = typeof track.DisplayTitle === 'string' && track.DisplayTitle.trim() ? track.DisplayTitle.split(' - ').map(part => part.trim()) : [language || 'Unknown language', title];
   const at = parts.findIndex(part => SUBSOURCE_SAID.test(part) || SUBSOURCE_FIRST.test(part)), repeat = at >= 0 ? SUBSOURCE_SAID.exec(parts[at])?.[1] : undefined;
   if (at >= 0) parts = release ? parts.map((part, n) => n === at ? part.replace(SUBSOURCE_FIRST, '') : part) : parts.filter((_, n) => n !== at);
-  if (repeat && parts.length) parts[0] = `${parts[0]} ${repeat}`;
-  const name = `${parts.filter(Boolean).join(' - ') || language || 'Unknown language'} (SubSource)`;
-  return {...track, DisplayTitle: name, Title: release || name};
+  // Apps that build a track's name from its language and Title (Strand: "English - <Title> (vtt)", the language taken off the Title's
+  // front) and sort by the Title get "SubSource", "SubSource 2" or "SubSource · <release>": read as such, and after a file's own tracks.
+  const said = repeat ? `SubSource ${repeat}` : 'SubSource', name = `${parts.filter(Boolean).join(' - ') || language || 'Unknown language'} (${said})`;
+  return {...track, DisplayTitle: name, Title: release ? `${said} · ${release}` : said};
 }
 export function trackNamed<T extends Named>(track: T): T {
   if (track?.Type !== 'Subtitle') return track;
