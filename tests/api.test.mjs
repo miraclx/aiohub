@@ -1846,6 +1846,24 @@ test('whether a fetch is interest is read by index: a few dozen rows for someone
     for (const one of [...activity, ...silent]) assert.ok(one.read < 80, `${one.read} rows: ${one.sql.slice(0, 120)}`);
   } finally {sql(`DELETE FROM sittings WHERE hub = '${hubId}' AND person = 'ada' AND lower(item) LIKE '%-aaaa-bbbb-cccc-ddddeeeeffff'; DELETE FROM fetches WHERE hub = '${hubId}' AND person = 'ada' AND item LIKE '%aaaabbbbccccddddeeeeffff'`);}
 });
+/* Who played anything, and who fetched a title's file, as the setups are sent (worker/native.ts, WHO_PLAYED): asked of each person with
+   the people, by their own plays and their own named fetches (migration 0087), a row each at most. It read every play of the hub
+   (SELECT DISTINCT person FROM plays), the background work's largest read at 100 people (learned:L-CO-03). Here 400 plays of one person,
+   and 200 titles opened and never fetched (no title) by everyone. */
+test('who played or fetched is read a row a person, not every play of the hub, as the setups are sent', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, people = sql(`SELECT id FROM people WHERE hub = '${hubId}'`).map(row => row.id);
+  sql(`INSERT INTO plays (hub, person, item, title, updated) SELECT '${hubId}', 'ada', 'who-' || j.value, 'Who ' || j.value, 1700000000 + j.value FROM json_each('[${Array.from({length: 400}, (_, n) => n)}]') j;
+    INSERT INTO fetches (hub, person, item, device, at, last, opened) SELECT '${hubId}', p.id, 'who' || j.value, 'Test · Den', 0, 1700000000, 1700000000 FROM people p, json_each('[${Array.from({length: 200}, (_, n) => n)}]') j WHERE p.hub = '${hubId}'`);
+  try {
+    await idle(); await readsLog();
+    assert.equal((await owner('POST', '/api/sync', {})).body.state, 'ok'); await idle();
+    const log = await readsLog(), asked = log.filter(one => one.sql.startsWith('SELECT id, grp, name, data, jf, left_at'));
+    assert.ok(asked.length && asked.every(one => one.read <= 4 * people.length), JSON.stringify([people.length, asked]));
+    // And nothing else of the sync reads the hub's plays or fetches whole.
+    const whole = log.filter(one => /FROM (plays|fetches)\b/.test(one.sql) && one.read >= 200);
+    assert.deepEqual(whole, []);
+  } finally {sql(`DELETE FROM plays WHERE hub = '${hubId}' AND person = 'ada' AND item LIKE 'who-%'; DELETE FROM fetches WHERE hub = '${hubId}' AND item LIKE 'who%' AND title IS NULL`);}
+});
 /* A kept page of someone's history has what each title is beside it (migration 0083, `ids`), made from the page as it is written, with the
    expression what they have seen was read by before (worker/seen.ts): the same text, so the same set; made again only when the page's
    titles change. */
