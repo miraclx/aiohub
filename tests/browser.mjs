@@ -562,18 +562,23 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
   assert.equal(await owner.getByRole('heading', {name: 'Catalogs'}).count(), 0); assert.equal(await owner.getByRole('heading', {name: 'TMDB', exact: true}).count(), 0);
   assert.deepEqual(await owner.locator('main h3.sub').allTextContents(), ['Debrid accounts', 'Subtitles', 'Stream sources', 'How a stream is listed']);
   // SubSource (learned:D-SS-1), beside the debrid accounts: off until a key is given, with what it costs and where to get a key said beside
-  // the field; once given, never shown again, only replaced or removed (asked first).
+  // the field, in two short lines and a link; once given, never shown again, only replaced or removed (asked first).
   const subsource = owner.locator('.accounts li', {hasText: 'SubSource'}), KEY = 'browser-subsource-key-1';
-  await subsource.getByText('Optional. Adds subtitles from SubSource beside OpenSubtitles, in each person’s subtitle languages (five at most). Off until a key is given.', {exact: true}).waitFor();
-  const costs = 'SubSource lookups go through a public SubSource add-on server, which sees the key and which titles are asked for. One key allows SubSource’s daily lookups for the whole hub: 7,200 a day on a free key.';
-  await subsource.getByText(costs, {exact: true}).waitFor(); assert.equal(await subsource.locator('p', {hasText: 'Get a key'}).textContent(), 'Get a key on subsource.net, in the API tab of your account.');
+  await subsource.getByText('Optional. Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', {exact: true}).waitFor();
+  const costs = 'Through SubSource’s public add-on server, which sees the key and the titles asked for. 7,200 lookups a day for the whole hub.';
+  await subsource.getByText(costs, {exact: true}).waitFor(); assert.equal(await subsource.locator('p', {hasText: 'Get a key'}).textContent(), 'Get a key on subsource.net, in your account’s API tab.');
+  assert.deepEqual(await subsource.locator('p').allTextContents(), ['Optional. Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', costs, 'Get a key on subsource.net, in your account’s API tab.']);
   assert.equal(await subsource.getByRole('link', {name: 'Get a key'}).getAttribute('href'), 'https://subsource.net/dashboard/profile');
   await shot(owner, '5f-subsource-off');
   await subsource.getByLabel('SubSource API key').fill(KEY); await subsource.getByRole('button', {name: 'Connect'}).click();
   await toast(owner).filter({hasText: 'SubSource key saved'}).waitFor(); await subsource.getByRole('button', {name: 'Replace key'}).waitFor();
-  await subsource.getByText('Adds subtitles from SubSource beside OpenSubtitles, in each person’s subtitle languages (five at most).', {exact: true}).waitFor(); await subsource.getByText(costs, {exact: true}).waitFor();
+  await subsource.getByText('Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', {exact: true}).waitFor(); assert.deepEqual(await subsource.locator('p').allTextContents(), ['Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', costs]);
   assert.ok(!(await owner.content()).includes(KEY), 'never shown again'); assert.equal(await subsource.getByRole('link', {name: 'Get a key'}).count(), 0);
   await shot(owner, '5f-subsource-on');
+  // A Streams server in use without SubSource (`missing`, as the Worker notes it): said in one short line, the cost line kept.
+  await owner.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.missing = ['subsource']; await route.fulfill({response: got, json: body});});
+  await owner.reload(); await subsource.getByText('so it’s left out', {exact: false}).waitFor(); assert.deepEqual(await subsource.locator('p').allTextContents(), ['Your AIOStreams server doesn’t offer SubSource, so it’s left out. OpenSubtitles goes on.', costs]);
+  await owner.unroute('**/api/state'); await owner.reload(); await subsource.getByRole('button', {name: 'Replace key'}).waitFor();
   await subsource.getByRole('button', {name: 'Remove'}).click(); await owner.getByRole('dialog').getByRole('button', {name: 'Remove'}).click();
   await toast(owner).filter({hasText: 'SubSource key removed'}).waitFor(); await subsource.getByRole('button', {name: 'Connect'}).waitFor();
   await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().waitFor();
