@@ -749,6 +749,11 @@ assert.deepEqual(await offer.locator('.offer-actions button').allTextContents(),
 await offer.getByRole('button', {name: 'Show them'}).click(); const listed = await offer.locator('.listed .pick-play').allTextContents();
 assert.deepEqual(await offer.locator('.listed input[type=checkbox]').evaluateAll(all => all.map(box => box.checked)), [true, true]);
 assert.equal(listed.length, 2, 'as many as the line says'); assert.match(listed[0], /^Old Show · Season 1 · Episode 2 · \S/); assert.match(listed[1], /^Old Film · Movie · \S/);
+// Each tick box beside its title, on one compact row: the box's top within the title's first line, the row about one line tall.
+for (const row of await offer.locator('.listed .pick-play').all()) {
+  const box = await row.locator('input').boundingBox(), text = await row.locator('span').boundingBox(), whole = await row.boundingBox();
+  assert.ok(box.x + box.width <= text.x && box.y < text.y + 18 && box.y + box.height > text.y && whole.height <= 40, JSON.stringify({box, text, whole}));
+}
 assert.deepEqual(turned.at(-1), {on: true, earlier: false}, 'looking sends nothing');
 // Every one unticked: the button is Leave these off (all of them, for good), asked first; Cancel leaves it as it was.
 for (const box of await offer.locator('.listed input[type=checkbox]').all()) await box.uncheck();
