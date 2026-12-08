@@ -8,6 +8,8 @@ Newest first. Dates are the commit dates on `main`.
   country, or no country known yet (and on a hub's or a group's Home), it goes by TMDB's own date and now says whose: "out 18 Dec in
   the US". A release that opens somewhere two or more weeks after TMDB's date stays on there for its week after, and is over for each
   person three weeks after their own day.
+- docs/limits.md, What the picks cost: the one-pool picks measured at 50 and 100 people. About the same rows and calls as before; the
+  day's log adds a row a pick; the picks are about 29% of the background work's reads at 100 people.
 - Background work, under How often each runs, says what each row waits for ("Waits for 5:00 AM each day. A finished watch picks one row
   again (3 a day); ..."), from one declaration of what each thing the hub makes reads and when it goes stale (docs/graph.md, step 4).
   What's going on in film is looked up an hour before the day's picks wherever FORYOU_HOUR puts them, not at 4:00 whatever it is.
