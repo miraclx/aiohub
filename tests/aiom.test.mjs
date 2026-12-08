@@ -2544,7 +2544,7 @@ test('Recently Watched is what each person watched, from whichever of Trakt, MDB
   const tmdbAsked = fake.tmdb.length; assert.deepEqual((await get(benWatched)).body.metas, []); assert.equal(fake.tmdb.length, tmdbAsked);
   assert.deepEqual(JSON.parse(sql("SELECT items FROM rows_cache WHERE person = 'ben' AND kind = 'certs'")[0].items).want, [{id: 'tt0944947', type: 'series'}, {id: 'tt0114709', type: 'movie'}]);
   // Looked up since (as the cron step keeps it: which title each IMDb id is on TMDB, and its US rating), both are for children.
-  sql(`UPDATE rows_cache SET items = '${JSON.stringify({certs: {m862: 'G', s1399: 'TV-PG'}, ids: {'movie:tt0114709': 862, 'series:tt0944947': 1399}, miss: {}, want: []})}' WHERE person = 'ben' AND kind = 'certs'`);
+  sql(`UPDATE rows_cache SET items = '${JSON.stringify({certs: {m862: 'US:G;@US', s1399: 'US:TV-PG;@US'}, ids: {'movie:tt0114709': 862, 'series:tt0944947': 1399}, miss: {}, want: []})}' WHERE person = 'ben' AND kind = 'certs'`);
   assert.deepEqual((await get(benWatched)).body.metas, bens);
   // His address has nothing else of anyone's: no MDBList watchlist, no Trakt rows. Hers never has his plays, and his never her lists.
   const benAt = benWatched.split('/catalog/')[0];
@@ -2707,7 +2707,7 @@ test('her own lists and what her watching suggests are hers alone, from her own 
   // All of them hidden: no row.
   assert.equal(await choose([{id: 'trakt-mine.501', hidden: true}, {id: 'mdblist-mine.4242.movie', hidden: true}]), undefined); assert.deepEqual(await choose([]), MINE);
   // Asked again within the day, nothing is worked out again.
-  const asked = fake.tmdb.length; await cron(); assert.equal(fake.tmdb.length, asked);
+  const asked = fake.tmdb.length; await cron(); assert.equal(fake.tmdb.length, asked, fake.tmdb.slice(asked).join(' '));
   // Her Home says when the row was last worked out. Her lists as Add row reads them are the same, so a visit leaves it be.
   const shelfAt = () => sql("SELECT at FROM rows_cache WHERE person = 'ada' AND kind = 'shelf'")[0].at, checked = shelfAt();
   assert.ok(checked > 0); assert.equal((await adaSite('GET', '/api/state')).body.hub.people[0].shelfAt, checked);
@@ -2823,7 +2823,7 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
   // content limit (Kids) still holds: nothing until a title is rated for it, then only that.
   const reads = listReads().length; assert.deepEqual(await ids(urlOf('Ben', mineId)), []); assert.equal(listReads().length, reads);
   assert.deepEqual([...new Set(sql("SELECT person FROM rows_cache WHERE kind LIKE 'list\\_%' ESCAPE '\\'").map(item => item.person))], ['ada']);
-  sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ben', 'certs', 0, '{"certs":{"m680":"PG","s1396":"TV-MA"},"ids":{},"want":[],"miss":{}}') ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(rows_cache.items, '$.certs.m680', 'PG', '$.certs.s1396', 'TV-MA')`);
+  sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ben', 'certs', 0, '{"certs":{"m680":"US:PG;@US","s1396":"US:TV-MA;@US"},"ids":{},"want":[],"miss":{}}') ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(rows_cache.items, '$.certs.m680', 'US:PG;@US', '$.certs.s1396', 'US:TV-MA;@US')`);
   assert.deepEqual(await ids(urlOf('Ben', mineId)), ['tt0110912']);
   // Renamed on Trakt: when her own lists are next read, it is renamed for everyone.
   const listsWere = READS['/users/me/lists']; READS['/users/me/lists'] = [{...listsWere[0], name: 'Heist nights, extended'}];
@@ -5259,7 +5259,7 @@ test('Recommended and Because you watched show a different block of their first 
   // Their Recommended, as the day's run keeps it (recs.ts): 45 films each, twenty shows for Tia and ten for the other. The other's ratings
   // say the first twelve films are for children, the rest not, and so are the UK's Netflix kids films.
   const titles = (from, count, type) => Array.from({length: count}, (_, n) => ({id: `tmdb:${from + n}`, type, name: `Rec ${from + n}`, tmdb: from + n}));
-  const certs = Object.fromEntries([...Array.from({length: 45}, (_, n) => [`m${5000 + n}`, n < 12 ? 'G' : 'R']), ...Array.from({length: 10}, (_, n) => [`m${7650 + n}`, 'G'])]);
+  const certs = Object.fromEntries([...Array.from({length: 45}, (_, n) => [`m${5000 + n}`, n < 12 ? 'US:G;@US' : 'US:R;@US']), ...Array.from({length: 10}, (_, n) => [`m${7650 + n}`, 'US:G;@US'])]);
   const recs = (person, shows, rated) => `('${hubId}', '${person}', 'recs', unixepoch(), '${JSON.stringify({limit: 'all', movie: titles(5000, 45, 'movie'), series: titles(5100, shows, 'series'), certs: rated ? certs : {}})}')`;
   sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ${recs('tia', 20, false)}, ${recs(other, 10, true)}`);
   assert.deepEqual(await syncAll(), {state: 'ok'});
@@ -5314,7 +5314,7 @@ test('Recommended and Because you watched show a different block of their first 
   const kids = `${them}/catalog/movie/recommended.json`, fit = await ids(kids); assert.deepEqual(fit, titles(5000, 12).map(item => item.id)); leads.length = 0;
   for (const k of [0, 1, 2]) {
     const got = await ids(kids, k), start = startFor(other, 'movie', 'recommended', 12, k); leads.push(start);
-    assert.deepEqual(got, turn(fit, start)); assert.ok(got.every(id => certs[`m${id.slice(5)}`] === 'G'), got.join());
+    assert.deepEqual(got, turn(fit, start)); assert.ok(got.every(id => certs[`m${id.slice(5)}`] === 'US:G;@US'), got.join());
   }
   assert.deepEqual([...leads].sort((a, b) => a - b), [0, 4, 8]);
   const top = `${them}/catalog/movie/foryou_top10_united-kingdom_netflix_kids-movies.json`, chart = await ids(top); assert.equal(chart.length, 10);
@@ -6262,8 +6262,10 @@ test('marking something unwatched never makes a For you row forget what she watc
   await traktAlone(async () => {
     assert.equal(sql("SELECT matching FROM sync WHERE person = 'ada'")[0]?.matching, 1);
     const asked = fake.tmdb.length; for (let n = 0; n < 10; n++) await cron(Date.UTC(2027, 1, 6, 23, n));
-    // (A show or a film looked up by its id is the day's look's own; an IMDb id looked up may be For you's, seeding her picks.)
-    assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind = 'ahead'"), []); assert.deepEqual(fake.tmdb.slice(asked).filter(path => /^(tv\/\d+|movie\/\d+)$/.test(path)), []);
+    // (A show or a film looked up by its id is the day's look's own; an IMDb id looked up may be For you's, seeding her picks. A
+    // title's details asked with its ratings, noted under both paths, are the ratings step's, for someone under a limit: a film's
+    // is the same answer as the day's look's, which the kept row above rules out.)
+    const ids_ = fake.tmdb.slice(asked); assert.deepEqual(sql("SELECT kind FROM rows_cache WHERE person = 'ada' AND kind = 'ahead'"), []); assert.deepEqual(ids_.filter((path, n) => /^(tv\/\d+|movie\/\d+)$/.test(path) && !ids_[n + 1]?.startsWith(`${path}/`)), []);
     sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'next'"); trakt.reads = []; waited();
     const theirs = (trakt.upNext ?? [{show: BB}]).map(entry => entry.show.ids.imdb); assert.deepEqual(await ids(`${address}/catalog/series/up_next.json`), theirs); assert.ok(trakt.reads.some(read => read.where === '/sync/progress/up_next'));
   });
@@ -7294,7 +7296,7 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
   assert.equal((await owner('PUT', '/api/groups/nowteen', {name: 'Now teen', rows: null, settings: {limit: 'teen'}, paused: false})).status, 200); assert.deepEqual(await home('nowteen'), [null, undefined, true]);
   // Everything going on, in the order its rows take it, for its other Right now rows and its kinds of pick.
   assert.deepEqual((await owner('GET', '/api/previews')).body.going.map(item => [item.kind, item.name]), [['ahead', 'Before Sand: Part Three']]);
-  sql(`INSERT INTO people (hub, id, grp, name, data, created, jf, invite) SELECT id, 'nowy', 'nowteen', 'Nowy', '{"rows":null,"settings":{},"can":{}}', 1, 'nowy', 'nowy' FROM hubs; INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, 'nowy', 'certs', 0, '{"certs":{"m5003":"PG-13","m5004":"R"}}' FROM hubs`);
+  sql(`INSERT INTO people (hub, id, grp, name, data, created, jf, invite) SELECT id, 'nowy', 'nowteen', 'Nowy', '{"rows":null,"settings":{},"can":{}}', 1, 'nowy', 'nowy' FROM hubs; INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, 'nowy', 'certs', 0, '{"certs":{"m5003":"US:PG-13;@US","m5004":"US:R;@US"}}' FROM hubs`);
   assert.deepEqual(await home('nowteen'), ['Before Sand: Part Three', SAND.slice(0, 1), undefined]); sql("DELETE FROM people WHERE id = 'nowy'; DELETE FROM rows_cache WHERE person = 'nowy'"); assert.equal((await owner('DELETE', '/api/groups/nowteen')).status, 200);
   // A person's own page says their own.
   assert.equal('now' in (await owner('GET', '/api/previews?person=ada')).body, false);

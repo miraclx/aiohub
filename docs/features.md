@@ -252,7 +252,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
     certain, and last in any run nothing else took, most minutes outside the day's picks). A title another person of the hub
     was looked up for costs no call. A limited person's rows list about 100 to 300 titles, so theirs are looked up again within
     5 to 15 of their runs: under an hour on a quiet day, half a day at most when only the half-hourly runs come. The
-    Recommended rows' own ratings are made again at their next daily run. Someone who moves to another country has theirs made
+    Recommended rows' own ratings are made again from their next daily run, 16 calls a run and the next run ten minutes later
+    while any are left (about 120 titles: under two hours). Someone who moves to another country has theirs made
     again the same way, from what the hub holds, mostly with no call.
 - **Pause playing**, in a person's or a group's Settings. They can still browse; each title offers one version, "Not playing
   right now. Try again later.", which plays a short clip saying so.
