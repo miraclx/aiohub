@@ -108,26 +108,91 @@ Trending stale for everyone at once, and nothing else.
    - **Left as it is:** the four Mixed Genre folders on Letterboxd lists. The hub has no way to read Letterboxd; AIOMetadata reads them
      through a public StremThru server, which would be a new outside service for the hub (the owner's call). A TMDB theme for each
      would need a study like the Genres folders' first.
-4. **Change spreads along the inputs.** A background step marks stale what depends on what changed, and remakes only that, within
-   each run's calls. The hand-written hours and `moved` go. Gains: one rule instead of many; the Background work rows say what each
-   node waits on. What it must declare for **a person's picks** (one node since 8 Dec: every candidate of every kind in one pool,
-   scored, placed; worker/foryou.ts):
-   - **Inputs:** their activity (plays, finished sittings, fetches: the seeds and what they have seen); their accounts' lists
-     (watchlist, history, hidden shows, Up Next); their settings (content limit, the kinds on, the order, their places); and nodes per
-     hub: what is going on (moments.ts), the kept TMDB answers it reads (recommendations, film series, credits with the first four
-     billed, searches, release dates by country), the Top 10 charts.
-   - **A clock input.** Unlike the other nodes, picks go stale with time alone: their timeliness changes daily (a release comes
-     closer, a death recedes, a season starts). The step needs a node kind that is stale at a time (here: the next pick hour), beside
-     stale when an input is.
-   - **Which input changes re-pick, and how much,** as declared edges with their limits, not "any input stale: remake": a finished
-     watch re-picks one place (`again`, 3 a day); a change of settings or places re-picks all (`changed`); a new moment or a watchlist
-     change waits for the daily pick (deliberate: a pick that moves under someone mid-evening is worse than one a day late).
-   - **Outputs:** the place catalogs, which feed each person's setup (a remote write on AIOMetadata, the costliest edge, already batched
-     per hub by `flag` and `resend`) and their kept copies (kept.ts, `picked`). A pick that changes nothing the apps see (a reason, a
-     score) must not take the setup edge (`same`, `bare`). A place with no pick sends no catalog.
-   - **Budget:** its making fits one run's calls (22 for the pick, the watchlist's 2 among them; 3 a day per hub for release dates in
-     moments.ts); the scheduler gives it a whole run, one person a run, as now. Its history (`pick_days`, 60 days) is the replay any
-     change to its scoring is checked against.
+4. **Change spreads along the inputs.** A change marks stale what depends on it, and only that is made again, within each run's
+   calls. The hand-written hours and triggers go into one declaration. Gains: one rule instead of many; the Background work rows say
+   what each node waits on. The design (8 Dec), then what it must declare for a person's picks (the first node it was written for).
+   - **Not a generic engine.** One would keep a row for every node of every person (hub, person, node, a stale mark), write one for
+     each node a change reaches, and have the scheduler read the stale ones by an index. On the Workers Free plan it buys little:
+     calls are already spent only on what is due, each step within its own budget, so it saves no calls; and it adds reads and writes
+     until it replaces the steps' own looks at who is due. Those looks (about 35 rows a person each idle run, the 5 Dec scale
+     measure) are where it could one day save reads, but each rests on things no change event says (whether a row is on someone's
+     Home, worked out over hub, group and person; the day; what a pick depends on), so every save would have to work out everyone's
+     again and write it, which is what noteChanges does for picks alone; and every step's ways (rests after a fault, someone passed
+     over for an hour, oldest first, the time the site says a change is ready by) would be rewritten at once. So step 4 is the
+     smallest version that still makes "one rule instead of many" true:
+     - **The edges are declared once** (src/graph.ts, read by the Worker and the site): each node's inputs, how a change of each
+       remakes it (all of it, one part with a most a day, only the parts that read it, or nothing until its clock), its clock or age,
+       its outputs and its calls a run.
+     - **A change names what changed** (worker/graph.ts, `spread`): "they finished a title", "a Home was saved", "their watchlist
+       moved". It reaches each node the declaration says, by that node's own mark: no new table, no new read.
+     - **One scheduler reads one list** (worker/graph.ts, the steps in order, each with its node and when it may run): index.ts walks
+       it, as it walked its hand-written calls.
+     - **Each node keeps its own mark,** which is its "stale" already: a pick's `fresh.due` and its noted change (`foryou_changed`),
+       the copies' `kept_people.moved` against `made`, Up Next's kept row at 0, the setups' flag (`foryou_sync`).
+   - **The nodes,** per hub unless said:
+
+     | Node | Inputs | Stale when | A change remakes | Outputs | Calls a run |
+     | --- | --- | --- | --- | --- | --- |
+     | Outside answer (source.ts) | none | its age, per source | that answer | whatever reads it | its reader's |
+     | Their pages (person: Trakt, MDBList, rows.ts) | their accounts | the page's age (5 to 15 minutes); a change made here | that page, behind an ask | their own rows, picks, Recommended, Up Next | the asking request's |
+     | What they have seen (person, seen.ts) | their activity, Trakt's history | a day, read ahead of their pick or Recommended | all | picks, Recommended, what leaves watched titles out | a run of its own |
+     | What is going on (moments.ts) | outside answers | the clock: an hour before the pick hour | all, in two runs | picks, at the next pick | 34 |
+     | Services and Genres folders (services.ts) | outside answers, charts, lists | the clock: 01:00; a genre's TMDB part weekly | a few folders a run | the folders the hub serves, setups | 36 |
+     | Everybody's rows (per limit, everyone.ts) | outside answers | an answer's age | that row, behind an ask | kept copies, the apps | 8, on the request |
+     | Recommended (person, recs.ts) | their activity and downloads, their limit and Watched titles, outside answers | a day, from 04:00; their limit or Watched titles changed | all | their rows | 16 |
+     | Up Next and New for you (person, ahead.ts) | what they finish here, their pages, outside answers | a day, from 04:00; a finish Trakt does not hear of | all | their rows | 16 |
+     | My lists rows (person, shelf.ts) | their accounts' lists | a day; their lists changed; Check now | all | setups | 38 |
+     | Picks (person, foryou.ts) | below | the pick hour; by the edges below | below | setups, kept copies ahead, the day's log | 22 |
+     | Ratings (person, limit.ts) | titles a limited row is waiting on | a title waiting | twenty titles | their limited rows | 20 |
+     | Setups (native.ts, foryou.ts resend) | what picks fill, their rows and settings, their accounts, shared lists, SETUPS_VERSION | flagged | every setup of the hub | the apps (a write on AIOMetadata), kept copies, the refresher call, the next servers' setups | 16 |
+     | Kept copies (person and request, kept.ts) | the row as the app asked it; their activity, for copies that read it; their setup saved | five minutes (asked again behind an open); their activity or setup moved, three quiet minutes after | the copies that read it, or all after a setup saved | the apps | 36 |
+     | History copy (person, history.ts) | their activity | half an hour after it moved; weekly | all | their own server | 24 |
+     | Next servers' setups (native.ts, ready, homesReady) | setups | a change; daily a person | a few people | failover | 12 |
+     | The refresher call (notice.ts) | setups that reached the apps | at once | one call | the refresher | 1 |
+     | Ready-made rows' titles, their lists (suggest.ts, listcheck.ts) | outside lists | weekly | a few a run | Add row; Background work | 20 |
+
+     The rest of the cron is not a node: it moves what people do between places (Trakt sends and reads, hearts, Trakt and MDBList
+     matched, MDBList's gaps, bringing places level) or looks after the hub (server checks, old setups, Needs a look, clearing old
+     activity). Each of those is a change to an input above (a tick, a heart), or nothing a row reads. They stay on their own clocks,
+     in the same list.
+   - **The changes and what each reaches** (the triggers of today, each a named change):
+
+     | Today | A change of | Reaches |
+     | --- | --- | --- |
+     | A title played to its end (front.ts: `finished`, then `watchedMore`) | `finished` | picks: one place, 3 a day; Up Next: all, unless Trakt hears of it (their Trakt sync on) |
+     | Something they did (`moved`: from the apps, or a change the hub sent Trakt for them) | `played` | kept copies: those that read their activity; history copy: half an hour on. Picks and Recommended: nothing until their clock |
+     | Their watchlist (hearts kept in step with Trakt, saves sent to MDBList: hearts.ts, places.ts) | `watchlist` | kept copies that read it; picks: nothing until the pick hour |
+     | A Home saved, or the hub moved to another Home server (api.ts, failover.ts: `flag`, `noteChanges`) | `rows` | setups: flagged; picks: all, for whoever's places, kinds of pick or limit changed |
+     | A pick that changes what the apps see (`flag`) | `picks` | setups: flagged |
+     | The daily hours | the clock | picks 05:00 (FORYOU_HOUR), what is going on an hour before it, Services and Genres 01:00, Recommended, Up Next and the daily Trakt and MDBList work 04:00 (RECS_HOUR moves Recommended and Up Next) |
+     | Each source's own age | the clock | unchanged: an answer's age is its stale rule (source.ts) |
+
+     What goes: the four hour constants in four files (one declaration); "what is going on" at a fixed 04:00 (an hour before the pick
+     hour instead, so moving FORYOU_HOUR moves it too: today a pick hour set before 04:00 picks before it is looked up, the one change
+     of behaviour); 3 a day written in foryou.ts; the pairs of calls each trigger made by hand; index.ts's hand-written order. What
+     stays: `moved` itself, as the stamp of their activity that every reader of it compares with its own `made`; it stops being a
+     trigger that names what to remake.
+   - **What a person's picks declare** (one node since 8 Dec: every candidate of every kind in one pool, scored, placed; foryou.ts):
+     - **Inputs:** their activity (plays, finished sittings, fetches: the seeds and what they have seen); their accounts' lists
+       (watchlist, history, hidden shows, Up Next); their settings (content limit, the kinds on, the order, their places); and nodes per
+       hub: what is going on (moments.ts), the kept TMDB answers it reads (recommendations, film series, credits with the first four
+       billed, searches, release dates by country), the Top 10 charts.
+     - **A clock input.** Unlike the other nodes, picks go stale with time alone: their timeliness changes daily (a release comes
+       closer, a death recedes, a season starts). Stale at the pick hour, beside stale when an input is.
+     - **Which input changes re-pick, and how much,** as declared edges with their limits, not "any input stale: remake": a finished
+       watch re-picks one place (`again`, 3 a day); a change of settings or places re-picks all (`changed`); a new moment or a watchlist
+       change waits for the daily pick (deliberate: a pick that moves under someone mid-evening is worse than one a day late). An input
+       that did not change remakes nothing: a save that leaves what picks depend on as it was notes nothing, and a title finished
+       again counts once.
+     - **Outputs:** the place catalogs, which feed each person's setup (a remote write on AIOMetadata, the costliest edge, already batched
+       per hub by `flag` and `resend`) and their kept copies (kept.ts, `picked`); through the setups, the refresher call. A pick that
+       changes nothing the apps see (a reason, a score) does not take the setup edge (`same`, `bare`). A place with no pick sends no
+       catalog.
+     - **Budget:** its making fits one run's calls (22 for the pick, the watchlist's 2 among them; 3 a day per hub for release dates in
+       moments.ts); the scheduler gives it a whole run, one person a run, as now. Its history (`pick_days`, 60 days) is the replay any
+       change to its scoring is checked against.
+   - **Measured** with the scale harness (What it costs): rows read and written and outside calls a day, before and after, at 50 and
+     100 people. Nothing reads more: the marks are the statements the triggers wrote before.
 
 ## What it costs
 
@@ -164,6 +229,6 @@ Trending stale for everyone at once, and nothing else.
   is opened (167 and 310 a day here), each a request on the site's daily allowance and the hub's own count. An ask took 20 to 90 ms at
   the longest, as before. Every making is on a request's waitUntil, eight outside calls at most, within the Free plan's 50 a request;
   nothing in the cron.
-- Step 4: the graph's edges are declared once in code; the triggers that exist today are removed as each node takes them over.
+- Step 4 (designed 8 Dec): the edges declared once in code, a change named once, one list for the scheduler; measured once built.
 
 Measured as the history copy was (docs/limits.md): rows read and written a day at 50 and 100 people, before and after each step.
