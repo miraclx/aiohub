@@ -7832,7 +7832,7 @@ test('moving to another AIOMetadata server: every setup is made there and checke
   const time = Math.floor(Date.now() / 1000), ago = time - 31 * 86_400; keepSecret('#hub', 'left:gone-1', {uuid: 'gone-1', password: 'p', at: 'http://127.0.0.1:9', kind: 'catalogs', since: ago, next: 0, tries: 29});
   await leaveNow(); let late = leftNow(); assert.deepEqual(late.map(row => [row.value.password, row.value.tries, row.value.gaveUp]), [['p', 30, undefined]]);
   assert.ok(late[0].value.late >= time && late[0].value.next >= time + 7 * 86_400 - 60, JSON.stringify(late[0].value));
-  assert.deepEqual((await owner('GET', '/api/state')).body.hub.leaving, [{side: 'home', host: '127.0.0.1:9', count: 1, gaveUp: 0, late: 1}]);
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.leaving, [{side: 'home', host: '127.0.0.1:9', count: 1, gaveUp: 0, late: 1, name: '127.0.0.1:9'}]);
   // A week on, tried again, still late from when it first was.
   keepSecret('#hub', 'left:gone-1', {...late[0].value, next: 0}); await leaveNow(); assert.deepEqual(leftNow().map(row => [row.value.tries, row.value.late]), [[31, late[0].value.late]]);
   // Its server back (here: the address of the one that answers, as if it moved back): removed, 401 or not.
