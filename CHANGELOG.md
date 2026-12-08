@@ -37,6 +37,22 @@ Newest first. Dates are the commit dates on `main`.
 - Today, under Hub, Health, says how much the hub's database has read today against the 5,000,000 rows the free plan allows. Past 70%
   it is a line on Needs a look ("The hub's database has used 72% of what it may read today. If it runs out, apps and this site stop
   until 1:00 AM."), and a notification once that day.
+- A row of one Trakt list (your own, one you liked, or one shared in the hub) can be "In the list's order" or "Shuffled each
+  day", from its row on Home: a new order each day, the same all day. Set on the hub's or a group's Home, it reaches everyone
+  following that Home. Lists the apps read straight from MDBList, TMDB or Letterboxd say they keep their own order.
+- The hub asks Trakt less: its recommendations every six hours instead of every 15 minutes, and the calendars behind New for you
+  hourly. Every call to Trakt can make the whole site wait (on 7 Dec, about 3 hours in all, while plays waited to reach Trakt), and
+  those came on its first call in minutes, not from it asking too often.
+- A refresh address that is another Worker on your own workers.dev subdomain now gets the hub's calls: they never reached it
+  before. `wrangler.jsonc` sets `global_fetch_strictly_public`; keep it in your copy.
+- A subtitle track the apps listed as "subrip", with no language, is named: "English · OpenSubtitles", "Unknown language",
+  "French · Forced". Tracks already named for their language keep their names.
+- More with an actor counts shows as well as films: someone billed near the top of two of what you watched lately, films or
+  shows, gets their row ("in Dune and Silo, which you watched lately").
+- Someone paused or past the day's limit no longer sees an empty Watchlist (or any of their own rows with nothing in it) as an
+  empty library in the apps: it is left out, as it is the rest of the time.
+- Background work says what yesterday meant: "Background work kept up yesterday, with room to spare.", "only just kept up" or
+  "fell behind yesterday: syncs and rows came later.", with how many runs had work on hover.
 
 - Picked rows: For you and Right now are one kind of row now. Each day everything that could be picked for someone goes in one pool
   and is scored by how much it is about them (their watchlist, a series they've seen, what they watched lately), how timely it is (a

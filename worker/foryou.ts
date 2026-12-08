@@ -123,7 +123,8 @@ export interface Ask extends Ctx {key: string}
    2: one shape a key (SHAPES; until 4 Dec 2026 a film series was also kept as a list of ids by suggest.ts).
    A shape that keeps more says its own (`recipe` in SHAPES), so only its answers are asked again:
    3 (film): a film's first four billed, for More with an actor (learned:L-PK-04); (home) a film's first day in cinemas in each
-   country, for Before a big release (moments.ts). 8 Dec 2026. */
+   country, for Before a big release (moments.ts). 8 Dec 2026.
+   (cast, new on 8 Dec 2026 at the plain recipe: a show's first four billed over all its seasons, for the same row.) */
 // OUTSIDE: how long an outside answer is waited for (ms), so one that never comes cannot hold a run up to its end.
 const RECIPE = 2, RENEWS = 3, OUTSIDE = 4000;
 const tmdbBase = (env: Env) => env.TMDB_API ?? 'https://api.themoviedb.org/3';
@@ -153,7 +154,7 @@ const SHAPES: Record<string, {of: RegExp; like: 'list' | 'text' | string[]; name
   find: {of: /^find\/tt\d+\?/, like: ['m', 's'], age: LONG, keep: LONG}, recommended: {of: /^(movie|tv)\/\d+\/recommendations\?/, like: 'list', age: 3 * DAY, keep: MONTH},
   film: {of: /^movie\/\d+\?append_to_response=credits$/, like: ['c', 'g'], age: MONTH, keep: LONG, recipe: 3}, series: {of: /^collection\/\d+$/, like: ['n', 'parts'], age: WEEKS, keep: MONTH},
   credits: {of: /^person\/\d+\/movie_credits$/, like: 'list', age: 3 * DAY, keep: MONTH}, directed: {of: /^person\/\d+\/movie_credits\?/, like: 'list', age: 3 * DAY, keep: MONTH},
-  show: {of: /^tv\/\d+$/, like: ['t', 'g'], age: aired, keep: MONTH}, search: {of: /^discover\//, like: 'list', age: DAILY, keep: MONTH}, suggestion: {of: /^foryou_/, like: 'list', age: DAILY, keep: MONTH},
+  show: {of: /^tv\/\d+$/, like: ['t', 'g'], age: aired, keep: MONTH}, cast: {of: /^tv\/\d+\/aggregate_credits$/, like: ['a'], age: WEEKS, keep: LONG}, search: {of: /^discover\//, like: 'list', age: DAILY, keep: MONTH}, suggestion: {of: /^foryou_/, like: 'list', age: DAILY, keep: MONTH},
   // A Top 10 older than four days is none (services.ts, CHARTED).
   top10: {of: /^top10:/, like: 'list', age: DAILY, keep: 4 * DAY},
   // limit.ts, ahead.ts.
@@ -245,6 +246,11 @@ const film = (ask: Ask, id: number) => tmdb<Film>(ask, ...FILM_OF(id), body => {
     d: (b.credits?.crew ?? []).filter(item => item.job === 'Director' && Number(item.id) > 0).slice(0, 2).map(item => [Number(item.id), String(item.name ?? '').slice(0, 80)]),
     a: (b.credits?.cast ?? []).filter(item => Number(item.id) > 0 && (item.order ?? 99) <= BILLED).slice(0, BILLED + 1).map(item => [Number(item.id), String(item.name ?? '').slice(0, 80)])};
 });
+/* A show's first four billed over all its seasons (TMDB's aggregate_credits, in its billing order), for More with an actor: a show's
+   own answer (tv/N) has no cast (learned:L-PK-04). Kept two weeks, as a new season may bill someone new. */
+const CAST_OF = (id: number): Want => ['cast', `tv/${id}/aggregate_credits`];
+const castOf = (ask: Ask, id: number) => tmdb<{a: [number, string][]}>(ask, ...CAST_OF(id), body => ({
+  a: ((body as {cast?: {id?: number; name?: string; order?: number}[]}).cast ?? []).filter(item => Number(item.id) > 0 && (item.order ?? 99) <= BILLED).slice(0, BILLED + 1).map(item => [Number(item.id), String(item.name ?? '').slice(0, 80)])}));
 interface Series {n: string; parts: Title[]}
 export const series = (ask: Ask, id: number) => tmdb<Series>(ask, ...SERIES_OF(id), body => {
   const b = body as {name?: string; parts?: Part[]}, of = new Map((b.parts ?? []).map(part => [Number(part.id), part]));
@@ -254,7 +260,8 @@ const posterOf = (part?: Part) => /^\/[\w-]+\.\w+$/.test(part?.poster_path ?? ''
 /* The films someone has one of the first four parts in, as TMDB bills them, widely seen enough to stand by; never as themselves. `best`:
    the best rated first, a lead counting for more than a lesser part (a film with few votes counts towards the middle); `new`: those of the last year first, newest first, then
    the best. */
-const BILLED = 3, VOTES = 150, MIDDLE = 6.2, WEIGHT = 1000, LESSER = 1;
+// SHOWS_CAST: how many of their newest shows' casts count (a call each, kept two weeks).
+const SHOWS_CAST = 4, BILLED = 3, VOTES = 150, MIDDLE = 6.2, WEIGHT = 1000, LESSER = 1;
 interface Part {id?: number; title?: string; release_date?: string; vote_average?: number; vote_count?: number; order?: number; adult?: boolean; poster_path?: string | null; character?: string; genre_ids?: number[]}
 const starringPath = (id: number) => `person/${id}/movie_credits`;
 export const CREDITS_OF = (id: number): Want => ['credits', starringPath(id)];
@@ -682,13 +689,17 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
     const shown = their.rated ? left.filter(item => their.rated!.pass(item) === true) : left;
     if (shown.length) out.push({pick: {kind: 'pickup', key: 'pickup', name: 'Pick back up', type: 'series', serve: `foryou_upnext_${left.slice(0, 20).map(item => item.tmdb).join('-')}`, why: {title: shown[0].name, more: shown.length - 1}, parts: {A: ABOUT_THEM.pickup()}}, titles: shown.length * 4, quality: 0.6});
   }
-  // More with an actor: someone billed in the first four of two or more of their six newest films (learned:L-PK-04), never someone
-  // remembered or in the news today (that row is theirs already) nor left out for good; the one in the most of them, then in the
-  // newest. Their films as Remembering lists them (one call, kept three days), less what they have seen. A: 30, and 5 for each film
-  // of theirs past two, by how recent the newest is; 35 at most.
+  // More with an actor: someone billed in the first four of two or more of their six newest films and four newest shows (a show's
+  // over all its seasons; learned:L-PK-04), never someone remembered or in the news today (that row is theirs already) nor left out
+  // for good; the one in the most of them, then in the newest. Their films as Remembering lists them (one call, kept three days), less
+  // what they have seen. A: 30, and 5 for each title of theirs past two, by how recent the newest is; 35 at most.
   if (open('actor')) {
-    const busy = new Set(their.moments.flatMap(item => item.seed ?? [])), cast = new Map<number, {name: string; films: Interest[]}>();
-    for (const [n, item] of films.slice(0, 6).entries()) for (const [id, name] of abouts[n]?.a ?? []) {const one = cast.get(id) ?? {name, films: []}; if (!one.films.includes(item)) one.films.push(item); cast.set(id, one);}
+    const busy = new Set(their.moments.flatMap(item => item.seed ?? [])), cast = new Map<number, {name: string; films: Interest[]}>(), shows = seeds.filter(item => item.type === 'series').slice(0, SHOWS_CAST);
+    await readAhead(ask, shows.map(item => CAST_OF(item.tmdb!)));
+    const billed: [Interest, [number, string][]][] = [...films.slice(0, 6).map((item, n): [Interest, [number, string][]] => [item, abouts[n]?.a ?? []])];
+    for (const item of shows) billed.push([item, (await castOf(ask, item.tmdb!))?.a ?? []]);
+    // Newest first, films and shows together, so `films[0]` is the newest title of theirs.
+    for (const [item, names] of billed.sort((a, b) => b[0].at - a[0].at)) for (const [id, name] of names) {const one = cast.get(id) ?? {name, films: []}; if (!one.films.includes(item)) one.films.push(item); cast.set(id, one);}
     const [lead] = [...cast].filter(([id, one]) => one.films.length >= 2 && !busy.has(`p${id}`) && !never.includes(`p${id}`)).sort((a, b) => b[1].films.length - a[1].films.length || b[1].films[0].at - a[1].films[0].at);
     if (lead) {
       const [id, {name, films: shared}] = lead, left = fit(unseen(starring(await creditsOf(ask, id) ?? [], 'best', at), 'movie', seen), 'movie');

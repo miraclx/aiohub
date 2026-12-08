@@ -251,7 +251,7 @@ const ABOUT: Record<string, (w: Words) => string> = {
   pickup: w => `Shows ${w.you} left partway, last watched between three weeks and a year ago.`,
   because: w => `Titles like one ${w.you} watched or downloaded: ${w.your} four latest and two older ones, a different two each day. With little to go on, titles like one on ${w.your} watchlist.`,
   crew: w => `Films by the directors of ${w.your} two latest films watched or downloaded.`,
-  actor: w => `Films with an actor among the first four names in two or more of ${w.your} six latest films, less what ${w.youve} seen.`,
+  actor: w => `Films with an actor among the first four names in two or more of ${w.your} latest films and shows, less what ${w.youve} seen.`,
   genres: w => `Top-rated films in the genre that comes up most in what ${w.you} watched or downloaded lately.`,
   seasonal: () => 'Christmas or Halloween films, only in season.',
   top10: w => `What’s most watched on a streaming service where ${w.you} last played or downloaded something, or worldwide. A different service leads each day. Not from ${w.your} own watching.`,
@@ -292,7 +292,7 @@ function noneOf(kind: string, code: string, words: Words) {
   // Off at the day's pick and switched on since.
   if (code === 'off') return 'From the next pick';
   return {because: `Nothing new from ${words.your} latest watching`, series: 'No movie series with more to watch', pickup: 'Nothing left partway in the last year', crew: 'No director with enough left to watch',
-    actor: `No actor in two of ${words.your} latest films with enough left to watch`,
+    actor: `No actor in two of ${words.your} latest films or shows with enough left to watch`,
     genres: 'No genre stands out yet', different: 'Nothing left to suggest today', seasonal: 'No season right now', top10: 'No Top 10 to show today', new: 'Too little new out to stream',
     ahead: 'No big release this week', remember: 'Nobody to remember this week', talked: 'Nobody in the news'}[kind] ?? 'Nothing today';
 }

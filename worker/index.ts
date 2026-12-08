@@ -175,8 +175,8 @@ export default {
         await step('rate', () => rate(env));
         // Last, with everything else done: a start, pause or stop Trakt asked the hub to wait a few minutes with goes when that wait ends.
         await waitOut(env).catch(loud('wait out'));
-        // The run counted for the day (util.ts, USED), used if some step had work, for Background work's "needed 212 of 288 runs"; the
-        // days older than a week go with it (WAITED's and the database's, reads.ts, too), and the lease is let go. One batch.
+        // The run counted for the day (util.ts, USED), used if some step had work, for Background work's "kept up yesterday" (212 of 288
+        // runs, on hover); the days older than a week go with it (WAITED's and the database's, reads.ts, too), and the lease is let go. One batch.
         const day = dayOf(time / 1000), old = dayOf(time / 1000 - KEEP_DAYS * 86_400);
         await env.DB.batch([env.DB.prepare('INSERT INTO runs (job, at, count, since) VALUES (?1, ?2, ?3, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + excluded.count, since = coalesce(runs.since, 0) + 1').bind(`${USED}${day}`, now(), busy ? 1 : 0),
           env.DB.prepare('DELETE FROM runs WHERE (job >= ?1 AND job < ?2) OR (job >= ?3 AND job < ?4) OR (job >= ?5 AND job < ?6)').bind(USED, `${USED}${old}`, WAITED, `${WAITED}${old}`, READS, `${READS}${old}`), release()]).then(() => {held = false;}, loud('used'));

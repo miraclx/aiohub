@@ -354,14 +354,20 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
 // still over, and nothing for days that ran every five just after it was turned on. Trakt's wait from a minute, a warning past three hours.
 {
   const day = back => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10), runs = (back, used, made = 288) => `('used:${day(back)}', 0, ${used}, ${made})`;
-  const line = work.locator('.background-runs'), trakt = work.locator('.background-trakt');
+  const line = work.locator('.background-runs'), trakt = work.locator('.background-trakt'), daily = work.locator('.background-day');
   sqlLocal(`DELETE FROM runs WHERE job LIKE 'used:%' OR job LIKE 'trakt-waited:%'; INSERT INTO runs (job, at, count, since) VALUES ${runs(1, 212)}, ${runs(2, 150)}, ${runs(3, 260)}; INSERT INTO runs (job, at, count) VALUES ('trakt-waited:${day(0)}', 0, 7800)`);
   // Two days of three over 70%: nothing said of the runs. Trakt's wait over an hour: said, not warned.
   await owner.reload(); await trakt.getByText('Trakt made the hub wait 2 h today; plays reached Trakt late.', {exact: true}).waitFor(); assert.equal(await line.count(), 0, 'not falling behind: not said');
   assert.equal(await trakt.evaluate(el => el.classList.contains('notice')), false, 'under three hours: said, not warned');
+  // Yesterday in words, the count on hover: 212 of 288 is past 70%, so only just; under it, room to spare; past 95%, behind.
+  await daily.getByText('Background work only just kept up yesterday.', {exact: true}).waitFor(); assert.equal(await daily.getAttribute('title'), 'It had work in 212 of its 288 runs.');
+  for (const [used, said] of [[150, 'Background work kept up yesterday, with room to spare.'], [280, 'Background work fell behind yesterday: syncs and rows came later.']]) {
+    sqlLocal(`UPDATE runs SET count = ${used} WHERE job = 'used:${day(1)}'`); await owner.reload(); await daily.getByText(said, {exact: true}).waitFor();
+  }
+  sqlLocal(`UPDATE runs SET count = 212 WHERE job = 'used:${day(1)}'`);
   sqlLocal(`UPDATE runs SET count = 220 WHERE job = 'used:${day(2)}'; UPDATE runs SET count = 11400 WHERE job = 'trakt-waited:${day(0)}'`);
   await owner.reload(); await line.getByText('The background work is falling behind: it had work in 7 of every 10 runs for 3 days. Running it every minute (RUN_EVERY_MINUTE) lets it keep up.', {exact: true}).waitFor();
-  assert.ok(await line.evaluate(el => el.classList.contains('notice'))); assert.ok(!/cloudflare/i.test(await line.textContent()));
+  assert.ok(await line.evaluate(el => el.classList.contains('notice'))); assert.ok(!/cloudflare/i.test(await line.textContent())); assert.equal(await daily.count(), 0, 'the warning says it instead');
   await trakt.getByText(/^Trakt made the hub wait 3 h today; plays reached Trakt late\. That is more than usual/).waitFor(); assert.ok(await trakt.evaluate(el => el.classList.contains('notice')));
   await shot(owner, '5f-runs-and-trakt');
   // Turned on: the days that ran every five minutes say nothing more; three days every minute and still over, a second copy.
@@ -376,7 +382,7 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
   sqlLocal(`UPDATE runs SET count = 1800 WHERE job = 'trakt-waited:${day(0)}'`); await owner.reload(); await line.waitFor(); assert.equal(await trakt.count(), 0, 'under an hour: not said');
   await vars({});
   sqlLocal("DELETE FROM runs WHERE job LIKE 'used:%' OR job LIKE 'trakt-waited:%'"); await owner.reload(); await work.locator('.background-state').waitFor(); await owner.waitForLoadState('networkidle');
-  assert.equal(await line.count() + await trakt.count(), 0, 'nothing to say: nothing said');
+  assert.equal(await line.count() + await trakt.count() + await daily.count(), 0, 'nothing to say: nothing said');
 }
 // The daily limit, with Pause playing in a person's and a group's Settings and under the daily budget for the hub: a share of that
 // budget (Hub, General), on a slider in steps of 5% whose far left is no limit, saved when it is let go (never while it
@@ -1087,6 +1093,11 @@ await luFolders.getByRole('button', {name: 'Close'}).click();
 await owner.getByRole('button', {name: '+ Add row'}).click(); await ofAda.getByRole('button', {name: /^All of Ada’s lists.*On Home$/}).and(owner.locator(':disabled')).waitFor(); await ofAda.scrollIntoViewIfNeeded(); await shot(owner, 'home-7-add-shared');
 await ofAda.getByRole('button', {name: /^Sunday westerns\s*List, as a row of its own$/}).click(); await toast(owner).filter({hasText: 'Added “Sunday westerns”'}).waitFor();
 const luList = owner.locator('.rows .row', {has: owner.locator('h3', {hasText: /^Sunday westerns$/})}); await luList.getByText('List · Shared by Ada', {exact: true}).waitFor(); assert.match(sharedOf(await luSaved(lu => sharedOf(lu, 'shared.'), 'the list'), 'shared.').id, /^shared\.[a-f0-9]{12}$/); await shot(owner, 'home-8-shared-list-row');
+// How it is shown on her Home (data.ts, shuffles): in the list's order to start; shuffled each day by choice, kept on the row.
+await luList.getByRole('button', {name: 'Edit'}).click(); const luListSheet = owner.getByRole('dialog', {name: 'Sunday westerns'}), order = luListSheet.getByRole('radiogroup', {name: 'Order of Sunday westerns'});
+await order.getByRole('radio', {name: 'In the list’s order', checked: true}).waitFor(); await order.getByRole('radio', {name: 'Shuffled each day'}).click(); await toast(owner).filter({hasText: '“Sunday westerns” is shuffled each day'}).waitFor();
+await luListSheet.getByText('A Trakt list someone here shared with the hub, shuffled each day. If they stop sharing it, it goes.', {exact: true}).waitFor();
+assert.equal(sharedOf(await luSaved(lu => sharedOf(lu, 'shared.')?.shuffle, 'shuffled each day'), 'shared.').shuffle, true); await shot(owner, 'home-8b-shuffled'); await luListSheet.getByRole('button', {name: 'Close'}).click();
 await guest.goto(BASE + '/#/me/home'); await guest.locator('.rows li').first().waitFor(); assert.equal(await guest.locator('.rows li', {hasText: 'Shared by'}).count(), 0); await openAdd(); assert.equal(await addSheet.getByRole('heading', {name: 'Shared in this hub'}).count(), 0); await closeSheet();
 // The hub's Home: Add row offers what was shared there too, everyone's (learned:D-SH-1), and Up Next says whom it reaches (learned:D-RW-1).
 await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.getByRole('button', {name: '+ Add row'}).click();
@@ -2064,7 +2075,7 @@ const forYouDetail = {places: {'for-you-1': {key: 'because:m27205', kind: 'becau
 // the rows it is on. Row 4 takes the second Because over the release, never two of a kind side by side: the kept series is Row 3.)
 const KINDS_TODAY = [['More from a movie series', 'More from The Dark Knight · you watched The Dark Knight · 2 more out', 'Row 3 · kept'], ['Before a big release', 'Before Sand: Part Three · out DATE', 'Row 5'],
   ['Pick back up', 'Nothing left partway in the last year', ''], ['Because you watched', '', 'Row 2,Row 4'], ['Remembering someone', 'Ada Vale · you’ve seen 2 of their films · died DATE', 'Row 1'],
-  ['More with an actor', 'No actor in two of your latest films with enough left to watch', ''], ['More from a director', 'Christopher Nolan, director of Inception · Christopher Nolan directed Inception, which you watched on DAY', ''],
+  ['More with an actor', 'No actor in two of your latest films or shows with enough left to watch', ''], ['More from a director', 'Christopher Nolan, director of Inception · Christopher Nolan directed Inception, which you watched on DAY', ''],
   ['Seasonal', 'From the next pick', ''], ['New to stream', 'Too little new out to stream', ''], ['Top 10', 'Movies on Netflix in Nigeria · this week in Nigeria', ''],
   ['Your genres', 'Drama · most of what you watch lately is Drama', ''], ['Something different', 'Western · a change from the usual', ''], ['Someone in the news', 'Off', '']];
 const forYouState = shelf => async route => {const response = await route.fetch(), body = await response.json(), me = body.hub.people[0]; body.hub.forYouHour = 5;
@@ -2182,7 +2193,7 @@ assert.equal(await kindsSet.locator('.about').count(), 0);
 const about = async (kind, text) => {const open = card().getByRole('button', {name: new RegExp(`^${kind}`)}); await open.click(); assert.equal(await open.getAttribute('aria-expanded'), 'true'); await card().getByText(text, {exact: true}).waitFor(); await open.click(); assert.equal(await kindsSet.locator('.about').count(), 0);};
 await about('Pick back up', 'Shows you left partway, last watched between three weeks and a year ago.');
 await about('Top 10', 'What’s most watched on a streaming service where you last played or downloaded something, or worldwide. A different service leads each day. Not from your own watching.');
-await about('More with an actor', 'Films with an actor among the first four names in two or more of your six latest films, less what you’ve seen.');
+await about('More with an actor', 'Films with an actor among the first four names in two or more of your latest films and shows, less what you’ve seen.');
 // Downloads are interest, never watched, and the page says so.
 await guest.getByText('Downloads count as interest, not as watched. Nothing you download is marked watched or sent to Trakt or MDBList.', {exact: true}).waitFor();
 // Dragged by its handle, More from a director goes to the top, and the rows say so at once (the kept row stays): at the top it counts
@@ -2604,6 +2615,10 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.getByRole('switch', {name: 'MDBList sync'}).click(); await said('MDBList sync is on'); assert.equal(await sample.getByRole('switch', {name: 'MDBList sync'}).getAttribute('aria-checked'), 'true');
   await sample.goto(`${BASE}/?sample#/me/home`); await sample.getByRole('button', {name: '+ Add row'}).click(); await sample.getByLabel('From a link').fill('https://mdblist.com/lists/someone/cosy-mysteries'); await sample.getByRole('button', {name: 'Add', exact: true}).click();
   await sample.locator('.rows .row h3', {hasText: 'Cosy mysteries'}).waitFor(); await sample.keyboard.press('Escape');
+  // A list the apps read straight from MDBList: its order said plainly, with nothing to choose (data.ts, readThere).
+  await sample.locator('.rows .row', {has: sample.locator('h3', {hasText: /^Cosy mysteries$/})}).getByRole('button', {name: /^Edit/}).click();
+  await sample.getByRole('dialog', {name: 'Cosy mysteries'}).locator('.order-fixed').getByText('In the list’s order. The apps get this list straight from MDBList, so it can’t be shuffled.', {exact: true}).waitFor();
+  assert.equal(await sample.getByRole('radiogroup', {name: /^Order of /}).count(), 0); await sample.keyboard.press('Escape');
   await sample.locator('.rows .row[data-place]', {hasText: / · (picks again|kept)/}).first().getByRole('button', {name: /^Edit /}).click(); await sample.getByRole('button', {name: /^Keep “/}).click(); await said('Kept. It stays until you let it change.');
   await sample.waitForTimeout(700); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();
   await at('/person/eve'); await sample.locator('.rows .row h3', {hasText: 'Cosy mysteries'}).waitFor(); await at('/person/eve/accounts'); await sample.locator('.who', {hasText: 'eve_lists'}).waitFor();

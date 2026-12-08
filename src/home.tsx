@@ -2,9 +2,9 @@ import {useEffect, useRef, useState} from 'react';
 import type React from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
-import {FOR_YOU_KINDS, PICK_MARGIN, PLACE_SHOWN, SECTIONS, TRAKT_IDS, aboutRow, addFrom, arrange, clears, defaultRows, differences, folderFits, fromShare, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, scoreOf, sharedListRow, sharedRow, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
+import {FOR_YOU_KINDS, PICK_MARGIN, PLACE_SHOWN, SECTIONS, TRAKT_IDS, aboutRow, addFrom, arrange, clears, defaultRows, differences, folderFits, fromShare, isPlace, isShared, isSharedList, nextPlace, readThere, shuffles, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, scoreOf, sharedListRow, sharedRow, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
 import type {Differences, ForYouDetail, Level, Limit, Picking, Row, Shared, Shown} from './data';
-import {Art, Confirm, Covers, NameField, Posters, Sheet, Switch, goingArt, goingOf} from './ui';
+import {Art, Confirm, Covers, NameField, Posters, Segments, Sheet, Switch, goingArt, goingOf} from './ui';
 import type {Said} from './ui';
 
 type Pick = {id: string; title: string; kind: string; source: string};
@@ -386,6 +386,13 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
         : held ? <p className="muted sheet-lead">{heldLine(held)}.</p> : null)(nows?.[folder.id]) ?? (aboutRow(folder, mine, limit) ? <p className="muted sheet-lead about-row">{aboutRow(folder, mine, limit)}</p>
         : <p className="muted sheet-lead">{placeHeld(folder, level) || isPlace(folder.id) ? waitingOf(folder) ?? laterOf(folder) : lineOf(folder, limit, pill?.(folder))}</p>)}
       {canArrange && !isPlace(folder.id) && <><h3 className="sheet-sub first">Name</h3><NameField label="Name of this row" value={folder.title} onSave={title => set(folder.id, {title, ...(isSharedList(folder.id) ? {tiles: [{id: folder.id, title}]} : {})}, `Renamed to “${title}”`)}/></>}
+      {/* How a list row is shown on this Home (data.ts, shuffles): in the list's order, or shuffled each day, the same all day. A list
+          their Home server reads straight from where it is can only come in that list's order, and the sheet says so. */}
+      {canArrange && shuffles(folder.id) && <><h3 className="sheet-sub">Order</h3>
+        <Segments label={`Order of ${folder.title}`} value={folder.shuffle ? 'shuffle' : 'list'} options={[{value: 'list', label: 'In the list’s order'}, {value: 'shuffle', label: 'Shuffled each day'}]}
+          onChange={value => set(folder.id, {shuffle: value === 'shuffle' ? true : undefined}, value === 'shuffle' ? `“${folder.title}” is shuffled each day` : `“${folder.title}” is in the list’s order`)}/>
+        <p className="muted small sheet-lead">{folder.shuffle ? 'A new order each day, the same all day, and different for each person.' : 'As the list has it.'}</p></>}
+      {canArrange && !shuffles(folder.id) && readThere(folder.id) && <><h3 className="sheet-sub">Order</h3><p className="muted small sheet-lead order-fixed">In the list’s order. The apps get this list straight from {readThere(folder.id)}, so it can’t be shuffled.</p></>}
       {/* Checked once a day; a list added or renamed since can be brought in at once. */}
       {canArrange && isShelf(folder.id) && onCheckLists && <><h3 className="sheet-sub">Lists</h3><p className="sheet-lead">Checked once a day for lists added, removed or renamed on {['MDBList', 'Trakt and MDBList'].find(name => name === folder.source.split(' · ')[0]) ?? 'Trakt'}.</p>
         <button type="button" className="ghost" onClick={() => {setArranging(null); onCheckLists();}}>{mine ? 'Check my lists now' : 'Check their lists now'}</button></>}

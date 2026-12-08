@@ -1240,9 +1240,13 @@ test('subtitles offered at each play: only her languages from the subtitle sourc
   // Her languages are the hub's English: the Turkish one from a subtitle source and the failed one are left out; the file's own
   // Turkish track and the unnamed ones stay, each with its own Index.
   assert.deepEqual(JSON.parse(got.text).MediaSources.map(source => source.MediaStreams.map(stream => [stream.Index, stream.Language ?? '', stream.IsExternal])), [[[2, '', false], [3, '', false]], [[2, 'eng', false]], [[2, 'eng', true], [4, 'tur', false]]]);
+  // Each named as the apps show it (learned:L-PL-06): one with no language is not "subrip"; a name with its language stays; one from
+  // OpenSubtitles says so; a code alone is its language's name.
+  assert.deepEqual(JSON.parse(got.text).MediaSources.map(source => source.MediaStreams.map(stream => stream.DisplayTitle)), [['Unknown language', 'Unknown language'], ['English subrip'], ['English · Subtitled.2026.en · OpenSubtitles', 'Turkish']]);
+  assert.deepEqual(JSON.parse((await play(own)).text).MediaSources[0].MediaStreams.map(stream => [stream.DisplayTitle, stream.Title]), [['English', 'English'], ['French · Forced', 'French · Forced']]);
   assert.equal((await raw(`/Users/${jf}/Items/${mixed}`, token)).status, 200);
-  let after = sum(); for (let i = 0; i < 50 && after.asked < before.asked + 4; i++) {await new Promise(done => setTimeout(done, 100)); after = sum();}
-  assert.deepEqual(Object.fromEntries(Object.keys(before).map(key => [key, after[key] - before[key]])), {asked: 4, found: 1, failed: 1, none: 2, unlabelled: 1, itself: 1, empty: 1});
+  let after = sum(); for (let i = 0; i < 50 && after.asked < before.asked + 5; i++) {await new Promise(done => setTimeout(done, 100)); after = sum();}
+  assert.deepEqual(Object.fromEntries(Object.keys(before).map(key => [key, after[key] - before[key]])), {asked: 5, found: 1, failed: 1, none: 3, unlabelled: 1, itself: 2, empty: 1});
   // Counts only: the table holds no title, item or track.
   assert.deepEqual(sql("SELECT name FROM pragma_table_info('subtitles')").map(row => row.name), ['hub', 'person', 'hour', 'asked', 'found', 'failed', 'none', 'unlabelled', 'itself', 'empty']);
   VERSIONS.delete(mixed); VERSIONS.delete(bare); VERSIONS.delete(own); VERSIONS.delete(empty);
@@ -2830,6 +2834,50 @@ test('Up Next on the hub’s Home reaches only someone with Trakt connected and 
     await syncAll();
   }
 });
+/* Shuffled each day (data.ts, shuffles; rows.ts, shuffledOn; turn.ts, shuffled): how a list row is shown on a Home. */
+test('a list row shuffled each day: the whole list in one order for the day, the same on every page and read, another the next day; as the Home that holds it says (her own, else her group’s), never the sharer’s; kept only on a list the hub serves', async () => {
+  trakt.expiresIn = 7 * 86400; await connect(); await syncAll();
+  const hubId = sql('SELECT id FROM hubs')[0].id, list = Array.from({length: 45}, (_, n) => ({type: 'movie', movie: film(n + 1)})), inOrder = list.map(item => item.movie.ids.imdb);
+  const was = READS['/users/me/lists/501/items']; READS['/users/me/lists/501/items'] = list;
+  const base = who => catalogsOf(who).find(item => /\/api\/rows\//.test(item.sourceUrl ?? '')).sourceUrl.split('/catalog/')[0];
+  const ids = async (who, id, ago = '0') => {const out = []; for (const skip of [0, 20, 40]) out.push(...(await (await fetch(`${base(who)}/catalog/all/${id}${skip ? `/skip=${skip}` : ''}.json`, {headers: {'x-test-ago': ago}})).json()).metas.map(item => item.id)); return out;};
+  const rowsOf = who => sql(`SELECT data FROM people WHERE id = '${who}'`)[0].data, had = {ada: rowsOf('ada'), ben: rowsOf('ben')}, group = sql("SELECT g.id, g.data FROM groups g JOIN people p ON p.grp = g.id AND p.hub = g.hub WHERE p.id = 'ada'")[0];
+  const setRows = (who, rows) => sql(`UPDATE people SET data = json_set(data, '$.rows', json('${JSON.stringify(rows).replaceAll("'", "''")}')) WHERE id = '${who}'`);
+  const mine = shuffle => ({id: 'trakt-mine.501', title: 'Heist nights', kind: 'List', source: 'Trakt · your list', origin: 'own', on: true, ...(shuffle ? {shuffle: true} : {})});
+  try {
+    sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind LIKE 'list_mine_501%'");
+    // Saved through the page: kept on her Trakt list, dropped from a list her Home server reads itself.
+    const ada = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
+    assert.equal((await owner('PUT', '/api/people/ada', {...ada, rows: [mine(true), {id: 'mdblist.4242.movie', title: 'Award winners', kind: 'List', source: 'MDBList · your list', origin: 'own', on: true, shuffle: true}, ...(await owner('GET', '/api/state')).body.hub.rows]})).status, 200);
+    const saved = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').rows;
+    assert.deepEqual([saved.find(row => row.id === 'trakt-mine.501').shuffle, saved.find(row => row.id === 'mdblist.4242.movie').shuffle], [true, undefined]);
+    await syncAll();
+    // Every title once over the three pages, not in the list's order; the same again; another order a day on.
+    const today = await ids('Ada', 'list_mine_501');
+    assert.deepEqual([...today].sort(), [...inOrder].sort()); assert.notDeepEqual(today, inOrder);
+    assert.deepEqual(await ids('Ada', 'list_mine_501'), today, 'the same all day');
+    const yesterday = await ids('Ada', 'list_mine_501', '86400'); assert.deepEqual([...yesterday].sort(), [...inOrder].sort()); assert.notDeepEqual(yesterday, today);
+    // Off: the list's order.
+    setRows('ada', [mine(false)]); assert.deepEqual(await ids('Ada', 'list_mine_501'), inOrder);
+    // Following her group's Home (none of her own): as that Home says.
+    sql(`UPDATE people SET data = json_set(data, '$.rows', json('null')) WHERE id = 'ada'; UPDATE groups SET data = json_set(data, '$.rows', json('${JSON.stringify([mine(true)])}')) WHERE id = '${group.id}' AND hub = '${hubId}'`);
+    assert.deepEqual(await ids('Ada', 'list_mine_501'), today, 'her group’s choice reaches her');
+    // Shared with the hub: her shuffle is hers. Ben sees it in the list's order until his own Home says otherwise, then in his own.
+    assert.equal((await adaSite('POST', '/api/people/ada/share', {list: 'trakt-mine.501', on: true})).status, 200);
+    const shared = sql("SELECT id FROM shared_lists WHERE list = 'trakt-mine.501'")[0].id;
+    // (Ben with no content limit of his own for it: the list's films have no ratings.)
+    setRows('ben', [{id: `shared.${shared}`, title: 'Heist nights', kind: 'List', source: 'Shared by Ada', origin: 'own', on: true}]); sql("UPDATE people SET data = json_set(data, '$.settings.limit', 'all') WHERE id = 'ben'");
+    assert.deepEqual(await ids('Ben', `list_shared_${shared}`), inOrder, 'the sharer’s shuffle never reaches him');
+    setRows('ben', [{id: `shared.${shared}`, title: 'Heist nights', kind: 'List', source: 'Shared by Ada', origin: 'own', on: true, shuffle: true}]);
+    const his = await ids('Ben', `list_shared_${shared}`); assert.deepEqual([...his].sort(), [...inOrder].sort()); assert.notDeepEqual(his, inOrder); assert.notDeepEqual(his, today, 'his own order');
+  } finally {
+    await adaSite('POST', '/api/people/ada/share', {list: 'trakt-mine.501', on: false});
+    READS['/users/me/lists/501/items'] = was; sql("DELETE FROM rows_cache WHERE kind LIKE 'list_mine_501%'");
+    for (const who of ['ada', 'ben']) sql(`UPDATE people SET data = '${had[who].replaceAll("'", "''")}' WHERE id = '${who}'`);
+    sql(`UPDATE groups SET data = '${group.data.replaceAll("'", "''")}' WHERE id = '${group.id}' AND hub = '${hubId}'`);
+    assert.deepEqual(await syncAll(), {state: 'ok'});
+  }
+});
 /* AIOMetadata's id for a film, a show or an episode (under its show), as the hub works it out (worker/here.ts). */
 const pack = (kind, imdb, season, episode) => {
   const b = Buffer.alloc(16); b[0] = 0xa1; b[1] = ({movie: 1, series: 2, episode: 4}[kind] << 4) | 1; b[2] = kind === 'movie' ? 1 : 2; b.writeUIntBE(Number(imdb.slice(2)), 3, 6);
@@ -4384,6 +4432,30 @@ test('More with an actor: someone among the first four billed in two of her newe
     for (const path of ['movie/9701', 'movie/9702', 'person/97000/movie_credits']) delete TMDB[path];
   }
 });
+test('More with an actor counts shows too: someone among the first four billed of a show over all its seasons (aggregate_credits) and of a film she watched; billed fifth in the show, not', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, at = DEC + 31 * 86400e3, now_ = Math.floor(at / 1000), cast = (id, name, order) => ({id, name, order});
+  TMDB['movie/9711'] = {belongs_to_collection: null, genres: [], credits: {crew: [], cast: [cast(97010, 'Both Actor', 1)]}};
+  TMDB['tv/9811/aggregate_credits'] = {cast: [cast(97011, 'Show Lead', 0), cast(97010, 'Both Actor', 2)]};
+  TMDB['person/97010/movie_credits'] = {cast: [...films(97200, 6).map(item => ({...item, vote_count: 900, order: 0})), {id: 9711, title: 'Film 9711', release_date: '2025-01-01', vote_count: 900, vote_average: 7, order: 1}]};
+  sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ('${hubId}', 'ivy', 'ivy-9711', 'Film 9711', 'Movie', ${now_ - 26 * 3600}, 3000, 3000, '{"movie":{"ids":{"tmdb":9711}}}'),
+    ('${hubId}', 'ivy', 'ivy-9811', 'Show 9811', 'Season 1 · Episode 1', ${now_ - 2 * 3600}, 3000, 3000, '{"show":{"ids":{"tmdb":9811}},"episode":{"season":1,"number":1}}')`);
+  const ORDER = ['actor', 'series', 'ahead', 'because', 'pickup', 'remember', 'crew', 'seasonal', 'new', 'top10', 'genres', 'different', 'talked'];
+  try {
+    assert.equal((await owner('PUT', '/api/people/ivy', {...DEE, name: 'Ivy', settings: {forYouOff: only('actor'), forYouOrder: ORDER}})).status, 200);
+    for (let n = 0; n < 6 && !picksOf('ivy'); n++) await cron(at + n * 5 * MIN);
+    const [pick] = Object.values(picksOf('ivy') ?? {});
+    // The show first: it is the newer of the two.
+    assert.deepEqual([pick?.key, pick?.name, pick?.why.had], ['actor:97010', 'More with Both Actor', ['Show 9811', 'Film 9711']], JSON.stringify(picksOf('ivy')));
+    assert.deepEqual(JSON.parse(sql("SELECT body FROM answers WHERE id = 'cast:tv/9811/aggregate_credits'")[0].body).a, [[97011, 'Show Lead'], [97010, 'Both Actor']]);
+    // Billed fifth in the show: one title of hers, so no row.
+    TMDB['tv/9811/aggregate_credits'] = {cast: [cast(97011, 'Show Lead', 0), cast(97010, 'Both Actor', 4)]}; sql("DELETE FROM answers WHERE id = 'cast:tv/9811/aggregate_credits'; UPDATE foryou SET day = '' WHERE person = 'ivy'");
+    for (let n = 0; n < 6 && sql("SELECT day FROM foryou WHERE person = 'ivy'")[0].day === ''; n++) await cron(at + (40 + n * 5) * MIN);
+    assert.deepEqual(picksOf('ivy'), {});
+  } finally {
+    assert.equal((await owner('DELETE', '/api/people/ivy')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync');
+    for (const path of ['movie/9711', 'tv/9811/aggregate_credits', 'person/97010/movie_credits']) delete TMDB[path];
+  }
+});
 test('with nothing new watched a pick that is not timely counts for 5 less for each of the last three days it was shown, from the day’s log', async () => {
   // Nothing changes from day to day (the kind that changes each day is off): fresh first, by what each day placed.
   for (let n = 7; n < 11; n++) await pickDay(DEC + n * 86400e3);
@@ -4834,6 +4906,10 @@ test('Recommended with Trakt: both lists as one, what both suggest first; Trakt�
   const reads = trakt.reads.length, asked = fake.tmdb.length;
   assert.deepEqual(await get(url), ['tt9000003', 'tt9000001', 'tmdb:5001', 'tt9000006', 'tmdb:5002', 'tmdb:5003']);
   assert.equal(trakt.reads.length, reads, 'Trakt’s page was read a moment ago'); assert.equal(fake.tmdb.length, asked);
+  // Trakt's recommendations are read every six hours (learned:L-TR-02): an hour on, the page kept answers; six, Trakt is asked again.
+  const recRead = () => trakt.reads.filter(read => read.where === '/recommendations/movies').length, before = recRead(), older = hours => sql(`UPDATE rows_cache SET at = at - ${hours * 3600} WHERE person = 'ada' AND kind = 'movies'`);
+  older(1); await get(url); assert.equal(recRead(), before, 'an hour old: kept');
+  older(5); await get(url); await idle(); assert.equal(recRead(), before + 1, 'six hours old: read again');
   // Under the Teens limit: the same order, less the one rated above it (Trakt's sixth) and the one not rated yet (the hub's 5003).
   await setPerson('ada', me => ({settings: {...me.settings, limit: 'teen'}}));
   keep('teen', {m9003: 'PG', m9001: 'PG-13', m5001: 'G', m9006: 'R', m5002: 'PG'});
@@ -6408,7 +6484,7 @@ test('the one-person-a-run steps serve whoever waited longest, whatever their hu
     assert.deepEqual(order, ['pia', 'fay', 'quin']);
   } finally {await idle(); sql(gone);}
 });
-// Background work's "needed 212 of 288 runs" (worker/index.ts, util.ts USED): every run counted for its UTC day, as used when some
+// Background work's "kept up yesterday" (212 of 288 runs) (worker/index.ts, util.ts USED): every run counted for its UTC day, as used when some
 // step had work (it took the run, or threw), in one row a day; the days a week old go.
 test('each cron run is counted for its day, used only when some step had work: a run every step sat out is not, one whose step threw is; a day older than a week goes', async () => {
   const STEPS = ['resend', 'changed', 'match', 'hearts', 'drift', 'rate', 'moments', 'foryou', 'leftovers', 'nightly', 'level', 'services', 'titles', 'lists', 'kept', 'history'];
@@ -7324,6 +7400,11 @@ test('her own row with nothing in it is left out of her libraries: noted as the 
     assert.deepEqual(await libraries(), {how: 'kept', names: all.slice(1), total: 6});
     sql("DELETE FROM kept WHERE person = 'ada'"); assert.deepEqual(await libraries(), {how: 'fresh', names: all.slice(1), total: 6});
     assert.deepEqual((await libraries(ada, `/Users/${me}/Items`)).names, all.slice(1)); assert.deepEqual((await libraries(ada, `/Users/${me}/Items?Recursive=true`)).names.length, 1, 'never from anything else');
+    // Paused (as past the day's limit), nothing kept is used, but her libraries still leave the empty row out, count and all.
+    {const pause = async on => {const me = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: me.name, groupId: me.groupId, rows: me.rows, settings: me.settings, can: me.can, paused: on, trakt: me.trakt, lists: me.lists, v: me.v})).status, 200);};
+      await pause(true);
+      try {const got = await ada('/UserViews'), body = JSON.parse(got.text); await idle(); assert.equal(got.how, null, 'no copy while paused'); assert.deepEqual({names: body.Items.map(item => item.Name), total: body.TotalRecordCount}, {names: all.slice(1), total: 6});}
+      finally {await pause(false); await idle();}}
     // The notes not read in time (a slow database): nothing is left out.
     const slow = JSON.parse((await ada('/UserViews', {headers: {'x-test-slow': '1500'}})).text); await idle(); assert.equal(slow.Items.length, 7);
     // What is kept is her server's whole answer: the row is back as soon as its note goes.
