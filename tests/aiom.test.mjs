@@ -6688,7 +6688,15 @@ test('the address to call when Home changes: the manager sets, replaces and remo
   // Call it now (the Refresh address card): made at once and said how it went, not again within five minutes; a member may not.
   sql('UPDATE notices SET called = 0'); const before = notice.calls.length, made = await owner('POST', '/api/notice/call', {});
   assert.deepEqual([made.status, made.body], [200, {result: 'ok'}]); assert.equal(notice.calls.length, before + 1); assert.equal((await noticeOf()).result, 'ok');
-  assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result: 'later'}); assert.equal(notice.calls.length, before + 1);
+  // Too soon after one that went through: when it was, and the seconds until it may be called again.
+  const soon = (await owner('POST', '/api/notice/call', {})).body, calledAt = sql('SELECT called FROM notices')[0].called;
+  assert.deepEqual([soon.result, soon.at], ['later', calledAt]); assert.ok(soon.wait > 240 && soon.wait <= 300, String(soon.wait)); assert.equal(notice.calls.length, before + 1);
+  // After one that failed, at once (8 Dec: it said "within 5 minutes" under "Last call didn't go through"), but not within a minute.
+  notice.status = 404; sql('UPDATE notices SET called = 0'); assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result: '4xx'}); assert.equal(notice.calls.length, before + 2);
+  sql(`UPDATE notices SET called = ${Math.floor(Date.now() / 1000) - 90}`); notice.status = 204;
+  assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result: 'ok'}, 'a failed one, 90 s on'); assert.equal(notice.calls.length, before + 3);
+  notice.status = 404; sql('UPDATE notices SET called = 0'); await owner('POST', '/api/notice/call', {}); notice.status = 204;
+  const again = (await owner('POST', '/api/notice/call', {})).body; assert.ok(again.result === 'later' && again.wait > 0 && again.wait <= 60, JSON.stringify(again)); assert.equal(notice.calls.length, before + 4);
   assert.equal((await adaSite('POST', '/api/notice/call', {})).status, 403);
   const gone = await owner('DELETE', '/api/notice'); assert.equal(gone.status, 200); assert.deepEqual(gone.body, {}); assert.equal(await noticeOf(), null);
   assert.deepEqual(sql('SELECT hub FROM notices'), []); assert.deepEqual(sql("SELECT kind FROM secrets WHERE kind = 'key:notice'"), []);

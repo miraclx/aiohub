@@ -1921,7 +1921,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     if (first === 'notice' && !second && method === 'PUT') return reply(await setNotice(env, who, body, url));
     if (first === 'notice' && !second && method === 'DELETE') return reply(await dropNotice(env, who));
     // Call it now (the Refresh address card): the call the hub makes after a Home change, made now, within the same five minutes between calls.
-    if (first === 'notice' && second === 'call' && method === 'POST') return reply({result: await callNow(env, who.hub.id)});
+    if (first === 'notice' && second === 'call' && method === 'POST') return reply(await callNow(env, who.hub.id));
     if (first === 'notice' && second === 'page' && method === 'PUT') return reply(await setNoticePage(env, who, body, url));
     if (first === 'notice' && second === 'page' && method === 'DELETE') return reply(await dropNoticePage(env, who));
     if (first === 'account') return reply(await account(request, env, who, second, third, body, url.origin));

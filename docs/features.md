@@ -225,7 +225,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   can't be used with your hub"). A change to either list, or to the live server, reaches the apps through the running copy that saved it
   at once, and the others within the minute.
 - **Refresh address**, under Hub, General: "Tells a refresher tool to reload people's apps when Home changes", with how it stands ("On ·
-  host · Last called 6:06 PM", "Off", "Last call didn't go through"), the page people can open, and Call it now, Change and Turn off.
+  host · Last called 6:06 PM", "Off", "Last call didn't go through"), the page people can open, and Call it now, Change and Turn off. Call it now waits 5 minutes after a call that went through ("Called at
+  3:33 AM. You can call again in 3 minutes.") and only a minute after one that failed.
 - **Another server, safely.** The hub tries a new AIOMetadata server first and refuses one that can't take setups. Each setup is
   made there and checked before anyone is switched, so apps stay signed in, even when the old server is down.
 - **Public servers' uptime.** Where the manager picks a server (Add a server, under each list, and the first-time setup's AIOMetadata),
