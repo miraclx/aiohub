@@ -11,7 +11,8 @@ This page says where AIOHub is going; not all of it is built.
 
 - **Built:** a Home is there when the app opens (kept copies, which also stand in while AIOMetadata is down); one set of what
   each person has seen, and one choice, Watched titles, for what is done with it everywhere; For you and Right now, picked by one
-  engine; Services, and the Genres folders with a TMDB theme, made from several sources, each with a stand-in;
+  engine; Services, and the Genres folders with a TMDB theme, made from several sources, each with a stand-in; Trending, Top Rated,
+  Popular and Learning Corner made once for the hub and limit, each with a stand-in;
   a hub can move to another AIOMetadata or AIOStreams server, even one that is down, taking each person's history along (from a
   copy the hub keeps of everyone's, when the old server is down), and a backup of it can start a new copy; streams through the hub,
   with the hub's AIOStreams setup kept ready on the next Streams server in line and the next asked when one fails a lookup
@@ -24,11 +25,11 @@ This page says where AIOHub is going; not all of it is built.
   one, as streams are (step 5);
   Background work says how far each job is, and names a ready-made list gone or nearly empty.
 - **Not built yet:** the source graph under "How it works inside" (rows are still made the way each was first written; the steps
-  there: [the source graph](graph.md), of which the first two are built: kept copies that say whether they follow what someone does,
-  and the hub's own rows answered from what is kept of Trakt and MDBList, read again behind); moving
+  there: [the source graph](graph.md), of which the first three are built: kept copies that say whether they follow what someone does,
+  the hub's own rows answered from what is kept of Trakt and MDBList, read again behind, and everybody's rows made by the hub); moving
   a person, or a live hub, to another hub; a stand-in for every
-  list (the ready-made rows, and the Genres folders with no TMDB theme or a list the hub can't read, still rest on one list each,
-  now checked weekly).
+  list (the ready-made rows, the Genres folders with no TMDB theme or a list the hub can't read, and the Mixed Genre folders on
+  Letterboxd lists, still rest on one list each, now checked weekly).
 
 ## What we hold to
 

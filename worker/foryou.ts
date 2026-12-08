@@ -192,7 +192,10 @@ async function cached<T>(ask: Ask, shape: string, what: string, url: () => strin
   }), what)).value;
 }
 /* Answers read together, by shape and what is asked (cached), in one query (source.ts, read): what a step will want, before it asks. */
-export const readAhead = (ask: Ask, wants: (readonly [string, string])[], also: D1PreparedStatement[] = []) => readAnswers(ask, wants.map(([shape, what]) => {const one = sourceOf(shape); return [keyOf(ask, one, one.id(what)), one.was!(what)] as const;}), also);
+/* The key an answer is kept under, and what it was kept as before, by its shape and what is asked (cached): for a reader that reads
+   these with answers of its own in one wave (everyone.ts). */
+export const wantKey = (ask: Ask, [shape, what]: readonly [string, string]) => {const one = sourceOf(shape); return [keyOf(ask, one, one.id(what)), one.was!(what)] as const;};
+export const readAhead = (ask: Ask, wants: (readonly [string, string])[], also: D1PreparedStatement[] = []) => readAnswers(ask, wants.map(want => wantKey(ask, want)), also);
 /* What each getter below asks, as [shape, path], for `ahead`. */
 type Want = readonly [string, string];
 export const RECS_OF = (type: 'movie' | 'series', id: number): Want => ['recommended', `${type === 'movie' ? 'movie' : 'tv'}/${id}/recommendations?page=1`];
@@ -358,8 +361,8 @@ const concrete = (params: Record<string, string>, day: string) => Object.fromEnt
   return [[key, to.toISOString().slice(0, 10)]];
 }));
 export const searchPath = (type: 'movie' | 'series', params: Record<string, string>, day: string) => `discover/${type === 'movie' ? 'movie' : 'tv'}?${new URLSearchParams(concrete(params, day)).toString()}`;
-const SEARCH_OF = (type: 'movie' | 'series', params: Record<string, string>, day: string): Want => ['search', searchPath(type, params, day)];
-const discover = (ask: Ask, type: 'movie' | 'series', params: Record<string, string>, day: string) => tmdb(ask, ...SEARCH_OF(type, params, day), listed);
+export const SEARCH_OF = (type: 'movie' | 'series', params: Record<string, string>, day: string): Want => ['search', searchPath(type, params, day)];
+export const discover = (ask: Ask, type: 'movie' | 'series', params: Record<string, string>, day: string) => tmdb(ask, ...SEARCH_OF(type, params, day), listed);
 
 /* ---------- suggestions: a TMDB search, or a director's films, served by the hub ---------- */
 /* What each asks, from its catalog id alone: the same when it is picked, when it is served, and (but a director's) where AIOMetadata

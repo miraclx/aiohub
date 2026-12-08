@@ -15,8 +15,9 @@ Two layers, wired by hand.
   - Trakt and MDBList pages, for Watchlist, Recently Watched, Up Next and New for you: kept per person, each with its age. A row
     asked for is answered from them at once, and a page past its age is read again behind (rows.ts, Opened: step 2, **built**).
     Before, opening those rows waited on Trakt whenever a page was 5 to 15 minutes old.
-  - Each person's AIOMetadata setup, for Trending, Top Rated, Popular and Mixed Genre Collections, on its own cache. The hub
-    cannot share these, refresh them, or stand in for them, and Mixed Genre Collections rests on one list per folder.
+  - Each person's AIOMetadata setup, for the four Mixed Genre folders on Letterboxd lists, one list each, which the hub cannot read.
+    Until step 3 also Trending, Top Rated, Popular and Learning Corner, on AIOMetadata's own cache (one page per server and settings,
+    whoever asks: learned:L-AM-04), with nothing standing in; now the hub's (everyone.ts, **built**).
 - **What answers the app: the kept copies** (kept.ts, **built**): one per person and request, answered at once, asked again behind
   when over five minutes old, made again by a background run when the person did something (only the copies that read what they do:
   step 1, **built**).
@@ -28,9 +29,9 @@ What that costs:
 - **Not instant when it matters most:** after someone finished an episode, every row of theirs waited for the server on their next
   Home, though Top Rated, Trending and the folders cannot have changed (unless watched titles are left out everywhere). Step 1 ends
   this for those rows.
-- **Calls nobody needed:** the same remake for rows whose inputs did not change (ended by step 1); the same Top Rated asked for by
-  each person's setup.
-- **Rows with one way to exist:** the AIOMetadata-made ones.
+- **Calls nobody needed:** the same remake for rows whose inputs did not change (ended by step 1). (The same Top Rated was not, it
+  turned out, asked for by each person's setup: AIOMetadata keeps one page per server and settings, learned:L-AM-04.)
+- **Rows with one way to exist:** the AIOMetadata-made ones (step 3 ends this for all but the Letterboxd folders).
 
 ## The graph
 
@@ -74,10 +75,38 @@ Trending stale for everyone at once, and nothing else.
    page past its age is not known empty now, so it notes nothing (rows.ts, ownCatalog); the next ask, or kept.ts's recheck, does.
    No cron step: one that read every person's pages on age would read Trakt for rows nobody opens, and 50 calls a run (the Free
    plan) would cover a few people a run. The cron's readers (recs.ts, ahead.ts, hearts.ts) and the recheck read as before.
-3. **The AIOMetadata-made rows move under the hub.** The hub serves Trending, Top Rated, Popular and each Mixed Genre folder as it
+3. **The AIOMetadata-made rows move under the hub (built).** The hub serves Trending, Top Rated, Popular and each Mixed Genre folder as it
    serves Recommended (rows.ts, `/api/rows/<token>`): made once per hub and content limit, shared, with a stand-in each (a second
    list, or TMDB's own for the theme, as the Genres folders have). Each person's setup goes on giving the apps their posters and
-   details. Through the test hub first: it changes what every setup reads. Gains: shared, refreshed, never one way to exist.
+   details. Through the test hub first: it changes what every setup reads. Gains: shared, refreshed, never one way to exist. As built
+   (everyone.ts; 8 Dec; learned:D-AM-1):
+   - **Sources.** What each person's setup asked (native.ts, AIOMetadata 4.2.3's getCatalog.ts), then a stand-in from another source:
+     Trending, no limit: Trakt's trending chart, read with the site's own Trakt app (trakt.ts, lookup), TMDB's trending of the week
+     standing in (the same pages the Services round reads: one answer for both); Trending under a limit: TMDB's search, recent and
+     rated for it, Trakt's chart standing in; Popular: TMDB's search (POPULAR), Trakt's trending standing in; Top Rated: TMDB's search
+     by vote average, 500 votes, no documentaries or news, as AIOMetadata's `tmdb.top_rated` asks, Trakt's popular chart standing in;
+     Learning Corner: its MDBList list from MDBList's site (as a Genres folder's), the setup's own read of it after the hub's in the
+     folder standing in (as Services have it). The first 100 of each (TMDB: five pages).
+   - **Shared, by hub and limit.** Every answer is one kept answer (source.ts, `answers`, keyed by hub and what was asked, never a row
+     id alone): two people with the same limit read the same; a search under a limit asks TMDB for its ratings (and, for Kids, its
+     genres), so it is another answer, kept apart; Trakt's charts are the same for every limit, the limit applied where every row
+     leaves (rows.ts, fitting). The in-memory guards are keyed `<hub>/everyone/<type>/<row>/<limit>`.
+   - **Instant, made again behind.** A row asked for is answered from what is kept, however old within each answer's keep; one past its
+     age (Trakt's trending 3 hours, TMDB's a day, Trakt's popular and the list a day) is made again on the request's waitUntil, once at a
+     time per hub, row and limit in a running copy, and one whose making kept nothing new is not tried again there for a minute. Only a
+     row with nothing kept is made while asked. The stand-in is read only while the row's own source has nothing within its keep (TMDB a
+     month, Trakt's trending two days, its popular a month, the list two weeks): the last good copy answers first. No cron step: a
+     row nobody's setup asks for is never made.
+   - **Under a limit**, a film TMDB's rated search found counts as rated for it until its own rating is known (limit.ts, `fits`), so
+     the films come at once as they did; a show waits for its rating, as on every row the hub makes (limit.ts, rate).
+   - **The setups.** native.ts sends each person's setup the hub's row (catalogFor: their rows address, `cacheTTL` 3 hours for Trending,
+     6 for Popular, a day for Top Rated and Learning Corner) instead of AIOMetadata's own, under every limit; one off is not sent. The
+     hub's own setup and a group's, read by no app, keep AIOMetadata's. SETUPS_VERSION 15: the cron resends every hub's setups by itself
+     (foryou.ts, catchUp: a hub every other run, a few people a pass). Step 1 holds: the new catalogs are named everybody's
+     (native.ts, everybodys), so a play leaves them answered at once; they are never noted empty (rows.ts, ownCatalog).
+   - **Left as it is:** the four Mixed Genre folders on Letterboxd lists. The hub has no way to read Letterboxd; AIOMetadata reads them
+     through a public StremThru server, which would be a new outside service for the hub (the owner's call). A TMDB theme for each
+     would need a study like the Genres folders' first.
 4. **Change spreads along the inputs.** A background step marks stale what depends on what changed, and remakes only that, within
    each run's calls. The hand-written hours and `moved` go. Gains: one rule instead of many; the Background work rows say what each
    node waits on.

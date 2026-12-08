@@ -247,6 +247,9 @@ const READS = {
   '/lists/777/items': [{type: 'person', person: {name: 'Someone'}}, {type: 'movie', movie: {...MOVIE.gump, votes: 40}}, {type: 'show', show: {...BB, votes: 900}}],
 };
 // Lists anyone may look up on Trakt with the site's app alone: one public, one private.
+// Three titles each: a trending chart's entries hold the title, a popular chart's are the title.
+const chartOf = (kind, which) => Array.from({length: 3}, (_, n) => {const media = {title: `${which} ${kind} ${n}`, ids: {trakt: n, imdb: `tt${(which === 'trending' ? 8800001 : 8700001) + (kind === 'shows' ? 100 : 0) + n}`, tmdb: (which === 'trending' ? 88001 : 87001) + (kind === 'shows' ? 100 : 0) + n}};
+  return which === 'trending' ? {watchers: 9 - n, [kind === 'movies' ? 'movie' : 'show']: media} : media;});
 const PUBLIC = {'/users/someone/lists/heist': {name: 'Heist classics', privacy: 'public', item_count: 9, ids: {trakt: 9001}}, '/users/someone/lists/secret': {name: 'Secret', privacy: 'private', item_count: 3, ids: {trakt: 9002}}};
 const issue = () => {const n = ++trakt.issued; trakt.valid.add(`trakt-access-${n}`); trakt.refresh = `trakt-refresh-${n}`; return {access_token: `trakt-access-${n}`, refresh_token: trakt.refresh, expires_in: trakt.expiresIn, created_at: Math.floor(Date.now() / 1000), token_type: 'bearer', scope: 'public'};};
 // A 429 as Trakt gives it (above).
@@ -261,6 +264,9 @@ function traktAnswer(request, path, body, send, answer) {
   }
   if (request.headers['trakt-api-key'] !== 'local-trakt-client' || request.headers['trakt-api-version'] !== '2' || !request.headers['user-agent'] || request.headers['content-type'] !== 'application/json') return send(403, {});
   const auth = (request.headers.authorization ?? '').replace('Bearer ', '');
+  // Trakt's public charts (everyone.ts reads them with the site's app alone): `charts` by path for others than these, `chartsDown`.
+  const charted = /^\/(movies|shows)\/(trending|popular)$/.exec(path.split('?')[0]);
+  if (!auth && charted) {trakt.reads.push({where: charted[0], query: path.split('?')[1] ?? ''}); return trakt.chartsDown ? send(503, {}) : send(200, trakt.charts?.[charted[0]] ?? chartOf(charted[1], charted[2]));}
   if (!auth && PUBLIC[path]) {trakt.reads.push({where: path}); return send(200, PUBLIC[path]);}
   if (!auth && path.startsWith('/users/')) return send(404, {});
   if (!trakt.valid.has(auth)) return send(401, {});
@@ -444,7 +450,7 @@ const standIn = async (request, answer) => {
   if (request.url.startsWith('/tmdb3/list/')) {const id = request.url.split('/')[3].split('?')[0]; return !request.url.includes('api_key=good-tmdb-key') ? send(401, {}) : id === '8300' ? send(200, {name: 'Festival picks', item_count: 14}) : id === '8301' ? send(200, {name: 'Empty', item_count: 0}) : send(404, {});}
   // TMDB for For you, and FlixPatrol's public charts. Every ask is noted (`fake.tmdb`).
   // MDBList's public export of a list, by its user and name (no key): the ready-made rows' lists (worker/suggest.ts).
-  if (request.url.startsWith('/mdbsite/lists/')) {const slug = request.url.slice(15).split('/json')[0]; return SITE_LISTS[slug] ? send(200, SITE_LISTS[slug]) : send(404, {});}
+  if (request.url.startsWith('/mdbsite/lists/')) {const slug = request.url.slice(15).split('/json')[0]; (fake.sites ??= []).push(slug); return SITE_LISTS[slug] ? send(200, SITE_LISTS[slug]) : send(404, {});}
   // Wikidata and Wikipedia's page views, for Right now (worker/moments.ts).
   if (request.url.startsWith('/wikidata/')) {
     const ask = new URL(request.url, 'http://x').searchParams; fake.wiki.push(ask.get('action'));
@@ -1536,8 +1542,9 @@ const cron = (time = Date.UTC(2026, 0, 1, 3)) => {
   return run().catch(error => ['ECONNRESET', 'UND_ERR_SOCKET', 'EPIPE'].includes(error?.cause?.code) ? run() : Promise.reject(error));
 };
 // A person's own rows (Trakt's public Trending charts are shared rows, not anyone's own).
-// (Their own rows: not the public charts, nor what their For you places hold until the first pick.)
-const rowsOf = config => config.catalogs.filter(item => /^(trakt|custom)\./.test(item.id) && !/^trakt\.(trending|popular)\.|foryou_(popular|acclaimed)_/.test(item.id)).map(item => [item.id, item.type, item.name, item.enabled]);
+// (Their own rows: not the public charts, nor everybody's rows the hub serves (everyone.ts), nor what their For you places hold until the first pick.)
+const EVERYBODYS = /^custom\.aiohub_rows\.\w+\.(trending|top_rated|popular|mixed_[a-z_]+)$/;
+const rowsOf = config => config.catalogs.filter(item => /^(trakt|custom)\./.test(item.id) && !/^trakt\.(trending|popular)\.|foryou_(popular|acclaimed)_/.test(item.id) && !EVERYBODYS.test(item.id)).map(item => [item.id, item.type, item.name, item.enabled]);
 test('Trakt is connected one way, to the hub: the older way, a Token ID from AIOMetadata’s own Trakt page, is gone, and nothing of AIOMetadata’s own Trakt reaches her setup', async () => {
   // Ada and Ben were picked for long ago (with nothing picked) for the places and limit they have, so a run before five leaves them
   // be until the For you tests; someone never picked for, or whose places, kinds of pick or limit changed, would be picked at any hour.
@@ -1585,7 +1592,7 @@ test('with Trakt connected to the hub, her setup reads her Trakt rows from the h
   // carries anything of the kind (every other one is as it was, to the byte).
   assert.deepEqual(ada.config.catalogs.filter(item => item.id.startsWith('custom.') && item.metadata !== undefined).map(item => [item.id, item.metadata]).sort(), [['custom.aiohub_rows.all.upnext_new', {useShowPosterForUpNext: true}], ['custom.aiohub_rows.series.up_next', {useShowPosterForUpNext: true}]]);
   assert.ok(ada.config.catalogs.filter(item => item.id.startsWith('custom.')).every(item => /upnext|up_next/.test(item.id) === (item.metadata?.useShowPosterForUpNext === true)));
-  served = ada.config.catalogs.filter(item => item.id.startsWith('custom.') && !/foryou_/.test(item.id));
+  served = ada.config.catalogs.filter(item => item.id.startsWith('custom.') && !/foryou_/.test(item.id) && !EVERYBODYS.test(item.id));
   for (const item of served) {
     assert.equal(item.source, 'custom'); assert.ok(item.cacheTTL > 0 && item.cacheTTL <= 900); assert.equal(item.showInHome, true);
     assert.match(item.sourceUrl, new RegExp(`^${BASE}/api/rows/r[\\w-]{20,}/catalog/${item.type}/[a-z_]+\\.json$`));
@@ -1628,7 +1635,7 @@ test('with Trakt connected to the hub, her setup reads her Trakt rows from the h
   assert.equal((await owner('PUT', '/api/hub', {hostUrl: hubNow.hostUrl, serverName: hubNow.serverName, addons: hubNow.addons, defaults: hubNow.defaults, rows: placedRows, order: hubNow.groups.map(group => group.id), v: hubNow.v})).status, 200);
   assert.deepEqual(await syncAll(), {state: 'ok'});
   const catalogs = playerOf('Ada')[1].config.catalogs.map(item => item.id), at = id => catalogs.indexOf(id);
-  assert.ok(at('tmdb.trending') < at('custom.aiohub_rows.all.watchlist') && at('custom.aiohub_rows.all.watchlist') < at('custom.aiohub_rows.all.upnext_new'), catalogs.join(' '));
+  assert.ok(at('custom.aiohub_rows.movie.trending') >= 0 && at('custom.aiohub_rows.movie.trending') < at('custom.aiohub_rows.all.watchlist') && at('custom.aiohub_rows.all.watchlist') < at('custom.aiohub_rows.all.upnext_new'), catalogs.join(' '));
   assert.deepEqual(rowNow('custom.aiohub_rows.all.upnext_new'), ['New for you', true]); assert.deepEqual(rowNow('custom.aiohub_rows.all.watchlist'), ['watchlist', true]);
   assert.equal(at('custom.aiohub_rows.movie.recommended'), at('custom.aiohub_rows.all.watchlist') + 1, 'a row the hub did not place follows the one before it');
   // Saved, the hub's Home holds them under what they are now: one Watchlist, and New for you.
@@ -3563,11 +3570,11 @@ test('a setup another request is still making is waited for quietly; one that ne
   assert.equal((await owner('DELETE', '/api/people/cy')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(playerOf('Cy'), undefined);
 });
 test('under the Kids limit Trending asks TMDB for rated titles, and only the folders made for children come', async () => {
-  // Ben is under the Kids limit: his Trending rows are TMDB searches for rated, recent, popular titles, so they come full.
-  const trending = catalogsOf('Ben').filter(item => /^tmdb\.(trending|discover\.\w+\.trending)/.test(item.id)).map(item => [item.id, item.type, item.name, item.metadata?.discover?.params?.certification]).sort((a, b) => a[1].localeCompare(b[1]));
-  assert.deepEqual(trending, [['tmdb.discover.movie.trending-kids.aiohub', 'movie', 'Trending Movies', 'G|PG'], ['tmdb.discover.series.trending-kids.aiohub', 'series', 'Trending Shows', undefined]]);
-  // Ada has no limit: Trakt's public Trending charts, read by AIOMetadata's own Trakt app (nobody's Trakt, no key of the hub's).
-  assert.deepEqual(catalogsOf('Ada').filter(item => /trending/.test(item.id)).map(item => [item.id, item.source, item.metadata?.traktEndpoint]).sort(), [['trakt.trending.movies', 'trakt', 'trending/movies'], ['trakt.trending.shows', 'trakt', 'trending/shows']]);
+  // Ben is under the Kids limit and Ada under none: the Trending rows of both are the hub's, at each one's own rows address (everyone.ts:
+  // for Ben a TMDB search for rated, recent, popular titles, for Ada Trakt's public chart; the next test).
+  const trending = name => catalogsOf(name).filter(item => /trending/.test(item.id)).map(item => [item.id, item.type, item.name, item.source]).sort((a, b) => a[1].localeCompare(b[1]));
+  assert.deepEqual(trending('Ben'), [['custom.aiohub_rows.movie.trending', 'movie', 'Trending Movies', 'custom'], ['custom.aiohub_rows.series.trending', 'series', 'Trending Shows', 'custom']]);
+  assert.deepEqual(trending('Ada'), trending('Ben'));
   // Ben gets the rows for children too, on, right after his own rows, without anyone adding them; switching one off is his choice (kept on top
   // of his group's Home here, as it was until 2026-12-03; on a Home of his own, below).
   assert.deepEqual(collectionsOf('Ben').filter(item => /sg-(kids-channels|animation-studios)$/.test(item.id)).map(item => [item.title, item.folders.length]), [['Kids’ Channels', 9], ['Animation Studios', 8]]);
@@ -3624,6 +3631,91 @@ test('under the Kids limit Trending asks TMDB for rated titles, and only the fol
   assert.deepEqual((({servicesAt, servicesOf, servicesLeft}) => [servicesAt, servicesOf, servicesLeft])((await owner('GET', '/api/state')).body.hub.jobs), [now - 600, 7, 2]);
   await limitAda('teen'); assert.ok(!folder().sources.some(source => source.catalogId.startsWith('custom.'))); assert.deepEqual(await page(0), [], 'nothing rated yet');
   sql("DELETE FROM rows_cache WHERE kind IN ('services', 'service:US:netflix')"); await limitAda('all'); assert.deepEqual(folder(), before);
+});
+test('Trending, Top Rated, Popular and Learning Corner come from the hub (docs/graph.md, step 3): made once for a hub and content limit and shared, answered from what is kept and made again behind, each with a stand-in; each setup points there, a setup from before after the resend too, and still gives the apps their posters and details', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, token = 'rcydeverybodysrowsforthistest', metas = async url => (await (await fetch(url, {signal: AbortSignal.timeout(8000)})).json()).metas, ids = list => list.map(item => item.id);
+  const urlOf = (name, type, id) => catalogsOf(name).find(item => item.id === `custom.aiohub_rows.${type}.${id}`)?.sourceUrl, cydOf = (type, id) => `${BASE}/api/rows/${token}/catalog/${type}/${id}.json`;
+  const charts = () => trakt.reads.filter(read => /^\/(movies|shows)\/(trending|popular)$/.test(read.where)).map(read => read.where), week = TMDB['trending/movie/week'];
+  const OLD = /^(trakt\.(trending|popular)\.|tmdb\.(trending|top_rated|top)$|tmdb\.discover\.\w+\.(trending|popular)(-\w+)?\.aiohub$)/;
+  // Each setup: Trending and Top Rated (Popular is off, so not sent) are the hub's rows at that person's own rows address, under any
+  // limit, kept by their setup as long as each says; nothing of AIOMetadata's own for them is left. Rating posters stay on.
+  const whose = (url, name) => sql(`SELECT person FROM rows_keys WHERE id = '${createHash('sha256').update(url.split('/api/rows/')[1].split('/')[0]).digest('hex')}'`)[0]?.person === name.toLowerCase();
+  for (const name of ['Ada', 'Ben']) {
+    const mine = catalogsOf(name).filter(item => EVERYBODYS.test(item.id) && item.showInHome).map(item => [item.id, item.source, item.cacheTTL, item.enableRatingPosters, whose(item.sourceUrl, name)]).sort();
+    assert.deepEqual(mine, [['custom.aiohub_rows.movie.top_rated', 'custom', 86400, true, true], ['custom.aiohub_rows.movie.trending', 'custom', 10800, true, true], ['custom.aiohub_rows.series.top_rated', 'custom', 86400, true, true], ['custom.aiohub_rows.series.trending', 'custom', 10800, true, true]], name);
+    assert.ok(!catalogsOf(name).some(item => OLD.test(item.id)), name);
+  }
+  // Her Learning Corner folder: the hub's copy of its list first, then her setup's own read of it (the stand-in), one after the other.
+  // The other Mixed Genre folders are Letterboxd lists, which the hub cannot read: as they were.
+  const mixed = collectionsOf('Ada').find(item => item.title === 'Mixed Genre Collections'), corner = mixed.folders.find(folder => folder.title === 'Learning Corner');
+  assert.deepEqual([corner.sources.map(source => source.catalogId), corner.mergeMode], [['custom.aiohub_rows.all.mixed_learning_corner', 'mdblist.217040'], undefined]);
+  assert.ok(mixed.folders.filter(folder => folder !== corner).every(folder => folder.sources.length === 1 && folder.sources[0].catalogId.startsWith('letterboxd.')));
+  // Cyd: Ada's limit (none) and a rows address of her own. Nothing kept of these rows yet; the hub not waiting for Trakt.
+  assert.equal((await owner('PUT', '/api/people/cyd', {rows: null, settings: {limit: 'all'}, can: {arrange: false, add: false, playback: false}, trakt: false, lists: false, name: 'Cyd', groupId: sql("SELECT grp FROM people WHERE id = 'ada'")[0].grp})).status, 200);
+  sql(`INSERT INTO rows_keys (id, hub, person) VALUES ('${createHash('sha256').update(token).digest('hex')}', '${hubId}', 'cyd')`);
+  sql("DELETE FROM answers WHERE id LIKE 'chart-%' OR id LIKE 'trending:%' OR id LIKE 'mdblist:%' OR id LIKE 'search:discover/%without_genres=99%2C10755%' OR id LIKE 'search:discover/%certification=%'; DELETE FROM runs WHERE job = 'trakt-pause'");
+  try {
+    // Trending, no limit: Trakt's chart, read once, with the site's own app, for both. Titles alone: posters and details are their setup's.
+    let read = charts().length;
+    const trending = await metas(urlOf('Ada', 'movie', 'trending'));
+    assert.deepEqual(ids(trending), ['tt8800001', 'tt8800002', 'tt8800003']); assert.ok(trending.every(item => Object.keys(item).sort().join() === 'id,name,type'));
+    assert.deepEqual(await metas(cydOf('movie', 'trending')), trending); assert.deepEqual(charts().slice(read), ['/movies/trending']);
+    assert.match(trakt.reads.findLast(item => item.where === '/movies/trending').query, /^limit=100$/); assert.equal(trakt.reads.findLast(item => item.where === '/movies/trending').auth, undefined);
+    // Top Rated: TMDB as their setup asked it, five pages, once for both.
+    let asked = fake.searches.length;
+    const top = await metas(urlOf('Ada', 'movie', 'top_rated'));
+    assert.deepEqual([top.length, top[0].id, top[19].id], [20, 'tmdb:8000', 'tmdb:8019']); assert.deepEqual(await metas(cydOf('movie', 'top_rated')), top);
+    const searched = fake.searches.slice(asked);
+    assert.deepEqual(searched.map(({page, ...rest}) => [page, rest]), ['1', '2', '3', '4', '5'].map(page => [page, {sort_by: 'vote_average.desc', 'vote_count.gte': '500', without_genres: '99,10755'}]));
+    assert.deepEqual(ids(await metas(cydOf('movie', 'top_rated').replace('.json', '/skip=80.json'))).slice(0, 2), ['tmdb:8400', 'tmdb:8401']); assert.equal(fake.searches.length, asked + 5);
+    // Ben, under the Kids limit: his own, asked for rated titles for it (and Trending for what is made for children), kept apart; Ada's
+    // are not asked again. His films come at once (TMDB rated them for the search); his shows wait to be rated, as any of the hub's.
+    asked = fake.searches.length; read = charts().length;
+    const benFilms = await metas(urlOf('Ben', 'movie', 'trending')), benTop = await metas(urlOf('Ben', 'movie', 'top_rated')), shows = await metas(urlOf('Ben', 'series', 'trending'));
+    const kids = fake.searches.slice(asked);
+    assert.deepEqual([benFilms.length, benTop.length], [20, 20]); assert.deepEqual(shows, []);
+    assert.ok(kids.filter(one => one.sort_by === 'popularity.desc' && one.certification === 'G|PG' && one.certification_country === 'US' && one.with_genres === '16|10751').length === 5, JSON.stringify(kids));
+    assert.ok(kids.filter(one => one.sort_by === 'vote_average.desc' && one.certification === 'G|PG' && !one.with_genres).length === 5, JSON.stringify(kids));
+    assert.ok(kids.some(one => one.with_genres === '16|10751|10762' && !one.certification), 'shows: made for children, no rating asked');
+    assert.ok(JSON.parse(sql("SELECT items FROM rows_cache WHERE person = 'ben' AND kind = 'certs'")[0].items).want.some(item => item.type === 'series' && item.id === 'tmdb:8500'), 'his shows wait for their ratings');
+    assert.equal(charts().length, read); asked = fake.searches.length;
+    assert.deepEqual(await metas(urlOf('Ada', 'movie', 'top_rated')), top); assert.deepEqual(await metas(cydOf('movie', 'trending')), trending); assert.equal(fake.searches.length, asked);
+    assert.deepEqual(sql(`SELECT count(*) AS n FROM answers WHERE hub = '${hubId}' AND id LIKE 'search:discover/movie?%without_genres=99%2C10755%'`), [{n: 10}], 'five pages each, hers and his');
+    // A source that fails: its last good copy answers, however old, and is asked again behind.
+    sql("UPDATE answers SET at = at - 172800 WHERE id LIKE 'search:discover/movie?%without_genres=99%2C10755%'"); fake.tmdbDown = true; read = charts().length; asked = fake.searches.length;
+    try {assert.deepEqual(await metas(cydOf('movie', 'top_rated')), top); await idle(); assert.ok(fake.searches.length > asked, 'asked again behind'); assert.equal(charts().length, read, 'the last good copy, not the stand-in');
+      // With nothing kept, the stand-in: Trakt's popular chart.
+      sql("DELETE FROM answers WHERE id LIKE 'search:discover/movie?%without_genres=99%2C10755%' AND id NOT LIKE '%certification%'");
+      assert.deepEqual(ids(await metas(urlOf('Ada', 'movie', 'top_rated'))), ['tt8700001', 'tt8700002', 'tt8700003']); assert.deepEqual(charts().slice(read), ['/movies/popular']);
+    } finally {fake.tmdbDown = false;}
+    // Trending's chart not answering, nothing kept of it: TMDB's trending of the week stands in, until the chart answers again (behind).
+    sql("DELETE FROM answers WHERE id LIKE 'chart-trending:%'"); trakt.chartsDown = true; TMDB['trending/movie/week'] = {page: 1, total_pages: 1, results: films(8900, 20)}; read = charts().length;
+    try {assert.deepEqual(ids(await metas(cydOf('movie', 'trending'))).slice(0, 2), ['tmdb:8900', 'tmdb:8901']); assert.deepEqual(charts().slice(read), ['/movies/trending']);} finally {trakt.chartsDown = false;}
+    assert.deepEqual(ids(await metas(urlOf('Ada', 'movie', 'trending'))).slice(0, 2), ['tmdb:8900', 'tmdb:8901'], 'kept, at once'); await idle();
+    assert.deepEqual(ids(await metas(urlOf('Ada', 'movie', 'trending'))), ['tt8800001', 'tt8800002', 'tt8800003'], 'the chart again, read behind');
+    // Past its age: the kept chart at once, read again behind once, and the next ask has the new one with nothing more read.
+    sql("UPDATE answers SET at = at - 4 * 3600 WHERE id LIKE 'chart-trending:movies/%'"); trakt.charts = {'/movies/trending': chartOf('movies', 'trending').reverse()}; read = charts().length;
+    assert.deepEqual(ids(await Promise.all([metas(urlOf('Ada', 'movie', 'trending')), metas(cydOf('movie', 'trending'))]).then(both => both[0])), ['tt8800001', 'tt8800002', 'tt8800003']); await idle();
+    assert.deepEqual(charts().slice(read), ['/movies/trending']); assert.deepEqual(ids(await metas(cydOf('movie', 'trending'))), ['tt8800003', 'tt8800002', 'tt8800001']); assert.equal(charts().length, read + 1);
+    // Learning Corner: its list from MDBList's site, read once for both.
+    SITE_LISTS['jeor/history-politics'] = [{id: 1001, imdb_id: 'tt0001001', mediatype: 'movie', title: 'History one'}, {id: 1002, imdb_id: 'tt0001002', mediatype: 'show', title: 'Politics two'}]; fake.sites = [];
+    const learning = await metas(urlOf('Ada', 'all', 'mixed_learning_corner'));
+    assert.deepEqual(learning.map(item => [item.id, item.type]), [['tt0001001', 'movie'], ['tt0001002', 'series']]); assert.deepEqual(await metas(cydOf('all', 'mixed_learning_corner')), learning); assert.deepEqual(fake.sites, ['jeor/history-politics']);
+    // Scoped by hub: every answer is kept under this hub, and another hub's rows address reads none of it (no such token answers).
+    assert.deepEqual(sql(`SELECT DISTINCT hub FROM answers WHERE id LIKE 'chart-%' OR id LIKE 'mdblist:%'`), [{hub: hubId}]);
+  } finally {TMDB['trending/movie/week'] = week; trakt.charts = undefined; delete SITE_LISTS['jeor/history-politics'];}
+  // A setup from before this version (AIOMetadata's own Trakt chart and TMDB rows in it, the hub's number one behind): the cron resends
+  // it by itself, and it points at the hub.
+  const was = vaultNow().find(row => row.owner === 'ada' && row.kind === 'aiom').value, [, home] = playerOf('Ada');
+  keepSecret('ada', 'aiom', {...was, sent: 'before'});
+  home.config.catalogs = home.config.catalogs.map(item => item.id === 'custom.aiohub_rows.movie.trending' ? {id: 'trakt.trending.movies', type: 'movie', name: 'Trending Movies', source: 'trakt', enabled: true, showInHome: true, cacheTTL: 10800, metadata: {traktEndpoint: 'trending/movies'}}
+    : item.id === 'custom.aiohub_rows.series.top_rated' ? {id: 'tmdb.top_rated', type: 'series', name: 'Top Rated Shows', source: 'tmdb', enabled: true, showInHome: true} : item);
+  const version = sql("SELECT at FROM rows_cache WHERE person = '#sync' AND kind = 'setups'")[0].at; assert.ok(version >= 15, `a number past the one before this change: ${version}`); sql("UPDATE rows_cache SET at = at - 1 WHERE person = '#sync' AND kind = 'setups'");
+  for (let n = 0; n < 6 && sql("SELECT at FROM rows_cache WHERE person = '#sync' AND kind = 'setups'")[0].at !== version; n++) {sql("DELETE FROM foryou_sync; UPDATE runs SET at = 0 WHERE job = 'setups'"); await cron(); await idle();}
+  assert.equal(sql("SELECT at FROM rows_cache WHERE person = '#sync' AND kind = 'setups'")[0].at, version);
+  assert.ok(!catalogsOf('Ada').some(item => OLD.test(item.id)), 'nothing of AIOMetadata’s own for them'); assert.ok(urlOf('Ada', 'movie', 'trending') && urlOf('Ada', 'series', 'top_rated'), 'the hub’s');
+  // (As it was: Cyd gone.)
+  assert.equal((await owner('DELETE', '/api/people/cyd')).status, 200); assert.deepEqual(sql("SELECT count(*) AS n FROM rows_keys WHERE person = 'cyd'"), [{n: 0}]); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 test('a Home kept as two rows of folders, films and shows, reaches the apps as one of both, the hub’s, a group’s and a person’s; what the hub made before goes', async () => {
   const was = sql('SELECT id, data FROM hubs')[0], ada = sql("SELECT data FROM people WHERE id = 'ada'")[0].data, q = value => `'${JSON.stringify(value).replaceAll("'", "''")}'`, set = (table, where, data) => sql(`UPDATE ${table} SET data = ${q(data)}, version = version + 1 WHERE ${where}`);
@@ -3691,7 +3783,7 @@ test('For you: three places through each person’s Home, on their own setups on
   const ids = catalogsOf('Ada').map(item => item.id), at = id => ids.indexOf(id);
   assert.deepEqual(fyOf('Ada').map(item => [item.id, item.name]), [['custom.aiohub_rows.movie.foryou_popular_movie', 'Popular movies lately'], ['custom.aiohub_rows.series.foryou_popular_series', 'Popular shows lately'], ['custom.aiohub_rows.movie.foryou_acclaimed_movie', 'Well-liked movies of recent years']]);
   // After the second, fifth and eighth shared rows.
-  assert.ok(at('trakt.trending.shows') < at('custom.aiohub_rows.movie.foryou_popular_movie') && at('custom.aiohub_rows.movie.foryou_popular_movie') < ids.lastIndexOf('tmdb.top_rated'), JSON.stringify(ids));
+  assert.ok(at('custom.aiohub_rows.series.trending') < at('custom.aiohub_rows.movie.foryou_popular_movie') && at('custom.aiohub_rows.movie.foryou_popular_movie') < at('custom.aiohub_rows.series.top_rated'), JSON.stringify(ids));
   assert.ok(at('custom.aiohub_rows.series.foryou_popular_series') < at('custom.aiohub_rows.movie.foryou_acclaimed_movie'));
   // Under the Kids limit the same, asked for rated titles; shows only made for children (AIOMetadata sends TMDB no rating for shows).
   const ben = Object.fromEntries(fyOf('Ben').map(item => [item.id, item.metadata.discover.params]));
@@ -7093,7 +7185,10 @@ test('her own row with nothing in it is left out of her libraries: noted as the 
     // A row of everybody's (a Top 10 with nothing charted), a list someone else shared, Recommended or a For you place is never
     // noted, empty or not, nor left out with a note made by hand.
     assert.deepEqual(await row('movie', 'foryou_top10_zz_none_movies'), []); assert.deepEqual(await row('all', 'list_shared_000000000000'), []); assert.deepEqual(Object.keys(notes()), ['all/watchlist']);
-    sql(`UPDATE rows_cache SET items = json_set(items, '$."movie/recommended"', unixepoch(), '$."movie/tmdb.trending"', unixepoch(), '$."movie/foryou_crew_999999999"', unixepoch()) WHERE person = 'ada' AND kind = 'empty'`);
+    // Nor the hub's Trending with nothing in it (everyone.ts: Trakt's chart empty, and TMDB's week, its stand-in, not answering).
+    {const week = TMDB['trending/movie/week']; delete TMDB['trending/movie/week']; trakt.charts = {'/movies/trending': []}; sql("DELETE FROM answers WHERE id LIKE 'chart-trending:%' OR id LIKE 'trending:%'");
+      try {assert.deepEqual(await row('movie', 'trending'), []); assert.deepEqual(Object.keys(notes()), ['all/watchlist']);} finally {TMDB['trending/movie/week'] = week; trakt.charts = undefined;}}
+    sql(`UPDATE rows_cache SET items = json_set(items, '$."movie/recommended"', unixepoch(), '$."movie/tmdb.trending"', unixepoch(), '$."movie/trending"', unixepoch(), '$."movie/foryou_crew_999999999"', unixepoch()) WHERE person = 'ada' AND kind = 'empty'`);
     assert.deepEqual((await libraries()).names, all.slice(1));
     // Under five minutes old, nothing is asked again. Over that, the list still leaves it out, and the hub answers the row again behind:
     // still empty, the note is made anew, and the lists after it ask nothing.
@@ -7253,7 +7348,7 @@ test('after something they did, a row that is the same whatever they watch (Tren
   const [ada] = await keptAnew(), me = adaKept.User.Id, due = async () => (await owner('GET', '/api/state')).body.hub.jobs.keptDue, runs = async () => {for (let n = 0; n < 8; n++) {await cron(); await idle();}};
   const hashed = said => {const hash = createHash('md5').update(said).digest(); hash[0] = 0xb2; return hash.toString('hex');}, dashedId = id => id.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
   // As their apps know them (AIOMetadata 4.2.3, idsCodec.ts): a library by its catalog, a folder by its collection's id and its own.
-  const rows = {trending: viewOf('movie', 'trakt.trending.movies'), top: dashedId(viewOf('series', 'tmdb.top_rated')), folder: hashed('boxset|57582437-4bcf-4241-a02e-b7d667fb7323|7283ac71-fdb0-4644-9198-091e48bf58e7'),
+  const rows = {trending: viewOf('movie', 'custom.aiohub_rows.movie.trending'), top: dashedId(viewOf('series', 'custom.aiohub_rows.series.top_rated')), folder: hashed('boxset|57582437-4bcf-4241-a02e-b7d667fb7323|7283ac71-fdb0-4644-9198-091e48bf58e7'),
     recommended: viewOf('movie', 'custom.aiohub_rows.movie.recommended'), forYou: dashedId(viewOf('movie', 'custom.aiohub_rows.movie.foryou_because_m27205'))};
   const asks = {...Object.fromEntries(Object.entries(rows).map(([row, id]) => [row, `/Items?ParentId=${id}&Limit=20`])), views: '/UserViews'}, all = Object.keys(asks).sort(), following = ['forYou', 'recommended'];
   const which = path => Object.keys(rows).find(row => path.toLowerCase().replaceAll('-', '').includes(rows[row].replaceAll('-', ''))) ?? (/^\/userviews/i.test(path) ? 'views' : path);

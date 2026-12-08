@@ -9,6 +9,7 @@ import {MOUNT, gate, getSecret, hosted, inTurn, newToken, now, plain, putSecret,
 import {keyOf, type HubKey} from './mdblist';
 import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouRow, hubMade, servedOf, serviceRow, sharedServed} from './rows';
 import {SERVICES_ROUND, madeIn, serviceCatalog, serviceFor} from './services';
+import {TRENDING_RATED as TRENDING_SEARCH, everyoneOf, everyoneServed, folderOf} from './everyone';
 import {READY, STREAMS, manifestsStale, streamsOf, variantOf, type Streamed} from './streams';
 import {goingHere, placePick} from './foryou';
 import {saved} from './kept';
@@ -327,19 +328,20 @@ const POPULAR_NOW: Record<string, Extract<Part, {discover: string}>> = {
   'popular-movies': {discover: 'popular', type: 'movie', params: POPULAR.movie}, 'popular-series': {discover: 'popular', type: 'series', params: POPULAR.series},
 };
 const TRENDING_RATED: Record<string, Extract<Part, {discover: string}>> = {
-  'trending-movies': {discover: 'trending', type: 'movie', params: {sort_by: 'popularity.desc', 'primary_release_date.gte': '__tmdb_date__:last_year:from', 'primary_release_date.lte': '__tmdb_date__:today:to', 'vote_count.gte': '20'}},
-  'trending-series': {discover: 'trending', type: 'series', params: {sort_by: 'popularity.desc', 'air_date.gte': '__tmdb_date__:last_month:from', 'vote_count.gte': '10'}},
+  'trending-movies': {discover: 'trending', type: 'movie', params: TRENDING_SEARCH.movie}, 'trending-series': {discover: 'trending', type: 'series', params: TRENDING_SEARCH.series},
 };
 /* Everybody's rows, as their apps know them (kept.ts, acting): what is the same whatever someone watches, so nothing they do sets a
    copy of it aside (unless their Watched titles leaves watched titles out everywhere, which kept.ts reads for itself). The plain rows by
-   their catalog (Trending, as Trakt's chart or as the search under each limit; Top Rated; Popular), and the Services, Genres and Mixed
+   their catalog (Trending, as Trakt's chart or as the search under each limit; Top Rated; Popular; and the same rows as the hub serves
+   them, everyone.ts), and the Services, Genres and Mixed
    Genre collections by their own id and each of their folders'. AIOMetadata leaves no watched title out of any of them unless told to
    everywhere (rows.md, 2), and the hub's own Services and Genres lists keep watched titles too (services.ts). A row not named here is
    taken to follow what they do, as every row was: a For you or Right now place among them, as its catalog changes with each day's pick.
    A new everybody's row is named here. */
 export function everybodys(): {catalogs: {id: string; type: string}[]; collections: {id: string; folders: string[]}[]} {
   const searches = [...Object.values(POPULAR_NOW), ...Object.values(TRENDING_RATED)].flatMap(search => ['', ...Object.keys(CERTS).map(limit => `-${limit}`)].map(end => ({id: DISCOVER({...search, discover: search.discover + end}), type: search.type})));
-  return {catalogs: [...Object.values(TMDB_ROW), ...Object.values(TRAKT_CHART), ...searches].map(({id, type}) => ({id, type})), collections: [...COLLECTIONS.values()].map(item => ({id: item.id, folders: item.folders.map(folder => folder.id)}))};
+  return {catalogs: [...Object.values(TMDB_ROW), ...Object.values(TRAKT_CHART), ...searches, ...everyoneServed().map(row => ({id: customId(row), type: row.type}))].map(({id, type}) => ({id, type})),
+    collections: [...COLLECTIONS.values()].map(item => ({id: item.id, folders: item.folders.map(folder => folder.id)}))};
 }
 /* A person's rows address on the hub, and whether the hub reads their Trakt and has their MDBList key (else it serves only the
    rows that need neither: fills in rows.ts). `own`: their setup carries their own MDBList key (never while only the hub's
@@ -357,6 +359,10 @@ function plainOf(row: Row, lists: boolean, trakt: boolean, served: Served | null
   // is not sent.
   if (isPlace(row.id)) return served && row.on ? forYouOf(row.id, placePick(row.id, picks, limit, off), served, limit) : null;
   const at = {name: row.title, enabled: row.on, showInHome: true};
+  // Trending, Top Rated and Popular, from the hub (everyone.ts) for a person's own setup, under every limit; off, not sent, as their
+  // searches were not. The hub's own setup, which no app reads, keeps AIOMetadata's.
+  const everyone = served ? everyoneOf(row.id) : undefined;
+  if (everyone) return row.on ? catalogFor(served!.at, everyone, row.title, true) : null;
   // Under a limit Trending and Popular are TMDB searches (films: rated ones); for Kids only what is made for children, as a mild
   // rating alone lets in talent shows and soaps.
   const search = (CERTS[limit] && TRENDING_RATED[row.id]) || POPULAR_NOW[row.id];
@@ -434,8 +440,10 @@ export function homeOf(rows: Row[], lists: boolean, trakt = false, served: Serve
            kinds, as a list of another addon is read for either kind asked for (items.ts, catalogCannotServe): two, one a kind, would
            have a request for films alone walk the shows, and hold its page there. */
         const id = limit === 'all' && served ? serviceFor(row.id, item.folder.image, served.services) : undefined;
-        if (!id) return {...item, turns: item.parts.length > 1};
-        const of = serviceRow(serviceCatalog(id), 'all')!, name = `${row.title}: ${item.title}`;
+        // A Mixed Genre folder the hub makes (everyone.ts): its list as the hub keeps it, then the folder's own, as a service's.
+        const mixed = served ? folderOf(row.id, item.folder.image) : undefined;
+        if (!id && !mixed) return {...item, turns: item.parts.length > 1};
+        const of = mixed ?? serviceRow(serviceCatalog(id!), 'all')!, name = `${row.title}: ${item.title}`;
         return {...item, turns: false, parts: [{catalog: catalogFor(served!.at, of, name, true) as Catalog, source: {name, type: 'all', genre: 'None', baseType: 'all', catalogId: customId(of)} as Record<string, string>}, ...item.parts]};
       });
       if (!made.length) continue;
@@ -1012,8 +1020,9 @@ export const SETUPS_OWNER = NOBODY;
    11: the Services folders the hub makes, and what the Zombie and Creature folders hold (2026-12-04).
    12: a service's folder under a content limit asks for what is on it in the US, as every other Services folder does (2026-12-04).
    13: the Genres folders the hub makes (2026-12-04).
-   14: each person's streams come through the hub (streams.ts), at an address of their own (2026-12-07). */
-export const SETUPS_VERSION = 14, SETUPS = 'setups';
+   14: each person's streams come through the hub (streams.ts), at an address of their own (2026-12-07).
+   15: Trending, Top Rated, Popular and the Learning Corner folder come from the hub (everyone.ts; docs/graph.md, step 3; 2026-12-08). */
+export const SETUPS_VERSION = 15, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {

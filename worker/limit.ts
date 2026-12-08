@@ -10,6 +10,8 @@
      not been looked up yet.
    - Ratings are kept by hub and person (rows_cache, RATINGS): each title's US rating as TMDB gave it ('' for none), by TMDB id,
      and the TMDB id of a title known only by its IMDb id. The ratings the Recommended rows looked up (recs.ts) count as well.
+   - A film one of everybody's rows found by asking TMDB for this limit's ratings (everyone.ts, `fits`; learned:D-AM-1) passes until its own rating
+     is known, as it did when their setup asked TMDB itself; its own rating is looked up like any other, and decides once known.
    - Reading a row looks nothing up. A title it has no rating for is noted as wanted (one write, and only when there is a new
      one), and a cron step (`rate`, the last of a run, and ahead of the day's picks one run in six: index.ts) looks up the wanted titles of one person a run, CALLS calls at
      most, with that hub's own TMDB key, through the answers kept per hub (foryou.ts, tmdb). So a row is short, or empty,
@@ -29,7 +31,8 @@ export const RATINGS = 'certs', RECS = 'recs';
 // WANT: the titles that may wait for one person. KEPT: the ratings kept for one person, the newest. A title TMDB did not
 // answer for is not asked about again for a day.
 const CALLS = 20, WANT = 300, KEPT = 3000, DAY = 86400, RETRY = 6 * 3600, HUB = '#hub';
-export interface Rated {id: string; type: 'movie' | 'series'; tmdb?: number}
+// `fits`: the limit a TMDB search that found it asked to be rated for (everyone.ts): it passes that limit until its own rating is known.
+export interface Rated {id: string; type: 'movie' | 'series'; tmdb?: number; fits?: Limit}
 /* `certs`: US ratings by tag (foryou.ts, tagOf). `ids`: the TMDB id of a title known only by its IMDb id (0: TMDB has none).
    `want`: the titles to look up, the latest asked for first. `miss`: when TMDB last did not answer for one. `ran`: the last look. */
 interface Kept {certs: Record<string, string>; ids: Record<string, number>; want: Rated[]; miss: Record<string, number>; ran?: number}
@@ -69,7 +72,8 @@ export function ratedBy(rows: {kind: string; items: string}[], limit: Limit, tim
     if (cert !== undefined) return passes(item.type, cert, limit);
     const key = keyOf(item);
     if (!waiting.has(key) && !((kept.miss[key] ?? 0) > time - DAY)) {waiting.add(key); want.push({id: item.id, type: item.type, ...(id ? {tmdb: id} : {})});}
-    return undefined;
+    // A film a search rated for this limit found: let through, and looked up like any other, so its own rating decides once known.
+    return item.fits === limit ? true : undefined;
   };
   return {pass, want};
 }
