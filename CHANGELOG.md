@@ -4,6 +4,27 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- Reset (Forgotten password) makes a new invite link, and the old one stops working: whoever held it could otherwise choose the new
+  password before the person did. The Invite card has New link too, to replace a link that went somewhere it shouldn't; their
+  password, passkeys and signed-in pages stay.
+- Passkeys: each sign-in's challenge works once (it was good for five minutes, however often it was sent); a passkey whose device's
+  count of signatures doesn't go up is refused as a possible copy (one that always says 0, as many do, is fine); ten at most is
+  counted as each is added, so two added at once can't make eleven; Remove names the passkey by its whole id (a page from before
+  still removes by the short one, when no other begins the same).
+- Signing in with a recovery code also removes the account's passkeys, as it already ended every other sign-in. The account page
+  says so, says how many codes are left, and asks before New codes replaces them.
+- Remove a person says what it does: what they watched here (their history and Activity) is deleted with them, and adding them
+  again starts them fresh. Nothing is removed from their own Trakt or MDBList.
+- Someone who isn't the hub's manager is no longer told to fix something under Hub, Sources, which only the manager opens: their
+  page says whoever runs the hub needs to connect or replace the debrid key.
+- A greyed button says why: Remove this group, on the hub's only group, and a debrid account's Disconnect, which names who still
+  uses it (the hub's default, a group, a person).
+- First-time setup can be left: once the hub is made, Sign out and Delete this hub sit under every step. Delete takes the site back
+  to its first page, where Start from a backup is offered.
+- Sign out everywhere is on Devices even with no device listed, so the app password can be retired anyway.
+- The Standard and Full stream labels never end on an empty line: each line break sits inside its line's condition (a stream with
+  no sound, channels or languages ends on its size line). Every hub's setups are saved again once for it.
+
 - A change to how picks are scored re-picks everyone once, a person a run, as any Home change is; this update does so, so nobody keeps
   picks made the old way until the next daily pick.
 - Refresh address: the card says what the refresher answered. Its "not this address" (404) says to use its ping address, and Change

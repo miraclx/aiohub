@@ -21,7 +21,8 @@ export interface Template {name: string; description: string}
    (`custom`, in AIOStreams' formatter syntax: the first line, and the rest).
    - Standard is what a new hub starts with. Full is the label every hub started with until 2026-11-28 (kept as it was in
      `fullWas`), with one addition since 2026-11-29: like the other two, its first line says when a file holds two episodes or
-     more ("Episodes 7 and 8", "3 episodes"). Compact is two lines.
+     more ("Episodes 7 and 8", "3 episodes"), and since 2026-12-08 each of its line breaks sits inside the condition of the line it
+     starts, as Standard's do. Compact is two lines.
    - A hub saved before the ready-made labels holds a bare {name, description} with no `custom` mark. One that is exactly the label
      hubs used to start with (`fullWas`) means Standard (labelKind, below); any other is custom, its text as it was.
    - A label saved as custom from now on carries `custom: true` and is always custom, whatever its text.
@@ -37,7 +38,9 @@ export type LabelKind = 'standard' | 'full' | 'compact';
    the shape of them.
    MARKS are the first mark of a first line: ready to play at once, has to be fetched first, already in the debrid library.
    A stream with no debrid service carries none. In Standard and Compact the mark after it is the picture: 🔥 4K, ✨ 1440p,
-   🚀 1080p, 💿 720p, 💩 lower or not known. A line with nothing to show is left out by AIOStreams itself. */
+   🚀 1080p, 💿 720p, 💩 lower or not known. A line with nothing to show has no line break either: each break is inside the
+   condition of the line it starts (a stream with no sound, channels or languages ends on its size line, not on an empty one).
+   AIOStreams v2.37.0's own formatter also drops an empty line (formatters/base.ts, compileTemplate); one that doesn't shows none. */
 // (Changing a template in src/labels.json changes what every setup is sent: bump SETUPS_VERSION in worker/native.ts with it.)
 export const LABELS: Record<LabelKind, Template> = {standard: labels.standard, full: labels.full, compact: labels.compact};
 export const LABEL_EXAMPLES: ({what: string} & Record<LabelKind, string>)[] = labels.examples, MARKS: {ready: string; waiting: string; library: string} = labels.marks;
