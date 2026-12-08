@@ -291,7 +291,8 @@ work is cut small, and the rest waits for the next run.
 
 **Kept:** a run count for the site, for good, and the run's lease beside it; for each UTC day, a week, the runs made and those some
 step had work in, and the seconds Trakt's waits held the site (only what each wait added past the one before); unfinished work by hub
-or person, until done. Background work says yesterday's runs ("needed 212 of 288 runs", or of 1,440 every minute), warns past 70%
+or person, until done. Background work says what yesterday's runs meant ("kept up yesterday, with room to spare" to 70% of them, "only just kept up" to
+95%, "fell behind: syncs and rows came later" past that; the count, 212 of 288 or of 1,440, on hover), warns past 70%
 three days running, and says Trakt's wait today, warning past three hours. Each run still does one person's step, whatever the plan:
 running every minute gives five times the runs; past that, more runs come only from a second copy. The warning says which, by the
 pace yesterday's three days ran at.
