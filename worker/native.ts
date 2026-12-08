@@ -1109,14 +1109,19 @@ export async function syncPlayers(site: Env, hub: {id: string; data: string}, or
   const budget: Budget = {left: most, wrote: 0}, got = await setups(site, hub, origin, budget);
   return budget.wrote ? {...got, changed: true} : got;
 }
+/* Whether someone played anything here (1), or else fetched a title's file here, played or downloaded (0); NULL for neither. Asked
+   of each person, by their own plays (plays_person_recent) and their own named fetches (fetches_titled, migration 0087), a row each
+   at most: asked of the hub's plays (SELECT DISTINCT person FROM plays), it read every play on the hub (learned:L-CO-03). */
+const WHO_PLAYED = `CASE WHEN EXISTS (SELECT 1 FROM plays p WHERE p.hub = people.hub AND p.person = people.id) THEN 1
+  WHEN EXISTS (SELECT 1 FROM fetches f WHERE f.hub = people.hub AND f.person = people.id AND f.title IS NOT NULL) THEN 0 END`;
 interface Budget {left: number; wrote: number}
 async function setups(site: Env, hub: {id: string; data: string}, origin: string, budget: Budget): Promise<Synced> {
   const data = JSON.parse(hub.data) as HubData, service = data.defaults.debrid, env = hosted(site, data);
   // The vault, the groups and the people in one trip to the database: each trip costs as much as a call to AIOStreams.
   const listedHomes = homesOf(data, env.AIOM_ORIGIN);
-  const [secretRows, groupRows, personRows, playRows, pickRows, shelfRows, shareRows, serviceRows, behindRows, healthRows] = await env.DB.batch([env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, name, data FROM groups WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, grp, name, data, jf, left_at, EXISTS (SELECT 1 FROM sync y WHERE y.hub = people.hub AND y.person = people.id AND y.matching = 1) AS synced FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
-    // Who played anything here (1), and who fetched a title's file here, played or downloaded (0).
-    env.DB.prepare('SELECT DISTINCT person, 1 AS played FROM plays WHERE hub = ?1 UNION SELECT DISTINCT person, 0 FROM fetches WHERE hub = ?1 AND title IS NOT NULL').bind(hub.id), env.DB.prepare('SELECT person, picks FROM foryou WHERE hub = ?').bind(hub.id),
+  const [secretRows, groupRows, personRows, pickRows, shelfRows, shareRows, serviceRows, behindRows, healthRows] = await env.DB.batch([env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, name, data FROM groups WHERE hub = ?').bind(hub.id), env.DB.prepare(`SELECT id, grp, name, data, jf, left_at, EXISTS (SELECT 1 FROM sync y WHERE y.hub = people.hub AND y.person = people.id AND y.matching = 1) AS synced,
+      ${WHO_PLAYED} AS played FROM people WHERE hub = ? ORDER BY created, id`).bind(hub.id),
+    env.DB.prepare('SELECT person, picks FROM foryou WHERE hub = ?').bind(hub.id),
     env.DB.prepare('SELECT person, items FROM rows_cache WHERE hub = ? AND kind = ?').bind(hub.id, SHELF),
     // The lists people here shared with the hub (shared.ts): a row for each sharer on everyone else's Home, off until switched on.
     sharesQuery(env, hub.id),
@@ -1131,7 +1136,8 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   const shelves = new Map((shelfRows.results as {person: string; items: string}[]).map(row => [row.person, shelfFrom(row.items)]));
   // What fills each person's For you places today (foryou.ts): only what was picked and kept, so every sync writes the same.
   const forYou = new Map((pickRows.results as {person: string; picks: string}[]).map(row => [row.person, JSON.parse(row.picks) as Record<string, Pick>]));
-  const played = new Set((playRows.results as {person: string; played: number}[]).filter(row => row.played).map(row => row.person)), fetched = new Set((playRows.results as {person: string}[]).map(row => row.person));
+  const whoPlayed = personRows.results as {id: string; played: number | null}[];
+  const played = new Set(whoPlayed.filter(row => row.played === 1).map(row => row.id)), fetched = new Set(whoPlayed.filter(row => row.played !== null).map(row => row.id));
   const vault = vaultFrom(secretRows.results), accounts = new Map<string, string>();
   for (const name of data.services) {const account = SERVICE[name] ? await held<string>(env, vault, hub.id, HUB_OWNER, `debrid:${name}`) : null; if (account) accounts.set(name, account);}
   const key = accounts.get(service);

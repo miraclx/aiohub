@@ -14,6 +14,11 @@ Newest first. Dates are the commit dates on `main`.
   both; a show's with its details). Ratings kept from before are judged as before until a row lists the title again and the ratings
   step looks it up. AIOMetadata's own rows still go by the US rating alone; docs/features.md, Content limits, says where the two
   differ (learned:D-LM-1, L-LM-01). Setups are unchanged.
+- Sending the hub's setups again reads a row a person to learn who has played or fetched anything, not every play on the hub. It
+  read every play and named fetch each time, about 800,000 rows a day at 100 people, the background work's largest read; now about
+  7,600. A day of the local test hub reads about 690,000 rows instead of 1.49 million at 100 people, and 350,000 instead of 600,000
+  at 50; who counts as having played or fetched is the same. Migration 0087 adds an index of the fetches with a title, so someone who
+  only opened titles is not read row by row. docs/limits.md, What sending the setups costs.
 - SubSource's subtitle files reach the apps without the add-on server's own cue at their start (its name, version and a supporter's
   note). The translator's lines are left exactly as they are; a file without that cue, and every OpenSubtitles file, comes byte for
   byte. Done as the file passes through the hub, with no request or call more (docs/limits.md, What SubSource's cue costs). Sources

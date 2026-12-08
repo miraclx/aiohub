@@ -101,9 +101,9 @@ migration 0085). learned:L-CO-03.
   from the clock as it runs). Plays of the same second keep their order: the new index is newest first, as plays_recent is.
 - **The cost of the index:** a play's report that moves its time writes the index too, one row more: 128 a day at 50 people, 227 at
   100 (written rows are 100,000 a day on the Free plan; the day writes about 10,000).
-- **The picks are now about 14% of the background work's reads** at 100 people (75% before). The largest reader left is the hub's
-  setups saved again (`resend`): who has played anything, read from every play of the hub (`SELECT DISTINCT person FROM plays`),
-  about 790,000 rows a day at 100 people.
+- **The picks were then about 14% of the background work's reads** at 100 people (75% before). The largest reader left was the hub's
+  setups saved again (`resend`): who has played anything, read from every play of the hub, about 790,000 rows a day at 100 people
+  (What sending the setups costs, below). Since that is a row a person, the picks are 39%.
 - **Earlier numbers.** The table measured with the redesign (8 December: before bc50db7, after bba7d76) had no history on the hub (the
   harness wrote it under no hub's id), so its reads leave out what each play costs: about 312,000 and 706,000 rows a day at 50 and 100
   people for d861411. What it compared still holds: the redesign wrote the day's log (`pick_days`), one row a pick (131 a day at 50
@@ -114,6 +114,32 @@ migration 0085). learned:L-CO-03.
 - **A new way of scoring re-picks everyone once** (`PICKS_VERSION`): one pick more for each person, through the day's runs one a run,
   ahead of their other steps. At 100 people about 110,000 rows read, 650 written and 500 calls, once, and about 100 runs of a day
   where the step already takes 200 of 288.
+
+### What sending the setups costs
+
+Each time the hub's setups are sent again (`resend`, 48 times a day at 50 people, 76 to 77 at 100), it asks who has played anything
+here and who has fetched a title's file (their Home's watched and interest rows). It asked the hub's plays (`SELECT DISTINCT person
+FROM plays UNION SELECT DISTINCT person FROM fetches`), so it read every play on the hub each time, the background work's largest
+read. Since 8 December it is asked of each person with the people it already reads (native.ts, WHO_PLAYED): whether they have a play,
+by their own plays (plays_person_recent), and only for someone with none, whether they have a fetch with a title, by an index of
+those alone (migration 0087, fetches_titled). A row a person at most. Measured with the scale harness as the picks are (above),
+day 1; before is 05464cd, after 55e997c. learned:L-CO-03.
+
+| People | Rows read a day, before / after | Of it the background work | Who played, a send (a day) | Rows written a day |
+| --- | --- | --- | --- | --- |
+| 50 | 600,903 / 354,436 | 500,669 / 254,188 | 5,185 / 50 (248,876 / 2,400) | 10,304 / 10,305 |
+| 100 | 1,485,552 / 691,122 | 1,210,241 / 415,435 | 10,363 / 100 (797,944 / about 7,600) | 9,728 / 9,707 |
+
+- **The same people.** Who played and who fetched are the same sets as before in every run's database, and on a local hub of 100
+  people with plays, fetches named, and titles opened and never fetched (8,000 plays, 7,700 fetches): someone with both plays and
+  fetches is a player, as before. Sending the setups is now 28% of the background work's reads at 100 people (75% before).
+- **The titles opened and never fetched.** A title opened in an app is a fetch row with no title until its file is asked for, and
+  they come first in a person's fetches by time, so without the new index someone who only opened titles read every one of those
+  rows (on the local hub, 1,249 rows a send instead of 291). Only fetches with a title are in the index, written once, as a fetch is
+  named: one more row written for each fetch, once (none in the harness, which fetches nothing).
+- **The picks** at 50 people are the same, each one; at 100, 117 of 200 days' picks are the same. The picks do not read this, but
+  the day's runs went otherwise (`resend` busy in 76 runs instead of 79, the picks in 110 instead of 104), and which of those waiting
+  is picked next follows the clock: picks were made at other times, their recency parts a tenth apart.
 
 ### What shuffling costs
 
