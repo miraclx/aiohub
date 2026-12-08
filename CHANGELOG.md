@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- Servers: a server that stopped being next in line says "Standing by · ready until 15 Dec" for the week it keeps everyone's setups,
+  and the line under the lists names where your keys actually are, including those servers and any with old setups still to remove.
+- Old setups are named by their server, under its list, not on its row. One the server no longer holds now counts as removed, so
+  those left behind by an earlier move clear by themselves.
+- "History brought over to Yeb for 12 people" shows while a move's history is coming and for a day after, not for a month.
 - Trending, Top Rated and Popular now come from the hub, made once for everyone with the same content limit. Each opens at once
   from the last list the hub kept, and a fresh one is fetched in the background. While its source is down that list stays, and with
   none kept another source stands in: TMDB's trending for Trakt's, Trakt's charts for TMDB's. Posters and details still come from

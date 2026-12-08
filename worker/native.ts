@@ -1337,15 +1337,17 @@ export async function tryServer(site: Env, hub: {id: string; data: string}, orig
   return pages?.enabled === true ? {} : {warning: 'Saved. That server can’t take people’s history along, so what they watched comes back a little at a time.'};
 }
 /* Removes one setup from AIOStreams. AIOStreams answers 400 "invalid details" for a setup that is already gone (seen on staging), so a
-   second try after a half-done removal can finish. Any other refusal means the setup may still be there. */
+   second try after a half-done removal can finish; a 401, as for AIOMetadata (removed, below). Any other refusal means the setup may still be there. */
 async function removeSetup(env: Env, players: Home): Promise<boolean> {
   const answer = await fetch(`${env.UP_ORIGIN}/api/v1/user`, {method: 'DELETE', headers: basic(players), signal: AbortSignal.timeout(AT_ONCE_WAIT)}).catch(() => null);
-  if (answer?.status === 200 || answer?.status === 404) return true;
+  if (answer?.status === 200 || answer?.status === 404 || answer?.status === 401) return true;
   return answer?.status === 400 && ((await answer.json().catch(() => null)) as {error?: {code?: string}} | null)?.error?.code === 'USER_INVALID_DETAILS';
 }
-/* One setup of the hub's removed from its server, AIOStreams' or AIOMetadata's: true once it is gone there. */
+/* One setup of the hub's removed from its server, AIOStreams' or AIOMetadata's: true once it is gone there. A 401 is gone too, as a read
+   takes it (lost: 401 or 404, above): the server holds no setup the hub's password opens (learned:L-AM-05). */
+const GONE = [200, 401, 404];
 const removed = (env: Env, kind: string, setup: {uuid: string; password: string; at?: string}) => kind === 'players' ? removeSetup({...env, UP_ORIGIN: setup.at ?? env.UP_ORIGIN}, setup)
-  : fetch(`${setup.at ?? env.AIOM_ORIGIN}/api/config/delete-user/${setup.uuid}`, {method: 'DELETE', headers: JSON_HEADERS, body: JSON.stringify({password: setup.password}), signal: AbortSignal.timeout(AT_ONCE_WAIT)}).then(answer => answer.status === 200 || answer.status === 404, () => false);
+  : fetch(`${setup.at ?? env.AIOM_ORIGIN}/api/config/delete-user/${setup.uuid}`, {method: 'DELETE', headers: JSON_HEADERS, body: JSON.stringify({password: setup.password}), signal: AbortSignal.timeout(AT_ONCE_WAIT)}).then(answer => GONE.includes(answer.status), () => false);
 /* Every setup the hub has, made, being made or left behind (left:), with what kind of setup each is and the row it is kept in. */
 async function setupsOf(env: Env, hub: string, behind = false) {
   const rows = (await env.DB.prepare(`SELECT owner, kind, value FROM secrets WHERE hub = ? AND (kind IN (${behind ? "'players-was'" : "'players', 'players-was', 'catalogs', 'aiom', 'catalogs-new', 'aiom-new'"}) OR substr(kind, 1, 5) = ?${behind ? '' : ' OR (owner = ? AND kind >= ? AND kind < ? AND substr(kind, -8) != \'-pending\') OR (kind >= ? AND kind < ?) OR (kind >= ? AND kind < ?)'})`).bind(hub, LEFT, ...(behind ? [] : [HUB_OWNER, READY, `${READY}~`, `${PLAYER}${READY_HOME}`, `${PLAYER}${READY_HOME}~`, `catalogs${READY_HOME}`, `catalogs${READY_HOME}~`])).all<{owner: string; kind: string; value: string}>()).results;

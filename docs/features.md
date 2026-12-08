@@ -243,14 +243,17 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   after a change; Background work has a line, Keeping streams ready. A lookup the one in use fails (no answer, an error, too busy,
   or AIOStreams' own error) is asked of the next at once, and a slow one is joined by the next after six seconds, all inside the
   apps' fifteen. Nothing moves: the next lookup asks the first again. Use this one now switches at once. The card says "Also
-  ready" and how many of the hub's sources a server doesn't offer, and that the keys are kept on each.
+  ready" and how many of the hub's sources a server doesn't offer, and a line under both lists names where the keys are.
 - **A Home list.** Other AIOMetadata servers to fall back on, in order, up to three, each tried by doing as it is added (refused
   if it won't take setups or its player apps are off). Everyone's Home setup is made on each and kept the same as the one in use
   (hand edits too), a few people a run; Background work has a line, Keeping Homes ready. Use this one now switches everyone to
   theirs there at once, sends their settings first to anyone whose setup there missed a change, and then fills each one's history
   from the server they left and the hub's copy. The server left goes to the top of the list, setups kept. Setups on a listed
   server are never removed; taken off the list, they are removed as old ones are, once their history is read. The card says
-  "Also ready", or "Getting ready" with how many people's are, and that the keys are kept on each.
+  "Also ready", or "Getting ready" with how many people's are. A server that stopped being next in line says "Standing by · ready
+  until 15 Dec" for the week its setups stay. The keys line names where keys are: the live servers, the next in line, any still in
+  their week, and any with old setups still to be removed. Old setups are said under their list, by the server's name, never on its
+  row; one its server answers 401 for (it no longer holds it) counts as removed.
 - **A listed server that turns the setup down.** A Streams or Home server on a list that refuses the hub's setup (an answer, not
   silence) three runs in a row is named under its row: "<host> didn't accept the hub's setup, so it can't stand in yet." Until
   then, and while it is only silent, it is just getting ready. One it takes clears it.

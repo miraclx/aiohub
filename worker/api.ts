@@ -8,7 +8,7 @@ import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, signed} from './passkeys';
 import {BEHIND, HOME_BEHIND, HUB_OWNER, REFUSED, REFUSED_SAYS, SETUPS, SETUPS_OWNER, SETUPS_VERSION, behindAll, leftShown, previews, refusedKind, readyNext, removePlayers, syncInTurn, tryServer, unlisted, unlistedHome} from './native';
 import {FAILOVER, NOTIFY, homesAfter, keptOf, namer, needsOf, send as notify, sendTo} from './failover';
-import {failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tiers';
+import {KEEP, failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tiers';
 import type {Healths, Side} from './tiers';
 import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
 import {forgetHub, forgetSeats} from './front';
@@ -223,17 +223,24 @@ const names = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]
 const usedOf = (text: unknown) => {try {const got = JSON.parse(String(text ?? '[]')) as unknown; return Array.isArray(got) ? got.filter((row): row is [string, number, number] => Array.isArray(row) && typeof row[0] === 'string').map(([day, used, runs]) => ({day, used: Number(used) || 0, runs: Number(runs) || 0})) : [];} catch {return [];}};
 /* Each listed server's place (tiers.ts): the next in line ('next'), made ready, or standing by ('standby'); and whether it is failing, since
    when and why (`failing`). Only the next in line says how ready it is. */
-const tierOf = (healths: Healths, side: Side, list: string[], url: string) => {
-  const failing = failingOf(healths, side, url);
-  return {role: url === nextOf(healths, side, list) ? 'next' as const : 'standby' as const, ...(failing ? {failing: {since: failing.failing!, why: failing.why ?? 'no answer'}} : {})};
+const tierOf = (healths: Healths, side: Side, list: string[], url: string, held: Held = {}) => {
+  const failing = failingOf(healths, side, url), role = url === nextOf(healths, side, list) ? 'next' as const : 'standby' as const;
+  return {role, ...(failing ? {failing: {since: failing.failing!, why: failing.why ?? 'no answer'}} : {}), ...(role === 'standby' ? keptUntil(held, side, url) : {})};
+};
+/* A server standing by that was the next in line keeps its setups a week (tiers.ts, KEEP; failover.ts, standing): until when (`until`), only
+   while the hub still holds setups there (`hosts`, by host: kinds `<kind>@<host>`) and they were not yet left behind (`cleared`). */
+type Held = {standing?: Record<string, number>; cleared?: string[]; hosts?: string[]};
+const keptUntil = (held: Held, side: Side, url: string) => {
+  const key = healthKey(side, url), since = held.standing?.[key];
+  return since && !held.cleared?.includes(key) && held.hosts?.includes(hostIn(url)) ? {until: since + KEEP} : {};
 };
 /* The Home servers listed, each with its place, and for the next in line how many people's setups are kept there in step (`done`) of how
    many have one in use (`of`). */
-const homesShown = (data: HubData, counts: {homesBehind?: string; homesPeople?: number; refused?: string}, healths: Healths) => {
+const homesShown = (data: HubData, counts: {homesBehind?: string; homesPeople?: number; refused?: string}, healths: Healths, held: Held) => {
   let behind: Record<string, number> = {}; try {behind = JSON.parse(counts.homesBehind ?? '{}') ?? {};} catch {/* none */}
   const of = Number(counts.homesPeople) || 0, refused = behindOf(counts.refused), list = (data.homesAlso ?? []).map(one => one.url);
   return (data.homesAlso ?? []).map(one => {
-    const tier = tierOf(healths, 'home', list, one.url);
+    const tier = tierOf(healths, 'home', list, one.url, held);
     if (tier.role !== 'next') return {url: one.url, ready: false, ...tier};
     const done = Math.max(0, of - (Number(behind[one.url]) || 0));
     return {url: one.url, ready: done >= of, done, of, ...tier, ...(done < of && refused.includes(refusedKind('homes', one.url)) ? {refused: true} : {})};
@@ -242,14 +249,15 @@ const homesShown = (data: HubData, counts: {homesBehind?: string; homesPeople?: 
 /* The Streams servers listed whose setup is behind (native.ts, BEHIND), as kept; or the listed servers that keep refusing the hub's setup
    (native.ts, REFUSED), as their kinds. */
 const behindOf = (items: unknown): string[] => {try {const got = JSON.parse(String(items ?? '[]')); return Array.isArray(got) ? got.map(String) : [];} catch {return [];}};
-const jobsOf = ({failover: _failover, movedOn: _moved, refused: _refused, health: _health, names: _names, homesAt, homesDue, homesBehind: _homes, homesPeople: _people, streamsAt, streamsBehind, syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, historyToCopy, historyMoving, historyMoved, used, traktWaited, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number; every: number}, address: string) => ({...rest, ...hours,
+const jobsOf = ({failover: _failover, readyHosts: _ready, movedOn: _moved, refused: _refused, health: _health, names: _names, homesAt, homesDue, homesBehind: _homes, homesPeople: _people, streamsAt, streamsBehind, syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, historyToCopy, historyMoving, historyMoved, used, traktWaited, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number; every: number}, address: string) => ({...rest, ...hours,
   used: usedOf(used), traktWaited: Math.max(0, Number(traktWaited) || 0),
   // Copies of people's history on their own servers (history.ts): only once there is one.
   ...(historyAt ? {historyAt: Math.floor(Number(historyAt)), historyKept: Number(historyKept) || 0, historyBig: Number(historyBig) || 0} : {}),
   // And how many people with a setup of their own have no copy yet (the first copies are made a few a run).
   ...(Number(historyToCopy) ? {historyToCopy: Number(historyToCopy)} : {}),
-  // After a move (native.ts, moveHome; history.ts, verify): how many people's history is seen on their new setup (in the last 30 days),
-  // and how many are still being brought over. Counts only, while there are any.
+  // After a move (native.ts, moveHome; history.ts, verify): how many people's history is seen on their new setup, of those switched with
+  // the last move (within a day of its last switch), and how many are still being brought over. Counts only, while some are still being
+  // brought over and for a day after the last arrived: a move's line, not a standing one (it read on for 30 days, under a move long done).
   ...(Number(historyMoving) || Number(historyMoved) ? {historyMoving: Number(historyMoving) || 0, historyMoved: Number(historyMoved) || 0} : {}),
   // Setups left on a server the hub moved away from (native.ts, leaving): only once there ever were any.
   ...(Number(leftDue) || leftAt ? {leftAt: leftAt ?? null, leftDue: Number(leftDue) || 0} : {}),
@@ -362,13 +370,15 @@ async function state(env: Env, who: Who) {
       (SELECT at FROM runs WHERE job = 'streams-ready') AS streamsAt, (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'streams-behind') AS streamsBehind,
       (SELECT items FROM rows_cache WHERE hub = '#site' AND person = '#hub' AND kind = 'servers') AS health, (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'uptime') AS names,
       (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'failover') AS failover, (SELECT count(*) FROM server_history WHERE hub = ?1 AND switched >= 1000 * json_extract((SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'failover' AND json_valid(items)), '$.moved.at')) AS movedOn,
+      (SELECT json_group_array(DISTINCT substr(kind, instr(kind, '@') + 1)) FROM secrets WHERE hub = ?1 AND ((kind >= 'aiom@' AND kind < 'aiom@~') OR (kind >= 'catalogs@' AND kind < 'catalogs@~') OR (kind >= 'players@' AND kind < 'players@~')) AND substr(kind, -8) != '-pending') AS readyHosts,
       (SELECT at FROM runs WHERE job = 'homes-ready') AS homesAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'home-behind') AS homesDue, (SELECT count(*) FROM secrets WHERE hub = ?1 AND kind = 'aiom') AS homesPeople,
       (SELECT json_group_object(url, n) FROM (SELECT j.value AS url, count(*) AS n FROM rows_cache r, json_each(r.items) j WHERE r.hub = ?1 AND r.kind = 'home-behind' AND json_valid(r.items) GROUP BY j.value)) AS homesBehind,
       (SELECT at FROM runs WHERE job = 'leaving') AS leftAt, (SELECT count(*) FROM secrets WHERE hub = ?1 AND (kind = 'players-was' OR substr(kind, 1, 5) = 'left:')) AS leftDue,
       (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'backup') AS backupAt, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'needs') AS needsAt,
       (SELECT max(at) / 1000 FROM server_history WHERE hub = ?1) AS historyAt, (SELECT count(*) FROM server_history WHERE hub = ?1 AND body IS NOT NULL) AS historyKept, (SELECT count(*) FROM server_history WHERE hub = ?1 AND big > 0) AS historyBig,
       (SELECT count(*) FROM secrets s WHERE s.kind = 'aiom' AND s.hub = ?1 AND NOT EXISTS (SELECT 1 FROM server_history c WHERE c.hub = s.hub AND c.person = s.owner AND (c.body IS NOT NULL OR c.big > 0))) AS historyToCopy,
-      (SELECT count(*) FROM server_history WHERE hub = ?1 AND owed > 0) AS historyMoving, (SELECT count(*) FROM server_history WHERE hub = ?1 AND owed = 0 AND verified > unixepoch() * 1000 - 2592000000) AS historyMoved,
+      (SELECT count(*) FROM server_history WHERE hub = ?1 AND owed > 0) AS historyMoving, (SELECT count(*) FROM server_history WHERE hub = ?1 AND owed = 0 AND verified > 0 AND switched > (SELECT max(switched) FROM server_history WHERE hub = ?1) - 86400000
+        AND ((SELECT max(verified) FROM server_history WHERE hub = ?1) > unixepoch() * 1000 - 86400000 OR EXISTS (SELECT 1 FROM server_history WHERE hub = ?1 AND owed > 0))) AS historyMoved,
       (SELECT json_group_array(json_array(substr(job, ${USED.length + 1}), count, coalesce(since, 0))) FROM (SELECT job, count, since FROM runs WHERE job > '${USED}' AND job < '${USED}' || ?2 ORDER BY job DESC)) AS used,
       (SELECT count FROM runs WHERE job = '${WAITED}' || ?2) AS traktWaited`).bind(hub.id, new Date().toISOString().slice(0, 10), LINK, SETUPS_OWNER, SETUPS),
     // Who has played something here: their Recently Watched has something in it even without Trakt or MDBList. One look per
@@ -462,16 +472,18 @@ async function state(env: Env, who: Who) {
   // listed Home server is neither).
   const healths = healthsOf((jobs.results[0] as {health?: string}).health), nextHome = nextOf(healths, 'home', (data.homesAlso ?? []).map(one => one.url).filter(url => url !== (data.metaUrl || env.AIOM_ORIGIN)));
   const leaving = !mine && Number((jobs.results[0] as {leftDue?: number}).leftDue) ? await leftShown(env, hub.id, nextHome ? [nextHome] : []) : [];
+  // Where setups are still kept a week after their server stopped being the next in line (keptUntil).
+  const kept_ = keptOf((jobs.results[0] as {failover?: string | null}).failover), held: Held = {standing: kept_.standing, cleared: kept_.cleared, hosts: names((jobs.results[0] as {readyHosts?: string}).readyHosts)};
   return {
     role: mine ? 'person' : 'owner', personId: mine ?? null,
     hub: {
       name: '', serverName: data.serverName ?? '', code: hub.code, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [],
       // The other Streams servers listed, for the manager: each with the sources it does not offer and whether the hub's setup there is in
       // step with the one in use (native.ts, ready); one not, that keeps refusing it, says so (`refused`).
-      ...(mine || !data.streamsAlso?.length ? {} : {streamsAlso: (data.streamsAlso ?? []).map(one => {const tier = tierOf(healths, 'streams', (data.streamsAlso ?? []).map(other => other.url), one.url), ready = tier.role === 'next' && !behindOf((jobs.results[0] as {streamsBehind?: string}).streamsBehind).includes(one.url); return {url: one.url, missing: one.missing ?? [], ready, ...tier, ...(tier.role === 'next' && !ready && behindOf((jobs.results[0] as {refused?: string}).refused).includes(refusedKind('streams', one.url)) ? {refused: true} : {})};})}),
+      ...(mine || !data.streamsAlso?.length ? {} : {streamsAlso: (data.streamsAlso ?? []).map(one => {const tier = tierOf(healths, 'streams', (data.streamsAlso ?? []).map(other => other.url), one.url, held), ready = tier.role === 'next' && !behindOf((jobs.results[0] as {streamsBehind?: string}).streamsBehind).includes(one.url); return {url: one.url, missing: one.missing ?? [], ready, ...tier, ...(tier.role === 'next' && !ready && behindOf((jobs.results[0] as {refused?: string}).refused).includes(refusedKind('streams', one.url)) ? {refused: true} : {})};})}),
       // The other Home servers listed, for the manager: for each, how many of the people with a setup in use have theirs kept there in step
       // (native.ts, homesReady), of how many; one not ready that keeps refusing them says so (`refused`).
-      ...(mine || !data.homesAlso?.length ? {} : {homesAlso: homesShown(data, jobs.results[0] as {homesBehind?: string; homesPeople?: number; refused?: string}, healths)}), traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: data.addons, defaults: data.defaults, rows: data.rows, v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'),
+      ...(mine || !data.homesAlso?.length ? {} : {homesAlso: homesShown(data, jobs.results[0] as {homesBehind?: string; homesPeople?: number; refused?: string}, healths, held)}), traktLink: env.AIOM_ORIGIN || data.metaUrl ? `${data.metaUrl || env.AIOM_ORIGIN}/api/auth/trakt/authorize` : '', services: data.services, addons: data.addons, defaults: data.defaults, rows: data.rows, v: hub.version, tmdb: keys.results.some(row => (row as {kind: string}).kind === 'key:tmdb'), mdblist: keys.results.some(row => (row as {kind: string}).kind === 'key:mdblist'),
       ...(account === null ? {} : {mdblistAccount: account}), scrobble: !!env.TRAKT_CLIENT_ID, traktClient: env.TRAKT_CLIENT_ID ?? '',
       // The web player the Devices page links to (WEB_PLAYER, util.ts), '' for none.
       webPlayer: webPlayer(env),

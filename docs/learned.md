@@ -307,6 +307,17 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Code: `worker/everyone.ts`, `docs/graph.md`
 - Re-check: after an AIOMetadata update.
 
+### L-AM-05 A setup the server no longer holds answers 401 to its removal
+- Tags: aiom, failover
+- Seen: seven old setups left on one AIOMetadata server by a 6 Dec move stayed "still to be removed": the server answered 401 to each
+  removal, as it answers a read of a setup it does not hold (a read's 401 or 404 already meant lost: native.ts, `lost`). The cleanup counted
+  only 200 and 404 as gone, so it would have tried them daily for 30 days and then given up, keys "staying there".
+- Evidence: the manager's Servers card and the cleanup's records, 8 Dec (private evidence under this id).
+- Confidence: measured, 7 setups on one server; AIOStreams' answer to the same not seen (it says 400 "invalid details" for one gone:
+  native.ts, removeSetup).
+- Led to: a 401 to a removal counts as gone, on both servers, as reads take it.
+- Code: `worker/native.ts` (removed, removeSetup)
+
 ### D-AM-1 Everybody's rows are the hub's, with a stand-in each
 - Decided: by the owner (step 3 of docs/graph.md, approved); built 8 Dec.
 - Reason: Trending, Top Rated, Popular and the Mixed Genre folders were each person's AIOMetadata setup's, on its own cache: nothing

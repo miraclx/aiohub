@@ -7816,6 +7816,9 @@ test('moving to another AIOMetadata server: every setup is made there and checke
   fake.dead.delete('one:aiom'); await leaveNow();
   assert.deepEqual(leftNow(), []); assert.ok([...before].every(uuid => !fake.homes.has(uuid)));
   shown = (await owner('GET', '/api/state')).body.hub; assert.equal(shown.leaving, undefined); assert.equal(shown.jobs.leftDue, 0); assert.ok(shown.jobs.leftAt > 0);
+  // One its server no longer holds answers 401 to the removal, as to a read: gone, not tried again (8 Dec, seven such kept for good).
+  keepSecret('#hub', 'left:lost-1', {uuid: 'lost-1', password: 'p', at: UP, kind: 'catalogs', since: Math.floor(Date.now() / 1000), next: 0, tries: 0});
+  await leaveNow(); assert.deepEqual(leftNow(), []);
   // One not removed in thirty days is given up on: the card says it stays there, and that is let go thirty days on.
   const ago = Math.floor(Date.now() / 1000) - 31 * 86_400; keepSecret('#hub', 'left:gone-1', {uuid: 'gone-1', password: 'p', at: 'http://127.0.0.1:9', kind: 'catalogs', since: ago, next: 0, tries: 29});
   await leaveNow(); assert.deepEqual(leftNow().map(row => [row.value.gaveUp > 0, row.value.password]), [[true, '']]);
@@ -8128,6 +8131,9 @@ test('a move is safe for history: each person’s outcome is kept; the setup the
     }
     assert.ok(historyOf('Dan').ratings.some(row => row.metaId === 'tt0944947'), 'from the setup he first left');
     assert.deepEqual(await moved(), [MOVERS.length, 0], 'the Servers card: brought over');
+    // A day after the last arrived the line goes: a move's line, not a standing one (it read on for 30 days).
+    sql('UPDATE server_history SET verified = verified - 2 * 86400000 WHERE verified > 0'); assert.deepEqual(await moved(), [undefined, undefined], 'the Servers card: a day on');
+    sql('UPDATE server_history SET verified = verified + 2 * 86400000 WHERE verified > 0');
     await leaveNow(); for (const name of MOVERS) assert.deepEqual(heldNow(name), [], `${name}: removed`);
   } finally {fake.importRefuse = 0;}
 });
@@ -8755,8 +8761,11 @@ test('tiered readiness: only the next in line is made ready, one standing by hol
   } finally {sql("DELETE FROM hubs WHERE id = 'tier-other'; DELETE FROM rows_cache WHERE hub = 'tier-other'");}
   // Standing by a week: its setups there are left behind for the cleanup (each held until its history is read, where that applies).
   const standing = keptFailover().standing[`home ${TWO}`]; assert.ok(standing > 0);
+  // Meanwhile its row says until when (api.ts, keptUntil: "Standing by · ready until"); once they are left behind, nothing.
+  assert.equal((await shownHomes()).homesAlso.find(one => one.url === TWO).until, standing + 7 * 86_400);
   sql(`UPDATE rows_cache SET items = json_set(items, '$.standing."home ${TWO}"', ${Math.floor(at / 1000) - 8 * 86_400}) WHERE kind = 'failover' AND hub = '${hubId}'`);
   assert.equal(await trigger(at + 300_000), false);
+  assert.equal((await shownHomes()).homesAlso.find(one => one.url === TWO).until, undefined);
   for (const name of everyone) {assert.equal(readyOn(TWO, name), undefined, name); assert.ok(leftNow().some(row => row.owner === name && row.value.at === TWO), name);}
   assert.ok(readyOn(THREE, 'ada')?.uuid, 'the next in line keeps hers');
   // (Only those: an older one on a silent server, which the tests after these rest on, is not due.)
