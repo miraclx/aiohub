@@ -1719,7 +1719,10 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   // how many so far), where streams come from under the Streams list, Needs a look above the lists, and Background work's row while a list
   // is kept. (The moves themselves are the Worker's, tried in tests/aiom.test.mjs.)
   const acted = await owner.context().newPage(); await acted.setViewportSize({width: 1280, height: 900}); acted.on('pageerror', error => errors.push(error.message));
-  const movedAt = Math.floor(Date.now() / 1000) - 600, NOWHERE = 'No other Home server answered, so everyone is still on midnight.example. Add another one to the list.';
+  // (By the page's clock, not this process's: the owner's pages run on the clock installed for the Health page's own test above, which
+  // is behind real time by however long the run took since, so "ready until" and plain "Standing by" were told apart wrongly once a
+  // loaded run had let it fall behind by more than ten minutes.)
+  const movedAt = Math.floor(await owner.evaluate(() => Date.now()) / 1000) - 600, NOWHERE = 'No other Home server answered, so everyone is still on midnight.example. Add another one to the list.';
   const shownAs = async shown => {await acted.unrouteAll(); await acted.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); const {homesAlso, left, ...failover} = shown; body.hub.failover = failover; body.hub.homesAlso = homesAlso ?? [{url: first, role: 'next', ready: true, done: 3, of: 3}]; if (left) body.hub.leaving = left; await route.fulfill({response: got, json: body});}); await acted.goto(BASE + '/#/hub/health'); await acted.reload();};
   for (const [shown, side, line] of [
     [{moved: {at: movedAt, from: 'midnight.example', to: '127.0.0.1', people: 3, done: 7, of: 11}}, 'home', /^Moving everyone to 127\.0\.0\.1: 7 of 11 people so far\.$/],
