@@ -5,18 +5,25 @@
      trakt-liked.<id>), its name as their Trakt last gave it, a random id it is served under (`id`), and a random id for the
      sharer (`sharer`), the same for each of their lists. Both mean something only in their own hub: every read here goes by hub
      and id together, so a list shared in one hub is never seen or served in another, whatever id is asked for.
-   - What everyone else in the hub gets: offered in Add row, on no Home until added (by them, or their manager on their Home): ONE
-     row per sharer, "Shared by <name>" (data.ts, sharesFor: shared-by.<sharer id>), or any of the lists as a row of its own
-     (shared.<list's served id>, the same catalog its tile opens). The one row is a collection with a wide tile for each list they shared
-     (native.ts, homeOf), pictured like their own lists rows (shelf.ts: the cron works out the sharer's lists and pictures ahead,
-     for anyone who shares as for anyone with a lists row on). A list shared later is a new tile by itself, one unshared goes,
-     and with nothing shared the row goes. The sharer is never offered their own.
-   - What anyone is told: the row's id, the sharer's name, each list's served id, name and picture. Not the sharer's id (only the
-     manager and the sharer get that), not which Trakt list it is (only the sharer), never their login.
+   - What everyone else in the hub gets: offered in Add row, on no Home until added (by them, or by their manager on their Home, the
+     hub's Home or a group's, where it reaches everyone who follows that Home, as any row there does): ONE row per sharer, "Shared
+     by <name>" (data.ts, sharesFor: shared-by.<sharer id>), or any of the lists as a row of its own (shared.<list's served id>, the
+     same catalog its tile opens). The one row is a collection with a wide tile for each list they shared (native.ts, homeOf),
+     pictured like their own lists rows (shelf.ts: the cron works out the sharer's lists and pictures ahead, for anyone who shares
+     as for anyone with a lists row on). A list shared later is a new tile by itself, one unshared goes, and with nothing shared the
+     row goes, from every Home that had it (data.ts: rowsOf for a person's, sharesOn for the hub's and a group's).
+   - The sharer is never offered their own. One that reaches them from the hub's or their group's Home (and stays, when they make
+     that Home their own) shows each list once: a list their My lists or Lists I liked row there shows already is left out of it
+     (data.ts, onceOn), and with nothing left it is not sent, their page saying why. So nobody sees a list of theirs twice, and the
+     manager can still put a sharer's lists before everyone. Only the Worker and the sharer know which list each is, so the
+     manager's view of the sharer's Home shows the row whole (learned:D-SH-1).
+   - What anyone is told: the row's id, the sharer's name, each list's served id, name and picture, whichever Home it is on. Not the
+     sharer's id (only the manager and the sharer get that), not which Trakt list it is (only the sharer), never their login.
    - How a tile is served: by the hub, reading the list as the sharer's own (rows.ts, fill: list_shared_<id>), with their login,
      so it works for someone without Trakt and for a private list of theirs. It is read and kept once per hub, sharer and list
      (the sharer's own copy, `list_mine_<id>` or `list_liked_<id>` in rows_cache), whoever asks. Each person's content limit
-     still applies to what they are handed (limit.ts).
+     still applies to what they are handed (limit.ts), whichever Home the row came from. The hub's and the groups' own setups,
+     which no app reads, never hold one (homeOf sends it only to a person's setup).
    - When a list goes: the sharer stops sharing it, disconnects Trakt (trakt.ts, forgetTrakt), it is deleted or made private on
      Trakt (seen when their own lists are read: api.ts, ownLists; or when Trakt says it is not there: rows.ts), or they leave the
      hub (the same forgetTrakt, with the hub's other tables). A share whose sharer has no Trakt connection is never listed or

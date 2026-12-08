@@ -120,7 +120,7 @@ export async function ahead(env: Env, all: Scan): Promise<boolean> {
     if (!top || !group) continue;
     const theirs = JSON.parse(group.data) as {rows: Row[] | null; settings: Partial<Settings>}, own = JSON.parse(row.data) as {rows: Row[] | null; picks?: Record<string, boolean>};
     // Is either on their Home, whatever they have watched so far; and, with Trakt connected, is there anything Trakt may not know of.
-    const on = (!all.linked.has(who) || all.keyed.has(who) || !all.synced.has(who) || all.fetched.has(who)) && rowsOf(own.rows, theirs.rows ?? top.rows, {trakt: false, lists: true, watched: true}, own.picks).some(item => item.on && (item.id === 'up-next' || item.id === 'new-for-you'));
+    const on = (!all.linked.has(who) || all.keyed.has(who) || !all.synced.has(who) || all.fetched.has(who)) && rowsOf(own.rows, theirs.rows ?? top.rows, {trakt: all.linked.has(who), synced: all.synced.has(who), lists: true, watched: true}, own.picks).some(item => item.on && (item.id === 'up-next' || item.id === 'new-for-you'));
     if (on && (!before || time - before.at >= DAY)) due.push({hub: row.hub, person: row.id, at: before?.at ?? 0});
     if (!on && before) off.push(env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(row.hub, row.id, AHEAD));
   }

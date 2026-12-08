@@ -16,7 +16,8 @@ const LATER: Record<string, string> = {
   'recently-watched': 'Fills for each person from Trakt, MDBList or what they play here',
   'watchlist': 'Appears once someone connects Trakt or MDBList. With both, it is one list',
   'recommended-movies': 'Fills for each person from what they watch, and from Trakt', 'recommended-series': 'Fills for each person from what they watch, and from Trakt',
-  'up-next': 'Fills for each person from Trakt, or from what they watch here', 'new-for-you': 'Fills for each person from Trakt, or from what they watch here and their watchlist',
+  // Up Next reaches only those whose app's own Next Up can't cover it (data.ts, nextFor).
+  'up-next': 'Shown only to people whose Trakt sync is off', 'new-for-you': 'Fills for each person from Trakt, or from what they watch here and their watchlist',
 };
 // On a hub or group Home a pick place is kept for each person too: what fills it is picked for them every day.
 const laterOf = (row: Row) => isPlace(row.id) ? `${PLACE_SHOWN.title} · ${EACH}` : LATER[row.id] ?? `${row.source} · Appears once someone connects Trakt`;
@@ -210,8 +211,11 @@ export interface HomeProps {
   followLabel?: string; onFollow?: () => void; followBody?: string; canAdd?: boolean; canArrange?: boolean; mine?: boolean;
   /* On a person's own page, when they may not add rows: a quiet line where the Add row button would be, saying who can turn it on. */
   addHint?: string;
-  /* On a person's own Home: what others in the hub shared (sharedWith in data.ts), for Add row to offer. */
+  /* What people in the hub shared (worker/shared.ts), for the rows of it this Home has, and for Add row to offer: on a person's Home
+     everyone's but their own (sharedWith in data.ts), on the hub's or a group's everyone's. */
   shared?: Shared[];
+  /* A quiet line for a row that is there and adds nothing now, by its id (data.ts, quietOf). */
+  notes?: Record<string, string>;
   /* Whose Home this is, when it is a person's: their own rows' posters show only here. */
   person?: string;
   /* On a real hub: looks a pasted link up, and only what really reaches the player apps is offered. */
@@ -230,7 +234,7 @@ export interface HomeProps {
      ("the hub’s Home", "the Family group’s Home"). It says how this one differs (data.ts, differences); Reset is onFollow. */
   above?: {rows: Row[]; name: string};
 }
-export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], forYou, onPlace, onCheckLists, onRefresh, above}: HomeProps) {
+export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], notes = {}, forYou, onPlace, onCheckLists, onRefresh, above}: HomeProps) {
   const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null);
   // A pick place switched off is listed among the switched off only for someone without Add row, who could not bring one back
   // otherwise; with Add row, "Another picked row" does that, and the pick places already on Home say there are some.
@@ -326,7 +330,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
       if (from >= 0 && from !== to) onChange(rows.map(row => row.on ? next.next().value! : row), 'Order saved');
     }}>
       <ol className="rows"><FirstRow/>{listed.map(row => fresh.has(row.id) || only.has(row.id) ? <Ghost key={row.id} name={placeName(row)} says={`${fresh.has(row.id) ? 'New on' : 'Only on'} ${above!.name}`} onAdd={canArrange ? () => addHere(row) : undefined}/>
-        : <RowCard key={row.id} row={row} index={on.indexOf(row)} tag={tag(row)} pill={pill?.(row)} locked={!canArrange} later={placeHeld(row, level)} held={nows?.[row.id]} person={person} limit={limit} times={times} lists={listsOf(row)} kept={!!forYou?.places[row.id]?.keep} reason={forYou?.places[row.id] ? reasonOf(forYou.places[row.id], mine) : ''} waiting={waitingOf(row, true)} mark={diff?.marks[row.id]} place={numbered.indexOf(row.id) + 1 || undefined}
+        : <RowCard key={row.id} row={row} index={on.indexOf(row)} tag={tag(row)} pill={pill?.(row)} locked={!canArrange} later={placeHeld(row, level)} held={nows?.[row.id]} person={person} limit={limit} times={times} lists={listsOf(row)} kept={!!forYou?.places[row.id]?.keep} reason={forYou?.places[row.id] ? reasonOf(forYou.places[row.id], mine) : ''} waiting={waitingOf(row, true) ?? notes[row.id]} mark={diff?.marks[row.id]} place={numbered.indexOf(row.id) + 1 || undefined}
         onToggle={() => set(row.id, {on: false}, `“${row.title}” is off Home`)}
         onOpen={() => isPlace(row.id) && canArrange && row.pick && (onMute || onPlace) ? setPlaceOpen(row.id) : setArranging(row.id)}/>)}</ol>
     </DragDropProvider>
@@ -351,8 +355,8 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
         <ul className="picks compact">{(allLists ? theirs : theirs.slice(0, 5)).map(item => choice(item, pillOf(item, mine) ? item.kind.replace(/^List · /, '') : `${item.source.split(' · ')[0]} · ${item.kind.replace(/^List · /, '')}`))}</ul>
           {theirs.length > 5 && !allLists && <button type="button" className="link more" onClick={() => setAllLists(true)}>Show all {theirs.length}</button>}</>}
       {/* Lists others in the hub shared, by who shared them: all of theirs as one row, or any list as a row of its own. */}
-      {!!shared.length && <><h3 className="sheet-sub">Shared in this hub</h3>
-        {shared.map(share => {
+      {shared.some(share => share.by !== person) && <><h3 className="sheet-sub">Shared in this hub</h3>
+        {shared.filter(share => share.by !== person).map(share => {
           const item = (row: Row, title: string, note: string) => {const here = rows.find(each => each.id === row.id);
             return <li key={row.id}><button type="button" disabled={here?.on} onClick={() => here ? back(here) : add(row)}><span><strong>{title}</strong><small>{here ? here.on ? 'On Home' : 'Switched off' : note}</small></span></button></li>;};
           return <div key={share.id} className="pick-section"><h4>{share.from}</h4><ul className="picks compact">{item(sharedRow(share), `All of ${share.from}’s lists, as a collection`, `${share.lists.length} ${share.lists.length === 1 ? 'list' : 'lists'}, a folder for each`)}

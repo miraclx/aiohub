@@ -2749,6 +2749,87 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
   assert.equal((await owner('PUT', '/api/people/ben', {name: after.name, groupId: after.groupId, rows: after.rows, picks, settings: after.settings, can: after.can, paused: after.paused, trakt: after.trakt, lists: after.lists, v: after.v})).status, 200);
   assert.deepEqual(await syncAll(), {state: 'ok'});
 });
+/* The same lists on the hub's Home and a group's (learned:D-SH-1). Ada shares, and follows the hub's Home (her group's follows it);
+   Ben follows Friends'. Both are put back as they were after. */
+test('lists shared with the hub on the hub’s Home and a group’s: everyone following it gets them, under their own limit; the sharer each list once (none sent when her own lists rows hold them all); gone from every Home as lists go; never another hub’s', async () => {
+  trakt.expiresIn = 7 * 86400; await connect();
+  const hubId = sql('SELECT id FROM hubs')[0].id, state = async () => (await owner('GET', '/api/state')).body.hub, was = await state();
+  const kept = Object.fromEntries(['ada', 'ben'].map(id => [id, was.people.find(person => person.id === id)])), friends = was.groups.find(group => group.id === 'friends');
+  for (const list of ['trakt-mine.501', 'trakt-liked.777']) assert.equal((await adaSite('POST', '/api/people/ada/share', {list, on: true})).status, 200);
+  for (let i = 0; i < 8 && !sql("SELECT 1 FROM rows_cache WHERE person = 'ada' AND kind = 'shelf'").length; i++) await cron();
+  const ids = Object.fromEntries(sql('SELECT list, id, sharer FROM shared_lists').map(row => [row.list, row])), row = `shared-by.${ids['trakt-mine.501'].sharer}`;
+  const mineId = ids['trakt-mine.501'].id, likedId = ids['trakt-liked.777'].id, collection = `aiohub-${row.replace('.', '-')}`;
+  // Another hub's list, under an id a manager could type: never on anyone's Home here.
+  sql("INSERT INTO shared_lists (hub, person, list, id, sharer, name, at) VALUES ('elsewhere', 'eve', 'trakt-mine.501', 'abcdefabcdef', 'fedcbafedcba', 'Eve’s list', 0)");
+  const home = name => [...fake.homes.values()].find(item => item.config.jellyfinUserName === name).config;
+  const folders = name => (home(name).collections?.find(item => item.id === collection)?.folders ?? []).map(folder => folder.title).sort();
+  const listRow = (name, id) => home(name).catalogs.find(item => item.id === `custom.aiohub_rows.all.list_shared_${id}` && item.showInHome);
+  const hubRows = async rows => owner('PUT', '/api/hub', {...await state(), rows}), groupRows = async rows => owner('PUT', '/api/groups/friends', {...(await state()).groups.find(group => group.id === 'friends'), rows});
+  try {
+    for (const id of ['ada', 'ben']) await setPerson(id, () => ({rows: null, picks: null}));
+    // The manager adds Ada's row to the hub's Home, and Eve's id from the other hub: Ben, following it through Friends, gets Ada's.
+    const shared = {id: row, title: 'Shared by Ada', kind: 'Collection · 2 lists', source: 'Trakt', origin: 'hub', on: true};
+    assert.equal((await hubRows([shared, {...shared, id: 'shared-by.fedcbafedcba', title: 'Shared by Eve'}, ...was.rows])).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+    assert.deepEqual(folders('Ben'), ['Heist nights', 'Liked one']);
+    assert.ok(!home('Ben').collections.some(item => /fedcbafedcba/.test(item.id)), 'never another hub’s');
+    // Read with her login under Ben's own limit (Kids): nothing until a title is rated for him.
+    const ben = home('Ben').catalogs.find(item => item.id === `custom.aiohub_rows.all.list_shared_${mineId}`);
+    sql("DELETE FROM rows_cache WHERE person = 'ben' AND kind = 'certs'"); assert.deepEqual((await (await fetch(ben.sourceUrl)).json()).metas, []);
+    // Ada, its sharer, follows the hub's Home too: hers shows each list once, and with neither of her own lists rows on, both are in it.
+    assert.deepEqual(folders('Ada'), ['Heist nights', 'Liked one']);
+    // A Home of her own from it, with My lists on: the list she made is there, so the shared row holds the one she liked; with
+    // Lists I liked on too, nothing is left of it and it is not sent. Her page says why (data.ts, quietOf: the site's).
+    const own = (await state()).rows, mine = {id: 'trakt-lists', title: 'My lists', kind: 'Collection · 2 lists', source: 'Trakt and MDBList · your lists', origin: 'own', on: true};
+    const liked = {id: 'trakt-liked-lists', title: 'Lists I liked', kind: 'Collection · 2 lists', source: 'Trakt and MDBList · lists you liked', origin: 'own', on: true};
+    await setPerson('ada', () => ({rows: [mine, ...own]})); await syncAll(); assert.deepEqual(folders('Ada'), ['Liked one']);
+    assert.ok(home('Ada').collections.find(item => item.id === 'aiohub-trakt-lists').folders.some(folder => folder.title === 'Heist nights'), 'in My lists instead');
+    await setPerson('ada', () => ({rows: [mine, liked, ...own]})); await syncAll(); assert.equal(home('Ada').collections.find(item => item.id === collection), undefined);
+    // A list of hers as a row of its own, the same: not sent while My lists has it.
+    await setPerson('ada', () => ({rows: [mine, {id: `shared.${mineId}`, title: 'Heist nights', kind: 'List', source: 'Shared by Ada', origin: 'hub', on: true}, ...own]})); await syncAll();
+    assert.equal(listRow('Ada', mineId), undefined); await setPerson('ada', () => ({rows: [{...mine, on: false}, {id: `shared.${mineId}`, title: 'Heist nights', kind: 'List', source: 'Shared by Ada', origin: 'hub', on: true}, ...own]})); await syncAll(); assert.ok(listRow('Ada', mineId));
+    // Friends' own Home, with the list she liked as a row of its own: Ben gets it, and the hub's collection no more (Friends' Home is its own now).
+    const list = {id: `shared.${likedId}`, title: 'Liked one', kind: 'List', source: 'Shared by Ada', origin: 'group', on: true};
+    assert.equal((await groupRows([list, ...was.rows])).status, 200); await syncAll();
+    assert.ok(listRow('Ben', likedId)); assert.deepEqual(folders('Ben'), []);
+    // Unshared: gone from Friends' Home in Ben's apps, and so from the hub's (Ada's own Home keeps hers while it is shared).
+    sql('DELETE FROM foryou_sync'); assert.equal((await adaSite('POST', '/api/people/ada/share', {list: 'trakt-liked.777', on: false})).status, 200);
+    assert.deepEqual(sql('SELECT hub FROM foryou_sync'), [{hub: hubId}], 'the setups are due to follow'); await syncAll(); assert.equal(listRow('Ben', likedId), undefined);
+    assert.equal((await groupRows(null)).status, 200); await syncAll(); assert.deepEqual(folders('Ben'), ['Heist nights']);
+    // Trakt disconnected: everything she shared leaves every Home.
+    assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200); await syncAll();
+    assert.deepEqual(folders('Ben'), []); assert.equal(listRow('Ada', mineId), undefined);
+  } finally {
+    sql('DELETE FROM shared_lists'); await hubRows(was.rows); await groupRows(friends.rows ?? null);
+    for (const id of ['ada', 'ben']) await setPerson(id, () => ({rows: kept[id].rows, picks: kept[id].picks ?? null}));
+    if (sql("SELECT 1 FROM secrets WHERE owner = 'ada' AND kind = 'trakt-scrobble'").length) await adaSite('DELETE', '/api/people/ada/scrobble');
+    await syncAll();
+  }
+});
+/* Up Next as the apps get it (learned:D-RW-1): Ada with Trakt, Ben without. Both are put back as they were after. */
+test('Up Next on the hub’s Home reaches only someone with Trakt connected and its sync off; on a Home of their own it stays as they set it', async () => {
+  trakt.expiresIn = 7 * 86400; await connect();
+  const hubId = sql('SELECT id FROM hubs')[0].id, state = async () => (await owner('GET', '/api/state')).body.hub, was = await state(), syncWas = sql("SELECT matching FROM sync WHERE person = 'ada'")[0]?.matching ?? null;
+  const kept = Object.fromEntries(['ada', 'ben'].map(id => [id, was.people.find(person => person.id === id)]));
+  const upNext = name => catalogsOf(name).find(item => item.id === 'custom.aiohub_rows.series.up_next'), on = rows => rows.some(row => row.id === 'up-next') ? rows.map(row => row.id === 'up-next' ? {...row, on: true} : row) : [...rows, {id: 'up-next', title: 'Up Next', kind: 'Series', source: 'Trakt', origin: 'hub', on: true, core: true}];
+  const synced = value => sql(`INSERT INTO sync (hub, person, matching, checked) VALUES ('${hubId}', 'ada', ${value}, 9000000000) ON CONFLICT (hub, person) DO UPDATE SET matching = ${value}, checked = 9000000000`);
+  try {
+    for (const id of ['ada', 'ben']) await setPerson(id, () => ({rows: null, picks: null}));
+    synced(0); assert.equal((await owner('PUT', '/api/hub', {...await state(), rows: on(was.rows)})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+    // Trakt and its sync off: hers. No Trakt: the app's own Next Up has the same, so none for Ben.
+    assert.equal(upNext('Ada')?.enabled, true); assert.equal(upNext('Ben'), undefined);
+    // Her sync on: the app's Next Up covers it now, so the hub's Home gives it to her no more.
+    synced(1); await syncAll(); assert.equal(upNext('Ada'), undefined);
+    // Switched on on a Home of her own, it stays, sync on or not. (Without Trakt the same: tests/api.test.mjs.)
+    {const rows = on((await state()).rows); await setPerson('ada', () => ({rows}));} await syncAll(); assert.equal(upNext('Ada')?.enabled, true);
+    synced(0); await syncAll(); assert.equal(upNext('Ada')?.enabled, true);
+  } finally {
+    if (syncWas === null) sql("DELETE FROM sync WHERE person = 'ada'"); else synced(syncWas);
+    await owner('PUT', '/api/hub', {...await state(), rows: was.rows});
+    for (const id of ['ada', 'ben']) await setPerson(id, () => ({rows: kept[id].rows, picks: kept[id].picks ?? null}));
+    if (sql("SELECT 1 FROM secrets WHERE owner = 'ada' AND kind = 'trakt-scrobble'").length) await adaSite('DELETE', '/api/people/ada/scrobble');
+    await syncAll();
+  }
+});
 /* AIOMetadata's id for a film, a show or an episode (under its show), as the hub works it out (worker/here.ts). */
 const pack = (kind, imdb, season, episode) => {
   const b = Buffer.alloc(16); b[0] = 0xa1; b[1] = ({movie: 1, series: 2, episode: 4}[kind] << 4) | 1; b[2] = kind === 'movie' ? 1 : 2; b.writeUIntBE(Number(imdb.slice(2)), 3, 6);

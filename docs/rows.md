@@ -90,6 +90,7 @@ New for you         := Trakt?  new episodes and releases of what they follow, la
                        newest 50                                             ⟶ hub
 Up Next             := Trakt?  Trakt's up next ∪ shows Trakt doesn't know of − dropped
                        none?   shows whose newest episode is after the furthest one they finished
+                       offered only | Trakt connected and Trakt sync off; kept where on
                                                                              ⟶ hub
 Recently Watched    := watched, newest first                                 ⟶ hub
 Recommended Movies  := TMDB's recommendations for their 10 newest seeds − dropped − left out ("Not from this title again")
@@ -100,6 +101,7 @@ Recommended Shows      − seen − watchlist (first 100); one recommended by mo
 My lists            := their Trakt ∪ MDBList lists, a folder each; 16 at most with Lists I liked
 Lists I liked       := lists they liked on either
 Shared by someone   := that person's Trakt list, read with that person's sign-in, under the viewer's limit
+                       on any Home; on the sharer's own − what their My lists or Lists I liked shows
                                                                              ⟶ hub (Trakt), AIOMetadata (MDBList)
 Continue watching   := the player's own. The hub adds nothing
 Upcoming            := the player's own. The hub adds nothing
