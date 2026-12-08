@@ -1848,9 +1848,9 @@ test('subtitles, per person and inherited: the user every app reads (signing in,
   const subsOf = async () => {for (let i = 0; i < 50 && !sql("SELECT count(*) AS n FROM sittings WHERE item = 'film-anime'")[0].n; i++) await new Promise(done => setTimeout(done, 100)); return sql("SELECT subtitles FROM sittings WHERE item = 'film-anime'").map(row => row.subtitles);};
   assert.deepEqual(await subsOf(), ['English · Full (Always)']);
   assert.equal((await owner('GET', '/api/activity')).body.sittings.find(row => row.item === 'film-anime')?.subtitles, 'English · Full (Always)');
-  // A sitting begun before the choice was known takes it from its next report.
+  // A sitting begun before the choice was known takes it from its next report noted (a stop is, always).
   sql("UPDATE sittings SET subtitles = NULL WHERE item = 'film-anime'");
-  assert.equal((await ask(app, '/Sessions/Playing/Progress', 'POST', {ItemId: 'film-anime', MediaSourceId: 'anime-eng', PositionTicks: 600e7})).status, 204);
+  assert.equal((await ask(app, '/Sessions/Playing/Stopped', 'POST', {ItemId: 'film-anime', MediaSourceId: 'anime-eng', PositionTicks: 600e7})).status, 204);
   for (let i = 0; i < 30 && !sql("SELECT subtitles FROM sittings WHERE item = 'film-anime'")[0]?.subtitles; i++) await new Promise(done => setTimeout(done, 100));
   assert.deepEqual(await subsOf(), ['English · Full (Always)'], 'from the next report');
   sql("DELETE FROM sittings WHERE item = 'film-anime'; DELETE FROM plays WHERE item = 'film-anime'");
