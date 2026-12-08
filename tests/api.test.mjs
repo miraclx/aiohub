@@ -2635,6 +2635,10 @@ test('picks: one pool scored by the order as a weight, about them and timely, ov
     assert.deepEqual(keys(picks), {'right-now': 'ahead:sand', 'for-you-1': 'because:a', 'right-now-2': 'ahead:heroes', 'for-you-2': 'pickup:x', 'for-you-3': 'seasonal:christmas'}, 'Before, Because, Before, Pick back up, Christmas');
     assert.equal(left[0].key, 'crew:z', 'over the bar with no place left: the first option'); assert.ok(left.some(pick => pick.key === 'remember:p1'));
     assert.match(reasonOf(picks['right-now']), /^on your watchlist · you’ve seen Sand and Sand: Part Two · out (15 Dec|Dec 15)$/);}
+  // With no day for their country, the day is TMDB's own, and the reason says whose it is (its More from row says the same).
+  assert.match(reasonOf({kind: 'ahead', why: {title: 'Sand: Part Three', out: '2026-12-18', where: 'us'}}, false), /^out (18 Dec|Dec 18) in the US$/);
+  assert.match(reasonOf({kind: 'ahead', why: {title: 'Sand: Part Three', out: '2026-12-15', where: 'ng'}}), /^out (15 Dec|Dec 15) in Nigeria$/);
+  assert.match(reasonOf({kind: 'series', why: {title: 'Sand', out: '2026-12-18', where: 'us'}}), / · the new one out (18 Dec|Dec 18) in the US$/);
   // Five places at a new hub's Home, the same day: the same five.
   assert.deepEqual(Object.keys(arrange(day, ['right-now', 'for-you-1', 'for-you-2', 'for-you-3', 'for-you-4']).picks).length, 5);
   // A quiet day (nothing coming out, nobody remembered, no season): what of his own clears, and the rest of the places hold nothing.

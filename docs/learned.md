@@ -689,6 +689,23 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
   the actor's films: a row is of one kind, and their shows would be another row.
 - Code: `worker/foryou.ts` (film, castOf, candidates)
 
+### L-PK-05 A big release's day where they watch, and TMDB's own
+- Tags: picks, tmdb
+- Seen: a Before row went by the person's country's first day in cinemas (TMDB's release dates, types 2 and 3) and, with none listed
+  there or no country known, by TMDB's own date for the film (its release date with no country), while the docs said "its first day
+  anywhere"; the two differ whenever a country opens before TMDB's date (Nigeria three days before the US, as Dune: Part Three). The
+  reason then said "out 18 Dec" as if it were theirs. A release was on for the hub until three weeks after TMDB's date, and the daily
+  look listed only films within that, so a country where it opens more than two weeks after TMDB's date lost part or all of its week
+  after it (Japan often opens weeks later).
+- Evidence: worker/foryou.ts (goingFrom) and worker/moments.ts (ahead) at d861411; the aiom test of 8 Dec through the Worker, with TMDB's
+  release dates for two films in four countries: the nearer first by their country's day (Nigeria, then the US the other way round),
+  the week after it there, and no day for Ghana.
+- Confidence: read from source; tested through the Worker.
+- Led to: the fallback said where it is from (Why `where`: "out 18 Dec in the US"); a release on until three weeks after the last day it
+  opens somewhere, four weeks after TMDB's date at most, kept with no call once TMDB's dates no longer bring it up; over for each
+  person three weeks after their own day.
+- Code: `worker/foryou.ts` (goingFrom), `worker/moments.ts` (ahead, onUntil, AFTER), `src/data.ts` (reasonOf, regionName)
+
 ### D-PK-1 One pick pool
 - Decided: 8 Dec, by the owner (the design of that day, its replay, and the owner's five answers: D-PK-2).
 - Reason: L-PK-01. A pick should be personal, timely and able to say why it is there (docs/vision.md, Remarkable picks); a fixed

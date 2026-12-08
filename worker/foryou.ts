@@ -48,7 +48,7 @@ import {picked} from './kept';
 import {changed as homeChanged} from './notice';
 import {NODES, hourOf} from '../src/graph';
 import {refreshShelf} from './shelf';
-import {MOMENTS, NEWS, moments, momentsOf} from './moments';
+import {AFTER, MOMENTS, NEWS, moments, momentsOf} from './moments';
 import type {Moment} from './moments';
 import type {Synced} from './native';
 
@@ -298,8 +298,10 @@ const tenth = (n: number) => Math.round(n * 10) / 10, isoOf = (at: number) => ne
 const daysFrom = (day: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000);
 /* What is going on (moments.ts) that a row may be made of, each where enough of it is within the limit (`fit`), with what makes it
    about this person and timely (data.ts, ABOUT_THEM and TIMELY): a big release by their watchlist and what of its series they watched or
-   downloaded, and by the days to its day in their country (else its first day anywhere); someone remembered or in the news by how many
-   of their films the person watched or downloaded, and by the days since they died or were first in the news. */
+   downloaded, and by the days to its first day in cinemas in their country; with none listed for it, or no country known for them (a
+   hub's or a group's Home: NOBODY), TMDB's own date for the film, which the reason says is the US's (or the country listed with it:
+   Why, `where`); on for them until AFTER days past that day, as the release is for the hub (moments.ts); someone remembered or in the
+   news by how many of their films the person watched or downloaded, and by the days since they died or were first in the news. */
 async function goingFrom(ask: Ask, moments: Moment[], open: (item: Moment) => boolean, fit: (titles: Title[], type: 'movie') => Title[], mine: Signals, at: number): Promise<(Candidate & {shown: Title[]})[]> {
   const out: (Candidate & {shown: Title[]})[] = [], today = isoOf(at), theirs = (id: number) => mine.seen.has(`movie:${id}`) || mine.interest.some(item => item.type === 'movie' && item.tmdb === id);
   for (const item of moments) if (open(item)) {
@@ -311,8 +313,12 @@ async function goingFrom(ask: Ask, moments: Moment[], open: (item: Moment) => bo
       const got = !hits.length ? mine.interest.find(had => had.type === 'movie' && (had.how === 'downloaded' || had.how === 'played') && all.some(part => part.id === had.tmdb)) : undefined;
       if (mine.listed.has(`movie:${film}`)) why.list = true;
       if (hits.length) why.had = hits; else if (got) {why.had = [got.name]; why.how = got.how as 'downloaded' | 'played';}
-      const out = days?.[mine.country.toLowerCase()] ?? (why.seen ? isoOf(why.seen) : today);
-      why.out = out; parts.A = ABOUT_THEM.ahead(!!why.list, !!hits.length, !!got); parts.T = TIMELY.release(daysFrom(today, out));
+      const here = mine.country ? days?.[mine.country.toLowerCase()] : undefined, own = why.seen ? isoOf(why.seen) : '', out = here ?? own;
+      // Over where they watch, though still on where it comes later.
+      if (out && daysFrom(today, out) < -AFTER) continue;
+      if (out) why.out = out;
+      if (!here && own) {const where = days?.us === own ? 'us' : Object.keys(days ?? {}).sort().find(cc => days![cc] === own); if (where) why.where = where;}
+      parts.A = ABOUT_THEM.ahead(!!why.list, !!hits.length, !!got); parts.T = out ? TIMELY.release(daysFrom(today, out)) : 0;
     } else {
       const n = shown.filter(title => theirs(title.id)).length;
       if (n) why.n = n;
