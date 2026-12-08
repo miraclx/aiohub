@@ -1864,6 +1864,32 @@ test('who played or fetched is read a row a person, not every play of the hub, a
     assert.deepEqual(whole, []);
   } finally {sql(`DELETE FROM plays WHERE hub = '${hubId}' AND person = 'ada' AND item LIKE 'who-%'; DELETE FROM fetches WHERE hub = '${hubId}' AND item LIKE 'who%' AND title IS NULL`);}
 });
+/* When each person last played (GET /api/activity, `last`, for the People page, Hub's Health and Activity): asked of each person with the
+   people, their newest play by their own plays (plays_person_recent), a row a person. It read every play of the hub (`max(updated) ...
+   GROUP BY person`, learned:L-CO-03). Only the answer that carries it asks: not a person's or a group's Activity of the manager's, nor an
+   earlier week. Here 400 plays of one person, the newest of them the newest of anyone's. */
+test('when each person last played is read a row a person, not every play of the hub, and only for the answer that carries it', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, people = sql(`SELECT id FROM people WHERE hub = '${hubId}'`).map(row => row.id), ahead = Math.floor(Date.now() / 1000) + 86400;
+  sql(`INSERT INTO plays (hub, person, item, title, updated) SELECT '${hubId}', 'ada', 'last-' || j.value, 'Last ' || j.value, ${ahead} + j.value FROM json_each('[${Array.from({length: 400}, (_, n) => n)}]') j`);
+  try {
+    const lasts = sql(`SELECT person, max(updated) AS at FROM plays WHERE hub = '${hubId}' AND person IN (SELECT id FROM people WHERE hub = '${hubId}') GROUP BY person`);
+    await idle(); await readsLog();
+    const {last} = (await owner('GET', '/api/activity')).body; await idle();
+    assert.equal(last.ada, ahead + 399);
+    // Everyone with a play has their newest (or a later play the app did not report); nobody without one has a line from the plays.
+    for (const row of lasts) assert.ok(last[row.person] >= row.at, row.person);
+    const asked = (await readsLog()).filter(one => one.sql.startsWith('SELECT p.id AS person, (SELECT updated FROM plays'));
+    assert.ok(asked.length === 1 && asked[0].read <= 2 * people.length, JSON.stringify([people.length, asked]));
+    // A person's Activity of the manager's, and an earlier week: no `last`, and not asked.
+    for (const path of ['/api/activity?person=ada', `/api/activity?before=${ahead - 86400 - 3600}`]) {
+      const body = (await owner('GET', path)).body; await idle();
+      assert.equal(body.last, undefined, path);
+      const log = await readsLog();
+      assert.deepEqual(log.filter(one => one.sql.startsWith('SELECT p.id AS person, (SELECT updated FROM plays')), [], path);
+      assert.deepEqual(log.filter(one => /FROM plays\b/.test(one.sql) && one.read >= 400), [], path);
+    }
+  } finally {sql(`DELETE FROM plays WHERE hub = '${hubId}' AND person = 'ada' AND item LIKE 'last-%'`);}
+});
 /* A kept page of someone's history has what each title is beside it (migration 0083, `ids`), made from the page as it is written, with the
    expression what they have seen was read by before (worker/seen.ts): the same text, so the same set; made again only when the page's
    titles change. */
