@@ -134,6 +134,10 @@ const resultsOf = (body: unknown) => {const b = body as {results?: Found[]; tota
 const pageOf = (path: string, page: number) => `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams({page: String(page)})}`;
 /* Every page `paged` may ask, as kept answers to read by key in one wave before it does (foryou.ts, readAhead). */
 const pagesOf = (shape: string, path: string, most: number) => Array.from({length: most}, (_, n) => [shape, pageOf(path, n + 1)] as const);
+/* The week's trending of a kind, its first `most` pages, as TMDB ids: what the round reads (as `shared.trending`), and Trending's
+   stand-in (everyone.ts), so one answer serves both. trendingPage: what each page asks. */
+export const trendingPage = (kind: Kind, page: number) => pageOf(TRENDING(kind), page);
+export const trendingOf = (ask: Ask, kind: Kind, most: number) => paged(ask, 'trending', TRENDING(kind), most, item => Number(item.id));
 async function paged<T>(ask: Ask, shape: string, path: string, most: number, take: (item: Found) => T, told = {n: 0}): Promise<T[] | null> {
   const out: T[] = [];
   for (let page = 1; page <= most; page++) {
@@ -287,7 +291,7 @@ export async function services(env: Env): Promise<boolean> {
     const world = was?.world ? {of: was.world, down: false} : of.some(item => !item.overall && item.blend.some(kind => !chartIn(chart.of, item, kind)?.length)) ? await charts(ask, 'global', ids, at) : null;
     round.shared = {chart: chart.of, world: world?.of ?? null, trending: {...was?.trending}, down: chart.down || !!world?.down};
     for (const kind of KINDS) if (!round.shared.trending[kind] && of.some(item => item.blend.includes(kind))) {
-      const got = await paged(ask, 'trending', TRENDING(kind), TREND, item => Number(item.id));
+      const got = await trendingOf(ask, kind, TREND);
       if (got) round.shared.trending[kind] = got; else round.shared.down = true;
     }
   }

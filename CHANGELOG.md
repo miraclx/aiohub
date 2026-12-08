@@ -2,6 +2,16 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-08
+
+- Trending, Top Rated and Popular now come from the hub, made once for everyone with the same content limit. Each opens at once
+  from the last list the hub kept, and a fresh one is fetched in the background. While its source is down that list stays, and with
+  none kept another source stands in: TMDB's trending for Trakt's, Trakt's charts for TMDB's. Posters and details still come from
+  each person's own setup.
+- Learning Corner, in Mixed Genre Collections, is kept by the hub too. The other four folders are Letterboxd lists, which the hub
+  can't read, and are as they were.
+- Everyone's Home setup is brought up to date by itself, a few people at a time, to point at the hub for these rows.
+
 ## 2026-12-07
 
 - Servers, tiered: on each list the top is live, the first server under it that is not failing is the next in line, and only that one

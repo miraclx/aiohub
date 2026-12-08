@@ -14,7 +14,7 @@ How each Home row gets its titles, as short formulas. Read the first two parts o
 | Source | What it knows | Who asks it |
 |---|---|---|
 | **Here** | what was played or downloaded in the apps | the hub, from its own database |
-| **Trakt** | history, watchlist, lists, up next, recommendations, calendars | the hub, with the person's Trakt sign-in |
+| **Trakt** | history, watchlist, lists, up next, recommendations, calendars; its public trending and popular charts | the hub, with the person's Trakt sign-in; the charts with the site's own Trakt app |
 | **MDBList** | history, watchlist, lists (own, liked, and ready-made ones) | the hub with the person's key; AIOMetadata with theirs, else the hub's |
 | **TMDB** | recommendations, film series, searches, ratings, popularity | the hub and AIOMetadata, with the hub's key |
 | **FlixPatrol** | Top 10 by service and country, one file a country, through a public copy on GitHub | the hub and AIOMetadata, no key |
@@ -108,11 +108,18 @@ Upcoming            := the player's own. The hub adds nothing
 ## 4. Everybody's rows
 
 ```
-Trending            := no limit:  Trakt's trending list
-                       limit:     TMDB, by popularity; films: rated for it    ⟶ AIOMetadata
-Top Rated           := TMDB's top rated                                      ⟶ AIOMetadata
-Popular (off)       := TMDB by popularity; films of the last 180 days, shows aired in the last month
-                                                                             ⟶ AIOMetadata
+Trending            := no limit:  Trakt's trending chart                      stand-in: TMDB's trending of the week
+                       limit:     TMDB, by popularity; films: rated for it    stand-in: Trakt's trending chart
+Top Rated           := TMDB's best rated, 500 votes or more, no documentaries or news; films: rated for a limit
+                                                                             stand-in: Trakt's popular chart
+Popular (off)       := TMDB by popularity; films of the last 180 days, shows aired in the last month; films: rated for a limit
+                                                                             stand-in: Trakt's trending chart
+                       each made once for the hub and limit, the first 100 (TMDB: five pages), and handed to everyone's setup
+                       at their rows address; the last good copy answers at once, made again behind once past its age
+                       (Trakt's trending 3 hours, TMDB's a day, Trakt's popular a day); the stand-in only while the row's own
+                       source has nothing within its keep (TMDB a month, Trakt's trending 2 days, its popular a month)
+                       under a limit a film the rated search found counts as rated for it until its own rating is known;
+                       shows wait for their ratings, as on any of the hub's rows                                       ⟶ hub
 Services            := per service: its films ⇄ its shows; each its list: an MDBList list in its own order (HBO Max shows: a TMDB search)
                        no limit:  some kinds start with the hub's blend of 60, then their list − those, once a day for the hub:
                                   films of Netflix, Prime Video, Disney+, Apple TV, HBO Max, Crunchyroll;
@@ -154,6 +161,9 @@ Genres              := per genre or theme: its films ⇄ its shows (or the one t
   | Animated Comedies       | a search already, of that very theme                                    |
   | Zombie-O-Rama (shows)   | a search already, of that very theme                                    |
 Mixed Genre         := one list per theme, films and shows as it has them
+                       Learning Corner: its MDBList list as the hub keeps it (from MDBList's site, daily; the last two weeks),
+                                        then the setup's own read of it after                                          ⟶ hub
+                       the other four: Letterboxd lists, which the hub cannot read                              ⟶ AIOMetadata
                        TMDB searches, by popularity, instead of a list: HBO Max shows (US); Anime films; Creature Features;
                        Animated Comedies (no anime); Zombie shows (no anime); Zombie movies (horror)
   blend := sum of weight ÷ (20 + place) over:                                          the US's, 40 titles at most of each

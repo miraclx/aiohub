@@ -40,6 +40,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Their own rows never wait on Trakt or MDBList.** The Watchlist, Recently Watched, Up Next, New for you and their Trakt lists
   open at once from what the hub last read of their accounts, however slow or down Trakt is; what is a few minutes old is read
   again behind, and is there the next time the row is read.
+- **Trending, Top Rated and Popular never rest on one source.** The hub makes each once for everyone with the same content
+  limit and hands it to each person's apps, which show their posters and details as before. The last good list answers at once and
+  a fresh one is fetched behind; while its source is down that list stays, and with none kept another source stands in: TMDB's
+  trending for Trakt's, Trakt's charts for TMDB's.
+  Learning Corner, in Mixed Genre Collections, is kept by the hub too, with each person's own read of its list after it.
 - **An empty one stays out of the way.** One of their own rows with nothing in it (the Watchlist, Recently Watched, Up Next, New
   for you, a Trakt list) is left out of their libraries in the apps, rather than showing as an empty tile or row. It is looked at
   again every few minutes while their apps are open, and is back once it has something. A list that couldn't be read is never

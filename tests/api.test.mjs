@@ -377,8 +377,10 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   // Three setups: the hub's Home, and one each for Ada and Ben, which their apps sign in to. Ada put her rows in her own order
   // earlier, so hers holds them that way; Ben's follows the hub's. Each finds its streams through the hub's one AIOStreams setup,
   // with no list of changes of their own (neither changed a playback setting).
-  assert.equal(fake.homes.size, 3); assert.deepEqual(playerOf('Ada L').config.catalogs.filter(row => row.source === 'tmdb' && row.id.startsWith('tmdb.top_rated')).map(row => row.name), ['Top Rated Shows', 'Top Rated Movies']); // Popular, off, is not sent
-  assert.deepEqual(playerOf('Ben').config.catalogs.filter(row => row.id.startsWith('tmdb.top_rated')).map(row => row.name), ['Top Rated Movies', 'Top Rated Shows']);
+  // Their Top Rated rows are the hub's (worker/everyone.ts), at their own rows address; Popular, off, is not sent.
+  const topRated = name => playerOf(name).config.catalogs.filter(row => /^custom\.aiohub_rows\.(movie|series)\.top_rated$/.test(row.id) && row.sourceUrl.includes('/api/rows/')).map(row => row.name);
+  assert.equal(fake.homes.size, 3); assert.deepEqual(topRated('Ada L'), ['Top Rated Shows', 'Top Rated Movies']); assert.ok(!playerOf('Ada L').config.catalogs.some(row => /^(tmdb\.top_rated|tmdb\.discover\..*popular)/.test(row.id)));
+  assert.deepEqual(topRated('Ben'), ['Top Rated Movies', 'Top Rated Shows']);
   assert.deepEqual(setup.variants, []);
   for (const name of ['Ada L', 'Ben']) assert.deepEqual(await streamedBy(name), [`GET /stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/stream/movie/tt0000001.json`]);
   assert.deepEqual(home.catalogs.map(row => [row.id, row.type, row.name, row.enabled]).slice(0, 2), [['trakt.trending.movies', 'movie', 'Trending Movies', true], ['trakt.trending.shows', 'series', 'Trending Shows', true]]);
@@ -416,7 +418,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   // Trending is Trakt's chart: switched off, it leaves the setup.
   assert.ok(!changed.catalogs.some(row => row.id === 'trakt.trending.shows' || row.name === 'Hot Shows'));
   // Ben follows the hub's Home, so the row leaves his setup too; Ada has a Home of her own, which keeps it.
-  assert.ok(!playerOf('Benjamin').config.catalogs.some(row => row.id === 'trakt.trending.shows')); assert.ok(playerOf('Ada L').config.catalogs.some(row => row.id === 'trakt.trending.shows' && row.name === 'Trending Shows'));
+  assert.ok(!playerOf('Benjamin').config.catalogs.some(row => /^(trakt\.trending\.shows|custom\.aiohub_rows\.series\.trending)$/.test(row.id))); assert.ok(playerOf('Ada L').config.catalogs.some(row => row.id === 'custom.aiohub_rows.series.trending' && row.name === 'Trending Shows'));
   // The collection rows need an MDBList key. Without one they stay out; with one they travel as folders over lists, each placed
   // after the plain row above it, to the hub's Home and to each person's own setup.
   assert.deepEqual(changed.collections, []); assert.deepEqual(playerOf('Benjamin').config.collections, []); assert.equal((await owner('GET', '/api/state')).body.hub.mdblist, false);
@@ -1120,7 +1122,8 @@ test('what a group or a person changes for themselves reaches the players as the
   // The group gets a Home of its own: it reaches the group's setup and whoever in the group follows it (Ben; Ada keeps her own
   // Home), with no setup more. Following the defaults again removes the group's setup.
   const rows = hub.rows.map(row => row.id === 'top-movies' ? {...row, on: false} : row), saved = (await owner('GET', '/api/state')).body.hub.groups[0];
-  const top = home => home.config.catalogs.find(row => row.id === 'tmdb.top_rated' && row.type === 'movie').enabled;
+  // (A person's is the hub's row, not sent while off; the hub's own setup and a group's, used by no app, keep AIOMetadata's, off in place.)
+  const top = home => home.config.catalogs.find(row => /^(tmdb\.top_rated|custom\.aiohub_rows\.movie\.top_rated)$/.test(row.id) && row.type === 'movie')?.enabled ?? false;
   assert.deepEqual([top(groupHomes()[0]), top(playerOf('Benjamin')), top(playerOf('Ada L')), top(hubHome())], [true, true, true, true]);
   assert.equal((await owner('PUT', `/api/groups/${group.id}`, {name: group.name, rows, settings: saved.settings, v: saved.v})).status, 200);
   const homes = fake.homes.size; assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); assert.equal(fake.homes.size, homes);

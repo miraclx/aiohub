@@ -292,6 +292,34 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Code: `worker/versions.ts` (followed)
 - Re-check: before changing how versions are ordered.
 
+### L-AM-04 AIOMetadata shares a public row's page across setups; one from another addon is kept per setup
+- Tags: aiom, cost
+- Seen: AIOMetadata 4.2.3 keeps a catalog's page under `catalog:<hash of the settings that change it>:<cacheTTL>:<catalog>`
+  (getCache.ts, cacheWrapCatalog): language, providers, adult, age rating and the like, not the setup. So a TMDB row or a Trakt chart
+  (Trending, Top Rated, Popular) is asked of TMDB or Trakt once per server, settings and cacheTTL (a day unless the catalog says;
+  CATALOG_TTL), whoever's setup asks, not once per person. A catalog from another addon (`custom.`), a Letterboxd list or a
+  recommendation row is kept per setup (`catalog:<setup>:...`). Top Rated is TMDB's search by vote average with 500 votes or more and no
+  documentaries or news (getCatalog.ts, buildParameters); a setup's age rating is asked of TMDB as US ratings for films.
+- Evidence: AIOMetadata's source, 4.2.3 (read 8 Dec, the copy kept privately).
+- Confidence: read from source; not measured on a server.
+- Led to: step 3's cost is said per hub and limit against per server and settings, not per person (docs/graph.md); the hub's rows
+  ask TMDB what Top Rated asked (everyone.ts, TOP_RATED); each setup asks the hub for these rows once per its cacheTTL.
+- Code: `worker/everyone.ts`, `docs/graph.md`
+- Re-check: after an AIOMetadata update.
+
+### D-AM-1 Everybody's rows are the hub's, with a stand-in each
+- Decided: by the owner (step 3 of docs/graph.md, approved); built 8 Dec.
+- Reason: Trending, Top Rated, Popular and the Mixed Genre folders were each person's AIOMetadata setup's, on its own cache: nothing
+  stood in when TMDB, Trakt or a list failed, and a hub on another server or a failover had nothing kept of them.
+- Rule: the hub makes them once per hub and content limit (everyone.ts): Trending from Trakt's chart (TMDB's trending of the week
+  standing in), and under a limit TMDB's rated search (Trakt's chart standing in); Popular from TMDB (Trakt's trending standing in);
+  Top Rated from TMDB (Trakt's popular standing in); Learning Corner from its MDBList list (their setup's own read of it after the hub's,
+  in the folder). Answered from what is kept, made again behind. A stand-in is read only once the row's own source has nothing within its
+  keep. Under a limit a film TMDB's rated search found passes until its own rating is known (limit.ts, `fits`). The other Mixed Genre
+  folders are Letterboxd lists the hub cannot read: left as they were (AIOMetadata reads them through a StremThru server; using it from
+  the hub would be a new outside service, for the owner to decide).
+- Code: `worker/everyone.ts`, `worker/rows.ts` (rowOf), `worker/native.ts` (plainOf, homeOf, everybodys), `worker/limit.ts` (ratedBy)
+
 ## Hosting and cost
 
 ### L-CF-01 Cloudflare limits and logs
