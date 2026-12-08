@@ -76,17 +76,39 @@ export const seenAsk = (env: Env, hub: string, person: string) => [
   // out of the page here. By the pages' own keys, never every row kept for them.
   env.DB.prepare(`SELECT kind, coalesce(ids, (SELECT json_group_array(json_array(json_extract(value, '$.id'), json_extract(value, '$.type'), json_extract(value, '$.tmdb'), json_extract(value, '$.at'))) FROM json_each(CASE WHEN json_valid(items) THEN items ELSE '[]' END))) AS items
     FROM rows_cache WHERE ${HISTORY_OF}`).bind(hub, person),
-  // Every title finished or ticked here, once: by what Trakt was told it is, and by its id on their own server (here.ts; an
-  // episode's carries its show's, and differs from the show's only in its kind and what follows the id).
+  // Every title finished or ticked here: by what Trakt was told it is, and by its id on their own server (here.ts; an episode's
+  // carries its show's, and differs from the show's only in its kind and what follows the id). One row a play, by the index
+  // plays_person_recent (migration 0085); each title is taken once in seenFrom (once), not by a GROUP BY, whose sort read every play
+  // a second time (learned:L-CO-03).
   env.DB.prepare(`SELECT CASE WHEN json_valid(ids) THEN coalesce(json_extract(ids, '$.movie.ids'), json_extract(ids, '$.show.ids')) END AS ids, CASE WHEN json_valid(ids) THEN json_type(ids, '$.movie') END AS movie,
-    substr(replace(lower(item), '-', ''), 1, 18) AS known, max(updated) AS at FROM plays WHERE hub = ? AND person = ? AND unwatched = 0 AND ${DONE} GROUP BY 1, 2, 3`).bind(hub, person),
+    substr(replace(lower(item), '-', ''), 1, 18) AS known, updated AS at FROM plays WHERE hub = ? AND person = ? AND unwatched = 0 AND ${DONE}`).bind(hub, person),
   downloadsOf(env, hub, person),
   // The films they marked unwatched in an app, and when.
   env.DB.prepare("SELECT substr(play, 9) AS id, at FROM sent WHERE hub = ? AND person = ? AND place = 'here' AND play >= 'u:movie/' AND play < 'u:movie0'").bind(hub, person),
 ];
+/* A secret of theirs from seenAsk's first answer; their Trakt link only where the site has Trakt. */
+const secretIn = <T>(env: Env, hub: string, person: string, got: D1Result, kind: string) => unseal<T>(env, `${hub}/${person}/${kind}`, (got.results as {kind: string; value: string}[]).find(row => row.kind === kind)?.value);
+const linkIn = async (env: Env, hub: string, person: string, got: D1Result) => env.TRAKT_CLIENT_ID ? await secretIn<Link>(env, hub, person, got, LINK) : null;
+/* Their plays, each title once with its latest play, in the order SQLite's GROUP BY 1, 2, 3 gave them (NULL first, then numbers,
+   then text by its bytes), which the rest goes by (which TMDB id an IMDb id is taken to have, and the order titles are looked up in). */
+type Played = {ids: string | number | null; movie: string | null; known: string; at: number};
+const SURROGATE = /[\ud800-\udfff]/, bytes = new TextEncoder();
+const binary = (a: string, b: string) => {
+  if (!SURROGATE.test(a) && !SURROGATE.test(b)) return a < b ? -1 : 1;
+  const x = bytes.encode(a), y = bytes.encode(b);
+  for (let n = 0; n < Math.min(x.length, y.length); n++) if (x[n] !== y[n]) return x[n] - y[n];
+  return x.length - y.length;
+};
+const sqlOrder = (a: string | number | null, b: string | number | null) => a === b ? 0 : a === null ? -1 : b === null ? 1
+  : typeof a === 'number' ? (typeof b === 'number' ? a - b : -1) : typeof b === 'number' ? 1 : binary(a, b);
+function once(plays: Played[]): Played[] {
+  const by = new Map<string, Played>();
+  for (const play of plays) {const key = JSON.stringify([play.ids, play.movie, play.known]), had = by.get(key); if (!had) by.set(key, {...play}); else if (play.at > had.at) had.at = play.at;}
+  return [...by.values()].sort((a, b) => sqlOrder(a.ids, b.ids) || sqlOrder(a.movie, b.movie) || sqlOrder(a.known, b.known));
+}
 export async function seenFrom(env: Env, hub: string, person: string, got: D1Result[]): Promise<Seen> {
-  const rows = <T>(n: number) => got[n].results as T[], secret = <T>(kind: string) => unseal<T>(env, `${hub}/${person}/${kind}`, rows<{kind: string; value: string}>(0).find(row => row.kind === kind)?.value);
-  const link = env.TRAKT_CLIENT_ID ? await secret<Link>(LINK) : null, lists = !!(await secret<{key?: string}>('mdblist'))?.key;
+  const rows = <T>(n: number) => got[n].results as T[];
+  const link = await linkIn(env, hub, person, got[0]), lists = !!(await secretIn<{key?: string}>(env, hub, person, got[0], 'mdblist'))?.key;
   const row = rows<{at: number; items: string}>(1)[0], kept = keptOf(row?.items), at = row?.at ?? 0, gone = new Map(rows<{id: string; at: number}>(5).map(item => [Number(item.id), item.at]));
   // `when`: the watch an un-mark since undoes (none for what was finished here, which an un-mark ends by itself, or downloaded);
   // `last`: when it was watched, where that is known.
@@ -103,8 +125,8 @@ export async function seenFrom(env: Env, hub: string, person: string, got: D1Res
     let items: [string | null, Type | null, number | null, number | null][] = []; try {items = JSON.parse(page.items ?? '[]') as typeof items;} catch {/* nothing in it */}
     for (const [id, type, tmdb, when] of items) if (id && (type === 'movie' || type === 'series')) add(type, {imdb: id, tmdb: tmdb ?? (Number(/^tmdb:(\d+)$/.exec(id)?.[1]) || 0)}, when ?? 0, when ?? 0);
   }
-  for (const play of rows<{ids: string | null; movie: string | null; known: string; at: number}>(3)) {
-    const known = unpacked(play.known.padEnd(32, '0')), told = keptIds(play.ids);
+  for (const play of once(rows<Played>(3))) {
+    const known = unpacked(play.known.padEnd(32, '0')), told = keptIds(play.ids as string | null);
     if (!told && !known) continue;
     const type = told ? (play.movie ? 'movie' : 'series') : known!.type, same = known?.type === type ? known.id : '';
     add(type, {imdb: told?.imdb ?? (same.startsWith('tt') ? same : ''), tmdb: told?.tmdb ?? (Number(/^tmdb:(\d+)$/.exec(same)?.[1]) || 0)}, Infinity, play.at);
@@ -147,8 +169,11 @@ export const seenDue = (time: number, at: number, kept: {trakt?: unknown; read?:
    their turn is for comes on the next run). Trakt not answering: what was kept stays, with what was
    read so far, and it is tried again an hour later (in their turn, or by lookMore). */
 async function refreshSeen(env: Env, hub: string, person: string): Promise<boolean> {
-  const time = now(), was = await seenOf(env, hub, person), {kept, trakt, gone} = was;
-  if (!seenDue(time, was.at, kept, trakt)) return false;
+  // Whether it is due, from what is kept and their link alone; what they have seen is read whole only then (the pick after reads it
+  // again: one read of their plays a pick, learned:L-CO-03).
+  const time = now(), asks = seenAsk(env, hub, person), head = await env.DB.batch(asks.slice(0, 2)), row = head[1].results[0] as {at: number; items: string} | undefined, link = await linkIn(env, hub, person, head[0]);
+  if (!seenDue(time, row?.at ?? 0, keptOf(row?.items), !!link && !link.again)) return false;
+  const was = await seenFrom(env, hub, person, [...head, ...await env.DB.batch(asks.slice(2))]), {kept, trakt, gone} = was;
   let calls = 0, at = trakt ? was.at : time;
   const writes: D1PreparedStatement[] = [];
   delete kept.tried;
