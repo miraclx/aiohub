@@ -22,7 +22,8 @@ kept privately under the same ids.
 
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
-HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub) and a number. Confidence: measured
+HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
+limits) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -942,3 +943,36 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
   manager's view of the sharer's Home shows the row whole, as only the sharer and the Worker know which list each is.
 - Code: `worker/shared.ts`, `src/data.ts` (sharesFor, onceOn, sharesOn, rowsOf, quietOf), `worker/native.ts` (homeOf, setups),
   `src/pages.tsx`, `src/home.tsx` (HomeEditor)
+
+## Content limits
+
+### L-LM-01 AIOMetadata judges a limit by the US rating alone
+- Tags: limits, aiometadata
+- Seen: AIOMetadata 4.2.3 filters a row under an age rating by a title's `certification` (catalogFilters.ts, applyAgeRatingFilter;
+  ageRating.ts, passesAgeRating), which is its US rating wherever it comes from TMDB or TVDB (contentRating.ts,
+  replaceCertifications: `map.US`; getSearch.ts), and for an anime from its MAL or Kitsu catalogs MAL's or Kitsu's own rating on the
+  US scale (parseProps.js). A rating not on the US scales passes; none (empty, NR, UR) passes unless allowUnratedContent is false
+  (its default is true). `contentRatingCountry` only picks the rating a title shows (certificationLocal), never the one it is judged by.
+- Evidence: AIOMetadata's public source at v4.2.3, read as text over HTTPS on 8 Dec (addon/utils/ageRating.ts, contentRating.ts,
+  catalogFilters.ts, parseProps.js; addon/lib/getSearch.ts); not run.
+- Confidence: read from source.
+- Led to: D-LM-1 (the difference that stays, in docs/features.md, Content limits).
+- Code: `worker/native.ts` (RATING, allowUnratedContent)
+
+### D-LM-1 A title is judged by the first rating along a chain; rated nowhere, Teens lets it in
+- Decided: 8 Dec, by the owner.
+- Reason: the hub judged a title by its US rating alone, so a title with none (most anime, many foreign films and documentaries)
+  was left out of the hub's rows under Teens as well as Kids, while AIOMetadata's own rows let it into Teens (L-LM-01).
+- Rule: the first of these that rates a title decides: the person's own country (where they last played something here, else
+  where they last downloaded something, as their picks go by it; a hub's or a group's Home has none), the US, the country the
+  title is from (TMDB's origin_country, else its production countries; two at most). Every rating that country gives it must pass.
+  Rated nowhere along it: Teens lets it in, Kids leaves it out (UNRATED). What a rating means is the table beside CERTS in
+  src/data.ts: by the age it names, Kids at most 10 (the US's G/PG line) and Teens 14 and under, as US TV-14 (the owner's call: the
+  US line already lets TV-14 through, so a 14 passing everywhere is the same meaning; so CA 14A, BR 14, NL 14 and IT 14+ are Teens),
+  the US exactly as CERTS; a rating the table does not have is none from that country. Anything TMDB marks adult is out. No more calls:
+  TMDB's one answer for a title has every country and where it is from (a film's details with its release dates, shared with
+  Before a big release; a show's with its content ratings); per person only the countries the chain needs are kept, with the
+  country they were made for. A rating kept from before is judged as before until a row lists it again and the ratings step looks
+  it up. AIOMetadata's own rows keep its rule (L-LM-01): unrated in for Teens, out for Kids, as here; it cannot follow the chain.
+- Code: `src/data.ts` (RATINGS_BY, ratedFor, UNRATED), `worker/limit.ts` (passes, recordOf, ratingsIn, countryOf, rate),
+  `worker/recs.ts`, `worker/ahead.ts` (homeOf), `worker/foryou.ts` (SHAPES), `tests/api.test.mjs`, `tests/aiom.test.mjs`

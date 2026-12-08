@@ -642,8 +642,86 @@ const NOT_FOR_TEEN: Record<string, {[K in Kind]?: string[]}> = {'movies-by-genre
 export const SERVICE_COUNTRY = 'US';
 const SERVICES: Record<string, {provider: string; region: string}> = Object.fromEntries(Object.entries({'Apple TV': '350', Netflix: '8', 'Disney+': '337', 'HBO Max': '1899', 'Prime Video': '9', 'Paramount+': '2303'}).map(([title, provider]) => [SERVICE(title), {provider, region: SERVICE_COUNTRY}]));
 /* The US ratings each content limit lets through, for movies and for shows: what a TMDB search for films is asked
-   for under it (native.ts), and what a title the hub lists itself must be rated, film or show (worker/limit.ts). */
+   for under it (native.ts), and what the US's ratings mean for a title the hub lists itself (RATINGS_BY, below; worker/limit.ts). */
 export const CERTS: Record<string, Record<'movie' | 'series', string>> = {kids: {movie: 'G|PG', series: 'TV-Y|TV-Y7|TV-G|TV-PG'}, teen: {movie: 'G|PG|PG-13', series: 'TV-Y|TV-Y7|TV-G|TV-PG|TV-14'}};
+/* What each country's ratings mean for the two limits, for a title the hub judges itself (worker/limit.ts: the person's country, then
+   the US, then the country the title is from; the first of them that rates it decides; learned:D-LM-1). Each rating is one of three:
+   `kids` (Kids and Teens let it through), `teen` (Teens only) or `out` (neither).
+   - By the age a rating names (12, 15, MA 15+, R18+, PG12, N-13, U/A 13+ and so on): Kids at most 10, Teens at most 14. That is the
+     US line: G and PG are for children (a PG about eight and up: the BBFC's own words for its PG), PG-13 and TV-14 for teens (Teens
+     at 14 and under, as US TV-14: the owner's call, learned:D-LM-1). A rating for everyone, for children, or with parental guidance
+     and no age (U, PG, TP, ATP, Btl, AL) is Kids. An 11 is Teens (DK, SE), and so is a 14 (CA 14A, BR 14, NL 14, IT 14+). A 15 is
+     neither, nor is a rating that recommends 15 or 16 and up without barring anyone (AU M, NZ M).
+   - The US is CERTS above, exactly: G, PG, TV-Y, TV-Y7, TV-G and TV-PG are Kids; PG-13 and TV-14 Teens; R, NC-17 and TV-MA neither.
+     Puerto Rico and the US Virgin Islands use the US's scales.
+   - Every country in TMDB's own lists of film and TV ratings (/3/certification/movie/list and /tv/list as TMDB's reference gives
+     them, read 8 Dec 2026), and two those lists lack: Nigeria (the NFVCB's G, PG, 12, 12A, 15, 18, RE) and Iceland.
+   - A rating not here (NR, Unrated, Exempt, E, a spelling TMDB never listed) is no rating from that country: the next country in the
+     chain decides. Ratings are matched in capitals with spaces and hyphens taken out (MA15+ is MA 15+, K12 is K-12).
+   - Rated nowhere along the chain: Teens lets it in, Kids leaves it out (UNRATED). */
+const RATINGS_BY: Record<string, {kids: string; teen: string; out: string}> = {
+  AR: {kids: 'ATP', teen: '+13|SAM 13', out: '+16|+18|C|SAM 16|SAM 18'},
+  AU: {kids: 'P|C|G|PG', teen: '', out: 'M|MA 15+|AV 15+|R 18+|X 18+|RC'},
+  BG: {kids: 'A|B', teen: 'C|12|14', out: 'D|X|16|18'},
+  BR: {kids: 'L|10', teen: '12|14', out: '16|18'},
+  CA: {kids: 'G|PG|C|C8', teen: '14A|14+', out: '18A|R|A|18+'},
+  CH: {kids: '0|6|8|10', teen: '12|14', out: '16|18'},
+  DE: {kids: '0|6', teen: '12', out: '16|18'},
+  DK: {kids: 'A|7', teen: '11', out: '15'},
+  ES: {kids: 'A|Ai|7|7i|ERI|TP|10', teen: '12|13', out: '16|18|X'},
+  FI: {kids: 'S|K-7', teen: 'K-12', out: 'K-16|K-18|KK'},
+  FR: {kids: 'TP|U|10', teen: '12', out: '16|18'},
+  GB: {kids: 'U|PG', teen: '12A|12', out: '15|18|R18'},
+  GR: {kids: 'K|8', teen: 'K12|12', out: 'K15|K18|16|18'},
+  HK: {kids: 'I', teen: 'IIA', out: 'IIB|III'},
+  HU: {kids: 'KN|Children|6', teen: '12', out: '16|18|X'},
+  ID: {kids: 'SU|P|A', teen: '13+|R', out: '17+|21+|D'},
+  IE: {kids: 'G|PG', teen: '12A|12', out: '15A|15|16|18'},
+  IL: {kids: 'All|G', teen: '12|12+|14', out: '15+|16|18|18+'},
+  IN: {kids: 'U|U/A 7+', teen: 'UA|U/A 13+', out: 'U/A 16+|A|S'},
+  IS: {kids: 'L|6|9', teen: '12|14', out: '16|18'},
+  IT: {kids: 'T|6+|BA', teen: 'VM12|14+|VM14', out: '18+|VM18'},
+  JP: {kids: 'G', teen: 'PG12', out: 'R15+|R18+'},
+  KR: {kids: 'All|7', teen: '12', out: '15|18|19|Restricted Screening'},
+  LT: {kids: 'V|N-7', teen: 'N-13|N-14', out: 'N-16|N-18|S'},
+  LU: {kids: 'EA|6', teen: '12', out: '16|18'},
+  LV: {kids: 'U|7+', teen: '12+', out: '16+|18+'},
+  MA: {kids: '10', teen: '12', out: '16'},
+  MO: {kids: 'A', teen: 'B', out: 'C|D'},
+  MX: {kids: 'AA|A', teen: 'B', out: 'B-15|C|D'},
+  MY: {kids: 'U', teen: 'P13', out: '18|18SG|18SX|18PA|18PL'},
+  NG: {kids: 'G|PG', teen: '12|12A', out: '15|18|RE'},
+  NL: {kids: 'AL|6|9', teen: '12|14', out: '16|18'},
+  NO: {kids: 'A|6|9', teen: '12', out: '15|18'},
+  NZ: {kids: 'G|PG', teen: 'R13|RP13', out: 'M|R15|R16|RP16|R18|RP18|R|16|18'},
+  PH: {kids: 'G|PG', teen: 'R-13|SPG', out: 'R-16|R-18|X'},
+  PL: {kids: '0|7', teen: '12', out: '16|18'},
+  PT: {kids: 'Públicos|M/3|M/6|T|10AP', teen: 'M/12|12AP|M/14', out: 'M/16|M/18|P|16|18'},
+  RU: {kids: '0+|6+', teen: '12+', out: '16+|18+'},
+  SE: {kids: 'Btl|7|Från 7 år', teen: '11|Från 11 år', out: '15|Från 15 år'},
+  SG: {kids: 'G|PG', teen: 'PG13', out: 'NC16|M18|R21'},
+  SK: {kids: 'U|7', teen: '12', out: '15|18'},
+  TH: {kids: 'P|G|ส|ท', teen: '13|น 13+', out: '15|18|20|Banned|น 15+|น 18+|ฉ 20-'},
+  TR: {kids: 'Genel İzleyici Kitlesi|Genel İzleyici|6A|6+|7+|10A|10+', teen: '13A|13+', out: '16+|18+'},
+  TW: {kids: '0+|6+', teen: '12+', out: '15+|18+'},
+  ZA: {kids: 'A|All|PG|7-9PG|10-12PG', teen: '13', out: '16|18|X18|XX'},
+};
+// The US's, from CERTS, for both its scales (a film is rated on one, a show on the other).
+for (const cc of ['US', 'PR', 'VI']) RATINGS_BY[cc] = {kids: `${CERTS.kids.movie}|${CERTS.kids.series}`, teen: 'PG-13|TV-14', out: 'R|NC-17|TV-MA'};
+export type RatedFor = 'kids' | 'teen' | 'out';
+/* A rating as it is matched: in capitals, with no spaces or hyphens. */
+export const certKey = (cert: string) => cert.toUpperCase().replace(/[\s-]+/g, '');
+const RATED: Record<string, Record<string, RatedFor>> = Object.fromEntries(Object.entries(RATINGS_BY).map(([cc, levels]) =>
+  [cc, Object.fromEntries((['out', 'teen', 'kids'] as const).flatMap(level => levels[level].split('|').filter(Boolean).map(cert => [certKey(cert), level])))]));
+/* What a country's rating means for the limits: undefined for a country or a rating the table does not have (no rating from there). */
+export const ratedFor = (country: string, cert: string): RatedFor | undefined => RATED[country]?.[certKey(cert)];
+/* Whether the table has a country: only those are kept from TMDB's answers (worker/limit.ts). */
+export const ratesIn = (country: string) => country in RATED;
+/* Whether a limit lets through what a rating means. */
+export const fitsLimit = (rated: RatedFor, limit: Limit) => limit === 'kids' ? rated === 'kids' : limit === 'teen' ? rated !== 'out' : true;
+/* A title rated nowhere along the chain: Teens lets it in, Kids leaves it out (learned:D-LM-1), as AIOMetadata's own rows do
+   (worker/native.ts sends allowUnratedContent false for Kids only). */
+export const UNRATED: Record<string, boolean> = {kids: false, teen: true};
 export const serviceOf = (row: string, image: string, limit: Limit) => limit !== 'all' && row === 'movies-by-service' ? SERVICES[image] ?? null : null;
 /* Whether a folder is on a Home under a content limit: for one of the kinds it opens, or for any of them. */
 export const folderFits = (row: string, image: string, limit: Limit, kind?: Kind): boolean => kind ? !!serviceOf(row, image, limit) || (limit === 'kids' ? !!KIDS_ONLY[row]?.[kind]?.includes(image) : limit !== 'teen' || !NOT_FOR_TEEN[row]?.[kind]?.includes(image))

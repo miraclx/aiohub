@@ -220,6 +220,43 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   everywhere, there even with no device listed, signs every app out and replaces the app password.
 - **Content limits.** Kids or Teens for a person or a group. Rows, folders and search then show only titles rated for it, and
   Kids get rows and folders made for children. The manager decides whether a person may change their own.
+  - **Which rating counts** (learned:D-LM-1). In the rows the hub makes (Watchlist, Recently Watched, Recommended, Up Next, New for
+    you, their lists, a For you row it fills, and its search), a title is judged by the first rating along a chain: the person's
+    own country (where they last played something here, else where they last downloaded something, as their picks go by it), then
+    the US, then the country the title is from (TMDB's origin country, else its production countries). The first of those that
+    rates it decides, and every rating that country gives it must pass (a film can carry one for each release). Rated nowhere
+    along the chain (most anime and many foreign films and documentaries have no US rating): Teens lets it in, Kids leaves it out.
+    Anything TMDB marks adult is out under either. A hub's or a group's Home, which is nobody's, goes by the US and then where
+    the title is from.
+  - **What each rating means.** The table beside the US ratings in `src/data.ts` (RATINGS_BY) covers every country in TMDB's own
+    film and TV rating lists, and Nigeria and Iceland. By the age a rating names: Kids at most 10, by the US's G and PG; Teens: 14
+    and under, as US TV-14. So the UK's U and PG are Kids, its 12A and 12 Teens, its 15 neither; Japan's G is Kids, PG12 Teens,
+    R15+ neither; Germany's 6 is Kids and 12 Teens; Korea's 12 is Teens and 15 neither; a 14 (Canada's 14A, Brazil's 14, the
+    Netherlands' 14, Italy's 14+) is Teens. The US is exactly as it was: G, PG and TV-Y to TV-PG Kids; PG-13 and TV-14 Teens. A
+    rating the table does not have (NR, Exempt, a spelling TMDB never listed) is no rating from that country: the next decides.
+  - **AIOMetadata's own rows** (search, More like this, lists added by link, the Letterboxd folders) are judged by AIOMetadata, by
+    the US rating alone (4.2.3, read from its public source: catalogFilters.ts judges a title's `certification`, which is its US
+    one wherever it comes from TMDB or TVDB, contentRating.ts and getSearch.ts; an anime from its MAL or Kitsu catalogs carries
+    MAL's or Kitsu's own rating on the US scale, parseProps.js; the country a setup names, contentRatingCountry, only picks the
+    rating it shows, never the one it judges by). Its rule for no US rating is the same as the hub's for
+    none along the chain: Teens lets it in, Kids leaves it out (the hub sends Kids setups allowUnratedContent false, and Teens
+    keeps AIOMetadata's default, true). What differs: a title with no US rating is let into Teens there whatever its own
+    country or the person's says (an anime from TMDB rated R15+ in Japan alone shows in Teens there, not in the hub's rows); one rated by the
+    US is judged by the US there even when the person's country rates it otherwise (an R film rated 12A in the UK stays out of
+    Teens there for someone in the UK). AIOMetadata cannot be sent the chain, so this stays.
+  - **What it costs.** No more calls: TMDB's one answer for a title has every country's ratings and where it is from (a film's
+    details with its release dates, the same answer Before a big release reads; a show's details with its content ratings), as
+    the US rating alone did. For each person only the countries the chain needs are kept (about 30 bytes a title against about
+    20 before: some 90 KB at the 3,000 titles kept for one person at most, 25 KB at Recommended's 800); per hub, the ratings of
+    every country the table has, with the answer.
+  - **Ratings kept from before the chain** (the US rating alone) are judged as before, by the US, until looked up again, which
+    happens as a row lists the title, a few a run (20 calls, one person a run, the ratings step: once every half hour for
+    certain, and last in any run nothing else took, most minutes outside the day's picks). A title another person of the hub
+    was looked up for costs no call. A limited person's rows list about 100 to 300 titles, so theirs are looked up again within
+    5 to 15 of their runs: under an hour on a quiet day, half a day at most when only the half-hourly runs come. The
+    Recommended rows' own ratings are made again from their next daily run, 16 calls a run and the next run ten minutes later
+    while any are left (about 120 titles: under two hours). Someone who moves to another country has theirs made
+    again the same way, from what the hub holds, mostly with no call.
 - **Pause playing**, in a person's or a group's Settings. They can still browse; each title offers one version, "Not playing
   right now. Try again later.", which plays a short clip saying so.
 - **Leaving a hub.** A person can leave from their own page (You, Leave this hub), after a confirm that says what happens; only they

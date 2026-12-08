@@ -330,7 +330,7 @@ each service's and genre's titles, by hub (and country), used 7 days, until made
 |---|---|---|
 | **Trakt** | rows as last given | sends wait in the [outbox](#5-finished-ticked-saved-dropped-downloaded). After a 429, no call to Trakt at all, for anyone, until the wait it asked for ends (5 minutes to an hour when it says none). Sign-in refused: asks for it again |
 | **MDBList** | its rows as last given; a Services or Genres folder the hub makes, from its last reading of the list (a genre's, 7 days; then TMDB's part alone) | drift next run, level in 30 minutes, catch-up tomorrow |
-| **TMDB** | kept answers, else stand-ins; unrated titles left out under a limit | kept answers are used however old until deleted |
+| **TMDB** | kept answers, else stand-ins; titles not rated yet left out under a limit | kept answers are used however old until deleted |
 | **AIOMetadata** | Home from its [kept copies](#1-an-app-opens-home), and Continue Watching, Next Up and titles opened in the last 3 days; nothing new plays, and everything else fails, posters with it | no answer with no copy becomes a 502. A sync says so, and is tried again in the next runs |
 | **AIOStreams** | no streams; no sign-in without a setup | a sync stops before people's setups; the hub's Home goes on. Its failures behind people's own setups are counted from what PlaybackInfo brings back (none for a title someone here has played, or AIOMetadata saying it did not answer), apart from little-known titles with none |
 
@@ -357,12 +357,12 @@ A poster asked for without a sign-in counts to the app its user agent names, amo
 ## 12. Content limits
 
 1. The nearest level's limit is read for each row request.
-2. Rows the hub serves pass one filter on the way out: [every US rating must be allowed](rows.md#2-words-used-below). Nothing kept is filtered.
+2. Rows the hub serves pass one filter on the way out: [the first rating along the chain](rows.md#2-words-used-below) (their country, the US, where the title is from) must be allowed; rated nowhere along it, Teens lets it in and Kids does not. Nothing kept is filtered.
 3. A title with no known rating is left out and noted; a [run](#8-the-day) looks some up for whoever waited longest.
-4. The setup is sent an age rating (PG or PG-13; Kids also no unrated titles), and its searches ask for rated titles.
+4. The setup is sent an age rating (PG or PG-13; Kids also no unrated titles), and its searches ask for rated titles. AIOMetadata judges by the US rating alone ([features](features.md), Content limits).
 5. Saves made from Trakt pass the same filter.
 
-**Rules:** 300 titles waiting a person. TMDB silent on one: not asked for a day. No TMDB key: 6 hours.
+**Rules:** 300 titles waiting a person. TMDB silent on one: not asked for a day. No TMDB key: 6 hours. A rating kept from before the chain, or for another country, is judged as it is and looked up again as a row lists it.
 
 **Kept:** ratings by hub and person, the newest 3,000, until the person goes (and 800 with Recommended, until their Trakt is disconnected).
 

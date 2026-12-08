@@ -1296,9 +1296,9 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     // what their MDBList or their watching here adds to Trakt's own, and nothing for someone with neither.
     {name: 'Up Next and New for you', line: 'Finds new episodes and films for these rows once a day.', every: waits('ahead'), last: `${ran(jobs.aheadAt ?? null)}${jobs.aheads ? ` · ${jobs.aheads} ${jobs.aheads === 1 ? 'person' : 'people'}` : ''}`,
       next: !hub.tmdb ? 'once the hub has a TMDB key' : typeof jobs.aheadDue === 'number' ? (jobs.aheadDue + 86_400) * 1000 > now ? `next run ${day((jobs.aheadDue + 86_400) * 1000)}` : 'under way' : 'once someone turns one on'},
-    // The US ratings a content limit goes by, for the rows the hub makes itself (worker/limit.ts): a row read under Kids or
-    // Teens notes the titles it has no rating for, and a run with nothing else to do looks a few of them up on TMDB with the
-    // hub's key, one person a run. Until then such a title is left out of their rows.
+    // The ratings a content limit goes by, for the rows the hub makes itself (worker/limit.ts: their country's, the US's, the
+    // title's own country's): a row read under Kids or Teens notes the titles it has no ratings for, and a run with nothing else
+    // to do looks a few of them up on TMDB with the hub's key, one person a run. Until then such a title is left out of their rows.
     {name: 'Ratings for content limits', line: 'Looks up ratings so Kids and Teens rows can show new titles.', every: waits('ratings'), last: ran(jobs.ratedAt ?? null),
       next: !hub.tmdb ? 'once the hub has a TMDB key' : jobs.rating ? `${jobs.rating} ${jobs.rating === 1 ? 'title' : 'titles'} to look up · ${soon}` : 'when a new title turns up'},
     // Once a week, which titles the ready-made worlds and studios rows hold (worker/suggest.ts), for "Because you watched" in Add row.

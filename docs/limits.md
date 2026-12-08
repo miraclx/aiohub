@@ -309,9 +309,9 @@ more than a five-minute run.
 
 - **Not a player, not a media server.** AIOHub ships no app and stores no video. It needs AIOStreams, AIOMetadata and
   a debrid account behind it.
-- **Content limits rely on ratings.** They use US ratings from TMDB. A title with no rating is left out under Kids, and under
-  Teens too in the rows the hub makes itself. A newly limited person's own rows can look short for up to an hour while
-  ratings are looked up. A search the hub answers goes by the same ratings, those already looked up for that person's rows
+- **Content limits rely on ratings.** They use TMDB's ratings: in the rows the hub makes, the first along a chain (the person's
+  country, the US, where the title is from); in AIOMetadata's own, the US's alone. A title rated nowhere along it is left out under
+  Kids and let in under Teens. A newly limited person's own rows can look short for up to an hour while ratings are looked up. A search the hub answers goes by the same ratings, those already looked up for that person's rows
   (it looks none up itself): under a limit it lists only titles rated for it (a title named as typed too), and when that
   leaves nothing, their AIOMetadata's own search answers, which applies the limit its own way.
 - **Real-Debrid allows one IP at a time.** People watching from different places can trip that. A proxy set in
