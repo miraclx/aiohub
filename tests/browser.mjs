@@ -1166,7 +1166,7 @@ for (let i = 0; i < 60 && !(await hubRows()).some(id => id.startsWith('shared-by
 const hubShuffle = async (row, line) => {
   await owner.locator('.rows .row', {has: owner.locator('h3', {hasText: new RegExp(`^${row}$`)})}).first().getByRole('button', {name: /^Edit /}).click();
   const sheet = owner.getByRole('dialog', {name: row === 'Today’s pick' ? /./ : row}), shuffle = sheet.getByRole('switch', {name: /^Shuffle /});
-  assert.equal(await shuffle.getAttribute('aria-checked'), 'false', row); assert.equal(await sheet.locator('.show-row', {has: shuffle}).locator('small').textContent(), line, row);
+  assert.equal(await shuffle.getAttribute('aria-checked'), 'false', row); assert.equal(await sheet.locator('.show-row', {has: owner.getByRole('switch', {name: /^Shuffle /})}).locator('small').textContent(), line, row);
   return {sheet, shuffle};
 };
 const hubSaved = async (title, want) => {for (let i = 0; i < 60; i++) {const rows = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.rows); if (rows.some(row => row.title === title && !!row.shuffle === want)) return; await owner.waitForTimeout(250);} assert.fail(`${title}: shuffle ${want} not saved`);};

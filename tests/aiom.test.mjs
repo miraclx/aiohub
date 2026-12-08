@@ -2986,9 +2986,12 @@ test('shuffle on any row: one the hub serves comes from its shuffled address, wh
     sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'list_mine_501%' OR kind LIKE 'watchlist%')");
     // Saved through the page, on every kind of row: her Trakt list, a list AIOMetadata reads itself, her Watchlist, Trending, two rows of folders.
     const ada = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'), hubRows = (await owner('GET', '/api/state')).body.hub.rows;
-    assert.equal((await owner('PUT', '/api/people/ada', {...ada, rows: [mine(true), award, ...hubRows.map(row => SHUFFLED.has(row.id) ? {...row, on: true, shuffle: true} : row)]})).status, 200);
+    // (Her Watchlist where the hub's Home has it, else first: an earlier test may have saved the hub's Home without it.)
+    const watchlist = {id: 'watchlist', title: 'Watchlist', kind: 'Movies & shows, newest first', source: 'Trakt', origin: 'hub', on: true, core: true};
+    const hers = [mine(true), award, ...(hubRows.some(row => row.id === 'watchlist') ? [] : [watchlist]), ...hubRows].map(row => SHUFFLED.has(row.id) ? {...row, on: true, shuffle: true} : row);
+    assert.equal((await owner('PUT', '/api/people/ada', {...ada, rows: hers})).status, 200);
     const saved = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').rows;
-    assert.deepEqual(saved.filter(row => row.shuffle).map(row => row.id).sort(), ['mdblist.4242.movie', 'trakt-mine.501', ...SHUFFLED].sort());
+    assert.deepEqual(saved.filter(row => row.shuffle).map(row => row.id).sort(), ['mdblist.4242.movie', 'trakt-mine.501', ...SHUFFLED].sort(), JSON.stringify(saved.map(row => [row.id, row.shuffle, row.on])));
     await syncAll();
     // Her setup: the hub's rows she shuffled at their shuffled address, and only those (folders' catalogs, not on Home themselves, below).
     const hub = catalogsOf('Ada').filter(item => /\/api\/rows\//.test(item.sourceUrl ?? '') && item.showInHome !== false);
