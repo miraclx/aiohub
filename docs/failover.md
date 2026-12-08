@@ -220,19 +220,27 @@ and if the top one fails, the hub moves everyone there by itself and tells you.
 Home and posters  AIOMetadata                                  Drag to reorder. The top one is live.
   ⋮⋮ Yeb          Moved here at 19:42: Midnight stopped answering · 99.88% up over 30 days      ›
   ⋮⋮ Viren        Next in line · Getting ready: 7 of 12 · 98.2% up over 30 days                ›
+  ⋮⋮ Elf          Standing by · ready until 15 Dec                                              ›
   ⋮⋮ Midnight     Not answering since 19:40   (greyed)                                          ›
      Nova         Leaving · removing setups, 9 of 12 done   (greyed, no grip)
-  History brought over to the new server for 12 people.
+  History brought over to Yeb for 12 people.
+  7 old setups on Midnight still to be removed.
   [Add a server]
 Streams  AIOStreams                                            Drag to reorder. The top one is live.
   ⋮⋮ streams.example        In use · Working                                                 ›
   ⋮⋮ backup.example         Next in line · Ready (2 sources not offered there)               ›
   ⋮⋮ spare.example          Standing by                                                      ›
-Your keys are kept on the live server and the next in line on each list.
+Your keys are kept on Yeb, streams.example, Viren and backup.example; on Elf until 15 Dec; and on Midnight until the old setups
+there are removed.
 ```
 
 (Built 7 December, the Servers block redesigned; rows by tier the same day: tiered readiness, above. Servers are named as the uptime
-tracker names them, the address only in a server's detail. "Moved here at 19:42: Midnight stopped answering" is the top row's status for a
+tracker names them, the address only in a server's detail. 8 December: one that stopped being the next in line says until when its setups
+stay (api.ts, keptUntil: only while the hub still holds some there); the keys line names where keys are, each server once (pages.tsx,
+keysLine), where it read "on the live server and the next in line" through that week; old setups are a line under their list by the
+server's name, not a note on its row (on the live row they read as its fault); "History brought over" is the last move's, shown while some
+are still coming and for a day after the last arrived (it read on for 30 days); and a 401 to a removal counts as gone, as a read takes it
+(native.ts, removed: seven left on a server that no longer held them were "still to be removed" for good). "Moved here at 19:42: Midnight stopped answering" is the top row's status for a
 day after a move by itself, then plain In use. Remove asks first ("Remove Viren? Everyone's setups there are removed, and it stops standing
 by."); a removed server drops to the bottom, greyed, "Leaving · removing setups, 9 of 12 done" (or "saving history first" while one waits
 for its history to be read), until none is left there, when its note goes from the hub's failover record too (api.ts, failoverShown, as

@@ -1524,7 +1524,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   sqlLocal('DELETE FROM server_trouble'); await owner.reload(); await rows('streams').first().waitFor();
   assert.deepEqual([await state('home'), await state('streams')], ['In use · Working', 'In use · Working']); assert.equal(await card.locator('input').count(), 0, 'no field until one is added');
   assert.equal(await rows('home').first().getAttribute('class'), 'first'); assert.equal(await owner.locator('section.refresh').count(), 0, 'the refresh address is under General');
-  let text = await card.textContent(); assert.ok(text.includes('Your hub stands on two outside services, each with a list.') && text.includes('Your keys are kept on the live server and the next in line on each list.') && !/—|cloudflare|IN USE/.test(text), text);
+  let text = await card.textContent(); assert.ok(text.includes('Your hub stands on two outside services, each with a list.') && text.includes('Your keys are kept on 127.0.0.1.') && !/—|cloudflare|IN USE/.test(text), text);
   await snap('real-16d-servers-card');
   // Trouble going on now: since when and how much of it, on the row and on top of People. It is the server's, nobody's here.
   const minute = Math.floor(Date.now() / 60_000) * 60, at = s => owner.evaluate(ms => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), s * 1000);
@@ -1676,7 +1676,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   // is kept. (The moves themselves are the Worker's, tried in tests/aiom.test.mjs.)
   const acted = await owner.context().newPage(); await acted.setViewportSize({width: 1280, height: 900}); acted.on('pageerror', error => errors.push(error.message));
   const movedAt = Math.floor(Date.now() / 1000) - 600, NOWHERE = 'No other Home server answered, so everyone is still on midnight.example. Add another one to the list.';
-  const shownAs = async shown => {await acted.unrouteAll(); await acted.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); const {homesAlso, ...failover} = shown; body.hub.failover = failover; body.hub.homesAlso = homesAlso ?? [{url: first, role: 'next', ready: true, done: 3, of: 3}]; await route.fulfill({response: got, json: body});}); await acted.goto(BASE + '/#/hub/health'); await acted.reload();};
+  const shownAs = async shown => {await acted.unrouteAll(); await acted.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); const {homesAlso, left, ...failover} = shown; body.hub.failover = failover; body.hub.homesAlso = homesAlso ?? [{url: first, role: 'next', ready: true, done: 3, of: 3}]; if (left) body.hub.leaving = left; await route.fulfill({response: got, json: body});}); await acted.goto(BASE + '/#/hub/health'); await acted.reload();};
   for (const [shown, side, line] of [
     [{moved: {at: movedAt, from: 'midnight.example', to: '127.0.0.1', people: 3, done: 7, of: 11}}, 'home', /^Moving everyone to 127\.0\.0\.1: 7 of 11 people so far\.$/],
     [{streams: {from: 'backup.example', since: movedAt, was: 'streams.example'}}, 'streams', /^Streams have come from backup\.example since .+: streams\.example stopped answering\.$/],
@@ -1696,6 +1696,18 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   assert.deepEqual([await statusOf(acted, 'home', 0), await statusOf(acted, 'home', 1), await statusOf(acted, 'home', 2), await statusOf(acted, 'home', 3)], [`In use · Didn’t answer the hub’s check at ${checkAt}`, `Not answering since ${checkAt}`, 'Next in line · Ready', 'Standing by']);
   assert.match(await serverRows(acted, 'home').nth(1).getAttribute('class'), /\boff\b/); assert.doesNotMatch(await serverRows(acted, 'home').nth(2).getAttribute('class'), /\boff\b/);
   if (shots) await acted.locator('section.servers').screenshot({path: `${shots}/tier-list-greyed-next.png`});
+  // One that stopped being the next in line keeps its setups a week (worker/api.ts, keptUntil): its row says until when, and the keys line
+  // names where keys are (each server once). Old setups on the live one are said by its name under the list, never on its row as if it
+  // were failing.
+  const until = movedAt + 6 * 86_400, untilDay = await acted.evaluate(s => new Date(s * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'}), until);
+  await shownAs({homesAlso: [{url: first, role: 'next', ready: true, done: 3, of: 3}, {url: 'https://viren.example', role: 'standby', ready: false, until}], left: [{host: new URL(UP).host, count: 7, gaveUp: 0}]});
+  await serverRows(acted, 'home').nth(2).locator('.status-line').getByText(`Standing by · ready until ${untilDay}`, {exact: true}).waitFor();
+  assert.equal(await serverRows(acted, 'home').first().locator('small').count(), 0, 'nothing more on the live row');
+  assert.ok((await acted.locator('.server-list.home .server-also').allTextContents()).includes('7 old setups on 127.0.0.1 still to be removed.'));
+  assert.equal(await acted.locator('.keys-line').textContent(), `Your keys are kept on 127.0.0.1, and on viren.example until ${untilDay}.`);
+  // Past its week, plain Standing by.
+  await shownAs({homesAlso: [{url: first, role: 'next', ready: true, done: 3, of: 3}, {url: 'https://viren.example', role: 'standby', ready: false, until: movedAt - 60}]});
+  await serverRows(acted, 'home').nth(2).locator('.status-line').getByText('Standing by', {exact: true}).waitFor(); assert.equal(await acted.locator('.keys-line').textContent(), 'Your keys are kept on 127.0.0.1.');
   // Moving everyone to a next in line ready for some: how many, who stays live where until theirs is, and who stands by next (owner's copy).
   await shownAs({homesAlso: [{url: first, role: 'next', ready: false, done: 8, of: 12}]}); await serverRows(acted, 'home').nth(1).locator('.status-line').getByText('Next in line · Getting ready: 8 of 12', {exact: true}).waitFor();
   await serverRows(acted, 'home').nth(1).locator('.grip').focus(); await acted.keyboard.press('Space'); await acted.waitForTimeout(200); await acted.keyboard.press('ArrowUp'); await acted.waitForTimeout(200); await acted.keyboard.press('Space');
