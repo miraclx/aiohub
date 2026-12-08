@@ -301,11 +301,13 @@ export const DONE = `(${FINISHED} OR EXISTS (SELECT 1 FROM sittings s WHERE s.hu
    - `shows`: the shows they played, the one played most lately first, each once: `at` when it was last played, `done` the furthest
      episode finished (a special never counts) as one number, -1 for none, `doneAt` when an episode was last finished, and `told`
      whether Trakt was told of the furthest one's finish as it happened.
-   - `started`: what they started (startedHere, below). */
+   - `started`: what they started (startedHere, below).
+   - `plays`: the plays as read, newest first, for a reader that wants more of them (For you: where they watch, and Pick back up).
+   (The read is by the index plays_person_recent, their 300 latest plays alone, never the hub's: migration 0085, learned:L-CO-03.) */
 export interface Followed extends Item {at: number; done: number; doneAt: number; told: boolean}
-export interface Here {watched: Item[]; shows: Followed[]; started: Started}
-type Play = {item: string; ids: string | null; title: string; detail: string; position: number; parts: string | null; updated: number; scrobbled: string | null; done: number};
-const HERE = `SELECT item, ids, title, detail, position, parts, updated, scrobbled, ${DONE} AS done FROM plays WHERE hub = ? AND person = ? AND unwatched = 0 ORDER BY updated DESC LIMIT 300`;
+export interface Here {watched: Item[]; shows: Followed[]; started: Started; plays: Play[]}
+export type Play = {item: string; ids: string | null; title: string; detail: string; position: number; parts: string | null; updated: number; scrobbled: string | null; place: string | null; done: number};
+const HERE = `SELECT item, ids, title, detail, position, parts, updated, scrobbled, place, ${DONE} AS done FROM plays WHERE hub = ? AND person = ? AND unwatched = 0 ORDER BY updated DESC LIMIT 300`;
 function hereOf(plays: Play[]): Here {
   const shows = new Map<string, Followed & {seen: number}>(), films: Item[] = [], had = new Set<string>();
   for (const play of plays) {
@@ -323,7 +325,7 @@ function hereOf(plays: Play[]): Here {
     shows.set(title.id, entry);
   }
   const all = [...shows.values()], watched = [...films, ...all.filter(show => show.seen).map(({seen, done, doneAt, told, ...show}) => ({...show, at: seen, ...(done >= 0 ? {ep: done, epAt: doneAt, told} : {})}))];
-  return {watched: watched.sort((a, b) => b.at! - a.at!), shows: all.map(({seen: _, ...show}) => show), started: startedHere(plays)};
+  return {watched: watched.sort((a, b) => b.at! - a.at!), shows: all.map(({seen: _, ...show}) => show), started: startedHere(plays), plays};
 }
 /* What they started here, alone (New for you leaves those out as it is read: ahead.ts). */
 export const startedOf = async (env: Env, hub: string, person: string) => startedHere((await env.DB.prepare('SELECT item, ids, detail, position, parts FROM plays WHERE hub = ? AND person = ? AND unwatched = 0 ORDER BY updated DESC LIMIT 300').bind(hub, person).all<Parameters<typeof startedHere>[0][number]>()).results);
