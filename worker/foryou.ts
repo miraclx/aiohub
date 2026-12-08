@@ -139,7 +139,8 @@ const FLIX = (env: Env) => env.FLIXPATROL_API ?? 'https://raw.githubusercontent.
    details, 14 to 18 hours apart, the Services study's, 3 Dec 2026): a film's series, genres and day: none of 935 changed; a show's
    newest episode: 2.8%, its next 1.7%, its genres 0.0%; votes moved in most, and nothing here keeps them but a series' parts' (for
    their order). Not measured, and why each is what it is:
-   - an id (find) never changes: 90 days; a rating (filmCert, showCert) all but never: 30.
+   - an id (find) never changes: 90 days; a show's ratings (showCert) all but never: 30 (a film's come with its release dates, home,
+     a day; limit.ts reads either as held, whatever its age, within its keep).
    - a film's series, genres and directors (film, inSeries): 30 days; a series' parts (series): two weeks, as a new part is announced
      some months ahead, and its day is read against today when listed.
    - someone's films (credits, directed): 3 days, for a new film of theirs; recommendations: 3 days (TMDB's change slowly; the owner's
@@ -159,8 +160,9 @@ const SHAPES: Record<string, {of: RegExp; like: 'list' | 'text' | string[]; name
   // A Top 10 older than four days is none (services.ts, CHARTED).
   top10: {of: /^top10:/, like: 'list', age: DAILY, keep: 4 * DAY},
   // limit.ts, ahead.ts.
-  filmCert: {of: /^movie\/\d+\/release_dates$/, like: 'text', age: MONTH, keep: LONG}, showCert: {of: /^tv\/\d+\/content_ratings$/, like: 'text', age: MONTH, keep: LONG},
-  home: {of: /^movie\/\d+\?append_to_response=release_dates$/, like: ['d', 'out'], age: DAILY, keep: MONTH, recipe: 3},
+  // A show's ratings (with its details, for where it is from); a film's come with `home` (ahead.ts), recipe 4 since they do.
+  showCert: {of: /^tv\/\d+\?append_to_response=content_ratings$/, like: ['c', 'o'], age: MONTH, keep: LONG},
+  home: {of: /^movie\/\d+\?append_to_response=release_dates$/, like: ['d', 'out'], age: DAILY, keep: MONTH, recipe: 4},
   // moments.ts (who is popular, only while it is of the last days).
   coming: {of: /^discover\//, like: 'list', named: true, age: DAILY, keep: MONTH}, inSeries: {of: /^movie\/\d+$/, like: ['c'], age: MONTH, keep: LONG}, popular: {of: /^person\/popular\?/, like: 'list', age: DAILY, keep: 2 * DAY},
   person: {of: /^person\/\d+\?append_to_response=external_ids$/, like: ['died', 'wiki'], age: DAILY, keep: MONTH},
@@ -333,7 +335,8 @@ async function goingFrom(ask: Ask, moments: Moment[], open: (item: Moment) => bo
    watching in it, by the hub's or the group's order of kinds: what is going on is the hub's, so this is what someone with nothing more
    of their own sees (someone's own picks may differ: a release on their watchlist counts for more, their own rows can come first, and
    their own limit and order count). From what is kept: TMDB is asked only for an answer an older version of the hub kept, at most once
-   an hour. Under a limit, by the ratings kept for the first few people of the hub or group. The season is said by its name, with its
+   an hour. Under a limit, by the ratings kept for the first few people of the hub or group, judged as for nobody's country
+   (limit.ts, passes: the US's, then where it is from), as a release's day goes by nobody's here. The season is said by its name, with its
    posters once someone's pick today has looked it up. New to stream and a Top 10 go by where each person watches, so they are said as
    kinds (`each`). `going`: everything on, best first (the site puts them in places with data.ts, arrange); `pick`: the first over the
    bar. `barred`: something is going on, and none of it fits. */

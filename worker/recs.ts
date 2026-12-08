@@ -12,15 +12,16 @@
    Without Trakt the row is the hub's list alone.
    As the row is read (one trip to the database, no outside call), both lists leave out what they have seen by then, the shows they
    dropped or hid on Trakt, and the titles they said not to pick from: a title watched a moment ago is gone at once.
-   Under a content limit a title is listed only once TMDB says it carries a US rating the limit lets through (CERTS in data.ts);
-   one with no rating, or one not looked up yet, is left out, and so is anything TMDB marks adult, whatever the limit. That goes
-   for Trakt's own recommendations too. This is the hub's own check, made where every row the hub serves is checked (limit.ts,
+   Under a content limit a title is listed only once its ratings are known and the first along the chain passes (limit.ts, passes:
+   the person's country, the US, where it is from; rated nowhere, Teens only); one not looked up yet is left out, and so is anything
+   TMDB marks adult, whatever the limit. That goes for Trakt's own recommendations too. This is the hub's own check, made where every row the hub serves is checked (limit.ts,
    fitting), after the two lists are one, with the ratings kept here and there. AIOMetadata has the person's limit as well, but
    nothing here shows that it applies it to a row the hub serves.
    All of it takes more calls than a row may make when it is asked for, so a cron step (the last of a run, index.ts) works it out
    ahead, one person a run and once a day each (with Trakt connected or not), from dayHour (UTC) like the day's other work, and keeps
    it by hub and person (rows_cache, RECS): the two lists, what was on a watchlist as the step saw it (`listed`),
-   the limit they were made under, and each rating looked up, so a rating is asked for once. TMDB is asked with that hub's own
+   the limit they were made under, and each title's ratings looked up (limit.ts, recordOf, for the country they were made for, `cc`),
+   so a rating is asked for once, and again only for a record made before the chain or for another country. TMDB is asked with that hub's own
    key only, and its answers are kept per hub with For you's (source.ts; they are not personal). A run makes at most CALLS calls;
    under a limit what is left to look up is done on the next runs. */
 import {rowsOf, watchedTitles} from '../src/data';
@@ -33,7 +34,7 @@ import type {Download, Interest} from './rows';
 import type {Item} from './rows';
 import {FIND_OF, RECS_OF, SHOW_OF, TMDB_OWNER, askFor, readAhead, recommended, seeding, tagOf, unseen, withTmdb} from './foryou';
 import {isSeen, seenAsk, seenFrom, seenKeys, seenOf, seenTurn, watchedAsk, watchedIn} from './seen';
-import {CERT_OF, RECS, certOf} from './limit';
+import {CERT_OF, RECS, certOf, countryIn, countryOf, current, ratingsHeld, recordOf} from './limit';
 import {LINK} from './trakt';
 import type {Ask, Title} from './foryou';
 import {blended, mixed} from './mix';
@@ -46,9 +47,9 @@ const CALLS = NODES.recs.calls, DAY = 86400, SEEDS = 10, MOST = 60, CERTS_KEPT =
 // `ran`: when it was last worked out (its row's own time says when it is due again). `listed`: every id of what was on a watchlist,
 // as the step saw it (seen.ts, seenKeys; `seen`, in a row kept from before, held what they watched too). `shown`: worked out with
 // Watched titles Shown everywhere, so what they have seen is kept too, after the rest (worked out again when that changes).
-interface Built {limit: Limit; movie: Item[]; series: Item[]; certs: Record<string, string>; listed: string[]; ran?: number; shown?: boolean}
+interface Built {limit: Limit; movie: Item[]; series: Item[]; certs: Record<string, string>; listed: string[]; ran?: number; shown?: boolean; cc?: string}
 const read = (text: string | null | undefined): Built => {
-  try {const kept = JSON.parse(text ?? '') as Partial<Built> & {seen?: string[]}, listed = kept.listed ?? kept.seen; return {limit: kept.limit ?? 'all', movie: kept.movie ?? [], series: kept.series ?? [], certs: kept.certs ?? {}, listed: Array.isArray(listed) ? listed : [], ...(kept.shown ? {shown: true} : {})};} catch {return {limit: 'all', movie: [], series: [], certs: {}, listed: []};}
+  try {const kept = JSON.parse(text ?? '') as Partial<Built> & {seen?: string[]}, listed = kept.listed ?? kept.seen; return {limit: kept.limit ?? 'all', movie: kept.movie ?? [], series: kept.series ?? [], certs: kept.certs ?? {}, listed: Array.isArray(listed) ? listed : [], ...(kept.shown ? {shown: true} : {}), ...(typeof kept.cc === 'string' ? {cc: kept.cc} : {})};} catch {return {limit: 'all', movie: [], series: [], certs: {}, listed: []};}
 };
 /* ---------- serving the two rows (rows.ts) ---------- */
 /* `theirs`: Trakt's own recommendations of this type, when it is connected and has given any. Without them the row is what was
@@ -119,11 +120,13 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
   // What they have seen is brought up to date first, once a day (seen.ts): a run that asked anyone for it leaves the rows to the next.
   if (await seenTurn(env, hub, person)) return true;
   const key = await getSecret<string>(env, hub, HUB, 'key:tmdb');
-  const [mine, downs, left] = await env.DB.batch([
+  const [mine, downs, left, where] = await env.DB.batch([
     // What was kept for them before (its ratings stay), and Trakt's own recommendations as last read, to rate under a limit.
     env.DB.prepare("SELECT kind, items FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (?, 'movies', 'shows')").bind(hub, person, RECS),
     // What they downloaded (rows.ts, downloadsOf), in the same batch.
-    downloadsOf(env, hub, person, time), neverOf(env, hub, person)]);
+    downloadsOf(env, hub, person, time), neverOf(env, hub, person),
+    // Where they are, for the ratings (limit.ts, countryOf).
+    countryOf(env, hub, person)]);
   const of = (kind: string) => (mine.results as {kind: string; items: string}[]).find(row => row.kind === kind)?.items, before = read(of(RECS));
   const ask = askFor(env, hub, key, CALLS);
   // What they watched (rows.ts, watchedOf). An account of theirs that has never answered: what is here is not all of it, so
@@ -156,6 +159,7 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
   // What was on a watchlist is kept too, for Trakt's list as the rows are read (recommendedOf).
   // (What they have seen comes after the MOST that are new, never in their place.)
   const made = (type: 'movie' | 'series') => [...blended(lists[type], MOST), ...blended(again[type], MOST)];
+  const cc = countryIn(where.results[0]);
   const built: Built = !theirs?.known ? {...before, limit, ran: time, shown: shown || undefined} : {limit, movie: made('movie'), series: made('series'), certs: before.certs, listed: [...listed], ran: time, shown: shown || undefined};
   let more = short;
   if (limit !== 'all') {
@@ -163,15 +167,19 @@ export async function recommend(env: Env, when: number, all?: Scan): Promise<boo
     // turn so neither row waits for the other.
     const trakt = (kind: string, type: 'movie' | 'series') => {try {return (JSON.parse(of(kind) ?? '[]') as Item[]).map(item => ({...item, type})).filter(item => !isSeen(seen, item));} catch {return [] as Item[];}};
     const films = mixed(trakt('movies', 'movie'), built.movie).filter(item => item.tmdb), shows = mixed(trakt('shows', 'series'), built.series).filter(item => item.tmdb);
-    await readAhead(ask, [...films.slice(0, CALLS * 2), ...shows.slice(0, CALLS * 2)].filter(item => built.certs[tagOf({type: item.type, tmdb: item.tmdb})] === undefined).slice(0, CALLS * 2).map(item => CERT_OF(item.type, item.tmdb!)));
+    // A record made for their country by the chain is kept; one made before it, or for another country, is made again.
+    const due = (item: Item) => !current(built.certs[tagOf({type: item.type, tmdb: item.tmdb})], cc);
+    await readAhead(ask, [...films.slice(0, CALLS * 2), ...shows.slice(0, CALLS * 2)].filter(due).slice(0, CALLS * 2).map(item => CERT_OF(item.type, item.tmdb!)));
     for (let n = 0; n < Math.max(films.length, shows.length) && !more; n++) for (const item of [films[n], shows[n]]) {
       const tag = item ? tagOf({type: item.type, tmdb: item.tmdb}) : '';
-      if (!item || built.certs[tag] !== undefined) continue;
-      // Out of calls: the rest on the next runs. One TMDB did not answer for is left for tomorrow, and left out until then.
-      if (ask.calls.left <= 0) {more = true; break;}
-      const cert = await certOf(ask, item.type, item.tmdb!);
-      if (cert !== null) built.certs = {...built.certs, [tag]: cert};
+      if (!item || !due(item)) continue;
+      // Out of calls: the rest on the next runs (ratings held for the hub already cost none). One TMDB did not answer for is left
+      // for tomorrow, and left out (or judged by the record it had) until then.
+      if (ask.calls.left <= 0 && !ratingsHeld(ask, item.type, item.tmdb!)) {more = true; break;}
+      const ratings = await certOf(ask, item.type, item.tmdb!);
+      if (ratings !== null) built.certs = {...built.certs, [tag]: recordOf(ratings, cc)};
     }
+    built.cc = cc;
     // The newest looked up are kept when there are too many.
     built.certs = Object.fromEntries(Object.entries(built.certs).slice(-CERTS_KEPT));
   }
