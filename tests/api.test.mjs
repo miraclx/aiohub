@@ -175,6 +175,9 @@ const streamedBy = async name => {
 const groupHomes = () => [...fake.homes.values()].filter(home => !home.config.jellyfinUserName && 'ageRating' in home.config);
 // Reads the local test database directly.
 const sql = command => query(command)[0].results;
+/* What a test refuses on purpose (a sign-in sent twice, a copied passkey, a wrong password) is given back afterwards off the count kept
+   for where every test's requests come from (worker/util.ts, guesses: 40 in ten minutes), which the tests that count tries lean on. */
+const givenBack = () => {const was = sql("SELECT key, count, reset FROM attempts WHERE key LIKE 'ip:%'"); return () => {sql("DELETE FROM attempts WHERE key LIKE 'ip:%'"); for (const row of was) sql(`INSERT INTO attempts (key, count, reset) VALUES ('${row.key.replaceAll("'", "''")}', ${row.count}, ${row.reset})`);};};
 // Sets the Worker's DAILY_REQUESTS for the tests that follow ({} for unset), through the test Worker's own route (tests/entry.ts).
 const vars = async set => {const got = await fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)}); assert.equal(got.status, 200);};
 let hub, link, password, offer;
@@ -1273,7 +1276,7 @@ test('the stream label: Standard unless chosen, the label hubs used to start wit
   assert.equal(await putHub('compact'), 200); await sync(); assert.deepEqual(sent().formatter, as(labels.compact));
   assert.equal(await putHub(old), 200); assert.deepEqual((await state()).defaults.formatter, old); await sync(); assert.deepEqual(sent().formatter, as(labels.standard), 'the old starting label means Standard');
   // Full, picked: the old label itself, to the letter, with the note on files that hold more than one episode.
-  assert.equal(await putHub('full'), 200); await sync(); assert.deepEqual(sent().formatter, as(labels.full)); assert.deepEqual(sent().formatter.definitions.custom.description, old.description);
+  assert.equal(await putHub('full'), 200); await sync(); assert.deepEqual(sent().formatter, as(labels.full)); assert.deepEqual(sent().formatter.definitions.custom.description.replace(BREAK, '\n'), old.description);
   assert.equal(sent().formatter.definitions.custom.name, labels.full.name); assert.equal(sent().formatter.definitions.custom.description, labels.full.description);
   // The same text saved through the Custom box (marked custom) is the manager's own, and goes as written.
   assert.equal(await putHub({...old, custom: true}), 200); assert.deepEqual((await state()).defaults.formatter, {...old, custom: true}); await sync(); assert.deepEqual(sent().formatter, as(old));
@@ -1541,7 +1544,7 @@ test('a person’s own passkeys: added, used and removed by them alone, and neve
 });
 
 test('a passkey sign-in is good once and its count must go up; Remove names the whole id, and a page from before still removes by the short one when only one matches', async () => {
-  const mine = '/api/people/ada/passkeys', hubId = sql("SELECT hub FROM people WHERE id = 'ada'")[0].hub, listed = async () => (await guest('GET', '/api/state')).body.hub.me.passkeys;
+  const mine = '/api/people/ada/passkeys', hubId = sql("SELECT hub FROM people WHERE id = 'ada'")[0].hub, listed = async () => (await guest('GET', '/api/state')).body.hub.me.passkeys, giveBack = givenBack();
   // The same sign-in sent again opens nothing: its challenge was used. Noted as hers (her hub and id) until it would have expired.
   const first = await adaKey.use(); assert.equal(first.status, 200);
   const again = await client()('POST', '/api/passkey', first.sent); assert.equal(again.status, 403); assert.match(again.body.message, /already used/);
@@ -1572,8 +1575,7 @@ test('a passkey sign-in is good once and its count must go up; Remove names the 
   const made = {id: late.id, key: late.key, alg: -7, clientData: Buffer.from(JSON.stringify({type: 'webauthn.create', challenge: Buffer.from(start.challenge).toString('base64url'), origin: BASE})).toString('base64url'), challenge: start.challenge, proof: start.proof, name: 'Once'};
   assert.equal((await guest('POST', mine, made)).status, 200); assert.equal((await guest('DELETE', `${mine}/${encodeURIComponent(late.id)}`)).status, 200);
   assert.equal((await guest('POST', mine, made)).status, 400); assert.ok(!(await listed()).some(key => key.name === 'Once'));
-  // (The five refused sign-ins above are taken back off the count kept for where they came from, which later tests lean on.)
-  sql("UPDATE attempts SET count = max(0, count - 5) WHERE key = 'ip:local'");
+  giveBack();
 });
 test('a person’s link always asks for that page’s password, their manager included; on a link nobody has used, whoever opens it chooses the password', async () => {
   // The manager's browser, keeping every cookie it is given.
@@ -1629,14 +1631,14 @@ test('account: password, recovery codes, sign out', async () => {
   assert.equal((await owner('GET', '/api/account/recovery')).body.left, 0, 'none until made');
   const codes = (await owner('POST', '/api/account/recovery', {})).body.codes; assert.equal(codes.length, 10); assert.equal((await owner('GET', '/api/account/recovery')).body.left, 10);
   // A passkey of the manager's, working until a recovery code is used.
-  const theirs = await passkey('manager-recovered-0123456789abcdef'); assert.equal((await theirs.add(owner, '/api/account/passkeys', 'Old phone')).status, 200); const signedIn = await theirs.use(); assert.equal(signedIn.status, 200);
+  const theirs = await passkey('manager-recovered-0123456789abcdef'), giveBack = givenBack(); assert.equal((await theirs.add(owner, '/api/account/passkeys', 'Old phone')).status, 200); const signedIn = await theirs.use(); assert.equal(signedIn.status, 200);
   assert.equal((await owner('POST', '/api/signout', {})).status, 200); assert.equal((await owner('GET', '/api/state')).status, 401);
   assert.equal((await owner('POST', '/api/signin', {username: hub.code, password: 'correct horse'})).status, 403);
   assert.equal((await owner('POST', '/api/signin', {username: hub.code.toUpperCase(), recovery: codes[0], password: 'recovered password'})).status, 200);
   // A recovery code is for a lost way in, maybe a lost device: every other sign-in ends, and every passkey goes, as the password does.
   assert.equal((await signedIn.fresh('GET', '/api/state')).status, 401); assert.equal((await theirs.use()).status, 403);
   assert.deepEqual((await owner('GET', '/api/state')).body.hub.me.passkeys, []); assert.equal(sql(`SELECT count(*) AS n FROM passkeys WHERE id = '${theirs.id}'`)[0].n, 0);
-  sql("UPDATE attempts SET count = max(0, count - 1) WHERE key = 'ip:local'"); // (that refused passkey, as above)
+  giveBack();
   assert.equal((await client()('POST', '/api/signin', {username: hub.code.toUpperCase(), recovery: codes[0], password: 'again again'})).status, 403);
   assert.equal((await owner('GET', '/api/account/recovery')).body.left, 9);
   assert.equal((await owner('GET', '/api/state')).body.hub.me.theme, 'auto', 'Match device to start');
@@ -2229,7 +2231,7 @@ test('deleting the hub also removes its setups: the one on AIOStreams, and every
   assert.equal((await owner('GET', '/api/state')).status, 401); assert.equal((await stranger('GET', '/api/open')).body.signup, true);
 });
 test('a hub whose setup never finished is deleted the same way: nothing was made on a server, and the site is empty again, for a new hub or a backup', async () => {
-  const mistaken = client(), open = (await mistaken('GET', '/api/open')).body; assert.equal(open.signup, true);
+  const mistaken = client(), open = (await mistaken('GET', '/api/open')).body, giveBack = givenBack(); assert.equal(open.signup, true);
   assert.equal((await mistaken('POST', '/api/signup', {password: 'started by mistake', code: 'local-claim', hub: open.hub, proof: open.proof})).status, 200);
   // As far as the first steps go: a key given, no group and nobody yet, so no setup is made on either server.
   assert.equal((await mistaken('PUT', '/api/keys/tmdb', {key: 'good-tmdb-key'})).status, 200); assert.equal((await mistaken('GET', '/api/state')).body.hub.groups.length, 0);
@@ -2239,7 +2241,7 @@ test('a hub whose setup never finished is deleted the same way: nothing was made
   assert.equal((await mistaken('GET', '/api/state')).status, 401); assert.equal(sql(`SELECT count(*) AS n FROM hubs WHERE code = '${open.hub}'`)[0].n, 0); assert.equal(sql(`SELECT count(*) AS n FROM accounts WHERE username = '${open.hub}'`)[0].n, 0);
   // Empty again: a new hub can be made, or one started from a backup (which goes only into a copy with none).
   assert.equal((await stranger('GET', '/api/open')).body.signup, true);
-  sql("UPDATE attempts SET count = max(0, count - 1) WHERE key = 'ip:local'"); // (the wrong password, taken back off where it came from)
+  giveBack();
 });
 test('wrong guesses are cut off', async () => {
   const tries = [];
