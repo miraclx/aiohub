@@ -179,20 +179,22 @@ export async function everyoneTitles(env: Env, hub: string, limit: Limit, served
   const kept = askFor(env, hub, null, 0);
   kept.reads = {left: 0};
   await read(kept, legs.flatMap(leg => leg.wants(kept, day)));
-  // `own`: the row's own source answered (the first leg), not a stand-in.
-  const from = async (ask: Ask) => {
+  // `own`: the row's own source answered (the first leg), not a stand-in. `skip`: legs not read (its own source, failed a moment ago).
+  const from = async (ask: Ask, skip = 0) => {
     let stale = false;
     for (const [n, leg] of legs.entries()) {
+      if (n < skip) continue;
       const got = await leg.titles(ask, day);
       stale ||= got.stale;
       if (got.items?.length) return {items: got.items, stale, own: !n};
     }
     return {items: [] as Item[], stale, own: false};
   };
-  const make = async () => {
+  const make = async (skip = 0) => {
+    if (skip >= legs.length) return [];
     const ask = askFor(env, hub, await getSecret<string>(env, hub, HUB, 'key:tmdb'), CALLS);
     ask.held = kept.held; ask.reads = {left: 0};
-    const got = await from(ask);
+    const got = await from(ask, skip);
     if (tried.size > 2000) tried.clear();
     tried.add(at);
     if (ask.writes.length) {await env.DB.batch(ask.writes); lately.delete(at);}
@@ -201,10 +203,11 @@ export async function everyoneTitles(env: Env, hub: string, limit: Limit, served
   };
   // Nothing kept of its own source, and never tried in this running copy: made while asked, so a stand-in kept for another row (a
   // chart two rows share) never answers for one whose own source was simply never asked.
-  // With nothing kept at all, a making that kept nothing a moment ago here is not tried again at once: the row is empty meanwhile.
+  // With nothing kept at all, its own source, when a making kept nothing a moment ago here, is not asked again at once: only the
+  // stand-ins are (a row with none is empty meanwhile).
   const got = await from(kept);
-  if (!got.items.length) return (lately.get(at) ?? 0) > time ? [] : make();
+  if (!got.items.length) return make((lately.get(at) ?? 0) > time ? 1 : 0);
   if (!got.own && !tried.has(at)) return make();
-  if (got.stale && opened && (lately.get(at) ?? 0) <= time) opened.behind(at, make);
+  if (got.stale && opened && (lately.get(at) ?? 0) <= time) opened.behind(at, () => make());
   return got.items;
 }
