@@ -1480,7 +1480,7 @@ function keysLine(hub: Hub, uptimes: Uptimes | null, now: number) {
   const live = sides.flatMap(({side, top, rest}) => [top ? named(side, top) : '', ...rest.filter(one => one.role === 'next').map(one => named(side, one.url))]).filter(Boolean);
   const until = new Map<string, string[]>();
   for (const {side, rest} of sides) for (const one of rest) if (one.role !== 'next' && one.until && one.until * 1000 > now) {const name = named(side, one.url); if (name) until.set(dayOf(one.until), [...until.get(dayOf(one.until)) ?? [], name]);}
-  const left = (hub.leaving ?? []).filter(one => one.count || one.gaveUp).map(one => named(isStreamsHost(hub, one.host) ? 'streams' : 'home', `https://${one.host}`)).filter(Boolean);
+  const left = (hub.leaving ?? []).filter(one => one.count || one.gaveUp).map(one => named(one.side, `https://${one.host}`)).filter(Boolean);
   const parts = [live.length ? `Your keys are kept on ${listOf(live)}` : 'Your keys are kept on the servers your hub uses', ...[...until].map(([day, names]) => `on ${listOf(names)} until ${day}`),
     ...(left.length ? [`on ${listOf(left)} until the old setups there are removed`] : [])];
   return `${parts.length > 2 ? `${parts.slice(0, -1).join('; ')}; and ${parts[parts.length - 1]}` : parts.join(', and ')}.`;
@@ -1537,7 +1537,7 @@ function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hu
   const leaving = (hub.failover?.leaving ?? []).filter(one => one.side === side && !urls.includes(one.url));
   // Old setups still on a server (worker/native.ts, leaving), by its name, under the list: on a row they read as that server's trouble (the
   // live one's, as often as not: the setups it held before a move away and back). Not one leaving its list: its greyed row says it.
-  const hostName = (host: string) => named(`https://${host}`), left = leavingLine((hub.leaving ?? []).filter(one => (side === 'home' ? !isStreamsHost(hub, one.host) : isStreamsHost(hub, one.host)) && !leaving.some(item => hostIn(item.url) === one.host)), hostName);
+  const hostName = (host: string) => named(`https://${host}`), left = leavingLine((hub.leaving ?? []).filter(one => one.side === side && !leaving.some(item => hostIn(item.url) === one.host)), hostName);
   const under = side === 'home' ? [actedLine(hub, 'aiometadata', named),
     // After a move, each person's history on their new setup (worker/history.ts, verify): counts only, for a day after the last arrived.
     hub.jobs?.historyMoving || hub.jobs?.historyMoved ? historyMovedLine(hub.jobs.historyMoved ?? 0, hub.jobs.historyMoving ?? 0, named(urls[0] ?? '')) : '', left]
@@ -1561,7 +1561,7 @@ function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hu
     {under.filter(Boolean).map(line => <p key={line} className="muted small server-also">{line}</p>)}
     {!!urls.length && <button type="button" className="ghost small add-server" disabled={busy} onClick={() => setAdding(true)}>Add a server</button>}
     {opened && urls.includes(opened) && (at => <ServerSheet side={side} hub={hub} url={opened} name={named(opened)} at={at} state={stateOf(hub, side, opened, at ? others[at - 1] : null, now, named)} up={uptimesOf(uptimes, side).find(item => item.host === hostIn(opened))}
-      left={(hub.leaving ?? []).find(item => item.host === hostIn(opened))} onClose={() => setOpened('')}
+      left={(hub.leaving ?? []).find(item => item.host === hostIn(opened) && item.side === side)} onClose={() => setOpened('')}
       onRemove={() => {setOpened(''); setRemoving(opened);}}/>)(urls.indexOf(opened))}
     {removing && <Confirm title={`Remove ${named(removing)}?`} body={what.gone} action="Remove" onClose={() => setRemoving('')}
       onYes={() => {const url = removing; setRemoving(''); void saveRest(urls.slice(1).filter(other => other !== url), `${named(url)} is leaving the list`);}}/>}
@@ -1589,7 +1589,7 @@ function ServerLine({url, name, index, disabled, off, status, onOpen}: {url: str
 }
 /* A server opened: its address, its place and how it stands, its uptime over 30 days, old setups still on it, and Remove at the foot (asked
    first); the live one can't be removed until another is moved to the top. */
-function ServerSheet({side, hub, url, name, at, state, up, left, onRemove, onClose}: {side: Side; hub: Hub; url: string; name: string; at: number; state: {text: string}; up?: Uptime; left?: {host: string; count: number; gaveUp: number; late?: number}; onRemove: () => void; onClose: () => void}) {
+function ServerSheet({side, hub, url, name, at, state, up, left, onRemove, onClose}: {side: Side; hub: Hub; url: string; name: string; at: number; state: {text: string}; up?: Uptime; left?: {side: Side; host: string; count: number; gaveUp: number; late?: number}; onRemove: () => void; onClose: () => void}) {
   const one = at ? ((side === 'home' ? hub.homesAlso : hub.streamsAlso) ?? [])[at - 1] as Listed | undefined : undefined;
   return <Sheet title={name} onClose={onClose}>
     <dl className="server-facts">
@@ -1609,8 +1609,6 @@ function ServerSheet({side, hub, url, name, at, state, up, left, onRemove, onClo
 const setups = (n: number) => `${n} old ${n === 1 ? 'setup' : 'setups'}`;
 const leavingLine = (all: {host: string; count: number; gaveUp: number; late?: number}[], name: (host: string) => string) => all.map(one => [one.count > (one.late ?? 0) ? `${setups(one.count - (one.late ?? 0))} on ${name(one.host)} still to be removed.` : '',
   one.late ? `${setups(one.late)} on ${name(one.host)} couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.` : '', one.gaveUp ? `${one.gaveUp} old ${one.gaveUp === 1 ? 'setup' : 'setups'} on ${name(one.host)} could not be removed and ${one.gaveUp === 1 ? 'stays' : 'stay'} there.` : ''].filter(Boolean).join(' ')).join(' ');
-/* Whether old setups on a host are the hub's AIOStreams ones: its host on the Streams list or the site's usual one; else they count as Home's. */
-const isStreamsHost = (hub: Hub, host: string) => [hub.hostUrl, hub.usual?.aiostreams, ...(hub.streamsAlso ?? []).map(one => one.url)].some(url => !!url && hostIn(url) === host);
 /* Public servers to pick from, for one side, each with how often it was up over the last 30 days (worker/uptime.ts: the tracker's figures,
    kept a day), the best first, the tracker named with a link. Every row the same two lines: its name, then its address, uptime and whether it
    is on your list. One already listed (`taken`) is greyed and can't be picked; one that can't be used with the hub at all (its AIOMetadata

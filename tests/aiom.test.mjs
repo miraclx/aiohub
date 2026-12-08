@@ -7810,7 +7810,7 @@ test('moving to another AIOMetadata server: every setup is made there and checke
   assert.equal(stood.status, 200); assert.match(stood.how ?? '', /^(kept|down) /); assert.ok(!stood.text.includes(UP) && !stood.text.includes(TWO));
   // The manager is told what is still on the old server; the cron removes it once that answers, not while it is silent.
   let shown = (await owner('GET', '/api/state')).body.hub;
-  assert.deepEqual(shown.leaving, [{host: new URL(UP).host, count: before.size, gaveUp: 0}]); assert.equal(shown.jobs.leftDue, before.size);
+  assert.deepEqual(shown.leaving, [{side: 'home', host: new URL(UP).host, count: before.size, gaveUp: 0}]); assert.equal(shown.jobs.leftDue, before.size);
   // (A person's own, while their history is not yet seen on the new setup, is not even tried: history.ts, verify.)
   await leaveNow(); assert.equal(leftNow().length, before.size); assert.ok(leftNow().every(row => (row.value.hold && !row.value.tries) || (row.value.tries >= 1 && row.value.next > Date.now() / 1000 + 86_000)));
   fake.dead.delete('one:aiom'); await leaveNow();
@@ -7824,14 +7824,14 @@ test('moving to another AIOMetadata server: every setup is made there and checke
   const time = Math.floor(Date.now() / 1000), ago = time - 31 * 86_400; keepSecret('#hub', 'left:gone-1', {uuid: 'gone-1', password: 'p', at: 'http://127.0.0.1:9', kind: 'catalogs', since: ago, next: 0, tries: 29});
   await leaveNow(); let late = leftNow(); assert.deepEqual(late.map(row => [row.value.password, row.value.tries, row.value.gaveUp]), [['p', 30, undefined]]);
   assert.ok(late[0].value.late >= time && late[0].value.next >= time + 7 * 86_400 - 60, JSON.stringify(late[0].value));
-  assert.deepEqual((await owner('GET', '/api/state')).body.hub.leaving, [{host: '127.0.0.1:9', count: 1, gaveUp: 0, late: 1}]);
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.leaving, [{side: 'home', host: '127.0.0.1:9', count: 1, gaveUp: 0, late: 1}]);
   // A week on, tried again, still late from when it first was.
   keepSecret('#hub', 'left:gone-1', {...late[0].value, next: 0}); await leaveNow(); assert.deepEqual(leftNow().map(row => [row.value.tries, row.value.late]), [[31, late[0].value.late]]);
   // Its server back (here: the address of the one that answers, as if it moved back): removed, 401 or not.
   keepSecret('#hub', 'left:gone-1', {...leftNow()[0].value, at: UP, next: 0}); await leaveNow(); assert.deepEqual(leftNow(), []);
   // One given up on before 8 Dec (no password) can't be tried: said as staying, and let go thirty days on, as before.
   keepSecret('#hub', 'left:gone-2', {uuid: '', password: '', at: 'http://127.0.0.1:9', kind: 'catalogs', since: ago, next: 0, tries: 30, gaveUp: time});
-  await leaveNow(); assert.deepEqual((await owner('GET', '/api/state')).body.hub.leaving, [{host: '127.0.0.1:9', count: 0, gaveUp: 1}]);
+  await leaveNow(); assert.deepEqual((await owner('GET', '/api/state')).body.hub.leaving, [{side: 'home', host: '127.0.0.1:9', count: 0, gaveUp: 1}]);
   keepSecret('#hub', 'left:gone-2', {...leftNow()[0].value, gaveUp: ago}); await leaveNow(); assert.deepEqual(leftNow(), []);
   whole('after');
 });
