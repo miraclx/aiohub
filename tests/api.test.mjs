@@ -96,6 +96,8 @@ http.createServer(async (request, answer) => {
     return send(200, INTRODB[imdb] ?? {imdb_id: imdb, media_type: 'movie', is_movie: true, season: 0, episode: 0, intro: null, recap: null, outro: null, post_credits: null, no_intro: false, no_recap: false, no_outro: false});
   }
   if (request.url.startsWith('/tmdb')) return send(request.url.includes('api_key=good-tmdb-key') ? 200 : 401, {});
+  // AIOStreams' status, as v2.38.1 lists its presets (SubSource's among them); `statusDown`: no answer to it.
+  if (request.url === '/api/v1/status') return fake.statusDown ? send(503, {}) : send(200, {data: {settings: {protected: false, presets: ['custom', 'stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz', 'opensubtitles-v3-plus', 'subsource'].map(ID => ({ID}))}}});
   if (request.url.startsWith('/mdblist/lists/')) return request.url.includes('/someone/heist-nights?apikey=good-mdblist-key') ? send(200, [{id: 4242, name: 'Heist Nights', mediatype: 'movie'}]) : send(404, {});
   // (A key MDBList will not check just now: too many calls, or a fault on its side.)
   if (request.url.startsWith('/mdblist/user') && request.url.includes('apikey=busy-mdblist-key')) return send(429, {}); if (request.url.startsWith('/mdblist/user') && request.url.includes('apikey=down-mdblist-key')) return send(503, {});
@@ -323,7 +325,21 @@ test('an invited person is held to what the manager allowed', async () => {
   // Adding a row changes Home, so it goes with arranging: the hub never keeps Add on with Arrange off.
   await open({arrange: false, add: true}); assert.deepEqual((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').can, {arrange: false, add: false, playback: false, limit: false}, 'adding goes with arranging');
   await open({arrange: true});
-  for (const [method, path] of [['PUT', '/api/hub'], ['PUT', '/api/groups/family'], ['DELETE', '/api/people/ben'], ['PUT', '/api/services/TorBox'], ['PUT', '/api/keys/tmdb'], ['PUT', '/api/account']]) assert.equal((await guest(method, path, method === 'DELETE' ? undefined : {})).status, 403, path);
+  for (const [method, path] of [['PUT', '/api/hub'], ['PUT', '/api/groups/family'], ['DELETE', '/api/people/ben'], ['PUT', '/api/services/TorBox'], ['PUT', '/api/keys/tmdb'], ['PUT', '/api/keys/subsource'], ['DELETE', '/api/keys/subsource'], ['PUT', '/api/account']]) assert.equal((await guest(method, path, method === 'DELETE' ? undefined : {})).status, 403, path);
+});
+// The hub's SubSource key (worker/api.ts, subsourceKey; learned:D-SS-1): the manager's alone, kept sealed, said only as on or off.
+test('the SubSource key: the manager’s alone, kept sealed and said only as on, never in an answer; the AIOStreams server asked first, and one not answering keeps nothing', async () => {
+  const KEY = 'api-subsource-key-31c9';
+  assert.equal((await owner('GET', '/api/state')).body.hub.subsource, false);
+  fake.statusDown = true;
+  try {const got = await owner('PUT', '/api/keys/subsource', {key: KEY}); assert.equal(got.status, 502); assert.ok(!JSON.stringify(got.body).includes(KEY));} finally {fake.statusDown = false;}
+  assert.deepEqual(sql("SELECT kind FROM secrets WHERE kind = 'key:subsource'"), []);
+  const saved = await owner('PUT', '/api/keys/subsource', {key: KEY}); assert.deepEqual([saved.status, saved.body], [200, {}]);
+  assert.ok(fake.asked.includes('GET /api/v1/status'));
+  const state = await owner('GET', '/api/state'); assert.equal(state.body.hub.subsource, true); assert.ok(!JSON.stringify(state.body).includes(KEY));
+  assert.ok(!sql("SELECT value FROM secrets WHERE kind = 'key:subsource'")[0].value.includes(KEY), 'sealed in the vault');
+  const removed = await owner('DELETE', '/api/keys/subsource'); assert.equal(removed.status, 200); assert.ok(!JSON.stringify(removed.body).includes(KEY));
+  assert.equal((await owner('GET', '/api/state')).body.hub.subsource, false); assert.deepEqual(sql("SELECT kind FROM secrets WHERE kind = 'key:subsource'"), []);
 });
 let player;
 test('two passwords: their own for the site, a replaceable one for player apps', async () => {

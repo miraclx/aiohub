@@ -10,7 +10,7 @@ import {keyOf, type HubKey} from './mdblist';
 import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouRow, hubMade, servedOf, serviceRow, sharedServed} from './rows';
 import {SERVICES_ROUND, madeIn, serviceCatalog, serviceFor} from './services';
 import {TRENDING_RATED as TRENDING_SEARCH, everyoneOf, everyoneServed, folderOf} from './everyone';
-import {READY, STREAMS, manifestsStale, streamsOf, variantOf, type Streamed} from './streams';
+import {READY, STREAMS, SUBSOURCE_AT, manifestsStale, streamsOf, variantOf, type Streamed} from './streams';
 import {goingHere, placePick} from './foryou';
 import {saved} from './kept';
 import {exported, keeping, keptFile, sent as sendHistory, sentState, switchedAll, switchedTo} from './history';
@@ -122,13 +122,32 @@ export function playback(stored: Stored, settings: Settings, runtime = false) {
    out the plus one's tracks matched to the file. One the hub put in is switched off. */
 const SUBTITLES = 'opensubtitles-v3-plus', OFFICIAL = 'opensubtitles';
 const codes = (names: string[]) => names.flatMap(name => LANGUAGES.find(language => language.name === name)?.asked ?? []).slice(0, 10);
+/* SubSource, with the hub's SubSource key (the vault's 'key:subsource'; learned:D-SS-1): AIOStreams' own subsource preset beside OpenSubtitles,
+   asked in each person's subtitle languages as OpenSubtitles is. With no key, or on a server that does not offer the preset (its
+   `missing`: api.ts, subsourceKey and streamsServer), the hub's entry is not there at all, so the key leaves AIOStreams with it. The options are the preset's
+   own (AIOStreams v2.38.1, presets/subsource.ts, read as text): 1 to 5 languages by its names (data.ts, LANGUAGES: each language's first
+   name, then the second names, while there is room), every type of subtitle (translated, retail, machine, forced: its default), hearing
+   impaired included (the hub has no setting for that), and its add-on server named (streams.ts, SUBSOURCE_AT), which AIOStreams sends
+   the key to inside the manifest's address. Its lookups are given 8 s: AIOStreams waits for every subtitle source before it answers,
+   and AIOMetadata gives up on the whole answer at 15 s, so a slow SubSource must never cost OpenSubtitles' tracks. Only the hub's
+   own entry (SUBSOURCE_ID) is touched, and of it only the key, the languages and the server: one added by hand in AIOStreams stays as it is. */
+export const SUBSOURCE = 'subsource';
+const SUBSOURCE_ID = 'ss1', SUBSOURCE_MOST = 5, SUBSOURCE_WAIT = 8000;
+export function subsourceNames(names: string[]) {
+  const each = names.map(name => LANGUAGES.find(language => language.name === name)?.subsource ?? []), out: string[] = [];
+  for (let round = 0; round < 2; round++) for (const list of each) if (list[round] && !out.includes(list[round])) out.push(list[round]);
+  return out.slice(0, SUBSOURCE_MOST);
+}
+// An answer from AIOStreams with the SubSource key in it (one of its errors may name an option's value) is never said or logged so.
+const unkeyed = (text: string, stored: Stored) => (stored.presets ?? []).map(item => item.options?.subSourceApiKey).filter((key): key is string => typeof key === 'string' && key.length > 3).reduce((said, key) => said.split(key).join('the key'), text);
+const subsourceOptions = (key: string, names: string[]) => ({name: 'SubSource', timeout: SUBSOURCE_WAIT, resources: ['subtitles'], url: SUBSOURCE_AT, subSourceApiKey: key, language: names.length ? names : ['English'], subtitleTypes: [1, 2, 3, 4], hearingImpairment: 'hiInclude'});
 const extraId = (addon: Addon) => `x${addon.id.replace(/[^a-z0-9]/gi, '').slice(-6).toLowerCase()}`;
 const extrasOf = (data: HubData) => data.addons.filter(addon => addon.custom && addon.url);
 /* Changes only what the hub owns, in place. Everything else in the stored setup, and every user's other fields, is left exactly as found. */
 interface Variant {id: string; name: string; enabled: boolean; script: string}
 const OURS = 'hub-';
 // (What this writes is part of every setup: a change to it with no stored setting changing needs SETUPS_VERSION bumped, below.)
-function patch(stored: Stored, data: HubData, key: string, people: {id: string; name: string; tracks?: boolean}[], variants: Variant[] = [], tmdb: string | null = null) {
+function patch(stored: Stored, data: HubData, key: string, people: {id: string; name: string; tracks?: boolean}[], variants: Variant[] = [], tmdb: string | null = null, subsource: string | null = null) {
   if (tmdb) stored[tmdb.length > 40 ? 'tmdbAccessToken' : 'tmdbApiKey'] = tmdb;
   stored.services = [{id: SERVICE[data.defaults.debrid], enabled: true, credentials: {apiKey: key}}];
   // Every source the hub knows is kept in the setup, on or off, so a group or a person can switch one on for themselves.
@@ -149,6 +168,11 @@ function patch(stored: Stored, data: HubData, key: string, people: {id: string; 
   else presets.push({type: SUBTITLES, instanceId: 'os1', enabled: !!subs.length, options: {name: 'OpenSubtitles', timeout: 30000, resources: ['subtitles'], language: subs.length ? subs : ['en'], sources: 'all', includeAiTranslated: true, movieHashPlusAutoAdjustment: false}});
   const official = presets.find(item => item.type === OFFICIAL && item.instanceId === 'os2');
   if (official) official.enabled = false;
+  const names = subsourceNames(data.defaults.subtitles), extra = presets.find(item => item.type === SUBSOURCE && item.instanceId === SUBSOURCE_ID);
+  if (subsource && !data.missing?.includes(SUBSOURCE)) {
+    if (extra) {extra.enabled = !!names.length; Object.assign(extra.options, {subSourceApiKey: subsource, url: SUBSOURCE_AT, ...(names.length ? {language: names} : {})});}
+    else presets.push({type: SUBSOURCE, instanceId: SUBSOURCE_ID, enabled: !!names.length, options: subsourceOptions(subsource, names)});
+  } else if (extra) presets.splice(presets.indexOf(extra), 1);
   const extras = extrasOf(data), ids = new Set(extras.map(extraId));
   for (const addon of extras) {
     const found = presets.find(item => item.type === 'custom' && item.instanceId === extraId(addon));
@@ -187,7 +211,7 @@ function patch(stored: Stored, data: HubData, key: string, people: {id: string; 
 // (What this sends is part of every setup: bump SETUPS_VERSION, below, when a shipped template changes.)
 const label = (settings: Settings) => ({id: 'custom', definitions: {custom: labelText(settings.formatter)}});
 /* What one level changes compared with the level above it, as variant lines. Only real differences are written. */
-function differences(above: Settings, own: Settings, keys: Map<string, string>, extras: Addon[], runtime = false): string[] {
+function differences(above: Settings, own: Settings, keys: Map<string, string>, extras: Addon[], runtime = false, subsource = false): string[] {
   const a: Stored = {}, b: Stored = {}, lines: string[] = []; playback(a, above, runtime); playback(b, own, runtime);
   const say = (path: string, from: unknown, to: unknown) => {if (JSON.stringify(from) !== JSON.stringify(to)) lines.push(`set ${path} = ${JSON.stringify(to)}`);};
   say('excludedResolutions', a.excludedResolutions, b.excludedResolutions); say('preferredResolutions', a.preferredResolutions, b.preferredResolutions);
@@ -203,6 +227,9 @@ function differences(above: Settings, own: Settings, keys: Map<string, string>, 
   if (own.debrid !== above.debrid && account && SERVICE[own.debrid]) lines.push(`set services = ${JSON.stringify([{id: SERVICE[own.debrid], enabled: true, credentials: {apiKey: account}}])}`);
   const subs = codes(own.subtitles);
   if (JSON.stringify(subs) !== JSON.stringify(codes(above.subtitles))) lines.push(...(subs.length ? [`set presets[type="${SUBTITLES}"].options.language = ${JSON.stringify(subs)}`] : []), ...(!subs.length !== !codes(above.subtitles).length ? [`${subs.length ? 'enable' : 'disable'} presets[type="${SUBTITLES}"]`] : []));
+  // SubSource, while the hub has it: their languages, as OpenSubtitles'.
+  const named = subsourceNames(own.subtitles), namedAbove = subsourceNames(above.subtitles);
+  if (subsource && JSON.stringify(named) !== JSON.stringify(namedAbove)) lines.push(...(named.length ? [`set presets[instanceId="${SUBSOURCE_ID}"].options.language = ${JSON.stringify(named)}`] : []), ...(!named.length !== !namedAbove.length ? [`${named.length ? 'enable' : 'disable'} presets[instanceId="${SUBSOURCE_ID}"]`] : []));
   for (const addon of extras) {
     const was = above.sources.includes(addon.id), is = own.sources.includes(addon.id);
     if (was !== is) lines.push(`${is ? 'enable' : 'disable'} presets[instanceId="${extraId(addon)}"]`);
@@ -210,8 +237,8 @@ function differences(above: Settings, own: Settings, keys: Map<string, string>, 
   return lines;
 }
 const fresh = (): Stored => ({addonName: 'AIOHub', excludedStreamTypes: ['p2p'], presets: []});
-/* A setup as another Streams server is to hold it: the sources that server does not offer taken out, so it is never asked of them. */
-const forServer = (stored: Stored, missing: string[] = []): Stored => {const gone = new Set(missing.map(id => SOURCE[id]?.type)); return {...stored, presets: (stored.presets ?? []).filter(item => !gone.has(item.type))};};
+/* A setup as another Streams server is to hold it: the sources that server does not offer taken out (SubSource too), so it is never asked of them. */
+const forServer = (stored: Stored, missing: string[] = []): Stored => {const gone = new Set(missing.map(id => id === SUBSOURCE ? SUBSOURCE : SOURCE[id]?.type)); return {...stored, presets: (stored.presets ?? []).filter(item => !gone.has(item.type))};};
 /* A setup of the hub's as its server holds it (everything in it, hand edits too), or null when that server does not answer in `wait`. */
 async function storedOf(home: Home, wait: number): Promise<Stored | null> {
   const read = await fetch(`${home.at}/api/v1/user?raw=true`, {headers: basic(home), signal: AbortSignal.timeout(wait)}).catch(() => null);
@@ -248,7 +275,7 @@ async function create(env: Env, hub: string, config: Stored, service: string, ta
     // Refused outright, so nothing was created and it is safe to try again later.
     await release();
     // AIOStreams tries the debrid key while checking a new setup; a key it cannot use is by far the usual reason for a refusal.
-    const why = answer.status === 429 ? '' : ((await answer.json().catch(() => null)) as {error?: {message?: string}} | null)?.error?.message ?? '';
+    const why = unkeyed(answer.status === 429 ? '' : ((await answer.json().catch(() => null)) as {error?: {message?: string}} | null)?.error?.message ?? '', config);
     if (answer.status === 429) return {state: 'error', message: 'AIOStreams is not taking new setups right now. Try again in an hour.'};
     if (/401|403|unauthori[sz]ed|forbidden/i.test(why)) return {state: 'error', message: `${service} did not accept the key. Replace it under Hub, Sources.`};
     console.error('create refused', answer.status, plain(why));
@@ -1037,8 +1064,11 @@ export const SETUPS_OWNER = NOBODY;
    16: every folder's picture comes from the hub's own address, not GitHub's (scripts/covers.py; learned:D-PX-1; 2026-12-08).
    17: so do the Kids' Channels and Animation Studios folders' posters (data.ts, posterOf; 2026-12-08).
    18: Up Next on the hub's or a group's Home reaches only those with Trakt and its sync off (data.ts, nextFor; 2026-12-08).
-   19: every picture at its new address, filed by its source (public/art; the old ones answer with a redirect: public/_redirects; 2026-12-08). */
-export const SETUPS_VERSION = 19, SETUPS = 'setups';
+   19: every picture at its new address, filed by its source (public/art; the old ones answer with a redirect: public/_redirects; 2026-12-08).
+   20: SubSource beside OpenSubtitles, in each person's subtitle languages, on a hub with a SubSource key (learned:D-SS-1; 2026-12-08).
+   Only a hub with a key holds anything new; every hub is saved again once all the same, and a hub without one writes nothing,
+   its setups being unchanged. */
+export const SETUPS_VERSION = 20, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {
@@ -1160,9 +1190,11 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   const homesDone = homes();
   // A person's streams come from one address, and an address names one variant: so each person has at most one, everything they
   // change compared with the hub (their group's changes and their own), and none if nothing differs.
+  // SubSource, with the hub's key, on the server in use when it offers it (patch).
+  const subsource = await held<string>(env, vault, hub.id, HUB_OWNER, 'key:subsource'), subsourceOn = !!subsource && !data.missing?.includes(SUBSOURCE);
   const variants: Variant[] = [], extras = extrasOf(data);
   for (const person of people) {
-    const lines = differences(top.settings, person.want.settings, accounts, extras, !!known);
+    const lines = differences(top.settings, person.want.settings, accounts, extras, !!known, subsourceOn);
     if (lines.length) variants.push({id: variantOf(person.id), name: `Streams: ${person.name}`, enabled: true, script: lines.join('\n')});
   }
 
@@ -1201,7 +1233,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
         await env.DB.batch([await putSecret(env, hub.id, HUB_OWNER, 'players', ready), env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(hub.id, HUB_OWNER, `${READY}${hostOf(env.UP_ORIGIN)}`), ...keep]);
         players = ready;
       } else {
-        const first = carried ? forServer(carried, data.missing) : fresh(); patch(first, data, key, staying, variants, known);
+        const first = carried ? forServer(carried, data.missing) : fresh(); patch(first, data, key, staying, variants, known, subsource);
         const made = await create(env, hub.id, first, service, `hub@${hostOf(env.UP_ORIGIN)}`, [...keep, env.DB.prepare("DELETE FROM ops WHERE hub = ? AND kind = 'create-players' AND target != ? AND substr(target, 1, 6) != 'ready@'").bind(hub.id, `hub@${hostOf(env.UP_ORIGIN)}`)]);
         if ('state' in made) return made;
         players = made; budget.wrote++; carried = null;
@@ -1209,7 +1241,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
       streamsMoved = !listed(was.at!);
     }
     if (!players) {
-      const first = fresh(); patch(first, data, key, staying, variants, known);
+      const first = fresh(); patch(first, data, key, staying, variants, known, subsource);
       const made = await create(env, hub.id, first, service);
       if ('state' in made) return made;
       players = made; budget.wrote++;
@@ -1219,11 +1251,11 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
       const there = read?.status === 200 ? ((await read.json().catch(() => null)) as {data?: {userData?: Stored}} | null)?.data?.userData : null;
       if (!there) return {state: 'error', message: 'AIOStreams did not answer. Your changes are saved here and will be sent on the next try.'};
       // (Just switched to a server it was kept ready on: the setup it was on is the one to keep, hand edits and all, if it was read.)
-      const stored = carried ? forServer(carried, data.missing) : there, before = JSON.stringify(there); patch(stored, data, key, staying, variants, known);
+      const stored = carried ? forServer(carried, data.missing) : there, before = JSON.stringify(there); patch(stored, data, key, staying, variants, known, subsource);
       if (JSON.stringify(stored) !== before) {
         const write = await fetch(`${env.UP_ORIGIN}/api/v1/user`, {method: 'PUT', headers: {...basic(players), 'content-type': 'application/json'}, body: JSON.stringify({config: stored})}).catch(() => null);
         if (write?.status !== 200) {
-          const why = (((await write?.json().catch(() => null)) as {error?: {message?: string}} | null)?.error?.message ?? '').replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '').replace(/https?:\/\/\S+/g, 'a link').slice(0, 160);
+          const why = unkeyed(((await write?.json().catch(() => null)) as {error?: {message?: string}} | null)?.error?.message ?? '', stored).replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '').replace(/https?:\/\/\S+/g, 'a link').slice(0, 160);
           return {state: 'error', message: `AIOStreams did not accept the change${why ? `: ${why}` : '.'} Your changes are saved here and will be sent on the next try.`};
         }
         budget.wrote++;

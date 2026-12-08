@@ -1,7 +1,7 @@
 /* A person's streams, through the hub (docs/failover.md, Streams). Each person's AIOMetadata setup asks the hub for streams at an address
    of their own, `/api/streams/<token>`, as it asks for their rows at `/api/rows/<token>` (rows.ts), and the hub asks the Streams servers
    listed for them, the one in use first and the next when it fails (race, below), each with the hub's setup there and the person's
-   variant, and passes the answer back as it came.
+   variant, and passes the answer back as it came (but a subtitles answer holding SubSource's tracks, put in order first: SUBSOURCE_AT, below).
    What AIOMetadata asks of the address (4.2.3, read from its source 7 Dec): it appends paths to the whole string, so the token is in the
    path and never in a query; GET <address>/stream/<type>/<id>.json for a title's versions, <address>/manifest.json to learn whether it
    gives subtitles, <address>/subtitles/<type>/<id>[/<extras>].json when it does, and Live TV's /catalog and /meta. One 15 s limit for
@@ -97,6 +97,35 @@ const kept = (text: string) => new Response(text, {status: 200, headers: {'conte
 // Only these go on to AIOStreams: the user agent (streamData depends on it) and the two AIOMetadata names the app by.
 const PASSED = ['user-agent', 'x-jellyfin-client', 'x-jellyfin-device'];
 
+/* SubSource (native.ts, SUBSOURCE): its add-on server, which the hub's setup names for it, so the key goes there and nowhere else, and its
+   tracks are told apart by the address of their files. AIOStreams answers a subtitles ask with every source's tracks in one list, in the
+   order the sources answered (v2.38.1, getSubtitles), and AIOMetadata keeps the first few of each language (4.2.3, pickSubtitles: 10 of
+   the language the person's apps prefer, 3 of each other, 40 in all), so SubSource answering first would push OpenSubtitles' best
+   match out (learned:D-SS-1). The hub puts SubSource's after everyone else's and keeps at most SUBSOURCE_EACH of each language, so it
+   only ever takes room OpenSubtitles left; and it names each of them first in its label ("SubSource", or "SubSource · <release>"), the
+   one field of a subtitle that reaches the apps (front.ts reads it back, trackNamed). Nothing else is changed; an answer without
+   SubSource's tracks is passed on byte for byte. */
+export const SUBSOURCE_AT = 'https://subsource.strem.top', SUBSOURCE_EACH = 2, SUBSOURCE_MARK = 'SubSource';
+const SUBSOURCE_HOST = new URL(SUBSOURCE_AT).host;
+const fromSubSource = (one: {url?: unknown}) => {try {const host = new URL(String(one?.url)).host; return host === SUBSOURCE_HOST || host.endsWith(`.${SUBSOURCE_HOST}`);} catch {return false;}};
+type Sub = {url?: unknown; lang?: unknown; label?: unknown; title?: unknown; subtitleFileName?: unknown; movieReleaseName?: unknown};
+const named = (one: Sub) => [one.label, one.title, typeof one.subtitleFileName === 'string' ? one.subtitleFileName.replace(/(\.(srt|vtt|ass|ssa|sub|smi|txt))+$/i, '') : '', one.movieReleaseName]
+  .find(value => typeof value === 'string' && value.trim()) as string | undefined;
+export function arranged(text: string): string | null {
+  if (!text.includes(SUBSOURCE_HOST)) return null;
+  let answer: {subtitles?: unknown}; try {answer = JSON.parse(text);} catch {return null;}
+  if (!Array.isArray(answer?.subtitles)) return null;
+  const list = answer.subtitles as Sub[], each = new Map<string, number>(), theirs: Sub[] = [];
+  for (const one of list) {
+    if (!fromSubSource(one)) continue;
+    const lang = String(one.lang ?? '').trim().toLowerCase(), n = each.get(lang) ?? 0; each.set(lang, n + 1);
+    if (n < SUBSOURCE_EACH) {const own = named(one)?.trim(); theirs.push({...one, label: own ? `${SUBSOURCE_MARK} · ${own}` : SUBSOURCE_MARK});}
+  }
+  return JSON.stringify({...answer, subtitles: [...list.filter(one => !fromSubSource(one)), ...theirs]});
+}
+// A subtitles answer larger than this is passed on as it came (a list of 40 tracks is a few kilobytes).
+const SUBTITLES_MOST = 512_000;
+
 /* GET /api/streams/<token><rest>: `rest` as it came, never decoded (ids arrive percent-encoded, a subtitle's extras carry = and & and
    encoded file names). `heard`: told the hub, so the request is counted as that hub's (requests.ts). */
 export async function streams(request: Request, env: Env, ctx: ExecutionContext, url: URL, heard?: (hub: string) => void): Promise<Response> {
@@ -146,7 +175,8 @@ export async function streams(request: Request, env: Env, ctx: ExecutionContext,
   // Every server failed a manifest: the one kept of the first that has one, however old.
   if (manifest && from < 0) {const copy = servers.map(server => copyOf(server.at)).find(Boolean); if (copy) return kept(copy.items);}
   if (!got) return said(504, {err: 'The stream servers did not answer'}, manifest);
-  return new Response(got.body, {status: got.status, headers: {'content-type': got.type, 'cache-control': 'no-store', ...(manifest ? {'access-control-allow-origin': '*'} : {})}});
+  const subtitles = got.status === 200 && rest.startsWith('/subtitles/') && got.body.byteLength <= SUBTITLES_MOST ? arranged(new TextDecoder().decode(got.body)) : null;
+  return new Response(subtitles ?? got.body, {status: got.status, headers: {'content-type': got.type, 'cache-control': 'no-store', ...(manifest ? {'access-control-allow-origin': '*'} : {})}});
 }
 /* The manifests kept for a hub are asked again next time: its setup on the server in use was just saved, and what it offers may differ. */
 export const manifestsStale = (env: Env, hub: string) => env.DB.prepare('UPDATE rows_cache SET at = 0 WHERE hub = ? AND kind >= ? AND kind < ?').bind(hub, MANIFEST, `${MANIFEST}~`);

@@ -301,8 +301,8 @@ export interface Hub {
   shared?: Shared[];
   // forYouHour: the UTC hour the day's For you picking starts.
   // syncEvery: about how many minutes pass between one person's looks at Trakt while they use their apps (worker/sync.ts, turnEvery;
-  // about an hour otherwise).
-  forYouHour?: number; syncEvery?: number; v?: number; serverName?: string; tmdb?: boolean; mdblist?: boolean; mdblistAccount?: string | null; scrobble?: boolean; webPlayer?: string; traktClient?: string; metaUrl?: string; missing?: string[];
+  // about an hour otherwise). subsource: the hub keeps a SubSource key (worker/api.ts, subsourceKey); never the key itself.
+  forYouHour?: number; syncEvery?: number; v?: number; serverName?: string; tmdb?: boolean; mdblist?: boolean; mdblistAccount?: string | null; subsource?: boolean; scrobble?: boolean; webPlayer?: string; traktClient?: string; metaUrl?: string; missing?: string[];
   // The other Streams servers listed, in order, for the manager: the sources each does not offer, and whether the hub's setup there is in step.
   // `refused`: one not in step keeps turning the hub's setup down (worker/native.ts, REFUSED).
   streamsAlso?: ({url: string; missing: string[]; ready: boolean; refused?: boolean} & Tier)[];
@@ -1134,13 +1134,14 @@ export function budgetOf(hub: Hub) {
    8,000 a day: about 13 hours of the busiest app's playback reports, so real watching never meets it and a player left running
    all day is stopped by evening. The manager changes either; a hub made before keeps what it had. */
 /* The languages a person can pick for audio and subtitles, in one place: the name the site shows and stores, the codes OpenSubtitles
-   is asked in (worker/native.ts), and the codes a subtitle track names its language by (ISO 639-2 and 639-1; worker/front.ts). */
-export const LANGUAGES: {name: string; asked: string[]; tracks: string[]}[] = [
-  {name: 'English', asked: ['en'], tracks: ['eng', 'en']}, {name: 'French', asked: ['fr'], tracks: ['fre', 'fra', 'fr']},
-  {name: 'Spanish', asked: ['es'], tracks: ['spa', 'es']}, {name: 'German', asked: ['de'], tracks: ['ger', 'deu', 'de']},
-  {name: 'Portuguese', asked: ['pt-pt', 'pt-br'], tracks: ['por', 'pob', 'pt']}, {name: 'Arabic', asked: ['ar'], tracks: ['ara', 'ar']},
-  {name: 'Hindi', asked: ['hi'], tracks: ['hin', 'hi']}, {name: 'Japanese', asked: ['ja'], tracks: ['jpn', 'ja']},
-  {name: 'Korean', asked: ['ko'], tracks: ['kor', 'ko']}, {name: 'Chinese', asked: ['zh-cn', 'zh-tw'], tracks: ['chi', 'zho', 'zh']},
+   is asked in (worker/native.ts), the codes a subtitle track names its language by (ISO 639-2 and 639-1; worker/front.ts), and the
+   names SubSource is asked in (AIOStreams' subsource preset lists them by name, v2.38.1: its spelling, "Brazillian" and all). */
+export const LANGUAGES: {name: string; asked: string[]; tracks: string[]; subsource: string[]}[] = [
+  {name: 'English', asked: ['en'], tracks: ['eng', 'en'], subsource: ['English']}, {name: 'French', asked: ['fr'], tracks: ['fre', 'fra', 'fr'], subsource: ['French']},
+  {name: 'Spanish', asked: ['es'], tracks: ['spa', 'es'], subsource: ['Spanish']}, {name: 'German', asked: ['de'], tracks: ['ger', 'deu', 'de'], subsource: ['German']},
+  {name: 'Portuguese', asked: ['pt-pt', 'pt-br'], tracks: ['por', 'pob', 'pt'], subsource: ['Portuguese', 'Brazillian Portuguese']}, {name: 'Arabic', asked: ['ar'], tracks: ['ara', 'ar'], subsource: ['Arabic']},
+  {name: 'Hindi', asked: ['hi'], tracks: ['hin', 'hi'], subsource: ['Hindi']}, {name: 'Japanese', asked: ['ja'], tracks: ['jpn', 'ja'], subsource: ['Japanese']},
+  {name: 'Korean', asked: ['ko'], tracks: ['kor', 'ko'], subsource: ['Korean']}, {name: 'Chinese', asked: ['zh-cn', 'zh-tw'], tracks: ['chi', 'zho', 'zh'], subsource: ['Chinese (Simplified)', 'Chinese (Traditional)']},
 ];
 export const STARTING_BUDGET = 20000;
 /* How long after its last bad minute a server's trouble counts as still going, in seconds (the same as worker/servers.ts, QUIET). */
