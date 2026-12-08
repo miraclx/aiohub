@@ -279,7 +279,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   back. Nothing is kept, and nothing but the code is sent, until then; wrong codes are limited like passwords. Send a test, Change
   and Turn off once it is on. One line when the hub acted by itself or needs the manager, the same one at most once in six hours:
   servers named and people counted. And one line for each new line under Needs a look, naming the person ("Ada: Reached today's
-  limit."), or the hub's own ("The hub reached today's budget. Plays wait until midnight UTC."), sent once: not again while it stays, nor within a day of going. The hub looks every quarter hour at most, and only with an
+  limit."), or the hub's own ("The hub reached today's budget. Plays wait until midnight UTC."), sent once: not again while it stays, nor within a day of going.
+  Besides the lines above: a person's app that stopped reporting plays ("Banks: Strand on Mac hasn't reported plays since 17 Nov.
+  Ask them to check Strand is up to date.": plays it did not report on 3 days or more of the last week, and no report from it in that
+  week; until it reports again); old setups on a server still there after 30 days ("Old setups on Viren couldn't be removed yet. The
+  hub keeps trying weekly; your keys may still be there."); "No backup downloaded in 30 days."; and a busy day, past 60% of the
+  site's allowance, once a day (the bar on People says it on the page, so it is not a Needs a look line). The hub looks every quarter hour at most, and only with an
   address; its first look notes what is there already. Background work has a line, Telling you what needs a look. Never what anyone
   watches. An address kept before codes were asked for keeps working.
 - **AIOStreams can't hold up Home.** A sync sends Home changes to AIOMetadata whether or not AIOStreams answers.

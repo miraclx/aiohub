@@ -2,7 +2,7 @@
 // What reaches the streaming server goes through ./native.
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
-import {ACCENTS, HUB_NEED, hubReached, leftOf, needsOf as needsOfPeople} from '../src/data';
+import {ACCENTS, HUB_NEED, busySaid, hubNeedsOf, hubReached, leftOf, needsOf as needsOfPeople} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isNow, isPlace, nowRow, STARTING_BUDGET, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, signed} from './passkeys';
@@ -317,6 +317,18 @@ const pauseQuery = (env: Env) => env.DB.prepare('SELECT at FROM runs WHERE job =
 const levelQuery = (env: Env, hub: string, person: string | null) => env.DB.prepare('SELECT person, total, done, home, failing, fault FROM level WHERE hub = ? AND work IS NOT NULL AND person = coalesce(?, person)').bind(hub, person);
 // A copy of their history owed for over a day to a setup made again that has not taken it in (history.ts): since when, never what.
 const owedQuery = (env: Env, hub: string, person: string | null) => env.DB.prepare('SELECT person, owed FROM server_history WHERE hub = ? AND owed > 0 AND owed < ? AND person = coalesce(?, person)').bind(hub, Date.now() - 86_400_000, person);
+/* An app that stopped reporting plays (Needs a look, src/data.ts, needsOf): by person and device, one with plays it did not report
+   (rows.ts, interestRule and PLAYED: learned:D-DL-2) on SILENT_DAYS UTC days or more of the last week, and no play report from that device
+   in it (a tick alone is no play report); with when it last sent one (`heard`, null for never). The manager's only: whose, never what. */
+const SILENT_DAYS = 3, SILENT_WEEK = 7 * 86400;
+const silentQuery = (env: Env, hub: string, person: string | null, time = now()) => env.DB.prepare(`SELECT f.person, f.device, (SELECT max(s.updated) FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND s.device = f.device AND s.undone = 0 AND coalesce(s.parts, '') <> 'marked') AS heard
+  FROM fetches f WHERE f.hub = ?1 AND f.person = coalesce(?2, f.person) AND f.at > ?3 AND f.device <> '' AND f.title IS NOT NULL AND ${interestRule('?4')} AND ${PLAYED}
+  GROUP BY f.person, f.device HAVING count(DISTINCT f.at / 86400) >= ${SILENT_DAYS} AND coalesce(heard, 0) <= ?3`).bind(hub, person, time - SILENT_WEEK, time - 120);
+const silentOf = (rows: unknown[]) => {
+  const by = new Map<string, {device: string; since: number | null}[]>();
+  for (const row of rows as {person: string; device: string; heard: number | null}[]) by.set(row.person, [...by.get(row.person) ?? [], {device: row.device, since: row.heard ?? null}]);
+  return by;
+};
 /* Needs a look for a hub as its manager's page has it (src/data.ts, needsOf: the one rule), read for its notifications (needs.ts): each
    person as the state gives them (Trakt needing a sign-in, their sync, their history being brought in or owed, their profile, today's
    limit) and the paused players Activity says use up requests; first, the hub at its daily budget (requests.ts, hubToday: the same count
@@ -324,12 +336,14 @@ const owedQuery = (env: Env, hub: string, person: string | null) => env.DB.prepa
    zone of its reader's. `time`: unix seconds. */
 export async function needsNow(env: Env, hub: {id: string; data: string}, time: number): Promise<{person: {id: string; name: string}; key: string; text: string}[]> {
   const data = JSON.parse(hub.data) as HubData;
-  const [people, groups, ready, traktLinks, syncs, tolds, levels, owed, counts] = await env.DB.batch([
+  const [people, groups, ready, traktLinks, syncs, tolds, levels, owed, counts, silent, facts] = await env.DB.batch([
     env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     env.DB.prepare('SELECT id, data FROM groups WHERE hub = ?').bind(hub.id),
     env.DB.prepare("SELECT DISTINCT owner FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
     env.DB.prepare('SELECT owner, value FROM secrets WHERE hub = ? AND kind = ?').bind(hub.id, LINK),
-    syncQuery(env, hub.id, null), pauseQuery(env), levelQuery(env, hub.id, null), owedQuery(env, hub.id, null), busyQuery(env, hub.id),
+    syncQuery(env, hub.id, null), pauseQuery(env), levelQuery(env, hub.id, null), owedQuery(env, hub.id, null), busyQuery(env, hub.id), silentQuery(env, hub.id, null, time),
+    // For the hub's own lines (hubNeedsOf): when it was made, the last backup begun, whether anything was left behind, and servers' names.
+    env.DB.prepare("SELECT h.created, (SELECT at FROM rows_cache WHERE hub = h.id AND person = '#hub' AND kind = 'backup') AS backupAt, EXISTS (SELECT 1 FROM secrets WHERE hub = h.id AND kind >= 'left:' AND kind < 'left;') AS left, (SELECT items FROM rows_cache WHERE hub = h.id AND person = '#hub' AND kind = 'uptime') AS names FROM hubs h WHERE h.id = ?").bind(hub.id),
   ]);
   const persons = people.results as unknown as PersonRow[], linked = new Set((ready.results as {owner: string}[]).map(row => row.owner));
   const traktOf = env.TRAKT_CLIENT_ID ? await links(env, hub.id, traktLinks.results as {owner: string; value: string}[]) : {};
@@ -338,15 +352,23 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const owedOf = new Map((owed.results as {person: string; owed: number}[]).map(row => [row.person, Math.floor(row.owed / 1000)]));
   const budget = budgetOf(env, data.budget), groupShares = new Map((groups.results as {id: string; data: string}[]).map(group => [group.id, (JSON.parse(group.data) as GroupData).settings?.dailyShare]));
   const spent = pastOf(counts.results as CountRow[], persons.map(row => ({id: row.id, limit: limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, groupShares.get(row.grp), data.defaults.dailyShare), budget)})));
-  const shown = persons.map(row => {const link = traktOf[row.id], sync = syncOf.get(row.id); return {id: row.id, name: row.name, paused: !!row.paused, made: row.created, ready: linked.has(row.id), over: spent.has(row.id),
+  const quiet = silentOf(silent.results);
+  const shown = persons.map(row => {const link = traktOf[row.id], sync = syncOf.get(row.id); return {id: row.id, name: row.name, paused: !!row.paused, made: row.created, ready: linked.has(row.id), over: spent.has(row.id), ...(quiet.has(row.id) ? {silent: quiet.get(row.id)} : {}),
     ...(owedOf.has(row.id) ? {historyOwed: owedOf.get(row.id)} : {}), history: link ? {again: link.again} : null, level: levelOf.get(row.id) ?? null,
     matching: link ? {on: !!sync?.matching, failing: sync?.failing ?? null, why: sync?.why ?? null, ...(told ? {until: told} : {})} : null};});
   const total = hubToday(counts.results as CountRow[], hub.id), reached = budget > 0 && total.count >= budget + total.extra;
-  return [...(reached ? [{person: {id: HUB_OWNER, name: ''}, key: HUB_NEED, text: hubReached('midnight UTC')}] : []), ...needsOfPeople(shown, leftOf(await sittingsOf(env, hub.id, undefined, time), time), time * 1000)];
+  // The hub's own lines (src/data.ts, hubNeedsOf): old setups still there past 30 days, by server; no backup in 30 days. And a busy day,
+  // once that day (busyOf: past 60% of the site's allowance), told but not on the page (People's bar says it).
+  const fact = facts.results[0] as {created: number; backupAt: number | null; left: number; names: string | null} | undefined, name = namer(fact?.names);
+  const late = fact?.left ? [...new Set((await leftShown(env, hub.id)).filter(one => one.late).map(one => one.host))].map(host => ({host, name: name(`https://${host}`)})) : [];
+  const busy = busyOf(env, counts.results as CountRow[], hub.id), own = (key: string, text: string) => ({person: {id: HUB_OWNER, name: ''}, key, text});
+  return [...(reached ? [own(HUB_NEED, hubReached('midnight UTC'))] : []), ...(busy ? [own(`busy ${new Date(time * 1000).toISOString().slice(0, 10)}`, busySaid(busy, 'midnight UTC'))] : []),
+    ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created}, time * 1000).map(one => own(one.key, one.text)),
+    ...needsOfPeople(shown, leftOf(await sittingsOf(env, hub.id, undefined, time), time), time * 1000)];
 }
 async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
-  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, ...queued] = await env.DB.batch([
+  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
@@ -374,7 +396,7 @@ async function state(env: Env, who: Who) {
       (SELECT at FROM runs WHERE job = 'homes-ready') AS homesAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'home-behind') AS homesDue, (SELECT count(*) FROM secrets WHERE hub = ?1 AND kind = 'aiom') AS homesPeople,
       (SELECT json_group_object(url, n) FROM (SELECT j.value AS url, count(*) AS n FROM rows_cache r, json_each(r.items) j WHERE r.hub = ?1 AND r.kind = 'home-behind' AND json_valid(r.items) GROUP BY j.value)) AS homesBehind,
       (SELECT at FROM runs WHERE job = 'leaving') AS leftAt, (SELECT count(*) FROM secrets WHERE hub = ?1 AND (kind = 'players-was' OR substr(kind, 1, 5) = 'left:')) AS leftDue,
-      (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'backup') AS backupAt, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'needs') AS needsAt,
+      (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'backup') AS backupAt, (SELECT created FROM hubs WHERE id = ?1) AS made, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'needs') AS needsAt,
       (SELECT max(at) / 1000 FROM server_history WHERE hub = ?1) AS historyAt, (SELECT count(*) FROM server_history WHERE hub = ?1 AND body IS NOT NULL) AS historyKept, (SELECT count(*) FROM server_history WHERE hub = ?1 AND big > 0) AS historyBig,
       (SELECT count(*) FROM secrets s WHERE s.kind = 'aiom' AND s.hub = ?1 AND NOT EXISTS (SELECT 1 FROM server_history c WHERE c.hub = s.hub AND c.person = s.owner AND (c.body IS NOT NULL OR c.big > 0))) AS historyToCopy,
       (SELECT count(*) FROM server_history WHERE hub = ?1 AND owed > 0) AS historyMoving, (SELECT count(*) FROM server_history WHERE hub = ?1 AND owed = 0 AND verified > 0 AND switched > (SELECT max(switched) FROM server_history WHERE hub = ?1) - 86400000
@@ -421,11 +443,13 @@ async function state(env: Env, who: Who) {
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : streamsQuery(env, hub.id),
     // A copy of their history owed for over a day to a setup made again that has not taken it in (history.ts): since when, never what.
     owedQuery(env, hub.id, mine ?? null),
+    // An app of someone's that stopped reporting plays (silentQuery), for the manager's Needs a look.
+    mine ? env.DB.prepare('SELECT 1 WHERE 0') : silentQuery(env, hub.id, null),
     // Whose For you or Right now rows wait for their pick after a change, and what the time they are ready by goes on (foryou.ts,
     // pickingOf): every change waiting on the site counts, as the cron picks one person a run whatever the hub.
     ...queueAsk(env, hub.id, mine ?? null),
   ]);
-  const owedOf = new Map((owedRows.results as {person: string; owed: number}[]).map(row => [row.person, Math.floor(row.owed / 1000)]));
+  const owedOf = new Map((owedRows.results as {person: string; owed: number}[]).map(row => [row.person, Math.floor(row.owed / 1000)])), quietOf = silentOf(mine ? [] : silentRows.results);
   const keptNow = kept.results[0] as {made: number | null; stood: number | null; opened: number | null; due: number} | undefined;
   // Whether kept copies stood in during a span of trouble at AIOMetadata: a Home's (`stood`), a page past Home's (`opened`).
   const during = (at: number | null | undefined, span: Trouble) => !!at && at >= span.since && at <= span.until + QUIET;
@@ -511,7 +535,8 @@ async function state(env: Env, who: Who) {
       ...(mine ? {} : (total => ({budget: data.budget ?? 0, allowance: allowance(env), today: {...todayOf(counts.results as CountRow[], hub.id, new Set(persons.map(row => row.id))), ...(total.extra ? {extra: total.extra} : {})}, ...(budget > 0 && total.count >= budget + total.extra ? {reached: true} : {})}))(hubToday(counts.results as CountRow[], hub.id))),
       // For the manager, when there was any: the spans of trouble at the hub's AIOStreams and AIOMetadata servers that ended in the
       // last two days (servers.ts), each with when it started and last saw trouble (unix seconds), and its calls and failures.
-      ...(leaving.length ? {leaving: leaving.map(({held: _, late, ...one}) => ({...one, ...(late ? {late} : {})}))} : {}),
+      // Each with its server's name, as the uptime tracker gives it (else its host), for Needs a look's line on it (src/data.ts, hubNeedsOf).
+      ...(leaving.length ? {leaving: leaving.map(({held: _, late, ...one}) => ({...one, ...(late ? {late, name: namer((jobs.results[0] as {names?: string | null}).names)(`https://${one.host}`)} : {})}))} : {}),
       // For the manager, once any title was asked to play: what AIOStreams gave the last two weeks (servers.ts, countStreams).
       ...(!mine && Number((streamed.results[0] as {asked?: number} | undefined)?.asked) ? {streams: streamed.results[0] as {asked: number; failed: number; none: number; since: string}} : {}),
       ...(!mine && trouble.results.length ? {trouble: (trouble.results as Trouble[]).map(span => span.server !== 'aiometadata' ? span : {...span, ...(during(keptNow?.stood, span) ? {stood: true} : {}), ...(during(keptNow?.opened, span) ? {opened: true} : {})})} : {}),
@@ -523,7 +548,7 @@ async function state(env: Env, who: Who) {
       // pictures, and for their own which list each is; to the manager, whose each is too. Never a sharer's login.
       ...(shares.results.length ? {shared: sharesShown(sharesFrom(shares.results), mine ?? null)} : {}),
       groups: shown.map(groupDto), people: persons.map(row => ({...(mine ? {} : {made: row.created}), ...personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))})).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
-        return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: {...STAND_INS, ...picked.names}, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {})};}),
+        return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(quietOf.has(person.id) ? {silent: quietOf.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: {...STAND_INS, ...picked.names}, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {})};}),
       me: {...(who.account ? {name: who.account.name, theme: who.account.theme, accent: who.account.accent} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', ...lookOf(people.results[0])}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
     },
   };

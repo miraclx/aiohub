@@ -181,8 +181,10 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   getting ready (L-DL-03) and shows nothing. A player opened around it (intro times asked) does not hide it, as it hides a
   download: a player that opened a title and read it that long played it. Built 7 Dec. "For you" says "Because you watched".
   The People page counts it as when they last watched.
-- Code: `worker/rows.ts` (interestRule, PLAYED, interestOf), `worker/api.ts` (Activity), `worker/foryou.ts` (because),
-  `src/activity.tsx` (unreported)
+- Code: `worker/rows.ts` (interestRule, PLAYED, interestOf), `worker/api.ts` (Activity, silentQuery), `worker/foryou.ts` (because),
+  `src/activity.tsx` (unreported), `src/data.ts` (needsOf)
+- And (8 Dec, owner): an app with such plays on 3 or more days of the last week and no play report in it is a Needs a look line, told
+  once, until it reports again ("Ask them to check <app> is up to date"): one member's app had sent none since 17 Nov.
 
 ## Play reports
 

@@ -8919,6 +8919,49 @@ test('Needs a look told: the hub at its daily budget is one line of its own, nam
     assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   }
 });
+/* The hub's own lines (src/data.ts, hubNeedsOf) and an app that stopped reporting plays (needsOf, `silent`), told as the rest. */
+test('Needs a look told: a busy day once a day, old setups still there past 30 days, no backup in 30 days, and an app that stopped reporting plays until it reports again', async () => {
+  const look = async at => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs&time=${at}`, {method: 'POST'})).status, 200);
+  const vars = set => fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)});
+  const [{id, created}] = sql(`SELECT id, created FROM hubs WHERE code = '${hub.code}'`), [one] = sql(`SELECT id, name FROM people WHERE hub = '${id}' ORDER BY created, id LIMIT 1`), day = new Date().toISOString().slice(0, 10);
+  const backup = sql(`SELECT at, items FROM rows_cache WHERE hub = '${id}' AND person = '#hub' AND kind = 'backup'`)[0];
+  let at = Date.now(); const s = Math.floor(at / 1000), DAY = 86_400, utc = t => new Date(t * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'});
+  const LATE = 'Old setups on 127.0.0.1:9 couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.', BACKUP = 'No backup downloaded in 30 days.';
+  const SILENT = `${one.name}: Strand on Mac hasn’t reported plays since ${utc(s - 20 * DAY)}. Ask them to check Strand is up to date.`;
+  const said = () => notified.calls.map(call => call.body), busy = () => said().filter(line => line.startsWith('Busy day:'));
+  sql(`DELETE FROM rows_cache WHERE kind = 'needs'; DELETE FROM requests WHERE day = '${day}'`); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
+  try {
+    sql("DELETE FROM attempts WHERE key LIKE 'notify%'"); assert.equal((await notifyAt('https://ntfy.sh/needs-own-test')).status, 200);
+    notified.calls = []; await look(at); assert.deepEqual(notified.calls, [], 'the first look notes what is there');
+    // The site past 60% of its allowance today; old setups on a server tried past 30 days (native.ts, leaving: `late`); a hub made 40 days
+    // ago with no backup; her Strand on Mac playing without reports on three days this week, its last report 20 days ago.
+    assert.equal((await vars({DAILY_REQUESTS: '1000'})).status, 200); sql(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 700)`);
+    sql(`INSERT INTO secrets (hub, owner, kind, value) VALUES ('${id}', '#hub', 'left:late-1', '${sealed(`${id}/#hub/left:late-1`, {uuid: 'late-1', password: 'p', at: 'http://127.0.0.1:9', kind: 'catalogs', since: s - 31 * DAY, next: s + 7 * DAY, tries: 30, late: s - DAY})}')`);
+    sql(`UPDATE hubs SET created = ${s - 40 * DAY} WHERE id = '${id}'; DELETE FROM rows_cache WHERE hub = '${id}' AND person = '#hub' AND kind = 'backup'`);
+    for (const n of [1, 2, 3]) sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, reads, whole) VALUES ('${id}', '${one.id}', 'silent${n}', 'Strand · Mac', ${s - n * DAY}, ${s - n * DAY + 900}, 'Quiet Title', 'Movie', 6, 0)`);
+    sql(`INSERT INTO sittings (hub, person, item, started, device, updated, parts) VALUES ('${id}', '${one.id}', 'silentold', ${s - 20 * DAY}, 'Strand · Mac', ${s - 20 * DAY}, '0-600')`);
+    // The manager's page has them too: her line under her name, the hub's own on top (Strand's since when, as the notification says it).
+    const page = (await owner('GET', '/api/state')).body.hub;
+    assert.deepEqual(page.people.find(person => person.id === one.id).silent, [{device: 'Strand · Mac', since: s - 20 * DAY}]); assert.ok(page.jobs.made === s - 40 * DAY && !page.jobs.backupAt);
+    assert.deepEqual(page.leaving?.find(item => item.host === '127.0.0.1:9'), {side: 'home', host: '127.0.0.1:9', count: 1, gaveUp: 0, late: 1, name: '127.0.0.1:9'});
+    at += 900_000; await look(at);
+    assert.equal(busy().length, 1); assert.match(busy()[0], /^Busy day: about 70% of today’s allowance is used, mostly by Odin\. If it runs out, apps stop until midnight UTC\.$/);
+    for (const line of [LATE, BACKUP, SILENT]) assert.ok(said().includes(line), `${line}\n${said().join('\n')}`);
+    // (What she played is in none of them.)
+    assert.ok(!said().some(line => line.includes('Quiet Title')));
+    notified.calls = []; at += 900_000; await look(at); assert.deepEqual(said().filter(line => [LATE, BACKUP, SILENT].includes(line) || line.startsWith('Busy day:')), [], 'not again while they stay');
+    // The next day the busy day is told again (once a day); the rest stay and are not.
+    notified.calls = []; at += DAY * 1000; await look(at); assert.equal(busy().length, 1); assert.ok(![LATE, BACKUP].some(line => said().includes(line)));
+    // Her Strand reports a play: her line goes, on the page as well.
+    sql(`INSERT INTO sittings (hub, person, item, started, device, updated, parts) VALUES ('${id}', '${one.id}', 'silentnow', ${s}, 'Strand · Mac', ${s}, '0-60')`);
+    assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === one.id).silent, undefined);
+  } finally {
+    await vars({});
+    sql(`DELETE FROM requests WHERE day = '${day}'; DELETE FROM secrets WHERE kind = 'left:late-1'; UPDATE hubs SET created = ${created} WHERE id = '${id}'; DELETE FROM fetches WHERE item LIKE 'silent%'; DELETE FROM sittings WHERE item LIKE 'silent%'; DELETE FROM rows_cache WHERE kind = 'needs'`);
+    if (backup) sql(`INSERT OR REPLACE INTO rows_cache (hub, person, kind, at, items) VALUES ('${id}', '#hub', 'backup', ${backup.at}, '${String(backup.items).replaceAll("'", "''")}')`);
+    assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
+  }
+});
 /* ---------- a backup (worker/backup.ts; sealed and opened as the page does, src/backup.ts) ---------- */
 const PHRASE = 'amber anchor apple arrow aspen badge bamboo basil', PLANTED = 'planted-9f3a';
 let backupFile = '';
