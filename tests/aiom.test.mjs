@@ -4770,6 +4770,10 @@ test('Recommended with Trakt: both lists as one, what both suggest first; Traktâ
   const reads = trakt.reads.length, asked = fake.tmdb.length;
   assert.deepEqual(await get(url), ['tt9000003', 'tt9000001', 'tmdb:5001', 'tt9000006', 'tmdb:5002', 'tmdb:5003']);
   assert.equal(trakt.reads.length, reads, 'Traktâ€™s page was read a moment ago'); assert.equal(fake.tmdb.length, asked);
+  // Trakt's recommendations are read every six hours (learned:L-TR-02): an hour on, the page kept answers; six, Trakt is asked again.
+  const recRead = () => trakt.reads.filter(read => read.where === '/recommendations/movies').length, before = recRead(), older = hours => sql(`UPDATE rows_cache SET at = at - ${hours * 3600} WHERE person = 'ada' AND kind = 'movies'`);
+  older(1); await get(url); assert.equal(recRead(), before, 'an hour old: kept');
+  older(5); await get(url); await idle(); assert.equal(recRead(), before + 1, 'six hours old: read again');
   // Under the Teens limit: the same order, less the one rated above it (Trakt's sixth) and the one not rated yet (the hub's 5003).
   await setPerson('ada', me => ({settings: {...me.settings, limit: 'teen'}}));
   keep('teen', {m9003: 'PG', m9001: 'PG-13', m5001: 'G', m9006: 'R', m5002: 'PG'});

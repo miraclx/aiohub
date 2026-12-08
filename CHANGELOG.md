@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- The hub asks Trakt less: its recommendations every six hours instead of every 15 minutes, and the calendars behind New for you
+  hourly. Every call to Trakt can make the whole site wait (on 7 Dec, about 3 hours in all, while plays waited to reach Trakt), and
+  those came on its first call in minutes, not from it asking too often.
 - A refresh address that is another Worker on your own workers.dev subdomain now gets the hub's calls: they never reached it
   before. `wrangler.jsonc` sets `global_fetch_strictly_public`; keep it in your copy.
 - A subtitle track the apps listed as "subrip", with no language, is named: "English · OpenSubtitles", "Unknown language",

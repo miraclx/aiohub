@@ -81,7 +81,7 @@ their own              := Watchlist, Up Next, New for you, Recently Watched, Pic
 ```
 Watchlist           := watchlist                                             order: newest added
                        watched titles stay on it                             ⟶ hub
-New for you         := Trakt?  new episodes and releases of what they follow, last 99 days
+New for you         := Trakt?  new episodes and releases of what they follow, last 99 days (its calendars read hourly)
                                 − dropped − started − watched
                                 ∪ the same, for shows only known from here or MDBList
                        none?   shows they play or download, and their watchlist
@@ -94,7 +94,7 @@ Up Next             := Trakt?  Trakt's up next ∪ shows Trakt doesn't know of �
 Recently Watched    := watched, newest first                                 ⟶ hub
 Recommended Movies  := TMDB's recommendations for their 10 newest seeds − dropped − left out ("Not from this title again")
 Recommended Shows      − seen − watchlist (first 100); one recommended by more seeds comes first; 60 at most, once a day
-                       Trakt?  mixed one for one with Trakt's own 50 − watchlist, those on both first
+                       Trakt?  mixed one for one with Trakt's own 50 (read every 6 hours) − watchlist, those on both first
                        − seen − dropped − left out, again when served
                        then turn                                             ⟶ hub
 My lists            := their Trakt ∪ MDBList lists, a folder each; 16 at most with Lists I liked
