@@ -451,6 +451,20 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Code: `worker/front.ts` (FAVOURITE)
 - Re-check: after a Nuvio update.
 
+### D-PX-1 Every folder picture is the hub's own, in its row's house style
+- Decided: 8 Dec, by the owner (the covers audit).
+- Reason: 45 of 67 folder pictures loaded from GitHub's raw files as PNGs of 380 to 400 KB (Discovery+ 2.5 MB at 1875x1080), kept
+  five minutes, about 1.2 s each: the Genres row was about 15 MB, fetched again and again; the apps got every picture from there too.
+  And Stop Motion had another row's placeholder (a documentary icon), not a still with its name like every Genres folder.
+- Rule: a folder's picture is a JPEG here (public/covers) at its row's house size for the site (Services 420x242, the rest 420x235,
+  20 to 60 KB) and twice that for the apps, sent from the hub's own address (a setup carries it: SETUPS_VERSION 16), named by its
+  content and kept for good by browsers and apps (public/_headers): a name is never given other art. A row's pictures are one style:
+  Genres a cinematic still with its name in white bottom left; Stop Motion's is a still from Coraline (TMDB) composed so, in
+  headless Chrome. Learning Corner keeps the illustrated picture the owner chose (open: a house-style one). A test holds every
+  folder to it.
+- Code: `scripts/covers.py`, `src/collections.json`, `worker/collections.json`, `worker/native.ts` (homeOf), `public/_headers`,
+  `tests/api.test.mjs`
+
 ### L-PX-01 Asking AIOStreams for a poster is slow
 - Tags: cost
 - Seen: 0.2 to 1.8 s a poster.
