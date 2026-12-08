@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- Home differences: a person's or a group's Home of its own says how it differs from the one above it: "3 changes from the hub's
+  Home · Reset", a dot beside each row added (filled) or moved or renamed (outlined; hover or tap for which), the rows only the Home
+  above shows, and rows added above since, each with Add here.
+
 - Picked rows: For you and Right now are one kind of row now. Each day everything that could be picked for someone goes in one pool
   and is scored by how much it is about them (their watchlist, a series they've seen, what they watched lately), how timely it is (a
   release this week in their country, someone remembered, the season) and the kind's place in the order. Only what is good enough is

@@ -26,6 +26,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   follows their group's, and a group's the hub's, until something on it is changed; it then says so, with the way back: "Go
   back to Family's Home" for a person, "Use the hub's Home again" for a group, and for the hub's own "Back to the starting
   Home", the one a new hub starts with, after saying what it replaces.
+- **What differs from the Home above.** A person's Home of their own, or a group's, says how it differs from the one it would
+  follow: "3 changes from the hub's Home · Reset" (Reset goes back to it, asked first). A filled dot beside a row added or switched
+  on there, an outlined one beside a row moved, renamed or with its folders arranged there; its words on hover or a tap ("Moved
+  here", "Renamed from Trending Movies"). "1 row only the Family group's Home has · Show" lists rows switched off there, each with
+  Add here. A row added above after the Home went its own way is listed under "New on the hub's Home", with Add here, so it is never
+  missed. Worked out on the site from the two Homes; nothing more is kept. A Home that follows the one above says none of it.
 - **Opens at once.** The hub answers an app from the last good copy of that person's Home and asks for a fresh one behind it.
   After they watch, tick, save, drop or change a setting, the app waits for the new answer, so nothing looks undone. A picked row
   just picked is made ahead too, once its pick reaches their setup, so its first open is from a copy as well.

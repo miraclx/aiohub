@@ -172,6 +172,19 @@ section + section { margin-top: 44px; }
 .row-text .whence::after { content: " · "; font-weight: 400; }
 .row-more { color: var(--muted); font-size: 18px; }
 .row.fixed { opacity: .55; }
+/* How a row differs from the Home above (home.tsx, RowCard): filled, on here only; outlined, moved, renamed or arranged here. A tap
+   target larger than the dot, above the row's own button. */
+.diff { position: relative; z-index: 1; display: inline-grid; place-items: center; width: 22px; height: 22px; margin: -6px 0 -6px 2px; vertical-align: middle; border-radius: 50%; }
+.diff::before { content: ""; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; }
+.diff.added::before { background: var(--accent); }
+.diff.changed::before { border: 1.5px solid var(--accent); }
+.diff-word { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 2px; }
+/* Above a Home with its own changes: how many, Reset, the rows only the Home above shows, and those new there. */
+.notice.differences { display: grid; gap: 4px; justify-content: stretch; }
+.notice.differences p { margin: 0; }
+.differences-list { list-style: none; margin: 0 0 4px; padding: 0; display: grid; gap: 2px; }
+.differences-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.notice.differences .differences-new { margin-top: 6px; font-weight: 600; }
 /* In a row's sheet: every picture, to scroll through sideways. */
 .strip { margin: 0 -20px 14px; }
 .strip :is(.posters, .covers) { overflow-x: auto; mask-image: none; -webkit-mask-image: none; padding: 0 20px 8px; scroll-snap-type: x proximity; scroll-padding: 20px; -webkit-overflow-scrolling: touch; }

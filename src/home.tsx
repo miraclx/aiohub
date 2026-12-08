@@ -2,8 +2,8 @@ import {useEffect, useRef, useState} from 'react';
 import type React from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
-import {FOR_YOU_KINDS, PICK_MARGIN, PLACE_SHOWN, SECTIONS, TRAKT_IDS, aboutRow, arrange, clears, defaultRows, folderFits, fromShare, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, scoreOf, sharedListRow, sharedRow, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
-import type {ForYouDetail, Level, Limit, Picking, Row, Shared, Shown} from './data';
+import {FOR_YOU_KINDS, PICK_MARGIN, PLACE_SHOWN, SECTIONS, TRAKT_IDS, aboutRow, addFrom, arrange, clears, defaultRows, differences, folderFits, fromShare, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, scoreOf, sharedListRow, sharedRow, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
+import type {Differences, ForYouDetail, Level, Limit, Picking, Row, Shared, Shown} from './data';
 import {Art, Confirm, Covers, NameField, Posters, Sheet, Switch, goingArt, goingOf} from './ui';
 import type {Said} from './ui';
 
@@ -158,8 +158,10 @@ function RowArt({row, limit, lists, person, all}: {row: Row; limit: Limit; lists
 }
 /* A row on Home: one line, to drag, switch on or off, or open (its sheet has the rest: every picture, what it is, its name,
    Remove). Where it comes from is said in grey before its kind: the account it is from, or "Yours" (lineOf, above). */
-function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'all', times, lists, kept, reason = '', waiting, onToggle, onOpen}: {row: Row; index: number; tag?: string; pill?: string; locked: boolean; later?: boolean; held?: Held; person?: string; limit?: Limit; times?: Times; lists?: Folder[]; kept?: boolean; reason?: string; waiting?: string; onToggle: () => void; onOpen: () => void}) {
-  const none = emptyOf(row, limit, lists), sortable = useSortable({id: row.id, index, disabled: locked});
+/* `mark`: how this row differs from the Home above, on a Home with its own changes (data.ts, differences): a filled dot for a row
+   on here only, an outlined one for a row moved, renamed or arranged here; its words on hover, or on a tap of the dot. */
+function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'all', times, lists, kept, reason = '', waiting, mark, onToggle, onOpen}: {row: Row; index: number; tag?: string; pill?: string; locked: boolean; later?: boolean; held?: Held; person?: string; limit?: Limit; times?: Times; lists?: Folder[]; kept?: boolean; reason?: string; waiting?: string; mark?: Differences['marks'][string]; onToggle: () => void; onOpen: () => void}) {
+  const none = emptyOf(row, limit, lists), sortable = useSortable({id: row.id, index, disabled: locked}), [word, setWord] = useState(false);
   // Rows that are always current (the watchlist, lists, Recently Watched) say nothing of times.
   // A pick place is named by today's pick, and says why it is there (reasonOf): the pick is today's, not the row's.
   // A row whose account is said (pill) does not say it twice (lineOf).
@@ -171,7 +173,7 @@ function RowCard({row, index, tag, pill, locked, later, held, person, limit = 'a
     <button type="button" className="row-open" aria-label={`${locked ? 'About' : 'Edit'} ${row.title}`} onClick={onOpen}>
       <span className="row-art" aria-hidden="true">{going ? !!going.posters.length && <Posters seed={goingArt(going.key)} person={person}/> : !later && !none && <RowArt row={row} limit={limit} lists={lists} person={person}/>}</span>
     </button>
-    <div className="row-text"><h3>{name}</h3><p>{said && <em className="whence">{said}</em>}<span>{held ? heldLine(held) : later ? laterOf(row) : none || line}</span></p></div>
+    <div className="row-text"><h3>{name}{mark && <button type="button" className={`diff ${mark.added ? 'added' : 'changed'}`} title={mark.says} aria-label={mark.says} aria-expanded={word} onClick={() => setWord(!word)}/>}{mark && word && <small className="diff-word">{mark.says}</small>}</h3><p>{said && <em className="whence">{said}</em>}<span>{held ? heldLine(held) : later ? laterOf(row) : none || line}</span></p></div>
     {!locked && !isPlace(row.id) && <Switch checked={row.on} onChange={onToggle} label={`Show ${row.title} on Home`}/>}
     <span className="row-more" aria-hidden="true">›</span>
   </li>;
@@ -214,8 +216,11 @@ export interface HomeProps {
   times?: Times; forYou?: ForYouDetail; onPlace?: (place: string, asked: {use?: string; keep?: boolean; never?: boolean}, note: string) => void; onCheckLists?: () => void;
   // Reads the page again (a place being picked fills in place, without a reload).
   onRefresh?: () => unknown;
+  /* On a Home with its own changes, below the hub's: the Home above it as this one would be if it followed it, and that Home's name
+     ("the hub’s Home", "the Family group’s Home"). It says how this one differs (data.ts, differences); Reset is onFollow. */
+  above?: {rows: Row[]; name: string};
 }
-export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], forYou, onPlace, onCheckLists, onRefresh}: HomeProps) {
+export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, find, fail, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], forYou, onPlace, onCheckLists, onRefresh, above}: HomeProps) {
   const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null);
   // A pick place switched off is listed among the switched off only for someone without Add row, who could not bring one back
   // otherwise; with Add row, "Another picked row" does that, and the pick places already on Home say there are some.
@@ -269,6 +274,8 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
     : row.origin === level && !row.core ? <button type="button" className="ghost risky remove" onClick={() => {setArranging(null); setDropping(row);}}>Remove</button> : null;
   const nows = nowsOf(rows, level, person, order), strip = (row: Row) => nows?.[row.id]?.now?.posters.length ? <div className="strip"><Posters seed={goingArt(nows[row.id].now!.key)} person={person}/></div> : !placeHeld(row, level) && !emptyOf(row, limit, listsOf(row)) && <div className="strip"><RowArt row={row} limit={limit} lists={listsOf(row)} person={person} all/></div>;
   const folder = rows.find(row => row.id === arranging), inside = folder && foldersOf(folder, listsOf(folder)), placesOn = rows.filter(row => isPlace(row.id) && row.on).length;
+  // How this Home differs from the one above, where it has its own changes; nothing where it follows it.
+  const diff = above && differences(rows, above.rows, level, above.name), [showOnly, setShowOnly] = useState(false);
   // Under a content limit the rows for children come first, open; without one they wait folded at the end.
   const sections = [...SECTIONS].sort((a, b) => limit === 'all' ? 0 : Number(b.id === 'children') - Number(a.id === 'children'))
     .map(section => ({...section, items: picked.picks.filter(item => item.section === section.id)})).filter(section => section.items.length);
@@ -289,7 +296,9 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
     })}</ul></>;
   return <section>
     <div className="section-head"><div><h2>Home</h2><p className="muted">{mine ? 'What you see first when you open the player.' : level === 'own' ? 'What they see first when they open the player.' : 'The Home everyone here starts with.'}{canArrange ? ' Drag to reorder.' : ''}</p></div>{canAdd ? <button type="button" className="primary" onClick={() => {setAllLists(false); setAdding(true);}}>+ Add row</button> : addHint && <p className="muted small add-hint">{addHint}</p>}</div>
-    {onFollow && <div className="notice"><span>This Home has its own changes.</span><button type="button" className="link" onClick={() => setFollowing(true)}>{followLabel}</button></div>}
+    {diff && above ? <Different diff={diff} name={above.name} onReset={onFollow && (() => setFollowing(true))} open={showOnly} onOpen={setShowOnly}
+        onAdd={!canArrange ? undefined : (row, fresh) => onChange(fresh ? addFrom(rows, above.rows, row) : rows.map(each => each.id === row.id ? {...each, on: true} : each), fresh ? `Added “${row.title}”` : `“${row.title}” is on Home`)}/>
+      : onFollow && <div className="notice"><span>This Home has its own changes.</span><button type="button" className="link" onClick={() => setFollowing(true)}>{followLabel}</button></div>}
     {following && onFollow && <Confirm title={`${followLabel}?`} body={followBody ?? 'This Home’s own changes are dropped: the order, which rows are on, rows added here and any new names. It shows the Home above it again, and follows its changes from then on.'} action={followLabel ?? 'Follow again'} onYes={() => {setFollowing(false); onFollow();}} onClose={() => setFollowing(false)}/>}
     {dropping && <Confirm title={`Remove “${dropping.title}”?`} body={foldersOf(dropping, listsOf(dropping)) && !isSharedList(dropping.id) ? 'It leaves this Home, with the order, names and hiding of its folders. It can be added again from Add row, as it first came.' : 'It leaves this Home. It can be added again from Add row.'} action="Remove" onYes={() => {const row = dropping; setDropping(null); onChange(rows.filter(item => item.id !== row.id), `Removed “${row.title}”`);}} onClose={() => setDropping(null)}/>}
     <DragDropProvider onDragEnd={event => {
@@ -299,7 +308,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
       const next = moved(on, from, to)[Symbol.iterator]();
       if (from >= 0 && from !== to) onChange(rows.map(row => row.on ? next.next().value! : row), 'Order saved');
     }}>
-      <ol className="rows"><FirstRow/>{on.map((row, index) => <RowCard key={row.id} row={row} index={index} tag={tag(row)} pill={pill?.(row)} locked={!canArrange} later={placeHeld(row, level)} held={nows?.[row.id]} person={person} limit={limit} times={times} lists={listsOf(row)} kept={!!forYou?.places[row.id]?.keep} reason={forYou?.places[row.id] ? reasonOf(forYou.places[row.id], mine) : ''} waiting={waitingOf(row)}
+      <ol className="rows"><FirstRow/>{on.map((row, index) => <RowCard key={row.id} row={row} index={index} tag={tag(row)} pill={pill?.(row)} locked={!canArrange} later={placeHeld(row, level)} held={nows?.[row.id]} person={person} limit={limit} times={times} lists={listsOf(row)} kept={!!forYou?.places[row.id]?.keep} reason={forYou?.places[row.id] ? reasonOf(forYou.places[row.id], mine) : ''} waiting={waitingOf(row)} mark={diff?.marks[row.id]}
         onToggle={() => set(row.id, {on: false}, `“${row.title}” is off Home`)}
         onOpen={() => isPlace(row.id) && canArrange && row.pick && (onMute || onPlace) ? setPlaceOpen(row.id) : setArranging(row.id)}/>)}</ol>
     </DragDropProvider>
@@ -400,6 +409,19 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
       {removal(place)}
     </Sheet>}
   </section>;
+}
+
+/* What a Home with its own changes says of them, above its rows (the rows themselves carry dots: RowCard): how many changes from the
+   Home above, with Reset (asked first, as it always was); the rows only the Home above shows, listed on asking, each to add here
+   again; and the rows added above since this Home went its own way, each to add here. `onAdd` only for someone who may arrange. */
+function Different({diff, name, onReset, open, onOpen, onAdd}: {diff: Differences; name: string; onReset?: () => void; open: boolean; onOpen: (open: boolean) => void; onAdd?: (row: Row, fresh: boolean) => void}) {
+  const n = diff.only.length, line = (row: Row, fresh: boolean) => <li key={row.id}><span>{row.title}</span>{onAdd && <button type="button" className="link" aria-label={`Add ${row.title} here`} onClick={() => onAdd(row, fresh)}>Add here</button>}</li>;
+  return <div className="notice differences" role="status">
+    <p><span>{diff.count ? `${diff.count} ${diff.count === 1 ? 'change' : 'changes'} from ${name}` : 'This Home has its own changes.'}</span>{onReset && <> · <button type="button" className="link" onClick={onReset}>Reset</button></>}</p>
+    {!!n && <p><span>{n} {n === 1 ? 'row' : 'rows'} only {name} has</span> · <button type="button" className="link" aria-expanded={open} onClick={() => onOpen(!open)}>{open ? 'Hide' : 'Show'}</button></p>}
+    {!!n && open && <ul className="differences-list">{diff.only.map(row => line(row, false))}</ul>}
+    {!!diff.fresh.length && <><p className="differences-new">New on {name}</p><ul className="differences-list">{diff.fresh.map(row => line(row, true))}</ul></>}
+  </div>;
 }
 
 /* The order groups are listed in, by dragging. */

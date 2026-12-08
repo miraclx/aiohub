@@ -543,6 +543,41 @@ export function withWaiting(rows: Row[], before: Row[]): Row[] {
   });
   return out;
 }
+/* How a Home with its own changes differs from the Home above it (a person's from their group's or the hub's, a group's from the
+   hub's), as its editor shows it, worked out on the site from the two lists alone: nothing is kept for it. `level`: this Home's.
+   - `marks`: rows on here and not on above (`added`: added here, switched on here, or gone from above since), and rows on in both
+     that were moved here (outside the longest run both keep in the same order), renamed here (a pick place takes its pick's name, so
+     never), or whose folders were arranged here; each with its words.
+   - `only`: rows on above and switched off here. A row from above can only be switched off below, never removed (home.tsx, removal).
+   - `fresh`: rows on above that this Home does not hold at all. Since none was removed here, each was added there after this Home
+     went its own way, which it never hears of by itself.
+   - `count`: the marks and `only`, what Reset puts back. `fresh` is not counted: nothing was changed here. (learned:D-HM-1) */
+export interface Differences {marks: Record<string, {added: boolean; says: string}>; only: Row[]; fresh: Row[]; count: number}
+export function differences(here: Row[], above: Row[], level: Level, name: string): Differences {
+  const there = new Map(above.map(row => [row.id, row])), held = new Map(here.map(row => [row.id, row])), marks: Differences['marks'] = {};
+  const both = here.filter(row => row.on && there.get(row.id)?.on).map(row => row.id);
+  // Where each of those is above, in their order here; the longest rising run stays put.
+  const at = new Map(above.filter(row => both.includes(row.id)).map((row, n) => [row.id, n])), seq = both.map(id => at.get(id)!);
+  const runs = seq.map(() => 1), back = seq.map(() => -1);
+  seq.forEach((value, i) => {for (let j = 0; j < i; j++) if (seq[j] < value && runs[j] + 1 > runs[i]) {runs[i] = runs[j] + 1; back[i] = j;}});
+  const stays = new Set<string>();
+  for (let i = runs.length ? runs.indexOf(Math.max(...runs)) : -1; i >= 0; i = back[i]) stays.add(both[i]);
+  const folders = (row: Row) => JSON.stringify([row.covers ?? null, row.tiles ?? null]);
+  for (const row of here.filter(item => item.on)) {
+    const was = there.get(row.id);
+    if (!was?.on) {marks[row.id] = {added: true, says: was ? 'Switched on here' : row.origin === level ? 'Added here' : `No longer on ${name}`}; continue;}
+    const says = [stays.has(row.id) ? '' : 'Moved here', !isPlace(row.id) && was.title !== row.title ? `Renamed from ${was.title}` : '', folders(row) !== folders(was) ? 'Folders arranged here' : ''].filter(Boolean);
+    if (says.length) marks[row.id] = {added: false, says: says.join(' · ')};
+  }
+  const only = above.filter(row => row.on && held.has(row.id) && !held.get(row.id)!.on), fresh = above.filter(row => row.on && !held.has(row.id));
+  return {marks, only, fresh, count: Object.keys(marks).length + only.length};
+}
+/* A Home with a row from the Home above added: right after the nearest row before it there that this Home holds, else first. */
+export function addFrom(here: Row[], above: Row[], row: Row): Row[] {
+  const before = above.slice(0, above.findIndex(item => item.id === row.id)).reverse().find(item => here.some(each => each.id === item.id));
+  const at = before ? here.findIndex(item => item.id === before.id) + 1 : 0;
+  return [...here.slice(0, at), {...row, on: true}, ...here.slice(at)];
+}
 /* Collection folders under a content limit, known by their row and cover, and by what they open: a folder may be let in for its
    films alone, or its shows. Kids get only the folders made for children: the others are filtered title by title after fetching, so
    they come thin, and shows with a rating read loosely slip through. Teen loses Adult Animation. The site shows the same folders the

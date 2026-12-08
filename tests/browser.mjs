@@ -596,6 +596,31 @@ await rename('Top Rated Movies', 'Best Films'); await rename('Best Films', 'Top 
   } finally {sqlLocal(`UPDATE hubs SET data = '${kept.data.replaceAll("'", "''")}' WHERE id = '${kept.id}'`); await owner.reload(); await owner.locator('.rows .row').first().waitFor();}
 }
 await owner.setViewportSize({width: 390, height: 844}); await shot(owner, '5c-hub-home');
+// A group's Home with its own changes says how it differs from the hub's (home.tsx, Different; data.ts, differences): a dot beside a row
+// renamed or moved there (its words on hover or a tap), how many changes with Reset, the rows only the hub's shows, and a row the hub
+// added after the group went its own way, to add there too. A Home that follows the hub's says none of it.
+{
+  const kept = sqlLocal('SELECT id, data FROM hubs LIMIT 1')[0].results[0], said = owner.locator('.notice.differences'), groupRow = name => owner.locator('.rows .row', {has: owner.locator('h3', {hasText: new RegExp(`^${name}$`)})});
+  try {
+    await owner.goto(BASE + '/#/group/family/home'); await owner.reload(); await groupRow('Top Rated Movies').waitFor(); assert.equal(await said.count(), 0, 'following the hub’s: nothing');
+    await rename('Top Rated Movies', 'Best Films'); await said.getByText('1 change from the hub’s Home', {exact: true}).waitFor();
+    const dot = groupRow('Best Films').getByRole('button', {name: 'Renamed from Top Rated Movies'}); assert.equal(await dot.getAttribute('title'), 'Renamed from Top Rated Movies'); assert.equal(await dot.getAttribute('class'), 'diff changed');
+    await dot.click(); await groupRow('Best Films').locator('.diff-word').getByText('Renamed from Top Rated Movies', {exact: true}).waitFor(); await dot.click();
+    await owner.getByRole('switch', {name: 'Show Trending Shows on Home'}).click(); await toast(owner).filter({hasText: '“Trending Shows” is off Home'}).waitFor();
+    await said.getByText('2 changes from the hub’s Home', {exact: true}).waitFor(); await said.getByText('1 row only the hub’s Home has', {exact: true}).waitFor();
+    // The hub adds a row; the group's Home, its own, lists it to add.
+    const hubSaid = await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub; const at = hub.rows.findIndex(row => row.id === 'trending-series');
+      return (await fetch('/api/hub', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({...hub, rows: [...hub.rows.slice(0, at + 1), {id: 'sg.bond', title: 'James Bond', kind: 'Movies, in order', source: 'TMDB', origin: 'hub', on: true}, ...hub.rows.slice(at + 1)]})})).status;});
+    assert.equal(hubSaid, 200); await owner.reload(); await said.getByText('New on the hub’s Home', {exact: true}).waitFor(); assert.deepEqual(await said.locator('.differences-list li span').allTextContents(), ['James Bond']);
+    if (shots) {const calm = await owner.addStyleTag({content: '.toast { visibility: hidden !important; }'}); await said.scrollIntoViewIfNeeded(); await shot(owner, 'differences-1-group'); await wide(owner, 'differences-1-group-wide'); await calm.evaluate(node => node.remove());}
+    await said.getByRole('button', {name: 'Add James Bond here'}).click(); await toast(owner).filter({hasText: 'Added “James Bond”'}).waitFor(); await said.getByText('New on the hub’s Home').waitFor({state: 'detached'});
+    const saved = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.groups.find(group => group.id === 'family').rows.map(row => row.id));
+    assert.equal(saved[saved.indexOf('trending-series') + 1], 'sg.bond', 'right after the row before it on the hub’s Home');
+    // Reset asks first, as going back to the hub's Home always did; then there is nothing to say.
+    await said.getByRole('button', {name: 'Reset', exact: true}).click(); const asked = owner.getByRole('dialog', {name: 'Use the hub’s Home again?'}); await asked.getByRole('button', {name: 'Use the hub’s Home again'}).click();
+    await toast(owner).filter({hasText: 'Back to the hub’s Home'}).waitFor(); await said.waitFor({state: 'detached'}); assert.equal(await owner.locator('.rows .diff').count(), 0);
+  } finally {sqlLocal(`UPDATE hubs SET data = '${kept.data.replaceAll("'", "''")}' WHERE id = '${kept.id}'`); await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.locator('.rows .row').first().waitFor();}
+}
 await owner.goto(BASE + '/#/'); await owner.getByText('Add someone to Family').waitFor(); await shot(owner, '6-people');
 await credit(owner, true);
 // It is there while the page still loads, for a browser the manager last used.
@@ -925,12 +950,17 @@ if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await guest
 await closeSheet();
 // A Home follows its group's until a change is made on it, and says nothing of its own until then.
 const savedMe = async (test, what) => {for (let i = 0; i < 60; i++) {const me = (await guest.evaluate(async () => (await (await fetch('/api/state')).json()).hub.people[0])); if (test(me)) return me; await guest.waitForTimeout(250);} assert.fail(`not saved: ${what}`);};
-const ownNotice = guest.getByText('This Home has its own changes.', {exact: true}), toFamily = guest.getByRole('button', {name: 'Go back to Family’s Home'});
+// What differs from the Home above is said over the rows (home.tsx, Different), with Reset: the way back to her group's.
+const ownNotice = guest.locator('.notice.differences'), toFamily = ownNotice.getByRole('button', {name: 'Reset', exact: true});
 assert.equal((await savedMe(() => true)).rows, null); assert.equal(await ownNotice.count(), 0);
 // Where a switch was kept on top of the group's Home instead (until 2026-12-03), it looks as it did, and says it has changes. The
 // next one makes it a Home of her own, with nothing kept the old way.
 sqlLocal("UPDATE people SET data = json_set(data, '$.picks', json('{\"recently-watched\":false}')), version = version + 1 WHERE id = 'ada'");
 await guest.reload(); await ownNotice.waitFor(); await toFamily.waitFor(); assert.deepEqual((await onHome.allTextContents()).slice(0, 3), ['Watchlist', 'Recommended Movies', 'Recommended Shows']); assert.ok(!(await onHome.allTextContents()).includes('Recently Watched'));
+// Her group follows the hub's Home, so that is the one hers is told apart from: one change, a row only it shows, listed on asking.
+assert.deepEqual(await ownNotice.locator('p').allInnerTexts(), ['1 change from the hub’s Home · Reset', '1 row only the hub’s Home has · Show']); assert.equal(await guest.locator('.rows .diff').count(), 0, 'no row of hers differs');
+await ownNotice.getByRole('button', {name: 'Show'}).click(); assert.deepEqual(await ownNotice.locator('.differences-list li span').allTextContents(), ['Recently Watched']); await ownNotice.getByRole('button', {name: 'Add Recently Watched here'}).waitFor();
+await ownNotice.getByRole('button', {name: 'Hide'}).click(); assert.equal(await ownNotice.locator('.differences-list').count(), 0);
 await shot(guest, 'home-3-kept-choice');
 await guest.getByRole('switch', {name: 'Show Recommended Shows on Home'}).click(); await toast(guest).filter({hasText: '“Recommended Shows” is off Home'}).waitFor();
 const converted = await savedMe(me => me.rows, 'a Home of her own'); assert.equal(converted.picks, undefined); assert.deepEqual(converted.rows.filter(row => ['recently-watched', 'recommended-series'].includes(row.id)).map(row => row.on), [false, false]);
@@ -1030,7 +1060,8 @@ const luHome = await luSaved(lu => lu.rows, 'a Home of her own'); assert.equal(l
 assert.match(sharedOf(luHome, 'shared-by.').id, /^shared-by\.[a-f0-9]{12}$/); assert.equal(sharedOf(luHome, 'shared-by.').core, undefined);
 // Her own rows that wait for an account are kept in what is saved, where her group's Home has them, though not shown yet.
 assert.equal(luHome.rows[0].id, 'watchlist'); assert.equal(await owner.locator('.rows .row:not(.fixed) h3').first().textContent(), 'Shared by Ada');
-await owner.getByRole('button', {name: 'Go back to Family’s Home'}).waitFor();
+await owner.locator('.notice.differences').getByText('1 change from the hub’s Home', {exact: true}).waitFor(); await owner.locator('.rows .row', {hasText: 'Shared by Ada'}).getByRole('button', {name: 'Added here'}).waitFor();
+await owner.locator('.notice.differences').getByRole('button', {name: 'Reset', exact: true}).waitFor();
 // A second list she shares is a second tile of the same row; none on her own Home, which never offers her own.
 await sharing.locator('.share-open').click(); await shareSheet.getByRole('switch', {name: 'Share Sunday westerns with the hub'}).click(); await toast(guest).filter({hasText: 'Shared “Sunday westerns” with the hub'}).waitFor();
 await shareSheet.getByRole('button', {name: 'Close'}).click(); await sharing.getByRole('button', {name: 'Shared with the hub: 2 lists'}).waitFor();
