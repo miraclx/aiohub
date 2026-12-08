@@ -8,8 +8,8 @@ Newest first. Dates are the commit dates on `main`.
   OpenSubtitles in everyone's setup, in each person's subtitle languages (five at most), named "English (SubSource)" in the apps.
   OpenSubtitles' tracks come first and SubSource's at most two a language, so OpenSubtitles' best match is never pushed out. Off until
   a key is given; a hub without one changes nothing (every hub's setups are saved again once, and those without a key write nothing).
-  A Streams server without SubSource leaves it out, and its card on Servers says so. The key goes to a public SubSource add-on server
-  (PRIVACY.md, SubSource subtitles).
+  A Streams server without SubSource leaves it out, and its card on Servers says so; SubSource's server down never holds up a change
+  (it is left out until it answers). The key goes to a public SubSource add-on server (PRIVACY.md, SubSource subtitles).
 - A change to how picks are scored re-picks everyone once, a person a run, as any Home change is; this update does so, so nobody keeps
   picks made the old way until the next daily pick.
 - Refresh address: the card says what the refresher answered. Its "not this address" (404) says to use its ping address, and Change

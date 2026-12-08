@@ -576,7 +576,9 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
   v2.38.1's presets/subsource.ts (the latest release on 8 Dec; the hub reads a server's status but keeps no version), read as text. A
   Streams server whose status lists no `subsource` preset has it noted in its `missing` (asked when the key is saved, and whenever a
   server is set or listed), and the hub leaves SubSource out there; Sources and the Servers card say so. Removing the key takes the
-  preset, and the key, out at the next sync.
+  preset, and the key, out at the next sync. AIOStreams reads every add-on's manifest before it keeps a setup (v2.38.1, validateConfig),
+  so SubSource's server failing would turn down every change: a refusal that names SubSource is sent once more without it (and without
+  variants' lines about it), and the next sync puts it back.
 - Crowding: AIOStreams answers with every subtitle source's tracks in one list, in the order the sources answered, and AIOMetadata 4.2.3
   keeps the first 10 of a language the apps prefer, 3 of each other, 40 in all, before the hub's language filter. SubSource answering
   first would push OpenSubtitles' best match (often the one matched to the file) out of a language. So the hub's streams address puts
@@ -589,7 +591,7 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
   their format (as it does every source's); SubSource's tracks are told apart by their files' address on subsource.strem.top, which was
   not seen with a key (inferred from SubSense and the preset): if its files come from elsewhere they are taken as OpenSubtitles', so
   neither ordered nor named. Every hub's setups are saved again once (SETUPS_VERSION 20); a hub without a key writes nothing.
-- Code: `worker/native.ts` (SUBSOURCE, subsourceNames, patch, differences, forServer), `worker/streams.ts` (SUBSOURCE_AT, arranged),
+- Code: `worker/native.ts` (SUBSOURCE, subsourceNames, patch, differences, forServer, withoutSubsource), `worker/streams.ts` (SUBSOURCE_AT, arranged),
   `worker/front.ts` (trackSource, subsourceNamed), `worker/api.ts` (subsourceKey, OFFERED_TYPES), `src/settings.tsx` (SubSourceKey),
   `src/pages.tsx` (ServerSheet), `src/data.ts` (LANGUAGES), `PRIVACY.md`, `tests/aiom.test.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Re-check: the first play with the key: SubSource's tracks reach the app named so and after OpenSubtitles' (a track's file address);
