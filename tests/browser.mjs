@@ -1824,6 +1824,8 @@ await owner.setViewportSize({width: 390, height: 844});
   await jobSays('Nothing sent yet');
   await refresh.getByRole('button', {name: 'Call it now'}).click(); await toast(owner).filter({hasText: /^Called/}).waitFor();
   await refresh.locator('.status-line').getByText(/^(On · hooks\.one\.example · Last called \d.*|Last call didn’t go through)$/).waitFor(); await shot(owner, '16e-refresh-card');
+  // At once again: too soon, said with when it was called and when it can be again (worker/notice.ts, callNow), in this device's time.
+  await refresh.getByRole('button', {name: 'Call it now'}).click(); await toast(owner).filter({hasText: /^Called at \d.*\. You can call again in [1-5] minutes?\.$/}).waitFor();
   await owner.reload(); await openServer(owner, 'Refresh address'); await item.waitFor(); assert.equal(await field.inputValue(), 'https://hooks.one.example/in/browser-token'); assert.equal(await save.count(), 0);
   if (shots) {await item.scrollIntoViewIfNeeded(); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/real-16e-notice-set-phone.png`}); await item.screenshot({path: `${shots}/real-16e-notice-set-item-phone.png`});}
   // Changed in place: Save comes with the first difference and goes when the text is back as kept. A long address scrolls inside

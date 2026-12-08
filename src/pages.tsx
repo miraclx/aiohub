@@ -1711,7 +1711,9 @@ function RefreshAddress({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}
   const notice = hub.jobs?.notice ?? null, [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [removing, setRemoving] = useState(false);
   const failed = !!notice?.result && notice.result !== 'ok';
   const status = !notice ? 'Off' : failed ? 'Last call didn’t go through' : `On · ${notice.host}${notice.at && notice.result ? ` · Last called ${clock(notice.at * 1000)}` : ''}`;
-  const callNow = () => {setBusy(true); void live.call<{result: string}>('POST', '/api/notice/call', {}).then(got => {toast(got.result === 'ok' ? 'Called. It went through.' : got.result === 'later' ? 'Called a few minutes ago. The hub calls again within 5 minutes.' : 'Called, but it didn’t go through.', got.result !== 'ok' && got.result !== 'later'); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
+  // Too soon (worker/notice.ts, callNow): when the last call was, in this device's time, and when it can be called again.
+  const soon = (at: number, wait: number) => {const minutes = Math.max(1, Math.ceil(wait / 60)); return `Called at ${clock(at * 1000)}. You can call again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`;};
+  const callNow = () => {setBusy(true); void live.call<{result: string; at?: number; wait?: number}>('POST', '/api/notice/call', {}).then(got => {toast(got.result === 'ok' ? 'Called. It went through.' : got.result === 'later' ? soon(got.at ?? 0, got.wait ?? 0) : 'Called, but it didn’t go through.', got.result !== 'ok' && got.result !== 'later'); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
   return <section className="refresh">
     <div className="section-head"><div><h2>Refresh address</h2><p className="muted">Tells a refresher tool to reload people’s apps when Home changes.</p></div></div>
     <div className="card notify-card refresh-card">
