@@ -19,7 +19,7 @@ export const PLACES: Record<string, string> = {
   secrets: 'in it: app passwords, the debrid and hub keys; locked: people’s MDBList keys and own setups; never a Trakt sign-in; the rest made again',
   plays: 'in it (Activity)', sittings: 'in it (Activity)', fetches: 'in it (Activity)', watchlist_taps: 'in it (Activity)',
   sent: 'locked: what was synced', hearts: 'locked: what was saved for them', drops: 'locked: what was dropped for them', shared_lists: 'locked: what they share',
-  foryou: 'locked: titles never to pick; the picks are made again', rows_cache: 'only the server id apps know; the rest worked out again',
+  foryou: 'locked: titles never to pick; the picks are made again', pick_days: 'no: the log of each day’s picks, kept again from the next pick', rows_cache: 'only the server id apps know; the rest worked out again',
   accounts: 'no: the manager’s password is typed anew', devices: 'no: apps sign in again', passkeys: 'no: added again', person_passkeys: 'no: added again',
   sessions: 'no: of the moment', quick: 'no: of the moment', attempts: 'no: of the moment', ops: 'no: of the moment', trakt_outbox: 'no: of the moment (Trakt is connected again)',
   foryou_sync: 'no: of the moment', rows_keys: 'no: made again', starts: 'no: worked out again', drift: 'no: worked out again', sync: 'no: Trakt is connected again',

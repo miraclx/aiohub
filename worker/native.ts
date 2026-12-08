@@ -913,7 +913,7 @@ const PREVIEW_KEEP = 3600, PREVIEW_WAIT = 8000, PREVIEWS_AT_ONCE = 4, PREVIEW = 
 /* `now`: what the hub's or a group's first Right now row holds, as most people will see it; `going`: everything going on, in the
    order the rows take it (foryou.ts, goingHere), for its other Right now rows and its kinds of pick; `off`, the kinds it was worked
    out without, so a kind switched on since is not said to have nothing. */
-type Said = {name: string; kind: string; key: string; why?: Pick['why']; tier?: number; each?: true; posters: string[]};
+type Said = {name: string; kind: string; key: string; why?: Pick['why']; parts?: Pick['parts']; score?: number; each?: true; posters: string[]};
 export interface Previews {rows: Record<string, string[]>; now?: Said | null; going?: Said[]; off?: string[]; barred?: boolean}
 export async function previews(site: Env, hub: {id: string; data: string}, person?: string, group?: string): Promise<Previews> {
   const data = JSON.parse(hub.data) as HubData, env = hosted(site, data);
@@ -964,7 +964,7 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
     if (!theirs) {limit = data.defaults.limit ?? 'all'; off = offOf(settingsOf(data.defaults));}
     const order = (theirs ? {...data.defaults, ...(JSON.parse(theirs.data) as {settings?: Partial<Settings>}).settings} : data.defaults).forYouOrder;
     const got = await goingHere(env, hub.id, momentsOf((going.results[0] as {items?: string} | undefined)?.items), limit, off, order, theirs ? group : undefined);
-    const said = (pick: Going): Said => ({name: pick.name, kind: pick.kind, key: pick.key, ...(pick.why ? {why: pick.why} : {}), ...(pick.tier ? {tier: pick.tier} : {}), ...(pick.each ? {each: true} : {}), posters: pick.posters});
+    const said = (pick: Going): Said => ({name: pick.name, kind: pick.kind, key: pick.key, ...(pick.why ? {why: pick.why} : {}), ...(pick.parts ? {parts: pick.parts, score: pick.score} : {}), ...(pick.each ? {each: true} : {}), posters: pick.posters});
     shownNow = {now: got.pick && said(got.pick), going: got.going.map(said), off, ...(got.barred ? {barred: true} : {})};
   }
   // A person's rows are on their own setup.

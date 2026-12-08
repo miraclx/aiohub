@@ -32,7 +32,7 @@ const XMAS = films(8800, 12, 6.8);
 const SITE_LISTS = {};
 const inDays = days => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
 // What Right now looks at (worker/moments.ts): a film from a series out in two weeks and one from none; popular people.
-const COMING = () => [{id: 5001, title: 'Sand: Part Three', release_date: inDays(15)}, {id: 5002, title: 'On Its Own', release_date: inDays(5)}, {id: 5005, title: 'Small Series 9', release_date: inDays(6)}];
+const COMING = () => [{id: 5001, title: 'Sand: Part Three', release_date: inDays(10)}, {id: 5002, title: 'On Its Own', release_date: inDays(5)}, {id: 5005, title: 'Small Series 9', release_date: inDays(6)}];
 const person = (id, name, popularity, extra = {}) => ({id, name, popularity, known_for_department: 'Acting', ...extra});
 // What TMDB says for the searches the search test makes (worker/search.ts): its vocabulary, titles named alike (one a month old), a
 // keyword whose three films (of twelve) say it in name or overview, two or one ("heist": none), a director with eleven titles,
@@ -728,8 +728,8 @@ test('a hub with two people, a debrid key and a TMDB key', async () => {
   hub = (await owner('GET', '/api/state')).body.hub;
   // The Home a new hub starts with: act on it tonight, chosen for you, what's popular, browse, evergreen, look back; the For you
   // places where the hub fills them; Up Next and the Popular rows off at the end.
-  assert.deepEqual(hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service',
-    'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'mixed-genre', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
+  assert.deepEqual(hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'right-now', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service',
+    'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'for-you-4', 'mixed-genre', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
   assert.deepEqual(hub.rows.filter(row => ['new-for-you', 'watchlist', 'recently-watched', 'up-next'].includes(row.id)).map(row => [row.origin, row.core]), Array(4).fill(['hub', true]));
   // (What follows was written against a Home as hubs made before that order have it saved: only the shared rows, each of a
   // person's own rows and the For you places taking the place they are given when a Home does not hold them. It is saved so here,
@@ -1548,7 +1548,7 @@ const rowsOf = config => config.catalogs.filter(item => /^(trakt|custom)\./.test
 test('Trakt is connected one way, to the hub: the older way, a Token ID from AIOMetadata’s own Trakt page, is gone, and nothing of AIOMetadata’s own Trakt reaches her setup', async () => {
   // Ada and Ben were picked for long ago (with nothing picked) for the places and limit they have, so a run before five leaves them
   // be until the For you tests; someone never picked for, or whose places, kinds of pick or limit changed, would be picked at any hour.
-  sql(`INSERT INTO foryou (hub, person, day, sig) SELECT hub, id, '2000-01-01', json_array(CASE id WHEN 'ben' THEN 'kids' ELSE 'all' END, json_array(), json_array('right-now', 'for-you-1', 'for-you-2', 'for-you-3')) FROM people`);
+  sql(`INSERT INTO foryou (hub, person, day, sig) SELECT hub, id, '2000-01-01', json_array(CASE id WHEN 'ben' THEN 'kids' ELSE 'all' END, json_array(), json_array('right-now', 'for-you-1', 'for-you-2', 'for-you-3', 'for-you-4')) FROM people`);
   // No route takes a Token ID (or removes one), whoever asks, and AIOMetadata is never asked about one.
   const asked = fake.tokenInfo ?? 0;
   for (const [method, body] of [['POST', {tokenId: 'aiom-trakt-token-id-1'}], ['DELETE', undefined]]) {assert.equal((await adaSite(method, '/api/people/ada/trakt', body)).status, 404, method); assert.equal((await owner(method, '/api/people/ada/trakt', body)).status, 404, method);}
@@ -3772,41 +3772,21 @@ const picksOf = person => JSON.parse(sql(`SELECT picks FROM foryou WHERE person 
 const settle = async time => {for (let n = 0; n < 6 && (sql('SELECT hub FROM foryou_sync').length || n === 0); n++) await cron(time + n * 5 * MIN); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), []);};
 const setPerson = async (id, change) => {const me = (await owner('GET', '/api/state')).body.hub.people.find(item => item.id === id);
   const got = await owner('PUT', `/api/people/${id}`, {name: me.name, groupId: me.groupId, rows: me.rows, picks: me.picks, settings: me.settings, can: me.can, paused: me.paused, trakt: me.trakt, lists: me.lists, v: me.v, ...change(me)}); assert.equal(got.status, 200, JSON.stringify(got.body));};
-const KINDS = ['because', 'series', 'pickup', 'crew', 'genres', 'different', 'seasonal', 'top10', 'new'], only = (...kinds) => KINDS.filter(kind => !kinds.includes(kind));
-// Each side's order nobody changed (FOR_YOU_ORDER and NOW_ORDER in data.ts), and which side a kind is on.
-const KINDS_IN_ORDER = ['series', 'because', 'pickup', 'crew', 'genres', 'different'], NOW_IN_ORDER = ['ahead', 'seasonal', 'new', 'top10', 'remember', 'talked'];
-// A person's For you rows alone (Right now's are beside them).
-const ownOf = person => Object.fromEntries(Object.entries(picksOf(person) ?? {}).filter(([place]) => place.startsWith('for-you-')));
-test('For you: three places through each person’s Home, on their own setups only, each switched off like a Trakt row', async () => {
+const KINDS = ['because', 'series', 'pickup', 'actor', 'crew', 'genres', 'different', 'seasonal', 'top10', 'new'], only = (...kinds) => KINDS.filter(kind => !kinds.includes(kind));
+test('pick places: five through each person’s Home, on their own setups only, each switched off like a Trakt row; one with no pick holds nothing and is sent to no app', async () => {
   assert.ok(!('front' in (await owner('GET', '/api/state')).body.hub), 'no setting decides it: every hub runs this way');
-  // Before anything is picked each place holds something popular, the same for anyone, so any sync writes the same.
-  const ids = catalogsOf('Ada').map(item => item.id), at = id => ids.indexOf(id);
-  assert.deepEqual(fyOf('Ada').map(item => [item.id, item.name]), [['custom.aiohub_rows.movie.foryou_popular_movie', 'Popular movies lately'], ['custom.aiohub_rows.series.foryou_popular_series', 'Popular shows lately'], ['custom.aiohub_rows.movie.foryou_acclaimed_movie', 'Well-liked movies of recent years']]);
-  // After the second, fifth and eighth shared rows.
-  assert.ok(at('custom.aiohub_rows.series.trending') < at('custom.aiohub_rows.movie.foryou_popular_movie') && at('custom.aiohub_rows.movie.foryou_popular_movie') < at('custom.aiohub_rows.series.top_rated'), JSON.stringify(ids));
-  assert.ok(at('custom.aiohub_rows.series.foryou_popular_series') < at('custom.aiohub_rows.movie.foryou_acclaimed_movie'));
-  // Under the Kids limit the same, asked for rated titles; shows only made for children (AIOMetadata sends TMDB no rating for shows).
-  const ben = Object.fromEntries(fyOf('Ben').map(item => [item.id, item.metadata.discover.params]));
-  assert.equal(ben['tmdb.discover.movie.fy-popular-movie-kids.aiohub'].certification, 'G|PG'); assert.equal(ben['tmdb.discover.series.fy-popular-series-kids.aiohub'].with_genres, '16|10751|10762');
-  // The hub fills them, less what she has seen: two of TMDB's pages of the search the Popular rows are, forty at most, asked once a day.
-  const hubId = sql('SELECT id FROM hubs')[0].id, standIn = fyOf('Ada')[0].sourceUrl, page = async url => (await (await fetch(url)).json()).metas.map(item => item.id), more = skip => standIn.replace('.json', `/skip=${skip}.json`);
-  fake.searches = []; assert.deepEqual(await page(standIn), films(8000, 20).map(item => `tmdb:${item.id}`));
-  const daysAgo = days => new Date(Date.now() - days * 86400e3).toISOString().slice(0, 10);
-  assert.deepEqual(fake.searches, [1, 2].map(page => ({sort_by: 'popularity.desc', 'vote_count.gte': '100', 'primary_release_date.gte': daysAgo(180), 'primary_release_date.lte': daysAgo(0), page: String(page)})));
-  sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ('${hubId}', 'ada', 'stand-in', 'Title 8001', 'Movie', unixepoch() - 400 * 86400, 3000, 3000, '{"movie":{"ids":{"tmdb":8001}}}')`);
-  fake.tmdb = []; assert.deepEqual([...await page(standIn), ...await page(more(20)), ...await page(more(40))], [...films(8000, 20), ...films(8100, 20)].filter(item => item.id !== 8001).map(item => `tmdb:${item.id}`)); assert.deepEqual(fake.tmdb, [], 'kept for the day');
-  sql("DELETE FROM plays WHERE person = 'ada' AND item = 'stand-in'");
+  // Before anything is picked a place holds nothing, so it is in no app (until 8 Dec 2026 it held something popular: learned:D-PK-1).
+  assert.deepEqual(fyOf('Ada'), []); assert.deepEqual(fyOf('Ben'), []);
   // Nothing for the hub's own setup or a group's: only a person has anything to pick for.
   for (const [, home] of fake.homes) if (!home.config.jellyfinUserName) assert.ok(!home.config.catalogs.some(item => /\.fy-|foryou_/.test(item.id)));
   // Switched off while following the Home above: a pick, like a Trakt row; they still follow it.
   await setPerson('ada', me => ({picks: {...me.picks, 'for-you-2': false}})); assert.deepEqual(await syncAll(), {state: 'ok'});
   assert.equal((await owner('GET', '/api/state')).body.hub.people.find(item => item.id === 'ada').rows, null);
-  assert.deepEqual(fyOf('Ada').map(item => item.name), ['Popular movies lately', 'Well-liked movies of recent years']);
   await setPerson('ada', me => ({picks: {...me.picks, 'for-you-2': true}})); assert.deepEqual(await syncAll(), {state: 'ok'});
-  // A place saved with a Home keeps no name of its own.
+  // A place saved with a Home keeps no name of its own, whichever id it has.
   const hubNow = (await owner('GET', '/api/state')).body.hub;
   assert.equal((await owner('PUT', '/api/hub', {...hubNow, rows: [{id: 'for-you-1', title: 'Mine now', kind: 'For you', source: 'Picked daily', origin: 'hub', on: true, core: true}, ...hubNow.rows]})).status, 200);
-  assert.equal((await owner('GET', '/api/state')).body.hub.rows[0].title, 'For you');
+  assert.equal((await owner('GET', '/api/state')).body.hub.rows[0].title, 'Picked for you');
   assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, rows: hubNow.rows})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 test('once a day after five (UTC) each person is picked for, one a run, and then a run of its own brings their setups in step', async () => {
@@ -3836,9 +3816,19 @@ test('once a day after five (UTC) each person is picked for, one a run, and then
   assert.deepEqual(sql('SELECT person FROM foryou ORDER BY person'), [{person: 'ada'}, {person: 'ben'}]); assert.equal(versions(), v, 'nobody’s setup is written while people are still being picked');
   await settle(DEC + 10 * MIN);
   const ada = picksOf('ada'), kinds = Object.values(ada).map(pick => pick.kind);
-  // Her three For you rows, and Right now: in the season, the season (nothing else is going on here).
-  assert.deepEqual(Object.keys(ada), ['right-now', 'for-you-1', 'for-you-2', 'for-you-3']); assert.equal(new Set(Object.values(ada).map(pick => pick.key)).size, 4); assert.equal(ada['right-now'].key, 'seasonal:christmas');
-  assert.equal(new Set(kinds).size, 4, `one of each kind: ${kinds}`); assert.ok(kinds.some(kind => ['because', 'series', 'pickup'].includes(kind)), kinds.join());
+  // Her places from the top, in Home order, each pick over the bar (40, with a reason of its own) and saying how it scored, never two of
+  // a kind side by side, two of a kind at most. A place left over holds nothing.
+  const places = ['right-now', 'for-you-1', 'for-you-2', 'for-you-3', 'for-you-4'], held = Object.keys(ada);
+  assert.deepEqual(held, places.slice(0, held.length)); assert.ok(held.length >= 3, held.join()); assert.equal(new Set(Object.values(ada).map(pick => pick.key)).size, held.length);
+  assert.ok(Object.values(ada).every(pick => pick.score >= 40 && (pick.parts.A >= 15 || pick.parts.T >= 15) && Math.abs(pick.parts.K + pick.parts.A + pick.parts.T + pick.parts.Q + pick.parts.F - pick.score) < 0.11), JSON.stringify(ada));
+  assert.ok(kinds.every((kind, n) => !n || kind !== kinds[n - 1]) && kinds.every(kind => kinds.filter(other => other === kind).length <= 2), kinds.join());
+  assert.ok(kinds.some(kind => ['because', 'series', 'pickup'].includes(kind)), kinds.join());
+  // The day is logged for tuning, by hub and person: what was placed, and every candidate with its parts, those under the bar too.
+  const log = JSON.parse(sql("SELECT pool FROM pick_days WHERE person = 'ada' AND day = '2026-12-01'")[0].pool);
+  assert.ok(log.length > held.length && log.every(pick => pick.parts && typeof pick.score === 'number') && log.some(pick => pick.score < 40), JSON.stringify(log.map(pick => [pick.key, pick.score])));
+  // (1 December is the heart of the Christmas season: timely, 28.)
+  assert.deepEqual(log.filter(pick => pick.kind === 'seasonal').map(pick => [pick.parts.K, pick.parts.T]), [[10, 28]]);
+  assert.deepEqual(Object.keys(JSON.parse(sql("SELECT picks FROM pick_days WHERE person = 'ada' AND day = '2026-12-01'")[0].picks)), held);
   // Each place's catalog is named by its pick, in the same write.
   assert.deepEqual(fyOf('Ada').map(item => item.name), Object.values(ada).map(pick => pick.name));
   // The manager sees the names on her Home tab.
@@ -3847,7 +3837,7 @@ test('once a day after five (UTC) each person is picked for, one a run, and then
   // rates (the Top 10s he could have are not rated yet). The season leads.
   const ben = Object.values(picksOf('ben'));
   assert.ok(ben.every(pick => (!pick.serve || pick.kind === 'popular') && !pick.chart && (pick.kind === 'popular' || (['crew', 'genres', 'seasonal', 'new'].includes(pick.kind) && pick.type === 'movie'))), JSON.stringify(ben));
-  assert.equal(ben[0].name, 'Christmas movies'); assert.ok(!catalogsOf('Ben').some(item => /foryou_/.test(item.id)), 'under a limit a stand-in is a search too');
+  assert.equal(ben[0].name, 'Christmas movies'); assert.ok(!catalogsOf('Ben').some(item => /foryou_/.test(item.id)), 'under a limit what is not rated is a search');
   assert.deepEqual(fyOf('Ben')[0].metadata.discover.params, {with_keywords: '207317', sort_by: 'popularity.desc', 'vote_count.gte': '50', 'primary_release_date.lte': '__tmdb_date__:today:to', certification_country: 'US', certification: 'G|PG'});
   // The season lists everything, watched or not, whatever the setup is told to hide; a stand-in or a suggestion says nothing of it.
   assert.deepEqual([fyOf('Ben')[0].metadata.hideWatchedMdblist, fyOf('Ben')[0].metadata.hideWatchedTrakt], [false, false]);
@@ -3881,24 +3871,25 @@ test('two people whose watching cannot be read never hold up the third: for the 
   assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync');
 });
 test('a pick the hub fills comes from its own id, less what was watched, and under a limit only what is rated for it; name and titles change in one write', async () => {
-  // Only "because you watched": her three newest titles each have a row, the newest first.
+  // Only "because you watched": two of her newest titles have a row (two of a kind at most), in the top places; the rest hold nothing.
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('because')}}));
   await cron(DEC + 60 * MIN); await settle(DEC + 65 * MIN);
-  assert.deepEqual(Object.values(picksOf('ada')).map(pick => [pick.name, pick.serve]), [['Because you watched Inception', 'foryou_because_m27205'], ['Because you watched The Dark Knight', 'foryou_because_m155'], ['Because you watched Breaking Bad', 'foryou_because_s1396']]);
+  const two = Object.values(picksOf('ada')).map(pick => [pick.name, pick.serve]);
+  assert.equal(two.length, 2); assert.ok(two.some(([, serve]) => serve === 'foryou_because_m27205') && two.every(([name, serve]) => /^Because you watched /.test(name) && /^foryou_because_[ms]\d+$/.test(serve)), JSON.stringify(two));
   // The site is told each pick's kind, to say where it came from; the hub's background work counts who is picked for today.
   const state = (await owner('GET', '/api/state')).body.hub;
-  assert.deepEqual(state.people.find(person => person.id === 'ada').forYouKinds, {'for-you-1': 'because', 'for-you-2': 'because', 'for-you-3': 'because'});
+  assert.deepEqual(state.people.find(person => person.id === 'ada').forYouKinds, {'right-now': 'because', 'for-you-1': 'because'});
   assert.equal(state.jobs.forYouHour, 5); assert.ok(state.jobs.everyone >= 2 && state.jobs.pickedAt > 0);
   const rows = fyOf('Ada'), inception = rows.find(item => item.id === 'custom.aiohub_rows.movie.foryou_because_m27205');
   assert.equal(inception.name, 'Because you watched Inception'); assert.match(inception.sourceUrl, /\/api\/rows\/r[\w-]{20,}\/catalog\/movie\/foryou_because_m27205\.json$/);
   // Its titles: TMDB's recommendations for Inception, less Fight Club and The Dark Knight, which she watched.
   const metas = (await (await fetch(inception.sourceUrl)).json()).metas;
   assert.equal(metas[0].id, 'tmdb:157336'); assert.ok(!metas.some(item => ['tmdb:550', 'tmdb:155', 'tmdb:27205'].includes(item.id)) && metas.length === 10, JSON.stringify(metas.map(item => item.id)));
-  // A kind switched off as one switch (forYouKinds) reaches her setup at the next sync, before any new pick: each Because place falls
-  // back. Switched back, they return.
+  // A kind switched off as one switch (forYouKinds) reaches her setup at the next sync, before any new pick: each Because place holds
+  // nothing, so is not sent. Switched back, they return.
   const becauses = () => playerOf('Ada')[1].config.catalogs.filter(item => /foryou_because/.test(item.id)).length;
   await setPerson('ada', me => ({settings: {...me.settings, forYouKinds: {because: false}}})); await syncAll(); assert.equal(becauses(), 0);
-  await setPerson('ada', me => {const {forYouKinds: _, ...settings} = me.settings; return {settings};}); await syncAll(); assert.equal(becauses(), 3);
+  await setPerson('ada', me => {const {forYouKinds: _, ...settings} = me.settings; return {settings};}); await syncAll(); assert.equal(becauses(), 2);
   // More from the series: The Dark Knight's films that are out, those she has not seen first, in release order, then the one she has.
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('series')}}));
   const before = playerOf('Ada')[1].config.configVersion; await cron(DEC + 90 * MIN); await settle(DEC + 95 * MIN);
@@ -3961,15 +3952,17 @@ test('a director she watched, her genre, and a show she left: rows the hub fills
   // Under the Kids limit she would have no director's row: none of his films is rated for children, so it is not picked.
   await setPerson('ada', me => ({settings: {...me.settings, limit: 'kids', forYouOff: only('crew')}}));
   await cron(DEC + 96 * MIN); await settle(DEC + 98 * MIN);
-  assert.deepEqual(Object.values(picksOf('ada')).map(pick => pick.kind), ['popular', 'popular', 'popular']);
-  await setPerson('ada', me => ({settings: {...me.settings, limit: 'all', forYouOff: only('crew', 'genres', 'pickup')}}));
+  assert.deepEqual(Object.values(picksOf('ada')), [], 'nothing, and nothing stands in');
+  // Your genres first in the order: at the top it counts for 24, enough to be picked by itself (at its own place, 4, it would not be).
+  await setPerson('ada', me => ({settings: {...me.settings, limit: 'all', forYouOff: only('crew', 'genres', 'pickup'), forYouOrder: ['genres', 'series', 'ahead', 'because', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'new', 'top10', 'different', 'talked']}}));
   await cron(DEC + 100 * MIN); await settle(DEC + 105 * MIN);
   const picks = Object.values(picksOf('ada'));
-  assert.deepEqual(picks.map(pick => pick.name).sort(), ['Drama movies for you', 'More from Christopher Nolan', 'Pick back up']);
+  assert.deepEqual(picks.map(pick => pick.name).sort(), ['Christopher Nolan, director of Inception', 'Drama movies for you', 'Pick back up']);
+  assert.equal(picks.find(pick => pick.kind === 'genres').parts.K, 24);
   const rows = Object.fromEntries(fyOf('Ada').map(item => [item.name, item]));
   // The films he directed, out, the most popular first: never one he only produced or wrote. Less the two she watched, and at once less
   // another she finishes here. Read from what the pick asked today: nobody is asked.
-  const hubId = sql('SELECT id FROM hubs')[0].id, page = async (row, skip = 0) => (await (await fetch(skip ? row.sourceUrl.replace('.json', `/skip=${skip}.json`) : row.sourceUrl)).json()).metas.map(item => item.id), nolan = rows['More from Christopher Nolan'];
+  const hubId = sql('SELECT id FROM hubs')[0].id, page = async (row, skip = 0) => (await (await fetch(skip ? row.sourceUrl.replace('.json', `/skip=${skip}.json`) : row.sourceUrl)).json()).metas.map(item => item.id), nolan = rows['Christopher Nolan, director of Inception'];
   assert.equal(nolan.id, 'custom.aiohub_rows.movie.foryou_crew_525'); assert.equal(nolan.metadata, undefined);
   fake.tmdb = []; assert.deepEqual(await page(nolan), ['tmdb:157336', 'tmdb:1124', 'tmdb:77', 'tmdb:49026']); assert.deepEqual(fake.tmdb, []);
   // Her genre: the two pages of TMDB's search, the second asked the first time the row is, then both kept for the day.
@@ -3995,6 +3988,7 @@ test('a director she watched, her genre, and a show she left: rows the hub fills
   assert.ok(Object.values(picksOf('ada')).some(pick => pick.key === 'genres:28' && pick.name === 'Action movies for you'), JSON.stringify(picksOf('ada')));
   for (const [path, list] of genres) TMDB[path].genres = list;
   sql("DELETE FROM rows_cache WHERE person = '#tmdb' AND kind LIKE 'tmdb:%'; DELETE FROM answers WHERE id NOT LIKE 'top10:%' AND id NOT LIKE 'charts:%'; UPDATE foryou SET day = '2000-01-01' WHERE person = 'ada'"); for (let n = 0; n < 6 && !Object.values(picksOf('ada')).some(pick => pick.key === 'genres:18'); n++) await cron(DEC + (107 + n / 4) * MIN); await settle(DEC + 108 * MIN);
+  await setPerson('ada', me => {const {forYouOrder: _, ...settings} = me.settings; return {settings};});
 });
 test('Pick back up looks at every show she left, not only the first few: a show Trakt’s Up Next lists needs no lookup, and TMDB is asked about four of the others at most', async () => {
   // Six shows last watched six weeks ago and more, newest first: the first three she is caught up on (TMDB says the last episode
@@ -4019,14 +4013,15 @@ test('Pick back up looks at every show she left, not only the first few: a show 
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('crew', 'genres', 'pickup')}})); await cron(DEC + 112 * MIN); await settle(DEC + 114 * MIN);
   assert.equal(fyOf('Ada').find(item => item.name === 'Pick back up').id, 'custom.aiohub_rows.series.foryou_upnext_60622');
 });
-test('Top 10 comes from FlixPatrol through AIOMetadata, every service charted there a candidate, and a chart the hub put in is taken out again; picks move on the next day', async () => {
+test('Top 10 comes from FlixPatrol through AIOMetadata, every service charted there a candidate, the best one row on a quiet day, and a chart the hub put in is taken out again; a pick shown yesterday that is not timely counts for less the next day', async () => {
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('top10')}}));
   await cron(DEC + 120 * MIN); await settle(DEC + 125 * MIN);
-  // Each service with a chart of films or of shows in the world's file, one place each: Netflix's two and HBO Max's films.
-  assert.deepEqual(fyOf('Ada').filter(item => item.source === 'flixpatrol').map(item => [item.id, item.type, item.name, item.metadata.countrySlug]).sort((a, b) => a[0].localeCompare(b[0])),
-    [['flixpatrol.hbo-max.world.movie', 'movie', 'Top 10 movies on HBO Max in the world', 'world'], ['flixpatrol.netflix.world.movie', 'movie', 'Top 10 movies on Netflix in the world', 'world'], ['flixpatrol.netflix.world.series', 'series', 'Top 10 shows on Netflix in the world', 'world']]);
-  // Right now takes the first, and her For you rows, with nothing else on, Right now's next: the third holds its stand-in.
-  assert.deepEqual(Object.values(picksOf('ada')).filter(pick => pick.kind === 'top10').map(pick => pick.why.who).sort(), ['HBO Max', 'Netflix', 'Netflix']); assert.equal(picksOf('ada')['for-you-3'].kind, 'popular');
+  // Each service with a chart of films or of shows in the world's file is a candidate: Netflix's two and HBO Max's films. At its place
+  // in the order none is good enough by itself (25 or so); with nothing else, the best takes the first place, and only it: a quiet day's one row.
+  const charts = JSON.parse(sql("SELECT pool FROM pick_days WHERE person = 'ada' ORDER BY at DESC LIMIT 1")[0].pool).filter(pick => pick.kind === 'top10');
+  assert.deepEqual(charts.map(pick => pick.why.who).sort(), ['HBO Max', 'Netflix', 'Netflix']); assert.ok(charts.every(pick => pick.score < 40 && pick.parts.T === 15), JSON.stringify(charts));
+  const one = fyOf('Ada').filter(item => item.source === 'flixpatrol'); assert.equal(one.length, 1); assert.deepEqual(Object.keys(picksOf('ada')), ['right-now']);
+  assert.deepEqual([one[0].metadata.countrySlug, picksOf('ada')['right-now'].key], ['world', charts[0].key]); assert.match(one[0].name, /^Top 10 (movies|shows) on (Netflix|HBO Max) in the world$/);
   // A chart lists everything, watched or not, whatever the setup is told to hide.
   assert.ok(fyOf('Ada').filter(item => item.source === 'flixpatrol').every(item => item.metadata.hideWatchedMdblist === false && item.metadata.hideWatchedTrakt === false));
   assert.deepEqual(fake.flix, ['global'], 'the charts are read once a day per hub (the world’s are global.json)');
@@ -4038,25 +4033,27 @@ test('Top 10 comes from FlixPatrol through AIOMetadata, every service charted th
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: ['top10']}}));
   await cron(DEC + 150 * MIN); await settle(DEC + 155 * MIN);
   assert.ok(!catalogsOf('Ada').some(item => item.id.startsWith('flixpatrol.')), 'gone with the pick');
-  // The next day what filled a place yesterday counts for less, so the places move on.
+  // The next day what filled a place yesterday counts for 5 less, unless it is timely, so the places move on when another is close.
   const today = Object.values(picksOf('ada')).map(pick => pick.key);
   await cron(DEC + 86400e3); await cron(DEC + 86400e3 + 5 * MIN); await settle(DEC + 86400e3 + 10 * MIN);
   assert.deepEqual(JSON.parse(sql("SELECT before FROM foryou WHERE person = 'ada'")[0].before).slice(0, today.length), today);
-  assert.notDeepEqual(Object.values(picksOf('ada')).map(pick => pick.key), today);
+  const next = JSON.parse(sql("SELECT pool FROM pick_days WHERE person = 'ada' AND day = '2026-12-02'")[0].pool), shown = next.filter(pick => today.includes(pick.key));
+  assert.ok(shown.length && shown.every(pick => pick.parts.F === (pick.parts.T < 15 ? -5 : 0)) && next.filter(pick => !today.includes(pick.key)).every(pick => pick.parts.F === 0), JSON.stringify(next.map(pick => [pick.key, pick.parts])));
   // Back to following the hub's choice (her own empty list would keep every kind on whatever the hub mutes).
   await setPerson('ada', me => {const {forYouOff: _, ...settings} = me.settings; return {settings};}); sql("DELETE FROM plays WHERE item = 'fargo-s1e3'");
 });
-test('a fourth place holds nothing until it has a pick; a kind muted for the whole hub is picked for nobody', async () => {
+test('a place added holds nothing until it has a pick; a kind muted for the whole hub is picked for nobody', async () => {
   const day3 = DEC + 2 * 86400e3, hubNow = (await owner('GET', '/api/state')).body.hub, place = n => ({id: `for-you-${n}`, title: 'For you', kind: 'For you', source: 'Picked daily', origin: 'hub', on: true, core: true});
   await cron(day3); await cron(day3 + 5 * MIN); await settle(day3 + 10 * MIN);
   assert.equal(Object.values(picksOf('ben'))[0].kind, 'seasonal');
-  // The hub's Home gets a fourth place and the hub mutes the season.
-  assert.equal((await owner('PUT', '/api/hub', {...hubNow, rows: [...hubNow.rows, place(1), place(2), place(3), place(4)], defaults: {...hubNow.defaults, forYouOff: ['seasonal']}})).status, 200);
+  // The hub's Home gets a sixth place and the hub mutes the season: the season's picks go at the next sync, the new place holds nothing.
+  const was = fyOf('Ada').length, muted = Object.values(picksOf('ada')).filter(pick => pick.kind === 'seasonal').length;
+  assert.equal((await owner('PUT', '/api/hub', {...hubNow, rows: [...hubNow.rows, place(1), place(2), place(3), place(4), place(5)], defaults: {...hubNow.defaults, forYouOff: ['seasonal']}})).status, 200);
   assert.deepEqual(await syncAll(), {state: 'ok'});
-  // (Right now held the season, muted now: nothing there either.)
-  assert.equal(fyOf('Ada').length, 3, 'nothing for the new place before its pick');
+  assert.equal(fyOf('Ada').length, was - muted, 'nothing for the new place before its pick');
   await cron(day3 + 30 * MIN); await cron(day3 + 35 * MIN); await settle(day3 + 40 * MIN);
-  assert.deepEqual(Object.keys(ownOf('ada')), ['for-you-1', 'for-you-2', 'for-you-3', 'for-you-4']); assert.equal(fyOf('Ada').length, Object.keys(picksOf('ada')).length);
+  const held = Object.keys(picksOf('ada')), all = ['right-now', 'for-you-1', 'for-you-2', 'for-you-3', 'for-you-4', 'for-you-5'];
+  assert.deepEqual(held, all.slice(0, held.length)); assert.equal(fyOf('Ada').length, held.length);
   assert.ok(!Object.values(picksOf('ben')).some(pick => pick.kind === 'seasonal') && !Object.values(picksOf('ada')).some(pick => pick.kind === 'seasonal'), JSON.stringify(sql('SELECT person, day, sig FROM foryou')) + JSON.stringify([picksOf('ada'), picksOf('ben')]));
   const back = (await owner('GET', '/api/state')).body.hub;
   assert.equal((await owner('PUT', '/api/hub', {...back, rows: hubNow.rows, defaults: hubNow.defaults})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
@@ -4070,10 +4067,10 @@ const pickDay = async time => {
 const keysOn = person => Object.values(picksOf(person)).map(pick => pick.key);
 test('a change to someone’s places or kinds of pick is picked for on the next run at any hour; the day’s own picking still starts at five', async () => {
   const day4 = DEC + 3 * 86400e3, early = day4 - 3 * 60 * MIN;
-  // The hub's Home went back to three places after the last picking: before five, both are picked for again on the next runs, as of that day.
+  // The hub's Home went back to five places after the last picking: before five, both are picked for again on the next runs, as of that day.
   await cron(early); await cron(early + 5 * MIN); await settle(early + 10 * MIN);
   assert.deepEqual(sql('SELECT person, day FROM foryou ORDER BY person'), [{person: 'ada', day: '2026-12-03'}, {person: 'ben', day: '2026-12-03'}]);
-  assert.deepEqual(Object.keys(picksOf('ada')), ['right-now', 'for-you-1', 'for-you-2', 'for-you-3']); assert.equal(fyOf('Ada').length, 4);
+  const held = Object.keys(picksOf('ada')); assert.deepEqual(held, ['right-now', 'for-you-1', 'for-you-2', 'for-you-3', 'for-you-4'].slice(0, held.length)); assert.equal(fyOf('Ada').length, held.length);
   // Nothing else changed: nobody is picked for again before five.
   const kept = sql('SELECT person, at FROM foryou ORDER BY person'); await cron(early + 40 * MIN); assert.deepEqual(sql('SELECT person, at FROM foryou ORDER BY person'), kept);
   // She keeps only because-you-watched: the next run picks for her alone, and the run after brings her setup in step.
@@ -4081,8 +4078,8 @@ test('a change to someone’s places or kinds of pick is picked for on the next 
   await cron(early + 45 * MIN);
   assert.ok(Object.values(picksOf('ada')).every(pick => pick.kind === 'because'), JSON.stringify(picksOf('ada')));
   assert.deepEqual(sql("SELECT person, at FROM foryou WHERE person = 'ben'"), kept.filter(row => row.person === 'ben'), 'one person a run, and only who changed');
-  // (Every kind of Right now's but Before a big release is off, and nothing is coming out: no Right now row.)
-  await settle(early + 50 * MIN); assert.ok(fyOf('Ada').length === 3 && fyOf('Ada').every(item => /foryou_because_/.test(item.id)), JSON.stringify(fyOf('Ada').map(item => item.id)));
+  // (Two of a kind at most, and nothing else on: two rows, the rest held nothing and are not sent.)
+  await settle(early + 50 * MIN); assert.ok(fyOf('Ada').length === 2 && fyOf('Ada').every(item => /foryou_because_/.test(item.id)), JSON.stringify(fyOf('Ada').map(item => item.id)));
   assert.deepEqual(sql('SELECT person, day FROM foryou ORDER BY person'), [{person: 'ada', day: '2026-12-03'}, {person: 'ben', day: '2026-12-03'}], 'still as of that day');
   // At five the day's own picking comes as before.
   await cron(day4); await cron(day4 + 5 * MIN); await settle(day4 + 10 * MIN);
@@ -4230,9 +4227,10 @@ test('older watching has its turn in because-you-watched: two titles from months
   fake.tmdb = []; await pickDay(day6);
   const second = olderAsked();
   assert.deepEqual(second, Object.keys(OLD).filter(id => !first.includes(id)), JSON.stringify(fake.tmdb));
-  // An older title's row can take a place (its own recency counts as a fixed share, not nothing); the row's name is as ever.
-  names.push(...Object.values(picksOf('ada')).map(pick => pick.name));
-  assert.ok(names.some(name => Object.values(OLD).some(title => name === `Because you watched ${title}`)), names.join(' / '));
+  // An older title's row is a candidate (its own recency counts at its floor, 0.35 of 35, not nothing), under the bar on a day with
+  // fresher watching: logged with the rest, and among the options.
+  const older = JSON.parse(sql("SELECT pool FROM pick_days WHERE person = 'ada' AND day = '2026-12-06'")[0].pool).filter(pick => Object.values(OLD).some(title => pick.name === `Because you watched ${title}`));
+  assert.ok(older.length && older.every(pick => Math.abs(pick.parts.A - 12.25) < 0.1 && pick.score < 40), JSON.stringify(older)); assert.ok(names.length);
   // At most three of a kind in a day's pick, places and options together.
   assert.ok([...Object.values(picksOf('ada')), ...JSON.parse(sql("SELECT pool FROM foryou WHERE person = 'ada'")[0].pool).options].filter(pick => pick.kind === 'because').length <= 3);
   // Where Because you watched looked is retired: a value saved before is still taken, and changes nothing.
@@ -4245,7 +4243,8 @@ test('older watching has its turn in because-you-watched: two titles from months
 });
 test('something different: a well-liked movie genre she has not been watching, a new one each day, rated under a limit, and left out when switched off', async () => {
   const day6 = DEC + 5 * 86400e3, day7 = DEC + 6 * 86400e3, watched = ['878', '28', '80', '18'];
-  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('different')}}));
+  // (First in the order, so it counts for 24: at its own place, last but one, it is not picked by itself.)
+  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('different'), forYouOrder: ['different', 'series', 'ahead', 'because', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'new', 'top10', 'genres', 'talked']}}));
   await cron(day6 + 70 * MIN); await settle(day6 + 75 * MIN);
   const [pick] = Object.values(picksOf('ada')), row = fyOf('Ada')[0];
   assert.equal(pick.kind, 'different'); assert.match(pick.name, /^Something different: [A-Z][\w -]+ movies$/);
@@ -4261,15 +4260,52 @@ test('something different: a well-liked movie genre she has not been watching, a
   await pickDay(day7);
   assert.equal(Object.values(picksOf('ada'))[0].kind, 'different'); assert.notEqual(Object.values(picksOf('ada'))[0].key, pick.key);
   // Switched off, it is picked no more.
-  await setPerson('ada', me => ({settings: {...me.settings, limit: 'all', forYouOff: ['different']}}));
+  await setPerson('ada', me => {const {forYouOrder: _, ...settings} = me.settings; return {settings: {...settings, limit: 'all', forYouOff: ['different']}};});
   await cron(day7 + 70 * MIN); await settle(day7 + 75 * MIN);
   assert.ok(!Object.values(picksOf('ada')).some(item => item.kind === 'different') && !fyOf('Ada').some(item => /fy-different|foryou_different/.test(item.id)), JSON.stringify(picksOf('ada')));
 });
-test('with nothing new watched the places move on through what there is, not back and forth between two sets', async () => {
-  // Nothing changes from day to day (the kind that changes each day is off): the last few days' picks count for less, the latest most.
-  const days = [];
-  for (let n = 7; n < 11; n++) {await pickDay(DEC + n * 86400e3); days.push(keysOn('ada').sort().join());}
-  for (let n = 2; n < days.length; n++) assert.notEqual(days[n], days[n - 2], days.join(' / '));
+test('More with an actor: someone among the first four billed in two of her newest films, from the cast the film answer now keeps; their other films, less what she has seen; none with fewer than four left', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, at = DEC + 30 * 86400e3, now_ = Math.floor(at / 1000), cast = (id, name, order) => ({id, name, order});
+  TMDB['movie/9701'] = {belongs_to_collection: null, genres: [], credits: {crew: [], cast: [cast(97000, 'Lead Actor', 0), cast(97001, 'Other Actor', 1)]}};
+  TMDB['movie/9702'] = {belongs_to_collection: null, genres: [], credits: {crew: [], cast: [cast(97002, 'Third Actor', 0), cast(97000, 'Lead Actor', 3), cast(97003, 'Fifth Billed', 4)]}};
+  const theirs = n => ({cast: [...films(97100, n).map(item => ({...item, vote_count: 900, order: 0})), ...[9701, 9702].map(id => ({id, title: `Film ${id}`, release_date: '2025-01-01', vote_count: 900, vote_average: 7, order: 0}))]});
+  TMDB['person/97000/movie_credits'] = theirs(6);
+  const play = (id, hours) => `('${hubId}', 'ivy', 'ivy-${id}', 'Film ${id}', 'Movie', ${now_ - hours * 3600}, 3000, 3000, '{"movie":{"ids":{"tmdb":${id}}}}')`;
+  sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ${play(9701, 2)}, ${play(9702, 26)}`);
+  const ORDER = ['actor', 'series', 'ahead', 'because', 'pickup', 'remember', 'crew', 'seasonal', 'new', 'top10', 'genres', 'different', 'talked'];
+  try {
+    // (Ivy plays here and has no account; More with an actor alone, first in the order.)
+    assert.equal((await owner('PUT', '/api/people/ivy', {...DEE, name: 'Ivy', settings: {forYouOff: only('actor'), forYouOrder: ORDER}})).status, 200);
+    for (let n = 0; n < 6 && !picksOf('ivy'); n++) await cron(at + n * 5 * MIN);
+    const [pick] = Object.values(picksOf('ivy') ?? {});
+    assert.deepEqual([pick?.kind, pick?.key, pick?.name, pick?.serve, pick?.seed, pick?.why.who, pick?.why.had], ['actor', 'actor:97000', 'More with Lead Actor', 'foryou_actor_97000', 'p97000', 'Lead Actor', ['Film 9701', 'Film 9702']], JSON.stringify(picksOf('ivy')));
+    // About her: 30 for two films, by how recent the newer is (two hours: all but 30).
+    assert.ok(pick.parts.A >= 29.8 && pick.parts.A <= 30 && pick.parts.K === 24, JSON.stringify(pick.parts));
+    // Only the fifth billed is never counted; the film answer keeps the first four (recipe 3), so the next pick asks nothing for them.
+    const kept = JSON.parse(sql("SELECT body, recipe FROM answers WHERE id = 'film:movie/9702?append_to_response=credits'")[0].body);
+    assert.deepEqual([kept.a, sql("SELECT recipe FROM answers WHERE id = 'film:movie/9702?append_to_response=credits'")[0].recipe], [[[97002, 'Third Actor'], [97000, 'Lead Actor']], 3]);
+    // The row: their films as someone remembered's are listed, the two she watched left out.
+    await settle(at + 30 * MIN); const row = fyOf('Ivy').find(item => item.id === 'custom.aiohub_rows.movie.foryou_actor_97000'); assert.ok(row, JSON.stringify(fyOf('Ivy')));
+    assert.deepEqual((await (await fetch(row.sourceUrl)).json()).metas.map(item => item.id).sort(), films(97100, 6).map(item => `tmdb:${item.id}`).sort());
+    // Fewer than four of their films left to see: no row.
+    TMDB['person/97000/movie_credits'] = theirs(3); sql("DELETE FROM answers WHERE id = 'credits:person/97000/movie_credits'; UPDATE foryou SET day = '' WHERE person = 'ivy'");
+    for (let n = 0; n < 6 && sql("SELECT day FROM foryou WHERE person = 'ivy'")[0].day === ''; n++) await cron(at + (40 + n * 5) * MIN);
+    assert.deepEqual(picksOf('ivy'), {}); assert.equal(poolOf('ivy').none.actor, 'none');
+  } finally {
+    assert.equal((await owner('DELETE', '/api/people/ivy')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync');
+    for (const path of ['movie/9701', 'movie/9702', 'person/97000/movie_credits']) delete TMDB[path];
+  }
+});
+test('with nothing new watched a pick that is not timely counts for 5 less for each of the last three days it was shown, from the day’s log', async () => {
+  // Nothing changes from day to day (the kind that changes each day is off): fresh first, by what each day placed.
+  for (let n = 7; n < 11; n++) await pickDay(DEC + n * 86400e3);
+  const logged = sql("SELECT day, picks, pool FROM pick_days WHERE person = 'ada' ORDER BY day").map(row => ({day: row.day, on: Object.values(JSON.parse(row.picks)).map(pick => pick.key), pool: JSON.parse(row.pool)}));
+  for (const [n, today] of logged.entries()) {
+    if (n < 3 || today.day < '2026-12-08') continue;
+    const last = logged.slice(0, n).filter(row => row.day >= new Date(Date.parse(today.day) - 3 * 86400e3).toISOString().slice(0, 10));
+    for (const pick of today.pool) assert.equal(pick.parts.F, (pick.parts.T < 15 ? -5 * last.filter(row => row.on.includes(pick.key)).length : 0) || 0, `${today.day} ${pick.key}`);
+  }
+  assert.ok(logged.some(row => row.pool.some(pick => pick.parts.F <= -10)), 'shown two days running');
   const before = JSON.parse(sql("SELECT before FROM foryou WHERE person = 'ada'")[0].before);
   assert.ok(before.length > 3 && before.length <= 12, JSON.stringify(before));
   await setPerson('ada', me => {const {forYouOff: _, ...settings} = me.settings; return {settings};});
@@ -4289,66 +4325,62 @@ test('each pick keeps what it came from, and the day’s pick keeps its other op
     else if (pick.kind === 'crew') assert.ok(pick.why.who && pick.why.title && pick.seed, JSON.stringify(pick));
     else if (['genres', 'different', 'top10', 'new'].includes(pick.kind)) assert.ok(pick.why.title, JSON.stringify(pick));
   }
-  // Every other option, three of a kind at most, none of them on a place (so the site can lay them out again by another order); and
-  // each kind with nothing, with why.
-  assert.ok(pool.options.length >= 5 && pool.options.length <= 3 * 12, JSON.stringify(pool.options.map(pick => pick.key)));
-  assert.ok(!pool.options.some(pick => on.includes(pick.key))); assert.ok(Object.values(Object.groupBy(pool.options, pick => pick.kind)).every(of => of.length <= 3));
-  // Each side's places and options come in its order of the kinds: one of each kind that has something, then round again.
-  for (const order of [KINDS_IN_ORDER, NOW_IN_ORDER]) {
-    const kinds = [...Object.values(picks), ...pool.options].map(pick => pick.kind).filter(kind => order.includes(kind)), firsts = [...new Set(kinds)];
-    assert.deepEqual(firsts, order.filter(kind => firsts.includes(kind)), kinds.join());
-  }
+  // Every other option, three of a kind at most, none of them on a place, each with how it scored, best first (so the site can lay them
+  // out again by another order); and each kind with nothing, with why.
+  assert.ok(pool.options.length >= 1 && pool.options.length <= 3 * 13, JSON.stringify(pool.options.map(pick => pick.key)));
+  assert.ok(!pool.options.some(pick => on.includes(pick.key))); assert.ok(Object.values(Object.groupBy([...Object.values(picks), ...pool.options], pick => pick.kind)).every(of => of.length <= 3));
+  assert.ok([...Object.values(picks), ...pool.options].every(pick => pick.parts && typeof pick.score === 'number')); assert.ok(pool.options.every((pick, n) => !n || pool.options[n - 1].score >= pick.score), JSON.stringify(pool.options.map(pick => pick.score)));
   assert.equal(pool.none.pickup, 'none', JSON.stringify(pool.none));
   // What it knew of what she has seen, as counts alone, so an odd pick can be explained later.
   assert.deepEqual(Object.keys(pool.went), ['seen', 'whole']); assert.ok(pool.went.seen > 0 && typeof pool.went.whole === 'boolean', JSON.stringify(pool.went));
   // The site is told the names, kinds and reasons, never what fills a row.
   const detail = await detailOf(adaSite);
   assert.deepEqual(Object.keys(detail.places), Object.keys(picks)); assert.deepEqual(detail.options.map(pick => pick.key), pool.options.map(pick => pick.key)); assert.deepEqual(detail.never, []);
-  assert.ok(![...Object.values(detail.places), ...detail.options].some(pick => pick.params || pick.serve || pick.chart || pick.score !== undefined));
+  assert.ok(![...Object.values(detail.places), ...detail.options].some(pick => pick.params || pick.serve || pick.chart) && Object.values(detail.places).every(pick => pick.parts && typeof pick.score === 'number'));
   // Ben, under the Kids limit, with nothing watched: every kind may be picked for him, but there is too little to go on, and none
   // of the Top 10s he could have is rated yet.
   const ben = poolOf('ben').none;
   assert.equal(ben.because, 'watching'); assert.equal(ben.top10, 'none'); assert.equal(ben.genres, 'watching');
 });
 test('an option goes in at once and as often as wanted, without asking TMDB, and the apps follow; never one on another row; hers or her manager’s', async () => {
-  const day = DEC + 11 * 86400e3, before = picksOf('ada'), {options} = await detailOf(), option = options.at(-1);
-  assert.equal((await place_('for-you-2', {use: option.key}, adaSite, 'ben')).status, 403);
-  assert.equal((await place_('trending-movies', {use: option.key})).status, 400); assert.equal((await place_('for-you-2', {})).status, 400);
-  fake.tmdb = []; assert.equal((await place_('for-you-2', {use: option.key})).status, 200);
+  const day = DEC + 11 * 86400e3, before = picksOf('ada'), {options} = await detailOf(), option = options.at(-1), [P1, P2, P3] = Object.keys(before);
+  assert.equal((await place_(P2, {use: option.key}, adaSite, 'ben')).status, 403);
+  assert.equal((await place_('trending-movies', {use: option.key})).status, 400); assert.equal((await place_(P2, {})).status, 400);
+  fake.tmdb = []; assert.equal((await place_(P2, {use: option.key})).status, 200);
   const after = picksOf('ada');
-  assert.equal(after['for-you-2'].key, option.key); assert.deepEqual([after['for-you-1'], after['for-you-3']], [before['for-you-1'], before['for-you-3']]); assert.deepEqual(fake.tmdb, []);
+  assert.equal(after[P2].key, option.key); assert.deepEqual([after[P1], after[P3]], [before[P1], before[P3]]); assert.deepEqual(fake.tmdb, []);
   // What it held is among the options again, and counts as lately picked; the option it took is on a row now, so no other row can have it.
-  assert.ok(poolOf('ada').options.some(pick => pick.key === before['for-you-2'].key) && !poolOf('ada').options.some(pick => pick.key === option.key));
-  assert.equal(JSON.parse(sql("SELECT before FROM foryou WHERE person = 'ada'")[0].before)[0], before['for-you-2'].key);
-  assert.equal((await place_('for-you-3', {use: option.key}, owner)).status, 409);
+  assert.ok(poolOf('ada').options.some(pick => pick.key === before[P2].key) && !poolOf('ada').options.some(pick => pick.key === option.key));
+  assert.equal(JSON.parse(sql("SELECT before FROM foryou WHERE person = 'ada'")[0].before)[0], before[P2].key);
+  assert.equal((await place_(P3, {use: option.key}, owner)).status, 409);
   assert.ok(!(await detailOf()).options.some(pick => Object.values(picksOf('ada')).some(on => on.key === pick.key)));
   // Her apps get it as they get any pick: the hub's setups are brought in step.
   assert.equal(sql('SELECT hub FROM foryou_sync').length, 1); await settle(day + 100 * MIN);
   assert.deepEqual(fyOf('Ada').map(item => item.name), Object.values(picksOf('ada')).map(pick => pick.name));
   // As often as wanted, by her or her manager.
-  assert.equal((await place_('for-you-2', {use: before['for-you-2'].key}, owner)).status, 200); assert.equal(picksOf('ada')['for-you-2'].key, before['for-you-2'].key);
+  assert.equal((await place_(P2, {use: before[P2].key}, owner)).status, 200); assert.equal(picksOf('ada')[P2].key, before[P2].key);
   await settle(day + 110 * MIN);
 });
 test('a row kept stays through the daily pick until let go; a kept pick that may no longer be used there is let go', async () => {
-  const day = DEC + 12 * 86400e3; await pickDay(day);
+  const day = DEC + 12 * 86400e3; await pickDay(day); const [P1, , P3] = Object.keys(picksOf('ada'));
   const low = (await detailOf()).options.at(-1);
-  assert.equal((await place_('for-you-3', {use: low.key})).status, 200); await settle(day + 70 * MIN);
+  assert.equal((await place_(P3, {use: low.key})).status, 200); await settle(day + 70 * MIN);
   // Keeping changes nothing in the apps.
-  assert.equal((await place_('for-you-3', {keep: true})).status, 200); assert.equal(picksOf('ada')['for-you-3'].keep, true);
-  assert.equal((await detailOf(adaSite)).places['for-you-3'].keep, true); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), []);
+  assert.equal((await place_(P3, {keep: true})).status, 200); assert.equal(picksOf('ada')[P3].keep, true);
+  assert.equal((await detailOf(adaSite)).places[P3].keep, true); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), []);
   await pickDay(day + 86400e3);
-  assert.equal(picksOf('ada')['for-you-3'].key, low.key); assert.equal(picksOf('ada')['for-you-3'].keep, true);
-  assert.ok(!Object.entries(picksOf('ada')).some(([place, pick]) => place !== 'for-you-3' && pick.key === low.key));
+  assert.equal(picksOf('ada')[P3].key, low.key); assert.equal(picksOf('ada')[P3].keep, true);
+  assert.ok(!Object.entries(picksOf('ada')).some(([place, pick]) => place !== P3 && pick.key === low.key));
   // Choosing another option for a kept row keeps the row kept, with the new one.
   const other = (await detailOf()).options[0];
-  assert.equal((await place_('for-you-3', {use: other.key})).status, 200); assert.deepEqual([picksOf('ada')['for-you-3'].key, picksOf('ada')['for-you-3'].keep], [other.key, true]);
-  assert.equal((await place_('for-you-3', {use: low.key})).status, 200); await settle(day + 86400e3 + 70 * MIN);
+  assert.equal((await place_(P3, {use: other.key})).status, 200); assert.deepEqual([picksOf('ada')[P3].key, picksOf('ada')[P3].keep], [other.key, true]);
+  assert.equal((await place_(P3, {use: low.key})).status, 200); await settle(day + 86400e3 + 70 * MIN);
   // Let go, it changes at the next daily pick.
-  assert.equal((await place_('for-you-3', {keep: false})).status, 200); assert.equal(picksOf('ada')['for-you-3'].keep, undefined);
-  await pickDay(day + 2 * 86400e3); assert.notEqual(picksOf('ada')['for-you-3'].key, low.key);
+  assert.equal((await place_(P3, {keep: false})).status, 200); assert.equal(picksOf('ada')[P3].keep, undefined);
+  await pickDay(day + 2 * 86400e3); assert.notEqual(picksOf('ada')[P3].key, low.key);
   // Kept, then its kind switched off: it goes, as any pick of a kind switched off.
-  const kept = picksOf('ada')['for-you-1'];
-  assert.equal((await place_('for-you-1', {keep: true})).status, 200);
+  const kept = picksOf('ada')[P1];
+  assert.equal((await place_(P1, {keep: true})).status, 200);
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: [kept.kind]}})); await cron(day + 2 * 86400e3 + 70 * MIN);
   assert.ok(!Object.values(picksOf('ada')).some(pick => pick.kind === kept.kind || pick.keep), JSON.stringify(picksOf('ada')));
   assert.equal(poolOf('ada').none[kept.kind], 'off');
@@ -4378,33 +4410,35 @@ test('“Not from this title again”: the row changes at once, and nothing is p
 const atOf = () => sql("SELECT at FROM foryou WHERE person = 'ada'")[0].at;
 // (A pick is told from the one before by when it was made, to the second: so not within the second the one before was made in.)
 const repick = async time => {const was = atOf(); await pause(1000 - Date.now() % 1000); for (let n = 0; n < 12 && atOf() === was; n++) await cron(time + n * MIN);};
-test('rows fill from the top of the order of the kinds, round again when there are more rows than kinds; the setting is checked', async () => {
+test('the order of the kinds is a weight: the best of every kind fills the places from the top, never two of a kind side by side; one moved up counts for more; the setting is checked', async () => {
   const day = DEC + 17 * 86400e3; await pickDay(day);
-  // Each row from the next kind in its side's order that has something today, one of each.
-  const kinds = Object.values(ownOf('ada')).map(pick => pick.kind), none = poolOf('ada').none;
-  assert.deepEqual(kinds, KINDS_IN_ORDER.filter(kind => !none[kind]).slice(0, 3), JSON.stringify([kinds, none])); assert.equal(picksOf('ada')['right-now'].kind, NOW_IN_ORDER.find(kind => !none[kind]));
-  // A second Right now row, added from Add row: Right now's next kind, nothing on two rows, and both in her apps.
-  const hubRows = (await owner('GET', '/api/state')).body.hub.rows, second = {id: 'right-now-2', title: 'Right now', kind: 'Right now', source: 'What’s going on in film', origin: 'own', on: true, core: true};
-  await setPerson('ada', () => ({rows: [second, ...hubRows]})); await repick(day + 65 * MIN);
-  // (Added at the top, as Add row puts it, so it is the first of them.)
-  const nows = [picksOf('ada')['right-now-2'], picksOf('ada')['right-now']];
-  assert.deepEqual(nows.map(pick => pick.kind), NOW_IN_ORDER.filter(kind => !none[kind]).slice(0, 2), JSON.stringify(picksOf('ada'))); assert.equal(new Set(Object.values(picksOf('ada')).map(pick => pick.key)).size, Object.keys(picksOf('ada')).length);
-  await settle(day + 66 * MIN); assert.ok(nows.every(pick => fyOf('Ada').some(item => item.name === pick.name)), JSON.stringify(fyOf('Ada').map(item => item.name)));
+  const ORDER = ['series', 'ahead', 'because', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'new', 'top10', 'genres', 'different', 'talked'];
+  const placed = () => Object.values(picksOf('ada')), sideBySide = picks => picks.some((pick, n) => n && pick.kind === picks[n - 1].kind && picks.slice(n).some(other => other.kind !== pick.kind));
+  // Each place from the top the best left of a kind other than the one above it; each with its kind's weight by the order.
+  assert.ok(placed().every(pick => pick.parts.K === 2 * (ORDER.length - 1 - ORDER.indexOf(pick.kind)) && pick.score >= 40), JSON.stringify(placed()));
+  assert.ok(!sideBySide(placed()), placed().map(pick => pick.kind).join());
+  // One more place, added at the top from Add row: nothing on two rows, and every place that holds something is in her apps.
+  const hubRows = (await owner('GET', '/api/state')).body.hub.rows, more = {id: 'for-you-9', title: 'Picked for you', kind: 'Picked for you', source: 'Picked daily', origin: 'own', on: true, core: true};
+  await setPerson('ada', () => ({rows: [more, ...hubRows]})); await repick(day + 65 * MIN);
+  assert.equal(new Set(placed().map(pick => pick.key)).size, placed().length); assert.deepEqual(Object.keys(picksOf('ada')).slice(0, 2), ['right-now', 'for-you-9']);
+  await settle(day + 66 * MIN); assert.equal(fyOf('Ada').length, placed().length);
   await setPerson('ada', () => ({rows: null}));
-  // One moved to the top of the kinds from a title of hers fills the first row; Something different above it still comes after them.
-  await setPerson('ada', me => ({settings: {...me.settings, forYouOrder: ['different', 'crew', 'series', 'pickup', 'because', 'genres', 'seasonal', 'top10']}}));
+  // A director's films moved to the top of the order count for 24: their row is placed, the first unless another scores more.
+  await setPerson('ada', me => ({settings: {...me.settings, forYouOrder: ['crew', ...ORDER.filter(kind => kind !== 'crew')]}}));
   await repick(day + 70 * MIN);
-  assert.equal(picksOf('ada')['for-you-1'].kind, 'crew', JSON.stringify(picksOf('ada')));
-  // Two kinds on for three rows: round again from the top, a second of the first kind (another title), before any stand-in.
+  const crews = JSON.parse(sql("SELECT pool FROM pick_days WHERE person = 'ada' ORDER BY at DESC LIMIT 1")[0].pool).filter(pick => pick.kind === 'crew');
+  const crewFirst = ['crew', ...ORDER.filter(kind => kind !== 'crew')], logged = JSON.parse(sql("SELECT pool FROM pick_days WHERE person = 'ada' ORDER BY at DESC LIMIT 1")[0].pool);
+  assert.ok(logged.length && logged.every(pick => pick.parts.K === 2 * (ORDER.length - 1 - crewFirst.indexOf(pick.kind))), JSON.stringify(logged.map(pick => [pick.kind, pick.parts.K])));
+  if (crews.some(pick => pick.score >= 40 && pick.parts.A >= 15)) assert.ok(placed().some(pick => pick.kind === 'crew'), JSON.stringify([placed(), crews]));
+  // Two kinds on: they take turns from the top, two of each at most.
   await setPerson('ada', me => {const {forYouOrder: _, ...settings} = me.settings; return {settings: {...settings, forYouOff: only('because', 'crew')}};}); await repick(day + 71 * MIN);
-  const two = Object.values(ownOf('ada'));
-  assert.deepEqual(two.map(pick => pick.kind), ['because', 'crew', 'because'], JSON.stringify(two)); assert.notEqual(two[0].seed, two[2].seed);
-  // A row kept stays and counts as its kind's row: with crew first now, the other two are crew's, then because's second.
-  assert.equal((await place_('for-you-1', {keep: true})).status, 200);
-  await setPerson('ada', me => ({settings: {...me.settings, forYouOrder: ['crew', 'series', 'pickup', 'because']}})); await repick(day + 72 * MIN);
-  const kept = Object.values(ownOf('ada'));
-  assert.deepEqual(kept.map(pick => [pick.kind, !!pick.keep]), [['because', true], ['crew', false], ['because', false]], JSON.stringify(kept)); assert.equal(kept[0].key, two[0].key);
-  assert.equal((await place_('for-you-1', {keep: false})).status, 200);
+  const two = placed();
+  assert.ok(two.length >= 1 && !sideBySide(two) && ['because', 'crew'].every(kind => two.filter(pick => pick.kind === kind).length <= 2), JSON.stringify(two));
+  // A row kept stays where it is and counts as its kind's: the rest go around it.
+  const [first] = Object.keys(picksOf('ada')); assert.equal((await place_(first, {keep: true})).status, 200);
+  await setPerson('ada', me => ({settings: {...me.settings, forYouOrder: ['crew', ...ORDER.filter(kind => kind !== 'crew')]}})); await repick(day + 72 * MIN);
+  assert.deepEqual([picksOf('ada')[first].key, picksOf('ada')[first].keep], [two[0].key, true]); assert.ok(placed().filter(pick => pick.kind === two[0].kind).length <= 2);
+  assert.equal((await place_(first, {keep: false})).status, 200);
   // Checked as it is saved: known kinds only, each once; the rest of the order is made up from the default.
   await setPerson('ada', me => ({settings: {...me.settings, forYouOrder: ['top10', 'bogus', 'top10']}}));
   assert.deepEqual((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').settings.forYouOrder, ['top10']);
@@ -4412,27 +4446,29 @@ test('rows fill from the top of the order of the kinds, round again when there a
   assert.equal((await owner('PUT', '/api/people/ada', {name: me.name, groupId: me.groupId, rows: me.rows, picks: me.picks, settings: {...me.settings, forYouBecause: 'sometimes'}, can: me.can, paused: me.paused, trakt: me.trakt, lists: me.lists, v: me.v})).status, 400);
   assert.equal((await owner('PUT', '/api/people/ada', {name: me.name, groupId: me.groupId, rows: me.rows, picks: me.picks, settings: {...me.settings, forYouOrder: 'top10'}, can: me.can, paused: me.paused, trakt: me.trakt, lists: me.lists, v: me.v})).status, 400);
   // Less of a kind (from a row's sheet) saves her order with it one step down, and she is picked for again under it.
-  const less = ['series', 'pickup', 'crew', 'because', 'genres', 'seasonal', 'top10', 'different'], at = atOf();
+  const less = ['series', 'ahead', 'pickup', 'because', ...ORDER.slice(4)], at = atOf();
   await setPerson('ada', me => ({settings: {...me.settings, forYouOrder: less}}));
   assert.deepEqual((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').settings.forYouOrder, less);
-  await repick(day + 75 * MIN); assert.notEqual(atOf(), at);
+  await repick(day + 75 * MIN); assert.notEqual(atOf(), at); assert.ok(placed().filter(pick => pick.kind === 'because').every(pick => pick.parts.K === 18));
   await setPerson('ada', me => {const {forYouOrder: _, forYouOff: _o, ...settings} = me.settings; return {settings};}); await cron(day + 80 * MIN); await settle(day + 85 * MIN);
 });
 test('a finished watch picks one row again within minutes, with what was just watched: the lowest not kept, once a title, a few times a day', async () => {
   const day = DEC + 18 * 86400e3, fresh = () => JSON.parse(sql("SELECT fresh FROM foryou WHERE person = 'ada'")[0].fresh);
-  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('because', 'crew')}})); await pickDay(day);
+  // (Because you watched alone, first in the order so her older watching clears too: two places, two of a kind at most.)
+  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('because'), forYouOrder: ['because', 'series', 'ahead', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'new', 'top10', 'genres', 'different', 'talked']}})); await pickDay(day);
   const picking = async time => {for (let n = 0; n < 12 && fresh().due; n++) await cron(time + n * MIN);};
+  const [P1, P2] = Object.keys(picksOf('ada')); assert.ok(P2, JSON.stringify(picksOf('ada')));
   const before = picksOf('ada'), dueNow = async () => {for (let i = 0; i < 40 && !fresh().due; i++) await pause(150); return fresh().due;};
   // She plays The Matrix to the end on her TV (95%): noted as finished, and the next run picks her lowest row again.
   await say('/Sessions/Playing', {ItemId: MATRIX, PositionTicks: 0}, 700); await pause(400);
   await say('/Sessions/Playing/Stopped', {ItemId: MATRIX, PositionTicks: 5700e7}); assert.ok(await dueNow(), JSON.stringify(fresh()));
   fake.tmdb = []; await picking(day + 70 * MIN);
   const after = picksOf('ada');
-  assert.deepEqual([after['for-you-1'], after['for-you-2']], [before['for-you-1'], before['for-you-2']], 'only one row changes');
-  assert.equal(after['for-you-3'].name, 'Because you watched The Matrix', JSON.stringify(after)); assert.equal(fresh().due, 0); assert.equal(fresh().at.length, 1);
+  assert.deepEqual(after[P1], before[P1], `only one row changes: ${JSON.stringify([P1, P2, before, after])}`);
+  assert.equal(after[P2].name, 'Because you watched The Matrix', JSON.stringify(after)); assert.equal(fresh().due, 0); assert.equal(fresh().at.length, 1);
   assert.ok(fake.tmdb.length + fake.flix.length <= 22, `${fake.tmdb.length} calls`);
   // What it held counts as lately picked; her apps get it as any pick, The Matrix Reloaded first.
-  assert.equal(JSON.parse(sql("SELECT before FROM foryou WHERE person = 'ada'")[0].before)[0], before['for-you-3'].key);
+  assert.equal(JSON.parse(sql("SELECT before FROM foryou WHERE person = 'ada'")[0].before)[0], before[P2].key);
   assert.equal(sql('SELECT hub FROM foryou_sync').length, 1); await settle(day + 75 * MIN);
   const row = fyOf('Ada').find(item => item.id === 'custom.aiohub_rows.movie.foryou_because_m603');
   assert.equal((await (await fetch(row.sourceUrl)).json()).metas[0].name, 'The Matrix Reloaded');
@@ -4441,17 +4477,17 @@ test('a finished watch picks one row again within minutes, with what was just wa
   await say('/Sessions/Playing', {ItemId: MATRIX, PositionTicks: 0}, 700); await pause(400); await say('/Sessions/Playing/Stopped', {ItemId: MATRIX, PositionTicks: 5800e7}); await pause(800);
   await cron(day + 90 * MIN); assert.deepEqual(sql("SELECT picks, fresh FROM foryou WHERE person = 'ada'")[0], was);
   // Another title, with her lowest row kept: the row above it is the one picked again.
-  assert.equal((await place_('for-you-3', {keep: true})).status, 200); const held = picksOf('ada');
+  assert.equal((await place_(P2, {keep: true})).status, 200); const held = picksOf('ada');
   await say('/Sessions/Playing', {ItemId: OTHER, PositionTicks: 0}, 700); await pause(400); await say('/Sessions/Playing/Stopped', {ItemId: OTHER, PositionTicks: 5900e7}); assert.ok(await dueNow());
   await picking(day + 95 * MIN);
-  const now = picksOf('ada'); assert.deepEqual([now['for-you-1'], now['for-you-3']], [held['for-you-1'], held['for-you-3']]); assert.equal(fresh().at.length, 2);
-  assert.equal(now['for-you-2'].kind, 'crew'); assert.equal(now['for-you-2'].name, 'More from Lana Wachowski');
+  const now = picksOf('ada'); assert.deepEqual(now[P2], held[P2]); assert.equal(fresh().at.length, 2);
+  assert.equal(now[P1].kind, 'because'); assert.notEqual(now[P1].key, held[P2].key);
   await settle(day + 100 * MIN);
   // A few a day at most: past that a finish is let go, and nothing changes.
   sql(`UPDATE foryou SET fresh = json_set(fresh, '$.due', ${Math.floor(Date.now() / 1000)}, '$.at', json('[${[1, 2, 3].map(n => Math.floor(Date.now() / 1000) - n * 60).join(',')}]')) WHERE person = 'ada'`);
   const capped = picksOf('ada'); await picking(day + 105 * MIN);
   assert.deepEqual(picksOf('ada'), capped); assert.equal(fresh().due, 0); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), []);
-  assert.equal((await place_('for-you-3', {keep: false})).status, 200);
+  assert.equal((await place_(P2, {keep: false})).status, 200);
   // A file that runs longer than listed (6000 seconds listed) is not finished by its share of the listed length. The sitting that
   // first plays past the listed end cannot know where the end is: no finish. The next one, left at 95% of the listed length, is
   // well short of where the first got to: no finish either. One that gets to within 5% of that point is.
@@ -4463,7 +4499,7 @@ test('a finished watch picks one row again within minutes, with what was just wa
   assert.deepEqual(sql(`SELECT position, reached FROM sittings WHERE item = '${LONGER}' ORDER BY started`), [{position: 6500, reached: 0}, {position: 5700, reached: 6500}, {position: 6400, reached: 6500}]);
   // Taken away again, with the finish it noted, for the tests after.
   sql(`DELETE FROM plays WHERE item = '${LONGER}'; DELETE FROM sittings WHERE item = '${LONGER}'; UPDATE foryou SET fresh = '${keptFresh.replace(/'/g, "''")}' WHERE person = 'ada'`); trakt.calls.length = calls;
-  await setPerson('ada', me => {const {forYouOff: _, ...settings} = me.settings; return {settings};}); await settle(day + 110 * MIN);
+  await setPerson('ada', me => {const {forYouOff: _, forYouOrder: _o, ...settings} = me.settings; return {settings};}); await settle(day + 110 * MIN);
 });
 /* Downloads as interest (worker/rows.ts, interestOf): a title's file fetched with no sitting to go with it. Dee has no account
    and has played nothing: she downloaded two films and an episode, in London. */
@@ -4485,16 +4521,17 @@ test('downloads are interest, never watched: someone who only downloads gets Bec
   // Recommended and New for you can be filled for her now; Recently Watched cannot: she has watched nothing.
   await setPerson('dee', () => ({picks: {'new-for-you': true}})); assert.deepEqual(await syncAll(), {state: 'ok'});
   assert.deepEqual(rowsOf(playerOf('Dee')[1].config).map(row => row[0]).sort(), ['custom.aiohub_rows.all.upnext_new', 'custom.aiohub_rows.movie.recommended', 'custom.aiohub_rows.series.recommended']);
-  // For you: Because you downloaded, from the newest first; the Top 10 and New to stream for the UK, where she downloaded.
-  await setPerson('dee', me => ({settings: {...me.settings, forYouOff: only('because', 'top10', 'new')}}));
+  // Picked: Because you downloaded, from her films; the Top 10 and New to stream for the UK, where she downloaded (moved up the order
+  // here, so they count for enough to be picked by themselves).
+  await setPerson('dee', me => ({settings: {...me.settings, forYouOff: only('because', 'top10', 'new'), forYouOrder: ['new', 'top10', 'because', 'series', 'ahead', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'genres', 'different', 'talked']}}));
   await pickDay(day);
-  // Right now: New to stream before the Top 10 in its order. For you: her two downloaded films, then a Top 10 (Right now's next).
-  const picks = Object.values(picksOf('dee'));
-  assert.deepEqual(Object.entries(picksOf('dee')).map(([place, pick]) => [place, pick.kind]), [['right-now', 'new'], ['for-you-1', 'because'], ['for-you-2', 'because'], ['for-you-3', 'top10']], JSON.stringify(picks));
-  assert.deepEqual([picks[1].name, picks[1].why.how, picks[1].seed, picks[1].serve], ['Because you downloaded Inception', 'downloaded', 'm27205', 'foryou_because_m27205']); assert.equal(picks[2].name, 'Because you downloaded Fight Club');
-  assert.match(picks[3].name, /^Top 10 (movies|shows) on Netflix in the UK$/); assert.deepEqual([picks[3].chart.cc, picks[3].chart.slug], ['gb', 'united-kingdom']); assert.ok(fake.flix.includes('united-kingdom'));
-  assert.deepEqual([picks[0].name, picks[0].key, picks[0].why.title], ['New to stream', 'new:gb', 'the UK']);
-  assert.ok(poolOf('dee').options.some(pick => pick.kind === 'top10'), JSON.stringify(poolOf('dee').options));
+  const picks = Object.values(picksOf('dee')), of = kind => picks.filter(pick => pick.kind === kind);
+  assert.deepEqual([...new Set(picks.map(pick => pick.kind))].sort(), ['because', 'new', 'top10'], JSON.stringify(picks)); assert.ok(picks.every((pick, n) => !n || pick.kind !== picks[n - 1].kind), JSON.stringify(picks));
+  const inception = of('because').find(pick => pick.key === 'because:m27205');
+  assert.deepEqual([inception.name, inception.why.how, inception.seed, inception.serve], ['Because you downloaded Inception', 'downloaded', 'm27205', 'foryou_because_m27205']);
+  const top = of('top10')[0]; assert.match(top.name, /^Top 10 (movies|shows) on Netflix in the UK$/); assert.deepEqual([top.chart.cc, top.chart.slug], ['gb', 'united-kingdom']); assert.ok(fake.flix.includes('united-kingdom'));
+  assert.deepEqual([of('new')[0].name, of('new')[0].key, of('new')[0].why.title], ['New to stream', 'new:gb', 'the UK']);
+  await setPerson('dee', me => {const {forYouOrder: _, ...settings} = me.settings; return {settings};});
   // New to stream: films out to stream or buy at home in the UK in the last month, by that day.
   assert.ok(fyOf('Dee').some(item => item.id === 'custom.aiohub_rows.movie.foryou_new_gb'));
   const fresh = fake.searches.findLast(ask => ask.region === 'GB'), {'release_date.gte': from, 'release_date.lte': to, ...rest} = fresh;
@@ -4555,7 +4592,7 @@ test('a play the app never reported is interest, never watched: it seeds Because
 test('a title on a watchlist seeds one “Because it is on your watchlist” for anyone with one, never one they have seen, and after every Because from what they watched or downloaded: it has a place only when none of those fills it', async () => {
   const hubId = sql('SELECT id FROM hubs')[0].id, day = DEC + 21 * 86400e3, now_ = Math.floor(Date.now() / 1000), was = {recent: lists.recent, watchlist: lists.watchlist};
   const savedOf = () => [...Object.values(picksOf('gus')), ...poolOf('gus').options].filter(pick => pick.why?.how === 'saved').map(pick => [pick.name, pick.seed]);
-  const places = () => Object.entries(picksOf('gus')).filter(([place]) => place.startsWith('for-you')).map(([, pick]) => pick.why?.how ?? pick.kind);
+  const places = () => Object.values(picksOf('gus')).map(pick => pick.why?.how ?? pick.kind);
   // Gus keeps an MDBList key (the one the stand-in takes): nothing watched there; on his watchlist, newest added first, Pulp Fiction,
   // Inception and The Matrix, each with something to suggest.
   const listed = (tmdb, imdb, title, days) => ({id: tmdb, mediatype: 'movie', imdb_id: imdb, title, watchlist_at: ago(days)});
@@ -4563,16 +4600,18 @@ test('a title on a watchlist seeds one “Because it is on your watchlist” for
   try {
     assert.equal((await owner('PUT', '/api/people/gus', {...DEE, name: 'Gus', settings: {forYouOff: only('because')}})).status, 200);
     assert.equal((await owner('POST', '/api/people/gus/mdblist', {key: 'ada-mdblist-key'})).status, 200);
-    // Four films downloaded, two with something to suggest, Pulp Fiction among them: it seeds as a download, and is seen, so the
-    // watchlist's one Because is the next title on it, never two. Both downloaded ones come first; the watchlist's has the place they leave.
-    const down = (tmdb, title) => `('${hubId}', 'gus', '${packedId(1, tmdb).replace(/-/g, '')}', 'tv', ${now_ - DAY}, ${now_ - DAY}, '${title}', 'Movie', 1, '')`;
+    // Four films downloaded the day before, two with something to suggest, Pulp Fiction among them: it seeds as a download, and is seen,
+    // so the watchlist's one Because is the next title on it, never two. Both downloaded ones score more (a download a day old against a
+    // watchlist's title) and take the two places Because you watched may have; the watchlist's is among the day's options.
+    const down = (tmdb, title) => `('${hubId}', 'gus', '${packedId(1, tmdb).replace(/-/g, '')}', 'tv', ${Math.floor(day / 1000) - DAY}, ${Math.floor(day / 1000) - DAY}, '${title}', 'Movie', 1, '')`;
     sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, place) VALUES ${[down(155, 'The Dark Knight'), down(680, 'Pulp Fiction'), down(272, 'Batman Begins'), down(604, 'The Matrix Reloaded')].join(', ')}`);
     await pickDay(day);
-    assert.deepEqual(places(), ['downloaded', 'downloaded', 'saved'], JSON.stringify(picksOf('gus'))); assert.deepEqual(savedOf(), [['Because Inception is on your watchlist', 'm27205']]);
-    // Two more with something to suggest: the watchlist's has no place, nor is it among the day's three of its kind.
+    assert.deepEqual(places(), ['downloaded', 'downloaded'], JSON.stringify(picksOf('gus'))); assert.deepEqual(savedOf(), [['Because Inception is on your watchlist', 'm27205']]);
+    assert.equal(Object.values(picksOf('gus')).filter(pick => pick.why?.how === 'saved').length, 0);
+    // Two more with something to suggest: the watchlist's is not among the day's three of its kind.
     sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, place) VALUES ${[down(550, 'Fight Club'), down(13, 'Forrest Gump')].join(', ')}`);
     await pickDay(day + 86400e3);
-    assert.deepEqual(places(), ['downloaded', 'downloaded', 'downloaded'], JSON.stringify(picksOf('gus'))); assert.deepEqual(savedOf(), []);
+    assert.deepEqual(places(), ['downloaded', 'downloaded'], JSON.stringify(picksOf('gus'))); assert.deepEqual(savedOf(), []);
   } finally {
     assert.equal((await owner('DELETE', '/api/people/gus')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
     Object.assign(lists, was);
@@ -5101,8 +5140,8 @@ test('with Trakt sync off and the switch off (as they start) the hook sends noth
   await cron(); await cron(); await pause(700);
   // Her own heart is on her server and nowhere else; the hub hearted nothing, read nothing of Trakt's and signed in nowhere.
   assert.deepEqual(listCalls(), []); assert.deepEqual(heartWrites(before), ['+mine', `+${FAV_SHOW.id}`, `-${FAV_SHOW.id}`]); assert.deepEqual(hearted(), [FAV.mine.id]);
-  // (Another cron step may read her Trakt meanwhile, for her For you rows: Up Next and her history. Never her watchlist.)
-  assert.equal(fake.signIns, signIns); assert.deepEqual(trakt.reads.slice(reads).map(read => read.where).filter(where => where.startsWith('/sync/watchlist')), [], JSON.stringify(trakt.reads.slice(reads).map(read => read.where))); assert.deepEqual(ledgerOf(), {});
+  // (Another cron step may read her Trakt meanwhile, for her picks: Up Next, her history and her watchlist, read, never written.)
+  assert.equal(fake.signIns, signIns); assert.deepEqual(ledgerOf(), {});
   // Her taps are noted for Activity all the same (front.ts, tapped), sync or no sync: the show's add and remove, a moment
   // apart, undo each other there.
   const flat = id => id.toLowerCase().replace(/-/g, '');
@@ -6833,40 +6872,43 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
   // A person's own page says their own.
   assert.equal('now' in (await owner('GET', '/api/previews?person=ada')).body, false);
   // On Ada's Home as soon as she is picked for: the film's series alone, whatever else is going on, until her manager asks for the others.
-  // (What is going on in her apps, Right now's row first: a For you row with nothing of her own takes what Right now has next.)
-  const now = () => fyOf('Ada').filter(item => /^(Before|Remembering)|in the news$/.test(item.name)).map(item => item.name).sort((a, b) => Number(b === picksOf('ada')['right-now']?.name) - Number(a === picksOf('ada')['right-now']?.name));
+  // (What is going on in her apps, in the order of her places.)
+  const now = () => fyOf('Ada').filter(item => /^(Before|Remembering)|in the news$/.test(item.name)).map(item => item.name);
   sql("UPDATE foryou SET day = '' WHERE person = 'ada'");
   const settle = async wanted => {for (let n = 0; n < 30 && !(await idle(), wanted()); n++) await cron(Date.UTC(2026, 0, 1, 6)); };
   await settle(() => now().length); assert.deepEqual(now(), ['Before Sand: Part Three']);
   const before = (await (await fetch(fyOf('Ada').find(item => item.name === 'Before Sand: Part Three').sourceUrl)).json()).metas.map(item => item.id); assert.deepEqual(before, ['tmdb:5003', 'tmdb:5004']);
   // Its id says upnext, so AIOMetadata hides nothing watched from it either, and it still has rating posters.
   assert.match(fyOf('Ada').find(item => item.name === 'Before Sand: Part Three').sourceUrl, /foryou_before_upnext_5100_5001\.json$/); assert.equal(fyOf('Ada').find(item => item.name === 'Before Sand: Part Three').metadata.useShowPosterForUpNext, true);
-  const mine = JSON.parse(sql("SELECT picks FROM foryou WHERE person = 'ada'")[0].picks); assert.equal(mine['right-now'].kind, 'ahead'); assert.ok(Object.entries(mine).every(([place, pick]) => (place === 'right-now') === ['ahead', 'remember', 'talked'].includes(pick.kind)), JSON.stringify(mine));
+  // She has seen the two earlier films: about her (30) and ten days out (20), it is her best pick, in her first place, and says why.
+  const mine = JSON.parse(sql("SELECT picks FROM foryou WHERE person = 'ada'")[0].picks); assert.equal(mine['right-now'].kind, 'ahead');
+  // (Its timeliness goes by the day of the pick: this test's runs are dated 1 Jan 2026, a year before it.)
+  assert.deepEqual([mine['right-now'].parts.A, mine['right-now'].why.had, mine['right-now'].why.out], [30, ['Sand', 'Sand: Part Two'], inDays(10)], JSON.stringify(mine['right-now']));
   const hubNow = (await owner('GET', '/api/state')).body.hub;
   // Someone remembered is on unless switched off (here it was): switched on again. forYouOn keeps only the kinds off until asked for.
   assert.equal((await owner('PUT', '/api/hub', {...hubNow, defaults: {...hubNow.defaults, forYouOff: ['seasonal', 'new', 'top10'], forYouOn: ['remember', 'nonsense', 'genres']}})).status, 200);
   assert.deepEqual((await owner('GET', '/api/state')).body.hub.defaults.forYouOn ?? [], []);
-  // Someone remembered comes first, wherever an event's turn is: Right now's row. The big release goes on in her For you row that had
-  // nothing of her own (it held a stand-in).
-  await settle(() => now().includes('Remembering Remembered Actor')); assert.deepEqual(now(), ['Remembering Remembered Actor', 'Before Sand: Part Three']);
-  const lent = Object.entries(picksOf('ada')).find(([place, pick]) => place.startsWith('for-you-') && pick.key === 'ahead:5100')?.[0]; assert.ok(lent, JSON.stringify(picksOf('ada')));
-  assert.equal((await home())[0], 'Remembering Remembered Actor', 'the hub’s Home by the same rule');
+  // Someone remembered, two days on, clears the bar by being timely alone; the release that is hers stays above it (the old rule put
+  // anyone remembered first: learned:L-PK-01).
+  await settle(() => now().includes('Remembering Remembered Actor')); assert.deepEqual(now(), ['Before Sand: Part Three', 'Remembering Remembered Actor']);
+  assert.equal((await home())[0], 'Before Sand: Part Three', 'the hub’s Home by the same rule, with nobody’s watching in it');
+  assert.deepEqual((await owner('GET', '/api/previews')).body.going.slice(0, 2).map(item => item.kind), ['ahead', 'remember']);
   // Switched off: gone from the apps at the next sync, before anything is picked again; switched on again, back.
   const asking = async on => assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, defaults: {...hubNow.defaults, forYouOff: ['seasonal', 'new', 'top10', ...(on.includes('remember') ? [] : ['remember'])]}})).status, 200);
-  await asking([]); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(now(), ['Before Sand: Part Three']); await asking(['remember']); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(now(), ['Remembering Remembered Actor', 'Before Sand: Part Three']);
+  await asking([]); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(now(), ['Before Sand: Part Three']); await asking(['remember']); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(now(), ['Before Sand: Part Three', 'Remembering Remembered Actor']);
   // The films they are among the first four billed in, the best rated first, never one as themselves.
   const row = fyOf('Ada').find(item => item.name === 'Remembering Remembered Actor'); assert.match(row.sourceUrl, /\/foryou_person_best_upnext_11\.json$/);
   const listed = (await (await fetch(row.sourceUrl)).json()).metas.map(item => item.id); assert.deepEqual(listed.slice(0, 2), ['tmdb:61109', 'tmdb:61108'], JSON.stringify(listed)); assert.equal(listed.length, 11); assert.equal(listed[10], 'tmdb:61191', 'a better rated film they had a small part in comes after those they had a bigger one in');
-  // Another of the day's options goes in from the sheet, only into this row; it is never kept.
+  // Any place takes any of the day's options from its sheet, and may be kept; nothing is on two rows.
   const ask = (place, body) => owner('POST', `/api/people/ada/foryou/${place}`, body);
-  // A Right now row takes only what is going on; it is never kept.
-  // (An option of For you's, as a day with something more of hers to go on would have.)
+  // (An option from what she watched, as a day with something more of hers to go on would have.)
   const theirs = {kind: 'because', key: 'because:m5003', name: 'Because you watched Sand', type: 'movie', serve: 'foryou_because_m5003', why: {title: 'Sand'}, seed: 'm5003'};
   sql(`UPDATE foryou SET pool = json_insert(pool, '$.options[#]', json('${JSON.stringify(theirs)}')) WHERE person = 'ada'`);
-  assert.equal((await ask('right-now', {use: theirs.key})).status, 409); assert.equal((await ask('right-now', {keep: true})).status, 409);
-  // Nothing on two rows: while her For you row has the release, Right now cannot; once it has one of her own, it can.
-  assert.equal((await ask('right-now', {use: 'ahead:5100'})).status, 409); assert.equal((await ask(lent, {use: theirs.key})).status, 200); assert.equal((await ask('right-now', {use: 'ahead:5100'})).status, 200);
-  await settle(() => now()[0] === 'Before Sand: Part Three'); assert.equal(picksOf('ada')['right-now'].key, 'ahead:5100');
+  const at = key => Object.entries(picksOf('ada')).find(([, pick]) => pick.key === key)?.[0], sand = at('ahead:5100'), gone = at('remember:11');
+  assert.equal((await ask(gone, {use: 'ahead:5100'})).status, 409, 'nothing on two rows');
+  assert.equal((await ask(sand, {use: theirs.key})).status, 200); assert.equal((await ask(gone, {use: 'ahead:5100'})).status, 200);
+  assert.equal((await ask(gone, {keep: true})).status, 200); assert.equal(picksOf('ada')[gone].keep, true); assert.equal((await ask(gone, {keep: false})).status, 200);
+  assert.equal(picksOf('ada')[gone].key, 'ahead:5100'); assert.deepEqual(await syncAll(), {state: 'ok'});
   // Someone in the news who dies: remembered at once (nobody's readers are counted for it), and in the news no more. With the two dates
   // not agreeing they are only no longer in the news.
   // (The next day's look: TMDB's answers of a day before are asked for again.)
@@ -7585,14 +7627,16 @@ test('everyone with a copy has a line there to be made again by: written with th
 test('a For you or Right now row picked anew is kept ahead: once its setup is saved and settled, its first open is answered from a copy, made as her app asked for the row it replaced', async () => {
   const [ada] = await keptAnew(), me = adaKept.User.Id, note = () => sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'kept_picked'");
   const dashed = hex => `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`, views = () => fyOf('Ada').map(item => dashed(viewOf(item.type, item.id)));
-  const row = id => `/Users/${me}/Items?ParentId=${id}&Limit=20&Fields=Overview`, before = views(); assert.ok(before.length >= 2, JSON.stringify(before));
+  const row = id => `/Users/${me}/Items?ParentId=${id}&Limit=20&Fields=Overview`, before = views(); assert.ok(before.length >= 1, JSON.stringify(before));
   for (const id of before) assert.equal((await ada(row(id))).how, 'fresh'); await idle();
-  // She stops the kinds her rows hold: picked for anew by the next run (a change, pickChanged), noted with the pick, and made ahead once
-  // her setup is saved and quiet.
-  const kinds = [...new Set(Object.values(picksOf('ada') ?? {}).map(pick => pick.kind))], changed = () => sql("SELECT 1 FROM rows_cache WHERE person = 'ada' AND kind = 'foryou_changed'").length;
-  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: kinds}})); for (let n = 0; n < 8 && changed(); n++) {await cron(); await idle();}
-  assert.equal(changed(), 0, 'picked'); await settle(Date.UTC(2026, 0, 1, 3)); const picked = views().filter(id => !before.includes(id));
-  assert.ok(picked.length >= 1, 'some place picked anew'); assert.ok(picked.every(id => note()[0]?.items.includes(id)), JSON.stringify(note()));
+  // She stops the kinds her rows hold, and puts her genres first: picked for anew by the next run (a change, pickChanged), noted with
+  // the pick, and made ahead once her setup is saved and quiet.
+  const kinds = [...new Set(Object.values(picksOf('ada') ?? {}).map(pick => pick.kind))], changed = () => sql("SELECT 1 FROM rows_cache WHERE person = 'ada' AND kind = 'foryou_changed'").length, was = picksOf('ada') ?? {};
+  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: kinds, forYouOrder: ['genres', 'different', 'series', 'ahead', 'because', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'new', 'top10', 'talked']}})); for (let n = 0; n < 8 && changed(); n++) {await cron(); await idle();}
+  // (The places whose pick is new: a place that holds nothing now has no row.)
+  assert.equal(changed(), 0, 'picked'); await settle(Date.UTC(2026, 0, 1, 3)); const anew = Object.entries(picksOf('ada')).filter(([place, pick]) => was[place]?.key !== pick.key).map(([, pick]) => pick.name);
+  const picked = fyOf('Ada').filter(item => anew.includes(item.name)).map(item => dashed(viewOf(item.type, item.id))).filter(id => !before.includes(id));
+  assert.ok(picked.length >= 1, `some place picked anew: ${JSON.stringify([was, picksOf('ada')])}`); assert.ok(picked.every(id => note()[0]?.items.includes(id)), JSON.stringify([picked, note()]));
   fake.homeAsked = []; later(4 * minute); for (let n = 0; n < 40 && note().length; n++) {await cron(); await idle();}
   assert.deepEqual(note(), [], 'made, and the note let go'); for (const id of picked) assert.ok(fake.homeAsked.some(ask => ask.includes(`ParentId=${id}`)), `${id} asked ahead`);
   // Each kept as last used when the row it replaced was, not now: no app has opened it yet.
@@ -7604,7 +7648,7 @@ test('a For you or Right now row picked anew is kept ahead: once its setup is sa
   fake.homeWait = 0;
   // Her apps unused for three days: her next pick (her kinds back) is noted, and nothing of hers is made again or ahead.
   sql(`UPDATE kept SET used = used - ${3 * 86_400_000} WHERE person = 'ada'`);
-  await setPerson('ada', me => {const {forYouOff: _, ...settings} = me.settings; return {settings};}); for (let n = 0; n < 8 && changed(); n++) {await cron(); await idle();} await settle(Date.UTC(2026, 0, 1, 3));
+  await setPerson('ada', me => {const {forYouOff: _, forYouOrder: _o, ...settings} = me.settings; return {settings};}); for (let n = 0; n < 8 && changed(); n++) {await cron(); await idle();} await settle(Date.UTC(2026, 0, 1, 3));
   fake.homeAsked = []; later(4 * minute); for (let n = 0; n < 10; n++) {await cron(); await idle();}
   assert.deepEqual(fake.homeAsked.filter(ask => ask.includes('ParentId=')), [], 'unused for days: nothing asked'); sql("DELETE FROM rows_cache WHERE kind = 'kept_picked'");
 });
@@ -8929,7 +8973,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   for (const secret of [PLANTED, own.password, own.uuid]) assert.ok(!seen.includes(secret), `${secret} is not in the manager’s part`);
   assert.ok(Object.values(backup.tables).flatMap(part => part.locked ?? []).every(page => page.startsWith('b1.') && !page.includes(PLANTED)));
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined)); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0078'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0080'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));

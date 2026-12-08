@@ -95,15 +95,19 @@ export async function nightly(env: Env, when: number): Promise<boolean> {
 }
 /* A film's first day out, and the day it came out to watch at home: its earliest digital, disc or TV release (TMDB's release
    types 4, 5 and 6) in the US, else anywhere. '' when TMDB lists none. Asked for with the film's details, so what is kept is
-   never mistaken for the ratings recs.ts keeps from the release dates alone. */
-const HOME = new Set([4, 5, 6]);
+   never mistaken for the ratings recs.ts keeps from the release dates alone. `r`: its first day in cinemas in each country (types 2
+   and 3, by two-letter code in lower case), for how near a big release is to each person (moments.ts; none in what recipe 2 kept). */
+const HOME = new Set([4, 5, 6]), CINEMA = new Set([2, 3]);
 export const HOME_OF = (id: number) => ['home', `movie/${id}?append_to_response=release_dates`] as const;
-const film = (ask: Ask, id: number) => tmdb(ask, ...HOME_OF(id), body => {
+export interface Home {d: string; out: string; x: number; r?: Record<string, string>}
+export const homeOf = (ask: Ask, id: number) => tmdb<Home>(ask, ...HOME_OF(id), body => {
   const b = body as {adult?: boolean; release_date?: string; release_dates?: {results?: {iso_3166_1?: string; release_dates?: {type?: number; release_date?: string}[]}[]}};
-  const all = (b.release_dates?.results ?? []).flatMap(place => (place.release_dates ?? []).filter(item => HOME.has(Number(item.type)) && /^\d{4}-\d\d-\d\d/.test(item.release_date ?? '')).map(item => ({us: place.iso_3166_1 === 'US', day: item.release_date!.slice(0, 10)})));
-  const days = (all.some(item => item.us) ? all.filter(item => item.us) : all).map(item => item.day).sort();
-  return {d: String(b.release_date ?? ''), out: days[0] ?? '', x: b.adult ? 1 : 0};
+  const dated = (types: Set<number>) => (b.release_dates?.results ?? []).flatMap(place => (place.release_dates ?? []).filter(item => types.has(Number(item.type)) && /^\d{4}-\d\d-\d\d/.test(item.release_date ?? '')).map(item => ({cc: String(place.iso_3166_1 ?? '').toLowerCase(), us: place.iso_3166_1 === 'US', day: item.release_date!.slice(0, 10)})));
+  const all = dated(HOME), days = (all.some(item => item.us) ? all.filter(item => item.us) : all).map(item => item.day).sort(), r: Record<string, string> = {};
+  for (const item of dated(CINEMA)) if (/^[a-z]{2}$/.test(item.cc) && (!r[item.cc] || item.day < r[item.cc])) r[item.cc] = item.day;
+  return {d: String(b.release_date ?? ''), out: days[0] ?? '', x: b.adult ? 1 : 0, r};
 });
+const film = homeOf;
 /* One step: the next person who has Up Next or New for you on a Home of theirs, for whom the hub has something to work out
    (no Trakt; or Trakt with their own MDBList key or their Trakt sync off: see the top), and for whom it was not looked up in
    the last day (or who finished something since), has it looked up and kept: of those, whoever's was looked up longest ago (never,
