@@ -251,6 +251,24 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher) a
   their history is read instead.
 - Code: `worker/trakt.ts` (traktPause, retryOf), `worker/level.ts`
 
+### L-TR-02 Trakt's refusals are not the hub's pace
+- Tags: trakt
+- Seen: on 7 Dec Trakt refused the hub 112 times (86 separate moments, 3 to 12 an hour all day; together their Retry-After made
+  4.2 hours of waiting, the hub said about 3 h). Each was Cloudflare's answer in front of Trakt (server cloudflare, no x-ratelimit),
+  asking 16 s to 592 s (184 s typical). 108 of the 112 were the first call that running copy had made to Trakt in its five minutes
+  (`calls=1`); none came during a wait, and most came 5 to 60 minutes after the last ended. By call: /sync/last_activities 31 (the
+  cron's look, at the start of a run), the calendars of New for you 23, Trakt's recommendations 24, the watchlist 16, plays sent
+  (start, pause, stop) 16, the rest 2. No backfill: one read of a whole history.
+- Evidence: the copy's Workers logs for 7 Dec (`trakt 429` lines; private evidence under this id).
+- Confidence: measured, 1 day. Whose calls they were is not logged (by design), so one person is neither shown nor ruled out; the
+  reads that drew them are each a person's own, of several people.
+- Led to: the pace is not what draws them: the limit is the address in front of Trakt, shared with others' Workers
+  (L-TR-01), and a call is refused even as the first in minutes. Waiting what Trakt asks stays. What helps is fewer calls, each one
+  a chance of a wait for everyone: Trakt's recommendations are read every six hours, not every 15 minutes, and New for you's calendars
+  hourly (rows.ts, `reads`); what is done with them here (their plays, their limit) still counts at every page.
+- Code: `worker/rows.ts` (SERVED, readAge, freshOf), `worker/trakt.ts` (refused, hold)
+- Re-check: Background work's "Trakt made the hub wait" over the next days, and the `trakt 429` lines by call.
+
 ### L-MD-01 An MDBList read can come back short
 - Tags: mdblist
 - Seen: a read of someone's watched titles gave 501 of 4,679.
@@ -353,6 +371,17 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher) a
 - Led to: [limits.md](limits.md); the clips served by the Worker; [PRIVACY.md](../PRIVACY.md)'s line that keys found in addresses
   are blanked before the log is kept holds (no longer disputed).
 - Code: `worker/front.ts` (gateClip), `worker/index.ts`
+
+### L-CF-02 A Worker cannot call another on its own workers.dev subdomain
+- Tags: cloudflare
+- Seen: the hub's calls to a refresher on the same account's workers.dev subdomain (the hub's refresh address) never reached it: the
+  hub recorded 4xx answers, while the refresher's own analytics showed none of those requests, only its 202s to calls from elsewhere.
+  A Worker's fetch to another Worker on the same zone or subdomain is not sent out unless the caller has the compatibility flag
+  `global_fetch_strictly_public`, which routes its fetches as from the public internet.
+- Evidence: 8 Dec, the hub's record of its calls and the refresher's analytics, side by side; Cloudflare's documentation of the flag.
+- Confidence: measured, 1 refresher; fixed on the deployed copies by setting the flag (8 Dec).
+- Led to: the flag in `wrangler.jsonc`, so every copy, and every new one, has it. Nobody setting a refresh address needs to know.
+- Code: `wrangler.jsonc`, `worker/notice.ts`
 
 ### L-CO-01 What an hour of watching costs in requests
 - Tags: cost, players
@@ -517,6 +546,23 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher) a
 - Code: `worker/front.ts` (asTitle, ONE_ITEM, sized)
 - Re-check: the next Odin session with the log line: `item404` says which.
 
+### L-PL-06 A subtitle track with no language is named by its format
+- Tags: players, subtitles, aiom
+- Seen: Strand listed some subtitle tracks as "subrip", with no language. AIOMetadata 4.2.3 names a file's own track (one AIOStreams
+  read from the file) by its raw language and its format, joined (jellyfin/streams.ts: DisplayTitle), so one with no language is
+  "subrip" and one with a code is "eng subrip"; it names a track from a subtitle source by its language's name ("English (external)",
+  or "English - <release>": jellyfin/subtitles.ts, subtitleTitles), except one whose language it cannot read, which has none. Both
+  come through the hub (front.ts), in the versions an app is given. The only subtitle source the hub puts in a setup is OpenSubtitles
+  ("plus": native.ts, SUBTITLES).
+- Evidence: the owner's report, 8 Dec; AIOMetadata's source, 4.2.3 (read 8 Dec, the copy kept privately).
+- Confidence: told by the owner (which tracks, not seen: nothing was read of a live play); the naming read from source. The likely
+  ones are a file's own tracks with no language, which Strand lists beside the others.
+- Led to: a subtitle track whose name says no language is named: its language's name (else "Unknown language"), its own title where
+  that says more than the format, "OpenSubtitles" for one from a subtitle source, and Forced or SDH by its flags ("English ·
+  OpenSubtitles", "French · Forced"). DisplayTitle always, Title where it had none. A name with its language stays as it is.
+- Code: `worker/front.ts` (trackNamed, namedTracks)
+- Re-check: in Strand on a title with such a track; and if another subtitle source is added to setups (it would not be OpenSubtitles').
+
 ### L-PX-01 Asking AIOStreams for a poster is slow
 - Tags: cost
 - Seen: 0.2 to 1.8 s a poster.
@@ -604,8 +650,10 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher) a
 - Evidence: worker/foryou.ts at 231dd95.
 - Confidence: read from source.
 - Led to: the film answer keeps its first four billed (recipe 3 for that shape alone, so only those answers are asked again), and
-  More with an actor (films only; shows would need another path asked of each show once more).
-- Code: `worker/foryou.ts` (film, candidates)
+  More with an actor. Since 8 Dec shows count too: a show's first four billed over all its seasons come from one more answer,
+  `tv/N/aggregate_credits` (TMDB's billing order across seasons), kept two weeks, for their four newest shows. The row still lists
+  the actor's films: a row is of one kind, and their shows would be another row.
+- Code: `worker/foryou.ts` (film, castOf, candidates)
 
 ### D-PK-1 One pick pool
 - Decided: 8 Dec, by the owner (the design of that day, its replay, and the owner's five answers: D-PK-2).
@@ -698,6 +746,18 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher) a
   made someone's own from one keeps it off for anyone else. Switched on the old way, as a choice on top of the Home above, it stays.
 - Code: `src/data.ts` (nextFor, rowsOf, personRows, quietOf, withWaiting), `src/pages.tsx` (PersonSections), `src/home.tsx` (LATER),
   `worker/native.ts` (setups, previews), `worker/ahead.ts`
+
+### D-RW-2 Order is how a row is shown on a Home
+- Decided: 8 Dec, by the owner.
+- Reason: whether a list comes in its own order or shuffled is a choice about how a Home shows it, not something of the list's; a
+  sharer should not decide it for everyone who adds their list.
+- Rule: a row of one list the hub serves (a Trakt list of theirs, or one shared in the hub) is "In the list's order" or "Shuffled
+  each day", kept on the row and inherited as every row setting is; the sharer's choice never reaches anyone else. Shuffled is one
+  order for the day (UTC), by hub, person and row, over the whole list, so pages never jump within a day. A list AIOMetadata reads
+  itself keeps its order, and its sheet says so; folders of lists keep each list's order (the same list as its own row and as a tile
+  is one catalog, so a shuffled row's tile shows shuffled too).
+- Code: `src/data.ts` (shuffles, readThere), `src/home.tsx`, `worker/api.ts` (cleanRows), `worker/rows.ts` (shuffledOn, rowOf),
+  `worker/turn.ts` (shuffled)
 
 ### D-SH-1 A shared list can be on the hub's and groups' Homes; the sharer sees each list once
 - Decided: 8 Dec, by the owner (the hub's and groups' Homes); the sharer's own Home as built.

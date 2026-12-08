@@ -54,7 +54,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **An empty one stays out of the way.** One of their own rows with nothing in it (the Watchlist, Recently Watched, Up Next, New
   for you, a Trakt list) is left out of their libraries in the apps, rather than showing as an empty tile or row. It is looked at
   again every few minutes while their apps are open, and is back once it has something. A list that couldn't be read is never
-  taken for empty, and rows everyone shares are never left out.
+  taken for empty, and rows everyone shares are never left out. The same holds while someone is paused or past the day's limit.
 - **Up Next** goes by the furthest episode they finished, so watching an early one again doesn't take a show back. It starts off,
   and is offered only to someone with Trakt connected and Trakt sync off: then their app's own Next Up knows only what they play
   here. Anyone who has it on keeps it; once their sync is on it says "Your app's Next Up covers this now." On the hub's or a group's
@@ -98,6 +98,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   titles of that theme, blended daily. Under a content limit both rows stay as they were.
 - **Folders.** On Services, Genres, My lists, Lists I liked, shared lists and the ready-made rows, any folder can be hidden,
   renamed or moved, for that Home.
+- **A list in its order, or shuffled.** A row of one Trakt list, someone's own or one shared in the hub, can be shown "In the list's
+  order" or "Shuffled each day": a new order each day, the same all day and on every page, different for each person. Set on the
+  hub's or a group's Home it reaches everyone following that Home; whoever shared the list has no say. A list the apps read straight
+  from MDBList, TMDB or Letterboxd stays in its own order, and its row says so.
 - **Ready-made rows.** Add row offers rows for film series, studios, seasons and more, and marks "Because you watched or saved"
   those holding something the person watched or saved.
 - **Lists shared with the hub.** A person can share their own Trakt lists, and lists they liked there, from their Accounts page.
@@ -341,7 +345,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   for the hub). One rule for the page and for the notifications that tell of each new line.
 - **Background work**, under Hub, Health: how it all stands, and every job the hub runs by itself in three groups, each with
   when it last ran, when it runs next and how far it is ("4 of 11 Homes"). It names a ready-made list gone or nearly empty.
-  Above the jobs, only when it is falling behind: "The background work is falling behind: it had work in 8 of every 10 runs for 3 days.
+  Above the jobs, what yesterday meant ("Background work kept up yesterday, with room to spare.", "only just kept up", or "fell behind
+  yesterday: syncs and rows came later.", the runs that had work on hover); in its place, when it is falling behind: "The background work is falling behind: it had work in 8 of every 10 runs for 3 days.
   Running it every minute (RUN_EVERY_MINUTE) lets it keep up." (once it runs every minute and is still over, a second copy of the site
   for some people); days that ran every five minutes say nothing more once it is turned on. And, only when it matters (an hour or more),
   "Trakt made the hub wait 3 h today; plays reached Trakt late.", with a warning past three hours.

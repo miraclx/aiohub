@@ -27,7 +27,7 @@ import {FOR_YOU_SERVED, flag as setupsDue, limitOf, served as forYouServed} from
 import {AHEAD, recommendedOf} from './recs';
 import {fitting} from './limit';
 import {freshExtra, freshHere, nextHere} from './ahead';
-import {turnKey, turnTime, turned} from './turn';
+import {shuffled, turnKey, turnTime, turned} from './turn';
 import {shareOf, unshare} from './shared';
 import {isService, serviceTitles} from './services';
 import {everyoneRow, everyoneTitles} from './everyone';
@@ -37,17 +37,22 @@ const MANIFEST = 'aiohub.rows', PAGE = 20;
 type Kind = 'watchlist' | 'movies' | 'shows' | 'next' | 'fresh' | 'history' | 'list' | 'mdb_watchlist' | 'mdb_history';
 // `ask` and `cache`: for one of their Trakt lists, where Trakt has it and what it is kept as here (by list); `list`, the list as
 // their lists rows know it. `shared`: a list someone in the hub shared (shared.ts), by its served id, read as the sharer's own.
-export interface Served {id: string; type: 'movie' | 'series' | 'all'; name: string; ttl: number; kind: Kind; ask?: string; cache?: string; list?: string; shared?: string}
+// `reads`: how long what Trakt gave for it stays good here, where that is longer than the row's own time (`ttl`, also how long
+// their setup keeps a page): what Trakt changes slowly is asked for less, as every call to Trakt can draw a wait for the whole
+// site (learned:L-TR-02). What is done here with it (their plays, their limit) still counts at each page.
+export interface Served {id: string; type: 'movie' | 'series' | 'all'; name: string; ttl: number; kind: Kind; ask?: string; cache?: string; list?: string; shared?: string; reads?: number}
+const readAge = (row: Served) => row.reads ?? row.ttl;
 // Each Home row the hub can serve, by the site's row id. Names are only defaults; the person's own row titles are what AIOMetadata shows.
 // AIOMetadata leaves watched titles in any row whose id says watchlist, up next or history, as it does with its own Trakt rows.
 // New for you says upnext for that: a show they are part way through is what it is for.
 export const SERVED: Record<string, Served> = {
   'watchlist': {id: 'watchlist', type: 'all', name: 'Watchlist', ttl: 600, kind: 'watchlist'},
   'recently-watched': {id: 'history', type: 'all', name: 'Recently Watched', ttl: 300, kind: 'history'},
-  'recommended-movies': {id: 'recommended', type: 'movie', name: 'Recommended Movies', ttl: 900, kind: 'movies'},
-  'recommended-series': {id: 'recommended', type: 'series', name: 'Recommended Shows', ttl: 900, kind: 'shows'},
+  // Trakt's recommendations change as their history does, slowly: read every six hours. Its calendars, for New for you: hourly.
+  'recommended-movies': {id: 'recommended', type: 'movie', name: 'Recommended Movies', ttl: 900, kind: 'movies', reads: 6 * 3600},
+  'recommended-series': {id: 'recommended', type: 'series', name: 'Recommended Shows', ttl: 900, kind: 'shows', reads: 6 * 3600},
   'up-next': {id: 'up_next', type: 'series', name: 'Up Next', ttl: 300, kind: 'next'},
-  'new-for-you': {id: 'upnext_new', type: 'all', name: 'New for you', ttl: 900, kind: 'fresh'},
+  'new-for-you': {id: 'upnext_new', type: 'all', name: 'New for you', ttl: 900, kind: 'fresh', reads: 3600},
 };
 /* Their own lists: what fills these moves by itself, so they are never answered from a copy while their server answers (kept.ts). */
 export const OWN_LISTS = ['watchlist', 'recently-watched', 'up-next', 'new-for-you'].map(id => SERVED[id]);
@@ -181,7 +186,7 @@ async function itemsOf(env: Env, hub: string, person: string, row: Served, want:
   for (let n = 0; n < most && (!n || out.length < want); n++) {
     let page = held.get(kinds[n]), failed = false;
     // An empty page after the first marks the end of the list. It stays until the page before it is read again.
-    if (!page || (now() - page.at >= row.ttl && (!n || page.items.length))) {
+    if (!page || (now() - page.at >= readAge(row) && (!n || page.items.length))) {
       // A row opened: the page kept stands in, however old, and is read again behind (Opened, below). Not known fresh: short.
       if (page && opened) {late.push(n); if (told) told.short = true;}
       else {
@@ -214,7 +219,7 @@ async function readPage(env: Env, hub: string, person: string, row: Served, page
   if (!got && !last) return null;
   // One that took several calls to read (MDBList's watched list) is kept that many times as long, so a long one asks no more of
   // their daily allowance than a short one. (What they watch here is never waited for: it counts as it is played.)
-  const ok = !!got, at = ok ? now() + ((got.pages ?? 1) - 1) * row.ttl : now() - row.ttl + RETRY, items = got ? got.items : last?.items ?? [];
+  const ok = !!got, at = ok ? now() + ((got.pages ?? 1) - 1) * readAge(row) : now() - readAge(row) + RETRY, items = got ? got.items : last?.items ?? [];
   const keep = (kind: string, list: Item[]) => env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items')
     .bind(hub, person, kind, at, JSON.stringify(list));
   // The last page: an empty one is kept after it. Otherwise any such end after it goes, so the list can grow.
@@ -550,7 +555,7 @@ async function freshOf(env: Env, hub: string, person: string, row: Served, told?
   };
   let kept: Kept = {list: [], gone: {}};
   try {kept = before ? JSON.parse(before.items) as Kept : kept;} catch { /* kept as nothing */ }
-  if (before && time - before.at < row.ttl) {if (told && !kept.full) told.short = true; return added(kept.list.filter(item => !startedIn(here, item)));}
+  if (before && time - before.at < readAge(row)) {if (told && !kept.full) told.short = true; return added(kept.list.filter(item => !startedIn(here, item)));}
   // Read again: as many calendars back as the time since the last look needs, then her latest plays and what she hid.
   const renew = async (): Promise<Fresh[]> => {
     const months = Math.min(BACK, kept.full ? Math.max(1, Math.ceil((time - kept.full) / (WINDOW * DAY))) : BACK), found = new Map(kept.list.map(item => [item.id, item]));
@@ -571,7 +576,7 @@ async function freshOf(env: Env, hub: string, person: string, row: Served, told?
     }
     if (!answered) {
       if (told) told.short = true;
-      await store(env, hub, person, NEW, time - row.ttl + RETRY, kept).run();
+      await store(env, hub, person, NEW, time - readAge(row) + RETRY, kept).run();
       return added(kept.list.filter(item => !startedIn(here, item)));
     }
     // What Trakt has them as having watched lately, and the shows they dropped or hid there.
@@ -681,6 +686,13 @@ const noted = (env: Env, hub: string, person: string, at: string, empty: boolean
 export async function recheck(env: Env, hub: string, person: string, catalogs: string[]) {
   for (const at of catalogs) {const [type, id] = at.split('/'); if (ownCatalog(type, id)) await rowOf(env, {hub, person}, 'catalog', type, `${id}.json`, undefined, null);}
 }
+/* Whether a list row the hub serves is shown "Shuffled each day" on this person's Home (data.ts, shuffles): their own rows if they
+   made a Home of their own, else their group's, else the hub's, as every row setting is inherited. By the row the catalog stands
+   for (`trakt-mine.<id>`, `trakt-liked.<id>`, `shared.<id>`); the same list as a tile of a folder is the same catalog, so it shows the
+   same. A share carries no order: only the viewer's Home says. */
+const shuffledOn = (env: Env, hub: string, person: string, rowId: string) => env.DB.prepare(`SELECT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_type(p.data, '$.rows') = 'array' THEN json_extract(p.data, '$.rows')
+    WHEN json_type(g.data, '$.rows') = 'array' THEN json_extract(g.data, '$.rows') ELSE json_extract(h.data, '$.rows') END) r WHERE json_extract(r.value, '$.id') = ?3 AND json_extract(r.value, '$.shuffle') = 1) AS on_
+  FROM people p JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp WHERE p.hub = ?1 AND p.id = ?2`).bind(hub, person, rowId).first<{on_: number}>().then(got => !!got?.on_, () => false);
 /* One row, of someone's. */
 async function rowOf(env: Env, owner: {hub: string; person: string}, what: string, type: string, id: string, extra: string | undefined, ago: string | null, opened?: Opened): Promise<Response> {
   const name = (extra ?? id ?? '').replace(/\.json$/, ''), catalog = extra ? id : name;
@@ -699,6 +711,8 @@ async function rowOf(env: Env, owner: {hub: string; person: string}, what: strin
   // A row of one type lists only that type (the address from before for New for you's shows).
   // `sure.short`: something one of their own rows is made from could not be read whole just now (fill).
   const own = !mine && !service && !everyone && ownCatalog(type, catalog), sure: Told = {whole: false, reads: 0};
+  // A list shown shuffled each day: read whole (as far as its pages go), so the order is the whole list's, not its first pages'.
+  const mixed = (list || shared) && row.kind === 'list' ? await shuffledOn(env, owner.hub, owner.person, list ? `trakt-${list[1]}.${list[2]}` : `shared.${shared![1]}`) : false;
   const listed = async (want: number) => {
     const all = service ? await serviceTitles(env, owner.hub, row.id) : everyone ? await everyoneTitles(env, owner.hub, limit, everyone, opened) : mine ? await forYouServed(env, owner.hub, owner.person, row.id, row.type as 'movie' | 'series', opened) : await fill(env, owner.hub, owner.person, row, want, sure, opened);
     return row.type === 'all' ? all : all.filter(item => item.type === row.type);
@@ -709,10 +723,11 @@ async function rowOf(env: Env, owner: {hub: string; person: string}, what: strin
      every title read so far is rated: while some still wait to be looked up, the start of the list is what gets looked up
      first, and nothing further is read or noted. */
   const told = {unknown: 0};
-  let want = skip + PAGE, all = await listed(want), items = await fitting(env, owner.hub, owner.person, limit, all, told);
+  let want = mixed ? (PAGES.list ?? 1) * PAGE_OF : skip + PAGE, all = await listed(want), items = await fitting(env, owner.hub, owner.person, limit, all, told);
   for (let deeper = 0; deeper < 2 && limit !== 'all' && !mine && !service && !everyone && PAGES[row.kind] && !told.unknown && items.length < skip + PAGE && all.length >= want; deeper++) {
     want = all.length + 200; all = await listed(want); items = await fitting(env, owner.hub, owner.person, limit, all, told);
   }
+  if (mixed) items = shuffled(items, turnKey(owner.hub, owner.person, row.type, row.id), turnTime(env, ago) ?? now());
   // The first page of a row that turns, after the limit (turn.ts): the same titles, a different block of them first.
   const page = items.slice(skip, skip + PAGE), shown = !skip && turns(row, !!mine) ? turned(page, turnKey(owner.hub, owner.person, row.type, row.id), turnTime(env, ago)) : page;
   // One of their own rows, its first page as AIOMetadata asks for it: noted empty when nothing came of a whole read (nothing short
