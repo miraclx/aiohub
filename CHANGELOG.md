@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- Where each folder picture comes from, and what each source's terms say, is in public/covers/CREDITS.md: fusion-starter-kit, Kometa's
+  Default Images (newly credited, for the channel and studio logos), TMDB and our CBBC picture. The README's thanks point there.
 - Refresh address: the card says what the refresher answered. Its "not this address" (404) says to use its ping address, and Change
   is then the one action; its "taken, but something needs a look" reads as called, with an amber dot, not as failed; a call that
   failed says when it was tried. Call it now is greyed with a countdown ("Call again in 0:48") while it can't call, instead of
