@@ -634,7 +634,7 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
   that says more than the format, where it came from for one from a subtitle source, and Forced or SDH by its flags ("English ·
   OpenSubtitles", "French · Forced"). DisplayTitle always, Title where it had none. A name with its language stays as it is. Since
   SubSource (D-SS-1) a subtitle source's track is OpenSubtitles' unless the hub marked it SubSource's; SubSource's are named in
-  AIOMetadata's way with the source where it says "(external)": "English (SubSource)", "English - <release> (SubSource)". Its Title is "SubSource", "SubSource 2" or "SubSource · <release>": Strand shows "<language> - <Title>" with the language taken off the Title's front, and sorts by Title (seen 8 Dec: a Title of "English 2 (SubSource)" read "English - 2 (SubSource)" and sorted above the file's own tracks). The add-on server puts a cue of its own at the start of each file (its name, version and a supporter's note, seen 8 Dec); the hub leaves the files as they come.
+  AIOMetadata's way with the source where it says "(external)": "English (SubSource)", "English - <release> (SubSource)". Its Title is "SubSource", "SubSource 2" or "SubSource · <release>": Strand shows "<language> - <Title>" with the language taken off the Title's front, and sorts by Title (seen 8 Dec: a Title of "English 2 (SubSource)" read "English - 2 (SubSource)" and sorted above the file's own tracks). The add-on server puts a cue of its own at the start of each file (its name, version and a supporter's note, seen 8 Dec); the hub takes it out (D-SS-1, Cue).
 - Code: `worker/front.ts` (trackNamed, trackSource, subsourceNamed, namedTracks)
 - Re-check: in Strand on a title with such a track; and on the first play with a SubSource key, that its tracks read so.
 
@@ -657,18 +657,36 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
   first would push OpenSubtitles' best match (often the one matched to the file) out of a language. So the hub's streams address puts
   SubSource's tracks after the others and keeps two of a language at most, marking each "SubSource" first in its label, the one field
   that reaches the apps; front.ts reads that back for the name. Tested with AIOMetadata's picking as a fake.
+- Cue (8 Dec, the owner's decision): the add-on server (subsource.strem.top, "SubSource Subtitles v1.4.2") starts each file with a
+  cue of its own, its name and version and its latest supporter's note ("• SubSource Subtitles v1.4.2 •", "David Sols ($250) – 17
+  days ago", their message). That is the add-on operator's, not the translator's work, and the hub presents subtitles, it does not
+  redistribute them; so the hub takes that cue out and leaves every line of the translator's as it was. Path (AIOMetadata 4.2.3,
+  read as text): PlaybackInfo gives each track of a subtitle source a relative DeliveryUrl,
+  /Videos/<id>/<version>/Subtitles/<index>/0/Stream.<format> (jellyfin/index.ts, attachExternalSubtitles, about line 2061), so an app
+  fetches the file from the hub, which passes it to AIOMetadata; AIOMetadata fetches the add-on's file, converts it to SRT, WebVTT,
+  ASS or Jellyfin's JSON (subtitleHandler, about line 2338; subtitles.ts, subtitleBody and convertSubtitle) and answers. The hub
+  cleans that answer in passing (front.ts, SUBTITLE_FILE; cue.ts, uncued): no request, call or database row more. Only among a
+  file's first three cues, only when one says the add-on's name with "Subtitles v<version>": that one, any with a supporter's note in
+  its configure page's shape (an amount in brackets, a dash, a time "ago"), and any timed exactly as the named one. Anything else, a
+  file not in UTF-8 and one that would be left with no cue are passed on byte for byte; the rest of a cleaned file is cut by bytes (a
+  byte-order mark kept), its numbering as it was. The hub cannot tell a SubSource file from OpenSubtitles' by its address there (it is AIOMetadata's
+  index), so it goes by the name in the cue; no other source says it. The exact layout of the add-on's file was not seen (the add-on
+  needs a key to answer, its code is not public): if it differs (the cue later in the file, or the name worded otherwise) the file
+  passes as it came. Credit: Sources links to the add-on's configure page, where it asks for support (sociabuzz, seen 8 Dec).
 - Risks, accepted: the key sits base64-encoded, not encrypted, in the add-on's manifest address, seen by AIOStreams, the add-on server
   and any log of either; that server is closed source and run by one person (with analytics on its configure page), and sees each title
   asked for and the file's name, size and fingerprint; one free key is 7,200 lookups a day for the whole hub (60 a minute), and a slow or
   spent SubSource shows as a failed source (dropped, counted); SubSource's terms forbid altering subtitles, and AIOMetadata converts
-  their format (as it does every source's); SubSource's tracks are told apart by their files' address on subsource.strem.top, which was
+  their format (as it does every source's; the add-on's cue the hub takes out is the operator's, not a subtitle's); SubSource's tracks are told apart by their files' address on subsource.strem.top, which was
   not seen with a key (inferred from SubSense and the preset): if its files come from elsewhere they are taken as OpenSubtitles', so
   neither ordered nor named. Every hub's setups are saved again once (SETUPS_VERSION 21); a hub without a key writes nothing.
 - Code: `worker/native.ts` (SUBSOURCE, subsourceNames, patch, differences, forServer, withoutSubsource), `worker/streams.ts` (SUBSOURCE_AT, arranged),
-  `worker/front.ts` (trackSource, subsourceNamed), `worker/api.ts` (subsourceKey, OFFERED_TYPES), `src/settings.tsx` (SubSourceKey),
+  `worker/front.ts` (trackSource, subsourceNamed, SUBTITLE_FILE), `worker/cue.ts` (uncued), `worker/api.ts` (subsourceKey, OFFERED_TYPES), `src/settings.tsx` (SubSourceKey),
   `src/pages.tsx` (ServerSheet), `src/data.ts` (LANGUAGES), `PRIVACY.md`, `tests/aiom.test.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Re-check: the first play with the key: SubSource's tracks reach the app named so and after OpenSubtitles' (a track's file address);
-  the hourly subtitle counts for failures; after an AIOStreams update, that its preset's options are unchanged.
+  the hourly subtitle counts for failures; after an AIOStreams update, that its preset's options are unchanged; on that first play,
+  that the add-on's cue is gone from a SubSource track and the translator's first line is there (if the cue stays, its layout differs
+  from the one matched: cue.ts); after an add-on update, the same.
 
 ### L-PX-01 Asking AIOStreams for a poster is slow
 - Tags: cost

@@ -161,6 +161,19 @@ not measured on a hub:
 - **Under a content limit,** every title of a shuffled long list waits to be rated, not only its first pages: more TMDB lookups the
   first day (the rating step's own pace, a few a run), then none.
 
+### What SubSource's cue costs
+
+The hub takes the SubSource add-on's own cue out of its subtitle files on their way to the apps (learned:D-SS-1, worker/cue.ts).
+Worked out from the code and checked by the tests (tests/aiom.test.mjs, SubSource's add-on's own cue), not measured on a hub:
+
+- **Worker requests: none more.** An app already fetched each subtitle file from the hub, which passed it to AIOMetadata; it is
+  cleaned in that same request.
+- **Outside calls: none more.** AIOMetadata still fetches the file from the add-on server once, as before; the hub asks no one.
+- **Database: nothing** read or written, and nothing of a file kept anywhere.
+- **Work in the request:** the first 64 KB of a file are looked at for the add-on's name, a moment's work; only a file that has it
+  is cut (by bytes, the rest copied as it came). A subtitle file is now read whole before it is passed on, where it used to stream
+  through; AIOMetadata sends one of 5 MB at the most, most are under 100 KB.
+
 ### Daily limits for people
 
 A hub has a daily budget: `DAILY_REQUESTS` when it is set, or a number its manager sets under Hub, General, Daily budget,
