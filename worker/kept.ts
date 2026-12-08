@@ -259,6 +259,10 @@ export const answered = (ticket: Ticket, text: string) => ticket.kind === 'title
 /* Whether an answer that came is their server failing, for a page past Home (see the top): one that says nothing, or a show with no seasons
    or episodes, or none of the titles asked for. Continue Watching and Next Up may really be empty. */
 export const saysNothing = (ticket: Ticket, text: string) => {const what = answered(ticket, text); return !what || (what === 'empty' && ticket.kind !== 'resume' && ticket.kind !== 'nextup');};
+/* A person's copies with their counts (migration 0082) ahead of them, `c` and `k`, for a look that reads the copies only when the counts say
+   it must: a condition on `c` alone is tried once, before any copy is read (a constant one beside a scan is not: SQLite reads every row
+   and tries it on each). With no row for them, `c` is null and the copies are read. */
+const PAST = '(SELECT 1) one LEFT JOIN kept_people c ON c.hub = ?1 AND c.person = ?2 CROSS JOIN kept k';
 /* An answer kept, as statements (none when there is nothing to do). `text`: as kept (bared), null for one that is not kept: a copy of
    that request from before then goes, as nothing would make it anew. `asked`: when it was asked for. `used`: an app asked. */
 export async function keep(env: Env, ticket: Ticket, was: Look, asked: number, text: string | null, used: boolean): Promise<D1PreparedStatement[]> {
@@ -295,13 +299,14 @@ export async function keep(env: Env, ticket: Ticket, was: Look, asked: number, t
     // most they may keep: never one used in the last RECENT (a Home being opened now) for this one, which then waits for room. (A Home
     // larger than their share is then kept as far as it fits, not lost whole each time it is opened, as it would be in order of use.)
     // Pages past Home go first, before any of their Home's. (A page past Home kept already changes little in size from one answer to
-    // the next: the two that read all their copies run for a new one only.)
+    // the next: the two that read all their copies run for a new one only.) Each of those two reads their copies only when they are
+    // past what they may keep, by the counts kept with their row (migration 0082; PAST): under it, none would go. (No row: it reads them.)
     env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND id = ?3 AND at < ?4 AND ?5 > ${share(6, 7, 8, part)}`).bind(hub, person, id, asked, bytes.byteLength, most, siteOf(env), Date.now() - AGE),
     ...(kind && had ? [] : [env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND id IN (SELECT id FROM (SELECT id, row_number() OVER w AS n, sum(size) OVER (w ROWS UNBOUNDED PRECEDING) AS total
-      FROM (SELECT id, used, at, down, octet_length(body) AS size, CASE WHEN id = ?6 THEN 1 WHEN used > ?8 THEN 0 ELSE 2 END AS rank FROM kept WHERE hub = ?1 AND person = ?2) WINDOW w AS (ORDER BY down, rank, used DESC, at DESC, id)) WHERE (n > ?3 OR total > ${share(4, 5, 7, 1)}))`).bind(hub, person, COPIES, EACH_PERSON, siteOf(env), id, Date.now() - AGE, Date.now() - RECENT)]),
+      FROM (SELECT k.id, k.used, k.at, k.down, octet_length(k.body) AS size, CASE WHEN k.id = ?6 THEN 1 WHEN k.used > ?8 THEN 0 ELSE 2 END AS rank FROM ${PAST} WHERE k.hub = ?1 AND k.person = ?2 AND (c.person IS NULL OR NOT (c.copies <= ?3 AND c.bytes <= ${share(4, 5, 7, 1)}))) WINDOW w AS (ORDER BY down, rank, used DESC, at DESC, id)) WHERE (n > ?3 OR total > ${share(4, 5, 7, 1)}))`).bind(hub, person, COPIES, EACH_PERSON, siteOf(env), id, Date.now() - AGE, Date.now() - RECENT)]),
     // And of the pages past Home, at most DOWN_COPIES and a third of the share: the ones used last, this one first.
     ...(kind && !had ? [env.DB.prepare(`DELETE FROM kept WHERE hub = ?1 AND person = ?2 AND down = 1 AND id IN (SELECT id FROM (SELECT id, row_number() OVER w AS n, sum(size) OVER (w ROWS UNBOUNDED PRECEDING) AS total
-      FROM (SELECT id, used, at, octet_length(body) AS size FROM kept WHERE hub = ?1 AND person = ?2 AND down = 1) WINDOW w AS (ORDER BY id != ?6, used DESC, at DESC, id)) WHERE (n > ?3 OR total > ${share(4, 5, 7, DOWN_SHARE)}))`).bind(hub, person, DOWN_COPIES, most, siteOf(env), id, Date.now() - AGE)] : [])];
+      FROM (SELECT k.id, k.used, k.at, octet_length(k.body) AS size FROM ${PAST} WHERE k.hub = ?1 AND k.person = ?2 AND k.down = 1 AND (c.person IS NULL OR NOT (c.down_copies <= ?3 AND c.down_bytes <= ${share(4, 5, 7, DOWN_SHARE)}))) WINDOW w AS (ORDER BY id != ?6, used DESC, at DESC, id)) WHERE (n > ?3 OR total > ${share(4, 5, 7, DOWN_SHARE)}))`).bind(hub, person, DOWN_COPIES, most, siteOf(env), id, Date.now() - AGE)] : [])];
 }
 /* Their server says there is no such thing (a 404, as it does of every row in some of its outages) of something kept: noted, and the
    copy stands in. Let go once it is gone for good: a library no longer among their libraries, as they answered since it was kept; or
@@ -543,8 +548,9 @@ export async function prune(env: Env, at: number, every = FIVE_MINUTES) {
     env.DB.prepare("DELETE FROM kept_people WHERE person != '' AND max(moved, made, void, again) < ? AND NOT EXISTS (SELECT 1 FROM kept k WHERE k.hub = kept_people.hub AND k.person = kept_people.person)").bind(old),
     // A new pick's note never made ahead (remake, PICKED): nothing to go by any more.
     env.DB.prepare('DELETE FROM rows_cache WHERE kind = ? AND at < ?').bind(PICKED, Math.floor(old / 1000)),
-    // The whole site past SITE: the ones used longest ago, whosever.
-    env.DB.prepare('DELETE FROM kept WHERE rowid IN (SELECT rowid FROM (SELECT rowid, sum(size) OVER (ORDER BY used DESC, rowid ROWS UNBOUNDED PRECEDING) AS total FROM (SELECT rowid, used, octet_length(body) AS size FROM kept)) WHERE total > ?)').bind(siteOf(env))]);
+    // The whole site past SITE: the ones used longest ago, whosever. Looked at only once it is past (everyone's bytes, kept with their
+    // rows: migration 0082), not by reading every copy each hour.
+    env.DB.prepare('DELETE FROM kept WHERE rowid IN (SELECT rowid FROM (SELECT rowid, sum(size) OVER (ORDER BY used DESC, rowid ROWS UNBOUNDED PRECEDING) AS total FROM (SELECT k.rowid AS rowid, k.used AS used, octet_length(k.body) AS size FROM (SELECT coalesce(sum(bytes), 0) AS bytes FROM kept_people) g CROSS JOIN kept k WHERE g.bytes > ?1)) WHERE total > ?1)').bind(siteOf(env))]);
 }
 /* ---------- a new pick's row, made ahead ---------- */
 /* A For you or Right now place picked anew (foryou.ts, pickFor) is another catalog in their setup, so another library to their apps,
