@@ -240,12 +240,12 @@ export async function copies(env: Env, time = Date.now()): Promise<boolean> {
   const [owed, due] = await env.DB.batch([
     // (Not while a move of theirs is under way: it is sent with that.)
     env.DB.prepare(`SELECT p.hub, p.id AS person, s.value, h.data, c.tries, c.owed, c.hash, c.counts, c.body IS NOT NULL AS kept FROM server_history c JOIN people p ON p.hub = c.hub AND p.id = c.person ${theirs}
-      WHERE c.owed > 0 AND c.retry <= ?1 AND ${mid} ORDER BY c.retry LIMIT ${PEOPLE}`).bind(time),
+      WHERE c.owed > 0 AND c.retry <= ?1 AND ${mid} AND p.left_at = 0 ORDER BY c.retry LIMIT ${PEOPLE}`).bind(time),
     // Due: none yet; something of theirs changed and settled since the last; or a week since it. (Not while their server did not answer
     // lately: AGAIN.) The oldest first, so someone without one goes before a week's.
     env.DB.prepare(`SELECT p.hub, p.id AS person, s.value, h.data, c.hash, c.counts, c.body IS NOT NULL AS kept FROM people p ${theirs}
       LEFT JOIN server_history c ON c.hub = p.hub AND c.person = p.id LEFT JOIN kept_people m ON m.hub = p.hub AND m.person = p.id
-      WHERE coalesce(c.owed, 0) = 0 AND coalesce(c.tried, 0) <= ?1 - ${AGAIN} AND ${mid}
+      WHERE coalesce(c.owed, 0) = 0 AND coalesce(c.tried, 0) <= ?1 - ${AGAIN} AND ${mid} AND p.left_at = 0
         AND (coalesce(c.at, 0) = 0 OR c.at <= ?1 - ${WEEK} OR (m.changed > c.at AND m.changed <= ?1 - ${SETTLE}))
       ORDER BY coalesce(c.at, 0), m.changed LIMIT ${PEOPLE}`).bind(time),
   ]);

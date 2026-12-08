@@ -1016,6 +1016,57 @@ test('paused, a person or their whole group is offered one version that says it 
   for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE person = 'ada' AND device = 'gate-${n}'`);
   sql("DELETE FROM plays WHERE item = 'film-gate'"); sql("DELETE FROM fetches WHERE item = 'filmgate'"); sql("DELETE FROM sittings WHERE item = 'film-gate'");
 });
+/* Leaving the hub (worker/api.ts, leave and back; src/graph.ts, `left` and `back`). */
+test('leaving: only the member leaves, from their own page; at once their apps are signed out with a new app password and nothing plays, and nothing of theirs is deleted; their page says only that they left; brought back, they play once their apps sign in again; removed after leaving, they are gone as anyone removed', async () => {
+  const at = `/h/${hub.code}`, LEFT_SAID = 'You left this hub. Whoever runs it can bring you back.';
+  const signIn = async (name, pw, device) => {const got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: name, Pw: pw}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); return {status: got.status, auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body?.AccessToken}"`};};
+  const asks = async (app, path) => (await fetch(`${BASE}${at}${path}`, {method: 'POST', headers: {'content-type': 'application/json', authorization: app.auth}, body: '{}'})).status;
+  // What is kept of hers, which leaving deletes none of: Activity, her history, her sign-in and setups, her rows.
+  const kept = () => sql("SELECT (SELECT count(*) FROM plays WHERE person = 'ada') AS plays, (SELECT count(*) FROM sittings WHERE person = 'ada') AS sittings, (SELECT count(*) FROM fetches WHERE person = 'ada') AS fetches, (SELECT count(*) FROM watchlist_taps WHERE person = 'ada') AS taps, (SELECT count(*) FROM rows_cache WHERE person = 'ada') AS rows, (SELECT group_concat(kind) FROM (SELECT kind FROM secrets WHERE owner = 'ada' ORDER BY kind)) AS secrets, (SELECT count(*) FROM person_passkeys WHERE person = 'ada') AS passkeys")[0];
+  // (The sign-ins refused below are wrong guesses as far as the brake goes: given back at the end, so the tests after have theirs.)
+  const restore = givenBack(), app = await signIn('Ada L', player, 'leave-1'); assert.equal(app.status, 200); assert.equal(await asks(app, '/Items/film-gate/PlaybackInfo'), 200); await idle();
+  const before = kept(), had = sql("SELECT * FROM devices WHERE person = 'ada' AND device NOT LIKE 'leave-%'");
+  // Only she leaves, from a page of her own: not the manager, for her or anyone.
+  for (const [who, id] of [[owner, 'ada'], [owner, 'ben'], [guest, 'ben']]) assert.equal((await who('POST', `/api/people/${id}/leave`, {})).status, 403, id);
+  assert.match((await owner('POST', '/api/people/ada/leave', {})).body.message, /^Only Ada L can leave the hub/);
+  assert.equal((await guest('POST', '/api/people/ada/leave', {})).status, 200);
+  // At once: her app is signed out, the app password it used opens nothing, nor does the new one while she is away (the gate Pause playing
+  // goes by, and no sign-in at all).
+  assert.equal(await asks(app, '/Items/film-gate/PlaybackInfo'), 401); assert.equal(sql("SELECT count(*) AS n FROM devices WHERE person = 'ada'")[0].n, 0);
+  const now = (await owner('GET', '/api/people/ada/signin')).body.password; assert.notEqual(now, player);
+  assert.equal((await signIn('Ada L', player, 'leave-2')).status, 401); assert.equal((await signIn('Ada L', now, 'leave-3')).status, 401);
+  // Nothing of hers is deleted, and she is noted as away (in a backup too: worker/backup.ts).
+  assert.deepEqual(kept(), {...before, secrets: before.secrets}); assert.ok(sql("SELECT left_at FROM people WHERE id = 'ada'")[0].left_at > 0);
+  // Her page says only that she left: no group, Home, devices, accounts or the hub's settings, and nothing else answers her.
+  const mine = (await guest('GET', '/api/state')).body;
+  assert.deepEqual([mine.role, mine.personId, mine.hub.groups, mine.hub.rows, mine.hub.addons, mine.hub.hostUrl], ['person', 'ada', [], [], [], '']);
+  assert.deepEqual(mine.hub.people.map(one => [one.id, one.name, one.left > 0, one.devices, one.rows]), [['ada', 'Ada L', true, [], null]]); assert.equal(mine.hub.jobs, undefined);
+  for (const [method, path, body] of [['GET', '/api/activity'], ['GET', '/api/previews'], ['GET', '/api/people/ada/signin'], ['PUT', '/api/people/ada', {name: 'Ada L'}], ['POST', '/api/people/ada/rotate', {}], ['POST', '/api/people/ada/leave', {}], ['POST', '/api/people/ada/back', {}], ['POST', '/api/sync', {}], ['POST', '/api/lists', {link: 'x'}]]) {
+    const got = await guest(method, path, body); assert.deepEqual([got.status, got.body?.message], [403, LEFT_SAID], `${method} ${path}`);
+  }
+  // The manager sees her as away; Bring back is theirs alone, and only for someone away.
+  assert.ok((await owner('GET', '/api/state')).body.hub.people.find(one => one.id === 'ada').left > 0);
+  assert.equal((await owner('POST', '/api/people/ben/back', {})).status, 409);
+  assert.equal((await owner('POST', '/api/people/ada/back', {})).status, 200); await idle();
+  assert.equal(sql("SELECT left_at FROM people WHERE id = 'ada'")[0].left_at, 0); assert.equal((await owner('GET', '/api/state')).body.hub.people.find(one => one.id === 'ada').left, undefined);
+  assert.equal((await owner('POST', '/api/people/ada/back', {})).status, 409);
+  // Back: her page is whole again; her apps sign in with the new app password (the old one stays replaced), and play.
+  const whole = (await guest('GET', '/api/state')).body.hub; assert.deepEqual(whole.groups.map(group => group.id), ['family']); assert.equal(whole.people[0].left, undefined);
+  assert.equal((await signIn('Ada L', player, 'leave-4')).status, 401);
+  const again = await signIn('Ada L', now, 'leave-5'); assert.equal(again.status, 200); assert.equal(await asks(again, '/Items/film-gate/PlaybackInfo'), 200);
+  // (Her apps from before back as they were, so the tests after see her devices as they were.)
+  const value = one => one === null ? 'NULL' : typeof one === 'number' ? one : `'${String(one).replaceAll("'", "''")}'`;
+  for (const row of had) sql(`INSERT OR IGNORE INTO devices (${Object.keys(row).join(', ')}) VALUES (${Object.values(row).map(value).join(', ')})`);
+  player = now; restore(); sql("DELETE FROM attempts WHERE key LIKE 'app:%:ada-l'"); sql("DELETE FROM devices WHERE person = 'ada' AND device LIKE 'leave-%'"); sql("DELETE FROM plays WHERE item = 'film-gate'"); sql("DELETE FROM fetches WHERE item = 'filmgate'"); sql("DELETE FROM sittings WHERE item = 'film-gate'");
+  // Removed after leaving: gone as anyone removed is, her page with her.
+  const cy = client(), base = {groupId: 'family', rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, trakt: false, lists: false};
+  assert.equal((await owner('PUT', '/api/people/cy', {...base, name: 'Cy'})).status, 200);
+  const token = (await owner('GET', '/api/people/cy/signin')).body.link.split('/join/')[1];
+  assert.equal((await cy('POST', '/api/join', {token, password: 'cy own password'})).status, 200); assert.equal((await cy('POST', '/api/people/cy/leave', {})).status, 200);
+  assert.equal((await cy('GET', '/api/state')).body.hub.people[0].left > 0, true);
+  assert.equal((await owner('DELETE', '/api/people/cy')).status, 200); await idle();
+  assert.deepEqual(sql("SELECT count(*) AS n FROM people WHERE id = 'cy'"), [{n: 0}]); assert.equal((await cy('GET', '/api/state')).status, 401);
+});
 test('a film whose server has no skip markers gets IntroDB’s, asked by its IMDb id alone (read from its own id, nothing else asked) and kept for everyone; a film with its own, an episode, a film known only by TMDB, any other id and a failed or slow ask keep the server’s answer', async () => {
   const at = `/h/${hub.code}`, device = 'skips-1';
   const got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200);
@@ -2299,7 +2350,7 @@ test('Watched titles: every stored shape at the hub, a group and a person reads 
 });
 /* The source graph as declared (src/graph.ts; docs/graph.md, step 4): which change remakes how much of a person's picks, the clocks,
    and every edge a change marks has its mark in the Worker (worker/graph.ts). */
-test('the source graph: a finished watch re-picks one place, 3 a day; a change of rows or settings re-picks all; a watchlist change or something new going on waits for the pick hour; a change with no edge remakes nothing; each mark is there', {skip: !process.features.typescript}, async () => {
+test('the source graph: a finished watch re-picks one place, 3 a day; a change of rows or settings re-picks all; a watchlist change or something new going on waits for the pick hour; leaving stops everything made for them, and coming back makes their setups again; a change with no edge remakes nothing; each mark is there', {skip: !process.features.typescript}, async () => {
   const {NODES, edgeOf, hourOf, reached, waitsOf} = await import('../src/graph.ts');
   const how = (id, change) => {const edge = edgeOf(id, change); return edge && [edge.remakes, edge.most ?? null, !!edge.mark];};
   assert.deepEqual(how('picks', 'finished'), ['one', 3, true]); assert.deepEqual(how('picks', 'rows'), ['all', null, true]);
@@ -2308,12 +2359,16 @@ test('the source graph: a finished watch re-picks one place, 3 a day; a change o
   assert.deepEqual(reached('finished').map(([id, edge]) => [id, edge.remakes]), [['ahead', 'all'], ['picks', 'one']]);
   assert.deepEqual(reached('watchlist').filter(([, edge]) => edge.mark), []); assert.deepEqual(reached('watchlist').map(([id]) => id).sort(), ['history', 'kept', 'picks']);
   // A change with no edge to a node remakes nothing of it.
-  for (const id of ['services', 'moments', 'everyone', 'titles', 'lists']) for (const change of ['finished', 'played', 'watchlist', 'rows']) assert.equal(edgeOf(id, change), undefined, `${id} on ${change}`);
+  for (const id of ['services', 'moments', 'everyone', 'titles', 'lists']) for (const change of ['finished', 'played', 'watchlist', 'rows', 'left', 'back']) assert.equal(edgeOf(id, change), undefined, `${id} on ${change}`);
+  // Someone who left the hub (worker/api.ts, leave): every node made for a person stops for them, what is kept of theirs left as it is;
+  // brought back, the setups are made again with them (marked), Ratings looked up again, the rest on their own clocks.
+  assert.deepEqual(reached('left').map(([id, edge]) => [id, edge.remakes]), ['seen', 'recs', 'ahead', 'shelf', 'picks', 'ratings', 'setups', 'kept', 'history', 'ready'].map(id => [id, 'stops']));
+  assert.deepEqual(reached('back').map(([id, edge]) => [id, edge.remakes, !!edge.mark]), [['seen', 'clock', false], ['recs', 'clock', false], ['ahead', 'clock', false], ['shelf', 'clock', false], ['picks', 'clock', false], ['ratings', 'all', false], ['setups', 'all', true], ['history', 'clock', false]]);
   // The clocks: picks at five, what is going on an hour before them (moved with them), the folders at one, Recommended and Up Next at four.
   assert.deepEqual(['picks', 'moments', 'services', 'recs', 'ahead'].map(id => hourOf(id)), [5, 4, 1, 4, 4]);
   assert.deepEqual([hourOf('picks', {FORYOU_HOUR: '2'}), hourOf('moments', {FORYOU_HOUR: '2'}), hourOf('moments', {FORYOU_HOUR: '0'}), hourOf('recs', {RECS_HOUR: '6'}), hourOf('ahead', {RECS_HOUR: '6'})], [2, 1, 23, 6, 6]);
   // Every edge is on a change or a node, every output a node, every budget within a run's fifty calls; Background work's words name the hour.
-  const changes = new Set(['finished', 'played', 'watchlist', 'rows', 'accounts', 'shared', 'unshared', ...Object.keys(NODES)]);
+  const changes = new Set(['finished', 'played', 'watchlist', 'rows', 'accounts', 'shared', 'unshared', 'left', 'back', ...Object.keys(NODES)]);
   for (const [id, node] of Object.entries(NODES)) {
     for (const edge of node.edges) assert.ok(changes.has(edge.on), `${id} on ${edge.on}`);
     for (const out of node.outputs) assert.ok(NODES[out], `${id} feeds ${out}`);
@@ -2504,7 +2559,7 @@ test('the background work runs every five minutes, or every minute with RUN_EVER
   const watched = (db, said) => {const wrap = stmt => ({...stmt, bind: (...args) => wrap(stmt.bind(...args)), first: () => {said.push(stmt.sql); return stmt.first();}, all: () => {said.push(stmt.sql); return stmt.all();}, run: () => {said.push(stmt.sql); return stmt.run();}});
     return {prepare: sql => wrap(db.prepare(sql)), batch: list => {said.push(...list.map(one => one.sql)); return db.batch(list);}};};
   const go = async (env, at, cron = '* * * * *', setting) => {const pending = []; Date.now = () => at + 1000; await worker.scheduled({scheduledTime: at, cron}, {...env, ...(setting ? {RUN_EVERY_MINUTE: setting} : {})}, {waitUntil: work => pending.push(work), passThroughOnException() {}}); await Promise.all(pending);};
-  const RATE = "SELECT hub, person FROM rows_cache WHERE kind = ? AND at <= ? AND json_array_length(items, '$.want') > 0", LEVEL = 'SELECT l.hub, l.person, l.work, l.total, l.done';
+  const RATE = "SELECT r.hub, r.person FROM rows_cache r WHERE r.kind = ? AND r.at <= ? AND json_array_length(r.items, '$.want') > 0", LEVEL = 'SELECT l.hub, l.person, l.work, l.total, l.done';
   globalThis.fetch = async input => {throw new Error(`nothing is asked outside: ${input}`);};
   try {
     // An hour of the schedule, a minute at a time (or at each fifth minute, as an older schedule of every five minutes would wake it).

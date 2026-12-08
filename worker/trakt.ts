@@ -11,7 +11,7 @@
    Nothing at all while TRAKT_CLIENT_ID is unset. */
 import {PAUSED_MOST} from '../src/data';
 import type {Env} from './util';
-import {WAITED, dayOf, getSecret, now, putSecret, seal, unseal} from './util';
+import {WAITED, dayOf, getSecret, now, putSecret, seal, stayed, unseal} from './util';
 import {voided} from './kept';
 import {marks} from './graph';
 import {SEEN} from './seen';
@@ -577,12 +577,13 @@ export async function flush(env: Env, only?: {hub: string; person: string}, most
   // Not behind a tick being taken back, though, when it is a start, pause or stop: that one reads Trakt first, so it can wait
   // as long as Trakt holds reads off (undo), and what is being watched now is told apart from it.
   const LIVE = "('start', 'pause', 'stop')";
-  const first = `next <= ?1 AND NOT EXISTS (SELECT 1 FROM trakt_outbox o WHERE o.hub = t.hub AND o.person = t.person AND o.id < t.id AND o.next > ?1 AND NOT (o.kind IN ('untick', 'clear') AND t.kind IN ${LIVE}))`;
+  // Not for someone who left the hub: theirs waits, as it was, until they are back (util.ts, stayed).
+  const first = `next <= ?1 AND ${stayed('t.hub', 't.person')} AND NOT EXISTS (SELECT 1 FROM trakt_outbox o WHERE o.hub = t.hub AND o.person = t.person AND o.id < t.id AND o.next > ?1 AND NOT (o.kind IN ('untick', 'clear') AND t.kind IN ${LIVE}))`;
   const synced = '(SELECT matching FROM sync y WHERE y.hub = t.hub AND y.person = t.person) AS synced';
   // What is being watched now goes first, whoever's it is: it is what shows on Trakt this minute. The rest in the order it came.
   // (More rows than calls, so calls that go together are seen together.)
   const rows = MERGE_ROWS + most;
-  const due = only ? env.DB.prepare(`SELECT t.*, ${synced} FROM trakt_outbox t WHERE hub = ?2 AND person = ?3 AND ${first} ORDER BY kind IN ${LIVE} DESC, id LIMIT ?4`).bind(now(), only.hub, only.person, rows)
+  const due = only ? env.DB.prepare(`SELECT t.*, ${synced} FROM trakt_outbox t WHERE t.hub = ?2 AND t.person = ?3 AND ${first} ORDER BY kind IN ${LIVE} DESC, id LIMIT ?4`).bind(now(), only.hub, only.person, rows)
     : env.DB.prepare(`SELECT t.*, ${synced} FROM trakt_outbox t WHERE ${first} ORDER BY kind IN ${LIVE} DESC, id LIMIT ?2`).bind(now(), rows);
   const stuck = new Set<string>(), gone = new Set<number>(), list = (await due.all<Waiting>()).results, ids = (group: Waiting[]) => JSON.stringify(group.map(row => row.id));
   let undos = 0, calls = 0;
@@ -712,13 +713,13 @@ export async function briefEnd(env: Env, hub: string, person: string, item: stri
    it was last seen: from 80% that counts as watched, and below that Trakt keeps the spot (not for a sitting with too little
    played, see brief). A few at a time; the next run takes
    the rest. Then whatever is waiting in the outbox.
-   Only for someone whose sync is on. For anyone else nothing is said, a play left as "told" from when it was on counts as never
+   Only for someone whose sync is on and who has not left the hub (theirs waits until they are back). For anyone else nothing is said, a play left as "told" from when it was on counts as never
    sent, and any call of their watching still in the outbox (kept before sync went off, or before sync was what sending went
    by) is dropped in one statement, due or not. */
 export async function sweep(env: Env) {
   if (!env.TRAKT_CLIENT_ID) return;
   await env.DB.prepare(`DELETE FROM trakt_outbox WHERE kind IN ${WATCHING} AND NOT EXISTS (SELECT 1 FROM sync y WHERE y.hub = trakt_outbox.hub AND y.person = trakt_outbox.person AND y.matching = 1)`).run();
-  const rows = (await env.DB.prepare("SELECT hub, person, item, position, duration, ids, updated, scrobbled_was, (SELECT matching FROM sync y WHERE y.hub = plays.hub AND y.person = plays.person) AS synced FROM plays WHERE scrobbled IN ('playing', 'paused') AND updated < ? ORDER BY updated LIMIT ?").bind(now() - QUIET, SWEEP)
+  const rows = (await env.DB.prepare(`SELECT hub, person, item, position, duration, ids, updated, scrobbled_was, (SELECT matching FROM sync y WHERE y.hub = plays.hub AND y.person = plays.person) AS synced FROM plays WHERE scrobbled IN ('playing', 'paused') AND updated < ? AND ${stayed('plays.hub', 'plays.person')} ORDER BY updated LIMIT ?`).bind(now() - QUIET, SWEEP)
     .all<{hub: string; person: string; item: string; position: number; duration: number; ids: string | null; updated: number; scrobbled_was: number | null; synced: number | null}>()).results;
   // (Trakt takes one write a second from a person: attempt paces them. Short waits it asks for are sat out, up to RUN_WAIT all told.)
   const patience: Patience = {left: RUN_WAIT, calls: 0};

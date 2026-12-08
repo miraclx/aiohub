@@ -22,7 +22,7 @@ kept privately under the same ids.
 
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
-HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources) and a number. Confidence: measured
+HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -343,6 +343,23 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
 - Led to: a 401 to a removal counts as gone, on both servers, as reads take it.
 - Code: `worker/native.ts` (removed, removeSetup)
 
+### L-AM-06 AIOMetadata shuffles a catalog a page at a time, if the catalog asks
+- Tags: aiom, rows
+- Seen: AIOMetadata 4.2.3 has one shuffle a catalog can ask for, `randomizePerPage` (types/index.ts, Catalog; its configure page says
+  "Randomize items within each page on every load"). The catalog route applies it after the page is read from its cache and
+  filtered (index.ts): Fisher-Yates with Math.random (utils/mergedCatalog.ts, shuffleMetas), so each request for a page has its
+  titles in a new order and no title moves to another page. For a Jellyfin client the page is marked `randomize` and the Jellyfin
+  side shuffles it (lib/jellyfin/items.ts). In a folder, a source catalog marked so has its titles shuffled among the places they
+  took; a folder's own `randomizePerPage` shuffles its sources together (lib/jellyfin/collections.ts). Nothing shuffles a whole list,
+  or keeps an order for a day. A catalog of another addon is kept by the hash of its address (getCatalog.ts,
+  getExternalAddonCatalog: `custom-batch:<catalog>:<hash of sourceUrl>:...`), so a new address is read fresh.
+- Evidence: AIOMetadata's public source at tag v4.2.3 (cedya77/aiometadata), read over HTTPS as text, 8 Dec.
+- Confidence: read from source; not seen on a server.
+- Led to: a row AIOMetadata makes itself, shown shuffled, carries `randomizePerPage`; the hub's own rows say it in their address
+  instead, for one order a day over the whole row (learned:D-RW-2).
+- Code: `worker/native.ts` (mixedBy), `worker/rows.ts` (SHUFFLED)
+- Re-check: after an AIOMetadata update.
+
 ### D-AM-1 Everybody's rows are the hub's, with a stand-in each
 - Decided: by the owner (step 3 of docs/graph.md, approved); built 8 Dec.
 - Reason: Trending, Top Rated, Popular and the Mixed Genre folders were each person's AIOMetadata setup's, on its own cache: nothing
@@ -486,6 +503,22 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
 - Code: `worker/native.ts` (leaving, LATE_EVERY, leftShown), `src/pages.tsx` (leavingLine)
 - Home: [failover.md](failover.md), Decided.
 
+## People in a hub
+
+### D-PE-1 A member can leave a hub; nothing of theirs goes until the manager decides
+- Decided: 8 Dec, by the owner.
+- Reason: someone who wanted out of a hub could only ask its manager, and Remove deletes their history and Activity at once, with no
+  way back.
+- Rule: only the member leaves, from their own page (You, Leave this hub, asked first), never the manager for them, nor a page held
+  beside the manager's. At once their apps are signed out (a new app password, as Sign out everywhere) and nothing plays (the gate Pause
+  playing goes by, and no app sign-in); their Trakt and MDBList syncs stop with their connections kept; the background work passes them
+  by (src/graph.ts, `left`). Nothing of theirs is deleted, and nothing goes by itself: no timer. Their page says only that they left and
+  that whoever runs the hub can bring them back. The manager is told ("<Name> left the hub." on Needs a look and in notifications), sees
+  them as Left on People, and brings them back (playing, syncing and the background work on again; their setups made again; their apps
+  sign in again with the new app password) or removes them as anyone is removed.
+- Code: `worker/api.ts` (leave, back, leftState), `worker/util.ts` (stayed), `src/graph.ts`, `migrations/0086_leaving.sql`, `src/data.ts` (needsOf, leftSaid), `src/pages.tsx` (LeftActions, JoinPage)
+- Home: [features.md](features.md), People and limits; [PRIVACY.md](../PRIVACY.md), Leaving a hub.
+
 ## Player state and pictures
 
 ### L-PL-01 Strand keeps state of its own
@@ -585,7 +618,7 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
   that says more than the format, where it came from for one from a subtitle source, and Forced or SDH by its flags ("English ·
   OpenSubtitles", "French · Forced"). DisplayTitle always, Title where it had none. A name with its language stays as it is. Since
   SubSource (D-SS-1) a subtitle source's track is OpenSubtitles' unless the hub marked it SubSource's; SubSource's are named in
-  AIOMetadata's way with the source where it says "(external)": "English (SubSource)", "English - <release> (SubSource)".
+  AIOMetadata's way with the source where it says "(external)": "English (SubSource)", "English - <release> (SubSource)". Its Title is "SubSource", "SubSource 2" or "SubSource · <release>": Strand shows "<language> - <Title>" with the language taken off the Title's front, and sorts by Title (seen 8 Dec: a Title of "English 2 (SubSource)" read "English - 2 (SubSource)" and sorted above the file's own tracks). The add-on server puts a cue of its own at the start of each file (its name, version and a supporter's note, seen 8 Dec); the hub leaves the files as they come.
 - Code: `worker/front.ts` (trackNamed, trackSource, subsourceNamed, namedTracks)
 - Re-check: in Strand on a title with such a track; and on the first play with a SubSource key, that its tracks read so.
 
@@ -822,17 +855,29 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
 - Code: `src/data.ts` (nextFor, rowsOf, personRows, quietOf, withWaiting), `src/pages.tsx` (PersonSections), `src/home.tsx` (LATER),
   `worker/native.ts` (setups, previews), `worker/ahead.ts`
 
-### D-RW-2 Order is how a row is shown on a Home
-- Decided: 8 Dec, by the owner.
-- Reason: whether a list comes in its own order or shuffled is a choice about how a Home shows it, not something of the list's; a
-  sharer should not decide it for everyone who adds their list.
-- Rule: a row of one list the hub serves (a Trakt list of theirs, or one shared in the hub) is "In the list's order" or "Shuffled
-  each day", kept on the row and inherited as every row setting is; the sharer's choice never reaches anyone else. Shuffled is one
-  order for the day (UTC), by hub, person and row, over the whole list, so pages never jump within a day. A list AIOMetadata reads
-  itself keeps its order, and its sheet says so; folders of lists keep each list's order (the same list as its own row and as a tile
-  is one catalog, so a shuffled row's tile shows shuffled too).
-- Code: `src/data.ts` (shuffles, readThere), `src/home.tsx`, `worker/api.ts` (cleanRows), `worker/rows.ts` (shuffledOn, rowOf),
-  `worker/turn.ts` (shuffled)
+### D-RW-2 Shuffle is how a Home shows a row: any row, one switch
+- Decided: 8 Dec, by the owner (first as Order, two choices on list rows only; the same day, KISS: one Shuffle switch on any row).
+- Reason: whether a row comes in its own order or shuffled is a choice about how a Home shows it, not something of the row's; a
+  sharer should not decide it for everyone who adds their list. Two choices on a few rows was more than it needed.
+- Rule: every row's sheet (a pick place's too) has Shuffle, a switch like Show on Home with one line under it, kept on the row as
+  `shuffle: true` and inherited as every row setting is; the sharer's choice never reaches anyone else. What the setup holds decides:
+  - A row the hub serves (Watchlist, Recently Watched, Recommended, Up Next, New for you, a pick it fills, their lists and shared
+    ones, My lists' and Lists I liked's Trakt lists, Trending, Top Rated, Popular, and the folders the hub makes in Services, Genres
+    and Mixed Genre) is asked for at its shuffled address (rows.ts, SHUFFLED), so nothing is read to know. It comes whole, in one
+    order for the day (UTC) by hub, person and row, the same on every page all day, another the next day, and does not turn. Its
+    line: "A new order each day."
+  - A row AIOMetadata makes itself (a list by its link, a ready-made row, a pick it searches for or charts, the four Letterboxd
+    folders of Mixed Genre, the parts of Services and Genres it reads) carries AIOMetadata's own randomizePerPage (learned:L-AM-06):
+    each page in a new order every time it is asked for, its titles staying on that page. Its line, for a list by its link or a
+    ready-made row: "A new order each time it opens." A row of folders says the hub's line; a folder itself never shuffles as one.
+  - The same catalog as a row of its own and as a folder is one catalog: the row's choice holds.
+  - Old saved values keep working: a list row saved shuffled was told apart as each page was served (a read of the person's Home);
+    SETUPS_VERSION 22 sends it at the shuffled address once.
+- Cost: no rows read more (a long row's kept pages are read by key whether a page is shuffled or not; the read of the Home per page
+  is gone), none written more; more of a long list asked of Trakt or MDBList while it is opened ([limits.md](limits.md), What
+  shuffling costs).
+- Code: `src/data.ts` (shuffleSaid), `src/home.tsx` (ShuffleRow), `worker/api.ts` (cleanRows), `worker/native.ts` (mixedBy, plainOf,
+  forYouOf, homeOf), `worker/rows.ts` (SHUFFLED, rows, rowOf), `worker/turn.ts` (shuffled), `tests/aiom.test.mjs`, `tests/browser.mjs`
 
 ### D-SH-1 A shared list can be on the hub's and groups' Homes; the sharer sees each list once
 - Decided: 8 Dec, by the owner (the hub's and groups' Homes); the sharer's own Home as built.

@@ -165,6 +165,7 @@ Trending stale for everyone at once, and nothing else.
      | Their watchlist (hearts kept in step with Trakt, saves sent to MDBList: hearts.ts, places.ts) | `watchlist` | kept copies that read it; picks: nothing until the pick hour |
      | A Home saved, or the hub moved to another Home server (api.ts, failover.ts: `flag`, `noteChanges`) | `rows` | setups: flagged; picks: all, for whoever's places, kinds of pick or limit changed |
      | A pick that changes what the apps see (`flag`) | `picks` | setups: flagged |
+     | Someone left the hub, or was brought back (api.ts: `leave`, `back`; 8 Dec) | `left`, `back` | left: every node made for a person stops for them; back: setups flagged, Ratings at once, the rest on their own clocks |
      | The daily hours | the clock | picks 05:00 (FORYOU_HOUR), what is going on an hour before it, Services and Genres 01:00, Recommended, Up Next and the daily Trakt and MDBList work 04:00 (RECS_HOUR moves Recommended and Up Next) |
      | Each source's own age | the clock | unchanged: an answer's age is its stale rule (source.ts) |
 
@@ -211,6 +212,15 @@ Trending stale for everyone at once, and nothing else.
      - **Left as it was:** the picks' own edge to the setups (foryou.ts flags them where it keeps a pick that changes what the apps see,
        as before), and the jobs that are not nodes. `moved` is now the stamp of their activity, written by the change; the kept copies
        and the history copy compare their `made` with it, as they did.
+     - **Leaving** (8 Dec; learned:D-PE-1): `left` reaches every node made for a person with `stops`, a kind of edge of its own: none
+       of theirs is made at all, and what is kept of theirs (their setups, kept copies, picks, the Trakt calls waiting for them) stays as
+       it is. Its mark is `people.left_at` itself, read by each step as it looks for who is due (util.ts, `stayed`; a join's
+       `p.left_at = 0`), so nothing more is written or read, and the Background work counts (api.ts, state) go by the same rule, so
+       nobody away is ever shown as waiting. The setups step makes everyone else's and leaves theirs on its server as it was, never
+       removed as one whose person is gone (native.ts, syncFronts). `back` flags the setups (a mark, as `accounts`), and the page's
+       route sends them at once; Ratings are looked up again at once; the rest come back on their own clocks, due at once when the
+       absence outlasted them. The syncs that are not nodes (Trakt and MDBList looks, hearts, the daily look, bringing places level,
+       the Trakt calls waiting) pass them by the same way.
      - **Tests:** api.test.mjs pins the declared edges, the clocks and that every edge a change marks has its mark; aiom.test.mjs pins
        that a save that changes nothing, or a watchlist that moved, re-picks nothing before the day's pick, and that a change of kinds
        of pick re-picks every place on the next run (beside the finished watch's one place, 3 a day, pinned already).

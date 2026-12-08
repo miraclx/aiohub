@@ -175,6 +175,9 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       // A TV approved by its code: it shows under Signed in, as a TV app would.
       case 'POST people/:id/quick': who.devices.unshift({id: `tv${s.n++}`, app: 'Strand', name: 'TV', seen: 'Now', place: who.devices[0]?.place ?? null, net: who.devices[0]?.net ?? null}); return {};
       case 'POST people/:id/rotate': who.devices = []; signin(who.id, who.name).password = password(`${who.id}${s.n++}`); return {};
+      // Leaving, from their own page, signs their apps out as a new app password does; only their manager brings them back.
+      case 'POST people/:id/leave': if (as !== who.id) return bad(403, `Only ${who.name} can leave the hub, from their own page.`); who.left = then(); who.devices = []; signin(who.id, who.name).password = password(`${who.id}${s.n++}`); return {};
+      case 'POST people/:id/back': if (as) return bad(403, 'Only whoever runs the hub can bring someone back.'); delete who.left; return {};
       // Their manager lets them choose a new password, through a new link: until they do, they count as not joined, as on the hub.
       case 'POST people/:id/reset': who.joined = false; who.passkeys = 0; who.keys = []; newLink(who.id, who.name); return {};
       // New link: the old one opens nothing from now on (`linked` finds nobody by it).
