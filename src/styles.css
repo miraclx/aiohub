@@ -174,7 +174,8 @@ section + section { margin-top: 44px; }
 .row.fixed { opacity: .55; }
 /* How a row differs from the Home above (home.tsx, RowCard): filled, on here only; outlined, moved, renamed or arranged here. A tap
    target larger than the dot, above the row's own button. */
-.diff { position: relative; z-index: 1; display: inline-grid; place-items: center; width: 22px; height: 22px; margin: -6px 0 -6px 2px; vertical-align: middle; border-radius: 50%; }
+.row-name { display: flex; flex-wrap: wrap; align-items: center; column-gap: 2px; }
+.diff { position: relative; z-index: 1; display: inline-grid; place-items: center; width: 22px; height: 22px; margin: -6px 0; border-radius: 50%; flex-shrink: 0; }
 .diff::before { content: ""; width: 8px; height: 8px; border-radius: 50%; box-sizing: border-box; }
 .diff.added::before { background: var(--accent); }
 .diff.changed::before { border: 1.5px solid var(--accent); }
