@@ -2048,7 +2048,13 @@ await both(guest, '18f-home-new-rows', rowOf('New for you'));
 // good enough today says so, and is on none of her apps.
 await rowOf('Because you watched Inception').getByText(/^You watched Inception on [A-Z][a-z]+day · picks again (at \d.+|tomorrow at \d.+|soon)$/).waitFor();
 await rowOf('More from The Dark Knight').getByText('You watched The Dark Knight · 2 more out · kept', {exact: true}).waitFor();
-await rowOf('Picked for you').first().getByText('Nothing good enough today, so it’s on none of the apps. It fills when something is', {exact: true}).waitFor();
+await rowOf('Picked for you').first().getByText('Nothing good enough today', {exact: true}).waitFor();
+// Each picked row says so where other rows have their switch, by the number Kinds of pick gives it ("Row 2" there is "Picked · Row 2"
+// here), an empty one too: one system.
+{const pills = await guest.locator('.rows .row[data-place] .mark.picked').allTextContents(); assert.deepEqual(pills, pills.map((_, n) => `Picked · Row ${n + 1}`)); assert.ok(pills.length >= 3);
+  assert.equal(await guest.locator('.rows .row[data-place] [role=switch]').count(), 0); assert.equal(await guest.locator('.rows .row:not([data-place]) .mark.picked').count(), 0);
+  await rowOf('Picked for you').first().locator('.mark.picked').getByText(/^Picked · Row \d$/).waitFor();
+  const kinds = await guest.locator('.kinds .mark').allTextContents(); assert.ok(kinds.length); for (const mark of kinds) assert.ok(pills.includes(`Picked · ${mark.replace(/ · kept$/, '')}`), mark);}
 // What is going on is one of her picks like the rest: its sheet says why, what else she could have, and how to have less of it.
 {
   await rowOf('Remembering Ada Vale').getByText(/^You’ve seen 2 of their films · died .+ · picks again /).waitFor();
@@ -2361,7 +2367,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.equal(await guest.evaluate(() => window.stayed), true, 'no reload'); assert.equal(await waiting.filter({hasText: 'Being picked'}).count(), 0);
   const EMPTY = 'Nothing good enough today, so it’s on none of the apps. It fills when something is';
   await guest.unroute('**/api/state'); await guest.route('**/api/state', told([{key: 'crew:1', kind: 'crew', name: 'Christopher Nolan, director of Inception', parts: {A: 10, Q: 4}}])); await guest.reload(); await guest.locator('.rows .row', {hasText: held.name}).waitFor();
-  assert.deepEqual(await lines(), [EMPTY]); await shot(guest, 'now-5-own-empty');
+  assert.deepEqual(await lines(), ['Nothing good enough today']); await shot(guest, 'now-5-own-empty');
   await waiting.first().getByRole('button', {name: 'Edit Picked for you'}).click(); await guest.getByRole('dialog', {name: 'Picked for you'}).getByText(EMPTY).waitFor(); await guest.getByRole('dialog', {name: 'Picked for you'}).getByRole('button', {name: 'Close'}).click();
   await guest.unroute('**/api/state');
   // On the hub's Home, by what is going on that is good enough for anyone: one thing, in the first place; the others are each person's.

@@ -71,7 +71,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   good enough that day is left off Home in the apps. A quiet day still has one row: this week's Top 10 or what is new to stream.
   Each says why it is there ("On your watchlist · you've seen Dune and Dune: Part Two · out 15 Dec").
 - **Five places.** A new Home has two picked rows right after Watchlist, then one each after Trending Shows, Genres and Top Rated
-  Shows. Add row adds another ("A picked row"); Remove switches one off.
+  Shows. Add row adds another ("A picked row"); Remove switches one off. On the site each says "Picked · Row 2" where other rows have
+  their switch, the number Kinds of pick uses, so a row named by its pick ("Remembering Michael Caine") is told from the rest; one
+  with nothing today reads "Nothing good enough today".
 - **Remembering someone** and **Someone in the news** are kinds about an actor, from public data only. Someone in the news is off
   until switched on under Kinds of pick.
 - **Kinds of pick.** One list under the rows: each kind in order, what it gives today and why, and which row holds it. Higher in

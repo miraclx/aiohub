@@ -179,6 +179,10 @@ section + section { margin-top: 44px; }
 .diff.added::before { background: var(--accent); }
 .diff.changed::before { border: 1.5px solid var(--accent); }
 .diff-word { font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 2px; }
+/* A pick place's number where other rows have their switch, in the pill Kinds of pick uses (.mark). */
+.row > .mark.picked { flex-shrink: 0; }
+/* On a phone, in two lines about a switch's width, so the row's name keeps its room. */
+@media (max-width: 520px) { .row > .mark.picked { display: grid; justify-items: center; min-width: 52px; padding: 3px 8px; border-radius: 12px; line-height: 1.25; } .row > .mark.picked .sep { display: none; } }
 /* Above a Home with its own changes: how many, Reset, the rows only the Home above shows, and those new there. */
 .notice.differences { display: grid; gap: 4px; justify-content: stretch; }
 .notice.differences p { margin: 0; }
