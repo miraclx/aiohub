@@ -1,6 +1,6 @@
 // Talking to the hub's own API, and keeping what is on screen saved.
 // Changes show at once; a moment later every changed thing is sent as one save each, in order.
-import {SAMPLE} from './data';
+import {SAMPLE, busySaid} from './data';
 import type {Group, Hub, Person} from './data';
 
 /* The preview (an address ending in ?sample) is this same site with a pretend hub behind it: everything the site would ask the
@@ -47,12 +47,7 @@ export const resetTime = (now = Date.now()) => {const at = new Date(now); return
 export const usedUp = () => `Your hub has used today’s allowance. Apps work again at ${resetTime()}. Nothing is lost.`;
 const spentAnswer = (status: number, text: string, ours: boolean) => !ours && (status === 429 || (status >= 500 && /\b1027\b/.test(text)));
 /* A busy day, for the manager (Hub's `busy`, from worker/requests.ts): one plain line, in this device's time. */
-export function busyLine(busy: NonNullable<Hub['busy']>) {
-  const by = busy.top === 'site' ? 'this site' : busy.top;
-  // With no allowance set, the plan's free 100,000 is taken (worker/util.ts, warnedAt), and the line says so.
-  const of = busy.assumed ? `the ${busy.assumed.toLocaleString()} requests a day the free plan allows` : 'today’s allowance';
-  return `Busy day: about ${Math.round(busy.share / 10) * 10}% of ${of} is used${by ? `, mostly by ${by}` : ''}. If it runs out, apps stop until ${resetTime()}.`;
-}
+export const busyLine = (busy: NonNullable<Hub['busy']>) => busySaid(busy, resetTime());
 /* The bar on People can be put away until the next UTC day, on this browser, for each hub. */
 const busyKey = (hub: string) => kept(`busy-hidden:${hub}`), utcDay = () => new Date().toISOString().slice(0, 10);
 export const busyBar = {
