@@ -1996,7 +1996,7 @@ const forYouDetail = {places: {'for-you-1': {key: 'because:m27205', kind: 'becau
 // the rows it is on. Row 4 takes the second Because over the release, never two of a kind side by side: the kept series is Row 3.)
 const KINDS_TODAY = [['More from a movie series', 'More from The Dark Knight · you watched The Dark Knight · 2 more out', 'Row 3 · kept'], ['Before a big release', 'Before Sand: Part Three · out DATE', 'Row 5'],
   ['Pick back up', 'Nothing left partway in the last year', ''], ['Because you watched', 'Inception · you watched Inception on DAY', 'Row 2,Row 4'], ['Remembering someone', 'Ada Vale · you’ve seen 2 of their films · died DATE', 'Row 1'],
-  ['More with an actor', 'No actor in two of your latest films with enough left to watch', ''], ['More from a director', 'Christopher Nolan, director of Inception · Christopher Nolan directed Inception, which you watched on DAY', ''],
+  ['More with an actor', 'No actor in two of your latest films or shows with enough left to watch', ''], ['More from a director', 'Christopher Nolan, director of Inception · Christopher Nolan directed Inception, which you watched on DAY', ''],
   ['Seasonal', 'From the next pick', ''], ['New to stream', 'Too little new out to stream', ''], ['Top 10', 'Movies on Netflix in Nigeria · this week in Nigeria', ''],
   ['Your genres', 'Drama · most of what you watch lately is Drama', ''], ['Something different', 'Western · a change from the usual', ''], ['Someone in the news', 'Off', '']];
 const forYouState = shelf => async route => {const response = await route.fetch(), body = await response.json(), me = body.hub.people[0]; body.hub.forYouHour = 5;
@@ -2101,7 +2101,7 @@ assert.equal(await kindsSet.locator('.about').count(), 0);
 const about = async (kind, text) => {const open = card().getByRole('button', {name: new RegExp(`^${kind}`)}); await open.click(); assert.equal(await open.getAttribute('aria-expanded'), 'true'); await card().getByText(text, {exact: true}).waitFor(); await open.click(); assert.equal(await kindsSet.locator('.about').count(), 0);};
 await about('Pick back up', 'Shows you left partway, last watched between three weeks and a year ago.');
 await about('Top 10', 'What’s most watched on a streaming service where you last played or downloaded something, or worldwide. A different service leads each day. Not from your own watching.');
-await about('More with an actor', 'Films with an actor among the first four names in two or more of your six latest films, less what you’ve seen.');
+await about('More with an actor', 'Films with an actor among the first four names in two or more of your latest films and shows, less what you’ve seen.');
 // Downloads are interest, never watched, and the page says so.
 await guest.getByText('Downloads count as interest, not as watched. Nothing you download is marked watched or sent to Trakt or MDBList.', {exact: true}).waitFor();
 // Dragged by its handle, More from a director goes to the top, and the rows say so at once (the kept row stays): at the top it counts

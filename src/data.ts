@@ -707,7 +707,7 @@ export const ABOUT_THEM = {
   pickup: () => 30,
   // A director of a film they watched, by how recent.
   crew: (r: number) => 35 * r,
-  // An actor in `shared` of their newest films: 30, and 5 for each past two, by how recent the newest is; 35 at most.
+  // An actor in `shared` of their newest films and shows: 30, and 5 for each past two, by how recent the newest is; 35 at most.
   actor: (shared: number, r: number) => Math.min(35, (30 + 5 * (shared - 2)) * r),
   // Someone remembered or in the news: 10 for each of their films they watched or downloaded, 30 at most.
   people: (theirs: number) => Math.min(30, 10 * theirs),

@@ -4297,6 +4297,30 @@ test('More with an actor: someone among the first four billed in two of her newe
     for (const path of ['movie/9701', 'movie/9702', 'person/97000/movie_credits']) delete TMDB[path];
   }
 });
+test('More with an actor counts shows too: someone among the first four billed of a show over all its seasons (aggregate_credits) and of a film she watched; billed fifth in the show, not', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, at = DEC + 31 * 86400e3, now_ = Math.floor(at / 1000), cast = (id, name, order) => ({id, name, order});
+  TMDB['movie/9711'] = {belongs_to_collection: null, genres: [], credits: {crew: [], cast: [cast(97010, 'Both Actor', 1)]}};
+  TMDB['tv/9811/aggregate_credits'] = {cast: [cast(97011, 'Show Lead', 0), cast(97010, 'Both Actor', 2)]};
+  TMDB['person/97010/movie_credits'] = {cast: [...films(97200, 6).map(item => ({...item, vote_count: 900, order: 0})), {id: 9711, title: 'Film 9711', release_date: '2025-01-01', vote_count: 900, vote_average: 7, order: 1}]};
+  sql(`INSERT INTO plays (hub, person, item, title, detail, updated, position, duration, ids) VALUES ('${hubId}', 'ivy', 'ivy-9711', 'Film 9711', 'Movie', ${now_ - 26 * 3600}, 3000, 3000, '{"movie":{"ids":{"tmdb":9711}}}'),
+    ('${hubId}', 'ivy', 'ivy-9811', 'Show 9811', 'Season 1 · Episode 1', ${now_ - 2 * 3600}, 3000, 3000, '{"show":{"ids":{"tmdb":9811}},"episode":{"season":1,"number":1}}')`);
+  const ORDER = ['actor', 'series', 'ahead', 'because', 'pickup', 'remember', 'crew', 'seasonal', 'new', 'top10', 'genres', 'different', 'talked'];
+  try {
+    assert.equal((await owner('PUT', '/api/people/ivy', {...DEE, name: 'Ivy', settings: {forYouOff: only('actor'), forYouOrder: ORDER}})).status, 200);
+    for (let n = 0; n < 6 && !picksOf('ivy'); n++) await cron(at + n * 5 * MIN);
+    const [pick] = Object.values(picksOf('ivy') ?? {});
+    // The show first: it is the newer of the two.
+    assert.deepEqual([pick?.key, pick?.name, pick?.why.had], ['actor:97010', 'More with Both Actor', ['Show 9811', 'Film 9711']], JSON.stringify(picksOf('ivy')));
+    assert.deepEqual(JSON.parse(sql("SELECT body FROM answers WHERE id = 'cast:tv/9811/aggregate_credits'")[0].body).a, [[97011, 'Show Lead'], [97010, 'Both Actor']]);
+    // Billed fifth in the show: one title of hers, so no row.
+    TMDB['tv/9811/aggregate_credits'] = {cast: [cast(97011, 'Show Lead', 0), cast(97010, 'Both Actor', 4)]}; sql("DELETE FROM answers WHERE id = 'cast:tv/9811/aggregate_credits'; UPDATE foryou SET day = '' WHERE person = 'ivy'");
+    for (let n = 0; n < 6 && sql("SELECT day FROM foryou WHERE person = 'ivy'")[0].day === ''; n++) await cron(at + (40 + n * 5) * MIN);
+    assert.deepEqual(picksOf('ivy'), {});
+  } finally {
+    assert.equal((await owner('DELETE', '/api/people/ivy')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'}); sql('DELETE FROM foryou_sync');
+    for (const path of ['movie/9711', 'tv/9811/aggregate_credits', 'person/97010/movie_credits']) delete TMDB[path];
+  }
+});
 test('with nothing new watched a pick that is not timely counts for 5 less for each of the last three days it was shown, from the day’s log', async () => {
   // Nothing changes from day to day (the kind that changes each day is off): fresh first, by what each day placed.
   for (let n = 7; n < 11; n++) await pickDay(DEC + n * 86400e3);
