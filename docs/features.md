@@ -227,10 +227,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
     Anything TMDB marks adult is out under either. A hub's or a group's Home, which is nobody's, goes by the US and then where
     the title is from.
   - **What each rating means.** The table beside the US ratings in `src/data.ts` (RATINGS_BY) covers every country in TMDB's own
-    film and TV rating lists, and Nigeria and Iceland. By the age a rating names: Kids at most 10, Teens at most 13, the US's own
-    G and PG and PG-13 line. So the UK's U and PG are Kids, its 12A and 12 Teens, its 15 neither; Japan's G is Kids, PG12 Teens,
-    R15+ neither; Germany's 6 is Kids and 12 Teens; Korea's 12 is Teens and 15 neither; a 14 (Canada's 14A, Brazil's 14) is
-    neither. The US is exactly as it was: G, PG and TV-Y to TV-PG Kids; PG-13 and TV-14 Teens (TV-14 the one 14 that is). A
+    film and TV rating lists, and Nigeria and Iceland. By the age a rating names: Kids at most 10, by the US's G and PG; Teens: 14
+    and under, as US TV-14. So the UK's U and PG are Kids, its 12A and 12 Teens, its 15 neither; Japan's G is Kids, PG12 Teens,
+    R15+ neither; Germany's 6 is Kids and 12 Teens; Korea's 12 is Teens and 15 neither; a 14 (Canada's 14A, Brazil's 14, the
+    Netherlands' 14, Italy's 14+) is Teens. The US is exactly as it was: G, PG and TV-Y to TV-PG Kids; PG-13 and TV-14 Teens. A
     rating the table does not have (NR, Exempt, a spelling TMDB never listed) is no rating from that country: the next decides.
   - **AIOMetadata's own rows** (search, More like this, lists added by link, the Letterboxd folders) are judged by AIOMetadata, by
     the US rating alone (4.2.3, read from its public source: catalogFilters.ts judges a title's `certification`, which is its US
