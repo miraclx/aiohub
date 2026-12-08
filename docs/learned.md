@@ -450,10 +450,13 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
   Corrected 8 Dec: this entry first said about 1,030 rows a pick, "over half of it the person's own plays read twice, about four rows a
   play". The harness then wrote everyone's history under a hub id of `undefined` (the state answer carries no id), so people had about
   four plays on the hub and the hub-wide reads looked like a per-play cost. Fixed in the harness (the id read from the database).
-  After the change (e99bacc): about 1,110 rows a pick at 100 people (1.47 million rows a day), 1,170 at 50 (0.60 million), and about
-  6,900 for someone with 3,090 plays (17,950 before, on a hub of six such people); the picks the same.
+  The harness also dated each run's history and setup by the clock as it ran, so two runs of one code differed by seconds, and at 100
+  people in 8 of 200 picks; now from the day. After the change (e99bacc): about 1,110 rows a pick at 100 people (1.47 million rows a
+  day), 1,170 at 50 (0.60 million), and about 6,900 for someone with 3,090 plays (17,950 before, on a hub of six such people); the
+  picks the same (one at 100 people made 20 minutes later, the order of who goes next following the clock).
 - Evidence: the harness's runs of a3b4e5e and e99bacc at 6 (3,500 plays of history each), 50 and 100 people, 8 Dec, each run's
-  `pick_days` and `foryou` compared row by row; each statement measured on a local hub of 13,000 plays (Miniflare's D1). Kept privately.
+  `pick_days` and `foryou` compared row by row (a first run with the index oldest first changed one person's seed: plays of the same
+  second came the other way round); each statement measured on a local hub of 13,000 plays (Miniflare's D1). Kept privately.
 - Confidence: measured (local, Miniflare's D1).
 - Led to: migration 0085 (plays_person_recent, newest first like plays_recent, so plays of the same second keep their order: read the
   other way, one person's pick took another seed); one read of the latest plays a pick (HERE carries `place`); the seen turn reads what
