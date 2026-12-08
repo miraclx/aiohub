@@ -2593,6 +2593,45 @@ test('a service’s folder under a content limit asks for what is on it in the o
   for (const limit of ['kids', 'teen']) assert.deepEqual(images.map(image => serviceOf('movies-by-service', image, limit)), ['350', '8', '337', '1899', '9', '2303'].map(provider => ({provider, region: 'US'})), limit);
   assert.equal(serviceOf('movies-by-service', images[1], 'all'), null);
 });
+/* A content limit's chain (learned:D-LM-1; worker/limit.ts, passes, and the table in src/data.ts): the person's country, then the US,
+   then where the title is from; the first that rates it decides; rated nowhere, Teens only. From TMDB's one answer for a title, as kept. */
+test('a content limit judges a title by the first rating along its chain: their country, the US, where it is from; rated nowhere, Teens lets it in and Kids does not; a rating the table does not know is none', {skip: !process.features.typescript}, async () => {
+  const {passes, recordOf, ratingsIn, current} = await bundled("export {passes, recordOf, ratingsIn, current} from './worker/limit';");
+  const film = (from, ...countries) => ratingsIn({origin_country: from, release_dates: {results: countries.map(([iso_3166_1, ...certs]) => ({iso_3166_1, release_dates: certs.map(certification => ({certification}))}))}}, 'movie');
+  const show = (from, ...countries) => ratingsIn({origin_country: from, content_ratings: {results: countries.map(([iso_3166_1, rating]) => ({iso_3166_1, rating}))}}, 'series');
+  const judged = (type, ratings, cc) => ['kids', 'teen'].map(limit => passes(type, recordOf(ratings, cc), limit, cc));
+  // An anime with only Japan's 12-and-up rating, for someone in Nigeria (no rating there) or nowhere known: Japan's decides.
+  const anime = film(['JP'], ['JP', 'PG12']);
+  assert.deepEqual(judged('movie', anime, 'NG'), [false, true]); assert.deepEqual(judged('movie', anime, ''), [false, true]);
+  assert.deepEqual(judged('movie', film(['JP'], ['JP', 'G']), 'NG'), [true, true]); assert.deepEqual(judged('movie', film(['JP'], ['JP', 'R15+']), 'NG'), [false, false]);
+  // Rated nowhere along the chain (its country's and the US's empty, a rating only elsewhere): Teens lets it in, Kids leaves it out.
+  // TMDB with no entry for it at all is the same; one TMDB marks adult is out under either.
+  assert.deepEqual(judged('movie', film(['KR'], ['FR', '16']), 'NG'), [false, true]); assert.deepEqual(judged('series', show([], ['US', '']), 'GB'), [false, true]);
+  assert.deepEqual(['kids', 'teen'].map(limit => passes('movie', recordOf(null, 'NG'), limit, 'NG')), [false, true]);
+  assert.deepEqual(judged('movie', {...film(['US']), x: 1}, 'NG'), [false, false]);
+  // Rated R in the US and 15 in the UK, for someone in the UK: the UK's decides (out of Teens as well). The UK's decides the other
+  // way too: 12A there lets an R film into Teens for them and nobody else; 15 there keeps a PG-13 film out for them alone.
+  assert.deepEqual(judged('movie', film(['US'], ['US', 'R'], ['GB', '15']), 'GB'), [false, false]);
+  assert.deepEqual(judged('movie', film(['US'], ['US', 'R'], ['GB', '12A']), 'GB'), [false, true]); assert.deepEqual(judged('movie', film(['US'], ['US', 'R'], ['GB', '12A']), 'NG'), [false, false]);
+  assert.deepEqual(judged('movie', film(['US'], ['US', 'PG-13'], ['GB', '15']), 'GB'), [false, false]); assert.deepEqual(judged('movie', film(['US'], ['US', 'PG-13'], ['GB', '15']), 'NG'), [false, true]);
+  // A title rated in the US alone is judged as before the chain (CERTS, every rating a film carries passing), whatever their country.
+  for (const [type, certs] of [['movie', ['G', 'PG', 'PG-13', 'R', 'NC-17', 'G|PG', 'PG|R', '']], ['series', ['TV-Y', 'TV-Y7', 'TV-G', 'TV-PG', 'TV-14', 'TV-MA']]]) for (const cert of certs) for (const cc of ['', 'US', 'NG', 'GB']) {
+    const ratings = type === 'movie' ? film(['US'], ['US', ...cert.split('|')]) : show(['US'], ['US', cert]);
+    if (cert) assert.deepEqual(judged(type, ratings, cc), ['kids', 'teen'].map(limit => passes(type, cert, limit)), `${type} ${cert} ${cc}`);
+  }
+  // A rating the table does not know (a spelling TMDB never listed, NR) is none from that country: the next one decides.
+  assert.deepEqual(judged('movie', film(['US'], ['GB', 'Advisory'], ['US', 'PG']), 'GB'), [true, true]);
+  assert.deepEqual(judged('movie', film(['JP'], ['US', 'NR'], ['JP', 'R15+']), 'NG'), [false, false]);
+  assert.deepEqual(judged('series', show(['KR'], ['US', 'Unrated'], ['KR', '15']), ''), [false, false]);
+  // Spelt as TMDB sometimes does: MA15+ is MA 15+, K12 is K-12.
+  assert.deepEqual(judged('movie', film(['AU'], ['AU', 'MA15+']), 'AU'), [false, false]); assert.deepEqual(judged('movie', film(['FI'], ['FI', 'K12']), 'FI'), [false, true]);
+  // What is kept: only the countries the chain asks, theirs even when empty, and where it is from; a record before the chain, or for
+  // another country, is looked up again.
+  assert.equal(recordOf(film(['JP'], ['JP', 'PG12'], ['FR', '12'], ['US', 'NR']), 'NG'), 'US:NR;NG:;JP:PG12;@JP');
+  assert.ok(current('US:NR;NG:;JP:PG12;@JP', 'NG') && current('US:NR;NG:;JP:PG12;@JP', '') && !current('US:NR;NG:;JP:PG12;@JP', 'GB') && !current('PG-13', '') && !current(undefined, ''));
+  // A record before the chain is judged as it was: the US rating alone, nothing with none.
+  assert.deepEqual(['kids', 'teen'].map(limit => passes('movie', '', limit)), [false, false]); assert.deepEqual(['kids', 'teen'].map(limit => passes('movie', 'PG-13', limit)), [false, true]);
+});
 test('Up Next goes by the furthest episode finished: a rewatch of an early one, here, on MDBList or across the two, never takes it back', {skip: !process.features.typescript}, async () => {
   const {env, run} = await memoryDb(), work = await bundled("export {watchedOf} from './worker/rows'; export {putSecret} from './worker/util';"), was = globalThis.fetch;
   const show = (tmdb, title) => ({title, ids: {tmdb}}), episode = (tmdb, title, season, number, day) => ({last_watched_at: `2026-11-${day}T20:00:00Z`, episode: {season, number, show: show(tmdb, title)}});

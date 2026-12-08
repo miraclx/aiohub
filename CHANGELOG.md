@@ -4,6 +4,16 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- Content limits judge a title by the best rating there is: the person's own country (where they last played or downloaded
+  something), then the US, then the country the title is from; the first that rates it decides. Rated nowhere along that chain,
+  Teens lets it in and Kids leaves it out, as AIOMetadata's own rows already did. Before, the hub's own rows went by the US rating
+  alone and left every title without one (most anime, many foreign films and documentaries) out of Teens too. Each country's
+  ratings are mapped to the two limits by age in a table beside the US ratings (src/data.ts): Kids at most 10, Teens at most 13, the
+  US exactly as before; every country in TMDB's rating lists, and Nigeria and Iceland. No more calls to TMDB: one answer per title
+  has every country (a film's comes with its release dates, which Before a big release already asks for, so one call now serves
+  both; a show's with its details). Ratings kept from before are judged as before until a row lists the title again and the ratings
+  step looks it up. AIOMetadata's own rows still go by the US rating alone; docs/features.md, Content limits, says where the two
+  differ (learned:D-LM-1, L-LM-01). Setups are unchanged.
 - For you picks read far less of the database: about 1,100 rows a pick instead of about 21,800 at 100 people, the same picks. A pick read
   everyone's plays on the hub to find a person's latest ones, twice, and read everything the person had seen twice; it now reads their
   own latest plays once, by an index of their own (migration 0085), and what they have seen once. A day of the local test hub at 100
