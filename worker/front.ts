@@ -1568,6 +1568,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // `keeps`: an answer put away for next time, asked for at `at`. Nothing of it is used while paused or past the day's limit.
   // `paged`: the same for a page past the first few, which is never kept; only where its list ends is learnt from it (kept.ts, ended).
   const paged = seat && !says && seat.kind === VIA && request.method === 'GET' ? await ticketOf(env, url, lower, seat, clientOf(request)) : null, ticket = paged?.deep ? null : paged;
+  // Paused or past the day's limit nothing kept is used, but a list of their libraries still leaves out their own rows noted as empty
+  // (kept.ts, shown): read for that alone (`listing`), so an empty Watchlist is not a library with nothing in it.
+  const listing = seat && says && seat.kind === VIA && request.method === 'GET' ? await ticketOf(env, url, lower, seat, clientOf(request)).then(got => got?.views ? got : null) : null;
   // A page past where its list ends, as their server said a moment ago: answered at once.
   const beyond = paged ? pastEnd(paged) : null;
   if (beyond !== null) return new Response(beyond, {status: 200, headers: {...CORS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-hub-kept': 'end', 'x-hub-total-ms': String(Date.now() - started)}});
@@ -1823,6 +1826,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (upstream.status === 200 && !failing(upstream) && !joined && !live.from) ctx.waitUntil(logged('keep', keeps(live, text, askedAt)));
     if (upstream.status === 200 && type.includes('json')) text = await shown(ticket, was, text, recheckEmpty, Date.now() + later);
   }
+  if (listing && live && upstream.status === 200 && type.includes('json')) {const notes = await look(env, listing, Date.now() + later).catch(() => null); text = await shown(listing, notes === 'old' ? null : notes, text, recheckEmpty, Date.now() + later);}
   // Suggestions as someone types (/Search/Hints), which some apps search by alone: AIOMetadata has none unless its server has LumiereDB
   // (4.2.3, jellyfin suggestHints), so an empty answer is filled from its own search, under their content limit like any other.
   // A server whose suggestions were empty where its search found titles is not asked for them again for HINTLESS (above).

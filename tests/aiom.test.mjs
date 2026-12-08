@@ -7228,6 +7228,11 @@ test('her own row with nothing in it is left out of her libraries: noted as the 
     assert.deepEqual(await libraries(), {how: 'kept', names: all.slice(1), total: 6});
     sql("DELETE FROM kept WHERE person = 'ada'"); assert.deepEqual(await libraries(), {how: 'fresh', names: all.slice(1), total: 6});
     assert.deepEqual((await libraries(ada, `/Users/${me}/Items`)).names, all.slice(1)); assert.deepEqual((await libraries(ada, `/Users/${me}/Items?Recursive=true`)).names.length, 1, 'never from anything else');
+    // Paused (as past the day's limit), nothing kept is used, but her libraries still leave the empty row out, count and all.
+    {const pause = async on => {const me = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: me.name, groupId: me.groupId, rows: me.rows, settings: me.settings, can: me.can, paused: on, trakt: me.trakt, lists: me.lists, v: me.v})).status, 200);};
+      await pause(true);
+      try {const got = await ada('/UserViews'), body = JSON.parse(got.text); await idle(); assert.equal(got.how, null, 'no copy while paused'); assert.deepEqual({names: body.Items.map(item => item.Name), total: body.TotalRecordCount}, {names: all.slice(1), total: 6});}
+      finally {await pause(false); await idle();}}
     // The notes not read in time (a slow database): nothing is left out.
     const slow = JSON.parse((await ada('/UserViews', {headers: {'x-test-slow': '1500'}})).text); await idle(); assert.equal(slow.Items.length, 7);
     // What is kept is her server's whole answer: the row is back as soon as its note goes.
