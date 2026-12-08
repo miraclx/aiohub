@@ -13,6 +13,7 @@
    GET /lists/liked and GET /lists/{id}/items. */
 import type {Env} from './util';
 import {getSecret, now, oldestFirst} from './util';
+import {NODES} from '../src/graph';
 import {LINK, read, readPages} from './trakt';
 import {likedLists, mdblist} from './mdblist';
 import type {Mdb} from './mdblist';
@@ -44,7 +45,7 @@ export function shelved<T extends {id: string}>(lists: T[]): T[] {
 }
 /* The lists a row holds, of those kept. */
 export const shelfOn = (row: string, shelf: Shelf[]) => shelf.filter(list => likedList(list.id) === (row === LIKED_ROW));
-const DAY = 86400, RETRY = 3600, CALLS = 38, HUB = '#hub';
+const DAY = 86400, RETRY = 3600, CALLS = NODES.shelf.calls, HUB = '#hub';
 export interface Shelf {id: string; title: string; first: string; cover: string}
 type TraktList = {name?: string; item_count?: number; ids?: {trakt?: number}};
 type Media = {ids?: {tmdb?: number | null}; votes?: number};

@@ -21,6 +21,7 @@ import {CERTS} from '../src/data';
 import type {Limit} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now} from './util';
+import {NODES} from '../src/graph';
 import {FIND_OF, TMDB_OWNER, askFor, readAhead, found, limitOf, tagOf, tmdb} from './foryou';
 export {found};
 import type {Ask} from './foryou';
@@ -30,7 +31,7 @@ export const RATINGS = 'certs', RECS = 'recs';
 // CALLS: the TMDB calls one run makes at most (a title known by its TMDB id takes one, one known only by its IMDb id two).
 // WANT: the titles that may wait for one person. KEPT: the ratings kept for one person, the newest. A title TMDB did not
 // answer for is not asked about again for a day.
-const CALLS = 20, WANT = 300, KEPT = 3000, DAY = 86400, RETRY = 6 * 3600, HUB = '#hub';
+const CALLS = NODES.ratings.calls, WANT = 300, KEPT = 3000, DAY = 86400, RETRY = 6 * 3600, HUB = '#hub';
 // `fits`: the limit a TMDB search that found it asked to be rated for (everyone.ts): it passes that limit until its own rating is known.
 export interface Rated {id: string; type: 'movie' | 'series'; tmdb?: number; fits?: Limit}
 /* `certs`: US ratings by tag (foryou.ts, tagOf). `ids`: the TMDB id of a title known only by its IMDb id (0: TMDB has none).

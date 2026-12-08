@@ -28,6 +28,7 @@
    for a Home without MDBList, every Genres folder is as it was. */
 import type {Env} from './util';
 import {getSecret, now} from './util';
+import {NODES, hourOf} from '../src/graph';
 import {SERVICE_COUNTRY, current, rowsOf} from '../src/data';
 import type {Limit, Row, Settings} from '../src/data';
 import {blend, followed, inTurns, legOf, themed, unsure} from './blend';
@@ -39,8 +40,8 @@ import type {Item} from './rows';
 import shipped from './collections.json';
 
 const HUB = '#hub', ROUND = 'services', ROW = 'movies-by-service', GENRES = 'movies-by-genre', COUNTRY = SERVICE_COUNTRY, SLUG = 'united-states', DAY = 86400;
-// HOUR: when a day's round begins (UTC): hours before the day's other work (4:00), so it meets nothing it would wait behind.
-const CALLS = 36, CLAIM = 600, HOUR = 1, KEEP = 7 * DAY, CHARTED = 4 * DAY, PLACED = 7 * DAY, NOT_PLACED = 20 * 3600, AGAIN = 3600, TRIES = 3;
+// HOUR: when a day's round begins (UTC; its clock, src/graph.ts): hours before the day's other work (4:00), so it meets nothing it would wait behind.
+const CALLS = NODES.services.calls, CLAIM = 600, HOUR = hourOf('services'), KEEP = 7 * DAY, CHARTED = 4 * DAY, PLACED = 7 * DAY, NOT_PLACED = 20 * 3600, AGAIN = 3600, TRIES = 3;
 // PAGES: of popular and of new, each. TREND: of the week's trending. LIST: how much of today's list is kept; SEARCH: its pages, where it is a search.
 // A genre's: THEMED pages of its theme (its first sixty count), DEEP of a search (its first two hundred, as the study read them).
 // WEEK: a genre's TMDB answers are asked again after it, and used up to LATE old meanwhile. THEME: how many titles a theme needs.

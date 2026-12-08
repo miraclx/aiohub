@@ -189,7 +189,7 @@ export const logged = (what: string, work: Promise<unknown>) => work.catch(error
 /* The UTC hour from which the day's work is done, a person a run: Trakt and MDBList compared (drift.ts), what never reached either
    sent (sync.ts), and Recommended rows, Up Next and New for you worked out (recs.ts, dayHour: RECS_HOUR moves those alone). The
    For you picks have an hour of their own (foryou.ts, pickHour). */
-export const DAILY_HOUR = 4;
+export {DAILY_HOUR} from '../src/graph';
 // (A chunk at a time: spread whole, a large value, a backup's page, is more arguments than a call takes.)
 export const b64 = (bytes: Uint8Array) => {let text = ''; for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000)); return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');};
 export const unb64 = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));

@@ -4661,6 +4661,30 @@ test('a finished watch picks one row again within minutes, with what was just wa
   sql(`DELETE FROM plays WHERE item = '${LONGER}'; DELETE FROM sittings WHERE item = '${LONGER}'; UPDATE foryou SET fresh = '${keptFresh.replace(/'/g, "''")}' WHERE person = 'ada'`); trakt.calls.length = calls;
   await setPerson('ada', me => {const {forYouOff: _, forYouOrder: _o, ...settings} = me.settings; return {settings};}); await settle(day + 110 * MIN);
 });
+/* A change reaches only what the source graph declares (src/graph.ts; worker/graph.ts, spread): the edges into a person's picks. */
+test('a change re-picks only what the source graph says: her Home saved as it was, or her watchlist moved, re-picks nothing before the next day’s pick; her kinds of pick changed re-picks every place on the next run', async () => {
+  const day = DEC + 18 * 86400e3, graph = (await (await fetch(`${BASE}/api/__test/graph`)).json()).nodes, edge = (node, on) => graph[node].edges.find(item => item.on === on);
+  // As declared: a finish one place, 3 a day (the test above); a save every place; the watchlist and what is going on wait for the pick hour.
+  assert.deepEqual([edge('picks', 'finished').remakes, edge('picks', 'finished').most, edge('picks', 'rows').remakes, edge('picks', 'watchlist').remakes, edge('picks', 'moments').remakes], ['one', 3, 'all', 'clock', 'clock']);
+  const row = () => sql("SELECT day, sig, picks, at FROM foryou WHERE person = 'ada'")[0], noted = () => sql("SELECT person FROM rows_cache WHERE kind = 'foryou_changed'").map(item => item.person);
+  const picking = async from => {for (let n = 0; n < 6 && noted().length; n++) await cron(from + n * 5 * MIN);};
+  await settle(day + 120 * MIN); const was = row();
+  // Her Home saved as it is: nothing her picks read changed, so nothing is noted and no run picks.
+  await setPerson('ada', () => ({})); assert.deepEqual(noted(), []);
+  // Her watchlist moves (a film added on MDBList): read at her next pick, never a pick of its own.
+  const listed = lists.watchlist; lists.watchlist = [{id: 680, mediatype: 'movie', imdb_id: 'tt0110912', title: 'Pulp Fiction', watchlist_at: ago(0)}, ...listed];
+  try {
+    for (let n = 0; n < 4; n++) await cron(day + (125 + n * 5) * MIN);
+    assert.deepEqual(row(), was, 'nothing re-picked before the next day’s pick');
+  } finally {lists.watchlist = listed;}
+  // Her kinds of pick changed: noted, and every place picked anew on the next runs; then back as they were, the same way.
+  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('because')}})); assert.deepEqual(noted(), ['ada']);
+  await picking(day + 150 * MIN); const now = row();
+  assert.deepEqual(noted(), []); assert.notEqual(now.sig, was.sig); assert.ok(now.at > was.at);
+  assert.ok(Object.values(JSON.parse(now.picks)).every(pick => pick.kind === 'because'), now.picks);
+  await setPerson('ada', me => {const {forYouOff: _, ...settings} = me.settings; return {settings};}); assert.deepEqual(noted(), ['ada']);
+  await picking(day + 185 * MIN); await settle(day + 220 * MIN); assert.equal(row().sig, was.sig); assert.equal(row().day, was.day);
+});
 /* Downloads as interest (worker/rows.ts, interestOf): a title's file fetched with no sitting to go with it. Dee has no account
    and has played nothing: she downloaded two films and an episode, in London. */
 const DEE = {rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, trakt: false, lists: false, name: 'Dee', groupId: 'mein'};

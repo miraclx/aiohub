@@ -46,6 +46,7 @@ import {RATINGS, RECS, passes, ratedBy, ratingsOf, wanting} from './limit';
 import {SETUPS_OWNER, SETUPS, SETUPS_VERSION, inStep, placeCatalog, syncInTurn} from './native';
 import {picked} from './kept';
 import {changed as homeChanged} from './notice';
+import {NODES, hourOf} from '../src/graph';
 import {refreshShelf} from './shelf';
 import {MOMENTS, NEWS, moments, momentsOf} from './moments';
 import type {Moment} from './moments';
@@ -54,7 +55,7 @@ import type {Synced} from './native';
 export {TMDB_OWNER};
 // SEED_LOOKUPS: how many titles known only by an IMDb id have their TMDB id looked up for one person's picks (withTmdb).
 // SEED_SHOWS: how many shows watched short of SEED_EPISODES have their number of episodes looked up (seeding).
-const DAY = 86400, HOUR = 5, CALLS = 22, SEED_LOOKUPS = 12, SEED_SHOWS = 4, DEEP = 60, HUB = '#hub', SYNC_TRIES = 12, PASSED = 2, SYNC_BUDGET = 16;
+const DAY = 86400, CALLS = NODES.picks.calls, SEED_LOOKUPS = 12, SEED_SHOWS = 4, DEEP = 60, HUB = '#hub', SYNC_TRIES = 12, PASSED = 2, SYNC_BUDGET = NODES.setups.calls;
 const TODAY = '__tmdb_date__:today:to';
 export interface Pick {
   kind: string; key: string; name: string; type: 'movie' | 'series';
@@ -81,8 +82,8 @@ const read = <T>(text: string | null | undefined, or: T): T => {try {return (JSO
    foryou_upnext_<show>-<show>-… (AIOMetadata never hides watched titles from a row whose id says upnext, so a show part watched
    stays in it), and foryou_top10_<country file>_<service>_<chart> (a Top 10 under a content limit, from the charts kept today). */
 export const FOR_YOU_SERVED = /^foryou_(?:because_[ms]\d{1,9}|series_\d{1,9}|(?:crew|actor)_\d{1,9}|(?:genres|different)_\d{1,6}|new_(?:world|[a-z]{2})|popular_(?:movie|series)|acclaimed_movie|before_upnext_\d{1,9}_\d{1,9}|upnext_\d{1,9}(?:-\d{1,9}){0,19}|person_[a-z]+_upnext_\d{1,9}|top10_[a-z-]{1,40}_[a-z0-9-]{1,40}_(?:movies|series|kids-movies|kids-tv-shows))$/;
-/* The UTC hour the day's picking starts (FORYOU_HOUR, else HOUR). */
-export const pickHour = (env: Env) => Number(env.FORYOU_HOUR ?? HOUR);
+/* The UTC hour the day's picking starts: the picks' clock (src/graph.ts; FORYOU_HOUR moves it). */
+export const pickHour = (env: Env) => hourOf('picks', env);
 export const namesOf = (text: string): Record<string, string> => {
   try {return Object.fromEntries(Object.entries(JSON.parse(text) as Record<string, Pick>).map(([place, pick]) => [place, pick.name]));} catch {return {};}
 };
@@ -1183,7 +1184,7 @@ async function gathered(env: Env, item: Due, time: number) {
 /* `seen`: the titles finished lately (newest first), each of which counts once; `due`: when one was finished and not yet picked
    from; `at`: when a row was picked again for one, so it happens at most FRESH times a day. */
 interface Fresh {seen?: string[]; due?: number; at?: number[]}
-const FRESH = 3, SEEN = 30;
+const FRESH = NODES.picks.edges.find(edge => edge.on === 'finished')!.most!, SEEN = 30;
 /* A title someone played to the end (front.ts): the next run picks one of their For you rows again, so what they just watched can
    come up within minutes. Only for someone picked for already; a title finished again counts no more. Over what was read only, so
    a run or another report meanwhile is never undone. */

@@ -26,7 +26,8 @@
 import {rowsOf, watchedTitles} from '../src/data';
 import type {Limit, Row, Settings} from '../src/data';
 import type {Env} from './util';
-import {DAILY_HOUR, getSecret, now, oldestFirst, plain} from './util';
+import {getSecret, now, oldestFirst, plain} from './util';
+import {NODES, hourOf} from '../src/graph';
 import {INTEREST, downloadsOf, hiddenIn, hiddenKept, hiddenShows, interestOf, interestRule, keysOf, listedOf, watchedOf} from './rows';
 import type {Download, Interest} from './rows';
 import type {Item} from './rows';
@@ -41,7 +42,7 @@ export {RECS};
 export const AHEAD = 'ahead';
 // Tried again this long after a run with nothing watched to go on (or no TMDB key yet), and after one with ratings still to look up.
 // A run reads their watching and watchlist first (a page of each), so it asks TMDB less than a For you run does.
-const CALLS = 16, DAY = 86400, SEEDS = 10, MOST = 60, CERTS_KEPT = 800, RETRY = 6 * 3600, SOON = 600, HUB = '#hub';
+const CALLS = NODES.recs.calls, DAY = 86400, SEEDS = 10, MOST = 60, CERTS_KEPT = 800, RETRY = 6 * 3600, SOON = 600, HUB = '#hub';
 // `ran`: when it was last worked out (its row's own time says when it is due again). `listed`: every id of what was on a watchlist,
 // as the step saw it (seen.ts, seenKeys; `seen`, in a row kept from before, held what they watched too). `shown`: worked out with
 // Watched titles Shown everywhere, so what they have seen is kept too, after the rest (worked out again when that changes).
@@ -89,8 +90,8 @@ export async function scan(env: Env): Promise<Scan> {
     linked: new Set(env.TRAKT_CLIENT_ID ? secrets.filter(row => row.kind === LINK).map(row => `${row.hub}/${row.owner}`) : []), keyed: new Set(secrets.filter(row => row.kind === 'mdblist').map(row => `${row.hub}/${row.owner}`)),
     synced: new Set((syncs.results as {hub: string; person: string}[]).map(row => `${row.hub}/${row.person}`)), fetched: new Set((fetched.results as {hub: string; person: string}[]).map(row => `${row.hub}/${row.person}`))};
 }
-/* The UTC hour from which the day's two steps run (RECS_HOUR, else DAILY_HOUR). */
-export const dayHour = (env: Env) => Number(env.RECS_HOUR ?? DAILY_HOUR);
+/* The UTC hour from which the day's two steps run: Recommended's clock (src/graph.ts; RECS_HOUR moves it, else DAILY_HOUR). */
+export const dayHour = (env: Env) => hourOf('recs', env);
 /* One step, from dayHour: the next person whose Recommended rows are on a Home of theirs and were not worked out
    in the last day (or under the limit, or Watched titles Shown everywhere or not, they have now) has them worked out and kept: of
    those, whoever's were worked out longest ago (never: first), whatever their hub (util.ts, oldestFirst). `when` is when the run was

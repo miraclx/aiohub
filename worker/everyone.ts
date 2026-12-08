@@ -26,6 +26,7 @@ import type {Limit} from '../src/data';
 import {CERTS, POPULAR} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now} from './util';
+import {NODES} from '../src/graph';
 import {fresh, get, keyOf, read, source} from './source';
 import type {Source} from './source';
 import {SEARCH_OF, answered, askFor, discover, wantKey} from './foryou';
@@ -38,7 +39,7 @@ import type {Item, Opened, Served} from './rows';
 const DAY = 86400, HOUR = 3600, HUB = '#hub';
 // PAGES: of a TMDB search (twenty a page); WEEK_PAGES: of TMDB's trending of the week. CHART: titles asked of a Trakt chart. CALLS:
 // the most one making asks (a search's pages and one stand-in). LIST: titles kept of a list. RETRY: see answering, below.
-const PAGES = 5, WEEK_PAGES = 2, CHART = 100, LIST = 500, CALLS = 8, RETRY = 60;
+const PAGES = 5, WEEK_PAGES = 2, CHART = 100, LIST = 500, CALLS = NODES.everyone.calls, RETRY = 60;
 type Kind = 'movie' | 'series';
 
 /* ---------- what is asked ---------- */

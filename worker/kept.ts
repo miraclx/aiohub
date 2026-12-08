@@ -59,6 +59,7 @@ import type {Env} from './util';
 import {FIVE_MINUTES, MOUNT, firstIn, hex, inTurn, now, outward, serverIdFor, sha, swap, unseal} from './util';
 import {EMPTY, OWN_LISTS, customId, ownCatalog} from './rows';
 import {everybodys} from './native';
+import {NODES} from '../src/graph';
 
 /* RECIPE: raised when what is kept, or how it is made from an answer, changes: a copy from before is asked for anew, never used.
    Times in milliseconds. MOST: the most bytes of one answer (a row of the database holds 2 MB, and AIOMetadata gives 50 titles
@@ -533,7 +534,7 @@ export const forgetKept = () => {under.clear(); checking.clear(); told.clear(); 
    Trending or the folders, which go on being asked for again behind as they age. Read from kept_people, never every person: everyone
    with a copy has a row there (keep writes it with the copy, and prune lets it go only with the last of them), and a row as it is first
    written (made 0, setup '') is due, as no row at all was before. */
-const QUIET = 180_000, BACK = 1_800_000, TRIES = 3, USED = 2 * 86_400_000, EACH = 24, CALLS = 36, AT_ONCE = 5;
+const QUIET = NODES.kept.edges.find(edge => edge.on === 'played')!.after! * 1000, BACK = 1_800_000, TRIES = 3, USED = 2 * 86_400_000, EACH = 24, CALLS = NODES.kept.calls, AT_ONCE = 5;
 const EVERY = `(m.setup != ${SETUP} OR m.void > m.made OR ${HIDES})`;
 const DUE = `FROM kept_people m CROSS JOIN secrets s ON s.hub = m.hub AND s.owner = m.person AND s.kind = 'aiom' CROSS JOIN people p ON p.hub = m.hub AND p.id = m.person JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp
   WHERE (m.moved > m.made OR m.setup != ${SETUP}) AND p.paused = 0 AND coalesce(json_extract(g.data, '$.paused'), 0) = 0 AND m.moved < ?1 AND m.again < ?1 + ${QUIET} AND EXISTS (SELECT 1 FROM kept k WHERE k.hub = p.hub AND k.person = p.id AND k.down = 0 AND k.used > ?2 AND (k.acts = 1 OR ${EVERY}))`;

@@ -27,7 +27,7 @@ import {limitOf} from './foryou';
 import type {Item as Title} from './rows';
 import type {Cell} from './carry';
 import {packed, server, unpacked} from './here';
-import {moved} from './kept';
+import {marks} from './graph';
 import type {Ids, Item, Server, Via} from './here';
 
 export type Pair = 'here-trakt' | 'here-mdblist' | 'mdblist-here' | 'mdblist-trakt';
@@ -249,7 +249,7 @@ export async function saves(env: Env, hub: string, person: string, to: 'mdblist'
       if (!movies.length && !shows.length) return {added: 0, left: 0};
       const got = await ask('/watchlist/items/add', {movies, shows});
       if (got.status !== 200 && got.status !== 201) return NO_ANSWER.mdblist;
-      await moved(env, hub, person).run();
+      await env.DB.batch(marks(env, 'watchlist', {hub, person}));
       const said = (got.body as {added?: {movies?: number; shows?: number}} | null)?.added;
       return {added: (said?.movies ?? 0) + (said?.shows ?? 0), left: 0};
     }
@@ -261,10 +261,10 @@ export async function saves(env: Env, hub: string, person: string, to: 'mdblist'
       if (own.counter.calls > BUDGET) break;
       const got = await own.heart(item.Id, true);
       // (It may have taken the last one all the same.)
-      if (got === 'down') {await moved(env, hub, person).run(); return NO_ANSWER.server;}
+      if (got === 'down') {await env.DB.batch(marks(env, 'watchlist', {hub, person})); return NO_ANSWER.server;}
       tried++; if (got === 'done') added++;
     }
-    if (added) await moved(env, hub, person).run();
+    if (added) await env.DB.batch(marks(env, 'watchlist', {hub, person}));
     // One their server will not take would be asked again each pass: a pass that added none is the last.
     return {added, left: added ? lacking.length - tried : 0};
   } catch {return NO_ANSWER.server;}

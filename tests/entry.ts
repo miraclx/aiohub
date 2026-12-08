@@ -2,7 +2,7 @@
 // /api/__test/sql reads and changes the local database directly, /api/__test/idle answers once the work the Worker carries on
 // with after its answers (waitUntil) is over, and /api/__test/vars sets a few of the Worker's settings (its vars) for the tests that
 // follow, over what the run started it with: so one Worker can be tried with a setting and without it; /api/__test/tally says how many
-// kept answers it has read (worker/source.ts); /api/__test/reads what every statement since the last look read (worker/reads.ts); /api/__test/step runs one step of the background work alone (`streams`, `homes`, `leaving`, `failover` or `needs`), so
+// kept answers it has read (worker/source.ts); /api/__test/reads what every statement since the last look read (worker/reads.ts); /api/__test/graph the source graph as declared (src/graph.ts); /api/__test/step runs one step of the background work alone (`streams`, `homes`, `leaving`, `failover` or `needs`), so
 // a test of it starts no picks or syncs a later test does not expect. Only tests/run.sh starts this file (`wrangler dev tests/entry.ts`). A deploy never
 // carries the routes: wrangler.jsonc's main is worker/index.ts, and nothing else names this file. Even run by mistake, they answer
 // only with TEST_WHERE on (the local test run's switch, worker/util.ts) and only on this machine's own address. (They sit under
@@ -17,6 +17,9 @@ import {forgetServerIds, named, runEvery} from '../worker/util';
 import {homesReady, leaving, ready} from '../worker/native';
 import {failover} from '../worker/failover';
 import {needsTold} from '../worker/needs';
+import {NODES} from '../src/graph';
+import type {NodeId} from '../src/graph';
+import {marked} from '../worker/graph';
 // The settings a test set (/api/__test/vars), over the ones the run started the Worker with. Only these names.
 const SETTABLE = new Set(['DAILY_REQUESTS', 'KEPT', 'KEPT_MB', 'HISTORY_KB', 'SERVER_UPTIME', 'RUN_EVERY_MINUTE']);
 let vars: {DAILY_REQUESTS?: string; KEPT?: string; KEPT_MB?: string; HISTORY_KB?: string; SERVER_UPTIME?: string; RUN_EVERY_MINUTE?: string} = {};
@@ -78,6 +81,8 @@ export default {
     if (url.pathname === '/api/__test/reads' && request.method === 'GET') return Response.json(readsLog.splice(0));
     // What the Worker counted, written to the day's row now (as it is every 2,000 rows or 5 minutes).
     if (url.pathname === '/api/__test/reads' && request.method === 'POST') {await flushReads(env, true); return Response.json({flushed: true});}
+    // The source graph as declared (src/graph.ts), and every edge it says a change marks that has no mark (worker/graph.ts): none.
+    if (url.pathname === '/api/__test/graph' && request.method === 'GET') return Response.json({nodes: NODES, unmarked: (Object.keys(NODES) as NodeId[]).flatMap(id => NODES[id].edges.filter(edge => edge.mark && !marked(id, edge.on)).map(edge => `${id} on ${edge.on}`))});
     // One step of the cron alone (worker/index.ts names it the same), and whether it called anyone.
     if (url.pathname === '/api/__test/step' && request.method === 'POST') {
       // (`failover`: at `time` (ms, now when not given), a full run's or, with full=0, one between the fifth minutes'.)

@@ -500,7 +500,7 @@ await job('Filling gaps in MDBList').getByText(/^Every day from \d[^;]+\.$/).wai
 assert.equal(await work.getByText(/matching|scrobbl|progress/i).count(), 0);
 await job('Keeping Trakt and MDBList matched').getByText(/^Every day at \d[^;]+\.$/).waitFor(); await job('Keeping Trakt and MDBList matched').getByText('Not run yet').waitFor(); await job('Keeping Trakt and MDBList matched').getByText(/^next run (today|tomorrow)$/).waitFor();
 // Recommended rows the hub works out itself: from four (UTC), so this run before then left it be.
-await job('Recommended rows').getByText(/^Every day from \d[^;]+\.$/).waitFor(); await job('Recommended rows').getByText('Not run yet').waitFor(); await job('Recommended rows').getByText(/^next run in \d min$/).waitFor();
+await job('Recommended rows').getByText(/^Waits for \d[^;]+ each day, and for a change to someone’s content limit or Watched titles\.$/).waitFor(); await job('Recommended rows').getByText('Not run yet').waitFor(); await job('Recommended rows').getByText(/^next run in \d min$/).waitFor();
 await work.scrollIntoViewIfNeeded(); await shot(owner, '5b-background');
 // The cron run cleared what Activity noted half a year ago. Lists behind the ready-made folders that are gone or nearly empty, and
 // services a source did not answer for, are named (made so here in the answer: nothing reads MDBList or TMDB in this part).
@@ -1877,7 +1877,7 @@ await owner.setViewportSize({width: 390, height: 844});
   await owner.goto(BASE + '/#/hub/health'); await noticeJob.getByText('Not set', {exact: true}).waitFor();
   // (How often it runs is said once asked.)
   const often = owner.getByRole('button', {name: 'How often each runs'}); if (await often.count()) await often.click();
-  await noticeJob.getByText('Right after a Home change reaches the apps. A call that didn’t go through is tried once more on the next run.', {exact: true}).waitFor();
+  await noticeJob.getByText('Waits for a Home change to reach the apps. A call that didn’t go through is tried once more on the next run.', {exact: true}).waitFor();
   // The card, collapsed: what it is in one line, and Off; Set up opens the fields.
   await owner.goto(BASE + '/#/hub/general'); const refresh = owner.locator('section.refresh');
   await refresh.getByText('Tells a refresher tool to reload people’s apps when Home changes.', {exact: true}).waitFor(); await refresh.locator('.status-line').getByText('Off', {exact: true}).waitFor();
@@ -2241,8 +2241,8 @@ await guest.unrouteAll({behavior: 'wait'}); await guest.reload(); await guest.lo
 // page and reloading cancels the first read, whose answer is then left unsent.)
 await owner.route('**/api/state', async route => {const response = await route.fetch(), body = await response.json(); Object.assign(body.hub.jobs, {shelfDue: 0, shelves: 1, shelved: hourAgo}); await route.fulfill({response, json: body}).catch(() => {});});
 await owner.goto(BASE + '/#/hub/health'); await owner.reload(); const listsJob = owner.locator('.jobs li', {hasText: 'My lists rows'});
-await listsJob.getByText('under way').waitFor(); await owner.getByRole('button', {name: 'How often each runs'}).click(); await listsJob.getByText('Also when someone presses Check now.', {exact: true}).waitFor();
-await owner.locator('.jobs li', {hasText: 'Picked rows'}).getByText(/^Every day at .+, and for one person within minutes when they change their rows or finish something\.$/).waitFor(); await listsJob.scrollIntoViewIfNeeded(); await shot(owner, '16d-background-under-way');
+await listsJob.getByText('under way').waitFor(); await owner.getByRole('button', {name: 'How often each runs'}).click(); await listsJob.getByText('Waits for a day, a change to someone’s lists, or Check now.', {exact: true}).waitFor();
+await owner.locator('.jobs li', {hasText: 'Picked rows'}).getByText(/^Waits for \d.+ each day\. A finished watch picks one row again \(3 a day\); a change to someone’s rows, kinds of pick or limit picks all of theirs\. A watchlist change or something new going on waits for the day’s picks\.$/).waitFor(); await listsJob.scrollIntoViewIfNeeded(); await shot(owner, '16d-background-under-way');
 await owner.unroute('**/api/state');
 // The theme starts on Match device: dark here, light on a device that asks for light, and dark where it asks for nothing.
 assert.equal(await owner.evaluate(() => document.documentElement.dataset.theme), 'auto'); const shade = () => owner.evaluate(() => [getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(), document.querySelector('meta[name=theme-color]').content]);

@@ -23,6 +23,7 @@ import {healthQuery, healthsOf, nextOf} from './tiers';
 import type {Healths} from './tiers';
 import type {Shelf} from './shelf';
 import shipped from './collections.json';
+import {NODES} from '../src/graph';
 
 /* A hub has no set number of people: everyone signs in to their own AIOMetadata setup. What bounds it is how much they watch in a
    day (the daily request budget, with its warning; about 3,000 to 10,000 requests a day for someone watching a lot). AIOStreams
@@ -1508,7 +1509,7 @@ export async function ready(site: Env): Promise<boolean> {
    setup in use is on another server or being made again (their sync does that first). One that is not caught up is tried again a few
    minutes on; one its server no longer holds is made again. One kept on a server no longer listed (taken off, or now the one in use) is set
    aside (left behind, or kept ready: setAside). What it answers: whether it called anyone (the run's step: index.ts). */
-const HOME_PEOPLE = 4, HOME_CALLS = 12, FRESH_FOR = 86_400;
+const HOME_PEOPLE = 4, HOME_CALLS = NODES.ready.calls, FRESH_FOR = 86_400;
 export async function homesReady(site: Env): Promise<boolean> {
   const time = now(), due = (await site.DB.prepare(`SELECT r.hub, r.person, r.items, h.data FROM rows_cache r JOIN hubs h ON h.id = r.hub
     WHERE r.kind = ?1 AND r.at <= ?2 AND r.hub = (SELECT hub FROM rows_cache WHERE kind = ?1 AND at <= ?2 ORDER BY at LIMIT 1) ORDER BY r.at LIMIT ${HOME_PEOPLE}`).bind(HOME_BEHIND, time).all<{hub: string; person: string; items: string; data: string}>()).results;
