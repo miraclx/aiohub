@@ -455,20 +455,27 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Code: `worker/front.ts` (FAVOURITE)
 - Re-check: after a Nuvio update.
 
-### D-PX-1 Every folder picture is the hub's own, in its row's house style
-- Decided: 8 Dec, by the owner (the covers audit).
+### D-PX-1 Every folder picture is the hub's own, in its row's house style, filed by its source and credited
+- Decided: 8 Dec, by the owner (the covers audit; then: art in order, filed by where it came from, each source credited).
 - Reason: 45 of 67 folder pictures loaded from GitHub's raw files as PNGs of 380 to 400 KB (Discovery+ 2.5 MB at 1875x1080), kept
   five minutes, about 1.2 s each: the Genres row was about 15 MB, fetched again and again; the apps got every picture from there too.
-  And Stop Motion had another row's placeholder (a documentary icon), not a still with its name like every Genres folder.
-- Rule: a folder's picture is a JPEG here (public/covers) at its row's house size for the site (Services 420x242, the rest 420x235,
-  20 to 60 KB) and twice that for the apps, sent from the hub's own address (a setup carries it: SETUPS_VERSION 16), named by its
-  content and kept for good by browsers and apps (public/_headers): a name is never given other art. A row's pictures are one style:
-  Genres a cinematic still with its name in white bottom left; Stop Motion's is a still from Coraline (TMDB) composed so, in
-  headless Chrome. Learning Corner keeps the illustrated picture the owner chose (open: a house-style one). The Kids' Channels and
-  Animation Studios folders, posters in the apps, are Kometa's logos (and ours for CBBC) made 400x600 here, 6 to 16 KB, from 2000x3000
-  JPEGs of about 1 MB (SETUPS_VERSION 17). A test holds every folder to it.
-- Code: `scripts/covers.py`, `src/collections.json`, `worker/collections.json`, `src/data.ts` (POSTERS), `worker/native.ts` (homeOf),
-  `public/_headers`, `tests/api.test.mjs`, `tests/aiom.test.mjs`
+  And Stop Motion had another row's placeholder (a documentary icon), not a still with its name like every Genres folder. Then the
+  copies lay in one heap (public/covers: 37 numbered, 111 named, 17 for the site's Kids' Channels tiles) with nothing saying whose
+  any was, and the sample site showed real film posters under made-up titles.
+- Rule: a folder's picture is a JPEG here, in public/art/<source> by where the art came from (fusion-starter-kit, kometa, aiohub for
+  what is made here), listed in that folder's CREDITS.md (the source and its link at a pinned commit, what its terms say, every file
+  and what it is for). Site copies at the row's house size (Services 420x242, the rest 420x235, 20 to 60 KB), twice that for the apps,
+  sent from the hub's own address, named by content and kept for good by browsers and apps (public/_headers): a name is never given
+  other art. A row's pictures are one style: Genres a cinematic still with its name in white bottom left; Stop Motion's is a still
+  from Coraline (TMDB) composed so, in headless Chrome. Learning Corner keeps the illustrated picture the owner chose (open: a
+  house-style one). The Kids' Channels and Animation Studios folders are Kometa's logos (and ours for CBBC) made 400x600, 6 to 16 KB,
+  from 2000x3000 JPEGs of about 1 MB, the apps' posters and the site's tiles both. A picture that moves keeps its old address
+  answering for good (public/_redirects, 301) and its folder keeps the old picture in `was`; a setup carries the new address
+  (SETUPS_VERSION 18). The sample site has no picture files: its titles are made up, so each poster is drawn in the page (2:3, the
+  title, a Better Posters-like strip). README thanks every source. Tests hold every picture to it, and every old address.
+- Code: `scripts/covers.py`, `public/art/*/CREDITS.md`, `public/_redirects`, `src/collections.json`, `worker/collections.json`,
+  `src/data.ts` (POSTERS), `src/sample/fake.ts` (drawn), `worker/native.ts` (homeOf), `public/_headers`, `tests/api.test.mjs`,
+  `tests/aiom.test.mjs`, `tests/browser.mjs`
 
 ### L-PL-05 Odin asks for a title by an Id its server does not know, on each Home refresh
 - Tags: players
