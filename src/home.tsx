@@ -424,7 +424,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
    again; and the rows added above since this Home went its own way, each to add here. `onAdd` only for someone who may arrange. */
 function Different({diff, name, onReset, open, onOpen, onAdd}: {diff: Differences; name: string; onReset?: () => void; open: boolean; onOpen: (open: boolean) => void; onAdd?: (row: Row, fresh: boolean) => void}) {
   const n = diff.only.length, line = (row: Row, fresh: boolean) => <li key={row.id}><span>{row.title}</span>{onAdd && <button type="button" className="link" aria-label={`Add ${row.title} here`} onClick={() => onAdd(row, fresh)}>Add here</button>}</li>;
-  return <div className="notice differences" role="status">
+  return <div className="notice differences">
     <p><span>{diff.count ? `${diff.count} ${diff.count === 1 ? 'change' : 'changes'} from ${name}` : 'This Home has its own changes.'}</span>{onReset && <> · <button type="button" className="link" onClick={onReset}>Reset</button></>}</p>
     {!!n && <p><span>{n} {n === 1 ? 'row' : 'rows'} only {name} has</span> · <button type="button" className="link" aria-expanded={open} onClick={() => onOpen(!open)}>{open ? 'Hide' : 'Show'}</button></p>}
     {!!n && open && <ul className="differences-list">{diff.only.map(row => line(row, false))}</ul>}
