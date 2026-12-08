@@ -2267,15 +2267,17 @@ test('Home differences: added, switched on, gone above, moved, renamed, arranged
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
   const {addFrom, differences} = await import('../src/data.ts'); hooks.deregister();
   const r = (id, extra = {}) => ({id, title: id.toUpperCase(), kind: 'Movies', source: 'TMDB', origin: 'hub', on: true, ...extra}), ids = rows => rows.map(row => row.id);
-  const above = [r('a'), r('b'), r('c'), r('d'), r('e'), r('f', {on: false}), r('for-you-1'), r('new'), r('g')];
+  const above = [r('a'), r('b'), r('c'), r('d'), r('e'), r('f', {on: false}), r('for-you-1'), r('new'), r('off', {on: false}), r('g')];
   // b and a swapped (one of two said moved: here the later); c renamed; d off here; e's folders arranged; f switched on; mine added here; old gone above; for-you-1 named by its pick.
   const here = [r('b'), r('a'), r('c', {title: 'SEE'}), r('d', {on: false}), r('e', {tiles: [{id: 'x', hidden: true}]}), r('f'), r('mine', {origin: 'group'}), r('old'), r('for-you-1', {title: 'Before Dune'}), r('g')];
   const got = differences(here, above, 'group', 'the hub’s Home');
   assert.deepEqual(got.marks, {a: {added: false, says: 'Moved here'}, c: {added: false, says: 'Renamed from C'}, e: {added: false, says: 'Folders arranged here'}, f: {added: true, says: 'Switched on here'},
     mine: {added: true, says: 'Added here'}, old: {added: true, says: 'No longer on the hub’s Home'}});
-  assert.deepEqual(ids(got.only), ['d']); assert.deepEqual(ids(got.fresh), ['new']); assert.equal(got.count, 7, 'the marks and the row only above; new above is not a change here');
+  assert.deepEqual(ids(got.only), ['d']); assert.deepEqual(ids(got.fresh), ['new'], 'a row off above is nothing new'); assert.equal(got.count, 7, 'the marks and the row only above; new above is not a change here');
   // One row moved far down is the one said moved, not all it passed.
   assert.deepEqual(Object.keys(differences([r('b'), r('c'), r('d'), r('a')], [r('a'), r('b'), r('c'), r('d')], 'own', 'x').marks), ['a']);
+  // A person's row from their group's Home that the group has since dropped: not theirs, so not said added.
+  assert.deepEqual(differences([r('x', {origin: 'group'}), r('y', {origin: 'own'})], [], 'own', 'the Family group’s Home').marks, {x: {added: true, says: 'No longer on the Family group’s Home'}, y: {added: true, says: 'Added here'}});
   // Moved and renamed, both said; the same Home says nothing.
   assert.deepEqual(differences([r('a'), r('c'), r('b', {title: 'BEE'})], [r('a'), r('b'), r('c')], 'own', 'x').marks, {b: {added: false, says: 'Moved here · Renamed from B'}});
   assert.deepEqual(differences(above, above, 'own', 'x'), {marks: {}, only: [], fresh: [], count: 0});
