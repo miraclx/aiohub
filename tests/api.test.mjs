@@ -203,9 +203,9 @@ test('sign-up needs the setup code, then the site is full', async () => {
   assert.equal((await owner('POST', '/api/signup', {password: 'correct horse', code: 'local-claim', hub: 'vanity', proof: offer.proof})).status, 400);
   assert.equal((await owner('POST', '/api/signup', {password: 'correct horse', code: 'local-claim', hub: 'vanity'})).status, 400);
   assert.equal((await owner('POST', '/api/signup', {password: 'correct horse', code: 'local-claim', hub: offer.hub, proof: offer.proof})).status, 200);
-  // The Home a new hub starts with, its three For you places among the rows.
-  assert.deepEqual((await owner('GET', '/api/state')).body.hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service',
-    'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'mixed-genre', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
+  // The Home a new hub starts with, its five pick places among the rows.
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`), ['new-for-you', 'watchlist', 'right-now', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series', 'for-you-2', 'movies-by-service',
+    'movies-by-genre', 'for-you-3', 'top-movies', 'top-series', 'for-you-4', 'mixed-genre', 'recently-watched', 'up-next off', 'popular-movies off', 'popular-series off']);
   assert.equal((await stranger('POST', '/api/signup', {password: 'correct horse', code: 'local-claim'})).status, 403);
   assert.deepEqual((await stranger('GET', '/api/open')).body, {signup: false, code: true});
 });
@@ -1963,8 +1963,8 @@ test('Today, under Background work: this hub’s requests so far by app (one lin
    person's: one row each, read as one while those addresses were unknown, so every old picture and the pinned one beside it, 12 and 97.
    Adding a Right now row there was answered 400, "Folders are not valid" (over 80), the manager's save and their own alike. */
 const PINNED = '/fusion-starter-kit/f2dfa43ed0b35394fe70a25b2b39349d582ba5d0/', UNPINNED = '/fusion-starter-kit/refs/heads/main/';
-test('a Home kept with folder pictures from before they were pinned saves with a Right now row added, the manager’s, their own and the hub’s; a row kept with more folders than may be sent saves as it is', async () => {
-  const {current, withNow, nextNow} = await bundled("export {current, withNow, nextNow} from './src/data';");
+test('a Home kept with folder pictures from before they were pinned saves with a picked row added, the manager’s, their own and the hub’s; a row kept with more folders than may be sent saves as it is', async () => {
+  const {current, withNow, nextPlace} = await bundled("export {current, withNow, nextPlace} from './src/data';");
   const unpinned = id => {const row = oldRow(id); return {...row, covers: row.covers.map(cover => ({...cover, image: cover.image.replace(PINNED, UNPINNED)}))};};
   // (Read as one as src/data.ts together did with those addresses unknown: the films' folders, those of films it lacked, the shows', those of shows it lacked.)
   const asOne = (id, shows) => {
@@ -1977,8 +1977,8 @@ test('a Home kept with folder pictures from before they were pinned saves with a
   const theirs = shared.filter(row => !/^shows-by-/.test(row.id)).map(row => row.id === 'movies-by-service' ? asOne(row.id, 'shows-by-service') : row.id === 'movies-by-genre' ? asOne(row.id, 'shows-by-genre') : row.id === 'mixed-genre' ? unpinned(row.id) : row);
   assert.deepEqual(['movies-by-service', 'movies-by-genre'].map(id => theirs.find(row => row.id === id).covers.length), [12, 97], 'as on prod');
   sql(`UPDATE people SET data = ${q({...JSON.parse(adaWas), rows: theirs, can: {arrange: true, add: true, playback: true, limit: false}})}, version = version + 1 WHERE id = 'ada'`);
-  // The tap in Add row (src/home.tsx, withOne) on Home as the page reads it (current): Right now where Home shows it (withNow), and one more at the top.
-  const adding = (rows, origin) => {const shown = withNow(current(rows)); return [{...nextNow(shown), origin}, ...shown];};
+  // The tap in Add row (src/home.tsx, withOne) on Home as the page reads it (current): `right-now` where Home shows it (withNow), and one more place at the top.
+  const adding = (rows, origin) => {const shown = withNow(current(rows)); return [{...nextPlace(shown), origin}, ...shown];};
   const personBody = (p, rows) => ({name: p.name, groupId: p.groupId, rows, picks: p.picks ?? null, settings: p.settings, can: p.can, paused: !!p.paused, trakt: p.trakt, lists: p.lists, v: p.v});
   const genres = rows => rows.find(row => row.id === 'movies-by-genre').covers, stored = () => JSON.parse(sql("SELECT data FROM people WHERE id = 'ada'")[0].data).rows;
   const managed = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
@@ -1987,7 +1987,7 @@ test('a Home kept with folder pictures from before they were pinned saves with a
   const kept = stored(), names = genres(kept).map(cover => cover.title);
   assert.equal(genres(kept).length, SHIPPED.find(item => item.row === 'movies-by-genre').folders.length); assert.equal(new Set(names).size, names.length); assert.ok(!JSON.stringify(kept).includes(UNPINNED));
   assert.deepEqual(names.slice(0, 3), genres(theirs).slice(0, 3).map(cover => cover.title)); assert.deepEqual(kept.find(row => row.id === 'movies-by-service').covers.length, 9);
-  assert.deepEqual(kept.map(row => row.id).filter(id => /^right-now/.test(id)), ['right-now-2', 'right-now']); assert.deepEqual(kept.filter(row => row.on && !/^right-now/.test(row.id)).map(row => row.id), current(theirs).filter(row => row.on).map(row => row.id));
+  assert.match(kept[0].id, /^for-you-\d+$/); assert.deepEqual(kept.map(row => row.id).filter(id => /^right-now/.test(id)), ['right-now']); assert.deepEqual(kept.slice(1).filter(row => row.on && row.id !== 'right-now').map(row => row.id), current(theirs).filter(row => row.on && row.id !== 'right-now').map(row => row.id));
   // Their own, from a Home kept as it was.
   sql(`UPDATE people SET data = json_set(data, '$.rows', json(${q(theirs)})), version = version + 1 WHERE id = 'ada'`);
   const me = (await guest('GET', '/api/state')).body.hub.people[0];
@@ -1995,7 +1995,7 @@ test('a Home kept with folder pictures from before they were pinned saves with a
   // A page loaded before this change reads Genres as kept, all 97, and sends them so: taken too (worker/api.ts, cleanRows, kept), and kept as read now.
   sql(`UPDATE people SET data = json_set(data, '$.rows', json(${q(theirs)})), version = version + 1 WHERE id = 'ada'`);
   const stale = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
-  assert.deepEqual(await owner('PUT', '/api/people/ada', personBody(stale, [{...nextNow(theirs), origin: 'own'}, ...theirs])), {status: 200, body: {v: stale.v + 1}}); assert.equal(genres(stored()).length, 53);
+  assert.deepEqual(await owner('PUT', '/api/people/ada', personBody(stale, [{...nextPlace(theirs), origin: 'own'}, ...theirs])), {status: 200, body: {v: stale.v + 1}}); assert.equal(genres(stored()).length, 53);
   // The hub's Home, two rows each as kept there.
   const hub = (await owner('GET', '/api/state')).body.hub, rows = adding(hub.rows, 'hub');
   assert.equal(genres(current(hub.rows)).length, 53); assert.deepEqual((await owner('PUT', '/api/hub', {...hub, rows})).status, 200);
@@ -2147,7 +2147,7 @@ test('a ready-made row’s learnt titles stay when its list answers empty, and a
     assert.deepEqual([kept.rows['m:11'], kept.rows['m:7'] !== undefined, kept.next], ['sg.star-wars', true, at / 1000 + 6 * 3600]);
   } finally {globalThis.fetch = was.fetch; Date.now = was.now;}
 });
-test('what Activity noted goes after half a year, once a day from the cron, on a hub nobody plays on too', {skip: !process.features.typescript}, async () => {
+test('what Activity noted goes after half a year, and the log of each day’s picks after 60 days, once a day from the cron, on a hub nobody plays on too', {skip: !process.features.typescript}, async () => {
   const {env, run, counts} = await memoryDb(), {forget} = await bundled("export {forget} from './worker/forget';"), was = Date.now, at = Date.parse('2026-12-04T03:00:00Z');
   try {
     Date.now = () => at; const days = n => at / 1000 - n * 86400;
@@ -2156,10 +2156,13 @@ test('what Activity noted goes after half a year, once a day from the cron, on a
       run('INSERT INTO sittings (hub, person, item, started, updated) VALUES (?, ?, ?, ?, ?)', ['h', 'p', item, days(n), days(n)]); run('INSERT INTO starts (hub, person, item, at) VALUES (?, ?, ?, ?)', ['h', 'p', item, days(n)]);
       run('INSERT INTO fetches (hub, person, item, at, last) VALUES (?, ?, ?, ?, ?)', ['h', 'p', item, days(n), days(n)]); run('INSERT INTO watchlist_taps (hub, person, item, at) VALUES (?, ?, ?, ?)', ['h', 'p', item, days(n)]);
     }
+    // A pick log by hub, person and day: one row a day, written over by a pick again that day.
+    for (const n of [61, 60, 59]) run('INSERT INTO pick_days (hub, person, day, at) VALUES (?, ?, ?, ?)', ['h', 'p', new Date((days(n)) * 1000).toISOString().slice(0, 10), days(n)]);
+    const logged = () => run('SELECT group_concat(day) AS days FROM (SELECT day FROM pick_days ORDER BY day)', []).results[0].days;
     const left = () => ['sittings', 'starts', 'fetches', 'watchlist_taps'].map(table => run(`SELECT group_concat(item) AS items FROM (SELECT item FROM ${table} ORDER BY item)`, []).results[0].items);
     // Not in the run that starts an hour: nothing is asked.
     counts.db = 0; await forget(env, at + 600_000); assert.deepEqual([counts.db, left()], [0, Array(4).fill('kept,old')]);
-    await forget(env, at); assert.deepEqual(left(), Array(4).fill('kept')); const ran = run("SELECT at, count FROM runs WHERE job = 'forget'", []).results[0]; assert.deepEqual([ran.at, ran.count], [at / 1000, 1]);
+    await forget(env, at); assert.deepEqual(left(), Array(4).fill('kept')); assert.equal(logged(), ['2026-10-05', '2026-10-06'].join(), 'the last 60 days of picks stay'); const ran = run("SELECT at, count FROM runs WHERE job = 'forget'", []).results[0]; assert.deepEqual([ran.at, ran.count], [at / 1000, 1]);
     // Once a day: the next hours look, and do nothing until the day is over.
     counts.db = 0; Date.now = () => at + 3_600_000; await forget(env, at + 3_600_000); assert.equal(counts.db, 1);
     Date.now = () => at + 86_400_000; await forget(env, at + 86_400_000); assert.equal(run("SELECT count FROM runs WHERE job = 'forget'", []).results[0].count, 2);
@@ -2226,57 +2229,78 @@ test('Up Next goes by the furthest episode finished: a rewatch of an early one, 
     assert.deepEqual(watched.here.shows.map(item => [item.done, item.doneAt]), [[30005, day(21)], [30005, day(12)]]);
   } finally {globalThis.fetch = was;}
 });
-test('For you and Right now: an order saved before the two sides carries over, each side in its own; each row takes the next kind with something, Right now’s events by how near they are, nothing twice, an empty For you row from Right now', {skip: !process.features.typescript}, async () => {
+test('picks: one pool scored by the order as a weight, about them and timely, over a bar, best highest, never two of a kind side by side (the 8 Dec replay); an order saved before carries over', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
-  const {FOR_YOU_ORDER, NOW_ORDER, fillOrder, fillPlaces, nowOrderOf, offOf, orderOf, ordersOf} = await import('../src/data.ts'); hooks.deregister();
-  // Every saved shape: none, empty, the old default written out, the old nine in another order, a partial one, one with all twelve.
-  const both = saved => [orderOf(saved), nowOrderOf(saved)];
-  assert.deepEqual(FOR_YOU_ORDER, ['series', 'because', 'pickup', 'crew', 'genres', 'different']); assert.deepEqual(NOW_ORDER, ['ahead', 'seasonal', 'new', 'top10', 'remember', 'talked']);
-  assert.deepEqual(both(undefined), [FOR_YOU_ORDER, NOW_ORDER]); assert.deepEqual(both([]), [FOR_YOU_ORDER, NOW_ORDER]);
-  assert.deepEqual(both(['series', 'because', 'seasonal', 'new', 'pickup', 'crew', 'top10', 'genres', 'different']), [FOR_YOU_ORDER, NOW_ORDER]);
-  assert.deepEqual(both(['different', 'top10', 'series', 'pickup', 'because', 'crew', 'genres', 'seasonal', 'new']), [['different', 'series', 'pickup', 'because', 'crew', 'genres'], ['ahead', 'top10', 'seasonal', 'new', 'remember', 'talked']]);
-  assert.deepEqual(both(['top10', 'bogus', 'top10']), [FOR_YOU_ORDER, NOW_ORDER], 'one kind alone keeps its default place among the rest, as before');
-  assert.deepEqual(both(['genres', 'crew']), [['series', 'because', 'pickup', 'genres', 'crew', 'different'], NOW_ORDER]);
-  const all = ['talked', 'genres', 'remember', 'series', 'top10', 'because', 'ahead', 'pickup', 'new', 'crew', 'seasonal', 'different'];
-  assert.deepEqual(both(all), [['genres', 'series', 'because', 'pickup', 'crew', 'different'], ['talked', 'remember', 'top10', 'ahead', 'new', 'seasonal']]); assert.deepEqual(both(ordersOf(...both(all))), both(all), 'saved again as both, the same');
-  // Off stays off, whichever side a kind is on now; the two about people are off until asked for.
+  const {ABOUT_THEM, PICK_ORDER, TIMELY, arrange, clears, directorRow, offOf, orderOf, reasonOf, recency, scoreOf, weightOf} = await import('../src/data.ts'); hooks.deregister();
+  // One list, its order a weight: two for each kind below.
+  assert.deepEqual(PICK_ORDER, ['series', 'ahead', 'because', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'new', 'top10', 'genres', 'different', 'talked']);
+  assert.deepEqual(PICK_ORDER.map(kind => weightOf(PICK_ORDER, kind)), [24, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2, 0]);
+  // Every saved shape: none, empty, the old two sides as they started (once with nine kinds), a side changed, all twelve moved, one list.
+  assert.deepEqual(orderOf(), PICK_ORDER); assert.deepEqual(orderOf([]), PICK_ORDER);
+  assert.deepEqual(orderOf(['series', 'because', 'seasonal', 'new', 'pickup', 'crew', 'top10', 'genres', 'different']), PICK_ORDER, 'a side saved as it started says nothing');
+  assert.deepEqual(orderOf(['genres', 'crew']), ['series', 'ahead', 'because', 'pickup', 'remember', 'actor', 'genres', 'seasonal', 'new', 'top10', 'crew', 'different', 'talked'], 'For you’s kinds in For you’s places');
+  assert.deepEqual(orderOf(['talked', 'genres', 'remember', 'series', 'top10', 'because', 'ahead', 'pickup', 'new', 'crew', 'seasonal', 'different']),
+    ['genres', 'talked', 'series', 'because', 'remember', 'actor', 'pickup', 'top10', 'ahead', 'new', 'crew', 'different', 'seasonal'], 'each side’s k-th kind in its side’s k-th place; More with an actor in its own');
+  const one = ['top10', ...PICK_ORDER.filter(kind => kind !== 'top10')]; assert.deepEqual(orderOf(one), one); assert.deepEqual(orderOf(['actor', 'bogus', 'actor']), PICK_ORDER, 'one kind alone keeps its place among the rest');
+  // Off stays off and moves no weight; Someone in the news off until asked for.
   assert.deepEqual(offOf({forYouOff: ['seasonal', 'top10', 'crew']}), ['seasonal', 'top10', 'crew', 'talked']); assert.deepEqual(offOf({forYouOff: [], forYouOn: ['talked']}), []);
-  const p = (kind, key, extra = {}) => ({kind, key: `${kind}:${key}`, ...extra}), keys = picks => Object.fromEntries(Object.entries(picks).map(([place, pick]) => [place, pick.key]));
-  const HOME = ['right-now', 'for-you-1', 'for-you-2', 'for-you-3'], STAND = [p('popular', 'movie'), p('popular', 'series'), p('acclaimed', 'movie')];
-  const found = [p('series', 'dune', {serve: 'foryou_series_9'}), p('because', 'a'), p('because', 'b'), p('genres', '18'), p('ahead', 'dune', {serve: 'foryou_before_upnext_9_1'}), p('ahead', 'bond', {serve: 'foryou_before_upnext_7_2'}), p('seasonal', 'christmas'), p('new', 'gb'), p('top10', 'netflix')];
-  // Someone who watches: For you's own kinds in its order, a second Because you watched before Your genres; Right now its first; the
-  // series For you holds is not Right now's too.
-  {const {picks, left} = fillPlaces(found, HOME, undefined, [], STAND);
-    assert.deepEqual(keys(picks), {'for-you-1': 'series:dune', 'for-you-2': 'because:a', 'for-you-3': 'because:b', 'right-now': 'ahead:bond'});
-    assert.deepEqual(left.map(item => item.key), ['genres:18', 'seasonal:christmas', 'new:gb', 'top10:netflix']); assert.equal(new Set(Object.values(picks).map(pick => pick.key)).size, 4);}
-  // Only Because you watched and the two generic kinds have something: because, because, genres (never the other way, whatever the
-  // saved order); a third Because only in its own later round, after a second of each generic kind.
-  {const mine = [p('because', 'a'), p('because', 'b'), p('because', 'c'), p('genres', '18'), p('genres', '35'), p('different', '99')], at = (places, saved, kept) => Object.values(fillPlaces(mine, places, saved, kept, STAND).picks).map(pick => pick.key);
-    assert.deepEqual(at(['for-you-1', 'for-you-2', 'for-you-3']), ['because:a', 'because:b', 'genres:18']);
-    assert.deepEqual(at(['for-you-1', 'for-you-2', 'for-you-3'], ['different', 'genres', 'because']), ['because:a', 'because:b', 'different:99'], 'the drag order orders kinds within each group');
-    assert.deepEqual(fillOrder(mine, FOR_YOU_ORDER).map(pick => pick.key), ['because:a', 'because:b', 'genres:18', 'different:99', 'genres:35', 'because:c']);
-    // A Because kept on another row is its kind's first: one more before the generic kinds, not two.
-    assert.deepEqual(at(['for-you-1', 'for-you-2'], undefined, [p('because', 'kept')]), ['because:a', 'genres:18']);
-    assert.deepEqual(fillOrder([p('series', 'x'), p('pickup', 'y'), p('crew', 'z'), ...mine], ['crew', 'genres', 'pickup', 'because', 'different', 'series']).map(pick => pick.key), ['crew:z', 'pickup:y', 'because:a', 'series:x', 'because:b', 'genres:18', 'different:99', 'genres:35', 'because:c']);
-    // Right now's order is as it was.
-    const going = [p('seasonal', 'a'), p('seasonal', 'b'), p('new', 'gb'), p('top10', 'n')]; assert.deepEqual(fillOrder(going, NOW_ORDER).map(pick => pick.key), ['seasonal:a', 'new:gb', 'top10:n', 'seasonal:b']);}
-  // Several Right now rows, each the next kind: nothing on two rows.
-  {const {picks} = fillPlaces(found, [...HOME, 'right-now-2', 'right-now-3'], undefined, [], STAND);
-    assert.deepEqual([picks['right-now'].key, picks['right-now-2'].key, picks['right-now-3'].key], ['ahead:bond', 'seasonal:christmas', 'new:gb']);}
-  // A newcomer: nothing of their own, so the For you rows take Right now's next kinds, then a stand-in. A Right now row never a stand-in.
-  {const going = found.filter(item => ['ahead', 'seasonal', 'new'].includes(item.kind)), {picks} = fillPlaces(going, HOME, undefined, [], STAND);
-    assert.deepEqual(keys(picks), {'right-now': 'ahead:dune', 'for-you-1': 'seasonal:christmas', 'for-you-2': 'new:gb', 'for-you-3': 'ahead:bond'});
-    assert.deepEqual(keys(fillPlaces([], [...HOME, 'right-now-2'], undefined, [], STAND).picks), {'for-you-1': 'popular:movie', 'for-you-2': 'popular:series', 'for-you-3': 'acclaimed:movie'});}
-  // Events change places among themselves only: someone remembered (2) before a series seen some of (1) before the rest, wherever
-  // an event's turn is; the season keeps its place.
-  {const going = [p('ahead', 'x', {serve: 'foryou_before_upnext_5_1'}), p('ahead', 'seen', {tier: 1, serve: 'foryou_before_upnext_6_1'}), p('seasonal', 'christmas'), p('remember', 'ada', {tier: 2})];
-    const at = places => Object.values(fillPlaces(going, places, undefined).picks).map(pick => pick.key);
-    assert.deepEqual(at(['right-now', 'right-now-2', 'right-now-3', 'right-now-4']), ['remember:ada', 'seasonal:christmas', 'ahead:seen', 'ahead:x']);
-    assert.deepEqual(Object.values(fillPlaces(going, ['right-now', 'right-now-2'], ['seasonal', 'ahead']).picks).map(pick => pick.key), ['seasonal:christmas', 'remember:ada']);}
-  // A row kept stays, a kind that moved side included, and counts as its kind's pick: the season is not on another row as well.
-  {const kept = {...p('seasonal', 'christmas'), keep: true}, {picks} = fillPlaces(found.filter(item => item.key !== kept.key), ['right-now', 'for-you-1', 'for-you-3'], undefined, [kept], STAND);
-    assert.deepEqual(keys(picks), {'for-you-1': 'series:dune', 'for-you-3': 'because:a', 'right-now': 'ahead:bond'}); assert.ok(!Object.values(picks).some(pick => pick.kind === 'seasonal'));}
+  // Each part's formula at its edges.
+  assert.deepEqual([15, 14, 0, -7, -8, -15, -17].map(TIMELY.release), [15, 16, 30, 30, 27, 6, 0], 'a release: before, on the day and the week after, then 3 less a day');
+  assert.deepEqual([0, 7, 8].map(TIMELY.death), [30, 2, 0]); assert.deepEqual([TIMELY.season(true), TIMELY.season(false), TIMELY.chart(), TIMELY.news(0), TIMELY.news(25)], [28, 14, 15, 20, 0]);
+  const at = 1_796_706_000; assert.equal(recency(at, at), 1); assert.equal(recency(at - 100 * 86400, at), 0.35, 'never under its floor'); assert.equal(recency(undefined, at), 0.35);
+  assert.deepEqual([ABOUT_THEM.ahead(true, true, true), ABOUT_THEM.ahead(false, true, true), ABOUT_THEM.ahead(false, false, true), ABOUT_THEM.ahead(false, false, false)], [40, 30, 20, 0]);
+  assert.deepEqual([ABOUT_THEM.because(undefined, 1), ABOUT_THEM.because('downloaded', 1), ABOUT_THEM.because('played', 0.5), ABOUT_THEM.because('saved', 0.35)], [35, 30, 15, 20]);
+  assert.deepEqual([ABOUT_THEM.actor(2, 1), ABOUT_THEM.actor(3, 1), ABOUT_THEM.actor(5, 1), ABOUT_THEM.people(2), ABOUT_THEM.people(4)], [30, 35, 35, 20, 30]);
+  // A director's row: their name, then their surname alone over forty characters, then "More from" them.
+  assert.equal(directorRow('Denis Villeneuve', 'Dune'), 'Denis Villeneuve, director of Dune');
+  assert.equal(directorRow('Christopher Nolan', 'The Dark Knight Rises'), 'Nolan, director of The Dark Knight Rises');
+  assert.equal(directorRow('Christopher Nolan', 'The Lord of the Rings: The Return of the King'), 'More from Christopher Nolan');
+  // The bar: 40, and a reason of its own (about them or timely, 15); the order alone never carries a row.
+  const s = (kind, key, parts, extra = {}) => scoreOf({kind, key: `${kind}:${key}`, parts, ...extra}, PICK_ORDER);
+  assert.equal(clears(s('series', 'x', {A: 15, Q: 1})), true); assert.equal(clears(s('series', 'x', {A: 14, Q: 6})), false, 'high in the order, no reason');
+  assert.equal(s('series', 'x', {A: 40, T: 30, Q: 6, F: 0}).score, 100); assert.equal(scoreOf({kind: 'ahead', key: 'a', parts: {A: 40, T: 30, Q: 6}}, ['ahead']).score, 76, 'at most 100, K by the order given');
+  // Moving Top 10 to the top makes it clear; at its default place it does not.
+  assert.equal(clears(s('top10', 'n', {T: 15, Q: 4.5})), false); assert.equal(clears(scoreOf({kind: 'top10', key: 'top10:n', parts: {T: 15, Q: 4.5}}, ['top10', ...PICK_ORDER.filter(kind => kind !== 'top10')])), true);
+  // The owner's day on 8 Dec, as the replay scored it (no names): two big releases on the watchlist from series he has seen, a
+  // remembrance a week on, Christmas.
+  const sand = s('ahead', 'sand', {A: 40, T: 23, Q: 2.7}, {serve: 'foryou_before_upnext_9_93', why: {title: 'Sand: Part Three', list: true, had: ['Sand', 'Sand: Part Two'], out: '2026-12-15'}});
+  const heroes = s('ahead', 'heroes', {A: 40, T: 22, Q: 3}, {serve: 'foryou_before_upnext_7_73'}), seen = s('because', 'a', {A: 33.4, Q: 5.1, F: -5}), back = s('pickup', 'x', {A: 30, Q: 4.8, F: -5});
+  const xmas = s('seasonal', 'christmas', {T: 28, Q: 5.1}), crew = s('crew', 'z', {A: 29.3, Q: 3.9, F: -5}), gone = s('remember', 'p1', {A: 20, T: 3.2, Q: 5.1, F: -5});
+  const older = [s('because', 'b', {A: 12.2, Q: 5.2}), s('because', 'c', {A: 12.2, Q: 4.6}), s('top10', 'n', {A: 10, T: 15, Q: 4.5}), s('top10', 'p', {A: 10, T: 15, Q: 4.2}), s('genres', '878', {A: 15, Q: 4}), s('different', '53', {A: 15, Q: 5.4})];
+  assert.deepEqual([sand, heroes, seen, back, xmas, crew, gone].map(pick => pick.score), [87.7, 87, 53.5, 47.8, 43.1, 40.2, 39.3]); assert.equal(clears(gone), false, 'the remembrance is under the bar for him');
+  const OWN = ['right-now', 'for-you-1', 'right-now-2', 'for-you-2', 'for-you-3'], day = [gone, ...older, crew, xmas, back, seen, heroes, sand];
+  const keys = picks => Object.fromEntries(Object.entries(picks).map(([place, pick]) => [place, pick.key]));
+  {const {picks, left} = arrange(day, OWN);
+    assert.deepEqual(keys(picks), {'right-now': 'ahead:sand', 'for-you-1': 'because:a', 'right-now-2': 'ahead:heroes', 'for-you-2': 'pickup:x', 'for-you-3': 'seasonal:christmas'}, 'Before, Because, Before, Pick back up, Christmas');
+    assert.equal(left[0].key, 'crew:z', 'over the bar with no place left: the first option'); assert.ok(left.some(pick => pick.key === 'remember:p1'));
+    assert.match(reasonOf(picks['right-now']), /^on your watchlist · you’ve seen Sand and Sand: Part Two · out (15 Dec|Dec 15)$/);}
+  // Five places at a new hub's Home, the same day: the same five.
+  assert.deepEqual(Object.keys(arrange(day, ['right-now', 'for-you-1', 'for-you-2', 'for-you-3', 'for-you-4']).picks).length, 5);
+  // A quiet day (nothing coming out, nobody remembered, no season): what of his own clears, and the rest of the places hold nothing.
+  {const quiet = day.filter(pick => !['ahead', 'remember', 'seasonal'].includes(pick.kind)), {picks} = arrange(quiet, OWN);
+    assert.deepEqual(keys(picks), {'right-now': 'because:a', 'for-you-1': 'pickup:x', 'right-now-2': 'crew:z'}, 'places left over hold nothing: not listed to the apps');}
+  // A quiet day for someone with nothing of their own over the bar: one row still, the best that is timely where they watch.
+  {const fresh = s('new', 'ng', {T: 15, Q: 5.2}), charts = [s('top10', 'a', {T: 15, Q: 4.5}), s('top10', 'b', {T: 15, Q: 4.5})], {picks} = arrange([...charts, fresh, s('genres', '18', {A: 15, Q: 4})], OWN);
+    assert.deepEqual(keys(picks), {'right-now': 'new:ng'}); assert.deepEqual(arrange([s('genres', '18', {A: 15, Q: 4})], OWN).picks, {}, 'only from a Top 10 or what is new');
+    assert.deepEqual(keys(arrange([...charts, fresh], OWN, {'for-you-2': seen}).picks), {}, 'not with a row of theirs kept');}
+  // Never two of a kind side by side while anything else clears; two at most of a kind; a kind follows itself only when nothing else is left.
+  {const mine = [s('because', 'r', {A: 30.3, Q: 5.5}), s('series', 'cm', {A: 33, Q: 3.2, F: -5}), s('because', 'h', {A: 30, Q: 5.1}), s('ahead', 'sand', {T: 23, Q: 2.7}), s('ahead', 'heroes', {T: 22, Q: 3}), s('because', 'g', {A: 25.6, Q: 5.2, F: -5}), xmas, s('crew', 'f', {A: 30, Q: 3.7, F: -5})];
+    const {picks} = arrange(mine, ['p1', 'p2', 'p3', 'p4', 'p5']);
+    assert.deepEqual(Object.values(picks).map(pick => pick.key), ['because:r', 'series:cm', 'because:h', 'ahead:sand', 'seasonal:christmas']);
+    assert.deepEqual(Object.values(arrange([sand, heroes], ['p1', 'p2', 'p3']).picks).map(pick => pick.key), ['ahead:sand', 'ahead:heroes'], 'nothing else: side by side');
+    assert.equal(Object.values(arrange(mine, ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8']).picks).filter(pick => pick.kind === 'because').length, 2);}
+  // One per film series: a Before row and a More from row of one series are one pick, the higher, with the other's day and watchlist.
+  {const more = s('series', 'sand', {A: 34, Q: 3}, {serve: 'foryou_series_9', why: {title: 'Sand', more: 1}}), before = s('ahead', 'sand', {A: 30, T: 23, Q: 2}, {serve: 'foryou_before_upnext_9_93', why: {title: 'Sand: Part Three', list: true, out: '2026-12-15'}});
+    const {picks} = arrange([more, before, seen], ['p1', 'p2', 'p3']);
+    assert.deepEqual(Object.values(picks).map(pick => pick.key), ['ahead:sand', 'because:a']); const won = arrange([{...more, score: 90}, before], ['p1', 'p2']).picks.p1;
+    assert.deepEqual([won.key, won.why.out, won.why.list, Object.keys(arrange([{...more, score: 90}, before], ['p1', 'p2']).picks).length], ['series:sand', '2026-12-15', true, 1]);}
+  // A kept pick stays in its place and counts: for its kind, its film series, and the place above the next.
+  {const {picks} = arrange(day, OWN, {'right-now': {...seen, keep: true}});
+    assert.deepEqual(keys(picks), {'for-you-1': 'ahead:sand', 'right-now-2': 'pickup:x', 'for-you-2': 'ahead:heroes', 'for-you-3': 'seasonal:christmas'});
+    assert.equal(arrange(day, ['p1', 'p2'], {p2: {...sand, keep: true}}).picks.p1.key, 'ahead:heroes', 'two of a kind at most, the kept one among them');}
+  // Kept nothing and nothing over the bar: no place holds anything.
+  assert.deepEqual(arrange([gone, ...older.slice(0, 2)], OWN).picks, {});
 });
 test('kinds of pick: each kind switched at a level on its own, over the level above; a list saved before counts as that level\'s switches', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');

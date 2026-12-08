@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {ACCENTS, SAMPLE, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isNowKind, isPlace, nowOrderOf, orderOf, ordersOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
+import {ACCENTS, SAMPLE, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import {hubReached, leftOf, needsOf, roughly} from './data';
@@ -388,7 +388,7 @@ function Trakt({page, person, mine, children}: {page: PageProps; person: Person;
   //   fill), which knows what was watched anywhere.
   // - Only their Trakt lists need Trakt. The Watchlist comes with MDBList alone too, Recommended is worked out from what was
   //   watched, and Recently Watched from MDBList or here.
-  const gains = [`For you also learns from what ${mine ? 'you’ve' : 'they’ve'} watched on Trakt.`,
+  const gains = [`Picked rows also learn from what ${mine ? 'you’ve' : 'they’ve'} watched on Trakt.`,
     `Up Next and New for you follow ${their} Trakt, so they count what ${mine ? 'you' : 'they'} watch anywhere.`, `Adds ${their} Trakt lists to Home.`];
   // Once they have joined, their accounts are theirs alone: their manager sees who it is connected as, and no buttons.
   const on = !!link && !link.again, shown = !mine && person.joined;
@@ -774,7 +774,7 @@ function MdbList({page, person, mine, sync, children}: {page: PageProps; person:
   // For you: what they watched on MDBList is read with their own key only while Trakt is not connected to the hub (rows.ts,
   // fill: Recently Watched is Trakt's then, and MDBList's history is not asked for), whether MDBList sync is on or off.
   const gains = [`Adds ${their} MDBList watchlist to Watchlist, and ${their} MDBList lists to My lists and Add row.`,
-    `For you also learns from what ${mine ? 'you’ve' : 'they’ve'} watched on MDBList, while Trakt isn’t connected.`, `Rows can hide what ${mine ? 'you’ve' : 'they’ve'} watched, once MDBList sync is on.`];
+    `Picked rows also learn from what ${mine ? 'you’ve' : 'they’ve'} watched on MDBList, while Trakt isn’t connected.`, `Rows can hide what ${mine ? 'you’ve' : 'they’ve'} watched, once MDBList sync is on.`];
   // Once they have joined, their accounts are theirs alone: their manager sees who it is connected as, and no buttons.
   if (!mine && person.joined) return <li className="stacked"><div className="account-row"><div><h3>MDBList <span className="free">Free</span></h3>{connected ? <Who name={person.listsName ?? ''}/> : <p className="who">Not connected</p>}</div></div>{children}</li>;
   const save = () => {
@@ -843,9 +843,9 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
         target.rows = withWaiting(next, target.rows ? current(target.rows) : placed(groupRows(hub, group))); delete target.picks;
       }, note)}
       onMute={kind => props.switchKind(kind, false, `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} won’t be picked`)}
-      // "Less" from a row: that kind one step down its side's order (both sides are saved as one list), so it is picked a little less from the next pick.
-      order={props.resolved.values.forYouOrder ?? []} onLess={kind => {const now = isNowKind(kind), side = now ? nowOrderOf(order) : orderOf(order), at = side.indexOf(kind), next = moved(side, at, at + 1);
-        props.set('forYouOrder', now ? ordersOf(orderOf(order), next) : ordersOf(next, nowOrderOf(order)), `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} moves down. Picks change in a few minutes.`);}}
+      // "Less" from a row: that kind one step down the order of kinds (a little less weight), so it is picked a little less from the next pick.
+      order={props.resolved.values.forYouOrder ?? []} onLess={kind => {const all = orderOf(order), at = all.indexOf(kind);
+        props.set('forYouOrder', moved(all, at, at + 1), `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} moves down. Picks change in a few minutes.`);}}
       times={hub.forYouHour !== undefined ? {hour: hub.forYouHour, pickedAt: person.pickedAt, shelfAt: person.shelfAt, tiles: person.shelfTiles, picking: person.picking} : undefined} shared={sharedWith(hub.shared, person.id)} onRefresh={page.live.reload}
       forYou={person.forYouDetail}
       onPlace={(place, asked, note) => void page.live.call('POST', `/api/people/${person.id}/foryou/${place}`, asked).then(() => toast(note), fail(toast)).then(() => page.live.reload())}
@@ -1035,7 +1035,7 @@ function Advanced({live, toast}: {live: Live; toast: Toast}) {
 /* ---------- a backup (worker/backup.ts reads and writes it; src/backup.ts seals and opens it, here in the browser) ---------- */
 // What each part of a backup is, as the page says how far it has got.
 const BACKUP_PARTS: Record<string, string> = {groups: 'groups', people: 'people', 'people:own': 'people', secrets: 'keys', 'secrets:own': 'keys', plays: 'Activity', sittings: 'Activity', fetches: 'Activity',
-  watchlist_taps: 'Activity', sent: 'what was synced', hearts: 'what was synced', drops: 'what was synced', shared_lists: 'shared lists', 'foryou:never': 'For you'};
+  watchlist_taps: 'Activity', sent: 'what was synced', hearts: 'what was synced', drops: 'what was synced', shared_lists: 'shared lists', 'foryou:never': 'picked rows'};
 const saveFile = (text: string, name: string) => {const url = URL.createObjectURL(new Blob([text], {type: 'application/octet-stream'})), link = document.createElement('a'); link.href = url; link.download = name; document.body.append(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 10_000);};
 /* Hub, General: when the last one was made, and a way to make one. */
 function BackupCard({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
@@ -1154,7 +1154,7 @@ function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: numbe
   const start = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(jobs.forYouHour).padStart(2, '0')}:00:00Z`), picked = jobs.picked ?? 0, everyone = jobs.everyone ?? 0;
   // `picked`: the Homes with nothing left to pick (worker/foryou.ts, homesOf), so some may wait at any hour: someone's rows were changed.
   const done = picked >= everyone, waiting = !done;
-  return {name: 'For you and Right now', line: 'Picks your For you and Right now rows each day, after reading all you’ve watched.', every: `Every day at ${time(start)}, and for one person within minutes when they change their rows or finish something.`, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
+  return {name: 'Picked rows', line: 'Picks your picked rows each day, after reading all you’ve watched, and keeps each day’s picks 60 days to tune them.', every: `Every day at ${time(start)}, and for one person within minutes when they change their rows or finish something.`, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
     next: waiting ? 'under way' : jobs.syncing ? 'updating apps' : `next run ${day(done || now >= start ? start + DAY_MS : start)}`, busy: waiting};
 }
 /* Hub, Health: what needs a look first (people and servers, one card), then the Servers lists, Notifications, Background work, and Today. */
@@ -1199,7 +1199,7 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
         next: !notice ? 'once an address is set' : notice.waiting ? `${notice.again ? 'one more try' : 'next one'} in ${span(Math.ceil((turn - now) / 60_000) * 60)}` : 'when a Home changes'};
     })(jobs.notice ?? null),
     // What Activity noted of anyone's watching (worker/forget.ts): for every hub at once.
-    {name: 'Clearing old activity', line: 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old.', every: 'Once a day.', last: ran(jobs.forgotAt ?? null)},
+    {name: 'Clearing old activity', line: 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old, and the log of each day’s picks after 60 days.', every: 'Once a day.', last: ran(jobs.forgotAt ?? null)},
     // The setups left on a server the hub moved away from (worker/native.ts, leaving): only once there were any.
     ...(jobs.leftDue === undefined ? [] : [{name: 'Leaving old servers', line: 'Removes the setups left on a server the hub moved away from.', every: 'Once a day for each, for up to 30 days. A person’s own waits until their history is on the new server, and their 30 days start then.', last: ran(jobs.leftAt ?? null),
       next: jobs.leftDue ? `${jobs.leftDue} to remove · ${soon}` : 'after a move'}]),
@@ -1269,7 +1269,7 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     // Once a week, which titles the ready-made worlds and studios rows hold (worker/suggest.ts), for "Because you watched" in Add row.
     // Once a day, what is going on in film (worker/moments.ts), for everyone's Right now row: TMDB with the hub's key, Wikidata and
     // Wikipedia's page counts with none. Nothing anyone watches is read or sent.
-    {name: 'Right now', line: 'Looks up what’s going on in film, for the Right now rows.', every: 'Once a day, from public pages.', last: `${ran(jobs.momentsAt ?? null)}${picks?.busy && jobs.momentsAt ? ` · on ${farOf(jobs)}` : ''}`, next: !hub.tmdb ? 'once the hub has a TMDB key' : picks?.busy && jobs.momentsAt ? 'being picked for' : undefined},
+    {name: 'What’s going on in film', line: 'Looks up big releases and who is being remembered, for the picked rows.', every: 'Once a day, from public pages.', last: `${ran(jobs.momentsAt ?? null)}${picks?.busy && jobs.momentsAt ? ` · on ${farOf(jobs)}` : ''}`, next: !hub.tmdb ? 'once the hub has a TMDB key' : picks?.busy && jobs.momentsAt ? 'being picked for' : undefined},
     // Once a day, what each service's and each genre's folder lists (worker/services.ts), from TMDB with the hub's key (a genre's once a
     // week) and public charts and lists: a few folders a run, only those some Home shows.
     // With the folders the last day's round made without every source answering (worker/services.ts, `missed`).
@@ -1285,7 +1285,7 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     {name: 'Apps', state: jobs.syncing || jobs.updating ? 'Changes are on their way to the apps.' : 'The apps are up to date.', rows: apps},
     // Trakt asked the hub to wait (worker/trakt.ts, traktPause): nothing goes to Trakt for anyone until then, so it is said first.
     {name: 'Trakt and MDBList', state: (jobs.traktUntil ?? 0) * 1000 > now ? `Trakt asked us to wait until ${time(jobs.traktUntil! * 1000)}. Nothing goes to Trakt before then.` : levels.length ? `Bringing in history for ${levels.length} ${levels.length === 1 ? 'person' : 'people'}.` : jobs.waiting ? `${jobs.waiting} waiting to send to Trakt.` : jobs.matching || jobs.listers ? 'Everything is up to date.' : 'Nobody has a sync on yet.', rows: syncing},
-    {name: 'Rows', state: picks?.busy ? `For you and Right now rows: ${farOf(jobs)}.` : 'Everyone’s rows are up to date.', rows},
+    {name: 'Rows', state: picks?.busy ? `Picked rows: ${farOf(jobs)}.` : 'Everyone’s rows are up to date.', rows},
   ];
   const top = !jobs.last ? `The hub hasn’t run yet. It runs ${paceOf(jobs.every)} once it’s live.` : look ? `Running. ${look} ${look === 1 ? 'person needs' : 'people need'} a look. Last ran at ${time(jobs.last * 1000)}.` : `All running. Last ran at ${time(jobs.last * 1000)}.`;
   const count = (n: number) => n.toLocaleString(), runs = runsOf(jobs.used, now, (jobs.every ?? 300) <= 60), waited = waitedOf(jobs.traktWaited);

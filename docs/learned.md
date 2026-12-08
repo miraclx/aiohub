@@ -21,7 +21,7 @@ kept privately under the same ids.
   is not there.
 
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
-MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity, FO failover) and a number. Confidence: measured
+MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity, FO failover, PK picks) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -458,3 +458,74 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   aria-expanded) only when the place or the version is known; pressed, or the line hovered, or the ⋯ reached from the keyboard,
   the line unfolds in place with them, place first ("Nuvio · Web · Lagos · 1080p · 2.1 GB"). The Devices list keeps full names.
 - Code: `src/activity.tsx` (shortDevice, DeviceName, DeviceLine), `src/styles.css`
+
+## Picks
+
+### L-PK-01 The old fill rule put a remembrance above a watchlisted release
+- Tags: picks
+- Seen: 8 Dec, prod, 12 people: replaying the day's kept candidates with the code of the time (231dd95, `choose` and `fillPlaces`)
+  put "Remembering someone" in the first place for 10 of 12, on the last day of its week, and left a release on the owner's
+  watchlist, from a series he had seen two films of, out of all five of his places. Events were re-sorted across kinds by `tier`
+  (someone remembered 2, a series seen 1), and each place took the next kind in its side's order, whatever the person's own reasons.
+- Evidence: the prod database, read only, 8 Dec; the replay kept privately.
+- Confidence: measured (one day, 12 people).
+- Led to: D-PK-1.
+- Code: `worker/foryou.ts` (choose), `src/data.ts` (arrange)
+
+### L-PK-02 A day's pool was not kept
+- Tags: picks
+- Seen: `foryou` holds the latest pick and its options only (three of a kind at most, and the keys of the last 12 picks), so no past
+  day can be replayed, and no change to the scoring can be checked against more than one day.
+- Evidence: the schema (migrations 0020 on), 8 Dec.
+- Confidence: read from source.
+- Led to: the pick log (`pick_days`: each day's picks and every candidate with its parts, by hub, person and day, 60 days), which
+  also gives fresh first its last three days.
+- Code: `worker/foryou.ts` (logged, shownOf), `worker/forget.ts`
+
+### L-PK-03 How many picks clear a bar
+- Tags: picks
+- Seen: 8 Dec, prod, 12 people, the replay's scoring (a bar of 40 with a reason of its own, two of a kind at most): rows over the bar
+  per person 1 to 7 (median 4.5), a week with two big releases and the Christmas season. The same candidates with no release, death or
+  season: 0 to 4, and 0 for five people. With five places, four people had one or two (the weakest, 40 to 43) over the bar with no
+  place left; with three, seven people.
+- Evidence: the replay, kept privately.
+- Confidence: measured (one day); the log (L-PK-02) is how it gets checked over more.
+- Led to: five pick places on a new hub's Home, a place with nothing over the bar left off Home, and one row on a quiet day.
+- Code: `src/data.ts` (defaultRows, withForYou, arrange)
+
+### L-PK-04 The cast was trimmed away
+- Tags: picks, tmdb
+- Seen: `film()` asks TMDB for a film with its credits and kept only its directors, so nothing kept said who starred in what; a show's
+  answer (`tv/N`) has no credits at all.
+- Evidence: worker/foryou.ts at 231dd95.
+- Confidence: read from source.
+- Led to: the film answer keeps its first four billed (recipe 3 for that shape alone, so only those answers are asked again), and
+  More with an actor (films only; shows would need another path asked of each show once more).
+- Code: `worker/foryou.ts` (film, candidates)
+
+### D-PK-1 One pick pool
+- Decided: 8 Dec, by the owner (the design of that day, its replay, and the owner's five answers: D-PK-2).
+- Reason: L-PK-01. A pick should be personal, timely and able to say why it is there (docs/vision.md, Remarkable picks); a fixed
+  order of kinds with a cross-kind re-sort was none of these.
+- Rule: every pick place is alike (`right-now`, `for-you-N` kept as ids). Every candidate of every kind goes in one pool and is scored:
+  K, the kind's place in the manager's one order as a weight (two a place, 24 to 0); A, how much it is about them (their watchlist, a
+  series or people they watch, what they watched or downloaded lately, by how recent); T, how timely (days to a release in their
+  country, since a death, the season's heart, this week's chart); Q, how good the row is; F, five less for each of the last three
+  days a pick that is not timely was shown. Used only at 40 and over with A or T at 15 at least; two of a kind at most; one per film
+  series; the best highest, never two of a kind side by side while anything else is left; a place left over holds nothing and is
+  not sent to the apps; with nothing over the bar, the best Top 10 or New to stream takes the first place. No stand-ins. Every pick
+  keeps its parts and why, which the site words as its reason. Each day's pool is logged 60 days (L-PK-02).
+- Code: `src/data.ts` (scoreOf, arrange, ABOUT_THEM, TIMELY, orderOf, reasonOf), `worker/foryou.ts` (candidates, goingFrom, choose),
+  `worker/moments.ts`, `worker/ahead.ts` (homeOf), `worker/native.ts` (forYouOf), `worker/forget.ts`
+
+### D-PK-2 The owner's answers to the picks design
+- Decided: 8 Dec, by the owner.
+- Rule: (1) five pick places, two right after Watchlist, then one each after Trending Shows, the Genres folders and Top Rated Shows;
+  the hub's Home gets the fifth (migration 0080), people's own Homes keep their places where they are; a place shows only a pick that
+  clears the bar. (2) Big releases are shown to everyone; with nothing of theirs in them they score lower. (3) At least one row on a
+  quiet day: the best Top 10 where they watch or New to stream; the popular stand-ins go. (4) Never two of a kind side by side. (5) One
+  list of kinds whose order is a weight: movie series, big release, Because, Pick back up, Remembering, More with an actor (new),
+  director, season, New to stream, Top 10, their genres, something different (someone in the news last, off until asked for). Also:
+  a Before row stays about a week after the release; a director's row is "Denis Villeneuve, director of Dune", the name shortened to
+  the surname before "director of" is dropped, at 40 characters; every pick shows its reason.
+- Code: `src/data.ts` (PICK_ORDER, defaultRows, directorRow), `worker/foryou.ts`

@@ -16,18 +16,22 @@
    talking about, so a jump counts only once Wikipedia's page views agree: eight times the page's usual day and at least 50,000 (500,000 for a death). Of a
    death, TMDB's date and Wikidata's must be the same day.
    Two runs a day per hub (Workers Free allows about fifty outside calls and database queries a run): the films, 1 + FILMS + FILMS
-   calls at most; the people, 2 + CHECK + 1 + CHECK + 4 x TAKEN at most, and 4 for those still on. Asked: TMDB with the hub's key; Wikidata and Wikipedia's page
+   + AHEAD calls at most; the people, 2 + CHECK + 1 + CHECK + 4 x TAKEN at most, and 4 for those still on. Asked: TMDB with the hub's key; Wikidata and Wikipedia's page
    views with no key and nothing but a public person's id or page name. */
 import type {Env} from './util';
 import {getSecret, now} from './util';
 import type {Ask, Pick} from './foryou';
 import {CREDITS_OF, SERIES_OF, askFor, creditsOf, peekAnswer, readAhead, series, starring, tmdb} from './foryou';
+import {HOME_OF, homeOf} from './ahead';
 
 const HUB = '#hub', KIND = 'moments', DAY = 86400, HOUR = 4;
 const FILMS = 12, SOON = 14, JUST = 21, AHEAD = 3, SEEN = 2000;
-const CHECK = 8, TAKEN = 2, POPULAR = 10, JUMP = 1.8, LOWS = 14, AGAIN = 3, MOURN = 7, NEWS = 14, AROUND = 120, TIMES = 8, VIEWS = 50_000, MOURNED = 500_000, KNOWN = 6;
-/* One thing going on: a pick as For you's are, with how long it holds (unix seconds). */
-export type Moment = Pick & {until: number};
+const CHECK = 8, TAKEN = 2, POPULAR = 10, JUMP = 1.8, LOWS = 14, AGAIN = 3, MOURN = 7, AROUND = 120, TIMES = 8, VIEWS = 50_000, MOURNED = 500_000, KNOWN = 6;
+// How long someone stays in the news (days).
+export const NEWS = 14;
+/* One thing going on: a pick as a person's are, with how long it holds (unix seconds). `days`: a big release's first day in cinemas by
+   country (two-letter code, lower case: 'ng'), for how near it is to each person (foryou.ts, goingFrom). */
+export type Moment = Pick & {until: number; days?: Record<string, string>};
 /* What a hub keeps: when its next run is due and which half it is, what is going on, and the lowest each popular person was lately
    (their popularity and the day), which a jump is from. */
 // A person's lowest popularity lately, the day it was, and the day they were first seen.
@@ -43,7 +47,9 @@ const results = (body: unknown): Found[] => ((body as {results?: {id?: number; t
 const discover = (ask: Ask, params: Record<string, string>) => tmdb(ask, 'coming', `discover/movie?${new URLSearchParams(params)}`, results);
 const IN_SERIES_OF = (id: number) => ['inSeries', `movie/${id}`] as const, POPULAR_OF = (first: string) => ['popular', first] as const, PERSON_OF = (id: number) => ['person', `person/${id}?append_to_response=external_ids`] as const;
 
-/* The films of a series coming up or just out, the most popular first. (Dates are the earliest anywhere, as TMDB gives them with no country.) */
+/* The films of a series coming up or just out, the most popular first. Which films goes by the earliest date anywhere, as TMDB gives
+   them with no country; each keeps its first day in cinemas in each country it has one for (`days`, from its release dates: ahead.ts,
+   homeOf; AHEAD calls at most), so a person's pick goes by theirs (foryou.ts, goingFrom). */
 async function ahead(ask: Ask, at: number): Promise<Moment[] | null> {
   const coming = await discover(ask, {sort_by: 'popularity.desc', 'primary_release_date.gte': iso(at - JUST * DAY), 'primary_release_date.lte': iso(at + SOON * DAY)});
   if (!coming) return null;
@@ -62,6 +68,8 @@ async function ahead(ask: Ask, at: number): Promise<Moment[] | null> {
     if (earlier.filter(part => (part.n ?? 0) >= SEEN).length < 2) continue;
     out.push({kind: 'ahead', key: `ahead:${of.c}`, name: `Before ${item.t}`, type: 'movie', serve: `foryou_before_upnext_${of.c}_${item.id}`, why: {title: item.t, seen: unix(item.d), more: earlier.length}, until: unix(item.d) + JUST * DAY});
   }
+  await readAhead(ask, out.map(item => HOME_OF(Number(item.serve!.split('_').at(-1)))));
+  for (const item of out) {const days = (await homeOf(ask, Number(item.serve!.split('_').at(-1))))?.r; if (days && Object.keys(days).length) item.days = days;}
   return out;
 }
 
