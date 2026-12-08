@@ -566,18 +566,21 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
   const subsource = owner.locator('.accounts li', {hasText: 'SubSource'}), KEY = 'browser-subsource-key-1';
   await subsource.getByText('Optional. Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', {exact: true}).waitFor();
   const costs = 'Through SubSource’s public add-on server, which sees the key and the titles asked for. 7,200 lookups a day for the whole hub.';
+  // And the add-on's own note, taken out of its files (worker/cue.ts), credited: a link to its own page, where it asks for support.
+  const credit = 'The add-on’s own note is taken out of each file. Support the add-on on its page.';
   await subsource.getByText(costs, {exact: true}).waitFor(); assert.equal(await subsource.locator('p', {hasText: 'Get a key'}).textContent(), 'Get a key on subsource.net, in your account’s API tab.');
-  assert.deepEqual(await subsource.locator('p').allTextContents(), ['Optional. Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', costs, 'Get a key on subsource.net, in your account’s API tab.']);
+  assert.deepEqual(await subsource.locator('p').allTextContents(), ['Optional. Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', costs, credit, 'Get a key on subsource.net, in your account’s API tab.']);
   assert.equal(await subsource.getByRole('link', {name: 'Get a key'}).getAttribute('href'), 'https://subsource.net/dashboard/profile');
+  assert.equal(await subsource.getByRole('link', {name: 'Support the add-on'}).getAttribute('href'), 'https://subsource.strem.top/configure');
   await shot(owner, '5f-subsource-off');
   await subsource.getByLabel('SubSource API key').fill(KEY); await subsource.getByRole('button', {name: 'Connect'}).click();
   await toast(owner).filter({hasText: 'SubSource key saved'}).waitFor(); await subsource.getByRole('button', {name: 'Replace key'}).waitFor();
-  await subsource.getByText('Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', {exact: true}).waitFor(); assert.deepEqual(await subsource.locator('p').allTextContents(), ['Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', costs]);
+  await subsource.getByText('Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', {exact: true}).waitFor(); assert.deepEqual(await subsource.locator('p').allTextContents(), ['Subtitles from SubSource beside OpenSubtitles, in each person’s languages.', costs, credit]);
   assert.ok(!(await owner.content()).includes(KEY), 'never shown again'); assert.equal(await subsource.getByRole('link', {name: 'Get a key'}).count(), 0);
   await shot(owner, '5f-subsource-on');
   // A Streams server in use without SubSource (`missing`, as the Worker notes it): said in one short line, the cost line kept.
   await owner.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.missing = ['subsource']; await route.fulfill({response: got, json: body});});
-  await owner.reload(); await subsource.getByText('so it’s left out', {exact: false}).waitFor(); assert.deepEqual(await subsource.locator('p').allTextContents(), ['Your AIOStreams server doesn’t offer SubSource, so it’s left out. OpenSubtitles goes on.', costs]);
+  await owner.reload(); await subsource.getByText('so it’s left out', {exact: false}).waitFor(); assert.deepEqual(await subsource.locator('p').allTextContents(), ['Your AIOStreams server doesn’t offer SubSource, so it’s left out. OpenSubtitles goes on.', costs, credit]);
   await owner.unroute('**/api/state'); await owner.reload(); await subsource.getByRole('button', {name: 'Replace key'}).waitFor();
   await subsource.getByRole('button', {name: 'Remove'}).click(); await owner.getByRole('dialog').getByRole('button', {name: 'Remove'}).click();
   await toast(owner).filter({hasText: 'SubSource key removed'}).waitFor(); await subsource.getByRole('button', {name: 'Connect'}).waitFor();
