@@ -140,6 +140,10 @@ export function subsourceNames(names: string[]) {
 }
 // An answer from AIOStreams with the SubSource key in it (one of its errors may name an option's value) is never said or logged so.
 const unkeyed = (text: string, stored: Stored) => (stored.presets ?? []).map(item => item.options?.subSourceApiKey).filter((key): key is string => typeof key === 'string' && key.length > 3).reduce((said, key) => said.split(key).join('the key'), text);
+// The setup without the hub's SubSource entry, nor any line of a variant about it (each variant kept, so every streams address still finds its own).
+const withoutSubsource = (stored: Stored): Stored | null => !(stored.presets ?? []).some(item => item.type === SUBSOURCE && item.instanceId === SUBSOURCE_ID) ? null : {...stored,
+  presets: (stored.presets ?? []).filter(item => !(item.type === SUBSOURCE && item.instanceId === SUBSOURCE_ID)),
+  variants: ((stored.variants as Variant[] | undefined) ?? []).map(item => item.id?.startsWith(OURS) ? {...item, script: item.script.split('\n').filter(line => !line.includes(`instanceId="${SUBSOURCE_ID}"`)).join('\n')} : item)};
 const subsourceOptions = (key: string, names: string[]) => ({name: 'SubSource', timeout: SUBSOURCE_WAIT, resources: ['subtitles'], url: SUBSOURCE_AT, subSourceApiKey: key, language: names.length ? names : ['English'], subtitleTypes: [1, 2, 3, 4], hearingImpairment: 'hiInclude'});
 const extraId = (addon: Addon) => `x${addon.id.replace(/[^a-z0-9]/gi, '').slice(-6).toLowerCase()}`;
 const extrasOf = (data: HubData) => data.addons.filter(addon => addon.custom && addon.url);
@@ -1251,13 +1255,16 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
       const there = read?.status === 200 ? ((await read.json().catch(() => null)) as {data?: {userData?: Stored}} | null)?.data?.userData : null;
       if (!there) return {state: 'error', message: 'AIOStreams did not answer. Your changes are saved here and will be sent on the next try.'};
       // (Just switched to a server it was kept ready on: the setup it was on is the one to keep, hand edits and all, if it was read.)
-      const stored = carried ? forServer(carried, data.missing) : there, before = JSON.stringify(there); patch(stored, data, key, staying, variants, known, subsource);
+      let stored = carried ? forServer(carried, data.missing) : there; const before = JSON.stringify(there); patch(stored, data, key, staying, variants, known, subsource);
       if (JSON.stringify(stored) !== before) {
-        const write = await fetch(`${env.UP_ORIGIN}/api/v1/user`, {method: 'PUT', headers: {...basic(players), 'content-type': 'application/json'}, body: JSON.stringify({config: stored})}).catch(() => null);
-        if (write?.status !== 200) {
-          const why = unkeyed(((await write?.json().catch(() => null)) as {error?: {message?: string}} | null)?.error?.message ?? '', stored).replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '').replace(/https?:\/\/\S+/g, 'a link').slice(0, 160);
-          return {state: 'error', message: `AIOStreams did not accept the change${why ? `: ${why}` : '.'} Your changes are saved here and will be sent on the next try.`};
-        }
+        const auth = basic(players), put = (config: Stored) => fetch(`${env.UP_ORIGIN}/api/v1/user`, {method: 'PUT', headers: {...auth, 'content-type': 'application/json'}, body: JSON.stringify({config})}).catch(() => null);
+        const whyOf = async (answer: Response | null, config: Stored) => unkeyed(((await answer?.json().catch(() => null)) as {error?: {message?: string}} | null)?.error?.message ?? '', config).replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '').replace(/https?:\/\/\S+/g, 'a link').slice(0, 160);
+        let write = await put(stored), why = write?.status === 200 ? '' : await whyOf(write, stored);
+        // AIOStreams reads every add-on's manifest before it keeps a setup, so SubSource's server failing would hold up every change: the
+        // change is sent once more without SubSource, which the next sync puts back (learned:D-SS-1).
+        const without = write?.status !== 200 && /subsource/i.test(why) ? withoutSubsource(stored) : null;
+        if (without) {write = await put(without); if (write?.status === 200) {stored = without; console.error('streams setup saved without SubSource: AIOStreams refused it');} else why = await whyOf(write, without);}
+        if (write?.status !== 200) return {state: 'error', message: `AIOStreams did not accept the change${why ? `: ${why}` : '.'} Your changes are saved here and will be sent on the next try.`};
         budget.wrote++;
         // What it offers may have changed with it (subtitles): the manifests kept for its stream addresses are asked again (streams.ts).
         await manifestsStale(env, hub.id).run();

@@ -572,6 +572,12 @@ const standIn = async (request, answer) => {
   if (request.url.startsWith('/api/v1/user')) {
     // `turnDown`: that server turns every setup made or saved there down, as AIOStreams does one it will not take.
     if (fake.turnDown === on && (request.method === 'POST' || request.method === 'PUT')) return send(400, {success: false, error: {code: 'USER_INVALID_CONFIG', message: 'not taken here'}});
+    // `subsourceDown`: SubSource's add-on server does not answer, and AIOStreams, which reads every add-on's manifest before it keeps a
+    // setup (v2.38.1, validateConfig), turns down one that holds it, naming it and its address (with the key in it) as it does.
+    if (fake.subsourceDown && (request.method === 'POST' || request.method === 'PUT') && body.config?.presets?.some(item => item.type === 'subsource' && item.enabled)) {
+      const held = body.config.presets.find(item => item.type === 'subsource').options; fake.subsourceRefused = (fake.subsourceRefused ?? 0) + 1;
+      return send(400, {success: false, error: {code: 'USER_INVALID_CONFIG', message: `Failed to fetch manifest for SubSource: 503 - Service Unavailable (key ${held.subSourceApiKey}) at https://subsource.strem.top/${Buffer.from(held.subSourceApiKey).toString('base64')}/manifest.json`}});
+    }
     if (request.method === 'POST') {let n = fake.configs.size + 1; while (fake.configs.has(`cfg-${n}`)) n++; const uuid = `cfg-${n}`; fake.configs.set(uuid, {server: on, password: body.password, config: body.config}); return send(201, {success: true, data: {uuid}});}
     if (!mine()) return send(401, {});
     if (request.method === 'GET') return send(200, {success: true, data: {userData: {...mine().config}, encryptedPassword: 'enc+pw/1'}});
@@ -1299,6 +1305,16 @@ test('SubSource with the hub’s key: without one nothing changes; with one, AIO
   // It offers it again, and the key is saved again: back in.
   assert.deepEqual((await call('PUT', '/api/keys/subsource', {key: KEY})).body, {}); assert.ok(!(await call('GET', '/api/state')).body.hub.missing.includes('subsource'));
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(ours().length, 1);
+  // SubSource's server down: AIOStreams turns down any setup holding it, so a change goes once more without SubSource (and without
+  // her variant's line about it, her variant kept), and SubSource is back with the next sync once it answers. The key is never said.
+  assert.equal((await putAda({...keep, subtitles: ['French']})).status, 200); fake.subsourceDown = true;
+  try {
+    assert.deepEqual(await syncAll(), {state: 'ok'}); assert.ok(fake.subsourceRefused > 0);
+    assert.deepEqual(ours(), []); const hers = players().variants.find(item => item.id === 'hub-c-ada').script.split('\n');
+    assert.ok(hers.includes('set presets[type="opensubtitles-v3-plus"].options.language = ["fr"]') && !hers.some(line => line.includes('ss1')), hers.join('\n'));
+  } finally {fake.subsourceDown = false;}
+  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(ours().length, 1); assert.ok(players().variants.find(item => item.id === 'hub-c-ada').script.includes('set presets[instanceId="ss1"].options.language = ["French"]'));
+  assert.equal((await putAda(keep)).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
   // Removing the key takes the preset out, the key with it.
   assert.equal((await call('DELETE', '/api/keys/subsource')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
   assert.deepEqual(ours(), []); assert.ok(!JSON.stringify(players()).includes(KEY)); assert.equal((await call('GET', '/api/state')).body.hub.subsource, false);
