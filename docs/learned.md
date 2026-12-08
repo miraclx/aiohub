@@ -21,7 +21,7 @@ kept privately under the same ids.
   is not there.
 
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
-MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity, FO failover, PK picks) and a number. Confidence: measured
+MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity, FO failover, PK picks, RW rows) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -354,6 +354,20 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   folders are Letterboxd lists the hub cannot read: left as they were (AIOMetadata reads them through a StremThru server; using it from
   the hub would be a new outside service, for the owner to decide).
 - Code: `worker/everyone.ts`, `worker/rows.ts` (rowOf), `worker/native.ts` (plainOf, homeOf, everybodys), `worker/limit.ts` (ratedBy)
+
+## Rows
+
+### D-RW-1 Order is how a row is shown on a Home
+- Decided: 8 Dec, by the owner.
+- Reason: whether a list comes in its own order or shuffled is a choice about how a Home shows it, not something of the list's; a
+  sharer should not decide it for everyone who adds their list.
+- Rule: a row of one list the hub serves (a Trakt list of theirs, or one shared in the hub) is "In the list's order" or "Shuffled
+  each day", kept on the row and inherited as every row setting is; the sharer's choice never reaches anyone else. Shuffled is one
+  order for the day (UTC), by hub, person and row, over the whole list, so pages never jump within a day. A list AIOMetadata reads
+  itself keeps its order, and its sheet says so; folders of lists keep each list's order (the same list as its own row and as a tile
+  is one catalog, so a shuffled row's tile shows shuffled too).
+- Code: `src/data.ts` (shuffles, readThere), `src/home.tsx`, `worker/api.ts` (cleanRows), `worker/rows.ts` (shuffledOn, rowOf),
+  `worker/turn.ts` (shuffled)
 
 ## Hosting and cost
 

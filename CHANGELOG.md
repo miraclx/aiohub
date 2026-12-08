@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- A row of one Trakt list (your own, one you liked, or one shared in the hub) can be "In the list's order" or "Shuffled each
+  day", from its row on Home: a new order each day, the same all day. Set on the hub's or a group's Home, it reaches everyone
+  following that Home. Lists the apps read straight from MDBList, TMDB or Letterboxd say they keep their own order.
 - The hub asks Trakt less: its recommendations every six hours instead of every 15 minutes, and the calendars behind New for you
   hourly. Every call to Trakt can make the whole site wait (on 7 Dec, about 3 hours in all, while plays waited to reach Trakt), and
   those came on its first call in minutes, not from it asking too often.
