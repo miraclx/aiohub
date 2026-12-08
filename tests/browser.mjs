@@ -43,6 +43,8 @@ http.createServer(async (request, answer) => {
   if (request.url.startsWith('/uptime')) return send(200, {services: [{group: 'AIOMetadata', url: 'https://meta-one.example/configure/', hoster: 'One', uptimeWindows: {d30: 98.5}},
     {group: 'AIOMetadata', url: 'https://meta-two.example/configure', hoster: 'Two', uptimeWindows: {d30: 99.97}}, {group: 'AIOMetadata', url: 'https://meta-off.example/', hoster: 'Off', uptimeWindows: {d30: 100}}, {group: 'AIOStreams', url: 'https://streams-three.example/', hoster: 'Three', uptimeWindows: {d30: 100}}]});
   if (request.url.startsWith('/servers/')) return send(200, {addonVersion: '4.2.3', jellyfinEnabled: !request.url.startsWith('/servers/meta-off.example/')});
+  // AIOStreams' status, as the hub asks it before keeping a SubSource key (worker/api.ts, subsourceKey): SubSource offered.
+  if (request.url === '/api/v1/status') return send(200, {data: {settings: {protected: false, presets: ['custom', 'stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz', 'opensubtitles-v3-plus', 'subsource'].map(ID => ({ID}))}}});
   // Ada's own Trakt lists (one private) and one she liked, read through the hub's Trakt link once she connects it: more than Add
   // row shows at first.
   if (request.url.startsWith('/trakt/users/me/lists')) return send(200, [{name: 'Heist nights', privacy: 'private', item_count: 12, ids: {trakt: 501}},
@@ -84,7 +86,7 @@ async function traktIn(context) {
 const backups = await Promise.all([['meteor'], []].map(lacks => new Promise(done => {
   const server = http.createServer((request, answer) => {
     if (request.url !== '/api/v1/status') return request.socket.destroy();
-    answer.writeHead(200, {'content-type': 'application/json'}); answer.end(JSON.stringify({data: {settings: {protected: false, presets: ['custom', 'stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz'].filter(ID => !lacks.includes(ID)).map(ID => ({ID}))}}}));
+    answer.writeHead(200, {'content-type': 'application/json'}); answer.end(JSON.stringify({data: {settings: {protected: false, presets: ['custom', 'stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz', 'opensubtitles-v3-plus', 'subsource'].filter(ID => !lacks.includes(ID)).map(ID => ({ID}))}}}));
   }).listen(0, '127.0.0.1', () => done(`http://127.0.0.1:${server.address().port}`)); server.unref();
 })));
 // Two more AIOMetadata servers, for the Home list (worker/api.ts, setHomes): each says what it is and takes the setup the hub tries there
@@ -558,7 +560,22 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
   await keys.locator('li', {hasText: 'TMDB'}).getByText('Builds the Home rows.', {exact: true}).waitFor();
   await owner.goto(BASE + '/#/hub/sources'); await owner.getByRole('heading', {name: 'Stream sources'}).waitFor();
   assert.equal(await owner.getByRole('heading', {name: 'Catalogs'}).count(), 0); assert.equal(await owner.getByRole('heading', {name: 'TMDB', exact: true}).count(), 0);
-  assert.deepEqual(await owner.locator('main h3.sub').allTextContents(), ['Debrid accounts', 'Stream sources', 'How a stream is listed']);
+  assert.deepEqual(await owner.locator('main h3.sub').allTextContents(), ['Debrid accounts', 'Subtitles', 'Stream sources', 'How a stream is listed']);
+  // SubSource (learned:D-SS-1), beside the debrid accounts: off until a key is given, with what it costs and where to get a key said beside
+  // the field; once given, never shown again, only replaced or removed (asked first).
+  const subsource = owner.locator('.accounts li', {hasText: 'SubSource'}), KEY = 'browser-subsource-key-1';
+  await subsource.getByText('Optional. Adds subtitles from SubSource beside OpenSubtitles, in each person’s subtitle languages (five at most). Off until a key is given.', {exact: true}).waitFor();
+  const costs = 'SubSource lookups go through a public SubSource add-on server, which sees the key and which titles are asked for. One key allows SubSource’s daily lookups for the whole hub: 7,200 a day on a free key.';
+  await subsource.getByText(costs, {exact: true}).waitFor(); assert.equal(await subsource.locator('p', {hasText: 'Get a key'}).textContent(), 'Get a key on subsource.net, in the API tab of your account.');
+  assert.equal(await subsource.getByRole('link', {name: 'Get a key'}).getAttribute('href'), 'https://subsource.net/dashboard/profile');
+  await shot(owner, '5f-subsource-off');
+  await subsource.getByLabel('SubSource API key').fill(KEY); await subsource.getByRole('button', {name: 'Connect'}).click();
+  await toast(owner).filter({hasText: 'SubSource key saved'}).waitFor(); await subsource.getByRole('button', {name: 'Replace key'}).waitFor();
+  await subsource.getByText('Adds subtitles from SubSource beside OpenSubtitles, in each person’s subtitle languages (five at most).', {exact: true}).waitFor(); await subsource.getByText(costs, {exact: true}).waitFor();
+  assert.ok(!(await owner.content()).includes(KEY), 'never shown again'); assert.equal(await subsource.getByRole('link', {name: 'Get a key'}).count(), 0);
+  await shot(owner, '5f-subsource-on');
+  await subsource.getByRole('button', {name: 'Remove'}).click(); await owner.getByRole('dialog').getByRole('button', {name: 'Remove'}).click();
+  await toast(owner).filter({hasText: 'SubSource key removed'}).waitFor(); await subsource.getByRole('button', {name: 'Connect'}).waitFor();
   await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().waitFor();
 }
 assert.deepEqual(await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.rows.map(row => `${row.id}${row.on ? '' : ' off'}`)), ['new-for-you', 'watchlist', 'right-now', 'for-you-1', 'recommended-movies', 'recommended-series', 'trending-movies', 'trending-series',

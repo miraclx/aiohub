@@ -42,7 +42,7 @@ function watchedHint(value: Watched, scope: Scope, mine?: boolean, reach?: Reach
     : reach === 'mdblist' ? ` For ${mine ? 'you' : 'them'} that goes by ${your} MDBList: something ${you} watched that only Trakt has stays in the other rows.` : '';
   return `Every row leaves out ${what}, but ${STAY}. Beyond the rows that suggest something new, that goes by what MDBList has as watched, so it needs MDBList sync.${own}`;
 }
-export function PlaybackEditor({resolved: {values, from}, scope, set, reset, mine, kept, reach = kept ? 'whole' : 'none', limitSet}: EditorProps) {
+export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset, mine, kept, reach = kept ? 'whole' : 'none', limitSet}: EditorProps) {
   const line = (key: keyof Settings) => ({from: from[key], scope, onReset: () => reset(key), changed: fromDefault(values, key, scope)});
   const who = scope.level === 'hub' ? 'Everyone starts with these.' : scope.level === 'group' ? `Everyone in ${scope.names.group} starts with these.` : mine ? 'Yours. Anything you have not changed follows the group.' : 'Anything not changed here follows the group.';
   return <section>
@@ -61,7 +61,7 @@ export function PlaybackEditor({resolved: {values, from}, scope, set, reset, min
     <h3 className="sub">In the player</h3>
     <div className="card settings">
       <SubtitleMode values={values} scope={scope} mine={mine} line={line('subtitleMode')} set={set}/>
-      <Setting column title="Subtitle languages" hint="Found on OpenSubtitles in these languages and offered in the player. Tracks inside the file are always offered too." {...line('subtitles')}><Chips all={languages} value={values.subtitles} onChange={value => set('subtitles', value)}/></Setting>
+      <Setting column title="Subtitle languages" hint={`Found on ${hub.subsource && !hub.missing?.includes('subsource') ? 'OpenSubtitles and SubSource (five at most)' : 'OpenSubtitles'} in these languages and offered in the player. Tracks inside the file are always offered too.`} {...line('subtitles')}><Chips all={languages} value={values.subtitles} onChange={value => set('subtitles', value)}/></Setting>
       {/* AIOStreams holds this once for the whole setup, so it is a Defaults-only switch. */}
       {scope.level === 'hub' && <Setting title="Skip buttons" hint="Skip intro, recap and credits, where the title has them marked." {...line('skip')}><Switch label="Skip buttons" checked={values.skip} onChange={value => set('skip', value)}/></Setting>}
     </div>
@@ -209,6 +209,7 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
       <Setting title="Debrid account" hint={scope.level === 'hub' ? 'The one new groups use.' : 'Which connected account plays the streams.'} {...line('debrid')}>
         {hub.services.length > 1 ? <Segments label="Debrid account" value={values.debrid} onChange={value => set('debrid', value)} options={hub.services.map(item => ({value: item, label: item}))}/> : <span className="pill">{values.debrid}</span>}</Setting>
     </div>
+    {scope.level === 'hub' && <SubSourceKey hub={hub} live={live} toast={toast}/>}
     <h3 className="sub">Stream sources</h3>
     <div className="card settings">
       <Setting column title="Search these" hint="Results from all of them are combined, then sorted by the playback settings." {...line('sources')}>
@@ -228,6 +229,29 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
       <Setting column title="Stream label" hint="How each stream is named in an app’s list of versions." {...line('formatter')}><StreamLabel value={values.formatter} canWrite={scope.level !== 'own'} mine={mine} editor={(hub.hostUrl || hub.usual?.aiostreams || '').replace(/\/+$/, '')} onSave={value => set('formatter', value, 'Label saved')}/></Setting>
     </div>
   </section>;
+}
+
+/* SubSource (worker/native.ts, SUBSOURCE; learned:D-SS-1): the hub's key, under Sources beside the debrid accounts and laid out as they are.
+   Off until a key is given; kept in the vault, never sent back; replaced or removed here. What it costs in privacy and in lookups is
+   said beside it, and where to get one. A server in use without SubSource's preset is said here too (and on the Servers card). */
+const SUBSOURCE_KEY = 'https://subsource.net/dashboard/profile';
+function SubSourceKey({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
+  const [value, setValue] = useState(''), [replacing, setReplacing] = useState(false), [ask, setAsk] = useState(false);
+  const done = (note: string) => {toast(note); live.apps(); return live.reload();}, failed = (error: Error) => toast(error.message, true);
+  const save = () => void live.call<{warning?: string}>('PUT', '/api/keys/subsource', {key: value}).then(got => {setValue(''); setReplacing(false); return done(got?.warning ?? `SubSource key ${hub.subsource ? 'replaced' : 'saved'}`);}, failed);
+  const field = (label: string) => <form className="field-row narrow" onSubmit={event => {event.preventDefault(); save();}}><input type="password" aria-label="SubSource API key" placeholder={hub.subsource ? 'New API key' : 'API key'} autoComplete="off" autoFocus={hub.subsource} value={value} onChange={event => setValue(event.target.value)}/><button className="ghost small" disabled={!value.trim()}>{label}</button></form>;
+  const absent = !!hub.subsource && !!hub.missing?.includes('subsource');
+  const does = 'Adds subtitles from SubSource beside OpenSubtitles, in each person’s subtitle languages (five at most).';
+  return <>
+    {ask && <Confirm title="Remove the hub’s SubSource key?" body="SubSource’s subtitles leave everyone’s setup, and the key leaves AIOStreams with them. OpenSubtitles stays as it is." action="Remove" onYes={() => {setAsk(false); void live.call('DELETE', '/api/keys/subsource').then(() => done('SubSource key removed'), failed);}} onClose={() => setAsk(false)}/>}
+    <h3 className="sub">Subtitles</h3>
+    <ul className="accounts"><li className={!hub.subsource || replacing ? 'stacked' : ''}><div><h3>SubSource</h3>
+      <p>{!hub.subsource ? `Optional. ${does} Off until a key is given.` : absent ? 'Your AIOStreams server doesn’t offer SubSource, so the hub leaves it out there. OpenSubtitles goes on as before.' : does}</p>
+      <p className="muted small">SubSource lookups go through a public SubSource add-on server, which sees the key and which titles are asked for. One key allows SubSource’s daily lookups for the whole hub: 7,200 a day on a free key.</p>
+      {!hub.subsource && <p className="muted small"><a className="link" href={SUBSOURCE_KEY} target="_blank" rel="noreferrer">Get a key</a> on subsource.net, in the API tab of your account.</p>}</div>
+      {!hub.subsource ? field('Connect') : replacing ? field('Save') : <button type="button" className="ghost small" onClick={() => {setReplacing(true); setValue('');}}>Replace key</button>}
+      {hub.subsource && !replacing && <button type="button" className="ghost small" onClick={() => setAsk(true)}>Remove</button>}</li></ul>
+  </>;
 }
 
 /* The hub's two catalog keys, on Hub, Home above the rows they build: laid out like the debrid accounts under Sources (what it
