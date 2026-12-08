@@ -268,7 +268,7 @@ export function HomeEditor({rows, level, onChange, tag, pill, lists = [], needs 
     if (fromShare(row.id)) return shared.filter(share => isSharedList(row.id) || share.id === row.id).flatMap(share => share.lists).filter(list => isShared(row.id) || list.id === row.id).map(list => ({id: list.id, title: list.title, image: list.cover || ''}));
     if (isShelf(row.id)) return times?.tiles?.filter(tile => !!tile.liked === (row.id === LIKED_ROW));
     const parts = suggestionOf(row.id)?.parts ?? [];
-    return parts.length > 1 ? parts.map(({title, part, cover}) => ({id: partId(part), title, image: cover ? `/covers/kids/${decodeURIComponent(cover.split('/').pop()!).replace(/\.jpg$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.jpg` : ''})) : undefined;
+    return parts.length > 1 ? parts.map(({title, part, cover}) => ({id: partId(part), title, image: cover ?? ''})) : undefined;
   };
   const arrange = (row: Row, next: Folder[], note: string) => set(row.id, arranged(row, next, listsOf(row)), note);
   const back = (row: Row) => {set(row.id, {on: true}, `“${row.title}” is on Home`); setAdding(false);};
