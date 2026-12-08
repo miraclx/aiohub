@@ -268,15 +268,17 @@ const after = (name: string, title: string) => name.startsWith(title) ? name.sli
 const giveOf = (pick: Shown & {each?: true}, title: string, words: Words) => pick.each ? 'Where each person watches' : pick.kind === 'actor' && pick.why?.who ? pick.why.who : ['because', 'genres', 'different', 'remember', 'talked'].includes(pick.kind) && pick.why?.title ? pick.why.title : after(pick.name, title) || pick.why?.title || pick.name;
 /* One kind on its side's list: dragged into place, switched on or off, with what it gives today and the rows it is on; what it is,
    on a tap. Dim when it has nothing today, or is off. */
-interface Line {id: string; title: string; about: string; on: boolean; give?: string; none?: string; rows: string[]}
+interface Line {id: string; title: string; about: string; on: boolean; give?: string; none?: string; rows: {row: string; give: string}[]}
 function KindLine({line, index, onSwitch, from}: {line: Line; index: number; onSwitch: (on: boolean) => void; from: ReactNode}) {
   const sortable = useSortable({id: line.id, index}), [open, setOpen] = useState(false), what = `about-${line.id}`;
+  // A kind in two rows or more names each row's pick beside its number, one a line, rather than its best alone after its name.
+  const each = line.rows.length > 1;
   return <li ref={sortable.ref} className={`${sortable.isDragging ? 'dragging' : ''}${!line.on || line.none ? ' dim' : ''}`}>
     <Grip handleRef={sortable.handleRef} label={`Move ${line.title}`}/>
     <div><button type="button" className="kind-open" aria-expanded={open} aria-controls={what} onClick={() => setOpen(!open)}>
-      <span><strong>{line.title}</strong>{line.on && line.give && !line.none && <span className="give"> · {line.give}</span>}</span>
+      <span><strong>{line.title}</strong>{line.on && line.give && !line.none && !each && <span className="give"> · {line.give}</span>}</span>
       {!line.on ? <small>Off</small> : line.none ? <small>{line.none}</small> : null}</button>
-      {!!line.rows.length && line.on && <span className="marks">{line.rows.map(row => <em key={row} className="mark">{row}</em>)}</span>}
+      {!!line.rows.length && line.on && <span className={`marks${each ? ' each' : ''}`}>{line.rows.map(({row, give}) => <span key={row} className="placed"><em className="mark">{row}</em>{each && <span className="give">{give}</span>}</span>)}</span>}
       {from}
       {open && <p id={what} className="about">{line.about}</p>}</div>
     <Switch label={line.title} checked={line.on} onChange={onSwitch}/>
@@ -323,7 +325,7 @@ export function ForYouEditor({resolved: {values, from, kinds}, scope, set, reset
     // that was looked at is not said to have nothing.
     return {id, title: kind(id).title, about: ABOUT[id](words), on: !off.includes(id), give: mineOnly ? 'Each person’s own' : best && [giveOf(best, kind(id).title, words), detail ? reasonOf(best, mine) : ''].filter(Boolean).join(' · '),
       none: mineOnly || best || (going && goingOff.includes(id)) ? undefined : detail || going ? noneOf(id, code ?? 'none', words) : undefined,
-      rows: places.filter(place => holds(place)?.kind === id).map(place => `${number(place)}${kept(place) ? ' · kept' : ''}`)};
+      rows: places.filter(place => holds(place)?.kind === id).map(place => ({row: `${number(place)}${kept(place) ? ' · kept' : ''}`, give: giveOf(holds(place)!, kind(id).title, words)}))};
   };
   const save = (next: string[]) => set('forYouOrder', next, 'Order saved');
   const toggle = (id: string, on: boolean) => switchKind(id, on, on ? `${kind(id).title} can be picked` : `${kind(id).title} won’t be picked`);

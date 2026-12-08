@@ -2020,7 +2020,7 @@ const forYouDetail = {places: {'for-you-1': {key: 'because:m27205', kind: 'becau
 // (Her day as told above, by the order as it is after "Less Because you watched": each line what the kind gives today and why, and
 // the rows it is on. Row 4 takes the second Because over the release, never two of a kind side by side: the kept series is Row 3.)
 const KINDS_TODAY = [['More from a movie series', 'More from The Dark Knight · you watched The Dark Knight · 2 more out', 'Row 3 · kept'], ['Before a big release', 'Before Sand: Part Three · out DATE', 'Row 5'],
-  ['Pick back up', 'Nothing left partway in the last year', ''], ['Because you watched', 'Inception · you watched Inception on DAY', 'Row 2,Row 4'], ['Remembering someone', 'Ada Vale · you’ve seen 2 of their films · died DATE', 'Row 1'],
+  ['Pick back up', 'Nothing left partway in the last year', ''], ['Because you watched', '', 'Row 2,Row 4'], ['Remembering someone', 'Ada Vale · you’ve seen 2 of their films · died DATE', 'Row 1'],
   ['More with an actor', 'No actor in two of your latest films with enough left to watch', ''], ['More from a director', 'Christopher Nolan, director of Inception · Christopher Nolan directed Inception, which you watched on DAY', ''],
   ['Seasonal', 'From the next pick', ''], ['New to stream', 'Too little new out to stream', ''], ['Top 10', 'Movies on Netflix in Nigeria · this week in Nigeria', ''],
   ['Your genres', 'Drama · most of what you watch lately is Drama', ''], ['Something different', 'Western · a change from the usual', ''], ['Someone in the news', 'Off', '']];
@@ -2121,11 +2121,16 @@ await toast(guest).filter({hasText: 'Because you watched moves down. Picks chang
 await saved(got => got.forYouOrder?.join() === 'series,ahead,pickup,because,remember,actor,crew,seasonal,new,top10,genres,different,talked', 'one step down');
 // One list under the rows, Kinds of pick, in its order (a weight): what each kind gives today and why, which rows it is on.
 const kindsSet = guest.locator('.for-you-set'), card = () => kindsSet.locator('.kinds-card');
-const lines = () => card().locator('ol.kinds > li').evaluateAll(items => items.map(item => [item.querySelector('strong').textContent, item.querySelector('.give')?.textContent.replace(/^ · /, '') ?? item.querySelector('small')?.textContent ?? '', [...item.querySelectorAll('.mark')].map(mark => mark.textContent).join()]));
+const lines = () => card().locator('ol.kinds > li').evaluateAll(items => items.map(item => [item.querySelector('strong').textContent, item.querySelector('.kind-open .give')?.textContent.replace(/^ · /, '') ?? item.querySelector('small')?.textContent ?? '', [...item.querySelectorAll('.mark')].map(mark => mark.textContent).join()]));
 await card().scrollIntoViewIfNeeded();
 await card().getByText('Each day every kind below offers its best for you, and the best of all fill the picked rows, the best highest and never two of a kind side by side. Higher in this list counts for more, and a strong reason still wins: on your watchlist, out this week, watched lately. A row with nothing good enough that day is left off Home.', {exact: true}).waitFor();
 const DATE = '(\\d{1,2} [A-Z][a-z]{2}|[A-Z][a-z]{2} \\d{1,2})', day = text => text.replace(/ on [A-Z][a-z]+day| on \d+ [A-Z][a-z]{2}| on [A-Z][a-z]{2} \d+| yesterday| today/g, ' on DAY').replace(new RegExp(`(out|died) ${DATE}$`), '$1 DATE');
 assert.deepEqual((await lines()).map(line => [line[0], day(line[1]), line[2]]), KINDS_TODAY);
+// A kind in two rows names each row's pick beside its number, one a line, so the second is as readable as the first; a kind in one
+// row keeps its pick after its name.
+assert.deepEqual(await card().locator('ol.kinds > li', {hasText: 'Because you watched'}).locator('.marks.each .placed').evaluateAll(all => all.map(one => `${one.querySelector('.mark').textContent} ${one.querySelector('.give').textContent}`)), ['Row 2 Inception', 'Row 4 Breaking Bad']);
+assert.equal(await card().locator('.marks.each').count(), 1); assert.equal(await card().locator('ol.kinds > li', {hasText: 'Remembering someone'}).locator('.placed .give').count(), 0);
+await card().locator('ol.kinds > li', {hasText: 'Because you watched'}).scrollIntoViewIfNeeded(); await shot(guest, 'kinds-two-rows');
 await guest.locator('.setting', {hasText: 'Not picked from'}).getByText('Pulp Fiction').waitFor();
 // What each kind is, in her words, on a tap; not always on.
 assert.equal(await kindsSet.locator('.about').count(), 0);

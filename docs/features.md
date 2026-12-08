@@ -76,7 +76,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   with nothing today reads "Nothing good enough today".
 - **Remembering someone** and **Someone in the news** are kinds about an actor, from public data only. Someone in the news is off
   until switched on under Kinds of pick.
-- **Kinds of pick.** One list under the rows: each kind in order, what it gives today and why, and which row holds it. Higher in
+- **Kinds of pick.** One list under the rows: each kind in order, what it gives today and why, and which row holds it (a kind in
+  two rows names each row's pick beside its number: "Row 1 Before Dune: Part Three", "Row 3 Before Avengers: Doomsday"). Higher in
   the list counts for more; drag to reorder, switch a kind off (its place keeps its weight), Reset order. Each kind's switch is set
   on its own, for the hub, a group or one person: someone who switches one kind still follows the hub or their group for every
   other, and each line says where its switch is from, with its own reset.
