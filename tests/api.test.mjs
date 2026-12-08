@@ -2470,6 +2470,10 @@ test('every folder’s picture is the hub’s own: a JPEG here, at its row’s h
       assert.deepEqual(jpegSize(two), [w * 2, h * 2], what); assert.ok(two.length <= 200_000, `${what}, for the apps: ${two.length} bytes`);
     }
   }
+  // So are the Kids' Channels and Animation Studios folders' posters (data.ts, POSTERS), 400x600 for the apps, which show them as posters.
+  const posters = [...readFileSync('src/data.ts', 'utf8').match(/const POSTERS: Record<string, string> = \{([^}]*)\}/)[1].matchAll(/'([\w-]+-[0-9a-f]{8})'/g)].map(found => found[1]);
+  assert.equal(posters.length, 17);
+  for (const name of posters) {const bytes = read(`/covers/poster-${name}.jpg`); assert.deepEqual(jpegSize(bytes), [400, 600], name); assert.ok(bytes.length <= 40_000, `${name}: ${bytes.length} bytes`);}
   // Kept for good by browsers and apps: a name is never given other art.
   assert.match(readFileSync('public/_headers', 'utf8'), /\n\/covers\/\*\n {2}! Cache-Control\n {2}Cache-Control: public, max-age=31536000, immutable\n/);
 });

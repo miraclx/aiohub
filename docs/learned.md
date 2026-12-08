@@ -464,10 +464,11 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   20 to 60 KB) and twice that for the apps, sent from the hub's own address (a setup carries it: SETUPS_VERSION 16), named by its
   content and kept for good by browsers and apps (public/_headers): a name is never given other art. A row's pictures are one style:
   Genres a cinematic still with its name in white bottom left; Stop Motion's is a still from Coraline (TMDB) composed so, in
-  headless Chrome. Learning Corner keeps the illustrated picture the owner chose (open: a house-style one). A test holds every
-  folder to it.
-- Code: `scripts/covers.py`, `src/collections.json`, `worker/collections.json`, `worker/native.ts` (homeOf), `public/_headers`,
-  `tests/api.test.mjs`
+  headless Chrome. Learning Corner keeps the illustrated picture the owner chose (open: a house-style one). The Kids' Channels and
+  Animation Studios folders, posters in the apps, are Kometa's logos (and ours for CBBC) made 400x600 here, 6 to 16 KB, from 2000x3000
+  JPEGs of about 1 MB (SETUPS_VERSION 17). A test holds every folder to it.
+- Code: `scripts/covers.py`, `src/collections.json`, `worker/collections.json`, `src/data.ts` (POSTERS), `worker/native.ts` (homeOf),
+  `public/_headers`, `tests/api.test.mjs`, `tests/aiom.test.mjs`
 
 ### L-PL-05 Odin asks for a title by an Id its server does not know, on each Home refresh
 - Tags: players
