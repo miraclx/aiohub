@@ -127,8 +127,25 @@ Trending stale for everyone at once, and nothing else.
   people, day 1, 397 asks): before, 85 asks waited over a second (90th percentile 2.0 s, longest 6.0 s, 242 s waited in all);
   after, none (90th percentile 11 ms, longest 68 ms, 3.6 s in all). On day 0, with nothing kept yet, both wait alike: a page
   never read is read while asked.
-- Step 3: one request to the hub per such row per setup cache period (AIOMetadata keeps each answer for its `cacheTTL`), against
-  one outside call per person today; the shared row is made once.
+- Step 3 (built, measured 8 Dec): the same harness, day 0 and day 1, everyone without a limit, AIOMetadata asking each person's rows
+  the hub serves (these now among them) as their Home opens, each no more often than its `cacheTTL`:
+
+  | People | Rows read a day, before / after | Rows written a day, before / after | Asks of the rows address (of which these rows) | The hub's outside calls for them a day |
+  | --- | --- | --- | --- | --- |
+  | 50 | 341,247 / 345,190 | 5,905 / 6,093 | 397 / 564 (167) | 21: TMDB 10, Trakt 10, MDBList's site 1 |
+  | 100 | 760,182 / 767,147 | 7,570 / 7,901 | 791 / 1,101 (310) | 21, the same |
+
+  About 1% more rows read and 3 to 4% more written, nearly all of it the asks themselves (each ask writes one count of the requests made, as every
+  request does). The hub's outside calls for these rows do not grow with people: per hub and limit, Top Rated's two five-page
+  searches a day, Trakt's two trending charts every 3 hours while asked, the list once a day. Before, they were not one call per person
+  either: AIOMetadata keeps a TMDB row or a Trakt chart once per server and settings (learned:L-AM-04), so about the same, about 20 a
+  day for each AIOMetadata server and set of settings (Trakt's two charts every 3 hours, Top Rated's first pages once a day, the list
+  once). What step 3 buys is not calls: it is a last good copy and a stand-in for each, the same rows on every Home server (a failover
+  reads the hub's), and a row made once however many servers and settings there are. What it costs is the asks: AIOMetadata keeps a
+  row from another addon per setup, so each person's setup asks the hub for each of these rows once per its `cacheTTL` when their Home
+  is opened (167 and 310 a day here), each a request on the site's daily allowance and the hub's own count. An ask took 20 to 90 ms at
+  the longest, as before. Every making is on a request's waitUntil, eight outside calls at most, within the Free plan's 50 a request;
+  nothing in the cron.
 - Step 4: the graph's edges are declared once in code; the triggers that exist today are removed as each node takes them over.
 
 Measured as the history copy was (docs/limits.md): rows read and written a day at 50 and 100 people, before and after each step.
