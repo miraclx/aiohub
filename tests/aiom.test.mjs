@@ -4811,7 +4811,8 @@ test('a change re-picks only what the source graph says: her Home saved as it wa
   // Her kinds of pick changed: noted, and every place picked anew on the next runs; then back as they were, the same way.
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('because')}})); assert.deepEqual(noted(), ['ada']);
   await picking(day + 150 * MIN); const now = row();
-  assert.deepEqual(noted(), []); assert.notEqual(now.sig, was.sig); assert.ok(now.at > was.at);
+  // (Kept to the second: the pick can come in the second the last one did, so the sig, made by the pick itself, says it happened.)
+  assert.deepEqual(noted(), []); assert.notEqual(now.sig, was.sig); assert.ok(now.at >= was.at);
   assert.ok(Object.values(JSON.parse(now.picks)).every(pick => pick.kind === 'because'), now.picks);
   await setPerson('ada', me => {const {forYouOff: _, ...settings} = me.settings; return {settings};}); assert.deepEqual(noted(), ['ada']);
   await picking(day + 185 * MIN); await settle(day + 220 * MIN); assert.equal(row().sig, was.sig); assert.equal(row().day, was.day);
