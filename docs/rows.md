@@ -217,7 +217,7 @@ score  := K + A + T + Q + F, 100 at most; every pick keeps its parts and why (th
   A, about them (the largest that applies; r = how recent the title it came from is: e^(-days/30), 0.35 at least)
           ahead     40 its new film on their watchlist; 30 an earlier film watched; 20 one downloaded or played; else 0
           series    20 + 15 r            because   35 r watched; 30 r downloaded or played unreported; 20 on their watchlist
-          pickup    30                   crew      35 r            actor   (30 + 5 for each film past two) r, 35 at most
+          pickup    30                   crew      35 r            actor   (30 + 5 for each title past two) r, 35 at most
           remember, talked  10 for each of the person's films they watched or downloaded, 30 at most
           seasonal  15 if they watched or played one of its films in the last 30 days
           top10, new  10 if a title of it is on their watchlist            genres, different  15
@@ -267,7 +267,7 @@ log     := each day's placed picks and every candidate with its parts and why, b
 | **because** · Because you watched | TMDB recommendations of 4 newest seeds and 2 older ones − seen; and one more from the newest title on their watchlist they have not seen (of the first 2 with enough), "Because X is on your watchlist" | 4 left | hub |
 | **pickup** · Pick back up | shows last watched 3 weeks to a year ago with an episode left − watched again since | 1 | hub |
 | **remember**, **talked** | someone remembered or in the news (below) | 4 | hub |
-| **actor** · More with X | an actor among the first four billed in 2 or more of their 6 newest films, the one in most, then in the newest; never someone remembered or in the news today; their films as Remembering lists them − seen | 4 left | hub |
+| **actor** · More with X | an actor among the first four billed in 2 or more of their 6 newest films and 4 newest shows (a show's over all its seasons), the one in most, then in the newest; never someone remembered or in the news today; their films as Remembering lists them − seen | 4 left | hub |
 | **crew** · "Name, director of Title" | films the directors of their 2 newest films directed, by popularity − seen. Over 40 characters, the surname alone; still over, "More from Name" | 4 left | hub, or * |
 | **seasonal** | TMDB's Christmas (15 Nov to 31 Dec) or Halloween (1 Oct to 1 Nov) keyword, by popularity | 4 | AIOMetadata |
 | **new** · New to stream | out to stream or buy in the last month, in their country, by popularity − seen | 4 left | hub, or * |

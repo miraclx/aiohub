@@ -569,8 +569,10 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Evidence: worker/foryou.ts at 231dd95.
 - Confidence: read from source.
 - Led to: the film answer keeps its first four billed (recipe 3 for that shape alone, so only those answers are asked again), and
-  More with an actor (films only; shows would need another path asked of each show once more).
-- Code: `worker/foryou.ts` (film, candidates)
+  More with an actor. Since 8 Dec shows count too: a show's first four billed over all its seasons come from one more answer,
+  `tv/N/aggregate_credits` (TMDB's billing order across seasons), kept two weeks, for their four newest shows. The row still lists
+  the actor's films: a row is of one kind, and their shows would be another row.
+- Code: `worker/foryou.ts` (film, castOf, candidates)
 
 ### D-PK-1 One pick pool
 - Decided: 8 Dec, by the owner (the design of that day, its replay, and the owner's five answers: D-PK-2).
