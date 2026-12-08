@@ -82,7 +82,9 @@ function Hubbed() {
         const viewer = `${state.hub.code}/${state.role}/${state.personId ?? ''}`; if (viewer !== seenAs.current) {forgetReal(); seenAs.current = viewer;}
         // How this browser just signed in decides whether a passkey is offered (pages.tsx, PasskeyOffer).
         passkeyOffer.settle(state.hub.code, state.personId ?? '');
-        loaded.current = Date.now(); saved.current = structuredClone(state.hub); role.current = state.role; show(state.hub); setWho({role: state.role, personId: state.personId ?? ''}); setPhase('in'); look();
+        loaded.current = Date.now(); saved.current = structuredClone(state.hub); role.current = state.role; show(state.hub); setWho({role: state.role, personId: state.personId ?? ''}); setPhase('in');
+        // (Someone who left the hub has no Home to look at: their page says only that, pages.tsx, JoinPage.)
+        if (!(state.role === 'person' && state.hub.people[0]?.left)) look();
         if (state.role === 'owner') hubCode.set(state.hub.code);
         // (A tab opened as a person leaves what the manager's own tabs go by.)
         if (!asWho()) managed.set(state.role === 'owner');

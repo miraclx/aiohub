@@ -184,9 +184,11 @@ async function mint(env: Env, hub: string, person: string, jf: string, upstream:
   await (await putSecret(env, hub, person, kind, {...upstream, auth})).run();
   return JSON.parse(auth) as Answer;
 }
+/* An app's seat: who it is, and what holds for them now. `paused`: Pause playing, theirs or their group's, or they left the hub (api.ts,
+   leave; their apps are signed out then, so this holds only for a seat a running copy still remembers): the gate alone (gateFor). */
 async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
   const known = seats.get(id); if (known && known.hub === hub && Date.now() - known.at < REMEMBER) return known;
-  const row = await env.DB.prepare("SELECT d.person, d.seen, d.app, d.name, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, coalesce(json_extract(p.data, '$.settings.languages'), json_extract(g.data, '$.settings.languages'), json_extract(h.data, '$.defaults.languages')) AS audio, coalesce(json_extract(p.data, '$.settings.subtitleMode'), json_extract(g.data, '$.settings.subtitleMode'), json_extract(h.data, '$.defaults.subtitleMode')) AS mode, p.paused OR coalesce(json_extract(g.data, '$.paused'), 0) AS paused, p.jf, s.value, m.value AS via, (SELECT substr(q.value, 4, 16) FROM secrets q WHERE q.hub = d.hub AND q.owner = d.person AND q.kind = 'aiom') AS setup, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ?")
+  const row = await env.DB.prepare("SELECT d.person, d.seen, d.app, d.name, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, coalesce(json_extract(p.data, '$.settings.languages'), json_extract(g.data, '$.settings.languages'), json_extract(h.data, '$.defaults.languages')) AS audio, coalesce(json_extract(p.data, '$.settings.subtitleMode'), json_extract(g.data, '$.settings.subtitleMode'), json_extract(h.data, '$.defaults.subtitleMode')) AS mode, p.paused OR p.left_at > 0 OR coalesce(json_extract(g.data, '$.paused'), 0) AS paused, p.jf, s.value, m.value AS via, (SELECT substr(q.value, 4, 16) FROM secrets q WHERE q.hub = d.hub AND q.owner = d.person AND q.kind = 'aiom') AS setup, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ?")
     .bind(LINK, VIA, id, hub).first<{person: string; seen: number; app: string; name: string; own: number | null; shared: number | null; whole: number | null; budget: number | null; subs: string | null; audio: string | null; mode: string | null; paused: number; jf: string; value: string | null; via: string | null; setup: string | null; trakt: number; synced: number}>();
   seats.delete(id); if (!row) return null;
   // A device signed in before its person's sign-in changed (moved to their own AIOMetadata setup, renamed) has no session there
@@ -1339,9 +1341,10 @@ function subsourceNamed<T extends Named>(track: T, language: string): T {
   let parts = typeof track.DisplayTitle === 'string' && track.DisplayTitle.trim() ? track.DisplayTitle.split(' - ').map(part => part.trim()) : [language || 'Unknown language', title];
   const at = parts.findIndex(part => SUBSOURCE_SAID.test(part) || SUBSOURCE_FIRST.test(part)), repeat = at >= 0 ? SUBSOURCE_SAID.exec(parts[at])?.[1] : undefined;
   if (at >= 0) parts = release ? parts.map((part, n) => n === at ? part.replace(SUBSOURCE_FIRST, '') : part) : parts.filter((_, n) => n !== at);
-  if (repeat && parts.length) parts[0] = `${parts[0]} ${repeat}`;
-  const name = `${parts.filter(Boolean).join(' - ') || language || 'Unknown language'} (SubSource)`;
-  return {...track, DisplayTitle: name, Title: release || name};
+  // Apps that build a track's name from its language and Title (Strand: "English - <Title> (vtt)", the language taken off the Title's
+  // front) and sort by the Title get "SubSource", "SubSource 2" or "SubSource · <release>": read as such, and after a file's own tracks.
+  const said = repeat ? `SubSource ${repeat}` : 'SubSource', name = `${parts.filter(Boolean).join(' - ') || language || 'Unknown language'} (${said})`;
+  return {...track, DisplayTitle: name, Title: release ? `${said} · ${release}` : said};
 }
 export function trackNamed<T extends Named>(track: T): T {
   if (track?.Type !== 'Subtitle') return track;
@@ -1433,7 +1436,8 @@ async function signIn(request: Request, env: Env, hub: string, base: string): Pr
   const username = slug(String(sent.Username ?? '')), wrong = json(401, {Message: 'Invalid username or password'});
   const key = guesses(request, `app:${hub}:${username.slice(0, 40)}`);
   if (await blocked(env, key)) return json(429, {Message: 'Too many tries. Wait ten minutes.'});
-  const person = await env.DB.prepare('SELECT id, jf, name FROM people WHERE hub = ? AND login = ?').bind(hub, username).first<{id: string; jf: string; name: string}>();
+  // (Not someone who left the hub: their app password was replaced as they left, and nothing of theirs plays until they are back.)
+  const person = await env.DB.prepare('SELECT id, jf, name FROM people WHERE hub = ? AND login = ? AND left_at = 0').bind(hub, username).first<{id: string; jf: string; name: string}>();
   const signin = person ? await getSecret<{password: string}>(env, hub, person.id, 'signin') : null;
   if (!person || !signin || !await same(String(sent.Pw ?? ''), signin.password)) {await failed(env, key); return wrong;}
   return letIn(env, hub, person, clientOf(request), whereOf(request, env), base);
@@ -1484,7 +1488,7 @@ async function quick(request: Request, env: Env, hub: string, url: URL, lower: s
   if (!row) return json(404, {Message: 'This request has run out. Start again on the TV.'});
   if (lower === '/quickconnect/connect') return json(200, quickView(row, secret));
   if (!row.person) return json(401, {Message: 'Not approved yet'});
-  const person = await env.DB.prepare('SELECT id, jf, name FROM people WHERE hub = ? AND id = ?').bind(hub, row.person).first<{id: string; jf: string; name: string}>();
+  const person = await env.DB.prepare('SELECT id, jf, name FROM people WHERE hub = ? AND id = ? AND left_at = 0').bind(hub, row.person).first<{id: string; jf: string; name: string}>();
   if (!person) return json(401, {Message: 'Not approved'});
   await env.DB.prepare('DELETE FROM quick WHERE secret = ?').bind(await sha(secret)).run();
   return letIn(env, hub, person, {device: row.device, app: row.app, name: row.name}, whereOf(request, env), base);

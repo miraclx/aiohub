@@ -11,8 +11,8 @@ export interface Cover {title: string; image: string; hidden?: boolean}
    row): known by the list's or the part's id, so a list that goes and comes back is as it was left. In the order chosen; `title`
    only where it was renamed here. */
 export interface Tile {id: string; title?: string; hidden?: boolean}
-/* `shuffle`: a list row shown shuffled each day on this Home (shuffles, below), not in the list's own order. Inherited like the rest of
-   a row: a Home that follows another shows it as that one does. */
+/* `shuffle`: a row shown shuffled on this Home (shuffleSaid, below), not in its own order. Inherited like the rest of a row: a Home that
+   follows another shows it as that one does. */
 export interface Row {id: string; title: string; kind: string; source: string; origin: Level; on: boolean; core?: boolean; covers?: Cover[]; tiles?: Tile[]; shuffle?: true;
   /* Site only, never saved: on a person's Home, the kind of today's For you pick in this place (FOR_YOU_KINDS id, or 'popular'). */
   pick?: string}
@@ -151,7 +151,9 @@ export interface Levelling {total: number; done: number; home: number; suggest: 
    seconds; manager only). */
 /* historyOwed: since when (unix seconds) the copy of their history kept by the hub has been owed to their setup, made again, that has not
    taken it in (worker/history.ts), once that is over a day; the hub keeps sending it by itself. */
-export interface Person {historyOwed?: number; silent?: {device: string; since: number | null}[]; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
+/* `left`: they left the hub (worker/api.ts, leave), when (unix seconds): nothing of theirs plays, syncs or is made until whoever runs it
+   brings them back, and nothing of theirs is deleted. Their own page then shows only that (pages.tsx, JoinPage). */
+export interface Person {left?: number; historyOwed?: number; silent?: {device: string; since: number | null}[]; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
@@ -163,12 +165,14 @@ export const SHARED_LIST = /^shared\.[a-f0-9]{12}$/;
 export const isShared = (id: string) => SHARED.test(id);
 export const isSharedList = (id: string) => SHARED_LIST.test(id);
 export const fromShare = (id: string) => isShared(id) || isSharedList(id);
-/* How a list row is ordered is how it is shown on a Home, not something of the list's: "In the list's order" or "Shuffled each day"
-   (Row.shuffle). Only where the hub serves the row (worker/rows.ts, shuffled): one of their own or liked Trakt lists, or a list someone
-   here shared (the sharer's choice never reaches anyone else). A list their Home server reads itself, straight from where it is
-   (MDBList, a Trakt or TMDB list by its link, Letterboxd), comes in that list's order: `readThere` names where, for the sheet to say. */
-export const shuffles = (id: string) => /^trakt-(mine|liked)\.\d{1,12}$/.test(id) || isSharedList(id);
-export const readThere = (id: string) => /^mdblist\.\d{1,12}\.(movie|series|all)$/.test(id) ? 'MDBList' : /^trakt\.list\.\d{1,12}$/.test(id) ? 'Trakt' : /^tmdb\.list\.\d{1,12}$/.test(id) ? 'TMDB' : /^letterboxd\./.test(id) ? 'Letterboxd' : '';
+/* Whether a row comes shuffled is how a Home shows it, not something of the row's (learned:D-RW-2): any row, one switch (Row.shuffle),
+   and a list someone shared is shuffled only where the Home holding it says so, never by the sharer. The line under the switch says how.
+   A row the hub serves takes a new order each day, the same all day and on every page (worker/turn.ts, shuffled). A list their Home
+   server reads itself, straight from where it is (MDBList, a Trakt or TMDB list by its link, Letterboxd), and a ready-made row, are
+   shuffled by AIOMetadata a page at a time, each time a page is asked for (worker/native.ts, mixedBy). A row of folders the hub makes
+   says the hub's way: its other folders (the four Letterboxd lists of Mixed Genre, say) go AIOMetadata's. */
+const readThere = (id: string) => /^(mdblist\.\d{1,12}\.(movie|series|all)|trakt\.list\.\d{1,12}|tmdb\.list\.\d{1,12}|letterboxd\..+)$/.test(id);
+export const shuffleSaid = (id: string) => readThere(id) || suggestionOf(id) ? 'A new order each time it opens.' : 'A new order each day.';
 /* A sharer's lists as a row on someone else's Home: one collection, a tile for each list, filled by the hub (worker/native.ts). */
 export const sharedRow = (share: Shared): Row => ({id: share.id, title: `Shared by ${share.from}`, kind: `Collection · ${share.lists.length} ${share.lists.length === 1 ? 'list' : 'lists'}`, source: 'Trakt', origin: 'own', on: true});
 export const sharedListRow = (share: Shared, list: {id: string; title: string}): Row => ({id: list.id, title: list.title, kind: 'List', source: `Shared by ${share.from}`, origin: 'own', on: true});
@@ -425,7 +429,7 @@ export function aboutRow(row: {id: string; source: string}, mine = true, limit: 
     case 'mixed-genre': return 'A tile for each theme, each opening a public list of movies and shows on that theme, in that list’s own order.';
   }
   // Lists someone here shared (worker/shared.ts): read from their Trakt, so it needs no account of the viewer's.
-  if (isSharedList(row.id)) return `A Trakt list someone here shared with the hub, ${(row as {shuffle?: true}).shuffle ? 'shuffled each day' : 'in its own order'}. If they stop sharing it, it goes.`;
+  if (isSharedList(row.id)) return 'A Trakt list someone here shared with the hub. If they stop sharing it, it goes.';
   if (isShared(row.id)) return 'Trakt lists someone here shared with the hub, a tile for each. Opening a tile shows that list in its own order. A list they share later is added, and one they stop sharing goes.';
   return undefined;
 }
@@ -1050,18 +1054,26 @@ export const roughly = (count: number) => (count < 100 ? count : Number(count.to
    How long each is let be before it is said: a sync that fails (their own page waits as long), a history that has stopped (it tries
    again by itself, so only once it has not managed for a day), a profile still being set up after it was made. */
 export const LOOK_AFTER = 3600, STOPPED_AFTER = 86400;
+/* Needs a look's line, and its notification, for someone who left the hub; what their own page says then (worker/api.ts, leftState);
+   what the manager is told on bringing them back, whose app password was replaced as they left (worker/api.ts, back). */
+export const leftSaid = (name: string) => `${name} left the hub.`, LEFT_SAID = 'You left this hub. Whoever runs it can bring you back.';
+export const backSaid = (name: string) => `${name} is back. Their apps need to sign in again with the new app password, under Devices.`;
 /* `silent`: an app of theirs that stopped reporting plays (worker/api.ts, silentQuery): by device ("Strand · Mac"), when it last reported
    one (unix seconds; null for never). */
-export interface NeedPerson {id: string; name: string; paused?: boolean; over?: boolean; made?: number; ready?: boolean; historyOwed?: number; silent?: {device: string; since: number | null}[];
+export interface NeedPerson {id: string; name: string; left?: number; paused?: boolean; over?: boolean; made?: number; ready?: boolean; historyOwed?: number; silent?: {device: string; since: number | null}[];
   history?: {again: boolean} | null; matching?: {on?: boolean; failing?: number | null; why?: string | null; until?: number} | null; level?: {failing?: number | null; why?: string | null} | null}
 /* A paused player still using up requests (worker/api.ts, `used`), by device; never what was playing. */
 export interface Left {person: string; device: string; since: number; used: number; now: number}
-export interface Need<P extends NeedPerson = NeedPerson> {person: P; key: string; text: string; to: string; extra?: boolean}
+/* `left`: the line of someone who left the hub, with Bring back and Remove beside it; its words name them, so a notification sends them
+   as they are (worker/needs.ts). */
+export interface Need<P extends NeedPerson = NeedPerson> {person: P; key: string; text: string; to: string; extra?: boolean; left?: true}
 export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: number): Need<P>[] {
   const time = now / 1000;
   return people.flatMap(person => {
     const out: Need<P>[] = [], matching = person.matching, on = !!matching?.on, failing = on && matching?.failing ? matching.failing : 0;
     const add = (key: string, tab: string, text: string, extra = false) => out.push({person, key, text, to: `#/person/${person.id}/${tab}`, ...(extra ? {extra} : {})});
+    // Someone who left the hub (worker/api.ts, leave): that alone, until they are brought back or removed. Nothing else of theirs runs.
+    if (person.left) {out.push({person, key: 'left', text: leftSaid(person.name), to: `#/person/${person.id}/settings`, left: true}); return out;}
     // (Trakt having asked the hub to wait, calls that fail say nothing more.)
     if (person.history?.again) add('trakt-again', 'accounts', 'Trakt needs them to sign in again.');
     else if (failing && (matching!.why ?? '').startsWith('MDBList')) add('mdblist-key', 'accounts', 'MDBList isn’t accepting their key.');

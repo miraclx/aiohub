@@ -20,7 +20,7 @@
 import {CERTS} from '../src/data';
 import type {Limit} from '../src/data';
 import type {Env} from './util';
-import {getSecret, now} from './util';
+import {getSecret, now, stayed} from './util';
 import {NODES} from '../src/graph';
 import {FIND_OF, TMDB_OWNER, askFor, readAhead, found, limitOf, tagOf, tmdb} from './foryou';
 export {found};
@@ -99,7 +99,7 @@ export async function fitting<T extends Rated>(env: Env, hub: string, person: st
 /* ---------- the cron step ---------- */
 /* One step: the person whose wanted titles have waited longest has some looked up and kept. True when there was one. */
 export async function rate(env: Env): Promise<boolean> {
-  const time = now(), next = await env.DB.prepare("SELECT hub, person FROM rows_cache WHERE kind = ? AND at <= ? AND json_array_length(items, '$.want') > 0 ORDER BY at LIMIT 1").bind(RATINGS, time).first<{hub: string; person: string}>();
+  const time = now(), next = await env.DB.prepare(`SELECT r.hub, r.person FROM rows_cache r WHERE r.kind = ? AND r.at <= ? AND json_array_length(r.items, '$.want') > 0 AND ${stayed('r.hub', 'r.person')} ORDER BY r.at LIMIT 1`).bind(RATINGS, time).first<{hub: string; person: string}>();
   if (!next) return false;
   const {hub, person} = next, limit = await limitOf(env, hub, person);
   const set = (fields: string, ...values: unknown[]) => env.DB.prepare(`UPDATE rows_cache SET ${fields} WHERE hub = ? AND person = ? AND kind = ?`).bind(...values, hub, person, RATINGS);

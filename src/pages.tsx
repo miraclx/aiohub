@@ -6,7 +6,7 @@ import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {waitsOf} from './graph';
 import type {NodeId} from './graph';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
-import {hubNeedsOf, hubReached, leftOf, needsOf, readsToday, roughly} from './data';
+import {LEFT_SAID, backSaid, hubNeedsOf, hubReached, leftOf, needsOf, readsToday, roughly} from './data';
 import type {Left, Need} from './data';
 import type {Noted} from './activity';
 import {DragDropProvider} from '@dnd-kit/react';
@@ -130,7 +130,7 @@ function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'
    beneath it, each its own link; a line for today's limit has Add 10% today beside it (AddToday). First, the hub's own line when it reached
    its daily budget (HubReached). On Health, the servers' lines too (worker/failover.ts, needsOf), under Servers. A person or the hub given
    more today keeps a line saying so, with Add 10% more, once their own line has gone: it is said where it was pressed. */
-function NeedsLook({needs, hub, servers = [], live, toast}: {needs: Need<Person>[]; hub?: Hub; servers?: string[]; live: Live; toast: Toast}) {
+function NeedsLook({needs, hub, servers = [], live, toast, update}: {needs: Need<Person>[]; hub?: Hub; servers?: string[]; live: Live; toast: Toast; update?: PageProps['update']}) {
   const [added, setAdded] = useState<Record<string, {name: string; said: string}>>({}), [hubSaid, setHubSaid] = useState('');
   const people = [...new Map(needs.map(need => [need.person.id, need.person])).values()], gave = (person: {id: string; name: string}) => (said: string) => setAdded(was => ({...was, [person.id]: {name: person.name, said}}));
   const after = Object.entries(added).filter(([id]) => !people.some(person => person.id === id)), reached = !!hub?.reached || !!hubSaid;
@@ -139,9 +139,19 @@ function NeedsLook({needs, hub, servers = [], live, toast}: {needs: Need<Person>
   const own = hub ? hubNeedsOf({late: [...new Map((hub.leaving ?? []).filter(one => one.late).map(one => [one.host, {host: one.host, name: one.name || one.host}])).values()], backupAt: hub.jobs?.backupAt, made: hub.jobs?.made, reads: hub.reads?.past ? {share: hub.reads.share, until: resetTime()} : null}, Date.now()) : [];
   if (!reached && !own.length && !people.length && !servers.length && !after.length) return null;
   return <div className="card needs"><h3>Needs a look</h3><ul>{reached && <HubReached said={hubSaid} live={live} toast={toast} onAdded={setHubSaid}/>}{own.map(line => <li key={line.key}><a href={line.to}>{line.text}</a></li>)}{people.map(person => <li key={person.id}><strong>{person.name}</strong>
-    <ul>{needs.filter(need => need.person.id === person.id).map(need => <li key={need.key} className={need.extra ? 'with-action' : undefined}>{need.extra && added[person.id] ? <span role="status">{added[person.id].said}</span> : <a href={need.to}>{need.text}</a>}{need.extra && <AddToday person={person} live={live} toast={toast} again={!!added[person.id]} onAdded={gave(person)}/>}</li>)}</ul></li>)}
+    <ul>{needs.filter(need => need.person.id === person.id).map(need => <li key={need.key} className={need.extra || need.left ? 'with-action' : undefined}>{need.extra && added[person.id] ? <span role="status">{added[person.id].said}</span> : <a href={need.to}>{need.text}</a>}{need.extra && <AddToday person={person} live={live} toast={toast} again={!!added[person.id]} onAdded={gave(person)}/>}{need.left && <LeftActions person={person} live={live} toast={toast} update={update}/>}</li>)}</ul></li>)}
     {after.map(([id, one]) => <li key={id}><strong>{one.name}</strong><ul><li className="with-action"><span role="status">{one.said}</span><AddToday person={{id, name: one.name}} live={live} toast={toast} again onAdded={gave({id, name: one.name})}/></li></ul></li>)}
     {servers.length > 0 && <li><strong>Servers</strong><ul>{servers.map(line => <li key={line}><button type="button" className="link" onClick={() => document.getElementById('servers')?.scrollIntoView({behavior: 'smooth'})}>{line}</button></li>)}</ul></li>}</ul></div>;
+}
+/* Someone who left the hub (worker/api.ts, leave), on their Needs a look line and their page: Bring back turns their access on again
+   (playing, syncing, the background work), and says their apps sign in again, as their app password was replaced as they left; Remove,
+   where it is given `update`, is today's remove, asked first. The manager's alone. */
+const REMOVE_SAID = 'Their Home, connections, sign-in and devices are deleted, with what they watched here: their history and Activity. Adding them again starts them fresh. Nothing is removed from their own Trakt or MDBList.';
+function LeftActions({person, live, toast, update}: {person: {id: string; name: string}; live: Live; toast: Toast; update?: PageProps['update']}) {
+  const [busy, setBusy] = useState(false), [removing, setRemoving] = useState(false);
+  return <><button type="button" className="ghost small" disabled={busy} aria-label={`Bring ${person.name} back`} onClick={() => {setBusy(true); void live.call('POST', `/api/people/${person.id}/back`, {}).then(() => {toast(backSaid(person.name)); return live.reload();}, fail(toast)).finally(() => setBusy(false));}}>Bring back</button>
+    {update && <button type="button" className="ghost small risky" disabled={busy} aria-label={`Remove ${person.name}`} onClick={() => setRemoving(true)}>Remove</button>}
+    {removing && update && <Confirm title={`Remove ${person.name}?`} body={REMOVE_SAID} action="Remove" onClose={() => setRemoving(false)} onYes={() => {setRemoving(false); update(next => {next.people = next.people.filter(item => item.id !== person.id);}); toast(`${person.name} removed`);}}/>}</>;
 }
 /* Add 10% today (worker/api.ts, extraToday): a tenth more of that person's daily limit, for today only (it goes at the reset), as often
    as it is pressed. The manager's alone. Said in place: how much was added and how much of today's now is used ("Added 800 for today: 8,460
@@ -188,15 +198,15 @@ export function PeoplePage(page: PageProps) {
     <PasskeyOffer page={page}/>
     <div className="page-head"><div className="title-row"><h1>People</h1>{hub.groups.length > 1 && <button type="button" className="link" onClick={() => setOrdering(true)}>Reorder groups</button>}</div><p className="muted">Everyone you share streaming with. Each person gets their own Home.</p></div>
     <ServerTrouble hub={hub}/>
-    <NeedsLook needs={needs} hub={hub} live={page.live} toast={toast}/>
+    <NeedsLook needs={needs} hub={hub} live={page.live} toast={toast} update={update}/>
     {hub.groups.map(group => {
       const people = hub.people.filter(person => person.groupId === group.id);
       return <section key={group.id} className="group">
         <div className="group-head"><h2>{group.name}{group.paused && <em className="tag">Paused</em>}</h2><span className="group-links"><a className="link" href={`#/group/${group.id}`}>Group settings</a></span></div>
         <ul className="people">{people.map(person => <li key={person.id}><a href={`#/person/${person.id}`}>
           <Avatar name={person.name}/>
-          {(() => {const using = person.joined || person.devices.length > 0 || !!lastOf(seen, person.id), now = !person.paused && !group.paused && using && seen ? lately(seen, person.id) : null; return <>
-            <span className="person-text"><strong>{person.name}</strong><small>{person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !using ? 'Hasn’t joined yet' : !now ? '\u00a0' : !person.devices.length && !lastOf(seen, person.id) ? 'Joined · no app yet' : `${now.text}${seen?.week[person.id] ? ` · ${seen.week[person.id]}` : ''}${hasOwnHome(person) || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
+          {(() => {const using = person.joined || person.devices.length > 0 || !!lastOf(seen, person.id), now = !person.left && !person.paused && !group.paused && using && seen ? lately(seen, person.id) : null; return <>
+            <span className="person-text"><strong>{person.name}</strong><small>{person.left ? 'Left' : person.paused || group.paused ? 'Paused' : person.over ? 'Past today’s limit' : !using ? 'Hasn’t joined yet' : !now ? '\u00a0' : !person.devices.length && !lastOf(seen, person.id) ? 'Joined · no app yet' : `${now.text}${seen?.week[person.id] ? ` · ${seen.week[person.id]}` : ''}${hasOwnHome(person) || Object.keys(person.settings).length ? ' · personalized' : ''}`}</small></span>
             {now?.dot && <span className={`dot ${now.dot}`} aria-hidden="true"/>}</>;})()}
         </a></li>)}
           <li><button type="button" className="add-person" onClick={() => {setAdding(group.id); setName(''); setFrom('');}}><span className="avatar plus" aria-hidden="true">+</span><span className="person-text"><strong>Add someone to {group.name}</strong></span></button></li>
@@ -902,7 +912,9 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
   const edit = (change: (person: Person) => void, note: string) => {update(next => change(next.people.find(item => item.id === id)!)); toast(note);};
   return <>
     <a className="back" href="#/">← People</a>
-    <div className="person-head"><Avatar name={person.name} size={64}/><div><h1>{person.name}</h1><p className="muted">{group.name} · {person.paused ? 'playing paused' : person.joined ? `joined${person.devices.length ? '' : ' · no app yet'}` : person.devices.length ? 'uses the apps · hasn’t joined yet' : 'hasn’t joined yet'}</p></div></div>
+    <div className="person-head"><Avatar name={person.name} size={64}/><div><h1>{person.name}</h1><p className="muted">{group.name} · {person.left ? 'left the hub' : person.paused ? 'playing paused' : person.joined ? `joined${person.devices.length ? '' : ' · no app yet'}` : person.devices.length ? 'uses the apps · hasn’t joined yet' : 'hasn’t joined yet'}</p></div></div>
+    {/* Left the hub (worker/api.ts, leave): said first, with Bring back. Remove is at the foot of Settings, as for anyone. */}
+    {person.left && <div className="notice left-notice"><span>{person.name} left the hub. Nothing plays or syncs for them, and nothing of theirs is deleted, until you bring them back or remove them.</span><span className="notice-actions"><LeftActions person={person} live={live} toast={toast}/></span></div>}
     <Tabs base={`/person/${id}`} tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['activity', 'Activity'], ['devices', 'Devices'], ['accounts', 'Accounts'], ['settings', 'Settings']]}/>
     <PersonSections page={page} person={person} tab={tab} mine={false}/>
     {tab === 'settings' && <section>
@@ -1005,7 +1017,7 @@ export function HubPage(page: PageProps & {tab: string}) {
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}
     {/* Health: how it all stands and what needs a look. General: the hub's own settings. */}
-    {tab === 'health' && <Health hub={hub} live={page.live} toast={toast}/>}
+    {tab === 'health' && <Health hub={hub} live={page.live} toast={toast} update={page.update}/>}
     {tab === 'general' && <><ServerName hub={hub} update={update} toast={toast}/><DailyBudget props={props}/><BackupCard hub={hub} live={page.live} toast={toast}/><RefreshAddress hub={hub} live={page.live} toast={toast}/><Advanced live={page.live} toast={toast}/></>}
   </>;
 }
@@ -1178,12 +1190,12 @@ function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: numbe
     next: waiting ? 'under way' : jobs.syncing ? 'updating apps' : `next run ${day(done || now >= start ? start + DAY_MS : start)}`, busy: waiting};
 }
 /* Hub, Health: what needs a look first (people and servers, one card), then the Servers lists, Notifications, Background work, and Today. */
-function Health({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
+function Health({hub, live, toast, update}: {hub: Hub; live: Live; toast: Toast; update?: PageProps['update']}) {
   const [now, setNow] = useState(Date.now()), seen = useSeen(live, hub.v);
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
   const needs = needsOf(hub.people, seen?.left ?? [], seen ? seen.now * 1000 : now);
   return <>
-    <NeedsLook needs={needs} hub={hub} servers={hub.failover?.needs} live={live} toast={toast}/>
+    <NeedsLook needs={needs} hub={hub} servers={hub.failover?.needs} live={live} toast={toast} update={update}/>
     <Servers hub={hub} live={live} toast={toast}/>
     <Notifications hub={hub} live={live} toast={toast} now={now}/>
     <Background hub={hub} live={live} toast={toast}/>
@@ -1303,7 +1315,7 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     {name: 'Ready-made lists', line: 'Checks that the lists behind the ready-made folders and rows are still there and not nearly empty.', every: waits('lists'),
       last: `${ran(jobs.listsAt ?? null)}${!jobs.listsChecked ? '' : `${jobs.listsBad?.length ? ` · ${jobs.listsBad.length} gone or nearly empty: ${jobs.listsBad.join(', ')}` : ''}${jobs.listsUnknown ? ` · ${jobs.listsUnknown} didn’t answer` : ''}${!jobs.listsBad?.length && !jobs.listsUnknown ? ' · all there' : ''}`}`, next: !hub.mdblist ? 'once the hub has an MDBList key' : jobs.listsLeft ? 'under way' : undefined},
   ];
-  const needs = needsOf(hub.people, seen?.left ?? [], now), look = new Set(needs.map(need => need.person.id)).size, levels = hub.people.filter(person => person.level);
+  const needs = needsOf(hub.people, seen?.left ?? [], now), look = new Set(needs.map(need => need.person.id)).size, levels = hub.people.filter(person => person.level && !person.left), away = hub.people.filter(person => person.left);
   const groups = [
     {name: 'Apps', state: jobs.syncing || jobs.updating ? 'Changes are on their way to the apps.' : 'The apps are up to date.', rows: apps},
     // Trakt asked the hub to wait (worker/trakt.ts, traktPause): nothing goes to Trakt for anyone until then, so it is said first.
@@ -1316,6 +1328,8 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     <div className="section-head"><div><h2>Background work</h2><p className="muted">The hub does these by itself for everyone, one person at a time. Buttons on a person’s own page act for that person only, right away.</p></div></div>
     {hub.busy && <p className="background-busy">{busyLine(hub.busy)}{hub.busy.others !== undefined && <> Other hubs on this site: {hub.busy.others}%.</>}</p>}
     <p className="background-state" role="status">{top}</p>
+    {/* Anyone who left the hub (worker/api.ts, leave): every job passes them by until they are brought back, and nothing of theirs counts below. */}
+    {away.length > 0 && <p className="muted small background-away">{said(away.map(person => person.name))} left the hub: nothing is made or synced for them until they are brought back.</p>}
     {/* How much of its runs the background work needed: yesterday's in a line, the count on hover; a warning instead once it is falling behind. */}
     {!runs.warn && runs.line && <p className="muted small background-day" title={runs.count}>{runs.line}</p>}
     {runs.warn && <p className="notice background-runs" role="status"><span>The background work is falling behind: it had work in {runs.tenths} of every 10 runs for {BUSY_DAYS} days{runs.warn === 'minute' ? '. Running it every minute (RUN_EVERY_MINUTE) lets it keep up.' : ', even running every minute. Moving some people to a hub on a second copy of the site lets it keep up.'}</span></p>}
@@ -1623,7 +1637,7 @@ function ServerSheet({side, hub, url, name, at, state, up, left, onRemove, onClo
       {side === 'home' && one?.role === 'next' && <><dt>People ready there</dt><dd>{(one.of ?? 0) ? `${Math.min(one.done ?? 0, one.of ?? 0)} of ${peopleCount(one.of ?? 0)}` : 'Nobody has a Home yet'}</dd></>}
       {side === 'streams' && <><dt>Sources</dt><dd>{sourcesLine(hub, at ? one?.missing ?? [] : hub.missing ?? [])}</dd></>}
       {/* With the hub's SubSource key: whether this server has SubSource (worker/api.ts, subsourceKey). */}
-      {side === 'streams' && hub.subsource && <><dt>Subtitles</dt><dd>{(at ? one?.missing ?? [] : hub.missing ?? []).includes('subsource') ? 'OpenSubtitles only. This server doesn’t offer SubSource, so the hub leaves it out here.' : 'OpenSubtitles and SubSource'}</dd></>}
+      {side === 'streams' && hub.subsource && <><dt>Subtitles</dt><dd>{(at ? one?.missing ?? [] : hub.missing ?? []).includes('subsource') ? 'OpenSubtitles only. This server doesn’t offer SubSource.' : 'OpenSubtitles and SubSource'}</dd></>}
       <dt>Uptime</dt><dd>{up ? `${percent(up.d30)} over the last 30 days` : 'The uptime tracker doesn’t list it'}</dd>
       {left && <><dt>Old setups</dt><dd>{leavingLine([left], () => name)}</dd></>}
     </dl>
@@ -1941,9 +1955,16 @@ function EndUnfinished({live, toast, onClose, onGone}: {live: Live; toast: Toast
 /* ---------- what an invited person sees ---------- */
 export function JoinPage(page: PageProps & {id: string; tab: string; base?: string}) {
   const {hub, update, toast, id, tab, live, go} = page, base = page.base ?? `/join/${id}`;
-  const [changing, setChanging] = useState(false);
+  const [changing, setChanging] = useState(false), [leaving, setLeaving] = useState(false);
   const person = hub.people.find(item => item.id === id);
   if (!person) return <p className="empty">This link is no longer valid.</p>;
+  const signOut = () => void live.call('POST', '/api/signout', {}).then(() => {leaveAs(); go('/'); return live.reload();}, fail(toast));
+  // They left the hub (worker/api.ts, leave): their page says only that, and how they come back. Nothing else is given (leftState).
+  if (person.left) return <>
+    <div className="person-head"><Avatar name={person.name} size={64}/><div><h1>{person.name}</h1></div></div>
+    <div className="notice left-notice" role="status"><span>{LEFT_SAID}</span></div>
+    <button type="button" className="ghost signout" onClick={signOut}>Sign out</button>
+  </>;
   const edit = (change: (person: Person) => void, note: string) => {update(next => change(next.people.find(item => item.id === id)!)); toast(note);};
   const tabs: [string, string][] = [['home', 'Home'], ...(person.can.playback ? [['playback', 'Playback'] as [string, string]] : []), ['devices', 'Devices'], ['accounts', 'Accounts'], ['activity', 'Activity'], ['you', 'You']];
   return <>
@@ -1965,8 +1986,12 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
       {/* Their own to add and remove, wherever they are signed in as themselves (every such sign-in took their password or passkey). */}
       <Passkeys page={page} person={id}/>
       <Appearance hub={hub} update={update}/>
-      <button type="button" className="ghost signout" onClick={() => void live.call('POST', '/api/signout', {}).then(() => {leaveAs(); go('/'); return live.reload();}, fail(toast))}>Sign out</button>
+      {/* Leaving is theirs alone (worker/api.ts, leave): not on a page their manager holds beside their own. */}
+      {!hub.manager && <button type="button" className="danger" onClick={() => setLeaving(true)}>Leave this hub</button>}
+      <button type="button" className="ghost signout" onClick={signOut}>Sign out</button>
     </section>}
+    {leaving && <Confirm title="Leave this hub?" body="Your apps are signed out and nothing plays. Nothing of yours is deleted yet: whoever runs the hub can bring you back or remove you." action="Leave" onClose={() => setLeaving(false)}
+      onYes={() => {setLeaving(false); void live.call('POST', `/api/people/${id}/leave`, {}).then(() => live.reload(), fail(toast));}}/>}
     {changing && <PasswordSheet toast={toast} onClose={() => setChanging(false)} onSave={(old, password) => live.call('POST', `/api/people/${id}/password`, {old, password}).then(() => live.reload())}/>}
   </>;
 }

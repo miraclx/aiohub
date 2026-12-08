@@ -9,6 +9,29 @@ Newest first. Dates are the commit dates on `main`.
   own latest plays once, by an index of their own (migration 0085), and what they have seen once. A day of the local test hub at 100
   people reads about 1.5 million rows instead of 5.9 million (the Free plan's database answers 5 million a day). docs/limits.md, What
   the picks cost, has the numbers, and corrects the earlier ones, which were measured with no history on the hub.
+- A member can leave a hub: Leave this hub, under You on their own page, after a confirm that says what happens. Only they can; their
+  manager's view of them has no such button (the manager has Remove). At once their apps are signed out (their app password is
+  replaced) and nothing plays; their Trakt and MDBList syncs stop with their connections kept; and the background work passes them by:
+  no picks, Recommended, syncs or setups for them, and what waits for their Trakt waits for them. Nothing of theirs is deleted and
+  nothing goes by itself. Their page then says only "You left this hub. Whoever runs it can bring you back." The manager sees them as
+  Left on People, and Needs a look says "Ada left the hub." (told as a notification too), with Bring back, which turns it all on again
+  and says their apps sign in again with the new app password, and Remove, as anyone is removed. Background work names who left and
+  counts nothing of theirs as waiting. Declared in the source graph as two changes, `left` and `back` (docs/graph.md, step 4;
+  learned:D-PE-1). A backup carries who left. Migration 0086 adds `people.left_at`.
+- Shuffle on any row: one switch in each row's sheet, beside Show on Home and drawn alike, with one line under it. A row the hub makes
+  (Watchlist, Recently Watched, Recommended, Up Next, New for you, a picked row, lists, Trending, Top Rated, Popular, the hub's own
+  folders in Services, Genres and Mixed Genre) takes a new order each day, the same all day and on every page; a list the apps read
+  straight from MDBList, TMDB, Trakt or Letterboxd, a ready-made row, and the four Letterboxd folders of Mixed Genre are shuffled by
+  AIOMetadata a page at a time each time they open. It replaces Order (In the list's order / Shuffled each day) on list rows; a list
+  saved shuffled stays so. Nothing more is read from the database for it, and the read of the Home on each page of a shuffled list is
+  gone (docs/limits.md, What shuffling costs). Every hub's setups are saved again once (a Home with nothing shuffled writes nothing).
+- Every switch is one switch: a white knob in both themes, on the accent when on and the grey track when off. The knob took the
+  accent's ink when on, near black in the dark theme, which looked like another control in a row's sheet.
+- SubSource under Hub, Sources, Subtitles in two short lines: "Subtitles from SubSource beside OpenSubtitles, in each person's
+  languages." and "Through SubSource's public add-on server, which sees the key and the titles asked for. 7,200 lookups a day for the
+  whole hub." The key link, the line for a server without SubSource and the warning on saving are as short.
+- A SubSource subtitle track's title is "SubSource", "SubSource 2" or "SubSource · <release>", so apps that name a track by its
+  language and title read "English - SubSource 2" instead of "English - 2 (SubSource)", and list it after the file's own tracks.
 - Before a big release goes by the day it opens in cinemas where each person watches, as before; with no day listed for their
   country, or no country known yet (and on a hub's or a group's Home), it goes by TMDB's own date and now says whose: "out 18 Dec in
   the US". A release that opens somewhere two or more weeks after TMDB's date stays on there for its week after, and is over for each

@@ -113,6 +113,26 @@ migration 0085). learned:L-CO-03.
   ahead of their other steps. At 100 people about 110,000 rows read, 650 written and 500 calls, once, and about 100 runs of a day
   where the step already takes 200 of 288.
 
+### What shuffling costs
+
+Any row can be shuffled (learned:D-RW-2). Worked out from the code and checked by the tests (tests/aiom.test.mjs, shuffle on any row),
+not measured on a hub:
+
+- **Database rows read: none more.** A shuffled page is made from the same kept pages a plain page reads (a long list's kept pages,
+  ten at most, are read by key either way: the test checks they are the same rows), and nothing is read to know it is shuffled: the
+  setup's address says so. The list rows shuffled before 8 December read the person's Home for every page (a row for each row on it,
+  and three more); that read is gone.
+- **Rows written: the same.** A kept copy of a Home row is written each time it is asked for anew (at most once a page in five
+  minutes of someone opening it: kept.ts, FRESH), shuffled or not; only what it holds differs. A row the hub shuffles changes once a
+  day, as its order does; one AIOMetadata shuffles, each time.
+- **Outside calls: more of a long list.** A shuffled Watchlist, Recently Watched or list is read whole, so Trakt (or MDBList) is asked
+  for its further pages as they go past their time while it is open (a hundred titles a page, ten pages at most, four in one ask and
+  the rest behind), not only the pages someone scrolled to. A watchlist of 300 opened through an evening is about three calls each ten
+  minutes where it was one. The rows the hub makes whole anyway (Recommended, Up Next, New for you, a pick, Trending, Top Rated,
+  Popular, Services, Genres) cost nothing more.
+- **Under a content limit,** every title of a shuffled long list waits to be rated, not only its first pages: more TMDB lookups the
+  first day (the rating step's own pace, a few a run), then none.
+
 ### Daily limits for people
 
 A hub has a daily budget: `DAILY_REQUESTS` when it is set, or a number its manager sets under Hub, General, Daily budget,

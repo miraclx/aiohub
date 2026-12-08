@@ -21,7 +21,7 @@
 import {watchedTitles} from '../src/data';
 import type {Watched} from '../src/data';
 import type {Env} from './util';
-import {getSecret, now, plain, unseal} from './util';
+import {getSecret, now, plain, stayed, unseal} from './util';
 import {DONE, HISTORY_OF, downloadsOf} from './rows';
 import type {Download} from './rows';
 import {LINK, readPages} from './trakt';
@@ -206,9 +206,9 @@ async function refreshSeen(env: Env, hub: string, person: string): Promise<boole
    a run. Then titles still to look up
    for anyone: one person a run, until done. */
 export async function lookMore(env: Env): Promise<boolean> {
-  const again = await env.DB.prepare("SELECT hub, person FROM rows_cache WHERE kind = ?1 AND (json_extract(items, '$.tried') <= ?2 OR (json_extract(items, '$.tried') IS NULL AND json_type(items, '$.read') IS NOT NULL)) ORDER BY coalesce(json_extract(items, '$.tried'), 0) LIMIT 3").bind(SEEN, now() - RETRY).all<{hub: string; person: string}>();
+  const again = await env.DB.prepare(`SELECT r.hub, r.person FROM rows_cache r WHERE r.kind = ?1 AND (json_extract(r.items, '$.tried') <= ?2 OR (json_extract(r.items, '$.tried') IS NULL AND json_type(r.items, '$.read') IS NOT NULL)) AND ${stayed('r.hub', 'r.person')} ORDER BY coalesce(json_extract(r.items, '$.tried'), 0) LIMIT 3`).bind(SEEN, now() - RETRY).all<{hub: string; person: string}>();
   for (const item of again.results) if (await seenTurn(env, item.hub, item.person)) return true;
-  const who = await env.DB.prepare("SELECT hub, person FROM rows_cache WHERE kind = ? AND json_extract(items, '$.left') > 0 ORDER BY hub, person LIMIT 1").bind(SEEN).first<{hub: string; person: string}>();
+  const who = await env.DB.prepare(`SELECT r.hub, r.person FROM rows_cache r WHERE r.kind = ? AND json_extract(r.items, '$.left') > 0 AND ${stayed('r.hub', 'r.person')} ORDER BY r.hub, r.person LIMIT 1`).bind(SEEN).first<{hub: string; person: string}>();
   if (!who) return false;
   const {kept, apart, at} = await seenOf(env, who.hub, who.person), writes: D1PreparedStatement[] = [], calls = await look(env, who.hub, kept, apart, LOOKING, writes);
   await env.DB.batch([...writes, store(env, who.hub, who.person, at, kept)]);
