@@ -26,7 +26,10 @@ import {CREDITS_OF, SERIES_OF, askFor, creditsOf, peekAnswer, readAhead, series,
 import {HOME_OF, homeOf} from './ahead';
 
 const HUB = '#hub', KIND = 'moments', DAY = 86400;
-const FILMS = 12, SOON = 14, JUST = 21, AHEAD = 3, SEEN = 2000;
+const FILMS = 12, SOON = 14, JUST = 21, AHEAD = 3, SEEN = 2000, LATE = 28;
+// How long a big release is on after its day (days): for the hub, after the last day it comes out in cinemas somewhere (LATE days after
+// TMDB's own date at most); for each person, after its day where they watch (foryou.ts, goingFrom).
+export const AFTER = JUST;
 const CHECK = 8, TAKEN = 2, POPULAR = 10, JUMP = 1.8, LOWS = 14, AGAIN = 3, MOURN = 7, AROUND = 120, TIMES = 8, VIEWS = 50_000, MOURNED = 500_000, KNOWN = 6;
 // How long someone stays in the news (days).
 export const NEWS = 14;
@@ -48,10 +51,13 @@ const results = (body: unknown): Found[] => ((body as {results?: {id?: number; t
 const discover = (ask: Ask, params: Record<string, string>) => tmdb(ask, 'coming', `discover/movie?${new URLSearchParams(params)}`, results);
 const IN_SERIES_OF = (id: number) => ['inSeries', `movie/${id}`] as const, POPULAR_OF = (first: string) => ['popular', first] as const, PERSON_OF = (id: number) => ['person', `person/${id}?append_to_response=external_ids`] as const;
 
-/* The films of a series coming up or just out, the most popular first. Which films goes by the earliest date anywhere, as TMDB gives
-   them with no country; each keeps its first day in cinemas in each country it has one for (`days`, from its release dates: ahead.ts,
-   homeOf; AHEAD calls at most), so a person's pick goes by theirs (foryou.ts, goingFrom). */
-async function ahead(ask: Ask, at: number): Promise<Moment[] | null> {
+/* The films of a series coming up or just out, the most popular first. Which films goes by TMDB's own date for each (its release date
+   with no country); each keeps its first day in cinemas in each country it has one for (`days`, from its release dates: ahead.ts,
+   homeOf; AHEAD calls at most), so a person's pick goes by theirs (foryou.ts, goingFrom), and is on until JUST days after the last of
+   those days, LATE days after its own at most: a country where it comes out two weeks after TMDB's date has its week after it too. One
+   kept from before (`before`) that TMDB's dates no longer bring up is kept as it was while it is on, with no call (learned:L-PK-05). */
+const onUntil = (seen: number, days: Record<string, string>) => Math.max(seen, ...Object.values(days).map(unix).filter(day => day <= seen + LATE * DAY)) + JUST * DAY;
+async function ahead(ask: Ask, at: number, before: Moment[] = []): Promise<Moment[] | null> {
   const coming = await discover(ask, {sort_by: 'popularity.desc', 'primary_release_date.gte': iso(at - JUST * DAY), 'primary_release_date.lte': iso(at + SOON * DAY)});
   if (!coming) return null;
   const out: Moment[] = [], had = new Set<number>();
@@ -70,7 +76,8 @@ async function ahead(ask: Ask, at: number): Promise<Moment[] | null> {
     out.push({kind: 'ahead', key: `ahead:${of.c}`, name: `Before ${item.t}`, type: 'movie', serve: `foryou_before_upnext_${of.c}_${item.id}`, why: {title: item.t, seen: unix(item.d), more: earlier.length}, until: unix(item.d) + JUST * DAY});
   }
   await readAhead(ask, out.map(item => HOME_OF(Number(item.serve!.split('_').at(-1)))));
-  for (const item of out) {const days = (await homeOf(ask, Number(item.serve!.split('_').at(-1))))?.r; if (days && Object.keys(days).length) item.days = days;}
+  for (const item of out) {const days = (await homeOf(ask, Number(item.serve!.split('_').at(-1))))?.r; if (days && Object.keys(days).length) {item.days = days; item.until = onUntil(item.why!.seen!, days);}}
+  for (const item of before) if (item.kind === 'ahead' && item.until > at && !out.some(one => one.key === item.key)) out.push(item);
   return out;
 }
 
@@ -154,7 +161,7 @@ export async function moments(env: Env, hub = ''): Promise<boolean> {
   const hour = hourOf('moments', env), day = Math.floor(at / DAY) * DAY, tomorrow = day + hour * 3600 > at ? day + hour * 3600 : day + DAY + hour * 3600;
   const ask = askFor(env, due.id, key, NODES.moments.calls);
   let next: Kept = {...kept, next: key ? at + 3600 : tomorrow};
-  if (key && half === 'films') {const films = await ahead(ask, at); if (films) next = {...kept, films, half: 'people', next: at};}
+  if (key && half === 'films') {const films = await ahead(ask, at, kept.films); if (films) next = {...kept, films, half: 'people', next: at};}
   else if (key) {const got = await people(ask, at, kept); if (got) next = {...kept, ...got, half: 'films', next: tomorrow};}
   await env.DB.batch([...ask.writes, env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(due.id, HUB, KIND, at, JSON.stringify(next))]);
   return true;

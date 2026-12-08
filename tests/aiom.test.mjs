@@ -31,8 +31,9 @@ const NOLAN = [{id: 27205, title: 'Inception', vote_average: 8.4}, {id: 155, tit
 const XMAS = films(8800, 12, 6.8);
 const SITE_LISTS = {};
 const inDays = days => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
-// What Right now looks at (worker/moments.ts): a film from a series out in two weeks and one from none; popular people.
-const COMING = () => [{id: 5001, title: 'Sand: Part Three', release_date: inDays(10)}, {id: 5002, title: 'On Its Own', release_date: inDays(5)}, {id: 5005, title: 'Small Series 9', release_date: inDays(6)}];
+// What Right now looks at (worker/moments.ts): a film from a series out in two weeks and one from none; popular people. (`fake.coming`:
+// what a test has coming instead.)
+const COMING = () => fake.coming ?? [{id: 5001, title: 'Sand: Part Three', release_date: inDays(10)}, {id: 5002, title: 'On Its Own', release_date: inDays(5)}, {id: 5005, title: 'Small Series 9', release_date: inDays(6)}];
 const person = (id, name, popularity, extra = {}) => ({id, name, popularity, known_for_department: 'Acting', ...extra});
 // What TMDB says for the searches the search test makes (worker/search.ts): its vocabulary, titles named alike (one a month old), a
 // keyword whose three films (of twelve) say it in name or overview, two or one ("heist": none), a director with eleven titles,
@@ -7264,6 +7265,88 @@ test('Right now: what is going on in film, from public data, once a day; on a Ho
   assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, defaults: pristine.defaults})).status, 200); sql("DELETE FROM rows_cache WHERE kind = 'moments'");
   // New to stream and the Top 10 go by where each person watches: the hub's Home names them as kinds, never a country's chart.
   assert.deepEqual((await owner('GET', '/api/previews')).body.going.filter(item => item.each).map(item => [item.kind, item.name]), [['new', 'New to stream'], ['top10', 'Top 10']]); sql("DELETE FROM plays WHERE title IN ('Sand 5003', 'Sand 5004')");
+  assert.deepEqual(await syncAll(), {state: 'ok'});
+});
+test('Before a big release goes by its day in cinemas in each person’s country (TMDB’s release dates, through the look at what is going on): the nearest first, its week after it there; with no day for their country, TMDB’s own, saying where', async () => {
+  // Two series, each with a new film coming (TMDB's own date for it, ten and nine days on), out in cinemas a few days apart by
+  // country: as Dune: Part Three and Avengers: Doomsday came, a few days earlier in Nigeria than in the US; Spice three weeks after its own
+  // date in Japan, and in Korea ten weeks after. A premiere (type 1) and the day it comes out to stream (4) are not its day in cinemas.
+  // Listed in TMDB's order of popularity, the later one first.
+  const pristine = (await owner('GET', '/api/state')).body.hub, DAY = 86_400_000, day0 = Math.floor(Date.now() / DAY) * DAY, pickAt = days => day0 + days * DAY + 6 * 3600_000;
+  const cinema = (cc, day, type = 3) => ({iso_3166_1: cc, release_dates: [{type, release_date: `${day}T00:00:00.000Z`, certification: ''}]});
+  const film = (collection, own, ...countries) => ({belongs_to_collection: {id: collection}, release_date: own, release_dates: {results: countries}});
+  const part = (id, title, release_date, vote_count) => ({id, title, release_date, vote_average: 8, vote_count, poster_path: `/p${id}.jpg`});
+  Object.assign(TMDB, {
+    'movie/5401': film(5400, inDays(10), cinema('NG', inDays(7)), cinema('US', inDays(10)), cinema('JP', inDays(30)), cinema('KR', inDays(80), 2), cinema('GB', inDays(-20), 1), cinema('NG', inDays(60), 4)),
+    'collection/5400': {name: 'Spice Collection', parts: [part(5402, 'Spice', '2021-09-15', 12000), part(5403, 'Spice: Part Two', '2024-02-27', 9000), {id: 5401, title: 'Spice: Part Three', release_date: inDays(10)}]},
+    'movie/5501': film(5500, inDays(9), cinema('NG', inDays(8)), cinema('US', inDays(9))),
+    'collection/5500': {name: 'Assemble Collection', parts: [part(5502, 'Assemble', '2012-04-25', 30000), part(5503, 'Assemble: Endgame', '2019-04-24', 25000), {id: 5501, title: 'Assemble: Doomsday', release_date: inDays(9)}]},
+  });
+  fake.coming = [{id: 5501, title: 'Assemble: Doomsday', release_date: inDays(9)}, {id: 5401, title: 'Spice: Part Three', release_date: inDays(10)}];
+  // Big releases alone (no remembrance, season, chart or row from her own watching to outscore them).
+  const OFF = ['series', 'because', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'new', 'top10', 'genres', 'different', 'talked'];
+  assert.equal((await owner('PUT', '/api/hub', {...pristine, defaults: {...pristine.defaults, forYouOff: OFF}})).status, 200);
+  const kept = () => {const row = sql("SELECT items FROM rows_cache WHERE kind = 'moments'")[0]; return row ? JSON.parse(row.items) : {};};
+  // (A fresh look: what TMDB said was coming, kept by an earlier look today, is let go.)
+  sql("DELETE FROM answers WHERE id LIKE 'coming:%'; INSERT INTO rows_cache (hub, person, kind, at, items) SELECT id, '#hub', 'moments', 0, '{\"next\":0}' FROM hubs WHERE true ON CONFLICT (hub, person, kind) DO UPDATE SET at = 0, items = excluded.items");
+  try {
+    for (let n = 0; n < 20 && !kept().films; n++) await cron();
+    // Each film's first day in cinemas in each country, from its release dates, asked once with the film (moments.ts, homeOf); each on
+    // for the hub until three weeks after the last of them within four weeks of its own date (Japan's for Spice, not Korea's).
+    const noon = day => Date.parse(`${day}T12:00:00Z`) / 1000;
+    assert.deepEqual(kept().films.map(({key, why, days, until}) => [key, why.title, days, until]), [['ahead:5500', 'Assemble: Doomsday', {ng: inDays(8), us: inDays(9)}, noon(inDays(9)) + 21 * 86400],
+      ['ahead:5400', 'Spice: Part Three', {ng: inDays(7), us: inDays(10), jp: inDays(30), kr: inDays(80)}, noon(inDays(30)) + 21 * 86400]]);
+    const asked = () => fake.tmdb.filter(where => where === 'movie/5401' || where === 'movie/5501').length;
+    assert.equal(asked(), 4, 'each film’s series, then its release dates');
+    // The next day's look, when TMDB's dates no longer bring them up (by its own date, three weeks out): kept as they were while on, and
+    // nothing asked for them.
+    fake.coming = []; sql("DELETE FROM answers WHERE id LIKE 'coming:%'; UPDATE rows_cache SET items = json_set(items, '$.half', 'films', '$.next', 0) WHERE kind = 'moments'");
+    const films = JSON.stringify(kept().films); for (let n = 0; n < 20 && kept().half !== 'people'; n++) await cron();
+    assert.equal(JSON.stringify(kept().films), films); assert.equal(asked(), 4);
+    // Where she watches: the place of her latest play (foryou.ts, gathered), as an app's reports from Lagos leave it.
+    sql(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, ids, place) SELECT id, 'ada', '${pack('movie', 'tt8805699')}', 'Here 5699', 'Movie', 6000, 6000, 'Strand · Mac', 0, unixepoch(), '', '{"movie":{"ids":{"tmdb":5699,"imdb":"tt8805699"}}}', 'Lagos, NG' FROM hubs`);
+    const pickedOn = async (place, days) => {
+      sql(`UPDATE plays SET place = ${place ? `'${place}'` : 'NULL'} WHERE person = 'ada' AND title = 'Here 5699'; UPDATE foryou SET day = '' WHERE person = 'ada'`);
+      const on = new Date(pickAt(days)).toISOString().slice(0, 10);
+      for (let n = 0; n < 30 && sql("SELECT day FROM foryou WHERE person = 'ada'")[0]?.day !== on; n++) {await cron(pickAt(days)); await idle();}
+      assert.equal(sql("SELECT day FROM foryou WHERE person = 'ada'")[0]?.day, on, `picked for ${on}`);
+      const pool = JSON.parse(sql("SELECT pool FROM foryou WHERE person = 'ada'")[0].pool);
+      // Her places in Home order, each its film series, how timely (T), its day, and where that day is from when it is not hers.
+      return {placed: Object.values(picksOf('ada')).map(pick => [pick.key, pick.parts.T, pick.why.out, pick.why.where]), under: (pool.options ?? []).filter(pick => pick.kind === 'ahead').map(pick => [pick.key, pick.parts.T])};
+    };
+    // In Nigeria, today: Spice is out in 7 days there, Assemble in 8. The nearer first, though TMDB lists Assemble first and its own
+    // date for it is the nearer one: 30 less a point a day ahead.
+    assert.deepEqual((await pickedOn('Lagos, NG', 0)).placed, [['ahead:5400', 23, inDays(7), undefined], ['ahead:5500', 22, inDays(8), undefined]]);
+    // In the US the same day: Assemble in 9 days, Spice in 10, so the other way round.
+    assert.deepEqual((await pickedOn('Austin, US', 0)).placed, [['ahead:5500', 21, inDays(9), undefined], ['ahead:5400', 20, inDays(10), undefined]]);
+    // A week after Spice is out in Nigeria it is as timely as on its day (30), and so is Assemble six days after.
+    assert.deepEqual((await pickedOn('Lagos, NG', 14)).placed.map(([key, T, out]) => [key, T, out]).sort(), [['ahead:5400', 30, inDays(7)], ['ahead:5500', 30, inDays(8)]]);
+    // Twelve and thirteen days after it there, 3 a day less after its week: under the bar (40, with a reason of 15) for someone with
+    // nothing of either series of their own, so neither is on her Home in Nigeria; in the US, ten and eleven days after, both still are.
+    assert.deepEqual(await pickedOn('Lagos, NG', 20), {placed: [], under: [['ahead:5500', 15], ['ahead:5400', 12]]});
+    assert.deepEqual((await pickedOn('Austin, US', 20)).placed, [['ahead:5400', 21, inDays(10), undefined], ['ahead:5500', 18, inDays(9), undefined]]);
+    // No day for her country (Ghana here), or no country known yet: TMDB's own date for the film, said with the country that has it.
+    for (const place of ['Accra, GH', null]) assert.deepEqual((await pickedOn(place, 0)).placed, [['ahead:5500', 21, inDays(9), 'us'], ['ahead:5400', 20, inDays(10), 'us']], String(place));
+    // A hub's Home has nobody's country: the same.
+    assert.deepEqual((await owner('GET', '/api/previews')).body.going.filter(item => item.kind === 'ahead').map(item => [item.key, item.parts.T, item.why.out, item.why.where]), [['ahead:5500', 21, inDays(9), 'us'], ['ahead:5400', 20, inDays(10), 'us']]);
+    // In Japan, a week after Spice is out there (four weeks after TMDB's date): as timely as on its day. Assemble has no day in Japan,
+    // and is over by TMDB's own date (more than three weeks past), so it is not even an option.
+    assert.deepEqual(await pickedOn('Osaka, JP', 37), {placed: [['ahead:5400', 30, inDays(30), undefined]], under: []});
+    // She has seen the first Spice (about her: 30, enough for a place on its own however long ago its day was). Over in the US three
+    // weeks after its day there, though on in Japan.
+    sql(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, ids) SELECT id, 'ada', '${pack('movie', 'tt8805402')}', 'Spice 5402', 'Movie', 6000, 6000, 'Strand · Mac', 0, unixepoch() - 400 * 86400, '', '{"movie":{"ids":{"tmdb":5402,"imdb":"tt8805402"}}}' FROM hubs`);
+    assert.deepEqual(await pickedOn('Austin, US', 35), {placed: [], under: []});
+    assert.deepEqual((await pickedOn('Osaka, JP', 35)).placed, [['ahead:5400', 30, inDays(30), undefined]]); assert.equal(picksOf('ada')[Object.keys(picksOf('ada'))[0]].parts.A, 30);
+  } finally {
+    // As it is left, whatever came of it: her plays gone, the hub's kinds of pick as they were, nothing going on, her picks of a day the
+    // others are dated by.
+    // (What TMDB had coming was kept as nothing by the second look: let go, so the next look asks again.)
+    sql("DELETE FROM plays WHERE person = 'ada' AND title IN ('Here 5699', 'Spice 5402'); DELETE FROM rows_cache WHERE kind = 'moments'; DELETE FROM answers WHERE id LIKE 'coming:%'"); fake.coming = undefined;
+    for (const id of ['movie/5401', 'collection/5400', 'movie/5501', 'collection/5500']) delete TMDB[id];
+    assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, defaults: pristine.defaults})).status, 200);
+    sql(`UPDATE foryou SET day = '' WHERE person = 'ada'; DELETE FROM pick_days WHERE person = 'ada' AND day >= '${inDays(0)}'`);
+    for (let n = 0; n < 30 && sql("SELECT day FROM foryou WHERE person = 'ada'")[0]?.day !== '2026-01-01'; n++) {await cron(Date.UTC(2026, 0, 1, 6)); await idle();}
+  }
   assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 test('the Services folders are worked out in the hub’s own runs, after everything that is someone’s', async () => {

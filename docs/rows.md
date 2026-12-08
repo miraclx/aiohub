@@ -230,7 +230,9 @@ score  := K + A + T + Q + F, 100 at most; every pick keeps its parts and why (th
           seasonal  15 if they watched or played one of its films in the last 30 days
           top10, new  10 if a title of it is on their watchlist            genres, different  15
   T, timely
-          ahead     its day in their country (else its first anywhere) d days away: 30 - d; that day and 7 after: 30; then 3 less a day
+          ahead     its first day in cinemas in their country d days away: 30 - d; that day and 7 after: 30; then 3 less a day;
+                    none listed there, or no country known for them (a hub's or a group's Home too): TMDB's own date for the film,
+                    and the reason says whose ("out 18 Dec in the US"); over for them 21 days after that day
           remember  30 - 4 a day since the death            talked  20 - a day since first in the news
           seasonal  28 in its heart (Christmas 1 to 25 Dec, Halloween 15 to 31 Oct), 14 in the rest of its window
           top10, new  15            the kinds from what they watch  0 (their freshness is in A)
@@ -291,9 +293,11 @@ a show's genre counts as a film's: Action & Adventure as Action, Sci-Fi & Fantas
 their watchlist is read for every pick (2 of the run's calls, kept 10 minutes), whatever kinds are on
 
 what is going on (moments.ts, once a day per hub, from public data alone)
-  before X   := the earlier films of a series whose new film is out in the next 14 days or the last 21
+  before X   := the earlier films of a series whose new film is out in the next 14 days or the last 21 (TMDB's own date)
                 the new film is one of the 12 most popular; two earlier films with 2,000 votes or more on TMDB
                 its first day in cinemas in each country (TMDB's release dates, types 2 and 3), 3 calls a day at most
+                on until 21 days after the last of those days, at most 28 after its own: a country it comes to later keeps its
+                week; kept as it was, with no call, once TMDB's own date no longer brings it up (learned:L-PK-05)
   remember X := an actor among TMDB's most popular, up 1.8 times or new there; died within 7 days by TMDB and Wikidata;
                 Wikipedia readers 8 times usual and 500,000 in a day; 6 films or more
                 someone in the news who dies: at once, by TMDB and Wikidata alone, and in the news no more

@@ -108,10 +108,12 @@ export interface Device {id: string; app: string; name: string; seen: string; pl
    keeps it at the daily pick. `how`: the title it came from was downloaded, played without a report or saved to a watchlist, not
    watched; `who`, for a Top 10, the service, for a director or an actor, their name. `list`: its own title is on their watchlist
    (a big release's new film); `had`: titles of theirs it goes on (a series' films they saw, an actor's films they watched lately, the
-   season's film they played); `out`: the day it is about (a release in their country, the season's holiday), YYYY-MM-DD; `n`: how
+   season's film they played); `out`: the day it is about (a release in their country, the season's holiday), YYYY-MM-DD; `where`: a
+   release's day is not their country's (none listed for it, or no country known for them), so it is TMDB's own date for the film, and
+   this is the country listed with that day (two letters, lower case; the US first), said with it; `n`: how
    many of theirs (titles on their watchlist in a chart, films of someone remembered they saw). `parts` and `score`: how it scored
    (scoreOf), kept so the site can lay the day out again by another order without asking anything. */
-export interface Why {title?: string; seen?: number; who?: string; more?: number; how?: 'downloaded' | 'played' | 'saved'; list?: true; had?: string[]; out?: string; n?: number}
+export interface Why {title?: string; seen?: number; who?: string; more?: number; how?: 'downloaded' | 'played' | 'saved'; list?: true; had?: string[]; out?: string; where?: string; n?: number}
 export interface Shown {key: string; kind: string; name: string; why?: Why; seed?: string; keep?: boolean; parts?: Partial<Parts>; score?: number}
 /* A person's For you today (foryou.ts): each place's pick, the other options from the day's pick, the kinds with nothing today and
    why ('off', 'watching', 'none'), and the titles they never want picked from again. */
@@ -852,7 +854,7 @@ export function arrange<T extends Placeable>(found: T[], places: string[], kept:
     const other = of ? best.find(item => item.kind === 'ahead' && pick.kind === 'series' && seriesOf(item) === of) : undefined;
     if (of) series.add(of);
     count.set(pick.kind, n + 1);
-    pool.push(other?.why ? {...pick, why: {...pick.why, ...(other.why.out ? {out: other.why.out} : {}), ...(other.why.list ? {list: true as const} : {})}} : pick);
+    pool.push(other?.why ? {...pick, why: {...pick.why, ...(other.why.out ? {out: other.why.out} : {}), ...(other.why.where ? {where: other.why.where} : {}), ...(other.why.list ? {list: true as const} : {})}} : pick);
   }
   const picks: Record<string, T> = {};
   let above: string | undefined;
@@ -868,17 +870,24 @@ export function arrange<T extends Placeable>(found: T[], places: string[], kept:
   return {picks, left: best.filter(pick => !on.has(pick.key) && !once.has(pick.key) && !!once.add(pick.key))};
 }
 /* A pick's reason in a line, for whoever is looking (`mine`: their own page), with a day in the viewer's own days: "on your watchlist ·
-   you've seen Dune and Dune: Part Two · out 15 Dec". Said from what the pick says of itself (Why); one made before it said so has none. */
+   you've seen Dune and Dune: Part Two · out 15 Dec" (where they watch; "out 18 Dec in the US" when that is not known: Why, `where`).
+   Said from what the pick says of itself (Why); one made before it said so has none. */
+/* A country by its two-letter code, as a sentence says it ("the US", "Nigeria"). */
+const THE: Record<string, string> = {US: 'the US', GB: 'the UK', AE: 'the UAE', NL: 'the Netherlands', PH: 'the Philippines', CZ: 'the Czech Republic'};
+export function regionName(code: string): string {
+  const cc = code.toUpperCase();
+  try {return THE[cc] ?? new Intl.DisplayNames(['en'], {type: 'region'}).of(cc) ?? cc;} catch {return cc;}
+}
 export function reasonOf(pick: {kind: string; why?: Why}, mine = true, now = Date.now()): string {
   if (!pick.why) return '';
-  const {title = '', seen, who = '', more = 0, how, list, had = [], out, n = 0} = pick.why, you = mine ? 'you' : 'they', your = mine ? 'your' : 'their', youve = mine ? 'you’ve' : 'they’ve';
+  const {title = '', seen, who = '', more = 0, how, list, had = [], out, where, n = 0} = pick.why, you = mine ? 'you' : 'they', your = mine ? 'your' : 'their', youve = mine ? 'you’ve' : 'they’ve';
   const midnight = (at: number) => new Date(at).setHours(0, 0, 0, 0), daysTo = (at: number) => Math.round((midnight(at) - midnight(now)) / 86_400_000);
   const short = (at: number) => new Date(at).toLocaleDateString(undefined, {day: 'numeric', month: 'short', ...(new Date(at).getFullYear() !== new Date(now).getFullYear() ? {year: 'numeric'} : {})});
   const dayOf = (iso: string) => Date.parse(`${iso}T12:00:00`), on = (at: number) => {const days = -daysTo(at); return days <= 0 ? 'today' : days === 1 ? 'yesterday' : days < 7 ? `on ${new Date(at).toLocaleDateString(undefined, {weekday: 'long'})}` : `on ${short(at)}`;};
-  const did = how === 'downloaded' ? 'downloaded' : how === 'played' ? 'played' : 'watched', when = seen ? ` ${on(seen * 1000)}` : '';
+  const did = how === 'downloaded' ? 'downloaded' : how === 'played' ? 'played' : 'watched', when = seen ? ` ${on(seen * 1000)}` : '', there = where ? ` in ${regionName(where)}` : '';
   const parts: (string | false | undefined)[] = ({
-    ahead: [list && `on ${your} watchlist`, !!had.length && (how === 'downloaded' || how === 'played' ? `${you} ${how} ${had[0]}` : `${youve} seen ${said(had)}`), out && `out ${short(dayOf(out))}`],
-    series: [`${you} ${did} ${title}`, more > 0 && `${more} more out`, list && `the new one is on ${your} watchlist`, out && `the new one out ${short(dayOf(out))}`],
+    ahead: [list && `on ${your} watchlist`, !!had.length && (how === 'downloaded' || how === 'played' ? `${you} ${how} ${had[0]}` : `${youve} seen ${said(had)}`), out && `out ${short(dayOf(out))}${there}`],
+    series: [`${you} ${did} ${title}`, more > 0 && `${more} more out`, list && `the new one is on ${your} watchlist`, out && `the new one out ${short(dayOf(out))}${there}`],
     because: [how === 'saved' ? `${title} is on ${your} watchlist` : `${you} ${did} ${title}${when}`],
     pickup: [`${title}${more ? ` and ${more} more` : ''} left partway`],
     crew: [`${who} directed ${title}, which ${you} ${did}${when}`],
