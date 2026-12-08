@@ -248,6 +248,17 @@ Trending stale for everyone at once, and nothing else.
   is opened (167 and 310 a day here), each a request on the site's daily allowance and the hub's own count. An ask took 20 to 90 ms at
   the longest, as before. Every making is on a request's waitUntil, eight outside calls at most, within the Free plan's 50 a request;
   nothing in the cron.
-- Step 4 (designed 8 Dec): the edges declared once in code, a change named once, one list for the scheduler; measured once built.
+- Step 4 (built, measured 8 Dec): the same harness as step 3's, day 1, a third of people with Trakt and MDBList, before (d861411) and
+  after (cd27063):
+
+  | People | Rows read a day, before / after | Rows written a day, before / after | Outside calls a day, before / after |
+  | --- | --- | --- | --- |
+  | 50 | 311,653 / 312,088 | 6,672 / 6,679 | TMDB 360 / 360, Trakt 620 read and 29 written / 622 and 29, MDBList's site 16 / 16 |
+  | 100 | 705,020 / 705,024 | 8,957 / 8,961 | TMDB 361 / 361, Trakt 814 and 40 / 814 and 40, MDBList's site 1 / 1 |
+
+  The same within a run's noise (0.14% more read at 50, nothing at 100): a change writes the statements its trigger wrote, the steps
+  run in the order they did, and nothing new is read. What it buys is not rows or calls but one place that says what each node reads
+  and when it goes stale. (Step 3's figures were taken on an earlier copy of the hub, before the day's later changes; the pair here is
+  what compares.)
 
 Measured as the history copy was (docs/limits.md): rows read and written a day at 50 and 100 people, before and after each step.
