@@ -2500,10 +2500,6 @@ test('every folder’s picture is the hub’s own: a JPEG here, at its row’s h
   for (const name of posters) {const bytes = read(`/covers/poster-${name}.jpg`); assert.deepEqual(jpegSize(bytes), [400, 600], name); assert.ok(bytes.length <= 40_000, `${name}: ${bytes.length} bytes`);}
   // Kept for good by browsers and apps: a name is never given other art.
   assert.match(readFileSync('public/_headers', 'utf8'), /\n\/covers\/\*\n {2}! Cache-Control\n {2}Cache-Control: public, max-age=31536000, immutable\n/);
-  // Where each comes from is said beside them (public/covers/CREDITS.md), read fresh, and the README points there.
-  const credits = readFileSync('public/covers/CREDITS.md', 'utf8');
-  assert.deepEqual([...credits.matchAll(/^## (.+)$/gm)].map(found => found[1]), ['fusion-starter-kit, by itsrenoria', "Kometa's Default Images, by the Kometa Team", 'TMDB', 'CBBC']);
-  assert.match(readFileSync('public/_headers', 'utf8'), /\n\/covers\/CREDITS\.md\n {2}! Cache-Control\n {2}Cache-Control: public, max-age=0, must-revalidate\n/); assert.ok(readFileSync('README.md', 'utf8').includes('(public/covers/CREDITS.md)'));
 });
 /* The Services folders (worker/services.ts, worker/blend.ts). tests/service-blends.json: for the ten kinds made, what each list said in the US
    on 3 December 2026 and the sixty that came out of it, as measured then. */

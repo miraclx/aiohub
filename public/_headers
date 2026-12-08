@@ -11,7 +11,3 @@
 /covers/*
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
-# Except where they come from (CREDITS.md), which changes as they do: read fresh.
-/covers/CREDITS.md
-  ! Cache-Control
-  Cache-Control: public, max-age=0, must-revalidate
