@@ -7,25 +7,53 @@ account, as before.
 
 ### What a hub uses
 
-Measured on the author's hub over one busy day: 11 people, 22 signed-in devices.
+Measured on the author's hub (12 people) from Cloudflare's own counts, 28 November to 8 December 2026:
 
-| | Used in the day | Free plan allows per day | Share |
-| --- | --- | --- | --- |
-| Requests to the Worker | 11,400 | 100,000 | 11% |
-| Database rows written | 5,200 | 100,000 | 5% |
-| Database rows read | about 280,000 | 5,000,000 | 6% |
-| Database size | 1.4 MB | 500 MB | under 1% |
+| | The quietest day | A typical day (1 to 6 Dec) | The busiest (7 Dec) | Free plan allows per day | Busiest share |
+| --- | --- | --- | --- | --- | --- |
+| Requests to the Worker | 2,600 | about 10,000 | 23,800 | 100,000 | 24% |
+| Database rows written | 3,400 | about 8,800 | 17,000 | 100,000 | 17% |
+| Database rows read, before 8 Dec | 220,000 | about 1,270,000 | 2,910,000 | 5,000,000 | **58%** |
+| Database rows read, after 8 Dec (estimated) | | about 450,000 | about 1,000,000 | 5,000,000 | about 20% |
+| Database size | | | 38 MB (8 Dec) | 500 MB | 8% |
 
-A quiet day on the same hub was about 2,000 requests. Kept copies of Homes (since 4 December) are not in it: worked out from the same hub's traffic, about 1,700 reads a day come to
-some 250,000 rows read at most and 3,000 written, what is watched and made again behind to another 2,500 written (less since 7 December:
-after watching only the copies that follow what someone does are made again; everybody's rows, opened after it, are asked for behind
-instead of waited for, the same one call each), and 8 MB a person kept
-at the most, less when many people use the hub: all copies together never pass 300 MB (`KEPT_MB`) of the database's 500, the ones
-used longest ago going first.
-The rows-read figure is that day's number of database reads at the rate
-measured after a later fix made each read lighter; on the day itself it was 1.2 million.
-The Genres folders the hub makes (since 4 December) are not in it either: about 75 calls out a day (48 lists, and some 180 TMDB pages
-a week), about 50 rows written a day, and one row read each time a folder is opened, so hardly a change to any line above.
+The rows read were the first thing to come near a limit: on 7 December one evening's watching took the database to 58% of the day's
+allowance, at 12 people. Most of it was a few statements reading far more than they needed (learned:L-CO-02): whether a fetch is a
+download, what someone has seen, trimming kept copies, Background work's status. Since 8 December each reads by an index or a count
+kept as it is written. The "after" row is worked out from the 7 December statements, each at its cost per call measured on the local
+database (Miniflare's, the same engine) after the change; the first days after a deploy will say what it really is. The Worker counts
+its own reads now and Today (under Hub, Health) says the day's so far; past 70% it is a Needs a look line and a notification.
+
+Kept copies of Homes (since 4 December) are in these. Each person keeps 8 MB at the most, less when many people use the hub: all
+copies together never pass 300 MB (`KEPT_MB`) of the database's 500, the ones used longest ago going first. The Genres folders the
+hub makes are about 75 calls out a day (48 lists, and some 180 TMDB pages a week), about 50 rows written a day, and one row read each
+time a folder is opened.
+
+### How many people one copy carries
+
+Everything below is one Cloudflare account: every hub on the copy shares its 100,000 requests, 100,000 rows written and 5,000,000
+rows read a day, and the background work's runs. Worked out from the author's hub (12 people) at its rate per person, so
+**estimated**; the runs are measured (the local scale harness, 5 Dec, below).
+
+| What runs out | Per person, typical day | People, typical day | Per person, busy day | People, busy day |
+| --- | --- | --- | --- | --- |
+| Requests (100,000) | about 830 | about 120 | about 2,000 | **about 50** |
+| Rows written (100,000) | about 730 | about 135 | about 1,400 | about 70 |
+| Rows read (5,000,000), after 8 Dec | about 37,000 | about 130 | about 83,000 | about 60 |
+| Rows read (5,000,000), before 8 Dec | about 106,000 | about 47 | about 243,000 | about 20 |
+| Background runs, every 5 minutes (288) | 6.3 to 10.3 runs | 35 to 40 (a third synced) | the same | 35 to 40 |
+| Background runs, every minute (1,440) | the same | about 175 to 200 by runs | the same | requests first, at about 50 |
+
+- **At the usual five-minute runs, the runs run out first,** at about 35 to 40 people with a third of them synced: nothing stops, but
+  picks, rows and syncs come later in the day (Background work says so). Of the daily allowances, requests come first, at about 50
+  people on a busy day.
+- **With every-minute runs** the runs keep up with far more people, and each run reads the database whether or not it has work. At
+  50 people the background work read about 1.8 million rows a day in the 5 December measurement, before the 8 December fixes took out
+  its two largest statements (who has setups left on a server, about 570 rows a run at 100 people, now a few; the hourly look at all
+  kept copies, now one row while under `KEPT_MB`). Requests still run out first, at about 50 people on a busy day; the rows read come
+  next.
+- **Before 8 December the rows read ran out first,** at about 20 people on a day like 7 December.
+- **Several hubs on one copy** add up: about four hubs like the author's on a busy day, about ten on a typical one.
 
 - **Requests in** come from the player apps (browsing Home, opening a title, reporting progress while something
   plays) and from the site's own pages. The background work's schedule adds 1,440 a day: it wakes the Worker every minute,
@@ -97,7 +125,8 @@ need it.
 
 You can raise `MAX_HUBS` and let other people make hubs on your copy. Know what that means first:
 
-- By the numbers above, one Free account has room for about eight busy hubs. Past that, everyone on the copy gets
+- By the numbers above (How many people one copy carries), one Free account has room for about four hubs like the author's on a
+  busy day. Past that, everyone on the copy gets
   errors until midnight UTC.
 - Their debrid keys, accounts and watch history sit in your database, under your `VAULT_KEY`.
 - Everyone's Trakt goes through your Trakt app.
@@ -129,9 +158,10 @@ Copying everyone's history (since 6 December) left these where they were the day
 10,200 written): its look for who is due reads the most of any step at 100 people (about 350,000 rows a day), and runs that would
 have done nothing else do it instead.
 
-The apps' own requests read more beside it: about 14,000 to 36,000 rows a person a day by the author's hub's busy day (more with
-kept copies being read), so at 100 people the two together can pass 5,000,000 on a busy day, and 100 people already need more
-than the Free plan's 100,000 requests. Runs
+The apps' own requests read more beside it: on the author's hub about 243,000 rows a person on its busiest day before the 8 December
+fixes, about 83,000 after them (estimated: What a hub uses, above), so at 100 people the two together pass 5,000,000 on a busy day,
+and 100 people already need more than the Free plan's 100,000 requests. These figures are from before 8 December; the fixes take out
+the background work's largest statements (How many people one copy carries). Runs
 never overlap: each holds the next ones off while it works (4 minutes at most, should one be cut short), and costs one write
 more than a five-minute run.
 - **Sync takes turns.** Something watched in another Trakt app can take a while to show up here. Background work shows

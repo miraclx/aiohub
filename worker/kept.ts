@@ -261,7 +261,7 @@ export const answered = (ticket: Ticket, text: string) => ticket.kind === 'title
 export const saysNothing = (ticket: Ticket, text: string) => {const what = answered(ticket, text); return !what || (what === 'empty' && ticket.kind !== 'resume' && ticket.kind !== 'nextup');};
 /* A person's copies with their counts (migration 0082) ahead of them, `c` and `k`, for a look that reads the copies only when the counts say
    it must: a condition on `c` alone is tried once, before any copy is read (a constant one beside a scan is not: SQLite reads every row
-   and tries it on each). With no row for them, `c` is null and the copies are read. */
+   and tries it on each: learned:L-CO-02). With no row for them, `c` is null and the copies are read. */
 const PAST = '(SELECT 1) one LEFT JOIN kept_people c ON c.hub = ?1 AND c.person = ?2 CROSS JOIN kept k';
 /* An answer kept, as statements (none when there is nothing to do). `text`: as kept (bared), null for one that is not kept: a copy of
    that request from before then goes, as nothing would make it anew. `asked`: when it was asked for. `used`: an app asked. */

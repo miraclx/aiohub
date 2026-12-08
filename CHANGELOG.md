@@ -4,6 +4,12 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- The hub's database reads about a third of what it did: what was downloaded, what someone has seen, kept copies of Homes, Background
+  work and the hub's keys are each read by what they need instead of every row of a person or the hub. Nothing shown changes.
+- Today, under Hub, Health, says how much the hub's database has read today against the 5,000,000 rows the free plan allows. Past 70%
+  it is a line on Needs a look ("The hub's database has used 72% of what it may read today. If it runs out, apps and this site stop
+  until 1:00 AM."), and a notification once that day.
+
 - Picked rows: For you and Right now are one kind of row now. Each day everything that could be picked for someone goes in one pool
   and is scored by how much it is about them (their watchlist, a series they've seen, what they watched lately), how timely it is (a
   release this week in their country, someone remembered, the season) and the kind's place in the order. Only what is good enough is
