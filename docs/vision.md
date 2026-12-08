@@ -25,8 +25,9 @@ This page says where AIOHub is going; not all of it is built.
   one, as streams are (step 5);
   Background work says how far each job is, and names a ready-made list gone or nearly empty.
 - **Not built yet:** the source graph under "How it works inside" (rows are still made the way each was first written; the steps
-  there: [the source graph](graph.md), of which the first three are built: kept copies that say whether they follow what someone does,
-  the hub's own rows answered from what is kept of Trakt and MDBList, read again behind, and everybody's rows made by the hub); moving
+  there: [the source graph](graph.md), of which the first four are built: kept copies that say whether they follow what someone does,
+  the hub's own rows answered from what is kept of Trakt and MDBList, read again behind, everybody's rows made by the hub, and each
+  node's inputs, edges and clock declared once, with a change named once and one list for the background work); moving
   a person, or a live hub, to another hub; a stand-in for every
   list (the ready-made rows, the Genres folders with no TMDB theme or a list the hub can't read, and the Mixed Genre folders on
   Letterboxd lists, still rest on one list each, now checked weekly).
