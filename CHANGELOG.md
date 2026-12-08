@@ -32,6 +32,11 @@ Newest first. Dates are the commit dates on `main`.
   about 15 MB of pictures from GitHub, fetched again every few minutes, and is now well under 2 MB, loaded once.
 - Stop Motion has a picture like the other Genres: a still from Coraline with its name.
 - The Kids' Channels and Animation Studios folders' logos come from the hub too, about 10 KB each instead of 1 MB.
+- Folder art is filed by where it came from (public/art: fusion-starter-kit, Kometa, and what's made here), each with a credits file
+  naming the source, its terms and every picture. Old picture addresses still work, and Homes saved with them find their folders.
+- On the site, the Kids' Channels and Animation Studios tiles show their logos again (they were blank since the logos moved).
+- The preview's posters are drawn for its made-up titles, in the look of the posters a real Home shows, instead of real films' posters.
+- The README thanks Kometa and Better Posters too.
 - Call it now on the Refresh address calls again at once after a call that failed (at most once a minute). After one that went
   through it says when: "Called at 3:33 AM. You can call again in 3 minutes."
 - New notifications, each also under Needs a look: someone's app that stopped reporting plays ("Banks: Strand on Mac hasn't reported

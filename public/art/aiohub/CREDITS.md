@@ -2,13 +2,14 @@
 
 Pictures made here, for folders the other sources have no picture for.
 
-- CBBC: Kometa has no poster for it, so this one is made in the same style from the 2023 CBBC logo, which is in the public domain as
-  a simple text logo (the BBC's trademark all the same). The master is `scripts/art/cbbc.jpg` (2000x3000); this is the copy the apps
-  and the site show.
-- Stop Motion: composed here in the Genres row's house style (a still, its name in white bottom left; scripts/covers.py says how)
-  from a still of [Coraline](https://www.themoviedb.org/movie/14836-coraline) (2009) on TMDB,
-  [p5ixxu4V6VYBvr26xBKsaPrElu6.jpg](https://image.tmdb.org/t/p/w1280/p5ixxu4V6VYBvr26xBKsaPrElu6.jpg). TMDB's images belong to
-  their rights holders; the still is the film's makers'. This product uses the TMDB API but is not endorsed or certified by TMDB.
+- Source: made here, from art that is not ours:
+  - CBBC: Kometa has no poster for it, so this one is made in the same style from the 2023 CBBC logo, which is in the public domain as
+    a simple text logo (the BBC's trademark all the same). The master is `scripts/art/cbbc.jpg` (2000x3000); this is the copy the apps
+    and the site show.
+  - Stop Motion: composed here in the Genres row's house style (a still, its name in white bottom left; scripts/covers.py says how)
+    from a still of [Coraline](https://www.themoviedb.org/movie/14836-coraline) (2009) on TMDB,
+    [p5ixxu4V6VYBvr26xBKsaPrElu6.jpg](https://image.tmdb.org/t/p/w1280/p5ixxu4V6VYBvr26xBKsaPrElu6.jpg). TMDB's images belong to
+    their rights holders; the still is the film's makers'. This product uses the TMDB API but is not endorsed or certified by TMDB.
 - Terms: the still stays its rights holders' and the logo the BBC's; being kept here grants nothing in either. Either is taken down on
   request.
 - Kept here: JPEGs at the size they are shown, named by their content and never changed: the Stop Motion folder's for the site at the
