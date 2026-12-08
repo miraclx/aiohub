@@ -9,6 +9,11 @@ Newest first. Dates are the commit dates on `main`.
   7,600. A day of the local test hub reads about 690,000 rows instead of 1.49 million at 100 people, and 350,000 instead of 600,000
   at 50; who counts as having played or fetched is the same. Migration 0087 adds an index of the fetches with a title, so someone who
   only opened titles is not read row by row. docs/limits.md, What sending the setups costs.
+- SubSource's subtitle files reach the apps without the add-on server's own cue at their start (its name, version and a supporter's
+  note). The translator's lines are left exactly as they are; a file without that cue, and every OpenSubtitles file, comes byte for
+  byte. Done as the file passes through the hub, with no request or call more (docs/limits.md, What SubSource's cue costs). Sources
+  says so under SubSource and links to the add-on's own page to support it: "The add-on's own note is taken out of each file.
+  Support the add-on on its page."
 - For you picks read far less of the database: about 1,100 rows a pick instead of about 21,800 at 100 people, the same picks. A pick read
   everyone's plays on the hub to find a person's latest ones, twice, and read everything the person had seen twice; it now reads their
   own latest plays once, by an index of their own (migration 0085), and what they have seen once. A day of the local test hub at 100

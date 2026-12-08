@@ -9,6 +9,7 @@ import {FINISHED_AT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, SUBT
 import type {SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED} from './finished';
+import {uncued} from './cue';
 import {MOUNT, TESTING, blocked, failed, getSecret, guesses, logged, newId, newToken, now, outward, pastListed, putSecret, same, seal, serverIdFor, sha, swap, unseal} from './util';
 import type {Call, Clear, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, deliver, history, progressOf, queue, soon, syncOn} from './trakt';
@@ -986,6 +987,8 @@ async function asTitle(env: Env, seat: Seat, id: string): Promise<{kind: 'versio
    title's own fetch row (`opened`; `at` 0 until its file is asked for). Matched by device and time rather than title, as an app
    asks for the times under the title's id and may fetch another version's file. */
 const SEGMENTS = /^\/mediasegments\/([\w-]{1,80})$/;
+// A subtitle file of a subtitle source, as AIOMetadata addresses it (cue.ts): /Videos/<id>/<version>/Subtitles/<index>[/<start>]/Stream.<format>.
+const SUBTITLE_FILE = /^\/videos\/[^/]+\/[^/]+\/subtitles\/\d+\/(?:\d+\/)?stream\.\w{1,8}$/;
 async function opened(env: Env, hub: string, seat: Seat, id: string, when: number) {
   const item = id.toLowerCase().replace(/-/g, ''), stamp = Math.floor(when / 1000);
   await env.DB.prepare('INSERT INTO fetches (hub, person, item, device, at, last, opened) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?5) ON CONFLICT (hub, person, item, device) DO UPDATE SET opened = excluded.opened, last = max(fetches.last, excluded.last)')
@@ -1869,6 +1872,13 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (pictures.size > 5000) pictures.clear();
     pictures.set(picture, {location, until: Date.now() + 3_600_000}); out.set('cache-control', PICTURE_KEEP);
     return new Response(null, {status: 302, headers: out});
+  }
+  // A subtitle file from AIOMetadata: SubSource's add-on's own cue taken out (cue.ts, uncued); any other as it came, byte for byte.
+  if (live?.kind === VIA && request.method === 'GET' && upstream.status === 200 && SUBTITLE_FILE.test(lower)) {
+    const file = await upstream.arrayBuffer(), cleaned = uncued(file);
+    if (cleaned) for (const name of ['etag', 'last-modified', 'content-range', 'accept-ranges']) out.delete(name);
+    out.set('x-hub-total-ms', String(Date.now() - started));
+    return new Response(cleaned ?? file, {status: 200, headers: out});
   }
   if (!/json|text/.test(type)) return new Response(upstream.body, {status: upstream.status, headers: out});
 
