@@ -638,9 +638,9 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
   ASS or Jellyfin's JSON (subtitleHandler, about line 2338; subtitles.ts, subtitleBody and convertSubtitle) and answers. The hub
   cleans that answer in passing (front.ts, SUBTITLE_FILE; cue.ts, uncued): no request, call or database row more. Only among a
   file's first three cues, only when one says the add-on's name with "Subtitles v<version>": that one, any with a supporter's note in
-  its configure page's shape (an amount in brackets, a dash, a time "ago"), and any timed exactly as the named one. Anything else, and
-  a file that would be left with no cue, is passed on byte for byte (with a byte-order mark kept); the rest of a cleaned file is cut
-  by bytes, its numbering as it was. The hub cannot tell a SubSource file from OpenSubtitles' by its address there (it is AIOMetadata's
+  its configure page's shape (an amount in brackets, a dash, a time "ago"), and any timed exactly as the named one. Anything else, a
+  file not in UTF-8 and one that would be left with no cue are passed on byte for byte; the rest of a cleaned file is cut by bytes (a
+  byte-order mark kept), its numbering as it was. The hub cannot tell a SubSource file from OpenSubtitles' by its address there (it is AIOMetadata's
   index), so it goes by the name in the cue; no other source says it. The exact layout of the add-on's file was not seen (the add-on
   needs a key to answer, its code is not public): if it differs (the cue later in the file, or the name worded otherwise) the file
   passes as it came. Credit: Sources links to the add-on's configure page, where it asks for support (sociabuzz, seen 8 Dec).
