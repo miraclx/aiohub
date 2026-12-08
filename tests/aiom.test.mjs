@@ -3303,24 +3303,26 @@ test('the cron keeps her in sync: one cheap look a turn, real work only when Tra
    the tests after use, stay as they were: tests/api.test.mjs takes the route itself.) */
 test('someone who left the hub is passed by: no look at their Trakt, nothing of theirs sent to Trakt, their own setup not made, none of theirs counted as waiting; brought back, all of it goes on', async () => {
   const due = () => sql("UPDATE sync SET checked = 0 WHERE person = 'ada'"), looked = () => sql("SELECT checked FROM sync WHERE person = 'ada'")[0].checked;
-  const blur = () => playerOf('Ada')[1].config.blurThumbs, held = () => sql("SELECT count(*) AS n FROM trakt_outbox WHERE person = 'ada' AND item = 'left-test'")[0].n;
+  const setup = name => JSON.stringify(playerOf(name)[1].config), held = () => sql("SELECT count(*) AS n FROM trakt_outbox WHERE person = 'ada' AND item = 'left-test'")[0].n;
   const hubNow = async () => (await owner('GET', '/api/state')).body.hub;
-  const spoilers = async on => {const state = await hubNow(); assert.equal((await owner('PUT', '/api/hub', {...state, defaults: {...state.defaults, spoilers: on}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});};
-  const was = blur(), waiting = (await hubNow()).jobs.waiting;
+  const unreleased = async on => {const state = await hubNow(); assert.equal((await owner('PUT', '/api/hub', {...state, defaults: {...state.defaults, unreleased: on}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});};
+  const hub0 = await hubNow(), was = hub0.defaults.unreleased, waiting = hub0.jobs.waiting, ada = setup('Ada'), ben = setup('Ben');
   sql("UPDATE people SET left_at = unixepoch() WHERE id = 'ada'");
-  sql(`INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) SELECT id, 'ada', 'left-test', 'mark', '/sync/history', '{"movies":[{"ids":{"tmdb":11},"watched_at":"2026-01-01T00:00:00.000Z"}]}', unixepoch() - 60, 0, 0, 0 FROM hubs`);
-  // A change at the hub reaches Ben's setup and not hers; the cron neither looks at her Trakt nor sends what waits for it.
-  await spoilers(!was); assert.equal(blur(), was, 'her setup as it was'); assert.equal(playerOf('Ben')[1].config.blurThumbs, !was);
-  const calls = trakt.calls.length; due(); await cron(); await cron();
-  assert.equal(looked(), 0, 'her Trakt not looked at'); assert.equal(held(), 1, 'what waits for Trakt stays'); assert.equal(trakt.calls.length, calls, 'nothing sent');
-  // Background work counts none of hers as waiting (the steps and the page go by the same rule: worker/util.ts, stayed).
-  assert.equal((await hubNow()).jobs.waiting, waiting);
-  // Brought back: her setup is made with the change, her Trakt is looked at, and what waited is sent.
-  assert.equal((await owner('POST', '/api/people/ada/back', {})).status, 200); await idle();
-  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(blur(), !was, 'her setup made again');
-  // (A run another step of hers takes first, a pick waiting for her, is let be: her look comes in the next.)
-  due(); for (let n = 0; n < 4 && !looked(); n++) await cron(); assert.ok(looked() > 0, 'her Trakt looked at'); assert.equal(held(), 0, 'sent'); assert.ok(trakt.calls.slice(calls).some(call => call.path === '/sync/history'));
-  await spoilers(was);
+  try {
+    sql(`INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) SELECT id, 'ada', 'left-test', 'mark', '/sync/history', '{"movies":[{"ids":{"tmdb":11},"watched_at":"2026-01-01T00:00:00.000Z"}]}', unixepoch() - 60, 0, 0, 0 FROM hubs`);
+    // A change at the hub reaches Ben's setup and not hers; the cron neither looks at her Trakt nor sends what waits for it.
+    await unreleased(!was); assert.equal(setup('Ada'), ada, 'her setup as it was'); assert.notEqual(setup('Ben'), ben, 'his made with the change');
+    const calls = trakt.calls.length; due(); await cron(); await cron();
+    assert.equal(looked(), 0, 'her Trakt not looked at'); assert.equal(held(), 1, 'what waits for Trakt stays'); assert.equal(trakt.calls.length, calls, 'nothing sent');
+    // Background work counts none of hers as waiting (the steps and the page go by the same rule: worker/util.ts, stayed).
+    assert.equal((await hubNow()).jobs.waiting, waiting);
+    // Brought back: her setup is made with the change, her Trakt is looked at, and what waited is sent.
+    assert.equal((await owner('POST', '/api/people/ada/back', {})).status, 200); await idle();
+    assert.deepEqual(await syncAll(), {state: 'ok'}); assert.notEqual(setup('Ada'), ada, 'her setup made again, with the change');
+    // (A run another step of hers takes first, a pick waiting for her, is let be: her look comes in the next.)
+    due(); for (let n = 0; n < 4 && !looked(); n++) await cron(); assert.ok(looked() > 0, 'her Trakt looked at'); assert.equal(held(), 0, 'sent'); assert.ok(trakt.calls.slice(calls).some(call => call.path === '/sync/history'));
+    await unreleased(was);
+  } finally {sql("UPDATE people SET left_at = 0 WHERE id = 'ada'"); sql("DELETE FROM trakt_outbox WHERE person = 'ada' AND item = 'left-test'");}
 });
 test('the day’s send to Trakt counts only once a whole pass was made: not with another pass under way, nor while she is failing, when her look at Trakt comes first', async () => {
   const day = () => sql("SELECT day FROM sync WHERE person = 'ada'")[0].day, turn = async () => {sql("UPDATE sync SET checked = 0 WHERE person = 'ada'"); await cron(Date.UTC(2026, 0, 2, 4, 30));}, kept = sql("SELECT day, failing, why FROM sync WHERE person = 'ada'")[0];

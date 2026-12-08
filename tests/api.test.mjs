@@ -2559,7 +2559,7 @@ test('the background work runs every five minutes, or every minute with RUN_EVER
   const watched = (db, said) => {const wrap = stmt => ({...stmt, bind: (...args) => wrap(stmt.bind(...args)), first: () => {said.push(stmt.sql); return stmt.first();}, all: () => {said.push(stmt.sql); return stmt.all();}, run: () => {said.push(stmt.sql); return stmt.run();}});
     return {prepare: sql => wrap(db.prepare(sql)), batch: list => {said.push(...list.map(one => one.sql)); return db.batch(list);}};};
   const go = async (env, at, cron = '* * * * *', setting) => {const pending = []; Date.now = () => at + 1000; await worker.scheduled({scheduledTime: at, cron}, {...env, ...(setting ? {RUN_EVERY_MINUTE: setting} : {})}, {waitUntil: work => pending.push(work), passThroughOnException() {}}); await Promise.all(pending);};
-  const RATE = "SELECT hub, person FROM rows_cache WHERE kind = ? AND at <= ? AND json_array_length(items, '$.want') > 0", LEVEL = 'SELECT l.hub, l.person, l.work, l.total, l.done';
+  const RATE = "SELECT r.hub, r.person FROM rows_cache r WHERE r.kind = ? AND r.at <= ? AND json_array_length(r.items, '$.want') > 0", LEVEL = 'SELECT l.hub, l.person, l.work, l.total, l.done';
   globalThis.fetch = async input => {throw new Error(`nothing is asked outside: ${input}`);};
   try {
     // An hour of the schedule, a minute at a time (or at each fifth minute, as an older schedule of every five minutes would wake it).
