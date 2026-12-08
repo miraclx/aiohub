@@ -326,6 +326,9 @@ sqlLocal("DELETE FROM runs WHERE job = 'trakt-pause'"); await owner.reload(); aw
 // away on this browser until the next UTC day. It says when the day starts again (00:00 UTC) in this browser's own time.
 {
   const {id} = sqlLocal('SELECT id FROM hubs LIMIT 1')[0].results[0], day = new Date().toISOString().slice(0, 10);
+  // (The hub deleted mid-setup above left its requests in the copy's count, as any deleted hub's stay: put away here, so the lines
+  // below are this hub's alone, with no "Other hubs on this site".)
+  sqlLocal(`DELETE FROM requests WHERE hub != '' AND hub != '${id}'`);
   // With DAILY_REQUESTS set to 0, nothing is said, however busy the day. Unset, the free plan's 100,000 is taken, and the line says so.
   await vars({DAILY_REQUESTS: '0'});
   sqlLocal(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 90000) ON CONFLICT (day, hub, app) DO UPDATE SET count = 90000`);
