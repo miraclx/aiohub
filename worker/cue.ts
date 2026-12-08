@@ -11,7 +11,7 @@
    that one, any of them carrying a supporter's note as its configure page writes one (NOTE: an amount in brackets, a dash, a time "ago"),
    and any timed exactly as the named one (the same block, split). The exact shape of the file was not seen (the add-on needs a key to
    answer and its source is not public); these match the parts the owner saw. Anything else, a file without the name in its first
-   cues, or one that would be left with no cue at all, is passed on byte for byte. A cue's numbering is left as it was (players read
+   cues, one not in UTF-8, or one that would be left with no cue at all, is passed on byte for byte. A cue's numbering is left as it was (players read
    the time, not the number). Nothing of a file is logged or kept. */
 const SIGN = /SubSource\s+Subtitles\s+v\d+(?:\.\d+){0,3}\b/i;
 const NOTE = /\(\s*\D{0,4}\s?\d[\d.,]*\s?\D{0,4}\)\s*[-–—]\s*(?:a few seconds|an? (?:minute|hour|day|month|year)|\d+ (?:seconds|minutes|hours|days|months|years)) ago\b/i;
@@ -71,9 +71,11 @@ function theirs<T extends {time: string; text: string}>(cues: T[]): T[] {
 }
 /* A subtitle file as an app fetched it, without the add-on's cue; null when it is not there (pass the file on as it came). */
 export function uncued(bytes: ArrayBuffer): Uint8Array | null {
-  const all = new Uint8Array(bytes), decoder = new TextDecoder('utf-8', {fatal: false, ignoreBOM: true}), head = decoder.decode(all.subarray(0, HEAD), {stream: all.byteLength > HEAD});
+  // (Read strictly: a byte that is not UTF-8 would put the cuts below in the wrong place, so such a file is passed on as it came.)
+  const all = new Uint8Array(bytes);
+  let head: string; try {head = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(all.subarray(0, HEAD), {stream: all.byteLength > HEAD});} catch {return null;}
   if (!SIGN.test(head)) return null;
-  const bom = head.startsWith('﻿') ? 1 : 0, start = head.slice(bom, bom + 4096).trimStart();
+  const bom = head.startsWith('\uFEFF') ? 1 : 0, start = head.slice(bom, bom + 4096).trimStart();
   // Jellyfin's own JSON (Stream.js): read whole, as AIOMetadata wrote it (JSON.stringify), and written so again.
   if (start.startsWith('{')) {
     let answer: {TrackEvents?: {Text?: unknown; StartPositionTicks?: unknown; EndPositionTicks?: unknown}[]};
@@ -83,8 +85,6 @@ export function uncued(bytes: ArrayBuffer): Uint8Array | null {
     const gone = theirs(events.slice(0, CUE_FIRST + 1));
     return gone.length ? new TextEncoder().encode(JSON.stringify({...answer, TrackEvents: events.filter(event => !gone.includes(event)).map(event => event.one)})) : null;
   }
-  // (A character the decoder could not read would put the cuts in the wrong place.)
-  if (head.includes('�')) return null;
   const ass = /^\[Script Info\]/i.test(start) || /^\[V4\+? Styles\]/im.test(head);
   const gone = theirs(ass ? assCues(head, bom, CUE_FIRST) : textCues(head, bom, CUE_FIRST));
   if (!gone.length) return null;

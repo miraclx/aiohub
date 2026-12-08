@@ -1405,6 +1405,8 @@ test('SubSource’s add-on’s own cue (its name, version and a supporter’s no
     [file(10, 'srt')]: {type: SRT, body: bytes(`\uFEFF${srt(true, '\r\n')}`)}, [file(11, 'vtt')]: {type: VTT, body: bytes(vtt(true))}, [file(12, 'ass')]: {type: ASS, body: bytes(ass(true))},
     [file(13, 'js')]: {type: JSON_TYPE, body: bytes(json(true))}, [file(14, 'srt')]: {type: SRT, body: bytes(srt(false))}, [file(15, 'vtt')]: {type: VTT, body: bytes(`\uFEFF${vtt(false)}`)},
     [file(16, 'srt')]: {type: SRT, body: bytes(opensubtitles)}, [file(17, 'ass')]: {type: ASS, body: bytes(ass(false))},
+    // (With the cue, but a byte that is not UTF-8 after it: where to cut could not be told, so it is left as it is.)
+    [file(18, 'srt')]: {type: SRT, body: Buffer.concat([bytes(srt(true)), Buffer.from([0xe9, 0x0a])])},
   };
   const logFrom = readFileSync(process.env.AIOHUB_LOG, 'utf8').length;
   const fetched = async (index, format) => {const got = await fetch(`${BASE}${at()}${file(index, format)}?api_key=${token}`, {headers: app(token)}); return {status: got.status, type: got.headers.get('content-type'), etag: got.headers.get('etag'), body: Buffer.from(await got.arrayBuffer())};};
@@ -1419,13 +1421,14 @@ test('SubSource’s add-on’s own cue (its name, version and a supporter’s no
       assert.deepEqual(got.body, bytes(cleaned[index]), format);
       assert.ok(!text.includes('SubSource') && !text.includes('David Sols') && !text.includes('contribution'), format); assert.ok(text.includes(FIRST), format);
     }
-    // A file without the cue (with a byte-order mark or not), OpenSubtitles' with its own advert, and ASS without it: byte for byte.
-    for (const [index, format] of [[14, 'srt'], [15, 'vtt'], [16, 'srt'], [17, 'ass']]) {
+    // A file without the cue (with a byte-order mark or not), OpenSubtitles' with its own advert, ASS without it, and one not in UTF-8:
+    // byte for byte.
+    for (const [index, format] of [[14, 'srt'], [15, 'vtt'], [16, 'srt'], [17, 'ass'], [18, 'srt']]) {
       const got = await fetched(index, format);
       assert.equal(got.status, 200); assert.deepEqual(got.body, fake.subtitleFiles[file(index, format)].body, `${index}.${format}`); assert.equal(got.etag, 'W/"5e-subtitle"');
     }
     // One ask of AIOMetadata a file, and nothing more of anyone.
-    assert.equal(fake.subtitleAsks.filter(path => path.startsWith(`/Videos/${id}/`)).length, 8);
+    assert.equal(fake.subtitleAsks.filter(path => path.startsWith(`/Videos/${id}/`)).length, 9);
   } finally {fake.subtitleFiles = undefined;}
   // Nothing of a file in the log, nor its address in a line of the hub's own (the local server's request lines name every path).
   await idle(); const log = readFileSync(process.env.AIOHUB_LOG, 'utf8').slice(logFrom), own = log.split('\n').filter(line => !line.startsWith('[wrangler:info]')).join('\n');
