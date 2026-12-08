@@ -3,7 +3,7 @@
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import {ACCENTS, HUB_NEED, LEFT_SAID, busySaid, hubNeedsOf, hubReached, leftOf, needsOf as needsOfPeople} from '../src/data';
-import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, shuffles, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
+import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, firstUse, signed} from './passkeys';
 import type {Scope} from './passkeys';
@@ -83,8 +83,8 @@ function cleanRows(value: unknown, kept?: Row[] | null): Row[] | null {
     // A For you place is named by what is picked for it each day, never by a name saved with it.
     const row: Row = {id, title: isPlace(id) ? PLACE_SHOWN.title : text(item.title, 160, 'Row title'), kind: isPlace(id) ? PLACE_SHOWN.kind : text(item.kind, 80, 'Row'), source: isPlace(id) ? PLACE_SHOWN.source : text(item.source, 400, 'Row'), origin: oneOf(item.origin, ['hub', 'group', 'own'] as const, 'Row'), on: flag(item.on)};
     if (item.core === true) row.core = true;
-    // Shuffled each day: only a list row the hub serves (data.ts, shuffles); anything else sent so is kept in the list's order.
-    if (item.shuffle === true && shuffles(id)) row.shuffle = true;
+    // Shown shuffled on this Home: any row (learned:D-RW-2; native.ts, mixedBy).
+    if (item.shuffle === true) row.shuffle = true;
     if (item.covers !== undefined) row.covers = fits(item.covers, id, 'covers') ? item.covers.map(cover => ({title: text(cover?.title, 120, 'Folder name'), image: text(cover.image, 400, 'Folder'), ...(cover.hidden === true ? {hidden: true} : {})})) : bad(400, 'Folders are not valid');
     if (item.tiles !== undefined) row.tiles = fits(item.tiles, id, 'tiles') ? item.tiles.map(tile => ({id: text(tile?.id, 120, 'Folder'), ...(tile.title !== undefined ? {title: text(tile.title, 120, 'Folder name')} : {}), ...(tile.hidden === true ? {hidden: true} : {})})) : bad(400, 'Folders are not valid');
     return row;
@@ -1643,7 +1643,7 @@ async function subsourceKey(env: Env, who: Who, body: Body) {
   const next: HubData = {...data, missing: noted(data.missing, !!here), ...(also.length ? {streamsAlso: also} : {})};
   await env.DB.batch([await putSecret(env, who.hub.id, HUB_OWNER, 'key:subsource', key), env.DB.prepare('UPDATE hubs SET data = ?, version = version + 1 WHERE id = ?').bind(JSON.stringify(next), who.hub.id)]);
   forgetHub(who.hub.code);
-  return here ? {} : {warning: 'Saved. Your AIOStreams server doesn’t offer SubSource, so the hub leaves it out there.'};
+  return here ? {} : {warning: 'Saved. Your AIOStreams server doesn’t offer SubSource, so it’s left out.'};
 }
 async function dropKey(env: Env, who: Who, name: string) {
   await env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, `key:${name}`).run();

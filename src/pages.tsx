@@ -1637,7 +1637,7 @@ function ServerSheet({side, hub, url, name, at, state, up, left, onRemove, onClo
       {side === 'home' && one?.role === 'next' && <><dt>People ready there</dt><dd>{(one.of ?? 0) ? `${Math.min(one.done ?? 0, one.of ?? 0)} of ${peopleCount(one.of ?? 0)}` : 'Nobody has a Home yet'}</dd></>}
       {side === 'streams' && <><dt>Sources</dt><dd>{sourcesLine(hub, at ? one?.missing ?? [] : hub.missing ?? [])}</dd></>}
       {/* With the hub's SubSource key: whether this server has SubSource (worker/api.ts, subsourceKey). */}
-      {side === 'streams' && hub.subsource && <><dt>Subtitles</dt><dd>{(at ? one?.missing ?? [] : hub.missing ?? []).includes('subsource') ? 'OpenSubtitles only. This server doesn’t offer SubSource, so the hub leaves it out here.' : 'OpenSubtitles and SubSource'}</dd></>}
+      {side === 'streams' && hub.subsource && <><dt>Subtitles</dt><dd>{(at ? one?.missing ?? [] : hub.missing ?? []).includes('subsource') ? 'OpenSubtitles only. This server doesn’t offer SubSource.' : 'OpenSubtitles and SubSource'}</dd></>}
       <dt>Uptime</dt><dd>{up ? `${percent(up.d30)} over the last 30 days` : 'The uptime tracker doesn’t list it'}</dd>
       {left && <><dt>Old setups</dt><dd>{leavingLine([left], () => name)}</dd></>}
     </dl>

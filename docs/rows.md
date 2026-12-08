@@ -48,6 +48,12 @@ limit      := the person's content limit, else their group's, else the hub's
               put on every list the hub serves, at the moment it is served
 seeds      := films in interest ∪ shows in interest | 3 episodes finished, or all of it
 turn       := the first page moves on every 6 hours, so the same titles don't always lead
+shuffled   := as the Home holding the row says (one switch, any row; its own, else its group's, else the hub's; never a sharer's):
+              a row the hub serves (⟶ hub): read whole, then ordered by day (UTC), hub, person and row, the same at every page all
+              day; it does not turn
+              a row AIOMetadata makes (⟶ AIOMetadata): its randomizePerPage, each page in a new order each time it is asked for
+              a row of folders: each folder its way (the four Letterboxd ones of Mixed Genre: AIOMetadata's); the same catalog as
+              a row and as a folder: the row's choice
 ```
 
 **What leaves out what they've seen goes by what a row is for, and by one choice, Watched titles (theirs, else their group's, else
@@ -103,11 +109,9 @@ Lists I liked       := lists they liked on either
 Shared by someone   := that person's Trakt list, read with that person's sign-in, under the viewer's limit
                        on any Home; on the sharer's own − what their My lists or Lists I liked shows
                                                                              ⟶ hub (Trakt), AIOMetadata (MDBList)
-a list as a row     order: the list's, or shuffled each day as the Home holding the row says (its own, else its group's, else the
-                       hub's; never the sharer's): the whole list read, then ordered by day (UTC), hub, person and row, the same
-                       at every page all day. Only a Trakt list of theirs or one shared here (⟶ hub); a list AIOMetadata reads
-                       itself (MDBList, a Trakt or TMDB list by its link, Letterboxd) keeps its order, and its sheet says so.
-                       The same list as a tile of a folder is the same catalog, so it shows the same.
+a list as a row     order: the list's, or shuffled (2): a Trakt list of theirs or one shared here by the day (⟶ hub); a list
+                       AIOMetadata reads itself (MDBList, a Trakt or TMDB list by its link, Letterboxd) a page at a time.
+                       The same list as a tile of a folder is the same catalog, so it shows as its row says.
 Continue watching   := the player's own. The hub adds nothing
 Upcoming            := the player's own. The hub adds nothing
 ```

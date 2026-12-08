@@ -1300,7 +1300,7 @@ test('SubSource with the hub’s key: without one nothing changes; with one, AIO
   // A server in use without SubSource's preset: saved all the same, said so, and the preset (with the key) left out there.
   fake.lacks = {one: ['subsource']};
   try {
-    assert.deepEqual((await call('PUT', '/api/keys/subsource', {key: KEY})).body, {warning: 'Saved. Your AIOStreams server doesn’t offer SubSource, so the hub leaves it out there.'});
+    assert.deepEqual((await call('PUT', '/api/keys/subsource', {key: KEY})).body, {warning: 'Saved. Your AIOStreams server doesn’t offer SubSource, so it’s left out.'});
     assert.ok((await call('GET', '/api/state')).body.hub.missing.includes('subsource')); assert.deepEqual(await syncAll(), {state: 'ok'});
     assert.deepEqual(ours(), []); assert.ok(!JSON.stringify(players()).includes(KEY)); assert.ok(!players().variants.some(item => item.script.includes('ss1')));
   } finally {fake.lacks = undefined;}
@@ -1368,7 +1368,7 @@ test('SubSource’s subtitles come after everyone else’s, two of a language at
     assert.deepEqual(await ask(), {status: 200, text: plain});
   } finally {fake.streamAnswer = undefined;}
 });
-test('a subtitle track from SubSource is named so in the apps, as AIOMetadata names an external one: “English (SubSource)”, a repeat numbered, a release and its flags kept; OpenSubtitles’ stay as they were', async () => {
+test('a subtitle track from SubSource is named so in the apps, as AIOMetadata names an external one: “English (SubSource)”, its Title “SubSource” (Strand shows “English - <Title>” and sorts by it), a repeat numbered “SubSource 2”, a release and its flags kept; OpenSubtitles’ stay as they were', async () => {
   const sub = (fields) => ({Type: 'Subtitle', Codec: 'subrip', IsTextSubtitleStream: true, IsExternal: true, ...fields});
   const id = packedId(1, 990311);
   // As AIOMetadata 4.2.3 names what the hub's address gave it (subtitles.ts, subtitleTitles): the language, the label, the flags.
@@ -1379,8 +1379,8 @@ test('a subtitle track from SubSource is named so in the apps, as AIOMetadata na
   try {
     const got = await raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})}); assert.equal(got.status, 200);
     assert.deepEqual(JSON.parse(got.text).MediaSources[0].MediaStreams.map(stream => [stream.Index, stream.DisplayTitle, stream.Title]), [
-      [2, 'English - Film.2026.en', 'Film.2026.en'], [3, 'English (external)', 'English'], [4, 'English (SubSource)', 'English (SubSource)'], [5, 'English 2 - SDH (SubSource)', 'English 2 - SDH (SubSource)'],
-      [6, 'English - Film.2026.ENG - Forced (SubSource)', 'Film.2026.ENG']]);
+      [2, 'English - Film.2026.en', 'Film.2026.en'], [3, 'English (external)', 'English'], [4, 'English (SubSource)', 'SubSource'], [5, 'English - SDH (SubSource 2)', 'SubSource 2'],
+      [6, 'English - Film.2026.ENG - Forced (SubSource)', 'SubSource · Film.2026.ENG']]);
   } finally {VERSIONS.delete(id);}
 });
 // The right file first, with what TMDB lists under the show's own name and her languages (front.ts, kinOf; versions.ts): one TMDB
@@ -2966,45 +2966,87 @@ test('Up Next on the hub’s Home reaches only someone with Trakt connected and 
     await syncAll();
   }
 });
-/* Shuffled each day (data.ts, shuffles; rows.ts, shuffledOn; turn.ts, shuffled): how a list row is shown on a Home. */
-test('a list row shuffled each day: the whole list in one order for the day, the same on every page and read, another the next day; as the Home that holds it says (her own, else her group’s), never the sharer’s; kept only on a list the hub serves', async () => {
+/* Shuffle, on any row (learned:D-RW-2; data.ts, shuffleSaid; native.ts, mixedBy; rows.ts, SHUFFLED; turn.ts, shuffled): one switch, kept on
+   the row and inherited as the rest of it. What the setup says is what decides: the hub's rows at their shuffled address, AIOMetadata's own
+   with its randomizePerPage. */
+test('shuffle on any row: one the hub serves comes from its shuffled address, whole, in one order all day and on every page, another the next day; one AIOMetadata makes carries its randomizePerPage; folders each their way; as the Home holding it says, never the sharer’s', async () => {
   trakt.expiresIn = 7 * 86400; await connect(); await syncAll();
   const hubId = sql('SELECT id FROM hubs')[0].id, list = Array.from({length: 45}, (_, n) => ({type: 'movie', movie: film(n + 1)})), inOrder = list.map(item => item.movie.ids.imdb);
-  const was = READS['/users/me/lists/501/items']; READS['/users/me/lists/501/items'] = list;
-  const base = who => catalogsOf(who).find(item => /\/api\/rows\//.test(item.sourceUrl ?? '')).sourceUrl.split('/catalog/')[0];
-  const ids = async (who, id, ago = '0') => {const out = []; for (const skip of [0, 20, 40]) out.push(...(await (await fetch(`${base(who)}/catalog/all/${id}${skip ? `/skip=${skip}` : ''}.json`, {headers: {'x-test-ago': ago}})).json()).metas.map(item => item.id)); return out;};
+  const was = READS['/users/me/lists/501/items'], watchWas = trakt.watchlist; READS['/users/me/lists/501/items'] = list;
+  trakt.watchlist = Array.from({length: 45}, (_, n) => ({type: 'movie', movie: film(n + 201), listed_at: new Date(Date.now() - n * 60_000).toISOString()}));
+  // A row's address as her setup has it, and its pages read through it to the end (`ago`: the day, turn.ts, turnTime).
+  const urlOf = (who, type, id) => catalogsOf(who).find(item => /\/api\/rows\//.test(item.sourceUrl ?? '') && item.sourceUrl.endsWith(`/catalog/${type}/${id}.json`))?.sourceUrl;
+  const pages = async (url, ago = '0') => {const out = []; for (let skip = 0; skip < 200; skip += 20) {const got = (await (await fetch(skip ? url.replace(/\.json$/, `/skip=${skip}.json`) : url, {headers: {'x-test-ago': ago}})).json()).metas; out.push(...got.map(item => item.id)); if (got.length < 20) break;} return out;};
+  const ids = (who, id, ago, type = 'all') => pages(urlOf(who, type, id), ago);
   const rowsOf = who => sql(`SELECT data FROM people WHERE id = '${who}'`)[0].data, had = {ada: rowsOf('ada'), ben: rowsOf('ben')}, group = sql("SELECT g.id, g.data FROM groups g JOIN people p ON p.grp = g.id AND p.hub = g.hub WHERE p.id = 'ada'")[0];
   const setRows = (who, rows) => sql(`UPDATE people SET data = json_set(data, '$.rows', json('${JSON.stringify(rows).replaceAll("'", "''")}')) WHERE id = '${who}'`);
   const mine = shuffle => ({id: 'trakt-mine.501', title: 'Heist nights', kind: 'List', source: 'Trakt · your list', origin: 'own', on: true, ...(shuffle ? {shuffle: true} : {})});
+  const SHUFFLED = new Set(['watchlist', 'trending-movies', 'movies-by-service', 'mixed-genre']), award = {id: 'mdblist.4242.movie', title: 'Award winners', kind: 'List', source: 'MDBList · your list', origin: 'own', on: true, shuffle: true};
   try {
-    sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind LIKE 'list_mine_501%'");
-    // Saved through the page: kept on her Trakt list, dropped from a list her Home server reads itself.
-    const ada = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
-    assert.equal((await owner('PUT', '/api/people/ada', {...ada, rows: [mine(true), {id: 'mdblist.4242.movie', title: 'Award winners', kind: 'List', source: 'MDBList · your list', origin: 'own', on: true, shuffle: true}, ...(await owner('GET', '/api/state')).body.hub.rows]})).status, 200);
+    sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'list_mine_501%' OR kind LIKE 'watchlist%')");
+    // Saved through the page, on every kind of row: her Trakt list, a list AIOMetadata reads itself, her Watchlist, Trending, two rows of folders.
+    const ada = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'), hubRows = (await owner('GET', '/api/state')).body.hub.rows;
+    // (Her Watchlist where the hub's Home has it, else first: an earlier test may have saved the hub's Home without it.)
+    const watchlist = {id: 'watchlist', title: 'Watchlist', kind: 'Movies & shows, newest first', source: 'Trakt', origin: 'hub', on: true, core: true};
+    const hers = [mine(true), award, ...(hubRows.some(row => row.id === 'watchlist') ? [] : [watchlist]), ...hubRows].map(row => SHUFFLED.has(row.id) ? {...row, on: true, shuffle: true} : row);
+    assert.equal((await owner('PUT', '/api/people/ada', {...ada, rows: hers})).status, 200);
     const saved = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').rows;
-    assert.deepEqual([saved.find(row => row.id === 'trakt-mine.501').shuffle, saved.find(row => row.id === 'mdblist.4242.movie').shuffle], [true, undefined]);
+    assert.deepEqual(saved.filter(row => row.shuffle).map(row => row.id).sort(), ['mdblist.4242.movie', 'trakt-mine.501', ...SHUFFLED].sort(), JSON.stringify(saved.map(row => [row.id, row.shuffle, row.on])));
     await syncAll();
-    // Every title once over the three pages, not in the list's order; the same again; another order a day on.
+    // Her setup: the hub's rows she shuffled at their shuffled address, and only those (folders' catalogs, not on Home themselves, below).
+    const hub = catalogsOf('Ada').filter(item => /\/api\/rows\//.test(item.sourceUrl ?? '') && item.showInHome !== false);
+    assert.deepEqual(hub.filter(item => item.sourceUrl.includes('/shuffled/catalog/')).map(item => item.sourceUrl.split('/catalog/')[1]).sort(), ['all/list_mine_501.json', 'all/watchlist.json', 'movie/trending.json'].sort());
+    assert.ok(urlOf('Ada', 'movie', 'recommended') && !urlOf('Ada', 'movie', 'recommended').includes('/shuffled/'), 'Recommended is not shuffled');
+    // A row AIOMetadata makes itself (a list by its link) carries AIOMetadata's own choice; no other catalog of hers does, but in a folder.
+    const at = id => catalogsOf('Ada').find(item => item.id === id);
+    assert.equal(at('mdblist.4242')?.randomizePerPage, true);
+    const COLLECTIONS = JSON.parse(readFileSync(new URL('../worker/collections.json', import.meta.url), 'utf8'));
+    const folders = row => {const ids = COLLECTIONS.find(item => item.row === row).folders.flatMap(folder => folder.parts.filter(part => part.catalog).map(part => part.catalog.id)); return collectionsOf('Ada').find(item => item.folders?.some(folder => folder.sources.some(source => ids.includes(source.catalogId))));};
+    // Mixed Genre: its four Letterboxd lists are AIOMetadata's, so each carries randomizePerPage; the folder the hub makes (Learning
+    // Corner) is at its shuffled address; the folders themselves never shuffle (that would shuffle the hub's part with the rest).
+    for (const [row, shuffled] of [['mixed-genre', true], ['movies-by-service', true], ['movies-by-genre', false]]) {
+      const made = folders(row); assert.ok(made, row);
+      for (const folder of made.folders) {
+        assert.equal(folder.randomizePerPage, undefined, `${row}: a folder never shuffles as one`);
+        for (const source of folder.sources) {
+          const catalog = catalogsOf('Ada').find(item => item.id === source.catalogId), hubs = /\/api\/rows\//.test(catalog.sourceUrl ?? '');
+          assert.equal(hubs ? catalog.sourceUrl.includes('/shuffled/catalog/') : catalog.randomizePerPage === true, shuffled, `${row}: ${source.catalogId}`);
+        }
+      }
+    }
+    assert.deepEqual(['letterboxd.X6sju', 'letterboxd.gMZwo', 'letterboxd.5lzC', 'letterboxd.SYCSs'].map(id => at(id)?.randomizePerPage), [true, true, true, true], 'the four Letterboxd folders: AIOMetadata’s own shuffle');
+    assert.equal(catalogsOf('Ada').filter(item => item.randomizePerPage && !/^(mdblist|letterboxd)\./.test(item.id) && !folders('movies-by-service').folders.some(folder => folder.sources.some(source => source.catalogId === item.id))).length, 0, 'nothing else shuffles');
+    // Her list: every title once over the three pages, not in the list's order; the same again; another order a day before and a day on.
     const today = await ids('Ada', 'list_mine_501');
     assert.deepEqual([...today].sort(), [...inOrder].sort()); assert.notDeepEqual(today, inOrder);
     assert.deepEqual(await ids('Ada', 'list_mine_501'), today, 'the same all day');
-    const yesterday = await ids('Ada', 'list_mine_501', '86400'); assert.deepEqual([...yesterday].sort(), [...inOrder].sort()); assert.notDeepEqual(yesterday, today);
-    // Off: the list's order.
-    setRows('ada', [mine(false)]); assert.deepEqual(await ids('Ada', 'list_mine_501'), inOrder);
+    for (const ago of ['86400', '-86400']) {const other = await ids('Ada', 'list_mine_501', ago); assert.deepEqual([...other].sort(), [...inOrder].sort()); assert.notDeepEqual(other, today, ago);}
+    // Her Watchlist, read whole (45, past its first page) through the shuffled address; in its own order through the plain one.
+    const plain = urlOf('Ada', 'all', 'watchlist').replace('/shuffled/catalog/', '/catalog/'), newest = await pages(plain), mixed = await ids('Ada', 'watchlist');
+    assert.ok(newest.length >= 45, String(newest.length)); assert.deepEqual([...mixed].sort(), [...newest].sort()); assert.notDeepEqual(mixed, newest);
+    assert.deepEqual(await ids('Ada', 'watchlist'), mixed, 'the same all day'); assert.notDeepEqual(await ids('Ada', 'watchlist', '-86400'), mixed, 'another order the next day');
+    // What it costs the database: the kept pages a shuffled page reads are the ones a plain page reads (all of the list's kept pages,
+    // by key), and nothing is read to know it is shuffled (the address says so).
+    const kept = async url => {await idle(); await fetch(`${BASE}/api/__test/reads`); await pages(url); await idle(); const log = await (await fetch(`${BASE}/api/__test/reads`)).json();
+      assert.ok(!log.some(one => /json_each\(CASE WHEN json_type\(p\.data/.test(one.sql)), 'no look at her Home to serve a page');
+      return log.filter(one => /^SELECT kind, at, items FROM rows_cache WHERE hub = \? AND person = \? AND kind IN/.test(one.sql)).reduce((sum, one) => sum + one.read, 0);};
+    assert.equal(await kept(urlOf('Ada', 'all', 'watchlist')), await kept(plain));
+    // Off: the plain address again, and the list's order.
+    setRows('ada', [mine(false)]); await syncAll(); assert.ok(!urlOf('Ada', 'all', 'list_mine_501').includes('/shuffled/')); assert.deepEqual(await ids('Ada', 'list_mine_501'), inOrder);
     // Following her group's Home (none of her own): as that Home says.
     sql(`UPDATE people SET data = json_set(data, '$.rows', json('null')) WHERE id = 'ada'; UPDATE groups SET data = json_set(data, '$.rows', json('${JSON.stringify([mine(true)])}')) WHERE id = '${group.id}' AND hub = '${hubId}'`);
-    assert.deepEqual(await ids('Ada', 'list_mine_501'), today, 'her group’s choice reaches her');
+    await syncAll(); assert.deepEqual(await ids('Ada', 'list_mine_501'), today, 'her group’s choice reaches her');
     // Shared with the hub: her shuffle is hers. Ben sees it in the list's order until his own Home says otherwise, then in his own.
     assert.equal((await adaSite('POST', '/api/people/ada/share', {list: 'trakt-mine.501', on: true})).status, 200);
     const shared = sql("SELECT id FROM shared_lists WHERE list = 'trakt-mine.501'")[0].id;
     // (Ben with no content limit of his own for it: the list's films have no ratings.)
     setRows('ben', [{id: `shared.${shared}`, title: 'Heist nights', kind: 'List', source: 'Shared by Ada', origin: 'own', on: true}]); sql("UPDATE people SET data = json_set(data, '$.settings.limit', 'all') WHERE id = 'ben'");
-    assert.deepEqual(await ids('Ben', `list_shared_${shared}`), inOrder, 'the sharer’s shuffle never reaches him');
-    setRows('ben', [{id: `shared.${shared}`, title: 'Heist nights', kind: 'List', source: 'Shared by Ada', origin: 'own', on: true, shuffle: true}]);
+    await syncAll(); assert.deepEqual(await ids('Ben', `list_shared_${shared}`), inOrder, 'the sharer’s shuffle never reaches him');
+    setRows('ben', [{id: `shared.${shared}`, title: 'Heist nights', kind: 'List', source: 'Shared by Ada', origin: 'own', on: true, shuffle: true}]); await syncAll();
     const his = await ids('Ben', `list_shared_${shared}`); assert.deepEqual([...his].sort(), [...inOrder].sort()); assert.notDeepEqual(his, inOrder); assert.notDeepEqual(his, today, 'his own order');
   } finally {
     await adaSite('POST', '/api/people/ada/share', {list: 'trakt-mine.501', on: false});
-    READS['/users/me/lists/501/items'] = was; sql("DELETE FROM rows_cache WHERE kind LIKE 'list_mine_501%'");
+    READS['/users/me/lists/501/items'] = was; trakt.watchlist = watchWas; sql("DELETE FROM rows_cache WHERE kind LIKE 'list_mine_501%' OR (person = 'ada' AND kind LIKE 'watchlist%')");
     for (const who of ['ada', 'ben']) sql(`UPDATE people SET data = '${had[who].replaceAll("'", "''")}' WHERE id = '${who}'`);
     sql(`UPDATE groups SET data = '${group.data.replaceAll("'", "''")}' WHERE id = '${group.id}' AND hub = '${hubId}'`);
     assert.deepEqual(await syncAll(), {state: 'ok'});
