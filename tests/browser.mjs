@@ -1139,11 +1139,19 @@ if (shots) {
   }
   for (const theme of ['dark', 'light']) await looked(owner, 'switch-list', theme, 390, 844, owner.locator('ol.rows'));
 }
-// How it is shown on her Home (data.ts, shuffles): in the list's order to start; shuffled each day by choice, kept on the row.
-await luList.getByRole('button', {name: 'Edit'}).click(); const luListSheet = owner.getByRole('dialog', {name: 'Sunday westerns'}), order = luListSheet.getByRole('radiogroup', {name: 'Order of Sunday westerns'});
-await order.getByRole('radio', {name: 'In the list’s order', checked: true}).waitFor(); await order.getByRole('radio', {name: 'Shuffled each day'}).click(); await toast(owner).filter({hasText: '“Sunday westerns” is shuffled each day'}).waitFor();
-await luListSheet.getByText('A Trakt list someone here shared with the hub, shuffled each day. If they stop sharing it, it goes.', {exact: true}).waitFor();
-assert.equal(sharedOf(await luSaved(lu => sharedOf(lu, 'shared.')?.shuffle, 'shuffled each day'), 'shared.').shuffle, true); await shot(owner, 'home-8b-shuffled'); await luListSheet.getByRole('button', {name: 'Close'}).click();
+// Shuffle (learned:D-RW-2; data.ts, shuffleSaid): off to start, one switch beside Show on Home and alike, its one line saying how; on, kept on
+// the row; off again, gone from it.
+await luList.getByRole('button', {name: 'Edit'}).click(); const luListSheet = owner.getByRole('dialog', {name: 'Sunday westerns'}), shuffle = luListSheet.getByRole('switch', {name: 'Shuffle Sunday westerns'});
+assert.equal(await luListSheet.getByRole('radiogroup').count(), 0, 'no two-way choice'); assert.equal(await shuffle.getAttribute('aria-checked'), 'false');
+assert.deepEqual(await luListSheet.locator('.show-row').evaluateAll(all => all.map(row => [row.querySelector('strong').textContent, row.querySelector('small')?.textContent ?? ''])), [['Shuffle', 'A new order each day.'], ['Show on Home', '']]);
+await luListSheet.getByText('A Trakt list someone here shared with the hub. If they stop sharing it, it goes.', {exact: true}).waitFor();
+// Both switches drawn alike: the same size, a white knob, the accent's track when on.
+const switches = await luListSheet.locator('.switch').evaluateAll(all => all.map(one => {const knob = getComputedStyle(one.querySelector('span')), track = getComputedStyle(one); return [one.getBoundingClientRect().width, knob.backgroundColor, track.backgroundColor];}));
+assert.equal(switches[0][1], 'rgb(255, 255, 255)'); assert.deepEqual(switches.map(([width, knob]) => [width, knob]), [switches[0].slice(0, 2), switches[0].slice(0, 2)]); assert.notEqual(switches[0][2], switches[1][2], 'off and on tracks differ');
+await shuffle.click(); await toast(owner).filter({hasText: '“Sunday westerns” is shuffled'}).waitFor(); assert.equal(await shuffle.getAttribute('aria-checked'), 'true');
+assert.equal(sharedOf(await luSaved(lu => sharedOf(lu, 'shared.')?.shuffle, 'shuffled'), 'shared.').shuffle, true); await shot(owner, 'home-8b-shuffled');
+await shuffle.click(); await toast(owner).filter({hasText: '“Sunday westerns” is in its own order'}).waitFor(); assert.equal(sharedOf(await luSaved(lu => !sharedOf(lu, 'shared.')?.shuffle, 'not shuffled'), 'shared.').shuffle, undefined);
+await shuffle.click(); await toast(owner).filter({hasText: '“Sunday westerns” is shuffled'}).waitFor(); await luSaved(lu => sharedOf(lu, 'shared.')?.shuffle, 'shuffled again'); await luListSheet.getByRole('button', {name: 'Close'}).click();
 await guest.goto(BASE + '/#/me/home'); await guest.locator('.rows li').first().waitFor(); assert.equal(await guest.locator('.rows li', {hasText: 'Shared by'}).count(), 0); await openAdd(); assert.equal(await addSheet.getByRole('heading', {name: 'Shared in this hub'}).count(), 0); await closeSheet();
 // The hub's Home: Add row offers what was shared there too, everyone's (learned:D-SH-1), and Up Next says whom it reaches (learned:D-RW-1).
 await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.getByRole('button', {name: '+ Add row'}).click();
@@ -1153,6 +1161,21 @@ await hubSheet.locator('.pick-section', {has: owner.getByRole('heading', {name: 
 const hubShared = owner.locator('.rows .row', {hasText: 'Shared by Ada'}); await hubShared.getByText('Collection · 2 lists · Trakt').waitFor(); assert.equal(await hubShared.locator('.row-art .covers span').count(), 2, 'a wide tile a list');
 const hubRows = async () => owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.rows.map(row => row.id));
 for (let i = 0; i < 60 && !(await hubRows()).some(id => id.startsWith('shared-by.')); i++) await owner.waitForTimeout(250); assert.ok((await hubRows()).some(id => id.startsWith('shared-by.')), 'saved on the hub’s Home');
+// Shuffle on any row of the hub's Home, each kind with its own line (data.ts, shuffleSaid): Trending (the hub's), a row of folders, a pick
+// place; saved on the hub's row and taken off again.
+const hubShuffle = async (row, line) => {
+  await owner.locator('.rows .row', {has: owner.locator('h3', {hasText: new RegExp(`^${row}$`)})}).first().getByRole('button', {name: /^Edit /}).click();
+  const sheet = owner.getByRole('dialog', {name: row === 'Today’s pick' ? /./ : row}), shuffle = sheet.getByRole('switch', {name: /^Shuffle /});
+  assert.equal(await shuffle.getAttribute('aria-checked'), 'false', row); assert.equal(await sheet.locator('.show-row', {has: shuffle}).locator('small').textContent(), line, row);
+  return {sheet, shuffle};
+};
+const hubSaved = async (title, want) => {for (let i = 0; i < 60; i++) {const rows = await owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.rows); if (rows.some(row => row.title === title && !!row.shuffle === want)) return; await owner.waitForTimeout(250);} assert.fail(`${title}: shuffle ${want} not saved`);};
+{
+  const {sheet, shuffle} = await hubShuffle('Trending Movies', 'A new order each day.');
+  await shuffle.click(); await toast(owner).filter({hasText: '“Trending Movies” is shuffled'}).waitFor(); await hubSaved('Trending Movies', true);
+  await shuffle.click(); await toast(owner).filter({hasText: '“Trending Movies” is in its own order'}).waitFor(); await hubSaved('Trending Movies', false); await sheet.getByRole('button', {name: 'Close'}).click();
+  for (const row of ['Mixed Genre Collections', 'Today’s pick']) {const {sheet} = await hubShuffle(row, 'A new order each day.'); await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'});}
+}
 await owner.goto(BASE + '/#/person/lu/home');
 // She stops sharing both: the row and the list leave Lu's Home.
 await guest.goto(BASE + '/#/me/accounts'); await sharing.locator('.share-open').click();
@@ -2664,10 +2687,10 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.getByRole('switch', {name: 'MDBList sync'}).click(); await said('MDBList sync is on'); assert.equal(await sample.getByRole('switch', {name: 'MDBList sync'}).getAttribute('aria-checked'), 'true');
   await sample.goto(`${BASE}/?sample#/me/home`); await sample.getByRole('button', {name: '+ Add row'}).click(); await sample.getByLabel('From a link').fill('https://mdblist.com/lists/someone/cosy-mysteries'); await sample.getByRole('button', {name: 'Add', exact: true}).click();
   await sample.locator('.rows .row h3', {hasText: 'Cosy mysteries'}).waitFor(); await sample.keyboard.press('Escape');
-  // A list the apps read straight from MDBList: its order said plainly, with nothing to choose (data.ts, readThere).
+  // A list the apps read straight from MDBList: AIOMetadata shuffles it, a page each time it is asked for, and the line says so (data.ts, shuffleSaid).
   await sample.locator('.rows .row', {has: sample.locator('h3', {hasText: /^Cosy mysteries$/})}).getByRole('button', {name: /^Edit/}).click();
-  await sample.getByRole('dialog', {name: 'Cosy mysteries'}).locator('.order-fixed').getByText('In the list’s order. The apps get this list straight from MDBList, so it can’t be shuffled.', {exact: true}).waitFor();
-  assert.equal(await sample.getByRole('radiogroup', {name: /^Order of /}).count(), 0); await sample.keyboard.press('Escape');
+  const cosy = sample.getByRole('dialog', {name: 'Cosy mysteries'}); await cosy.locator('.show-row', {has: sample.getByRole('switch', {name: 'Shuffle Cosy mysteries'})}).getByText('A new order each time it opens.', {exact: true}).waitFor();
+  assert.equal(await cosy.locator('.order-fixed').count(), 0); assert.equal(await sample.getByRole('radiogroup', {name: /^Order of /}).count(), 0); await sample.keyboard.press('Escape');
   await sample.locator('.rows .row[data-place]', {hasText: / · (picks again|kept)/}).first().getByRole('button', {name: /^Edit /}).click(); await sample.getByRole('button', {name: /^Keep “/}).click(); await said('Kept. It stays until you let it change.');
   await sample.waitForTimeout(700); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();
   await at('/person/eve'); await sample.locator('.rows .row h3', {hasText: 'Cosy mysteries'}).waitFor(); await at('/person/eve/accounts'); await sample.locator('.who', {hasText: 'eve_lists'}).waitFor();

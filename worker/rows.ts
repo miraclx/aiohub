@@ -93,15 +93,20 @@ export function servedOf(rowId: string): Served | undefined {
 export const customId = (row: Pick<Served, 'type' | 'id'>) => `custom.${MANIFEST.replace(/[^a-zA-Z0-9]/g, '_')}.${row.type}.${row.id}`;
 export const CUSTOM = new RegExp(`^custom\\.${MANIFEST.replace(/[^a-zA-Z0-9]/g, '_')}\\.`);
 /* One row as AIOMetadata stores an imported catalog (the shape its own import makes), here kept on a short cache time. */
-export const catalogOf = (address: string, rowId: string, name: string, on: boolean) => catalogFor(address, servedOf(rowId)!, name, on);
+export const catalogOf = (address: string, rowId: string, name: string, on: boolean, shuffle = false) => catalogFor(address, servedOf(rowId)!, name, on, shuffle);
+/* A row shown shuffled on the Home it is on (learned:D-RW-2) is asked for under this part of its address, before `catalog`:
+   `<rows address>/shuffled/catalog/<type>/<id>.json`. The setup says it, so serving a page reads nothing to know it, and the
+   same catalog id keeps everything known by it (kept.ts, the empty-row notes, everybody's rows). AIOMetadata keeps a page of
+   another addon's catalog by its address (learned:L-AM-06), so switching it is seen at the next page asked. */
+export const SHUFFLED = 'shuffled';
 /* AIOMetadata (4.1.0, addon/index.ts, artSettings) leaves the rating posters off any catalog whose id contains `upnext` or
    `up_next`, unless the catalog says `metadata.useShowPosterForUpNext`: its own Up Next lists episodes, whose art is a still. The
    hub's rows with such ids (Up Next, New for you, a For you "Pick back up") list whole titles, and keep those ids because that
    is also what keeps watched titles in them, so they carry the flag and get rating posters like every other row. Only those:
    every other catalog is as it was, to the byte, so no other setup is written again for it. */
 const upNextId = (id: string) => id.includes('upnext') || id.includes('up_next');
-export function catalogFor(address: string, row: Served, name: string, on: boolean) {
-  return {id: customId(row), type: row.type, name, enabled: on, showInHome: true, source: 'custom', sourceUrl: `${address}/catalog/${row.type}/${row.id}.json`,
+export function catalogFor(address: string, row: Served, name: string, on: boolean, shuffle = false) {
+  return {id: customId(row), type: row.type, name, enabled: on, showInHome: true, source: 'custom', sourceUrl: `${address}${shuffle ? `/${SHUFFLED}` : ''}/catalog/${row.type}/${row.id}.json`,
     genres: ['None'], cacheTTL: row.ttl, enableRatingPosters: true, manifestData: {type: row.type, id: row.id, name, extra: [{name: 'skip'}], idPrefixes: ['tt', 'tmdb']},
     ...(upNextId(row.id) ? {metadata: {useShowPosterForUpNext: true}} : {})};
 }
@@ -647,21 +652,22 @@ const openedBy = (later: (work: Promise<unknown>) => void): Opened => ({behind: 
 /* ---------- the addon ---------- */
 const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*'}});
 /* The rows whose first page turns four times a day (turn.ts): Recommended Movies and Shows, and For you's "Because you watched,
-   downloaded or saved" rows. Every For you row is of kind history, so those go by their id. */
+   downloaded or saved" rows. Every For you row is of kind history, so those go by their id. A row shown shuffled does not turn:
+   its order is the day's already. */
 const turns = (row: Served, mine: boolean) => row.kind === 'movies' || row.kind === 'shows' || (mine && row.id.startsWith('foryou_because_'));
-/* /api/rows/<token>/manifest.json and /api/rows/<token>/catalog/<type>/<id>[/skip=N].json. Whose rows they are comes only from the token.
+/* /api/rows/<token>/manifest.json and /api/rows/<token>[/shuffled]/catalog/<type>/<id>[/skip=N].json. Whose rows they are comes only from the token.
    `ago`: the request's x-test-ago, read only in the local test run (turn.ts, turnTime). */
 /* `heard`: told the hub the rows are for, so the request is counted as that hub's (requests.ts). `later`: the request's waitUntil,
    for what is read again behind (Opened). */
 export async function rows(env: Env, path: string[], ago: string | null = null, heard?: (hub: string) => void, later: (work: Promise<unknown>) => void = () => {}): Promise<Response> {
-  const [token, what, type, id, extra] = path;
+  const mixed = path[1] === SHUFFLED && path[2] === 'catalog', [token, what, type, id, extra] = mixed ? [path[0], ...path.slice(2)] : path;
   if (!token) return answer(404, {err: 'Not found'});
   const owner = await env.DB.prepare('SELECT hub, person FROM rows_keys WHERE id = ?').bind(await sha(token)).first<{hub: string; person: string}>();
   if (!owner) return answer(404, {err: 'Not found'});
   heard?.(owner.hub);
   if (what === 'manifest.json' && !type) return answer(200, {id: MANIFEST, version: '1.0.0', name: 'AIOHub rows', description: 'Your watchlist, what you watched lately, recommendations, what’s next and what’s new, from the hub.',
     resources: ['catalog'], types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb'], catalogs: Object.values(SERVED).map(row => ({type: row.type, id: row.id, name: row.name, extra: [{name: 'skip'}]}))});
-  return rowOf(env, owner, what, type, id, extra, ago, openedBy(later));
+  return rowOf(env, owner, what, type, id, extra, ago, openedBy(later), mixed);
 }
 /* Their own rows, by catalog (`type/id`, as their setup asks the addon for it): the ones whose emptiness is noted (EMPTY, below),
    so the list of their libraries can leave an empty one out (kept.ts, shown). Their Watchlist (and its MDBList side on its own),
@@ -687,15 +693,8 @@ const noted = (env: Env, hub: string, person: string, at: string, empty: boolean
 export async function recheck(env: Env, hub: string, person: string, catalogs: string[]) {
   for (const at of catalogs) {const [type, id] = at.split('/'); if (ownCatalog(type, id)) await rowOf(env, {hub, person}, 'catalog', type, `${id}.json`, undefined, null);}
 }
-/* Whether a list row the hub serves is shown "Shuffled each day" on this person's Home (data.ts, shuffles): their own rows if they
-   made a Home of their own, else their group's, else the hub's, as every row setting is inherited. By the row the catalog stands
-   for (`trakt-mine.<id>`, `trakt-liked.<id>`, `shared.<id>`); the same list as a tile of a folder is the same catalog, so it shows the
-   same. A share carries no order: only the viewer's Home says. */
-const shuffledOn = (env: Env, hub: string, person: string, rowId: string) => env.DB.prepare(`SELECT EXISTS (SELECT 1 FROM json_each(CASE WHEN json_type(p.data, '$.rows') = 'array' THEN json_extract(p.data, '$.rows')
-    WHEN json_type(g.data, '$.rows') = 'array' THEN json_extract(g.data, '$.rows') ELSE json_extract(h.data, '$.rows') END) r WHERE json_extract(r.value, '$.id') = ?3 AND json_extract(r.value, '$.shuffle') = 1) AS on_
-  FROM people p JOIN hubs h ON h.id = p.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp WHERE p.hub = ?1 AND p.id = ?2`).bind(hub, person, rowId).first<{on_: number}>().then(got => !!got?.on_, () => false);
-/* One row, of someone's. */
-async function rowOf(env: Env, owner: {hub: string; person: string}, what: string, type: string, id: string, extra: string | undefined, ago: string | null, opened?: Opened): Promise<Response> {
+/* One row, of someone's. `mixed`: shown shuffled on their Home (SHUFFLED, its address says so). */
+async function rowOf(env: Env, owner: {hub: string; person: string}, what: string, type: string, id: string, extra: string | undefined, ago: string | null, opened?: Opened, mixed = false): Promise<Response> {
   const name = (extra ?? id ?? '').replace(/\.json$/, ''), catalog = extra ? id : name;
   const list = /^list_(mine|liked)_(\d{1,12})$/.exec(catalog ?? ''), shared = /^list_shared_([a-f0-9]{12})$/.exec(catalog ?? '');
   const mine = what === 'catalog' && forYouRow(catalog ?? '', type ?? '');
@@ -712,8 +711,6 @@ async function rowOf(env: Env, owner: {hub: string; person: string}, what: strin
   // A row of one type lists only that type (the address from before for New for you's shows).
   // `sure.short`: something one of their own rows is made from could not be read whole just now (fill).
   const own = !mine && !service && !everyone && ownCatalog(type, catalog), sure: Told = {whole: false, reads: 0};
-  // A list shown shuffled each day: read whole (as far as its pages go), so the order is the whole list's, not its first pages'.
-  const mixed = (list || shared) && row.kind === 'list' ? await shuffledOn(env, owner.hub, owner.person, list ? `trakt-${list[1]}.${list[2]}` : `shared.${shared![1]}`) : false;
   const listed = async (want: number) => {
     const all = service ? await serviceTitles(env, owner.hub, row.id) : everyone ? await everyoneTitles(env, owner.hub, limit, everyone, opened) : mine ? await forYouServed(env, owner.hub, owner.person, row.id, row.type as 'movie' | 'series', opened) : await fill(env, owner.hub, owner.person, row, want, sure, opened);
     return row.type === 'all' ? all : all.filter(item => item.type === row.type);
@@ -724,13 +721,15 @@ async function rowOf(env: Env, owner: {hub: string; person: string}, what: strin
      every title read so far is rated: while some still wait to be looked up, the start of the list is what gets looked up
      first, and nothing further is read or noted. */
   const told = {unknown: 0};
-  let want = mixed ? (PAGES.list ?? 1) * PAGE_OF : skip + PAGE, all = await listed(want), items = await fitting(env, owner.hub, owner.person, limit, all, told);
+  // A row shown shuffled: read whole (a long list as far as its kept pages go: PAGES), so the order is the whole row's, not its first
+  // pages'. Every other row the hub serves is made whole already (Recommended, Up Next, New for you, a pick, everybody's, a service).
+  let want = mixed ? (PAGES[row.kind] ?? 1) * PAGE_OF : skip + PAGE, all = await listed(want), items = await fitting(env, owner.hub, owner.person, limit, all, told);
   for (let deeper = 0; deeper < 2 && limit !== 'all' && !mine && !service && !everyone && PAGES[row.kind] && !told.unknown && items.length < skip + PAGE && all.length >= want; deeper++) {
     want = all.length + 200; all = await listed(want); items = await fitting(env, owner.hub, owner.person, limit, all, told);
   }
   if (mixed) items = shuffled(items, turnKey(owner.hub, owner.person, row.type, row.id), turnTime(env, ago) ?? now());
   // The first page of a row that turns, after the limit (turn.ts): the same titles, a different block of them first.
-  const page = items.slice(skip, skip + PAGE), shown = !skip && turns(row, !!mine) ? turned(page, turnKey(owner.hub, owner.person, row.type, row.id), turnTime(env, ago)) : page;
+  const page = items.slice(skip, skip + PAGE), shown = !skip && !mixed && turns(row, !!mine) ? turned(page, turnKey(owner.hub, owner.person, row.type, row.id), turnTime(env, ago)) : page;
   // One of their own rows, its first page as AIOMetadata asks for it: noted empty when nothing came of a whole read (nothing short
   // just now, and the list read to its end, or every title of it rated and none within their limit), the note let go when titles
   // came. An empty first page that may be a read that failed notes nothing. Not made with kept copies off, as nothing reads it then.
