@@ -232,6 +232,8 @@ function reply(method: string, path: string, body: Any, as: string): Any {
     case 'PUT keys/tmdb': hub.tmdb = true; return bump();
     case 'PUT keys/mdblist': hub.mdblist = true; return bump();
     case 'DELETE keys/mdblist': hub.mdblist = false; return bump();
+    case 'PUT keys/subsource': hub.subsource = true; return bump();
+    case 'DELETE keys/subsource': hub.subsource = false; return bump();
     case 'PUT notice': hub.jobs.notice = {...address(body), at: 0, result: null, waiting: false, again: false}; return {};
     case 'DELETE notice': hub.jobs.notice = null; return {};
     case 'PUT notice/page': hub.setupPage = address(body).address; return {};

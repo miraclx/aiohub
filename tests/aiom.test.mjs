@@ -433,8 +433,8 @@ const standIn = async (request, answer) => {
     if (!board[3]) return send(200, {writes});
     home.job = {status: fake.importAs ?? 'done', done: writes, total: writes}; return send(202, {writes, job: {status: 'running'}});
   }
-  // (`lacks`: by server, the sources it does not offer.)
-  if (request.url === '/api/v1/status') return send(200, {data: {settings: {protected: false, presets: ['custom', 'stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz'].filter(ID => !fake.lacks?.[on]?.includes(ID)).map(ID => ({ID}))}}});
+  // (`lacks`: by server, the sources it does not offer, and 'subsource' for one without SubSource's preset.)
+  if (request.url === '/api/v1/status') return send(200, {data: {settings: {protected: false, presets: ['custom', 'stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz', 'opensubtitles-v3-plus', 'subsource'].filter(ID => !fake.lacks?.[on]?.includes(ID)).map(ID => ({ID}))}}});
   const [id, pass] = request.headers.authorization?.startsWith('Basic ') ? atob(request.headers.authorization.slice(6)).split(':') : [];
   const mine = () => fake.configs.get(id)?.password === pass && (fake.configs.get(id).server ?? 'one') === serverOn(request) ? fake.configs.get(id) : null;
   // The address a hub calls when Home changes (worker/notice.ts; the test run sends every such call here, with the address's own
@@ -1250,6 +1250,120 @@ test('subtitles offered at each play: only her languages from the subtitle sourc
   // Counts only: the table holds no title, item or track.
   assert.deepEqual(sql("SELECT name FROM pragma_table_info('subtitles')").map(row => row.name), ['hub', 'person', 'hour', 'asked', 'found', 'failed', 'none', 'unlabelled', 'itself', 'empty']);
   VERSIONS.delete(mixed); VERSIONS.delete(bare); VERSIONS.delete(own); VERSIONS.delete(empty);
+});
+// SubSource (learned:D-SS-1): AIOStreams' own subsource preset (v2.38.1) beside OpenSubtitles, with the hub's key, in each person's subtitle
+// languages; nothing of it without a key, nor on a server that does not offer it; the key in no answer and no log line.
+test('SubSource with the hub’s key: without one nothing changes; with one, AIOStreams’ own preset beside OpenSubtitles in each person’s languages, never on a server without it; removing the key takes it out; the key is in no answer and no log line', async () => {
+  const KEY = 'ss-key-for-test-7f3a9c', logFrom = readFileSync(process.env.AIOHUB_LOG, 'utf8').length, answers = [];
+  const call = async (...args) => {const got = await owner(...args); answers.push(JSON.stringify(got.body)); return got;};
+  const ours = () => (players().presets ?? []).filter(item => item.type === 'subsource'), writes = () => fake.asked.filter(line => line === 'one:aios PUT /api/v1/user').length;
+  // No key: nothing of SubSource anywhere, and bringing everything in step again writes nothing to either server.
+  assert.deepEqual(await syncAll(), {state: 'ok'});
+  const before = JSON.stringify(players()), wrote = writes(), versions = [...fake.homes.values()].map(home => home.config.configVersion);
+  assert.deepEqual(ours(), []); assert.ok(!before.includes('subsource') && !before.includes('SubSource'));
+  assert.equal((await call('GET', '/api/state')).body.hub.subsource, false);
+  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(JSON.stringify(players()), before); assert.equal(writes(), wrote);
+  assert.deepEqual([...fake.homes.values()].map(home => home.config.configVersion), versions);
+  // A key that cannot be one is refused, and nothing is kept.
+  assert.equal((await call('PUT', '/api/keys/subsource', {key: 'short'})).status, 400); assert.equal((await call('PUT', '/api/keys/subsource', {key: 'has a space in it'})).status, 400);
+  assert.deepEqual(sql("SELECT kind FROM secrets WHERE kind = 'key:subsource'"), []);
+  // With a key: kept sealed in the vault, said only as on, and the preset beside OpenSubtitles in the hub's languages (English).
+  assert.deepEqual((await call('PUT', '/api/keys/subsource', {key: KEY})).body, {});
+  assert.ok(!sql("SELECT value FROM secrets WHERE kind = 'key:subsource'")[0].value.includes(KEY), 'sealed');
+  const state = await call('GET', '/api/state'); assert.equal(state.body.hub.subsource, true); assert.ok(!(state.body.hub.missing ?? []).includes('subsource'));
+  assert.deepEqual(await syncAll(), {state: 'ok'});
+  assert.deepEqual(ours(), [{type: 'subsource', instanceId: 'ss1', enabled: true, options: {name: 'SubSource', timeout: 8000, resources: ['subtitles'], url: 'https://subsource.strem.top', subSourceApiKey: KEY, language: ['English'], subtitleTypes: [1, 2, 3, 4], hearingImpairment: 'hiInclude'}}]);
+  assert.equal(players().presets.find(item => item.type === 'opensubtitles-v3-plus').enabled, true);
+  // Someone with languages of their own gets SubSource in them, by SubSource's names, as OpenSubtitles by its codes: in their variant.
+  const ada = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'), keep = structuredClone(ada.settings);
+  const putAda = async settings => {const me = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'); return owner('PUT', '/api/people/ada', {name: me.name, groupId: me.groupId, rows: me.rows, settings, can: me.can, paused: me.paused, trakt: me.trakt, lists: me.lists, v: me.v});};
+  try {
+    assert.equal((await putAda({...keep, subtitles: ['French', 'Portuguese']})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+    const lines = players().variants.find(item => item.id === 'hub-c-ada').script.split('\n');
+    assert.ok(lines.includes('set presets[instanceId="ss1"].options.language = ["French","Portuguese","Brazillian Portuguese"]'), lines.join('\n'));
+    assert.ok(lines.includes('set presets[type="opensubtitles-v3-plus"].options.language = ["fr","pt-pt","pt-br"]'));
+    // Five names at most, each language's first before any second.
+    assert.equal((await putAda({...keep, subtitles: ['Chinese', 'Portuguese', 'English', 'French', 'Spanish', 'German']})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+    assert.ok(players().variants.find(item => item.id === 'hub-c-ada').script.split('\n').includes('set presets[instanceId="ss1"].options.language = ["Chinese (Simplified)","Portuguese","English","French","Spanish"]'));
+    // No subtitle languages: switched off for her, as OpenSubtitles is.
+    assert.equal((await putAda({...keep, subtitles: []})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+    assert.ok(players().variants.find(item => item.id === 'hub-c-ada').script.split('\n').includes('disable presets[instanceId="ss1"]'));
+  } finally {assert.equal((await putAda(keep)).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});}
+  // A server in use without SubSource's preset: saved all the same, said so, and the preset (with the key) left out there.
+  fake.lacks = {one: ['subsource']};
+  try {
+    assert.deepEqual((await call('PUT', '/api/keys/subsource', {key: KEY})).body, {warning: 'Saved. Your AIOStreams server doesn’t offer SubSource, so the hub leaves it out there.'});
+    assert.ok((await call('GET', '/api/state')).body.hub.missing.includes('subsource')); assert.deepEqual(await syncAll(), {state: 'ok'});
+    assert.deepEqual(ours(), []); assert.ok(!JSON.stringify(players()).includes(KEY)); assert.ok(!players().variants.some(item => item.script.includes('ss1')));
+  } finally {fake.lacks = undefined;}
+  // It offers it again, and the key is saved again: back in.
+  assert.deepEqual((await call('PUT', '/api/keys/subsource', {key: KEY})).body, {}); assert.ok(!(await call('GET', '/api/state')).body.hub.missing.includes('subsource'));
+  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(ours().length, 1);
+  // Removing the key takes the preset out, the key with it.
+  assert.equal((await call('DELETE', '/api/keys/subsource')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+  assert.deepEqual(ours(), []); assert.ok(!JSON.stringify(players()).includes(KEY)); assert.equal((await call('GET', '/api/state')).body.hub.subsource, false);
+  assert.deepEqual(sql("SELECT kind FROM secrets WHERE kind = 'key:subsource'"), []);
+  // In no answer the site gave, and in no line the Worker logged.
+  for (const said of answers) assert.ok(!said.includes(KEY), said.slice(0, 200));
+  await idle(); assert.ok(!readFileSync(process.env.AIOHUB_LOG, 'utf8').slice(logFrom).includes(KEY), 'not in the log');
+});
+/* AIOMetadata 4.2.3's choice of a version's subtitle tracks (its jellyfin/subtitles.ts, pickSubtitles and pickStreamFirst, with index.ts's
+   defaults: 10 of each preferred language, 3 of each other, 40 in all), as a fake: what the apps would be offered of an answer. */
+function aiomPicks(subtitles, preferred, codeOf) {
+  const tracks = subtitles.map(one => ({...one, language: codeOf(one.lang)})), byLanguage = new Map(), out = [];
+  for (const track of tracks) {
+    const entry = byLanguage.get(track.language) ?? {list: [], rank: preferred.indexOf(track.language)}, share = entry.rank >= 0 ? 10 : 3;
+    if (entry.list.length < share) entry.list.push(track); byLanguage.set(track.language, entry);
+  }
+  for (const [, {list}] of [...byLanguage].filter(([, entry]) => entry.rank >= 0).sort((a, b) => a[1].rank - b[1].rank)) for (const track of list) if (out.length < 40) out.push(track);
+  const rest = [...byLanguage].filter(([, entry]) => entry.rank < 0);
+  for (let round = 0; round < 3 && out.length < 40; round++) for (const [, {list}] of rest) {if (out.length >= 40) break; if (list[round]) out.push(list[round]);}
+  return out;
+}
+test('SubSource’s subtitles come after everyone else’s, two of a language at most, each named for SubSource, so AIOMetadata’s caps keep OpenSubtitles’ best match in every language where SubSource answering first would push it out; an answer without SubSource’s comes back as it came', async () => {
+  const CODES = {English: 'eng', French: 'fre', Spanish: 'spa', German: 'ger', eng: 'eng', fre: 'fre', spa: 'spa', ger: 'ger'}, codeOf = lang => CODES[lang] ?? lang;
+  const os = (lang, n) => Array.from({length: n}, (_, i) => ({id: `os-${lang}-${i}`, url: `https://opensubtitles.example/${lang}/${i}.srt`, lang}));
+  const ss = (lang, n) => Array.from({length: n}, (_, i) => ({id: `ss-${lang}-${i}`, url: `https://subsource.strem.top/c2VjcmV0/${lang}/${i}.srt`, lang, ...(i === 1 ? {subtitleFileName: `Film.2026.${lang}.srt`} : {})}));
+  // As AIOStreams answers when SubSource is quicker than OpenSubtitles: SubSource's first. OpenSubtitles has plenty in English and French,
+  // one in German, none in Spanish; SubSource has six in each.
+  const raw = {subtitles: [...['English', 'French', 'Spanish', 'German'].flatMap(lang => ss(lang, 6)), ...os('eng', 12), ...os('fre', 4), ...os('ger', 1)]};
+  const path = '/subtitles/movie/tt0000009/filename=Film.2026.mkv.json', ask = async () => {const got = await fetch(streamsOf('Ada') + path); return {status: got.status, text: await got.text()};};
+  try {
+    fake.streamAnswer = (on, rest) => rest.startsWith('/subtitles/') ? {status: 200, body: raw} : undefined;
+    const got = await ask(), list = JSON.parse(got.text).subtitles; assert.equal(got.status, 200);
+    // OpenSubtitles' as they came, then SubSource's: two of each language, its own order kept, each with SubSource first in its label.
+    assert.deepEqual(list.map(one => one.id), [...raw.subtitles.filter(one => one.id.startsWith('os-')).map(one => one.id), ...['English', 'French', 'Spanish', 'German'].flatMap(lang => [`ss-${lang}-0`, `ss-${lang}-1`])]);
+    assert.deepEqual(list.filter(one => one.id.startsWith('ss-English')).map(one => one.label), ['SubSource', 'SubSource · Film.2026.English']);
+    assert.ok(list.filter(one => one.id.startsWith('os-')).every(one => one.label === undefined), 'OpenSubtitles’ untouched');
+    // Through AIOMetadata's caps, for someone whose apps prefer English: OpenSubtitles' best of every language it has is offered, and
+    // its first three of French (all a non-preferred language gets) too; SubSource fills only the room left (German, Spanish).
+    const offered = aiomPicks(list, ['eng'], codeOf).map(one => one.id);
+    for (const lang of ['eng', 'fre', 'ger']) assert.ok(offered.includes(`os-${lang}-0`), lang);
+    assert.deepEqual(offered.filter(id => id.includes('fre')), ['os-fre-0', 'os-fre-1', 'os-fre-2']); assert.deepEqual(offered.filter(id => id.startsWith('os-eng')).length, 10);
+    assert.deepEqual(offered.filter(id => id.startsWith('ss-')).sort(), ['ss-German-0', 'ss-German-1', 'ss-Spanish-0', 'ss-Spanish-1']);
+    // As AIOStreams gave it, the same caps would have offered none of OpenSubtitles' French and four fewer of its English.
+    const before = aiomPicks(raw.subtitles, ['eng'], codeOf).map(one => one.id);
+    assert.deepEqual(before.filter(id => id.startsWith('os-fre')), []); assert.equal(before.filter(id => id.startsWith('os-eng')).length, 4);
+    // Without SubSource's tracks, byte for byte as it came.
+    const plain = '{"subtitles":[{"id":"x","url":"https://opensubtitles.example/a é.srt","lang":"eng"}],"cacheMaxAge":0}';
+    fake.streamAnswer = (on, rest) => rest.startsWith('/subtitles/') ? {status: 200, body: plain} : undefined;
+    assert.deepEqual(await ask(), {status: 200, text: plain});
+  } finally {fake.streamAnswer = undefined;}
+});
+test('a subtitle track from SubSource is named so in the apps, as AIOMetadata names an external one: “English (SubSource)”, a repeat numbered, a release and its flags kept; OpenSubtitles’ stay as they were', async () => {
+  const sub = (fields) => ({Type: 'Subtitle', Codec: 'subrip', IsTextSubtitleStream: true, IsExternal: true, ...fields});
+  const id = packedId(1, 990311);
+  // As AIOMetadata 4.2.3 names what the hub's address gave it (subtitles.ts, subtitleTitles): the language, the label, the flags.
+  VERSIONS.set(id, {item: {id, name: 'Subtitled', year: 2026, runtime: 100}, sources: [{Id: id, Name: 'Version 1', Path: 'https://files.example/ss-1.mkv', Protocol: 'Http', IsRemote: true, Container: 'mkv', MediaStreams: [
+    sub({Index: 2, Language: 'eng', Title: 'Film.2026.en', DisplayTitle: 'English - Film.2026.en'}), sub({Index: 3, Language: 'eng', Title: 'English', DisplayTitle: 'English (external)'}),
+    sub({Index: 4, Language: 'eng', Title: 'SubSource', DisplayTitle: 'English - SubSource'}), sub({Index: 5, Language: 'eng', Title: 'SubSource (2)', DisplayTitle: 'English - SubSource (2) - SDH', IsHearingImpaired: true}),
+    sub({Index: 6, Language: 'eng', Title: 'SubSource · Film.2026.ENG', DisplayTitle: 'English - SubSource · Film.2026.ENG - Forced', IsForced: true})]}]});
+  try {
+    const got = await raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})}); assert.equal(got.status, 200);
+    assert.deepEqual(JSON.parse(got.text).MediaSources[0].MediaStreams.map(stream => [stream.Index, stream.DisplayTitle, stream.Title]), [
+      [2, 'English - Film.2026.en', 'Film.2026.en'], [3, 'English (external)', 'English'], [4, 'English (SubSource)', 'English (SubSource)'], [5, 'English 2 - SDH (SubSource)', 'English 2 - SDH (SubSource)'],
+      [6, 'English - Film.2026.ENG - Forced (SubSource)', 'Film.2026.ENG']]);
+  } finally {VERSIONS.delete(id);}
 });
 // The right file first, with what TMDB lists under the show's own name and her languages (front.ts, kinOf; versions.ts): one TMDB
 // search a show, asked when it is first opened and kept by hub and show, so no later play asks TMDB.
