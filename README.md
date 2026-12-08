@@ -100,7 +100,9 @@ AIOHub stands on other people's work:
 - [AIOStreams](https://github.com/Viren070/AIOStreams) by Viren070, which finds the streams.
 - [AIOMetadata](https://github.com/cedya77/aiometadata) by cedya77, which builds the rows, artwork and search.
 - Yeb, who runs the ForTheWeak servers a new copy starts on.
-- [fusion-starter-kit](https://github.com/itsrenoria/fusion-starter-kit) by itsrenoria, for the collection artwork.
+- [fusion-starter-kit](https://github.com/itsrenoria/fusion-starter-kit) by itsrenoria, for the collection artwork (copies kept here, at
+  the size they are shown).
+- TMDB, for the still on the Stop Motion folder.
 - TMDB, MDBList and Trakt for the data, and Jellyfin for the protocol every player app here speaks.
 
 ## Licence

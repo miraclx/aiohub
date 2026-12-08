@@ -540,9 +540,10 @@ export function withWaiting(rows: Row[], before: Row[]): Row[] {
    films alone, or its shows. Kids get only the folders made for children: the others are filtered title by title after fetching, so
    they come thin, and shows with a rating read loosely slip through. Teen loses Adult Animation. The site shows the same folders the
    player apps get (native.ts). */
-const FRK = `${ART}resources/widgets/genres/wide/dannyrutledge/`;
+// (By the folder's name, as its picture is named by its content: scripts/covers.py.)
+const GENRE = (title: string) => COLLECTION.get('movies-by-genre')!.folders.find(folder => folder.title === title)!.image;
 const KIDS_ONLY: Record<string, {[K in Kind]?: string[]}> = {
-  'movies-by-genre': {movie: [`${FRK}kids-wide.png`, `${FRK}family-movie-night-wide.png`, `${FRK}favorite-cartoons-wide.png`, `${FRK}lovable-monsters-wide.png`, '/covers/20.jpg', '/covers/21.jpg'], series: [`${FRK}kids-wide.png`, `${FRK}nature-wide.png`]},
+  'movies-by-genre': {movie: ['Kids', 'Family Movie Night', 'Favorite Cartoons', 'Lovable Monsters', 'Animated Comedies', 'Animation'].map(GENRE), series: ['Kids', 'Nature'].map(GENRE)},
 };
 const NOT_FOR_TEEN: Record<string, {[K in Kind]?: string[]}> = {'movies-by-genre': {movie: ['/covers/17.jpg']}};
 /* By-service folders under a limit come from TMDB's where-to-watch instead of the public lists, asking for rated films only (and

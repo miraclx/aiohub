@@ -415,7 +415,7 @@ export const placeCatalog = (place: string, picks: Record<string, Pick> | undefi
 const MINE = 'aiohub-';
 /* Home as AIOMetadata holds it. A collection sits right after the plain row above it, which is how AIOMetadata places one.
    `served`: the person's rows address on the hub, for the rows the hub serves them. */
-export function homeOf(rows: Row[], lists: boolean, trakt = false, served: Served | null = null, limit: Limit = 'all', picks?: Record<string, Pick>, off?: string[], shelf: Shelf[] = [], shares: Shared[] = []): {catalogs: Catalog[]; collections: {id: string; [key: string]: unknown}[]} {
+export function homeOf(rows: Row[], lists: boolean, trakt = false, served: Served | null = null, limit: Limit = 'all', picks?: Record<string, Pick>, off?: string[], shelf: Shelf[] = [], shares: Shared[] = [], art = ''): {catalogs: Catalog[]; collections: {id: string; [key: string]: unknown}[]} {
   const catalogs: Catalog[] = [], collections: {id: string; [key: string]: unknown}[] = [], sources = new Map<string, Catalog>();
   let above: {id: string; type: string} | undefined;
   for (const row of current(rows)) {
@@ -450,7 +450,8 @@ export function homeOf(rows: Row[], lists: boolean, trakt = false, served: Serve
       // Films and shows in one folder are taken in turn (AIOMetadata 4.2.3, collections.ts: `mergeMode`; without it, or before 3.9, all of
       // one and then all of the other).
       collections.push({kind: 'collection', id: item.id, title: row.title, hideTitle: false, backdropImageUrl: '', pinToTop: false, viewMode: item.viewMode, showAllTab: true, focusGlowEnabled: true, ...(above ? {after: above} : {}),
-        folders: made.map(({folder, title, parts, turns}) => ({id: folder.id, title, shape: folder.shape, hideTitle: folder.hideTitle, coverImageUrl: folder.cover, coverEmoji: '', sources: parts.map(({source}) => source), ...(turns ? {mergeMode: 'interleaved'} : {})}))});
+        // Its picture from the hub's own address, at twice the site's size (scripts/covers.py; learned:D-PX-1); with no address known, none.
+        folders: made.map(({folder, title, parts, turns}) => ({id: folder.id, title, shape: folder.shape, hideTitle: folder.hideTitle && !!art, coverImageUrl: art ? `${art}${folder.cover}` : '', coverEmoji: '', sources: parts.map(({source}) => source), ...(turns ? {mergeMode: 'interleaved'} : {})}))});
       for (const {parts} of made) for (const {catalog} of parts) sources.set(`${catalog.id}/${catalog.type}`, {...catalog, enabled: true, showInHome: false});
     } else if ((row.id === SHELF_ROW || row.id === LIKED_ROW) && row.on && served && shelf.length) {
       // The lists they made, or the ones they liked (shelf.ts): a wide tile for each, pictured by its best-known title. A Trakt
@@ -487,7 +488,8 @@ export function homeOf(rows: Row[], lists: boolean, trakt = false, served: Serve
   return {catalogs: [...catalogs, ...[...sources.values()].filter(item => !catalogs.some(made => made.id === item.id && made.type === item.type))], collections};
 }
 const address = (env: Env, made: Catalogs) => `${env.AIOM_ORIGIN}/stremio/${made.uuid}/manifest.json?v=${made.v}`;
-interface Want {rows: Row[]; settings: Settings; trakt?: string | null; lists?: string | null; reads?: string | null; served?: Served | null; picks?: Record<string, Pick>; shelf?: Shelf[]; shares?: Shared[]}
+/* `art`: the hub's own address, which folder pictures are sent from (homeOf). */
+interface Want {rows: Row[]; settings: Settings; trakt?: string | null; lists?: string | null; reads?: string | null; served?: Served | null; picks?: Record<string, Pick>; shelf?: Shelf[]; shares?: Shared[]; art?: string}
 interface Keys {tmdb: string; mdblist: string | null}
 type Wanted = ReturnType<typeof homeOf> & Record<string, unknown>;
 const groupOwner = (id: string) => `#g:${id}`;
@@ -515,7 +517,7 @@ const art = (settings: Settings, pattern: string = settings.ageBadge ? BETTER.re
 // without it nothing is recorded anywhere (the hub's shared key is one account, so it is never used for that).
 // `$reads` is their MDBList key kept while progress is Here: it only reads their lists, and records and hides nothing.
 const everywhere = (settings: Settings) => watchedTitles(settings) === 'everywhere';
-const wantedOf = (want: Want, keys: Keys, limit: Limit = 'all'): Wanted => ({...homeOf(want.rows, !!(keys.mdblist || want.lists || want.reads), !!want.trakt, want.served ?? null, limit, want.picks, offOf(want.settings), want.shelf, want.shares), ...looks(want.settings), ...art(want.settings), hideWatchedTrakt: !!want.trakt && everywhere(want.settings), $trakt: want.trakt ?? null,
+const wantedOf = (want: Want, keys: Keys, limit: Limit = 'all'): Wanted => ({...homeOf(want.rows, !!(keys.mdblist || want.lists || want.reads), !!want.trakt, want.served ?? null, limit, want.picks, offOf(want.settings), want.shelf, want.shares, want.art), ...looks(want.settings), ...art(want.settings), hideWatchedTrakt: !!want.trakt && everywhere(want.settings), $trakt: want.trakt ?? null,
   // A save (a favourite, the heart in some apps) is, to AIOMetadata, a watchlist add on every account its setup holds a key for,
   // and its saved list is read from there. One rule for everyone, MDBList sync: on (`lists`, a key of their own), ['mdblist'], so
   // their server passes each save and un-save on to their own MDBList watchlist and reads their saves from it ("What you do in
@@ -1023,8 +1025,9 @@ export const SETUPS_OWNER = NOBODY;
    12: a service's folder under a content limit asks for what is on it in the US, as every other Services folder does (2026-12-04).
    13: the Genres folders the hub makes (2026-12-04).
    14: each person's streams come through the hub (streams.ts), at an address of their own (2026-12-07).
-   15: Trending, Top Rated, Popular and the Learning Corner folder come from the hub (everyone.ts; docs/graph.md, step 3; 2026-12-08). */
-export const SETUPS_VERSION = 15, SETUPS = 'setups';
+   15: Trending, Top Rated, Popular and the Learning Corner folder come from the hub (everyone.ts; docs/graph.md, step 3; 2026-12-08).
+   16: every folder's picture comes from the hub's own address, not GitHub's (scripts/covers.py; learned:D-PX-1; 2026-12-08). */
+export const SETUPS_VERSION = 16, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {
@@ -1090,6 +1093,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   // Each person's own rows are read from this site's address. Without one (a sync started by no visit, and no SITE_ORIGIN) everyone's
   // own rows would be dropped from their Home, so nothing is changed.
   if (!rowsAt) return {state: 'error', message: 'The site’s own address is not known, so the apps were left as they are.'};
+  top.art = rowsAt;
   // And their streams from the hub too (streams.ts), at another address of their own, so a leaked one opens nothing else.
   const streamed = new Map<string, {address: string; kept: Streamed}>();
   for (const row of personRows.results as {id: string; data: string}[]) {
@@ -1099,14 +1103,14 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     streamed.set(row.id, stream); minted.push(...stream.writes);
   }
   if (minted.length) await env.DB.batch(minted);
-  const groups = (groupRows.results as {id: string; name: string; data: string}[]).map(row => {const own = JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>}; return {id: row.id, name: row.name, want: {rows: own.rows ?? top.rows, settings: settingsOf(top.settings, own.settings)} as Want};});
+  const groups = (groupRows.results as {id: string; name: string; data: string}[]).map(row => {const own = JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>}; return {id: row.id, name: row.name, want: {rows: own.rows ?? top.rows, settings: settingsOf(top.settings, own.settings), art: rowsAt} as Want};});
   const people = (personRows.results as {id: string; grp: string; name: string; data: string; jf: string}[]).map(row => {
     const own = JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>; trakt?: boolean; picks?: Record<string, boolean>; lists?: boolean}, group = groups.find(item => item.id === row.grp), above = group?.want ?? top;
     // Their key records and hides only while progress is kept in MDBList; with progress Here it is kept just to read their lists, on
     // their own setup.
     const at = served.get(row.id), hubTrakt = viaHub.has(row.id) && !!at, lists = own.lists ? watching.get(row.id) ?? null : null, reads = own.lists ? null : watching.get(row.id) ?? null;
     // Someone with Trakt or MDBList connected and no Home of their own gets those rows above the shared ones.
-    return {id: row.id, name: row.name, want: {rows: rowsOf(own.rows, above.rows, {trakt: hubTrakt, lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks, sharesFor(shares, row.id)), settings: settingsOf(above.settings, own.settings), lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id), shares} as Want, tracks: !!lists, jf: row.jf, streams: streamed.get(row.id)!.address};
+    return {id: row.id, name: row.name, want: {art: rowsAt, rows: rowsOf(own.rows, above.rows, {trakt: hubTrakt, lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks, sharesFor(shares, row.id)), settings: settingsOf(above.settings, own.settings), lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id), shares} as Want, tracks: !!lists, jf: row.jf, streams: streamed.get(row.id)!.address};
   });
 
   // Home. The hub has one setup on AIOMetadata, the Home everyone starts from; each person's own is made further down (syncFronts).

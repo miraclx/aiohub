@@ -441,7 +441,8 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.deepEqual(listed.collections[0].folders.map(item => [item.title, item.sources.map(source => source.type).join(' '), item.mergeMode]), [...['Apple TV', 'Netflix', 'Disney+', 'HBO Max', 'Prime Video', 'Paramount+', 'Crunchyroll', 'K-Drama+'].map(name => [name, 'movie series', 'interleaved']), ['Discovery+', 'series', undefined]]);
   assert.ok(listed.collections.flatMap(item => item.folders.flatMap(folder => folder.sources)).every(source => listed.catalogs.some(item => item.id === source.catalogId && item.type === source.type && item.enabled && !item.showInHome)));
   assert.deepEqual(listed.collections[0].after, {id: 'trakt.trending.movies', type: 'movie'}); // Trending Shows is off above, so not sent assert.deepEqual(listed.collections[2].after, {id: 'tmdb.top_rated', type: 'series'});
-  const folder = listed.collections[0].folders[0]; assert.equal(folder.title, 'Apple TV'); assert.match(folder.coverImageUrl, /^https:\/\//);
+  // Its picture from the hub's own address, at twice the site's size (scripts/covers.py).
+  const folder = listed.collections[0].folders[0]; assert.equal(folder.title, 'Apple TV'); assert.match(folder.coverImageUrl, /^https?:\/\/[^/]+\/covers\/apple-tv-2x-[0-9a-f]{8}\.jpg$/);
   assert.equal(listed.catalogs.find(item => item.id === folder.sources[0].catalogId && item.type === folder.sources[0].type).showInHome, false);
   assert.deepEqual(playerOf('Benjamin').config.collections.map(item => item.title), ['Services', 'Genres', 'Mixed Genre Collections']);
   assert.deepEqual(players().catalogModifications, [], 'AIOStreams shows no rows');
@@ -2402,7 +2403,7 @@ test('folders hold what they say: where each is filled from, and what a Home kep
   for (const [n, item] of SHIPPED.entries()) {assert.equal(new Set(item.folders.map(folder => folder.image)).size, item.folders.length); assert.deepEqual(item.folders.map(folder => [folder.title, folder.image, folder.kinds]), made[n].folders.map(folder => [folder.title, folder.image, folder.parts.map(part => part.part?.type ?? part.catalog.type)]));}
   // Two were renamed and their pictures, which carry the old names, replaced: a Home kept before says the new one, in its place, hidden as it was; a
   // name of someone's own stays.
-  const kept = (id, change) => current([oldRow(id, {covers: structuredClone(BEFORE.find(item => item.row === id).folders).map(change)})])[0], stop = 'https://raw.githubusercontent.com/itsrenoria/fusion-starter-kit/f2dfa43ed0b35394fe70a25b2b39349d582ba5d0/resources/widgets/genres/square/orangebyte/color/documentary-square-color.png';
+  const kept = (id, change) => current([oldRow(id, {covers: structuredClone(BEFORE.find(item => item.row === id).folders).map(change)})])[0], stop = SHIPPED.find(item => item.row === 'movies-by-genre').folders.find(folder => folder.title === 'Stop Motion').image;
   assert.deepEqual(kept('movies-by-genre', cover => cover.title === 'Arthouse Animation' ? {...cover, hidden: true} : cover).covers[9], {title: 'Stop Motion', image: stop, hidden: true});
   assert.equal(kept('movies-by-genre', cover => cover.title === 'Arthouse Animation' ? {...cover, title: 'Clay'} : cover).covers[9].title, 'Clay');
   assert.deepEqual(kept('mixed-genre', cover => cover).covers.map(cover => cover.title), ['Historical Blockbusters', 'Learning Corner', 'Myths and Legends', 'Techno Thrillers', 'Whodunits']);
@@ -2410,6 +2411,28 @@ test('folders hold what they say: where each is filled from, and what a Home kep
   const between = current([oldRow('mixed-genre', {covers: [{title: 'History, in order', image: SHIPPED.find(item => item.row === 'mixed-genre').folders.find(folder => folder.title === 'Learning Corner').was[0]}]})])[0].covers;
   assert.deepEqual(between.map(cover => [cover.title, cover.image]).find(([title]) => title === 'Learning Corner'), ['Learning Corner', '/covers/33.jpg']);
   assert.ok(!kept('mixed-genre', cover => cover).covers.some(cover => folderFits('mixed-genre', cover.image, 'kids'))); assert.deepEqual(homeOf([oldRow('mixed-genre')], true, false, null, 'kids').collections, []);
+});
+/* Every folder's picture is the hub's own (scripts/covers.py; learned:D-PX-1): the site's at its row's house size, the apps' twice that, each
+   a JPEG in public/covers under a size cap. 8 Dec: 45 came from GitHub as PNGs of about 400 KB (Discovery+ 2.5 MB), kept 5 minutes. */
+const jpegSize = bytes => {
+  assert.ok(bytes[0] === 0xff && bytes[1] === 0xd8, 'a JPEG');
+  for (let at = 2; at < bytes.length;) {const mark = bytes[at + 1], length = bytes.readUInt16BE(at + 2); if (mark >= 0xc0 && mark <= 0xc3) return [bytes.readUInt16BE(at + 7), bytes.readUInt16BE(at + 5)]; at += 2 + length;}
+  return null;
+};
+test('every folder’s picture is the hub’s own: a JPEG here, at its row’s house size for the site and twice that for the apps, under a size cap', () => {
+  const made = JSON.parse(readFileSync('worker/collections.json', 'utf8')), HOUSE = {'movies-by-service': [420, 242]}, read = path => readFileSync(`public${path}`);
+  for (const [n, row] of SHIPPED.entries()) {
+    const [w, h] = HOUSE[row.row] ?? [420, 235];
+    for (const [m, folder] of row.folders.entries()) {
+      const cover = made[n].folders[m].cover, what = `${row.title}: ${folder.title}`;
+      assert.match(folder.image, /^\/covers\/[\w-]+\.jpg$/, what); assert.match(cover, /^\/covers\/[\w-]+-2x-[0-9a-f]{8}\.jpg$/, what);
+      const one = read(folder.image), two = read(cover);
+      assert.deepEqual(jpegSize(one), [w, h], what); assert.ok(one.length <= 70_000, `${what}: ${one.length} bytes`);
+      assert.deepEqual(jpegSize(two), [w * 2, h * 2], what); assert.ok(two.length <= 200_000, `${what}, for the apps: ${two.length} bytes`);
+    }
+  }
+  // Kept for good by browsers and apps: a name is never given other art.
+  assert.match(readFileSync('public/_headers', 'utf8'), /\n\/covers\/\*\n {2}! Cache-Control\n {2}Cache-Control: public, max-age=31536000, immutable\n/);
 });
 /* The Services folders (worker/services.ts, worker/blend.ts). tests/service-blends.json: for the ten kinds made, what each list said in the US
    on 3 December 2026 and the sixty that came out of it, as measured then. */

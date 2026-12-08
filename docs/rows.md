@@ -184,6 +184,9 @@ A Home saved while there was a row of films and one of shows is read as the one 
 a folder hidden only if both hid it; named as in the films' row unless only the shows' was changed; the films' order first.
 A folder is known by its picture, or one it had before; a picture from fusion-starter-kit kept at refs/heads/main (before 3 Dec)
 is the same as the pinned one, so the folder is there once (it was there twice: Genres 97 folders, and its Home not saved).
+Every folder's picture is the hub's own (learned:D-PX-1; scripts/covers.py): a JPEG in public/covers at the row's house size for the
+site and twice that for the apps, sent from the hub's own address, never from GitHub; a picture once taken from there is kept as one it
+had before (`was`), so a saved Home still finds its folder.
 A row is sent with up to 80 folders, or as many as it is kept with if more: a Home left as it is always saves.
 Under a limit a search for films asks TMDB for rated ones. TMDB's search for shows takes no rating: AIOMetadata takes out what is
 rated above the limit after, and under Kids the search is kept to what is made for children.
