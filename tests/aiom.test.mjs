@@ -1004,13 +1004,14 @@ test('the stream label reaches AIOStreams: Standard to start with, another for w
   // A hub from before the ready-made labels: what it has stored is the label it started with, as bare text, and its setup was
   // given a shorter label for a day (here Compact). Nobody chose that old label, so it means Standard now: its next sync
   // sends Standard, with nothing saved by anyone. Full, picked, sends the old label to the letter, with the note on files that
-  // hold more than one episode at the end of its first line.
+  // hold more than one episode at the end of its first line, and each line break inside the condition of the line it starts
+  // (SETUPS_VERSION 20: read back as plain breaks, it is the old text).
   const old = {name: labels.fullWas.name, description: labels.fullWas.description};
   assert.equal(await putHub('compact'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.compact));
   assert.equal(await putHub(old), 200); assert.deepEqual((await owner('GET', '/api/state')).body.hub.defaults.formatter, old);
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.standard)); assert.deepEqual(adas(), []);
   assert.equal(await putHub('full'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.full));
-  assert.ok(labels.full.name.startsWith(old.name)); assert.equal(labels.full.description, old.description);
+  assert.ok(labels.full.name.startsWith(old.name)); assert.equal(labels.full.description.replace(/\{[^{}\[\]"]+\["\n"\|\|""\]\}/g, '\n'), old.description);
   assert.equal(await putHub('standard'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.standard));
 });
 let token, jf, uuid;
@@ -9302,7 +9303,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   for (const secret of [PLANTED, own.password, own.uuid]) assert.ok(!seen.includes(secret), `${secret} is not in the manager’s part`);
   assert.ok(Object.values(backup.tables).flatMap(part => part.locked ?? []).every(page => page.startsWith('b1.') && !page.includes(PLANTED)));
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined)); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0083'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0084'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));
