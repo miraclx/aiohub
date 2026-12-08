@@ -425,6 +425,19 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Re-check: in Strand, Odin, Nuvio, Streamyfin, Swiftfin and jellyfin-web, a film in another language with the setting on Smart,
   then Never; and after an AIOMetadata update (it may start picking itself).
 
+### L-PL-04 Releases mislabel which subtitle track is forced
+- Tags: players, subtitles
+- Seen: an anime episode's English tracks were "English - Full (Forced)", flagged forced, and "English - Signs-Songs", not flagged. With
+  Subtitles on Always the hub picked the signs and songs: it took the flag at its word, and the one unflagged English track was those.
+- Evidence: 8 Dec, the owner's play with Always set (private evidence under this id).
+- Confidence: told by the owner, 1 release; the naming (Full or Dialogue, Signs & Songs, Forced, Foreign parts, SDH) is the general
+  convention of release groups, not measured across releases.
+- Led to: a track's name decides what it holds, then its flag: full, dialogue or SDH in its name is every line; signs, songs, forced or
+  foreign parts only the forced ones; neither, the flag. Always picks the full lines; the default mode on a dub picks the signs and songs.
+  What was chosen for a play is kept on its sitting and shown in Activity's details.
+- Code: `worker/front.ts` (forcedOnly, subtitlePick, trackSaid, sized), `src/activity.tsx` (DeviceLine)
+- Re-check: when a pick is reported wrong; the players' own "remember for this series" covers a person's choice meanwhile.
+
 ### L-PL-03 Nuvio's "+" is its own library
 - Tags: players, trakt, mdblist
 - Seen: Nuvio's "+" on a title sent nothing to the hub (no FavoriteItems, no UserData in 25 minutes of logs around it) and

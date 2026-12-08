@@ -65,6 +65,10 @@ const TITLES = {
       MediaStreams: [{Type: 'Audio', Index: 0, Language: 'jpn'}, {Type: 'Subtitle', Index: 1, Language: 'eng', IsForced: true}, {Type: 'Subtitle', Index: 2, Language: 'eng'}, {Type: 'Subtitle', Index: 3, Language: 'fre'}]},
     {Id: 'subs-en', Name: 'EN', Path: 'https://streams.example/en.mkv', Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', DefaultAudioStreamIndex: 0, DefaultSubtitleStreamIndex: null,
       MediaStreams: [{Type: 'Audio', Index: 0, Language: 'eng'}, {Type: 'Subtitle', Index: 1, Language: 'eng', IsForced: true}, {Type: 'Subtitle', Index: 2, Language: 'eng'}]}]},
+  // Anime as releases label it (learned:L-PL-04): the full English lines flagged forced and named so, the signs and songs not flagged; one
+  // version in Japanese, one dubbed in English.
+  'film-anime': {Name: 'Blue Lantern', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: ['jpn', 'eng'].map(audio => ({Id: `anime-${audio}`, Name: audio.toUpperCase(), Path: `https://streams.example/anime-${audio}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', DefaultAudioStreamIndex: 0, DefaultSubtitleStreamIndex: null,
+    MediaStreams: [{Type: 'Audio', Index: 0, Language: audio}, {Type: 'Subtitle', Index: 1, Language: 'eng', IsForced: true, Title: 'English - Full (Forced)'}, {Type: 'Subtitle', Index: 2, Language: 'eng', IsForced: false, Title: 'English - Signs-Songs'}]}))},
   'film-gate': {Name: 'Lantern Road', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: ['1080p', '2160p'].map((name, n) => ({Id: `src${n}0000000000000000000000000000`, Name: name, Path: `https://streams.example/${n}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}))},
 };
 http.createServer(async (request, answer) => {
@@ -1802,7 +1806,7 @@ test('subtitles, per person and inherited: the user every app reads (signing in,
   const ask = async (app, path, method = 'GET', body) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: app.auth}, body: body === undefined ? undefined : JSON.stringify(body)}); return {status: got.status, body: await got.json().catch(() => null)};};
   const said = user => [user.Configuration.SubtitleMode, user.Configuration.SubtitleLanguagePreference];
   const everywhere = async app => {const me = await ask(app, '/Users/Me'), byId = await ask(app, `/Users/${app.me}`); assert.equal(me.status, 200); assert.deepEqual(said(byId.body), said(me.body)); assert.equal(me.body.Configuration.PlayDefaultAudioTrack, true, 'the rest as their server says'); return said(me.body);};
-  const starts = async app => Object.fromEntries((await ask(app, `/Items/film-subs/PlaybackInfo?UserId=${app.me}`, 'POST', {DeviceProfile: {}})).body.MediaSources.map(source => [source.Name, source.DefaultSubtitleStreamIndex]));
+  const starts = async (app, item = 'film-subs') => Object.fromEntries((await ask(app, `/Items/${item}/PlaybackInfo?UserId=${app.me}`, 'POST', {DeviceProfile: {}})).body.MediaSources.map(source => [source.Name, source.DefaultSubtitleStreamIndex]));
   const state = async () => (await owner('GET', '/api/state')).body.hub;
   const person = async change => {const p = (await state()).people.find(one => one.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: change(p.settings), can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v})).status, 200);};
   const group = async change => {const p = (await state()).people.find(one => one.id === 'ada'), g = (await state()).groups.find(one => one.id === p.groupId); assert.equal((await owner('PUT', `/api/groups/${g.id}`, {name: g.name, rows: g.rows, settings: change(g.settings), paused: !!g.paused, v: g.v})).status, 200);};
@@ -1818,12 +1822,24 @@ test('subtitles, per person and inherited: the user every app reads (signing in,
   let app = await signIn(); assert.deepEqual(said(app.user), ['Smart', 'eng']); assert.deepEqual(await everywhere(app), ['Smart', 'eng']);
   // Each version starts with it: the Japanese one with full English subtitles, the English one with only its forced lines.
   assert.deepEqual(await starts(app), {JP: 2, EN: 1});
+  // A track's name says what it holds before its flag does: in Japanese the full lines (named Full, flagged forced), dubbed the signs and
+  // songs (named so, not flagged).
+  assert.deepEqual(await starts(app, 'film-anime'), {JPN: 1, ENG: 2});
   // A setting the page can choose and nothing else.
   {const p = (await state()).people.find(one => one.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: {...p.settings, subtitleMode: 'sometimes'}, can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v})).status, 400);}
   // The hub's choice for everyone, then her group's, then her own: the nearest wins, as for any setting. Each reaches the app she is
   // already signed in on, with no new sign-in.
   await everyone(defaults => ({...defaults, subtitleMode: 'always'})); assert.deepEqual(await everywhere(app), ['Always', 'eng']); assert.deepEqual(await starts(app), {JP: 2, EN: 2});
+  // Always is the full lines, never the signs and songs (8 Dec: picked for Always while the full lines were flagged forced).
+  assert.deepEqual(await starts(app, 'film-anime'), {JPN: 1, ENG: 1});
+  // The choice is kept on the sitting that plays it and shown in Activity's details: the track, and why.
+  assert.equal((await ask(app, '/Sessions/Playing', 'POST', {ItemId: 'film-anime', MediaSourceId: 'anime-eng', PositionTicks: 0})).status, 204);
+  const subsOf = async () => {for (let i = 0; i < 50 && !sql("SELECT count(*) AS n FROM sittings WHERE item = 'film-anime'")[0].n; i++) await new Promise(done => setTimeout(done, 100)); return sql("SELECT subtitles FROM sittings WHERE item = 'film-anime'").map(row => row.subtitles);};
+  assert.deepEqual(await subsOf(), ['English · Full (Always)']);
+  assert.equal((await owner('GET', '/api/activity')).body.sittings.find(row => row.item === 'film-anime')?.subtitles, 'English · Full (Always)');
+  sql("DELETE FROM sittings WHERE item = 'film-anime'; DELETE FROM plays WHERE item = 'film-anime'");
   await group(settings => ({...settings, subtitleMode: 'forced', subtitles: ['French', 'English']})); assert.deepEqual(await everywhere(app), ['OnlyForced', 'fre']); assert.deepEqual(await starts(app), {JP: 1, EN: 1});
+  assert.deepEqual(await starts(app, 'film-anime'), {JPN: 2, ENG: 2});
   await person(settings => ({...settings, subtitleMode: 'never'})); assert.deepEqual(await everywhere(app), ['None', 'fre']); assert.deepEqual(await starts(app), {JP: -1, EN: -1});
   await person(settings => ({...settings, subtitleMode: 'always'})); assert.deepEqual(await starts(app), {JP: 3, EN: 2}, 'French first, then English where there is no French');
   await person(settings => ({...settings, subtitleMode: 'file'})); assert.deepEqual(await everywhere(app), ['Default', 'fre']); assert.deepEqual(await starts(app), {JP: null, EN: null}, 'as the file and their server say');

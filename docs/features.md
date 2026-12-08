@@ -117,6 +117,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **When subtitles come on**, under Playback, Subtitles: "When the audio isn't in your language" (the default), Always, Only forced
   lines, Never, or As the file says; for a person, a group or the whole hub. The apps are told it with the person's language, and
   each version of a title starts with the subtitle it calls for. Some apps keep a choice of their own (Players, Subtitles on or off).
+  A track's name says what it holds before its flag does: "Full", "Dialogue" or "SDH" is every line, "Signs", "Songs", "Forced" or
+  "Foreign parts" only the forced ones, so Always picks the full lines of an anime release that flags them forced. What was chosen for
+  each play shows in Activity's details ("Subtitles: English · Full (Always)", or "none in your language").
 - **Skip credits on films.** When their AIOMetadata has no markers for a film, the hub asks IntroDB for its end credits. The
   server's own markers always win, and shows are left to it.
 - **Playback settings**, under Playback: Quality (Data saver, Balanced, Best), Largest file, Audio languages, Instant streams

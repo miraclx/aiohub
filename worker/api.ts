@@ -1584,8 +1584,9 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
   // week to `to` (front.ts), with its title; the week to now with no end (a report's time is the app's request's, never checked
   // against the clock here).
   const upto = to < time ? to : Number.MAX_SAFE_INTEGER;
-  // `version`: the version it played, in brief ("1080p · 12.4 GB"; front.ts, versionOf), when known.
-  const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.version FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item WHERE s.hub = ?1 AND s.updated > ?2 AND s.updated <= ?3 ${within(whose, 's.person', 4)} ORDER BY s.updated DESC LIMIT 1000`).bind(...(whose ? [hub, to - WEEK, upto, whose.id] : [hub, to - WEEK, upto])).all();
+  // `version`: the version it played, in brief ("1080p · 12.4 GB"; front.ts, versionOf), when known; `subtitles`, the subtitle it started
+  // with as the hub chose it, said ("English · Full (Always)"; front.ts, subtitlePick), when known.
+  const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.version, s.subtitles FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item WHERE s.hub = ?1 AND s.updated > ?2 AND s.updated <= ?3 ${within(whose, 's.person', 4)} ORDER BY s.updated DESC LIMIT 1000`).bind(...(whose ? [hub, to - WEEK, upto, whose.id] : [hub, to - WEEK, upto])).all();
   // One with too little played is left out once it is over (see brief); while it may still be playing, it shows.
   // A title marked unwatched after it was played is a line of its own (front.ts, unmarked: `undone`), always shown.
   // A stretch in which nothing was played, the player only opened again where it was left (the app back from sleep, paused on
@@ -1613,7 +1614,7 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
   // or so (one a minute gives 15, one every ten seconds 90), and heard within it. A sleeping Mac wakes to report once every 16
   // or 17 minutes: one a wake, so it stops being said at its first.
   const USED_FROM = 1000, OFTEN = 10, using = (row: Row) => !person && row.playing && row.paused && time - row.updated < 900 && row.pace >= OFTEN && row.reports >= USED_FROM;
-  return kept.map(row => {const {over, reached, undone, reports, pace: _, version, ...bare} = row as typeof row & {over: number; reached: number; version: string | null}, whole = version ? {...bare, version} : bare, rest = using(row) ? {...whole, used: reports} : whole; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
+  return kept.map(row => {const {over, reached, undone, reports, pace: _, version, subtitles, ...bare} = row as typeof row & {over: number; reached: number; version: string | null; subtitles: string | null}, whole = {...bare, ...(version ? {version} : {}), ...(subtitles ? {subtitles} : {})}, rest = using(row) ? {...whole, used: reports} : whole; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
 }
 /* ---------- backups (backup.ts) ---------- */
 /* A backup is begun with the manager's password again, as Advanced is: it holds the hub's keys and everyone's app passwords. It answers
