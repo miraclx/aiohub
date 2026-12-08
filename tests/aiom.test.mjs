@@ -1368,7 +1368,7 @@ test('SubSource’s subtitles come after everyone else’s, two of a language at
     assert.deepEqual(await ask(), {status: 200, text: plain});
   } finally {fake.streamAnswer = undefined;}
 });
-test('a subtitle track from SubSource is named so in the apps, as AIOMetadata names an external one: “English (SubSource)”, a repeat numbered, a release and its flags kept; OpenSubtitles’ stay as they were', async () => {
+test('a subtitle track from SubSource is named so in the apps, as AIOMetadata names an external one: “English (SubSource)”, its Title “SubSource” (Strand shows “English - <Title>” and sorts by it), a repeat numbered “SubSource 2”, a release and its flags kept; OpenSubtitles’ stay as they were', async () => {
   const sub = (fields) => ({Type: 'Subtitle', Codec: 'subrip', IsTextSubtitleStream: true, IsExternal: true, ...fields});
   const id = packedId(1, 990311);
   // As AIOMetadata 4.2.3 names what the hub's address gave it (subtitles.ts, subtitleTitles): the language, the label, the flags.
@@ -1379,8 +1379,8 @@ test('a subtitle track from SubSource is named so in the apps, as AIOMetadata na
   try {
     const got = await raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})}); assert.equal(got.status, 200);
     assert.deepEqual(JSON.parse(got.text).MediaSources[0].MediaStreams.map(stream => [stream.Index, stream.DisplayTitle, stream.Title]), [
-      [2, 'English - Film.2026.en', 'Film.2026.en'], [3, 'English (external)', 'English'], [4, 'English (SubSource)', 'English (SubSource)'], [5, 'English 2 - SDH (SubSource)', 'English 2 - SDH (SubSource)'],
-      [6, 'English - Film.2026.ENG - Forced (SubSource)', 'Film.2026.ENG']]);
+      [2, 'English - Film.2026.en', 'Film.2026.en'], [3, 'English (external)', 'English'], [4, 'English (SubSource)', 'SubSource'], [5, 'English - SDH (SubSource 2)', 'SubSource 2'],
+      [6, 'English - Film.2026.ENG - Forced (SubSource)', 'SubSource · Film.2026.ENG']]);
   } finally {VERSIONS.delete(id);}
 });
 // The right file first, with what TMDB lists under the show's own name and her languages (front.ts, kinOf; versions.ts): one TMDB

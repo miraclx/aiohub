@@ -16,6 +16,8 @@ Newest first. Dates are the commit dates on `main`.
 - SubSource under Hub, Sources, Subtitles in two short lines: "Subtitles from SubSource beside OpenSubtitles, in each person's
   languages." and "Through SubSource's public add-on server, which sees the key and the titles asked for. 7,200 lookups a day for the
   whole hub." The key link, the line for a server without SubSource and the warning on saving are as short.
+- A SubSource subtitle track's title is "SubSource", "SubSource 2" or "SubSource · <release>", so apps that name a track by its
+  language and title read "English - SubSource 2" instead of "English - 2 (SubSource)", and list it after the file's own tracks.
 - Before a big release goes by the day it opens in cinemas where each person watches, as before; with no day listed for their
   country, or no country known yet (and on a hub's or a group's Home), it goes by TMDB's own date and now says whose: "out 18 Dec in
   the US". A release that opens somewhere two or more weeks after TMDB's date stays on there for its week after, and is over for each
