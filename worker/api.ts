@@ -32,7 +32,8 @@ import {dueQuery, keeping, voided} from './kept';
 import {BACKUP_TABLES, backupHeader, backupPage, restoreHub, restorePage, stampFor, stamped, unrestored} from './backup';
 import {FORMAT, VERSION} from '../src/backup';
 import {forgetAnswers} from './source';
-import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded, hubToday, limitOf, pastOf, rateOf, rateQuery, shareOf, tenth, today, todayOf} from './requests';
+import {readsOf, readsQuery} from './reads';
+import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded, hubToday, limitOf, pastOf, rateAsk, ratedAs, shareOf, tenth, today, todayOf} from './requests';
 import type {CountRow} from './requests';
 import type {Env} from './util';
 import {uptimeOf} from './uptime';
@@ -336,7 +337,7 @@ const silentOf = (rows: unknown[]) => {
    zone of its reader's. `time`: unix seconds. */
 export async function needsNow(env: Env, hub: {id: string; data: string}, time: number): Promise<{person: {id: string; name: string}; key: string; text: string}[]> {
   const data = JSON.parse(hub.data) as HubData;
-  const [people, groups, ready, traktLinks, syncs, tolds, levels, owed, counts, silent, facts] = await env.DB.batch([
+  const [people, groups, ready, traktLinks, syncs, tolds, levels, owed, counts, silent, facts, readRows] = await env.DB.batch([
     env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     env.DB.prepare('SELECT id, data FROM groups WHERE hub = ?').bind(hub.id),
     env.DB.prepare("SELECT DISTINCT owner FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
@@ -344,6 +345,8 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
     syncQuery(env, hub.id, null), pauseQuery(env), levelQuery(env, hub.id, null), owedQuery(env, hub.id, null), busyQuery(env, hub.id), silentQuery(env, hub.id, null, time),
     // For the hub's own lines (hubNeedsOf): when it was made, the last backup begun, whether anything was left behind, and servers' names.
     env.DB.prepare("SELECT h.created, (SELECT at FROM rows_cache WHERE hub = h.id AND person = '#hub' AND kind = 'backup') AS backupAt, EXISTS (SELECT 1 FROM secrets WHERE hub = h.id AND kind >= 'left:' AND kind < 'left;') AS left, (SELECT items FROM rows_cache WHERE hub = h.id AND person = '#hub' AND kind = 'uptime') AS names FROM hubs h WHERE h.id = ?").bind(hub.id),
+    // The database's reads today (reads.ts), for its line past 70%.
+    readsQuery(env),
   ]);
   const persons = people.results as unknown as PersonRow[], linked = new Set((ready.results as {owner: string}[]).map(row => row.owner));
   const traktOf = env.TRAKT_CLIENT_ID ? await links(env, hub.id, traktLinks.results as {owner: string; value: string}[]) : {};
@@ -363,12 +366,13 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const late = fact?.left ? [...new Set((await leftShown(env, hub.id)).filter(one => one.late).map(one => one.host))].map(host => ({host, name: name(`https://${host}`)})) : [];
   const busy = busyOf(env, counts.results as CountRow[], hub.id), own = (key: string, text: string) => ({person: {id: HUB_OWNER, name: ''}, key, text});
   return [...(reached ? [own(HUB_NEED, hubReached('midnight UTC'))] : []), ...(busy ? [own(`busy ${new Date(time * 1000).toISOString().slice(0, 10)}`, busySaid(busy, 'midnight UTC'))] : []),
-    ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created}, time * 1000).map(one => own(one.key, one.text)),
+    // (The database's line once a day, by the day, as the busy day's: reads.ts.)
+    ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created, reads: (reads => reads?.past ? {share: reads.share, until: 'midnight UTC'} : null)(readsOf(env, readRows.results))}, time * 1000).map(one => own(one.key === 'reads' ? `reads ${new Date(time * 1000).toISOString().slice(0, 10)}` : one.key, one.text)),
     ...needsOfPeople(shown, leftOf(await sittingsOf(env, hub.id, undefined, time), time), time * 1000)];
 }
 async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
-  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, ...queued] = await env.DB.batch([
+  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, readRows, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
@@ -392,10 +396,10 @@ async function state(env: Env, who: Who) {
       (SELECT at FROM runs WHERE job = 'streams-ready') AS streamsAt, (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'streams-behind') AS streamsBehind,
       (SELECT items FROM rows_cache WHERE hub = '#site' AND person = '#hub' AND kind = 'servers') AS health, (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'uptime') AS names,
       (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'failover') AS failover, (SELECT count(*) FROM server_history WHERE hub = ?1 AND switched >= 1000 * json_extract((SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'failover' AND json_valid(items)), '$.moved.at')) AS movedOn,
-      (SELECT json_group_array(DISTINCT substr(kind, instr(kind, '@') + 1)) FROM secrets WHERE hub = ?1 AND ((kind >= 'aiom@' AND kind < 'aiom@~') OR (kind >= 'catalogs@' AND kind < 'catalogs@~') OR (kind >= 'players@' AND kind < 'players@~')) AND substr(kind, -8) != '-pending') AS readyHosts,
+      (SELECT json_group_array(DISTINCT host) FROM (SELECT substr(kind, instr(kind, '@') + 1) AS host FROM secrets WHERE +hub = ?1 AND ((kind >= 'aiom@' AND kind < 'aiom@~') OR (kind >= 'catalogs@' AND kind < 'catalogs@~') OR (kind >= 'players@' AND kind < 'players@~')) AND substr(kind, -8) != '-pending' ORDER BY owner, kind)) AS readyHosts,
       (SELECT at FROM runs WHERE job = 'homes-ready') AS homesAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'home-behind') AS homesDue, (SELECT count(*) FROM secrets WHERE hub = ?1 AND kind = 'aiom') AS homesPeople,
       (SELECT json_group_object(url, n) FROM (SELECT j.value AS url, count(*) AS n FROM rows_cache r, json_each(r.items) j WHERE r.hub = ?1 AND r.kind = 'home-behind' AND json_valid(r.items) GROUP BY j.value)) AS homesBehind,
-      (SELECT at FROM runs WHERE job = 'leaving') AS leftAt, (SELECT count(*) FROM secrets WHERE hub = ?1 AND (kind = 'players-was' OR substr(kind, 1, 5) = 'left:')) AS leftDue,
+      (SELECT at FROM runs WHERE job = 'leaving') AS leftAt, (SELECT count(*) FROM secrets WHERE +hub = ?1 AND (kind = 'players-was' OR (kind >= 'left:' AND kind < 'left;'))) AS leftDue,
       (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'backup') AS backupAt, (SELECT created FROM hubs WHERE id = ?1) AS made, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'needs') AS needsAt,
       (SELECT max(at) / 1000 FROM server_history WHERE hub = ?1) AS historyAt, (SELECT count(*) FROM server_history WHERE hub = ?1 AND body IS NOT NULL) AS historyKept, (SELECT count(*) FROM server_history WHERE hub = ?1 AND big > 0) AS historyBig,
       (SELECT count(*) FROM secrets s WHERE s.kind = 'aiom' AND s.hub = ?1 AND NOT EXISTS (SELECT 1 FROM server_history c WHERE c.hub = s.hub AND c.person = s.owner AND (c.body IS NOT NULL OR c.big > 0))) AS historyToCopy,
@@ -430,9 +434,9 @@ async function state(env: Env, who: Who) {
     // Today's requests on this whole copy and this hub's people, for the busy-day warning and who is past their daily limit
     // (requests.ts): the manager's own view only.
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : busyQuery(env, hub.id),
-    // Requests per hour of watching on this hub lately (requests.ts, rateOf), for what a daily limit buys: one number, the same for
+    // Requests per hour of watching on this hub lately (requests.ts, rateAsk: kept ten minutes by each running copy), for what a daily limit buys: one number, the same for
     // everyone on the hub.
-    rateQuery(env, hub.id),
+    rateAsk(env, hub.id),
     // The lists people here shared with the hub (shared.ts): each person's Home lists everyone else's.
     sharesQuery(env, hub.id),
     // Trouble at the hub's two servers lately (servers.ts), for the manager's Servers card and People.
@@ -445,6 +449,8 @@ async function state(env: Env, who: Who) {
     owedQuery(env, hub.id, mine ?? null),
     // An app of someone's that stopped reporting plays (silentQuery), for the manager's Needs a look.
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : silentQuery(env, hub.id, null),
+    // The database's reads today on this whole copy (reads.ts), for the manager's Today card and Needs a look: one row.
+    mine ? env.DB.prepare('SELECT 1 WHERE 0') : readsQuery(env),
     // Whose For you or Right now rows wait for their pick after a change, and what the time they are ready by goes on (foryou.ts,
     // pickingOf): every change waiting on the site counts, as the cron picks one person a run whatever the hub.
     ...queueAsk(env, hub.id, mine ?? null),
@@ -516,6 +522,8 @@ async function state(env: Env, who: Who) {
       ...(mine ? {} : {usual: {aiostreams: env.UP_ORIGIN ?? '', aiometadata: env.AIOM_ORIGIN ?? ''}}),
       // A busy day, past 60% of the site's allowance (DAILY_REQUESTS, requests.ts): for the manager only, and only then.
       ...(mine ? {} : (busy => busy ? {busy} : {})(busyOf(env, counts.results as CountRow[], hub.id))),
+      // The database's reads today against the Free plan's (reads.ts): for the manager only, and only on the Free plan.
+      ...(mine ? {} : (reads => reads ? {reads} : {})(readsOf(env, readRows.results))),
       // The address called when Home changes is read from the vault for the manager's own session only: never for a person's,
       // the manager's view of a person's page included.
       ...(mine ? {manager: !!who.manager} : {jobs: jobsOf({...jobs.results[0] as Record<string, unknown>, leftDue: leaving.reduce((sum, one) => sum + one.count, 0), ...(told ? {traktUntil: told} : {}), ...(keptNow ? {keptAt: keptNow.made ? Math.floor(keptNow.made / 1000) : null, keptDue: keptNow.due} : {}), ...homesOf(env, hub.data, groups.results as unknown as GroupRow[], people.results as unknown as PersonRow[], picked.results as {person: string; day: string; sig: string}[])}, {forYouHour: pickHour(env), dailyHour: DAILY_HOUR, recsHour: dayHour(env), every: runEvery(env) / 1000}, typeof (jobs.results[0] as {noticeHost?: unknown}).noticeHost === 'string' ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE) ?? '' : '')}),
@@ -525,7 +533,7 @@ async function state(env: Env, who: Who) {
       // this hub gets it.
       setupPage: keys.results.some(row => (row as {kind: string}).kind === NOTICE_PAGE) ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE_PAGE) ?? '' : '',
       // Requests per hour of watching here lately, so the Daily limit setting can say what a share buys.
-      perHour: rateOf(rate.results[0] as {requests: number; seconds: number} | undefined),
+      perHour: ratedAs(env, hub.id, rate),
       // The hub's daily budget a share is of (requests.ts, budgetOf), 0 for none: one number, the same for everyone on the hub.
       dailyBudget: budget,
       // For the manager: the budget they set under General (0 for none), the site's allowance (DAILY_REQUESTS, 0 for none), and

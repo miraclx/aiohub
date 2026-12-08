@@ -109,7 +109,7 @@ export async function streams(request: Request, env: Env, ctx: ExecutionContext,
   const manifest = rest === '/manifest.json';
   // The hub's setups on the listed servers and the person's own record, with the manifests kept (only when one is asked for), in one trip.
   const [vault, copies] = await env.DB.batch([
-    env.DB.prepare("SELECT owner, kind, value FROM secrets WHERE hub = ?1 AND ((owner = '#hub' AND (kind = 'players' OR (kind >= ?4 AND kind < ?5))) OR (owner = ?2 AND kind = ?3))").bind(owner.hub, owner.person, STREAMS, READY, `${READY}~`),
+    env.DB.prepare("SELECT owner, kind, value FROM secrets WHERE (hub = ?1 AND owner = '#hub' AND kind = 'players') OR (hub = ?1 AND owner = '#hub' AND kind >= ?4 AND kind < ?5) OR (hub = ?1 AND owner = ?2 AND kind = ?3) ORDER BY owner, kind").bind(owner.hub, owner.person, STREAMS, READY, `${READY}~`),
     manifest ? env.DB.prepare('SELECT person, kind, at, items FROM rows_cache WHERE hub = ?1 AND person IN (?2, ?3) AND kind >= ?4 AND kind < ?5').bind(owner.hub, '#hub', owner.person, MANIFEST, `${MANIFEST}~`) : env.DB.prepare('SELECT 1 WHERE 0'),
   ]);
   const rows = vault.results as {owner: string; kind: string; value: string}[], open = <T>(who: string, kind: string) => unseal<T>(env, `${owner.hub}/${who}/${kind}`, rows.find(row => row.owner === who && row.kind === kind)?.value);

@@ -219,3 +219,15 @@ export const rateOf = (row: {requests?: number; seconds?: number} | undefined) =
   const seconds = Number(row?.seconds) || 0, requests = Number(row?.requests) || 0;
   return seconds < ENOUGH_WATCHING || requests <= 0 ? FALLBACK_RATE : Math.max(1, Math.round(requests / (seconds / 3600)));
 };
+/* The rate as this running copy last worked it out, by hub, for RATE_KEEP: a week's average moves by little in ten minutes, and each page
+   the manager opens read the week's sittings for it (about 200 rows, 444 times on 7 Dec 2026). rateAsk is the statement for a page's
+   batch, or one that reads nothing while the copy has it; ratedAs the number, from either. Always read in the test run, which changes
+   sittings behind the Worker's back. */
+const RATE_KEEP = 600_000, rates = new Map<string, {rate: number; at: number}>();
+const keptRate = (env: Env, hub: string) => {const kept = rates.get(hub); return kept && !TESTING(env) && Date.now() - kept.at < RATE_KEEP ? kept.rate : null;};
+export const rateAsk = (env: Env, hub: string) => keptRate(env, hub) === null ? rateQuery(env, hub) : env.DB.prepare('SELECT 1 WHERE 0');
+export function ratedAs(env: Env, hub: string, got: D1Result) {
+  const kept = keptRate(env, hub); if (kept !== null) return kept;
+  const rate = rateOf(got.results[0] as {requests?: number; seconds?: number} | undefined);
+  if (rates.size > 500) rates.clear(); rates.set(hub, {rate, at: Date.now()}); return rate;
+}

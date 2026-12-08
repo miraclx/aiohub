@@ -564,6 +564,8 @@ export interface Left {uuid: string; password: string; at: string; kind: string;
    old setup's history was read into the copy here, so the setup left behind need not be read again (history.ts, verify). */
 interface Moving {password: string; at: string; made?: Catalogs; history?: 'sent' | 'done' | 'none'; page?: string; since?: number; tries?: number; fromKept?: boolean; read?: boolean}
 export const LEFT = 'left:', LEAVE_FOR = 30 * 86_400, LATE_EVERY = 7 * 86_400;
+// Every kind that begins with LEFT lies from LEFT up to this (':' and ';' are next to each other).
+const LEFT_TO = 'left;';
 const NEW = '-new', LEAVE_AFTER = 600, LOST_AGAIN = 600, CARRY_WAIT = 5000, AT_ONCE_WAIT = 8000, HISTORY_WAIT = 1800, HISTORY_TRIES = 3;
 const hostOf = (origin: string) => {try {return new URL(origin).host;} catch {return origin;}};
 // Left behind, to be removed by the cron: not before LEAVE_AFTER, so another running copy still using it for a moment (front.ts, REMEMBER) is not cut off.
@@ -917,6 +919,8 @@ async function dropHome(env: Env, hub: string, owner: string, kind = 'catalogs')
    them from the setup they are on (so with its poster settings applied). Kept per hub, per person (the hub's own page as the hub) and
    per row, with the fingerprint of what that row was last sent as: a save that changes one row asks AIOMetadata for that row only. */
 const PREVIEW_KEEP = 3600, PREVIEW_WAIT = 8000, PREVIEWS_AT_ONCE = 4, PREVIEW = 'preview:';
+// The kinds that begin with PREVIEW, as a range of the table's key (a LIKE reads every row kept for them).
+const PREVIEW_TO = 'preview;';
 /* `now`: what the hub's or a group's first Right now row holds, as most people will see it; `going`: everything going on, in the
    order the rows take it (foryou.ts, goingHere), for its other Right now rows and its kinds of pick; `off`, the kinds it was worked
    out without, so a kind switched on since is not said to have nothing. */
@@ -930,7 +934,7 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
   const [found, secrets, kept, plays, grouped, picked, shares, going] = await env.DB.batch([
     env.DB.prepare('SELECT p.data AS mine, g.id AS grp, g.data AS theirs FROM people p JOIN groups g ON g.hub = p.hub AND g.id = p.grp WHERE p.hub = ? AND p.id = ?').bind(hub.id, person ?? ''),
     env.DB.prepare("SELECT owner, kind, value FROM secrets WHERE hub = ? AND (owner IN (?, ?) OR owner LIKE '#g:%') AND kind IN ('catalogs', 'mdblist', ?, ?, ?)").bind(hub.id, who, HUB_OWNER, PLAYER, LINK, ROWS),
-    env.DB.prepare('SELECT kind, at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind LIKE ?').bind(hub.id, who, `${PREVIEW}%`),
+    env.DB.prepare('SELECT kind, at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind >= ? AND kind < ?').bind(hub.id, who, PREVIEW, PREVIEW_TO),
     // Whether they played anything here, and whether they fetched a title's file here (played or downloaded: Recommended and New
     // for you go on downloads too, data.ts, reaches).
     // (And whether their Trakt sync is on: Up Next from the Home above is only for those it is off for, data.ts, nextFor.)
@@ -996,7 +1000,7 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
   if (fresh.length) await env.DB.batch([
     ...fresh.map(item => env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub.id, who, `${PREVIEW}${item.row}`, time, JSON.stringify({sig: item.sig, posters: item.posters}))),
     // Rows no longer shown are let go after a day.
-    env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind LIKE ? AND at < ?').bind(hub.id, who, `${PREVIEW}%`, time - 86400),
+    env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind >= ? AND kind < ? AND at < ?').bind(hub.id, who, PREVIEW, PREVIEW_TO, time - 86400),
   ]);
   return {rows: out, ...shownNow};
 }
@@ -1366,7 +1370,9 @@ const removed = (env: Env, kind: string, setup: {uuid: string; password: string;
   : fetch(`${setup.at ?? env.AIOM_ORIGIN}/api/config/delete-user/${setup.uuid}`, {method: 'DELETE', headers: JSON_HEADERS, body: JSON.stringify({password: setup.password}), signal: AbortSignal.timeout(AT_ONCE_WAIT)}).then(answer => GONE.includes(answer.status), () => false);
 /* Every setup the hub has, made, being made or left behind (left:), with what kind of setup each is and the row it is kept in. */
 async function setupsOf(env: Env, hub: string, behind = false) {
-  const rows = (await env.DB.prepare(`SELECT owner, kind, value FROM secrets WHERE hub = ? AND (kind IN (${behind ? "'players-was'" : "'players', 'players-was', 'catalogs', 'aiom', 'catalogs-new', 'aiom-new'"}) OR substr(kind, 1, 5) = ?${behind ? '' : ' OR (owner = ? AND kind >= ? AND kind < ? AND substr(kind, -8) != \'-pending\') OR (kind >= ? AND kind < ?) OR (kind >= ? AND kind < ?)'})`).bind(hub, LEFT, ...(behind ? [] : [HUB_OWNER, READY, `${READY}~`, `${PLAYER}${READY_HOME}`, `${PLAYER}${READY_HOME}~`, `catalogs${READY_HOME}`, `catalogs${READY_HOME}~`])).all<{owner: string; kind: string; value: string}>()).results;
+  // (By kind: `+hub` keeps SQLite from reading every secret of the hub by the key instead, and looks each kind up in secrets_kind, a
+  // range for each family. In the key's order, as before.)
+  const rows = (await env.DB.prepare(`SELECT owner, kind, value FROM secrets WHERE +hub = ?1 AND (kind IN (${behind ? "'players-was'" : "'players', 'players-was', 'catalogs', 'aiom', 'catalogs-new', 'aiom-new'"}) OR (kind >= ?2 AND kind < ?3)${behind ? '' : " OR (owner = ?4 AND kind >= ?5 AND kind < ?6 AND substr(kind, -8) != '-pending') OR (kind >= ?7 AND kind < ?8) OR (kind >= ?9 AND kind < ?10)"}) ORDER BY owner, kind`).bind(hub, LEFT, LEFT_TO, ...(behind ? [] : [HUB_OWNER, READY, `${READY}~`, `${PLAYER}${READY_HOME}`, `${PLAYER}${READY_HOME}~`, `catalogs${READY_HOME}`, `catalogs${READY_HOME}~`])).all<{owner: string; kind: string; value: string}>()).results;
   const out: {owner: string; row: string; kind: string; setup: {uuid: string; password: string; at?: string} | null; at: string}[] = [];
   for (const row of rows) {
     // (Kept ready on another server, Streams' or Home's: `<kind>@<host>`.)

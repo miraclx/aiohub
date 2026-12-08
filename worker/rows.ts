@@ -348,9 +348,13 @@ export interface Seen extends Item {at: number; by: Source[]}
 // `short`: a page of an account's list that was needed could not be read just now (itemsOf), so what was kept of it stands in.
 export interface Watching {items: Seen[]; known: boolean; unfinished: boolean; short: boolean; trakt: boolean; mdblist: boolean; here: Here; since: number}
 const MDB_HISTORY: Served = {...SERVED['recently-watched'], kind: 'mdb_history'};
+/* The kept pages of someone's history (`history`, `history.2`, …, and `mdb_history`; ?1 the hub, ?2 the person), by the table's key: each
+   kind with the hub and person beside it and the numbered ones as a range, which SQLite looks up one by one. A LIKE, or the hub and
+   person said once outside the kinds, reads every row kept for the person instead (learned:L-CO-02). */
+export const HISTORY_OF = "(hub = ?1 AND person = ?2 AND kind = 'history') OR (hub = ?1 AND person = ?2 AND kind >= 'history.' AND kind < 'history/') OR (hub = ?1 AND person = ?2 AND kind = 'mdb_history')";
 export async function watchedOf(env: Env, hub: string, person: string, want = PAGE, link?: {again?: boolean} | null, calls?: {left: number}, opened?: Opened): Promise<Watching> {
   const mine = link === undefined ? await linkOf(env, hub, person) : link, trakt = !!mine && !mine.again, key = (await getSecret<{key?: string}>(env, hub, person, 'mdblist'))?.key ?? '';
-  const [kept, plays] = await env.DB.batch([env.DB.prepare("SELECT kind, at, items FROM rows_cache WHERE hub = ? AND person = ? AND (kind = 'history' OR kind LIKE 'history.%' OR kind = 'mdb_history')").bind(hub, person), env.DB.prepare(HERE).bind(hub, person)]);
+  const [kept, plays] = await env.DB.batch([env.DB.prepare(`SELECT kind, at, items FROM rows_cache WHERE ${HISTORY_OF}`).bind(hub, person), env.DB.prepare(HERE).bind(hub, person)]);
   const held = heldOf(kept.results as {kind: string; at: number; items: string}[]), here = hereOf(plays.results as Play[]), told: Told = {whole: false, reads: 0}, apart: Told = {whole: false, reads: 0};
   // Trakt wanting to be connected again cannot be read: what was kept of it still counts. Not connected: nothing of Trakt's.
   const first = trakt ? await itemsOf(env, hub, person, SERVED['recently-watched'], want, '', told, held, opened) : [];
@@ -396,7 +400,9 @@ function stream(lists: [Source, Item[]][]): Seen[] {
    Anything else with no play heard was a player getting a title ready (learned:L-DL-03) or opening one, and is not listed. */
 export const SILENT_READS = 3, SILENT_SPAN = 300;
 const DOWNLOADED = '(f.reads = 0 OR f.whole = 1)', SILENT = `(f.reads >= ${SILENT_READS} AND f.last - f.at >= ${SILENT_SPAN})`;
-const UNHEARD = "NOT EXISTS (SELECT 1 FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND replace(lower(s.item), '-', '') = f.item AND s.undone = 0 AND s.started <= f.last + 600 AND s.updated >= f.at - 600)";
+// (The title as the index sittings_title has it, CAST and all, so the check reads that title's sittings alone: migration 0081,
+// learned:L-CO-02.)
+const UNHEARD = "NOT EXISTS (SELECT 1 FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND CAST(replace(lower(s.item), '-', '') AS TEXT) = f.item AND s.undone = 0 AND s.started <= f.last + 600 AND s.updated >= f.at - 600)";
 const OPENED = 'EXISTS (SELECT 1 FROM fetches o WHERE o.hub = f.hub AND o.person = f.person AND o.device = f.device AND o.opened BETWEEN f.at - 60 AND f.last + 60)';
 /* A fetch that is interest: a download, or a play the app did not report. PLAYED, as a column: which of those was the play. */
 export const interestRule = (fresh: string) => `(f.asked = 1 OR (f.at < ${fresh} AND ${UNHEARD} AND ((${DOWNLOADED} AND NOT ${OPENED}) OR ${SILENT})))`;
