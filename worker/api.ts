@@ -5,7 +5,8 @@ import {skip, skippedOf} from './drift';
 import {ACCENTS, HUB_NEED, busySaid, hubNeedsOf, hubReached, leftOf, needsOf as needsOfPeople} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, shuffles, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
-import {challenge, created, signed} from './passkeys';
+import {challenge, created, firstUse, signed} from './passkeys';
+import type {Scope} from './passkeys';
 import {BEHIND, HOME_BEHIND, HUB_OWNER, REFUSED, REFUSED_SAYS, SETUPS, SETUPS_OWNER, SETUPS_VERSION, behindAll, leftShown, previews, refusedKind, readyNext, removePlayers, syncInTurn, tryServer, unlisted, unlistedHome} from './native';
 import {FAILOVER, NOTIFY, homesAfter, keptOf, namer, needsOf, send as notify, sendTo} from './failover';
 import {KEEP, failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tiers';
@@ -383,8 +384,10 @@ async function state(env: Env, who: Who) {
     env.DB.prepare("SELECT kind, CASE WHEN kind = 'key:mdblist' THEN value END AS value FROM secrets WHERE hub = ? AND owner = ? AND kind IN ('key:tmdb', 'key:mdblist', 'key:posters', ?, ?)").bind(hub.id, HUB_OWNER, NOTICE_PAGE, NOTIFY),
     // The passkeys of whoever is signed in: the manager's own, or a person's own (theirs however that tab signed in as them: it
     // took their password or passkey). A manager's own view is given how many each person has (below), nothing more.
-    who.account ? env.DB.prepare('SELECT substr(id, 1, 16) AS id, name, created FROM passkeys WHERE account = ? ORDER BY created').bind(who.account.id)
-      : env.DB.prepare('SELECT substr(id, 1, 16) AS id, name, created FROM person_passkeys WHERE hub = ? AND person = ? ORDER BY created').bind(hub.id, mine ?? ''),
+    // Each by its whole id, which Remove names (a short one matched two passkeys whose ids began alike). Theirs to see: their device
+    // already holds it, and the page is theirs alone.
+    who.account ? env.DB.prepare('SELECT id, name, created FROM passkeys WHERE account = ? ORDER BY created').bind(who.account.id)
+      : env.DB.prepare('SELECT id, name, created FROM person_passkeys WHERE hub = ? AND person = ? ORDER BY created').bind(hub.id, mine ?? ''),
     env.DB.prepare('SELECT owner, value FROM secrets WHERE hub = ? AND kind = ? AND owner = coalesce(?, owner)').bind(hub.id, LINK, mine ?? null),
     env.DB.prepare("SELECT owner, value FROM secrets WHERE hub = ? AND kind = 'mdblist' AND owner = coalesce(?, owner)").bind(hub.id, mine ?? null),
     // The background work, for the manager: when it last ran, how often it has, what waits for Trakt, the last daily check. The
@@ -738,13 +741,13 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
       return {...await challenge(env), user: await stamp(env, `passkey-user:${hub}:${id}`), name: row.name, exclude: held.results.map(item => item.id)};
     }
     if (request.method === 'POST' && !rest) {
-      const made = await newPasskey(env, origin, body);
-      if (((await env.DB.prepare('SELECT count(*) AS n FROM person_passkeys WHERE hub = ? AND person = ?').bind(hub, id).first<{n: number}>())?.n ?? 0) >= 10) bad(400, 'Ten passkeys is the most. Remove one first.');
-      const done = await env.DB.prepare('INSERT INTO person_passkeys (id, hub, person, name, key, alg, created) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE NOT EXISTS (SELECT 1 FROM passkeys WHERE id = ?1) ON CONFLICT DO NOTHING').bind(made.id, hub, id, made.name, made.key, made.alg, now()).run();
-      if (!done.meta.changes) bad(400, TAKEN_KEY);
+      const made = await newPasskey(env, origin, body, {hub, owner: id});
+      // Ten at most, counted in the insert itself: two added at once can't both see nine.
+      const done = await env.DB.prepare(`INSERT INTO person_passkeys (id, hub, person, name, key, alg, created) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE NOT EXISTS (SELECT 1 FROM passkeys WHERE id = ?1) AND (SELECT count(*) FROM person_passkeys WHERE hub = ?2 AND person = ?3) < ${MOST_KEYS} ON CONFLICT DO NOTHING`).bind(made.id, hub, id, made.name, made.key, made.alg, now()).run();
+      if (!done.meta.changes) await refused(env.DB.prepare('SELECT count(*) AS n FROM person_passkeys WHERE hub = ? AND person = ?').bind(hub, id));
       return {};
     }
-    if (request.method === 'DELETE' && rest) {await env.DB.prepare('DELETE FROM person_passkeys WHERE hub = ? AND person = ? AND substr(id, 1, 16) = ?').bind(hub, id, rest).run(); return {};}
+    if (request.method === 'DELETE' && rest) {await env.DB.prepare(`DELETE FROM person_passkeys WHERE hub = ?1 AND person = ?2 AND ${BY_ID('person_passkeys', 'hub = ?1 AND person = ?2', '?3')}`).bind(hub, id, rest).run(); return {};}
   }
   const signin = await getSecret<SignIn>(env, hub, id, 'signin') ?? bad(500, 'Sign-in details are missing');
   // One rule for who sets a sync switch of this person's (there are three). They do, from their own page. Their manager
@@ -1072,11 +1075,15 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     return {};
   }
   if (action === 'reset' && request.method === 'POST' && !who.person) {
-    // They forgot it, or lost the device they sign in on. Nobody can read it back, so the invite link lets them choose a new one,
-    // and every passkey of theirs goes with every page they were signed in on. Their apps stay signed in.
-    await env.DB.batch([env.DB.prepare("UPDATE people SET pass = '', joined = 0 WHERE hub = ? AND id = ?").bind(hub, id), env.DB.prepare('DELETE FROM sessions WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare('DELETE FROM person_passkeys WHERE hub = ? AND person = ?').bind(hub, id)]);
+    // They forgot it, or lost the device they sign in on. Nobody can read it back, so a new invite link lets them choose a new one,
+    // and every passkey of theirs goes with every page they were signed in on. Their apps stay signed in. The link is new because
+    // whoever holds a link nobody has chosen a password on chooses it: the old one, wherever it went, must not be that link.
+    await env.DB.batch([env.DB.prepare("UPDATE people SET pass = '', joined = 0 WHERE hub = ? AND id = ?").bind(hub, id), env.DB.prepare('DELETE FROM sessions WHERE hub = ? AND person = ?').bind(hub, id), env.DB.prepare('DELETE FROM person_passkeys WHERE hub = ? AND person = ?').bind(hub, id), ...await newInvite(env, hub, id)]);
     return {};
   }
+  // New link, on their Invite card: the link went somewhere it shouldn't. The old one stops opening anything; their password, their
+  // passkeys and every page they are signed in on stay as they are.
+  if (action === 'invite' && request.method === 'POST' && !who.person) {await env.DB.batch(await newInvite(env, hub, id)); return {};}
   if (action === 'pin' && request.method === 'POST') {
     const pin = body.pin === null ? null : body.pin === '' ? newPin() : /^\d{6,8}$/.test(String(body.pin)) ? String(body.pin) : bad(400, 'A PIN is 6 to 8 digits');
     await env.DB.batch([await putSecret(env, hub, id, 'signin', {...signin, pin}), ...(pin && signin.pin && pin !== signin.pin ? [env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id)] : [])]);
@@ -1188,11 +1195,12 @@ async function signIn(request: Request, env: Env, body: Body) {
   const username = String(body.username ?? '').trim().toLowerCase(), key = guesses(request, `site:${username}`);
   if (await blocked(env, key)) bad(429, 'Too many tries. Wait ten minutes.');
   const account = await env.DB.prepare('SELECT id, pass, recovery FROM accounts WHERE username = ?').bind(username).first<{id: string; pass: string; recovery: string}>();
-  // A recovery code signs in once and sets the new password in the same step.
+  // A recovery code signs in once and sets the new password in the same step. It is for a lost way in, which may be a lost device:
+  // every page signed in ends, and every passkey goes, as the password does (a person's Reset does the same for them).
   if (account && body.recovery !== undefined) {
     const codes = JSON.parse(account.recovery) as string[], used = await sha(String(body.recovery).trim().toLowerCase());
     if (!codes.includes(used)) {await failed(env, key); bad(403, 'That hub code or recovery code is not right');}
-    await env.DB.batch([env.DB.prepare('UPDATE accounts SET pass = ?, recovery = ? WHERE id = ?').bind(await hashPassword(cleanPassword(body.password)), JSON.stringify(codes.filter(code => code !== used)), account.id), env.DB.prepare('DELETE FROM sessions WHERE account = ?').bind(account.id)]);
+    await env.DB.batch([env.DB.prepare('UPDATE accounts SET pass = ?, recovery = ? WHERE id = ?').bind(await hashPassword(cleanPassword(body.password)), JSON.stringify(codes.filter(code => code !== used)), account.id), env.DB.prepare('DELETE FROM sessions WHERE account = ?').bind(account.id), env.DB.prepare('DELETE FROM passkeys WHERE account = ?').bind(account.id)]);
     return reply({}, 200, await startSession(env, {account: account.id}));
   }
   // An unknown username costs the same work as a known one, so the answer does not give away which names exist.
@@ -1236,9 +1244,22 @@ async function join(request: Request, env: Env, body: Body, who: Who | null) {
   return await signedIn(request, env, here, row.hub, row.id);
 }
 /* A passkey as the browser hands it over, checked: made for the site's own challenge, on this site, of a kind the site can read. */
-const TAKEN_KEY = 'That passkey is already in use here.';
-async function newPasskey(env: Env, origin: string, body: Body) {
-  if (!await created(env, origin, body)) bad(400, 'That passkey could not be checked. Try again.');
+const TAKEN_KEY = 'That passkey is already in use here.', MOST_KEYS = 10;
+/* Why an insert of a passkey added nothing: ten are held already, or the id is someone's (or theirs) already. */
+async function refused(count: D1PreparedStatement): Promise<never> {
+  return bad(400, ((await count.first<{n: number}>())?.n ?? 0) >= MOST_KEYS ? 'Ten passkeys is the most. Remove one first.' : TAKEN_KEY);
+}
+/* The passkey a Remove names (the parameter `given`, among `mine`'s): by its whole id. A page from before the whole id was listed sends its first 16
+   characters (a real id is at least 22); that still removes it, but only when no other of theirs begins the same. */
+const BY_ID = (table: string, mine: string, given: string) => `(id = ${given} OR (length(${given}) = 16 AND substr(id, 1, 16) = ${given} AND (SELECT count(*) FROM ${table} WHERE ${mine} AND substr(id, 1, 16) = ${given}) = 1))`;
+/* A new invite link for someone: the old one stops opening anything at once (people.invite holds only its hash), and the new one is
+   kept in the vault for their Invite card. */
+async function newInvite(env: Env, hub: string, id: string) {
+  const invite = newToken('i');
+  return [env.DB.prepare('UPDATE people SET invite = ? WHERE hub = ? AND id = ?').bind(await sha(invite), hub, id), await putSecret(env, hub, id, 'invite', invite)];
+}
+async function newPasskey(env: Env, origin: string, body: Body, scope: Scope) {
+  if (!await created(env, origin, body) || !await firstUse(env, scope, body.challenge)) bad(400, 'That passkey could not be checked. Try again.');
   const id = text(body.id, 1400, 'Passkey'), key = text(body.key, 2000, 'Passkey'), alg: number = body.alg === -7 || body.alg === -257 ? body.alg : bad(400, 'This device makes a kind of passkey the site cannot check');
   return {id, key, alg, name: text(body.name ?? '', 60, 'Name').trim() || 'A device'};
 }
@@ -1267,15 +1288,15 @@ async function account(request: Request, env: Env, who: Who, action: string | un
     return {...await challenge(env), user: me.id, name: me.username, exclude: held.results.map(row => row.id)};
   }
   if (action === 'passkeys' && request.method === 'POST' && !extra) {
-    const made = await newPasskey(env, origin, body);
-    if (((await env.DB.prepare('SELECT count(*) AS n FROM passkeys WHERE account = ?').bind(me.id).first<{n: number}>())?.n ?? 0) >= 10) bad(400, 'Ten passkeys is the most. Remove one first.');
-    // One the site already holds, for anyone, is not taken again: an id is one passkey's, across managers and people alike.
-    const done = await env.DB.prepare('INSERT INTO passkeys (id, account, name, key, alg, created) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE NOT EXISTS (SELECT 1 FROM person_passkeys WHERE id = ?1) ON CONFLICT DO NOTHING').bind(made.id, me.id, made.name, made.key, made.alg, now()).run();
-    if (!done.meta.changes) bad(400, TAKEN_KEY);
+    const made = await newPasskey(env, origin, body, {hub: '', owner: me.id});
+    // One the site already holds, for anyone, is not taken again: an id is one passkey's, across managers and people alike. Ten at
+    // most, counted in the same statement.
+    const done = await env.DB.prepare(`INSERT INTO passkeys (id, account, name, key, alg, created) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE NOT EXISTS (SELECT 1 FROM person_passkeys WHERE id = ?1) AND (SELECT count(*) FROM passkeys WHERE account = ?2) < ${MOST_KEYS} ON CONFLICT DO NOTHING`).bind(made.id, me.id, made.name, made.key, made.alg, now()).run();
+    if (!done.meta.changes) await refused(env.DB.prepare('SELECT count(*) AS n FROM passkeys WHERE account = ?').bind(me.id));
     return {};
   }
   if (action === 'passkeys' && request.method === 'DELETE' && extra) {
-    await env.DB.prepare('DELETE FROM passkeys WHERE account = ? AND substr(id, 1, 16) = ?').bind(me.id, extra).run(); return {};
+    await env.DB.prepare(`DELETE FROM passkeys WHERE account = ?1 AND ${BY_ID('passkeys', 'account = ?1', '?2')}`).bind(me.id, extra).run(); return {};
   }
   if (action === 'recovery' && request.method === 'GET') return {left: (JSON.parse((await env.DB.prepare('SELECT recovery FROM accounts WHERE id = ?').bind(me.id).first<{recovery: string}>())!.recovery) as string[]).length};
   return bad(404, 'Not found');
@@ -1695,7 +1716,8 @@ async function removeHub(request: Request, env: Env, who: Who, body: Body) {
   const stays = await removePlayers(env, who.hub);
   if (stays.length && body.anyway !== true) bad(409, `${stays.map(one => `${one.count === 1 ? 'One setup' : `${one.count} setups`} on ${one.host}`).join(' and ')} could not be removed: the server did not confirm. Nothing else was deleted. Try again, or delete anyway and leave ${stays.reduce((all, one) => all + one.count, 0) === 1 ? 'it' : 'them'} there.`);
   const hub = who.hub.id;
-  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'pick_days', 'notices', 'person_passkeys', 'requests_people', 'server_minutes', 'server_trouble', 'server_people', 'stream_counts', 'shared_lists', 'kept', 'kept_people', 'server_history', 'answers', 'people', 'groups', 'ops'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
+  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'pick_days', 'notices', 'person_passkeys', 'requests_people', 'server_minutes', 'server_trouble', 'server_people', 'stream_counts', 'shared_lists', 'kept', 'kept_people', 'server_history', 'answers', 'people', 'groups', 'ops', 'passkey_challenges'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
+    env.DB.prepare("DELETE FROM passkey_challenges WHERE hub = '' AND owner = ?").bind(who.account!.id),
     env.DB.prepare('DELETE FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('DELETE FROM passkeys WHERE account = ?').bind(who.account!.id), env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(who.account!.id)]);
   // Player apps stop reaching it at once, not when this copy of the Worker next looks the hub up.
   forgetHub(who.hub.code);
@@ -1741,7 +1763,14 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
         env.DB.prepare('SELECT k.hub, k.person, k.key, k.alg, p.invite FROM person_passkeys k JOIN people p ON p.hub = k.hub AND p.id = k.person AND p.joined = 1 WHERE k.id = ?').bind(id),
       ]);
       const held = (managers.results[0] ?? persons.results[0]) as {account?: string; hub?: string; person?: string; invite?: string; key: string; alg: number} | undefined;
-      if (!held || !await signed(env, url.origin, body, held.key, held.alg)) {await failed(env, key); bad(403, 'That passkey is not one this site knows');}
+      const count = held ? await signed(env, url.origin, body, held.key, held.alg) : null;
+      if (count === null) {await failed(env, key); bad(403, 'That passkey is not one this site knows');}
+      // Its challenge is good once (firstUse), and its count must go up from the last sign-in's once it has been above 0: one that
+      // doesn't may be a copy of the passkey signing beside the real one (WebAuthn's signCount). Many passkeys always say 0, which
+      // stays 0 and is taken. Both are said only to whoever just signed with it.
+      const table = held!.account ? 'passkeys' : 'person_passkeys';
+      if (!await firstUse(env, held!.account ? {hub: '', owner: held!.account} : {hub: held!.hub!, owner: held!.person!}, body.challenge)) {await failed(env, key); bad(403, 'That sign-in was already used. Try again.');}
+      if (!(await env.DB.prepare(`UPDATE ${table} SET signs = ?2 WHERE id = ?1 AND (signs = 0 OR signs < ?2)`).bind(id, count).run()).meta.changes) {await failed(env, key); bad(403, 'This passkey could not be trusted this time. Sign in with your password, then remove the passkey and add it again.');}
       // On someone's invite link (the page sends its token), only that person's passkey opens it. Said only to whoever just
       // proved they hold the passkey, so it tells nobody else anything.
       if (body.token !== undefined && (!held!.person || held!.invite !== await sha(String(body.token)))) bad(403, 'That passkey belongs to someone else. Pick your own, or type your password.');
@@ -1788,7 +1817,7 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
     if (first === 'sync' && method === 'POST') {
       // (The test run may say how many calls a pass may make, x-test-most, to stop a move after any one of them.)
       // (Only the flag as it was before the setups were read goes: one made again meanwhile moves on, foryou.ts, flag, and stays.)
-      const at = (await env.DB.prepare('SELECT at FROM foryou_sync WHERE hub = ?').bind(who.hub.id).first<{at: number}>())?.at ?? 0, {changed, ...got} = (await syncInTurn(env, who.hub, url.origin, Number(TESTING(env) && request.headers.get('x-test-most')) || 30, true))!;
+      const at = (await env.DB.prepare('SELECT at FROM foryou_sync WHERE hub = ?').bind(who.hub.id).first<{at: number}>())?.at ?? 0, {changed, others, ...got} = (await syncInTurn(env, who.hub, url.origin, Number(TESTING(env) && request.headers.get('x-test-most')) || 30, true))!;
       // (Nothing to play from yet: there is nothing to send, and connecting an account flags it again.)
       if ((got.state === 'ok' && !got.more) || got.state === 'needs-key') await env.DB.batch([env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(who.hub.id, at), ...(got.state === 'ok' ? [unrested(env, who.hub.id)] : [])]);
       // A change that reached the apps is told to the address the hub's manager set, if any (notice.ts), once the page has its
@@ -1797,7 +1826,9 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       if (ctx) ctx.waitUntil(told); else await told;
       // The hub's own Home setup may be on another server now (Use this one now, taken up by this sync): posters' address read again here.
       forgetHub(who.hub.code);
-      return reply(got);
+      // What needs the hub's manager (a debrid key to connect or replace: native.ts) is said to anyone else as theirs to do: only the
+      // manager can open Hub, Sources. The manager's own view, and a person's tab held beside it, get it as it is.
+      return reply(who.person && !who.manager?.beside && others ? {...got, message: others} : got);
     }
     // An invited person gets their own rows; the manager can ask for anyone's.
     if (first === 'previews' && method === 'GET') {

@@ -341,8 +341,29 @@ test('two passwords: their own for the site, a replaceable one for player apps',
   // Forgotten: the manager cannot see it, only let them choose again through their link.
   assert.equal((await guest('POST', '/api/people/ada/reset', {})).status, 404);
   assert.equal((await owner('POST', '/api/people/ada/reset', {})).status, 200); assert.equal((await guest('GET', '/api/state')).status, 401);
+  // Through a new link: whoever holds a link nobody has chosen a password on chooses it, so the old one, wherever it went, opens
+  // nothing now, not even to choose one.
+  assert.deepEqual((await client()('POST', '/api/join', {token: link})).body, {gone: true}); assert.deepEqual((await client()('POST', '/api/join', {token: link, password: 'the old link holder'})).body, {gone: true});
+  const was = link; link = (await owner('GET', '/api/people/ada/signin')).body.link.split('/join/')[1]; assert.notEqual(link, was);
   assert.equal((await guest('POST', '/api/join', {token: link})).body.ask.joined, false);
   assert.equal((await guest('POST', '/api/join', {token: link, password: 'chosen again'})).status, 200);
+});
+test('New link: the manager replaces a person’s invite link; the old one opens nothing, the new one does, and their sign-ins stay', async () => {
+  assert.equal((await guest('POST', '/api/people/ada/invite', {})).status, 404, 'theirs is the manager’s to replace');
+  const was = link; assert.equal((await owner('POST', '/api/people/ada/invite', {})).status, 200);
+  link = (await owner('GET', '/api/people/ada/signin')).body.link.split('/join/')[1]; assert.notEqual(link, was); assert.match(link, /^i[\w-]{20,}$/);
+  assert.deepEqual((await client()('POST', '/api/join', {token: was})).body, {gone: true}); assert.deepEqual((await client()('POST', '/api/join', {token: was, password: 'chosen again'})).body, {gone: true});
+  // She has joined: the new link asks for her password, which is unchanged, and her page stays signed in where it was.
+  assert.equal((await guest('GET', '/api/state')).status, 200); assert.equal((await client()('POST', '/api/join', {token: link})).body.ask.joined, true);
+  assert.equal((await client()('POST', '/api/join', {token: link, password: 'chosen again'})).status, 200);
+  assert.ok(!JSON.stringify((await owner('GET', '/api/state')).body).includes(link), 'the link rides only in sign-in details, one person at a time');
+});
+test('what only the manager can fix (a debrid key under Hub, Sources, which only they can open) is said to a person as the manager’s to do', async () => {
+  const was = sql("SELECT json_extract(data, '$.defaults.debrid') AS debrid FROM hubs")[0].debrid; sql("UPDATE hubs SET data = json_set(data, '$.defaults.debrid', 'Real-Debrid')");
+  try {
+    assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'needs-key', message: 'Connect Real-Debrid under Hub, Sources, so there is something to play from.'});
+    assert.deepEqual((await guest('POST', '/api/sync', {})).body, {state: 'needs-key', message: 'Nothing can play yet: whoever runs the hub needs to connect Real-Debrid.'});
+  } finally {sql(`UPDATE hubs SET data = json_set(data, '$.defaults.debrid', '${was}')`);}
 });
 test('the player address refuses strangers', async () => {
   const at = `/h/${hub.code}`;
@@ -1146,6 +1167,8 @@ test('what a group or a person changes for themselves reaches the players as the
   assert.deepEqual(await streamedBy('Ada L'), [`GET /stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/stream/movie/tt0000001.json`]); assert.equal(playerOf('Ada L').config.ageRating, 'None');
 });
 
+// A line break inside a condition of its own, true when the line it starts has something in it (below).
+const BREAK = /\{([^{}\[\]"]+)\["\n"\|\|""\]\}/g;
 /* The stream label (src/labels.json): the three ready-made ones and five streams as each shows them. The examples were rendered
    with AIOStreams' own formatter and copied in; the site has no formatter of its own, so this checks only their shape. (Every
    mix of what a stream has and lacks was run through that formatter too, when the labels were written: no stray separator, no
@@ -1189,17 +1212,36 @@ test('the ready-made stream labels are well formed, and their examples are what 
       if (id === 'standard') {assert.deepEqual(found[1], ['🎬']); assert.deepEqual(found[2], ['📦', '⏱️']); assert.match(lines[1], /^🎬 The (Show \(2023\) · S01 E0(2|7-08)|Film \(2024\))$/); assert.match(lines[2], /^📦 [\d.]+ [MG]B · [\d.]+ Mbps · ⏱️ (\dh )?\d+m$/);}
     }
   }
-  assert.equal(labels.standard.description.split('\n')[2], labels.compact.description, 'the sound line is the same in both');
-  // The label every hub started with until 2026-11-28 is kept character for character (`fullWas`); Full is that, with the note.
+  assert.ok(labels.standard.description.endsWith(`["\n"||""]}${labels.compact.description}`), 'the sound line is the same in both');
+  // The label every hub started with until 2026-11-28 is kept character for character (`fullWas`); Full is that, with the note, and
+  // its line breaks each inside the condition of the line they start (below).
   const {createHash} = await import('node:crypto');
   assert.equal(createHash('sha256').update(labels.fullWas.name + '\n\n' + labels.fullWas.description).digest('hex'), 'c19e0b864ac5c8fb8ea77eeeea7a6e890fccdee8a237aa74101d127eca3f3bfa');
-  assert.equal(labels.full.name, labels.fullWas.name + NOTE); assert.equal(labels.full.description, labels.fullWas.description);
+  assert.equal(labels.full.name, labels.fullWas.name + NOTE); assert.equal(labels.full.description.replace(BREAK, '\n'), labels.fullWas.description);
   assert.ok(labels.full.name.startsWith('{stream.size::>1073741824["😑 "||""]}')); assert.equal(labels.full.description.split('\n').length, 8);
   for (const example of labels.examples) {
     const lines = example.full.split('\n'); assert.equal(lines.length, 9, `full, ${example.what}`);
     for (const line of lines) assert.ok(line.trim() && !/[{}\[\]"|]/.test(line), `full, ${example.what}: “${line}”`);
     assert.deepEqual((lines[0].match(emoji) ?? []).filter(mark => mark !== '😑'), shown[example.what], `full, ${example.what}`); assert.match(lines.at(-1), /^📁 The\./);
   }
+});
+/* No empty line (SETUPS_VERSION 20): in every ready-made label each line break sits inside a condition of its own, true exactly when
+   the line it starts has something in it (it names every part that line shows), so a stream with nothing for a line ends on the
+   line before instead of on an empty one. Only Full's line that always has something (🔍 and the source's name) keeps a plain break. */
+test('a ready-made stream label never ends on an empty line: each line break is inside the condition of the line it starts', async () => {
+  const parts = line => new Set([...line.matchAll(/\{(stream\.\w+)/g)].map(found => found[1]));
+  for (const [id, count] of [['standard', 3], ['full', 8], ['compact', 1]]) {
+    // Each line, after what starts it: such a condition, or a plain break.
+    const pieces = labels[id].description.split(/(\{[^{}\[\]"]+\["\n"\|\|""\]\}|\n)/);
+    assert.equal((pieces.length + 1) / 2, count, `${id}: ${count} lines`);
+    for (let at = 1; at < pieces.length; at += 2) {
+      const line = pieces[at + 1], asked = /^\{([^{}\[\]"]+)\[/.exec(pieces[at])?.[1];
+      if (!asked) {assert.ok(id === 'full' && line.endsWith('🔍{addon.name}'), `${id}: a plain break only before a line that always has something: “${line.slice(0, 50)}”`); continue;}
+      assert.deepEqual(new Set(asked.split('::or::').map(one => one.split('::')[0])), parts(line), `${id}: the break before “${line.slice(0, 50)}” asks for what that line shows`);
+    }
+  }
+  // What every setup is sent changed with it (SETUPS_VERSION 20), so every hub's setups are saved again once.
+  assert.ok(Number(/export const SETUPS_VERSION = (\d+)/.exec(readFileSync('worker/native.ts', 'utf8'))[1]) >= 20);
 });
 test('the stream label: Standard unless chosen, the label hubs used to start with now means Standard too, Full is sent when picked, earlier names still mean a label, and only the manager writes a custom one', async () => {
   const sent = players, as = text => ({id: 'custom', definitions: {custom: text}}), line = text => `set formatter = ${JSON.stringify(as(text))}`;
@@ -1385,16 +1427,20 @@ async function passkey(id) {
   const {createHash, sign, KeyObject} = await import('node:crypto'), b = bytes => Buffer.from(bytes).toString('base64url');
   const pair = await crypto.subtle.generateKey({name: 'ECDSA', namedCurve: 'P-256'}, true, ['sign', 'verify']), key = b(await crypto.subtle.exportKey('spki', pair.publicKey));
   const said = (type, challenge) => Buffer.from(JSON.stringify({type, challenge: b(Buffer.from(String(challenge))), origin: BASE}));
+  let signs = 0;
   return {id, key,
     // Added from a signed-in session `as`, at the manager's address or a person's.
     add: async (as, at, name = 'Phone · Chrome', change = {}) => {const start = (await as('POST', `${at}/options`, {})).body; return as('POST', at, {id: change.id ?? id, key, alg: -7, clientData: b(said('webauthn.create', start.challenge)), challenge: start.challenge, proof: start.proof, name});},
-    // Used from a browser nobody is signed in on (or the one given as `change.on`). `token`: on someone's invite link.
+    // Used from a browser nobody is signed in on (or the one given as `change.on`). `token`: on someone's invite link. Its count of
+    // signatures goes up by one each time, as a device's does, unless `change.count` says what it is. `sent`: the sign-in as sent.
     use: async (token, change = {}) => {
-      const fresh = change.on ?? client(), go = (await fresh('GET', '/api/passkey')).body, clientData = said('webauthn.get', go.challenge);
-      const auth = Buffer.concat([createHash('sha256').update(new URL(BASE).hostname).digest(), Buffer.from([5, 0, 0, 0, 1])]);
+      const fresh = change.on ?? client(), go = (await fresh('GET', '/api/passkey')).body, clientData = said('webauthn.get', go.challenge), count = Buffer.alloc(4);
+      count.writeUInt32BE(change.count ?? ++signs);
+      const auth = Buffer.concat([createHash('sha256').update(new URL(BASE).hostname).digest(), Buffer.from([5]), count]);
       const signature = sign('sha256', Buffer.concat([auth, createHash('sha256').update(clientData).digest()]), {key: KeyObject.from(pair.privateKey), dsaEncoding: 'der'});
-      const answer = await fresh('POST', '/api/passkey', {id: change.id ?? id, clientData: b(clientData), authData: b(auth), signature: b(signature), challenge: go.challenge, proof: go.proof, ...(token === undefined ? {} : {token})});
-      return {status: answer.status, message: answer.body?.message, body: answer.body, state: answer.status === 200 ? (await fresh('GET', '/api/state')).body : null, fresh};
+      const sent = {id: change.id ?? id, clientData: b(clientData), authData: b(auth), signature: b(signature), challenge: go.challenge, proof: go.proof, ...(token === undefined ? {} : {token})};
+      const answer = await fresh('POST', '/api/passkey', sent);
+      return {status: answer.status, message: answer.body?.message, body: answer.body, state: answer.status === 200 ? (await fresh('GET', '/api/state')).body : null, fresh, sent};
     }};
 }
 let adaKey;
@@ -1427,7 +1473,8 @@ test('a person’s own passkeys: added, used and removed by them alone, and neve
   const own = (await guest('GET', '/api/state')).body.hub; assert.deepEqual(own.me.passkeys.map(key => key.name), ['Phone · Chrome']); assert.equal(own.people[0].passkeys, 1);
   const all = (await owner('GET', '/api/state')).body.hub; assert.equal(all.people.find(person => person.id === 'ada').passkeys, 1); assert.equal(all.people.find(person => person.id === 'ben').passkeys, 0); assert.deepEqual(all.me.passkeys, []);
   for (const seen of [JSON.stringify(all), JSON.stringify((await browser('GET', '/api/state')).body)]) assert.ok(!seen.includes(one.key) && !seen.includes('ada-passkey') && !seen.includes('Phone · Chrome'));
-  assert.ok(!JSON.stringify(own).includes(one.key) && !JSON.stringify(own).includes(one.id));
+  // Her own list names each by its whole id, which Remove sends (two whose ids began alike were one short id); never the key.
+  assert.ok(!JSON.stringify(own).includes(one.key)); assert.equal(own.me.passkeys[0].id, one.id);
   assert.equal((await owner('DELETE', `${mine}/${own.me.passkeys[0].id}`)).status, 403);
   // Signed in beside the manager she sees the same list, adds another and removes it again.
   const besideKey = await passkey('ada-beside-passkey-0123456789'), listed2 = async () => (await view('GET', '/api/state')).body.hub.me.passkeys;
@@ -1480,6 +1527,11 @@ test('a person’s own passkeys: added, used and removed by them alone, and neve
   // Removed by them, one stops working and the rest go on.
   const listed = (await guest('GET', '/api/state')).body.hub.me.passkeys; assert.equal(listed.length, 10);
   assert.equal((await guest('DELETE', `${mine}/${listed.find(key => key.name === 'Spare 0').id}`)).status, 200); assert.equal((await spare[0].use()).status, 403); assert.equal((await spare[1].use()).status, 200); assert.equal((await one.use()).status, 200);
+  // Ten is counted in the insert itself: at nine, two added at once make ten, not eleven.
+  const twins = [await passkey('ada-at-once-a-0123456789abcdef'), await passkey('ada-at-once-b-0123456789abcdef')], both = await Promise.all(twins.map(key => key.add(guest, mine, 'At once')));
+  assert.deepEqual(both.map(answer => answer.status).sort(), [200, 400]); assert.match(both.find(answer => answer.status === 400).body.message, /Ten passkeys/);
+  assert.equal(sql("SELECT count(*) AS n FROM person_passkeys WHERE person = 'ada'")[0].n, 10);
+  assert.equal((await guest('DELETE', `${mine}/${(await guest('GET', '/api/state')).body.hub.me.passkeys.find(key => key.name === 'At once').id}`)).status, 200);
   // "Reset" is the manager's tool for someone who lost their way in: the password, every page they were signed in on, and every
   // passkey of theirs go. Nobody else's do.
   assert.equal((await owner('POST', '/api/people/ben/reset', {})).status, 200); assert.equal((await thief.use()).status, 403); assert.equal((await ben('GET', '/api/state')).status, 401); assert.equal(asBen.fresh && (await asBen.fresh('GET', '/api/state')).status, 401);
@@ -1488,6 +1540,41 @@ test('a person’s own passkeys: added, used and removed by them alone, and neve
   assert.equal((await owner('DELETE', `/api/account/passkeys/${(await owner('GET', '/api/state')).body.hub.me.passkeys[0].id}`)).status, 200);
 });
 
+test('a passkey sign-in is good once and its count must go up; Remove names the whole id, and a page from before still removes by the short one when only one matches', async () => {
+  const mine = '/api/people/ada/passkeys', hubId = sql("SELECT hub FROM people WHERE id = 'ada'")[0].hub, listed = async () => (await guest('GET', '/api/state')).body.hub.me.passkeys;
+  // The same sign-in sent again opens nothing: its challenge was used. Noted as hers (her hub and id) until it would have expired.
+  const first = await adaKey.use(); assert.equal(first.status, 200);
+  const again = await client()('POST', '/api/passkey', first.sent); assert.equal(again.status, 403); assert.match(again.body.message, /already used/);
+  assert.deepEqual(sql(`SELECT hub, owner, expires FROM passkey_challenges WHERE challenge = '${first.sent.challenge}'`), [{hub: hubId, owner: 'ada', expires: Number(first.sent.challenge.split('.')[1])}]);
+  // Nothing expired stays: it goes as the next is noted, so the table never holds more than five minutes' worth.
+  sql(`INSERT INTO passkey_challenges (hub, owner, challenge, expires) VALUES ('${hubId}', 'ada', 'long-gone.1', 1)`);
+  assert.equal((await adaKey.use()).status, 200); assert.equal(sql(`SELECT count(*) AS n FROM passkey_challenges WHERE expires < ${Math.floor(Date.now() / 1000)}`)[0].n, 0);
+  // Its count is the device's own, up by one each signature. Once above 0, one that is not higher than the last may be a copy
+  // signing beside it: refused, and the real one goes on.
+  const signs = sql(`SELECT signs FROM person_passkeys WHERE id = '${adaKey.id}'`)[0].signs; assert.ok(signs > 1, String(signs));
+  for (const count of [signs, signs - 1, 0]) {const copy = await adaKey.use(undefined, {count}); assert.equal(copy.status, 403, `count ${count}`); assert.match(copy.message, /could not be trusted/);}
+  assert.equal((await adaKey.use()).status, 200); assert.ok(sql(`SELECT signs FROM person_passkeys WHERE id = '${adaKey.id}'`)[0].signs > signs);
+  // Removed by its whole id: the spares go one by one, and each stops working.
+  for (const n of [1, 2, 3, 4]) assert.equal((await guest('DELETE', `${mine}/${encodeURIComponent(`ada-spare-${n}-0123456789abcdef`)}`)).status, 200);
+  assert.deepEqual((await listed()).map(key => key.name).filter(name => /^Spare [1-4]$/.test(name)), []);
+  // A passkey whose device always says 0 (many do) is taken every time.
+  const zero = await passkey('ada-says-zero-0123456789abcdef'); assert.equal((await zero.add(guest, mine, 'Says zero')).status, 200);
+  for (let n = 0; n < 2; n++) assert.equal((await zero.use(undefined, {count: 0})).status, 200);
+  // A page from before sends the first 16 characters. Two of hers begin alike: that names neither, and both stay. One alone is removed.
+  const twins = [await passkey('ada-twin-start-0-alpha-0123456789'), await passkey('ada-twin-start-0-beta-0123456789')];
+  for (const [n, twin] of twins.entries()) assert.equal((await twin.add(guest, mine, `Twin ${n}`)).status, 200);
+  assert.equal((await guest('DELETE', `${mine}/ada-twin-start-0`)).status, 200); assert.deepEqual((await listed()).filter(key => key.name.startsWith('Twin')).length, 2);
+  assert.equal((await guest('DELETE', `${mine}/${'ada-spare-5-0123456789abcdef'.slice(0, 16)}`)).status, 200); assert.ok(!(await listed()).some(key => key.name === 'Spare 5'));
+  assert.equal((await guest('DELETE', `${mine}/${encodeURIComponent(twins[0].id)}`)).status, 200); assert.deepEqual((await listed()).filter(key => key.name.startsWith('Twin')).map(key => key.name), ['Twin 1']);
+  assert.equal((await twins[0].use()).status, 403); assert.equal((await twins[1].use()).status, 200);
+  // Adding one is good once too: the same answer sent again adds nothing.
+  const late = await passkey('ada-added-once-0123456789abcdef'), start = (await guest('POST', `${mine}/options`, {})).body;
+  const made = {id: late.id, key: late.key, alg: -7, clientData: Buffer.from(JSON.stringify({type: 'webauthn.create', challenge: Buffer.from(start.challenge).toString('base64url'), origin: BASE})).toString('base64url'), challenge: start.challenge, proof: start.proof, name: 'Once'};
+  assert.equal((await guest('POST', mine, made)).status, 200); assert.equal((await guest('DELETE', `${mine}/${encodeURIComponent(late.id)}`)).status, 200);
+  assert.equal((await guest('POST', mine, made)).status, 400); assert.ok(!(await listed()).some(key => key.name === 'Once'));
+  // (The five refused sign-ins above are taken back off the count kept for where they came from, which later tests lean on.)
+  sql("UPDATE attempts SET count = max(0, count - 5) WHERE key = 'ip:local'");
+});
 test('a person’s link always asks for that page’s password, their manager included; on a link nobody has used, whoever opens it chooses the password', async () => {
   // The manager's browser, keeping every cookie it is given.
   const kept = new Map(), browser = async (method, path, body, headers = {}) => {
@@ -1539,10 +1626,17 @@ test('a person’s link always asks for that page’s password, their manager in
 test('account: password, recovery codes, sign out', async () => {
   assert.equal((await owner('POST', '/api/account/password', {old: 'wrong', password: 'a new password'})).status, 403);
   assert.equal((await owner('POST', '/api/account/password', {old: 'correct horse', password: 'a new password'})).status, 200);
-  const codes = (await owner('POST', '/api/account/recovery', {})).body.codes; assert.equal(codes.length, 10);
+  assert.equal((await owner('GET', '/api/account/recovery')).body.left, 0, 'none until made');
+  const codes = (await owner('POST', '/api/account/recovery', {})).body.codes; assert.equal(codes.length, 10); assert.equal((await owner('GET', '/api/account/recovery')).body.left, 10);
+  // A passkey of the manager's, working until a recovery code is used.
+  const theirs = await passkey('manager-recovered-0123456789abcdef'); assert.equal((await theirs.add(owner, '/api/account/passkeys', 'Old phone')).status, 200); const signedIn = await theirs.use(); assert.equal(signedIn.status, 200);
   assert.equal((await owner('POST', '/api/signout', {})).status, 200); assert.equal((await owner('GET', '/api/state')).status, 401);
   assert.equal((await owner('POST', '/api/signin', {username: hub.code, password: 'correct horse'})).status, 403);
   assert.equal((await owner('POST', '/api/signin', {username: hub.code.toUpperCase(), recovery: codes[0], password: 'recovered password'})).status, 200);
+  // A recovery code is for a lost way in, maybe a lost device: every other sign-in ends, and every passkey goes, as the password does.
+  assert.equal((await signedIn.fresh('GET', '/api/state')).status, 401); assert.equal((await theirs.use()).status, 403);
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.me.passkeys, []); assert.equal(sql(`SELECT count(*) AS n FROM passkeys WHERE id = '${theirs.id}'`)[0].n, 0);
+  sql("UPDATE attempts SET count = max(0, count - 1) WHERE key = 'ip:local'"); // (that refused passkey, as above)
   assert.equal((await client()('POST', '/api/signin', {username: hub.code.toUpperCase(), recovery: codes[0], password: 'again again'})).status, 403);
   assert.equal((await owner('GET', '/api/account/recovery')).body.left, 9);
   assert.equal((await owner('GET', '/api/state')).body.hub.me.theme, 'auto', 'Match device to start');
@@ -2133,6 +2227,19 @@ test('deleting the hub also removes its setups: the one on AIOStreams, and every
   assert.equal((await owner('POST', '/api/hub/delete', {password: 'not it'})).status, 403); assert.equal(fake.configs.size, 1);
   assert.equal((await owner('POST', '/api/hub/delete', {password: 'recovered password'})).status, 200); assert.equal(sql('SELECT count(*) AS n FROM sittings')[0].n, 0); assert.equal(fake.configs.size, 0); assert.equal(fake.homes.size, 0);
   assert.equal((await owner('GET', '/api/state')).status, 401); assert.equal((await stranger('GET', '/api/open')).body.signup, true);
+});
+test('a hub whose setup never finished is deleted the same way: nothing was made on a server, and the site is empty again, for a new hub or a backup', async () => {
+  const mistaken = client(), open = (await mistaken('GET', '/api/open')).body; assert.equal(open.signup, true);
+  assert.equal((await mistaken('POST', '/api/signup', {password: 'started by mistake', code: 'local-claim', hub: open.hub, proof: open.proof})).status, 200);
+  // As far as the first steps go: a key given, no group and nobody yet, so no setup is made on either server.
+  assert.equal((await mistaken('PUT', '/api/keys/tmdb', {key: 'good-tmdb-key'})).status, 200); assert.equal((await mistaken('GET', '/api/state')).body.hub.groups.length, 0);
+  assert.equal((await mistaken('POST', '/api/sync', {})).body.state, 'needs-key'); assert.deepEqual([fake.configs.size, fake.homes.size], [0, 0]);
+  assert.equal((await mistaken('POST', '/api/hub/delete', {password: 'not it'})).status, 403);
+  const gone = await mistaken('POST', '/api/hub/delete', {password: 'started by mistake'}); assert.equal(gone.status, 200); assert.deepEqual(gone.body.stays, []);
+  assert.equal((await mistaken('GET', '/api/state')).status, 401); assert.equal(sql(`SELECT count(*) AS n FROM hubs WHERE code = '${open.hub}'`)[0].n, 0); assert.equal(sql(`SELECT count(*) AS n FROM accounts WHERE username = '${open.hub}'`)[0].n, 0);
+  // Empty again: a new hub can be made, or one started from a backup (which goes only into a copy with none).
+  assert.equal((await stranger('GET', '/api/open')).body.signup, true);
+  sql("UPDATE attempts SET count = max(0, count - 1) WHERE key = 'ip:local'"); // (the wrong password, taken back off where it came from)
 });
 test('wrong guesses are cut off', async () => {
   const tries = [];

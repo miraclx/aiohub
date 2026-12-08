@@ -12,7 +12,7 @@ export const hash = (text: string) => {let h = 7; for (const c of text) h = (h *
 const site = () => `${location.origin}/?sample`, people = () => Object.keys(fixture.answers).filter(id => id !== 'owner' && id !== 'fresh');
 
 /* ---------- the one hub, as it stands in this browser ---------- */
-interface State {stamp: string; out: boolean; n: number; hub: Any; answers: Record<string, Record<string, Any>>}
+interface State {stamp: string; out: boolean; n: number; hub: Any; answers: Record<string, Record<string, Any>>; codesLeft?: number}
 const fresh = (): State => {const {'GET /api/state': whole, ...owner} = fixture.answers.owner, {fresh: _, ...rest} = fixture.answers; return {stamp: fixture.stamp, out: false, n: 0, hub: copy(whole.hub), answers: copy({...rest, owner})};};
 let state: State | undefined;
 function load(): State {
@@ -86,6 +86,7 @@ const WORDS = ['maple', 'river', 'copper', 'lantern', 'meadow', 'harbor', 'ember
 const password = (seed: string) => {const h = hash(seed); return `${WORDS[h % 10]}-${WORDS[(h >>> 4) % 10]}-${WORDS[(h >>> 8) % 10]}-${10 + (h >>> 12) % 90}`;};
 const linked = (hub: Any, token: unknown) => hub.people.find((item: Any) => signin(item.id, item.name).link.endsWith(`/join/${String(token)}`));
 const signin = (id: string, name: string) => now().answers.owner[`GET /api/people/${id}/signin`] ??= {username: name, password: password(`${id}${now().n++}`), pin: String(100000 + hash(id) % 900000), link: `{site}#/join/sample-${id}`};
+const newLink = (id: string, name: string) => {signin(id, name).link = `{site}#/join/sample-${id}-${now().n++}`;};
 /* What a person's own view of the hub is: their manager's, less what only a manager is given (worked out from the recording). */
 function mine(id: string) {
   const {hub, answers} = now(), person = hub.people.find((item: Any) => item.id === id) ?? bad(401, 'Sign in first');
@@ -174,8 +175,10 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       // A TV approved by its code: it shows under Signed in, as a TV app would.
       case 'POST people/:id/quick': who.devices.unshift({id: `tv${s.n++}`, app: 'Strand', name: 'TV', seen: 'Now', place: who.devices[0]?.place ?? null, net: who.devices[0]?.net ?? null}); return {};
       case 'POST people/:id/rotate': who.devices = []; signin(who.id, who.name).password = password(`${who.id}${s.n++}`); return {};
-      // Their manager lets them choose a new password: until they do, they count as not joined, as on the hub.
-      case 'POST people/:id/reset': who.joined = false; who.passkeys = 0; who.keys = []; return {};
+      // Their manager lets them choose a new password, through a new link: until they do, they count as not joined, as on the hub.
+      case 'POST people/:id/reset': who.joined = false; who.passkeys = 0; who.keys = []; newLink(who.id, who.name); return {};
+      // New link: the old one opens nothing from now on (`linked` finds nobody by it).
+      case 'POST people/:id/invite': newLink(who.id, who.name); return {};
       case 'POST people/:id/password': return {};
     }
     // A person's passkeys are theirs to change, signed in as themselves (worker/api.ts): listed as if this device had made one.
@@ -244,9 +247,11 @@ function reply(method: string, path: string, body: Any, as: string): Any {
     // The keys to the hub's setups: the recorded ones, for whoever is still in the hub. Any password opens them here.
     case 'POST hub/advanced': {const doors = s.answers.owner['POST /api/hub/advanced']; return {...doors, own: (doors.own ?? []).filter((door: Any) => (door.group ? hub.groups : hub.people).some((item: Any) => item.name === door.name))};}
     // Deleting the hub leaves this browser signed out, with a new hub to make. Reset brings the sample one back.
-    case 'POST hub/delete': s.out = true; s.hub = copy(fixture.answers.fresh['GET /api/state'].hub); return {};
+    case 'POST hub/delete': s.out = true; s.hub = copy(fixture.answers.fresh['GET /api/state'].hub); delete s.codesLeft; return {};
     case 'POST account/password': return {};
-    case 'POST account/recovery': return s.answers.owner['POST /api/account/recovery'];
+    case 'POST account/recovery': s.codesLeft = 10; return s.answers.owner['POST /api/account/recovery'];
+    // (None until made in the preview, as on a new hub.)
+    case 'GET account/recovery': return {left: s.codesLeft ?? 0};
     case 'POST account/passkeys/options': return {challenge: 'sample', proof: 'sample', user: 'sample', name: hub.me.name, exclude: []};
     // A passkey needs a real device to make one: the preview lists one as if this device had (src/live.ts, addPasskey).
     case 'POST account/passkeys': hub.me.passkeys.push({id: `sample${s.n++}`, name: String(body.name ?? 'This device'), added: new Date(then() * 1000).toISOString().slice(0, 10)}); return {};
