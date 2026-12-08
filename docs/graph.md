@@ -197,7 +197,7 @@ Trending stale for everyone at once, and nothing else.
        that read it, or nothing until its clock; `mark`: written by the change, else the node compares as it looks for who is due), its
        clock or age, its outputs and its calls a run. The steps read their hour, their limit and their budget from it: the picks' hour
        and 3 a day (foryou.ts), what is going on an hour before (moments.ts), the folders' 01:00 (services.ts), Recommended and Up Next
-       at 04:00 (recs.ts, ahead.ts; DAILY_HOUR, util.ts, is the graph's), the copies' three quiet minutes and the history copy's half
+       at 04:00 (recs.ts, ahead.ts; DAILY_HOUR is the graph's), the copies' three quiet minutes and the history copy's half
        hour and week (kept.ts, history.ts), and every node's calls.
      - **worker/graph.ts** (`spread`, `marks`, `follow`): a finish (front.ts), a Home saved (api.ts) or the hub moved to another Home
        server (failover.ts), an account or a sync switched, a list shared or no longer shared (api.ts, rows.ts), something sent to Trakt

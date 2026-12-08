@@ -9,7 +9,8 @@
    Workers Free allows about fifty outside calls and database queries per run, so the reading is spread over a few cron runs and
    kept here in between (the drift table). */
 import type {Env} from './util';
-import {DAILY_HOUR, FIVE_MINUTES, getSecret, now, runEvery} from './util';
+import {FIVE_MINUTES, getSecret, now, runEvery} from './util';
+import {DAILY_HOUR} from '../src/graph';
 import {LINK, deliver, readPages} from './trakt';
 import {NO_ANSWER, before, ledger, remember, rememberAll, sendingSince, unmarks} from './carry';
 import {mdblist, watchedPage} from './mdblist';

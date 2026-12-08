@@ -24,7 +24,8 @@
    - Everything older, once, when sync is turned on: level.ts brings their places level (the look above then keeps them so).
    Workers Free allows about fifty outside calls per run, so a cron pass writes a few titles and leaves the rest for the next. */
 import type {Env} from './util';
-import {DAILY_HOUR, getSecret, now} from './util';
+import {getSecret, now} from './util';
+import {DAILY_HOUR} from '../src/graph';
 import {LINK, lively, read, traktPause} from './trakt';
 import type {Link, Target} from './trakt';
 import {NO_ANSWER, NO_SETUP, POINTS_PAGE, before, carry, history, ledger, listsPause, pointKey, remember, traktPoints, unmarks} from './carry';
