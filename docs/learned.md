@@ -482,6 +482,23 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Code: `worker/front.ts` (asTitle, ONE_ITEM, sized)
 - Re-check: the next Odin session with the log line: `item404` says which.
 
+### L-PL-06 A subtitle track with no language is named by its format
+- Tags: players, subtitles, aiom
+- Seen: Strand listed some subtitle tracks as "subrip", with no language. AIOMetadata 4.2.3 names a file's own track (one AIOStreams
+  read from the file) by its raw language and its format, joined (jellyfin/streams.ts: DisplayTitle), so one with no language is
+  "subrip" and one with a code is "eng subrip"; it names a track from a subtitle source by its language's name ("English (external)",
+  or "English - <release>": jellyfin/subtitles.ts, subtitleTitles), except one whose language it cannot read, which has none. Both
+  come through the hub (front.ts), in the versions an app is given. The only subtitle source the hub puts in a setup is OpenSubtitles
+  ("plus": native.ts, SUBTITLES).
+- Evidence: the owner's report, 8 Dec; AIOMetadata's source, 4.2.3 (read 8 Dec, the copy kept privately).
+- Confidence: told by the owner (which tracks, not seen: nothing was read of a live play); the naming read from source. The likely
+  ones are a file's own tracks with no language, which Strand lists beside the others.
+- Led to: a subtitle track whose name says no language is named: its language's name (else "Unknown language"), its own title where
+  that says more than the format, "OpenSubtitles" for one from a subtitle source, and Forced or SDH by its flags ("English ·
+  OpenSubtitles", "French · Forced"). DisplayTitle always, Title where it had none. A name with its language stays as it is.
+- Code: `worker/front.ts` (trackNamed, namedTracks)
+- Re-check: in Strand on a title with such a track; and if another subtitle source is added to setups (it would not be OpenSubtitles').
+
 ### L-PX-01 Asking AIOStreams for a poster is slow
 - Tags: cost
 - Seen: 0.2 to 1.8 s a poster.

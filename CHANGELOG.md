@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- A subtitle track the apps listed as "subrip", with no language, is named: "English · OpenSubtitles", "Unknown language",
+  "French · Forced". Tracks already named for their language keep their names.
 - More with an actor counts shows as well as films: someone billed near the top of two of what you watched lately, films or
   shows, gets their row ("in Dune and Silo, which you watched lately").
 - Someone paused or past the day's limit no longer sees an empty Watchlist (or any of their own rows with nothing in it) as an
