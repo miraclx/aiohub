@@ -4,6 +4,13 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- Shuffle on any row: one switch in each row's sheet, beside Show on Home and drawn alike, with one line under it. A row the hub makes
+  (Watchlist, Recently Watched, Recommended, Up Next, New for you, a picked row, lists, Trending, Top Rated, Popular, the hub's own
+  folders in Services, Genres and Mixed Genre) takes a new order each day, the same all day and on every page; a list the apps read
+  straight from MDBList, TMDB, Trakt or Letterboxd, a ready-made row, and the four Letterboxd folders of Mixed Genre are shuffled by
+  AIOMetadata a page at a time each time they open. It replaces Order (In the list's order / Shuffled each day) on list rows; a list
+  saved shuffled stays so. Nothing more is read from the database for it, and the read of the Home on each page of a shuffled list is
+  gone (docs/limits.md, What shuffling costs). Every hub's setups are saved again once (a Home with nothing shuffled writes nothing).
 - Every switch is one switch: a white knob in both themes, on the accent when on and the grey track when off. The knob took the
   accent's ink when on, near black in the dark theme, which looked like another control in a row's sheet.
 - SubSource under Hub, Sources, Subtitles in two short lines: "Subtitles from SubSource beside OpenSubtitles, in each person's

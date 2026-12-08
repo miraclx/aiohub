@@ -4,7 +4,8 @@
    each in its own order, so a different block leads in each six hours of the day (UTC), and which one leads differs by hub,
    person and row. Only the first page turns, so no title moves to another page, and it turns after the content limit, so it
    never brings back what that left out. Every other row keeps its own order: Up Next, New for you, Recently Watched, the
-   Watchlist, their lists, a Top 10, a series, Pick back up, and every row AIOMetadata makes itself.
+   Watchlist, their lists, a Top 10, a series, Pick back up, and every row AIOMetadata makes itself. A row shown shuffled
+   (shuffled, below) takes the day's order instead, and does not turn.
    AIOMetadata keeps each page it reads for the row's own time (15 minutes for Recommended, an hour for For you), so a page
    turned more often would not be seen more often. Nothing here is read or kept: the time and who it is are all it needs.
    No module is imported here (a type is not), so the tests read these as they are. */
@@ -39,9 +40,10 @@ export function turnTime(env: Env, ago: string | null): number | null {
   if (env.TEST_WHERE !== '1') return time;
   return ago !== null && /^-?\d{1,12}$/.test(ago.trim()) ? time - Number(ago) : null;
 }
-/* A list row shown "Shuffled each day" (data.ts, shuffles): the whole list in an order of its own for the day (UTC), by hub, person and
-   row, the same at every page and every read that day, so no title moves between pages within it; a new order the next day. Each
-   title's place is a number made of the day, the row and its id, so a title added to the list falls in among the rest. */
+/* A row the hub serves, shown shuffled on the Home it is on (learned:D-RW-2; rows.ts, SHUFFLED): the whole row in an order of its own
+   for the day (UTC), by hub, person and row, the same at every page and every read that day, so no title moves between pages within
+   it; a new order the next day. Each title's place is a number made of the day, the row and its id, so a title added to the row
+   falls in among the rest. */
 export function shuffled<T extends {id: string}>(items: T[], key: string, time: number): T[] {
   const day = Math.floor(time / 86400), place = new Map(items.map(item => [item.id, hashOf(`${day}\n${key}\n${item.id}`)]));
   return [...items].sort((a, b) => place.get(a.id)! - place.get(b.id)! || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

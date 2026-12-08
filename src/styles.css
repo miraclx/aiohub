@@ -199,6 +199,10 @@ section + section { margin-top: 44px; }
 .strip :is(.posters, .covers) { overflow-x: auto; mask-image: none; -webkit-mask-image: none; padding: 0 20px 8px; scroll-snap-type: x proximity; scroll-padding: 20px; -webkit-overflow-scrolling: touch; }
 .strip span { scroll-snap-align: start; background-color: var(--raised); }
 .show-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 20px; background: var(--surface); border-radius: 14px; padding: 12px 14px; }
+/* Shuffle sits right above Show on Home, its one line under its name. */
+.show-row > span { display: grid; gap: 2px; min-width: 0; }
+.show-row small { font-size: 13px; }
+.show-row + .show-row { margin-top: 8px; }
 .remove { margin-top: 18px; }
 .row.dragging { opacity: .6; box-shadow: 0 12px 30px #0009; }
 .grip { width: 36px; display: grid; gap: 4px; align-content: center; justify-items: center; touch-action: none; cursor: grab; border-radius: 10px; flex-shrink: 0; }
