@@ -1652,8 +1652,8 @@ test('every answer of the database is counted as the plan counts it: the day’s
   const log = await readsLog(), read = log.reduce((sum, one) => sum + one.read, 0);
   assert.ok(log.length > 10 && read > 0, JSON.stringify(log.slice(0, 3)));
   assert.ok(log.some(one => /^SELECT \(SELECT at FROM runs WHERE job = 'cron'\)/.test(one.sql)), 'a batch’s statements are each in it');
-  // Written after the answer: what the page read is on the day's row (with whatever its work after the answer read since).
-  assert.equal((await owner('GET', '/api/state')).status, 200); await idle();
+  // Written to the day's row now and then (here when the test asks): what the page read is on it, with whatever was counted before.
+  assert.equal((await fetch(`${BASE}/api/__test/reads`, {method: 'POST'})).status, 200);
   assert.ok(row().count - before >= read, JSON.stringify([row(), before, read]));
   // Pages read through first() (the sign-in, here) answer as before.
   assert.equal((await owner('GET', '/api/state')).body.role, 'owner');

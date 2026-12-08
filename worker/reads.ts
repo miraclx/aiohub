@@ -65,12 +65,13 @@ export function tracked(env: Env): Env {
   }});
   return {...env, DB: proxy};
 }
-/* What this copy counted, added to the day's row: when enough waits or it has been a while (`force`, and in the test run: whatever
-   waits). After an answer or a cron run (waitUntil), never in its way. */
+/* What this copy counted, added to the day's row: when enough waits or it has been a while (`force`: whatever waits; the test run
+   asks for that through its own route, so its requests write no more than a deploy's). After an answer or a cron run (waitUntil),
+   never in its way. */
 export async function flush(env: Env, force = false) {
   const waiting = pending;
   if (!waiting.read && !waiting.written) return;
-  if (!force && !TESTING(env) && waiting.read < FLUSH_ROWS && Date.now() - flushed < FLUSH_MS) return;
+  if (!force && waiting.read < FLUSH_ROWS && Date.now() - flushed < FLUSH_MS) return;
   pending = {day: waiting.day, read: 0, written: 0}; flushed = Date.now();
   await env.DB.prepare('INSERT INTO runs (job, at, count, since) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + excluded.count, since = coalesce(runs.since, 0) + excluded.since')
     .bind(`${READS}${waiting.day}`, Math.floor(Date.now() / 1000), waiting.read, waiting.written).run()

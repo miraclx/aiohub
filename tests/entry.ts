@@ -12,7 +12,7 @@ import type {Env} from '../worker/util';
 import {forgetTallies} from '../worker/requests';
 import {forgetKept} from '../worker/kept';
 import {tally} from '../worker/source';
-import {log as readsLog} from '../worker/reads';
+import {flush as flushReads, log as readsLog} from '../worker/reads';
 import {forgetServerIds, named, runEvery} from '../worker/util';
 import {homesReady, leaving, ready} from '../worker/native';
 import {failover} from '../worker/failover';
@@ -76,6 +76,8 @@ export default {
     // Every statement the Worker sent the database since the last look (worker/reads.ts): its SQL's start, the rows it read and wrote.
     // The list goes with the look, so the next says only what came after it.
     if (url.pathname === '/api/__test/reads' && request.method === 'GET') return Response.json(readsLog.splice(0));
+    // What the Worker counted, written to the day's row now (as it is every 2,000 rows or 5 minutes).
+    if (url.pathname === '/api/__test/reads' && request.method === 'POST') {await flushReads(env, true); return Response.json({flushed: true});}
     // One step of the cron alone (worker/index.ts names it the same), and whether it called anyone.
     if (url.pathname === '/api/__test/step' && request.method === 'POST') {
       // (`failover`: at `time` (ms, now when not given), a full run's or, with full=0, one between the fifth minutes'.)
