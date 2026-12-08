@@ -1300,7 +1300,7 @@ test('SubSource with the hub’s key: without one nothing changes; with one, AIO
   // A server in use without SubSource's preset: saved all the same, said so, and the preset (with the key) left out there.
   fake.lacks = {one: ['subsource']};
   try {
-    assert.deepEqual((await call('PUT', '/api/keys/subsource', {key: KEY})).body, {warning: 'Saved. Your AIOStreams server doesn’t offer SubSource, so the hub leaves it out there.'});
+    assert.deepEqual((await call('PUT', '/api/keys/subsource', {key: KEY})).body, {warning: 'Saved. Your AIOStreams server doesn’t offer SubSource, so it’s left out.'});
     assert.ok((await call('GET', '/api/state')).body.hub.missing.includes('subsource')); assert.deepEqual(await syncAll(), {state: 'ok'});
     assert.deepEqual(ours(), []); assert.ok(!JSON.stringify(players()).includes(KEY)); assert.ok(!players().variants.some(item => item.script.includes('ss1')));
   } finally {fake.lacks = undefined;}

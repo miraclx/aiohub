@@ -241,14 +241,14 @@ function SubSourceKey({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) 
   const save = () => void live.call<{warning?: string}>('PUT', '/api/keys/subsource', {key: value}).then(got => {setValue(''); setReplacing(false); return done(got?.warning ?? `SubSource key ${hub.subsource ? 'replaced' : 'saved'}`);}, failed);
   const field = (label: string) => <form className="field-row narrow" onSubmit={event => {event.preventDefault(); save();}}><input type="password" aria-label="SubSource API key" placeholder={hub.subsource ? 'New API key' : 'API key'} autoComplete="off" autoFocus={hub.subsource} value={value} onChange={event => setValue(event.target.value)}/><button className="ghost small" disabled={!value.trim()}>{label}</button></form>;
   const absent = !!hub.subsource && !!hub.missing?.includes('subsource');
-  const does = 'Adds subtitles from SubSource beside OpenSubtitles, in each person’s subtitle languages (five at most).';
+  const does = 'Subtitles from SubSource beside OpenSubtitles, in each person’s languages.';
   return <>
     {ask && <Confirm title="Remove the hub’s SubSource key?" body="SubSource’s subtitles leave everyone’s setup, and the key leaves AIOStreams with them. OpenSubtitles stays as it is." action="Remove" onYes={() => {setAsk(false); void live.call('DELETE', '/api/keys/subsource').then(() => done('SubSource key removed'), failed);}} onClose={() => setAsk(false)}/>}
     <h3 className="sub">Subtitles</h3>
     <ul className="accounts"><li className={!hub.subsource || replacing ? 'stacked' : ''}><div><h3>SubSource</h3>
-      <p>{!hub.subsource ? `Optional. ${does} Off until a key is given.` : absent ? 'Your AIOStreams server doesn’t offer SubSource, so the hub leaves it out there. OpenSubtitles goes on as before.' : does}</p>
-      <p className="muted small">SubSource lookups go through a public SubSource add-on server, which sees the key and which titles are asked for. One key allows SubSource’s daily lookups for the whole hub: 7,200 a day on a free key.</p>
-      {!hub.subsource && <p className="muted small"><a className="link" href={SUBSOURCE_KEY} target="_blank" rel="noreferrer">Get a key</a> on subsource.net, in the API tab of your account.</p>}</div>
+      <p>{!hub.subsource ? `Optional. ${does}` : absent ? 'Your AIOStreams server doesn’t offer SubSource, so it’s left out. OpenSubtitles goes on.' : does}</p>
+      <p className="muted small">Through SubSource’s public add-on server, which sees the key and the titles asked for. 7,200 lookups a day for the whole hub.</p>
+      {!hub.subsource && <p className="muted small"><a className="link" href={SUBSOURCE_KEY} target="_blank" rel="noreferrer">Get a key</a> on subsource.net, in your account’s API tab.</p>}</div>
       {!hub.subsource ? field('Connect') : replacing ? field('Save') : <button type="button" className="ghost small" onClick={() => {setReplacing(true); setValue('');}}>Replace key</button>}
       {hub.subsource && !replacing && <button type="button" className="ghost small" onClick={() => setAsk(true)}>Remove</button>}</li></ul>
   </>;

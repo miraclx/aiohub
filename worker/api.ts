@@ -1611,7 +1611,7 @@ async function subsourceKey(env: Env, who: Who, body: Body) {
   const next: HubData = {...data, missing: noted(data.missing, !!here), ...(also.length ? {streamsAlso: also} : {})};
   await env.DB.batch([await putSecret(env, who.hub.id, HUB_OWNER, 'key:subsource', key), env.DB.prepare('UPDATE hubs SET data = ?, version = version + 1 WHERE id = ?').bind(JSON.stringify(next), who.hub.id)]);
   forgetHub(who.hub.code);
-  return here ? {} : {warning: 'Saved. Your AIOStreams server doesn’t offer SubSource, so the hub leaves it out there.'};
+  return here ? {} : {warning: 'Saved. Your AIOStreams server doesn’t offer SubSource, so it’s left out.'};
 }
 async function dropKey(env: Env, who: Who, name: string) {
   await env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, `key:${name}`).run();
