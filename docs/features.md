@@ -98,10 +98,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   titles of that theme, blended daily. Under a content limit both rows stay as they were.
 - **Folders.** On Services, Genres, My lists, Lists I liked, shared lists and the ready-made rows, any folder can be hidden,
   renamed or moved, for that Home.
-- **A list in its order, or shuffled.** A row of one Trakt list, someone's own or one shared in the hub, can be shown "In the list's
-  order" or "Shuffled each day": a new order each day, the same all day and on every page, different for each person. Set on the
-  hub's or a group's Home it reaches everyone following that Home; whoever shared the list has no say. A list the apps read straight
-  from MDBList, TMDB or Letterboxd stays in its own order, and its row says so.
+- **Shuffle.** Any row can be shuffled, with one switch in its sheet. A row the hub makes takes a new order each day, the same all day
+  and on every page, different for each person. A list the apps read straight from MDBList, TMDB, Trakt or Letterboxd, and a
+  ready-made row, are shuffled a page at a time each time they open. Set on the hub's or a group's Home it reaches everyone following
+  that Home; whoever shared a list has no say.
 - **Ready-made rows.** Add row offers rows for film series, studios, seasons and more, and marks "Because you watched or saved"
   those holding something the person watched or saved.
 - **Lists shared with the hub.** A person can share their own Trakt lists, and lists they liked there, from their Accounts page.
@@ -139,7 +139,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Subtitle languages:** subtitles from OpenSubtitles in their languages only, beside the file's own tracks. A source that failed is
   not shown.
 - **SubSource subtitles**, with the hub's SubSource key, under Sources, Subtitles: SubSource's tracks beside OpenSubtitles', in each
-  person's subtitle languages (five names at most), shown in the apps as "English (SubSource)" or "English - <release> (SubSource)". Off
+  person's subtitle languages (five names at most), shown in the apps as "English (SubSource)" or "English - <release> (SubSource)", or in apps that name a track by its language and title (Strand), "English - SubSource", "English - SubSource 2". Off
   until a key is given; replaced or removed there, and never shown again. SubSource's come after OpenSubtitles' and two of a language at
   most, so the apps' limit of tracks a language never pushes out OpenSubtitles' best match. A Streams server without SubSource leaves it
   out, and the Servers card says so. One key is the whole hub's daily allowance (7,200 lookups on a free key).
