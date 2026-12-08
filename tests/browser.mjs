@@ -2476,6 +2476,34 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.equal(await each.count(), others + 1); assert.equal(await owner.locator('.rows .row', {hasText: 'Before Sand: Part Three'}).count(), 1, 'never on two rows'); await owner.unroute('**/api/previews*');
 }
 
+// Leaving the hub (worker/api.ts, leave): Leave this hub, under You on her own page, asks first and says what happens; then her page says
+// only that she left, with Sign out. Her manager's view of her has no such button: it says she left, with Bring back. On People she is
+// marked Left, and Needs a look names her with Bring back and Remove (Remove asks first, as anywhere); Bring back says her apps sign in
+// again. (She is brought back, as she was.)
+{
+  await guest.goto(BASE + '/#/me/you'); await guest.reload(); await guest.getByRole('button', {name: 'Leave this hub'}).click();
+  const asked = guest.getByRole('dialog', {name: 'Leave this hub?'});
+  await asked.getByText('Your apps are signed out and nothing plays. Nothing of yours is deleted yet: whoever runs the hub can bring you back or remove you.', {exact: true}).waitFor();
+  if (shots) await shot(guest, 'leave-1-confirm');
+  await asked.getByRole('button', {name: 'Leave', exact: true}).click();
+  await guest.getByText('You left this hub. Whoever runs it can bring you back.', {exact: true}).waitFor(); await guest.getByRole('button', {name: 'Sign out'}).waitFor();
+  assert.equal(await guest.locator('nav.tabs').count(), 0, 'nothing else of her page'); assert.equal(await guest.getByRole('button', {name: 'Leave this hub'}).count(), 0);
+  if (shots) await shot(guest, 'leave-2-left');
+  // Her manager's view of her: said, with Bring back; never Leave this hub.
+  await owner.goto(BASE + '/#/person/ada/settings'); await owner.reload();
+  await owner.locator('.notice', {hasText: 'Ada left the hub. Nothing plays or syncs for them, and nothing of theirs is deleted, until you bring them back or remove them.'}).getByRole('button', {name: 'Bring Ada back'}).waitFor();
+  assert.equal(await owner.getByRole('button', {name: 'Leave this hub'}).count(), 0);
+  // People: marked Left, and the line under Needs a look with both actions.
+  await owner.goto(BASE + '/#/'); await owner.locator('ul.people li', {hasText: 'Ada'}).getByText('Left', {exact: true}).waitFor();
+  const line = owner.locator('.card.needs li.with-action', {hasText: 'Ada left the hub.'}); await line.waitFor();
+  if (shots) await shot(owner, 'leave-3-needs');
+  await line.getByRole('button', {name: 'Remove Ada'}).click(); const removing = owner.getByRole('dialog', {name: 'Remove Ada?'}); await removing.waitFor();
+  await removing.getByRole('button', {name: 'Cancel'}).click(); await removing.waitFor({state: 'detached'});
+  await line.getByRole('button', {name: 'Bring Ada back'}).click();
+  await toast(owner).filter({hasText: 'Ada is back. Their apps need to sign in again with the new app password, under Devices.'}).waitFor(); await line.waitFor({state: 'detached'});
+  await guest.reload(); await guest.getByRole('button', {name: 'Leave this hub'}).waitFor();
+}
+
 // ---------- the preview (/?sample): this same site, with a pretend hub in the browser behind it ----------
 // Nothing it does reaches the hub: every request it makes is looked at, and none is to the hub or to another site. Its only pictures
 // are the folders' art, from the site's own files (public/art), and the titles' posters, drawn in the page (src/sample/fake.ts):

@@ -5,7 +5,7 @@ import {CERTS, LANGUAGES, POPULAR, current, folderFits, isPlace, isShared, isSha
 import {start as startLevel, startAll} from './level';
 import type {Addon, Kind, Limit, Part, Row, Settings, Shared} from '../src/data';
 import type {Env} from './util';
-import {MOUNT, gate, getSecret, hosted, inTurn, newToken, now, plain, putSecret, seal, sha, unseal} from './util';
+import {MOUNT, gate, getSecret, hosted, inTurn, newToken, now, plain, putSecret, seal, sha, stayed, unseal} from './util';
 import {keyOf, type HubKey} from './mdblist';
 import {CUSTOM, ROWS, addressOf, catalogFor, catalogOf, customId, fills, forYouRow, hubMade, servedOf, serviceRow, sharedServed} from './rows';
 import {SERVICES_ROUND, madeIn, serviceCatalog, serviceFor} from './services';
@@ -1104,7 +1104,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   const data = JSON.parse(hub.data) as HubData, service = data.defaults.debrid, env = hosted(site, data);
   // The vault, the groups and the people in one trip to the database: each trip costs as much as a call to AIOStreams.
   const listedHomes = homesOf(data, env.AIOM_ORIGIN);
-  const [secretRows, groupRows, personRows, playRows, pickRows, shelfRows, shareRows, serviceRows, behindRows, healthRows] = await env.DB.batch([env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, name, data FROM groups WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, grp, name, data, jf, EXISTS (SELECT 1 FROM sync y WHERE y.hub = people.hub AND y.person = people.id AND y.matching = 1) AS synced FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
+  const [secretRows, groupRows, personRows, playRows, pickRows, shelfRows, shareRows, serviceRows, behindRows, healthRows] = await env.DB.batch([env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, name, data FROM groups WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, grp, name, data, jf, left_at, EXISTS (SELECT 1 FROM sync y WHERE y.hub = people.hub AND y.person = people.id AND y.matching = 1) AS synced FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     // Who played anything here (1), and who fetched a title's file here, played or downloaded (0).
     env.DB.prepare('SELECT DISTINCT person, 1 AS played FROM plays WHERE hub = ?1 UNION SELECT DISTINCT person, 0 FROM fetches WHERE hub = ?1 AND title IS NOT NULL').bind(hub.id), env.DB.prepare('SELECT person, picks FROM foryou WHERE hub = ?').bind(hub.id),
     env.DB.prepare('SELECT person, items FROM rows_cache WHERE hub = ? AND kind = ?').bind(hub.id, SHELF),
@@ -1154,7 +1154,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   if (minted.length) await env.DB.batch(minted);
   const groups = (groupRows.results as {id: string; name: string; data: string}[]).map(row => {const own = JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>}; return {id: row.id, name: row.name, want: {rows: own.rows ?? top.rows, settings: settingsOf(top.settings, own.settings), art: rowsAt} as Want};});
   // (`synced`: their Trakt sync is on, for Up Next from the Home above: data.ts, nextFor.)
-  const people = (personRows.results as {id: string; grp: string; name: string; data: string; jf: string; synced: number}[]).map(row => {
+  const people = (personRows.results as {id: string; grp: string; name: string; data: string; jf: string; synced: number; left_at: number}[]).map(row => {
     const own = JSON.parse(row.data) as {rows: Row[] | null; settings: Partial<Settings>; trakt?: boolean; picks?: Record<string, boolean>; lists?: boolean}, group = groups.find(item => item.id === row.grp), above = group?.want ?? top;
     // Their key records and hides only while progress is kept in MDBList; with progress Here it is kept just to read their lists, on
     // their own setup.
@@ -1162,7 +1162,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     // Someone with Trakt or MDBList connected and no Home of their own gets those rows above the shared ones.
     const rows = rowsOf(own.rows, above.rows, {trakt: hubTrakt, lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), synced: !!row.synced, kids: {...above.settings, ...own.settings}.limit === 'kids'}, own.picks, sharesFor(shares));
     // A row of their own shared lists, from the Home above, holds only what their own lists rows there do not (data.ts, onceOn).
-    return {id: row.id, name: row.name, want: {art: rowsAt, rows, settings: settingsOf(above.settings, own.settings), lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id), shares: onceOn(shares, row.id, rows, hubTrakt ? shelves.get(row.id) : [])} as Want, tracks: !!lists, jf: row.jf, streams: streamed.get(row.id)!.address};
+    return {id: row.id, name: row.name, want: {art: rowsAt, rows, settings: settingsOf(above.settings, own.settings), lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services} : null, picks: forYou.get(row.id), shelf: shelves.get(row.id), shares: onceOn(shares, row.id, rows, hubTrakt ? shelves.get(row.id) : [])} as Want, tracks: !!lists, jf: row.jf, streams: streamed.get(row.id)!.address, left: !!row.left_at};
   });
 
   // Home. The hub has one setup on AIOMetadata, the Home everyone starts from; each person's own is made further down (syncFronts).
@@ -1332,8 +1332,9 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
    alone (tiers.ts), where their setup is kept ready (homesReady, below): after their setup in use is brought in step, they are behind there
    (HOME_BEHIND) when what it holds differs from it, or was given a day ago or more (FRESH_FOR: a hand edit in their setup in use reaches it
    that way, homesReady), written only when that changed (`behind`, as read). Just switched to one kept ready, their history is sent there
-   (filled). */
-async function syncFronts(env: Env, vault: Vault, hub: string, people: {id: string; name: string; want: Want; jf: string; streams: string}[], keys: Keys, budget: Budget, aiom: ReturnType<typeof gate>, also: string[] = [], behind = new Map<string, string>(), ready: string[] = []): Promise<{note: string; more: boolean; moved: Set<string>}> {
+   (filled). `left`: they left the hub (api.ts, leave): their setup is not made or changed while they are away, and is not removed as
+   one whose person is gone; brought back, theirs is made again with everyone's (src/graph.ts, `back`). */
+async function syncFronts(env: Env, vault: Vault, hub: string, people: {id: string; name: string; want: Want; jf: string; streams: string; left?: boolean}[], keys: Keys, budget: Budget, aiom: ReturnType<typeof gate>, also: string[] = [], behind = new Map<string, string>(), ready: string[] = []): Promise<{note: string; more: boolean; moved: Set<string>}> {
   let note = '', more = false;
   const writes: D1PreparedStatement[] = [], moved = new Set<string>(), time = now();
   // Behind on the next in line: kept there with another sent (or none there yet, or given it a day ago or more). Written when that differs
@@ -1346,7 +1347,7 @@ async function syncFronts(env: Env, vault: Vault, hub: string, people: {id: stri
     return JSON.stringify(urls) === (behind.get(person) ?? '[]') && (!urls.length || made.sent === was) ? null : behindRow(env, hub, person, urls);
   };
   // A few people at a time. What each says is taken in people order, so the note shown never depends on which answered first.
-  const done = await inTurn(people.map(person => async () => {
+  const done = await inTurn(people.filter(person => !person.left).map(person => async () => {
     const was = (await held<Catalogs>(env, vault, hub, person.id, PLAYER))?.sent, one = await front(person);
     // Just switched to a setup kept ready: their history is sent there (filled), after their settings.
     const fill = 'made' in one.got && one.got.made.fill ? await aiom(() => filled(env, vault, hub, person.id, (one.got as {made: Catalogs}).made, budget)) : null;
@@ -1554,7 +1555,7 @@ export async function ready(site: Env): Promise<boolean> {
 const HOME_PEOPLE = 4, HOME_CALLS = NODES.ready.calls, FRESH_FOR = 86_400;
 export async function homesReady(site: Env): Promise<boolean> {
   const time = now(), due = (await site.DB.prepare(`SELECT r.hub, r.person, r.items, h.data FROM rows_cache r JOIN hubs h ON h.id = r.hub
-    WHERE r.kind = ?1 AND r.at <= ?2 AND r.hub = (SELECT hub FROM rows_cache WHERE kind = ?1 AND at <= ?2 ORDER BY at LIMIT 1) ORDER BY r.at LIMIT ${HOME_PEOPLE}`).bind(HOME_BEHIND, time).all<{hub: string; person: string; items: string; data: string}>()).results;
+    WHERE r.kind = ?1 AND r.at <= ?2 AND ${stayed('r.hub', 'r.person')} AND r.hub = (SELECT q.hub FROM rows_cache q WHERE q.kind = ?1 AND q.at <= ?2 AND ${stayed('q.hub', 'q.person')} ORDER BY q.at LIMIT 1) ORDER BY r.at LIMIT ${HOME_PEOPLE}`).bind(HOME_BEHIND, time).all<{hub: string; person: string; items: string; data: string}>()).results;
   if (!due.length) return false;
   const hub = due[0].hub, data = JSON.parse(due[0].data) as HubData, env = hosted(site, data), origin = env.AIOM_ORIGIN ?? '', also = homesOf(data, origin);
   // Only the next in line is made ready (tiers.ts): a marker naming another listed server is let go.

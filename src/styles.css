@@ -43,6 +43,7 @@ main { display: block; }
 /* Background work: how it stands on top, then what needs a look, the history being brought in, and the jobs in three groups. */
 .background-state { margin: 0 0 14px; font-weight: 600; }
 .background-busy { margin: 0 0 8px; color: var(--accent); font-size: 14px; }
+.background-away { margin: -8px 0 14px; }
 .card.needs, .background .levels, .card.today { padding: 14px 16px; margin-bottom: 14px; }
 /* Needs a look: each line is a link, the whole width of the card. */
 .card.needs { padding-bottom: 0; overflow: hidden; margin-bottom: 22px; }
@@ -102,6 +103,9 @@ main { display: block; }
 .ghost.wide { width: 100%; margin-top: 8px; background: transparent; border: 1px dashed var(--line); color: var(--muted); }
 /* Signing out undoes itself; only what can't be undone is red. */
 .signout { margin-top: 36px; }
+/* Leave this hub, on a person's own page, and Sign out just under it. Someone who left: their page's line, and Bring back beside the manager's. */
+.danger + .signout { margin-top: 8px; }
+.notice .notice-actions { display: flex; gap: 4px; flex: none; }
 .ghost.risky { color: var(--danger); }
 .danger { margin-top: 36px; color: var(--danger); font-weight: 550; min-height: var(--tap); }
 

@@ -153,6 +153,11 @@ export const enc = new TextEncoder(), dec = new TextDecoder();
 /* The same settings, pointed at the servers this hub uses. A hub that has not chosen its own uses the site's. */
 export const hosted = (env: Env, data: {hostUrl?: string; metaUrl?: string}): Env => ({...env, UP_ORIGIN: data.hostUrl || env.UP_ORIGIN, AIOM_ORIGIN: data.metaUrl || env.AIOM_ORIGIN});
 export const now = () => Math.floor(Date.now() / 1000);
+/* Not someone who left the hub (api.ts, leave; people.left_at): SQL for a step's look at who is due, `hub` and `person` the outer
+   query's columns, named with their table (an unnamed column would be read as the people table's own). The background work passes
+   them by while they are away, as src/graph.ts declares (`left`, `back`), and anything of theirs it keeps stays as it is. A row of
+   nobody's (the hub's own, '#hub') is never passed by. */
+export const stayed = (hub: string, person: string) => `NOT EXISTS (SELECT 1 FROM people away WHERE away.hub = ${hub} AND away.id = ${person} AND away.left_at > 0)`;
 /* How often the background work runs, in milliseconds (index.ts): every minute with RUN_EVERY_MINUTE on, else every five. The schedule
    (wrangler.jsonc) is every minute either way: with the setting off, a run between the fifth minutes ends at once, after one read
    (index.ts: whether any app failed lately, failover.ts). */

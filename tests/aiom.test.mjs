@@ -12,7 +12,7 @@ const BASE = process.env.BASE ?? `http://127.0.0.1:${PORT}`;
 // When a change to someone's accounts was last made: the hub saves the setups again by itself a few seconds after one, if no page
 // has (worker/api.ts, pushed). A test begun meanwhile waits for that to be over first (below, beforeEach).
 let pushedAt = 0;
-const PUSHES = /^\/api\/people\/[^/]+\/(scrobble(\/link)?|mdblist(\/key)?|favorites)$/;
+const PUSHES = /^\/api\/people\/[^/]+\/(scrobble(\/link)?|mdblist(\/key)?|favorites|back)$/;
 function client() {
   let cookie = '';
   return async (method, path, body, headers = {}) => {
@@ -3297,6 +3297,30 @@ test('the cron keeps her in sync: one cheap look a turn, real work only when Tra
   trakt.refuseReads = true; due(); await cron(); trakt.refuseReads = false;
   const row = sql("SELECT failing, why, checked FROM sync WHERE person = 'ada'")[0]; assert.ok(row.failing > 0); assert.equal(row.why, 'Trakt didn’t answer just now.'); assert.ok(row.checked + 1200 > Date.now() / 1000, 'asked again when Trakt says, not before'); waited();
   due(); await cron(); assert.equal(sql("SELECT failing FROM sync WHERE person = 'ada'")[0].failing, null, 'a good look clears it');
+});
+/* Someone who left the hub (worker/api.ts, leave; src/graph.ts, `left` and `back`): the background work passes them by, and what of theirs
+   it keeps stays as it is; brought back, it all goes on. (Left here as the route leaves the database, so her apps and their password, which
+   the tests after use, stay as they were: tests/api.test.mjs takes the route itself.) */
+test('someone who left the hub is passed by: no look at their Trakt, nothing of theirs sent to Trakt, their own setup not made, none of theirs counted as waiting; brought back, all of it goes on', async () => {
+  const due = () => sql("UPDATE sync SET checked = 0 WHERE person = 'ada'"), looked = () => sql("SELECT checked FROM sync WHERE person = 'ada'")[0].checked;
+  const blur = () => playerOf('Ada')[1].config.blurThumbs, held = () => sql("SELECT count(*) AS n FROM trakt_outbox WHERE person = 'ada' AND item = 'left-test'")[0].n;
+  const hubNow = async () => (await owner('GET', '/api/state')).body.hub;
+  const spoilers = async on => {const state = await hubNow(); assert.equal((await owner('PUT', '/api/hub', {...state, defaults: {...state.defaults, spoilers: on}})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});};
+  const was = blur(), waiting = (await hubNow()).jobs.waiting;
+  sql("UPDATE people SET left_at = unixepoch() WHERE id = 'ada'");
+  sql(`INSERT INTO trakt_outbox (hub, person, item, kind, path, body, made, tries, next, doubt) SELECT id, 'ada', 'left-test', 'mark', '/sync/history', '{"movies":[{"ids":{"tmdb":11},"watched_at":"2026-01-01T00:00:00.000Z"}]}', unixepoch() - 60, 0, 0, 0 FROM hubs`);
+  // A change at the hub reaches Ben's setup and not hers; the cron neither looks at her Trakt nor sends what waits for it.
+  await spoilers(!was); assert.equal(blur(), was, 'her setup as it was'); assert.equal(playerOf('Ben')[1].config.blurThumbs, !was);
+  const calls = trakt.calls.length; due(); await cron(); await cron();
+  assert.equal(looked(), 0, 'her Trakt not looked at'); assert.equal(held(), 1, 'what waits for Trakt stays'); assert.equal(trakt.calls.length, calls, 'nothing sent');
+  // Background work counts none of hers as waiting (the steps and the page go by the same rule: worker/util.ts, stayed).
+  assert.equal((await hubNow()).jobs.waiting, waiting);
+  // Brought back: her setup is made with the change, her Trakt is looked at, and what waited is sent.
+  assert.equal((await owner('POST', '/api/people/ada/back', {})).status, 200); await idle();
+  assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(blur(), !was, 'her setup made again');
+  // (A run another step of hers takes first, a pick waiting for her, is let be: her look comes in the next.)
+  due(); for (let n = 0; n < 4 && !looked(); n++) await cron(); assert.ok(looked() > 0, 'her Trakt looked at'); assert.equal(held(), 0, 'sent'); assert.ok(trakt.calls.slice(calls).some(call => call.path === '/sync/history'));
+  await spoilers(was);
 });
 test('the day’s send to Trakt counts only once a whole pass was made: not with another pass under way, nor while she is failing, when her look at Trakt comes first', async () => {
   const day = () => sql("SELECT day FROM sync WHERE person = 'ada'")[0].day, turn = async () => {sql("UPDATE sync SET checked = 0 WHERE person = 'ada'"); await cron(Date.UTC(2026, 0, 2, 4, 30));}, kept = sql("SELECT day, failing, why FROM sync WHERE person = 'ada'")[0];
@@ -9365,7 +9389,7 @@ test('notifications: one address, https only, proved by a code sent there before
   assert.equal((await owner('PUT', '/api/host/homes', {list: []})).status, 200); await leaveNow();
 });
 /* Needs a look, told (worker/needs.ts): the page's own rule (src/data.ts, needsOf), read by the cron for hubs with a notification address. */
-test('Needs a look told: each new line sent once to the notification address, naming the person and nothing they watched; never again while it stays, nor within a day of going; the first look only notes what is there; no address, no look', async () => {
+test('Needs a look told: each new line sent once to the notification address, naming the person and nothing they watched (someone who left: that line alone, naming them); never again while it stays, nor within a day of going; the first look only notes what is there; no address, no look', async () => {
   const look = async at => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs&time=${at}`, {method: 'POST'})).status, 200);
   const [one, two] = sql(`SELECT p.id, p.name, p.hub FROM people p JOIN hubs h ON h.id = p.hub WHERE h.code = '${hub.code}' ORDER BY p.created, p.id LIMIT 2`), before = sql(`SELECT data FROM hubs WHERE id = '${one.hub}'`)[0].data, day = new Date().toISOString().slice(0, 10);
   const past = (count, who = one) => sql(`INSERT INTO requests_people (day, hub, person, count) VALUES ('${day}', '${one.hub}', '${who.id}', ${count}) ON CONFLICT (day, hub, person) DO UPDATE SET count = excluded.count`);
@@ -9393,7 +9417,12 @@ test('Needs a look told: each new line sent once to the notification address, na
     // Gone, and back within the day: not new. Gone for over a day: new again.
     past(0); at += 900_000; await look(at); past(9); at += 900_000; await look(at); assert.deepEqual(limits(), [], 'back within the day');
     past(0); at += 900_000; await look(at); past(9); at += 86_400_000 + 900_000; await look(at); assert.deepEqual(limits(), [`${one.name}: Reached today’s limit.`]);
+    // Someone who left the hub (worker/api.ts, leave): their one line, which names them itself, told once; nothing else of theirs meanwhile.
+    notified.calls = []; sql(`UPDATE people SET left_at = unixepoch() WHERE hub = '${one.hub}' AND id = '${one.id}'`); at += 900_000; await look(at);
+    assert.deepEqual(notified.calls.map(call => call.body).filter(line => line.includes(one.name)), [`${one.name} left the hub.`]);
+    at += 900_000; await look(at); assert.equal(notified.calls.filter(call => call.body.includes(one.name)).length, 1, 'once');
   } finally {
+    sql(`UPDATE people SET left_at = 0 WHERE hub = '${one.hub}'`);
     sql(`UPDATE hubs SET data = '${before.replaceAll("'", "''")}' WHERE id = '${one.hub}'; DELETE FROM requests_people; DELETE FROM rows_cache WHERE kind = 'needs'`);
     assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   }
@@ -9528,8 +9557,10 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   const backup = await backupNow(), own = aiomOf('Ada'), seen = JSON.stringify({...backup, tables: Object.fromEntries(Object.entries(backup.tables).map(([name, part]) => [name, part.rows ?? []]))});
   for (const secret of [PLANTED, own.password, own.uuid]) assert.ok(!seen.includes(secret), `${secret} is not in the manager’s part`);
   assert.ok(Object.values(backup.tables).flatMap(part => part.locked ?? []).every(page => page.startsWith('b1.') && !page.includes(PLANTED)));
-  assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined)); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0084'));
+  assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined));
+  // Whether someone left the hub goes with them (migrations/0085_leaving.sql): restored, they are still away.
+  assert.ok(backup.tables.people.rows.every(row => typeof row.left_at === 'number')); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0085'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));

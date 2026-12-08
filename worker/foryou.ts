@@ -35,7 +35,7 @@
 import {ABOUT_THEM, FOR_YOU_KINDS, PICKS_VERSION, PICK_MARGIN, PICK_ORDER, PICK_RUN, POPULAR, REASON, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, recency, rowsOf, runAfter, runFrom, scoreOf, settingsOf} from '../src/data';
 import type {ForYouDetail, Limit, Parts, Picking, Row, Settings, Shown, Why} from '../src/data';
 import type {Env} from './util';
-import {FAILED, RESTS as STEP_RESTS, TESTING, getSecret, now, oldestFirst, plain} from './util';
+import {FAILED, RESTS as STEP_RESTS, TESTING, getSecret, now, oldestFirst, plain, stayed} from './util';
 import {RENEW_AFTER, TMDB_OWNER, fresh, get, keyOf, peek, read as readAnswers, source, undated} from './source';
 import type {Ctx, Source} from './source';
 import {SEED_EPISODES, downloadsOf, hiddenShows, interestOf, keysOf as titleKeys, listedOf, upNextOf, watchedOf} from './rows';
@@ -962,12 +962,13 @@ export async function noteChanges(env: Env, hub: string) {
    counted before each, so one that keeps failing gives the runs back (and the step rests after a fault: index.ts). True when it took
    the run. One query when nothing waits. */
 export async function pickChanged(env: Env, time: number): Promise<boolean> {
-  const notes = (await env.DB.prepare('SELECT c.hub, c.person, c.items, (SELECT at FROM runs WHERE job = ?2) AS took FROM rows_cache c WHERE c.kind = ?1 ORDER BY c.at, c.hub, c.person').bind(CHANGED, PICK_STEP)
+  // (Nobody who left: their change waits, as it was, until they are back.)
+  const notes = (await env.DB.prepare(`SELECT c.hub, c.person, c.items, (SELECT at FROM runs WHERE job = ?2) AS took FROM rows_cache c WHERE c.kind = ?1 AND ${stayed('c.hub', 'c.person')} ORDER BY c.at, c.hub, c.person`).bind(CHANGED, PICK_STEP)
     .all<{hub: string; person: string; items: string; took: number | null}>()).results, run = Math.floor(time / 1000);
   if (!notes.length || (notes[0].took !== null && run > notes[0].took && run - notes[0].took <= PICK_RUN)) return false;
   const started = now(), of = `IN (SELECT hub FROM rows_cache WHERE kind = '${CHANGED}')`, tries = (note: {items: string}) => read<{tries?: number}>(note.items, {}).tries ?? 0;
   const [hubs, groups, people, kept, tried, looks] = await env.DB.batch([env.DB.prepare(`SELECT id, data FROM hubs WHERE id ${of}`), env.DB.prepare(`SELECT hub, id, data FROM groups WHERE hub ${of}`),
-    env.DB.prepare('SELECT p.hub, p.id, p.grp, p.data FROM people p JOIN rows_cache c ON c.hub = p.hub AND c.person = p.id AND c.kind = ? ORDER BY c.at, c.hub, c.person').bind(CHANGED),
+    env.DB.prepare('SELECT p.hub, p.id, p.grp, p.data FROM people p JOIN rows_cache c ON c.hub = p.hub AND c.person = p.id AND c.kind = ? WHERE p.left_at = 0 ORDER BY c.at, c.hub, c.person').bind(CHANGED),
     env.DB.prepare('SELECT f.hub, f.person, f.day, f.sig, f.picks, f.before, f.never, f.fresh FROM foryou f JOIN rows_cache c ON c.hub = f.hub AND c.person = f.person AND c.kind = ?').bind(CHANGED),
     env.DB.prepare('SELECT hub, person FROM rows_cache WHERE kind = ? AND at > ?').bind(TRIED, started - PASSED_FOR), lookAsk(env, ` AND hub ${of}`)]);
   // A change that had its runs goes (the day's step picks for it), as does one put back as it was.
@@ -994,8 +995,8 @@ const differs = (item: Due, picks: Record<string, Pick>) => !same(JSON.parse(ite
 /* One step, from the cron. `time` is when the run was due. True when it did something (it then had the run to itself). */
 export async function forYou(env: Env, time: number): Promise<boolean> {
   const started = now();
-  const [hubs, groups, people, kept, notes] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs ORDER BY id'), env.DB.prepare('SELECT hub, id, data FROM groups'), env.DB.prepare('SELECT hub, id, grp, data FROM people ORDER BY hub, created, id'),
-    env.DB.prepare('SELECT hub, person, day, sig, picks, before, never, fresh, at FROM foryou'), env.DB.prepare('SELECT hub, person FROM rows_cache WHERE kind = ? ORDER BY at, hub, person').bind(CHANGED)]);
+  const [hubs, groups, people, kept, notes] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs ORDER BY id'), env.DB.prepare('SELECT hub, id, data FROM groups'), env.DB.prepare('SELECT hub, id, grp, data FROM people WHERE left_at = 0 ORDER BY hub, created, id'),
+    env.DB.prepare('SELECT hub, person, day, sig, picks, before, never, fresh, at FROM foryou'), env.DB.prepare(`SELECT c.hub, c.person FROM rows_cache c WHERE c.kind = ? AND ${stayed('c.hub', 'c.person')} ORDER BY c.at, c.hub, c.person`).bind(CHANGED)]);
   const everyone = homesIn(env, time, hubs.results as HubRow[], groups.results as GroupRow[], people.results as PersonRow[], kept.results as KeptRow[]), due = everyone.filter(item => item.due);
   // A hub whose setups are still to be saved again after a try that failed (resend, below; a first try has had its run already,
   // ahead of everything, unless it waits for someone due here, whom this run then picks for).
@@ -1127,7 +1128,7 @@ async function catchUp(env: Env): Promise<boolean> {
 /* The hubs with someone the day's step (forYou) has yet to pick for, as it sees them. */
 async function dueHubs(env: Env, time: number): Promise<Set<string>> {
   const date = new Date(time), day = date.toISOString().slice(0, 10), picking = date.getUTCHours() >= pickHour(env);
-  const [hubs, groups, people, kept] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs'), env.DB.prepare('SELECT hub, id, data FROM groups'), env.DB.prepare('SELECT hub, id, grp, data FROM people'), env.DB.prepare('SELECT hub, person, day, sig FROM foryou')]);
+  const [hubs, groups, people, kept] = await env.DB.batch([env.DB.prepare('SELECT id, data FROM hubs'), env.DB.prepare('SELECT hub, id, data FROM groups'), env.DB.prepare('SELECT hub, id, grp, data FROM people WHERE left_at = 0'), env.DB.prepare('SELECT hub, person, day, sig FROM foryou')]);
   const had = new Map((kept.results as {hub: string; person: string; day: string; sig: string}[]).map(row => [`${row.hub}/${row.person}`, row])), out = new Set<string>();
   for (const row of people.results as {hub: string; id: string; grp: string; data: string}[]) {
     const hub = (hubs.results as {id: string; data: string}[]).find(item => item.id === row.hub), group = (groups.results as {hub: string; id: string; data: string}[]).find(item => item.hub === row.hub && item.id === row.grp);

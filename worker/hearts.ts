@@ -28,7 +28,7 @@
    - Under a content limit the hub hearts only titles the limit lets through (limit.ts), and takes no heart away for it.
    Turning the switch off, or disconnecting Trakt, only stops this: hearts stay where they are, and nothing leaves Trakt. */
 import type {Env} from './util';
-import {getSecret, now} from './util';
+import {getSecret, now, stayed} from './util';
 import {LINK, lively, traktPause} from './trakt';
 import {packed, server, unpacked} from './here';
 import {marks} from './graph';
@@ -51,8 +51,9 @@ export interface Spare {key: string; item: string; type: 'movie' | 'series'; ids
 export interface Found {list: Spare[]; more: boolean}
 export const foundOf = (kept: string | null | undefined): Found | null => {try {const found = kept ? JSON.parse(kept) as Found : null; return found && Array.isArray(found.list) && found.list.length ? found : null;} catch {return null;}};
 
-/* Whether someone may have this at all, as SQL over a hub and a person: Trakt connected to the hub and a setup of their own. */
-const MAY = (hub: string, person: string) => `EXISTS (SELECT 1 FROM secrets s WHERE s.hub = ${hub} AND s.owner = ${person} AND s.kind = '${LINK}') AND EXISTS (SELECT 1 FROM secrets s WHERE s.hub = ${hub} AND s.owner = ${person} AND s.kind = 'upstream-aiom')`;
+/* Whether someone may have this at all, as SQL over a hub and a person: Trakt connected to the hub and a setup of their own, and still in
+   the hub (someone who left has nothing kept in step: util.ts, stayed). */
+const MAY = (hub: string, person: string) => `EXISTS (SELECT 1 FROM secrets s WHERE s.hub = ${hub} AND s.owner = ${person} AND s.kind = '${LINK}') AND EXISTS (SELECT 1 FROM secrets s WHERE s.hub = ${hub} AND s.owner = ${person} AND s.kind = 'upstream-aiom') AND ${stayed(hub, person)}`;
 export const mayHeart = async (env: Env, hub: string, person: string) => !!env.TRAKT_CLIENT_ID && !!await env.DB.prepare(`SELECT 1 AS yes WHERE ${MAY('?1', '?2')}`).bind(hub, person).first();
 /* Whether the switch is on for them and still may be, asked of the database each time (never remembered): the hook's gate. */
 export const heartsOn = async (env: Env, hub: string, person: string) => !!env.TRAKT_CLIENT_ID && !!await env.DB.prepare(`SELECT 1 AS yes FROM favs f WHERE f.hub = ?1 AND f.person = ?2 AND ${MAY('f.hub', 'f.person')}`).bind(hub, person).first();

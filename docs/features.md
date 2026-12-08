@@ -220,6 +220,13 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   Kids get rows and folders made for children. The manager decides whether a person may change their own.
 - **Pause playing**, in a person's or a group's Settings. They can still browse; each title offers one version, "Not playing
   right now. Try again later.", which plays a short clip saying so.
+- **Leaving a hub.** A person can leave from their own page (You, Leave this hub), after a confirm that says what happens; only they
+  can, never their manager for them. At once their apps are signed out (their app password is replaced) and nothing plays; their Trakt
+  and MDBList syncs stop, with their connections kept; and the background work passes them by: no picks, Recommended, syncs or setups
+  for them. Nothing of theirs is deleted: Home, history, connections and setups stay until the manager decides, with no timer. Their
+  page then says only "You left this hub. Whoever runs it can bring you back." People marks them Left, and Needs a look says "Ada left
+  the hub." (told as its other lines are) with **Bring back**, which turns it all on again (their apps sign in again with the new app
+  password), and **Remove**, as anyone is removed.
 - **Daily limits.** A share of the hub's daily budget, beside Pause playing (the hub's under Daily budget), saying what it buys
   ("40% · about 4 hours of watching a day"). Past it, each title says when it's back, and plays a clip of its own: "Today's limit is
   reached. Try again later." A new hub starts at 40% of 20,000. **Add 10% today**, the manager's, beside someone who reached their
@@ -231,7 +238,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   until 1:00 AM.", with Add 10% today for the hub (a tenth of the budget, for today only, as often as pressed, said in place as a
   person's is). No budget, no cap.
 - **People** says where each person is in plain words ("Hasn't joined yet", "Watched today · 6 h this week", "Past today's
-  limit"), with a green dot while they are watching. Each person's own Activity opens with their week.
+  limit", "Left"), with a green dot while they are watching. Each person's own Activity opens with their week.
 - **Theme and accent.** Each person picks their own, under You.
 - **Names are the manager's.** A person sees their name under You but can't change it: it is their sign-in name in the apps too.
 
@@ -351,8 +358,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 
 - **Needs a look**, on top of People and of Hub, Health (with the servers' lines there), only when there is something to do: Trakt or
   MDBList to sign in to again, a sync not going through, history not in for a day, a profile no app can sign in to, a paused player
-  using requests, someone who reached today's limit (with Add 10% today), and first, the hub at its daily budget (with Add 10% today
-  for the hub). One rule for the page and for the notifications that tell of each new line.
+  using requests, someone who reached today's limit (with Add 10% today), someone who left the hub (with Bring back and Remove), and
+  first, the hub at its daily budget (with Add 10% today for the hub). One rule for the page and for the notifications that tell of each new line.
 - **Background work**, under Hub, Health: how it all stands, and every job the hub runs by itself in three groups, each with
   when it last ran, when it runs next and how far it is ("4 of 11 Homes"). It names a ready-made list gone or nearly empty.
   Above the jobs, what yesterday meant ("Background work kept up yesterday, with room to spare.", "only just kept up", or "fell behind

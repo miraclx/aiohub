@@ -8,13 +8,16 @@
 /* What can change: something of someone's (`finished` a title played to its end; `played` anything else they did, from an app or
    sent to Trakt for them; `watchlist` a save or a heart kept in step; `rows` a Home or someone's settings saved, or the hub moved to
    another Home server; `accounts` an account connected or let go, or a sync switched; `shared` a list shared with the hub, and
-   `unshared` one no longer shared), or a node made anew (its id). */
-export type Change = 'finished' | 'played' | 'watchlist' | 'rows' | 'accounts' | 'shared' | 'unshared' | NodeId;
+   `unshared` one no longer shared; `left` they left the hub, and `back` whoever runs it brought them back: worker/api.ts, leave), or a
+   node made anew (its id). */
+export type Change = 'finished' | 'played' | 'watchlist' | 'rows' | 'accounts' | 'shared' | 'unshared' | 'left' | 'back' | NodeId;
 /* How much of a node a change makes again: `all` of it; `one` part of it (`most` a day, then nothing); `reading` only the parts that
-   read what changed; `clock` nothing until its clock (it is read as it is when the node is next made). `after`: once it has been quiet
-   that many seconds. `unless`: when it does not (said, for the site and the doc). `mark`: written by the change (worker/graph.ts,
-   spread); else the node compares what it was made from with what it reads now (a stamp, a setting) as it looks for who is due. */
-export type Remakes = 'all' | 'one' | 'reading' | 'clock';
+   read what changed; `clock` nothing until its clock (it is read as it is when the node is next made); `stops` none of theirs at all,
+   with what is kept of theirs left as it is, until another change lets it go on (someone who left: each step passes them by as it
+   looks for who is due, by people.left_at: worker/util.ts, stayed). `after`: once it has been quiet that many seconds. `unless`: when
+   it does not (said, for the site and the doc). `mark`: written by the change (worker/graph.ts, spread); else the node compares what it
+   was made from with what it reads now (a stamp, a setting) as it looks for who is due. */
+export type Remakes = 'all' | 'one' | 'reading' | 'clock' | 'stops';
 export interface Edge {on: Change; remakes: Remakes; most?: number; after?: number; unless?: string; mark?: true}
 /* A clock: the UTC hour a daily node is due from, the setting that moves it, or an hour before another node's. */
 export interface Clock {hour?: number; env?: 'FORYOU_HOUR' | 'RECS_HOUR'; before?: NodeId}
@@ -39,7 +42,7 @@ export const NODES: Record<NodeId, Node> = {
   // Their Trakt and MDBList pages (worker/rows.ts, Opened): read again behind an ask once past their age (5 to 15 minutes).
   pages: {scope: 'person', inputs: ['their accounts'], edges: [], age: 300, outputs: ['recs', 'ahead', 'picks', 'shelf'], calls: 0},
   // What they have seen (worker/seen.ts): brought up to date once a day, ahead of their pick or Recommended.
-  seen: {scope: 'person', inputs: ['their activity', 'their Trakt history'], edges: [{on: 'played', remakes: 'clock'}], age: DAY, outputs: ['picks', 'recs'], calls: 0},
+  seen: {scope: 'person', inputs: ['their activity', 'their Trakt history'], edges: [{on: 'played', remakes: 'clock'}, {on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'clock'}], age: DAY, outputs: ['picks', 'recs'], calls: 0},
   // What is going on in film (worker/moments.ts): two runs a day per hub, an hour before the day's pick, which reads it.
   moments: {scope: 'hub', inputs: ['outside answers'], edges: [], clock: {before: 'picks'}, outputs: ['picks'], calls: 34,
     waits: 'Waits for {hour} each day, an hour before the day’s picks. From public pages.'},
@@ -50,43 +53,43 @@ export const NODES: Record<NodeId, Node> = {
   everyone: {scope: 'hub and limit', inputs: ['outside answers'], edges: [], outputs: ['kept'], calls: 8},
   // Recommended (worker/recs.ts): from what they watched and downloaded, once a day, and after their limit or Watched titles changed.
   recs: {scope: 'person', inputs: ['their activity', 'their downloads', 'their content limit', 'Watched titles', 'outside answers'],
-    edges: [{on: 'rows', remakes: 'all', unless: 'their content limit and Watched titles are as they were'}, {on: 'played', remakes: 'clock'}],
+    edges: [{on: 'rows', remakes: 'all', unless: 'their content limit and Watched titles are as they were'}, {on: 'played', remakes: 'clock'}, {on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'clock'}],
     clock: {hour: DAILY_HOUR, env: 'RECS_HOUR'}, outputs: ['kept'], calls: 16,
     waits: 'Waits for {hour} each day, and for a change to someone’s content limit or Watched titles.'},
   // Up Next and New for you as the hub works them out (worker/ahead.ts): once a day, and after a finish Trakt does not hear of.
   ahead: {scope: 'person', inputs: ['what they finish here', 'their pages', 'outside answers'],
-    edges: [{on: 'finished', remakes: 'all', unless: 'Trakt hears of it (their Trakt sync on)', mark: true}],
+    edges: [{on: 'finished', remakes: 'all', unless: 'Trakt hears of it (their Trakt sync on)', mark: true}, {on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'clock'}],
     clock: {hour: DAILY_HOUR, env: 'RECS_HOUR'}, outputs: ['kept'], calls: 16,
     waits: 'Waits for {hour} each day, and for someone finishing something Trakt doesn’t hear of.'},
   // My lists rows (worker/shelf.ts): a day after the last look, sooner when their lists changed or someone asked.
-  shelf: {scope: 'person', inputs: ['their accounts’ lists'], edges: [], age: DAY, outputs: ['setups'], calls: 38,
+  shelf: {scope: 'person', inputs: ['their accounts’ lists'], edges: [{on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'clock'}], age: DAY, outputs: ['setups'], calls: 38,
     waits: 'Waits for a day, a change to someone’s lists, or Check now.'},
   // A person's picks (worker/foryou.ts; learned:D-PK-1): every place from one pool, at the pick hour, and by these edges.
   picks: {scope: 'person', inputs: ['their activity', 'their accounts’ lists', 'their settings and places', 'what is going on', 'outside answers', 'the Top 10 charts'],
     edges: [{on: 'finished', remakes: 'one', most: 3, mark: true}, {on: 'rows', remakes: 'all', unless: 'what their picks depend on is as it was', mark: true},
-      {on: 'watchlist', remakes: 'clock'}, {on: 'moments', remakes: 'clock'}, {on: 'played', remakes: 'clock'}],
+      {on: 'watchlist', remakes: 'clock'}, {on: 'moments', remakes: 'clock'}, {on: 'played', remakes: 'clock'}, {on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'clock'}],
     clock: {hour: 5, env: 'FORYOU_HOUR'}, outputs: ['setups', 'kept'], calls: 22,
     waits: 'Waits for {hour} each day. A finished watch picks one row again (3 a day); a change to someone’s rows, kinds of pick or limit picks all of theirs. A watchlist change or something new going on waits for the day’s picks.'},
   // The ratings a content limit waits for (worker/limit.ts): twenty a run while a title waits.
-  ratings: {scope: 'person', inputs: ['titles a Kids or Teens row is waiting on'], edges: [], outputs: ['kept'], calls: 20,
+  ratings: {scope: 'person', inputs: ['titles a Kids or Teens row is waiting on'], edges: [{on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'all'}], outputs: ['kept'], calls: 20,
     waits: 'Waits for a title a Kids or Teens row can’t show yet. Looked up when nothing else is due, and every half hour on a busy day.'},
   // Everyone's setups (worker/native.ts; worker/foryou.ts, flag and resend): a write on AIOMetadata, the costliest edge, once a hub.
   setups: {scope: 'hub', inputs: ['what the picks fill', 'their rows and settings', 'their accounts', 'shared lists', 'the hub’s version'],
     edges: [{on: 'rows', remakes: 'all', mark: true}, {on: 'accounts', remakes: 'all', mark: true}, {on: 'shared', remakes: 'all', mark: true}, {on: 'unshared', remakes: 'all', mark: true},
-      {on: 'picks', remakes: 'all', unless: 'nothing the apps see changed'}, {on: 'shelf', remakes: 'all'}, {on: 'services', remakes: 'all'}],
+      {on: 'picks', remakes: 'all', unless: 'nothing the apps see changed'}, {on: 'shelf', remakes: 'all'}, {on: 'services', remakes: 'all'}, {on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'all', mark: true}],
     outputs: ['kept', 'refresher', 'ready'], calls: 16,
     waits: 'Waits for a change to a Home, a pick or an account, and once after the hub is updated.'},
   // Kept copies (worker/kept.ts): asked again behind an open past five minutes; made again in the cron after something moved.
   kept: {scope: 'person and request', inputs: ['the row as the app asked it', 'their activity, for the copies that read it', 'their setup'],
     edges: [{on: 'played', remakes: 'reading', after: 180}, {on: 'watchlist', remakes: 'reading', after: 180}, {on: 'setups', remakes: 'all', after: 180}, {on: 'picks', remakes: 'one', after: 180},
-      {on: 'unshared', remakes: 'all', mark: true}],
+      {on: 'unshared', remakes: 'all', mark: true}, {on: 'left', remakes: 'stops'}],
     age: 300, outputs: [], calls: 36,
     waits: 'Waits for three quiet minutes after someone watches (the rows that follow what they watch) or their Home changes (all of them), if their apps were used in the last two days. A row just picked is made then too. Copies not used for three days are let go, checked once an hour.'},
   // A copy of their history on their own server (worker/history.ts).
-  history: {scope: 'person', inputs: ['their activity'], edges: [{on: 'played', remakes: 'all', after: 1800}, {on: 'watchlist', remakes: 'all', after: 1800}], age: 7 * DAY, outputs: [], calls: 24,
+  history: {scope: 'person', inputs: ['their activity'], edges: [{on: 'played', remakes: 'all', after: 1800}, {on: 'watchlist', remakes: 'all', after: 1800}, {on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'clock'}], age: 7 * DAY, outputs: [], calls: 24,
     waits: 'Waits for half an hour after someone watches or saves something, or a week. A few people at a time, at least every half hour while any is due.'},
   // The setups kept ready on the next servers in line (worker/native.ts, ready and homesReady).
-  ready: {scope: 'hub', inputs: ['setups'], edges: [{on: 'setups', remakes: 'all'}], age: DAY, outputs: [], calls: 12,
+  ready: {scope: 'hub', inputs: ['setups'], edges: [{on: 'setups', remakes: 'all'}, {on: 'left', remakes: 'stops'}], age: DAY, outputs: [], calls: 12,
     waits: 'Waits for a change on the live server, or another server becoming next in line; a person’s Home also once a day. A few at a time.'},
   // The refresher call (worker/notice.ts): one call when a change reached the apps.
   refresher: {scope: 'hub', inputs: ['setups that reached the apps'], edges: [{on: 'setups', remakes: 'all'}], outputs: [], calls: 1,

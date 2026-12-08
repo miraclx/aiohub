@@ -151,7 +151,9 @@ export interface Levelling {total: number; done: number; home: number; suggest: 
    seconds; manager only). */
 /* historyOwed: since when (unix seconds) the copy of their history kept by the hub has been owed to their setup, made again, that has not
    taken it in (worker/history.ts), once that is over a day; the hub keeps sending it by itself. */
-export interface Person {historyOwed?: number; silent?: {device: string; since: number | null}[]; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
+/* `left`: they left the hub (worker/api.ts, leave), when (unix seconds): nothing of theirs plays, syncs or is made until whoever runs it
+   brings them back, and nothing of theirs is deleted. Their own page then shows only that (pages.tsx, JoinPage). */
+export interface Person {left?: number; historyOwed?: number; silent?: {device: string; since: number | null}[]; over?: boolean; made?: number; passkeys?: number; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; pin: string | null; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
@@ -1050,18 +1052,26 @@ export const roughly = (count: number) => (count < 100 ? count : Number(count.to
    How long each is let be before it is said: a sync that fails (their own page waits as long), a history that has stopped (it tries
    again by itself, so only once it has not managed for a day), a profile still being set up after it was made. */
 export const LOOK_AFTER = 3600, STOPPED_AFTER = 86400;
+/* Needs a look's line, and its notification, for someone who left the hub; what their own page says then (worker/api.ts, leftState);
+   what the manager is told on bringing them back, whose app password was replaced as they left (worker/api.ts, back). */
+export const leftSaid = (name: string) => `${name} left the hub.`, LEFT_SAID = 'You left this hub. Whoever runs it can bring you back.';
+export const backSaid = (name: string) => `${name} is back. Their apps need to sign in again with the new app password, under Devices.`;
 /* `silent`: an app of theirs that stopped reporting plays (worker/api.ts, silentQuery): by device ("Strand · Mac"), when it last reported
    one (unix seconds; null for never). */
-export interface NeedPerson {id: string; name: string; paused?: boolean; over?: boolean; made?: number; ready?: boolean; historyOwed?: number; silent?: {device: string; since: number | null}[];
+export interface NeedPerson {id: string; name: string; left?: number; paused?: boolean; over?: boolean; made?: number; ready?: boolean; historyOwed?: number; silent?: {device: string; since: number | null}[];
   history?: {again: boolean} | null; matching?: {on?: boolean; failing?: number | null; why?: string | null; until?: number} | null; level?: {failing?: number | null; why?: string | null} | null}
 /* A paused player still using up requests (worker/api.ts, `used`), by device; never what was playing. */
 export interface Left {person: string; device: string; since: number; used: number; now: number}
-export interface Need<P extends NeedPerson = NeedPerson> {person: P; key: string; text: string; to: string; extra?: boolean}
+/* `left`: the line of someone who left the hub, with Bring back and Remove beside it; its words name them, so a notification sends them
+   as they are (worker/needs.ts). */
+export interface Need<P extends NeedPerson = NeedPerson> {person: P; key: string; text: string; to: string; extra?: boolean; left?: true}
 export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: number): Need<P>[] {
   const time = now / 1000;
   return people.flatMap(person => {
     const out: Need<P>[] = [], matching = person.matching, on = !!matching?.on, failing = on && matching?.failing ? matching.failing : 0;
     const add = (key: string, tab: string, text: string, extra = false) => out.push({person, key, text, to: `#/person/${person.id}/${tab}`, ...(extra ? {extra} : {})});
+    // Someone who left the hub (worker/api.ts, leave): that alone, until they are brought back or removed. Nothing else of theirs runs.
+    if (person.left) {out.push({person, key: 'left', text: leftSaid(person.name), to: `#/person/${person.id}/settings`, left: true}); return out;}
     // (Trakt having asked the hub to wait, calls that fail say nothing more.)
     if (person.history?.again) add('trakt-again', 'accounts', 'Trakt needs them to sign in again.');
     else if (failing && (matching!.why ?? '').startsWith('MDBList')) add('mdblist-key', 'accounts', 'MDBList isn’t accepting their key.');

@@ -4,6 +4,15 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- A member can leave a hub: Leave this hub, under You on their own page, after a confirm that says what happens. Only they can; their
+  manager's view of them has no such button (the manager has Remove). At once their apps are signed out (their app password is
+  replaced) and nothing plays; their Trakt and MDBList syncs stop with their connections kept; and the background work passes them by:
+  no picks, Recommended, syncs or setups for them, and what waits for their Trakt waits for them. Nothing of theirs is deleted and
+  nothing goes by itself. Their page then says only "You left this hub. Whoever runs it can bring you back." The manager sees them as
+  Left on People, and Needs a look says "Ada left the hub." (told as a notification too), with Bring back, which turns it all on again
+  and says their apps sign in again with the new app password, and Remove, as anyone is removed. Background work names who left and
+  counts nothing of theirs as waiting. Declared in the source graph as two changes, `left` and `back` (docs/graph.md, step 4;
+  learned:D-PE-1). A backup carries who left. Migration 0085 adds `people.left_at`.
 - Before a big release goes by the day it opens in cinemas where each person watches, as before; with no day listed for their
   country, or no country known yet (and on a hub's or a group's Home), it goes by TMDB's own date and now says whose: "out 18 Dec in
   the US". A release that opens somewhere two or more weeks after TMDB's date stays on there for its week after, and is over for each

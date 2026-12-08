@@ -2,7 +2,7 @@
 // What reaches the streaming server goes through ./native.
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
-import {ACCENTS, HUB_NEED, busySaid, hubNeedsOf, hubReached, leftOf, needsOf as needsOfPeople} from '../src/data';
+import {ACCENTS, HUB_NEED, LEFT_SAID, busySaid, hubNeedsOf, hubReached, leftOf, needsOf as needsOfPeople} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, shuffles, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, firstUse, signed} from './passkeys';
@@ -40,7 +40,7 @@ import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded
 import type {CountRow} from './requests';
 import type {Env} from './util';
 import {uptimeOf} from './uptime';
-import {TESTING, USED, WAITED, allowance, runEvery, blocked, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
+import {TESTING, USED, WAITED, allowance, runEvery, blocked, stayed, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, newCode, newId, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, same, sha, stamp, unseal, webPlayer} from './util';
 
 const TAKEN = 'Someone in this hub already has that name';
 class Bad extends Error {constructor(public status: number, message: string, public until = 0) {super(message);}}
@@ -144,7 +144,7 @@ interface GroupData {rows: Row[] | null; settings: Overrides; paused?: boolean}
 interface PersonData {rows: Row[] | null; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; trakt: boolean; lists: boolean}
 interface HubRow {id: string; code: string; owner: string; data: string; version: number}
 interface GroupRow {id: string; name: string; data: string; version: number}
-interface PersonRow {id: string; grp: string; name: string; data: string; joined: number; paused: number; version: number; created?: number}
+interface PersonRow {id: string; grp: string; name: string; data: string; joined: number; paused: number; version: number; created?: number; left_at?: number}
 interface DeviceRow {ref: string; person: string; app: string; name: string; seen: number; place: string; net: string}
 interface SignIn {password: string; pin: string | null}
 const TRAKT_ROWS = [...PICKABLE], HERE = 6 * 3600;
@@ -172,7 +172,7 @@ type Matching = {on: boolean; earlier: boolean; passed: boolean; ask: boolean; g
 // the offer to add them (`more`: there are more than the offer holds). A count only, never which, and only on their own page.
 const personDto = (row: PersonRow, devices: DeviceRow[], ready: boolean, history: {username: string; again: boolean} | null, listsName = '', moving: string | null = null, listsKept = false, played = false, matching: Matching | null = null, hearts: {on: boolean; extra?: number; more?: boolean} | null = null, fetched = false) => ({
   ready, history, listsName, moving, listsKept, played, matching, hearts, ...(fetched ? {fetched} : {}),
-  id: row.id, name: row.name, groupId: row.grp, joined: !!row.joined, paused: !!row.paused, ...(JSON.parse(row.data) as PersonData), v: row.version,
+  id: row.id, name: row.name, groupId: row.grp, joined: !!row.joined, paused: !!row.paused, ...(row.left_at ? {left: row.left_at} : {}), ...(JSON.parse(row.data) as PersonData), v: row.version,
   // Sign-in details are never part of what a page loads; they are asked for one person at a time.
   pin: null, password: '', devices: devices.filter(device => device.person === row.id).map(device => ({id: device.ref, app: device.app || 'Player app', name: device.name || 'A device', seen: ago(device.seen), place: device.place, net: device.net})),
 });
@@ -180,7 +180,8 @@ const personDto = (row: PersonRow, devices: DeviceRow[], ready: boolean, history
 /* ---------- who is asking ---------- */
 // manager: in a person's view, the manager's own session set aside in this browser (and its cookie value, to go back with).
 // beside: the person's session is held next to the manager's (AS), rather than having swapped it aside (KEPT).
-interface Who {session: string; account?: {id: string; username: string; name: string; theme: string; accent: string}; hub: HubRow; person?: string; manager?: {session: string; token: string; beside?: boolean}}
+// left: the person signed in left the hub (leave), when (unix seconds): their page says so, and nothing else is answered (api, below).
+interface Who {session: string; account?: {id: string; username: string; name: string; theme: string; accent: string}; hub: HubRow; person?: string; left?: number; manager?: {session: string; token: string; beside?: boolean}}
 // `own`: who the browser itself is signed in as, whatever person the tab that asked is acting as.
 async function whoIs(request: Request, env: Env, own = false): Promise<Who | null> {
   // A tab in a person's view asks as that person, and only with the session held for them; without it, it is not signed in.
@@ -190,12 +191,12 @@ async function whoIs(request: Request, env: Env, own = false): Promise<Who | nul
   if (!token) return null;
   // The session, its account and its hub in one trip to the database: every request starts here, and each trip is slow from afar.
   const session = await sha(token), at = now(), [rows, accounts, hubs] = await env.DB.batch([
-    env.DB.prepare('SELECT account, hub, person, expires FROM sessions WHERE id = ?1 AND expires > ?2').bind(session, at),
+    env.DB.prepare('SELECT s.account, s.hub, s.person, s.expires, coalesce(p.left_at, 0) AS left_at FROM sessions s LEFT JOIN people p ON p.hub = s.hub AND p.id = s.person WHERE s.id = ?1 AND s.expires > ?2').bind(session, at),
     env.DB.prepare('SELECT a.id, a.username, a.name, a.theme, a.accent FROM sessions s JOIN accounts a ON a.id = s.account WHERE s.id = ?1 AND s.expires > ?2').bind(session, at),
     env.DB.prepare(`SELECT h.id, h.code, h.owner, h.data, h.version FROM sessions s JOIN hubs h ON h.owner = s.account WHERE s.id = ?1 AND s.expires > ?2
       UNION ALL SELECT h.id, h.code, h.owner, h.data, h.version FROM sessions s JOIN hubs h ON h.id = s.hub WHERE s.id = ?1 AND s.expires > ?2 AND s.account IS NULL`).bind(session, at),
   ]);
-  const row = rows.results[0] as {account: string | null; hub: string | null; person: string | null; expires: number} | undefined;
+  const row = rows.results[0] as {account: string | null; hub: string | null; person: string | null; expires: number; left_at: number} | undefined;
   if (!row) return null;
   if (row.account) return accounts.results[0] && hubs.results[0] ? {session, account: accounts.results[0] as Who['account'], hub: hubs.results[0] as HubRow} : null;
   const hub = hubs.results[0] as HubRow | undefined;
@@ -204,7 +205,7 @@ async function whoIs(request: Request, env: Env, own = false): Promise<Who | nul
   const kept = held ? cookieOf(request, COOKIE) : cookieOf(request, KEPT), manager = kept ? await env.DB.prepare('SELECT id FROM sessions WHERE id = ? AND account = ? AND expires > ?').bind(await sha(kept), hub.owner, now()).first<{id: string}>() : null;
   // (From before every such sign-in took the person's password: over. See ASKED_SINCE.)
   if (manager && row.expires - MONTH < ASKED_SINCE) return null;
-  return {session, hub, person: row.person, ...(manager ? {manager: {session: manager.id, token: kept!, ...(held ? {beside: true} : {})}} : {})};
+  return {session, hub, person: row.person, ...(row.left_at ? {left: row.left_at} : {}), ...(manager ? {manager: {session: manager.id, token: kept!, ...(held ? {beside: true} : {})}} : {})};
 }
 async function startSession(env: Env, subject: {account: string} | {hub: string; person: string}) {
   return cookie(await newSession(env, subject), MONTH);
@@ -340,10 +341,10 @@ const silentOf = (rows: unknown[]) => {
    limit) and the paused players Activity says use up requests; first, the hub at its daily budget (requests.ts, hubToday: the same count
    the gate goes by), as the hub's own line (person HUB_OWNER, no name), said with the reset as midnight UTC: a notification has no time
    zone of its reader's. `time`: unix seconds. */
-export async function needsNow(env: Env, hub: {id: string; data: string}, time: number): Promise<{person: {id: string; name: string}; key: string; text: string}[]> {
+export async function needsNow(env: Env, hub: {id: string; data: string}, time: number): Promise<{person: {id: string; name: string}; key: string; text: string; left?: true}[]> {
   const data = JSON.parse(hub.data) as HubData;
   const [people, groups, ready, traktLinks, syncs, tolds, levels, owed, counts, silent, facts, readRows] = await env.DB.batch([
-    env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
+    env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     env.DB.prepare('SELECT id, data FROM groups WHERE hub = ?').bind(hub.id),
     env.DB.prepare("SELECT DISTINCT owner FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
     env.DB.prepare('SELECT owner, value FROM secrets WHERE hub = ? AND kind = ?').bind(hub.id, LINK),
@@ -361,7 +362,7 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const budget = budgetOf(env, data.budget), groupShares = new Map((groups.results as {id: string; data: string}[]).map(group => [group.id, (JSON.parse(group.data) as GroupData).settings?.dailyShare]));
   const spent = pastOf(counts.results as CountRow[], persons.map(row => ({id: row.id, limit: limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, groupShares.get(row.grp), data.defaults.dailyShare), budget)})));
   const quiet = silentOf(silent.results);
-  const shown = persons.map(row => {const link = traktOf[row.id], sync = syncOf.get(row.id); return {id: row.id, name: row.name, paused: !!row.paused, made: row.created, ready: linked.has(row.id), over: spent.has(row.id), ...(quiet.has(row.id) ? {silent: quiet.get(row.id)} : {}),
+  const shown = persons.map(row => {const link = traktOf[row.id], sync = syncOf.get(row.id); return {id: row.id, name: row.name, paused: !!row.paused, ...(row.left_at ? {left: row.left_at} : {}), made: row.created, ready: linked.has(row.id), over: spent.has(row.id), ...(quiet.has(row.id) ? {silent: quiet.get(row.id)} : {}),
     ...(owedOf.has(row.id) ? {historyOwed: owedOf.get(row.id)} : {}), history: link ? {again: link.again} : null, level: levelOf.get(row.id) ?? null,
     matching: link ? {on: !!sync?.matching, failing: sync?.failing ?? null, why: sync?.why ?? null, ...(told ? {until: told} : {})} : null};});
   const total = hubToday(counts.results as CountRow[], hub.id), reached = budget > 0 && total.count >= budget + total.extra;
@@ -375,11 +376,22 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
     ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created, reads: (reads => reads?.past ? {share: reads.share, until: 'midnight UTC'} : null)(readsOf(env, readRows.results))}, time * 1000).map(one => own(one.key === 'reads' ? `reads ${new Date(time * 1000).toISOString().slice(0, 10)}` : one.key, one.text)),
     ...needsOfPeople(shown, leftOf(await sittingsOf(env, hub.id, undefined, time), time), time * 1000)];
 }
+/* What the page of someone who left the hub loads (leave, below): their name, how their page looks, and who runs the hub, so it says only
+   that they left and that whoever runs it can bring them back. Nothing else of theirs or the hub's: no group, Home, devices or accounts.
+   (`manager`: the hub's manager is signed in beside them in this browser, as for anyone's page.) */
+async function leftState(env: Env, who: Who & {person: string}) {
+  const [mine, owner] = await env.DB.batch([env.DB.prepare('SELECT id, grp, name, theme, accent, left_at FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, who.person), env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(who.hub.owner)]);
+  const row = mine.results[0] as {id: string; grp: string; name: string; theme: string; accent: string; left_at: number} | undefined;
+  if (!row) return null;
+  return {role: 'person', personId: row.id, hub: {name: '', serverName: '', code: who.hub.code, hostUrl: '', metaUrl: '', missing: [], services: [], addons: [], defaults: {}, rows: [], v: who.hub.version, manager: !!who.manager, groups: [],
+    people: [{id: row.id, name: row.name, groupId: row.grp, joined: true, left: row.left_at, trakt: false, lists: false, rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, pin: null, password: '', devices: []}],
+    me: {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', ...lookOf(row), passkeys: []}}};
+}
 async function state(env: Env, who: Who) {
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
   const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shares, trouble, kept, streamed, owedRows, silentRows, readRows, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
-    mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
+    mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
     env.DB.prepare('SELECT name FROM accounts WHERE id = ?').bind(hub.owner),
     env.DB.prepare("SELECT owner, kind FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
@@ -394,23 +406,24 @@ async function state(env: Env, who: Who) {
     env.DB.prepare("SELECT owner, value FROM secrets WHERE hub = ? AND kind = 'mdblist' AND owner = coalesce(?, owner)").bind(hub.id, mine ?? null),
     // The background work, for the manager: when it last ran, how often it has, what waits for Trakt, the last daily check. The
     // next My lists row due counts only rows still on a Home: one taken off is never worked out again.
+    // Nobody who left the hub counts as due or waiting (util.ts, stayed): every step passes them by until they are brought back.
     env.DB.prepare(`SELECT (SELECT at FROM runs WHERE job = 'cron') AS last, (SELECT count FROM runs WHERE job = 'cron') AS runs, (SELECT since FROM runs WHERE job = 'cron') AS since,
-      (SELECT max(at) FROM drift WHERE hub = ?1 AND work IS NULL AND result IS NOT NULL) AS ran, (SELECT count(*) FROM trakt_outbox WHERE hub = ?1) AS waiting,
+      (SELECT max(at) FROM drift WHERE hub = ?1 AND work IS NULL AND result IS NOT NULL) AS ran, (SELECT count(*) FROM trakt_outbox t WHERE t.hub = ?1 AND ${stayed('t.hub', 't.person')}) AS waiting,
       (SELECT max(day) FROM drift WHERE hub = ?1 AND work IS NULL) AS checked, (SELECT count(*) FROM drift WHERE hub = ?1 AND day = (SELECT max(day) FROM drift WHERE hub = ?1) AND work IS NULL) AS people, (SELECT count(*) FROM drift WHERE hub = ?1 AND work IS NOT NULL) AS checking,
-      (SELECT max(at) FROM foryou WHERE hub = ?1) AS pickedAt, (SELECT count(*) FROM foryou_sync WHERE hub = ?1) AS syncing, (SELECT min(at) FROM foryou_sync WHERE hub = ?1) AS syncingSince, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = ?4 AND kind = ?5) AS setups, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recsAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recs, (SELECT min(at) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recsDue, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheadAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheads, (SELECT min(at) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheadDue, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'certs') AS ratedAt, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'titles') AS titlesAt, (SELECT at FROM runs WHERE job = 'forget') AS forgotAt, (SELECT json_extract(items, '$.ran') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsAt, (SELECT json_extract(items, '$.bad') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsBad, (SELECT json_extract(items, '$.unknown') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsUnknown, (SELECT json_extract(items, '$.checked') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsChecked, (SELECT json_array_length(items, '$.todo') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsLeft, (SELECT json_extract(items, '$.missed') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesMissed, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'moments') AS momentsAt, (SELECT json_extract(items, '$.ran') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesAt, (SELECT json_extract(items, '$.of') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesOf, (SELECT json_array_length(items, '$.todo') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesLeft, (SELECT coalesce(sum(json_array_length(items, '$.want')), 0) FROM rows_cache WHERE hub = ?1 AND kind = 'certs') AS rating, (SELECT max(at) FROM rows_cache WHERE hub = ?1 AND kind = 'shelf') AS shelved, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'shelf') AS shelves, (SELECT max(good) FROM sync WHERE hub = ?1 AND matching = 1) AS matched, (SELECT count(*) FROM sync WHERE hub = ?1 AND matching = 1) AS matching, (SELECT max(good) FROM favs WHERE hub = ?1) AS hearted, (SELECT count(*) FROM favs f WHERE f.hub = ?1 AND EXISTS (SELECT 1 FROM secrets s WHERE s.hub = f.hub AND s.owner = f.person AND s.kind = ?3)) AS hearting, (SELECT count(*) FROM sync y JOIN secrets s ON s.hub = y.hub AND s.owner = y.person AND s.kind = ?3 WHERE y.matching = 1) AS syncAll, (SELECT max(lists_at) FROM drift WHERE hub = ?1) AS listed, (SELECT count(*) FROM people p JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'mdblist' WHERE p.hub = ?1 AND json_extract(p.data, '$.lists') = 1) AS listers, (SELECT max(at) FROM level WHERE hub = ?1) AS levelAt, (SELECT count(*) FROM level WHERE hub = ?1 AND work IS NOT NULL) AS levelling, (SELECT min(c.at) FROM rows_cache c JOIN people p ON p.hub = c.hub AND p.id = c.person WHERE c.hub = ?1 AND c.kind = 'shelf' AND EXISTS (SELECT 1 FROM json_each(p.data, '$.rows') r WHERE json_extract(r.value, '$.id') IN ('trakt-lists', 'trakt-liked-lists') AND json_extract(r.value, '$.on') = 1)) AS shelfDue,
+      (SELECT max(at) FROM foryou WHERE hub = ?1) AS pickedAt, (SELECT count(*) FROM foryou_sync WHERE hub = ?1) AS syncing, (SELECT min(at) FROM foryou_sync WHERE hub = ?1) AS syncingSince, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = ?4 AND kind = ?5) AS setups, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'recs') AS recsAt, (SELECT count(*) FROM rows_cache c WHERE c.hub = ?1 AND c.kind = 'recs' AND ${stayed('c.hub', 'c.person')}) AS recs, (SELECT min(c.at) FROM rows_cache c WHERE c.hub = ?1 AND c.kind = 'recs' AND ${stayed('c.hub', 'c.person')}) AS recsDue, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'ahead') AS aheadAt, (SELECT count(*) FROM rows_cache c WHERE c.hub = ?1 AND c.kind = 'ahead' AND ${stayed('c.hub', 'c.person')}) AS aheads, (SELECT min(c.at) FROM rows_cache c WHERE c.hub = ?1 AND c.kind = 'ahead' AND ${stayed('c.hub', 'c.person')}) AS aheadDue, (SELECT max(json_extract(items, '$.ran')) FROM rows_cache WHERE hub = ?1 AND kind = 'certs') AS ratedAt, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'titles') AS titlesAt, (SELECT at FROM runs WHERE job = 'forget') AS forgotAt, (SELECT json_extract(items, '$.ran') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsAt, (SELECT json_extract(items, '$.bad') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsBad, (SELECT json_extract(items, '$.unknown') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsUnknown, (SELECT json_extract(items, '$.checked') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsChecked, (SELECT json_array_length(items, '$.todo') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'lists' AND json_valid(items)) AS listsLeft, (SELECT json_extract(items, '$.missed') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesMissed, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'moments') AS momentsAt, (SELECT json_extract(items, '$.ran') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesAt, (SELECT json_extract(items, '$.of') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesOf, (SELECT json_array_length(items, '$.todo') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'services' AND json_valid(items)) AS servicesLeft, (SELECT coalesce(sum(json_array_length(c.items, '$.want')), 0) FROM rows_cache c WHERE c.hub = ?1 AND c.kind = 'certs' AND ${stayed('c.hub', 'c.person')}) AS rating, (SELECT max(at) FROM rows_cache WHERE hub = ?1 AND kind = 'shelf') AS shelved, (SELECT count(*) FROM rows_cache c WHERE c.hub = ?1 AND c.kind = 'shelf' AND ${stayed('c.hub', 'c.person')}) AS shelves, (SELECT max(good) FROM sync WHERE hub = ?1 AND matching = 1) AS matched, (SELECT count(*) FROM sync y WHERE y.hub = ?1 AND y.matching = 1 AND ${stayed('y.hub', 'y.person')}) AS matching, (SELECT max(good) FROM favs WHERE hub = ?1) AS hearted, (SELECT count(*) FROM favs f WHERE f.hub = ?1 AND ${stayed('f.hub', 'f.person')} AND EXISTS (SELECT 1 FROM secrets s WHERE s.hub = f.hub AND s.owner = f.person AND s.kind = ?3)) AS hearting, (SELECT count(*) FROM sync y JOIN secrets s ON s.hub = y.hub AND s.owner = y.person AND s.kind = ?3 WHERE y.matching = 1 AND ${stayed('y.hub', 'y.person')}) AS syncAll, (SELECT max(lists_at) FROM drift WHERE hub = ?1) AS listed, (SELECT count(*) FROM people p JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'mdblist' WHERE p.hub = ?1 AND p.left_at = 0 AND json_extract(p.data, '$.lists') = 1) AS listers, (SELECT max(at) FROM level WHERE hub = ?1) AS levelAt, (SELECT count(*) FROM level l WHERE l.hub = ?1 AND l.work IS NOT NULL AND ${stayed('l.hub', 'l.person')}) AS levelling, (SELECT min(c.at) FROM rows_cache c JOIN people p ON p.hub = c.hub AND p.id = c.person AND p.left_at = 0 WHERE c.hub = ?1 AND c.kind = 'shelf' AND EXISTS (SELECT 1 FROM json_each(p.data, '$.rows') r WHERE json_extract(r.value, '$.id') IN ('trakt-lists', 'trakt-liked-lists') AND json_extract(r.value, '$.on') = 1)) AS shelfDue,
       (SELECT host FROM notices WHERE hub = ?1) AS noticeHost, (SELECT called FROM notices WHERE hub = ?1) AS noticeAt, (SELECT result FROM notices WHERE hub = ?1) AS noticeResult, (SELECT wanted FROM notices WHERE hub = ?1) AS noticeWanted, (SELECT retry FROM notices WHERE hub = ?1) AS noticeRetry,
       (SELECT json_group_array(kind) FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind >= '${REFUSED}' AND kind < '${REFUSED.slice(0, -1)};' AND CAST(items AS INTEGER) >= ${REFUSED_SAYS}) AS refused,
       (SELECT at FROM runs WHERE job = 'streams-ready') AS streamsAt, (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'streams-behind') AS streamsBehind,
       (SELECT items FROM rows_cache WHERE hub = '#site' AND person = '#hub' AND kind = 'servers') AS health, (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'uptime') AS names,
       (SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'failover') AS failover, (SELECT count(*) FROM server_history WHERE hub = ?1 AND switched >= 1000 * json_extract((SELECT items FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'failover' AND json_valid(items)), '$.moved.at')) AS movedOn,
       (SELECT json_group_array(DISTINCT host) FROM (SELECT substr(kind, instr(kind, '@') + 1) AS host FROM secrets WHERE +hub = ?1 AND ((kind >= 'aiom@' AND kind < 'aiom@~') OR (kind >= 'catalogs@' AND kind < 'catalogs@~') OR (kind >= 'players@' AND kind < 'players@~')) AND substr(kind, -8) != '-pending' ORDER BY owner, kind)) AS readyHosts,
-      (SELECT at FROM runs WHERE job = 'homes-ready') AS homesAt, (SELECT count(*) FROM rows_cache WHERE hub = ?1 AND kind = 'home-behind') AS homesDue, (SELECT count(*) FROM secrets WHERE hub = ?1 AND kind = 'aiom') AS homesPeople,
-      (SELECT json_group_object(url, n) FROM (SELECT j.value AS url, count(*) AS n FROM rows_cache r, json_each(r.items) j WHERE r.hub = ?1 AND r.kind = 'home-behind' AND json_valid(r.items) GROUP BY j.value)) AS homesBehind,
+      (SELECT at FROM runs WHERE job = 'homes-ready') AS homesAt, (SELECT count(*) FROM rows_cache c WHERE c.hub = ?1 AND c.kind = 'home-behind' AND ${stayed('c.hub', 'c.person')}) AS homesDue, (SELECT count(*) FROM secrets s WHERE s.hub = ?1 AND s.kind = 'aiom' AND ${stayed('s.hub', 's.owner')}) AS homesPeople,
+      (SELECT json_group_object(url, n) FROM (SELECT j.value AS url, count(*) AS n FROM rows_cache r, json_each(r.items) j WHERE r.hub = ?1 AND r.kind = 'home-behind' AND json_valid(r.items) AND ${stayed('r.hub', 'r.person')} GROUP BY j.value)) AS homesBehind,
       (SELECT at FROM runs WHERE job = 'leaving') AS leftAt, (SELECT count(*) FROM secrets WHERE +hub = ?1 AND (kind = 'players-was' OR (kind >= 'left:' AND kind < 'left;'))) AS leftDue,
       (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'backup') AS backupAt, (SELECT created FROM hubs WHERE id = ?1) AS made, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'needs') AS needsAt,
       (SELECT max(at) / 1000 FROM server_history WHERE hub = ?1) AS historyAt, (SELECT count(*) FROM server_history WHERE hub = ?1 AND body IS NOT NULL) AS historyKept, (SELECT count(*) FROM server_history WHERE hub = ?1 AND big > 0) AS historyBig,
-      (SELECT count(*) FROM secrets s WHERE s.kind = 'aiom' AND s.hub = ?1 AND NOT EXISTS (SELECT 1 FROM server_history c WHERE c.hub = s.hub AND c.person = s.owner AND (c.body IS NOT NULL OR c.big > 0))) AS historyToCopy,
-      (SELECT count(*) FROM server_history WHERE hub = ?1 AND owed > 0) AS historyMoving, (SELECT count(*) FROM server_history WHERE hub = ?1 AND owed = 0 AND verified > 0 AND switched > (SELECT max(switched) FROM server_history WHERE hub = ?1) - 86400000
+      (SELECT count(*) FROM secrets s WHERE s.kind = 'aiom' AND s.hub = ?1 AND ${stayed('s.hub', 's.owner')} AND NOT EXISTS (SELECT 1 FROM server_history c WHERE c.hub = s.hub AND c.person = s.owner AND (c.body IS NOT NULL OR c.big > 0))) AS historyToCopy,
+      (SELECT count(*) FROM server_history c WHERE c.hub = ?1 AND c.owed > 0 AND ${stayed('c.hub', 'c.person')}) AS historyMoving, (SELECT count(*) FROM server_history WHERE hub = ?1 AND owed = 0 AND verified > 0 AND switched > (SELECT max(switched) FROM server_history WHERE hub = ?1) - 86400000
         AND ((SELECT max(verified) FROM server_history WHERE hub = ?1) > unixepoch() * 1000 - 86400000 OR EXISTS (SELECT 1 FROM server_history WHERE hub = ?1 AND owed > 0))) AS historyMoved,
       (SELECT json_group_array(json_array(substr(job, ${USED.length + 1}), count, coalesce(since, 0))) FROM (SELECT job, count, since FROM runs WHERE job > '${USED}' AND job < '${USED}' || ?2 ORDER BY job DESC)) AS used,
       (SELECT count FROM runs WHERE job = '${WAITED}' || ?2) AS traktWaited`).bind(hub.id, new Date().toISOString().slice(0, 10), LINK, SETUPS_OWNER, SETUPS),
@@ -496,7 +509,8 @@ async function state(env: Env, who: Who) {
   // Whose the hub's MDBList key is, for the manager only (mdblist.ts, hubAccount): '' when MDBList hasn't said, null with no key.
   const account = mine ? null : await hubAccount(env, hub.id, (keys.results as {kind: string; value: string | null}[]).find(row => row.kind === 'key:mdblist')?.value ?? undefined);
   if (mine && !persons.length) return null;
-  const pickings = pickingFor(env, {id: hub.id, data: hub.data}, groups.results as unknown as GroupRow[], persons, picked.results as {person: string; day: string; sig: string}[], queued);
+  // (Nobody who left: nothing is picked for them while they are away, so nothing of theirs waits for it.)
+  const staying = persons.filter(row => !row.left_at), pickings = pickingFor(env, {id: hub.id, data: hub.data}, groups.results as unknown as GroupRow[], staying, picked.results as {person: string; day: string; sig: string}[], queued);
   // An invited person gets themselves, their group and the defaults. Never the other people, the server choice or the manager's account.
   const rank = (id: string) => {const at = data.order?.indexOf(id) ?? -1; return at < 0 ? Infinity : at;};
   // Who is past the daily limit that applies to them today (requests.ts: their share of the hub's budget), for the manager's
@@ -533,7 +547,7 @@ async function state(env: Env, who: Who) {
       ...(mine ? {} : (reads => reads ? {reads} : {})(readsOf(env, readRows.results))),
       // The address called when Home changes is read from the vault for the manager's own session only: never for a person's,
       // the manager's view of a person's page included.
-      ...(mine ? {manager: !!who.manager} : {jobs: jobsOf({...jobs.results[0] as Record<string, unknown>, leftDue: leaving.reduce((sum, one) => sum + one.count, 0), ...(told ? {traktUntil: told} : {}), ...(keptNow ? {keptAt: keptNow.made ? Math.floor(keptNow.made / 1000) : null, keptDue: keptNow.due} : {}), ...homesOf(env, hub.data, groups.results as unknown as GroupRow[], people.results as unknown as PersonRow[], picked.results as {person: string; day: string; sig: string}[])}, {forYouHour: pickHour(env), dailyHour: DAILY_HOUR, recsHour: dayHour(env), every: runEvery(env) / 1000}, typeof (jobs.results[0] as {noticeHost?: unknown}).noticeHost === 'string' ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE) ?? '' : '')}),
+      ...(mine ? {manager: !!who.manager} : {jobs: jobsOf({...jobs.results[0] as Record<string, unknown>, leftDue: leaving.reduce((sum, one) => sum + one.count, 0), ...(told ? {traktUntil: told} : {}), ...(keptNow ? {keptAt: keptNow.made ? Math.floor(keptNow.made / 1000) : null, keptDue: keptNow.due} : {}), ...homesOf(env, hub.data, groups.results as unknown as GroupRow[], staying, picked.results as {person: string; day: string; sig: string}[])}, {forYouHour: pickHour(env), dailyHour: DAILY_HOUR, recsHour: dayHour(env), every: runEvery(env) / 1000}, typeof (jobs.results[0] as {noticeHost?: unknown}).noticeHost === 'string' ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE) ?? '' : '')}),
       // For the manager, when there is any: what the hub did or needs by itself, and where its notifications go (failoverShown).
       ...(mine ? {} : await failoverShown(env, hub.id, data, jobs.results[0] as {failover?: string | null; movedOn?: number; homesPeople?: number; names?: string | null}, keys.results.some(row => (row as {kind: string}).kind === NOTIFY), healths, leaving)),
       // The page the manager set for people to open (notice.ts, NOTICE_PAGE): a link meant for them, so everyone signed in to
@@ -1061,6 +1075,24 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     if ('error' in got) bad(409, got.error);
     await env.DB.batch([env.DB.prepare("INSERT INTO drift (hub, person, day) VALUES (?, ?, '') ON CONFLICT (hub, person) DO NOTHING").bind(hub, id), env.DB.prepare('UPDATE drift SET here = ?, here_at = ? WHERE hub = ? AND person = ?').bind(JSON.stringify(got), now(), hub, id)]);
     return got;
+  }
+  // Leave this hub (their own page, You): at once, their apps are signed out (a new app password, as Sign out everywhere) and nothing plays
+  // (front.ts, the gate Pause playing uses, and no sign-in), their Trakt and MDBList syncs stop with their links kept, and the background
+  // work passes them by (src/graph.ts, `left`: util.ts, stayed). Nothing of theirs is deleted: whoever runs the hub brings them back (back,
+  // below) or removes them. Theirs alone to do, from a page of their own: never the manager's, nor one held beside the manager's.
+  if (action === 'leave' && request.method === 'POST') {
+    if (who.person !== id || who.manager) bad(403, `Only ${row.name} can leave the hub, from their own page.`);
+    await env.DB.batch([env.DB.prepare('UPDATE people SET left_at = ? WHERE hub = ? AND id = ? AND left_at = 0').bind(now(), hub, id),
+      await putSecret(env, hub, id, 'signin', {...signin, password: newPassword()}), env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id),
+      env.DB.prepare('DELETE FROM quick WHERE hub = ? AND person = ?').bind(hub, id), ...marks(env, 'left', {hub, person: id})]);
+    forgetSeats(hub, id); return {};
+  }
+  // Bring back (Needs a look, their page): playing, syncing and the background work go on for them again, their setups made again with
+  // them (src/graph.ts, `back`). Their apps sign in again: the app password was replaced as they left. The manager's alone.
+  if (action === 'back' && request.method === 'POST') {
+    if (who.person) bad(403, 'Only whoever runs the hub can bring someone back.');
+    if (!(await env.DB.prepare('UPDATE people SET left_at = 0 WHERE hub = ? AND id = ? AND left_at > 0').bind(hub, id).run()).meta.changes) bad(409, `${row.name} is in the hub already.`);
+    await spread(env, 'back', {hub, person: id}); forgetSeats(hub, id); return {};
   }
   if (action === 'rotate' && request.method === 'POST') {
     // A fresh player-app password. Every app is signed out; the person's own page is untouched.
@@ -1834,6 +1866,9 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       const out = reply({}, 200, cookie(who.manager.token, MONTH)); out.headers.append('set-cookie', cookie('', 0, KEPT)['set-cookie']); return out;
     }
     if (!who) return reply({message: 'Sign in first'}, 401);
+    // Someone who left the hub (leave): their page says so, and nothing else is answered until whoever runs it brings them back. Signing
+    // in and out, above, still go.
+    if (who.left && who.person) {if (first === 'state' && method === 'GET') return reply(await leftState(env, {...who, person: who.person}) ?? bad(401, 'Sign in first')); bad(403, LEFT_SAID);}
     // Anyone signed in may ask for the players to be brought in step; what is sent comes only from what the hub has stored.
     if (first === 'lists' && method === 'POST') return reply(await findList(env, who, body));
     // (One piece of work on a hub's setups at a time; done, nothing is left for the hub to send by itself: pushed, above.)
@@ -1952,6 +1987,8 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
         const at = now(); await env.DB.batch(marks(env, 'accounts', {hub: who.hub.id}));
         ctx.waitUntil(logged('push', pushed(env, who.hub.id, url.origin, at)));
       }
+      // Someone brought back: their setups go out now, as an account's do (back flagged them already).
+      if (ctx && method === 'POST' && third === 'back') ctx.waitUntil(logged('push', pushed(env, who.hub.id, url.origin, now())));
       return reply(done);
     }
     // A save is a change of `rows` (graph.ts, spread; src/graph.ts says what it reaches): it flags the hub's setups (foryou.ts, flag) before
