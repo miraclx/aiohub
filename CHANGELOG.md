@@ -9,6 +9,16 @@ Newest first. Dates are the commit dates on `main`.
   people, 23 rows instead of 13,003 and 12 instead of 20,707 (with its fetches); the answers are the same. A person's or a group's
   Activity opened by the manager, and each earlier week, no longer read when everyone last played, which they leave out. No migration.
   docs/limits.md, When someone last played, and who has a title.
+- Content limits judge a title by the best rating there is: the person's own country (where they last played or downloaded
+  something), then the US, then the country the title is from; the first that rates it decides. Rated nowhere along that chain,
+  Teens lets it in and Kids leaves it out, as AIOMetadata's own rows already did. Before, the hub's own rows went by the US rating
+  alone and left every title without one (most anime, many foreign films and documentaries) out of Teens too. Each country's
+  ratings are mapped to the two limits by age in a table beside the US ratings (src/data.ts): Kids at most 10, Teens 14 and under (as US
+  TV-14), the US exactly as before; every country in TMDB's rating lists, and Nigeria and Iceland. No more calls to TMDB: one answer per title
+  has every country (a film's comes with its release dates, which Before a big release already asks for, so one call now serves
+  both; a show's with its details). Ratings kept from before are judged as before until a row lists the title again and the ratings
+  step looks it up. AIOMetadata's own rows still go by the US rating alone; docs/features.md, Content limits, says where the two
+  differ (learned:D-LM-1, L-LM-01). Setups are unchanged.
 - Sending the hub's setups again reads a row a person to learn who has played or fetched anything, not every play on the hub. It
   read every play and named fetch each time, about 800,000 rows a day at 100 people, the background work's largest read; now about
   7,600. A day of the local test hub reads about 690,000 rows instead of 1.49 million at 100 people, and 350,000 instead of 600,000
