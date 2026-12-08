@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {ACCENTS, SAMPLE, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
+import {ACCENTS, SAMPLE, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles, rowsOf, sharesFor} from './data';
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import {hubNeedsOf, hubReached, leftOf, needsOf, roughly} from './data';
@@ -852,7 +852,9 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       forYou={person.forYouDetail}
       onPlace={(place, asked, note) => void page.live.call('POST', `/api/people/${person.id}/foryou/${place}`, asked).then(() => toast(note), fail(toast)).then(() => page.live.reload())}
       onCheckLists={() => ask('shelf', mine ? 'Checking your lists. Your apps have them in a few minutes.' : 'Checking their lists. Their apps have them in a few minutes.')}
-      onFollow={hasOwnHome(person) && canArrange ? () => edit(target => {target.rows = null; delete target.picks;}, `Back to ${group.name}’s Home`) : undefined} followLabel={`Go back to ${group.name}’s Home`}/>}
+      onFollow={hasOwnHome(person) && canArrange ? () => edit(target => {target.rows = null; delete target.picks;}, `Back to ${group.name}’s Home`) : undefined} followLabel={`Go back to ${group.name}’s Home`}
+      // Their Home as it would be following their group's (the hub's, where the group follows it), to say how theirs differs.
+      above={hasOwnHome(person) ? {rows: rowsOf(null, groupRows(hub, group), linkedOf(hub, person), undefined, sharesFor(hub.shared, person.id)), name: group.rows ? `the ${group.name} group’s Home` : 'the hub’s Home'} : undefined}/>}
     {tab === 'home' && <ForYouEditor {...props} never={person.forYouDetail?.never} detail={person.forYouDetail} places={rows.filter(row => row.on && isPlace(row.id)).map(row => row.id)}
       onForget={item => void page.live.call('POST', `/api/people/${person.id}/foryou/never`, {seed: item.seed}).then(() => toast(`“${item.title}” counts again from the next pick`), fail(toast)).then(() => page.live.reload())}/>}
     {tab === 'home' && (!mine || person.can.playback) && <HomeHint playback={`#${base}/playback`}/>}
@@ -950,7 +952,8 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
     <div className="page-head"><h1>{group.name}</h1><p className="muted">Everyone in this group starts here. {members.length} {members.length === 1 ? 'person' : 'people'}{custom ? `, ${custom} with their own changes` : ''}.</p></div>
     <Tabs base={`/group/${id}`} tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['activity', 'Activity'], ['settings', 'Settings']]}/>
     {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>} rows={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids'))} person={key} order={props.resolved.values.forYouOrder} tag={row => row.origin === 'group' ? 'This group' : undefined} onChange={(rows, note) => edit(target => {target.rows = rows;}, note)}
-      onFollow={group.rows ? () => edit(target => {target.rows = null;}, 'Back to the hub’s Home') : undefined} followLabel="Use the hub’s Home again"/>}
+      onFollow={group.rows ? () => edit(target => {target.rows = null;}, 'Back to the hub’s Home') : undefined} followLabel="Use the hub’s Home again"
+      above={group.rows ? {rows: withForYou(withKids(placed(hub.rows), props.resolved.values.limit === 'kids')), name: 'the hub’s Home'} : undefined}/>}
     {tab === 'home' && <><ForYouEditor {...props} going={goingOf(key).going} goingOff={goingOf(key).off} places={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids')).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback={`#/group/${id}/playback`}/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}

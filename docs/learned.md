@@ -21,7 +21,7 @@ kept privately under the same ids.
   is not there.
 
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
-MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity, FO failover, PK picks) and a number. Confidence: measured
+MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity, FO failover, PK picks, HM Home editing) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -598,3 +598,19 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   a Before row stays about a week after the release; a director's row is "Denis Villeneuve, director of Dune", the name shortened to
   the surname before "director of" is dropped, at 40 characters; every pick shows its reason.
 - Code: `src/data.ts` (PICK_ORDER, defaultRows, directorRow), `worker/foryou.ts`
+
+## Home editing
+
+### D-HM-1 A Home of its own says how it differs, lightly
+- Decided: 8 Dec, by the owner (the light version of the differences view; "New above" from the rows study of that day).
+- Reason: a person's or group's Home with its own changes said only "This Home has its own changes", so nobody could tell what was
+  theirs, and a row added above after a Home went its own way never reached it, unnoticed.
+- Rule: each Home against the one it would follow only (a person's: their group's, or the hub's where the group follows it; a
+  group's: the hub's). A filled accent dot beside a row on there and not above; an outlined one beside a row moved (outside the
+  longest run both keep in order), renamed (never a pick place, which takes its pick's name) or with its folders arranged; the words
+  on hover or a tap. Above the rows "N changes from <Home> · Reset" (Reset is the old way back, asked first), "N rows only <Home>
+  has · Show" for rows switched off there, and "New on <Home>" for rows above that the Home does not hold at all, each with Add
+  here. A row from above can only be switched off below, never removed, so a row it lacks was added above later: nothing is stored
+  for it. No labels or panel beyond these; nothing on a Home that follows. The hub's own Home keeps its one line, against the
+  starting Home.
+- Code: `src/data.ts` (differences, addFrom), `src/home.tsx` (Different, RowCard), `src/pages.tsx`

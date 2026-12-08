@@ -2261,6 +2261,28 @@ test('Up Next goes by the furthest episode finished: a rewatch of an early one, 
     assert.deepEqual(watched.here.shows.map(item => [item.done, item.doneAt]), [[30005, day(21)], [30005, day(12)]]);
   } finally {globalThis.fetch = was;}
 });
+/* A Home with its own changes against the Home above (src/data.ts, differences), as the editor marks it: worked out from the two lists. */
+test('Home differences: added, switched on, gone above, moved, renamed, arranged, only above, and new above since; a pick place’s name is never a rename; add here lands after the row before it', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {addFrom, differences} = await import('../src/data.ts'); hooks.deregister();
+  const r = (id, extra = {}) => ({id, title: id.toUpperCase(), kind: 'Movies', source: 'TMDB', origin: 'hub', on: true, ...extra}), ids = rows => rows.map(row => row.id);
+  const above = [r('a'), r('b'), r('c'), r('d'), r('e'), r('f', {on: false}), r('for-you-1'), r('new'), r('g')];
+  // b and a swapped (one of two said moved: here the later); c renamed; d off here; e's folders arranged; f switched on; mine added here; old gone above; for-you-1 named by its pick.
+  const here = [r('b'), r('a'), r('c', {title: 'SEE'}), r('d', {on: false}), r('e', {tiles: [{id: 'x', hidden: true}]}), r('f'), r('mine', {origin: 'group'}), r('old'), r('for-you-1', {title: 'Before Dune'}), r('g')];
+  const got = differences(here, above, 'group', 'the hub’s Home');
+  assert.deepEqual(got.marks, {a: {added: false, says: 'Moved here'}, c: {added: false, says: 'Renamed from C'}, e: {added: false, says: 'Folders arranged here'}, f: {added: true, says: 'Switched on here'},
+    mine: {added: true, says: 'Added here'}, old: {added: true, says: 'No longer on the hub’s Home'}});
+  assert.deepEqual(ids(got.only), ['d']); assert.deepEqual(ids(got.fresh), ['new']); assert.equal(got.count, 7, 'the marks and the row only above; new above is not a change here');
+  // One row moved far down is the one said moved, not all it passed.
+  assert.deepEqual(Object.keys(differences([r('b'), r('c'), r('d'), r('a')], [r('a'), r('b'), r('c'), r('d')], 'own', 'x').marks), ['a']);
+  // Moved and renamed, both said; the same Home says nothing.
+  assert.deepEqual(differences([r('a'), r('c'), r('b', {title: 'BEE'})], [r('a'), r('b'), r('c')], 'own', 'x').marks, {b: {added: false, says: 'Moved here · Renamed from B'}});
+  assert.deepEqual(differences(above, above, 'own', 'x'), {marks: {}, only: [], fresh: [], count: 0});
+  // Add here: after the nearest row before it above that this Home holds (off ones count), else first; on.
+  assert.deepEqual(ids(addFrom(here, above, r('new'))), ['b', 'a', 'c', 'd', 'e', 'f', 'mine', 'old', 'for-you-1', 'new', 'g']);
+  assert.deepEqual(ids(addFrom([r('z')], [r('n'), r('z')], r('n', {on: false}))), ['n', 'z']); assert.equal(addFrom([r('z')], [r('n'), r('z')], r('n', {on: false}))[0].on, true);
+});
 test('picks: one pool scored by the order as a weight, about them and timely, over a bar, best highest, never two of a kind side by side (the 8 Dec replay); an order saved before carries over', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
