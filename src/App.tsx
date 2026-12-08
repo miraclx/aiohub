@@ -182,7 +182,9 @@ function Hubbed() {
   if (at === 'join' && id) return <Frame {...frame}><JoinGate token={id} live={live} toast={toast} manager={inside && who.role !== 'person'} signedAs={inside && who.role === 'person' ? hub?.people.find(person => person.id === who.personId)?.name : undefined} onIn={() => {void live.reload().then(() => go('/me'));}}/></Frame>;
   // One place for first-time setup, so it keeps its step while the account is being created underneath it.
   const creating = phase === 'out' && at === 'setup' && !!open?.signup, unfinished = inside && who.role === 'owner' && !hub!.groups.length;
-  if (creating || unfinished) return <Frame {...frame}><SetupPage hub={hub ?? emptyHub()} go={go} toast={toast} update={live.update} live={live} signedIn={phase === 'in'} needCode={open?.code} linkCode={at === 'setup' ? id : undefined} offer={open?.hub && open.proof ? {hub: open.hub, proof: open.proof} : undefined}/></Frame>;
+  // (Keyed by the hub's code, which is the one offered before it was made: the page keeps its step while the hub is made beneath it,
+  // and starts afresh at its first step once an unfinished one is deleted and a new code is offered.)
+  if (creating || unfinished) return <Frame {...frame}><SetupPage key={hub?.code || open?.hub || ''} hub={hub ?? emptyHub()} go={go} toast={toast} update={live.update} live={live} signedIn={phase === 'in'} needCode={open?.code} linkCode={at === 'setup' ? id : undefined} offer={open?.hub && open.proof ? {hub: open.hub, proof: open.proof} : undefined}/></Frame>;
   if (!inside) return <Frame {...frame}><SignInPage live={live} toast={toast} canCreate={!!open?.signup}/></Frame>;
   if (who.role === 'person') return <Frame page={page} {...frame} mine="#/me"><JoinPage {...page!} id={who.personId} base="/me" tab={(at === 'me' ? id : undefined) ?? 'home'}/></Frame>;
   return <Frame page={page} {...frame}/>;
