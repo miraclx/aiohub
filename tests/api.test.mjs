@@ -1658,6 +1658,31 @@ test('every answer of the database is counted as the plan counts it: the day’s
   // Pages read through first() (the sign-in, here) answer as before.
   assert.equal((await owner('GET', '/api/state')).body.role, 'owner');
 });
+/* Whether a fetch is interest (worker/rows.ts, interestRule) is read by the indexes of migration 0081: the sittings of that title alone,
+   the same device's opens around it alone, the fetches since a time alone. A person with many sittings and fetches costs the
+   Activity page and Needs a look a few dozen rows, not every row of theirs for each fetch (7 Dec 2026: the day's largest reads). What
+   is interest is as before: a file read with its play heard is not; a whole read with no play is a download; a long read with no
+   report a play the app did not report. */
+test('whether a fetch is interest is read by index: a few dozen rows for someone with hundreds of sittings and fetches, the same answers', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, now_ = Math.floor(Date.now() / 1000), guid = n => `${String(n).padStart(8, '0')}-aaaa-bbbb-cccc-ddddeeeeffff`, bare = n => guid(n).replace(/-/g, '');
+  const sittings = Array.from({length: 300}, (_, n) => `('${hubId}', 'ada', '${guid(1000 + n % 40)}', ${now_ - 86400 * (n % 150) - 5000}, 'Test · Den', 1200, 0, 0, 0, ${now_ - 86400 * (n % 150) - 3000}, '0-1200')`);
+  const fetches = Array.from({length: 120}, (_, n) => `('${hubId}', 'ada', '${bare(2000 + n)}', 'Test · Den', ${now_ - 86400 * (n % 170) - 9000}, ${now_ - 86400 * (n % 170) - 9000 + 30}, NULL, '', 0, 0, 2, 0)`);
+  // Heard: a sitting of that title (as a sitting names it, dashed and in capitals) ten minutes after the file was read. A download: read
+  // whole, nothing heard. Not reported: read 12 times over 20 minutes, nothing heard.
+  const at = now_ - 3 * 86400, row = (n, title, reads, whole, span) => `('${hubId}', 'ada', '${bare(n)}', 'Test · Den', ${at - n}, ${at - n + span}, '${title}', 'Movie', 0, 0, ${reads}, ${whole})`;
+  sql(`INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts) VALUES ${sittings.join(', ')}, ('${hubId}', 'ada', '${guid(1).toUpperCase()}', ${at - 1 + 600}, 'Test · Den', 1200, 0, 0, 0, ${at + 1800}, '0-1200');
+    INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, opened, reads, whole) VALUES ${fetches.join(', ')}, ${row(1, 'Heard Here', 1, 1, 5)}, ${row(2, 'Taken Whole', 1, 1, 5)}, ${row(3, 'Played Unsaid', 12, 0, 1200)}`);
+  try {
+    await idle(); await readsLog();
+    const seen = (await owner('GET', '/api/activity')).body, mine = list => (list ?? []).filter(one => one.person === 'ada').map(one => one.title);
+    assert.deepEqual([mine(seen.downloads), mine(seen.unreported)], [['Taken Whole'], ['Played Unsaid']]);
+    assert.equal((await owner('GET', '/api/state')).status, 200); await idle();
+    const log = await readsLog(), of = start => log.filter(one => one.sql.startsWith(start));
+    const activity = of('SELECT f.person, f.item, f.at, f.last, f.reads'), silent = of('SELECT f.person, f.device, (SELECT max(s.updated)');
+    assert.ok(activity.length && silent.length, JSON.stringify(log.map(one => one.sql.slice(0, 60))));
+    for (const one of [...activity, ...silent]) assert.ok(one.read < 80, `${one.read} rows: ${one.sql.slice(0, 120)}`);
+  } finally {sql(`DELETE FROM sittings WHERE hub = '${hubId}' AND person = 'ada' AND lower(item) LIKE '%-aaaa-bbbb-cccc-ddddeeeeffff'; DELETE FROM fetches WHERE hub = '${hubId}' AND person = 'ada' AND item LIKE '%aaaabbbbccccddddeeeeffff'`);}
+});
 test('the servers’ uptime: asked of the tracker only when the card or picker opens, with whether each AIOMetadata server has player apps on (once, with it), by a plain GET that says nothing of the hub, kept a day as host, name and 30-day figure for its AIOMetadata and AIOStreams groups alone, each by its exact host; the manager’s alone; nothing shown while it does not answer, asked again later; switched off, never asked', async () => {
   const service = (host, group, d30, hoster, scheme = 'https') => ({id: `x-${host}`, name: `${group} (${hoster})`, url: `${scheme}://${host}/configure/`, group, hoster, last: {state: 'UP'}, uptimeWindows: {h24: 100, d7: 100, d30}, days: [{date: '2026-12-01', uptime: d30}]});
   fake.uptime = {generatedAt: '2026-12-05T00:00:00Z', source: {name: 'IbbyLabs Uptime Tracker', url: 'https://elsewhere.example'}, services: [
