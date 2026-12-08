@@ -9289,11 +9289,14 @@ test('Home per request: a read the server in use fails (hanging up, a 5xx, a 404
   // Counted as failing all the same, the second's answers never as hers: a minute two hours back, with two of her reads answered there while
   // hers said nothing (two lists: the same one asked again while the first is on its way shares its call), and a call after it, as the Worker
   // writes a minute when the next begins. Counted as the second answers, not when hers is given up on (20 s on here). One keyed mark, naming
-  // nobody.
+  // nobody. (Each read says it was made 15 s into that minute, x-test-ago reckoned as it is sent: with a fixed 7200 the two were counted
+  // wherever the wall clock was, and one begun near a minute's end had them in two minutes, one failure each, which the Worker rightly
+  // never writes, SURE being two.)
   const minute = Math.floor((Date.now() - 7200_000) / 60_000) * 60, counted = () => sql(`SELECT calls, failed FROM server_minutes WHERE server = 'aiometadata' AND minute = ${minute}`);
+  const into = () => String(Math.floor(Date.now() / 1000) - (minute + 15));
   sql(`DELETE FROM server_minutes WHERE minute = ${minute}; DELETE FROM server_people WHERE minute = ${minute}`);
   fake.sick = {one: 'hang'}; fake.sickFor = 20_000;
-  try {for (const path of home) assert.equal((await adaAsks(path, {headers: {'x-test-ago': '7200', 'x-test-hedge': '1500'}})).from, 'ready', path);}
+  try {for (const path of home) assert.equal((await adaAsks(path, {headers: {'x-test-ago': into(), 'x-test-hedge': '1500'}})).from, 'ready', path);}
   finally {fake.sick = null; fake.sickFor = undefined;}
   await adaAsks('/System/Info'); for (let n = 0; n < 40 && !counted().length; n++) await pause(100);
   assert.deepEqual(counted(), [{calls: 2, failed: 2}]); await idle();
