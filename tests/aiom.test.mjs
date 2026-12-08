@@ -8959,7 +8959,10 @@ test('Needs a look told: a busy day once a day, old setups still there past 30 d
     assert.ok(!said().some(line => line.includes('Quiet Title')));
     notified.calls = []; at += 900_000; await look(at); assert.deepEqual(said().filter(line => [LATE, BACKUP, SILENT].includes(line) || line.startsWith('Busy day:')), [], 'not again while they stay');
     // The next day the busy day is told again (once a day); the rest stay and are not.
-    notified.calls = []; at += DAY * 1000; await look(at); assert.equal(busy().length, 1); assert.ok(![LATE, BACKUP].some(line => said().includes(line)));
+    // (Looked at twice a day meanwhile, as the cron does at least: a line not seen for a day is new again.)
+    const today = new Date(at).toISOString().slice(0, 10); notified.calls = [];
+    do {at += 12 * 3_600_000; await look(at);} while (new Date(at).toISOString().slice(0, 10) === today);
+    assert.equal(busy().length, 1); assert.ok(![LATE, BACKUP].some(line => said().includes(line)));
     // Her Strand reports a play: her line goes, on the page as well.
     sql(`INSERT INTO sittings (hub, person, item, started, device, updated, parts) VALUES ('${id}', '${one.id}', 'silentnow', ${s}, 'Strand · Mac', ${s}, '0-60')`);
     assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === one.id).silent, undefined);
@@ -8998,7 +9001,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   for (const secret of [PLANTED, own.password, own.uuid]) assert.ok(!seen.includes(secret), `${secret} is not in the manager’s part`);
   assert.ok(Object.values(backup.tables).flatMap(part => part.locked ?? []).every(page => page.startsWith('b1.') && !page.includes(PLANTED)));
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined)); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0078'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0079'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));
