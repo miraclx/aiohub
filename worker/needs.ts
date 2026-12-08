@@ -1,6 +1,7 @@
 /* Needs a look, told (docs/features.md, Notifications). Each new line of a hub's Needs a look (src/data.ts, needsOf: the one rule the page
    shows, read as the manager's page reads it: api.ts, needsNow) is sent once to the hub's notification address (failover.ts, send): the
-   person's name and the line ("Ada: Reached today's limit.", "Banks: Strand on Mac hasn't reported plays since 17 Nov. ..."), or the hub's
+   person's name and the line ("Ada: Reached today's limit.", "Banks: Strand on Mac hasn't reported plays since 17 Nov. ..."), a line
+   that names them itself as it is ("Ada left the hub.": api.ts, leave), or the hub's
    own line alone ("The hub reached today's budget. Plays wait until midnight UTC.", old setups still there past 30 days, no backup in 30
    days, and a busy day, keyed by the day so it is told once a day: api.ts, needsNow; src/data.ts, hubNeedsOf), never what anyone watched.
    A line is new when it was not there at the hub's
@@ -36,8 +37,8 @@ export async function needsTold(site: Env, time = Date.now()): Promise<boolean> 
       if (first || told[key]) {told[key] = at; continue;}
       if (sends >= SENDS) continue;
       sends++;
-      // (The hub's own line, at its daily budget, names nobody.)
-      const result = await send(env, hub.id, 'needs', need.person.id === HUB_OWNER ? need.text : `${need.person.name}: ${need.text}`);
+      // (The hub's own line, at its daily budget, names nobody; someone's who left names them itself: "Ada left the hub.")
+      const result = await send(env, hub.id, 'needs', need.person.id === HUB_OWNER || need.left ? need.text : `${need.person.name}: ${need.text}`);
       if (result !== 'off') told[key] = at;
     }
     await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub.id, HUB_OWNER, NEEDS, at, JSON.stringify({told})).run();

@@ -15,7 +15,7 @@ import type {Env} from './util';
 import {dec, enc, newToken, now, putSecret, same, sha, stamp, unb64, unseal, b64} from './util';
 
 export const PLACES: Record<string, string> = {
-  hubs: 'in it: its code, name, servers and settings', groups: 'in it', people: 'in it; their own sign-in to the site locked',
+  hubs: 'in it: its code, name, servers and settings', groups: 'in it', people: 'in it, with whether they left the hub; their own sign-in to the site locked',
   secrets: 'in it: app passwords, the debrid and hub keys; locked: people’s MDBList keys and own setups; never a Trakt sign-in; the rest made again',
   plays: 'in it (Activity)', sittings: 'in it (Activity)', fetches: 'in it (Activity)', watchlist_taps: 'in it (Activity)',
   sent: 'locked: what was synced', hearts: 'locked: what was saved for them', drops: 'locked: what was dropped for them', shared_lists: 'locked: what they share',
@@ -37,7 +37,7 @@ const PAGE = 1000, STAMP_FOR = 600;
 // The pages of a backup, in the order they are read and restored: a table's rows (`cols`), the manager's to see or `locked`.
 const READS: Record<string, {from: string; cols: string; where?: string; locked?: true}> = {
   groups: {from: 'groups', cols: 'id, name, data, version, created'},
-  people: {from: 'people', cols: 'id, grp, name, login, data, paused, jf, theme, accent, created, version'},
+  people: {from: 'people', cols: 'id, grp, name, login, data, paused, left_at, jf, theme, accent, created, version'},
   'people:own': {from: 'people', cols: 'id, pass, joined', locked: true},
   secrets: {from: 'secrets', cols: 'owner, kind, value', where: "(kind = 'signin' OR substr(kind, 1, 7) = 'debrid:' OR substr(kind, 1, 4) = 'key:')"},
   'secrets:own': {from: 'secrets', cols: 'owner, kind, value', where: "kind IN ('mdblist', 'aiom')", locked: true},

@@ -22,7 +22,7 @@ kept privately under the same ids.
 
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
-HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources) and a number. Confidence: measured
+HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -472,6 +472,22 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
 - Overrules: the 30-day give-up (native.ts, leaving, until 8 Dec).
 - Code: `worker/native.ts` (leaving, LATE_EVERY, leftShown), `src/pages.tsx` (leavingLine)
 - Home: [failover.md](failover.md), Decided.
+
+## People in a hub
+
+### D-PE-1 A member can leave a hub; nothing of theirs goes until the manager decides
+- Decided: 8 Dec, by the owner.
+- Reason: someone who wanted out of a hub could only ask its manager, and Remove deletes their history and Activity at once, with no
+  way back.
+- Rule: only the member leaves, from their own page (You, Leave this hub, asked first), never the manager for them, nor a page held
+  beside the manager's. At once their apps are signed out (a new app password, as Sign out everywhere) and nothing plays (the gate Pause
+  playing goes by, and no app sign-in); their Trakt and MDBList syncs stop with their connections kept; the background work passes them
+  by (src/graph.ts, `left`). Nothing of theirs is deleted, and nothing goes by itself: no timer. Their page says only that they left and
+  that whoever runs the hub can bring them back. The manager is told ("<Name> left the hub." on Needs a look and in notifications), sees
+  them as Left on People, and brings them back (playing, syncing and the background work on again; their setups made again; their apps
+  sign in again with the new app password) or removes them as anyone is removed.
+- Code: `worker/api.ts` (leave, back, leftState), `worker/util.ts` (stayed), `src/graph.ts`, `migrations/0085_leaving.sql`, `src/data.ts` (needsOf, leftSaid), `src/pages.tsx` (LeftActions, JoinPage)
+- Home: [features.md](features.md), People and limits; [PRIVACY.md](../PRIVACY.md), Leaving a hub.
 
 ## Player state and pictures
 

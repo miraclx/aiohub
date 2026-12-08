@@ -183,7 +183,7 @@ export async function pass(env: Env, hub: string, person: string, lists: boolean
 export async function match(env: Env, time: number): Promise<boolean> {
   if (!env.TRAKT_CLIENT_ID || await traktPause(env)) return false;
   // (`checked`: when they were last looked at; AGAIN, below, makes them due on the next run however often they are looked at.)
-  const who = await env.DB.prepare(`SELECT y.hub, y.person, y.stamps, y.marks, y.earlier, y.day, y.failing, coalesce(json_extract(p.data, '$.lists'), 0) AS lists FROM sync y JOIN people p ON p.hub = y.hub AND p.id = y.person
+  const who = await env.DB.prepare(`SELECT y.hub, y.person, y.stamps, y.marks, y.earlier, y.day, y.failing, coalesce(json_extract(p.data, '$.lists'), 0) AS lists FROM sync y JOIN people p ON p.hub = y.hub AND p.id = y.person AND p.left_at = 0
     JOIN secrets s ON s.hub = y.hub AND s.owner = y.person AND s.kind = ?1 WHERE y.matching = 1 AND y.checked <= ?2 - CASE WHEN ${lively('y.hub', 'y.person', '?2')} THEN ?3 ELSE ?4 END ORDER BY y.checked LIMIT 1`)
     .bind(LINK, now(), EVERY, IDLE).first<{hub: string; person: string; stamps: string | null; marks: string | null; earlier: number; day: string; failing: number | null; lists: number}>();
   if (!who) return false;
@@ -250,7 +250,7 @@ export async function match(env: Env, time: number): Promise<boolean> {
 export async function leftovers(env: Env, time: number): Promise<boolean> {
   const date = new Date(time), day = date.toISOString().slice(0, 10);
   if (date.getUTCHours() < DAILY_HOUR) return false;
-  const who = await env.DB.prepare(`SELECT m.hub, m.owner AS person, d.lists_at AS at FROM secrets m JOIN people p ON p.hub = m.hub AND p.id = m.owner AND json_extract(p.data, '$.lists') = 1
+  const who = await env.DB.prepare(`SELECT m.hub, m.owner AS person, d.lists_at AS at FROM secrets m JOIN people p ON p.hub = m.hub AND p.id = m.owner AND p.left_at = 0 AND json_extract(p.data, '$.lists') = 1
     LEFT JOIN drift d ON d.hub = m.hub AND d.person = m.owner WHERE m.kind = 'mdblist' AND NOT ${levelling('m.hub', 'm.owner')} AND (d.lists_day IS NULL OR d.lists_day < ?1)
     ORDER BY coalesce(d.lists_day, ''), coalesce(d.lists_at, 0) LIMIT 1`).bind(day).first<{hub: string; person: string; at: number | null}>();
   if (!who) return false;

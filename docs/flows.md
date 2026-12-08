@@ -117,7 +117,8 @@ only when it comes again a minute later. Times above for the rest, in memory.
 
 **Rules:** in 10 minutes: 8 wrong passwords a name, 40 an address; 8 wrong codes a person; 20 Quick Connect starts an address;
 2 new sign-ins a person to AIOStreams, 6 to AIOMetadata. Codes last 10 minutes. 30 devices a person. A pause, a removed device or a
-new limit reaches apps in about 20 seconds.
+new limit reaches apps in about 20 seconds. Someone who left the hub signs in nowhere, by name or by Quick Connect, until they are
+brought back.
 
 **Kept:** by hub and person: devices (token hash, app, name, rough place, last seen) until signed out or removed; the setup sign-in, encrypted.
 By hub: its server id, and the last public answer, until the hub goes.
@@ -282,6 +283,10 @@ runs in a row, and a change has four runs at most, whatever came of them. The da
 **Fair order.** Every step that works one person a run takes, of those due, whoever it served longest ago, whatever their hub
 (steps 5, 6, 7, 9, 10, 11, 12, 15, 16, the lists rows and the history copies; ties go by hub and who was added first). On a day
 with more to do than runs everyone slips a little; nobody, and no last hub, is left out every day.
+
+**Someone who left the hub** is passed by in every step until they are brought back: nothing of theirs is sent to Trakt (step 1 keeps
+it), looked at, picked, worked out or set up, and their own setup is left on its server as it was; everyone else's goes on. Nothing of
+theirs is deleted, and Background work counts none of it as waiting (learned:D-PE-1).
 
 The picks step first tries hubs whose first resend failed, then a person's lists rows (daily, 38 calls). Hours are UTC;
 `FORYOU_HOUR` and `RECS_HOUR` move the picks and Recommended's.

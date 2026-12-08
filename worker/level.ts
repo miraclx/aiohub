@@ -387,7 +387,7 @@ async function intoServer(env: Env, hub: string, person: string, work: Work, bud
 /* ---------- the cron step ---------- */
 /* One step of it (index.ts): one person a run, the one that has waited longest. True when it asked anyone anything. */
 export async function level(env: Env): Promise<boolean> {
-  const at = now(), who = await env.DB.prepare(`SELECT l.hub, l.person, l.work, l.total, l.done, coalesce(json_extract(p.data, '$.lists'), 0) AS lists FROM level l JOIN people p ON p.hub = l.hub AND p.id = l.person
+  const at = now(), who = await env.DB.prepare(`SELECT l.hub, l.person, l.work, l.total, l.done, coalesce(json_extract(p.data, '$.lists'), 0) AS lists FROM level l JOIN people p ON p.hub = l.hub AND p.id = l.person AND p.left_at = 0
     WHERE l.work IS NOT NULL AND l.next <= ?1 ORDER BY l.at LIMIT 1`).bind(at).first<{hub: string; person: string; work: string; total: number; done: number; lists: number}>();
   if (!who) return false;
   const {hub, person} = who, work = JSON.parse(who.work) as Work;

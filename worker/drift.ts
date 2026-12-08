@@ -112,7 +112,7 @@ export async function drift(env: Env, time: number): Promise<boolean> {
   // Only someone with Trakt sync on (the join: with it off they are never picked, so nothing of theirs is read or copied), and
   // with MDBList sync on: a key kept while it is off is not compared. Not while their places are being brought level (level.ts).
   const who = await env.DB.prepare(`SELECT s.hub, s.owner AS person, d.day, d.work, y.stamps, y.daily FROM secrets s JOIN secrets m ON m.hub = s.hub AND m.owner = s.owner AND m.kind = 'mdblist'
-    JOIN people p ON p.hub = s.hub AND p.id = s.owner AND json_extract(p.data, '$.lists') = 1
+    JOIN people p ON p.hub = s.hub AND p.id = s.owner AND p.left_at = 0 AND json_extract(p.data, '$.lists') = 1
     JOIN sync y ON y.hub = s.hub AND y.person = s.owner AND y.matching = 1 LEFT JOIN drift d ON d.hub = s.hub AND d.person = s.owner
     WHERE s.kind = ?1 AND NOT ${levelling('s.hub', 's.owner')} AND NOT EXISTS (SELECT 1 FROM trakt_outbox o WHERE o.hub = s.hub AND o.person = s.owner) AND (d.day IS NULL OR d.day < ?2 OR d.work IS NOT NULL OR (d.result IS NOT NULL AND json_array_length(d.result, '$.toTrakt') + json_array_length(d.result, '$.toMdblist') > 0 AND coalesce(d.fixed, 0) < ?3))
     ORDER BY d.work IS NULL, d.day = ?2, coalesce(d.day, ''), coalesce(d.fixed, 0) LIMIT 1`)

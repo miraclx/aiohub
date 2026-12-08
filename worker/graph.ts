@@ -33,8 +33,8 @@ const MARKS: Partial<Record<NodeId, Partial<Record<Change, {write?: Statements; 
   picks: {finished: {follow: (env, at) => at.person && at.title ? finished(env, at.hub, at.person, at.title) : null}, rows: {follow: (env, at) => noteChanges(env, at.hub)}},
   // Up Next and New for you looked up again on the next run (ahead.ts, watchedMore), unless Trakt hears of it.
   ahead: {finished: {follow: (env, at) => at.person && !at.traktHears ? watchedMore(env, at.hub, at.person) : null}},
-  // The hub's setups flagged (foryou.ts, flag): saved by the page, else by the cron.
-  setups: {rows: {write: flagged}, accounts: {write: flagged}, shared: {write: flagged}, unshared: {write: flagged}},
+  // The hub's setups flagged (foryou.ts, flag): saved by the page, else by the cron. Someone brought back has theirs made again with them.
+  setups: {rows: {write: flagged}, accounts: {write: flagged}, shared: {write: flagged}, unshared: {write: flagged}, back: {write: flagged}},
   // A list no longer shared: every copy of the hub's goes now (kept.ts, voided), as one may hold it.
   kept: {unshared: {write: (env, at) => voided(env, at.hub)}},
 };
