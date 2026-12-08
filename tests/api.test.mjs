@@ -2115,6 +2115,46 @@ test('the Watchlist says Trakt and MDBList only where both fill it, and a season
   try {for (const zone of ['Pacific/Auckland', 'America/Los_Angeles']) {process.env.TZ = zone; assert.deepEqual([on('2026-09-30T23:30:00Z'), on('2026-10-01T00:30:00Z'), on('2026-11-01T23:30:00Z'), on('2026-11-02T00:30:00Z')], [false, true, true, false], zone);}}
   finally {if (was === undefined) delete process.env.TZ; else process.env.TZ = was;}
 });
+/* Lists shared with the hub on any Home, as the site and the Worker both work them out (src/data.ts; learned:D-SH-1). */
+test('a shared list on the hub’s or a group’s Home reaches everyone following it, as any row there; one no longer shared leaves every Home; its sharer sees each list once', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {defaultRows, defaultSettings, newPerson, onceOn, personRows, quietOf, sharedWith, sharesOn} = await import('../src/data.ts'); hooks.deregister();
+  const ADA = 'shared-by.aaaaaaaaaaaa', HEIST = 'shared.111111111111', LIKED = 'shared.222222222222';
+  const shared = [{id: ADA, from: 'Ada', by: 'ada', lists: [{id: HEIST, title: 'Heist nights', list: 'trakt-mine.501'}, {id: LIKED, title: 'Liked one', list: 'trakt-liked.777'}]}];
+  const onHub = {id: ADA, title: 'Shared by Ada', kind: 'Collection · 1 list', source: 'Trakt', origin: 'hub', on: true}, onGroup = {id: LIKED, title: 'Liked one', kind: 'List', source: 'Shared by Ada', origin: 'group', on: true};
+  const hub = {rows: [onHub, ...defaultRows()], defaults: defaultSettings(), groups: [{id: 'g', name: 'G', rows: null, settings: {}}, {id: 'f', name: 'F', rows: [onGroup, ...defaultRows()], settings: {}}], people: [], shared};
+  const who = (name, group, extra = {}) => ({...newPerson(hub, name, group), ...extra}), ben = who('Ben', 'g'), dot = who('Dot', 'f'), ada = who('Ada', 'g', {id: 'ada', history: {username: 'a', again: false}});
+  const sharedOf = (person, on = hub) => personRows(on, person).filter(row => /^shared/.test(row.id)).map(row => [row.id, row.title, row.kind, row.on]);
+  // Ben follows the hub's Home: the collection, counted as it is now. Dot follows her group's: the list. A Home made their own keeps it.
+  assert.deepEqual(sharedOf(ben), [[ADA, 'Shared by Ada', 'Collection · 2 lists', true]]); assert.deepEqual(sharedOf(dot), [[LIKED, 'Liked one', 'List', true]]);
+  const benOwn = who('Ben', 'g', {rows: personRows(hub, ben)}); assert.deepEqual(sharedOf(benOwn), sharedOf(ben));
+  // One list unshared: the collection keeps the other, the row that was that list goes. Nothing shared: gone from every Home, the
+  // hub's and the group's as the site shows them too.
+  const one = {...hub, shared: [{...shared[0], lists: [shared[0].lists[0]]}]};
+  assert.deepEqual(sharedOf(ben, one), [[ADA, 'Shared by Ada', 'Collection · 1 list', true]]); assert.deepEqual(sharedOf(dot, one), []);
+  for (const person of [ben, dot, benOwn]) assert.deepEqual(sharedOf(person, {...hub, shared: undefined}), [], person.name);
+  assert.deepEqual(sharesOn(hub.rows, undefined).filter(row => /^shared/.test(row.id)), []); assert.equal(sharesOn(hub.rows, shared)[0].kind, 'Collection · 2 lists');
+  // Never another hub's: the same ids shared elsewhere are not this hub's, so the row is on nobody's Home here.
+  assert.deepEqual(sharedOf(ben, {...hub, shared: [{...shared[0], id: 'shared-by.bbbbbbbbbbbb'}]}), []);
+  // The sharer is never offered her own in Add row, but the hub's Home gives it to her: each list once. With neither of her lists rows on,
+  // both are in it; with My lists, the list she liked; with both, none, and her page says why.
+  assert.deepEqual(sharedWith(shared, 'ada'), []); assert.deepEqual(sharedOf(ada), [[ADA, 'Shared by Ada', 'Collection · 2 lists', true]]);
+  const shelf = [{id: 'trakt-mine.501', title: 'Heist nights'}, {id: 'trakt-liked.777', title: 'Liked one'}], rowsOn = (person, ids, extra = {}) => [...personRows(hub, person), ...ids.map(id => ({id, title: id, kind: 'Collection', source: 'Trakt', origin: 'own', on: true, ...extra}))];
+  const left = (rows, of = 'ada', list = shared) => onceOn(list, of, rows, shelf)[0].lists.map(item => item.id);
+  assert.deepEqual(left(rowsOn(ada, [])), [HEIST, LIKED]); assert.deepEqual(left(rowsOn(ada, ['trakt-lists'])), [LIKED]); assert.deepEqual(left(rowsOn(ada, ['trakt-liked-lists'])), [HEIST]);
+  assert.deepEqual(left(rowsOn(ada, ['trakt-lists'], {on: false})), [HEIST, LIKED], 'switched off, they show nothing');
+  assert.deepEqual(left(rowsOn(ada, ['trakt-lists'], {tiles: [{id: 'trakt-mine.501', hidden: true}]})), [HEIST, LIKED], 'hidden there, it is not shown there');
+  const both = rowsOn(ada, ['trakt-lists', 'trakt-liked-lists']), once = onceOn(shared, 'ada', both, shelf);
+  assert.deepEqual(once[0].lists, []); assert.deepEqual(quietOf(both, once), {[ADA]: 'On this Home already, in My lists or Lists I liked.'});
+  // A list of hers as a row of its own, from her group's Home: the same.
+  const adaF = who('Ada', 'f', {id: 'ada', history: {username: 'a', again: false}}), liked = rowsOn(adaF, ['trakt-liked-lists']);
+  assert.deepEqual(quietOf(liked, onceOn(shared, 'ada', liked, shelf)), {[LIKED]: 'On this Home already, in My lists or Lists I liked.'});
+  // Nobody else's is cut, whatever their own lists hold (Ben liked the same list); and without which list each is (the manager's
+  // view), nothing is.
+  assert.deepEqual(left(rowsOn(ben, ['trakt-liked-lists']), 'ben'), [HEIST, LIKED]);
+  assert.deepEqual(left(both, 'ada', [{...shared[0], lists: shared[0].lists.map(({list: _, ...rest}) => rest)}]), [HEIST, LIKED]);
+});
 test('the lists under the ready-made folders and rows are checked once a week with the hub’s MDBList key, a few a run, and those gone or nearly empty are named', {skip: !process.features.typescript}, async () => {
   const {env, run, counts} = await memoryDb(), work = await bundled("export {listcheck, CURATED} from './worker/listcheck'; export {putSecret} from './worker/util';"), was = {fetch: globalThis.fetch, now: Date.now};
   const ids = [...work.CURATED.keys()], gone = 91390, small = 198749, asked = [], said = {busy: false};

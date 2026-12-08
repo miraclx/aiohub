@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef, useState} from 'react';
 import type {KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {ACCENTS, SAMPLE, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, sharedWith, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
+import {ACCENTS, SAMPLE, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, onceOn, quietOf, sharesOn, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import {hubNeedsOf, hubReached, leftOf, needsOf, roughly} from './data';
@@ -830,6 +830,9 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
   // row to list greyed. The rows of their lists are collections, which only apps on their own AIOMetadata setup show.
   const has = linkedOf(hub, person), needs = [...traktRows().map(row => ({id: row.id, title: row.title, needs: needOf(row.id, has)})),
     {id: 'trakt-lists', title: SHELF_TITLES['trakt-lists'], needs: has.trakt || has.lists ? '' : 'Trakt or MDBList'}, {id: 'trakt-liked-lists', title: SHELF_TITLES['trakt-liked-lists'], needs: has.trakt || has.lists ? '' : 'Trakt or MDBList'}].filter(item => item.needs);
+  // What was shared in the hub, their own lists once on their Home (data.ts, onceOn): their lists rows show a Trakt list only while the
+  // hub reads their Trakt.
+  const once = onceOn(hub.shared, person.id, rows, person.history && !person.history.again ? person.shelfTiles : []);
   return <>
     {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} mine={mine} person={person.id} level="own" rows={rows} canAdd={canAdd} canArrange={canArrange}
       // Their own page, without the permission: said where the button would be, rather than nothing there.
@@ -848,7 +851,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
       // "Less" from a row: that kind one step down the order of kinds (a little less weight), so it is picked a little less from the next pick.
       order={props.resolved.values.forYouOrder ?? []} onLess={kind => {const all = orderOf(order), at = all.indexOf(kind);
         props.set('forYouOrder', moved(all, at, at + 1), `${FOR_YOU_KINDS.find(item => item.id === kind)?.title ?? 'That kind'} moves down. Picks change in a few minutes.`);}}
-      times={hub.forYouHour !== undefined ? {hour: hub.forYouHour, pickedAt: person.pickedAt, shelfAt: person.shelfAt, tiles: person.shelfTiles, picking: person.picking} : undefined} shared={sharedWith(hub.shared, person.id)} onRefresh={page.live.reload}
+      times={hub.forYouHour !== undefined ? {hour: hub.forYouHour, pickedAt: person.pickedAt, shelfAt: person.shelfAt, tiles: person.shelfTiles, picking: person.picking} : undefined} shared={once} notes={quietOf(rows, once)} onRefresh={page.live.reload}
       forYou={person.forYouDetail}
       onPlace={(place, asked, note) => void page.live.call('POST', `/api/people/${person.id}/foryou/${place}`, asked).then(() => toast(note), fail(toast)).then(() => page.live.reload())}
       onCheckLists={() => ask('shelf', mine ? 'Checking your lists. Your apps have them in a few minutes.' : 'Checking their lists. Their apps have them in a few minutes.')}
@@ -949,7 +952,7 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
     <a className="back" href="#/">← People</a>
     <div className="page-head"><h1>{group.name}</h1><p className="muted">Everyone in this group starts here. {members.length} {members.length === 1 ? 'person' : 'people'}{custom ? `, ${custom} with their own changes` : ''}.</p></div>
     <Tabs base={`/group/${id}`} tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['activity', 'Activity'], ['settings', 'Settings']]}/>
-    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>} rows={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids'))} person={key} order={props.resolved.values.forYouOrder} tag={row => row.origin === 'group' ? 'This group' : undefined} onChange={(rows, note) => edit(target => {target.rows = rows;}, note)}
+    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>} rows={withForYou(withKids(placed(sharesOn(groupRows(hub, group), hub.shared)), props.resolved.values.limit === 'kids'))} shared={hub.shared} person={key} order={props.resolved.values.forYouOrder} tag={row => row.origin === 'group' ? 'This group' : undefined} onChange={(rows, note) => edit(target => {target.rows = rows;}, note)}
       onFollow={group.rows ? () => edit(target => {target.rows = null;}, 'Back to the hub’s Home') : undefined} followLabel="Use the hub’s Home again"/>}
     {tab === 'home' && <><ForYouEditor {...props} going={goingOf(key).going} goingOff={goingOf(key).off} places={withForYou(withKids(placed(groupRows(hub, group)), props.resolved.values.limit === 'kids')).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback={`#/group/${id}/playback`}/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
@@ -985,7 +988,7 @@ export function HubPage(page: PageProps & {tab: string}) {
     <Tabs base="/hub" tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['health', 'Health'], ['general', 'General']]}/>
     {/* The two keys the rows are built from sit above them (Catalogs). What the MDBList one adds is said there, so nothing
         below repeats it. */}
-    {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(hub.rows))} order={props.resolved.values.forYouOrder} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}
+    {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} fail={page.toast} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(sharesOn(hub.rows, hub.shared)))} shared={hub.shared} order={props.resolved.values.forYouOrder} tag={() => undefined} onChange={(rows, note) => {update(next => {next.rows = rows;}); toast(note);}}
       onFollow={fromStart(hub.rows) ? () => {update(next => {next.rows = defaultRows();}); toast('Back to the starting Home');} : undefined} followLabel="Back to the starting Home" followBody={BACK_TO_START}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props} going={goingOf('').going} goingOff={goingOf('').off} places={withForYou(placed(hub.rows)).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback="#/hub/playback"/></>}
     {tab === 'playback' && <PlaybackEditor {...props}/>}
     {tab === 'sources' && <SourcesEditor {...props}/>}

@@ -159,10 +159,20 @@ export const fromShare = (id: string) => isShared(id) || isSharedList(id);
 /* A sharer's lists as a row on someone else's Home: one collection, a tile for each list, filled by the hub (worker/native.ts). */
 export const sharedRow = (share: Shared): Row => ({id: share.id, title: `Shared by ${share.from}`, kind: `Collection · ${share.lists.length} ${share.lists.length === 1 ? 'list' : 'lists'}`, source: 'Trakt', origin: 'own', on: true});
 export const sharedListRow = (share: Shared, list: {id: string; title: string}): Row => ({id: list.id, title: list.title, kind: 'List', source: `Shared by ${share.from}`, origin: 'own', on: true});
-/* What others in the hub shared, as the rows it can be on this person's Home: nobody is offered their own. Never put on a Home by
-   itself: added from Add row. */
+/* What others in the hub shared, as Add row offers it to this person: nobody is offered their own. Never put on a Home by itself:
+   added from Add row (by them, or by the manager on their Home, a group's or the hub's). */
 export const sharedWith = (shared: Shared[] | undefined, person: string) => (shared ?? []).filter(share => share.by !== person);
-export const sharesFor = (shared: Shared[] | undefined, person: string): Row[] => sharedWith(shared, person).flatMap(share => [sharedRow(share), ...share.lists.map(list => sharedListRow(share, list))]);
+/* Every list shared in the hub, as the rows it can be on a Home: the sharer's own among them, as a row of theirs can come from the
+   hub's or a group's Home (onceOn says how it shows for them). */
+export const sharesFor = (shared: Shared[] | undefined): Row[] => (shared ?? []).flatMap(share => [sharedRow(share), ...share.lists.map(list => sharedListRow(share, list))]);
+/* The sharer's own lists once on their Home (worker/shared.ts): a row of lists they shared, which reaches them only from the hub's or a
+   group's Home, leaves out each list their My lists or Lists I liked row there shows already. `shelf`: their lists as those two rows
+   hold them (worker/shelf.ts), only when the hub reads their Trakt, as only then do those rows show a Trakt list. Which list each is
+   (`list`) is known to the Worker and to the sharer alone, so the manager's view of their Home shows the row whole. */
+export function onceOn(shared: Shared[] | undefined, person: string, rows: Row[], shelf: {id: string; title: string}[] = []): Shared[] {
+  const shown = new Set(rows.filter(row => row.on && SHELF_TITLES[row.id]).flatMap(row => tilesOf(shelf.filter(list => /^(trakt|mdblist)-liked\./.test(list.id) === (row.id === 'trakt-liked-lists')), row.tiles).filter(list => !list.hidden).map(list => list.id)));
+  return (shared ?? []).map(share => share.by !== person ? share : {...share, lists: share.lists.filter(list => !list.list || !shown.has(list.list))});
+}
 /* A row's folders as this Home has them: in its order, under its names, hidden or not. A list it has not seen yet comes last, shown. */
 export function tilesOf<T extends {id: string; title: string}>(lists: T[], tiles: Tile[] = []): (T & {hidden: boolean})[] {
   const left = new Map(lists.map(list => [list.id, list])), out: (T & {hidden: boolean})[] = [];
@@ -511,25 +521,33 @@ export function placed(rows: Row[]): Row[] {
    renamed on this Home (a collection's name, by not starting with "Shared by"; a list's, by its tile). `core` is from when every
    Home was given the collection (until 2026-12-03); now it is a row like any other that was added. */
 const sharedNow = ({core: _, ...row}: Row, now: Row): Row => ({...row, kind: now.kind, source: now.source, title: isSharedList(row.id) ? row.tiles?.[0]?.title ?? now.title : row.title.startsWith('Shared by ') ? now.title : row.title});
+/* A hub's or a group's Home with the lists shared in the hub as they stand now: one no longer shared leaves, the rest named and
+   counted as now (learned:D-SH-1). */
+export function sharesOn(rows: Row[], shared: Shared[] | undefined): Row[] {
+  const offered = new Map(sharesFor(shared).map(row => [row.id, row]));
+  return rows.filter(row => !fromShare(row.id) || offered.has(row.id)).map(row => fromShare(row.id) ? sharedNow(row, offered.get(row.id)!) : row);
+}
 /* A person's rows: their own Home if they made one, else the Home above with the rows that can be filled for them. Any change makes
    it a Home of their own (src/pages.tsx). `picks`: until 2026-12-03 switching some rows was kept as a choice on top of the Home
    above instead; where one is still kept it is read as it was, and becomes a Home of their own at the next change (hasOwnHome).
    A row they gain after making a Home of their own comes at its end, off; the Watchlist at the top, on.
-   `shares`: what others in their hub shared, as rows (sharesFor). None is on a Home until it is added; one no longer shared leaves,
-   wherever it was; a hub or group Home never holds one. */
+   `shares`: every list shared in their hub, as rows (sharesFor). None is on a Home until it is added, to theirs or to the hub's or
+   their group's Home they follow; one no longer shared leaves, wherever it was (learned:D-SH-1). */
 export function rowsOf(own: Row[] | null, shared: Row[], has: Linked, picks?: Record<string, boolean>, shares: Row[] = []): Row[] {
   const offered = new Map(shares.map(row => [row.id, row]));
   const fits = (row: Row) => (!TRAKT_IDS.has(row.id) || reaches(row.id, has)) && (!fromShare(row.id) || offered.has(row.id)), chosen = currentPicks(picks, has);
+  const now = (row: Row) => fromShare(row.id) ? sharedNow(row, offered.get(row.id)!) : row;
   // Under the Kids limit the rows for children come too (see KIDS_IDS), unless this Home has them already.
   if (own) {
     // A collection of shared lists that is `core` and off was given to this Home and never switched on: not kept.
-    const out = withForYou(current(own).filter(row => fits(row) && !(isShared(row.id) && row.core && !row.on))).map(row => fromShare(row.id) ? sharedNow(row, offered.get(row.id)!) : row);
+    const out = withForYou(current(own).filter(row => fits(row) && !(isShared(row.id) && row.core && !row.on))).map(now);
     if (has.kids) for (const row of kidsRows()) if (!out.some(item => item.id === row.id)) out.push({...row, on: false});
     // The Watchlist, gained with a first account, comes first and on, as a watchlist always did.
     for (const row of traktRows()) if (reaches(row.id, has) && !out.some(item => item.id === row.id)) {if (row.id === 'watchlist') out.unshift(row); else out.push({...row, on: false});}
     return named(out);
   }
-  return named([...withForYou(withKids(placed(shared.filter(row => !fromShare(row.id))), !!has.kids)).filter(fits), ...shares.filter(row => isShared(row.id) && chosen[row.id])].map(row => pickable(row.id) && chosen[row.id] !== undefined ? {...row, on: chosen[row.id]} : row));
+  const above = withForYou(withKids(placed(shared), !!has.kids)).filter(fits).map(now);
+  return named([...above, ...shares.filter(row => isShared(row.id) && chosen[row.id] && !above.some(item => item.id === row.id))].map(row => pickable(row.id) && chosen[row.id] !== undefined ? {...row, on: chosen[row.id]} : row));
 }
 /* Whether a person's Home is their own, not the Home above: a change was made on it, kept whole or (before) as picks. */
 export const hasOwnHome = (person: {rows: Row[] | null; picks?: Record<string, boolean>}) => !!person.rows || !!Object.keys(person.picks ?? {}).length;
@@ -1111,8 +1129,17 @@ const fromOf = (id: string, person: Person): string | undefined => id === 'recen
   : id === 'recommended-movies' || id === 'recommended-series' ? (hasTrakt(person) ? 'Trakt' : 'What was watched')
   : id === 'up-next' || id === 'new-for-you' ? (hasTrakt(person) && !hubTrakt(person) ? 'Trakt' : feedOf(person))
   : SHELF_TITLES[id] ? (hubTrakt(person) ? hasLists(person) ? 'Trakt and MDBList' : 'Trakt' : hasLists(person) ? 'MDBList' : 'Trakt') : undefined;
-export const personRows = (hub: Hub, person: Person) => rowsOf(person.rows, groupRows(hub, hub.groups.find(item => item.id === person.groupId)!), linkedOf(hub, person), person.picks, sharesFor(hub.shared, person.id))
+export const personRows = (hub: Hub, person: Person) => rowsOf(person.rows, groupRows(hub, hub.groups.find(item => item.id === person.groupId)!), linkedOf(hub, person), person.picks, sharesFor(hub.shared))
   .map(row => fromOf(row.id, person) ? {...row, source: fromOf(row.id, person)!} : isPlace(row.id) && person.forYou?.[row.id] ? {...row, title: person.forYou[row.id], pick: person.forYouKinds?.[row.id] ?? 'popular'} : row);
+/* A quiet line for a row on someone's Home that is there and adds nothing now: a row of their own shared lists whose every list their
+   own lists rows there show already (`once`: the lists as onceOn left them). */
+export function quietOf(rows: Row[], once: Shared[]): Record<string, string> {
+  const left = new Set(once.flatMap(share => share.lists.map(list => list.id))), out: Record<string, string> = {};
+  for (const row of rows) {
+    if (isShared(row.id) && once.some(share => share.id === row.id && !share.lists.length) || isSharedList(row.id) && !left.has(row.id)) out[row.id] = 'On this Home already, in My lists or Lists I liked.';
+  }
+  return out;
+}
 
 export const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30).replace(/-$/, '') || 'person';
 export function newPerson(hub: Hub, name: string, groupId: string): Person {

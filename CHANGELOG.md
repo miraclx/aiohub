@@ -4,6 +4,12 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- Lists shared with the hub can go on the hub's Home and on a group's: in Add row, under Shared in this hub, as on a person's. Everyone
+  who follows that Home gets them, each under their own content limit. The person who shared them sees each list once: one already
+  in their My lists or Lists I liked is left out of the shared row on their Home, and a row with nothing left says so. A list no
+  longer shared leaves every Home that had it, the hub's and the groups' included.
+
+
 - Picked rows: For you and Right now are one kind of row now. Each day everything that could be picked for someone goes in one pool
   and is scored by how much it is about them (their watchlist, a series they've seen, what they watched lately), how timely it is (a
   release this week in their country, someone remembered, the season) and the kind's place in the order. Only what is good enough is
