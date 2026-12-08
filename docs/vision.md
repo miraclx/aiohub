@@ -10,8 +10,8 @@ The hub knows everyone it looks after and what's worth watching, and keeps it al
 This page says where AIOHub is going; not all of it is built.
 
 - **Built:** a Home is there when the app opens (kept copies, which also stand in while AIOMetadata is down); one set of what
-  each person has seen, and one choice, Watched titles, for what is done with it everywhere; For you and Right now, picked by one
-  engine; Services, and the Genres folders with a TMDB theme, made from several sources, each with a stand-in; Trending, Top Rated,
+  each person has seen, and one choice, Watched titles, for what is done with it everywhere; picked rows, one pool of everything
+  that could be shown, scored and placed by one rule, each saying why; Services, and the Genres folders with a TMDB theme, made from several sources, each with a stand-in; Trending, Top Rated,
   Popular and Learning Corner made once for the hub and limit, each with a stand-in;
   a hub can move to another AIOMetadata or AIOStreams server, even one that is down, taking each person's history along (from a
   copy the hub keeps of everyone's, when the old server is down), and a backup of it can start a new copy; streams through the hub,
@@ -61,9 +61,8 @@ row    := sources → blend → leave out → order
 ## What people see
 
 - **Their own rows:** what they saved, what's next, what's new in what they follow, what they watched, their lists.
-- **For you:** from what they watch.
-- **Right now:** from the world: what's coming out, the season, who we're remembering, what's new and what's on top. Nothing on, no row.
-  Both are picked by one engine, and Right now takes a For you place that has nothing personal to show.
+- **Picks:** from what they watch and from the world (what's coming out, the season, who we're remembering, what's new and what's on
+  top), in one pool: the best goes highest, each says why, and a row with nothing good enough that day is not shown.
 - **Discovery:** services and genres, movies and shows together.
 - **What they've watched** is one choice: left out of suggestions, left out everywhere, or shown everywhere.
 

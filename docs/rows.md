@@ -61,7 +61,7 @@ an occasion, or a chart  everything              everything                     
 finishes a series        everything              everything                      everything
 their own                their own rule          their own rule                  their own rule
 
-suggests something new := For you's because, crew, genres, different and stand-ins; Right now's new; Recommended
+suggests something new := the picks because, actor, crew, genres, different and new; Recommended
                           picked by what they have not seen whatever the choice (4 left), so a row is never named as new for
                           titles they have watched; with shown, served with what they have seen after the rest
                           (a pick under a limit is AIOMetadata's search: not − seen; everywhere: − what AIOMetadata reads)
@@ -71,8 +71,8 @@ what AIOMetadata reads := MDBList sync on: what their MDBList has as watched (wh
                           Trakt has stays (their page says so)
                           in every row but those whose id says watchlist, up next or history (AIOMetadata 4.2.3,
                           catalogFilters.ts) and those that say so themselves (series, seasonal, top10)
-an occasion, a chart   := Right now's ahead, remember, talked, seasonal, top10
-finishes a series      := For you's series: what is left first, then what they have seen; gone once they have seen it all
+an occasion, a chart   := the picks ahead, remember, talked, seasonal, top10
+finishes a series      := the picks' series: what is left first, then what they have seen; gone once they have seen it all
 their own              := Watchlist, Up Next, New for you, Recently Watched, Pick back up (each below)
 ```
 
@@ -196,91 +196,106 @@ The MDBList lists under them and under the folders := asked with the hub's MDBLi
                                       gone (404, 403) or under 10 titles ⟶ named under Background work
 ```
 
-## 5. For you and Right now, picked each day for each person
+## 5. Picked rows: one pool, for each person each day
+
+Every pick place on a Home (`right-now`, `for-you-1`… as kept; all alike since 8 Dec 2026) takes one of the day's best picks for that
+person. Every kind offers what it has, each candidate is scored, and the best over the bar fill the places, the best highest
+([learned:D-PK-1](learned.md)).
 
 ```
-For you    := from what they watch      kinds  1 series   2 because   3 pickup   4 crew   5 genres   6 different
-Right now  := from what's going on      kinds  1 ahead    2 seasonal  3 new      4 top10  5 remember 6 talked   (5, 6 off until a manager turns them on)
-              (an order saved before the two sides keeps each side's kinds in their order; Before a big release, which none held, first)
+kinds, in the one order (each a weight K: 2 for each kind below it)
+          series 24   ahead 22   because 20   pickup 18   remember 16   actor 14   crew 12
+          seasonal 10   new 8   top10 6   genres 4   different 2   talked 0 (off until a manager turns it on)
+          an order saved before there was one: each side's k-th kind as saved takes that side's k-th place here; a side saved as it
+          started says nothing; More with an actor in its own place. A kind switched off keeps its place: no other weight moves.
 
-each row  := the best of the next kind in its side's order that has something today, a kind with nothing skipped, then round again
-             For you's first round: series, because, pickup, crew (in its order); then a second because (another seed); then genres,
-                different (in its order); never a third because before them; the rounds after as before
-             Right now's rows first, then For you's, in Home order
-             a For you row with nothing of For you's takes Right now's next; still nothing: a stand-in
-             a Right now row with nothing holds nothing, and is on no Home in the apps; the site says so: on a person's Home
-                "empty" when no kind going on is left among their day's options, else "being picked" (a change, below); on a
-                hub's or a group's by the rule below; Add row says it before one is added, and the change says it after
-             events (ahead, remember, talked) change places among themselves only: tier 2 someone who died, 1 a series this person
-             has seen some of, 0 the rest; of the nearest of a kind usually a different one each week
-             nothing on two rows; a Right now row never holds the film series a For you row holds
-             the order and each kind can be changed; Right now rows are added like For you's (right-now, right-now-2, …)
+score  := K + A + T + Q + F, 100 at most; every pick keeps its parts and why (the site words its reason, and lays the day out again
+          by an order being edited, asking nothing)
+  A, about them (the largest that applies; r = how recent the title it came from is: e^(-days/30), 0.35 at least)
+          ahead     40 its new film on their watchlist; 30 an earlier film watched; 20 one downloaded or played; else 0
+          series    20 + 15 r            because   35 r watched; 30 r downloaded or played unreported; 20 on their watchlist
+          pickup    30                   crew      35 r            actor   (30 + 5 for each film past two) r, 35 at most
+          remember, talked  10 for each of the person's films they watched or downloaded, 30 at most
+          seasonal  15 if they watched or played one of its films in the last 30 days
+          top10, new  10 if a title of it is on their watchlist            genres, different  15
+  T, timely
+          ahead     its day in their country (else its first anywhere) d days away: 30 - d; that day and 7 after: 30; then 3 less a day
+          remember  30 - 4 a day since the death            talked  20 - a day since first in the news
+          seasonal  28 in its heart (Christmas 1 to 25 Dec, Halloween 15 to 31 Oct), 14 in the rest of its window
+          top10, new  15            the kinds from what they watch  0 (their freshness is in A)
+  Q       3 x (how full: titles / 20, 1 at most, + mean vote / 10), 6 at most: a tiebreaker within a kind
+  F       5 less for each of the last 3 days it was placed, for a pick with T under 15 (the day's log, pick_days)
+
+bar    := score 40 at least, and A or T 15 at least (never high in the order alone)
+places := kept picks stay where they are, and count
+          under the bar goes; one a key; a Before row and a More from row of one film series are one (the higher; a More from row keeps
+             the release's day and watchlist in its reason)
+          2 of a kind at most
+          in Home order, each place the best whose kind differs from the place above, else the best
+          a place left over holds nothing: no catalog is sent for it, so no app lists it; the site says "Nothing good enough today"
+          nothing over the bar at all (and nothing kept): the best Top 10 or New to stream takes the first place, one row on a quiet day
+          a finished watch picks the lowest place not kept again (3 a day at most), the others counting as placed
+options := everything not placed, best first, 3 of a kind at most, kept for the Edit sheet (Use this instead, good enough or not)
+log     := each day's placed picks and every candidate with its parts and why, by hub, person and day, kept 60 days (forget.ts);
+           a pick again the same day writes over the day
 
   a change   := never picked for, or their places, kinds of pick or limit changed: noted by the save (hub, person, when)
                 picked in the next run, ahead of every step but the setups owed (resend); oldest change first, one a run;
                 never two runs in a row: the run after one is the other steps' (and the picked hub's setups'); the day's step,
                 when it has the run, takes a change first
-                before it, in their turn: Trakt read again when due (a run); Right now waits for what is going on when that is due
-                today (moments, 2 runs at most; not when its look failed: that is tried again in an hour)
+                before it, in their turn: Trakt read again when due (a run); what is going on looked at when that is due today
+                (moments, 2 runs at most; not when its look failed: that is tried again in an hour)
                 4 runs a change at most, counted before each, whatever came of it (a fault too: then the step rests, 10 min
                 and on); then its note goes, and the day's step picks for it among the rest
                 the day's turns keep their place, after Trakt sync, drift and what is going on
   ready by   := the run it should fall in + 2 min (a run starts at its time or moments after, a pick takes seconds; under 5, so one run)
                 run = the next, after the setups owed (one each), + 2 runs for each run of the step ahead: each change ahead,
-                a Trakt read first, Right now's look at what is going on (a ceiling: a run left may still pick)
+                a Trakt read first, the look at what is going on (a ceiling: a run left may still pick)
                 a run that threw, a rest after it, someone passed over (an hour), or a time later than first said: "taking longer",
                 the time moved on; never a time gone by
-                on their Home: "Right now · Being picked, ready by 9:45 PM" (the viewer's own time), in the row's sheet, and in Add
-                row's toast; the page reads the hub again at that time, then each minute until it is filled, only while shown
-
-  within a kind, the best :=  not shown in the last 12 picks first
-                              then score = how lately it was watched + how much is in it + how well rated
-  stand-in                := Popular films, Popular shows (as the rows), films of the last 5 years best rated − seen
-                               (the first three For you places)
-  kept for the site       := each place's pick and every other option, 3 of a kind at most: the page lays them out again by
-                             another order with the same rule, asking nothing
+                on their Home: "Picked for you · Being picked, ready by 9:45 PM" (the viewer's own time), in the row's sheet, and in
+                Add row's toast; the page reads the hub again at that time, then each minute until it is filled, only while shown
 ```
 
 | Kind | What it is | Needs | Filled by |
 |---|---|---|---|
 | **series** · More from X | the film series of their 4 newest films, all that is out: what is left first | 1 left, and 1 seen | hub |
+| **ahead** · Before X | the earlier films of a series with a new film out soon (below) | 1 | hub |
+| **because** · Because you watched | TMDB recommendations of 4 newest seeds and 2 older ones − seen; and one more from the newest title on their watchlist they have not seen (of the first 2 with enough), "Because X is on your watchlist" | 4 left | hub |
 | **pickup** · Pick back up | shows last watched 3 weeks to a year ago with an episode left − watched again since | 1 | hub |
-| **because** · Because you watched | TMDB recommendations of 4 newest seeds and 2 older ones − seen; and one more from the newest title on their watchlist they have not seen (of the first 2 with enough), "Because X is on your watchlist", after every other of the kind | 4 left | hub |
-| **crew** · More from a director | films the directors of their 2 newest films directed, by popularity − seen | 4 left | hub, or * |
+| **remember**, **talked** | someone remembered or in the news (below) | 4 | hub |
+| **actor** · More with X | an actor among the first four billed in 2 or more of their 6 newest films, the one in most, then in the newest; never someone remembered or in the news today; their films as Remembering lists them − seen | 4 left | hub |
+| **crew** · "Name, director of Title" | films the directors of their 2 newest films directed, by popularity − seen. Over 40 characters, the surname alone; still over, "More from Name" | 4 left | hub, or * |
+| **seasonal** | TMDB's Christmas (15 Nov to 31 Dec) or Halloween (1 Oct to 1 Nov) keyword, by popularity | 4 | AIOMetadata |
+| **new** · New to stream | out to stream or buy in the last month, in their country, by popularity − seen | 4 left | hub, or * |
+| **top10** | FlixPatrol's Top 10 for a service, in the country they last played from, else the world | 4 | AIOMetadata; limit: hub |
 | **genres** · Your genres | the genre most of their 4 newest films share, best rated − seen | 4 left | hub, or * |
 | **different** | a genre they haven't been watching, a different one each day, best rated − seen | 4 left | hub, or * |
-| *Right now's:* | | | |
-| **ahead**, **remember**, **talked** | what is going on: below | 1 left (ahead), 4 | hub |
-| **new** · New to stream | out to stream or buy in the last month, in their country, by popularity − seen | 4 left | hub, or * |
-| **seasonal** | TMDB's Christmas (15 Nov to 31 Dec) or Halloween (1 Oct to 1 Nov) keyword, by popularity | 4 | AIOMetadata |
-| **top10** | FlixPatrol's Top 10 for a service, in the country they last played from, else the world | 4 | AIOMetadata; limit: hub |
 
 ```
 hub   TMDB's search, two pages, the first 40 left (crew: TMDB's credits, job Director), kept per hub: good 20 h (credits 3 days)
 *     under a limit, a search AIOMetadata runs: TMDB is asked for rated films; not − seen, and crew is any job
       (the hub's own ratings are looked up a few at a time, so its rows would start out short)
 a show's genre counts as a film's: Action & Adventure as Action, Sci-Fi & Fantasy as Sci-fi, War & Politics as War, Kids as Family
-```
+their watchlist is read for every pick (2 of the run's calls, kept 10 minutes), whatever kinds are on
 
-## 6. Right now: from what's going on
-
-```
+what is going on (moments.ts, once a day per hub, from public data alone)
   before X   := the earlier films of a series whose new film is out in the next 14 days or the last 21
                 the new film is one of the 12 most popular; two earlier films with 2,000 votes or more on TMDB
+                its first day in cinemas in each country (TMDB's release dates, types 2 and 3), 3 calls a day at most
   remember X := an actor among TMDB's most popular, up 1.8 times or new there; died within 7 days by TMDB and Wikidata;
                 Wikipedia readers 8 times usual and 500,000 in a day; 6 films or more
                 someone in the news who dies: at once, by TMDB and Wikidata alone, and in the news no more
   news X     := the same, 50,000 readers, and a film within 120 days
-  seasonal, new, top10 := as in the table above
-  a hub's or a group's Home on the site shows its Right now rows as most people will see them: the same rule with nobody's watching
-                in it, under that level's limit, kinds and order, from what is kept (no call); New to stream and Top 10 said as
-                kinds, as they go by where each person watches; or that nothing is on, or that nothing on fits
-  watched titles stay in an event's row and the season's and a Top 10's: they are occasions. New to stream suggests, so − seen
-                (Shown everywhere: after the rest).
+  a hub's or a group's Home on the site shows in its pick places what is going on that clears the bar with nobody's own watching in it,
+                under that level's limit, kinds and order, from what is kept (no call); New to stream and Top 10 said as kinds, as they go
+                by where each person watches; or that nothing on fits; each person's own picks may come first
+  watched titles stay in an event's row and the season's and a Top 10's: they are occasions. New to stream and an actor's films suggest,
+                so − seen (Shown everywhere: after the rest).
   A new film a Before row comes from is not in it.
 ```
 
-## 7. What is hand-kept
+## 6. What is hand-kept
 
 | What | How much | Where |
 |---|---|---|
