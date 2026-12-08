@@ -647,12 +647,13 @@ export const CERTS: Record<string, Record<'movie' | 'series', string>> = {kids: 
 /* What each country's ratings mean for the two limits, for a title the hub judges itself (worker/limit.ts: the person's country, then
    the US, then the country the title is from; the first of them that rates it decides; learned:D-LM-1). Each rating is one of three:
    `kids` (Kids and Teens let it through), `teen` (Teens only) or `out` (neither).
-   - By the age a rating names (12, 15, MA 15+, R18+, PG12, N-13, U/A 13+ and so on): Kids at most 10, Teens at most 13. That is the
-     US line: G and PG are for children (a PG about eight and up: the BBFC's own words for its PG), PG-13 for 13 and over. A rating
-     for everyone, for children, or with parental guidance and no age (U, PG, TP, ATP, Btl, AL) is Kids. An 11 is Teens (DK, SE). A 14
-     is neither (CA 14A, BR 14, NL 14, IT 14+), nor is a rating that recommends 15 or 16 and up without barring anyone (AU M, NZ M).
+   - By the age a rating names (12, 15, MA 15+, R18+, PG12, N-13, U/A 13+ and so on): Kids at most 10, Teens at most 14. That is the
+     US line: G and PG are for children (a PG about eight and up: the BBFC's own words for its PG), PG-13 and TV-14 for teens (Teens
+     at 14 and under, as US TV-14: the owner's call, learned:D-LM-1). A rating for everyone, for children, or with parental guidance
+     and no age (U, PG, TP, ATP, Btl, AL) is Kids. An 11 is Teens (DK, SE), and so is a 14 (CA 14A, BR 14, NL 14, IT 14+). A 15 is
+     neither, nor is a rating that recommends 15 or 16 and up without barring anyone (AU M, NZ M).
    - The US is CERTS above, exactly: G, PG, TV-Y, TV-Y7, TV-G and TV-PG are Kids; PG-13 and TV-14 Teens; R, NC-17 and TV-MA neither.
-     US TV-14 is the one 14 that is Teens, because CERTS has it. Puerto Rico and the US Virgin Islands use the US's scales.
+     Puerto Rico and the US Virgin Islands use the US's scales.
    - Every country in TMDB's own lists of film and TV ratings (/3/certification/movie/list and /tv/list as TMDB's reference gives
      them, read 8 Dec 2026), and two those lists lack: Nigeria (the NFVCB's G, PG, 12, 12A, 15, 18, RE) and Iceland.
    - A rating not here (NR, Unrated, Exempt, E, a spelling TMDB never listed) is no rating from that country: the next country in the
@@ -661,10 +662,10 @@ export const CERTS: Record<string, Record<'movie' | 'series', string>> = {kids: 
 const RATINGS_BY: Record<string, {kids: string; teen: string; out: string}> = {
   AR: {kids: 'ATP', teen: '+13|SAM 13', out: '+16|+18|C|SAM 16|SAM 18'},
   AU: {kids: 'P|C|G|PG', teen: '', out: 'M|MA 15+|AV 15+|R 18+|X 18+|RC'},
-  BG: {kids: 'A|B', teen: 'C|12', out: 'D|X|14|16|18'},
-  BR: {kids: 'L|10', teen: '12', out: '14|16|18'},
-  CA: {kids: 'G|PG|C|C8', teen: '', out: '14A|18A|R|A|14+|18+'},
-  CH: {kids: '0|6|8|10', teen: '12', out: '14|16|18'},
+  BG: {kids: 'A|B', teen: 'C|12|14', out: 'D|X|16|18'},
+  BR: {kids: 'L|10', teen: '12|14', out: '16|18'},
+  CA: {kids: 'G|PG|C|C8', teen: '14A|14+', out: '18A|R|A|18+'},
+  CH: {kids: '0|6|8|10', teen: '12|14', out: '16|18'},
   DE: {kids: '0|6', teen: '12', out: '16|18'},
   DK: {kids: 'A|7', teen: '11', out: '15'},
   ES: {kids: 'A|Ai|7|7i|ERI|TP|10', teen: '12|13', out: '16|18|X'},
@@ -676,13 +677,13 @@ const RATINGS_BY: Record<string, {kids: string; teen: string; out: string}> = {
   HU: {kids: 'KN|Children|6', teen: '12', out: '16|18|X'},
   ID: {kids: 'SU|P|A', teen: '13+|R', out: '17+|21+|D'},
   IE: {kids: 'G|PG', teen: '12A|12', out: '15A|15|16|18'},
-  IL: {kids: 'All|G', teen: '12|12+', out: '14|15+|16|18|18+'},
+  IL: {kids: 'All|G', teen: '12|12+|14', out: '15+|16|18|18+'},
   IN: {kids: 'U|U/A 7+', teen: 'UA|U/A 13+', out: 'U/A 16+|A|S'},
-  IS: {kids: 'L|6|9', teen: '12', out: '14|16|18'},
-  IT: {kids: 'T|6+|BA', teen: 'VM12', out: '14+|18+|VM14|VM18'},
+  IS: {kids: 'L|6|9', teen: '12|14', out: '16|18'},
+  IT: {kids: 'T|6+|BA', teen: 'VM12|14+|VM14', out: '18+|VM18'},
   JP: {kids: 'G', teen: 'PG12', out: 'R15+|R18+'},
   KR: {kids: 'All|7', teen: '12', out: '15|18|19|Restricted Screening'},
-  LT: {kids: 'V|N-7', teen: 'N-13', out: 'N-14|N-16|N-18|S'},
+  LT: {kids: 'V|N-7', teen: 'N-13|N-14', out: 'N-16|N-18|S'},
   LU: {kids: 'EA|6', teen: '12', out: '16|18'},
   LV: {kids: 'U|7+', teen: '12+', out: '16+|18+'},
   MA: {kids: '10', teen: '12', out: '16'},
@@ -690,12 +691,12 @@ const RATINGS_BY: Record<string, {kids: string; teen: string; out: string}> = {
   MX: {kids: 'AA|A', teen: 'B', out: 'B-15|C|D'},
   MY: {kids: 'U', teen: 'P13', out: '18|18SG|18SX|18PA|18PL'},
   NG: {kids: 'G|PG', teen: '12|12A', out: '15|18|RE'},
-  NL: {kids: 'AL|6|9', teen: '12', out: '14|16|18'},
+  NL: {kids: 'AL|6|9', teen: '12|14', out: '16|18'},
   NO: {kids: 'A|6|9', teen: '12', out: '15|18'},
   NZ: {kids: 'G|PG', teen: 'R13|RP13', out: 'M|R15|R16|RP16|R18|RP18|R|16|18'},
   PH: {kids: 'G|PG', teen: 'R-13|SPG', out: 'R-16|R-18|X'},
   PL: {kids: '0|7', teen: '12', out: '16|18'},
-  PT: {kids: 'Públicos|M/3|M/6|T|10AP', teen: 'M/12|12AP', out: 'M/14|M/16|M/18|P|16|18'},
+  PT: {kids: 'Públicos|M/3|M/6|T|10AP', teen: 'M/12|12AP|M/14', out: 'M/16|M/18|P|16|18'},
   RU: {kids: '0+|6+', teen: '12+', out: '16+|18+'},
   SE: {kids: 'Btl|7|Från 7 år', teen: '11|Från 11 år', out: '15|Från 15 år'},
   SG: {kids: 'G|PG', teen: 'PG13', out: 'NC16|M18|R21'},

@@ -45,7 +45,7 @@ dropped    := shows hidden or dropped on Trakt
 watchlist  := Trakt watchlist ∪ MDBList watchlist
 limit      := the person's content limit, else their group's, else the hub's
               judged by the first rating along a chain: their country, the US, where the title is from (learned:D-LM-1)
-              Kids: G, PG, TV-Y to TV-PG, or 10 and under     Teens: also PG-13, TV-14, or 13 and under (RATINGS_BY in data.ts)
+              Kids: G, PG, TV-Y to TV-PG, or 10 and under     Teens: also PG-13, TV-14, or 14 and under (RATINGS_BY in data.ts)
               every rating that country gives it must pass; rated nowhere along the chain: Teens in, Kids out; not looked up = out
               put on every list the hub serves, at the moment it is served
 seeds      := films in interest ∪ shows in interest | 3 episodes finished, or all of it

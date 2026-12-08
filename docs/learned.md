@@ -921,8 +921,9 @@ limits) and a number. Confidence: measured
   where they last downloaded something, as their picks go by it; a hub's or a group's Home has none), the US, the country the
   title is from (TMDB's origin_country, else its production countries; two at most). Every rating that country gives it must pass.
   Rated nowhere along it: Teens lets it in, Kids leaves it out (UNRATED). What a rating means is the table beside CERTS in
-  src/data.ts: by the age it names, Kids at most 10 and Teens at most 13 (the US's G/PG and PG-13 line), the US exactly as CERTS
-  (TV-14 Teens); a rating the table does not have is none from that country. Anything TMDB marks adult is out. No more calls:
+  src/data.ts: by the age it names, Kids at most 10 (the US's G/PG line) and Teens 14 and under, as US TV-14 (the owner's call: the
+  US line already lets TV-14 through, so a 14 passing everywhere is the same meaning; so CA 14A, BR 14, NL 14 and IT 14+ are Teens),
+  the US exactly as CERTS; a rating the table does not have is none from that country. Anything TMDB marks adult is out. No more calls:
   TMDB's one answer for a title has every country and where it is from (a film's details with its release dates, shared with
   Before a big release; a show's with its content ratings); per person only the countries the chain needs are kept, with the
   country they were made for. A rating kept from before is judged as before until a row lists it again and the ratings step looks

@@ -2604,6 +2604,9 @@ test('a content limit judges a title by the first rating along its chain: their 
   const anime = film(['JP'], ['JP', 'PG12']);
   assert.deepEqual(judged('movie', anime, 'NG'), [false, true]); assert.deepEqual(judged('movie', anime, ''), [false, true]);
   assert.deepEqual(judged('movie', film(['JP'], ['JP', 'G']), 'NG'), [true, true]); assert.deepEqual(judged('movie', film(['JP'], ['JP', 'R15+']), 'NG'), [false, false]);
+  // Teens is 14 and under, as US TV-14: Brazil's 14 (and Canada's 14A) passes Teens and fails Kids; a 15 or 16 fails both.
+  assert.deepEqual(judged('movie', film(['BR'], ['BR', '14']), 'BR'), [false, true]); assert.deepEqual(judged('movie', film(['BR'], ['BR', '14']), ''), [false, true]);
+  assert.deepEqual(judged('movie', film(['CA'], ['CA', '14A']), 'CA'), [false, true]); assert.deepEqual(judged('movie', film(['BR'], ['BR', '16']), 'BR'), [false, false]);
   // Rated nowhere along the chain (its country's and the US's empty, a rating only elsewhere): Teens lets it in, Kids leaves it out.
   // TMDB with no entry for it at all is the same; one TMDB marks adult is out under either.
   assert.deepEqual(judged('movie', film(['KR'], ['FR', '16']), 'NG'), [false, true]); assert.deepEqual(judged('series', show([], ['US', '']), 'GB'), [false, true]);

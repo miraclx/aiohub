@@ -8,8 +8,8 @@ Newest first. Dates are the commit dates on `main`.
   something), then the US, then the country the title is from; the first that rates it decides. Rated nowhere along that chain,
   Teens lets it in and Kids leaves it out, as AIOMetadata's own rows already did. Before, the hub's own rows went by the US rating
   alone and left every title without one (most anime, many foreign films and documentaries) out of Teens too. Each country's
-  ratings are mapped to the two limits by age in a table beside the US ratings (src/data.ts): Kids at most 10, Teens at most 13, the
-  US exactly as before; every country in TMDB's rating lists, and Nigeria and Iceland. No more calls to TMDB: one answer per title
+  ratings are mapped to the two limits by age in a table beside the US ratings (src/data.ts): Kids at most 10, Teens 14 and under (as US
+  TV-14), the US exactly as before; every country in TMDB's rating lists, and Nigeria and Iceland. No more calls to TMDB: one answer per title
   has every country (a film's comes with its release dates, which Before a big release already asks for, so one call now serves
   both; a show's with its details). Ratings kept from before are judged as before until a row lists the title again and the ratings
   step looks it up. AIOMetadata's own rows still go by the US rating alone; docs/features.md, Content limits, says where the two
