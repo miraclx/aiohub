@@ -9050,6 +9050,34 @@ test('Needs a look told: a busy day once a day, old setups still there past 30 d
     assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   }
 });
+/* The hub's database past 70% of the reads it may make today (worker/reads.ts: the Worker's own count, on the day's row in `runs`): on
+   Needs a look and the Today card for the manager, told once a day. Only on the Free plan: not with DAILY_REQUESTS saying a larger plan,
+   nor with warnings off. */
+test('the hub’s database past 70% of today’s reads: on Needs a look and Today, told once a day; under it Today says how far; not on a larger plan', async () => {
+  const look = async at => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs&time=${at}`, {method: 'POST'})).status, 200);
+  const vars = set => fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)}), day = new Date().toISOString().slice(0, 10);
+  const setRead = n => sql(`INSERT INTO runs (job, at, count, since) VALUES ('reads:${day}', 1, ${n}, 0) ON CONFLICT (job) DO UPDATE SET count = excluded.count`);
+  const reads = async () => (await owner('GET', '/api/state')).body.hub.reads, said = () => notified.calls.map(call => call.body).filter(line => line.startsWith('The hub’s database'));
+  const was = sql(`SELECT count FROM runs WHERE job = 'reads:${day}'`)[0]?.count ?? 0;
+  sql("DELETE FROM rows_cache WHERE kind = 'needs'"); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
+  try {
+    sql("DELETE FROM attempts WHERE key LIKE 'notify%'"); assert.equal((await notifyAt('https://ntfy.sh/needs-reads-test')).status, 200);
+    let at = Date.now(); notified.calls = []; await look(at);
+    // Under 70%: Today says how far, Needs a look nothing.
+    setRead(3_000_000); const under = await reads(); assert.ok(under.read >= 3_000_000 && under.share >= 60 && !under.past, JSON.stringify(under));
+    at += 900_000; await look(at); assert.deepEqual(said(), []);
+    // Past it: on the page as a line, and told once.
+    setRead(3_600_000); const past = await reads(); assert.ok(past.past && past.share >= 72, JSON.stringify(past));
+    at += 900_000; await look(at); assert.equal(said().length, 1); assert.match(said()[0], /^The hub’s database has used 7\d% of what it may read today\. If it runs out, apps and this site stop until midnight UTC\.$/);
+    notified.calls = []; at += 900_000; await look(at); assert.deepEqual(said(), [], 'not again that day');
+    // A larger plan (DAILY_REQUESTS over the Free plan's), or warnings off: nothing said at all.
+    await vars({DAILY_REQUESTS: '10000000'}); assert.equal(await reads(), undefined);
+    await vars({DAILY_REQUESTS: '0'}); assert.equal(await reads(), undefined);
+  } finally {
+    await vars({}); sql(`UPDATE runs SET count = ${was} WHERE job = 'reads:${day}'; DELETE FROM rows_cache WHERE kind = 'needs'`);
+    assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
+  }
+});
 /* ---------- a backup (worker/backup.ts; sealed and opened as the page does, src/backup.ts) ---------- */
 const PHRASE = 'amber anchor apple arrow aspen badge bamboo basil', PLANTED = 'planted-9f3a';
 let backupFile = '';
@@ -9078,7 +9106,7 @@ test('a backup: the manager’s part holds the hub, and what only a person may s
   for (const secret of [PLANTED, own.password, own.uuid]) assert.ok(!seen.includes(secret), `${secret} is not in the manager’s part`);
   assert.ok(Object.values(backup.tables).flatMap(part => part.locked ?? []).every(page => page.startsWith('b1.') && !page.includes(PLANTED)));
   assert.ok(backup.tables.people.rows.some(row => row.id === 'ada' && row.pass === undefined)); assert.ok(backup.tables.secrets.rows.some(row => row.kind === 'key:tmdb' && row.value === 'good-tmdb-key'));
-  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0080'));
+  assert.ok(backup.tables.secrets.rows.some(row => row.owner === 'ada' && row.kind === 'signin' && row.value.password)); assert.equal(backup.hub.server, 'aiosserverid'); assert.ok(backup.schema.startsWith('0083'));
   assert.ok((await owner('GET', '/api/state')).body.hub.jobs.backupAt > 0, 'when it was made, for General');
   // Sealed with the passphrase: it opens with that alone; not with another, a byte changed, cut short, or from a newer version.
   const file = await seal(PHRASE, backup), sealed = JSON.parse(file); assert.ok(!file.includes(PLANTED) && !file.includes('good-tmdb-key'));

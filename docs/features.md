@@ -289,7 +289,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   Ask them to check Strand is up to date.": plays it did not report on 3 days or more of the last week, and no report from it in that
   week; until it reports again); old setups on a server still there after 30 days ("Old setups on Viren couldn't be removed yet. The
   hub keeps trying weekly; your keys may still be there."); "No backup downloaded in 30 days."; and a busy day, past 60% of the
-  site's allowance, once a day (the bar on People says it on the page, so it is not a Needs a look line). The hub looks every quarter hour at most, and only with an
+  site's allowance, once a day (the bar on People says it on the page, so it is not a Needs a look line); and the hub's database past 70%
+  of the rows it may read today on the Free plan ("The hub's database has used 72% of what it may read today. If it runs out, apps and
+  this site stop until midnight UTC."), on top of Needs a look and told once a day. The hub looks every quarter hour at most, and only with an
   address; its first look notes what is there already. Background work has a line, Telling you what needs a look. Never what anyone
   watches. An address kept before codes were asked for keeps working.
 - **AIOStreams can't hold up Home.** A sync sends Home changes to AIOMetadata whether or not AIOStreams answers.
@@ -329,6 +331,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   12.4 GB") sit behind one quiet ⋯ at the end of the line, unfolding it in place when pressed or hovered.
 - **Daily budget**, under Hub, General, with Today under Hub, Health: today's requests by app and by person against the budget, and when it starts again. With
   A busy day is said on People once it passes about 60% of `DAILY_REQUESTS`, or of the free plan's 100,000 while it is unset.
+  On the Free plan Today also says how much the hub's database has read today, of the 5,000,000 rows it may (every hub on this copy
+  together, counted by the Worker as it goes: a little under the plan's own count); past 70% that is a Needs a look line too.
 - **Debrid accounts.** The hub holds several, and each group or person uses the one picked for them. Nobody else sees the keys.
 - **Advanced**, under Hub, General, lists every person's own setup with its way in, joined or not, as whoever runs the hub keeps
   them working. Each person sees only their own.

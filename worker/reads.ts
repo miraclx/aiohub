@@ -80,12 +80,12 @@ export async function flush(env: Env, force = false) {
 /* The day's row as a statement, for a page's batch: the rows read so far today on this whole copy (what was written to it; this copy's
    own since its last write is added by readsOf). */
 export const readsQuery = (env: Env) => env.DB.prepare('SELECT count AS read FROM runs WHERE job = ?').bind(`${READS}${dayOf(Date.now() / 1000)}`);
-/* Today's reads against the Free plan's, from that row: `share` in whole percent, only once past WARN_READS and only on the Free plan
-   (above); null otherwise. */
+/* Today's reads so far against the Free plan's, from that row: `read`, and `share` in whole percent. Only on the Free plan (above): null
+   on a larger plan or with warnings off. `past`: past WARN_READS, when Needs a look says so. */
 export function readsOf(env: Env, rows: unknown[]) {
   const {at} = warnedAt(env), day = dayOf(Date.now() / 1000), read = (Number((rows[0] as {read?: number} | undefined)?.read) || 0) + (pending.day === day ? pending.read : 0);
-  if (!at || at > FREE_PLAN || read / FREE_READS <= WARN_READS) return null;
-  return {share: Math.floor(read / FREE_READS * 100)};
+  if (!at || at > FREE_PLAN) return null;
+  return {read, share: Math.floor(read / FREE_READS * 100), past: read / FREE_READS > WARN_READS};
 }
 /* The tests change the database behind the Worker's back: what this copy counted is let go. */
 export const forgetReads = () => {pending = {day: '', read: 0, written: 0}; flushed = Date.now(); log.length = 0;};
