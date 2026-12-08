@@ -1,6 +1,6 @@
 :root {
   --bg: #0d0e12; --surface: #16181f; --raised: #1e212b; --line: #2a2e3a;
-  --text: #f1f0ec; --muted: #9a9daa; --accent: #a58bff; --accent-ink: #120a2b; --ok: #5fd39a; --danger: #ff7a7a; --danger-ink: #2a0707; --track: #666b7a;
+  --text: #f1f0ec; --muted: #9a9daa; --accent: #a58bff; --accent-ink: #120a2b; --ok: #5fd39a; --danger: #ff7a7a; --danger-ink: #2a0707; --track: #666b7a; --warn: #f2b14c;
   --radius: 16px; --tap: 44px;
   color-scheme: dark;
 }
@@ -385,8 +385,8 @@ input:not([type=range]):focus { outline: 2px solid var(--accent); outline-offset
 }
 
 /* ---------- light theme ---------- */
-:root[data-theme=light] { --track: #85827a; --danger-ink: #ffffff; --bg: #f5f4f0; --surface: #ffffff; --raised: #ebe9e3; --line: #d9d6cd; --text: #1b1c20; --muted: #62656f; --accent: #6849d6; --accent-ink: #ffffff; --ok: #1c8c58; --danger: #c93a3a; color-scheme: light; }
-@media (prefers-color-scheme: light) { :root[data-theme=auto] { --track: #85827a; --danger-ink: #ffffff; --bg: #f5f4f0; --surface: #ffffff; --raised: #ebe9e3; --line: #d9d6cd; --text: #1b1c20; --muted: #62656f; --accent: #6849d6; --accent-ink: #ffffff; --ok: #1c8c58; --danger: #c93a3a; color-scheme: light; } }
+:root[data-theme=light] { --track: #85827a; --danger-ink: #ffffff; --bg: #f5f4f0; --surface: #ffffff; --raised: #ebe9e3; --line: #d9d6cd; --text: #1b1c20; --muted: #62656f; --accent: #6849d6; --accent-ink: #ffffff; --ok: #1c8c58; --danger: #c93a3a; --warn: #b86e00; color-scheme: light; }
+@media (prefers-color-scheme: light) { :root[data-theme=auto] { --track: #85827a; --danger-ink: #ffffff; --bg: #f5f4f0; --surface: #ffffff; --raised: #ebe9e3; --line: #d9d6cd; --text: #1b1c20; --muted: #62656f; --accent: #6849d6; --accent-ink: #ffffff; --ok: #1c8c58; --danger: #c93a3a; --warn: #b86e00; color-scheme: light; } }
 
 /* ---------- additions ---------- */
 select, textarea { font: inherit; color: inherit; }
@@ -583,6 +583,7 @@ a.primary.button { display: inline-flex; align-items: center; min-height: 34px; 
 .status-line .dot { flex: none; width: 8px; height: 8px; background: var(--ok); }
 .status-line .dot.wait { background: var(--muted); }
 .status-line .dot.bad { background: var(--danger); }
+.status-line .dot.warn { background: var(--warn); }
 .status-line .dot.off { background: transparent; border: 1.5px solid var(--muted); box-sizing: border-box; }
 .servers .server-also { margin: 10px 0 0; }
 .add-server { margin-top: 12px; }

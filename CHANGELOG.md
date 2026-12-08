@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- Refresh address: the card says what the refresher answered. Its "not this address" (404) says to use its ping address, and Change
+  is then the one action; its "taken, but something needs a look" reads as called, with an amber dot, not as failed; a call that
+  failed says when it was tried. Call it now is greyed with a countdown ("Call again in 0:48") while it can't call, instead of
+  refusing after a tap.
 - Kinds of pick: a kind holding two rows names each row's pick beside its number, one a line, so the second is as readable as the
   first.
 - Picked rows on the site's Home editor say "Picked · Row 2" where other rows have their switch, the same number Kinds of pick shows,

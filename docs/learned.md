@@ -21,7 +21,7 @@ kept privately under the same ids.
   is not there.
 
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
-MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity, FO failover, PK picks, HM Home editing) and a number. Confidence: measured
+MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pictures, AC Activity, FO failover, PK picks, HM Home editing, RF the refresher) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -598,6 +598,20 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   a Before row stays about a week after the release; a director's row is "Denis Villeneuve, director of Dune", the name shortened to
   the surname before "director of" is dropped, at 40 characters; every pick shows its reason.
 - Code: `src/data.ts` (PICK_ORDER, defaultRows, directorRow), `worker/foryou.ts`
+
+## The refresher
+
+### L-RF-01 What the refresher answers a call
+- Tags: refresher, notice
+- Seen: the refresher (nuvio-library-refresh) answers its ping address `POST /ping/<ping secret>` 202 `{"wanted":true}` when all is
+  well, 500 `{"wanted":true,"trouble":true}` when it took the call but something of its own needs a look, and 404 to any other path or
+  secret (its docs/api.md, "Ask for a refresh"). A hub whose saved address was not the ping address got 404 on every call, and the
+  card said only "Last call didn't go through" (8 Dec, the owner's hub; no refresher deploy since 28 Nov).
+- Evidence: the refresher's docs/api.md; the owner's report, 8 Dec.
+- Confidence: read from source; told by the owner.
+- Led to: the hub keeps 404 apart from other 4xx and a 500 that says `"wanted":true` as 'trouble', which counts as through (no second
+  try, five minutes apart); the Refresh address card says each in its own line, and after a 404 offers only Change.
+- Code: `worker/notice.ts` (call, tookIt, through), `src/pages.tsx` (RefreshAddress, lastCall)
 
 ## Home editing
 
