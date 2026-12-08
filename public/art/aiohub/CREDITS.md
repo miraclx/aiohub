@@ -16,8 +16,8 @@ Pictures made here, for folders the other sources have no picture for.
 
 ## Files
 
-| File | Folder | From |
-|---|---|---|
-| poster-cbbc-2668f513.jpg | Kids’ Channels: CBBC | made here from the 2023 CBBC logo (scripts/art/cbbc.jpg) |
-| stop-motion-0ecf13d3.jpg | Genres: Stop Motion (site) | composed here from TMDB's still of Coraline |
-| stop-motion-2x-5b3b47ca.jpg | Genres: Stop Motion (apps) | composed here from TMDB's still of Coraline |
+| File | Folder | For | From |
+|---|---|---|---|
+| poster-cbbc-2668f513.jpg | Kids’ Channels: CBBC | apps and site | made here from the 2023 CBBC logo (scripts/art/cbbc.jpg) |
+| stop-motion-0ecf13d3.jpg | Genres: Stop Motion | site | composed here from TMDB's still of Coraline |
+| stop-motion-2x-5b3b47ca.jpg | Genres: Stop Motion | apps | composed here from TMDB's still of Coraline |

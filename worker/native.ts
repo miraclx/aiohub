@@ -1028,8 +1028,9 @@ export const SETUPS_OWNER = NOBODY;
    14: each person's streams come through the hub (streams.ts), at an address of their own (2026-12-07).
    15: Trending, Top Rated, Popular and the Learning Corner folder come from the hub (everyone.ts; docs/graph.md, step 3; 2026-12-08).
    16: every folder's picture comes from the hub's own address, not GitHub's (scripts/covers.py; learned:D-PX-1; 2026-12-08).
-   17: so do the Kids' Channels and Animation Studios folders' posters (data.ts, posterOf; 2026-12-08). */
-export const SETUPS_VERSION = 17, SETUPS = 'setups';
+   17: so do the Kids' Channels and Animation Studios folders' posters (data.ts, posterOf; 2026-12-08).
+   18: every picture at its new address, filed by its source (public/art; the old ones answer with a redirect: public/_redirects; 2026-12-08). */
+export const SETUPS_VERSION = 18, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {
