@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- When each person last played (the People page, Hub's Health and Activity) and whether anyone here has a title (an empty answer to a
+  title's versions, for the Servers card) are read a row a person, not every play of the hub. On a local hub of 13,000 plays and 12
+  people, 23 rows instead of 13,003 and 12 instead of 20,707 (with its fetches); the answers are the same. A person's or a group's
+  Activity opened by the manager, and each earlier week, no longer read when everyone last played, which they leave out. No migration.
+  docs/limits.md, When someone last played, and who has a title.
 - Sending the hub's setups again reads a row a person to learn who has played or fetched anything, not every play on the hub. It
   read every play and named fetch each time, about 800,000 rows a day at 100 people, the background work's largest read; now about
   7,600. A day of the local test hub reads about 690,000 rows instead of 1.49 million at 100 people, and 350,000 instead of 600,000

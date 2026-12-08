@@ -141,6 +141,36 @@ day 1; before is 05464cd, after 55e997c. learned:L-CO-03.
   the day's runs went otherwise (`resend` busy in 76 runs instead of 79, the picks in 110 instead of 104), and which of those waiting
   is picked next follows the clock: picks were made at other times, their recency parts a tenth apart.
 
+### When someone last played, and who has a title
+
+Two reads made while answering read every play of the hub (learned:L-CO-03). Since 8 December each is asked of each person with the
+people, by an index of their own rows; no index was added. Measured on a local D1 (wrangler's, the same engine) with 13,000 plays and
+7,700 fetches (5,000 of them titles opened and never fetched), rows read a call, before / after:
+
+| | 12 people | 100 people |
+| --- | --- | --- |
+| When each person last played (Activity's `last`) | 13,003 / 23 | 13,001 / 199 |
+| The same, for one person (their own Activity) | 1,183 / 2 (someone with 1,183 plays) | 17 / 2 |
+| Someone here has the title: nobody has | 20,707 / 12 | 20,701 / 100 |
+| Someone here has the title: a play of theirs | 1,183 / 5 | 4,194 / 58 |
+| Someone here has the title: a fetch only | 13,451 / 2 | |
+
+- **When each person last played** (api.ts, activity: the People page says how long ago) is read with each week of Activity that
+  carries it: the People page as it opens and after each save, Hub's Health (twice: Needs a look and Background work), the hub's
+  Activity, and a person's own. On prod on 7 December, 117 calls, 113 rows each (the hub's plays then): about 13,300 rows a day, now
+  about 23 a call at 12 people (about 2,700). Their newest play by their own plays (plays_person_recent), a row a person and one more
+  for each person with a play; someone with none has no line, as before. It is no longer read for the answers that leave it out (a
+  person's or a group's Activity opened by the manager, and each earlier week).
+- **Whether someone here has a title** (servers.ts, countStreams), which says whether an empty answer to a title's versions is
+  AIOStreams' failure (the Servers card), is asked only for such an answer: one through a person's own setup that holds no version and
+  says no reason, not for each title played. It was not among the 25 statements that read the most on 7 December (each over 13,000
+  rows). It is asked by the plays' and fetches' own keys (hub, person, title) for each person: a row a person at most, a key not found
+  reads none.
+- **No index on the title alone** (hub, item) on plays and fetches, which would answer it in one look: each would be one more row written
+  with every new play (each title someone first plays or ticks, each episode of a season ticked) and every new fetch (each title opened
+  in an app, before any file is asked for: 5,000 of the 7,700 above), and with each of those deleted, for a read the per-person look
+  already makes a row a person.
+
 ### What shuffling costs
 
 Any row can be shuffled (learned:D-RW-2). Worked out from the code and checked by the tests (tests/aiom.test.mjs, shuffle on any row),
