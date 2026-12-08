@@ -30,10 +30,13 @@ const vars = async set => assert.equal((await fetch(`${BASE}/api/__test/vars`, {
 // (traktIn, below), where the page calls it.
 // The hub's notifications (worker/failover.ts: the test run sends each here as /notify/<host><path>), as they came.
 const notifications = [];
+// The refresh address (worker/notice.ts: the test run sends each call here as /notice<path>), answering as `refresher` says.
+const refresher = {status: 202, body: '{"wanted":true}'};
 http.createServer(async (request, answer) => {
   const send = (status, body) => {answer.writeHead(status, {'content-type': 'application/json'}); answer.end(JSON.stringify(body));};
   let raw = ''; for await (const chunk of request) raw += chunk;
   if (request.url === '/trakt/oauth/revoke') return send(200, {});
+  if (request.url.startsWith('/notice/')) {answer.writeHead(refresher.status, {'content-type': 'application/json'}); return answer.end(refresher.body);}
   if (request.url.startsWith('/notify/')) {notifications.push({url: request.url, title: request.headers.title, body: raw}); answer.writeHead(200); return answer.end();}
   // The uptime tracker's public status (worker/uptime.ts), made up: three AIOMetadata servers and one of another group; and each
   // server's own settings as it answers them (SERVERS_VIA): on meta-off, Jellyfin is off, so player apps can't use it.
@@ -1856,10 +1859,27 @@ await owner.setViewportSize({width: 390, height: 844});
   // On: its host, and Call it now / Change (open now: Done) / Turn off.
   await refresh.locator('.status-line').getByText('On · hooks.one.example', {exact: true}).waitFor(); assert.deepEqual(await refresh.locator('.row-actions button').allTextContents(), ['Call it now', 'Done', 'Turn off']);
   await jobSays('Nothing sent yet');
-  await refresh.getByRole('button', {name: 'Call it now'}).click(); await toast(owner).filter({hasText: /^Called/}).waitFor();
-  await refresh.locator('.status-line').getByText(/^(On · hooks\.one\.example · Last called \d.*|Last call didn’t go through)$/).waitFor(); await shot(owner, '16e-refresh-card');
-  // At once again: too soon, said with when it was called and when it can be again (worker/notice.ts, callNow), in this device's time.
-  await refresh.getByRole('button', {name: 'Call it now'}).click(); await toast(owner).filter({hasText: /^Called at \d.*\. You can call again in [1-5] minutes?\.$/}).waitFor();
+  await refresh.getByRole('button', {name: 'Call it now'}).click(); await toast(owner).filter({hasText: 'Called. It went through.'}).waitFor();
+  const status = refresh.locator('.status-line'), dot = async () => (await status.locator('.dot').getAttribute('class')).replace('dot ', ''), actions = () => refresh.locator('.row-actions button').allTextContents();
+  await status.getByText(/^On · hooks\.one\.example · Last called \d.*$/).waitFor(); assert.equal(await dot(), 'ok'); await shot(owner, '16e-refresh-card');
+  // Inside the wait after a call (five minutes after one that went through: worker/notice.ts, callNow) the button cannot call, and says
+  // so in its own label, counting down; it never refuses.
+  const callButton = refresh.locator('.row-actions button').first(), label = async () => (await callButton.textContent()).trim();
+  assert.match(await label(), /^Call again in [45]:\d\d$/); assert.equal(await callButton.isDisabled(), true);
+  {const was = await label(); await owner.waitForTimeout(2100); assert.notEqual(await label(), was, 'a live countdown');}
+  // Each result its own line (learned:L-RF-01). The refresher took the call with trouble of its own (its 500 {"wanted":true,"trouble":
+  // true}): an amber dot, said as called, spaced as one that went through.
+  const callAgain = async (status, body) => {refresher.status = status; refresher.body = body; sqlLocal('UPDATE notices SET called = 0'); await owner.reload(); await refresh.getByRole('button', {name: 'Call it now'}).click();};
+  await callAgain(500, '{"wanted":true,"trouble":true}'); await toast(owner).filter({hasText: 'Called. The refresher says something needs a look on its own page.'}).waitFor();
+  await status.getByText(/^Called at \d.*\. The refresher says something needs a look on its own page\.$/).waitFor(); assert.equal(await dot(), 'warn'); assert.match(await label(), /^Call again in [45]:\d\d$/); await shot(owner, '16e-refresh-trouble');
+  // Not through: tried, and when; the button counts down the minute before it may try again.
+  await callAgain(503, ''); await toast(owner).filter({hasText: 'Tried, and it didn’t go through.'}).waitFor();
+  await status.getByText(/^Tried at \d.* and it didn’t go through\.$/).waitFor(); assert.equal(await dot(), 'bad'); assert.match(await label(), /^Call again in 0:[0-5]\d$/); assert.equal(await callButton.isDisabled(), true); await shot(owner, '16e-refresh-failed');
+  // 404: the refresher did not know the address. Calling again cannot help, so Call it now goes and Change is the one thing to do.
+  sqlLocal('UPDATE notices SET called = 0'); await owner.reload(); await callAgain(404, ''); await toast(owner).filter({hasText: 'The refresher didn’t recognise this address. Use its ping address (it ends in /ping/…).'}).waitFor();
+  await status.getByText('The refresher didn’t recognise this address. Use its ping address (it ends in /ping/…).', {exact: true}).waitFor(); assert.equal(await dot(), 'bad'); await owner.reload(); assert.deepEqual(await actions(), ['Change']); await shot(owner, '16e-refresh-not-ping');
+  await jobSays(/^Refused \(404\) · /);
+  refresher.status = 202; refresher.body = '{"wanted":true}'; await owner.goto(BASE + '/#/hub/general');
   await owner.reload(); await openServer(owner, 'Refresh address'); await item.waitFor(); assert.equal(await field.inputValue(), 'https://hooks.one.example/in/browser-token'); assert.equal(await save.count(), 0);
   if (shots) {await item.scrollIntoViewIfNeeded(); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/real-16e-notice-set-phone.png`}); await item.screenshot({path: `${shots}/real-16e-notice-set-item-phone.png`});}
   // Changed in place: Save comes with the first difference and goes when the text is back as kept. A long address scrolls inside

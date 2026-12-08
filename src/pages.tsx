@@ -1431,7 +1431,7 @@ function lastCall(notice: {at: number; result: string | null} | null | undefined
   if (!notice) return 'Not set';
   if (!notice.result || !notice.at) return 'Nothing sent yet';
   const at = new Date(notice.at * 1000), days = daysAgo(at, now / 1000), when = days === 0 ? clock(+at) : `${days === 1 ? 'yesterday' : at.toLocaleDateString(undefined, {day: 'numeric', month: 'short'})} at ${clock(+at)}`;
-  return notice.result === 'ok' ? `Sent ${when}` : notice.result === 'none' ? `No answer · ${when}` : `Refused (${notice.result}) · ${when}`;
+  return notice.result === 'ok' ? `Sent ${when}` : notice.result === 'trouble' ? `Sent ${when} · the refresher says something needs a look` : notice.result === 'none' ? `No answer · ${when}` : `Refused (${notice.result}) · ${when}`;
 }
 /* The Servers block (manager only; docs/failover.md, What the manager sees). The hub stands on two outside services, Home (AIOMetadata) and
    Streams (AIOStreams), each a list in order: the first in use, the rest standing by with everyone's setup kept ready there (worker/native.ts,
@@ -1708,24 +1708,38 @@ function Notifications({hub, live, toast, now}: {hub: Hub; live: Live; toast: To
   </section>;
 }
 /* The address the hub calls after a Home change has reached the apps (worker/notice.ts), a card in the Notifications card's pattern: what it
-   is in one line, how it stands ("On · host · Last called 6:06 PM", "Off", "Last call didn't go through"), the page people can open under it,
-   and Call it now (worker/api.ts, callNotice), Change (the address and the page, in place) and Turn off (asked first). */
+   is in one line, how the last call went and when, the page people can open under it, and Call it now (worker/api.ts, callNotice),
+   Change (the address and the page, in place) and Turn off (asked first). Each result its own line (learned:L-RF-01): through ("On ·
+   host · Last called 6:06 PM"), taken by a refresher with trouble of its own (amber), not its ping address (404: Change is then the one
+   action), or not through. Call it now is honest about its state: inside the wait after a call (five minutes after one that went
+   through, one after one that didn't: notice.ts, callNow) it is disabled and counts down in its own label, so it never refuses. */
+const REFRESH_LINES = {
+  trouble: (at: string) => `Called at ${at}. The refresher says something needs a look on its own page.`,
+  notPing: 'The refresher didn’t recognise this address. Use its ping address (it ends in /ping/…).',
+  failed: (at: string) => `Tried at ${at} and it didn’t go through.`,
+};
+const EVERY_CALL = 300, AGAIN_FAILED = 60, wentThrough = (result: string | null) => result === 'ok' || result === 'trouble';
 function RefreshAddress({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
-  const notice = hub.jobs?.notice ?? null, [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [removing, setRemoving] = useState(false);
-  const failed = !!notice?.result && notice.result !== 'ok';
-  const status = !notice ? 'Off' : failed ? 'Last call didn’t go through' : `On · ${notice.host}${notice.at && notice.result ? ` · Last called ${clock(notice.at * 1000)}` : ''}`;
-  // Too soon (worker/notice.ts, callNow): when the last call was, in this device's time, and when it can be called again.
-  const soon = (at: number, wait: number) => {const minutes = Math.max(1, Math.ceil(wait / 60)); return `Called at ${clock(at * 1000)}. You can call again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`;};
-  const callNow = () => {setBusy(true); void live.call<{result: string; at?: number; wait?: number}>('POST', '/api/notice/call', {}).then(got => {toast(got.result === 'ok' ? 'Called. It went through.' : got.result === 'later' ? soon(got.at ?? 0, got.wait ?? 0) : 'Called, but it didn’t go through.', got.result !== 'ok' && got.result !== 'later'); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
+  const notice = hub.jobs?.notice ?? null, [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [removing, setRemoving] = useState(false), [now, setNow] = useState(() => Date.now());
+  const result = notice?.at ? notice.result : null, through = wentThrough(result), notPing = result === '404', at = notice?.at ? clock(notice.at * 1000) : '';
+  // Seconds until Call it now may call again, counted down each second while there are any.
+  const left = result ? Math.max(0, Math.ceil(notice!.at + (through ? EVERY_CALL : AGAIN_FAILED) - now / 1000)) : 0;
+  useEffect(() => {if (!left) return; const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer);}, [left > 0]);
+  const status = !notice ? 'Off' : !result ? `On · ${notice.host}` : result === 'ok' ? `On · ${notice.host} · Last called ${at}` : result === 'trouble' ? REFRESH_LINES.trouble(at) : notPing ? REFRESH_LINES.notPing : REFRESH_LINES.failed(at);
+  const dot = !notice ? 'off' : !result || result === 'ok' ? 'ok' : result === 'trouble' ? 'warn' : 'bad';
+  const callNow = () => {setBusy(true); void live.call<{result: string}>('POST', '/api/notice/call', {}).then(got => {
+    // 'later' only when another call got in first: the line and the button say it, with no refusal.
+    if (got.result !== 'later') toast(got.result === 'ok' ? 'Called. It went through.' : got.result === 'trouble' ? 'Called. The refresher says something needs a look on its own page.' : got.result === '404' ? REFRESH_LINES.notPing : 'Tried, and it didn’t go through.', !wentThrough(got.result));
+    setNow(Date.now()); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
   return <section className="refresh">
     <div className="section-head"><div><h2>Refresh address</h2><p className="muted">Tells a refresher tool to reload people’s apps when Home changes.</p></div></div>
     <div className="card notify-card refresh-card">
-      <p className="status-line small"><span className={`dot ${!notice ? 'off' : failed ? 'bad' : 'ok'}`} aria-hidden="true"/><span>{status}</span></p>
+      <p className="status-line small"><span className={`dot ${dot}`} aria-hidden="true"/><span>{status}</span></p>
       {notice && hub.setupPage && !open && <p className="muted small refresh-page">Page people can open: {hostOf(hub.setupPage)}</p>}
       <div className="row-actions">
-        {notice && <button type="button" className="ghost small" disabled={busy} onClick={callNow}>{busy ? 'Calling…' : 'Call it now'}</button>}
+        {notice && !notPing && <button type="button" className="ghost small" disabled={busy || left > 0} onClick={callNow}>{busy ? 'Calling…' : left ? `Call again in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Call it now'}</button>}
         <button type="button" className="ghost small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Done' : notice ? 'Change' : 'Set up'}</button>
-        {notice && <button type="button" className="ghost small" onClick={() => setRemoving(true)}>Turn off</button>}
+        {notice && !notPing && <button type="button" className="ghost small" onClick={() => setRemoving(true)}>Turn off</button>}
       </div>
       {open && <Notice hub={hub} live={live} toast={toast}/>}
     </div>

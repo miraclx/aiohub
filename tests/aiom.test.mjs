@@ -94,7 +94,7 @@ const TMDB = {
   'collection/2344': {name: 'The Matrix Collection', parts: [{id: 603, title: 'The Matrix', release_date: '1999-03-30', vote_average: 8.2}, {id: 604, title: 'The Matrix Reloaded', release_date: '2003-05-15', vote_average: 7.0}]},
 };
 const fake = {streamAsks: [], pages: [], searched: [], wikipedia: [], idsAsked: [], wiki: [], died: {}, talk: {}, refuseTicks: new Set(), downTicks: new Set(), favs: new Map(), hearts: [], favReads: 0, unfiltered: false, tmdb: [], searches: [], flix: [], configs: new Map(), homes: new Map(), made: 0, signIns: 0, watched: [], pauses: [], ticks: [], positions: [], unticks: [], seasonTicks: [], listings: [], slow: 0, busy: 0, most: 0, catalogs: [], dead: new Set(), asked: [], refuse: null};
-const notice = {calls: [], status: 204};
+const notice = {calls: [], status: 204, body: ''};
 // The hub's notifications (worker/failover.ts): the test run sends each to the stand-in as /notify/<host><path>. Each is kept as it came;
 // `status`: what it answers, 0 hangs up.
 const notified = {calls: [], status: 200};
@@ -442,7 +442,7 @@ const standIn = async (request, answer) => {
   if (request.url.startsWith('/notice/')) {
     notice.calls.push({method: request.method, path: request.url, body: raw, headers: request.headers});
     if (!notice.status) return request.socket.destroy();
-    answer.writeHead(notice.status, notice.status === 302 ? {location: `${UP}/notice/followed`} : {}); return answer.end();
+    answer.writeHead(notice.status, notice.status === 302 ? {location: `${UP}/notice/followed`} : notice.body ? {'content-type': 'application/json'} : {}); return answer.end(notice.body);
   }
   if (request.url.startsWith('/trakt/')) return traktAnswer(request, request.url.slice(6), body, send, answer);
   if (request.url.startsWith('/mdblist/')) lists.all.push(`${request.method} ${request.url.split('?')[0]}`);
@@ -6732,11 +6732,20 @@ test('the address to call when Home changes: the manager sets, replaces and remo
   const soon = (await owner('POST', '/api/notice/call', {})).body, calledAt = sql('SELECT called FROM notices')[0].called;
   assert.deepEqual([soon.result, soon.at], ['later', calledAt]); assert.ok(soon.wait > 240 && soon.wait <= 300, String(soon.wait)); assert.equal(notice.calls.length, before + 1);
   // After one that failed, at once (8 Dec: it said "within 5 minutes" under "Last call didn't go through"), but not within a minute.
-  notice.status = 404; sql('UPDATE notices SET called = 0'); assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result: '4xx'}); assert.equal(notice.calls.length, before + 2);
+  // (A 404 is kept as itself: from the refresher it means an address that is not its ping address. learned:L-RF-01)
+  notice.status = 404; sql('UPDATE notices SET called = 0'); assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result: '404'}); assert.equal(notice.calls.length, before + 2);
   sql(`UPDATE notices SET called = ${Math.floor(Date.now() / 1000) - 90}`); notice.status = 204;
   assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result: 'ok'}, 'a failed one, 90 s on'); assert.equal(notice.calls.length, before + 3);
   notice.status = 404; sql('UPDATE notices SET called = 0'); await owner('POST', '/api/notice/call', {}); notice.status = 204;
   const again = (await owner('POST', '/api/notice/call', {})).body; assert.ok(again.result === 'later' && again.wait > 0 && again.wait <= 60, JSON.stringify(again)); assert.equal(notice.calls.length, before + 4);
+  // The refresher's 500 that says it took the call ({"wanted":true,"trouble":true}) went through, with trouble of its own: kept as such
+  // and spaced as one that went through, five minutes. A 500 without it, or with more than a small answer, is a 500; another 4xx its class.
+  notice.status = 500; notice.body = '{"wanted":true,"trouble":true}'; sql('UPDATE notices SET called = 0'); assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result: 'trouble'});
+  {const wait = (await owner('POST', '/api/notice/call', {})).body; assert.ok(wait.result === 'later' && wait.wait > 240, JSON.stringify(wait));}
+  for (const [status, body, result] of [[500, '{"wanted":false}', '5xx'], [500, 'oops', '5xx'], [500, JSON.stringify({wanted: true, pad: 'x'.repeat(2000)}), '5xx'], [503, '{"wanted":true}', '5xx'], [403, '', '4xx']]) {
+    notice.status = status; notice.body = body; sql('UPDATE notices SET called = 0'); assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result}, `${status} ${body.slice(0, 20)}`);
+  }
+  notice.status = 204; notice.body = '';
   assert.equal((await adaSite('POST', '/api/notice/call', {})).status, 403);
   const gone = await owner('DELETE', '/api/notice'); assert.equal(gone.status, 200); assert.deepEqual(gone.body, {}); assert.equal(await noticeOf(), null);
   assert.deepEqual(sql('SELECT hub FROM notices'), []); assert.deepEqual(sql("SELECT kind FROM secrets WHERE kind = 'key:notice'"), []);
@@ -6814,14 +6823,17 @@ test('it is called once after a resend that changed a setup, from a page, from t
   windowOver(); await cron(); await called(sofar + 2, 'made by the cron');
   // A call that fails is recorded by its kind only and tried once more at the next turn, then left alone until the next change.
   notice.status = 404; windowOver(); await change(); assert.deepEqual(await syncAll(), {state: 'ok'}); await called(sofar + 3, 'the call that is refused');
-  shown = await noticeOf(); assert.equal(shown.result, '4xx'); assert.equal(shown.waiting, true); assert.equal(shown.again, true);
+  shown = await noticeOf(); assert.equal(shown.result, '404'); assert.equal(shown.waiting, true); assert.equal(shown.again, true);
   await cron(); await called(sofar + 3, 'the second try waits its five minutes'); windowOver(); await cron(); await called(sofar + 4, 'one second try');
-  shown = await noticeOf(); assert.equal(shown.result, '4xx'); assert.equal(shown.waiting, false); windowOver(); await cron(); windowOver(); await cron(); await called(sofar + 4, 'and no third');
+  shown = await noticeOf(); assert.equal(shown.result, '404'); assert.equal(shown.waiting, false); windowOver(); await cron(); windowOver(); await cron(); await called(sofar + 4, 'and no third');
   // Sent elsewhere (302): not followed, one request. Hung up on: no answer. Answered again: sent.
   notice.status = 302; windowOver(); await change(); assert.deepEqual(await syncAll(), {state: 'ok'}); await called(sofar + 5, 'a redirect is not followed'); assert.equal((await noticeOf()).result, '3xx'); assert.ok(!notice.calls.some(call => call.path.includes('followed')));
   notice.status = 0; windowOver(); await change(); assert.deepEqual(await syncAll(), {state: 'ok'}); await called(sofar + 6, 'hung up on'); assert.equal((await noticeOf()).result, 'none');
   notice.status = 500; windowOver(); await change(); assert.deepEqual(await syncAll(), {state: 'ok'}); await called(sofar + 7, 'an error there'); assert.equal((await noticeOf()).result, '5xx');
-  notice.status = 204; windowOver(); await change(); assert.deepEqual(await syncAll(), {state: 'ok'}); await called(sofar + 8, 'answered again'); shown = await noticeOf(); assert.equal(shown.result, 'ok'); assert.equal(shown.waiting, false); assert.equal(shown.again, false);
+  // The refresher took it, with trouble of its own: through, so no second try.
+  notice.status = 500; notice.body = '{"wanted":true,"trouble":true}'; windowOver(); await change(); assert.deepEqual(await syncAll(), {state: 'ok'}); await called(sofar + 8, 'taken, with trouble');
+  shown = await noticeOf(); assert.equal(shown.result, 'trouble'); assert.equal(shown.waiting, false); windowOver(); await cron(); await called(sofar + 8, 'never tried again'); notice.body = '';
+  notice.status = 204; windowOver(); await change(); assert.deepEqual(await syncAll(), {state: 'ok'}); await called(sofar + 9, 'answered again'); shown = await noticeOf(); assert.equal(shown.result, 'ok'); assert.equal(shown.waiting, false); assert.equal(shown.again, false);
   // Every call was the same empty POST to the same path, one at a time.
   assert.deepEqual([...new Set(notice.calls.map(call => `${call.method} ${call.path} ${call.body.length}`))], [`POST /notice/in/${TOKEN} 0`]);
   // The address is in nothing the site answers but the manager's own page, and in no line the Worker logged (the test run's log,

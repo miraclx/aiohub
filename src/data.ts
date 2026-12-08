@@ -223,7 +223,8 @@ export interface Hub {
     /* The hub's setups are from before an update, and the hub is yet to save them again by itself (worker/foryou.ts, catchUp). */
     updating?: boolean;
     /* The address called when Home changes (worker/notice.ts), as a manager is shown it: its host name, when it was last called
-       (unix seconds, 0 for never) and how that went ('ok', 'none' for no answer, or '3xx', '4xx', '5xx'), and whether a call is
+       (unix seconds, 0 for never) and how that went ('ok'; 'trouble', taken by a refresher with trouble of its own; '404'; 'none' for
+       no answer; or '3xx', '4xx', '5xx': worker/notice.ts, learned:L-RF-01), and whether a call is
        waiting its turn (`again`: the one second try after a call that failed). null: none set. The address itself is sent to the
        manager's own session only. */
     notice?: {address: string; host: string; at: number; result: string | null; waiting: boolean; again: boolean} | null;
