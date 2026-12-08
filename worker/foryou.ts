@@ -1153,17 +1153,10 @@ async function gathered(env: Env, item: Due, time: number) {
   const key = await getSecret<string>(env, item.hub, HUB, 'key:tmdb');
   // (TMDB's answers are read by key as the pick comes to them, a few waves of them: candidates.)
   // (With them, the last days' log of their picks, for fresh first: choose.)
-  const [plays, downs, ratings, going, days] = await env.DB.batch([env.DB.prepare('SELECT item, ids, detail, place, updated FROM plays WHERE hub = ? AND person = ? AND unwatched = 0 ORDER BY updated DESC LIMIT 300').bind(item.hub, item.person),
-    downloadsOf(env, item.hub, item.person), ratingsOf(env, item.hub, item.person), env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(item.hub, HUB, MOMENTS),
+  // (Their latest plays come with what they watched, below: one read of them a pick, learned:L-CO-03.)
+  const [downs, ratings, going, days] = await env.DB.batch([downloadsOf(env, item.hub, item.person), ratingsOf(env, item.hub, item.person), env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(item.hub, HUB, MOMENTS),
     env.DB.prepare('SELECT day, picks FROM pick_days WHERE hub = ? AND person = ? AND day < ? ORDER BY day DESC LIMIT ?').bind(item.hub, item.person, item.day, FRESH_DAYS)]);
-  const ask = askFor(env, item.hub, key, CALLS);
-  const played = (plays.results as {item: string; ids: string | null; detail: string; place: string | null; updated: number}[]).map(play => {
-    let ids: {show?: {ids?: {tmdb?: number}}} | null = null; try {ids = play.ids ? JSON.parse(play.ids) : null;} catch {ids = null;}
-    return {item: ids?.show?.ids?.tmdb ? `tmdb:${ids.show.ids.tmdb}` : play.item, detail: play.detail, at: play.updated, place: play.place ?? ''};
-  });
-  // Their country: where they last played something, else where they last downloaded something (countryOf).
-  const downloads = downs.results as Download[], codeOf = (place?: string) => /, ([A-Z]{2})$/.exec(place ?? '')?.[1];
-  const country = codeOf(played.find(play => play.place)?.place) ?? codeOf(downloads.find(down => down.place)?.place) ?? '';
+  const ask = askFor(env, item.hub, key, CALLS), downloads = downs.results as Download[];
   const {limit} = item.settings, off = offOf(item.settings), never = read<{seed: string}[]>(item.before?.never, []).map(left => left.seed);
   const following = new Set((!off.includes('pickup') ? await upNextOf(env, item.hub, item.person) : []).map(show => show.tmdb ?? 0));
   // Read as far back as DEEP titles, so older watching can seed a row too (a few pages of Trakt history, and every page of MDBList's: rows.ts).
@@ -1172,6 +1165,14 @@ async function gathered(env: Env, item: Due, time: number) {
   if (watching.unfinished) return 'reading' as const;
   // An account of theirs that has never answered: what they watched is not known, so they are passed over (gather) and tried again.
   if (!watching.known) throw new Error('what they watched is not known yet');
+  // Their latest plays here, as read with what they watched (rows.ts, HERE).
+  const played = watching.here.plays.map(play => {
+    let ids: {show?: {ids?: {tmdb?: number}}} | null = null; try {ids = play.ids ? JSON.parse(play.ids) : null;} catch {ids = null;}
+    return {item: ids?.show?.ids?.tmdb ? `tmdb:${ids.show.ids.tmdb}` : play.item, detail: play.detail, at: play.updated, place: play.place ?? ''};
+  });
+  // Their country: where they last played something, else where they last downloaded something (countryOf).
+  const codeOf = (place?: string) => /, ([A-Z]{2})$/.exec(place ?? '')?.[1];
+  const country = codeOf(played.find(play => play.place)?.place) ?? codeOf(downloads.find(down => down.place)?.place) ?? '';
   // The shows they dropped or hid from their progress on Trakt, with Trakt connected (kept a day: rows.ts, hiddenShows).
   const hidden = watching.trakt ? await hiddenShows(env, item.hub, item.person, ask.calls).catch(() => null) ?? undefined : undefined;
   // Their watchlist (candidates): a page of each of Trakt's and MDBList's at most, kept ten minutes (rows.ts), counted against the

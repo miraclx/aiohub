@@ -9,6 +9,11 @@ Newest first. Dates are the commit dates on `main`.
   byte. Done as the file passes through the hub, with no request or call more (docs/limits.md, What SubSource's cue costs). Sources
   says so under SubSource and links to the add-on's own page to support it: "The add-on's own note is taken out of each file.
   Support the add-on on its page."
+- For you picks read far less of the database: about 1,100 rows a pick instead of about 21,800 at 100 people, the same picks. A pick read
+  everyone's plays on the hub to find a person's latest ones, twice, and read everything the person had seen twice; it now reads their
+  own latest plays once, by an index of their own (migration 0085), and what they have seen once. A day of the local test hub at 100
+  people reads about 1.5 million rows instead of 5.9 million (the Free plan's database answers 5 million a day). docs/limits.md, What
+  the picks cost, has the numbers, and corrects the earlier ones, which were measured with no history on the hub.
 - A member can leave a hub: Leave this hub, under You on their own page, after a confirm that says what happens. Only they can; their
   manager's view of them has no such button (the manager has Remove). At once their apps are signed out (their app password is
   replaced) and nothing plays; their Trakt and MDBList syncs stop with their connections kept; and the background work passes them by:

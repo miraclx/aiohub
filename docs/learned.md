@@ -440,14 +440,30 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
 
 ### L-CO-03 What the picks cost
 - Tags: cost, picks, database
-- Seen: with the local scale harness (one hub, a third synced, 5-minute runs, day 1), the one-pool picks read and wrote within 2% of the
-  picks before them, and called out 1% (50 people) and 3% (100) more; the day's log writes one row a pick (about 2.6 KB). The picks
-  read about 1,030 rows a pick, 29% of the background work's reads at 100 people, over half of it the person's own plays read twice
-  (about four rows a play); 200 of the day's 288 runs at 100 people. No pick loop: as many pick runs as before.
-- Evidence: the harness's runs of bc50db7, bba7d76 and d861411 at 50 and 100 people, 8 Dec; kept privately.
+- Seen: with the local scale harness (one hub, a third synced, 100 plays each, 5-minute runs, day 1), a pick read about 21,800 rows at
+  100 people and 11,600 at 50, 75% of the background work's reads at 100 people (5.9 million rows a day, past the Free plan's 5
+  million). Nearly all of it plays: the two reads of a person's latest 300 plays (what they watched, rows.ts HERE, and where, foryou.ts)
+  went by plays_recent (hub, updated): SQLite (no ANALYZE) took it for `hub = ? AND person = ? ORDER BY updated DESC LIMIT 300` over the
+  primary key, so it stepped over the whole hub's plays newest first until 300 were theirs, all of them for anyone with fewer; and
+  what they have seen (seen.ts) read every play they ever finished twice a pick (their seen turn read it before seeing it was not due),
+  at about two rows a play (its GROUP BY sorted every play once more).
+  Corrected 8 Dec: this entry first said about 1,030 rows a pick, "over half of it the person's own plays read twice, about four rows a
+  play". The harness then wrote everyone's history under a hub id of `undefined` (the state answer carries no id), so people had about
+  four plays on the hub and the hub-wide reads looked like a per-play cost. Fixed in the harness (the id read from the database).
+  The harness also dated each run's history and setup by the clock as it ran, so two runs of one code differed by seconds, and at 100
+  people in 8 of 200 picks; now from the day. After the change (e99bacc): about 1,110 rows a pick at 100 people (1.47 million rows a
+  day), 1,170 at 50 (0.60 million), and about 6,900 for someone with 3,090 plays (17,950 before, on a hub of six such people); the
+  picks the same (one at 100 people made 20 minutes later, the order of who goes next following the clock).
+- Evidence: the harness's runs of a3b4e5e and e99bacc at 6 (3,500 plays of history each), 50 and 100 people, 8 Dec, each run's
+  `pick_days` and `foryou` compared row by row (a first run with the index oldest first changed one person's seed: plays of the same
+  second came the other way round); each statement measured on a local hub of 13,000 plays (Miniflare's D1). Kept privately.
 - Confidence: measured (local, Miniflare's D1).
-- Led to: [limits.md](limits.md), What the picks cost.
-- Code: `worker/foryou.ts` (gathered, forYou), `worker/rows.ts` (HERE), `worker/forget.ts`
+- Led to: migration 0085 (plays_person_recent, newest first like plays_recent, so plays of the same second keep their order: read the
+  other way, one person's pick took another seed); one read of the latest plays a pick (HERE carries `place`); the seen turn reads what
+  is kept before reading what they have seen; each title taken once in the Worker, in the order the GROUP BY gave
+  ([limits.md](limits.md), What the picks cost).
+- Code: `worker/foryou.ts` (gathered), `worker/rows.ts` (HERE, hereOf), `worker/seen.ts` (seenAsk, once, refreshSeen),
+  `migrations/0085_plays_person_recent.sql`
 
 ### D-CO-1 The hub's daily budget is a cap
 - Decided: 7 Dec, by the owner.
