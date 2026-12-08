@@ -1004,13 +1004,14 @@ test('the stream label reaches AIOStreams: Standard to start with, another for w
   // A hub from before the ready-made labels: what it has stored is the label it started with, as bare text, and its setup was
   // given a shorter label for a day (here Compact). Nobody chose that old label, so it means Standard now: its next sync
   // sends Standard, with nothing saved by anyone. Full, picked, sends the old label to the letter, with the note on files that
-  // hold more than one episode at the end of its first line.
+  // hold more than one episode at the end of its first line, and each line break inside the condition of the line it starts
+  // (SETUPS_VERSION 20: read back as plain breaks, it is the old text).
   const old = {name: labels.fullWas.name, description: labels.fullWas.description};
   assert.equal(await putHub('compact'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.compact));
   assert.equal(await putHub(old), 200); assert.deepEqual((await owner('GET', '/api/state')).body.hub.defaults.formatter, old);
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.standard)); assert.deepEqual(adas(), []);
   assert.equal(await putHub('full'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.full));
-  assert.ok(labels.full.name.startsWith(old.name)); assert.equal(labels.full.description, old.description);
+  assert.ok(labels.full.name.startsWith(old.name)); assert.equal(labels.full.description.replace(/\{[^{}\[\]"]+\["\n"\|\|""\]\}/g, '\n'), old.description);
   assert.equal(await putHub('standard'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.standard));
 });
 let token, jf, uuid;
