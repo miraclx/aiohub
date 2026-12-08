@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- Every switch is one switch: a white knob in both themes, on the accent when on and the grey track when off. The knob took the
+  accent's ink when on, near black in the dark theme, which looked like another control in a row's sheet.
 - SubSource under Hub, Sources, Subtitles in two short lines: "Subtitles from SubSource beside OpenSubtitles, in each person's
   languages." and "Through SubSource's public add-on server, which sees the key and the titles asked for. 7,200 lookups a day for the
   whole hub." The key link, the line for a server without SubSource and the warning on saving are as short.
