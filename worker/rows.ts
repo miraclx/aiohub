@@ -396,7 +396,8 @@ function stream(lists: [Source, Item[]][]): Seen[] {
    Anything else with no play heard was a player getting a title ready (learned:L-DL-03) or opening one, and is not listed. */
 export const SILENT_READS = 3, SILENT_SPAN = 300;
 const DOWNLOADED = '(f.reads = 0 OR f.whole = 1)', SILENT = `(f.reads >= ${SILENT_READS} AND f.last - f.at >= ${SILENT_SPAN})`;
-const UNHEARD = "NOT EXISTS (SELECT 1 FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND replace(lower(s.item), '-', '') = f.item AND s.undone = 0 AND s.started <= f.last + 600 AND s.updated >= f.at - 600)";
+// (The title as the index sittings_title has it, CAST and all, so the check reads that title's sittings alone: migration 0081.)
+const UNHEARD = "NOT EXISTS (SELECT 1 FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND CAST(replace(lower(s.item), '-', '') AS TEXT) = f.item AND s.undone = 0 AND s.started <= f.last + 600 AND s.updated >= f.at - 600)";
 const OPENED = 'EXISTS (SELECT 1 FROM fetches o WHERE o.hub = f.hub AND o.person = f.person AND o.device = f.device AND o.opened BETWEEN f.at - 60 AND f.last + 60)';
 /* A fetch that is interest: a download, or a play the app did not report. PLAYED, as a column: which of those was the play. */
 export const interestRule = (fresh: string) => `(f.asked = 1 OR (f.at < ${fresh} AND ${UNHEARD} AND ((${DOWNLOADED} AND NOT ${OPENED}) OR ${SILENT})))`;
