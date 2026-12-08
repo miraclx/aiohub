@@ -543,20 +543,22 @@ const AIOM_AT_ONCE = 2;
 /* ---------- moving to another server: make, check, switch, then remove ---------- */
 /* A move never takes anything away first. The new setup is made on the new server under a claim of its own (`create-<kind>`,
    `<owner>@<host>`) and kept as `<kind>-new` until it is checked; then one batch switches to it, and the old one is left behind
-   (`left:<id>`, under the same owner) to be removed by the cron (leaving, below), once a day for up to LEAVE_FOR (a person's own only
-   once their history is seen on the new one: history.ts, verify). So a server that
+   (`left:<id>`, under the same owner) to be removed by the cron (leaving, below), once a day for LEAVE_FOR, then once a week until its
+   server confirms it gone (a person's own only once their history is seen on the new one: history.ts, verify). So a server that
    does not answer never stops a move, and at every moment between two calls each person has a setup and a sign-in that work: the
    old ones until the switch, the new ones after. What was made and not yet switched to is always in the vault, never unknown.
    The same happens when a server lost a setup (its load says 401 or 404 twice, LOST_AGAIN apart): it is made again there. */
 /* `hold`: kept while the person's history is not yet seen on their new setup (history.ts, verify: which lets it go, `since` then counting
-   from that moment); `read`: its history taken into the copy since the switch. */
-export interface Left {uuid: string; password: string; at: string; kind: string; since: number; next: number; tries: number; gaveUp?: number; hold?: boolean; read?: boolean}
+   from that moment); `read`: its history taken into the copy since the switch. `late`: when it was first still there after LEAVE_FOR (tried
+   weekly from then: leaving). `gaveUp`: from before 8 Dec, when one still there after LEAVE_FOR was given up on and its password dropped;
+   with no password it can't be tried, and goes LEAVE_FOR after. */
+export interface Left {uuid: string; password: string; at: string; kind: string; since: number; next: number; tries: number; gaveUp?: number; late?: number; hold?: boolean; read?: boolean}
 /* `history`: their history taken along to the new setup (history.ts): sent there as a job and waited for (`page`: the session it was sent
    with, `since`: when), done, or none (not wanted, nothing to send, refused, no answer HISTORY_TRIES times, failed, or not done in
    HISTORY_WAIT). `tries`: passes the new server did not answer the sending in. `fromKept`: what was sent is the copy kept here. `read`: the
    old setup's history was read into the copy here, so the setup left behind need not be read again (history.ts, verify). */
 interface Moving {password: string; at: string; made?: Catalogs; history?: 'sent' | 'done' | 'none'; page?: string; since?: number; tries?: number; fromKept?: boolean; read?: boolean}
-export const LEFT = 'left:', LEAVE_FOR = 30 * 86_400;
+export const LEFT = 'left:', LEAVE_FOR = 30 * 86_400, LATE_EVERY = 7 * 86_400;
 const NEW = '-new', LEAVE_AFTER = 600, LOST_AGAIN = 600, CARRY_WAIT = 5000, AT_ONCE_WAIT = 8000, HISTORY_WAIT = 1800, HISTORY_TRIES = 3;
 const hostOf = (origin: string) => {try {return new URL(origin).host;} catch {return origin;}};
 // Left behind, to be removed by the cron: not before LEAVE_AFTER, so another running copy still using it for a moment (front.ts, REMEMBER) is not cut off.
@@ -1372,9 +1374,10 @@ export async function removePlayers(site: Env, hub: {id: string; data: string}):
   if (gone.length) await env.DB.batch(gone.map(one => env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind IN (?, ?, ?)').bind(hub.id, one.owner, one.row, `${one.row}-pending`, one.row === PLAYER ? VIA : one.row)));
   return [...stays].map(([host, count]) => ({host, count}));
 }
-/* The setups left behind (left:), every hub's, removed by the cron: each once a day, LEAVING a run, and a 404 counts as gone. One its server
-   has not confirmed for LEAVE_FOR is given up on: only where it was and since when are kept (no password), so the Servers card can
-   say it stays there, and that goes LEAVE_FOR later. A person's own setup left at a switch waits (`hold`) until their history is seen on
+/* The setups left behind (left:), every hub's, removed by the cron: each once a day, LEAVING a run, and a 401 or 404 counts as gone
+   (removed). One its server has not confirmed for LEAVE_FOR is never given up on (owner, 8 Dec: its keys may still be there): its password
+   is kept and it is tried once a week (LATE_EVERY) until the server confirms it gone, marked `late` from then, which Needs a look says once
+   (api.ts, needsNow). One given up on before that (`gaveUp`, no password) can't be tried, and goes as it did. A person's own setup left at a switch waits (`hold`) until their history is seen on
    the new one (history.ts, verify), however long that takes: it is the one place that may still hold what the copy lacks. Then its
    LEAVE_FOR counts from that moment. A person's own on the Home server next in line on their hub's list (docs/failover.md, Home) is not
    removed at all while it is: it may be the one place that holds what they had there. Answers whether it called anyone (the run's step: index.ts). */
@@ -1401,7 +1404,7 @@ export async function leaving(env: Env, time = now()): Promise<boolean> {
   for (const [at, {row, left}] of due.entries()) {
     const where = [row.hub, row.owner, row.kind] as const;
     if (done[at]) writes.push(env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(...where));
-    else writes.push(await putSecret(env, ...where, time - left.since >= LEAVE_FOR ? {uuid: '', password: '', at: left.at, kind: left.kind, since: left.since, next: 0, tries: left.tries + 1, gaveUp: time} : {...left, tries: left.tries + 1, next: time + 86_400}));
+    else {const late = time - left.since >= LEAVE_FOR; writes.push(await putSecret(env, ...where, {...left, tries: left.tries + 1, next: time + (late ? LATE_EVERY : 86_400), ...(late && !left.late ? {late: time} : {})}));}
   }
   if (due.length) writes.push(env.DB.prepare("INSERT INTO runs (job, at, count) VALUES ('leaving', ?1, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1").bind(time));
   if (writes.length) await env.DB.batch(writes);
@@ -1585,11 +1588,16 @@ export async function readyNext(env: Env, hub: string, side: 'home' | 'streams',
   }
   return out;
 }
-/* The setups left behind, for the manager (the Servers card, Background work): by server, how many are still to be removed and how many
-   were given up on; and the AIOStreams setup kept while a move finishes counts as one to be removed. Nothing but hosts and counts. */
+/* The setups left behind, for the manager (the Servers card, Background work): by server, how many are still to be removed, of those how
+   many have been for over LEAVE_FOR (`late`: tried weekly now), and how many were given up on before 8 Dec; and the AIOStreams setup kept
+   while a move finishes counts as one to be removed. Nothing but hosts and counts. */
 export async function leftShown(env: Env, hub: string, homes: string[] = []) {
-  const by = new Map<string, {host: string; count: number; gaveUp: number; held: number}>(), all = await setupsOf(env, hub, true);
+  const by = new Map<string, {host: string; count: number; gaveUp: number; held: number; late: number}>(), all = await setupsOf(env, hub, true);
   // (A person's own on the Home server next in line is kept while it is: leaving. `held`: those waiting for their history to be read.)
-  for (const one of all.filter(one => !(one.kind === PLAYER && homes.includes(one.at)))) {const host = hostOf(one.at), seen = by.get(host) ?? {host, count: 0, gaveUp: 0, held: 0}; if (one.setup) {seen.count++; if ((one.setup as Partial<Left>).hold) seen.held++;} else seen.gaveUp++; by.set(host, seen);}
+  for (const one of all.filter(one => !(one.kind === PLAYER && homes.includes(one.at)))) {
+    const host = hostOf(one.at), seen = by.get(host) ?? {host, count: 0, gaveUp: 0, held: 0, late: 0}, left = one.setup as Partial<Left> | null;
+    if (left) {seen.count++; if (left.hold) seen.held++; if (left.late) seen.late++;} else seen.gaveUp++;
+    by.set(host, seen);
+  }
   return [...by.values()];
 }

@@ -231,8 +231,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   its own figure. `SERVER_UPTIME` set to `off` turns it off; off or not answering, no list and no figure. A server whose AIOMetadata
   has player apps switched off (Jellyfin off there, as it says itself) is greyed and can't be picked: "Player apps aren't switched on
   there". Asked of each AIOMetadata server with the list, so once a day at most.
-- **Old setups cleared.** Setups left on the old server are removed in the background, once a day for up to 30 days. A
-  person's own stays until their history is on the new server, and their 30 days start then. Servers says what is still there,
+- **Old setups cleared.** Setups left on the old server are removed in the background, once a day for 30 days, then once a week
+  until the server confirms they are gone: never given up on. A person's own stays until their history is on the new server, and
+  their 30 days start then. Servers says what is still there (past 30 days: "couldn't be removed yet. The hub keeps trying weekly;
+  your keys may still be there"),
   and how many people's history is brought over and how many are still being brought over; Background work has a line, Leaving old servers. A setup a server lost is made again.
 - **Streams through the hub.** Each person's setup asks the hub for streams, at an address of their own that opens nothing else,
   and the hub asks AIOStreams, passing the app's own user agent on, and hands the answer back untouched; none is kept. What

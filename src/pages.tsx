@@ -1589,7 +1589,7 @@ function ServerLine({url, name, index, disabled, off, status, onOpen}: {url: str
 }
 /* A server opened: its address, its place and how it stands, its uptime over 30 days, old setups still on it, and Remove at the foot (asked
    first); the live one can't be removed until another is moved to the top. */
-function ServerSheet({side, hub, url, name, at, state, up, left, onRemove, onClose}: {side: Side; hub: Hub; url: string; name: string; at: number; state: {text: string}; up?: Uptime; left?: {host: string; count: number; gaveUp: number}; onRemove: () => void; onClose: () => void}) {
+function ServerSheet({side, hub, url, name, at, state, up, left, onRemove, onClose}: {side: Side; hub: Hub; url: string; name: string; at: number; state: {text: string}; up?: Uptime; left?: {host: string; count: number; gaveUp: number; late?: number}; onRemove: () => void; onClose: () => void}) {
   const one = at ? ((side === 'home' ? hub.homesAlso : hub.streamsAlso) ?? [])[at - 1] as Listed | undefined : undefined;
   return <Sheet title={name} onClose={onClose}>
     <dl className="server-facts">
@@ -1605,7 +1605,10 @@ function ServerSheet({side, hub, url, name, at, state, up, left, onRemove, onClo
   </Sheet>;
 }
 /* Setups left on servers the hub moved away from (worker/native.ts, leaving): what is still to be removed there, and what stays. */
-const leavingLine = (all: {host: string; count: number; gaveUp: number}[], name: (host: string) => string) => all.map(one => [one.count ? `${one.count} old ${one.count === 1 ? 'setup' : 'setups'} on ${name(one.host)} still to be removed.` : '', one.gaveUp ? `${one.gaveUp} old ${one.gaveUp === 1 ? 'setup' : 'setups'} on ${name(one.host)} could not be removed and ${one.gaveUp === 1 ? 'stays' : 'stay'} there.` : ''].filter(Boolean).join(' ')).join(' ');
+/* Over 30 days there (`late`): still tried, weekly (worker/native.ts, leaving: never given up on since 8 Dec), said as Needs a look says it. */
+const setups = (n: number) => `${n} old ${n === 1 ? 'setup' : 'setups'}`;
+const leavingLine = (all: {host: string; count: number; gaveUp: number; late?: number}[], name: (host: string) => string) => all.map(one => [one.count > (one.late ?? 0) ? `${setups(one.count - (one.late ?? 0))} on ${name(one.host)} still to be removed.` : '',
+  one.late ? `${setups(one.late)} on ${name(one.host)} couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.` : '', one.gaveUp ? `${one.gaveUp} old ${one.gaveUp === 1 ? 'setup' : 'setups'} on ${name(one.host)} could not be removed and ${one.gaveUp === 1 ? 'stays' : 'stay'} there.` : ''].filter(Boolean).join(' ')).join(' ');
 /* Whether old setups on a host are the hub's AIOStreams ones: its host on the Streams list or the site's usual one; else they count as Home's. */
 const isStreamsHost = (hub: Hub, host: string) => [hub.hostUrl, hub.usual?.aiostreams, ...(hub.streamsAlso ?? []).map(one => one.url)].some(url => !!url && hostIn(url) === host);
 /* Public servers to pick from, for one side, each with how often it was up over the last 30 days (worker/uptime.ts: the tracker's figures,

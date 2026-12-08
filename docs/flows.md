@@ -398,7 +398,7 @@ ratings and paused spots all are (MDBList sync brings back watched marks only), 
    kind as the copy (titles' states, viewings, what is on the watchlist, ratings, drops). Each person's outcome is kept
    (`server_history`: `switched`, `carried` old, copy or none, `verified`), and the Servers card says how many people's history is
    brought over and how many are still being brought over. Until it is seen there, the setup they left is kept (`hold` on the `left:`
-   row: never removed, never given up on); its thirty days to be removed count from the moment it is. A try, in the history step
+   row: never removed); its thirty days of daily tries count from the moment it is, weekly ones after (learned:D-FO-2). A try, in the history step
    (7 calls at most): the new setup read (2 calls) and put together with the copy, every try, so someone with no copy before has one;
    a setup they left, not read since, read too while it answers and put together with the copy (2 calls, once; one the switch read
    already is not read again); enough of each kind and every setup they left read: seen there, and those setups let go. A setup they

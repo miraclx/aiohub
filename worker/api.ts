@@ -511,7 +511,7 @@ async function state(env: Env, who: Who) {
       ...(mine ? {} : (total => ({budget: data.budget ?? 0, allowance: allowance(env), today: {...todayOf(counts.results as CountRow[], hub.id, new Set(persons.map(row => row.id))), ...(total.extra ? {extra: total.extra} : {})}, ...(budget > 0 && total.count >= budget + total.extra ? {reached: true} : {})}))(hubToday(counts.results as CountRow[], hub.id))),
       // For the manager, when there was any: the spans of trouble at the hub's AIOStreams and AIOMetadata servers that ended in the
       // last two days (servers.ts), each with when it started and last saw trouble (unix seconds), and its calls and failures.
-      ...(leaving.length ? {leaving: leaving.map(({held: _, ...one}) => one)} : {}),
+      ...(leaving.length ? {leaving: leaving.map(({held: _, late, ...one}) => ({...one, ...(late ? {late} : {})}))} : {}),
       // For the manager, once any title was asked to play: what AIOStreams gave the last two weeks (servers.ts, countStreams).
       ...(!mine && Number((streamed.results[0] as {asked?: number} | undefined)?.asked) ? {streams: streamed.results[0] as {asked: number; failed: number; none: number; since: string}} : {}),
       ...(!mine && trouble.results.length ? {trouble: (trouble.results as Trouble[]).map(span => span.server !== 'aiometadata' ? span : {...span, ...(during(keptNow?.stood, span) ? {stood: true} : {}), ...(during(keptNow?.opened, span) ? {opened: true} : {})})} : {}),

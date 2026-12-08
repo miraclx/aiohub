@@ -387,6 +387,18 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Code: `worker/tiers.ts` (nextOf, sunk), `worker/failover.ts` (standing, servers), `worker/native.ts` (readyNext, homesReady), `src/pages.tsx`
 - Home: [failover.md](failover.md), Tiered readiness.
 
+### D-FO-2 Old setups are never given up on
+- Decided: 8 Dec, by the owner.
+- Reason: a setup left on a server holds keys (the debrid key in the hub's AIOStreams setup, TMDB and MDBList keys in a Home setup).
+  Given up at 30 days with its password dropped, a server that came back later kept them, and nothing could remove them any more.
+- Rule: the cleanup tries an old setup daily for 30 days, then weekly, keeping its password, until its server confirms it gone (200,
+  401 or 404: learned:L-AM-05). From 30 days the Servers card says "couldn't be removed yet. The hub keeps trying weekly; your keys may
+  still be there", and Needs a look says it once ("Old setups on <server> couldn't be removed yet..."), sent as its lines are. One given
+  up on before this (no password) can't be tried and goes as before.
+- Overrules: the 30-day give-up (native.ts, leaving, until 8 Dec).
+- Code: `worker/native.ts` (leaving, LATE_EVERY, leftShown), `src/pages.tsx` (leavingLine)
+- Home: [failover.md](failover.md), Decided.
+
 ## Player state and pictures
 
 ### L-PL-01 Strand keeps state of its own

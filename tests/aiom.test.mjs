@@ -7819,11 +7819,20 @@ test('moving to another AIOMetadata server: every setup is made there and checke
   // One its server no longer holds answers 401 to the removal, as to a read: gone, not tried again (8 Dec, seven such kept for good).
   keepSecret('#hub', 'left:lost-1', {uuid: 'lost-1', password: 'p', at: UP, kind: 'catalogs', since: Math.floor(Date.now() / 1000), next: 0, tries: 0});
   await leaveNow(); assert.deepEqual(leftNow(), []);
-  // One not removed in thirty days is given up on: the card says it stays there, and that is let go thirty days on.
-  const ago = Math.floor(Date.now() / 1000) - 31 * 86_400; keepSecret('#hub', 'left:gone-1', {uuid: 'gone-1', password: 'p', at: 'http://127.0.0.1:9', kind: 'catalogs', since: ago, next: 0, tries: 29});
-  await leaveNow(); assert.deepEqual(leftNow().map(row => [row.value.gaveUp > 0, row.value.password]), [[true, '']]);
-  assert.deepEqual((await owner('GET', '/api/state')).body.hub.leaving, [{host: '127.0.0.1:9', count: 0, gaveUp: 1}]);
-  keepSecret('#hub', 'left:gone-1', {...leftNow()[0].value, gaveUp: ago}); await leaveNow(); assert.deepEqual(leftNow(), []);
+  // One not removed in thirty days is never given up on (8 Dec): its password kept, it is tried once a week, marked late from then, and
+  // the card says so; once its server answers, it goes.
+  const time = Math.floor(Date.now() / 1000), ago = time - 31 * 86_400; keepSecret('#hub', 'left:gone-1', {uuid: 'gone-1', password: 'p', at: 'http://127.0.0.1:9', kind: 'catalogs', since: ago, next: 0, tries: 29});
+  await leaveNow(); let late = leftNow(); assert.deepEqual(late.map(row => [row.value.password, row.value.tries, row.value.gaveUp]), [['p', 30, undefined]]);
+  assert.ok(late[0].value.late >= time && late[0].value.next >= time + 7 * 86_400 - 60, JSON.stringify(late[0].value));
+  assert.deepEqual((await owner('GET', '/api/state')).body.hub.leaving, [{host: '127.0.0.1:9', count: 1, gaveUp: 0, late: 1}]);
+  // A week on, tried again, still late from when it first was.
+  keepSecret('#hub', 'left:gone-1', {...late[0].value, next: 0}); await leaveNow(); assert.deepEqual(leftNow().map(row => [row.value.tries, row.value.late]), [[31, late[0].value.late]]);
+  // Its server back (here: the address of the one that answers, as if it moved back): removed, 401 or not.
+  keepSecret('#hub', 'left:gone-1', {...leftNow()[0].value, at: UP, next: 0}); await leaveNow(); assert.deepEqual(leftNow(), []);
+  // One given up on before 8 Dec (no password) can't be tried: said as staying, and let go thirty days on, as before.
+  keepSecret('#hub', 'left:gone-2', {uuid: '', password: '', at: 'http://127.0.0.1:9', kind: 'catalogs', since: ago, next: 0, tries: 30, gaveUp: time});
+  await leaveNow(); assert.deepEqual((await owner('GET', '/api/state')).body.hub.leaving, [{host: '127.0.0.1:9', count: 0, gaveUp: 1}]);
+  keepSecret('#hub', 'left:gone-2', {...leftNow()[0].value, gaveUp: ago}); await leaveNow(); assert.deepEqual(leftNow(), []);
   whole('after');
 });
 test('the new server refusing midway (refused, too busy, no answer) leaves everyone on whichever server they are on, working, and a later pass finishes; what the hub does not own of a setup comes along while the old one answers', async () => {

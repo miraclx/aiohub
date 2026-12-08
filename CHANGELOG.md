@@ -9,6 +9,8 @@ Newest first. Dates are the commit dates on `main`.
 - Old setups are named by their server, under its list, not on its row. One the server no longer holds now counts as removed, so
   those left behind by an earlier move clear by themselves.
 - "History brought over to Yeb for 12 people" shows while a move's history is coming and for a day after, not for a month.
+- Old setups are never given up on. After 30 days the hub keeps trying once a week until the server confirms they are gone, and
+  says so: "couldn't be removed yet. The hub keeps trying weekly; your keys may still be there."
 - Trending, Top Rated and Popular now come from the hub, made once for everyone with the same content limit. Each opens at once
   from the last list the hub kept, and a fresh one is fetched in the background. While its source is down that list stays, and with
   none kept another source stands in: TMDB's trending for Trakt's, Trakt's charts for TMDB's. Posters and details still come from
