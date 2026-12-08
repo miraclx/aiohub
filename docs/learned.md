@@ -353,6 +353,17 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   are blanked before the log is kept holds (no longer disputed).
 - Code: `worker/front.ts` (gateClip), `worker/index.ts`
 
+### L-CF-02 A Worker cannot call another on its own workers.dev subdomain
+- Tags: cloudflare
+- Seen: the hub's calls to a refresher on the same account's workers.dev subdomain (the hub's refresh address) never reached it: the
+  hub recorded 4xx answers, while the refresher's own analytics showed none of those requests, only its 202s to calls from elsewhere.
+  A Worker's fetch to another Worker on the same zone or subdomain is not sent out unless the caller has the compatibility flag
+  `global_fetch_strictly_public`, which routes its fetches as from the public internet.
+- Evidence: 8 Dec, the hub's record of its calls and the refresher's analytics, side by side; Cloudflare's documentation of the flag.
+- Confidence: measured, 1 refresher; fixed on the deployed copies by setting the flag (8 Dec).
+- Led to: the flag in `wrangler.jsonc`, so every copy, and every new one, has it. Nobody setting a refresh address needs to know.
+- Code: `wrangler.jsonc`, `worker/notice.ts`
+
 ### L-CO-01 What an hour of watching costs in requests
 - Tags: cost, players
 - Seen: about 350 requests an hour of watching on Strand or Nuvio, about 620 on Odin. An Odin left open overnight sent about

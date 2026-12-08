@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- A refresh address that is another Worker on your own workers.dev subdomain now gets the hub's calls: they never reached it
+  before. `wrangler.jsonc` sets `global_fetch_strictly_public`; keep it in your copy.
 - A subtitle track the apps listed as "subrip", with no language, is named: "English · OpenSubtitles", "Unknown language",
   "French · Forced". Tracks already named for their language keep their names.
 - More with an actor counts shows as well as films: someone billed near the top of two of what you watched lately, films or
