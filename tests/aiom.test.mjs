@@ -6687,7 +6687,7 @@ test('setups catch up by themselves after an update: a hub last synced under an 
 // call to the stand-in above instead, so nothing real is ever called.
 const TOKEN = 'tok-7Yq2-keep-me-out-of-sight', ADDRESS = `https://hooks.one.example/in/${TOKEN}?k=${TOKEN}`;
 const noticeOf = async () => (await owner('GET', '/api/state')).body.hub.jobs.notice, noticeRow = () => sql('SELECT host, called, result, wanted, retry FROM notices')[0];
-// The time between calls is five minutes: a test lets it pass by moving the last call back.
+// A failed call's second try waits a minute (the next run's): a test lets it pass by moving the last call back.
 const windowOver = () => sql('UPDATE notices SET called = called - 300');
 const called = async (count, why) => {for (let n = 0; n < 60 && notice.calls.length < count; n++) await pause(100); await pause(300); assert.equal(notice.calls.length, count, why);};
 test('the address to call when Home changes: the manager sets, replaces and removes it; it is kept in the vault and sent back to the manager’s own session only; an address that is not public https is refused; nobody else can read or set it', async () => {
@@ -6725,25 +6725,20 @@ test('the address to call when Home changes: the manager sets, replaces and remo
   // Replaced: the new host shows, and one address is kept. Removed: nothing is left of it.
   assert.equal((await put(owner, `https://other.two.example:8443/x/${TOKEN}`)).status, 200); assert.equal((await noticeOf()).host, 'other.two.example'); assert.equal((await noticeOf()).address, `https://other.two.example:8443/x/${TOKEN}`); assert.equal(sql("SELECT value FROM secrets WHERE kind = 'key:notice'").length, 1);
   assert.notEqual(sql("SELECT value FROM secrets WHERE kind = 'key:notice'")[0].value, kept[0].value);
-  // Call it now (the Refresh address card): made at once and said how it went, not again within five minutes; a member may not.
+  // Call it now (the Refresh address card): made at once and said how it went; a member may not.
   sql('UPDATE notices SET called = 0'); const before = notice.calls.length, made = await owner('POST', '/api/notice/call', {});
   assert.deepEqual([made.status, made.body], [200, {result: 'ok'}]); assert.equal(notice.calls.length, before + 1); assert.equal((await noticeOf()).result, 'ok');
-  // Too soon after one that went through: when it was, and the seconds until it may be called again.
-  const soon = (await owner('POST', '/api/notice/call', {})).body, calledAt = sql('SELECT called FROM notices')[0].called;
-  assert.deepEqual([soon.result, soon.at], ['later', calledAt]); assert.ok(soon.wait > 240 && soon.wait <= 300, String(soon.wait)); assert.equal(notice.calls.length, before + 1);
-  // After one that failed, at once (8 Dec: it said "within 5 minutes" under "Last call didn't go through"), but not within a minute.
-  // (A 404 is kept as itself: from the refresher it means an address that is not its ping address. learned:L-RF-01)
-  notice.status = 404; sql('UPDATE notices SET called = 0'); assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result: '404'}); assert.equal(notice.calls.length, before + 2);
-  sql(`UPDATE notices SET called = ${Math.floor(Date.now() / 1000) - 90}`); notice.status = 204;
-  assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result: 'ok'}, 'a failed one, 90 s on'); assert.equal(notice.calls.length, before + 3);
-  notice.status = 404; sql('UPDATE notices SET called = 0'); await owner('POST', '/api/notice/call', {}); notice.status = 204;
-  const again = (await owner('POST', '/api/notice/call', {})).body; assert.ok(again.result === 'later' && again.wait > 0 && again.wait <= 60, JSON.stringify(again)); assert.equal(notice.calls.length, before + 4);
-  // The refresher's 500 that says it took the call ({"wanted":true,"trouble":true}) went through, with trouble of its own: kept as such
-  // and spaced as one that went through, five minutes. A 500 without it, or with more than a small answer, is a 500; another 4xx its class.
-  notice.status = 500; notice.body = '{"wanted":true,"trouble":true}'; sql('UPDATE notices SET called = 0'); assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result: 'trouble'});
-  {const wait = (await owner('POST', '/api/notice/call', {})).body; assert.ok(wait.result === 'later' && wait.wait > 240, JSON.stringify(wait));}
+  // At once again, and again: always called, nothing spaced out (the refresher makes one run a minute however many come: learned:L-RF-02).
+  for (let n = 2; n <= 3; n++) {assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result: 'ok'}); assert.equal(notice.calls.length, before + n);}
+  // Each answer as itself (learned:L-RF-01): a 404 (from the refresher, an address that is not its ping address), and right after it, a
+  // call that goes through.
+  notice.status = 404; assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result: '404'}); assert.equal(notice.calls.length, before + 4);
+  notice.status = 204; assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result: 'ok'}, 'at once after a failed one'); assert.equal(notice.calls.length, before + 5);
+  // The refresher's 500 that says it took the call ({"wanted":true,"trouble":true}) went through, with trouble of its own: kept as such,
+  // and no second try is left waiting. A 500 without it, or with more than a small answer, is a 500; another 4xx its class.
+  notice.status = 500; notice.body = '{"wanted":true,"trouble":true}'; assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result: 'trouble'}); assert.equal((await noticeOf()).waiting, false);
   for (const [status, body, result] of [[500, '{"wanted":false}', '5xx'], [500, 'oops', '5xx'], [500, JSON.stringify({wanted: true, pad: 'x'.repeat(2000)}), '5xx'], [503, '{"wanted":true}', '5xx'], [403, '', '4xx']]) {
-    notice.status = status; notice.body = body; sql('UPDATE notices SET called = 0'); assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result}, `${status} ${body.slice(0, 20)}`);
+    notice.status = status; notice.body = body; assert.deepEqual((await owner('POST', '/api/notice/call', {})).body, {result}, `${status} ${body.slice(0, 20)}`);
   }
   notice.status = 204; notice.body = '';
   assert.equal((await adaSite('POST', '/api/notice/call', {})).status, 403);
@@ -6776,7 +6771,7 @@ test('the page people can open: the manager sets, replaces and removes it under 
   assert.deepEqual(sql("SELECT kind FROM secrets WHERE kind = 'key:notice-page'"), []);
   assert.equal((await owner('DELETE', '/api/notice')).status, 200); assert.deepEqual(sql('SELECT hub FROM notices'), []);
 });
-test('it is called once after a resend that changed a setup, from a page, from the hub by itself after an account change, and from the cron; never after one that changed nothing; a burst inside five minutes is one call when they are up; a failed call is tried once more', async () => {
+test('it is called once after a resend that changed a setup, from a page, from the hub by itself after an account change, and from the cron; never after one that changed nothing; each change is called at once, nothing spaced out; a failed call is tried once more at the next run', async () => {
   const hubId = sql('SELECT id FROM hubs')[0].id, flagFor = () => sql(`DELETE FROM foryou_sync; INSERT INTO foryou_sync (hub, at, tries) VALUES ('${hubId}', unixepoch() - 600, 0)`);
   const linked = sql("SELECT 1 AS n FROM secrets WHERE owner = 'ada' AND kind = 'trakt-scrobble'").length > 0; if (!linked) {await connect(); assert.deepEqual(await syncAll(), {state: 'ok'});}
   const mine = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'), watchedOn = () => rowsOf(playerOf('Ada')[1].config).find(([id]) => id === 'custom.aiohub_rows.all.history')?.[3];
@@ -6803,28 +6798,25 @@ test('it is called once after a resend that changed a setup, from a page, from t
   assert.deepEqual(Object.keys(first.headers).filter(name => !['host', 'content-length', 'user-agent', 'cf-worker', 'accept-encoding', 'connection'].includes(name)), []);
   const {'cf-worker': _, ...chosen} = first.headers, sent = JSON.stringify(chosen).toLowerCase(); for (const word of [hub.code, hubId, 'ada', 'aiohub', String(PORT)]) assert.ok(!sent.includes(String(word).toLowerCase()), `nothing of the hub goes with it (${word}): ${sent}`);
   let shown = await noticeOf(); assert.equal(shown.result, 'ok'); assert.ok(shown.at >= before); assert.equal(shown.waiting, false);
-  // A burst inside the five minutes: three more changes, each resent, call nothing; the mark waits, and so does the cron while
-  // the time is not up. Once it is, the cron makes the one call, and no more after it.
-  for (let n = 0; n < 3; n++) {await change(); assert.deepEqual(await syncAll(), {state: 'ok'});}
-  await cron(); await called(1, 'nothing more inside five minutes'); shown = await noticeOf(); assert.equal(shown.waiting, true); assert.equal(shown.again, false);
-  windowOver(); await cron(); await called(2, 'the burst is one call, made by the cron once the five minutes are up');
-  await cron(); windowOver(); await cron(); await called(2, 'and only one'); assert.equal((await noticeOf()).waiting, false);
+  // Three more changes, each resent: three calls, each at once (the refresher makes one run of them: learned:L-RF-02), and the cron
+  // has nothing left to make.
+  for (let n = 0; n < 3; n++) {await change(); assert.deepEqual(await syncAll(), {state: 'ok'}); await called(2 + n, 'each change at once');}
+  assert.equal((await noticeOf()).waiting, false); await cron(); await called(4, 'nothing waits for the cron');
   // From the cron's own resend (a change with no page left open to send it): one call, in the same run.
   windowOver(); was = await change(); flagFor(); await cron(); for (let n = 0; n < 2 && watchedOn() === was; n++) await cron(); assert.equal(watchedOn(), !was);
-  await called(3, 'one call after the cron’s resend'); for (let n = 0; n < 8 && sql('SELECT hub FROM foryou_sync').length; n++) await cron(); windowOver(); await cron(); await called(3, 'and no second one for it');
+  await called(5, 'one call after the cron’s resend'); for (let n = 0; n < 8 && sql('SELECT hub FROM foryou_sync').length; n++) await cron(); windowOver(); await cron(); await called(5, 'and no second one for it');
   // From the hub by itself a few seconds after an account change (her Trakt disconnected, no page and no cron run): one call.
   const listed = () => rowsOf(playerOf('Ada')[1].config).some(([id]) => id === 'custom.aiohub_rows.series.up_next'), settled = async want => {for (let n = 0; n < 80 && listed() !== want; n++) await pause(100); return listed();};
   await setPerson('ada', () => ({rows: null, picks: {}})); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.equal(listed(), true);
   await pause(600); windowOver(); const sofar = notice.calls.length;
   assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200); assert.equal(await settled(false), false); await called(sofar + 1, 'one call after the hub’s own resend');
-  // Connected again inside the five minutes: her setup changes back at once, the call waits for the cron.
+  // Connected again right after: her setup changes back at once, and the call with it.
   await connect(); assert.equal(await settled(true), true); for (let n = 0; n < 60 && sql('SELECT hub FROM foryou_sync').length; n++) await pause(100);
-  await called(sofar + 1, 'inside five minutes: marked, not called'); assert.equal((await noticeOf()).waiting, true);
-  windowOver(); await cron(); await called(sofar + 2, 'made by the cron');
+  await called(sofar + 2, 'called at once again'); assert.equal((await noticeOf()).waiting, false);
   // A call that fails is recorded by its kind only and tried once more at the next turn, then left alone until the next change.
   notice.status = 404; windowOver(); await change(); assert.deepEqual(await syncAll(), {state: 'ok'}); await called(sofar + 3, 'the call that is refused');
   shown = await noticeOf(); assert.equal(shown.result, '404'); assert.equal(shown.waiting, true); assert.equal(shown.again, true);
-  await cron(); await called(sofar + 3, 'the second try waits its five minutes'); windowOver(); await cron(); await called(sofar + 4, 'one second try');
+  await cron(); await called(sofar + 3, 'the second try is the next run’s, not this one’s'); windowOver(); await cron(); await called(sofar + 4, 'one second try');
   shown = await noticeOf(); assert.equal(shown.result, '404'); assert.equal(shown.waiting, false); windowOver(); await cron(); windowOver(); await cron(); await called(sofar + 4, 'and no third');
   // Sent elsewhere (302): not followed, one request. Hung up on: no answer. Answered again: sent.
   notice.status = 302; windowOver(); await change(); assert.deepEqual(await syncAll(), {state: 'ok'}); await called(sofar + 5, 'a redirect is not followed'); assert.equal((await noticeOf()).result, '3xx'); assert.ok(!notice.calls.some(call => call.path.includes('followed')));
@@ -6842,7 +6834,7 @@ test('it is called once after a resend that changed a setup, from a page, from t
   for (const got of [await adaSite('GET', '/api/state'), await owner('POST', '/api/sync', {})]) assert.ok(!JSON.stringify(got.body).includes(TOKEN));
   const at = process.env.AIOHUB_LOG ?? '', log = existsSync(at) ? readFileSync(at, 'utf8') : ''; assert.ok(!log.includes(TOKEN), 'not in the log'); assert.ok(!log.includes('hooks.one.example'), 'nor its host');
   // Removed: a change resent calls nothing. Her Home and her sync go back as they were.
-  assert.equal((await owner('DELETE', '/api/notice')).status, 200); windowOver(); await change(); assert.deepEqual(await syncAll(), {state: 'ok'}); await cron(); await called(sofar + 8, 'removed, nothing is called');
+  assert.equal((await owner('DELETE', '/api/notice')).status, 200); windowOver(); await change(); assert.deepEqual(await syncAll(), {state: 'ok'}); await cron(); await called(sofar + 9, 'removed, nothing is called');
   if (linked) await syncOn(); else assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200);
   await setPerson('ada', () => ({rows: mine.rows, picks: mine.picks})); assert.deepEqual(await syncAll(), {state: 'ok'}); for (let n = 0; n < 60 && sql('SELECT hub FROM foryou_sync').length; n++) await pause(100); sql('DELETE FROM foryou_sync');
 });

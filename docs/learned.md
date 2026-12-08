@@ -610,8 +610,19 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Evidence: the refresher's docs/api.md; the owner's report, 8 Dec.
 - Confidence: read from source; told by the owner.
 - Led to: the hub keeps 404 apart from other 4xx and a 500 that says `"wanted":true` as 'trouble', which counts as through (no second
-  try, five minutes apart); the Refresh address card says each in its own line, and after a 404 offers only Change.
+  try); the Refresh address card says each in its own line, and after a 404 offers only Change.
 - Code: `worker/notice.ts` (call, tookIt, through), `src/pages.tsx` (RefreshAddress, lastCall)
+
+### L-RF-02 The refresher makes one run a minute, however many calls come
+- Tags: refresher, notice
+- Seen: a call to the ping address only notes that a refresh is wanted (nuvio-library-refresh, src/core.ts want(): it stores "wanted"
+  with the time) and the refresher's own every-minute run makes one refresh of everything wanted, so ten calls in a minute are one run
+  (its docs/api.md, "Ask for a refresh").
+- Evidence: the refresher's source and docs/api.md, read 8 Dec.
+- Confidence: read from source.
+- Led to: the hub no longer keeps calls five minutes apart (that protected nothing): a change that reached the apps is called at once,
+  and Call it now always calls. A failed call is still tried once more on the next run.
+- Code: `worker/notice.ts` (changed, due, callNow, call), `src/pages.tsx` (RefreshAddress)
 
 ## Home editing
 

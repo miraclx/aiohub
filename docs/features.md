@@ -241,8 +241,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   went and when: "On · host · Last called 6:06 PM"; "Called at 10:54 AM. The refresher says something needs a look on its own page."
   (amber: it took the call, with trouble of its own); "Tried at 10:54 AM and it didn't go through."; or, when the refresher answered
   404, "The refresher didn't recognise this address. Use its ping address (it ends in /ping/…).", with Change as the one action. Then
-  the page people can open, and Call it now, Change and Turn off. After a call Call it now is greyed and counts down in its label
-  ("Call again in 4:48"): 5 minutes after one that went through, a minute after one that didn't.
+  the page people can open, and Call it now, Change and Turn off. The hub calls it at once after each Home change, and Call it now
+  always calls and says how it went ("Called. The refresher will reload apps within a minute."): the refresher makes one run a minute
+  however many calls come, so nothing needs spacing out.
 - **Another server, safely.** The hub tries a new AIOMetadata server first and refuses one that can't take setups. Each setup is
   made there and checked before anyone is switched, so apps stay signed in, even when the old server is down.
 - **Public servers' uptime.** Where the manager picks a server (Add a server, under each list, and the first-time setup's AIOMetadata),

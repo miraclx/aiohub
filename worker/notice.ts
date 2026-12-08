@@ -7,19 +7,20 @@
    - When: a resend of the hub's setups (native.ts, syncPlayers) that wrote at least one setup and finished. Whoever resends says
      so here (changed, below): a page, the hub itself after an account change, the cron, a first play. A resend that wrote
      nothing calls nothing.
-   - At most one call a hub every EVERY seconds. A change inside that time is marked (notices.wanted) and the cron makes the one
-     call once the time is up (due, below), so a burst of changes is one call.
-   - A call that failed is tried once more at the next turn, then left until the next change.
+   - Called at once, every time: nothing is spaced out. The refresher only notes that a refresh is wanted and makes one run a minute
+     however many calls came (learned:L-RF-02), so a burst of changes is one refresh there. (Until 8 Dec calls were five minutes
+     apart, which protected nothing.) A resend made while an app waits only marks it (notices.wanted), and the cron makes the call.
+   - A call that failed is tried once more at the next turn (a minute on at least), then left until the next change.
    - How it went is kept as `result` (learned:L-RF-01): 'ok' (2xx); 'trouble', the refresher's 500 that says it took the call
-     ({"wanted":true}) but has trouble of its own, which counts as through (not tried again, five minutes apart); '404', which from
-     the refresher means an address that is not its ping address; else the status's class ('3xx', '4xx', '5xx'), or 'none'.
+     ({"wanted":true}) but has trouble of its own, which counts as through (not tried again); '404', which from the refresher means
+     an address that is not its ping address; else the status's class ('3xx', '4xx', '5xx'), or 'none'.
    Everything here is kept by hub. Nothing here names what the address is for. */
 import type {Env} from './util';
 import {TESTING, getSecret, now} from './util';
 
-export const NOTICE = 'key:notice', EVERY = 300;
-// After a call that failed, Call it now may call again after this long, not EVERY: there is nothing to space out, only hammering to stop.
-const AGAIN_FAILED = 60;
+export const NOTICE = 'key:notice';
+// A failed call's second try waits at least this long, so it is the next turn's and not the same run's.
+const AGAIN = 60;
 /* A page the manager may set beside the address (Hub, General): one people can open to set the same thing up for themselves.
    Kept the same way (the vault, the hub's own), under the same rules for what address is taken. Unlike the address it is a link
    meant for the hub's people: every signed-in session of the hub is sent it (api.ts, state), nobody else. Nothing here calls it. */
@@ -42,8 +43,8 @@ export function cleanAddress(typed: string, own: string[]): {address: string; ho
   return {address: url.href, host};
 }
 
-/* After a resend of a hub's setups: what it wrote is marked, and once it has finished the call goes out, unless one went in the
-   last EVERY seconds (the cron then makes it: due, below). `send` false only marks, for a resend made while an app waits.
+/* After a resend of a hub's setups: what it wrote is marked, and once it has finished the call goes out at once. `send` false only
+   marks, for a resend made while an app waits (the cron then makes it: due, below).
    Never throws, and says nothing of the address. */
 export async function changed(env: Env, hub: string, got: {state: string; more?: boolean; changed?: boolean} | null, send = true): Promise<void> {
   if (!got) return;
@@ -56,32 +57,26 @@ export async function changed(env: Env, hub: string, got: {state: string; more?:
     if (send && row?.wanted === 2) await call(env, hub);
   } catch {console.error('notice', 'not marked');}
 }
-/* The cron's step: the hub whose wanted call has waited longest, once its five minutes are up. One call a run. */
+/* The cron's step: the hub whose wanted call has waited longest (a second try once AGAIN is up). One call a run. */
 export async function due(env: Env): Promise<void> {
   try {
-    const next = await env.DB.prepare('SELECT hub FROM notices WHERE wanted = 2 AND called <= ? ORDER BY called LIMIT 1').bind(now() - EVERY).first<{hub: string}>();
+    const next = await env.DB.prepare('SELECT hub FROM notices WHERE wanted = 2 AND (retry = 0 OR called <= ?) ORDER BY called LIMIT 1').bind(now() - AGAIN).first<{hub: string}>();
     if (next) await call(env, next.hub);
   } catch {console.error('notice', 'not looked at');}
 }
 /* Whether a call's result went through: the refresher took it, whether or not it has trouble of its own. */
 export const through = (result: string | null) => result === 'ok' || result === 'trouble';
-/* Call it now, from the manager's page: wanted and made at once, unless the last went through in the last EVERY seconds ('later': the cron
-   makes it then, as any other), or failed in the last AGAIN_FAILED (8 Dec: after a failed call it answered "within 5 minutes" under "Last
-   call didn't go through"). The site counts the same wait down on the button (pages.tsx, RefreshAddress), so 'later' is a race. What it
-   answers: how the call went (`result`, above), or 'later' with when the last was (`at`) and the seconds until it may be called again
-   (`wait`), or 'off' with no address. */
-export async function callNow(env: Env, hub: string): Promise<{result: string; at?: number; wait?: number}> {
-  const row = await env.DB.prepare('UPDATE notices SET wanted = 2, retry = 0 WHERE hub = ? RETURNING called, result').bind(hub).first<{called: number; result: string | null}>();
+/* Call it now, from the manager's page: made at once, always. What it answers: how the call went (`result`, above), or 'off' with no
+   address. Two at once are one call (the claim, below); the second answers how the first went. */
+export async function callNow(env: Env, hub: string): Promise<{result: string}> {
+  const row = await env.DB.prepare('UPDATE notices SET wanted = 2, retry = 0 WHERE hub = ? RETURNING hub').bind(hub).first();
   if (!row) return {result: 'off'};
-  const apart = !row.result || through(row.result) ? EVERY : AGAIN_FAILED, time = now();
-  if (row.called > time - apart) return {result: 'later', at: row.called, wait: row.called + apart - time};
-  await call(env, hub, apart);
+  await call(env, hub);
   return {result: (await env.DB.prepare('SELECT result FROM notices WHERE hub = ?').bind(hub).first<{result: string | null}>())?.result ?? 'none'};
 }
-/* The one call. Claimed first, in one write, so two resends ending together make one call and the time between calls holds (`apart`:
-   EVERY, or AGAIN_FAILED for Call it now after a failed one). */
-async function call(env: Env, hub: string, apart = EVERY): Promise<void> {
-  const time = now(), claim = await env.DB.prepare('UPDATE notices SET wanted = 0, called = ?2 WHERE hub = ?1 AND wanted = 2 AND called <= ?2 - ?3 RETURNING retry').bind(hub, time, apart).first<{retry: number}>();
+/* The one call. Claimed first, in one write, so two resends ending together make one call. */
+async function call(env: Env, hub: string): Promise<void> {
+  const claim = await env.DB.prepare('UPDATE notices SET wanted = 0, called = ?2 WHERE hub = ?1 AND wanted = 2 RETURNING retry').bind(hub, now()).first<{retry: number}>();
   if (!claim) return;
   const address = await getSecret<string>(env, hub, HUB, NOTICE);
   let result = 'none';
