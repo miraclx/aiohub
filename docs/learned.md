@@ -465,6 +465,18 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Code: `scripts/covers.py`, `src/collections.json`, `worker/collections.json`, `worker/native.ts` (homeOf), `public/_headers`,
   `tests/api.test.mjs`
 
+### L-PL-05 Odin asks for a title by an Id its server does not know, on each Home refresh
+- Tags: players
+- Seen: one `GET /Items/<id>?userId=` that the person's server answered 404, once per Home refresh beside Resume and Next Up (7 in 7
+  minutes); the episode then played. The Id is redacted in the logs, so what it was is not known.
+- Evidence: logs, 8 Dec, Odin, during an auto-advance (private evidence under this id).
+- Confidence: measured, 7 cases, 1 device; the cause inferred, not seen: a version's Id (the hub's exchange, rightFirst, gives a version
+  the title's Id and the title's version another's), used as an item's; or a stale item in Resume or Next Up.
+- Led to: such a 404 is said in the log as what the Id was (a version's as the app was shown them, a title of theirs, or unknown) with a
+  short hash, never the Id; one that is a version's is asked again as its title, and that answer given.
+- Code: `worker/front.ts` (asTitle, ONE_ITEM, sized)
+- Re-check: the next Odin session with the log line: `item404` says which.
+
 ### L-PX-01 Asking AIOStreams for a poster is slow
 - Tags: cost
 - Seen: 0.2 to 1.8 s a poster.

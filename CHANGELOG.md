@@ -13,6 +13,7 @@ Newest first. Dates are the commit dates on `main`.
   "Foreign parts" only the forced ones. Always now picks an anime release's full English lines even when they are flagged forced, and
   a dub still starts with its signs and songs.
 - Activity's details say which subtitle each play started with, and why: "Subtitles: English · Full (Always)".
+- An app asking for a title by one of its versions' Ids (Odin, on each Home refresh) gets the title instead of "not found".
 - Every folder picture is now kept by the hub, at the size it is shown, and kept by browsers and apps for good: the Genres row was
   about 15 MB of pictures from GitHub, fetched again every few minutes, and is now well under 2 MB, loaded once.
 - Stop Motion has a picture like the other Genres: a still from Coraline with its name.
