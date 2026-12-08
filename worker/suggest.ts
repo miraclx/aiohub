@@ -8,13 +8,14 @@
    m:<movie> or s:<show> (TMDB numbers movies and shows separately). At most 23 calls a week per hub. */
 import type {Env} from './util';
 import {getSecret, now} from './util';
+import {NODES} from '../src/graph';
 import {publicList} from './mdblist';
 import {KIDS_IDS, SUGGESTED} from '../src/data';
 import type {Part} from '../src/data';
 import {SERIES_OF, askFor, readAhead, series, tmdb} from './foryou';
 import type {Ask} from './foryou';
 
-const HUB = '#hub', KIND = 'titles', WEEK = 7 * 86400, AGAIN = 6 * 3600, PAGES = 5, CALLS = 20;
+const HUB = '#hub', KIND = 'titles', WEEK = 7 * 86400, AGAIN = 6 * 3600, PAGES = 5, CALLS = NODES.titles.calls;
 // The worlds and studios, not the kids' channels and animation studios (whole networks and companies, there for children: KIDS_IDS).
 const pointed = (item: {id: string; section: string}) => (item.section === 'worlds' || item.section === 'studios') && !KIDS_IDS.has(item.id);
 // AIOMetadata works out its date tokens each day; here a query is asked as of today.

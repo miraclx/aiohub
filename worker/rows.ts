@@ -22,8 +22,9 @@ import {getSecret, logged, newToken, now, putSecret, sha} from './util';
 import {LINK, read, readPages} from './trakt';
 import {mdblist, watchedPage, watchlistPage} from './mdblist';
 import {unpacked} from './here';
-import {FRESH, keeping, voided} from './kept';
-import {FOR_YOU_SERVED, flag as setupsDue, limitOf, served as forYouServed} from './foryou';
+import {FRESH, keeping} from './kept';
+import {marks} from './graph';
+import {FOR_YOU_SERVED, limitOf, served as forYouServed} from './foryou';
 import {AHEAD, recommendedOf} from './recs';
 import {fitting} from './limit';
 import {freshExtra, freshHere, nextHere} from './ahead';
@@ -236,7 +237,7 @@ async function fetchPage(env: Env, hub: string, person: string, row: Served, pag
   // One of their lists Trakt says is not there (deleted, or a liked list made private) is an empty list. If they shared it, it is
   // shared no more, and the hub's setups are brought in step so it leaves everyone's Home (shared.ts).
   if (!Array.isArray(got) && row.list && heard.status === 404) {
-    if ((await unshare(env, hub, person, row.list).run()).meta.changes) await env.DB.batch([setupsDue(env, hub), ...voided(env, hub)]);
+    if ((await unshare(env, hub, person, row.list).run()).meta.changes) await env.DB.batch(marks(env, 'unshared', {hub}));
     return {items: [], end: true};
   }
   if (!Array.isArray(got)) return null;

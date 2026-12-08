@@ -23,12 +23,13 @@ import {PLAYED, forgetWatchlist, interestRule, rows} from './rows';
 import {PAIRS, copy, forgetShown, moving, saves, shown} from './places';
 import {forgetMarks, sendsMoves} from './listmoves';
 import {because} from './suggest';
-import {detailOf, flag as setupsDue, homesOf, kindsOf, namesOf, noteChanges, pickFromAgain, pickHour, pickingFor, placeAsked, queueAsk, unrested} from './foryou';
+import {detailOf, homesOf, kindsOf, namesOf, pickFromAgain, pickHour, pickingFor, placeAsked, queueAsk, unrested} from './foryou';
 import {LIKED_ROW, SHELF, SHELF_ROW, likedList, mdblistLists, shelfFrom, shelfId, shelved, traktLists, wantsShelf} from './shelf';
 import {MOST_SHARED, SHAREABLE, renamed, share, sharesFrom, sharesQuery, sharesShown, unshare, unshareGone} from './shared';
 import type {Trouble} from './servers';
 import {QUIET, streamsQuery, troubleQuery} from './servers';
 import {dueQuery, keeping, voided} from './kept';
+import {marks, spread} from './graph';
 import {BACKUP_TABLES, backupHeader, backupPage, restoreHub, restorePage, stampFor, stamped, unrestored} from './backup';
 import {FORMAT, VERSION} from '../src/backup';
 import {forgetAnswers} from './source';
@@ -958,7 +959,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     const list = text(body.list, 40, 'List');
     if (!SHAREABLE.test(list)) bad(400, 'Only your own Trakt lists and lists you liked there can be shared');
     if (!flag(body.on)) {
-      if ((await unshare(env, hub, id, list).run()).meta.changes) await env.DB.batch([setupsDue(env, hub), ...voided(env, hub)]);
+      if ((await unshare(env, hub, id, list).run()).meta.changes) await env.DB.batch(marks(env, 'unshared', {hub}));
       return {};
     }
     if (!await tracked(env, hub, id)) bad(409, 'Connect Trakt first.');
@@ -968,7 +969,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     const found = own.lists.find(item => item.id === list) ?? bad(404, 'That list isn’t on your Trakt any more.');
     const count = await env.DB.prepare('SELECT count(*) AS n FROM shared_lists WHERE hub = ? AND person = ? AND list != ?').bind(hub, id, list).first<{n: number}>();
     if ((count?.n ?? 0) >= MOST_SHARED) bad(400, `You can share up to ${MOST_SHARED} lists.`);
-    await env.DB.batch([share(env, hub, id, list, found.title), setupsDue(env, hub)]);
+    await env.DB.batch([share(env, hub, id, list, found.title), ...marks(env, 'shared', {hub})]);
     return {};
   }
   if (action === 'shelf' && request.method === 'POST') {
@@ -1136,7 +1137,7 @@ async function ownLists(env: Env, hub: string, id: string): Promise<{lists: OwnL
     if (trakt) {
       const theirs = out.map(item => ({list: item.id, name: item.title}));
       await renamed(env, hub, id, theirs).run();
-      if (trakt.whole && (await unshareGone(env, hub, id, theirs.map(item => item.list)).run()).meta.changes) await env.DB.batch([setupsDue(env, hub), ...voided(env, hub)]);
+      if (trakt.whole && (await unshareGone(env, hub, id, theirs.map(item => item.list)).run()).meta.changes) await env.DB.batch(marks(env, 'unshared', {hub}));
     }
   }
   const lists = await getSecret<{key: string}>(env, hub, id, 'mdblist');
@@ -1895,16 +1896,16 @@ export async function api(request: Request, env: Env, url: URL, ctx?: ExecutionC
       const done = await personAction(request, env, who, second, third, fourth, body, url.origin);
       // (Switching where progress is kept changes what their setup passes on: the same.)
       if (ctx && method !== 'GET' && (PUSHED.test([third, fourth].filter(Boolean).join('/')) || third === 'moving' || (done as {switched?: boolean} | null)?.switched)) {
-        const at = now(); await setupsDue(env, who.hub.id).run();
+        const at = now(); await env.DB.batch(marks(env, 'accounts', {hub: who.hub.id}));
         ctx.waitUntil(logged('push', pushed(env, who.hub.id, url.origin, at)));
       }
       return reply(done);
     }
-    // A save that changes what the setups hold flags the hub (foryou.ts, flag) before it is answered. The page syncs at once, and that lets the
-    // flag go; one whose page was closed, or whose servers did not answer, is sent by the cron (resend).
-    // Whoever it leaves with a change to pick for is noted too (foryou.ts, noteChanges), so the cron takes the oldest change first and the
-    // page can say when it is ready; never failing the save.
-    const saved = async (work: Promise<unknown>) => {const done = await work; await setupsDue(env, who.hub.id).run(); await noteChanges(env, who.hub.id).catch(error => console.error('note changes', plain(error))); return reply(done);};
+    // A save is a change of `rows` (graph.ts, spread; src/graph.ts says what it reaches): it flags the hub's setups (foryou.ts, flag) before
+    // it is answered. The page syncs at once, and that lets the flag go; one whose page was closed, or whose servers did not answer, is sent
+    // by the cron (resend). Whoever it leaves with a change to pick for is noted too (foryou.ts, noteChanges), so the cron takes the oldest
+    // change first and the page can say when it is ready; never failing the save.
+    const saved = async (work: Promise<unknown>) => {const done = await work; await spread(env, 'rows', {hub: who.hub.id}); return reply(done);};
     if (first === 'people' && second && method === 'PUT') return await saved(savePerson(env, who, second, body));
     if (who.person) bad(403, 'Not allowed');
     // Public AIOMetadata servers' uptime, for the manager's server picker (uptime.ts): asked when it opens.

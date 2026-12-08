@@ -33,7 +33,7 @@
 import type {Env} from './util';
 import {TESTING, getSecret, hosted, logged, now, plain} from './util';
 import {HUB_OWNER, readyNext, syncInTurn, unlisted, unlistedHome} from './native';
-import {flag, noteChanges} from './foryou';
+import {follow, marks} from './graph';
 import {changed as homeChanged} from './notice';
 import {USED, appsFail, checks, light, vaultQuery} from './check';
 import type {Checked} from './check';
@@ -359,8 +359,8 @@ async function reorder(env: Env, hub: HubRow, data: HubData, after: Partial<Reco
    written, or '' when it was not. */
 async function switchTo(env: Env, hub: HubRow, data: HubData, to: string): Promise<string> {
   const was = data.metaUrl || env.AIOM_ORIGIN || '', homesAlso = homesAfter(data.homesAlso ?? [], was, to), next = JSON.stringify({...data, metaUrl: to, homesAlso: homesAlso.length ? homesAlso : undefined});
-  const [done] = await env.DB.batch([env.DB.prepare('UPDATE hubs SET data = ?1, version = version + 1 WHERE id = ?2 AND version = ?3').bind(next, hub.id, hub.version), flag(env, hub.id)]);
+  const [done] = await env.DB.batch([env.DB.prepare('UPDATE hubs SET data = ?1, version = version + 1 WHERE id = ?2 AND version = ?3').bind(next, hub.id, hub.version), ...marks(env, 'rows', {hub: hub.id})]);
   if (!done.meta.changes) return '';
-  await noteChanges(env, hub.id).catch(error => console.error('note changes', plain(error)));
+  await follow(env, 'rows', {hub: hub.id});
   return next;
 }

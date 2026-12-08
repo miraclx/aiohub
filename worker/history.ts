@@ -27,6 +27,7 @@
      `carried`, `verified`), and the Servers card counts them. Owed over a day: said on their page. */
 import type {Env} from './util';
 import {dec, enc, hex, hosted, inTurn, putSecret, sealBytes, unseal, unsealBytes} from './util';
+import {NODES} from '../src/graph';
 
 const HEADERS = {'content-type': 'application/json', accept: 'application/json', 'user-agent': 'AIOHub/1.0'};
 /* Times in milliseconds. most: the most bytes a copy may take, sealed (HISTORY_KB, else 1,800 KB: a row of the database holds 2 MB): a history
@@ -40,8 +41,8 @@ const HEADERS = {'content-type': 'application/json', accept: 'application/json',
    WEEK: a copy at least this often, whatever changed (a change made where the hub does not see it, on their server's own page).
    PEOPLE, CALLS, BYTES: a run's share. Workers Free allows about fifty calls a run, and the steps before this one may have used a few; each
    copy is two calls and an owed one five. BYTES bounds the processor time: compressing, sealing and counting 1.4 MB takes about 10 ms. */
-const WAIT = 10_000, DAY = 86_400_000, WEEK = 7 * DAY, SETTLE = 30 * 60_000, AGAIN = 6 * 3_600_000, RETRY = 3_600_000, TRIES = 3;
-const PEOPLE = 6, CALLS = 24, BYTES = 2_000_000;
+const WAIT = 10_000, DAY = 86_400_000, WEEK = NODES.history.age! * 1000, SETTLE = NODES.history.edges.find(edge => edge.on === 'played')!.after! * 1000, AGAIN = 6 * 3_600_000, RETRY = 3_600_000, TRIES = 3;
+const PEOPLE = 6, CALLS = NODES.history.calls, BYTES = 2_000_000;
 const most = (env: Env) => (Number(env.HISTORY_KB) > 0 ? Number(env.HISTORY_KB) : 1800) * 1000;
 const KINDS = ['playstate', 'watches', 'ratings', 'watchlist', 'dropped'] as const;
 type Kind = typeof KINDS[number];

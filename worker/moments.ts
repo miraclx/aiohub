@@ -20,11 +20,12 @@
    views with no key and nothing but a public person's id or page name. */
 import type {Env} from './util';
 import {getSecret, now} from './util';
+import {NODES, hourOf} from '../src/graph';
 import type {Ask, Pick} from './foryou';
 import {CREDITS_OF, SERIES_OF, askFor, creditsOf, peekAnswer, readAhead, series, starring, tmdb} from './foryou';
 import {HOME_OF, homeOf} from './ahead';
 
-const HUB = '#hub', KIND = 'moments', DAY = 86400, HOUR = 4;
+const HUB = '#hub', KIND = 'moments', DAY = 86400;
 const FILMS = 12, SOON = 14, JUST = 21, AHEAD = 3, SEEN = 2000;
 const CHECK = 8, TAKEN = 2, POPULAR = 10, JUMP = 1.8, LOWS = 14, AGAIN = 3, MOURN = 7, AROUND = 120, TIMES = 8, VIEWS = 50_000, MOURNED = 500_000, KNOWN = 6;
 // How long someone stays in the news (days).
@@ -149,9 +150,9 @@ export async function moments(env: Env, hub = ''): Promise<boolean> {
     WHERE coalesce(json_extract(nullif(c.items, ''), '$.next'), ?4) <= ?3 AND (?5 = '' OR h.id = ?5) ORDER BY coalesce(c.at, 0), h.created, h.id LIMIT 1`).bind(HUB, KIND, at, env.MOMENTS === 'off' ? at + 1 : 0, hub).first<{id: string; items: string | null}>();
   if (!due) return false;
   const kept = keptOf(due.items), key = await getSecret<string>(env, due.id, HUB, 'key:tmdb'), half = kept.half ?? 'films';
-  // Tomorrow, at HOUR, so it is there before the day's picking.
-  const day = Math.floor(at / DAY) * DAY, tomorrow = day + HOUR * 3600 > at ? day + HOUR * 3600 : day + DAY + HOUR * 3600;
-  const ask = askFor(env, due.id, key, 34);
+  // Tomorrow, at its clock (src/graph.ts: an hour before the day's picking), so it is there before it.
+  const hour = hourOf('moments', env), day = Math.floor(at / DAY) * DAY, tomorrow = day + hour * 3600 > at ? day + hour * 3600 : day + DAY + hour * 3600;
+  const ask = askFor(env, due.id, key, NODES.moments.calls);
   let next: Kept = {...kept, next: key ? at + 3600 : tomorrow};
   if (key && half === 'films') {const films = await ahead(ask, at); if (films) next = {...kept, films, half: 'people', next: at};}
   else if (key) {const got = await people(ask, at, kept); if (got) next = {...kept, ...got, half: 'films', next: tomorrow};}

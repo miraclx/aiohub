@@ -18,8 +18,8 @@ import {forgetWatchlist, recheck} from './rows';
 import {HUB_OWNER, syncInTurn} from './native';
 // (A resend made while an app waits only marks a Home change; the cron then makes the call: notice.ts.)
 import {changed as homeChanged} from './notice';
-import {TMDB_OWNER, finished, unfinished} from './foryou';
-import {watchedMore} from './ahead';
+import {TMDB_OWNER, unfinished} from './foryou';
+import {spread} from './graph';
 import {where as whereKey} from './places';
 import {budgetOf, charge, countAs, counting, exact, hubKnown, hubPast, known as knownCount, limitOf, past, shareOf, whole} from './requests';
 import type {Facts, Kin, Listed, Pair, Source} from './versions';
@@ -354,7 +354,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // A tick that comes while a sitting is under way (heard in the last minute) is the app's own, as it moves on to the next.
   if (seat.scrobble) await scrobble(env, hub, seat, kind, item, position, paused, jumped, !!latest && stamp - latest.updated <= 60);
   // Once per title here in each running copy: the credits report every minute past 90%.
-  if (ended && !ends.has(`${hub}/${seat.person}/${ended}`)) {if (ends.size > 5000) ends.clear(); ends.add(`${hub}/${seat.person}/${ended}`); await finished(env, hub, seat.person, ended); if (!seat.trakt || !seat.scrobble) await watchedMore(env, hub, seat.person);}
+  if (ended && !ends.has(`${hub}/${seat.person}/${ended}`)) {if (ends.size > 5000) ends.clear(); ends.add(`${hub}/${seat.person}/${ended}`); await spread(env, 'finished', {hub, person: seat.person, title: ended, traktHears: !!seat.trakt && !!seat.scrobble});}
   // Their first play here: Recently Watched now has something in it, so their Home gets it without waiting for the site to be opened.
   // Not for someone with Trakt connected to the hub: theirs was there already.
   if (firstHere && !seat.trakt) {const found = await env.DB.prepare('SELECT id, data FROM hubs WHERE id = ?').bind(hub).first<{id: string; data: string}>(); if (found) await syncInTurn(env, found, origin, undefined, true).then(got => homeChanged(env, found.id, got, false)).catch(() => null);}

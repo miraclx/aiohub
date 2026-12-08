@@ -3,6 +3,8 @@ import type {KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import {ACCENTS, SAMPLE, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, withWaiting, hasOwnHome, onceOn, quietOf, sharesOn, personRows, current, fromShare, linkedOf, needOf, resolve, slug, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles, rowsOf, sharesFor} from './data';
 import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
+import {waitsOf} from './graph';
+import type {NodeId} from './graph';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import {hubNeedsOf, hubReached, leftOf, needsOf, readsToday, roughly} from './data';
 import type {Left, Need} from './data';
@@ -1162,11 +1164,11 @@ export const waitedOf = (seconds = 0) => seconds < 3600 ? null : {line: `Trakt m
    whose places, kinds of pick or limit changed, is picked for at any hour, and one row of someone who just finished something. */
 // How far the picks are while several Homes are being done ("4 of 11 Homes").
 const farOf = ({picked = 0, everyone = 0}: NonNullable<Hub['jobs']>) => everyone === 1 ? '1 Home' : `${Math.min(picked, everyone)} of ${everyone} Homes`;
-function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: number) => string, day: (ms: number) => string, ran: (s: number | null) => string) {
+function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: number) => string, day: (ms: number) => string, ran: (s: number | null) => string, waits: string) {
   const start = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(jobs.forYouHour).padStart(2, '0')}:00:00Z`), picked = jobs.picked ?? 0, everyone = jobs.everyone ?? 0;
   // `picked`: the Homes with nothing left to pick (worker/foryou.ts, homesOf), so some may wait at any hour: someone's rows were changed.
   const done = picked >= everyone, waiting = !done;
-  return {name: 'Picked rows', line: 'Picks your picked rows each day, after reading all you’ve watched, and keeps each day’s picks 60 days to tune them.', every: `Every day at ${time(start)}, and for one person within minutes when they change their rows or finish something.`, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
+  return {name: 'Picked rows', line: 'Picks your picked rows each day, after reading all you’ve watched, and keeps each day’s picks 60 days to tune them.', every: waits, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
     next: waiting ? 'under way' : jobs.syncing ? 'updating apps' : `next run ${day(done || now >= start ? start + DAY_MS : start)}`, busy: waiting};
 }
 /* Hub, Health: what needs a look first (people and servers, one card), then the Servers lists, Notifications, Background work, and Today. */
@@ -1191,23 +1193,25 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   const time = (ms: number) => new Date(ms).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
   const day = (ms: number) => {const days = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / DAY_MS); return days === 0 ? 'today' : days === 1 ? 'tomorrow' : days === -1 ? 'yesterday' : new Date(ms).toLocaleDateString(undefined, {day: 'numeric', month: 'short'});};
   const ran = (s: number | null) => s ? `Ran ${day(s * 1000)} at ${time(s * 1000)}` : 'Not run yet';
-  const step = (jobs.every ?? 300) * 1000, next = Math.ceil((now + 1) / step) * step, from = (hour = 4) => Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:00:00Z`), start = from(jobs.dailyHour), ahead = from(jobs.recsHour), soon = `next run in ${span(Math.ceil((next - now) / 60_000) * 60)}`;
+  const step = (jobs.every ?? 300) * 1000, next = Math.ceil((now + 1) / step) * step, from = (hour = 4) => Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:00:00Z`), start = from(jobs.dailyHour), soon = `next run in ${span(Math.ceil((next - now) / 60_000) * 60)}`;
   const daily = jobs.checked === new Date(now).toISOString().slice(0, 10) ? start + DAY_MS : Math.max(start, next);
+  // What a node's row waits for, as the source graph declares it (src/graph.ts), its clock in the manager's own time.
+  const hours = {...(jobs.forYouHour !== undefined ? {FORYOU_HOUR: String(jobs.forYouHour)} : {}), ...(jobs.recsHour !== undefined ? {RECS_HOUR: String(jobs.recsHour)} : {})}, waits = (id: NodeId) => waitsOf(id, hour => time(from(hour)), hours);
   // A Home change with no page left open to send it (worker/foryou.ts, resend): the hub's setups are saved again by the next
   // run or the one after, ahead of everything else here. While one waits, since when. After an update that changes what the
   // apps are sent, the hub sends it by itself the same way, once (catchUp, there): it counts as waiting until then.
   const apps = [
-    {name: 'Updating Home', line: 'When a Home changes, the apps show it within 10 minutes.', every: 'Also once after the hub is updated.', last: jobs.syncing && jobs.syncingSince ? `Home changes waiting to reach the apps, since ${time(jobs.syncingSince * 1000)}${jobs.everyone && (jobs.picked ?? 0) < jobs.everyone ? ` · ${farOf(jobs)} picked so far` : ''}` : jobs.updating ? 'An update is waiting to reach the apps' : 'Nothing waiting',
+    {name: 'Updating Home', line: 'When a Home changes, the apps show it within 10 minutes.', every: waits('setups'), last: jobs.syncing && jobs.syncingSince ? `Home changes waiting to reach the apps, since ${time(jobs.syncingSince * 1000)}${jobs.everyone && (jobs.picked ?? 0) < jobs.everyone ? ` · ${farOf(jobs)} picked so far` : ''}` : jobs.updating ? 'An update is waiting to reach the apps' : 'Nothing waiting',
       next: jobs.syncing || jobs.updating ? soon : 'when a Home changes'},
     // The address the manager set to be called when Home changes (worker/notice.ts): when the last call went out and how it went.
     // Called at once (the refresher makes one run a minute however many calls come: learned:L-RF-02); one marked while an app waited,
     // or a failed call's one more try (a minute on at least), is made by a run.
     // A person's copies of their Home are made again behind (worker/kept.ts) once what they watched, or a setup just saved, has settled.
-    ...(jobs.keptDue === undefined ? [] : [{name: 'Homes kept ready', line: 'Makes a fresh copy of a Home after something on it changes, so it’s there when an app opens.', every: 'A few minutes after someone stops watching or their Home changes, if their apps were used in the last two days. A For you or Right now row just picked is made then too. Copies not used for three days are let go, checked once an hour.', last: ran(jobs.keptAt ?? null),
+    ...(jobs.keptDue === undefined ? [] : [{name: 'Homes kept ready', line: 'Makes a fresh copy of a Home after something on it changes, so it’s there when an app opens.', every: waits('kept'), last: ran(jobs.keptAt ?? null),
       next: jobs.keptDue ? `${jobs.keptDue} ${jobs.keptDue === 1 ? 'Home' : 'Homes'} to do · ${soon}` : 'when something changes'}]),
     (notice => {
       const turn = notice?.again ? Math.max(next, Math.ceil((notice.at + 60) * 1000 / step) * step) : next;
-      return {name: 'Telling apps to refresh', line: 'Calls your refresh address after Home changes. Off unless you set one under General.', every: 'Right after a Home change reaches the apps. A call that didn’t go through is tried once more on the next run.',
+      return {name: 'Telling apps to refresh', line: 'Calls your refresh address after Home changes. Off unless you set one under General.', every: waits('refresher'),
         last: lastCall(notice, now),
         next: !notice ? 'once an address is set' : notice.waiting ? `${notice.again ? 'one more try' : 'next one'} in ${span(Math.ceil((turn - now) / 60_000) * 60)}` : 'when a Home changes'};
     })(jobs.notice ?? null),
@@ -1217,10 +1221,10 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     ...(jobs.leftDue === undefined ? [] : [{name: 'Leaving old servers', line: 'Removes the setups left on a server the hub moved away from.', every: 'Once a day for each, for up to 30 days. A person’s own waits until their history is on the new server, and their 30 days start then.', last: ran(jobs.leftAt ?? null),
       next: jobs.leftDue ? `${jobs.leftDue} to remove · ${soon}` : 'after a move'}]),
     // The hub's AIOStreams setup given to the other Streams servers listed (worker/native.ts, ready): only while some are listed.
-    ...(!hub.streamsAlso?.length ? [] : [{name: 'Keeping streams ready', line: 'Keeps the stream setup on the next in line the same as the live one, so it can answer when that one fails.', every: 'A few minutes after the live one changes, or another server becomes next in line.', last: ran(jobs.streamsAt ?? null),
+    ...(!hub.streamsAlso?.length ? [] : [{name: 'Keeping streams ready', line: 'Keeps the stream setup on the next in line the same as the live one, so it can answer when that one fails.', every: waits('ready'), last: ran(jobs.streamsAt ?? null),
       next: jobs.streamsBehind ? `${jobs.streamsBehind} getting ready · ${soon}` : 'after a change'}]),
     // Each person's setup kept on the other Home servers listed (worker/native.ts, homesReady): only while some are listed.
-    ...(!hub.homesAlso?.length ? [] : [{name: 'Keeping Homes ready', line: 'Keeps everyone’s Home setup on the next in line the same as the live one, so the hub can move everyone there at once.', every: 'A few minutes after a Home changes, or another server becomes next in line, and once a day for each person. A few people at a time.', last: ran(jobs.homesAt ?? null),
+    ...(!hub.homesAlso?.length ? [] : [{name: 'Keeping Homes ready', line: 'Keeps everyone’s Home setup on the next in line the same as the live one, so the hub can move everyone there at once.', every: waits('ready'), last: ran(jobs.homesAt ?? null),
       next: jobs.homesDue ? `${jobs.homesDue} ${jobs.homesDue === 1 ? 'person' : 'people'} getting ready · ${soon}` : 'after a change'}]),
     // The servers in use checked, Home moved by itself, Streams reported (worker/failover.ts): only while a list exists.
     ...(!hub.streamsAlso?.length && !hub.homesAlso?.length ? [] : [{name: 'Watching servers', line: 'Checks the live servers, and every listed server once an hour. Moves Home to the next in line when the live one stops answering, and says when streams come from another.', every: `${(jobs.every ?? 300) <= 60 ? 'Every minute' : `Every ${Math.round((jobs.every ?? 300) / 60)} minutes, and every minute while apps are failing`}. Each server on the lists once an hour.`, last: ran(jobs.last ?? null),
@@ -1249,7 +1253,7 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     // then half an hour after something of theirs changed and weekly regardless, a few people a run; used only when their setup has to be
     // made again. `historyToCopy`: people with no copy yet. After a move it also checks each person's history reached their new setup, and
     // sends it again until it has (worker/history.ts, verify): `historyMoving`, how many are still being brought over.
-    {name: 'Keeping history safe', line: 'Keeps a locked copy of what each person watched, saved, dropped and rated on their server, so it comes back if their setup has to be made again or moves to another server. After a move, checks it reached each person’s new setup.', every: 'Half an hour after someone watches or saves something, and once a week for everyone. A few people at a time, at least every half hour while any is due.',
+    {name: 'Keeping history safe', line: 'Keeps a locked copy of what each person watched, saved, dropped and rated on their server, so it comes back if their setup has to be made again or moves to another server. After a move, checks it reached each person’s new setup.', every: waits('history'),
       last: `${ran(jobs.historyAt ?? null)}${jobs.historyKept ? ` · ${jobs.historyKept} kept` : ''}${jobs.historyBig ? ` · ${jobs.historyBig} too big to keep now, ${jobs.historyBig === 1 ? 'its' : 'their'} last copy kept` : ''}`,
       next: jobs.historyMoving ? `${jobs.historyMoving} still being brought over · ${soon}` : jobs.historyToCopy ? `${jobs.historyToCopy} ${jobs.historyToCopy === 1 ? 'person' : 'people'} still to copy · ${soon}` : 'after someone watches or saves something'},
     // "Sync my watchlist too" (worker/hearts.ts): in the same background run, one person each run, for whoever has
@@ -1257,40 +1261,40 @@ function Background({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
     ...(hub.scrobble ? [{name: 'Syncing watchlists', line: 'Keeps your apps in line with your Trakt watchlist.', every: 'One person at a time, each every 20 minutes while they’re using their apps and hourly otherwise.', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
       next: jobs.hearting ? soon : 'once someone turns it on'}] : []),
   ];
-  const picks = jobs.forYouHour !== undefined ? forYouJob(jobs, now, time, day, ran) : null;
+  const picks = jobs.forYouHour !== undefined ? forYouJob(jobs, now, time, day, ran, waits('picks')) : null;
   const rows = [
     ...(picks ? [picks] : []),
     // Each row of someone's own lists on Trakt or MDBList (the ones they made, the ones they liked): its lists and pictures looked at again a day after the last time (shelf.ts), one person a run, and
     // sooner when someone asks or their lists changed. One due now (asked for, at 0) is under way, not due in 1970.
-    {name: 'My lists rows', line: 'Updates your lists rows once a day, or when your lists change.', every: 'Also when someone presses Check now.', last: `${ran(jobs.shelved ?? null)}${jobs.shelves ? ` · ${jobs.shelves} ${jobs.shelves === 1 ? 'person' : 'people'}` : ''}`,
+    {name: 'My lists rows', line: 'Updates your lists rows once a day, or when your lists change.', every: waits('shelf'), last: `${ran(jobs.shelved ?? null)}${jobs.shelves ? ` · ${jobs.shelves} ${jobs.shelves === 1 ? 'person' : 'people'}` : ''}`,
       next: typeof jobs.shelfDue === 'number' ? (jobs.shelfDue + 86_400) * 1000 > now ? `next run ${day((jobs.shelfDue + 86_400) * 1000)}` : 'under way' : 'once someone adds one'},
     // Recommended Movies and Shows where Trakt does not fill them, or under a content limit (worker/recs.ts): worked out from what
     // each person watched, one person a run and once a day each, in a run with nothing else to do. It asks TMDB with the hub's key.
-    {name: 'Recommended rows', line: 'Works out your Recommended rows once a day.', every: `Every day from ${time(ahead)}.`, last: `${ran(jobs.recsAt ?? null)}${jobs.recs ? ` · ${jobs.recs} ${jobs.recs === 1 ? 'person' : 'people'}` : ''}`,
+    {name: 'Recommended rows', line: 'Works out your Recommended rows once a day.', every: waits('recs'), last: `${ran(jobs.recsAt ?? null)}${jobs.recs ? ` · ${jobs.recs} ${jobs.recs === 1 ? 'person' : 'people'}` : ''}`,
       next: !hub.tmdb ? 'once the hub has a TMDB key' : typeof jobs.recsDue === 'number' ? (jobs.recsDue + 86_400) * 1000 > now ? `next run ${day((jobs.recsDue + 86_400) * 1000)}` : 'under way' : hub.people.length ? soon : 'once someone is added'},
     // Up Next and New for you as far as the hub works them out (worker/ahead.ts): which episodes and watchlist films have come
     // out, looked up one person a run and once a day each, in a run with nothing else to do, and again after they finish
     // something. It asks TMDB with the hub's key. For people without Trakt it is all of both rows; for people with Trakt, only
     // what their MDBList or their watching here adds to Trakt's own, and nothing for someone with neither.
-    {name: 'Up Next and New for you', line: 'Finds new episodes and films for these rows once a day.', every: `Every day from ${time(ahead)}, and for one person after they finish something.`, last: `${ran(jobs.aheadAt ?? null)}${jobs.aheads ? ` · ${jobs.aheads} ${jobs.aheads === 1 ? 'person' : 'people'}` : ''}`,
+    {name: 'Up Next and New for you', line: 'Finds new episodes and films for these rows once a day.', every: waits('ahead'), last: `${ran(jobs.aheadAt ?? null)}${jobs.aheads ? ` · ${jobs.aheads} ${jobs.aheads === 1 ? 'person' : 'people'}` : ''}`,
       next: !hub.tmdb ? 'once the hub has a TMDB key' : typeof jobs.aheadDue === 'number' ? (jobs.aheadDue + 86_400) * 1000 > now ? `next run ${day((jobs.aheadDue + 86_400) * 1000)}` : 'under way' : 'once someone turns one on'},
     // The US ratings a content limit goes by, for the rows the hub makes itself (worker/limit.ts): a row read under Kids or
     // Teens notes the titles it has no rating for, and a run with nothing else to do looks a few of them up on TMDB with the
     // hub's key, one person a run. Until then such a title is left out of their rows.
-    {name: 'Ratings for content limits', line: 'Looks up ratings so Kids and Teens rows can show new titles.', every: 'When nothing else is due, and every half hour on a busy day.', last: ran(jobs.ratedAt ?? null),
+    {name: 'Ratings for content limits', line: 'Looks up ratings so Kids and Teens rows can show new titles.', every: waits('ratings'), last: ran(jobs.ratedAt ?? null),
       next: !hub.tmdb ? 'once the hub has a TMDB key' : jobs.rating ? `${jobs.rating} ${jobs.rating === 1 ? 'title' : 'titles'} to look up · ${soon}` : 'when a new title turns up'},
     // Once a week, which titles the ready-made worlds and studios rows hold (worker/suggest.ts), for "Because you watched" in Add row.
     // Once a day, what is going on in film (worker/moments.ts), for everyone's Right now row: TMDB with the hub's key, Wikidata and
     // Wikipedia's page counts with none. Nothing anyone watches is read or sent.
-    {name: 'What’s going on in film', line: 'Looks up big releases and who is being remembered, for the picked rows.', every: 'Once a day, from public pages.', last: `${ran(jobs.momentsAt ?? null)}${picks?.busy && jobs.momentsAt ? ` · on ${farOf(jobs)}` : ''}`, next: !hub.tmdb ? 'once the hub has a TMDB key' : picks?.busy && jobs.momentsAt ? 'being picked for' : undefined},
+    {name: 'What’s going on in film', line: 'Looks up big releases and who is being remembered, for the picked rows.', every: waits('moments'), last: `${ran(jobs.momentsAt ?? null)}${picks?.busy && jobs.momentsAt ? ` · on ${farOf(jobs)}` : ''}`, next: !hub.tmdb ? 'once the hub has a TMDB key' : picks?.busy && jobs.momentsAt ? 'being picked for' : undefined},
     // Once a day, what each service's and each genre's folder lists (worker/services.ts), from TMDB with the hub's key (a genre's once a
     // week) and public charts and lists: a few folders a run, only those some Home shows.
     // With the folders the last day's round made without every source answering (worker/services.ts, `missed`).
-    {name: 'Services and Genres', line: 'Works out what’s on top on each streaming service, and what each genre folder starts with, for the Services and Genres rows.', every: 'Once a day, a few folders at a time, from public pages; a genre’s TMDB part once a week.', last: `${ran(jobs.servicesAt ?? null)}${jobs.servicesOf ? ` · ${jobs.servicesOf - Math.min(jobs.servicesOf, jobs.servicesLeft ?? 0)} of ${jobs.servicesOf} done` : ''}${jobs.servicesMissed?.length ? ` · not every source answered for ${said(jobs.servicesMissed)}` : ''}`,
+    {name: 'Services and Genres', line: 'Works out what’s on top on each streaming service, and what each genre folder starts with, for the Services and Genres rows.', every: waits('services'), last: `${ran(jobs.servicesAt ?? null)}${jobs.servicesOf ? ` · ${jobs.servicesOf - Math.min(jobs.servicesOf, jobs.servicesLeft ?? 0)} of ${jobs.servicesOf} done` : ''}${jobs.servicesMissed?.length ? ` · not every source answered for ${said(jobs.servicesMissed)}` : ''}`,
       next: !hub.tmdb ? 'once the hub has a TMDB key' : jobs.servicesOf === 0 ? 'once one of those rows is on for someone without a content limit' : jobs.servicesLeft ? 'under way' : undefined},
-    {name: 'Ready-made rows', line: 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.', every: 'Once a week.', last: ran(jobs.titlesAt ?? null)},
+    {name: 'Ready-made rows', line: 'Learns which titles each ready-made row holds, so Add row can say “Because you watched or saved …”.', every: waits('titles'), last: ran(jobs.titlesAt ?? null)},
     // Whether the lists under the ready-made folders and rows are still there and hold something (worker/listcheck.ts): those that aren't, named.
-    {name: 'Ready-made lists', line: 'Checks that the lists behind the ready-made folders and rows are still there and not nearly empty.', every: 'Once a week, a few lists at a time, with the hub’s MDBList key.',
+    {name: 'Ready-made lists', line: 'Checks that the lists behind the ready-made folders and rows are still there and not nearly empty.', every: waits('lists'),
       last: `${ran(jobs.listsAt ?? null)}${!jobs.listsChecked ? '' : `${jobs.listsBad?.length ? ` · ${jobs.listsBad.length} gone or nearly empty: ${jobs.listsBad.join(', ')}` : ''}${jobs.listsUnknown ? ` · ${jobs.listsUnknown} didn’t answer` : ''}${!jobs.listsBad?.length && !jobs.listsUnknown ? ' · all there' : ''}`}`, next: !hub.mdblist ? 'once the hub has an MDBList key' : jobs.listsLeft ? 'under way' : undefined},
   ];
   const needs = needsOf(hub.people, seen?.left ?? [], now), look = new Set(needs.map(need => need.person.id)).size, levels = hub.people.filter(person => person.level);

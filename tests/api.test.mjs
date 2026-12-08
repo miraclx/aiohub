@@ -2172,6 +2172,33 @@ test('Watched titles: every stored shape at the hub, a group and a person reads 
   for (const [extra, reach] of [[{lists: true}, 'whole'], [{lists: true, history: linked}, 'mdblist'], [{lists: true, trakt: true}, 'whole'], [{trakt: true}, 'none'], [{trakt: true, history: linked}, 'none'],
     [{history: linked}, 'none'], [{history: {...linked, again: true}, trakt: true}, 'none'], [{listsKept: true}, 'none'], [{}, 'none']]) assert.equal(watchedReach(who(extra)), reach, JSON.stringify(extra));
 });
+/* The source graph as declared (src/graph.ts; docs/graph.md, step 4): which change remakes how much of a person's picks, the clocks,
+   and every edge a change marks has its mark in the Worker (worker/graph.ts). */
+test('the source graph: a finished watch re-picks one place, 3 a day; a change of rows or settings re-picks all; a watchlist change or something new going on waits for the pick hour; a change with no edge remakes nothing; each mark is there', {skip: !process.features.typescript}, async () => {
+  const {NODES, edgeOf, hourOf, reached, waitsOf} = await import('../src/graph.ts');
+  const how = (id, change) => {const edge = edgeOf(id, change); return edge && [edge.remakes, edge.most ?? null, !!edge.mark];};
+  assert.deepEqual(how('picks', 'finished'), ['one', 3, true]); assert.deepEqual(how('picks', 'rows'), ['all', null, true]);
+  assert.deepEqual(how('picks', 'watchlist'), ['clock', null, false]); assert.deepEqual(how('picks', 'moments'), ['clock', null, false]); assert.deepEqual(how('picks', 'played'), ['clock', null, false]);
+  // A finish reaches the picks and Up Next (unless Trakt hears of it), and nothing else; a watchlist change marks nothing but their activity's stamp.
+  assert.deepEqual(reached('finished').map(([id, edge]) => [id, edge.remakes]), [['ahead', 'all'], ['picks', 'one']]);
+  assert.deepEqual(reached('watchlist').filter(([, edge]) => edge.mark), []); assert.deepEqual(reached('watchlist').map(([id]) => id).sort(), ['history', 'kept', 'picks']);
+  // A change with no edge to a node remakes nothing of it.
+  for (const id of ['services', 'moments', 'everyone', 'titles', 'lists']) for (const change of ['finished', 'played', 'watchlist', 'rows']) assert.equal(edgeOf(id, change), undefined, `${id} on ${change}`);
+  // The clocks: picks at five, what is going on an hour before them (moved with them), the folders at one, Recommended and Up Next at four.
+  assert.deepEqual(['picks', 'moments', 'services', 'recs', 'ahead'].map(id => hourOf(id)), [5, 4, 1, 4, 4]);
+  assert.deepEqual([hourOf('picks', {FORYOU_HOUR: '2'}), hourOf('moments', {FORYOU_HOUR: '2'}), hourOf('moments', {FORYOU_HOUR: '0'}), hourOf('recs', {RECS_HOUR: '6'}), hourOf('ahead', {RECS_HOUR: '6'})], [2, 1, 23, 6, 6]);
+  // Every edge is on a change or a node, every output a node, every budget within a run's fifty calls; Background work's words name the hour.
+  const changes = new Set(['finished', 'played', 'watchlist', 'rows', 'accounts', 'shared', 'unshared', ...Object.keys(NODES)]);
+  for (const [id, node] of Object.entries(NODES)) {
+    for (const edge of node.edges) assert.ok(changes.has(edge.on), `${id} on ${edge.on}`);
+    for (const out of node.outputs) assert.ok(NODES[out], `${id} feeds ${out}`);
+    assert.ok(node.calls >= 0 && node.calls <= 50, id);
+    if (node.clock) assert.match(waitsOf(id, hour => `${hour}h`), /\d+h/, id);
+  }
+  assert.equal(waitsOf('picks', hour => `${hour}:00`).split('.')[0], 'Waits for 5:00 each day');
+  // The Worker has a mark for every edge that says a change marks it.
+  assert.deepEqual((await (await fetch(`${BASE}/api/__test/graph`)).json()).unmarked, []);
+});
 /* What the site works out for itself (src/data.ts), read as it is. */
 test('the Watchlist says Trakt and MDBList only where both fill it, and a season’s rows are offered by the day in UTC', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');

@@ -30,6 +30,7 @@ import {rowsOf} from '../src/data';
 import type {Row, Settings} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now, oldestFirst, plain} from './util';
+import {NODES} from '../src/graph';
 import {downloadsOf, goneKey, hiddenShows, interestOf, keysOf, listedApart, nth, startedIn, startedOf, upNextOf, watchedOf} from './rows';
 import type {Download, Fresh, Item, Opened, Seen, Watching} from './rows';
 import {FIND_OF, SHOW_OF, TMDB_OWNER, answered, askFor, readAhead, show, tmdb} from './foryou';
@@ -38,7 +39,7 @@ import {AHEAD, dayHour, recommend, scan} from './recs';
 import type {Scan} from './recs';
 import {found} from './limit';
 
-const CALLS = 16, CALLS_BESIDE = 10, DAY = 86400, SHOWS = 40, LISTED = 60, RECENT = 99 * DAY, NEW_MOST = 50, SOON = 600, RETRY = 6 * 3600, IDS = 400, SETTLED = 365 * DAY, FORGET = 30 * DAY, HUB = '#hub';
+const CALLS = NODES.ahead.calls, CALLS_BESIDE = 10, DAY = 86400, SHOWS = 40, LISTED = 60, RECENT = 99 * DAY, NEW_MOST = 50, SOON = 600, RETRY = 6 * 3600, IDS = 400, SETTLED = 365 * DAY, FORGET = 30 * DAY, HUB = '#hub';
 /* A show as TMDB last had it: its newest episode out and the next to come, each as one number (rows.ts, nth; -1 for none) with
    its day (unix seconds, 0 when TMDB gives none), and when it was looked up. */
 interface Look {t: string; last: number; aired: number; next: number; nextAt: number; at: number}
