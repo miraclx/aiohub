@@ -201,8 +201,10 @@ export async function everyoneTitles(env: Env, hub: string, limit: Limit, served
   };
   // Nothing kept of its own source, and never tried in this running copy: made while asked, so a stand-in kept for another row (a
   // chart two rows share) never answers for one whose own source was simply never asked.
+  // With nothing kept at all, a making that kept nothing a moment ago here is not tried again at once: the row is empty meanwhile.
   const got = await from(kept);
-  if (!got.items.length || (!got.own && !tried.has(at))) return make();
+  if (!got.items.length) return (lately.get(at) ?? 0) > time ? [] : make();
+  if (!got.own && !tried.has(at)) return make();
   if (got.stale && opened && (lately.get(at) ?? 0) <= time) opened.behind(at, make);
   return got.items;
 }
