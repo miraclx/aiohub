@@ -2017,8 +2017,9 @@ assert.equal(await places.count(), 5); await guest.unroute('**/api/state');
 for (let i = 0; i < 40 && !(await placesSaved(before)); i++) await owner.waitForTimeout(150);
 assert.ok(await placesSaved(before), 'the place shown again is saved'); await owner.reload(); await owner.getByRole('switch', {name: 'Add their own rows'}).waitFor(); await toggle('Add their own rows'); for (let i = 0; i < 40 && !(await can()).add; i++) await owner.waitForTimeout(150);
 assert.deepEqual(await can(), was);
-// Someone with no account at all who has watched something here (the page is told so): Up Next and New for you are theirs too,
-// in Add row, switched off as they start, each saying it comes from what they watched here and how it is put together. With an MDBList
+// Someone with no account at all who has watched something here (the page is told so): New for you is theirs too, in Add row,
+// switched off as it starts, saying it comes from what they watched here and how it is put together. Up Next is not offered: their
+// app's own Next Up covers what they play here (learned:D-RW-1). With an MDBList
 // key, New for you says the watchlist counts too. Services and Genres say what order their titles are in: the lists'
 // own, or under a content limit, for a service, the most popular on TMDB.
 const plainly = (extra = {}) => async route => {const response = await route.fetch(), body = await response.json(), me = body.hub.people[0];
@@ -2028,15 +2029,16 @@ const GENRES_MIXED = 'A tile for each genre or theme, movies and shows in turn. 
 const GENRES_SAY = 'A tile for each genre or theme. Each opens the movies and shows in it, in turn, in the order their source has them: a public list’s, or TMDB’s most popular first. Some have only movies, or only shows.';
 const saidIn = async name => {await guest.locator('.rows li', {hasText: name}).first().getByRole('button', {name: 'Edit'}).click(); const text = await guest.locator('dialog.sheet .about-row').textContent(); await closeSheet(); return text;};
 await guest.route('**/api/state', plainly()); await guest.goto(BASE + '/#/me/home'); await guest.reload(); await guest.locator('.rows li').first().waitFor();
-assert.deepEqual(await saidOff('Up Next'), ['From your activity', 'Shows you watch here that have a next episode out, the ones you watched most lately first.']);
 assert.deepEqual(await saidOff('New for you'), ['From your activity', 'New episodes of shows you watch or download here, newest first, checked once a day. A show leaves once you start the new episode.']);
+const noNext = async () => {await openAdd(); await offRow('New for you').waitFor(); const got = await offRow('Up Next').count(); await closeSheet(); return got;};
+assert.equal(await noNext(), 0, 'Up Next is not offered without Trakt');
 assert.equal(await saidIn('Services'), 'A tile for each streaming service, movies and shows in turn. Most start with what’s on top on it in the US, worked out once a day: its Top 10, its most popular and well rated, what’s new on it and what’s trending. The rest, and what comes after, is a public list in its own order, or TMDB’s most popular first.');
 assert.equal(await saidIn('Genres'), GENRES_MIXED);
 assert.equal(await saidIn('Mixed Genre Collections'), 'A tile for each theme, each opening a public list of movies and shows on that theme, in that list’s own order.');
 if (shots) {await guest.locator('.rows li', {hasText: 'Services'}).first().getByRole('button', {name: 'Edit'}).click(); await guest.waitForTimeout(300); await guest.screenshot({path: `${shots}/real-21b-by-service-about-phone.png`}); await closeSheet();}
 await guest.unroute('**/api/state'); await guest.route('**/api/state', plainly({listsKept: true, settings: {limit: 'teen'}})); await guest.reload(); await guest.locator('.rows li').first().waitFor();
 assert.deepEqual(await saidOff('New for you'), ['From your activity', 'New episodes of shows you watch or download here or have on your MDBList, and watchlist movies now out to stream. Newest first, checked once a day. A title leaves once you start it.']);
-assert.deepEqual(await saidOff('Up Next'), ['From your activity', 'Shows you watch here or on your MDBList that have a next episode out, the ones you watched most lately first.']);
+assert.equal(await noNext(), 0, 'nor with MDBList alone');
 assert.equal(await saidIn('Services'), 'A tile for each streaming service. Each opens the movies and shows on that service that fit the content limit, in turn, the most popular on TMDB first.');
 assert.equal(await saidIn('Genres'), GENRES_SAY);
 await guest.unroute('**/api/state'); await guest.reload(); await guest.locator('.rows li').first().waitFor();
