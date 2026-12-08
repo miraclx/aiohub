@@ -44,12 +44,17 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Seen: one `GET /Videos/{id}/stream.mkv?static=true` with the app's own user-agent (the one its other requests use), not the
   player's `Strand/1.0`; after the version was asked for (PlaybackInfo), with no play report. The bytes come straight from the
   stream's own address (the hub answers with a redirect). Not the `/Download` address.
-- Evidence: two downloads on the owner's Mac, 24 Nov 12:37 and 29 Nov 19:27 (logs, database).
-- Confidence: measured, 2 cases, Strand for Mac. Its Range header was not logged: whether it reads from byte 0 (`whole`) is
-  not known yet. Probe it with one test download.
-- Led to: a download is `asked` or `whole` (D-DL-1).
+- And (8 Dec, three test downloads: an episode, a film, and one cancelled halfway): one request each with no Range at all, under the
+  app's own user-agent ("Strand Mac Lab/122"; its player says `Strand/1.0`), so each was noted as read from the start (`whole`) and
+  counted as a download. A cancelled one looks the same at the hub: nothing more is sent. A download paused for over ten minutes and
+  resumed sends nothing more to the hub either (the app goes on from the address the hub redirected it to): one fetch, one download.
+- Evidence: two downloads on the owner's Mac, 24 Nov 12:37 and 29 Nov 19:27 (logs, database); the owner's three test downloads, 8 Dec
+  00:37 to 00:38, and a paused one resumed after 01:27 (logs, database).
+- Confidence: measured, 5 cases, Strand for Mac.
+- Led to: a download is `asked` or `whole` (D-DL-1), which Strand's are; a cancelled one is said as downloaded (nothing tells it
+  apart); a resumed one is not counted twice.
 - Code: `worker/rows.ts` (interestRule), `worker/front.ts` (fromStart)
-- Re-check: the first time a Strand download is logged with its Range, and after a Strand update.
+- Re-check: after a Strand update, and on another platform's Strand.
 
 ### L-DL-02 Strand opening a title
 - Tags: downloads, players
@@ -166,8 +171,7 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   from its start, more than a peek (`whole`). Built 7 Dec. The 10 that was the clause is now only the write limit
   (front.ts, NOTED_READS).
 - Overrules: `reads >= 10` (L-DL-00).
-- Open: whether a Strand download reads from byte 0 (L-DL-01). If its first read is a bounded piece under 8 MB, Strand
-  downloads will not count until `whole` takes in pieces read on from the start.
+- Settled (8 Dec): a Strand download asks for the whole file with no Range, so it is `whole` and counts (L-DL-01).
 - Code: `worker/rows.ts` (interestRule)
 
 ### D-DL-2 A play the app never reported is shown, as interest only
@@ -181,8 +185,10 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
   getting ready (L-DL-03) and shows nothing. A player opened around it (intro times asked) does not hide it, as it hides a
   download: a player that opened a title and read it that long played it. Built 7 Dec. "For you" says "Because you watched".
   The People page counts it as when they last watched.
-- Code: `worker/rows.ts` (interestRule, PLAYED, interestOf), `worker/api.ts` (Activity), `worker/foryou.ts` (because),
-  `src/activity.tsx` (unreported)
+- Code: `worker/rows.ts` (interestRule, PLAYED, interestOf), `worker/api.ts` (Activity, silentQuery), `worker/foryou.ts` (because),
+  `src/activity.tsx` (unreported), `src/data.ts` (needsOf)
+- And (8 Dec, owner): an app with such plays on 3 or more days of the last week and no play report in it is a Needs a look line, told
+  once, until it reports again ("Ask them to check <app> is up to date"): one member's app had sent none since 17 Nov.
 
 ## Play reports
 
@@ -307,6 +313,17 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Code: `worker/everyone.ts`, `docs/graph.md`
 - Re-check: after an AIOMetadata update.
 
+### L-AM-05 A setup the server no longer holds answers 401 to its removal
+- Tags: aiom, failover
+- Seen: seven old setups left on one AIOMetadata server by a 6 Dec move stayed "still to be removed": the server answered 401 to each
+  removal, as it answers a read of a setup it does not hold (a read's 401 or 404 already meant lost: native.ts, `lost`). The cleanup counted
+  only 200 and 404 as gone, so it would have tried them daily for 30 days and then given up, keys "staying there".
+- Evidence: the manager's Servers card and the cleanup's records, 8 Dec (private evidence under this id).
+- Confidence: measured, 7 setups on one server; AIOStreams' answer to the same not seen (it says 400 "invalid details" for one gone:
+  native.ts, removeSetup).
+- Led to: a 401 to a removal counts as gone, on both servers, as reads take it.
+- Code: `worker/native.ts` (removed, removeSetup)
+
 ### D-AM-1 Everybody's rows are the hub's, with a stand-in each
 - Decided: by the owner (step 3 of docs/graph.md, approved); built 8 Dec.
 - Reason: Trending, Top Rated, Popular and the Mixed Genre folders were each person's AIOMetadata setup's, on its own cache: nothing
@@ -376,6 +393,18 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Code: `worker/tiers.ts` (nextOf, sunk), `worker/failover.ts` (standing, servers), `worker/native.ts` (readyNext, homesReady), `src/pages.tsx`
 - Home: [failover.md](failover.md), Tiered readiness.
 
+### D-FO-2 Old setups are never given up on
+- Decided: 8 Dec, by the owner.
+- Reason: a setup left on a server holds keys (the debrid key in the hub's AIOStreams setup, TMDB and MDBList keys in a Home setup).
+  Given up at 30 days with its password dropped, a server that came back later kept them, and nothing could remove them any more.
+- Rule: the cleanup tries an old setup daily for 30 days, then weekly, keeping its password, until its server confirms it gone (200,
+  401 or 404: learned:L-AM-05). From 30 days the Servers card says "couldn't be removed yet. The hub keeps trying weekly; your keys may
+  still be there", and Needs a look says it once ("Old setups on <server> couldn't be removed yet..."), sent as its lines are. One given
+  up on before this (no password) can't be tried and goes as before.
+- Overrules: the 30-day give-up (native.ts, leaving, until 8 Dec).
+- Code: `worker/native.ts` (leaving, LATE_EVERY, leftShown), `src/pages.tsx` (leavingLine)
+- Home: [failover.md](failover.md), Decided.
+
 ## Player state and pictures
 
 ### L-PL-01 Strand keeps state of its own
@@ -402,6 +431,19 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Re-check: in Strand, Odin, Nuvio, Streamyfin, Swiftfin and jellyfin-web, a film in another language with the setting on Smart,
   then Never; and after an AIOMetadata update (it may start picking itself).
 
+### L-PL-04 Releases mislabel which subtitle track is forced
+- Tags: players, subtitles
+- Seen: an anime episode's English tracks were "English - Full (Forced)", flagged forced, and "English - Signs-Songs", not flagged. With
+  Subtitles on Always the hub picked the signs and songs: it took the flag at its word, and the one unflagged English track was those.
+- Evidence: 8 Dec, the owner's play with Always set (private evidence under this id).
+- Confidence: told by the owner, 1 release; the naming (Full or Dialogue, Signs & Songs, Forced, Foreign parts, SDH) is the general
+  convention of release groups, not measured across releases.
+- Led to: a track's name decides what it holds, then its flag: full, dialogue or SDH in its name is every line; signs, songs, forced or
+  foreign parts only the forced ones; neither, the flag. Always picks the full lines; the default mode on a dub picks the signs and songs.
+  What was chosen for a play is kept on its sitting and shown in Activity's details.
+- Code: `worker/front.ts` (forcedOnly, subtitlePick, trackSaid, sized), `src/activity.tsx` (DeviceLine)
+- Re-check: when a pick is reported wrong; the players' own "remember for this series" covers a person's choice meanwhile.
+
 ### L-PL-03 Nuvio's "+" is its own library
 - Tags: players, trakt, mdblist
 - Seen: Nuvio's "+" on a title sent nothing to the hub (no FavoriteItems, no UserData in 25 minutes of logs around it) and
@@ -412,6 +454,32 @@ MD MDBList, AM AIOMetadata, CF hosting, CO request cost, PL player state, PX pic
 - Led to: [players.md](players.md) says which apps' saves reach the hub; nothing in the hub can see Nuvio's.
 - Code: `worker/front.ts` (FAVOURITE)
 - Re-check: after a Nuvio update.
+
+### D-PX-1 Every folder picture is the hub's own, in its row's house style
+- Decided: 8 Dec, by the owner (the covers audit).
+- Reason: 45 of 67 folder pictures loaded from GitHub's raw files as PNGs of 380 to 400 KB (Discovery+ 2.5 MB at 1875x1080), kept
+  five minutes, about 1.2 s each: the Genres row was about 15 MB, fetched again and again; the apps got every picture from there too.
+  And Stop Motion had another row's placeholder (a documentary icon), not a still with its name like every Genres folder.
+- Rule: a folder's picture is a JPEG here (public/covers) at its row's house size for the site (Services 420x242, the rest 420x235,
+  20 to 60 KB) and twice that for the apps, sent from the hub's own address (a setup carries it: SETUPS_VERSION 16), named by its
+  content and kept for good by browsers and apps (public/_headers): a name is never given other art. A row's pictures are one style:
+  Genres a cinematic still with its name in white bottom left; Stop Motion's is a still from Coraline (TMDB) composed so, in
+  headless Chrome. Learning Corner keeps the illustrated picture the owner chose (open: a house-style one). A test holds every
+  folder to it.
+- Code: `scripts/covers.py`, `src/collections.json`, `worker/collections.json`, `worker/native.ts` (homeOf), `public/_headers`,
+  `tests/api.test.mjs`
+
+### L-PL-05 Odin asks for a title by an Id its server does not know, on each Home refresh
+- Tags: players
+- Seen: one `GET /Items/<id>?userId=` that the person's server answered 404, once per Home refresh beside Resume and Next Up (7 in 7
+  minutes); the episode then played. The Id is redacted in the logs, so what it was is not known.
+- Evidence: logs, 8 Dec, Odin, during an auto-advance (private evidence under this id).
+- Confidence: measured, 7 cases, 1 device; the cause inferred, not seen: a version's Id (the hub's exchange, rightFirst, gives a version
+  the title's Id and the title's version another's), used as an item's; or a stale item in Resume or Next Up.
+- Led to: such a 404 is said in the log as what the Id was (a version's as the app was shown them, a title of theirs, or unknown) with a
+  short hash, never the Id; one that is a version's is asked again as its title, and that answer given.
+- Code: `worker/front.ts` (asTitle, ONE_ITEM, sized)
+- Re-check: the next Odin session with the log line: `item404` says which.
 
 ### L-PX-01 Asking AIOStreams for a poster is slow
 - Tags: cost

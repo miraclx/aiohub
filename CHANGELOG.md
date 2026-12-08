@@ -18,6 +18,27 @@ Newest first. Dates are the commit dates on `main`.
 - Kinds of pick is one list: higher counts for more. Switch any kind off, drag to reorder, Reset order.
 - Each day's picks are kept 60 days so how they are chosen can be tuned, then deleted.
 
+- Servers: a server that stopped being next in line says "Standing by · ready until 15 Dec" for the week it keeps everyone's setups,
+  and the line under the lists names where your keys actually are, including those servers and any with old setups still to remove.
+- Old setups are named by their server, under its list, not on its row. One the server no longer holds now counts as removed, so
+  those left behind by an earlier move clear by themselves.
+- "History brought over to Yeb for 12 people" shows while a move's history is coming and for a day after, not for a month.
+- Subtitles read a track's name before its forced flag: "Full", "Dialogue" or "SDH" is every line, "Signs", "Songs", "Forced" or
+  "Foreign parts" only the forced ones. Always now picks an anime release's full English lines even when they are flagged forced, and
+  a dub still starts with its signs and songs.
+- Activity's details say which subtitle each play started with, and why: "Subtitles: English · Full (Always)".
+- An app asking for a title by one of its versions' Ids (Odin, on each Home refresh) gets the title instead of "not found".
+- Every folder picture is now kept by the hub, at the size it is shown, and kept by browsers and apps for good: the Genres row was
+  about 15 MB of pictures from GitHub, fetched again every few minutes, and is now well under 2 MB, loaded once.
+- Stop Motion has a picture like the other Genres: a still from Coraline with its name.
+- Call it now on the Refresh address calls again at once after a call that failed (at most once a minute). After one that went
+  through it says when: "Called at 3:33 AM. You can call again in 3 minutes."
+- New notifications, each also under Needs a look: someone's app that stopped reporting plays ("Banks: Strand on Mac hasn't reported
+  plays since 17 Nov. Ask them to check Strand is up to date."), until it reports again; old setups on a server that couldn't be
+  removed in 30 days; and "No backup downloaded in 30 days." A busy day, past 60% of the site's allowance, is told once a day.
+- The list of earlier plays to add to Trakt has each tick box beside its title, one compact row each.
+- Old setups are never given up on. After 30 days the hub keeps trying once a week until the server confirms they are gone, and
+  says so: "couldn't be removed yet. The hub keeps trying weekly; your keys may still be there."
 - Trending, Top Rated and Popular now come from the hub, made once for everyone with the same content limit. Each opens at once
   from the last list the hub kept, and a fresh one is fetched in the background. While its source is down that list stays, and with
   none kept another source stands in: TMDB's trending for Trakt's, Trakt's charts for TMDB's. Posters and details still come from

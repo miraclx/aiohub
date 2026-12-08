@@ -121,6 +121,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **When subtitles come on**, under Playback, Subtitles: "When the audio isn't in your language" (the default), Always, Only forced
   lines, Never, or As the file says; for a person, a group or the whole hub. The apps are told it with the person's language, and
   each version of a title starts with the subtitle it calls for. Some apps keep a choice of their own (Players, Subtitles on or off).
+  A track's name says what it holds before its flag does: "Full", "Dialogue" or "SDH" is every line, "Signs", "Songs", "Forced" or
+  "Foreign parts" only the forced ones, so Always picks the full lines of an anime release that flags them forced. What was chosen for
+  each play shows in Activity's details ("Subtitles: English · Full (Always)", or "none in your language").
 - **Skip credits on films.** When their AIOMetadata has no markers for a film, the hub asks IntroDB for its end credits. The
   server's own markers always win, and shows are left to it.
 - **Playback settings**, under Playback: Quality (Data saver, Balanced, Best), Largest file, Audio languages, Instant streams
@@ -226,7 +229,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   can't be used with your hub"). A change to either list, or to the live server, reaches the apps through the running copy that saved it
   at once, and the others within the minute.
 - **Refresh address**, under Hub, General: "Tells a refresher tool to reload people's apps when Home changes", with how it stands ("On ·
-  host · Last called 6:06 PM", "Off", "Last call didn't go through"), the page people can open, and Call it now, Change and Turn off.
+  host · Last called 6:06 PM", "Off", "Last call didn't go through"), the page people can open, and Call it now, Change and Turn off. Call it now waits 5 minutes after a call that went through ("Called at
+  3:33 AM. You can call again in 3 minutes.") and only a minute after one that failed.
 - **Another server, safely.** The hub tries a new AIOMetadata server first and refuses one that can't take setups. Each setup is
   made there and checked before anyone is switched, so apps stay signed in, even when the old server is down.
 - **Public servers' uptime.** Where the manager picks a server (Add a server, under each list, and the first-time setup's AIOMetadata),
@@ -235,8 +239,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   its own figure. `SERVER_UPTIME` set to `off` turns it off; off or not answering, no list and no figure. A server whose AIOMetadata
   has player apps switched off (Jellyfin off there, as it says itself) is greyed and can't be picked: "Player apps aren't switched on
   there". Asked of each AIOMetadata server with the list, so once a day at most.
-- **Old setups cleared.** Setups left on the old server are removed in the background, once a day for up to 30 days. A
-  person's own stays until their history is on the new server, and their 30 days start then. Servers says what is still there,
+- **Old setups cleared.** Setups left on the old server are removed in the background, once a day for 30 days, then once a week
+  until the server confirms they are gone: never given up on. A person's own stays until their history is on the new server, and
+  their 30 days start then. Servers says what is still there (past 30 days: "couldn't be removed yet. The hub keeps trying weekly;
+  your keys may still be there"),
   and how many people's history is brought over and how many are still being brought over; Background work has a line, Leaving old servers. A setup a server lost is made again.
 - **Streams through the hub.** Each person's setup asks the hub for streams, at an address of their own that opens nothing else,
   and the hub asks AIOStreams, passing the app's own user agent on, and hands the answer back untouched; none is kept. What
@@ -247,14 +253,17 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   after a change; Background work has a line, Keeping streams ready. A lookup the one in use fails (no answer, an error, too busy,
   or AIOStreams' own error) is asked of the next at once, and a slow one is joined by the next after six seconds, all inside the
   apps' fifteen. Nothing moves: the next lookup asks the first again. Use this one now switches at once. The card says "Also
-  ready" and how many of the hub's sources a server doesn't offer, and that the keys are kept on each.
+  ready" and how many of the hub's sources a server doesn't offer, and a line under both lists names where the keys are.
 - **A Home list.** Other AIOMetadata servers to fall back on, in order, up to three, each tried by doing as it is added (refused
   if it won't take setups or its player apps are off). Everyone's Home setup is made on each and kept the same as the one in use
   (hand edits too), a few people a run; Background work has a line, Keeping Homes ready. Use this one now switches everyone to
   theirs there at once, sends their settings first to anyone whose setup there missed a change, and then fills each one's history
   from the server they left and the hub's copy. The server left goes to the top of the list, setups kept. Setups on a listed
   server are never removed; taken off the list, they are removed as old ones are, once their history is read. The card says
-  "Also ready", or "Getting ready" with how many people's are, and that the keys are kept on each.
+  "Also ready", or "Getting ready" with how many people's are. A server that stopped being next in line says "Standing by · ready
+  until 15 Dec" for the week its setups stay. The keys line names where keys are: the live servers, the next in line, any still in
+  their week, and any with old setups still to be removed. Old setups are said under their list, by the server's name, never on its
+  row; one its server answers 401 for (it no longer holds it) counts as removed.
 - **A listed server that turns the setup down.** A Streams or Home server on a list that refuses the hub's setup (an answer, not
   silence) three runs in a row is named under its row: "<host> didn't accept the hub's setup, so it can't stand in yet." Until
   then, and while it is only silent, it is just getting ready. One it takes clears it.
@@ -275,7 +284,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   back. Nothing is kept, and nothing but the code is sent, until then; wrong codes are limited like passwords. Send a test, Change
   and Turn off once it is on. One line when the hub acted by itself or needs the manager, the same one at most once in six hours:
   servers named and people counted. And one line for each new line under Needs a look, naming the person ("Ada: Reached today's
-  limit."), or the hub's own ("The hub reached today's budget. Plays wait until midnight UTC."), sent once: not again while it stays, nor within a day of going. The hub looks every quarter hour at most, and only with an
+  limit."), or the hub's own ("The hub reached today's budget. Plays wait until midnight UTC."), sent once: not again while it stays, nor within a day of going.
+  Besides the lines above: a person's app that stopped reporting plays ("Banks: Strand on Mac hasn't reported plays since 17 Nov.
+  Ask them to check Strand is up to date.": plays it did not report on 3 days or more of the last week, and no report from it in that
+  week; until it reports again); old setups on a server still there after 30 days ("Old setups on Viren couldn't be removed yet. The
+  hub keeps trying weekly; your keys may still be there."); "No backup downloaded in 30 days."; and a busy day, past 60% of the
+  site's allowance, once a day (the bar on People says it on the page, so it is not a Needs a look line). The hub looks every quarter hour at most, and only with an
   address; its first look notes what is there already. Background work has a line, Telling you what needs a look. Never what anyone
   watches. An address kept before codes were asked for keeps working.
 - **AIOStreams can't hold up Home.** A sync sends Home changes to AIOMetadata whether or not AIOStreams answers.

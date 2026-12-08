@@ -314,14 +314,15 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // The version the app plays, said in brief (sized, versionOf), as the sitting keeps it for Activity: the one the report names
   // (MediaSourceId), or the title's only one when it names none; kept as it was when not known. Not for a tick.
   const titled = kind === 'mark' ? '' : idOf(item), source = typeof report.MediaSourceId === 'string' ? sourceOf(report.MediaSourceId) : '';
-  const version = (hub: string, person: string, title: string, named: string) => `(SELECT CASE WHEN ${named} <> '' THEN json_extract(c.items, '$.d."' || ${named} || '"') ELSE json_extract(c.items, '$.od') END FROM rows_cache c WHERE c.hub = ${hub} AND c.person = ${person} AND c.kind = 'size:' || ${title})`;
+  // With it, the subtitle it starts with as chosen for them, said (subtitlePick: `u`, `ou`), kept the same way.
+  const version = (hub: string, person: string, title: string, named: string, by = 'd', one = 'od') => `(SELECT CASE WHEN ${named} <> '' THEN json_extract(c.items, '$.${by}."' || ${named} || '"') ELSE json_extract(c.items, '$.${one}') END FROM rows_cache c WHERE c.hub = ${hub} AND c.person = ${person} AND c.kind = 'size:' || ${title})`;
   const sitting = (length: number, at: number, over: number) => {
     if (goes) {
       const got = watched({...goes, duration: length, art: '', over}, kind, at, pausedNow, stamp, before && kind !== 'start' ? before : undefined, true), from = kind === 'progress' && goes.paused === pausedNow && goes.since ? goes.since : stamp;
       // How many of its reports this pause has taken (SQLite reads the row as it was: a pause that has just begun starts from none).
       const count = resting.get(tally), reports = !pausedNow ? 0 : goes.paused && count && count.at / 1000 >= goes.since ? count.n : 1; resting.delete(tally);
       return [env.DB.prepare(`UPDATE sittings SET position = ?1, playing = ?2, reports = CASE WHEN ?3 AND paused THEN reports ELSE 0 END + ?15, pace = CASE WHEN ?3 AND paused THEN pace * max(0.0, 1 - (?5 - updated) / ${PACE}.0) ELSE 0 END + ?15,
-        paused = ?3, since = ?4, updated = ?5, place = ?6, net = ?7, parts = ?8, pauses = ?9, idle = ?10, version = coalesce(${version('?11', '?12', '?16', '?17')}, version) WHERE hub = ?11 AND person = ?12 AND item = ?13 AND started = ?14`).bind(at, playing, pausedNow, from, stamp, where.place, where.net, kind === 'mark' ? `${got.parts.replace(/ ?marked/g, '')} marked`.trim() : got.parts, got.pauses, got.idle, hub, seat.person, item, goes.started, reports, titled, source)];
+        paused = ?3, since = ?4, updated = ?5, place = ?6, net = ?7, parts = ?8, pauses = ?9, idle = ?10, version = coalesce(${version('?11', '?12', '?16', '?17')}, version), subtitles = coalesce(${version('?11', '?12', '?16', '?17', 'u', 'ou')}, subtitles) WHERE hub = ?11 AND person = ?12 AND item = ?13 AND started = ?14`).bind(at, playing, pausedNow, from, stamp, where.place, where.net, kind === 'mark' ? `${got.parts.replace(/ ?marked/g, '')} marked`.trim() : got.parts, got.pauses, got.idle, hub, seat.person, item, goes.started, reports, titled, source)];
     }
     // A stop with no sitting under way opens none: nothing was watched just then. A tick as watched is a line of its own
     // (parts "marked"), so Activity still shows it.
@@ -329,7 +330,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     // A new sitting holds the empty part where it began (see watched). Not if another report opened one since this one looked:
     // two can arrive at once.
     // It keeps how far the title had been reached before it began (`reached`), which is what says whether it got to the end.
-    return [env.DB.prepare(`INSERT OR IGNORE INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, reached, version) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?4, ?4, ?9, ?10, ?11, ?13, ${version('?1', '?2', '?14', '?15')} WHERE NOT EXISTS (SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND device = ?5 AND undone = 0 AND started > ?12)`)
+    return [env.DB.prepare(`INSERT OR IGNORE INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, reached, version, subtitles) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?4, ?4, ?9, ?10, ?11, ?13, ${version('?1', '?2', '?14', '?15')}, ${version('?1', '?2', '?14', '?15', 'u', 'ou')} WHERE NOT EXISTS (SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND device = ?5 AND undone = 0 AND started > ?12)`)
       .bind(hub, seat.person, item, stamp, seat.on, at, playing, pausedNow, where.place, where.net, kind === 'mark' ? 'marked' : `${at}-${at}`, latest?.started ?? -1, had, titled, source)];
   };
   // Sittings not heard from in 180 days go, now and then (and what is left of the starts once kept, migration 0010).
@@ -945,21 +946,38 @@ async function sized(env: Env, seat: Seat, id: string, text: string) {
   let sources: unknown;
   try {sources = (JSON.parse(text) as {MediaSources?: unknown})?.MediaSources;} catch {return;}
   if (!Array.isArray(sources) || !sources.length) return;
-  const s: Record<string, number> = {}, d: Record<string, string> = {};
-  for (const source of sources as {Id?: unknown; Size?: unknown; Name?: unknown; MediaStreams?: unknown}[]) {
+  const s: Record<string, number> = {}, d: Record<string, string> = {}, u: Record<string, string> = {}, v: string[] = [], wanted = wantedOf(seat);
+  for (const source of sources as {Id?: unknown; Size?: unknown; Name?: unknown; MediaStreams?: unknown; DefaultAudioStreamIndex?: unknown}[]) {
     const at = typeof source?.Id === 'string' ? sourceOf(source.Id) : '', size = Number(source?.Size), said = at ? versionOf(source) : '';
+    if (at) v.push(at);
     if (at && Number.isSafeInteger(size) && size > 0) s[at] = size;
     if (said) d[at] = said;
+    // The subtitle it starts with, said (subtitlePick), for the sitting that plays it.
+    const subs = at && source ? subtitlePick(source, seat.mode, wanted).said : ''; if (subs) u[at] = subs;
   }
-  if (!Object.keys(s).length && !Object.keys(d).length) return;
-  const single = sources.length === 1, one = single ? Object.values(s)[0] ?? null : null, od = single ? Object.values(d)[0] ?? null : null;
-  const item = idOf(id), items = JSON.stringify({s, d, ...(one ? {one} : {}), ...(od ? {od} : {})}), key = `${seat.hub}/${seat.person}/${item}`, known = sizesAt.get(key);
+  if (!v.length) return;
+  const single = sources.length === 1, one = single ? Object.values(s)[0] ?? null : null, od = single ? Object.values(d)[0] ?? null : null, ou = single ? Object.values(u)[0] ?? null : null;
+  // `v`: every version's Id as the app was shown it, and `t` the title's own as it asked, for a single-item lookup by a version's Id (see
+  // asTitle).
+  const uu = Object.keys(u).length ? {u} : {}, item = idOf(id), items = JSON.stringify({s, d, ...uu, v, t: id, ...(one ? {one} : {}), ...(od ? {od} : {}), ...(ou ? {ou} : {})}), key = `${seat.hub}/${seat.person}/${item}`, known = sizesAt.get(key);
   if (known && known.items === items && Date.now() - known.at < 3_600_000) return;
   if (sizesAt.size > 5000) sizesAt.clear();
   sizesAt.set(key, {items, at: Date.now()});
   const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND kind LIKE 'size:%' AND at < ?").bind(seat.hub, now() - 7 * 86400)] : [];
   await env.DB.batch([env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, 'size:' || ?3, ?4, ?5) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = json_patch(rows_cache.items, ?6)")
-    .bind(seat.hub, seat.person, item, now(), items, JSON.stringify({s, d, one, od})), ...tidy]);
+    .bind(seat.hub, seat.person, item, now(), items, JSON.stringify({s, d, ...uu, v, t: id, one, od, ou})), ...tidy]);
+}
+/* A single title asked for by Id (GET /Items/{id}, /Users/{id}/Items/{id}) that their server answered 404 (learned:L-PL-05): what the Id
+   was, said in the log without the Id (a short hash of it, so repeats can be told apart): one of a title's versions as the app was shown
+   them (sized, `v`: a version's Id, or one rightFirst exchanged), a title of theirs (one they were offered versions of), or neither. A
+   version's: the title it belongs to, to ask for instead (`title`). Only on such a 404; one read of their size rows. */
+const ONE_ITEM = /^(\/users\/[^/]+)?\/items\/([^/]+)$/;
+async function asTitle(env: Env, seat: Seat, id: string): Promise<{kind: 'version' | 'title' | 'unknown'; title?: string}> {
+  const at = idOf(id), row = await env.DB.prepare(`SELECT substr(kind, 6) AS item, json_extract(items, '$.t') AS title, EXISTS (SELECT 1 FROM json_each(items, '$.v') WHERE value = ?3) AS version FROM rows_cache
+    WHERE hub = ?1 AND person = ?2 AND kind >= 'size:' AND kind < 'size;' AND (kind = 'size:' || ?3 OR EXISTS (SELECT 1 FROM json_each(items, '$.v') WHERE value = ?3)) ORDER BY version DESC LIMIT 1`).bind(seat.hub, seat.person, at).first<{item: string; title: string | null; version: number}>().catch(() => null);
+  const kind = !row ? 'unknown' : row.version && row.item !== at ? 'version' : 'title';
+  console.log(JSON.stringify({item404: kind, id: (await sha(`${seat.hub}/${at}`)).slice(0, 8)}));
+  return kind === 'version' ? {kind, title: row!.title || row!.item} : {kind};
 }
 /* A title's intro and credits times asked for by an app (migration 0038): only a player asks for those, as it opens the title, so
    a file fetched by that device around then was a play, however soon it was closed, and never a download (api.ts; learned:L-DL-02). Kept on the
@@ -1244,20 +1262,43 @@ function subtitled(text: string, seat: Pick<Seat, 'subs' | 'audio' | 'mode'>) {
   return JSON.stringify(user);
 }
 const USER = /^\/users(\/[^/]+)?$/;
-/* The subtitle a version starts with, by the person's mode (above): an index of its streams, -1 for none, or undefined to leave it. */
-type Track = {Type?: unknown; Index?: unknown; Language?: unknown; IsForced?: unknown};
-function subtitleIndex(source: {MediaStreams?: unknown; DefaultAudioStreamIndex?: unknown}, mode: SubtitleMode, wanted: string[]): number | undefined {
-  if (mode === 'file' || !Array.isArray(source.MediaStreams)) return undefined;
+/* The subtitle a version starts with, by the person's mode (above): an index of its streams, -1 for none, or undefined to leave it; and
+   the choice said for Activity (`said`, kept on the sitting that plays it: sized, note): the track picked, its language and its name
+   ("English · Full"), or none and why, then the mode's reason in brackets ("(Always)"); '' for As the file says, where nothing is chosen,
+   and for a version with no subtitles.
+   Whether a track holds every line or only the forced ones is read from its name first, then its flag (forcedOnly). */
+type Track = {Type?: unknown; Index?: unknown; Language?: unknown; IsForced?: unknown; Title?: unknown; DisplayTitle?: unknown};
+/* Releases mislabel the forced flag (learned:L-PL-04: "English - Full (Forced)" flagged forced beside "English - Signs-Songs" not):
+   a name saying full, dialogue or SDH holds every line; one saying signs, songs, forced or foreign parts only the forced ones; a name
+   saying neither, its flag. The name is its Title, else the label the server made of it (DisplayTitle). */
+const FULL_LINES = /\b(full|dialogue|dialog|sdh)\b/i, FORCED_LINES = /\b(signs?|songs?|forced|foreign)\b/i;
+const trackName = (track: Track) => typeof track.Title === 'string' && track.Title.trim() ? track.Title : typeof track.DisplayTitle === 'string' ? track.DisplayTitle : '';
+export const forcedOnly = (track: Track) => {const name = trackName(track); return FULL_LINES.test(name) ? false : FORCED_LINES.test(name) ? true : !!track.IsForced;};
+const WHY: Record<SubtitleMode, string> = {smart: '', always: 'Always', forced: 'Only forced lines', never: 'Never', file: ''};
+export function subtitlePick(source: {MediaStreams?: unknown; DefaultAudioStreamIndex?: unknown}, mode: SubtitleMode, wanted: string[]): {index?: number; said: string} {
+  if (mode === 'file' || !Array.isArray(source.MediaStreams)) return {said: ''};
   const streams = source.MediaStreams as Track[], lang = (track: Track) => String(track.Language ?? '').toLowerCase().split(/[-_]/)[0], theirs = (track: Track) => wanted.includes(lang(track));
   const subs = streams.filter(track => track.Type === 'Subtitle' && typeof track.Index === 'number'), rank = (track: Track) => {const at = wanted.indexOf(lang(track)); return at < 0 ? wanted.length : at;};
   const best = (list: Track[]) => [...list].sort((a, b) => rank(a) - rank(b))[0];
   const audios = streams.filter(track => track.Type === 'Audio'), audio = audios.find(track => track.Index === source.DefaultAudioStreamIndex) ?? audios[0];
   const heard = audio ? lang(audio) : '', foreign = !!heard && heard !== 'und' && !theirs(audio!);
-  const full = best(subs.filter(track => theirs(track) && !track.IsForced)) ?? best(subs.filter(theirs)), forced = best(subs.filter(track => !!track.IsForced));
-  if (!subs.length) return undefined;
+  const full = best(subs.filter(track => theirs(track) && !forcedOnly(track))) ?? best(subs.filter(theirs)), forced = best(subs.filter(forcedOnly));
+  const why = `(${WHY[mode] || (foreign ? 'the audio isn’t in your language' : 'the audio is in your language')})`;
+  if (!subs.length) return {said: ''};
   // Theirs called for and none there: left as their server gave it (the app's own choice), as a Jellyfin server would fall back.
   const wantsTheirs = mode === 'always' || (mode === 'smart' && foreign), picked = mode === 'never' ? undefined : mode === 'forced' ? forced : wantsTheirs ? full : forced;
-  return picked ? picked.Index as number : wantsTheirs ? undefined : -1;
+  if (picked) return {index: picked.Index as number, said: `${trackSaid(picked, lang(picked))} ${why}`};
+  return wantsTheirs ? {said: `none in your language ${why}`} : {index: -1, said: `${mode === 'never' ? 'off' : 'no forced lines'} ${why}`};
+}
+const subtitleIndex = (source: {MediaStreams?: unknown; DefaultAudioStreamIndex?: unknown}, mode: SubtitleMode, wanted: string[]) => subtitlePick(source, mode, wanted).index;
+/* A track as Activity says it: its language's name, then its name without the language and the brackets a mislabel adds ("English -
+   Full (Forced)" is "English · Full"), at most 40 characters; with no name of its own, "forced lines" for one that holds only those. */
+function trackSaid(track: Track, code: string) {
+  const language = LANGUAGES.find(one => one.tracks.includes(code))?.name ?? (code && code !== 'und' ? code.toUpperCase() : '');
+  let name = trackName(track).trim();
+  if (language) name = name.replace(new RegExp(`^${language.replace(/[^a-z]/gi, '')}\\b`, 'i'), '');
+  name = name.replace(/[([](forced|default)[)\]]/gi, '').replace(/^[\s\-–:·|,]+|[\s\-–:·|,]+$/g, '').replace(/^[([](.*)[)\]]$/, '$1').trim().slice(0, 40);
+  return [language, name || (forcedOnly(track) ? 'forced lines' : '')].filter(Boolean).join(' · ') || 'a track with no language';
 }
 function startingSubtitles(text: string, seat: Pick<Seat, 'subs' | 'audio' | 'mode'>) {
   if (seat.mode === 'file') return text;
@@ -1716,7 +1757,14 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     } else reached = await first;
   }
   try {reached ??= await reachNow();} catch (error) {await touch(); throw error;}
-  const {live, upstream} = reached;
+  const {live} = reached;
+  let {upstream} = reached;
+  // A single title asked for by a version's Id, which their server does not know (asTitle): asked again as the title it belongs to.
+  const single = live && request.method === 'GET' && upstream.status === 404 ? ONE_ITEM.exec(lower) : null, lookedUp = single && live ? await asTitle(env, live, path.split('/').pop()!) : null;
+  if (live && single && lookedUp?.title) {
+    const again = await send(live, swap(forward.slice(0, forward.length - single[2].length) + lookedUp.title + search, [[token, live.up], [live.jf, live.upId]])).catch(() => null);
+    if (again?.ok) {await upstream.body?.cancel(); upstream = again;} else await again?.body?.cancel();
+  }
   if (upstream.status === 101) return upstream;
   await touch(upstream.status);
   // A heart made or taken away in an app, once their own server took it (2xx): passed on to their Trakt watchlist if they
@@ -1752,6 +1800,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const location = upstream.headers.get('location'), from = live?.base ?? env.UP_ORIGIN + MOUNT;
   if (location) out.set('location', location.startsWith(from) ? base + location.slice(from.length) : location);
   out.set('x-hub-upstream-ms', String(Date.now() - started));
+  if (lookedUp) out.set('x-hub-item', lookedUp.kind);
   if (live?.from) out.set('x-hub-from', 'ready');
   if (picture && upstream.status === 302 && location && !location.startsWith(env.UP_ORIGIN)) {
     if (pictures.size > 5000) pictures.clear();
