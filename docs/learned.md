@@ -486,7 +486,7 @@ HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, S
   that whoever runs the hub can bring them back. The manager is told ("<Name> left the hub." on Needs a look and in notifications), sees
   them as Left on People, and brings them back (playing, syncing and the background work on again; their setups made again; their apps
   sign in again with the new app password) or removes them as anyone is removed.
-- Code: `worker/api.ts` (leave, back, leftState), `worker/util.ts` (stayed), `src/graph.ts`, `migrations/0085_leaving.sql`, `src/data.ts` (needsOf, leftSaid), `src/pages.tsx` (LeftActions, JoinPage)
+- Code: `worker/api.ts` (leave, back, leftState), `worker/util.ts` (stayed), `src/graph.ts`, `migrations/0086_leaving.sql`, `src/data.ts` (needsOf, leftSaid), `src/pages.tsx` (LeftActions, JoinPage)
 - Home: [features.md](features.md), People and limits; [PRIVACY.md](../PRIVACY.md), Leaving a hub.
 
 ## Player state and pictures
