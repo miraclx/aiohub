@@ -4074,6 +4074,17 @@ const decAgo = days => new Date(DEC - Math.round(days * DAY) * 1000).toISOString
 const fyOf = name => catalogsOf(name).filter(item => /\.fy-|foryou_|^flixpatrol\./.test(item.id));
 const picksOf = person => JSON.parse(sql(`SELECT picks FROM foryou WHERE person = '${person}'`)[0]?.picks ?? 'null');
 const settle = async time => {for (let n = 0; n < 6 && (sql('SELECT hub FROM foryou_sync').length || n === 0); n++) await cron(time + n * 5 * MIN); assert.deepEqual(sql('SELECT hub FROM foryou_sync'), []);};
+// A change of someone's picks waits for a run of its own for what comes first: their Trakt read when it is due (a Trakt just
+// connected), the hub's look at what is going on for a Right now place (foryou.ts, pickChanged), and the step never takes two runs in
+// a row. So runs every five minutes from `time` until it is picked, then settle from there. (settle alone stops once no setups wait,
+// and that can come before the pick: the setups an account change flagged are saved by the hub itself, 0.4 s on in the tests, api.ts
+// pushed.) The time it got to.
+const picked = async (person, time) => {
+  let at = time;
+  for (let n = 0; n < 6 && (n === 0 || sql(`SELECT 1 FROM rows_cache WHERE person = '${person}' AND kind = 'foryou_changed'`).length); n++, at += 5 * MIN) await cron(at);
+  assert.deepEqual(sql(`SELECT person FROM rows_cache WHERE person = '${person}' AND kind = 'foryou_changed'`), [], 'her change is picked');
+  await settle(at); return at;
+};
 const setPerson = async (id, change) => {const me = (await owner('GET', '/api/state')).body.hub.people.find(item => item.id === id);
   const got = await owner('PUT', `/api/people/${id}`, {name: me.name, groupId: me.groupId, rows: me.rows, picks: me.picks, settings: me.settings, can: me.can, paused: me.paused, trakt: me.trakt, lists: me.lists, v: me.v, ...change(me)}); assert.equal(got.status, 200, JSON.stringify(got.body));};
 const KINDS = ['because', 'series', 'pickup', 'actor', 'crew', 'genres', 'different', 'seasonal', 'top10', 'new'], only = (...kinds) => KINDS.filter(kind => !kinds.includes(kind));
@@ -4303,8 +4314,9 @@ test('Pick back up looks at every show she left, not only the first few: a show 
   trakt.expiresIn = 7 * 86400; await connect(); const history = trakt.history; trakt.history = [];
   trakt.upNext = [4, 5, 6].map(n => ({show: left(n), progress: {aired: 10, completed: 1}})); sql("DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'next%' OR kind LIKE 'history%')");
   const asked = fake.tmdb.length;
+  // Her change takes three runs: her Trakt read (just connected), the hub's look at what is going on (a Right now place), the pick.
   await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('pickup')}}));
-  await cron(DEC + 108 * MIN); await settle(DEC + 110 * MIN);
+  await picked('ada', DEC + 108 * MIN);
   const row = fyOf('Ada').find(item => item.name === 'Pick back up'); assert.ok(row, JSON.stringify(fyOf('Ada').map(item => item.name)));
   // All three of Trakt's are in it, after Fargo, most recently watched first; none of the three she is caught up on.
   assert.equal(row.id, 'custom.aiohub_rows.series.foryou_upnext_60622-7804-7805-7806');
@@ -4314,7 +4326,7 @@ test('Pick back up looks at every show she left, not only the first few: a show 
   assert.equal((await adaSite('DELETE', '/api/people/ada/scrobble')).status, 200); trakt.history = history; trakt.upNext = null;
   sql("DELETE FROM plays WHERE person = 'ada' AND item LIKE 'left-%'; DELETE FROM rows_cache WHERE person = 'ada' AND (kind LIKE 'next%' OR kind LIKE 'history%')");
   // Without Trakt again the row is as the test before left it: Fargo alone.
-  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('crew', 'genres', 'pickup')}})); await cron(DEC + 112 * MIN); await settle(DEC + 114 * MIN);
+  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('crew', 'genres', 'pickup')}})); await picked('ada', DEC + 112 * MIN);
   assert.equal(fyOf('Ada').find(item => item.name === 'Pick back up').id, 'custom.aiohub_rows.series.foryou_upnext_60622');
 });
 test('Top 10 comes from FlixPatrol through AIOMetadata, every service charted there a candidate, the best one row on a quiet day, and a chart the hub put in is taken out again; a pick shown yesterday that is not timely counts for less the next day', async () => {
