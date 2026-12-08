@@ -14,11 +14,12 @@ Newest first. Dates are the commit dates on `main`.
   many calls come.
 - Kinds of pick: a kind holding two rows names each row's pick beside its number, one a line, so the second is as readable as the
   first.
-- Picked rows on the site's Home editor say "Picked · Row 2" where other rows have their switch, the same number Kinds of pick shows,
-  so a row named by today's pick is told from the rest. An empty one reads "Nothing good enough today".
-- Home differences: a person's or a group's Home of its own says how it differs from the one above it: "3 changes from the hub's
-  Home · Reset", a dot beside each row added (filled) or moved or renamed (outlined; hover or tap for which), the rows only the Home
-  above shows, and rows added above since, each with Add here.
+- Picked rows on the site's Home editor carry a pill where other rows have their switch, the same number Kinds of pick shows: "Picked ·
+  Row 2" on a row named by today's pick, "Row 2" on one titled "Today's pick" (a hub's or group's Home, or nothing today).
+- Home differences: a person's or a group's Home of its own shows how it differs from the one above it in the list: a dot beside each
+  row added (filled) or moved or renamed (outlined; hover or tap for which), and dimmed rows at their places for what only the Home
+  above shows or was added there since ("Only on the hub's Home", "New on the hub's Home"), each with Add here. "Reset to the hub's
+  Home" sits in the header when there is something to reset.
 
 - Picked rows: For you and Right now are one kind of row now. Each day everything that could be picked for someone goes in one pool
   and is scored by how much it is about them (their watchlist, a series they've seen, what they watched lately), how timely it is (a
