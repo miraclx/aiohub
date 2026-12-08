@@ -100,9 +100,10 @@ AIOHub stands on other people's work:
 - [AIOStreams](https://github.com/Viren070/AIOStreams) by Viren070, which finds the streams.
 - [AIOMetadata](https://github.com/cedya77/aiometadata) by cedya77, which builds the rows, artwork and search.
 - Yeb, who runs the ForTheWeak servers a new copy starts on.
-- [fusion-starter-kit](https://github.com/itsrenoria/fusion-starter-kit) by itsrenoria, for the collection artwork (copies kept here, at
-  the size they are shown).
+- [fusion-starter-kit](https://github.com/itsrenoria/fusion-starter-kit) by itsrenoria, for the collection artwork.
+- [Kometa's Default Images](https://github.com/Kometa-Team/Default-Images), for the channel and studio logos.
 - TMDB, for the still on the Stop Motion folder.
+- Which picture comes from where, and what each source's terms say: [public/covers/CREDITS.md](public/covers/CREDITS.md).
 - TMDB, MDBList and Trakt for the data, and Jellyfin for the protocol every player app here speaks.
 
 ## Licence
