@@ -1699,6 +1699,21 @@ test('a kept history page carries each title’s ids beside it, made as it is wr
     put('history', page(7)); const now = both().find(row => row.kind === 'history'); assert.equal(now.ids, now.made); assert.equal(JSON.parse(now.ids).length, 7);
   } finally {sql("DELETE FROM rows_cache WHERE person = 'ben' AND kind IN ('history', 'history.2', 'mdb_history', 'watchlist')");}
 });
+/* The hub's secrets read by kind (secrets_kind), never every secret of the hub for a few of them: Background work's lines on the manager's
+   page, and the setups a server check opens. Here two hundred more secrets of the hub that none of them asks for. */
+test('a few kinds of the hub’s secrets are read by kind, not by reading every secret of the hub', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id;
+  sql(`INSERT INTO secrets (hub, owner, kind, value) SELECT '${hubId}', 'filler', 'filler.' || j.value, 'x' FROM json_each('[${Array.from({length: 200}, (_, n) => n)}]') j`);
+  try {
+    await idle(); await readsLog();
+    assert.equal((await owner('GET', '/api/state')).status, 200); await idle();
+    const status = (await readsLog()).filter(one => one.sql.startsWith("SELECT (SELECT at FROM runs WHERE job = 'cron')"));
+    assert.ok(status.length === 1 && status[0].read < 200, JSON.stringify(status));
+    const step = await fetch(`${BASE}/api/__test/step?name=failover`, {method: 'POST'}); assert.equal(step.status, 200); await idle();
+    const vault = (await readsLog()).filter(one => one.sql.startsWith('SELECT owner, kind, value FROM secrets WHERE +hub'));
+    assert.ok(vault.every(one => one.read < 60), JSON.stringify(vault));
+  } finally {sql(`DELETE FROM secrets WHERE hub = '${hubId}' AND owner = 'filler'`);}
+});
 test('the servers’ uptime: asked of the tracker only when the card or picker opens, with whether each AIOMetadata server has player apps on (once, with it), by a plain GET that says nothing of the hub, kept a day as host, name and 30-day figure for its AIOMetadata and AIOStreams groups alone, each by its exact host; the manager’s alone; nothing shown while it does not answer, asked again later; switched off, never asked', async () => {
   const service = (host, group, d30, hoster, scheme = 'https') => ({id: `x-${host}`, name: `${group} (${hoster})`, url: `${scheme}://${host}/configure/`, group, hoster, last: {state: 'UP'}, uptimeWindows: {h24: 100, d7: 100, d30}, days: [{date: '2026-12-01', uptime: d30}]});
   fake.uptime = {generatedAt: '2026-12-05T00:00:00Z', source: {name: 'IbbyLabs Uptime Tracker', url: 'https://elsewhere.example'}, services: [
