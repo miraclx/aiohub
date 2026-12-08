@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-08
 
+- Someone paused or past the day's limit no longer sees an empty Watchlist (or any of their own rows with nothing in it) as an
+  empty library in the apps: it is left out, as it is the rest of the time.
 - Background work says what yesterday meant: "Background work kept up yesterday, with room to spare.", "only just kept up" or
   "fell behind yesterday: syncs and rows came later.", with how many runs had work on hover.
 - Picked rows: For you and Right now are one kind of row now. Each day everything that could be picked for someone goes in one pool
