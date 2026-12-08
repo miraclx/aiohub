@@ -772,6 +772,10 @@ const NAMED = 40;
 export const directorRow = (who: string, title: string) => [`${who}, director of ${title}`, `${who.split(' ').at(-1)}, director of ${title}`].find(name => name.length <= NAMED) ?? `More from ${who}`;
 // BAR: the least a pick is used at, with a reason of its own (A or T) of REASON at least. PER_KIND: of a kind among someone's places.
 export const BAR = 40, REASON = 15, PER_KIND = 2;
+/* How picks are scored and chosen (scoreOf, arrange, the candidates in worker/foryou.ts), as a number in each person's pick signature
+   (foryou.ts, placesOf): bumped with a change to them, it makes every Home a change, re-picked once through the changes queue, one
+   person a run (learned:D-PK-3). 2: the one pool of 8 Dec 2026. */
+export const PICKS_VERSION = 2;
 const tenth = (n: number) => Math.round(n * 10) / 10;
 export function scoreOf<T extends {kind: string; parts?: Partial<Parts>}>(pick: T, order: string[]): T & {parts: Parts; score: number} {
   const {A = 0, T = 0, Q = 0, F = 0} = pick.parts ?? {}, K = weightOf(order, pick.kind);
