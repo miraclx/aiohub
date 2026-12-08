@@ -588,7 +588,9 @@ export function differences(here: Row[], above: Row[], level: Level, name: strin
   seq.forEach((value, i) => {for (let j = 0; j < i; j++) if (seq[j] < value && runs[j] + 1 > runs[i]) {runs[i] = runs[j] + 1; back[i] = j;}});
   const stays = new Set<string>();
   for (let i = runs.length ? runs.indexOf(Math.max(...runs)) : -1; i >= 0; i = back[i]) stays.add(both[i]);
-  const folders = (row: Row) => JSON.stringify([row.covers ?? null, row.tiles ?? null]);
+  // Folders as they are known now on both sides (foldersNow): a Home saved before a picture moved names it as it was then
+  // (public/art; learned:D-PX-1), which is no arranging of its own.
+  const folders = (row: Row) => JSON.stringify([row.covers && COLLECTION.has(row.id) ? foldersNow(row.id, row.covers) : row.covers ?? null, row.tiles ?? null]);
   for (const row of here.filter(item => item.on)) {
     const was = there.get(row.id);
     if (!was?.on) {marks[row.id] = {added: true, says: was ? 'Switched on here' : row.origin === level ? 'Added here' : `No longer on ${name}`}; continue;}
@@ -609,17 +611,17 @@ export function addFrom(here: Row[], above: Row[], row: Row): Row[] {
    they come thin, and shows with a rating read loosely slip through. Teen loses Adult Animation. The site shows the same folders the
    player apps get (native.ts). */
 // (By the folder's name, as its picture is named by its content: scripts/covers.py.)
-const GENRE = (title: string) => COLLECTION.get('movies-by-genre')!.folders.find(folder => folder.title === title)!.image;
+const pictureOf = (row: string) => (title: string) => COLLECTION.get(row)!.folders.find(folder => folder.title === title)!.image, GENRE = pictureOf('movies-by-genre'), SERVICE = pictureOf('movies-by-service');
 const KIDS_ONLY: Record<string, {[K in Kind]?: string[]}> = {
   'movies-by-genre': {movie: ['Kids', 'Family Movie Night', 'Favorite Cartoons', 'Lovable Monsters', 'Animated Comedies', 'Animation'].map(GENRE), series: ['Kids', 'Nature'].map(GENRE)},
 };
-const NOT_FOR_TEEN: Record<string, {[K in Kind]?: string[]}> = {'movies-by-genre': {movie: ['/covers/17.jpg']}};
+const NOT_FOR_TEEN: Record<string, {[K in Kind]?: string[]}> = {'movies-by-genre': {movie: [GENRE('Adult Animation')]}};
 /* By-service folders under a limit come from TMDB's where-to-watch instead of the public lists, asking for rated films only (and
    for Kids, what is made for children): the lists let mature shows through. Shows TMDB cannot be asked to rate: AIOMetadata takes
    out what is rated above the limit (worker/native.ts). Provider ids as AIOMetadata 4.1.0 uses them, each asked for in the one country
    the Services folders go by for everyone (SERVICE_COUNTRY; worker/services.ts): all six are there. */
 export const SERVICE_COUNTRY = 'US';
-const SERVICES: Record<string, {provider: string; region: string}> = Object.fromEntries(Object.entries({'/covers/00.jpg': '350', '/covers/01.jpg': '8', '/covers/02.jpg': '337', '/covers/03.jpg': '1899', '/covers/04.jpg': '9', '/covers/05.jpg': '2303'}).map(([image, provider]) => [image, {provider, region: SERVICE_COUNTRY}]));
+const SERVICES: Record<string, {provider: string; region: string}> = Object.fromEntries(Object.entries({'Apple TV': '350', Netflix: '8', 'Disney+': '337', 'HBO Max': '1899', 'Prime Video': '9', 'Paramount+': '2303'}).map(([title, provider]) => [SERVICE(title), {provider, region: SERVICE_COUNTRY}]));
 /* The US ratings each content limit lets through, for movies and for shows: what a TMDB search for films is asked
    for under it (native.ts), and what a title the hub lists itself must be rated, film or show (worker/limit.ts). */
 export const CERTS: Record<string, Record<'movie' | 'series', string>> = {kids: {movie: 'G|PG', series: 'TV-Y|TV-Y7|TV-G|TV-PG'}, teen: {movie: 'G|PG|PG-13', series: 'TV-Y|TV-Y7|TV-G|TV-PG|TV-14'}};
@@ -933,15 +935,17 @@ export type Section = typeof SECTIONS[number]['id'];
 const TODAY = '__tmdb_date__:today:to';
 const tmdbOnly = (parts: Suggestion['parts']) => parts.every(item => !('mdblist' in item.part));
 const one = (id: string, title: string, kind: string, part: Part, extra: Partial<Suggestion> & {section: Section}): Suggestion => ({id, title, kind, source: 'mdblist' in part ? 'MDBList' : 'TMDB', parts: [{title, part}], ...extra});
-// Folder art for suggested collections, shown as each folder's tile in the apps, from the hub's own address at twice the size an app
-// shows it (worker/native.ts; learned:D-PX-1): Kometa's default images (Kometa-Team/Default-Images at ab842c4), and ours where it has
-// none (public/covers/cbbc.jpg; the 2023 CBBC logo is public domain), each made 400x600 by ffmpeg as scripts/covers.py makes the rest.
-const POSTERS: Record<string, string> = {'Disney Channel': 'disney-channel-ece46951', 'Disney Junior': 'disney-junior-8f0c11ec', 'Disney XD': 'disney-xd-48825d3f',
-  'Cartoon Network': 'cartoon-network-28a94c0c', Nickelodeon: 'nickelodeon-89fa1263', 'Nick Jr.': 'nick-jr-df993fbe', 'PBS Kids': 'pbs-kids-d9c48f2f',
-  CBeebies: 'cbeebies-f5a0567e', CBBC: 'cbbc-2668f513', Pixar: 'pixar-0b81b86a', 'Disney Animation': 'disney-animation-97158fdc', DreamWorks: 'dreamworks-4db7f7db',
-  Illumination: 'illumination-a0077e91', 'Sony Animation': 'sony-animation-e52a5090', 'Studio Ghibli': 'studio-ghibli-21e9ad35', Aardman: 'aardman-6c0d3df1',
-  LAIKA: 'laika-a8972fc2'};
-export const posterOf = (title: string) => `/covers/poster-${POSTERS[title]}.jpg`;
+// Folder art for suggested collections, shown as each folder's tile in the apps and on the site, from the hub's own address at twice
+// the size an app shows it (worker/native.ts; learned:D-PX-1): Kometa's default images (Kometa-Team/Default-Images at ab842c4,
+// public/art/kometa), and ours where it has none (public/art/aiohub, made from scripts/art/cbbc.jpg: the 2023 CBBC logo, public
+// domain), each made 400x600 by ffmpeg as scripts/covers.py makes the rest.
+const POSTERS: Record<string, string> = {'Disney Channel': 'kometa/poster-disney-channel-ece46951', 'Disney Junior': 'kometa/poster-disney-junior-8f0c11ec',
+  'Disney XD': 'kometa/poster-disney-xd-48825d3f', 'Cartoon Network': 'kometa/poster-cartoon-network-28a94c0c', Nickelodeon: 'kometa/poster-nickelodeon-89fa1263',
+  'Nick Jr.': 'kometa/poster-nick-jr-df993fbe', 'PBS Kids': 'kometa/poster-pbs-kids-d9c48f2f', CBeebies: 'kometa/poster-cbeebies-f5a0567e', CBBC: 'aiohub/poster-cbbc-2668f513',
+  Pixar: 'kometa/poster-pixar-0b81b86a', 'Disney Animation': 'kometa/poster-disney-animation-97158fdc', DreamWorks: 'kometa/poster-dreamworks-4db7f7db',
+  Illumination: 'kometa/poster-illumination-a0077e91', 'Sony Animation': 'kometa/poster-sony-animation-e52a5090', 'Studio Ghibli': 'kometa/poster-studio-ghibli-21e9ad35',
+  Aardman: 'kometa/poster-aardman-6c0d3df1', LAIKA: 'kometa/poster-laika-a8972fc2'};
+export const posterOf = (title: string) => `/art/${POSTERS[title]}.jpg`;
 const tabs = (id: string, title: string, parts: Suggestion['parts'], extra: Partial<Suggestion> & {section: Section}): Suggestion => ({id, title, kind: `Collection · ${parts.length} folders`, source: tmdbOnly(parts) ? 'TMDB' : 'mdblist' in parts[0].part && parts.every(item => 'mdblist' in item.part) ? 'MDBList' : 'TMDB and MDBList', parts, ...extra});
 const list = (id: number, type: 'movie' | 'series', title: string, extra: Partial<Suggestion> & {section: Section}) => one(`mdblist.${id}.${type}`, title, type === 'movie' ? 'Movies' : 'Series', {mdblist: id, type}, extra);
 // The order is the fixed popularity order: what most households reach for first.

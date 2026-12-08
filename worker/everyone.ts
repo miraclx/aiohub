@@ -152,7 +152,7 @@ export const EVERYONE: Record<string, Everyone> = Object.fromEntries(KINDS.flatM
    their setup's. */
 const MIXED_ROW = 'mixed-genre';
 const MIXED: Record<string, Everyone> = {
-  '/covers/33.jpg': row('mixed_learning_corner', 'all', 'Learning Corner', DAY, () => [list('jeor/history-politics')]),
+  '/art/fusion-starter-kit/learning-corner-93685d68.jpg': row('mixed_learning_corner', 'all', 'Learning Corner', DAY, () => [list('jeor/history-politics')]),
 };
 /* What a setup is sent for a Home row the hub makes (native.ts, plainOf), and for a folder of one of its collections (homeOf). */
 export const everyoneOf = (rowId: string): Served | undefined => EVERYONE[rowId];

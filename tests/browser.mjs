@@ -565,7 +565,7 @@ assert.deepEqual(await owner.locator('.rows .row[data-place] .mark.picked').allT
 // What is going on is the hub's, so its Home shows what of it clears the bar in its first pick places, with its posters, and says each
 // person's own may come first; with nothing on, that each person's is their own.
 {const says = async body => {await owner.unroute('**/api/previews*'); if (body) await owner.route('**/api/previews*', async route => {const answer = await route.fetch(); await route.fulfill({response: answer, json: {...await answer.json(), ...body}}).catch(() => {});}); await owner.reload(); await owner.locator('.rows .row', {hasText: 'Today’s pick'}).first().waitFor();};
-  const row = owner.locator('.rows .row', {has: owner.getByRole('heading', {name: 'Today’s pick', exact: true})}).first(), sheet = owner.getByRole('dialog', {name: 'Picked for you'}), poster = `${BASE}/covers/14.jpg`;
+  const row = owner.locator('.rows .row', {has: owner.getByRole('heading', {name: 'Today’s pick', exact: true})}).first(), sheet = owner.getByRole('dialog', {name: 'Picked for you'}), poster = `${BASE}/art/fusion-starter-kit/action-c3e4da6d.jpg`;
   const sand = {key: 'ahead:1', kind: 'ahead', name: 'Before Sand: Part Three', why: {title: 'Sand: Part Three', seen: Math.floor(Date.now() / 1000) + 5 * 86400, more: 2}, parts: {A: 0, T: 25, Q: 3, F: 0}, posters: [poster, poster, poster]};
   await says({now: sand, going: [sand]});
   await row.getByText('Before Sand: Part Three · Unless something of their own is better').waitFor(); assert.equal(await row.locator('.posters span').count(), 3); assert.equal(await row.evaluate(one => one.classList.contains('later')), false); await shot(owner, 'now-1-hub');
@@ -2045,7 +2045,7 @@ await guest.unroute('**/api/state'); await guest.reload(); await guest.locator('
 // Each one's Edit sheet asks the hub for something now, answered here too. Nothing is saved while these made-up rows are shown.
 const hourAgo = Math.floor(Date.now() / 1000) - 3600, seen = Math.floor(Date.now() / 1000) - 2 * 86400, shelfRow = {id: 'trakt-lists', title: 'My Trakt lists', kind: 'Collection · 2 lists', source: 'Trakt · your lists', origin: 'own', on: true};
 // The lists she liked have a row of their own; each row shows its own lists' pictures. New for you is switched on here too.
-const likedRow = {id: 'trakt-liked-lists', title: 'Trakt lists I liked', kind: 'Collection · 1 list', source: 'Trakt · lists you liked', origin: 'own', on: true}, shelfTiles = [{id: 'trakt-mine.501', title: 'Heist nights', image: '/covers/00.jpg'}, {id: 'trakt-mine.502', title: 'Rainy days', image: '/covers/01.jpg'}, {id: 'trakt-liked.777', title: 'Sunday westerns', image: '/covers/02.jpg', liked: true}];
+const likedRow = {id: 'trakt-liked-lists', title: 'Trakt lists I liked', kind: 'Collection · 1 list', source: 'Trakt · lists you liked', origin: 'own', on: true}, shelfTiles = [{id: 'trakt-mine.501', title: 'Heist nights', image: '/art/fusion-starter-kit/apple-tv-d581cf1f.jpg'}, {id: 'trakt-mine.502', title: 'Rainy days', image: '/art/fusion-starter-kit/netflix-d77da5e1.jpg'}, {id: 'trakt-liked.777', title: 'Sunday westerns', image: '/art/fusion-starter-kit/disney-39bd365c.jpg', liked: true}];
 // Her picks today, as the hub tells it: each place's pick, what it came from and how it scored, seven other options, two kinds with
 // nothing; one place with nothing good enough today.
 const forYouDetail = {places: {'for-you-1': {key: 'because:m27205', kind: 'because', name: 'Because you watched Inception', why: {title: 'Inception', seen}, seed: 'm27205', parts: {K: 20, A: 33, T: 0, Q: 5, F: 0}, score: 58},
@@ -2429,16 +2429,16 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
 }
 
 // ---------- the preview (/?sample): this same site, with a pretend hub in the browser behind it ----------
-// Nothing it does reaches the hub: every request it makes is looked at, and none is to the hub or to another site (public cover
-// art for the rows of folders aside, as on a real hub). What it has no answer for it says
-// on the console, and that is counted too.
+// Nothing it does reaches the hub: every request it makes is looked at, and none is to the hub or to another site. Its only pictures
+// are the folders' art, from the site's own files (public/art), and the titles' posters, drawn in the page (src/sample/fake.ts):
+// its titles are made up, so no real poster would fit. What it has no answer for it says on the console, and that is counted too.
 {
-  const context = await browser.newContext({viewport: {width: 1280, height: 820}, colorScheme: 'dark'}), sample = await context.newPage(), asked = [], unanswered = [];
+  const context = await browser.newContext({viewport: {width: 1280, height: 820}, colorScheme: 'dark'}), sample = await context.newPage(), asked = [], unanswered = [], pictures = new Set();
   // Mid-afternoon, whenever this runs: the recorded evening then falls on one day, as it does for most visitors. (Just after
   // midnight a play that began before it is worded differently, on a real hub too.)
   const noon = new Date(); noon.setHours(15, 0, 0, 0); await context.clock.install({time: noon});
   sample.on('pageerror', error => errors.push(`preview: ${error.message}`)); sample.on('console', message => {if (/^sample:/.test(message.text())) unanswered.push(message.text());});
-  sample.on('request', request => {const url = new URL(request.url()); if (/^\/(api|h)\//.test(url.pathname) || (url.origin !== new URL(BASE).origin && request.resourceType() !== 'image')) asked.push(request.url());});
+  sample.on('request', request => {const url = new URL(request.url()); if (request.resourceType() === 'image') pictures.add(request.url()); if (/^\/(api|h)\//.test(url.pathname) || url.origin !== new URL(BASE).origin) asked.push(request.url());});
   const at = async hash => {await sample.goto(`${BASE}/?sample#${hash}`); await sample.locator('.preview-bar').waitFor();}, snap = async name => {if (shots) await sample.screenshot({path: `${shots}/preview-${name}.png`});};
   const said = text => toast(sample).filter({hasText: text}).waitFor(), rowSwitch = name => sample.getByRole('switch', {name: `Show ${name} on Home`});
   await at('/'); await sample.getByText('Add someone to Family').waitFor();
@@ -2506,7 +2506,11 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.equal(new Set(slots).size, 1, slots.join(' ')); if (shots) {await shared.scrollIntoViewIfNeeded(); await sample.screenshot({path: `${shots}/preview-activity-signins.png`});}
   assert.deepEqual(await sample.locator('.plays .on-device').evaluateAll(lines => lines.filter(line => !line.innerText.replace('⋯', '').trim() || line.innerText.trim().startsWith('⋯')).length), 0, 'no ⋯ on its own');
   for (const words of [/· paused for \d+ min/, /, last heard \d/, /· marked as watched/, /Runs longer than listed \(88 min\)/, /Watched \d+ of \d+ min · skipped \d+ min/, /· stopped at \d+%/, /\d{1,2}:\d\d [AP]M to \d{1,2}:\d\d [AP]M/]) await sample.locator('main').getByText(words).first().waitFor();
-  await sample.getByText('A title saved to a device to watch later shows as downloaded once the whole file was read', {exact: false}).waitFor(); assert.ok(await sample.locator('.plays .posters span[style*="/posters/"]').count() > 5, 'each title has a picture');
+  await sample.getByText('A title saved to a device to watch later shows as downloaded once the whole file was read', {exact: false}).waitFor(); const drawn = await sample.locator('.plays li').evaluateAll(lines => lines.map(line => [line.querySelector('.title')?.textContent ?? '', line.querySelector('.posters span')?.style.backgroundImage ?? '']).filter(([, art]) => art));
+  assert.ok(drawn.length > 5 && drawn.every(([, art]) => art.startsWith('url("data:image/svg+xml,')), 'each title has a poster, drawn in the page');
+  // Two titles, two posters; the same title (a series' episodes), the same one.
+  const byTitle = new Map(); for (const [title, art] of drawn) {assert.ok(!byTitle.has(title) || byTitle.get(title) === art, title); byTitle.set(title, art);}
+  assert.ok(byTitle.size > 1 && new Set(byTitle.values()).size === byTitle.size, [...byTitle.keys()].join(', '));
   // Filtered to a group, the shared sign-in names only its people.
   await at('/group/friends/activity'); await sample.locator('.plays li', {hasText: 'Signed in'}).filter({hasText: 'Dev and Eve'}).waitFor(); assert.equal(await sample.getByText(/and 3 others/).count(), 0);
   // A group of two still says whose each line is.
@@ -2622,7 +2626,8 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
     await sample.locator('.for-you-set .kinds-head', {hasText: /^Kinds of pick/}).waitFor(); assert.deepEqual(await sample.locator('.home-hint a').evaluateAll(links => links.map(link => link.getAttribute('href'))), id === 'eve' ? [] : ['#/me/playback'], id);
     await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();}
   assert.equal((await sample.locator('.toast span').allTextContents()).join(''), '', 'no page says something went wrong just for being opened');
-  assert.deepEqual(unanswered, [], 'the preview answers everything the pages ask'); assert.deepEqual(asked, [], 'the preview asks the network for nothing but the site’s own files and public cover art');
+  assert.deepEqual(unanswered, [], 'the preview answers everything the pages ask'); assert.deepEqual(asked, [], 'the preview asks the network for nothing but the site’s own files');
+  assert.ok(pictures.size > 0, 'the folders’ art is shown'); assert.deepEqual([...pictures].filter(url => !url.startsWith(`${BASE}/art/`) && !url.startsWith('data:') && url !== `${BASE}/favicon.svg`), [], 'its pictures: the folders’ art from public/art, and posters drawn in the page');
   // The pretend hub is its own file, fetched only for the preview: the real site never loads it.
   const real = await open(), files = []; real.on('request', request => files.push(new URL(request.url()).pathname)); await real.goto(BASE + '/'); await real.getByRole('heading', {name: 'Sign in'}).waitFor(); assert.ok(files.includes('/app.js') && !files.some(file => file.startsWith('/sample-')), JSON.stringify(files)); await real.close();
   await context.close();

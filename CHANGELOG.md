@@ -27,6 +27,11 @@ Newest first. Dates are the commit dates on `main`.
 - Up Next is offered in Add row only to someone with Trakt connected and Trakt sync off, the one case their app's own Next Up can't
   cover. Anyone who has it on keeps it; once their sync is on it says "Your app's Next Up covers this now." On the hub's or a group's
   Home it says "Shown only to people whose Trakt sync is off", and with it on there only those people get it.
+- Folder art is filed by where it came from (public/art: fusion-starter-kit, Kometa, and what's made here), each with a credits file
+  naming the source, its terms and every picture. Old picture addresses still work, and Homes saved with them find their folders.
+- On the site, the Kids' Channels and Animation Studios tiles show their logos again (they were blank since the logos moved).
+- The preview's posters are drawn for its made-up titles, in the look of the posters a real Home shows, instead of real films' posters.
+- The README thanks Kometa and Better Posters too.
 
 - Picked rows: For you and Right now are one kind of row now. Each day everything that could be picked for someone goes in one pool
   and is scored by how much it is about them (their watchlist, a series they've seen, what they watched lately), how timely it is (a
