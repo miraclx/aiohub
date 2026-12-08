@@ -85,6 +85,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   titles of that theme, blended daily. Under a content limit both rows stay as they were.
 - **Folders.** On Services, Genres, My lists, Lists I liked, shared lists and the ready-made rows, any folder can be hidden,
   renamed or moved, for that Home.
+- **A list in its order, or shuffled.** A row of one Trakt list, someone's own or one shared in the hub, can be shown "In the list's
+  order" or "Shuffled each day": a new order each day, the same all day and on every page, different for each person. Set on the
+  hub's or a group's Home it reaches everyone following that Home; whoever shared the list has no say. A list the apps read straight
+  from MDBList, TMDB or Letterboxd stays in its own order, and its row says so.
 - **Ready-made rows.** Add row offers rows for film series, studios, seasons and more, and marks "Because you watched or saved"
   those holding something the person watched or saved.
 - **Lists shared with the hub.** A person can share their own Trakt lists, and lists they liked there, from their Accounts page.

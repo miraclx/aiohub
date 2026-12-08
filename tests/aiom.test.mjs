@@ -2753,6 +2753,50 @@ test('lists shared with the hub: hers alone to share, her own or ones she liked;
   assert.equal((await owner('PUT', '/api/people/ben', {name: after.name, groupId: after.groupId, rows: after.rows, picks, settings: after.settings, can: after.can, paused: after.paused, trakt: after.trakt, lists: after.lists, v: after.v})).status, 200);
   assert.deepEqual(await syncAll(), {state: 'ok'});
 });
+/* Shuffled each day (data.ts, shuffles; rows.ts, shuffledOn; turn.ts, shuffled): how a list row is shown on a Home. */
+test('a list row shuffled each day: the whole list in one order for the day, the same on every page and read, another the next day; as the Home that holds it says (her own, else her group’s), never the sharer’s; kept only on a list the hub serves', async () => {
+  trakt.expiresIn = 7 * 86400; await connect(); await syncAll();
+  const hubId = sql('SELECT id FROM hubs')[0].id, list = Array.from({length: 45}, (_, n) => ({type: 'movie', movie: film(n + 1)})), inOrder = list.map(item => item.movie.ids.imdb);
+  const was = READS['/users/me/lists/501/items']; READS['/users/me/lists/501/items'] = list;
+  const base = who => catalogsOf(who).find(item => /\/api\/rows\//.test(item.sourceUrl ?? '')).sourceUrl.split('/catalog/')[0];
+  const ids = async (who, id, ago = '0') => {const out = []; for (const skip of [0, 20, 40]) out.push(...(await (await fetch(`${base(who)}/catalog/all/${id}${skip ? `/skip=${skip}` : ''}.json`, {headers: {'x-test-ago': ago}})).json()).metas.map(item => item.id)); return out;};
+  const rowsOf = who => sql(`SELECT data FROM people WHERE id = '${who}'`)[0].data, had = {ada: rowsOf('ada'), ben: rowsOf('ben')}, group = sql("SELECT g.id, g.data FROM groups g JOIN people p ON p.grp = g.id AND p.hub = g.hub WHERE p.id = 'ada'")[0];
+  const setRows = (who, rows) => sql(`UPDATE people SET data = json_set(data, '$.rows', json('${JSON.stringify(rows).replaceAll("'", "''")}')) WHERE id = '${who}'`);
+  const mine = shuffle => ({id: 'trakt-mine.501', title: 'Heist nights', kind: 'List', source: 'Trakt · your list', origin: 'own', on: true, ...(shuffle ? {shuffle: true} : {})});
+  try {
+    sql("DELETE FROM rows_cache WHERE person = 'ada' AND kind LIKE 'list_mine_501%'");
+    // Saved through the page: kept on her Trakt list, dropped from a list her Home server reads itself.
+    const ada = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada');
+    assert.equal((await owner('PUT', '/api/people/ada', {...ada, rows: [mine(true), {id: 'mdblist.4242.movie', title: 'Award winners', kind: 'List', source: 'MDBList · your list', origin: 'own', on: true, shuffle: true}, ...(await owner('GET', '/api/state')).body.hub.rows]})).status, 200);
+    const saved = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').rows;
+    assert.deepEqual([saved.find(row => row.id === 'trakt-mine.501').shuffle, saved.find(row => row.id === 'mdblist.4242.movie').shuffle], [true, undefined]);
+    await syncAll();
+    // Every title once over the three pages, not in the list's order; the same again; another order a day on.
+    const today = await ids('Ada', 'list_mine_501');
+    assert.deepEqual([...today].sort(), [...inOrder].sort()); assert.notDeepEqual(today, inOrder);
+    assert.deepEqual(await ids('Ada', 'list_mine_501'), today, 'the same all day');
+    const yesterday = await ids('Ada', 'list_mine_501', '86400'); assert.deepEqual([...yesterday].sort(), [...inOrder].sort()); assert.notDeepEqual(yesterday, today);
+    // Off: the list's order.
+    setRows('ada', [mine(false)]); assert.deepEqual(await ids('Ada', 'list_mine_501'), inOrder);
+    // Following her group's Home (none of her own): as that Home says.
+    sql(`UPDATE people SET data = json_set(data, '$.rows', json('null')) WHERE id = 'ada'; UPDATE groups SET data = json_set(data, '$.rows', json('${JSON.stringify([mine(true)])}')) WHERE id = '${group.id}' AND hub = '${hubId}'`);
+    assert.deepEqual(await ids('Ada', 'list_mine_501'), today, 'her group’s choice reaches her');
+    // Shared with the hub: her shuffle is hers. Ben sees it in the list's order until his own Home says otherwise, then in his own.
+    assert.equal((await adaSite('POST', '/api/people/ada/share', {list: 'trakt-mine.501', on: true})).status, 200);
+    const shared = sql("SELECT id FROM shared_lists WHERE list = 'trakt-mine.501'")[0].id;
+    // (Ben with no content limit of his own for it: the list's films have no ratings.)
+    setRows('ben', [{id: `shared.${shared}`, title: 'Heist nights', kind: 'List', source: 'Shared by Ada', origin: 'own', on: true}]); sql("UPDATE people SET data = json_set(data, '$.settings.limit', 'all') WHERE id = 'ben'");
+    assert.deepEqual(await ids('Ben', `list_shared_${shared}`), inOrder, 'the sharer’s shuffle never reaches him');
+    setRows('ben', [{id: `shared.${shared}`, title: 'Heist nights', kind: 'List', source: 'Shared by Ada', origin: 'own', on: true, shuffle: true}]);
+    const his = await ids('Ben', `list_shared_${shared}`); assert.deepEqual([...his].sort(), [...inOrder].sort()); assert.notDeepEqual(his, inOrder); assert.notDeepEqual(his, today, 'his own order');
+  } finally {
+    await adaSite('POST', '/api/people/ada/share', {list: 'trakt-mine.501', on: false});
+    READS['/users/me/lists/501/items'] = was; sql("DELETE FROM rows_cache WHERE kind LIKE 'list_mine_501%'");
+    for (const who of ['ada', 'ben']) sql(`UPDATE people SET data = '${had[who].replaceAll("'", "''")}' WHERE id = '${who}'`);
+    sql(`UPDATE groups SET data = '${group.data.replaceAll("'", "''")}' WHERE id = '${group.id}' AND hub = '${hubId}'`);
+    assert.deepEqual(await syncAll(), {state: 'ok'});
+  }
+});
 /* AIOMetadata's id for a film, a show or an episode (under its show), as the hub works it out (worker/here.ts). */
 const pack = (kind, imdb, season, episode) => {
   const b = Buffer.alloc(16); b[0] = 0xa1; b[1] = ({movie: 1, series: 2, episode: 4}[kind] << 4) | 1; b[2] = kind === 'movie' ? 1 : 2; b.writeUIntBE(Number(imdb.slice(2)), 3, 6);

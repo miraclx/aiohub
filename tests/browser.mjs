@@ -1051,6 +1051,11 @@ await luFolders.getByRole('button', {name: 'Close'}).click();
 await owner.getByRole('button', {name: '+ Add row'}).click(); await ofAda.getByRole('button', {name: /^All of Ada’s lists.*On Home$/}).and(owner.locator(':disabled')).waitFor(); await ofAda.scrollIntoViewIfNeeded(); await shot(owner, 'home-7-add-shared');
 await ofAda.getByRole('button', {name: /^Sunday westerns\s*List, as a row of its own$/}).click(); await toast(owner).filter({hasText: 'Added “Sunday westerns”'}).waitFor();
 const luList = owner.locator('.rows .row', {has: owner.locator('h3', {hasText: /^Sunday westerns$/})}); await luList.getByText('List · Shared by Ada', {exact: true}).waitFor(); assert.match(sharedOf(await luSaved(lu => sharedOf(lu, 'shared.'), 'the list'), 'shared.').id, /^shared\.[a-f0-9]{12}$/); await shot(owner, 'home-8-shared-list-row');
+// How it is shown on her Home (data.ts, shuffles): in the list's order to start; shuffled each day by choice, kept on the row.
+await luList.getByRole('button', {name: 'Edit'}).click(); const luListSheet = owner.getByRole('dialog', {name: 'Sunday westerns'}), order = luListSheet.getByRole('radiogroup', {name: 'Order of Sunday westerns'});
+await order.getByRole('radio', {name: 'In the list’s order', checked: true}).waitFor(); await order.getByRole('radio', {name: 'Shuffled each day'}).click(); await toast(owner).filter({hasText: '“Sunday westerns” is shuffled each day'}).waitFor();
+await luListSheet.getByText('A Trakt list someone here shared with the hub, shuffled each day. If they stop sharing it, it goes.', {exact: true}).waitFor();
+assert.equal(sharedOf(await luSaved(lu => sharedOf(lu, 'shared.')?.shuffle, 'shuffled each day'), 'shared.').shuffle, true); await shot(owner, 'home-8b-shuffled'); await luListSheet.getByRole('button', {name: 'Close'}).click();
 await guest.goto(BASE + '/#/me/home'); await guest.locator('.rows li').first().waitFor(); assert.equal(await guest.locator('.rows li', {hasText: 'Shared by'}).count(), 0); await openAdd(); assert.equal(await addSheet.getByRole('heading', {name: 'Shared in this hub'}).count(), 0); await closeSheet();
 // She stops sharing both: the row and the list leave Lu's Home.
 await guest.goto(BASE + '/#/me/accounts'); await sharing.locator('.share-open').click();
@@ -2519,6 +2524,10 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.getByRole('switch', {name: 'MDBList sync'}).click(); await said('MDBList sync is on'); assert.equal(await sample.getByRole('switch', {name: 'MDBList sync'}).getAttribute('aria-checked'), 'true');
   await sample.goto(`${BASE}/?sample#/me/home`); await sample.getByRole('button', {name: '+ Add row'}).click(); await sample.getByLabel('From a link').fill('https://mdblist.com/lists/someone/cosy-mysteries'); await sample.getByRole('button', {name: 'Add', exact: true}).click();
   await sample.locator('.rows .row h3', {hasText: 'Cosy mysteries'}).waitFor(); await sample.keyboard.press('Escape');
+  // A list the apps read straight from MDBList: its order said plainly, with nothing to choose (data.ts, readThere).
+  await sample.locator('.rows .row', {has: sample.locator('h3', {hasText: /^Cosy mysteries$/})}).getByRole('button', {name: /^Edit/}).click();
+  await sample.getByRole('dialog', {name: 'Cosy mysteries'}).locator('.order-fixed').getByText('In the list’s order. The apps get this list straight from MDBList, so it can’t be shuffled.', {exact: true}).waitFor();
+  assert.equal(await sample.getByRole('radiogroup', {name: /^Order of /}).count(), 0); await sample.keyboard.press('Escape');
   await sample.locator('.rows .row[data-place]', {hasText: / · (picks again|kept)/}).first().getByRole('button', {name: /^Edit /}).click(); await sample.getByRole('button', {name: /^Keep “/}).click(); await said('Kept. It stays until you let it change.');
   await sample.waitForTimeout(700); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();
   await at('/person/eve'); await sample.locator('.rows .row h3', {hasText: 'Cosy mysteries'}).waitFor(); await at('/person/eve/accounts'); await sample.locator('.who', {hasText: 'eve_lists'}).waitFor();

@@ -11,7 +11,9 @@ export interface Cover {title: string; image: string; hidden?: boolean}
    row): known by the list's or the part's id, so a list that goes and comes back is as it was left. In the order chosen; `title`
    only where it was renamed here. */
 export interface Tile {id: string; title?: string; hidden?: boolean}
-export interface Row {id: string; title: string; kind: string; source: string; origin: Level; on: boolean; core?: boolean; covers?: Cover[]; tiles?: Tile[];
+/* `shuffle`: a list row shown shuffled each day on this Home (shuffles, below), not in the list's own order. Inherited like the rest of
+   a row: a Home that follows another shows it as that one does. */
+export interface Row {id: string; title: string; kind: string; source: string; origin: Level; on: boolean; core?: boolean; covers?: Cover[]; tiles?: Tile[]; shuffle?: true;
   /* Site only, never saved: on a person's Home, the kind of today's For you pick in this place (FOR_YOU_KINDS id, or 'popular'). */
   pick?: string}
 export interface Template {name: string; description: string}
@@ -156,6 +158,12 @@ export const SHARED_LIST = /^shared\.[a-f0-9]{12}$/;
 export const isShared = (id: string) => SHARED.test(id);
 export const isSharedList = (id: string) => SHARED_LIST.test(id);
 export const fromShare = (id: string) => isShared(id) || isSharedList(id);
+/* How a list row is ordered is how it is shown on a Home, not something of the list's: "In the list's order" or "Shuffled each day"
+   (Row.shuffle). Only where the hub serves the row (worker/rows.ts, shuffled): one of their own or liked Trakt lists, or a list someone
+   here shared (the sharer's choice never reaches anyone else). A list their Home server reads itself, straight from where it is
+   (MDBList, a Trakt or TMDB list by its link, Letterboxd), comes in that list's order: `readThere` names where, for the sheet to say. */
+export const shuffles = (id: string) => /^trakt-(mine|liked)\.\d{1,12}$/.test(id) || isSharedList(id);
+export const readThere = (id: string) => /^mdblist\.\d{1,12}\.(movie|series|all)$/.test(id) ? 'MDBList' : /^trakt\.list\.\d{1,12}$/.test(id) ? 'Trakt' : /^tmdb\.list\.\d{1,12}$/.test(id) ? 'TMDB' : /^letterboxd\./.test(id) ? 'Letterboxd' : '';
 /* A sharer's lists as a row on someone else's Home: one collection, a tile for each list, filled by the hub (worker/native.ts). */
 export const sharedRow = (share: Shared): Row => ({id: share.id, title: `Shared by ${share.from}`, kind: `Collection · ${share.lists.length} ${share.lists.length === 1 ? 'list' : 'lists'}`, source: 'Trakt', origin: 'own', on: true});
 export const sharedListRow = (share: Shared, list: {id: string; title: string}): Row => ({id: list.id, title: list.title, kind: 'List', source: `Shared by ${share.from}`, origin: 'own', on: true});
@@ -399,7 +407,7 @@ export function aboutRow(row: {id: string; source: string}, mine = true, limit: 
     case 'mixed-genre': return 'A tile for each theme, each opening a public list of movies and shows on that theme, in that list’s own order.';
   }
   // Lists someone here shared (worker/shared.ts): read from their Trakt, so it needs no account of the viewer's.
-  if (isSharedList(row.id)) return 'A Trakt list someone here shared with the hub, in its own order. If they stop sharing it, it goes.';
+  if (isSharedList(row.id)) return `A Trakt list someone here shared with the hub, ${(row as {shuffle?: true}).shuffle ? 'shuffled each day' : 'in its own order'}. If they stop sharing it, it goes.`;
   if (isShared(row.id)) return 'Trakt lists someone here shared with the hub, a tile for each. Opening a tile shows that list in its own order. A list they share later is added, and one they stop sharing goes.';
   return undefined;
 }
