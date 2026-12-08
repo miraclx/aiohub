@@ -87,5 +87,3 @@ export function readsOf(env: Env, rows: unknown[]) {
   if (!at || at > FREE_PLAN) return null;
   return {read, share: Math.floor(read / FREE_READS * 100), past: read / FREE_READS > WARN_READS};
 }
-/* The tests change the database behind the Worker's back: what this copy counted is let go. */
-export const forgetReads = () => {pending = {day: '', read: 0, written: 0}; flushed = Date.now(); log.length = 0;};
