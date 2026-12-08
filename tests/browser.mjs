@@ -1845,7 +1845,7 @@ await owner.setViewportSize({width: 390, height: 844});
   await owner.goto(BASE + '/#/hub/health'); await noticeJob.getByText('Not set', {exact: true}).waitFor();
   // (How often it runs is said once asked.)
   const often = owner.getByRole('button', {name: 'How often each runs'}); if (await often.count()) await often.click();
-  await noticeJob.getByText('At most once every 5 minutes.', {exact: true}).waitFor();
+  await noticeJob.getByText('Right after a Home change reaches the apps. A call that didn’t go through is tried once more on the next run.', {exact: true}).waitFor();
   // The card, collapsed: what it is in one line, and Off; Set up opens the fields.
   await owner.goto(BASE + '/#/hub/general'); const refresh = owner.locator('section.refresh');
   await refresh.getByText('Tells a refresher tool to reload people’s apps when Home changes.', {exact: true}).waitFor(); await refresh.locator('.status-line').getByText('Off', {exact: true}).waitFor();
@@ -1861,24 +1861,22 @@ await owner.setViewportSize({width: 390, height: 844});
   // On: its host, and Call it now / Change (open now: Done) / Turn off.
   await refresh.locator('.status-line').getByText('On · hooks.one.example', {exact: true}).waitFor(); assert.deepEqual(await refresh.locator('.row-actions button').allTextContents(), ['Call it now', 'Done', 'Turn off']);
   await jobSays('Nothing sent yet');
-  await refresh.getByRole('button', {name: 'Call it now'}).click(); await toast(owner).filter({hasText: 'Called. It went through.'}).waitFor();
+  await refresh.getByRole('button', {name: 'Call it now'}).click(); await toast(owner).filter({hasText: 'Called. The refresher will reload apps within a minute.'}).waitFor();
   const status = refresh.locator('.status-line'), dot = async () => (await status.locator('.dot').getAttribute('class')).replace('dot ', ''), actions = () => refresh.locator('.row-actions button').allTextContents();
   await status.getByText(/^On · hooks\.one\.example · Last called \d.*$/).waitFor(); assert.equal(await dot(), 'ok'); await shot(owner, '16e-refresh-card');
-  // Inside the wait after a call (five minutes after one that went through: worker/notice.ts, callNow) the button cannot call, and says
-  // so in its own label, counting down; it never refuses.
-  const callButton = refresh.locator('.row-actions button').first(), label = async () => (await callButton.textContent()).trim();
-  assert.match(await label(), /^Call again in [45]:\d\d$/); assert.equal(await callButton.isDisabled(), true);
-  {const was = await label(); await owner.waitForTimeout(2100); assert.notEqual(await label(), was, 'a live countdown');}
+  // Right after, it calls again: nothing is spaced out (the refresher makes one run a minute however many come: learned:L-RF-02).
+  const callNow = refresh.getByRole('button', {name: 'Call it now'}); assert.equal(await callNow.isEnabled(), true);
+  await callNow.click(); await toast(owner).filter({hasText: 'Called. The refresher will reload apps within a minute.'}).nth(0).waitFor();
   // Each result its own line (learned:L-RF-01). The refresher took the call with trouble of its own (its 500 {"wanted":true,"trouble":
-  // true}): an amber dot, said as called, spaced as one that went through.
-  const callAgain = async (status, body) => {refresher.status = status; refresher.body = body; sqlLocal('UPDATE notices SET called = 0'); await owner.reload(); await refresh.getByRole('button', {name: 'Call it now'}).click();};
+  // true}): an amber dot, said as called.
+  const callAgain = async (code, body) => {refresher.status = code; refresher.body = body; await owner.reload(); await refresh.getByRole('button', {name: 'Call it now'}).click();};
   await callAgain(500, '{"wanted":true,"trouble":true}'); await toast(owner).filter({hasText: 'Called. The refresher says something needs a look on its own page.'}).waitFor();
-  await status.getByText(/^Called at \d.*\. The refresher says something needs a look on its own page\.$/).waitFor(); assert.equal(await dot(), 'warn'); assert.match(await label(), /^Call again in [45]:\d\d$/); await shot(owner, '16e-refresh-trouble');
-  // Not through: tried, and when; the button counts down the minute before it may try again.
+  await status.getByText(/^Called at \d.*\. The refresher says something needs a look on its own page\.$/).waitFor(); assert.equal(await dot(), 'warn'); await shot(owner, '16e-refresh-trouble');
+  // Not through: tried, and when; Call it now can try again at once.
   await callAgain(503, ''); await toast(owner).filter({hasText: 'Tried, and it didn’t go through.'}).waitFor();
-  await status.getByText(/^Tried at \d.* and it didn’t go through\.$/).waitFor(); assert.equal(await dot(), 'bad'); assert.match(await label(), /^Call again in 0:[0-5]\d$/); assert.equal(await callButton.isDisabled(), true); await shot(owner, '16e-refresh-failed');
+  await status.getByText(/^Tried at \d.* and it didn’t go through\.$/).waitFor(); assert.equal(await dot(), 'bad'); assert.equal(await refresh.getByRole('button', {name: 'Call it now'}).isEnabled(), true); await shot(owner, '16e-refresh-failed');
   // 404: the refresher did not know the address. Calling again cannot help, so Call it now goes and Change is the one thing to do.
-  sqlLocal('UPDATE notices SET called = 0'); await owner.reload(); await callAgain(404, ''); await toast(owner).filter({hasText: 'The refresher didn’t recognise this address. Use its ping address (it ends in /ping/…).'}).waitFor();
+  await callAgain(404, ''); await toast(owner).filter({hasText: 'The refresher didn’t recognise this address. Use its ping address (it ends in /ping/…).'}).waitFor();
   await status.getByText('The refresher didn’t recognise this address. Use its ping address (it ends in /ping/…).', {exact: true}).waitFor(); assert.equal(await dot(), 'bad'); await owner.reload(); assert.deepEqual(await actions(), ['Change']); await shot(owner, '16e-refresh-not-ping');
   await jobSays(/^Refused \(404\) · /);
   refresher.status = 202; refresher.body = '{"wanted":true}'; await owner.goto(BASE + '/#/hub/general');

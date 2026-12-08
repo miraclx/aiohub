@@ -230,7 +230,8 @@ flowchart LR
    the version read.
 3. Opening the site syncs too. An account change is also flagged: 4 seconds later the hub syncs itself if the page did not.
    A shared list or changed pick is flagged for the [next runs](#8-the-day).
-4. The manager's refresh address, if set, is called after a sync that wrote something and finished.
+4. The manager's refresh address, if set, is called at once after a sync that wrote something and finished, every time: the refresher
+   makes one run a minute however many calls come (learned:L-RF-02). One that fails is tried once more on the next run.
 5. **Another server.** Each setup is made there and checked (a person's by signing in as them), then one write switches to it with its
    sign-in, so no app is turned away. The old one is left behind and removed by the [runs](#8-the-day), once a day for 30 days, even while
    its server is down. The old AIOStreams setup stays until every Home finds its streams through the new one. A setup its server lost
