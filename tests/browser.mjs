@@ -1163,8 +1163,9 @@ const hubRows = async () => owner.evaluate(async () => (await (await fetch('/api
 for (let i = 0; i < 60 && !(await hubRows()).some(id => id.startsWith('shared-by.')); i++) await owner.waitForTimeout(250); assert.ok((await hubRows()).some(id => id.startsWith('shared-by.')), 'saved on the hub’s Home');
 // Shuffle on any row of the hub's Home, each kind with its own line (data.ts, shuffleSaid): Trending (the hub's), a row of folders, a pick
 // place; saved on the hub's row and taken off again.
+// (Opened by its button's click alone: a pick place still being picked has no pictures, so its button has no size of its own.)
 const hubShuffle = async (row, line) => {
-  await owner.locator('.rows .row', {has: owner.locator('h3', {hasText: new RegExp(`^${row}$`)})}).first().getByRole('button', {name: /^Edit /}).click();
+  await owner.locator('.rows .row', {has: owner.locator('h3', {hasText: new RegExp(`^${row}$`)})}).first().getByRole('button', {name: /^Edit /}).dispatchEvent('click');
   const sheet = owner.getByRole('dialog', {name: row === 'Today’s pick' ? /./ : row}), shuffle = sheet.getByRole('switch', {name: /^Shuffle /});
   assert.equal(await shuffle.getAttribute('aria-checked'), 'false', row); assert.equal(await sheet.locator('.show-row', {has: owner.getByRole('switch', {name: /^Shuffle /})}).locator('small').textContent(), line, row);
   return {sheet, shuffle};
