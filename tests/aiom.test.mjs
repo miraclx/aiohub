@@ -4980,57 +4980,65 @@ const DEE = {rows: null, settings: {}, can: {arrange: false, add: false, playbac
 // A film's id on her server as AIOMetadata gives it by its IMDb id (here.ts, packed), as it does for most titles.
 const imdbPacked = imdb => packedId(1, Number(imdb.slice(2))).replace(/^a112/, 'a111');
 test('downloads are interest, never watched: someone who only downloads gets Because you downloaded, Recommended and New for you from them, Top 10 and New to stream for her country; nothing is watched or sent', async () => {
-  const hubId = sql('SELECT id FROM hubs')[0].id, day = DEC + 19 * 86400e3, now_ = Math.floor(Date.now() / 1000), metas = async url => (await (await fetch(url)).json()).metas.map(item => item.id);
+  const hubId = sql('SELECT id FROM hubs')[0].id, day = DEC + 19 * 86400e3, now_ = Math.floor(day / 1000), metas = async url => (await (await fetch(url)).json()).metas.map(item => item.id);
   const had = new Set(sql("SELECT person || '/' || kind AS k FROM rows_cache WHERE kind IN ('recs', 'ahead')").map(row => row.k));
   assert.equal((await owner('PUT', '/api/people/dee', DEE)).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
-  assert.deepEqual(rowsOf(playerOf('Dee')[1].config), [], 'nothing to go on yet');
-  TMDB['tv/7990'] = {name: 'Fresh Show', genres: [], last_episode_to_air: {season_number: 2, episode_number: 3, air_date: ago(5).slice(0, 10)}, next_episode_to_air: null};
-  const down = (item, title, detail, days) => `('${hubId}', 'dee', '${item.replace(/-/g, '')}', 'tv', ${now_ - days * DAY}, ${now_ - days * DAY}, '${title}', '${detail}', 1, 'London, GB')`;
-  // (Fight Club by its IMDb id: TMDB is asked once which film that is.)
-  TMDB['find/tt0137523'] = {movie_results: [{id: 550}], tv_results: []};
-  sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, place) VALUES ${[down(packedId(1, 27205), 'Inception', 'Movie', 1), down(imdbPacked('tt0137523'), 'Fight Club', 'Movie', 3), down(packedId(4, 7990, 2, 1), 'Fresh Show', 'Season 2 · Episode 1', 2)].join(', ')}`);
-  // On Activity as downloads, as ever (the rule is one: rows.ts, downloadRule).
-  assert.deepEqual((await owner('GET', '/api/activity')).body.downloads.filter(row => row.person === 'dee').map(row => row.title), ['Inception', 'Fresh Show', 'Fight Club']);
-  // Recommended and New for you can be filled for her now; Recently Watched cannot: she has watched nothing.
-  await setPerson('dee', () => ({picks: {'new-for-you': true}})); assert.deepEqual(await syncAll(), {state: 'ok'});
-  assert.deepEqual(rowsOf(playerOf('Dee')[1].config).map(row => row[0]).sort(), ['custom.aiohub_rows.all.upnext_new', 'custom.aiohub_rows.movie.recommended', 'custom.aiohub_rows.series.recommended']);
-  // Picked: Because you downloaded, from her films; the Top 10 and New to stream for the UK, where she downloaded (moved up the order
-  // here, so they count for enough to be picked by themselves).
-  await setPerson('dee', me => ({settings: {...me.settings, forYouOff: only('because', 'top10', 'new'), forYouOrder: ['new', 'top10', 'because', 'series', 'ahead', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'genres', 'different', 'talked']}}));
-  await pickDay(day);
-  const picks = Object.values(picksOf('dee')), of = kind => picks.filter(pick => pick.kind === kind);
-  assert.deepEqual([...new Set(picks.map(pick => pick.kind))].sort(), ['because', 'new', 'top10'], JSON.stringify(picks)); assert.ok(picks.every((pick, n) => !n || pick.kind !== picks[n - 1].kind), JSON.stringify(picks));
-  const inception = of('because').find(pick => pick.key === 'because:m27205');
-  assert.deepEqual([inception.name, inception.why.how, inception.seed, inception.serve], ['Because you downloaded Inception', 'downloaded', 'm27205', 'foryou_because_m27205']);
-  const top = of('top10')[0]; assert.match(top.name, /^Top 10 (movies|shows) on Netflix in the UK$/); assert.deepEqual([top.chart.cc, top.chart.slug], ['gb', 'united-kingdom']); assert.ok(fake.flix.includes('united-kingdom'));
-  assert.deepEqual([of('new')[0].name, of('new')[0].key, of('new')[0].why.title], ['New to stream', 'new:gb', 'the UK']);
-  await setPerson('dee', me => {const {forYouOrder: _, ...settings} = me.settings; return {settings};});
-  // New to stream: films out to stream or buy at home in the UK in the last month, by that day.
-  assert.ok(fyOf('Dee').some(item => item.id === 'custom.aiohub_rows.movie.foryou_new_gb'));
-  const fresh = fake.searches.findLast(ask => ask.region === 'GB'), {'release_date.gte': from, 'release_date.lte': to, ...rest} = fresh;
-  assert.deepEqual(rest, {with_release_type: '4|5', region: 'GB', sort_by: 'popularity.desc', 'vote_count.gte': '10', page: '1'}); assert.equal(Date.parse(to) - Date.parse(from), 30 * 86400e3);
-  // The row the hub fills leaves out what she downloaded (Fight Club is among Inception's), as it does what was watched.
-  const because = fyOf('Dee').find(item => item.id === 'custom.aiohub_rows.movie.foryou_because_m27205'), listed = await metas(because.sourceUrl);
-  assert.ok(listed.length > 4 && !listed.includes('tmdb:550') && !listed.includes('tmdb:27205'), listed.join());
-  // Recommended (worked out in the day's late runs here): from what she downloaded, less it.
-  const late = n => Date.UTC(2026, 11, 20, 23, n % 58), recsOf = () => sql("SELECT 1 FROM rows_cache WHERE person = 'dee' AND kind = 'recs'").length;
-  for (let n = 0; n < 30 && !recsOf(); n++) await cron(late(n));
-  const recs = await metas(playerOf('Dee')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.movie.recommended').sourceUrl);
-  assert.ok(recs.includes('tmdb:157336') && !recs.includes('tmdb:550') && !recs.includes('tmdb:27205'), recs.join());
-  // New for you follows the show she downloaded: its newest episode, out five days ago, after the one she has.
-  const aheadAt = () => sql("SELECT at FROM rows_cache WHERE person = 'dee' AND kind = 'ahead'")[0]?.at ?? 0, newRow = () => playerOf('Dee')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.all.upnext_new').sourceUrl;
-  for (let n = 0; n < 30 && !(aheadAt() > 0); n++) await cron(late(30 + n));
-  assert.deepEqual(await metas(newRow()), ['tmdb:7990']);
-  // Once she has that episode too, it is not new to her (nor watched).
-  sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, place) VALUES ${down(packedId(4, 7990, 2, 3), 'Fresh Show', 'Season 2 · Episode 3', 0.5)}; UPDATE rows_cache SET at = 0 WHERE person = 'dee' AND kind = 'ahead'`);
-  for (let n = 0; n < 30 && !(aheadAt() > 0); n++) await cron(late(n));
-  assert.deepEqual(await metas(newRow()), []);
-  // Nothing of it is watched: no play, nothing to send to Trakt or MDBList, no Recently Watched.
-  assert.deepEqual(sql("SELECT count(*) AS n FROM plays WHERE person = 'dee'"), [{n: 0}]); assert.deepEqual(sql("SELECT count(*) AS n FROM trakt_outbox WHERE person = 'dee'"), [{n: 0}]);
-  assert.ok(!rowsOf(playerOf('Dee')[1].config).some(row => row[0] === 'custom.aiohub_rows.all.history'));
-  // As it was for the tests after: what the late runs worked out for the others goes, and so does she.
-  for (const row of sql("SELECT person, kind FROM rows_cache WHERE kind IN ('recs', 'ahead')")) if (!had.has(`${row.person}/${row.kind}`)) sql(`DELETE FROM rows_cache WHERE person = '${row.person}' AND kind = '${row.kind}'`);
-  assert.equal((await owner('DELETE', '/api/people/dee')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+  try {
+    assert.deepEqual(rowsOf(playerOf('Dee')[1].config), [], 'nothing to go on yet');
+    TMDB['tv/7990'] = {name: 'Fresh Show', genres: [], last_episode_to_air: {season_number: 2, episode_number: 3, air_date: ago(5).slice(0, 10)}, next_episode_to_air: null};
+    // Her downloads are dated from the day she is picked for (`now_`, the test's clock, as the pick's), never the wall clock: a fortnight
+    // before it, so Because you downloaded scores the same whatever the date (43.4 and 42, under New to stream's 44.3), and the five
+    // places alternate. Dated from the wall clock, it scored more each real day and passed New to stream on 9 Dec 2026.
+    const down = (item, title, detail, days) => `('${hubId}', 'dee', '${item.replace(/-/g, '')}', 'tv', ${now_ - days * DAY}, ${now_ - days * DAY}, '${title}', '${detail}', 1, 'London, GB')`;
+    // (Fight Club by its IMDb id: TMDB is asked once which film that is.)
+    TMDB['find/tt0137523'] = {movie_results: [{id: 550}], tv_results: []};
+    sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, place) VALUES ${[down(packedId(1, 27205), 'Inception', 'Movie', 13), down(imdbPacked('tt0137523'), 'Fight Club', 'Movie', 15), down(packedId(4, 7990, 2, 1), 'Fresh Show', 'Season 2 · Episode 1', 14)].join(', ')}`);
+    // On Activity as downloads, as ever (the rule is one: rows.ts, downloadRule): the week they are in (Activity's own clock is the wall's).
+    assert.deepEqual((await owner('GET', `/api/activity?before=${now_ - 12 * DAY}`)).body.downloads.filter(row => row.person === 'dee').map(row => row.title), ['Inception', 'Fresh Show', 'Fight Club']);
+    // Recommended and New for you can be filled for her now; Recently Watched cannot: she has watched nothing.
+    await setPerson('dee', () => ({picks: {'new-for-you': true}})); assert.deepEqual(await syncAll(), {state: 'ok'});
+    assert.deepEqual(rowsOf(playerOf('Dee')[1].config).map(row => row[0]).sort(), ['custom.aiohub_rows.all.upnext_new', 'custom.aiohub_rows.movie.recommended', 'custom.aiohub_rows.series.recommended']);
+    // Picked: Because you downloaded, from her films; the Top 10 and New to stream for the UK, where she downloaded (moved up the order
+    // here, so they count for enough to be picked by themselves).
+    await setPerson('dee', me => ({settings: {...me.settings, forYouOff: only('because', 'top10', 'new'), forYouOrder: ['new', 'top10', 'because', 'series', 'ahead', 'pickup', 'remember', 'actor', 'crew', 'seasonal', 'genres', 'different', 'talked']}}));
+    await pickDay(day);
+    const picks = Object.values(picksOf('dee')), of = kind => picks.filter(pick => pick.kind === kind);
+    assert.deepEqual([...new Set(picks.map(pick => pick.kind))].sort(), ['because', 'new', 'top10'], JSON.stringify(picks));
+    assert.ok(picks.every((pick, n) => !n || pick.kind !== picks[n - 1].kind), JSON.stringify(picks));
+    const inception = of('because').find(pick => pick.key === 'because:m27205');
+    assert.deepEqual([inception.name, inception.why.how, inception.seed, inception.serve], ['Because you downloaded Inception', 'downloaded', 'm27205', 'foryou_because_m27205']);
+    const top = of('top10')[0]; assert.match(top.name, /^Top 10 (movies|shows) on Netflix in the UK$/); assert.deepEqual([top.chart.cc, top.chart.slug], ['gb', 'united-kingdom']); assert.ok(fake.flix.includes('united-kingdom'));
+    assert.deepEqual([of('new')[0].name, of('new')[0].key, of('new')[0].why.title], ['New to stream', 'new:gb', 'the UK']);
+    await setPerson('dee', me => {const {forYouOrder: _, ...settings} = me.settings; return {settings};});
+    // New to stream: films out to stream or buy at home in the UK in the last month, by that day.
+    assert.ok(fyOf('Dee').some(item => item.id === 'custom.aiohub_rows.movie.foryou_new_gb'));
+    const fresh = fake.searches.findLast(ask => ask.region === 'GB'), {'release_date.gte': from, 'release_date.lte': to, ...rest} = fresh;
+    assert.deepEqual(rest, {with_release_type: '4|5', region: 'GB', sort_by: 'popularity.desc', 'vote_count.gte': '10', page: '1'}); assert.equal(Date.parse(to) - Date.parse(from), 30 * 86400e3);
+    // The row the hub fills leaves out what she downloaded (Fight Club is among Inception's), as it does what was watched.
+    const because = fyOf('Dee').find(item => item.id === 'custom.aiohub_rows.movie.foryou_because_m27205'), listed = await metas(because.sourceUrl);
+    assert.ok(listed.length > 4 && !listed.includes('tmdb:550') && !listed.includes('tmdb:27205'), listed.join());
+    // Recommended (worked out in the day's late runs here): from what she downloaded, less it.
+    const late = n => Date.UTC(2026, 11, 20, 23, n % 58), recsOf = () => sql("SELECT 1 FROM rows_cache WHERE person = 'dee' AND kind = 'recs'").length;
+    for (let n = 0; n < 30 && !recsOf(); n++) await cron(late(n));
+    const recs = await metas(playerOf('Dee')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.movie.recommended').sourceUrl);
+    assert.ok(recs.includes('tmdb:157336') && !recs.includes('tmdb:550') && !recs.includes('tmdb:27205'), recs.join());
+    // New for you follows the show she downloaded: its newest episode, out five days ago, after the one she has.
+    const aheadAt = () => sql("SELECT at FROM rows_cache WHERE person = 'dee' AND kind = 'ahead'")[0]?.at ?? 0, newRow = () => playerOf('Dee')[1].config.catalogs.find(item => item.id === 'custom.aiohub_rows.all.upnext_new').sourceUrl;
+    for (let n = 0; n < 30 && !(aheadAt() > 0); n++) await cron(late(30 + n));
+    assert.deepEqual(await metas(newRow()), ['tmdb:7990']);
+    // Once she has that episode too, it is not new to her (nor watched).
+    sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, place) VALUES ${down(packedId(4, 7990, 2, 3), 'Fresh Show', 'Season 2 · Episode 3', 12.5)}; UPDATE rows_cache SET at = 0 WHERE person = 'dee' AND kind = 'ahead'`);
+    for (let n = 0; n < 30 && !(aheadAt() > 0); n++) await cron(late(n));
+    assert.deepEqual(await metas(newRow()), []);
+    // Nothing of it is watched: no play, nothing to send to Trakt or MDBList, no Recently Watched.
+    assert.deepEqual(sql("SELECT count(*) AS n FROM plays WHERE person = 'dee'"), [{n: 0}]); assert.deepEqual(sql("SELECT count(*) AS n FROM trakt_outbox WHERE person = 'dee'"), [{n: 0}]);
+    assert.ok(!rowsOf(playerOf('Dee')[1].config).some(row => row[0] === 'custom.aiohub_rows.all.history'));
+  } finally {
+    // As it was for the tests after, passed or not (a failure here once left her for the next tests): what the late runs worked out
+    // for the others goes, and so does she.
+    for (const row of sql("SELECT person, kind FROM rows_cache WHERE kind IN ('recs', 'ahead')")) if (!had.has(`${row.person}/${row.kind}`)) sql(`DELETE FROM rows_cache WHERE person = '${row.person}' AND kind = '${row.kind}'`);
+    assert.equal((await owner('DELETE', '/api/people/dee')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+  }
 });
 /* A play the app never reported (worker/rows.ts, interestRule; learned:D-DL-2): a file read three times or more over five minutes
    or more, with no report around it and no download. Interest as a download is, never watched. Fay has no account; her app
