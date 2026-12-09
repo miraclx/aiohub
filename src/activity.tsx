@@ -4,7 +4,7 @@ import {FINISHED_AT, NEAR_END, heardNow, span} from './data';
 import type {Hub, Play} from './data';
 import {picture} from './live';
 import type {Live} from './live';
-import {Avatar, Posters, Sheet, useRoute} from './ui';
+import {Avatar, Confirm, Posters, Sheet, useRoute} from './ui';
 import type {Toast} from './ui';
 
 /* What the hub noted as players reported it, put into the words the screen uses: one entry each time someone sat down to watch a
@@ -18,7 +18,10 @@ export interface Noted {art?: string; person: string; item: string; started: num
   version?: string;
   /* The subtitle it started with as the hub chose it by their Subtitles, said: the track, or none, and why ("English · Full (Always)";
      worker/front.ts, subtitlePick). */
-  subtitles?: string}
+  subtitles?: string;
+  /* Watched together (worker/api.ts, sittingsOf; learned:D-WT-1): the shared play it was, everyone it counted for (the starter first), and
+     whether it was counted for this person rather than played by them. */
+  together?: string; with?: string[]; counted?: number}
 /* A title whose file runs longer than its listing (`over`: the furthest second any report of it reached; worker/util.ts): its
    listed length says nothing about how far in a sitting is. Its bar is drawn against the furthest point reached, where it is is
    said as a time, never a share, and it is finished only when an app ticked it as watched during the sitting, or the sitting got
@@ -74,7 +77,20 @@ function told(row: Noted, now: number, code: string, all: Noted[], old = false):
   const when = ran(row, days, heard, quiet, now);
   const parts = joined(partsOf(row)), seen = whole && row.parts ? parts.map(([a, b]) => [a / whole * 100, (b - a) / whole * 100] as [number, number]) : undefined;
   return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${span(row.duration, 'min')})` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && (row.over ? !finishedLong(row) : share < 90)) ? share : undefined, on: row.device || 'A player app', version: row.version || undefined, subtitles: row.subtitles || undefined, where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
-    live: heard, quiet: quiet && days === 0, when: when.text, dated: when.dated, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week'};
+    live: heard, quiet: quiet && days === 0, when: when.text, dated: when.dated, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week',
+    ...(row.together && row.with && row.with.length > 1 ? {together: row.together, with: row.with, item: row.item, started: row.started, ...(row.counted ? {counted: true} : {})} : {})};
+}
+/* Everyone's or a group's feed says a play watched together once (learned:D-WT-1): the lines of one shared play become one, the one of
+   whoever played it where it is there. On one person's own, each line is theirs, and says whom it was with. */
+function sharedOnce(list: Play[]): Play[] {
+  const seen = new Map<string, number>(), out: Play[] = [];
+  for (const play of list) {
+    if (!play.together) {out.push(play); continue;}
+    const at = seen.get(play.together);
+    if (at === undefined) {seen.set(play.together, out.length); out.push(play); continue;}
+    if (out[at].counted && !play.counted) out[at] = play;
+  }
+  return out;
 }
 /* When a line that is a moment happened, as a play says it: the time, with the weekday first before yesterday ("Tuesday, 2:01 PM";
    the day heading says Today or Yesterday). */
@@ -195,13 +211,17 @@ function DeviceName({on, short}: {on: string; short: string}) {
    network), then the version it played or fetched ("1080p · 12.4 GB"), then the subtitle it started with ("Subtitles: English · Full
    (Always)"). Pressed (a phone), the line hovered (a pointer) or its ⋯ reached from the keyboard, the line unfolds in place: "Nuvio · Web
    · Lagos · 1080p · 2.1 GB". None known, no ⋯. `after`: anything said after it either way ("watching on 2 devices"). */
-function DeviceLine({on, owner, where, version, subtitles, after}: {on: string; owner?: string; where?: string; version?: string; subtitles?: string; after?: string}) {
+/* Watched together (learned:D-WT-1): `beside`, said right after the device on one person's own line ("with Miraculous"); `company`, first
+   in what unfolds on everyone's ("With Eniola · Banks"); `notMe`, last in it, on a play counted for whoever is looking. */
+function DeviceLine({on, owner, where, version, subtitles, after, beside, company, notMe}: {on: string; owner?: string; where?: string; version?: string; subtitles?: string; after?: string; beside?: string; company?: ReactNode; notMe?: () => void}) {
   const [open, setOpen] = useState(false), short = shortDevice(on, owner), more = [where, version, subtitles && `Subtitles: ${subtitles}`].filter(Boolean).join(' · ');
-  const device = <DeviceName on={on} short={short}/>;
-  if (!more) return <small className="on-device">{device}{after}</small>;
-  return <small className={`on-device folds${open ? ' open' : ''}`}>{device}<span className="device-more" aria-hidden={!open}> · {more}</span>{after}
+  const device = <DeviceName on={on} short={short}/>, with_ = beside ? ` · with ${beside}` : '';
+  if (!more && !company && !notMe) return <small className="on-device">{device}{with_}{after}</small>;
+  return <small className={`on-device folds${open ? ' open' : ''}`}>{device}{with_}<span className="device-more" aria-hidden={!open}>{company && <> · {company}</>}{more && ` · ${more}`}{notMe && <> · <button type="button" className="not-me" tabIndex={open ? 0 : -1} onClick={notMe}>Not me</button></>}</span>{after}
     <button type="button" className="details" aria-label="Show details" aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button></small>;
 }
+/* Names in a list: "Ada", "Ada and Ben", "Ada, Ben and Cy". */
+const listed = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
 /* A week per person, shown on their own Activity and, in brief, under their name on People, from the same notes: how many titles, roughly how long (the parts played in each sitting, or, for one noted
    before parts were kept, up to where it was last left), how many were finished, how many times they sat down to watch, and the
    device used most. Rough on purpose; it is for spotting who watches what, not for billing. */
@@ -295,15 +315,20 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
   }, [next.older, loading]);
   const scope = groupId;
   const person = (id: string) => hub.people.find(item => item.id === id);
+  // Someone looking at their own page: Not me on a play counted for them (learned:D-WT-1). The names of the others they watched with come
+  // from their page's list (Hub.together), the only other people a member's page knows.
+  const me = hub.together ? hub.people[0]?.id : undefined, [notMe, setNotMe] = useState<Play | null>(null);
   // A sign-in of several people keeps only those shown: filtered to one person, only their own sign-ins are left.
   const only = (play: Play, keep: (id: string) => boolean): Play[] => {
     if (!play.people) return keep(play.personId) ? [play] : [];
     const people = play.people.filter(keep); return people.length ? [{...play, people, personId: people[0]}] : [];
   };
   const ours = (list: Play[]) => list.flatMap(play => only(play, id => !!person(id))), shownOf = (list: Play[]) => list.flatMap(play => only(play, id => (!personId || id === personId) && (!scope || person(id)!.groupId === scope)));
-  const plays = shownOf(ours(real)), before = earlier.map(week => ({to: week.to, plays: shownOf(ours(week.plays))}));
+  // (The lines of one play watched together are one on everyone's and a group's feed: sharedOnce.)
+  const once = (list: Play[]) => personId ? list : sharedOnce(list);
+  const plays = once(shownOf(ours(real))), before = earlier.map(week => ({to: week.to, plays: once(shownOf(ours(week.plays)))}));
   const all = ours([...real, ...earlier.flatMap(week => week.plays)]);
-  const name = (id: string) => person(id)?.name ?? '';
+  const name = (id: string) => person(id)?.name ?? hub.together?.people.find(item => item.id === id)?.name ?? '';
   // One person's Activity opens with their week; the hub's and a group's are only the feed (People says each week in brief).
   const week = personId ? weeks(noted.sittings, noted.now).find(item => item.person === personId) : undefined;
   const now = plays.filter(play => play.live), days = ['Today', 'Yesterday', 'Earlier this week'] as const;
@@ -313,8 +338,19 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
      colour (sign-ins aside: their picture slot is the person already). Filtered to one person (their own view, or a group of
      one), both are left out: every line is theirs. */
   const alone = !!personId || (!!scope && hub.people.filter(item => item.groupId === scope).length === 1);
-  const text = (play: typeof plays[number]) => play.people ? <Together people={play.people} name={name} plain={alone}/> : alone ? play.detail : <><Whose id={play.personId} name={name(play.personId)}/> · {play.detail}</>;
-  const badge = (play: typeof plays[number]) => !alone && !play.signin && <Face id={play.personId} className="whose-badge"><Avatar name={name(play.personId)} size={16}/></Face>;
+  // A play watched together, on everyone's or a group's feed (learned:D-WT-1): whose it was says the starter and how many more ("Miraculous
+  // +2"), every name in its tooltip; its picture's corner, the first two's initials, then how many more.
+  const shared = (play: typeof plays[number]) => !alone && !!play.with && play.with.length > 1;
+  const text = (play: typeof plays[number]) => play.people ? <Together people={play.people} name={name} plain={alone}/> : alone ? play.detail
+    : shared(play) ? <><span className="device-name whose-many" tabIndex={0} data-full={listed(play.with!.map(name))}><span aria-hidden="true">{name(play.with![0])} +{play.with!.length - 1}</span><span className="unseen">{listed(play.with!.map(name))}</span></span> · {play.detail}</>
+    : <><Whose id={play.personId} name={name(play.personId)}/> · {play.detail}</>;
+  const badge = (play: typeof plays[number]) => !alone && !play.signin && (shared(play) ? <span className="whose-badge stacked" aria-hidden="true">{play.with!.slice(0, 2).map(id => <Avatar key={id} name={name(id)} size={16}/>)}{play.with!.length > 2 && <b>+{play.with!.length - 2}</b>}</span>
+    : <Face id={play.personId} className="whose-badge"><Avatar name={name(play.personId)} size={16}/></Face>);
+  // What its device line says of the others: on everyone's, each a link to their Activity, when unfolded; on one person's, after the device.
+  const company = (play: typeof plays[number]) => shared(play) ? <>With {play.with!.slice(1).map((id, at) => <Fragment key={id}>{at ? ' · ' : ''}<Whose id={id} name={name(id)}/></Fragment>)}</> : undefined;
+  const beside = (play: typeof plays[number]) => alone && play.with && play.with.length > 1 ? listed(play.with.filter(id => id !== play.personId).map(name).filter(Boolean)) || undefined : undefined;
+  const mineToUndo = (play: typeof plays[number]) => me && play.counted && play.personId === me ? () => setNotMe(play) : undefined;
+  const lineOn = (play: typeof plays[number], after?: string) => <DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version} subtitles={play.subtitles} after={after} beside={beside(play)} company={company(play)} notMe={mineToUndo(play)}/>;
   // A sign-in's picture is the person (several people's: nobody's in particular).
   const face = (play: typeof plays[number]) => {const several = !!play.people && play.people.length > 1, tile = <Avatar name={several ? '' : name(play.personId)} size={30} tile/>; return alone || several ? tile : <Face id={play.personId}>{tile}</Face>;};
   const head = <div className="activity-bar">
@@ -330,14 +366,14 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
   // One line of the feed, this week's or an earlier one's.
   const entry = (play: Play) => <li key={play.id}>
     {/* The title's picture everywhere, with whose it is on its corner (badge, above). */}<span className="thumb">{play.signin ? face(play) : play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}{badge(play)}</span>
-    <div>{play.signin ? <strong className="title">{play.title}</strong> : <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button>}<small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version} subtitles={play.subtitles}/></div><time>{play.when}</time>{play.parts && <Bar play={play}/>}</li>;
+    <div>{play.signin ? <strong className="title">{play.title}</strong> : <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button>}<small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}{lineOn(play)}</div><time>{play.when}</time>{play.parts && <Bar play={play}/>}</li>;
   const nobody = !!groupId && !hub.people.some(item => item.groupId === groupId), group = hub.groups.find(item => item.id === groupId)?.name ?? '';
   if (!plays.length && !before.some(week => week.plays.length) && !next.older) return <section>{head}<p className="empty">{nobody ? `Nobody is in ${group} yet.` : `Nothing watched yet. It shows up here once ${personId && name(personId) ? name(personId) : 'someone'} presses play.`}</p></section>;
   return <section>
     {head}
     {week && <WeekOf week={week}/>}
     {!!now.length && <><h2 className="sub">Watching now</h2><ul className="now">{now.map(play => <li key={play.id}><span className="now-thumb">{play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}{badge(play)}</span><div className="now-text">
-      <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button><small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version} subtitles={play.subtitles} after={atOnce(play.personId) > 1 ? ` · watching on ${atOnce(play.personId)} devices` : ''}/><time>{play.when}</time>
+      <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button><small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}{lineOn(play, atOnce(play.personId) > 1 ? ` · watching on ${atOnce(play.personId)} devices` : '')}<time>{play.when}</time>
       <Bar play={play}/></div></li>)}</ul></>}
     {days.map(day => {
       const items = plays.filter(play => play.day === day && !play.live);
@@ -350,6 +386,8 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
     {next.older ? <div className="earlier" ref={sentinel}>{loading ? <p className="muted small" role="status">Loading earlier…</p> : <button type="button" className="ghost small" onClick={loadEarlier}>Show earlier</button>}</div>
       : next.oldest ? <p className="muted small earlier-end">That’s everything since {dated(next.oldest)}.</p> : null}
     <p className="muted small foot">Each time a title is watched, it gets its own entry, with the parts played. Carrying on after half an hour away counts as another time.{plays.some(play => play.down) ? ' A title saved to a device to watch later shows as downloaded once the whole file was read, as a download started when the hub can’t see how far it got, and with where it stopped when it ended early.' : ''}{plays.some(play => play.id.startsWith(UNREPORTED)) ? ' When an app plays something without saying how far it got, its entry says about how long it played.' : ''}</p>
+    {notMe && <Confirm title="Not you?" body={`${notMe.title} comes off your history here, and off your Trakt if it went there. Nothing else changes.`} action="Remove" onClose={() => setNotMe(null)}
+      onYes={() => {const play = notMe; setNotMe(null); void live.call('POST', '/api/together/notme', {item: play.item, started: play.started}).then(() => {toast('Removed from your history'); setTurn(turn + 1);}, (error: Error) => toast(error.message, true));}}/>}
     {title && <Sheet title={title} onClose={() => setTitle(null)}>
       <p className="muted sheet-lead">Who watched it</p>
       <ul className="feed plays who">{all.filter(play => play.title === title).map(play => <li key={play.id}><span className="thumb">{personId ? <Avatar name={name(play.personId)} size={30} tile/> : <Face id={play.personId}><Avatar name={name(play.personId)} size={30} tile/></Face>}</span>

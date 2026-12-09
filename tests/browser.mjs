@@ -798,9 +798,9 @@ await guest.getByLabel('Password', {exact: true}).filter({hasText: password}).wa
   await guest.reload(); const offered = guest.locator('.push-offer'); await offered.getByText('Turn on notifications on this device?', {exact: true}).waitFor();
   await offered.getByRole('button', {name: 'Not now'}).click(); await offered.waitFor({state: 'detached'}); await guest.reload(); await guest.locator('.person-head').waitFor(); assert.equal(await offered.count(), 0, 'put away on this device');
   await guest.goto(BASE + '/#/me/you'); const mine = guest.locator('.push-device');
-  await mine.getByText('When you’re near or at your daily limit, when Trakt needs you to sign in again, and when an app stops reporting plays.', {exact: true}).waitFor();
+  await mine.getByText('When someone asks you to watch together, when you’re near or at your daily limit, when Trakt needs you to sign in again, and when an app stops reporting plays.', {exact: true}).waitFor();
   await mine.getByRole('button', {name: 'Turn on notifications'}).click(); await toast(guest).filter({hasText: 'Notifications are on for this device'}).waitFor();
-  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'An app stopped reporting plays'];
+  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'An app stopped reporting plays', 'Asked to watch together', 'Who joined your watch together'];
   for (const kind of kinds) assert.equal(await mine.getByRole('switch', {name: kind}).getAttribute('aria-checked'), 'true', kind);
   assert.equal(sqlLocal("SELECT count(*) AS n FROM pushes WHERE person = 'ada'")[0].results[0].n, 1);
   if (shots) await mine.screenshot({path: `${shots}/real-11b-member-push.png`});

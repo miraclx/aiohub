@@ -12,7 +12,8 @@ import {FAILOVER, NOTIFY, homesAfter, keptOf, namer, needsOf, sendAddress, sendT
 import {KEEP, failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tiers';
 import type {Healths, Side} from './tiers';
 import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
-import {forgetHub, forgetSeats} from './front';
+import {backfill as backfillPast, copied, forgetHub, forgetSeats, notMe} from './front';
+import {Said, answer as answerTogether, end as endTogether, leave as leaveTogether, shownTo, start as startTogether} from './together';
 import {EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
 import {checkKey, hubAccount, keyOf, mdblist, type HubKey} from './mdblist';
@@ -575,6 +576,9 @@ async function state(env: Env, who: Who) {
       // The page the manager set for people to open (notice.ts, NOTICE_PAGE): a link meant for them, so everyone signed in to
       // this hub gets it.
       setupPage: keys.results.some(row => (row as {kind: string}).kind === NOTICE_PAGE) ? await getSecret<string>(env, hub.id, HUB_OWNER, NOTICE_PAGE) ?? '' : '',
+      // Watching together, on a person's own page (together.ts, shownTo): the hub's other people by name to pick from, whom they last asked,
+      // the session they are in and each they were asked into. Never the manager's own view: a manager is never in one.
+      ...(mine ? {together: await shownTo(env, hub.id, mine)} : {}),
       // Notifications on this one's devices (push.ts), once there are any: how many, and whether this device is one.
       // (A member's device: the kinds turned off on it, once any are. When the last one was sent to any of them, and to how many the last
       // one sent did not go through, once either is so.)
@@ -716,7 +720,7 @@ const forget = (env: Env, hub: string, id: string) => [forgetAnswers(env, hub, i
 ];
 async function removePerson(env: Env, who: Who, id: string) {
   forgetSeats(who.hub.id, id);
-  await env.DB.batch([...forget(env, who.hub.id, id), ...['kept', 'kept_people', 'server_history'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ? AND person = ?`).bind(who.hub.id, id)), env.DB.prepare('DELETE FROM plays WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM watchlist_taps WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM subtitles WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_keys WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM foryou WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM pick_days WHERE hub = ? AND person = ?').bind(who.hub.id, id), ...forgetTrakt(env, who.hub.id, id), env.DB.prepare("DELETE FROM ops WHERE hub = ? AND target = ? AND kind = 'carry'").bind(who.hub.id, id), env.DB.prepare('DELETE FROM sent WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM level WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM requests_people WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind NOT IN ('catalogs', 'catalogs-pending', 'catalogs-new', 'aiom', 'aiom-pending', 'aiom-new') AND substr(kind, 1, 5) NOT IN ('left:', 'aiom@')").bind(who.hub.id, id), env.DB.prepare('DELETE FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, id)]);
+  await env.DB.batch([...forget(env, who.hub.id, id), ...['kept', 'kept_people', 'server_history'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ? AND person = ?`).bind(who.hub.id, id)), env.DB.prepare('DELETE FROM plays WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM watchlist_taps WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM together_plays WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM together_people WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM subtitles WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_keys WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM foryou WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM pick_days WHERE hub = ? AND person = ?').bind(who.hub.id, id), ...forgetTrakt(env, who.hub.id, id), env.DB.prepare("DELETE FROM ops WHERE hub = ? AND target = ? AND kind = 'carry'").bind(who.hub.id, id), env.DB.prepare('DELETE FROM sent WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM level WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare('DELETE FROM requests_people WHERE hub = ? AND person = ?').bind(who.hub.id, id), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind NOT IN ('catalogs', 'catalogs-pending', 'catalogs-new', 'aiom', 'aiom-pending', 'aiom-new') AND substr(kind, 1, 5) NOT IN ('left:', 'aiom@')").bind(who.hub.id, id), env.DB.prepare('DELETE FROM people WHERE hub = ? AND id = ?').bind(who.hub.id, id)]);
   return {};
 }
 /* A person's stored choices, read fresh, and written back as a new version. */
@@ -1757,7 +1761,7 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
   const upto = to < time ? to : Number.MAX_SAFE_INTEGER;
   // `version`: the version it played, in brief ("1080p · 12.4 GB"; front.ts, versionOf), when known; `subtitles`, the subtitle it started
   // with as the hub chose it, said ("English · Full (Always)"; front.ts, subtitlePick), when known.
-  const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.version, s.subtitles FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item WHERE s.hub = ?1 AND s.updated > ?2 AND s.updated <= ?3 ${within(whose, 's.person', 4)} ORDER BY s.updated DESC LIMIT 1000`).bind(...(whose ? [hub, to - WEEK, upto, whose.id] : [hub, to - WEEK, upto])).all();
+  const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.version, s.subtitles, t.together, t.lead, t.lead_started FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item LEFT JOIN together_plays t ON t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started WHERE s.hub = ?1 AND s.updated > ?2 AND s.updated <= ?3 ${within(whose, 's.person', 4)} ORDER BY s.updated DESC LIMIT 1000`).bind(...(whose ? [hub, to - WEEK, upto, whose.id] : [hub, to - WEEK, upto])).all();
   // One with too little played is left out once it is over (see brief); while it may still be playing, it shows.
   // A title marked unwatched after it was played is a line of its own (front.ts, unmarked: `undone`), always shown.
   // A stretch in which nothing was played, the player only opened again where it was left (the app back from sleep, paused on
@@ -1785,7 +1789,22 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
   // or so (one a minute gives 15, one every ten seconds 90), and heard within it. A sleeping Mac wakes to report once every 16
   // or 17 minutes: one a wake, so it stops being said at its first.
   const USED_FROM = 1000, OFTEN = 10, using = (row: Row) => !person && row.playing && row.paused && time - row.updated < 900 && row.pace >= OFTEN && row.reports >= USED_FROM;
-  return kept.map(row => {const {over, reached, undone, reports, pace: _, version, subtitles, ...bare} = row as typeof row & {over: number; reached: number; version: string | null; subtitles: string | null}, whole = {...bare, ...(version ? {version} : {}), ...(subtitles ? {subtitles} : {})}, rest = using(row) ? {...whole, used: reports} : whole; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
+  // Watched together (front.ts, shared; learned:D-WT-1): a sitting counted in a session says which shared play it was (`together`, the same
+  // for each person's sitting of it) and who it was with (`with`: everyone it counted for, the session's starter first, then whoever
+  // played it, then the rest), and, where it was counted for this person rather than played by them, `counted` (their Not me).
+  type Shared = {together: string | null; lead: string | null; lead_started: number | null};
+  const sessions = [...new Set(kept.map(row => (row as Row & Shared).together).filter((id): id is string => !!id))], withOf = new Map<string, string[]>(), starters = new Map<string, string>();
+  if (sessions.length) {
+    const links = await env.DB.prepare('SELECT t.person, t.together, t.lead, t.item, t.lead_started, g.starter FROM together_plays t JOIN together g ON g.id = t.together WHERE t.hub = ?1 AND t.together IN (SELECT value FROM json_each(?2))').bind(hub, JSON.stringify(sessions))
+      .all<{person: string; together: string; lead: string; item: string; lead_started: number; starter: string}>();
+    for (const link of links.results) {const key = `${link.together}/${link.lead}/${link.item}/${link.lead_started}`; withOf.set(key, [...(withOf.get(key) ?? []), link.person]); starters.set(link.together, link.starter);}
+  }
+  const sharedOf = (row: Row & Shared) => {
+    if (!row.together || !row.lead) return {};
+    const key = `${row.together}/${row.lead}/${row.item}/${row.lead_started}`, starter = starters.get(row.together) ?? '', people = withOf.get(key) ?? [row.person], rank = (id: string) => id === starter ? 0 : id === row.lead ? 1 : 2;
+    return {together: key, with: [...new Set(people)].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)), ...(row.lead !== row.person ? {counted: 1} : {})};
+  };
+  return kept.map(row => {const {over, reached, undone, reports, pace: _, version, subtitles, together: __, lead: ___, lead_started: ____, ...bare} = row as typeof row & {over: number; reached: number; version: string | null; subtitles: string | null} & Shared, whole = {...bare, ...(version ? {version} : {}), ...(subtitles ? {subtitles} : {}), ...sharedOf(row as Row & Shared)}, rest = using(row) ? {...whole, used: reports} : whole; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
 }
 /* ---------- backups (backup.ts) ---------- */
 /* A backup is begun with the manager's password again, as Advanced is: it holds the hub's keys and everyone's app passwords. It answers
@@ -1831,7 +1850,7 @@ async function removeHub(request: Request, env: Env, who: Who, body: Body) {
   const stays = await removePlayers(env, who.hub);
   if (stays.length && body.anyway !== true) bad(409, `${stays.map(one => `${one.count === 1 ? 'One setup' : `${one.count} setups`} on ${one.host}`).join(' and ')} could not be removed: the server did not confirm. Nothing else was deleted. Try again, or delete anyway and leave ${stays.reduce((all, one) => all + one.count, 0) === 1 ? 'it' : 'them'} there.`);
   const hub = who.hub.id;
-  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'pick_days', 'notices', 'person_passkeys', 'pushes', 'requests_people', 'server_minutes', 'server_trouble', 'server_people', 'stream_counts', 'shared_lists', 'kept', 'kept_people', 'server_history', 'answers', 'people', 'groups', 'ops', 'passkey_challenges'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
+  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'pick_days', 'notices', 'person_passkeys', 'pushes', 'requests_people', 'server_minutes', 'server_trouble', 'server_people', 'stream_counts', 'shared_lists', 'kept', 'kept_people', 'server_history', 'answers', 'together', 'together_people', 'together_plays', 'people', 'groups', 'ops', 'passkey_challenges'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
     env.DB.prepare("DELETE FROM passkey_challenges WHERE hub = '' AND owner = ?").bind(who.account!.id),
     env.DB.prepare('DELETE FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('DELETE FROM passkeys WHERE account = ?').bind(who.account!.id), env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(who.account!.id)]);
   // Player apps stop reaching it at once, not when this copy of the Worker next looks the hub up.
@@ -2059,6 +2078,28 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       return reply({now: time, ...(to < time ? {to} : {}), ...before, sittings, downloads, ...(unreported.length ? {unreported} : {}), watchlist, signins, ...(to < time || scoped ? {} : {last: played, down})});
     }
     if (first === 'state' && method === 'GET') return reply(await state(env, who) ?? bad(401, 'Sign in first'));
+    // Watching together (together.ts; learned:D-WT-1): a person's own, from their page. Start, Join or Not now, Leave, End; Not me on a
+    // play counted for them. (The backfill, below it, is the manager's, and TEMPORARY.)
+    if (first === 'together') {
+      try {
+        // TEMPORARY (owner, 9 Dec): a past evening recorded as a session (front.ts, backfill, which says how to remove it). The manager's
+        // own sign-in only; linked from nowhere on the site. Times in unix seconds.
+        if (second === 'backfill' && method === 'POST') {if (who.person) bad(403, 'Only whoever runs the hub can do that.'); return reply(await backfillPast(env, who.hub.id, String(body.starter ?? ''), body.people, Number(body.from), Number(body.to)));}
+        if (!who.person) bad(403, 'Watching together is for the people of a hub.');
+        const me = who.person!, hubId = who.hub.id;
+        if (!second && method === 'POST') {const session = await startTogether(env, hubId, me, body.people); return reply({id: session.id});}
+        if (second === 'notme' && method === 'POST') {const item = String(body.item ?? ''), started = Number(body.started); if (!item || !(started > 0)) bad(400, 'Which play?'); if (!await notMe(env, hubId, me, item, started)) bad(404, 'That play wasn’t counted for you.'); return reply({});}
+        if (second && (third === 'join' || third === 'no') && method === 'POST') {
+          const got = await answerTogether(env, hubId, me, second, third === 'join');
+          // What it counted before they joined is theirs too, from its start (front.ts, copied), once the page has its answer.
+          if (got.joined) {const work = logged('together', copied(env, hubId, got.session, me)); if (ctx) ctx.waitUntil(work); else await work;}
+          return reply({});
+        }
+        if (second && third === 'leave' && method === 'POST') {await leaveTogether(env, hubId, me, second); return reply({});}
+        if (second && third === 'end' && method === 'POST') {await endTogether(env, hubId, me, second); return reply({});}
+      } catch (error) {if (error instanceof Said) bad(error.status, error.message); throw error;}
+      bad(404, 'Not found');
+    }
     // Notifications on this device (push.ts): the site's public key; this sign-in's subscription kept or dropped; a test sent to it alone.
     // Each sign-in's own, the manager's or a person's (one held beside the manager's too).
     if (first === 'push') {

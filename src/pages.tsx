@@ -6,6 +6,7 @@ import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {waitsOf} from './graph';
 import type {NodeId} from './graph';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
+import {TogetherBar, TogetherCard} from './together';
 import {LEFT_SAID, MEMBER_KINDS, backSaid, hubNeedsOf, hubReached, leftOf, needsOf, readsToday, roughly} from './data';
 import type {Left, Need} from './data';
 import type {Noted} from './activity';
@@ -2028,6 +2029,8 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
   const edit = (change: (person: Person) => void, note: string) => {update(next => change(next.people.find(item => item.id === id)!)); toast(note);};
   const tabs: [string, string][] = [['home', 'Home'], ...(person.can.playback ? [['playback', 'Playback'] as [string, string]] : []), ['devices', 'Devices'], ['accounts', 'Accounts'], ['activity', 'Activity'], ['you', 'You']];
   return <>
+    {/* Watching together (src/together.tsx): while they are in one, and each invite they haven't answered, on every page of theirs. */}
+    <TogetherBar hub={hub} live={live} toast={toast} me={id}/>
     <div className="person-head"><Avatar name={person.name} size={64}/><div><h1>{person.name}</h1><p className="muted">{hub.me.name ? `Shared with you by ${hub.me.name}` : 'Shared with you'}</p></div></div>
     <PasskeyOffer page={page} person={id}/>
     <PushOffer hub={hub} live={live} toast={toast} who={id}/>
@@ -2038,6 +2041,7 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
     </div>}
     <PersonSections page={page} person={person} tab={tab === 'playback' && !person.can.playback ? 'home' : tab} mine base={base}/>
     {tab === 'you' && <section>
+      <TogetherCard hub={hub} live={live} toast={toast} me={id}/>
       <div className="card settings">
         {/* Set by whoever runs the hub (worker/api.ts, savePerson): shown, not changed, here. */}
         <Setting title="Name" hint="Your name is set by whoever runs the hub."><span className="setting-value">{person.name}</span></Setting>

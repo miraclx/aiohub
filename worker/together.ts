@@ -1,0 +1,137 @@
+/* Watching together (learned:D-WT-1; docs/features.md, Watching together). Someone starts a session on their page and picks people of
+   their hub; each is asked on their devices, and counts in it only once they Join. While it runs, the one play that counts for the group
+   (the first one playing, front.ts, shared) is written for everyone in it as if each had played it: their history here, their own
+   server's watched marks and resume point, their Trakt with its sync on. A session is people and time, never a title or a screen: titles
+   change and it stays together; a screen can't be told apart (one Nuvio device id is shared by seven people, learned:D-WT-1).
+   It ends when the starter ends it, after IDLE with no play in it moving, or LONGEST after it began, whichever is first (worked out
+   when it is next read, so nothing runs on a timer). Leave ends it for one person. One session per person at a time.
+   This file keeps the sessions; front.ts does the counting, as it notes plays. */
+import type {Env} from './util';
+import {newId, now} from './util';
+import {pushTo} from './push';
+
+/* IDLE: nothing in it moving this long ends it. LONGEST: the most a session runs (autoplay overnight). LEAD_QUIET: the play that counts,
+   not heard from this long, gives way to the next one playing; LEAD_GRACE: once it said it stopped, its own screen goes on to the next
+   title first for this long (an episode's end, the next one starting). */
+export const IDLE = 45 * 60, LONGEST = 8 * 3600, LEAD_QUIET = 15 * 60, LEAD_GRACE = 5 * 60;
+export interface Session {id: string; hub: string; starter: string; started: number; ended: number; why: string | null; moved: number; lead_person: string | null; lead_item: string | null; lead_on: string | null; lead_at: number; lead_stopped: number; told: string}
+export class Said extends Error {constructor(public status: number, message: string) {super(message);}}
+/* When a session ends, or ended: its end, else IDLE after anything last moved in it (its start, before anything did), at most LONGEST. */
+export const endOf = (session: Session) => session.ended || Math.min(Math.max(session.started, session.moved) + IDLE, session.started + LONGEST);
+const running = (session: Session, time: number) => !session.ended && time < endOf(session);
+/* A session found over is written as over, once, with why. */
+async function settle(env: Env, session: Session, time: number) {
+  if (running(session, time) || session.ended) return;
+  const at = endOf(session), why = at === session.started + LONGEST ? 'longest' : 'idle';
+  await env.DB.prepare('UPDATE together SET ended = ?, why = ? WHERE id = ? AND ended = 0').bind(at, why, session.id).run();
+  Object.assign(session, {ended: at, why});
+}
+/* Per running copy: hub/person with no session, so a play's report costs no read while nobody is watching together (NONE ms). Forgotten
+   here when this copy starts or joins one; another copy finds it within NONE. */
+const none = new Map<string, number>(), NONE = 20_000;
+export const forgetNone = (hub: string, person?: string) => {if (person) none.delete(`${hub}/${person}`); else for (const key of none.keys()) if (key.startsWith(`${hub}/`)) none.delete(key);};
+/* The session someone is in now (joined, not left), or null. `quick`: may answer null from what this copy knew a moment ago. */
+export async function sessionOf(env: Env, hub: string, person: string, time = now(), quick = false): Promise<Session | null> {
+  const key = `${hub}/${person}`;
+  if (quick && (none.get(key) ?? 0) > Date.now() - NONE) return null;
+  const rows = (await env.DB.prepare('SELECT t.* FROM together_people m JOIN together t ON t.id = m.together WHERE m.hub = ? AND m.person = ? AND m.joined > 0 AND m.left_at = 0 AND t.ended = 0 AND t.started > ? ORDER BY t.started DESC')
+    .bind(hub, person, time - LONGEST - 86400).all<Session>()).results;
+  let found: Session | null = null;
+  for (const session of rows) {if (running(session, time)) found ??= session; else await settle(env, session, time);}
+  if (!found) {if (none.size > 5000) none.clear(); none.set(key, Date.now());} else none.delete(key);
+  return found;
+}
+export interface Member {person: string; invited: number; joined: number; answered: number; left_at: number}
+export const membersOf = async (env: Env, id: string) => (await env.DB.prepare('SELECT person, invited, joined, answered, left_at FROM together_people WHERE together = ? ORDER BY joined = 0, joined, invited, person').bind(id).all<Member>()).results;
+/* Those it counts for now: joined and not left. */
+export const inIt = (members: Member[]) => members.filter(member => member.joined > 0 && !member.left_at).map(member => member.person);
+const nameOf = async (env: Env, hub: string, person: string) => (await env.DB.prepare('SELECT name FROM people WHERE hub = ? AND id = ?').bind(hub, person).first<{name: string}>())?.name ?? 'Someone';
+/* Who can be asked: people of the same hub, still in it, not the starter. */
+const askable = async (env: Env, hub: string, starter: string) => new Set((await env.DB.prepare('SELECT id FROM people WHERE hub = ? AND id != ? AND left_at = 0').bind(hub, starter).all<{id: string}>()).results.map(row => row.id));
+
+/* A note on someone's devices, of one of their kinds (src/data.ts, MEMBER_KINDS: 'invite', 'together'). Managers get none as managers:
+   these go to the person's own sign-ins only. */
+const tell = (env: Env, hub: string, person: string, body: string, kind: 'invite' | 'together') => pushTo(env, hub, person, {title: 'Watch together', body, open: '#/me/you', ttl: 3600, urgency: 'high'}, undefined, kind);
+
+/* Starts a session: the starter in it from now, each person picked asked once on their devices. */
+export async function start(env: Env, hub: string, starter: string, picked: unknown): Promise<Session> {
+  const can = await askable(env, hub, starter), people = [...new Set(Array.isArray(picked) ? picked.filter((id): id is string => typeof id === 'string') : [])];
+  if (!people.length) throw new Said(400, 'Pick someone to watch with.');
+  if (people.length > 20 || people.some(id => !can.has(id))) throw new Said(400, 'Pick people from this hub.');
+  if (await sessionOf(env, hub, starter)) throw new Said(409, 'You’re watching together already. End it first.');
+  const id = newId(), time = now();
+  await env.DB.batch([env.DB.prepare('INSERT INTO together (id, hub, starter, started) VALUES (?, ?, ?, ?)').bind(id, hub, starter, time),
+    env.DB.prepare('INSERT INTO together_people (together, hub, person, invited, joined, answered) VALUES (?, ?, ?, ?, ?, ?)').bind(id, hub, starter, time, time, time),
+    ...people.map(person => env.DB.prepare('INSERT INTO together_people (together, hub, person, invited) VALUES (?, ?, ?, ?)').bind(id, hub, person, time))]);
+  forgetNone(hub, starter);
+  const name = await nameOf(env, hub, starter);
+  await Promise.all(people.map(person => tell(env, hub, person, `${name} wants to watch together. Join?`, 'invite')));
+  return (await env.DB.prepare('SELECT * FROM together WHERE id = ?').bind(id).first<Session>())!;
+}
+/* A running session someone was asked into, with them as asked. */
+async function asked(env: Env, hub: string, person: string, id: string, time: number) {
+  const session = await env.DB.prepare('SELECT * FROM together WHERE id = ? AND hub = ?').bind(id, hub).first<Session>();
+  if (session) await settle(env, session, time);
+  if (!session || session.ended) throw new Said(410, 'That has ended.');
+  const me = await env.DB.prepare('SELECT person, invited, joined, answered, left_at FROM together_people WHERE together = ? AND person = ?').bind(id, person).first<Member>();
+  if (!me) throw new Said(404, 'You weren’t asked to that.');
+  return {session, me};
+}
+/* Join (`yes`) or Not now. Joining while in another session leaves that one (ends it, for its starter). The starter is told who joined.
+   What the session counted before they joined is theirs too: the caller copies it (front.ts, copied), from the session's start. */
+export async function answer(env: Env, hub: string, person: string, id: string, yes: boolean): Promise<{session: Session; joined: boolean}> {
+  const time = now(), {session, me} = await asked(env, hub, person, id, time);
+  if (!yes) {if (!me.joined) await env.DB.prepare('UPDATE together_people SET answered = ? WHERE together = ? AND person = ?').bind(time, id, person).run(); return {session, joined: false};}
+  if (me.joined && !me.left_at) return {session, joined: false};
+  const other = await sessionOf(env, hub, person, time);
+  if (other && other.id !== id) await leave(env, hub, person, other.id);
+  await env.DB.prepare('UPDATE together_people SET joined = ?, answered = ?, left_at = 0 WHERE together = ? AND person = ?').bind(time, time, id, person).run();
+  forgetNone(hub, person);
+  await tell(env, hub, session.starter, `${await nameOf(env, hub, person)} joined.`, 'together');
+  return {session, joined: true};
+}
+/* Leave: counting stops for them only. The starter leaving ends it for everyone (End). */
+export async function leave(env: Env, hub: string, person: string, id: string) {
+  const session = await env.DB.prepare('SELECT * FROM together WHERE id = ? AND hub = ?').bind(id, hub).first<Session>();
+  if (!session) throw new Said(404, 'That has ended.');
+  if (session.starter === person) return end(env, hub, person, id);
+  await env.DB.prepare('UPDATE together_people SET left_at = ? WHERE together = ? AND person = ? AND left_at = 0').bind(now(), id, person).run();
+}
+/* End: the starter's, for everyone. */
+export async function end(env: Env, hub: string, person: string, id: string) {
+  const got = await env.DB.prepare("UPDATE together SET ended = ?, why = 'end' WHERE id = ? AND hub = ? AND starter = ? AND ended = 0").bind(now(), id, hub, person).run();
+  if (!got.meta.changes && !await env.DB.prepare('SELECT 1 FROM together WHERE id = ? AND hub = ? AND starter = ?').bind(id, hub, person).first()) throw new Said(403, 'Only whoever started it can end it.');
+}
+/* The play that counts for the group, claimed by a report (front.ts, shared): taken when it is this screen's already, when none is, or
+   when the one there went quiet (LEAD_QUIET) or said it stopped LEAD_GRACE ago. One statement, so two plays starting at once never both
+   lead. `moving`: this report says it is playing, which keeps the session from going idle. True when this play leads now. */
+export async function claim(env: Env, id: string, person: string, item: string, on: string, at: number, stopped: boolean, moving: boolean) {
+  const got = await env.DB.prepare(`UPDATE together SET lead_person = ?2, lead_item = ?3, lead_on = ?4, lead_at = ?5, lead_stopped = ?6, moved = CASE WHEN ?7 THEN max(moved, ?5) ELSE moved END
+    WHERE id = ?1 AND ended = 0 AND (lead_person IS NULL OR (lead_person = ?2 AND lead_on = ?4) OR lead_at <= ?5 - ${LEAD_QUIET} OR (lead_stopped = 1 AND lead_at <= ?5 - ${LEAD_GRACE}))`).bind(id, person, item, on, at, stopped ? 1 : 0, moving ? 1 : 0).run();
+  return got.meta.changes > 0;
+}
+/* A title the starter is told once a session isn't counted for some of them, by their content limit: "Common Side Effects isn’t counted
+   for Ben (over their content limit)." Once per title per session, whoever the next skip is. */
+export async function overLimit(env: Env, hub: string, session: Session, title: string, people: string[]) {
+  if (!people.length || !title) return;
+  const got = await env.DB.prepare("UPDATE together SET told = json_insert(told, '$[#]', ?2) WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM json_each(told) WHERE value = ?2)").bind(session.id, title).run();
+  if (!got.meta.changes) return;
+  const names = await Promise.all(people.map(person => nameOf(env, hub, person))), list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  await tell(env, hub, session.starter, `${title} isn’t counted for ${list} (over ${names.length > 1 ? 'their content limits' : 'their content limit'}).`, 'together');
+}
+
+/* What a person's page shows (src/data.ts, Hub.together): the hub's other people to pick from (names only), whom they last asked, the
+   session they are in with who is in it and who was asked, and each running session they were asked into and have not answered. */
+export async function shownTo(env: Env, hub: string, person: string, time = now()) {
+  const [people, last] = await env.DB.batch([env.DB.prepare('SELECT id, name FROM people WHERE hub = ? AND id != ? AND left_at = 0 ORDER BY created, id').bind(hub, person),
+    env.DB.prepare("SELECT m.person FROM together_people m WHERE m.together = (SELECT id FROM together WHERE hub = ?1 AND starter = ?2 AND coalesce(why, '') != 'backfill' ORDER BY started DESC LIMIT 1) AND m.person != ?2").bind(hub, person)]);
+  const session = await sessionOf(env, hub, person, time);
+  const pending = (await env.DB.prepare('SELECT t.* FROM together_people m JOIN together t ON t.id = m.together WHERE m.hub = ? AND m.person = ? AND m.joined = 0 AND m.answered = 0 AND t.ended = 0 AND t.started > ? ORDER BY t.started DESC')
+    .bind(hub, person, time - LONGEST).all<Session>()).results.filter(one => running(one, time));
+  const members = session ? await membersOf(env, session.id) : [];
+  return {
+    people: people.results as {id: string; name: string}[], last: (last.results as {person: string}[]).map(row => row.person),
+    ...(session ? {now: {id: session.id, starter: session.starter, started: session.started, people: members.filter(member => !member.left_at && (member.joined || !member.answered)).map(member => ({id: member.person, ...(member.joined ? {joined: true} : {})}))}} : {}),
+    invites: pending.map(one => ({id: one.id, starter: one.starter, started: one.started})),
+  };
+}
