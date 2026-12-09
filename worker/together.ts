@@ -5,6 +5,8 @@
    change and it stays together; a screen can't be told apart (one Nuvio device id is shared by seven people, learned:D-WT-1).
    It ends when the starter ends it, after IDLE with no play in it moving, or LONGEST after it began, whichever is first (worked out
    when it is next read, so nothing runs on a timer). Leave ends it for one person. One session per person at a time.
+   It is each person's to turn on (setOpen, owner 10 Dec): off, they are not listed for others to pick, can't be asked, start one or join
+   one, and their name reaches no other member's page; turned off in a session, they stay in it.
    This file keeps the sessions; front.ts does the counting, as it notes plays. */
 import type {Env} from './util';
 import {newId, now} from './util';
@@ -46,8 +48,15 @@ export const membersOf = async (env: Env, id: string) => (await env.DB.prepare('
 /* Those it counts for now: joined and not left. */
 export const inIt = (members: Member[]) => members.filter(member => member.joined > 0 && !member.left_at).map(member => member.person);
 const nameOf = async (env: Env, hub: string, person: string) => (await env.DB.prepare('SELECT name FROM people WHERE hub = ? AND id = ?').bind(hub, person).first<{name: string}>())?.name ?? 'Someone';
-/* Who can be asked: people of the same hub, still in it, not the starter. */
-const askable = async (env: Env, hub: string, starter: string) => new Set((await env.DB.prepare('SELECT id FROM people WHERE hub = ? AND id != ? AND left_at = 0').bind(hub, starter).all<{id: string}>()).results.map(row => row.id));
+/* The people of a hub still in it, not `but`, with whether each turned watching together on. */
+const others = async (env: Env, hub: string, but: string) => new Map((await env.DB.prepare('SELECT id, together_open FROM people WHERE hub = ? AND id != ? AND left_at = 0').bind(hub, but).all<{id: string; together_open: number}>()).results.map(row => [row.id, !!row.together_open]));
+/* Whether someone turned it on: "Let people invite me to watch together", under You. */
+const isOpen = async (env: Env, hub: string, person: string) => !!(await env.DB.prepare('SELECT together_open FROM people WHERE hub = ? AND id = ? AND left_at = 0').bind(hub, person).first<{together_open: number}>())?.together_open;
+/* Turned on or off by them alone. Off: no new invites; any not answered yet are answered Not now; a session they are in goes on. */
+export async function setOpen(env: Env, hub: string, person: string, on: boolean) {
+  await env.DB.batch([env.DB.prepare('UPDATE people SET together_open = ? WHERE hub = ? AND id = ?').bind(on ? 1 : 0, hub, person),
+    ...(on ? [] : [env.DB.prepare('UPDATE together_people SET answered = ? WHERE hub = ? AND person = ? AND joined = 0 AND answered = 0').bind(now(), hub, person)])]);
+}
 
 /* A note on someone's devices, of one of their kinds (src/data.ts, MEMBER_KINDS: 'invite', 'together'). Managers get none as managers:
    these go to the person's own sign-ins only. */
@@ -55,9 +64,11 @@ const tell = (env: Env, hub: string, person: string, body: string, kind: 'invite
 
 /* Starts a session: the starter in it from now, each person picked asked once on their devices. */
 export async function start(env: Env, hub: string, starter: string, picked: unknown): Promise<Session> {
-  const can = await askable(env, hub, starter), people = [...new Set(Array.isArray(picked) ? picked.filter((id): id is string => typeof id === 'string') : [])];
+  const can = await others(env, hub, starter), people = [...new Set(Array.isArray(picked) ? picked.filter((id): id is string => typeof id === 'string') : [])];
   if (!people.length) throw new Said(400, 'Pick someone to watch with.');
   if (people.length > 20 || people.some(id => !can.has(id))) throw new Said(400, 'Pick people from this hub.');
+  if (!await isOpen(env, hub, starter)) throw new Said(403, 'Turn on watch together first.');
+  if (people.some(id => !can.get(id))) throw new Said(403, 'Pick people who have turned on watch together.');
   if (await sessionOf(env, hub, starter)) throw new Said(409, 'You’re watching together already. End it first.');
   const id = newId(), time = now();
   await env.DB.batch([env.DB.prepare('INSERT INTO together (id, hub, starter, started) VALUES (?, ?, ?, ?)').bind(id, hub, starter, time),
@@ -83,6 +94,7 @@ export async function answer(env: Env, hub: string, person: string, id: string, 
   const time = now(), {session, me} = await asked(env, hub, person, id, time);
   if (!yes) {if (!me.joined) await env.DB.prepare('UPDATE together_people SET answered = ? WHERE together = ? AND person = ?').bind(time, id, person).run(); return {session, joined: false};}
   if (me.joined && !me.left_at) return {session, joined: false};
+  if (!await isOpen(env, hub, person)) throw new Said(403, 'Turn on watch together first.');
   const other = await sessionOf(env, hub, person, time);
   if (other && other.id !== id) await leave(env, hub, person, other.id);
   await env.DB.prepare('UPDATE together_people SET joined = ?, answered = ?, left_at = 0 WHERE together = ? AND person = ?').bind(time, time, id, person).run();
@@ -120,18 +132,25 @@ export async function overLimit(env: Env, hub: string, session: Session, title: 
   await tell(env, hub, session.starter, `${title} isn’t counted for ${list} (over ${names.length > 1 ? 'their content limits' : 'their content limit'}).`, 'together');
 }
 
-/* What a person's page shows (src/data.ts, Hub.together): the hub's other people to pick from (names only), whom they last asked, the
-   session they are in with who is in it and who was asked, and each running session they were asked into and have not answered. */
+/* What a person's page shows (src/data.ts, Hub.together): whether they turned it on, the hub's other people who did, to pick from (names
+   only: nobody else's name reaches a member's page), whom they last asked (those still on), the session they are in with who is in it and
+   who was asked (named, whoever turned it off since), and each running session they were asked into and have not answered. */
 export async function shownTo(env: Env, hub: string, person: string, time = now()) {
-  const [people, last] = await env.DB.batch([env.DB.prepare('SELECT id, name FROM people WHERE hub = ? AND id != ? AND left_at = 0 ORDER BY created, id').bind(hub, person),
-    env.DB.prepare("SELECT m.person FROM together_people m WHERE m.together = (SELECT id FROM together WHERE hub = ?1 AND starter = ?2 AND coalesce(why, '') != 'backfill' ORDER BY started DESC LIMIT 1) AND m.person != ?2").bind(hub, person)]);
+  const [people, last, mine] = await env.DB.batch([env.DB.prepare('SELECT id, name FROM people WHERE hub = ? AND id != ? AND left_at = 0 AND together_open = 1 ORDER BY created, id').bind(hub, person),
+    env.DB.prepare("SELECT m.person FROM together_people m JOIN people p ON p.hub = m.hub AND p.id = m.person AND p.left_at = 0 AND p.together_open = 1 WHERE m.together = (SELECT id FROM together WHERE hub = ?1 AND starter = ?2 AND coalesce(why, '') != 'backfill' ORDER BY started DESC LIMIT 1) AND m.person != ?2").bind(hub, person),
+    env.DB.prepare('SELECT together_open FROM people WHERE hub = ? AND id = ?').bind(hub, person)]);
   const session = await sessionOf(env, hub, person, time);
   const pending = (await env.DB.prepare('SELECT t.* FROM together_people m JOIN together t ON t.id = m.together WHERE m.hub = ? AND m.person = ? AND m.joined = 0 AND m.answered = 0 AND t.ended = 0 AND t.started > ? ORDER BY t.started DESC')
     .bind(hub, person, time - LONGEST).all<Session>()).results.filter(one => running(one, time));
-  const members = session ? await membersOf(env, session.id) : [];
+  const members = session ? (await membersOf(env, session.id)).filter(member => !member.left_at && (member.joined || !member.answered)) : [];
+  // The names of those in their session and of whoever asked them: theirs to see while it runs, on or off since.
+  const ids = [...new Set([...members.map(member => member.person), ...pending.map(one => one.starter)])];
+  const named = new Map(ids.length ? (await env.DB.prepare('SELECT id, name FROM people WHERE hub = ?1 AND id IN (SELECT value FROM json_each(?2))').bind(hub, JSON.stringify(ids)).all<{id: string; name: string}>()).results.map(row => [row.id, row.name]) : []);
+  const withName = (id: string) => named.has(id) ? {name: named.get(id)!} : {};
   return {
+    open: !!(mine.results[0] as {together_open: number} | undefined)?.together_open,
     people: people.results as {id: string; name: string}[], last: (last.results as {person: string}[]).map(row => row.person),
-    ...(session ? {now: {id: session.id, starter: session.starter, started: session.started, people: members.filter(member => !member.left_at && (member.joined || !member.answered)).map(member => ({id: member.person, ...(member.joined ? {joined: true} : {})}))}} : {}),
-    invites: pending.map(one => ({id: one.id, starter: one.starter, started: one.started})),
+    ...(session ? {now: {id: session.id, starter: session.starter, started: session.started, people: members.map(member => ({id: member.person, ...withName(member.person), ...(member.joined ? {joined: true} : {})}))}} : {}),
+    invites: pending.map(one => ({id: one.id, starter: one.starter, started: one.started, ...withName(one.starter)})),
   };
 }

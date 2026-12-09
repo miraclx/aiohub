@@ -1616,44 +1616,97 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   });
   assert.deepEqual(got, {open: 34, refresh: 34, text: 'Everyone', same: []});
 }
-// Watching together (src/together.tsx; learned:D-WT-1): Wren asks Ada; the invite is at the top of her page with Join and Not now; joined,
-// a slim bar on every page of hers says whom she's watching with, and Leave; her card under You says the same, and, once she left, offers to
-// start one with Wren picked. On Activity a play watched together is one line on everyone's: the two initials stacked on the poster's
-// corner, "Ada +1" with both names in its tooltip, and "With Wren" (a link to Wren's Activity) first in its ⋯; on Ada's own, "with Wren"
-// after the device, and Not me in its ⋯ on the one counted for her.
+// Watching together (src/together.tsx; learned:D-WT-1): each person's to turn on under You, off to start with ("Let people invite me to watch
+// together"); on, and nobody else on, the card says so; with Wren on, the pick is Activity's Show control for people (chips, a search,
+// initials), Start a primary button disabled until someone is picked. Wren asks Ada; the invite is at the top of her page with Join and Not
+// now; joined, a slim bar on every page of hers says whom she's watching with, and Leave; her card under You says the same. On Activity a
+// play watched together is one line on everyone's: the two initials stacked on the poster's corner and "Ada +1", one button (every name in
+// its tooltip) opening a menu of both, each a link to their Activity; its ⋯ is the place alone. On Ada's own, "with Wren" after the device
+// (a link on the manager's view of her page, plain on hers) and Not me in its ⋯ on the one counted for her.
 {
-  const hubId = sqlLocal('SELECT id FROM hubs')[0].results[0].id, at = Math.floor(Date.now() / 1000);
+  const hubId = sqlLocal('SELECT id FROM hubs')[0].results[0].id, at = Math.floor(Date.now() / 1000), design = '/tmp/aiohub-design/shots';
+  mkdirSync(design, {recursive: true}); const keep = async (part, name) => part.screenshot({path: `${design}/${name}.png`});
+  const card = guest.locator('.together-card'), open = card.getByRole('switch', {name: 'Let people invite me to watch together'}), start = card.getByRole('button', {name: 'Start'});
+  await guest.goto(BASE + '/#/me/you'); await guest.reload(); await card.getByRole('heading', {name: 'Watch together'}).waitFor();
+  assert.equal(await open.getAttribute('aria-checked'), 'false', 'off to start with');
+  await card.getByText('Nobody can invite you, and others here don’t see your name.', {exact: true}).waitFor(); assert.equal(await start.count(), 0);
+  await open.click(); await toast(guest).filter({hasText: 'Watch together is on'}).waitFor(); assert.equal(await open.getAttribute('aria-checked'), 'true');
+  await card.getByText('Nobody here has turned on watch together yet.', {exact: true}).waitFor(); assert.equal(await card.locator('.show-pick').count(), 0);
+  await keep(card, 'together-card-nobody-phone');
+  // Wren turns it on (her own switch, done here in the database).
+  sqlLocal(`UPDATE people SET together_open = 1 WHERE hub = '${hubId}' AND id = 'wren'`);
   sqlLocal(`INSERT INTO together (id, hub, starter, started, moved) VALUES ('tg-b', '${hubId}', 'wren', ${at}, ${at}); INSERT INTO together_people (together, hub, person, invited, joined, answered) VALUES ('tg-b', '${hubId}', 'wren', ${at}, ${at}, ${at}), ('tg-b', '${hubId}', 'ada', ${at}, 0, 0)`);
   await guest.goto(BASE + '/#/me/home'); await guest.reload(); const invite = guest.locator('.together-bar.invite');
   await invite.getByText('Wren wants to watch together.', {exact: true}).waitFor(); await shot(guest, '17-together-invite');
   await invite.getByRole('button', {name: 'Join'}).click(); const bar = guest.locator('.together-bar').filter({hasText: 'Watching with Wren'});
   await bar.waitFor(); assert.equal(await bar.getByRole('button', {name: 'Leave'}).count(), 1); await shot(guest, '17-together-bar');
   for (const tab of ['devices', 'activity', 'you']) {await guest.goto(BASE + `/#/me/${tab}`); await bar.waitFor();}
-  const card = guest.locator('.together-card'); await card.getByText('With Wren. What plays counts for everyone in it.', {exact: true}).waitFor(); await shot(guest, '17-together-card-in');
+  await card.getByText('With Wren. What plays counts for everyone in it.', {exact: true}).waitFor(); await shot(guest, '17-together-card-in');
   await card.getByRole('button', {name: 'Leave'}).click(); await card.getByRole('heading', {name: 'Watch together'}).waitFor(); assert.equal(await bar.count(), 0, 'the bar goes with it');
-  const wren = card.getByRole('checkbox', {name: 'Wren'}); assert.equal(await wren.isChecked(), false); await wren.check(); await shot(guest, '17-together-card');
-  await card.getByRole('button', {name: 'Start'}).click(); await guest.locator('.together-bar').getByText('Waiting for Wren to join', {exact: true}).waitFor();
-  await guest.locator('.together-bar').getByRole('button', {name: 'End'}).click(); await card.getByRole('button', {name: 'Start'}).waitFor();
+  // The pick: closed, "Pick people" and Start disabled (the standard disabled look); open, a search and Wren with her initial.
+  const pick = card.locator('.show-pick'), panel = guest.getByRole('dialog', {name: 'Watch with'});
+  assert.equal(await pick.locator('.show-open').textContent(), 'Pick people'); assert.equal(await start.isDisabled(), true);
+  assert.deepEqual(await start.evaluate(button => [button.className, getComputedStyle(button).opacity]), ['primary together-start', '0.45']);
+  await keep(card, 'together-card-phone');
+  await pick.locator('.show-open').click(); await panel.getByRole('searchbox', {name: 'Search people'}).waitFor();
+  assert.deepEqual(await panel.locator('li').evaluateAll(items => items.map(item => [item.querySelector('.avatar')?.textContent, item.querySelector('.show-name')?.textContent])), [['W', 'Wren']]);
+  await panel.getByRole('searchbox').fill('zzz'); await panel.getByText('Nothing matches “zzz”.').waitFor(); await panel.getByRole('searchbox').fill('');
+  await panel.getByRole('checkbox', {name: 'Wren'}).check(); await keep(guest, 'together-pick-open-phone'); await guest.keyboard.press('Escape'); await panel.waitFor({state: 'hidden'});
+  assert.deepEqual(await pick.locator('.show-chip').evaluateAll(items => items.map(item => item.getAttribute('aria-label'))), ['Remove Wren']);
+  assert.equal(await start.isDisabled(), false); assert.equal(await start.evaluate(button => getComputedStyle(button).opacity), '1');
+  await keep(card, 'together-card-picked-phone');
+  await guest.setViewportSize({width: 1280, height: 820}); await guest.waitForTimeout(250); await keep(card, 'together-card-picked-wide');
+  assert.equal(await pick.locator('.show-add').isVisible(), true); await guest.setViewportSize({width: 390, height: 844});
+  await start.click(); await guest.locator('.together-bar').getByText('Waiting for Wren to join', {exact: true}).waitFor();
+  await guest.locator('.together-bar').getByRole('button', {name: 'End'}).click(); await start.waitFor();
+  // Whom she asked last time is picked to start with, while they are still on.
+  assert.deepEqual(await pick.locator('.show-chip').evaluateAll(items => items.map(item => item.getAttribute('aria-label'))), ['Remove Wren']);
+  sqlLocal(`UPDATE people SET together_open = 0 WHERE hub = '${hubId}' AND id = 'wren'`); await guest.reload();
+  await card.getByText('Nobody here has turned on watch together yet.', {exact: true}).waitFor();
   // Activity: a film Wren played and was counted for Ada, in a session Ada started.
   sqlLocal(`INSERT INTO together (id, hub, starter, started, ended, why) VALUES ('tg-c', '${hubId}', 'ada', ${at - 4000}, ${at - 100}, 'end');
     INSERT INTO plays (hub, person, item, title, detail, position, duration, device, updated, art, place, net) VALUES ('${hubId}', 'ada', 'tg-m', 'Shared Evening', 'Movie', 2900, 3000, 'Odin · Living room', ${at - 600}, '', 'Lagos, NG', 'Example Fibre'), ('${hubId}', 'wren', 'tg-m', 'Shared Evening', 'Movie', 2900, 3000, 'Odin · Living room', ${at - 600}, '', 'Lagos, NG', 'Example Fibre');
     INSERT INTO sittings (hub, person, item, started, device, position, updated, place, net, parts) VALUES ('${hubId}', 'ada', 'tg-m', ${at - 3600}, 'Odin · Living room', 2900, ${at - 600}, 'Lagos, NG', 'Example Fibre', '0-2900'), ('${hubId}', 'wren', 'tg-m', ${at - 3600}, 'Odin · Living room', 2900, ${at - 600}, 'Lagos, NG', 'Example Fibre', '0-2900');
     INSERT INTO together_plays (hub, person, item, started, together, lead, lead_started) VALUES ('${hubId}', 'ada', 'tg-m', ${at - 3600}, 'tg-c', 'wren', ${at - 3600}), ('${hubId}', 'wren', 'tg-m', ${at - 3600}, 'tg-c', 'wren', ${at - 3600})`);
+  // Wren back on, so Ada's page has her name for her own line.
+  sqlLocal(`UPDATE people SET together_open = 1 WHERE hub = '${hubId}' AND id = 'wren'`);
   await owner.goto(BASE + '/#/activity'); await owner.reload(); const shared = owner.locator('.feed li', {hasText: 'Shared Evening'});
   await shared.first().waitFor(); assert.equal(await shared.count(), 1, 'one line for the play watched together');
   assert.deepEqual(await shared.locator('.whose-badge.stacked .avatar').allTextContents(), ['A', 'W']);
-  const who = shared.locator('.whose-many'); assert.equal(await who.locator('[aria-hidden="true"]').textContent(), 'Ada +1'); assert.equal(await who.getAttribute('data-full'), 'Ada and Wren'); assert.equal(await who.locator('.unseen').textContent(), 'Ada and Wren');
+  const who = shared.getByRole('button', {name: 'Watched together: Ada and Wren'}), menu = shared.locator('.who-menu');
+  assert.equal(await who.textContent(), 'Ada +1'); assert.equal(await who.getAttribute('aria-expanded'), 'false'); assert.equal(await shared.locator('.whose-many').count(), 1, 'the name and +1 are one button');
+  await who.hover(); assert.equal(await who.evaluate(button => getComputedStyle(button, '::after').content), '"Ada and Wren"', 'every name in its tooltip');
+  await keep(shared, 'activity-together-tooltip-phone');
+  await who.click(); await menu.waitFor(); assert.equal(await who.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(await menu.locator('a').evaluateAll(links => links.map(link => [link.textContent, link.getAttribute('href')])), [['Ada', '#/person/ada/activity'], ['Wren', '#/person/wren/activity']]);
+  assert.equal(await menu.locator('a').first().evaluate(link => link === document.activeElement), true, 'the first name has focus');
+  await owner.mouse.move(0, 0); await owner.waitForTimeout(200); assert.equal(await menu.isVisible(), true, 'stays open with the pointer gone');
+  await keep(owner.locator('.feed').first(), 'activity-together-menu-phone');
+  await owner.keyboard.press('Escape'); await menu.waitFor({state: 'detached'}); assert.equal(await who.evaluate(button => button === document.activeElement), true, 'Escape: back to the button');
+  await owner.keyboard.press('Enter'); await menu.waitFor(); await owner.locator('h1').first().click(); await menu.waitFor({state: 'detached'});
+  // Its ⋯: the place alone, no "With", no Not me (that is theirs alone).
   await shared.getByRole('button', {name: 'Show details'}).click(); await owner.mouse.move(0, 0);
-  assert.equal((await shared.locator('.device-more').innerText()).replace(/\s+/g, ' ').trim(), 'With Wren · Lagos, NG · Example Fibre');
-  assert.equal(await shared.locator('.device-more a.whose').getAttribute('href'), '#/person/wren/activity'); assert.equal(await shared.getByRole('button', {name: 'Not me'}).count(), 0, 'Not me is theirs alone');
-  await shot(owner, '17-together-activity'); mkdirSync('/tmp/aiohub-design/shots', {recursive: true}); await shared.screenshot({path: '/tmp/aiohub-design/shots/activity-together-line.png'});
+  assert.equal((await shared.locator('.device-more').innerText()).replace(/\s+/g, ' ').trim(), 'Lagos, NG · Example Fibre');
+  assert.equal(await shared.locator('.on-device a').count(), 0); assert.equal(await shared.getByRole('button', {name: 'Not me'}).count(), 0, 'Not me is theirs alone');
+  await shot(owner, '17-together-activity'); await keep(shared, 'activity-together-line-phone');
+  await shared.getByRole('button', {name: 'Show details'}).click();
+  await owner.setViewportSize({width: 1280, height: 820}); await owner.waitForTimeout(250); await keep(shared, 'activity-together-line-wide');
+  await who.click(); await menu.waitFor(); await keep(owner.locator('.feed').first(), 'activity-together-menu-wide'); await owner.keyboard.press('Escape');
+  await owner.setViewportSize({width: 390, height: 844});
+  // Ada's own, as the manager sees it: "with Wren", a link to Wren's Activity.
+  await owner.goto(BASE + '/#/person/ada/activity'); const hers = owner.locator('.feed li', {hasText: 'Shared Evening'}); await hers.waitFor();
+  assert.match(await hers.locator('.on-device').innerText(), /^Odin · Living room · with Wren/); assert.equal(await hers.locator('.on-device a.whose').getAttribute('href'), '#/person/wren/activity');
+  await keep(hers, 'activity-together-own-manager-phone');
+  // Ada's own page: "with Wren", plain (her page opens nobody else's), and Not me in its ⋯.
   await guest.goto(BASE + '/#/me/activity'); const mine = guest.locator('.feed li', {hasText: 'Shared Evening'}); await mine.waitFor();
-  assert.match(await mine.locator('.on-device').innerText(), /^Odin · Living room · with Wren/);
-  await mine.getByRole('button', {name: 'Show details'}).click(); await shot(guest, '17-together-own'); await mine.getByRole('button', {name: 'Not me'}).click();
+  assert.match(await mine.locator('.on-device').innerText(), /^Odin · Living room · with Wren/); assert.equal(await mine.locator('.on-device a').count(), 0);
+  await mine.getByRole('button', {name: 'Show details'}).click(); await shot(guest, '17-together-own'); await keep(mine, 'activity-together-own-phone');
+  assert.equal((await mine.locator('.device-more').innerText()).replace(/\s+/g, ' ').trim(), 'Lagos, NG · Example Fibre · Not me');
+  await mine.getByRole('button', {name: 'Not me'}).click();
   const sure = guest.getByRole('dialog', {name: 'Not you?'}); await sure.getByText('Shared Evening comes off your history here, and off your Trakt if it went there. Nothing else changes.', {exact: true}).waitFor();
   await sure.getByRole('button', {name: 'Remove'}).click(); await toast(guest).filter({hasText: 'Removed from your history'}).waitFor(); await mine.waitFor({state: 'detached'});
   assert.deepEqual(sqlLocal("SELECT person FROM sittings WHERE item = 'tg-m'")[0].results, [{person: 'wren'}]);
-  sqlLocal(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM together_plays WHERE hub = '${hubId}'; DELETE FROM sittings WHERE item = 'tg-m'; DELETE FROM plays WHERE item = 'tg-m'`);
+  sqlLocal(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM together_plays WHERE hub = '${hubId}'; DELETE FROM sittings WHERE item = 'tg-m'; DELETE FROM plays WHERE item = 'tg-m'; UPDATE people SET together_open = 0 WHERE hub = '${hubId}'`);
 }
 // Whose (learned:D-AC-2, owner 9 Dec): one pick of groups and people. Open: a search, the groups (how many in each), then the people,
 // each with a tick box. A picked group's people show ticked, greyed and "in" it, and cannot be ticked alone; someone picked and then their

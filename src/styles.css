@@ -888,12 +888,27 @@ label.sheet-sub { display: block; }
 .together-card { padding: 16px; margin-bottom: 14px; }
 .together-card h3 { margin: 0 0 4px; font-size: 16px; }
 .together-card p { margin: 0 0 10px; font-size: 14px; }
-.together-people { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; }
-.together-people label { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; }
+/* Its switch, a setting's row inside the card; the pick (activity.tsx, PeoplePick: Activity's Show control), then Start under it. */
+.together-card .setting { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
+.together-card .setting:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+.together-card .setting h3 { font-size: 15px; font-weight: 600; margin: 0; }
+.together-card .setting p { margin: 2px 0 0; font-size: 13px; }
+.together-card > button + .setting { margin-top: 12px; border-top: 1px solid var(--line); border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
+.together-card .show-pick { flex: none; }
+.together-start { display: block; margin-top: 14px; }
 /* A play watched together on everyone's feed (activity.tsx): the first two's initials stacked on the poster's corner, then how many more. */
 .whose-badge.stacked { display: flex; align-items: center; border-radius: 999px; background: var(--surface); }
 .whose-badge.stacked .avatar + .avatar { margin-left: -6px; box-shadow: 0 0 0 1.5px var(--surface); }
 .whose-badge.stacked b { font-size: 10px; font-weight: 650; color: var(--text); padding: 0 3px 0 2px; line-height: 16px; }
-.feed small .whose-many { color: var(--text); font-weight: 500; }
+/* Its "Ada +1" (WhoMenu): one button, in a name's look, every name in the site's tooltip on hover; pressed, a small menu of them under it. */
+.who-many { position: relative; }
+.whose-many { color: var(--text); font: inherit; font-weight: 500; padding: 0; min-height: 0; background: none; border-radius: 4px; }
+.whose-many:hover { text-decoration: underline; }
+.whose-many[aria-expanded=true] { text-decoration: underline; }
+@media (hover: hover) { .whose-many[aria-expanded=false]:hover::after { content: attr(data-full); position: absolute; bottom: calc(100% + 4px); left: 0; white-space: nowrap; background: var(--text); color: var(--bg); font-size: 12px; font-weight: 400; line-height: 1; padding: 5px 8px; border-radius: 6px; pointer-events: none; z-index: 2; } }
+.who-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 6; display: flex; flex-direction: column; min-width: 140px; max-width: min(260px, 80vw); padding: 4px; box-sizing: border-box;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 10px 28px rgb(0 0 0 / .25); }
+.feed small .who-menu .whose, .now-text small .who-menu .whose { display: block; padding: 8px 10px; border-radius: 7px; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who-menu .whose:hover, .who-menu .whose:focus-visible { background: var(--raised); text-decoration: none; }
 .on-device .not-me { color: var(--accent); font-weight: 550; font-size: inherit; padding: 0; }
 .on-device .not-me:hover { text-decoration: underline; }

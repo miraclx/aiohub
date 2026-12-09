@@ -13,7 +13,7 @@ import {KEEP, failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tier
 import type {Healths, Side} from './tiers';
 import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
 import {backfill as backfillPast, copied, forgetHub, forgetSeats, notMe} from './front';
-import {Said, answer as answerTogether, end as endTogether, leave as leaveTogether, shownTo, start as startTogether} from './together';
+import {Said, answer as answerTogether, end as endTogether, leave as leaveTogether, setOpen as openTogether, shownTo, start as startTogether} from './together';
 import {EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
 import {checkKey, hubAccount, keyOf, mdblist, type HubKey} from './mdblist';
@@ -2140,6 +2140,8 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
         if (!who.person) bad(403, 'Watching together is for the people of a hub.');
         const me = who.person!, hubId = who.hub.id;
         if (!second && method === 'POST') {const session = await startTogether(env, hubId, me, body.people); return reply({id: session.id});}
+        // Their own switch, "Let people invite me to watch together" (owner 10 Dec): off until they turn it on.
+        if (second === 'open' && method === 'PUT') {if (typeof body.on !== 'boolean') bad(400, 'On or off?'); await openTogether(env, hubId, me, body.on as boolean); return reply({});}
         if (second === 'notme' && method === 'POST') {const item = String(body.item ?? ''), started = Number(body.started); if (!item || !(started > 0)) bad(400, 'Which play?'); if (!await notMe(env, hubId, me, item, started)) bad(404, 'That play wasn’t counted for you.'); return reply({});}
         if (second && (third === 'join' || third === 'no') && method === 'POST') {
           const got = await answerTogether(env, hubId, me, second, third === 'join');
