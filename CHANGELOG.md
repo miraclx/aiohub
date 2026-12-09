@@ -15,8 +15,6 @@ Newest first. Dates are the commit dates on `main`.
   its ⋯); on your own, "with Ada", and Not me in its ⋯ takes one counted for you off your history and your Trakt. Two notification
   switches for members: Asked to watch together, and Who joined your watch together. A TEMPORARY manager-only route records one past
   evening as a session (to be removed after use). learned:D-WT-1. Migration 0089 (three new tables).
-- Activity: a line's details (place, version, size) wrap within the line on a phone and a wide screen, however long a name in them is;
-  before, a long one pushed the feed past the edge.
 
 - Notifications go to the manager's own devices, built in (Web Push): Turn on notifications, on top of Hub, Status, Notifications, asks
   the browser, and from then on It acted, It needs you and each new Needs a look line show up as the device's own notifications, opening
