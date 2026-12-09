@@ -8408,8 +8408,9 @@ const linksOf = item => sql(`SELECT person, lead, together, started, lead_starte
 const tgReady = async () => {
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id;
   // Ada with Trakt connected and her sync on; Ben with none, and his content limit (Kids) not letting the show through.
-  if (!(await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').trakt) await connect();
-  if (!(await matchingOf()).on) await syncOn();
+  // (Trakt as a test before may have left it: answering, nothing held, her connection fresh, nothing of hers waiting.)
+  Object.assign(trakt, {refuse: 0, refuseReads: false, down: false, pace: 0, hold: 0, failReads: 0, stop: 201, expiresIn: 7 * 86400}); waited(); sql("DELETE FROM trakt_outbox WHERE person = 'ada'");
+  await connect(); if (!(await matchingOf()).on) await syncOn();
   sql(`DELETE FROM secrets WHERE owner = 'ben' AND kind = 'trakt'; INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ben', 'certs', 0, '{"certs":{"m90001":"US:PG;@US","m90003":"US:PG;@US","m90004":"US:PG;@US","m90005":"US:PG;@US","m90006":"US:PG;@US","m90007":"US:PG;@US","s90002":"US:TV-MA;@US"},"ids":{},"want":[],"miss":{}}')
     ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(rows_cache.items, '$.certs.m90001', 'US:PG;@US', '$.certs.m90003', 'US:PG;@US', '$.certs.m90004', 'US:PG;@US', '$.certs.m90005', 'US:PG;@US', '$.certs.m90006', 'US:PG;@US', '$.certs.m90007', 'US:PG;@US', '$.certs.s90002', 'US:TV-MA;@US')`);
   if (!benTv) {const signin = (await owner('GET', '/api/people/ben/signin')).body; benTv = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: signin.username, Pw: signin.password}), headers: {authorization: 'MediaBrowser Client="Test", Device="TV", DeviceId="tg-tv"'}})).text).AccessToken; assert.ok(benTv);}
