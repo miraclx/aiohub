@@ -4,7 +4,7 @@ import {chromium} from 'playwright-core';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {PORT, STANDIN, UP, query} from './local.mjs';
-import {createHash} from 'node:crypto';
+import {createECDH, createHash, randomBytes} from 'node:crypto';
 import {mkdirSync} from 'node:fs';
 // A stand-in answer for a request the page gave up on (a reload, or the stand-in taken away mid-request) has nowhere to go: not a failure.
 process.on('unhandledRejection', error => {if (!/Route is already handled/.test(String(error?.message))) throw error;});
@@ -23,6 +23,27 @@ async function looked(page, name, theme, width, height, part) {
   await quiet.evaluate(tag => tag.remove()); await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, had); await page.setViewportSize(was);
 }
 const sqlLocal = command => query(command);
+
+/* The browser's own parts of Web Push, stood in for on a page whose localStorage asks (`test-push`: 'yes', or 'ios' and 'ios-home' for an
+   iPhone in Safari and from its Home Screen): what Notification says and answers when asked (`test-push-permission`, `test-push-answer`),
+   the service worker registered (`test-push-sw`) and the subscription, made from a device's keys made by the test (`test-push-device`) with
+   the key the page subscribed with (`test-push-key`, gone when it is let go). Nothing is asked of a real push service. */
+function pushStub() {
+  const mode = localStorage.getItem('test-push'); if (!mode) return;
+  if (mode.startsWith('ios')) {
+    Object.defineProperty(navigator, 'userAgent', {get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'});
+    const real = window.matchMedia.bind(window), home = mode === 'ios-home';
+    window.matchMedia = query => /display-mode:\s*standalone/.test(query) ? {matches: home, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false} : real(query);
+  }
+  window.Notification = class {static get permission() {return localStorage.getItem('test-push-permission') ?? 'default';} static async requestPermission() {const answer = localStorage.getItem('test-push-answer') ?? 'granted'; localStorage.setItem('test-push-permission', answer); return answer;}};
+  window.PushManager ??= function PushManager() {};
+  const device = () => JSON.parse(localStorage.getItem('test-push-device')), b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const subscription = () => ({endpoint: device().endpoint, options: {applicationServerKey: Uint8Array.from(atob(localStorage.getItem('test-push-key').replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)).buffer},
+    toJSON: () => ({endpoint: device().endpoint, expirationTime: null, keys: {p256dh: device().p256dh, auth: device().auth}}), unsubscribe: async () => {localStorage.removeItem('test-push-key'); return true;}});
+  const registration = {pushManager: {getSubscription: async () => localStorage.getItem('test-push-key') ? subscription() : null,
+    subscribe: async ({userVisibleOnly, applicationServerKey}) => {if (!userVisibleOnly) throw new Error('userVisibleOnly'); localStorage.setItem('test-push-key', b64(applicationServerKey)); return subscription();}}};
+  Object.defineProperty(navigator, 'serviceWorker', {configurable: true, value: {register: async url => {localStorage.setItem('test-push-sw', url); return registration;}, ready: Promise.resolve(registration), getRegistration: async () => registration}});
+}
 // The Worker's DAILY_REQUESTS for what follows ({} for unset), through the test Worker's own route (tests/entry.ts).
 const vars = async set => assert.equal((await fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)})).status, 200);
 // Stand-ins for the accounts a person connects: MDBList's check of a key, and Trakt's revoke.
@@ -131,7 +152,7 @@ await owner.goto(BASE + '/#/setup/local-claim'); assert.equal(await owner.getByL
 // Begun by mistake, or meant to start from a backup: once the first step has made the hub, Sign out and Delete this hub sit under every
 // step. Delete (behind the password) takes the site back to its first page, where Start from a backup is offered, with a new code.
 {
-  const out = owner.locator('.setup-out'); await owner.getByRole('heading', {name: 'Which servers should your hub use?'}).waitFor(); await out.getByRole('button', {name: 'Sign out'}).waitFor();
+  const out = owner.locator('.setup-out'); await owner.getByRole('heading', {name: 'Which servers should your hub use?'}).waitFor(); await out.getByRole('button', {name: 'Sign out', exact: true}).waitFor();
   await out.getByRole('button', {name: 'Delete this hub'}).click(); const sheet = owner.getByRole('dialog', {name: 'Delete this hub?'}); await sheet.getByText('Nobody has been added yet, so nothing else goes.', {exact: false}).waitFor();
   await sheet.getByLabel('Password').fill('correct horse'); await sheet.getByRole('button', {name: 'Delete', exact: true}).click();
   await owner.getByRole('heading', {name: 'Create your hub'}).waitFor(); await owner.getByRole('button', {name: 'Start from a backup'}).waitFor(); assert.equal(await out.count(), 0);
@@ -743,7 +764,7 @@ await guest.getByLabel('Password').fill('my own password'); await guest.getByRol
 await guest.getByRole('tab', {name: 'Playback'}).or(guest.getByRole('link', {name: 'Playback'})).first().waitFor(); await shot(guest, '8-own-page');
 // Having chosen a password, she is offered a passkey in one line on her page. It waits there until she answers; "Not now" ends it
 // on this browser for good.
-const passkeyLine = page => page.locator('.notice.offer');
+const passkeyLine = page => page.locator('.notice.offer:not(.push-offer)');
 await passkeyLine(guest).getByText('Skip the password next time. Add a passkey to sign in with your fingerprint, face or screen lock.').waitFor();
 await guest.reload(); await passkeyLine(guest).waitFor(); await passkeyLine(guest).getByRole('button', {name: 'Not now'}).click(); assert.equal(await passkeyLine(guest).count(), 0);
 await guest.reload(); await guest.getByRole('heading', {name: 'Ada', exact: true}).waitFor(); await guest.getByRole('tab', {name: 'Playback'}).or(guest.getByRole('link', {name: 'Playback'})).first().waitFor(); assert.equal(await passkeyLine(guest).count(), 0, '“Not now” lasts across a reload');
@@ -772,7 +793,37 @@ await guest.goto(BASE + '/#/me/playback'); await guest.getByText('Set for you by
   await guest.setViewportSize({width: 390, height: 844}); await guest.unroute('**/api/state', everywhere);}
 await guest.goto(BASE + '/#/me/devices'); await guest.locator('.creds code').filter({hasText: /^Ada$/}).waitFor(); await guest.getByRole('button', {name: 'Show'}).click();
 await guest.getByLabel('Password', {exact: true}).filter({hasText: password}).waitFor(); // the player password, not the one just chosen
-await guest.goto(BASE + '/#/me/you'); await guest.getByRole('button', {name: 'Sign out'}).click(); await guest.getByRole('heading', {name: 'Sign in'}).waitFor();
+// A member's own notifications (src/push.tsx; worker/members.ts), with the browser's parts stood in for (pushStub): offered once on
+// their page, put away for this device by Not now; under You, Turn on notifications, then a switch for each of their kinds on this
+// device, kept by the hub; and where she is signed in to the site.
+{
+  await guest.addInitScript(pushStub); const ecdh = createECDH('prime256v1'); ecdh.generateKeys();
+  await guest.goto(BASE + '/#/me/home'); await guest.evaluate(device => {localStorage.setItem('test-push', 'yes'); localStorage.setItem('test-push-device', device);}, JSON.stringify({endpoint: 'https://fcm.googleapis.com/fcm/send/browser-ada', p256dh: ecdh.getPublicKey().toString('base64url'), auth: randomBytes(16).toString('base64url')}));
+  await guest.reload(); const offered = guest.locator('.push-offer'); await offered.getByText('Turn on notifications on this device?', {exact: true}).waitFor();
+  await offered.getByRole('button', {name: 'Not now'}).click(); await offered.waitFor({state: 'detached'}); await guest.reload(); await guest.locator('.person-head').waitFor(); assert.equal(await offered.count(), 0, 'put away on this device');
+  await guest.goto(BASE + '/#/me/you'); const mine = guest.locator('.push-device');
+  await mine.getByText('When you’re near or at your daily limit, when Trakt needs you to sign in again, and when an app stops reporting plays.', {exact: true}).waitFor();
+  await mine.getByRole('button', {name: 'Turn on notifications'}).click(); await toast(guest).filter({hasText: 'Notifications are on for this device'}).waitFor();
+  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'An app stopped reporting plays'];
+  for (const kind of kinds) assert.equal(await mine.getByRole('switch', {name: kind}).getAttribute('aria-checked'), 'true', kind);
+  assert.equal(sqlLocal("SELECT count(*) AS n FROM pushes WHERE person = 'ada'")[0].results[0].n, 1);
+  if (shots) await mine.screenshot({path: `${shots}/real-11b-member-push.png`});
+  await mine.getByRole('switch', {name: 'Nearing your daily limit'}).click(); await toast(guest).filter({hasText: 'Turned off for this device'}).waitFor();
+  await guest.waitForFunction(() => document.querySelector('[role=switch][aria-label="Nearing your daily limit"]')?.getAttribute('aria-checked') === 'false');
+  assert.equal(sqlLocal("SELECT off FROM pushes WHERE person = 'ada'")[0].results[0].off, '["near"]');
+  // Her manager's view of her: on how many devices she has them on, and nothing of where she is signed in (docs/vision.md, 7).
+  {
+    const was = owner.url(); await owner.goto(BASE + '/#/person/ada/settings'); await owner.reload();
+    await owner.locator('.setting', {hasText: 'Notifications'}).locator('.their-notifications').getByText('On one device', {exact: true}).waitFor();
+    assert.equal(await owner.locator('section.signins').count(), 0); assert.equal(await owner.getByText('Signed in on').count(), 0); assert.equal(await owner.getByText(/Last used|This device/).count(), 0);
+    await owner.goto(was); await owner.reload();
+  }
+  await mine.getByRole('switch', {name: 'Notifications on this device'}).click(); await toast(guest).filter({hasText: 'Notifications are off for this device'}).waitFor();
+  assert.equal(sqlLocal("SELECT count(*) AS n FROM pushes WHERE person = 'ada'")[0].results[0].n, 0);
+  await guest.evaluate(() => {for (const key of Object.keys(localStorage)) if (key.startsWith('test-push')) localStorage.removeItem(key);});
+}
+await guest.reload(); await guest.locator('section.signins li', {hasText: 'This device'}).waitFor();
+await guest.getByRole('button', {name: 'Sign out', exact: true}).click(); await guest.getByRole('heading', {name: 'Sign in'}).waitFor();
 // Coming back through the link now asks for the password.
 await guest.goto(link); await guest.getByText('Type your password').waitFor();
 await guest.getByLabel('Password').fill('my own password'); await guest.getByRole('button', {name: 'Continue'}).click(); await guest.getByRole('heading', {name: 'Ada', exact: true}).waitFor();
@@ -1434,7 +1485,7 @@ const beside = await owner.context().newPage(); await beside.goto(BASE + '/#/');
 await owner.reload(); await owner.getByText('Connect your own accounts.', {exact: false}).waitFor(); await beside.reload(); await beside.getByText('Add someone to Family').waitFor();
 await beside.goto(BASE + '/#/person/ada/accounts'); await beside.getByText('Ada manages their own accounts and sync.', {exact: true}).waitFor(); await owner.reload(); await owner.getByText('Connect your own accounts.', {exact: false}).waitFor();
 // Signing out of Ada's view ends only hers; the manager's tab stays signed in.
-await owner.goto(BASE + '/#/me/you'); await owner.getByRole('button', {name: 'Sign out'}).click(); await owner.getByText('Add someone to Family').waitFor();
+await owner.goto(BASE + '/#/me/you'); await owner.getByRole('button', {name: 'Sign out', exact: true}).click(); await owner.getByText('Add someone to Family').waitFor();
 await beside.reload(); await beside.getByText('Ada manages their own accounts and sync.', {exact: true}).waitFor(); await beside.close();
 await owner.goto(link); await owner.getByText('Type your password to open your page', {exact: false}).waitFor(); await asAda(owner);
 await owner.getByRole('button', {name: 'Back to manager'}).click(); await owner.getByText('Add someone to Family').waitFor();
@@ -1951,44 +2002,100 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   await openWork(); assert.equal(await job('Watching servers').count(), 0);
   // Notifications: a card of its own, off until set up. ntfy step by step: a topic made here, long and random, with a link to subscribe;
   // Send me a code sends six digits there and nothing else; typed back, it is on. Nothing is kept before. Send a test sends one line.
-  await owner.reload(); const notify = owner.locator('section.notifications'), steps = notify.locator('.guide li');
-  await steps.nth(2).waitFor(); assert.equal(await steps.count(), 3); text = await notify.textContent();
+  // (An extra place they go besides this device's own notifications, src/push.tsx: folded away until asked for.)
+  await owner.reload(); const notify = owner.locator('section.notifications'), steps = notify.locator('.guide li'), also = notify.getByRole('button', {name: 'Also send them to ntfy, Discord, Slack or another address'});
+  await also.click(); await steps.nth(2).waitFor(); assert.equal(await steps.count(), 3); text = await notify.textContent();
   assert.ok(text.includes('It names servers and people, never what anyone watches.') && text.includes('Nothing is kept, and nothing but the code is sent, until you type it back.') && !/—|cloudflare/i.test(text), text);
   assert.equal(await notify.getByRole('button', {name: 'Send a test'}).count(), 0, 'nothing to send to yet');
   const topic = await steps.nth(1).getByRole('link', {name: /^ntfy\.sh\/aiohub-/}).getAttribute('href'); assert.match(topic, /^https:\/\/ntfy\.sh\/aiohub-[0-9a-f]{24}$/);
   assert.equal(await steps.nth(1).getByRole('link', {name: 'open it in the app'}).getAttribute('href'), topic.replace('https://', 'ntfy://'));
-  await owner.reload(); await steps.nth(1).waitFor(); assert.equal(await steps.nth(1).getByRole('link', {name: /^ntfy\.sh\/aiohub-/}).getAttribute('href'), topic, 'the same topic after a reload');
+  await owner.reload(); await also.click(); await steps.nth(1).waitFor(); assert.equal(await steps.nth(1).getByRole('link', {name: /^ntfy\.sh\/aiohub-/}).getAttribute('href'), topic, 'the same topic after a reload');
   if (shots) await notify.screenshot({path: `${shots}/real-16g-notify-setup.png`});
   const codeOf = () => /\b(\d{6})\b/.exec(notifications.at(-1)?.body ?? '')?.[1];
   notifications.length = 0; await steps.nth(2).getByRole('button', {name: 'Send me a code'}).click(); await toast(owner).filter({hasText: 'A code went to ntfy.sh. Type it here.'}).waitFor();
   assert.equal(notifications.length, 1); assert.equal(notifications[0].url, `/notify/${topic.replace('https://', '')}`); assert.equal(notifications[0].title, 'AIOHub: Your code'); const code = codeOf(); assert.ok(code, notifications[0].body);
   assert.equal((await shownHub()).failover?.notify, undefined, 'nothing kept before the code is typed');
-  await notify.getByLabel('Code').fill(code === '000000' ? '111111' : '000000'); await notify.getByRole('button', {name: 'Turn on'}).click(); await toast(owner).filter({hasText: 'That code isn’t right. Check it, or send a new one.'}).waitFor();
-  await notify.getByLabel('Code').fill(code); await notify.getByRole('button', {name: 'Turn on'}).click(); await toast(owner).filter({hasText: 'Notifications are on'}).waitFor();
-  await notify.getByText(/^On · ntfy\.sh · Nothing sent yet$/).waitFor(); assert.equal(await steps.count(), 0, 'the steps fold away');
+  await notify.getByLabel('Code').fill(code === '000000' ? '111111' : '000000'); await notify.getByRole('button', {name: 'Turn on', exact: true}).click(); await toast(owner).filter({hasText: 'That code isn’t right. Check it, or send a new one.'}).waitFor();
+  await notify.getByLabel('Code').fill(code); await notify.getByRole('button', {name: 'Turn on', exact: true}).click(); await toast(owner).filter({hasText: 'Notifications go to ntfy.sh too'}).waitFor();
+  await notify.getByText(/^Also sent to ntfy\.sh · Nothing sent yet$/).waitFor(); assert.equal(await steps.count(), 0, 'the steps fold away');
   notifications.length = 0; await notify.getByRole('button', {name: 'Send a test'}).click(); await toast(owner).filter({hasText: 'Sent. It should be there now.'}).waitFor();
-  assert.deepEqual(notifications, [{url: `/notify/${topic.replace('https://', '')}`, title: 'AIOHub: A test', body: 'A test from your hub. Its notifications come here.'}]); await notify.getByText(/^On · ntfy\.sh · Sent /).waitFor();
-  // Quiet when fine (learned:D-ST-1): on, and the last line went through, it is that one line with Change, after a reload too.
+  assert.deepEqual(notifications, [{url: `/notify/${topic.replace('https://', '')}`, title: 'AIOHub: A test', body: 'A test from your hub. Its notifications come here.'}]); await notify.getByText(/^Also sent to ntfy\.sh · Sent /).waitFor();
+  // Quiet when fine (learned:D-ST-1): on, and the last line went through, it is one line with Change, after a reload (the card stays open
+  // while it is being used).
   const notifyActions = () => notify.locator('.row-actions button').allTextContents();
-  assert.deepEqual(await notifyActions(), ['Change']); assert.equal(await notify.getByRole('button', {name: 'Change'}).getAttribute('aria-expanded'), 'false');
-  await owner.reload(); await notify.getByText(/^On · ntfy\.sh · Sent /).waitFor(); assert.deepEqual(await notifyActions(), ['Change']);
+  await owner.reload(); await notify.getByText(/^On · ntfy\.sh · Sent /).waitFor(); assert.deepEqual(await notifyActions(), ['Change']); assert.equal(await notify.getByRole('button', {name: 'Change'}).getAttribute('aria-expanded'), 'false');
   if (shots) await notify.screenshot({path: `${shots}/real-16g-notify-on.png`});
   // Its last line didn't go through: open by itself, with Send a test, Change and Turn off, and a red dot.
   const unsent = async route => {const got = await route.fetch(), body = await got.json(); body.hub.failover.notify.result = 'none'; await route.fulfill({response: got, json: body});};
-  await owner.route('**/api/state', unsent); await owner.reload(); await notify.getByText(/^On · ntfy\.sh · No answer · /).waitFor();
+  await owner.route('**/api/state', unsent); await owner.reload(); await notify.getByText(/^Also sent to ntfy\.sh · No answer · /).waitFor();
   assert.deepEqual(await notifyActions(), ['Send a test', 'Change', 'Turn off']); assert.equal(await notify.locator('.status-line .dot').getAttribute('class'), 'dot bad');
   if (shots) await notify.screenshot({path: `${shots}/real-16g-notify-failed.png`});
   await owner.unroute('**/api/state', unsent); await owner.reload(); await notify.getByText(/^On · ntfy\.sh · Sent /).waitFor(); assert.deepEqual(await notifyActions(), ['Change']);
-  // Another address: the same way, from Change. Refused unless https; the one kept stays until the new one is proved.
-  await notify.getByRole('button', {name: 'Change'}).click(); await notify.locator('.other-address summary').click();
+  // Another address: the same way, from Change (the card's, then the address's). Refused unless https; the one kept stays until the new one is proved.
+  await notify.getByRole('button', {name: 'Change'}).click(); await notify.getByText(/^Also sent to ntfy\.sh · /).waitFor(); await notify.getByRole('button', {name: 'Change'}).click(); await notify.locator('.other-address summary').click();
   await notify.getByLabel('Address for notifications').fill('http://hooks.slack.example/in'); await notify.getByRole('button', {name: 'Send a code'}).click(); await toast(owner).filter({hasText: 'The address must start with https://.'}).waitFor();
   notifications.length = 0; await notify.getByLabel('Address for notifications').fill('https://hooks.slack.example/in/browser'); await notify.getByRole('button', {name: 'Send a code'}).click(); await toast(owner).filter({hasText: 'A code went to hooks.slack.example.'}).waitFor();
   assert.equal(notifications[0].url, '/notify/hooks.slack.example/in/browser'); assert.equal((await shownHub()).failover.notify.host, 'ntfy.sh', 'the one kept stays meanwhile');
-  await notify.getByLabel('Code').fill(codeOf()); await notify.getByRole('button', {name: 'Turn on'}).click(); await toast(owner).filter({hasText: 'Notifications are on'}).waitFor(); await notify.getByText(/^On · hooks\.slack\.example · /).waitFor();
+  await notify.getByLabel('Code').fill(codeOf()); await notify.getByRole('button', {name: 'Turn on', exact: true}).click(); await toast(owner).filter({hasText: 'Notifications go to hooks.slack.example too'}).waitFor(); await notify.getByText(/^Also sent to hooks\.slack\.example · /).waitFor();
   await owner.setViewportSize({width: 390, height: 844}); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); if (shots) await notify.screenshot({path: `${shots}/real-16g-notify-phone.png`}); await owner.setViewportSize({width: 1280, height: 900});
-  // Turned off, after asking: the steps again.
-  await notify.getByRole('button', {name: 'Turn off'}).click(); await owner.getByRole('dialog', {name: 'Turn notifications off?'}).getByRole('button', {name: 'Turn off'}).click(); await toast(owner).filter({hasText: 'Notifications are off'}).waitFor();
-  await steps.nth(2).waitFor(); assert.equal((await shownHub()).failover?.notify, undefined);
+  // Turned off, after asking: folded away again.
+  await notify.getByRole('button', {name: 'Turn off'}).click(); await owner.getByRole('dialog', {name: 'Stop sending them to hooks.slack.example?'}).getByRole('button', {name: 'Turn off'}).click(); await toast(owner).filter({hasText: 'No longer sent to hooks.slack.example'}).waitFor();
+  await also.waitFor(); assert.equal(await steps.count(), 0); assert.equal((await shownHub()).failover?.notify, undefined);
+  // Notifications on this device (src/push.tsx; worker/push.ts), above the address they also go to. The browser's own parts are stood in
+  // for (pushStub, below): what it says when asked, and its subscription, from a device's keys made here. Blocked: where to allow them.
+  // An iPhone in Safari: how to add the hub to the Home Screen, no button; from the Home Screen: the button. Refused when asked: said so.
+  // Allowed: subscribed with the site's key and the service worker, kept by the hub; a test reaches this device alone; the switch turns it
+  // off and lets the subscription go. A new sign-in here takes it up again with nothing asked.
+  {
+    const ecdh = createECDH('prime256v1'); ecdh.generateKeys();
+    const DEVICE = JSON.stringify({endpoint: 'https://fcm.googleapis.com/fcm/send/browser-owner', p256dh: ecdh.getPublicKey().toString('base64url'), auth: randomBytes(16).toString('base64url')});
+    await owner.addInitScript(pushStub);
+    const setPush = async (mode, extra = {}) => {await owner.evaluate(([mode, extra]) => {for (const key of Object.keys(localStorage)) if (key.startsWith('test-push') || key.startsWith('push-on:')) localStorage.removeItem(key); if (mode) localStorage.setItem('test-push', mode); for (const [key, value] of Object.entries(extra)) localStorage.setItem(key, value);}, [mode, {'test-push-device': DEVICE, ...extra}]); await owner.reload();};
+    const card = owner.locator('section.notifications'), device = card.locator('.push-device'), button = device.getByRole('button', {name: 'Turn on notifications'}), held = () => sqlLocal("SELECT count(*) AS n FROM pushes WHERE person = '#hub'")[0].results[0].n;
+    await setPush('yes', {'test-push-permission': 'denied'}); await device.getByText('Notifications are blocked for this site. To turn them back on, open the site’s settings from the icon beside the address, allow notifications, then reload this page.', {exact: true}).waitFor(); assert.equal(await button.count(), 0);
+    await setPush('ios'); await device.getByText('To get notifications on this iPhone: tap Share, then Add to Home Screen, then open the hub from there.', {exact: true}).waitFor(); assert.equal(await button.count(), 0);
+    if (shots) await card.screenshot({path: `${shots}/real-16h-push-iphone.png`});
+    await setPush('ios-home'); await button.waitFor();
+    await setPush('ios-home', {'test-push-permission': 'denied'}); await device.getByText(/^Notifications are off for the hub on this iPhone\. To turn them back on, open Settings, then Notifications, then .+\.$/).waitFor();
+    await setPush('yes', {'test-push-answer': 'denied'}); await button.click(); await device.getByText(/^Notifications are blocked for this site\./).waitFor(); assert.equal(held(), 0);
+    await setPush('yes'); text = await card.textContent(); assert.ok(text.includes('Get them here, as the device’s own notifications.') && !/—|cloudflare|smart/i.test(text), text);
+    if (shots) await card.screenshot({path: `${shots}/real-16h-push-off.png`});
+    await button.click(); await toast(owner).filter({hasText: 'Notifications are on for this device'}).waitFor(); await device.getByRole('switch', {name: 'Notifications on this device'}).waitFor();
+    const {key} = await (await owner.request.get(BASE + '/api/push/key')).json(), kept = await owner.evaluate(() => [localStorage.getItem('test-push-key'), localStorage.getItem('test-push-sw')]);
+    assert.deepEqual(kept, [key, '/sw.js'], 'subscribed with the site’s key, through the site’s service worker'); assert.equal(held(), 1); assert.deepEqual((await shownHub()).push, {devices: 1, here: true});
+    if (shots) await card.screenshot({path: `${shots}/real-16h-push-on.png`});
+    notifications.length = 0; await device.getByRole('button', {name: 'Send a test'}).click(); await toast(owner).filter({hasText: 'Sent. It should show up here in a moment.'}).waitFor();
+    assert.deepEqual(notifications.map(one => one.url), ['/notify/fcm.googleapis.com/fcm/send/browser-owner']);
+    // Quiet when fine: on at a device and its last one went through, one line with Change, which opens the card.
+    await owner.reload(); await card.getByText(/^On · 1 device · Sent /).waitFor(); assert.deepEqual(await card.locator('.row-actions button').allTextContents(), ['Change']);
+    // A device whose last one didn't go through: open by itself, saying so and what to do.
+    const failed = async route => {const got = await route.fetch(), body = await got.json(); body.hub.push.failing = 1; await route.fulfill({response: got, json: body});};
+    await owner.route('**/api/state', failed); await owner.reload(); await card.getByText('The last notification didn’t reach one of your devices. On that device, open the hub and turn notifications off and on again.', {exact: true}).waitFor();
+    await device.getByRole('switch', {name: 'Notifications on this device'}).waitFor(); await owner.unroute('**/api/state', failed);
+    // A new sign-in on this device (as after one ended): the hub has nothing for it, and the page hands it the subscription by itself.
+    sqlLocal("DELETE FROM pushes WHERE person = '#hub'"); await owner.reload(); await card.getByText(/^On · 1 device · Nothing sent yet$/).waitFor({timeout: 10_000}); assert.equal(held(), 1);
+    await card.getByRole('button', {name: 'Change'}).click(); await device.getByRole('switch', {name: 'Notifications on this device'}).waitFor();
+    await device.getByRole('switch', {name: 'Notifications on this device'}).click(); await toast(owner).filter({hasText: 'Notifications are off for this device'}).waitFor(); await button.waitFor();
+    assert.equal(held(), 0); assert.equal(await owner.evaluate(() => localStorage.getItem('test-push-key')), null, 'the browser let it go');
+    // The worker that shows them: served from the site, handling nothing but push and a tap.
+    const worker = await owner.request.get(BASE + '/sw.js'), source = await worker.text(); assert.match(worker.headers()['content-type'], /javascript/);
+    assert.deepEqual([...source.matchAll(/addEventListener\('(\w+)'/g)].map(one => one[1]), ['install', 'activate', 'push', 'notificationclick']);
+    assert.equal(await owner.locator('link[rel=manifest]').getAttribute('href'), '/api/manifest');
+    await setPush(null);
+  }
+  // Signed in on (src/push.tsx, SignedInOn), on the manager's account: this device, and each other with its browser and device, when it was
+  // last used and whether notifications are on there; Sign out ends one, after asking.
+  {
+    const account = sqlLocal('SELECT owner FROM hubs')[0].results[0].owner, token = 'sBrowserTestSignIn0123456789abcdef', id = createHash('sha256').update(token).digest('hex'), at = Math.floor(Date.now() / 1000);
+    sqlLocal(`INSERT INTO sessions (id, account, expires, started, used, label, app) VALUES ('${id}', '${account}', ${at + 86400}, ${at - 9 * 86400}, ${at - 2 * 86400 - 3600}, 'Safari on iPhone', 1)`);
+    await owner.goto(BASE + '/#/account'); const list = owner.locator('section.signins');
+    const phone = list.locator('li', {hasText: 'Safari on iPhone · Home Screen app'}); await phone.getByText(/^Last used (2|3) days ago · Notifications off$/).waitFor();
+    await list.locator('li', {hasText: 'This device'}).waitFor(); assert.equal(await list.locator('li', {hasText: 'This device'}).getByRole('button').count(), 0, 'this one is signed out from the page’s own button');
+    if (shots) await list.screenshot({path: `${shots}/real-16i-signins.png`});
+    await phone.getByRole('button', {name: 'Sign out of Safari on iPhone'}).click(); const asked = owner.getByRole('dialog', {name: 'Sign out Safari on iPhone?'});
+    assert.equal(await asked.locator('p').textContent(), 'You have to sign in again there to open this page.'); await asked.getByRole('button', {name: 'Sign out', exact: true}).click();
+    await toast(owner).filter({hasText: 'Safari on iPhone signed out'}).waitFor(); await phone.waitFor({state: 'detached'}); assert.equal(sqlLocal(`SELECT count(*) AS n FROM sessions WHERE id = '${id}'`)[0].results[0].n, 0);
+  }
 }
 // A backup (src/pages.tsx, BackupCard, BackupSheet): under General, begun with the password again and a passphrase offered as eight words
 // (or one of their own, 12 characters or more); offered again before Delete this hub. Made and restored in tests/aiom.test.mjs.
@@ -2229,12 +2336,12 @@ const forYouDetail = {places: {'for-you-1': {key: 'because:m27205', kind: 'becau
   options: [{key: 'because:s1396', kind: 'because', name: 'Because you watched Breaking Bad', why: {title: 'Breaking Bad', seen: seen - 3 * 86400}, seed: 's1396', parts: {A: 28, Q: 5, F: -5}},
     {key: 'ahead:5100', kind: 'ahead', name: 'Before Sand: Part Three', why: {title: 'Sand: Part Three', seen: seen + 20 * 86400, more: 2, out: new Date((seen + 20 * 86400) * 1000).toISOString().slice(0, 10)}, parts: {T: 20, Q: 3}},
     {key: 'because:m550', kind: 'because', name: 'Because you watched Fight Club', why: {title: 'Fight Club', seen: seen - 9 * 86400}, seed: 'm550', parts: {A: 20, Q: 5}},
-    {key: 'crew:525', kind: 'crew', name: 'Christopher Nolan, director of Inception', why: {title: 'Inception', seen, who: 'Christopher Nolan'}, seed: 'm27205', parts: {A: 25, Q: 4, F: -5}},
+    {key: 'crew:525', kind: 'crew', name: 'Christopher Nolan, director of Inception', why: {title: 'Inception', seen, who: 'Christopher Nolan'}, seed: 'm27205', parts: {A: 22, Q: 4, F: -5}},
     {key: 'top10:movie', kind: 'top10', name: 'Top 10 movies on Netflix in Nigeria', why: {title: 'Nigeria', who: 'Netflix'}, parts: {T: 15, Q: 4.5}},
     {key: 'genres:18', kind: 'genres', name: 'Drama movies for you', why: {title: 'Drama'}, parts: {A: 15, Q: 4}}, {key: 'different:37', kind: 'different', name: 'Something different: Western movies', why: {title: 'Western'}, parts: {A: 15, Q: 5}}],
   none: {pickup: 'none', seasonal: 'off'}, never: [{seed: 'm680', title: 'Pulp Fiction'}]};
 // (Her day as told above, by the order as it is after "Less Because you watched": each line what the kind gives today and why, and
-// the rows it is on. Row 4 takes the second Because over the release, never two of a kind side by side: the kept series is Row 3.)
+// the rows it is on. Row 4 takes the second Because, a point better than the release, which takes Row 5: the kept series is Row 3.)
 const KINDS_TODAY = [['More from a movie series', 'More from The Dark Knight · you watched The Dark Knight · 2 more out', 'Row 3 · kept'], ['Before a big release', 'Before Sand: Part Three · out DATE', 'Row 5'],
   ['Pick back up', 'Nothing left partway in the last year', ''], ['Because you watched', '', 'Row 2,Row 4'], ['Remembering someone', 'Ada Vale · you’ve seen 2 of their films · died DATE', 'Row 1'],
   ['More with an actor', 'No actor in two of your latest films or shows with enough left to watch', ''], ['More from a director', 'Christopher Nolan, director of Inception · Christopher Nolan directed Inception, which you watched on DAY', ''],
@@ -2341,7 +2448,7 @@ await saved(got => got.forYouOrder?.join() === 'series,ahead,pickup,because,reme
 const kindsSet = guest.locator('.for-you-set'), card = () => kindsSet.locator('.kinds-card');
 const lines = () => card().locator('ol.kinds > li').evaluateAll(items => items.map(item => [item.querySelector('strong').textContent, item.querySelector('.kind-open .give')?.textContent.replace(/^ · /, '') ?? item.querySelector('small')?.textContent ?? '', [...item.querySelectorAll('.mark')].map(mark => mark.textContent).join()]));
 await card().scrollIntoViewIfNeeded();
-await card().getByText('Each day every kind below offers its best for you, and the best of all fill the picked rows, the best highest and never two of a kind side by side. Higher in this list counts for more, and a strong reason still wins: on your watchlist, out this week, watched lately. A row with nothing good enough that day is left off Home.', {exact: true}).waitFor();
+await card().getByText('Each day every kind below offers its best for you, and the best of all fill the picked rows, the best highest, three of a kind at most. Higher in this list counts for more, and a strong reason still wins: on your watchlist, out this week, watched lately. A row with nothing good enough that day is left off Home.', {exact: true}).waitFor();
 const DATE = '(\\d{1,2} [A-Z][a-z]{2}|[A-Z][a-z]{2} \\d{1,2})', day = text => text.replace(/ on [A-Z][a-z]+day| on \d+ [A-Z][a-z]{2}| on [A-Z][a-z]{2} \d+| yesterday| today/g, ' on DAY').replace(new RegExp(`(out|died) ${DATE}$`), '$1 DATE');
 assert.deepEqual((await lines()).map(line => [line[0], day(line[1]), line[2]]), KINDS_TODAY);
 // A kind in two rows names each row's pick beside its number, one a line, so the second is as readable as the first; a kind in one
@@ -2433,7 +2540,7 @@ assert.ok(!state.includes(password) && !state.includes('tb-key') && !state.inclu
 await owner.keyboard.press('Escape'); await owner.locator('.setting', {hasText: 'Recovery codes'}).getByText('10 of 10 left.', {exact: true}).waitFor();
 await owner.getByRole('button', {name: 'New codes'}).click(); const renew = owner.getByRole('dialog', {name: 'Make new recovery codes?'}); await renew.getByText('Your 10 codes stop working.', {exact: false}).waitFor(); await renew.getByRole('button', {name: 'Cancel'}).click();
 // Sign out, then back in with the hub code and password.
-await owner.keyboard.press('Escape'); await owner.getByRole('button', {name: 'Sign out'}).click(); await owner.getByRole('heading', {name: 'Sign in'}).waitFor();
+await owner.keyboard.press('Escape'); await owner.getByRole('button', {name: 'Sign out', exact: true}).click(); await owner.getByRole('heading', {name: 'Sign in'}).waitFor();
 assert.equal(await owner.getByLabel('Hub code').inputValue(), hubCode, 'sign-in should remember the hub code on this browser');
 await owner.getByLabel('Password').fill('correct horse'); await owner.getByRole('button', {name: 'Sign in'}).click(); await owner.getByText('Add someone to Family').waitFor();
 // A message that appears while a sheet is open must sit above the sheet's dimmed, blurred backdrop, and the button must not fire twice.
@@ -2448,7 +2555,7 @@ const authenticator = await owner.context().newCDPSession(owner); await authenti
 await authenticator.send('WebAuthn.addVirtualAuthenticator', {options: {protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true}});
 await owner.keyboard.press('Escape'); await owner.goto(BASE + '/#/account'); await owner.locator('li', {hasText: 'Add a passkey'}).getByRole('button', {name: 'Add'}).click();
 await toast(owner).filter({hasText: 'Passkey added'}).waitFor(); await owner.locator('.accounts li', {hasText: /^.*Added \d{4}-/}).first().waitFor(); if (shots) await owner.screenshot({path: `${shots}/real-11-passkey.png`});
-await owner.getByRole('button', {name: 'Sign out'}).click(); await owner.getByRole('heading', {name: 'Sign in'}).waitFor();
+await owner.getByRole('button', {name: 'Sign out', exact: true}).click(); await owner.getByRole('heading', {name: 'Sign in'}).waitFor();
 await owner.getByRole('button', {name: 'Use a passkey'}).click(); await owner.getByText('Add someone to Family').waitFor();
 // A copy of Ada is someone new: their page never shows Ada's invite link, not even for a moment while the copy is saved.
 await owner.goto(BASE + '/#/person/ada/settings'); await owner.locator('.share-text code').first().waitFor();
@@ -2486,13 +2593,13 @@ await owner.waitForURL(/#\/person\/ada-two/); await owner.getByRole('heading', {
   await peek.locator('.accounts li', {hasText: 'Add a passkey'}).getByRole('button', {name: 'Add'}).click(); await toast(peek).filter({hasText: 'Passkey added'}).waitFor(); assert.equal(await held.count(), 2);
   await peek.locator('.toast span').waitFor({state: 'detached', timeout: 8000}).catch(() => {}); await credit(peek); if (shots) await peek.screenshot({path: `${shots}/batch8-you-passkeys-beside-manager.png`});
   await held.last().getByRole('button', {name: 'Remove'}).click(); await peek.locator('dialog.sheet').getByRole('button', {name: 'Remove'}).click(); await toast(peek).filter({hasText: 'Passkey removed'}).waitFor(); assert.equal(await held.count(), 1);
-  await peek.getByRole('button', {name: 'Sign out'}).click(); await peek.getByText('Add someone to Family').waitFor(); await owner.reload(); await owner.locator('.setting', {hasText: 'Forgotten password'}).waitFor(); await peek.close();
+  await peek.getByRole('button', {name: 'Sign out', exact: true}).click(); await peek.getByText('Add someone to Family').waitFor(); await owner.reload(); await owner.locator('.setting', {hasText: 'Forgotten password'}).waitFor(); await peek.close();
   // Signed out, the front page's one passkey button opens her own page, with nothing typed.
-  await two.getByRole('button', {name: 'Sign out'}).click(); await two.getByRole('heading', {name: 'Sign in'}).waitFor(); await two.getByText('or use your passkey below', {exact: false}).waitFor(); await snap('4-sign-in');
+  await two.getByRole('button', {name: 'Sign out', exact: true}).click(); await two.getByRole('heading', {name: 'Sign in'}).waitFor(); await two.getByText('or use your passkey below', {exact: false}).waitFor(); await snap('4-sign-in');
   await usePasskey.click(); await mine.waitFor(); await two.getByText('Shared with you').waitFor(); assert.equal(await passkeyLine(two).count(), 0, 'the offer does not come back');
   assert.equal(await two.getByRole('link', {name: 'People'}).count(), 0);
   // And so does her link, which now offers it beside the password.
-  await two.goto(BASE + '/#/me/you'); await two.getByRole('button', {name: 'Sign out'}).click(); await two.getByRole('heading', {name: 'Sign in'}).waitFor();
+  await two.goto(BASE + '/#/me/you'); await two.getByRole('button', {name: 'Sign out', exact: true}).click(); await two.getByRole('heading', {name: 'Sign in'}).waitFor();
   await two.goto(twoLink); await two.getByText('Type your password to open your page, or use a passkey.').waitFor(); await snap('3-join');
   await usePasskey.click(); await mine.waitFor(); assert.equal(await passkeyLine(two).count(), 0);
   // "Reset" by her manager takes her passkey with her password: the device still offers it, and the site no longer knows it.
@@ -2616,7 +2723,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await asked.getByText('Your apps are signed out and nothing plays. Nothing of yours is deleted yet: whoever runs the hub can bring you back or remove you.', {exact: true}).waitFor();
   if (shots) await shot(guest, 'leave-1-confirm');
   await asked.getByRole('button', {name: 'Leave', exact: true}).click();
-  await guest.getByText('You left this hub. Whoever runs it can bring you back.', {exact: true}).waitFor(); await guest.getByRole('button', {name: 'Sign out'}).waitFor();
+  await guest.getByText('You left this hub. Whoever runs it can bring you back.', {exact: true}).waitFor(); await guest.getByRole('button', {name: 'Sign out', exact: true}).waitFor();
   assert.equal(await guest.locator('nav.tabs').count(), 0, 'nothing else of her page'); assert.equal(await guest.getByRole('button', {name: 'Leave this hub'}).count(), 0);
   if (shots) await shot(guest, 'leave-2-left');
   // Her manager's view of her: said, with Bring back; never Leave this hub.
@@ -2745,7 +2852,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // A TV approved by its code, a device renamed and one signed out: each shows after the page's own reload.
   await at('/person/dev/devices'); await sample.getByLabel('Code from the TV').fill('123456'); await sample.getByRole('button', {name: 'Approve'}).click(); await said('TV approved'); assert.equal(await sample.locator('.feed li').count(), 4); // (the shared laptop's too)
   await sample.getByLabel('Name of Apple TV').fill('Den TV'); await sample.getByLabel('Name of Apple TV').press('Enter'); await said('Renamed'); await sample.getByLabel('Name of Den TV').waitFor();
-  await sample.locator('.feed li', {has: sample.getByLabel('Name of Dev’s laptop')}).getByRole('button', {name: 'Sign out'}).click(); await sample.getByRole('dialog').getByRole('button', {name: 'Sign out'}).click(); await said('Dev’s laptop signed out'); assert.equal(await sample.locator('.feed li').count(), 3);
+  await sample.locator('.feed li', {has: sample.getByLabel('Name of Dev’s laptop')}).getByRole('button', {name: 'Sign out', exact: true}).click(); await sample.getByRole('dialog').getByRole('button', {name: 'Sign out', exact: true}).click(); await said('Dev’s laptop signed out'); assert.equal(await sample.locator('.feed li').count(), 3);
   // The accounts each person has, as their manager sees them; someone who has not joined can have theirs connected with them.
   await at('/person/ada/accounts'); await sample.getByText('Ada manages their own accounts and sync.').waitFor(); await sample.locator('.who', {hasText: 'ada_watches'}).waitFor(); assert.equal(await sample.getByRole('switch', {name: 'Trakt sync'}).getAttribute('aria-checked'), 'true');
   await at('/person/dev/accounts'); await sample.locator('.who', {hasText: 'dev_lists'}).waitFor(); assert.equal(await sample.getByRole('switch', {name: 'MDBList sync'}).getAttribute('aria-checked'), 'true'); assert.equal(await sample.getByRole('switch', {name: 'Trakt sync'}).count(), 0);
@@ -2784,7 +2891,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.getByRole('button', {name: 'New codes'}).click(); await sample.locator('.codes li').first().waitFor(); assert.equal(await sample.locator('.codes li').count(), 10); await sample.keyboard.press('Escape');
   await at('/hub/status'); await openServer(sample, 'Refresh address'); const address = sample.getByLabel('Address to call when Home changes'); await address.fill('https://example.com/hooks/other'); await address.press('Enter'); await said('Address replaced'); await sample.locator('section.refresh .status-line').getByText(/^On · example\.com/).waitFor(); await at('/hub/status'); await openWork(sample); await sample.locator('.job', {hasText: 'Telling apps to refresh'}).getByText('Nothing sent yet').waitFor();
   // Signing out really signs out, here; any password signs back in to the same hub.
-  await at('/account'); await sample.getByRole('button', {name: 'Sign out'}).click(); await sample.getByRole('heading', {name: 'Sign in'}).waitFor(); await sample.locator('.preview-bar').waitFor();
+  await at('/account'); await sample.getByRole('button', {name: 'Sign out', exact: true}).click(); await sample.getByRole('heading', {name: 'Sign in'}).waitFor(); await sample.locator('.preview-bar').waitFor();
   await sample.getByLabel('Hub code').fill('k7m2x9'); await sample.getByLabel('Password').fill('anything'); await sample.getByRole('button', {name: 'Sign in', exact: true}).click(); await sample.getByText('Add someone to Family').waitFor();
   assert.deepEqual(await sample.locator('.group').first().locator('.person-text strong').allTextContents(), ['Ada', 'Benji', 'Chi', 'Add someone to Family']);
   // Passkeys in the preview, where no device can be asked: with one already there nothing is offered; with none, signing in with
@@ -2792,7 +2899,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.equal(await sample.locator('.notice.offer').count(), 0); await at('/account');
   for (let left = 2; left > 0; left--) {await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).first().getByRole('button', {name: 'Remove'}).click(); await sample.getByRole('dialog').getByRole('button', {name: 'Remove'}).click(); await said('Passkey removed'); await sample.waitForTimeout(300);}
   assert.equal(await sample.locator('.accounts li', {hasText: /Added \d{4}-/}).count(), 0);
-  const again = async how => {await at('/account'); await sample.getByRole('button', {name: 'Sign out'}).click(); await sample.getByRole('heading', {name: 'Sign in'}).waitFor();
+  const again = async how => {await at('/account'); await sample.getByRole('button', {name: 'Sign out', exact: true}).click(); await sample.getByRole('heading', {name: 'Sign in'}).waitFor();
     if (how === 'passkey') await sample.getByRole('button', {name: 'Use a passkey'}).click(); else {await sample.getByLabel('Hub code').fill('k7m2x9'); await sample.getByLabel('Password').fill('anything'); await sample.getByRole('button', {name: 'Sign in', exact: true}).click();}
     await sample.getByText('Add someone to Family').waitFor();};
   // (Adding one on the account page, above, answered the offer on this browser for good: asked afresh here, as on a new device.)

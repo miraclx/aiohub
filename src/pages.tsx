@@ -6,7 +6,7 @@ import type {Accent, Device, Group, Hub, Person, Row, Settings} from './data';
 import {waitsOf} from './graph';
 import type {NodeId} from './graph';
 import {Activity, daysAgo, heardNow, span, weeksInBrief} from './activity';
-import {LEFT_SAID, backSaid, hubNeedsOf, hubReached, leftOf, needsOf, readsToday, roughly} from './data';
+import {LEFT_SAID, MEMBER_KINDS, backSaid, hubNeedsOf, hubReached, leftOf, needsOf, readsToday, roughly} from './data';
 import type {Left, Need} from './data';
 import type {Noted} from './activity';
 import {DragDropProvider} from '@dnd-kit/react';
@@ -20,6 +20,7 @@ import {offered, open as openBackup, seal as sealBackup, strong} from './backup'
 import type {Backup} from './backup';
 import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, fail, goingOf, showGoing} from './ui';
 import type {Going, Toast} from './ui';
+import {PushOffer, SignedInOn, TheirNotifications, ThisDevice} from './push';
 
 /* `live`: the hub behind the page (src/live.ts). */
 export interface PageProps {hub: Hub; go: (to: string) => void; update: (change: (hub: Hub) => void) => void; toast: Toast; live: Live}
@@ -961,6 +962,8 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
       </div>
       <h3 className="sub">Profile</h3>
       <div className="card settings">
+        {/* On how many devices they have notifications on: a count, never where they are signed in (src/push.tsx). */}
+        {person.joined && MEMBER_KINDS.length > 0 && <TheirNotifications live={live} id={id}/>}
         <Setting title="Name"><NameField label="Name" value={person.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
         {hub.groups.length > 1 && <Setting title="Group" hint="Moving keeps their own changes and follows the new group for the rest."><select aria-label="Group" value={person.groupId} onChange={event => edit(target => {target.groupId = event.target.value;}, 'Moved')}>{hub.groups.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Setting>}
         {person.joined && <Setting title="Forgotten password" hint={`Makes a new invite link, through which ${person.name} chooses a new password for their page. The old link stops working.${person.passkeys ? ` Their ${person.passkeys === 1 ? 'passkey is' : `${person.passkeys} passkeys are`} removed too.` : ''} Their apps stay signed in.`}><button type="button" className="ghost small" onClick={() => void live.call('POST', `/api/people/${id}/reset`, {}).then(() => live.reload()).then(() => toast('Send them the new link above. They choose a new password with it.'), fail(toast))}>Reset</button></Setting>}
@@ -1290,8 +1293,8 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     // The servers in use checked, Home moved by itself, Streams reported (worker/failover.ts): only while a list exists.
     ...(!hub.streamsAlso?.length && !hub.homesAlso?.length ? [] : [{name: 'Watching servers', line: 'Checks the live servers, and every listed server once an hour. Moves Home to the next in line when the live one stops answering, and says when streams come from another.', every: `${(jobs.every ?? 300) <= 60 ? 'Every minute' : `Every ${Math.round((jobs.every ?? 300) / 60)} minutes, and every minute while apps are failing`}. Each server on the lists once an hour.`, last: ran(jobs.last ?? null),
       next: soon}]),
-    // A new line under Needs a look told to the notification address (worker/needs.ts): only while notifications are on.
-    ...(!hub.failover?.notify ? [] : [{name: 'Telling you what needs a look', line: 'Sends one line to your notification address when something new lands under Needs a look, naming the person.', every: 'Every 15 minutes at most, while notifications are on.', last: ran(jobs.needsAt ?? null), next: soon}]),
+    // A new line under Needs a look told to the manager (worker/needs.ts): only while notifications are on, on a device or at an address.
+    ...(!hub.failover?.notify && !hub.push ? [] : [{name: 'Telling you what needs a look', line: 'Sends you one notification when something new lands under Needs a look, naming the person.', every: 'Every 15 minutes at most, while notifications are on.', last: ran(jobs.needsAt ?? null), next: soon}]),
   ];
   const syncing: JobRow[] = [
     // As each person plays (worker/front.ts, through the outbox, which every run sends on), and once a day what never got there
@@ -1762,8 +1765,10 @@ function sourcesLine(hub: Hub, missing: string[]) {
    reload while installing keeps it), then Send me a code (worker/api.ts, notifyCode) sends a six-digit code there, and typing it back turns
    notifications on (setNotify). Any other address (Discord, Slack, anything that takes a line of text) the same way: paste, Send a code,
    type it back. Nothing is kept, and nothing but the code is sent, until then. An address kept before codes were asked for stays as it is.
-   Quiet when fine (learned:D-ST-1): on, and its last line went through, it is one line ("On · ntfy.sh · Sent 8 Dec at 12:04") with
-   Change, which opens it as before; on with nothing sent yet, or a last line that didn't go through, its actions show by themselves. */
+   On top, this device's own notifications (Web Push, src/push.tsx); the address is an extra place the same lines go too, folded away.
+   Quiet when fine (learned:D-ST-1): on at a device or the address, and the last one sent went through everywhere, it is one line ("On · 2
+   devices and ntfy.sh · Sent 8 Dec at 12:04") with Change, which opens it as before; a device or the address whose last one didn't go
+   through, the address with nothing sent yet, or nothing set up, and it shows as a whole by itself. */
 const NTFY = 'ntfy.sh';
 function topicFor(code: string) {
   const key = `aiohub-topic-${code}`;
@@ -1772,24 +1777,38 @@ function topicFor(code: string) {
   return topic;
 }
 function Notifications({hub, live, toast, now}: {hub: Hub; live: Live; toast: Toast; now: number}) {
-  const notify = hub.failover?.notify ?? null, [open, setOpen] = useState(!notify), [busy, setBusy] = useState(false), [topic] = useState(() => topicFor(hub.code));
+  const notify = hub.failover?.notify ?? null, [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [topic] = useState(() => topicFor(hub.code));
   const [other, setOther] = useState(''), [sent, setSent] = useState<{address: string; proof: string} | null>(null), [code, setCode] = useState(''), [removing, setRemoving] = useState(false);
-  useEffect(() => {setOpen(!notify); setSent(null);}, [!!notify]);
-  const ntfy = `https://${NTFY}/${topic}`, quiet = notify?.result === 'ok' && !open;
+  useEffect(() => {setOpen(false); setSent(null);}, [!!notify]);
+  // Quiet when fine (learned:D-ST-1): on somewhere (a device, or the address), the last one sent went through everywhere, and the address,
+  // if any, has sent one. Then one line, with Change, which opens the card as it is otherwise.
+  const ntfy = `https://${NTFY}/${topic}`, [shown, setShown] = useState(false), devices = hub.push?.devices ?? 0;
+  const failing = !!hub.push?.failing || (!!notify?.result && notify.result !== 'ok'), quiet = !shown && !open && (devices > 0 || !!notify) && !failing && (!notify || notify.result === 'ok');
+  const last = Math.max(hub.push?.last ?? 0, notify?.result === 'ok' ? notify.at : 0), where = [devices ? `${devices} ${devices === 1 ? 'device' : 'devices'}` : '', notify?.host ?? ''].filter(Boolean).join(' and ');
   const sendCode = (address: string) => {setBusy(true); void live.call<{proof: string}>('POST', '/api/host/notify/code', {address}).then(got => {setSent({address, proof: got.proof}); setCode(''); toast(`A code went to ${hostIn(address)}. Type it here.`);}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
-  const turnOn = () => {if (!sent) return; setBusy(true); void live.call('PUT', '/api/host/notify', {address: sent.address, code, proof: sent.proof}).then(() => {toast('Notifications are on'); try {sessionStorage.removeItem(`aiohub-topic-${hub.code}`);} catch {/* none */} return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
+  const turnOn = () => {if (!sent) return; setBusy(true); void live.call('PUT', '/api/host/notify', {address: sent.address, code, proof: sent.proof}).then(() => {toast(`Notifications go to ${hostIn(sent.address)} too`); try {sessionStorage.removeItem(`aiohub-topic-${hub.code}`);} catch {/* none */} return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
   const test = () => {setBusy(true); void live.call<{result: string}>('POST', '/api/host/notify/test', {}).then(got => {toast(got.result === 'ok' ? 'Sent. It should be there now.' : got.result === 'none' ? 'Nothing answered at that address.' : `That address refused it (${got.result}).`, got.result !== 'ok'); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
   const typing = sent && <form className="field-row code-row" onSubmit={event => {event.preventDefault(); if (!busy && /^\d{6}$/.test(code.trim())) turnOn();}}>
     <input type="text" aria-label="Code" placeholder="6-digit code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ''))}/>
     <button className="primary" disabled={busy || code.length !== 6}>Turn on</button></form>;
   return <section className="notifications">
     <div className="section-head"><div><h2>Notifications</h2><p className="muted">One line when the hub moves to another server by itself, and when something new lands under Needs a look. It names servers and people, never what anyone watches.</p></div></div>
-    <div className="card notify-card">
+    {/* (Once anything in it is pressed, it stays open until the page is loaded again: it never folds away under a hand.) */}
+    <div className="card notify-card" onClickCapture={() => setShown(true)}>
+      {quiet && <div className="notify-on notify-quiet">
+        <p className="status-line small"><span className="dot ok" aria-hidden="true"/><span>On · {where} · {last ? lastCall({at: last, result: 'ok'}, now) : 'Nothing sent yet'}</span></p>
+        <div className="row-actions"><button type="button" className="ghost small" aria-expanded={false} onClick={() => setShown(true)}>Change</button></div>
+      </div>}
+      {!quiet && <>
+      {/* Web Push on this device (src/push.tsx): the way in for everyone. The address below is an extra place they go too. */}
+      <ThisDevice hub={hub} live={live} toast={toast}/>
+      {!!hub.push?.failing && <p className="warn small push-failing">The last notification didn’t reach {hub.push.failing === 1 ? 'one of your devices' : `${hub.push.failing} of your devices`}. On {hub.push.failing === 1 ? 'that device' : 'each'}, open the hub and turn notifications off and on again.</p>}
+      {!notify && <button type="button" className="link small also-send" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Not now' : 'Also send them to ntfy, Discord, Slack or another address'}</button>}
       {notify && <div className="notify-on">
-        <p className="status-line small"><span className={`dot ${notify.result === 'ok' || !notify.result ? 'ok' : 'bad'}`} aria-hidden="true"/><span>On · {notify.host} · {lastCall(notify, now)}</span></p>
-        <div className="row-actions">{!quiet && <button type="button" className="ghost small" disabled={busy} onClick={test}>{busy ? 'Sending…' : 'Send a test'}</button>}
+        <p className="status-line small"><span className={`dot ${notify.result === 'ok' || !notify.result ? 'ok' : 'bad'}`} aria-hidden="true"/><span>Also sent to {notify.host} · {lastCall(notify, now)}</span></p>
+        <div className="row-actions"><button type="button" className="ghost small" disabled={busy} onClick={test}>{busy ? 'Sending…' : 'Send a test'}</button>
           <button type="button" className="ghost small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Keep this one' : 'Change'}</button>
-          {!quiet && <button type="button" className="ghost small" onClick={() => setRemoving(true)}>Turn off</button>}</div>
+          <button type="button" className="ghost small" onClick={() => setRemoving(true)}>Turn off</button></div>
       </div>}
       {open && <div className="notify-setup">
         <ol className="guide">
@@ -1807,8 +1826,9 @@ function Notifications({hub, live, toast, now}: {hub: Hub; live: Live; toast: To
         </details>
         <p className="muted small">Nothing is kept, and nothing but the code is sent, until you type it back.</p>
       </div>}
+      </>}
     </div>
-    {removing && <Confirm title="Turn notifications off?" body="The hub stops sending them. You can set them up again any time." action="Turn off" onClose={() => setRemoving(false)} onYes={() => {setRemoving(false); void live.call('DELETE', '/api/host/notify').then(() => {toast('Notifications are off'); return live.reload();}, (error: Error) => toast(error.message, true));}}/>}
+    {removing && notify && <Confirm title={`Stop sending them to ${notify.host}?`} body="The hub stops sending notifications there. Devices with notifications on still get them. You can set it up again any time." action="Turn off" onClose={() => setRemoving(false)} onYes={() => {setRemoving(false); void live.call('DELETE', '/api/host/notify').then(() => {toast(`No longer sent to ${notify.host}`); return live.reload();}, (error: Error) => toast(error.message, true));}}/>}
   </section>;
 }
 /* The address the hub calls after a Home change has reached the apps (worker/notice.ts), a card in the Notifications card's pattern: what it
@@ -1890,6 +1910,7 @@ export function AccountPage({hub, update, toast, go, live}: PageProps) {
       <Setting title="Recovery codes" hint={<>Ten spare keys for the day you lose your password. Any one gets you back in, once, with a new password; your passkeys are removed then, and every other sign-in ends. They are shown only when made; making new ones retires the old.{left !== null && <> <strong>{left ? `${left} of 10 left.` : 'None made yet.'}</strong></>}</>}><button type="button" className="ghost small" onClick={() => left ? setRenewing(true) : makeCodes()}>New codes</button></Setting>
     </div>
     <Passkeys page={{hub, update, toast, go, live}}/>
+    <SignedInOn live={live} toast={toast} at="/api/account/signins" notifications/>
     <Appearance hub={hub} update={update}/>
     <button type="button" className="ghost signout" onClick={() => void live.call('POST', '/api/signout', {}).then(() => {leaveAs(); go('/'); return live.reload();}, fail(toast))}>Sign out</button>
     {renewing && <Confirm title="Make new recovery codes?" body={`Your ${left === 1 ? 'last code stops' : `${left} codes stop`} working. The ten new ones are shown once: save them then.`} action="Make new codes" onClose={() => setRenewing(false)} onYes={() => {setRenewing(false); makeCodes();}}/>}
@@ -2039,6 +2060,7 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
   return <>
     <div className="person-head"><Avatar name={person.name} size={64}/><div><h1>{person.name}</h1><p className="muted">{hub.me.name ? `Shared with you by ${hub.me.name}` : 'Shared with you'}</p></div></div>
     <PasskeyOffer page={page} person={id}/>
+    <PushOffer hub={hub} live={live} toast={toast} who={id}/>
     {(person.paused || hub.groups.find(item => item.id === person.groupId)?.paused) && <div className="notice"><span>Nothing’s playing right now. Try again later.</span></div>}
     <Tabs base={base} tab={tab} tabs={tabs}/>
     {tab === 'home' && !person.devices.length && <div className="todo">
@@ -2054,6 +2076,9 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
       </div>
       {/* Their own to add and remove, wherever they are signed in as themselves (every such sign-in took their password or passkey). */}
       <Passkeys page={page} person={id}/>
+      {/* Notifications on this device, with a switch for each kind of theirs (MEMBER_KINDS, src/data.ts: the one gate). */}
+      {MEMBER_KINDS.length > 0 && <><h3 className="sub">Notifications</h3><div className="card notify-card"><ThisDevice hub={hub} live={live} toast={toast} who={id}/></div></>}
+      <SignedInOn live={live} toast={toast} at={`/api/people/${encodeURIComponent(id)}/signins`} notifications={MEMBER_KINDS.length > 0}/>
       <Appearance hub={hub} update={update}/>
       {/* Leaving is theirs alone (worker/api.ts, leave): not on a page their manager holds beside their own. */}
       {!hub.manager && <button type="button" className="danger" onClick={() => setLeaving(true)}>Leave this hub</button>}

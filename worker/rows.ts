@@ -17,6 +17,7 @@
    their watching here knows of added after (ahead.ts); without Trakt they come from the same list, looked up ahead (ahead.ts). */
 import type {Env} from './util';
 import type {Limit} from '../src/data';
+import {PARTLY} from '../src/data';
 import {FINISHED} from './finished';
 import {getSecret, logged, newToken, now, putSecret, sha} from './util';
 import {LINK, read, readPages} from './trakt';
@@ -310,19 +311,26 @@ export const DONE = `(${FINISHED} OR EXISTS (SELECT 1 FROM sittings s WHERE s.hu
      episode finished (a special never counts) as one number, -1 for none, `doneAt` when an episode was last finished, and `told`
      whether Trakt was told of the furthest one's finish as it happened.
    - `started`: what they started (startedHere, below).
-   - `plays`: the plays as read, newest first, for a reader that wants more of them (For you: where they watch, and Pick back up).
+   - `plays`: the plays as read, newest first, for a reader that wants more of them (For you: where they watch, Pick back up, and
+     what they played part of: partlyOf).
    (The read is by the index plays_person_recent, their 300 latest plays alone, never the hub's: migration 0085, learned:L-CO-03.) */
 export interface Followed extends Item {at: number; done: number; doneAt: number; told: boolean}
 export interface Here {watched: Item[]; shows: Followed[]; started: Started; plays: Play[]}
-export type Play = {item: string; ids: string | null; title: string; detail: string; position: number; parts: string | null; updated: number; scrobbled: string | null; place: string | null; done: number};
-const HERE = `SELECT item, ids, title, detail, position, parts, updated, scrobbled, place, ${DONE} AS done FROM plays WHERE hub = ? AND person = ? AND unwatched = 0 ORDER BY updated DESC LIMIT 300`;
+// `share`: how far it was played, of its length (of the furthest it was played, for one that runs longer than listed), 0 to 1.
+export type Play = {item: string; ids: string | null; title: string; detail: string; position: number; parts: string | null; updated: number; scrobbled: string | null; place: string | null; done: number; share: number};
+const HERE = `SELECT item, ids, title, detail, position, parts, updated, scrobbled, place, ${DONE} AS done, CASE WHEN duration > 0 THEN MIN(1.0, position * 1.0 / MAX(duration, over)) ELSE 0 END AS share FROM plays WHERE hub = ? AND person = ? AND unwatched = 0 ORDER BY updated DESC LIMIT 300`;
+type Target = {movie?: Media; show?: Media; episode?: {season?: number; number?: number}} | null;
+/* The title a play is of (a show for an episode), as Trakt was told it, else by its id on their own server; null for neither. */
+function titleOf(play: Play): {title: Item | null; target: Target; said: RegExpExecArray | null} {
+  let target: Target = null;
+  try {target = play.ids ? JSON.parse(play.ids) : null;} catch {target = null;}
+  const known = unpacked(play.item), tmdb = /^tmdb:(\d+)$/.exec(known?.id ?? ''), said = /Season (\d+) · Episode (\d+)/.exec(play.detail), told = target?.movie || target?.show;
+  return {title: told ? itemOf({...told, title: play.title}, target!.movie ? 'movie' : 'series') : known ? {...known, name: play.title.slice(0, 200), ...(tmdb ? {tmdb: Number(tmdb[1])} : {})} : null, target, said};
+}
 function hereOf(plays: Play[]): Here {
   const shows = new Map<string, Followed & {seen: number}>(), films: Item[] = [], had = new Set<string>();
   for (const play of plays) {
-    let target: {movie?: Media; show?: Media; episode?: {season?: number; number?: number}} | null = null;
-    try {target = play.ids ? JSON.parse(play.ids) : null;} catch {target = null;}
-    const known = unpacked(play.item), tmdb = /^tmdb:(\d+)$/.exec(known?.id ?? ''), said = /Season (\d+) · Episode (\d+)/.exec(play.detail), told = target?.movie || target?.show;
-    const title = told ? itemOf({...told, title: play.title}, target!.movie ? 'movie' : 'series') : known ? {...known, name: play.title.slice(0, 200), ...(tmdb ? {tmdb: Number(tmdb[1])} : {})} : null;
+    const {title, target, said} = titleOf(play);
     if (!title) continue;
     if (title.type === 'movie') {if (play.done && !had.has(title.id)) {had.add(title.id); films.push({...title, at: play.updated});} continue;}
     const entry = shows.get(title.id) ?? {...title, at: play.updated, done: -1, doneAt: 0, told: false, seen: 0}, season = Number(target?.episode?.season ?? said?.[1] ?? 0), episode = Number(target?.episode?.number ?? said?.[2] ?? 0);
@@ -434,13 +442,14 @@ export const downloadsOf = (env: Env, hub: string, person: string, time = now())
 /* A title they showed interest in: one they watched, or one they downloaded or played with no report and have not watched (`how`:
    'downloaded', 'played'), or for For you alone one on their watchlist ('saved'). `ep`, for a show downloaded or played so, is the
    latest episode of those (nth). `fetched`: one they watched and also downloaded or played so, and which (a show watched too
-   little to seed "because" still seeds as that: foryou.ts, seeding). */
-export interface Interest extends Item {at: number; how?: 'downloaded' | 'played' | 'saved'; fetched?: 'downloaded' | 'played'}
+   little to seed "because" still seeds as that: foryou.ts, seeding). `share`: one they played part of here and nothing more
+   (partlyOf), how far; `partly`: a show watched too little to seed with an episode played part of since, how far that went. */
+export interface Interest extends Item {at: number; how?: 'downloaded' | 'played' | 'saved'; fetched?: 'downloaded' | 'played'; share?: number; partly?: number}
 /* What they watched (watchedOf) and what they downloaded, as one list, newest first, each title once: a title both watched and
    downloaded counts as watched. A download's id on their own server carries its IMDb or TMDB id (here.ts, unpacked); an episode
    stands for its show. Downloads and unreported plays only ever add interest: nothing here is watched, so none of it reaches
    Recently Watched, the hiding of watched titles, Up Next, Pick back up, or Trakt or MDBList. */
-export function interestOf(watched: Item[], downloads: Download[]): Interest[] {
+export function interestOf(watched: Item[], downloads: Download[], partly: (Item & {at: number; share: number})[] = []): Interest[] {
   const out: Interest[] = watched.map(item => ({...item, at: item.at ?? 0})), where = new Map<string, number>();
   out.forEach((item, n) => {for (const key of keysOf(item)) where.set(key, n);});
   for (const down of downloads) {
@@ -453,7 +462,29 @@ export function interestOf(watched: Item[], downloads: Download[]): Interest[] {
     for (const key of keysOf(item)) where.set(key, out.length);
     out.push(item);
   }
+  // Played part of here (For you alone: partlyOf): a title not there already, by how far; a show watched too little to seed keeps how
+  // far its latest episode went. Watched or downloaded, it stays as that.
+  for (const part of partly) {
+    const n = keysOf(part).map(key => where.get(key)).find(found => found !== undefined);
+    if (n !== undefined) {const had = out[n]; if (had.type === 'series' && !had.how && !had.fetched && had.partly === undefined) out[n] = {...had, partly: part.share}; continue;}
+    for (const key of keysOf(part)) where.set(key, out.length);
+    out.push(part);
+  }
   return out.sort((a, b) => b.at - a.at);
+}
+/* What they played part of here and have not finished: a film or an episode played to PARTLY of its length or more (data.ts), newest
+   first, each title once (a show by its latest such episode), with how far (`share`). For picks alone (foryou.ts, gathered;
+   learned:D-PK-5): it seeds them as watched, by how far, and is watched nowhere else (not in Recently Watched, what they have seen,
+   Up Next, Pick back up or a tracker). A film they finished here is not in it; a show is whatever they finished of it (interestOf). */
+export function partlyOf(plays: Play[]): (Item & {at: number; share: number})[] {
+  const out = new Map<string, Item & {at: number; share: number}>(), done = new Set<string>();
+  for (const play of plays) {
+    const {title} = titleOf(play);
+    if (!title) continue;
+    if (play.done) {if (title.type === 'movie') done.add(title.id); continue;}
+    if (play.share >= PARTLY && !out.has(title.id)) out.set(title.id, {...title, at: play.updated, share: Math.round(play.share * 100) / 100});
+  }
+  return [...out.values()].filter(item => !done.has(item.id));
 }
 
 /* Shows with an episode still to watch, as Trakt has them (Up Next), when their Trakt is connected to the hub: Trakt's alone,

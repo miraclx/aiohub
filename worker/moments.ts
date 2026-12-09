@@ -27,9 +27,9 @@ import {HOME_OF, homeOf} from './ahead';
 
 const HUB = '#hub', KIND = 'moments', DAY = 86400;
 const FILMS = 12, SOON = 14, JUST = 21, AHEAD = 3, SEEN = 2000, LATE = 28;
-// How long a big release is on after its day (days): for the hub, after the last day it comes out in cinemas somewhere (LATE days after
-// TMDB's own date at most); for each person, after its day where they watch (foryou.ts, goingFrom).
-export const AFTER = JUST;
+// JUST: how long a big release is on for the hub after its day (days): after the last day it comes out in cinemas somewhere (LATE days
+// after TMDB's own date at most). Each person's Before row is over sooner, once it is no longer timely where they watch (day 17 after
+// its day there: foryou.ts, goingFrom; data.ts, TIMELY).
 const CHECK = 8, TAKEN = 2, POPULAR = 10, JUMP = 1.8, LOWS = 14, AGAIN = 3, MOURN = 7, AROUND = 120, TIMES = 8, VIEWS = 50_000, MOURNED = 500_000, KNOWN = 6;
 // How long someone stays in the news (days).
 export const NEWS = 14;

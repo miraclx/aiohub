@@ -9,6 +9,42 @@ Newest first. Dates are the commit dates on `main`.
   their watchlist; it leaves their My lists row. Once they start one of its titles (two minutes of a film or of any episode of a
   show, or a tick), the hub takes it off the list on Trakt, with Trakt sync on, and it stops leading the row at once. Off by default.
   Reading it costs what that list as a row of its own would: one call to Trakt a quarter of an hour at most, while the row is open.
+- Picks, the formula as vetted on its log (owner; learned:D-PK-4). F (fresh first) only orders the day now: the bar is checked before
+  it, so a row of someone's own no longer leaves their Home after a few days shown, its place empty; and it applies to every row, so
+  a release or the season no longer rises above their own rows after three days. Each place takes the best row left: the rule that
+  kept two of a kind apart, and two of a kind at most, are gone; three of a kind at most stays (as the day's options keep). A big
+  release with nothing of theirs in it is timely 20 at most, so it is still on everyone's Home in its weeks but no longer above a film
+  they watched this week. A Before row ends on day 17 after its day where they watch (when it is no longer timely), not day 21, and
+  as soon as they have seen the new film. The series of each of their four newest films is a candidate, with no "two a day": one with
+  nothing left to show is no candidate, so it no longer keeps another series of theirs out. On the 9 Dec log replayed forward, for the
+  six people with watching of their own: their own row first on 91 of 102 days to 25 Dec (was 58), places lost to a row with nothing
+  of theirs 20 (was 85), and in a week with no events 168 of 203 places filled (was 127). Everyone is picked for again once.
+- Picks: a film or an episode played here to a quarter or more and not finished now seeds picks as watched (Because you watched, More
+  from a series, an actor, a director, their genres), counting for half of a finished one at a quarter and in full at 90%; under a
+  quarter it is a peek (owner; learned:D-PK-5). It is watched nowhere else, and the reason says "watched part of".
+- Notifications go to the manager's own devices, built in (Web Push): Turn on notifications, on top of Hub, Status, Notifications, asks
+  the browser, and from then on It acted, It needs you and each new Needs a look line show up as the device's own notifications, opening
+  Hub, Status when tapped. A switch turns them off for that device, and Send a test reaches it alone. On an iPhone or iPad in Safari the
+  card says to add the hub to the Home Screen and open it from there; blocked, it says where to allow them again. Each message is
+  encrypted for its device (RFC 8291) and signed with the site's own key pair (RFC 8292), made on first need and kept in the vault: no
+  setting. A device is kept per sign-in, its push address sealed; it goes when turned off, when its sign-in ends, or when its push service
+  says it is gone, and a device that signs in again takes them up again by itself. One send is about 0.75 ms of CPU. The ntfy, Discord or
+  Slack address stays, folded under "Also send them to ntfy, Discord, Slack or another address", as an extra place the same lines go
+  ("Also sent to ntfy.sh"). The site has a web app manifest (named after the hub) and a service worker that only shows notifications.
+  Quiet when fine, as the rest of Status: one line ("On · 2 devices and ntfy.sh · Sent 8 Dec at 12:04") with Change; open by itself
+  when a device's last one didn't go through, or nothing is set up. learned:D-NT-1.
+- Members get notifications of their own on their devices (under You, and offered once after joining): 80% of their daily limit used
+  ("You’ve used 80% of today’s limit."),
+  reached it ("Plays start again in about 6 hours": how long, never a clock time), Trakt to sign in to again, and an app that stopped
+  reporting plays, each with a switch on each device, each at most once a day, never while paused or after leaving. Worked out in the
+  same look as the manager's Needs a look lines, reading nothing more. One list is the gate (src/data.ts, MEMBER_KINDS). learned:D-NT-2.
+- Sign-ins to the site are recorded: when each began and was last used (written at most once an hour), its browser and device in short
+  ("Safari on iPhone · Home Screen app"), never an address or the whole user agent. Signed in on, on the account page and under You, lists
+  them with Sign out for each and Sign out everywhere else; a person's are theirs alone (their manager sees on their Settings only on how
+  many devices they have notifications on). A sign-in now lasts 30 days from its last use, renewed (with its cookie) as it is used,
+  so a device in use, and its notifications, never lapse. Ended sign-ins are deleted daily.
+  learned:D-PE-2. Migration 0088 (sessions gain four columns; pushes, a new table, and a trigger that takes a device with its sign-in).
+
 - Hub, Status is quiet when all is well and opens where something isn't (owner; learned:D-ST-1). Today and the daily budget are one
   section, Today, second from the top: what was used, by person, by app, then the budget and the daily limit; General keeps Name,
   Backup and Advanced. While all is well, Today shows its headline and anyone near their limit, Background work one line ("All 20

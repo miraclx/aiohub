@@ -3,7 +3,8 @@
    plays on any more forgets too (a play report also clears its own hub's now and then: front.ts). When it last did is kept in `runs`
    (FORGET), for Background work. Times in these tables are in seconds. With it, TMDB's answers past their keep go (source.ts),
    the stream addresses kept for a play past theirs (front.ts, STREAM_KEEP: each write lets its person's own go too), and the log of
-   each day's picks after PICKS_KEEP (foryou.ts, pick_days). */
+   each day's picks after PICKS_KEEP (foryou.ts, pick_days), and sign-ins to the site that ended (a sign-in lasts 30 days from its last use: api.ts), with
+   their devices' notifications (push.ts; migrations/0088, the trigger). */
 import type {Env} from './util';
 import {FIVE_MINUTES, firstIn, now} from './util';
 import {pruned} from './source';
@@ -21,5 +22,6 @@ export async function forget(env: Env, time: number, every = FIVE_MINUTES) {
   if (last && at - last.at < DAY - EARLY) return;
   await env.DB.batch([...TABLES.map(([table, column]) => env.DB.prepare(`DELETE FROM ${table} WHERE hub IN (SELECT id FROM hubs) AND ${column} < ?`).bind(at - KEEP)),
     pruned(env), env.DB.prepare('DELETE FROM rows_cache WHERE kind >= ? AND kind < ? AND at < ?').bind(STREAM_KIND, `${STREAM_KIND}~`, at - STREAM_KEEP),
+    env.DB.prepare('DELETE FROM sessions WHERE expires < ?').bind(at),
     env.DB.prepare('DELETE FROM pick_days WHERE hub IN (SELECT id FROM hubs) AND day < ?').bind(new Date((at - PICKS_KEEP) * 1000).toISOString().slice(0, 10)), env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(FORGET, at)]);
 }

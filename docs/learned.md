@@ -23,7 +23,7 @@ kept privately under the same ids.
 Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL downloads, RP reports, MK watched marks, TR Trakt,
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
-limits, ST the manager's Status page) and a number. Confidence: measured
+limits, NT notifications, ST the manager's Status page) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -569,7 +569,58 @@ limits, ST the manager's Status page) and a number. Confidence: measured
 - Code: `worker/native.ts` (leaving, LATE_EVERY, leftShown), `src/pages.tsx` (leavingLine)
 - Home: [failover.md](failover.md), Decided.
 
+## Notifications
+
+### D-NT-1 Notifications go to the device itself (Web Push), built in; an ntfy address is an extra place they also go
+- Decided: 9 Dec, by the owner.
+- Reason: ntfy asked the manager to install an app and subscribe to a topic before the hub could tell them anything, and a member had
+  no way to be told at all. Every browser can show a site's own notifications (on an iPhone or iPad, the site added to the Home Screen
+  and opened from there), with nothing else to install or run.
+- Rule: every manager notification (It acted, It needs you, and each new line under Needs a look) goes to each device the manager
+  turned notifications on at, and to the ntfy (or Discord, Slack, any) address too if one is set, renamed on the card as where they
+  "also" go. The site makes its own key pair on first need and keeps the private half sealed in the vault, so a copy of the site needs
+  no setting. A device is kept per site sign-in, its push address sealed (a capability), and only a push service browsers use (Google's,
+  Mozilla's, Apple's, Microsoft's) is taken. Each message is encrypted for that device alone (RFC 8291) and signed for its push service
+  (RFC 8292); it says a title, the same line the address gets, and the page to open, nothing else. 404 or 410 drops the device; 429 and
+  5xx are logged by class and not tried again (nothing else is retried either). A sign-in that ends (signed out, or 30 days unused: learned:D-PE-2)
+  takes its device along; the same device signing in again takes notifications up again by itself, since the browser already allowed them.
+  The service worker shows a notification and opens its page; it caches nothing and handles no request. Members get notifications of
+  their own (learned:D-NT-2), by the same means; one list (src/data.ts, MEMBER_KINDS) is the gate for everything a member is offered.
+- Measured: one send, encrypting and signing, about 0.75 ms of CPU (Node 23 on an M-series Mac: 0.67 ms encrypting, 0.08 ms signing;
+  the signed token is kept an hour for each push service). Sent from where notifications already go (the cron, and a page's own call).
+- Code: `worker/push.ts`, `worker/failover.ts` (send, PUSHED), `worker/needs.ts`, `worker/api.ts` (push routes, manifest), `src/push.tsx`, `src/data.ts` (MEMBER_KINDS), `public/sw.js`, `migrations/0088_signins_push.sql`
+- Home: [features.md](features.md), Notifications; [PRIVACY.md](../PRIVACY.md), Notifications.
+
+### D-NT-2 What a member is told: their daily limit, Trakt, an app gone quiet; nothing else
+- Decided: 9 Dec, by the owner.
+- Rule: four kinds, each with a switch of its own on each device (all on when the device is turned on): nearing their daily limit (at
+  80%, "You’ve used 80% of today’s limit.", the share used, rounded down; owner, 9 Dec: the words carry the number); reached it ("You’ve reached today’s limit. Plays start again in about
+  6 hours.": a length of time, rounded to the hour, "in under an hour" below one, never a clock time, as the hub cannot be sure of the
+  device's time zone; limits start again at 00:00 UTC); Trakt needs them to sign in again (opens their Accounts); an app of theirs stopped
+  reporting plays ("Strand stopped reporting plays. Check it’s up to date."). The last two are their own Needs a look lines, read in
+  the same look as the manager's (no reads more). Each kind at most once a day for each person; the two limits once a UTC day; the other
+  two once while they stay. Never while they are paused or after they left. Not to be added: anything about being paused by the manager
+  (pausing stays neutral), about being brought back after leaving, or about what is out or new to watch (tracker apps do that).
+  They are offered under You (Turn on notifications) and once after joining ("Turn on notifications on this device?", Not now puts it
+  away on that device); their manager sees on their page only on how many devices notifications are on, never which (learned:D-PE-2).
+- Code: `worker/members.ts`, `worker/needs.ts`, `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS), `src/push.tsx` (ThisDevice, PushOffer)
+- Home: [features.md](features.md), Notifications; [PRIVACY.md](../PRIVACY.md), Notifications.
+
 ## People in a hub
+
+### D-PE-2 Sign-ins to the site are recorded, listed, and each can be signed out
+- Decided: 9 Dec, by the owner (folding "last signed in" and "sign out everywhere", parked before).
+- Reason: nobody could see where their page, or the manager's account, was signed in, or end one sign-in without changing the password.
+- Rule: each sign-in keeps when it began, when it was last used (written at most once an hour, to keep writes low), a short label of its
+  browser and device ("Safari on iPhone", from the user agent; the user agent itself is not kept) and whether the page said it is an
+  installed app. Never an IP address. Listed under You for a member, theirs alone (owner, 9 Dec; docs/vision.md, 7: their sign-ins
+  never reach anyone else: their manager is told only on how many devices notifications are on, a count, and can neither list nor end
+  their sign-ins; Reset still ends them all), and on the manager's account for their own: label, last used, whether notifications are on there, and Sign out for each but this device, which ends it and its notifications; and Sign out everywhere else. Sign-ins whose
+  30 days are over are deleted daily. A sign-in lasts 30 days from its last use (owner, 9 Dec): the once-an-hour write of its last use
+  renews it, and its cookie with it, so a device in use, and its notifications, never lapse; one unused for 30 days ends. Its age for
+  ASKED_SINCE is read from when it began (`started`), which a renewal never moves.
+- Code: `worker/api.ts` (whoIs, newSession, signinsOf, signOut), `worker/forget.ts`, `src/push.tsx` (SignedInOn), `migrations/0088_signins_push.sql`
+- Home: [features.md](features.md), People and limits; [PRIVACY.md](../PRIVACY.md), What a hub keeps.
 
 ### D-PE-1 A member can leave a hub; nothing of theirs goes until the manager decides
 - Decided: 8 Dec, by the owner.
@@ -845,7 +896,25 @@ limits, ST the manager's Status page) and a number. Confidence: measured
 - Led to: the fallback said where it is from (Why `where`: "out 18 Dec in the US"); a release on until three weeks after the last day it
   opens somewhere, four weeks after TMDB's date at most, kept with no call once TMDB's dates no longer bring it up; over for each
   person three weeks after their own day.
-- Code: `worker/foryou.ts` (goingFrom), `worker/moments.ts` (ahead, onUntil, AFTER), `src/data.ts` (reasonOf, regionName)
+- Code: `worker/foryou.ts` (goingFrom), `worker/moments.ts` (ahead, onUntil, JUST), `src/data.ts` (reasonOf, regionName)
+
+### L-PK-06 The picks score, vetted on its log
+- Tags: picks
+- Seen: 9 Dec, prod, 12 people: each person's 9 Dec pool (pick_days) replayed forward to 9 Jan with the code of the time (228b0c9),
+  which on 9 Dec picks exactly the logged rows for 12 of 12. The parts are on comparable scales and none counts twice inside a score,
+  but: F lowered only rows that were not timely and the bar was checked after it, so a person's own row left Home after a few days
+  shown (its place empty) while timely rows rose above it; a release with nothing of theirs (A 0) scored 55 in its week, above a film
+  they watched a week before (about 53); a Before row with a tie (an earlier film seen, the new one on the watchlist) cleared the bar
+  with T at 0 until day 21; the two-of-a-kind cap cut a third strong row of their own while a weaker row with nothing of theirs took the
+  place, and in a week with no events left places empty. For the six people with watching of their own: in the fortnight to 25 Dec
+  their own row was first on 58 of 102 days, and a row with nothing of theirs held a place while one of their own over the bar was
+  left out on 85 place-days; in a normal week they filled 127 of 203 place-days. Also: a film series with nothing left to show (only
+  the film they saw is out) used one of the day's two series slots, so another series of theirs had no row; a Before row did not
+  check whether they had seen the new film.
+- Evidence: the prod database, read only, 9 Dec; the replay and its tools kept privately.
+- Confidence: measured (two days of log, about 12 situations; the replay holds each day's candidates as they were).
+- Led to: D-PK-4.
+- Code: `src/data.ts` (clears, TIMELY, arrange), `worker/foryou.ts` (choose, goingFrom, candidates)
 
 ### D-PK-1 One pick pool
 - Decided: 8 Dec, by the owner (the design of that day, its replay, and the owner's five answers: D-PK-2).
@@ -855,10 +924,10 @@ limits, ST the manager's Status page) and a number. Confidence: measured
   K, the kind's place in the manager's one order as a weight (two a place, 24 to 0); A, how much it is about them (their watchlist, a
   series or people they watch, what they watched or downloaded lately, by how recent); T, how timely (days to a release in their
   country, since a death, the season's heart, this week's chart); Q, how good the row is; F, five less for each of the last three
-  days a pick that is not timely was shown. Used only at 40 and over with A or T at 15 at least; two of a kind at most; one per film
-  series; the best highest, never two of a kind side by side while anything else is left; a place left over holds nothing and is
-  not sent to the apps; with nothing over the bar, the best Top 10 or New to stream takes the first place. No stand-ins. Every pick
-  keeps its parts and why, which the site words as its reason. Each day's pool is logged 60 days (L-PK-02).
+  days a pick was shown. Used only at 40 and over before F with A or T at 15 at least; three of a kind at most; one per film series;
+  each place the best left (since 9 Dec: D-PK-4); a place left over holds nothing and is not sent to the apps; with nothing over the
+  bar, the best Top 10 or New to stream takes the first place. No stand-ins. Every pick keeps its parts and why, which the site words
+  as its reason. Each day's pool is logged 60 days (L-PK-02).
 - Code: `src/data.ts` (scoreOf, arrange, ABOUT_THEM, TIMELY, orderOf, reasonOf), `worker/foryou.ts` (candidates, goingFrom, choose),
   `worker/moments.ts`, `worker/ahead.ts` (homeOf), `worker/native.ts` (forYouOf), `worker/forget.ts`
 
@@ -868,20 +937,55 @@ limits, ST the manager's Status page) and a number. Confidence: measured
   places, kinds of pick or limit changed were re-picked, as only those were in what a pick depends on (its sig).
 - Rule: how picks are scored is a number (PICKS_VERSION) in every person's sig, so bumping it makes every Home a change, picked through
   the changes queue one person a run, as any change is. Bump it with any change to scoring, choosing or candidates. Set to 2 on 8 Dec,
-  so the next deploy re-picks everyone once, those still on picks from before the redesign among them.
+  so the next deploy re-picks everyone once, those still on picks from before the redesign among them; 3 on 9 Dec (D-PK-4).
 - Code: `src/data.ts` (PICKS_VERSION), `worker/foryou.ts` (placesOf)
 
 ### D-PK-2 The owner's answers to the picks design
-- Decided: 8 Dec, by the owner.
+- Decided: 8 Dec, by the owner; (4) replaced on 9 Dec, by the owner (D-PK-4).
 - Rule: (1) five pick places, two right after Watchlist, then one each after Trending Shows, the Genres folders and Top Rated Shows;
   the hub's Home gets the fifth (migration 0080), people's own Homes keep their places where they are; a place shows only a pick that
-  clears the bar. (2) Big releases are shown to everyone; with nothing of theirs in them they score lower. (3) At least one row on a
-  quiet day: the best Top 10 where they watch or New to stream; the popular stand-ins go. (4) Never two of a kind side by side. (5) One
+  clears the bar. (2) Big releases are shown to everyone; with nothing of theirs in them they score lower (since 9 Dec, timely 20 at
+  most: D-PK-4). (3) At least one row on a quiet day: the best Top 10 where they watch or New to stream; the popular stand-ins go.
+  (4) Each place takes the best row left, at most three of a kind (as the day's options keep): no rule on which kind sits next to
+  which, and no two-of-a-kind cap. Decided 9 Dec, replacing "never two of a kind side by side" and two of a kind at most: whatever a
+  sound formula produces stands, so the formula is what gets fixed (D-PK-4). (5) One
   list of kinds whose order is a weight: movie series, big release, Because, Pick back up, Remembering, More with an actor (new),
   director, season, New to stream, Top 10, their genres, something different (someone in the news last, off until asked for). Also:
-  a Before row stays about a week after the release; a director's row is "Denis Villeneuve, director of Dune", the name shortened to
+  a Before row stays about a week after the release (since 9 Dec, over on day 17, when it is no longer timely, or once they have
+  seen the new film: D-PK-4); a director's row is "Denis Villeneuve, director of Dune", the name shortened to
   the surname before "director of" is dropped, at 40 characters; every pick shows its reason.
 - Code: `src/data.ts` (PICK_ORDER, defaultRows, directorRow), `worker/foryou.ts`
+
+### D-PK-4 The picks formula, vetted
+- Decided: 9 Dec, by the owner (L-PK-06; placement kept simple: each place the best, whatever a sound formula produces).
+- Rule: (1) the bar (40, with A or T at 15) is checked on the score before F: F only orders, it never takes a row off Home; (2) F for
+  every row, timely or not; (3) no two-of-a-kind cap and no rule on which kind sits next to which: each place takes the best left,
+  three of a kind at most (what the day's options keep); (4) a release with nothing of theirs (A 0) is timely 20 at most: still over
+  the bar for everyone in its weeks (K 22 + 20 + Q), never above a row of their own the way a film watched this week is; (5) a Before
+  row is over for them once its T reaches 0, day 17 after its day where they watch (not 21); (6) and once they have seen the new film
+  itself, anywhere the hub counts it as seen; (7) the score picks, no cap upstream pre-empts it: the series of each of their four
+  newest films is a candidate (no more "two a day, the newest first"), and a candidate that would make an empty row (a series with
+  nothing left to show) is none at all, as an empty row is never shown. The four are the calls already made for their newest films;
+  a run short of calls asks the newest first, which are also the likeliest to score most (A by how recent). PICKS_VERSION 3 re-picks
+  everyone once (D-PK-3).
+- Measured: the same replay, steady watching, the six with watching of their own. Fortnight to 25 Dec: own row first 58 to 91 of 102
+  days; place-days lost to a row with nothing of theirs 85 to 20; places filled 485 to 493 of 493. A normal week (no releases, no
+  season): filled 127 to 168 of 203. The other six unchanged. (6) and (7) are outside what the replay models.
+- Not now: a Top 10 or New to stream with a title on their watchlist counting for more. Partial plays: D-PK-5.
+- Code: `src/data.ts` (clears, TIMELY, NOT_THEIRS, PER_KIND, arrange, PICKS_VERSION), `worker/foryou.ts` (choose, goingFrom, candidates),
+  `src/settings.tsx` (ForYouEditor)
+
+### D-PK-5 Partial plays seed picks
+- Decided: 9 Dec, by the owner (L-PK-06: someone halfway through a film or a series of films had nothing of theirs picked, as a play
+  under 90% was neither watched nor a download).
+- Rule: a film or an episode played here to 25% of its length or more and not finished seeds picks as watched (Because you watched,
+  More from a series, More with an actor, a director, their genres), its A counting for less the less they saw: r times half at 25%,
+  rising to all of it at 90% (where it is finished). Under 25% it is a peek and counts for nothing. A title they watched or downloaded
+  stays that; a show watched too little to seed, with an episode played part of since, seeds by how far that went. It is watched
+  nowhere else: not in Recently Watched, what they have seen, Up Next, Pick back up, Recommended or a tracker. The reason says "watched
+  part of". Plays here alone: Trakt's and MDBList's paused progress is not read.
+- Code: `worker/rows.ts` (partlyOf, interestOf, HERE), `src/data.ts` (PARTLY, partOf, reasonOf), `worker/foryou.ts` (gathered,
+  seeding, candidates), `src/home.tsx` (whyOf)
 
 ## The refresher
 
