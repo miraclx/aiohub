@@ -271,6 +271,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   if (first === 'account' && second === 'signins') return method === 'GET' ? {signins: signedIn(true, true)} : {};
   if (first === 'push') {
     if (method === 'GET') return {key: 'sample'};
+    if (method === 'PUT' && second === 'off') {hub.push = {...hub.push, off: body.off ?? []}; return {};}
     if (method === 'PUT') {hub.push = {devices: 1, here: true}; return {};}
     if (method === 'DELETE') {delete hub.push; return {};}
     return {result: hub.push?.here ? 'ok' : 'off'};

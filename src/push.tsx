@@ -5,7 +5,8 @@
      where to allow them again, plainly. Elsewhere the button, with nothing to install.
    - A device that had them on and signs in again (a sign-in lasts 30 days) hands its push address to the new sign-in by itself (relink):
      the browser already allowed it, and nothing is asked again.
-   - Members are offered them (under You, and once after joining) only once the hub has something to tell them (MEMBER_KINDS, src/data.ts).
+   - Members get them too (under You, and offered once after joining), for their own kinds (MEMBER_KINDS, src/data.ts: the one gate), each
+     with a switch of its own on each device.
    The service worker that shows them is public/sw.js: it shows a notification and opens the page it names, nothing else. */
 import {useEffect, useState} from 'react';
 import {MEMBER_KINDS, SAMPLE} from './data';
@@ -75,8 +76,9 @@ function blockedLine(name: string) {
   if (standalone()) return 'Notifications are blocked for this app. To turn them back on, open its settings on this device, allow notifications, then open it again.';
   return 'Notifications are blocked for this site. To turn them back on, open the site’s settings from the icon beside the address, allow notifications, then reload this page.';
 }
-/* This device's switch, for the manager (Hub, Status, Notifications) or a member (under You, once MEMBER_KINDS has any): the button to turn
-   them on where they can be; on, the switch and a test for this device alone; and how many other devices of theirs have them on. */
+/* This device's switch, for the manager (Hub, Status, Notifications) or a member (under You, while MEMBER_KINDS has any): the button to turn
+   them on where they can be; on, the switch and a test for this device alone, for a member a switch for each of their kinds; and how many
+   other devices of theirs have them on. */
 export function ThisDevice({hub, live, toast, who = ''}: {hub: Hub; live: Live; toast: Toast; who?: string}) {
   const support = pushSupport(), on = !!hub.push?.here, others = Math.max(0, (hub.push?.devices ?? 0) - (on ? 1 : 0));
   const [allowed, setAllowed] = useState(permission), [busy, setBusy] = useState(false), [key, setKey] = useState<string | null>(null);
@@ -86,31 +88,33 @@ export function ThisDevice({hub, live, toast, who = ''}: {hub: Hub; live: Live; 
     if (error instanceof Blocked) {setAllowed(permission()); if (error.answer === 'denied') return;}
     fail(toast)(error.name === 'NotAllowedError' ? new Error('Notifications weren’t allowed') : error);
   }).finally(() => setBusy(false));};
-  const off = () => {setBusy(true); void turnOff(live, hub.code, who).then(() => {toast('Notifications are off for this device'); return live.reload();}, fail(toast)).finally(() => setBusy(false));};
+  const stop = () => {setBusy(true); void turnOff(live, hub.code, who).then(() => {toast('Notifications are off for this device'); return live.reload();}, fail(toast)).finally(() => setBusy(false));};
+  const off = hub.push?.off ?? [], kinds = (id: string, on: boolean) => {setBusy(true); void live.call('PUT', '/api/push/off', {off: on ? off.filter(kind => kind !== id) : [...off, id]}).then(() => {toast(on ? 'Turned on for this device' : 'Turned off for this device'); return live.reload();}, fail(toast)).finally(() => setBusy(false));};
   const test = () => {setBusy(true); void live.call<{result: string}>('POST', '/api/push/test', {}).then(got => {
     toast(got.result === 'ok' ? 'Sent. It should show up here in a moment.' : got.result === 'gone' ? 'This device no longer takes notifications. Turn them on again.' : got.result === 'off' ? 'Notifications aren’t on for this device.' : 'The notification service didn’t take it. Try again in a while.', got.result !== 'ok');
     return got.result === 'gone' ? live.reload() : undefined;}, fail(toast)).finally(() => setBusy(false));};
   const elsewhere = others > 0 && <p className="muted small push-others">Also on {others === 1 ? 'one other device' : `${others} other devices`}{who ? '' : <>, listed under <a className="link" href="#/account">your account</a></>}.</p>;
   if (on) return <div className="push-device">
-    <Setting title="This device" hint="Notifications are on here."><span className="row-actions"><button type="button" className="ghost small" disabled={busy} onClick={test}>Send a test</button><Switch label="Notifications on this device" checked disabled={busy} onChange={off}/></span></Setting>
+    <Setting title="This device" hint="Notifications are on here."><span className="row-actions"><button type="button" className="ghost small" disabled={busy} onClick={test}>Send a test</button><Switch label="Notifications on this device" checked disabled={busy} onChange={stop}/></span></Setting>
+    {who && <div className="push-kinds">{MEMBER_KINDS.map(kind => <Setting key={kind.id} title={kind.title}><Switch label={kind.title} checked={!off.includes(kind.id)} disabled={busy} onChange={on => kinds(kind.id, on)}/></Setting>)}</div>}
     {elsewhere}
   </div>;
   return <div className="push-device">
     {support === 'home' && <p className="small push-home">To get notifications on this {device()}: tap Share, then Add to Home Screen, then open the hub from there.</p>}
     {support === 'no' && <p className="muted small">This browser can’t show notifications from the hub. Another browser on this device may.</p>}
     {support === 'yes' && allowed === 'denied' && <p className="warn small push-blocked">{blockedLine((hub.serverName ?? '').trim() || 'AIOHub')}</p>}
-    {support === 'yes' && allowed !== 'denied' && <Setting title="This device" hint="Get them here, as the device’s own notifications."><button type="button" className="primary small" disabled={busy} onClick={turn}>{busy ? 'Turning on…' : 'Turn on notifications'}</button></Setting>}
+    {support === 'yes' && allowed !== 'denied' && <Setting title="This device" hint={who ? 'When you’re near or at your daily limit, when Trakt needs you to sign in again, and when an app stops reporting plays.' : 'Get them here, as the device’s own notifications.'}><button type="button" className="primary small" disabled={busy} onClick={turn}>{busy ? 'Turning on…' : 'Turn on notifications'}</button></Setting>}
     {elsewhere}
   </div>;
 }
-/* The offer at the end of joining, on a member's own page: once a device, skippable ("Not now" puts it away on this device). Only once the
+/* The offer at the end of joining, on a member's own page: once a device, skippable ("Not now" puts it away on this device). Only while the
    hub has something to tell members (MEMBER_KINDS). */
 const offerKey = (hub: string, who: string) => `${SAMPLE ? 'sample-' : ''}push-offer:${hub}:${who}`;
 export function PushOffer({hub, live, toast, who}: {hub: Hub; live: Live; toast: Toast; who: string}) {
   const [gone, setGone] = useState(() => {try {return localStorage.getItem(offerKey(hub.code, who)) === 'done';} catch {return true;}}), [busy, setBusy] = useState(false);
   if (!MEMBER_KINDS.length || gone || hub.push?.here || pushSupport() !== 'yes' || permission() === 'denied') return null;
   const done = () => {try {localStorage.setItem(offerKey(hub.code, who), 'done');} catch { /* shown again next time */ } setGone(true);};
-  return <div className="notice offer"><span>Turn on notifications on this device?</span>
+  return <div className="notice offer push-offer"><span>Turn on notifications on this device?</span>
     <span className="offer-actions"><button type="button" className="ghost small" disabled={busy} onClick={() => {setBusy(true); void turnOn(live, hub.code, who, null).then(() => {done(); toast('Notifications are on for this device'); return live.reload();}, (error: Error) => {if (error instanceof Blocked) done(); else fail(toast)(error);}).finally(() => setBusy(false));}}>Turn on</button>
       <button type="button" className="link" onClick={done}>Not now</button></span></div>;
 }

@@ -718,7 +718,7 @@ await guest.getByLabel('Password').fill('my own password'); await guest.getByRol
 await guest.getByRole('tab', {name: 'Playback'}).or(guest.getByRole('link', {name: 'Playback'})).first().waitFor(); await shot(guest, '8-own-page');
 // Having chosen a password, she is offered a passkey in one line on her page. It waits there until she answers; "Not now" ends it
 // on this browser for good.
-const passkeyLine = page => page.locator('.notice.offer');
+const passkeyLine = page => page.locator('.notice.offer:not(.push-offer)');
 await passkeyLine(guest).getByText('Skip the password next time. Add a passkey to sign in with your fingerprint, face or screen lock.').waitFor();
 await guest.reload(); await passkeyLine(guest).waitFor(); await passkeyLine(guest).getByRole('button', {name: 'Not now'}).click(); assert.equal(await passkeyLine(guest).count(), 0);
 await guest.reload(); await guest.getByRole('heading', {name: 'Ada', exact: true}).waitFor(); await guest.getByRole('tab', {name: 'Playback'}).or(guest.getByRole('link', {name: 'Playback'})).first().waitFor(); assert.equal(await passkeyLine(guest).count(), 0, '“Not now” lasts across a reload');
@@ -747,10 +747,29 @@ await guest.goto(BASE + '/#/me/playback'); await guest.getByText('Set for you by
   await guest.setViewportSize({width: 390, height: 844}); await guest.unroute('**/api/state', everywhere);}
 await guest.goto(BASE + '/#/me/devices'); await guest.locator('.creds code').filter({hasText: /^Ada$/}).waitFor(); await guest.getByRole('button', {name: 'Show'}).click();
 await guest.getByLabel('Password', {exact: true}).filter({hasText: password}).waitFor(); // the player password, not the one just chosen
-// Under You: where she is signed in to the site. Nothing offers members notifications until the hub has something to tell them
-// (src/data.ts, MEMBER_KINDS: none yet).
-await guest.goto(BASE + '/#/me/you'); await guest.locator('section.signins li', {hasText: 'This device'}).waitFor();
-assert.equal(await guest.getByRole('button', {name: 'Turn on notifications'}).count(), 0); assert.equal(await guest.getByRole('heading', {name: 'Notifications', exact: true}).count(), 0); assert.equal(await guest.getByText('Turn on notifications on this device?').count(), 0);
+// A member's own notifications (src/push.tsx; worker/members.ts), with the browser's parts stood in for (pushStub): offered once on
+// their page, put away for this device by Not now; under You, Turn on notifications, then a switch for each of their kinds on this
+// device, kept by the hub; and where she is signed in to the site.
+{
+  await guest.addInitScript(pushStub); const ecdh = createECDH('prime256v1'); ecdh.generateKeys();
+  await guest.goto(BASE + '/#/me/home'); await guest.evaluate(device => {localStorage.setItem('test-push', 'yes'); localStorage.setItem('test-push-device', device);}, JSON.stringify({endpoint: 'https://fcm.googleapis.com/fcm/send/browser-ada', p256dh: ecdh.getPublicKey().toString('base64url'), auth: randomBytes(16).toString('base64url')}));
+  await guest.reload(); const offered = guest.locator('.push-offer'); await offered.getByText('Turn on notifications on this device?', {exact: true}).waitFor();
+  await offered.getByRole('button', {name: 'Not now'}).click(); await offered.waitFor({state: 'detached'}); await guest.reload(); await guest.locator('.person-head').waitFor(); assert.equal(await offered.count(), 0, 'put away on this device');
+  await guest.goto(BASE + '/#/me/you'); const mine = guest.locator('.push-device');
+  await mine.getByText('When you’re near or at your daily limit, when Trakt needs you to sign in again, and when an app stops reporting plays.', {exact: true}).waitFor();
+  await mine.getByRole('button', {name: 'Turn on notifications'}).click(); await toast(guest).filter({hasText: 'Notifications are on for this device'}).waitFor();
+  const kinds = ['Nearing your daily limit', 'Daily limit reached', 'Trakt needs you to sign in again', 'An app stopped reporting plays'];
+  for (const kind of kinds) assert.equal(await mine.getByRole('switch', {name: kind}).getAttribute('aria-checked'), 'true', kind);
+  assert.equal(sqlLocal("SELECT count(*) AS n FROM pushes WHERE person = 'ada'")[0].results[0].n, 1);
+  if (shots) await mine.screenshot({path: `${shots}/real-11b-member-push.png`});
+  await mine.getByRole('switch', {name: 'Nearing your daily limit'}).click(); await toast(guest).filter({hasText: 'Turned off for this device'}).waitFor();
+  await guest.waitForFunction(() => document.querySelector('[role=switch][aria-label="Nearing your daily limit"]')?.getAttribute('aria-checked') === 'false');
+  assert.equal(sqlLocal("SELECT off FROM pushes WHERE person = 'ada'")[0].results[0].off, '["near"]');
+  await mine.getByRole('switch', {name: 'Notifications on this device'}).click(); await toast(guest).filter({hasText: 'Notifications are off for this device'}).waitFor();
+  assert.equal(sqlLocal("SELECT count(*) AS n FROM pushes WHERE person = 'ada'")[0].results[0].n, 0);
+  await guest.evaluate(() => {for (const key of Object.keys(localStorage)) if (key.startsWith('test-push')) localStorage.removeItem(key);});
+}
+await guest.reload(); await guest.locator('section.signins li', {hasText: 'This device'}).waitFor();
 await guest.getByRole('button', {name: 'Sign out', exact: true}).click(); await guest.getByRole('heading', {name: 'Sign in'}).waitFor();
 // Coming back through the link now asks for the password.
 await guest.goto(link); await guest.getByText('Type your password').waitFor();
@@ -1922,8 +1941,8 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   notifications.length = 0; await steps.nth(2).getByRole('button', {name: 'Send me a code'}).click(); await toast(owner).filter({hasText: 'A code went to ntfy.sh. Type it here.'}).waitFor();
   assert.equal(notifications.length, 1); assert.equal(notifications[0].url, `/notify/${topic.replace('https://', '')}`); assert.equal(notifications[0].title, 'AIOHub: Your code'); const code = codeOf(); assert.ok(code, notifications[0].body);
   assert.equal((await shownHub()).failover?.notify, undefined, 'nothing kept before the code is typed');
-  await notify.getByLabel('Code').fill(code === '000000' ? '111111' : '000000'); await notify.getByRole('button', {name: 'Turn on'}).click(); await toast(owner).filter({hasText: 'That code isn’t right. Check it, or send a new one.'}).waitFor();
-  await notify.getByLabel('Code').fill(code); await notify.getByRole('button', {name: 'Turn on'}).click(); await toast(owner).filter({hasText: 'Notifications go to ntfy.sh too'}).waitFor();
+  await notify.getByLabel('Code').fill(code === '000000' ? '111111' : '000000'); await notify.getByRole('button', {name: 'Turn on', exact: true}).click(); await toast(owner).filter({hasText: 'That code isn’t right. Check it, or send a new one.'}).waitFor();
+  await notify.getByLabel('Code').fill(code); await notify.getByRole('button', {name: 'Turn on', exact: true}).click(); await toast(owner).filter({hasText: 'Notifications go to ntfy.sh too'}).waitFor();
   await notify.getByText(/^Also sent to ntfy\.sh · Nothing sent yet$/).waitFor(); assert.equal(await steps.count(), 0, 'the steps fold away');
   notifications.length = 0; await notify.getByRole('button', {name: 'Send a test'}).click(); await toast(owner).filter({hasText: 'Sent. It should be there now.'}).waitFor();
   assert.deepEqual(notifications, [{url: `/notify/${topic.replace('https://', '')}`, title: 'AIOHub: A test', body: 'A test from your hub. Its notifications come here.'}]); await notify.getByText(/^Also sent to ntfy\.sh · Sent /).waitFor();
@@ -1933,7 +1952,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   await notify.getByLabel('Address for notifications').fill('http://hooks.slack.example/in'); await notify.getByRole('button', {name: 'Send a code'}).click(); await toast(owner).filter({hasText: 'The address must start with https://.'}).waitFor();
   notifications.length = 0; await notify.getByLabel('Address for notifications').fill('https://hooks.slack.example/in/browser'); await notify.getByRole('button', {name: 'Send a code'}).click(); await toast(owner).filter({hasText: 'A code went to hooks.slack.example.'}).waitFor();
   assert.equal(notifications[0].url, '/notify/hooks.slack.example/in/browser'); assert.equal((await shownHub()).failover.notify.host, 'ntfy.sh', 'the one kept stays meanwhile');
-  await notify.getByLabel('Code').fill(codeOf()); await notify.getByRole('button', {name: 'Turn on'}).click(); await toast(owner).filter({hasText: 'Notifications go to hooks.slack.example too'}).waitFor(); await notify.getByText(/^Also sent to hooks\.slack\.example · /).waitFor();
+  await notify.getByLabel('Code').fill(codeOf()); await notify.getByRole('button', {name: 'Turn on', exact: true}).click(); await toast(owner).filter({hasText: 'Notifications go to hooks.slack.example too'}).waitFor(); await notify.getByText(/^Also sent to hooks\.slack\.example · /).waitFor();
   await owner.setViewportSize({width: 390, height: 844}); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); if (shots) await notify.screenshot({path: `${shots}/real-16g-notify-phone.png`}); await owner.setViewportSize({width: 1280, height: 900});
   // Turned off, after asking: folded away again.
   await notify.getByRole('button', {name: 'Turn off'}).click(); await owner.getByRole('dialog', {name: 'Stop sending them to hooks.slack.example?'}).getByRole('button', {name: 'Turn off'}).click(); await toast(owner).filter({hasText: 'No longer sent to hooks.slack.example'}).waitFor();

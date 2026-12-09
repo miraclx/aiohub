@@ -102,16 +102,20 @@ export async function cleanDevice(value: unknown): Promise<Device | string> {
   try {await crypto.subtle.importKey('raw', p256dh, {name: 'ECDH', namedCurve: 'P-256'}, false, []);} catch {return 'That device’s keys are not valid.';}
   return {endpoint, p256dh: b64(p256dh), auth: b64(auth)};
 }
-/* Kept for this sign-in, in place of any it had; the same device kept under another sign-in of theirs goes (told once). */
+/* Kept for this sign-in, in place of any it had; the same device kept under another sign-in of theirs goes (told once), the kinds turned off
+   there coming along. */
 export async function keep(env: Env, hub: string, person: string, session: string, device: Device) {
   const ref = await sha(`push:${device.endpoint}`);
-  await env.DB.batch([env.DB.prepare('DELETE FROM pushes WHERE hub = ? AND person = ? AND ref = ? AND session != ?').bind(hub, person, ref, session),
-    env.DB.prepare('INSERT INTO pushes (session, hub, person, ref, value, made) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (session) DO UPDATE SET hub = excluded.hub, person = excluded.person, ref = excluded.ref, value = excluded.value, made = excluded.made')
-      .bind(session, hub, person, ref, await seal(env, where(hub, person, session), device), now())]);
+  await env.DB.batch([env.DB.prepare(`INSERT INTO pushes (session, hub, person, ref, value, made, off) VALUES (?1, ?2, ?3, ?4, ?5, ?6, coalesce((SELECT off FROM pushes WHERE hub = ?2 AND person = ?3 AND ref = ?4 AND session != ?1 ORDER BY made DESC LIMIT 1), '[]'))
+      ON CONFLICT (session) DO UPDATE SET hub = excluded.hub, person = excluded.person, ref = excluded.ref, value = excluded.value, made = excluded.made, off = CASE WHEN pushes.person = excluded.person THEN pushes.off ELSE excluded.off END`)
+      .bind(session, hub, person, ref, await seal(env, where(hub, person, session), device), now()),
+    env.DB.prepare('DELETE FROM pushes WHERE hub = ? AND person = ? AND ref = ? AND session != ?').bind(hub, person, ref, session)]);
 }
+/* The kinds turned off on this sign-in's device (members only: src/data.ts, MEMBER_KINDS). False when it has none kept. */
+export const turnedOff = async (env: Env, session: string, off: string[]) => (await env.DB.prepare('UPDATE pushes SET off = ? WHERE session = ?').bind(JSON.stringify(off), session).run()).meta.changes > 0;
 export const drop = (env: Env, session: string) => env.DB.prepare('DELETE FROM pushes WHERE session = ?').bind(session);
 /* The devices of one person (or the manager: '#hub') whose sign-ins are still on; `only`, one sign-in's. */
-const devicesOf = (env: Env, hub: string, person: string, only?: string) => env.DB.prepare(`SELECT p.session, p.ref, p.value FROM pushes p JOIN sessions s ON s.id = p.session AND s.expires > ?3
+const devicesOf = (env: Env, hub: string, person: string, only?: string) => env.DB.prepare(`SELECT p.session, p.ref, p.value, p.off FROM pushes p JOIN sessions s ON s.id = p.session AND s.expires > ?3
   WHERE p.hub = ?1 AND p.person = ?2${only ? ' AND p.session = ?4' : ''} ORDER BY p.made DESC`).bind(hub, person, now(), ...(only ? [only] : []));
 
 /* ---------- sending ---------- */
@@ -134,12 +138,13 @@ async function sendOne(env: Env, site: {key: CryptoKey; raw: Uint8Array; sub: st
     return result;
   } catch {console.error('push', 'none'); return 'none';}
 }
-/* A note to every device of one person (or the manager: '#hub'), or to one sign-in's (`only`). Each result, one a device (the same device
-   under two sign-ins once). Never throws. */
-export async function pushTo(env: Env, hub: string, person: string, note: Note, only?: string): Promise<string[]> {
+/* A note to every device of one person (or the manager: '#hub'), or to one sign-in's (`only`); of a `kind` (a member's), only to the devices
+   that have it on. Each result, one a device (the same device under two sign-ins once). Never throws. */
+export async function pushTo(env: Env, hub: string, person: string, note: Note, only?: string, kind?: string): Promise<string[]> {
   try {
-    const rows = (await devicesOf(env, hub, person, only).all<{session: string; ref: string; value: string}>()).results, seen = new Set<string>();
-    const mine = rows.filter(row => !seen.has(row.ref) && !!seen.add(row.ref));
+    const rows = (await devicesOf(env, hub, person, only).all<{session: string; ref: string; value: string; off: string}>()).results, seen = new Set<string>();
+    const on = (row: {off: string}) => {if (!kind) return true; try {return !(JSON.parse(row.off) as string[]).includes(kind);} catch {return true;}};
+    const mine = rows.filter(row => on(row) && !seen.has(row.ref) && !!seen.add(row.ref));
     if (!mine.length) return [];
     const site = await siteKey(env);
     return await Promise.all(mine.map(async row => {

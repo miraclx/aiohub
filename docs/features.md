@@ -212,7 +212,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   a six-digit code they approve on the site. The site: their password, or a passkey (fingerprint, face, screen lock).
 - **Signed in on.** Under You for a person, on their Settings for their manager, and on the manager's own account: every sign-in to the
   site still on, as its browser and device ("Safari on iPhone · Home Screen app", "Chrome on Mac"), when it was last used ("Last used
-  today", "3 days ago") and, on the manager's own, whether notifications are on there. Sign out on one ends it (and its notifications),
+  today", "3 days ago") and whether notifications are on there. Sign out on one ends it (and its notifications),
   after asking; Sign out everywhere else (for a person's manager, Sign them out everywhere) ends the rest. This device says so and is
   signed out with the page's own button. A sign-in lasts 30 days (learned:D-PE-2).
 - **Their page is theirs.** A person's page always asks for their own password or passkey, the manager's browser included. Once
@@ -375,8 +375,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   page makes (long and random, with a link and one for the app), press Send me a code, and type back the six digits that arrive.
   Any other address (a Discord or Slack webhook, or anything that takes a line of text) the same way: paste, Send a code, type it
   back. Nothing is kept, and nothing but the code is sent, until then; wrong codes are limited like passwords. "Also sent to ntfy.sh",
-  with Send a test, Change and Turn off, once it is on. Members get no notifications yet: their switch (under You) and the offer after
-  joining are built and show once the hub has something to tell them (watching together is to be the first). One line when the hub acted by itself or needs the manager, the same one at most once in six hours:
+  with Send a test, Change and Turn off, once it is on.
+  **Members** turn them on under You (offered once after joining too: "Turn on notifications on this device?", with Not now), and get
+  their own (learned:D-NT-2), each with a switch on each device: "You’re nearing your daily limit." (at 80%), "You’ve reached today’s
+  limit. Plays start again in about 6 hours." (how long, never a clock time), "Trakt needs you to sign in again.", and "Strand stopped
+  reporting plays. Check it’s up to date.". Each at most once a day; never while paused or after leaving. Their manager sees under Signed
+  in on where they have them on ("Notifications on 2 devices"). For the manager, one line when the hub acted by itself or needs the manager, the same one at most once in six hours:
   servers named and people counted. And one line for each new line under Needs a look, naming the person ("Ada: Reached today's
   limit."), or the hub's own ("The hub reached today's budget. Plays wait until midnight UTC."), sent once: not again while it stays, nor within a day of going.
   Besides the lines above: a person's app that stopped reporting plays ("Banks: Strand on Mac hasn't reported plays since 17 Nov.
