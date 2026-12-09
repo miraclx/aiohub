@@ -26,6 +26,7 @@ export const PLACES: Record<string, string> = {
   favs: 'no: Trakt is connected again', level: 'no: worked out again', runs: 'no: counts', heard_fields: 'no: counts', notices: 'no: the refresh address is set again',
   requests: 'no: counts', requests_plan: 'no: counts', requests_people: 'no: counts', film_skips: 'no: kept answers', subtitles: 'no: counts', server_minutes: 'no: counts', server_people: 'no: counts',
   server_trouble: 'no: counts', stream_counts: 'no: counts', kept: 'no: kept copies, made again', kept_people: 'no: kept copies, made again', server_history: 'no: a copy of their own server’s history is kept only to make their setup again, never sent anywhere', answers: 'no: kept answers',
+  together: 'no: of the moment (a session lasts hours)', together_people: 'no: of the moment (a session lasts hours)', together_plays: 'no: the plays are in it; whom each was watched with is not',
 };
 // Tables of the database itself, not the hub's.
 export const OWN_TABLES = /^(_cf_|sqlite_|d1_migrations$)/;

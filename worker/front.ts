@@ -5,7 +5,7 @@
 // untouched, so video and artwork go straight from the device to where they are kept and never through here. (Some
 // poster links point at the AIOStreams host's public image cache; they carry no sign-in.)
 // Taking a token away (sign-out, pause) reaches every running copy of the Worker within about twenty seconds.
-import {FINISHED_AT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, SUBTITLE_MODES, slug} from '../src/data';
+import {CERTS, FINISHED_AT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, SUBTITLE_MODES, slug} from '../src/data';
 import type {SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED} from './finished';
@@ -19,7 +19,7 @@ import {forgetWatchlist, recheck} from './rows';
 import {HUB_OWNER, syncInTurn} from './native';
 // (A resend made while an app waits only marks a Home change; the cron then makes the call: notice.ts.)
 import {changed as homeChanged} from './notice';
-import {TMDB_OWNER, unfinished} from './foryou';
+import {TMDB_OWNER, limitOf as contentLimitOf, unfinished} from './foryou';
 import {spread} from './graph';
 import {where as whereKey} from './places';
 import {budgetOf, charge, countAs, counting, exact, hubKnown, hubPast, known as knownCount, limitOf, past, shareOf, whole} from './requests';
@@ -27,6 +27,9 @@ import type {Facts, Kin, Listed, Pair, Source} from './versions';
 import {arranged, episodeFacts, exchanged, itemFacts, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
 import {unpacked} from './here';
+import {fitting} from './limit';
+import {Said, claim, inIt, membersOf, overLimit, sessionOf} from './together';
+import type {Session} from './together';
 import {HEDGE, askedOf, forgetSearch, searchFor, warm} from './search';
 import type {Server} from './servers';
 import {SLOW, countStreams, judge, tally} from './servers';
@@ -265,7 +268,10 @@ const EVERY = 60_000, PAUSED_EVERY = 600_000, APART = 1800;
    they are added to the sitting (`reports`, `pace`: migrations/0063_paused_reports.sql) with the note made anyway, so a paused
    player that reports every ten seconds is counted whole and costs no write of its own. PACE: `pace` fades over this long. */
 const resting = new Map<string, {n: number; at: number}>(), PACE = 900;
-async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', text: string, where: {place: string; net: string}, origin: string, when = Date.now(), asked?: Called | null) {
+/* What a noted report did (for watching together: shared, below): the sitting it went to (`started`), whether that sitting is new, and the
+   title or show it finished ('' if none). Nothing when it was not noted. */
+interface Outcome {started: number; fresh: boolean; ended: string}
+async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', text: string, where: {place: string; net: string}, origin: string, when = Date.now(), asked?: Called | null, counted = false): Promise<Outcome | undefined> {
   let report: {ItemId?: string; PositionTicks?: number; IsPaused?: boolean; MediaSourceId?: unknown};
   try {report = JSON.parse(text);} catch {return;}
   const item = String(report.ItemId ?? '').slice(0, 200), key = `${hub}/${seat.person}/${item}`, last = noted.get(key) ?? 0, paused = report.IsPaused === true;
@@ -337,7 +343,9 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
       .bind(hub, seat.person, item, stamp, seat.on, at, playing, pausedNow, where.place, where.net, kind === 'mark' ? 'marked' : `${at}-${at}`, latest?.started ?? -1, had, titled, source)];
   };
   // Sittings not heard from in 180 days go, now and then (and what is left of the starts once kept, migration 0010).
-  const tidy = Math.random() < 0.02 ? [env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND updated < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND at < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND last < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM watchlist_taps WHERE hub = ? AND at < ?').bind(hub, stamp - 180 * 86400)] : [];
+  const tidy = Math.random() < 0.02 ? [env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND updated < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM starts WHERE hub = ? AND at < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND last < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM watchlist_taps WHERE hub = ? AND at < ?').bind(hub, stamp - 180 * 86400),
+    // (Watching together: what is linked to sittings gone, and sessions over that long ago.)
+    env.DB.prepare('DELETE FROM together_plays WHERE hub = ? AND started < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM together_people WHERE hub = ? AND invited < ?').bind(hub, stamp - 180 * 86400), env.DB.prepare('DELETE FROM together WHERE hub = ? AND started < ?').bind(hub, stamp - 180 * 86400)] : [];
   // Played or ticked here again, a title marked unwatched before (unmarked, below) is watched again: `unwatched` goes back to 0.
   // Rows from before pictures were kept are looked up once more, on their next start.
   // (`over` only ever grows, whichever of two reports that arrive at once is written last.)
@@ -361,6 +369,11 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // Their first play here: Recently Watched now has something in it, so their Home gets it without waiting for the site to be opened.
   // Not for someone with Trakt connected to the hub: theirs was there already.
   if (firstHere && !seat.trakt) {const found = await env.DB.prepare('SELECT id, data FROM hubs WHERE id = ?').bind(hub).first<{id: string; data: string}>(); if (found) await syncInTurn(env, found, origin, undefined, true).then(got => homeChanged(env, found.id, got, false)).catch(() => null);}
+  const outcome = {started: goes ? goes.started : stamp, fresh: !goes && kind !== 'stop', ended};
+  // Watching together: this play counted for the others in their session too, when it is the one that counts (shared). Not for a play
+  // that is itself counted for someone (`counted`).
+  if (!counted) await shared(env, hub, seat, kind, item, text, where, origin, when, paused, outcome);
+  return outcome;
 }
 /* Which parts of a title were played, as merged "from-to" seconds. Nothing reports a seek or the playback speed, so a position
    that moved on by about the time that passed (up to twice it, plus 20 s, for faster playback and late reports) was played, and
@@ -536,6 +549,165 @@ async function idsOf(env: Env, hub: string, seat: Seat, item: string): Promise<s
   const kept = target ? JSON.stringify(target) : '';
   await env.DB.prepare('UPDATE plays SET ids = ? WHERE hub = ? AND person = ? AND item = ?').bind(kept, hub, seat.person, item).run();
   return kept;
+}
+/* ---------- watching together (together.ts; learned:D-WT-1) ----------
+   While someone is in a session, the one play that counts for the group is the first one playing (claim, in together.ts); each report
+   of it that is noted (above: on start, on stop, once a minute between) is noted again as each other person in it, as if their own
+   app had sent it (`counted`): their sittings and their title here, their Trakt as theirs goes (scrobble, with their sync on), and the
+   same report sent on to their own server, so their resume point and watched marks move (a finish is ticked there, dated when it
+   ended). The device it was on is the one it played on. Anything else anyone plays meanwhile is theirs alone. Someone whose own play
+   of that same title is going at the same time is counted from their own, once. Someone whose content limit does not let the title
+   through is not counted for it, and the starter is told once a session a title (overLimit). Each sitting counted is linked to its
+   session and the play it came from (together_plays), so Activity can say who it was with. */
+const SESSION_PATHS = {start: '/Sessions/Playing', progress: '/Sessions/Playing/Progress', stop: '/Sessions/Playing/Stopped'} as const;
+/* A person as the hub's own sign-in for them (the one kept for their apps), for writing what a session counted: no device of theirs is
+   involved. Kept REMEMBER per running copy. Nobody paused or gone. */
+const countedSeats = new Map<string, {seat: Seat; at: number}>();
+async function seatFor(env: Env, hub: string, person: string, on: string, app: string): Promise<Seat | null> {
+  const key = `${hub}/${person}`, known = countedSeats.get(key);
+  if (known && Date.now() - known.at < REMEMBER) return {...known.seat, on, app};
+  const row = await env.DB.prepare(`SELECT p.jf, p.paused OR p.left_at > 0 AS paused, s.value, m.value AS via, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = p.hub AND t.owner = p.id AND t.kind = ?3) AS trakt,
+    EXISTS (SELECT 1 FROM sync y WHERE y.hub = p.hub AND y.person = p.id AND y.matching = 1) AS synced FROM people p LEFT JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'upstream'
+    LEFT JOIN secrets m ON m.hub = p.hub AND m.owner = p.id AND m.kind = ?4 WHERE p.hub = ?1 AND p.id = ?2`).bind(hub, person, LINK, VIA).first<{jf: string; paused: number; value: string | null; via: string | null; trakt: number; synced: number}>();
+  if (!row || row.paused) return null;
+  const kind = row.via ? VIA : 'upstream', upstream = await unseal<Upstream>(env, `${hub}/${person}/${kind}`, row.via ?? row.value);
+  const answer = upstream?.auth ? JSON.parse(upstream.auth) as Answer : upstream ? await mint(env, hub, person, row.jf, upstream, kind) : null;
+  if (!answer) return null;
+  const seat: Seat = {setup: '', limit: 0, cap: 0, hub, person, subs: [], audio: [], mode: modeOf(null), jf: row.jf, paused: false, seen: now(), up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on, app,
+    base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
+  if (countedSeats.size > 500) countedSeats.clear(); countedSeats.set(key, {seat, at: Date.now()}); return seat;
+}
+/* Whether someone's content limit lets a title through, as their rows judge it (limit.ts, fitting: learned:D-LM-1): no limit, yes; a title
+   with no rating known yet, no (it is looked up for next time). Kept ten minutes per running copy, by session. */
+const fitsKept = new Map<string, {yes: boolean; at: number}>();
+async function fits(env: Env, hub: string, person: string, item: string, session: string) {
+  const key = `${session}/${person}/${item}`, known = fitsKept.get(key);
+  if (known && Date.now() - known.at < 600_000) return known.yes;
+  const limit = await contentLimitOf(env, hub, person) ?? 'all', title = unpacked(item);
+  const yes = !CERTS[limit] ? true : !title ? false : (await fitting(env, hub, person, limit, [{id: title.id, type: title.type}])).length > 0;
+  if (fitsKept.size > 2000) fitsKept.clear(); fitsKept.set(key, {yes, at: Date.now()}); return yes;
+}
+/* A sitting of their own (not one counted for them) of this title over this stretch of time. */
+const ownOf = (env: Env, hub: string, person: string, item: string, from: number, to: number) => env.DB.prepare(`SELECT 1 FROM sittings s WHERE s.hub = ?1 AND s.person = ?2 AND s.item = ?3 AND s.undone = 0 AND s.updated > ?4 AND s.started < ?5
+  AND NOT EXISTS (SELECT 1 FROM together_plays t WHERE t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started AND t.lead != t.person) LIMIT 1`).bind(hub, person, item, from, to).first();
+const linked = (env: Env, hub: string, person: string, item: string, started: number, session: string, lead: string, leadStarted: number) =>
+  env.DB.prepare('INSERT OR IGNORE INTO together_plays (hub, person, item, started, together, lead, lead_started) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(hub, person, item, started, session, lead, leadStarted);
+/* Their own server told as their app would tell it: the report, and a finish ticked as watched with when it ended. */
+const finishedOn = new Set<string>();
+async function onTheirServer(seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', text: string, item: string, at: number, finished: string) {
+  const head = {'content-type': 'application/json', authorization: asPerson(seat)}, done = (answer: Response) => answer.body?.cancel();
+  if (kind !== 'mark') await fetch(seat.base + SESSION_PATHS[kind], {method: 'POST', headers: head, body: text}).then(done, () => null);
+  const once = `${seat.hub}/${seat.person}/${item}/${finished}`;
+  if (kind !== 'mark' && (!finished || finishedOn.has(once))) return;
+  if (finishedOn.size > 5000) finishedOn.clear(); finishedOn.add(once);
+  await fetch(`${seat.base}/Users/${seat.upId}/PlayedItems/${encodeURIComponent(item)}?DatePlayed=${encodeURIComponent(new Date(at * 1000).toISOString())}`, {method: 'POST', headers: head}).then(done, () => null);
+}
+async function shared(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', item: string, text: string, where: {place: string; net: string}, origin: string, when: number, paused: boolean, own: Outcome) {
+  const session = await sessionOf(env, hub, seat.person, now(), true), at = Math.floor(when / 1000);
+  if (!session || at < session.started) return;
+  // A stop or a tick never takes the lead: only the screen playing it ends it, and a tick counts only for the title it plays.
+  const screen = session.lead_person === seat.person && session.lead_on === seat.on;
+  if ((kind === 'stop' || kind === 'mark') && !screen) return;
+  if (kind === 'mark' ? item !== session.lead_item : !await claim(env, session.id, seat.person, item, seat.on, at, kind === 'stop', kind === 'start' || (kind === 'progress' && !paused))) return;
+  const others = inIt(await membersOf(env, session.id)).filter(person => person !== seat.person), over: string[] = [];
+  let any = own.fresh;
+  for (const person of others) {
+    if (!await fits(env, hub, person, item, session.id)) {over.push(person); continue;}
+    if (await ownOf(env, hub, person, item, at - 900, at + 1)) continue;
+    const theirs = await seatFor(env, hub, person, seat.on, seat.app);
+    if (!theirs) continue;
+    const got = await note(env, hub, theirs, kind, text, where, origin, when, undefined, true);
+    if (got?.fresh) {any = true; await linked(env, hub, person, item, got.started, session.id, seat.person, own.started).run();}
+    await onTheirServer(theirs, kind, text, item, at, got?.ended ?? '');
+  }
+  if (any) await linked(env, hub, seat.person, item, own.started, session.id, seat.person, own.started).run();
+  if (over.length) await overLimit(env, hub, session, (await env.DB.prepare('SELECT title FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, item).first<{title: string}>())?.title ?? '', over);
+}
+/* What a session counted before someone joined it, theirs too (counted from its start, however late they joined), and the TEMPORARY
+   backfill's (backfill, below): each sitting it counted copied as theirs, as it stands, with the same times. Their own server: a finish
+   ticked, dated when it ended; else the spot it was left at, dated then. Their Trakt, with its sync on: a finish added to their history,
+   dated when it ended, through the outbox. A sitting with too little played to count (brief) is not copied, unless it is still going. */
+interface Led {person: string; item: string; started: number; device: string; position: number; playing: number; paused: number; since: number; updated: number; place: string | null; net: string | null; parts: string; pauses: number; idle: number; reached: number; version: string | null; subtitles: string | null; title: string; detail: string; duration: number; art: string; over: number; ids: string | null}
+const LED = 's.person, s.item, s.started, s.device, s.position, s.playing, s.paused, s.since, s.updated, s.place, s.net, s.parts, s.pauses, s.idle, s.reached, s.version, s.subtitles, p.title, p.detail, p.duration, p.art, p.over, p.ids';
+async function countPast(env: Env, hub: string, session: Session, person: string, plays: Led[], tell = true): Promise<number> {
+  let counted = 0; const over = new Map<string, string[]>();
+  for (const led of plays) {
+    if (led.person === person || (!led.playing && brief(led, led.duration))) continue;
+    if (!await fits(env, hub, person, led.item, session.id)) {over.set(led.title, [person]); continue;}
+    if (await ownOf(env, hub, person, led.item, led.started, led.updated + 1)) continue;
+    const marked = (led.parts ?? '').split(' ').includes('marked'), finished = marked || (led.over ? led.reached > 0 && led.position >= led.reached * NEAR_END : led.duration > 0 && led.position >= led.duration * FINISHED_AT);
+    await env.DB.batch([
+      env.DB.prepare(`INSERT OR IGNORE INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, pauses, idle, reached, version, subtitles) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)`)
+        .bind(hub, person, led.item, led.started, led.device, led.position, led.playing, led.paused, led.since, led.updated, led.place, led.net, led.parts, led.pauses, led.idle, led.reached, led.version, led.subtitles),
+      env.DB.prepare(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, place, net, paused, since, parts, pauses, idle, over, ids) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+        ON CONFLICT (hub, person, item) DO UPDATE SET position = excluded.position, playing = excluded.playing, paused = excluded.paused, since = excluded.since, device = excluded.device, updated = excluded.updated, place = excluded.place, net = excluded.net,
+          parts = excluded.parts, pauses = excluded.pauses, idle = excluded.idle, over = max(plays.over, excluded.over), ids = coalesce(plays.ids, excluded.ids), unwatched = 0 WHERE excluded.updated >= plays.updated`)
+        .bind(hub, person, led.item, led.title, led.detail, led.position, led.duration, led.device, led.playing, led.updated, led.art, led.place, led.net, led.paused, led.since, led.parts, led.pauses, led.idle, led.over, led.ids),
+      linked(env, hub, person, led.item, led.started, session.id, led.person, led.started)]);
+    counted++;
+    const theirs = await seatFor(env, hub, person, led.device, ''), date = new Date(led.updated * 1000).toISOString();
+    if (theirs) {
+      const head = {'content-type': 'application/json', authorization: asPerson(theirs)}, done = (answer: Response) => answer.body?.cancel();
+      if (finished) await fetch(`${theirs.base}/Users/${theirs.upId}/PlayedItems/${encodeURIComponent(led.item)}?DatePlayed=${encodeURIComponent(date)}`, {method: 'POST', headers: head}).then(done, () => null);
+      else if (led.position > 0) await fetch(`${theirs.base}/Users/${theirs.upId}/Items/${encodeURIComponent(led.item)}/UserData`, {method: 'POST', headers: head, body: JSON.stringify({PlaybackPositionTicks: led.position * 1e7, LastPlayedDate: date})}).then(done, () => null);
+    }
+    if (!finished || !theirs?.scrobble) continue;
+    const ids = led.ids ?? await idsOf(env, hub, theirs, led.item);
+    if (!ids) continue;
+    const got = await deliver(env, hub, person, led.item, {kind: 'mark', path: '/sync/history', body: history(JSON.parse(ids) as Target, date)});
+    if (got === 'off') continue;
+    await env.DB.prepare("UPDATE plays SET ids = coalesce(ids, ?), scrobbled = 'watched', scrobbled_at = ? WHERE hub = ? AND person = ? AND item = ? AND updated = ?").bind(ids, led.updated, hub, person, led.item, led.updated).run();
+    if (got === 'kept') await soon(env, hub, person);
+  }
+  if (tell) for (const [title, people] of over) await overLimit(env, hub, session, title, people);
+  return counted;
+}
+/* Someone who just joined: what the session counted so far, from its start. */
+export async function copied(env: Env, hub: string, session: Session, person: string) {
+  const plays = (await env.DB.prepare(`SELECT ${LED} FROM together_plays t JOIN sittings s ON s.hub = t.hub AND s.person = t.person AND s.item = t.item AND s.started = t.started JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item
+    WHERE t.together = ? AND t.person = t.lead AND s.undone = 0 ORDER BY s.started`).bind(session.id).all<Led>()).results;
+  return countPast(env, hub, session, person, plays);
+}
+/* TEMPORARY (owner, 9 Dec): a past evening recorded as if it had been a session, for 8 Dec 19:30-01:20 WAT and perhaps one more evening.
+   The starter's own plays that began in the window count for each person named, exactly as a late join copies them (countPast), and
+   the session is kept as ended ('backfill'). Refused when any of those plays was counted together before, so it never runs twice.
+   Remove after use: this function, its route in api.ts (POST /api/together/backfill), its test in tests/aiom.test.mjs and its line in
+   CHANGELOG.md; nothing else uses it. */
+export async function backfill(env: Env, hub: string, starter: string, people: unknown, from: number, to: number) {
+  const named = [...new Set(Array.isArray(people) ? people.filter((id): id is string => typeof id === 'string' && id !== starter) : [])];
+  const known = new Set((await env.DB.prepare('SELECT id FROM people WHERE hub = ?').bind(hub).all<{id: string}>()).results.map(row => row.id));
+  if (!known.has(starter) || !named.length || named.some(id => !known.has(id))) throw new Said(400, 'Name the starter and the others, from this hub.');
+  if (!(from > 0 && to > from && to - from <= 86400 && to <= now())) throw new Said(400, 'Give a window that has ended, a day long at most.');
+  const plays = (await env.DB.prepare(`SELECT ${LED} FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item WHERE s.hub = ? AND s.person = ? AND s.undone = 0 AND s.started >= ? AND s.started < ? ORDER BY s.started`).bind(hub, starter, from, to).all<Led>()).results.filter(led => !brief(led, led.duration));
+  if (await env.DB.prepare('SELECT 1 FROM together_plays WHERE hub = ? AND person = ? AND started >= ? AND started < ? LIMIT 1').bind(hub, starter, from, to).first()) throw new Said(409, 'Those plays were counted together already.');
+  const id = newId(), session: Session = {id, hub, starter, started: from, ended: to, why: 'backfill', moved: to, lead_person: null, lead_item: null, lead_on: null, lead_at: 0, lead_stopped: 0, told: '[]'};
+  await env.DB.batch([env.DB.prepare("INSERT INTO together (id, hub, starter, started, ended, why, moved) VALUES (?, ?, ?, ?, ?, 'backfill', ?)").bind(id, hub, starter, from, to, to),
+    ...[starter, ...named].map(person => env.DB.prepare('INSERT INTO together_people (together, hub, person, invited, joined, answered) VALUES (?, ?, ?, ?, ?, ?)').bind(id, hub, person, from, from, from)),
+    ...plays.map(led => linked(env, hub, starter, led.item, led.started, id, starter, led.started))]);
+  const counted: Record<string, number> = {};
+  for (const person of named) counted[person] = await countPast(env, hub, session, person, plays, false);
+  return {id, plays: plays.length, counted};
+}
+/* "Not me", from someone's own Activity: a play counted for them in a session goes from their history here, and, where their Trakt was
+   told it was watched, from their Trakt (the one play, found by when it was told: an 'untick', as unmarked does for a tick taken back).
+   Their asking is what allows the removal (learned:D-MD-A). Their own server is left as it is: the hub never un-marks anything there.
+   Only a play counted for them, never one they played themselves. False when there is no such play. */
+export async function notMe(env: Env, hub: string, person: string, item: string, started: number): Promise<boolean> {
+  const row = await env.DB.prepare(`SELECT s.updated, p.title, p.detail, p.art, p.ids, p.scrobbled, p.scrobbled_at, (SELECT count(*) FROM sittings o WHERE o.hub = s.hub AND o.person = s.person AND o.item = s.item AND o.started != s.started) AS others
+    FROM together_plays t JOIN sittings s ON s.hub = t.hub AND s.person = t.person AND s.item = t.item AND s.started = t.started JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item
+    WHERE t.hub = ?1 AND t.person = ?2 AND t.item = ?3 AND t.started = ?4 AND t.lead != t.person`).bind(hub, person, item, started).first<{updated: number; title: string; detail: string; art: string; ids: string | null; scrobbled: string | null; scrobbled_at: number | null; others: number}>();
+  if (!row) return false;
+  // Trakt was told of this play: a watch noted for the title from its start to an hour after it was last heard.
+  const told = row.scrobbled === 'watched' && row.scrobbled_at && row.scrobbled_at >= started - 60 && row.scrobbled_at <= row.updated + 3600 ? row.scrobbled_at : 0;
+  await env.DB.batch([env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ? AND item = ? AND started = ?').bind(hub, person, item, started),
+    env.DB.prepare('DELETE FROM together_plays WHERE hub = ? AND person = ? AND item = ? AND started = ?').bind(hub, person, item, started),
+    row.others ? env.DB.prepare(`UPDATE plays SET scrobbled = ${told ? 'NULL' : 'scrobbled'} WHERE hub = ? AND person = ? AND item = ?`).bind(hub, person, item) : env.DB.prepare('DELETE FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, person, item)]);
+  await unfinished(env, hub, person, row.art || item);
+  let target: Target | null = null; try {target = row.ids ? JSON.parse(row.ids) as Target : null;} catch {target = null;}
+  if (!told || !target) return true;
+  const at = now(), got = await deliver(env, hub, person, `untick:${item}`, {kind: 'untick', path: REMOVE, body: {find: target, tick: told, note: {key: `${keyOf(target) || item}@${at}`, title: row.title || 'Untitled', detail: row.detail}} satisfies Undo});
+  if (got === 'kept') await soon(env, hub, person);
+  return true;
 }
 /* The watchlist, for a person whose Trakt sync is on: a title an app added to their watchlist (a favourite, the heart in some
    apps) on a film or a show, once their own server took it, is passed on to Trakt as a watchlist add, and one an app took off as
@@ -750,7 +922,7 @@ async function marked(env: Env, hub: string, seat: Seat, item: string, where: {p
    the cron, a few each run), each tried again and let go after a week like any other call. With sync off none is kept.
    A burst of single un-marks is a removal each, sent one at a time by the outbox, a second apart.
    A title Trakt's ids cannot be had for (no TMDB or IMDb id on their server) only stops counting here. */
-const UNWATCH_EACH = 60;
+const UNWATCH_EACH = 60, REMOVE = '/sync/history/remove';
 const PLAYED = /^\/(?:users\/[^/]+\/playeditems|userplayeditems)\/([\w-]{1,80})$/i, UP_TO = /^\/aiostreams\/playedupto\/([\w-]{1,80})$/i;
 /* Titles and episodes as Trakt takes a removal: films by their ids, episodes under their show by season and number, each once. */
 function removal(targets: Target[]) {
@@ -812,7 +984,7 @@ async function unmarked(env: Env, hub: string, seat: Seat, item: string, when = 
   // Their Trakt, only with sync on: deliver asks, each time. Kept under a key of its own, never a play's id.
   // 'untick': the play is found on Trakt and removed alone as the call is delivered, and tried again if Trakt does not answer;
   // what their page says of it is written there, once it is known (trakt.ts, undo). 'unwatch': every play of each title.
-  const to = '/sync/history/remove', call: Call = single ? {kind: 'untick', path: to, body: {find: targets[0], tick, note: {key, title: title || 'Untitled', detail}} satisfies Undo} : {kind: 'unwatch', path: to, body: removal(targets)};
+  const to = REMOVE, call: Call = single ? {kind: 'untick', path: to, body: {find: targets[0], tick, note: {key, title: title || 'Untitled', detail}} satisfies Undo} : {kind: 'unwatch', path: to, body: removal(targets)};
   // More episodes than one removal carries: a removal for each UNWATCH_EACH of them, kept together and sent over the next runs.
   const many = targets.length > UNWATCH_EACH, lots = many ? Array.from({length: Math.ceil(targets.length / UNWATCH_EACH)}, (_, n) => targets.slice(n * UNWATCH_EACH, (n + 1) * UNWATCH_EACH)) : [];
   const got = many ? await queue(env, hub, seat.person, 'unwatch', to, lots.map((lot, n) => ({item: `unwatch:${item}:${n + 1}`, body: removal(lot)}))) : await deliver(env, hub, seat.person, `${call.kind}:${item}`, call);

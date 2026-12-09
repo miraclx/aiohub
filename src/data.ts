@@ -214,6 +214,9 @@ export const MEMBER_KINDS: readonly {id: string; title: string}[] = [
   {id: 'limit', title: 'Daily limit reached'},
   {id: 'trakt', title: 'Trakt needs you to sign in again'},
   {id: 'silent', title: 'An app stopped reporting plays'},
+  // Watching together (worker/together.ts): asked to join one; and, for whoever started one, who joined and who a title isn't counted for.
+  {id: 'invite', title: 'Asked to watch together'},
+  {id: 'together', title: 'Who joined your watch together'},
 ];
 /* A sign-in to the site, as its list says it (worker/api.ts, signinsOf): its handle, the browser and device it is on, whether it is an
    installed app, when it began and was last used (unix seconds), whether it is this one, and whether notifications are on there. */
@@ -225,6 +228,9 @@ export interface Hub {
   push?: {devices: number; here?: boolean; off?: string[]; last?: number; failing?: number};
   /* A page the manager set for people to open (Hub, General; worker/notice.ts), sent to everyone signed in to the hub. */
   setupPage?: string;
+  /* Watching together, on a person's own page (worker/together.ts, shownTo): the hub's other people by name, whom they last asked, the session
+     they are in (who is in it: joined, or asked and not answered yet) and each running one they were asked into. */
+  together?: {people: {id: string; name: string}[]; last: string[]; now?: {id: string; starter: string; started: number; people: {id: string; joined?: boolean}[]}; invites: {id: string; starter: string; started: number}[]};
   /* The two servers this site uses unless the hub names its own (the site's settings; manager only). '' where it has none. */
   usual?: {aiostreams: string; aiometadata: string};
   /* A busy day (worker/requests.ts; manager only, and only past 60% of the site's daily allowance, DAILY_REQUESTS): today's
@@ -1342,4 +1348,7 @@ export function newPerson(hub: Hub, name: string, groupId: string): Person {
 export const emptyHub = (): Hub => ({name: '', code: '', hostUrl: '', services: [], addons: defaultAddons(), defaults: defaultSettings(), rows: defaultRows(), groups: [], people: [], me: {name: '', theme: 'auto', passkeys: []}});
 
 /* One entry on Activity, in the words the screen uses (src/activity.tsx). What a player last reported, not a full play-by-play log. */
-export interface Play {art?: string; id: string; personId: string; title: string; detail: string; when: string; dated?: boolean; live?: boolean; quiet?: boolean; day: 'Today' | 'Yesterday' | 'Earlier this week'; progress?: number; on: string; version?: string; subtitles?: string; where?: string; parts?: [number, number][]; ranges?: string[]; mark?: number; line?: string; longer?: string; clock?: string; down?: boolean; signin?: boolean; people?: string[]; stamp?: number}
+export interface Play {art?: string; id: string; personId: string; title: string; detail: string; when: string; dated?: boolean; live?: boolean; quiet?: boolean; day: 'Today' | 'Yesterday' | 'Earlier this week'; progress?: number; on: string; version?: string; subtitles?: string; where?: string; parts?: [number, number][]; ranges?: string[]; mark?: number; line?: string; longer?: string; clock?: string; down?: boolean; signin?: boolean; people?: string[]; stamp?: number;
+  /* Watched together (worker/api.ts, sittingsOf): the shared play it was, everyone it counted for (the starter first), and whether it was counted
+     for this person rather than played by them (their Not me: `item` and `started` name the sitting). */
+  together?: string; with?: string[]; counted?: boolean; item?: string; started?: number}
