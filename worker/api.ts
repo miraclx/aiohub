@@ -2094,7 +2094,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
         if (second && (third === 'join' || third === 'no') && method === 'POST') {
           const got = await answerTogether(env, hubId, me, second, third === 'join');
           // What it counted before they joined is theirs too, from its start (front.ts, copied), once the page has its answer.
-          if (got.joined) {const work = logged('together', copied(env, hubId, got.session, me)); if (ctx) ctx.waitUntil(work); else await work;}
+          if (got.joined) {if (ctx) ctx.waitUntil(logged('together', copied(env, hubId, got.session, me))); else await logged('together', copied(env, hubId, got.session, me));}
           return reply({});
         }
         if (second && third === 'leave' && method === 'POST') {await leaveTogether(env, hubId, me, second); return reply({});}

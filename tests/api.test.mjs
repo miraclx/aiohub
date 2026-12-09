@@ -1958,20 +1958,21 @@ test('watching together: started from someone’s page with people of their hub,
   try {
     assert.equal((await ada.ask('PUT', '/api/push', adaPhone.json)).status, 200); assert.equal((await ben.ask('PUT', '/api/push', benPhone.json)).status, 200);
     // Her page lists the hub's other people by name, and nothing more of them; the manager's has no card at all.
-    const first = await mine(ada); assert.deepEqual(first.people.find(person => person.id === 'ben'), {id: 'ben', name: 'Ben'}); assert.ok(first.people.every(person => person.id !== 'ada' && Object.keys(person).join() === 'id,name')); assert.deepEqual(first.invites, []); assert.equal(first.now, undefined);
+    const nameOf = id => sql(`SELECT name FROM people WHERE hub = '${hubId}' AND id = '${id}'`)[0].name, adaName = nameOf('ada'), benName = nameOf('ben');
+    const first = await mine(ada); assert.deepEqual(first.people.find(person => person.id === 'ben'), {id: 'ben', name: benName}); assert.ok(first.people.every(person => person.id !== 'ada' && Object.keys(person).join() === 'id,name')); assert.deepEqual(first.invites, []); assert.equal(first.now, undefined);
     assert.equal((await owner('GET', '/api/state')).body.hub.together, undefined); assert.equal((await owner('POST', '/api/together', {people: ['ada']})).status, 403);
     // Only people of this hub, and someone at least.
     for (const people of [[], ['nobody'], ['ada'], 'ben']) assert.equal((await ada.ask('POST', '/api/together', {people})).status, 400, JSON.stringify(people));
     let from = pushed().length;
     const started = await ada.ask('POST', '/api/together', {people: ['ben']}); assert.equal(started.status, 200); const id = started.body.id;
-    assert.deepEqual(said(from, benPhone, '/together-ben'), [{title: 'Watch together', body: 'Ada L wants to watch together. Join?', open: '#/me/you'}]); assert.deepEqual(said(from, adaPhone, '/together-ada'), []);
+    assert.deepEqual(said(from, benPhone, '/together-ben'), [{title: 'Watch together', body: `${adaName} wants to watch together. Join?`, open: '#/me/you'}]); assert.deepEqual(said(from, adaPhone, '/together-ada'), []);
     assert.equal((await ada.ask('POST', '/api/together', {people: ['ben']})).status, 409, 'one at a time');
     assert.deepEqual((await mine(ada)).now, {id, starter: 'ada', started: (await mine(ada)).now.started, people: [{id: 'ada', joined: true}, {id: 'ben'}]});
     const asked = await mine(ben); assert.deepEqual(asked.invites.map(one => [one.id, one.starter]), [[id, 'ada']]); assert.equal(asked.now, undefined);
     // Someone not asked cannot join; Join tells the starter, once.
     assert.equal((await owner('POST', `/api/together/${id}/join`, {})).status, 403);
     from = pushed().length; assert.equal((await ben.ask('POST', `/api/together/${id}/join`, {})).status, 200);
-    assert.deepEqual(said(from, adaPhone, '/together-ada'), [{title: 'Watch together', body: 'Ben joined.', open: '#/me/you'}]); assert.deepEqual(said(from, benPhone, '/together-ben'), []);
+    assert.deepEqual(said(from, adaPhone, '/together-ada'), [{title: 'Watch together', body: `${benName} joined.`, open: '#/me/you'}]); assert.deepEqual(said(from, benPhone, '/together-ben'), []);
     from = pushed().length; assert.equal((await ben.ask('POST', `/api/together/${id}/join`, {})).status, 200); assert.equal(pushed().length, from, 'joined already: nothing more');
     assert.deepEqual((await mine(ben)).now.people, [{id: 'ada', joined: true}, {id: 'ben', joined: true}]); assert.deepEqual((await mine(ben)).invites, []);
     // Only the starter ends it; Leave ends it for Ben alone.
