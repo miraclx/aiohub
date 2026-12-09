@@ -72,8 +72,8 @@ function whyOf(pick: Shown, mine: boolean) {
   const you = mine ? 'you' : 'they', You = mine ? 'You' : 'They', your = mine ? 'your' : 'their', {title = '', seen, who, more = 0, how} = pick.why ?? {};
   if (pick.kind === 'popular') return 'Popular titles, from before rows were only filled with something good enough.';
   if (!pick.why && pick.kind !== 'seasonal') return '';
-  // How the title it came from counts: watched, downloaded (interest, never watched) or on a watchlist ('saved').
-  const did = how === 'downloaded' ? 'downloaded' : how === 'saved' ? `added to ${your} watchlist` : 'watched';
+  // How the title it came from counts: watched, watched part of ('partly'), downloaded (interest, never watched) or on a watchlist ('saved').
+  const did = how === 'downloaded' ? 'downloaded' : how === 'saved' ? `added to ${your} watchlist` : how === 'partly' ? 'watched part of' : 'watched';
   return {
     because: how === 'saved' ? `${You} added it to ${your} watchlist${seenOf(seen)}.` : `${You} ${did} it${seenOf(seen)}.`,
     series: `${You} ${did} ${title}${seenOf(seen)}. ${more === 1 ? 'One more film in the series is out' : `${more} more films in the series are out`}.`,

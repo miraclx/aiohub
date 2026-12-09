@@ -32,13 +32,13 @@
    TMDB is asked with the hub's own key, and its answers are kept per hub, each as long as it is good (answers: source.ts, and SHAPES
    below): they are not personal.
    Workers Free allows about fifty outside calls and database queries per run, so a person's picking makes at most CALLS of them. */
-import {ABOUT_THEM, FOR_YOU_KINDS, PICKS_VERSION, PICK_MARGIN, PICK_ORDER, PICK_RUN, PER_KIND, POPULAR, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, recency, rowsOf, runAfter, runFrom, scoreOf, settingsOf} from '../src/data';
+import {ABOUT_THEM, FOR_YOU_KINDS, PICKS_VERSION, PICK_MARGIN, PICK_ORDER, PICK_RUN, PER_KIND, POPULAR, TIMELY, arrange, clears, directorRow, isPlace, offOf, orderOf, partOf, recency, rowsOf, runAfter, runFrom, scoreOf, settingsOf} from '../src/data';
 import type {ForYouDetail, Limit, Parts, Picking, Row, Settings, Shown, Why} from '../src/data';
 import type {Env} from './util';
 import {FAILED, RESTS as STEP_RESTS, TESTING, getSecret, now, oldestFirst, plain, stayed} from './util';
 import {RENEW_AFTER, TMDB_OWNER, fresh, get, keyOf, peek, read as readAnswers, source, undated} from './source';
 import type {Ctx, Source} from './source';
-import {SEED_EPISODES, downloadsOf, hiddenShows, interestOf, keysOf as titleKeys, listedOf, upNextOf, watchedOf} from './rows';
+import {SEED_EPISODES, downloadsOf, hiddenShows, interestOf, keysOf as titleKeys, listedOf, partlyOf, upNextOf, watchedOf} from './rows';
 import {SEEN as SEEN_KIND, isSeen, lookMore, seenAsk, seenDue, seenFrom, seenLast, seenOf, seenTurn, watchedAsk, watchedIn} from './seen';
 import {LINK} from './trakt';
 import type {Download, Interest, Item, Opened} from './rows';
@@ -375,19 +375,21 @@ export const show = (ask: Ask, id: number) => tmdb<Show>(ask, ...SHOW_OF(id), bo
    the episodes their Trakt history and MDBList give), or every episode of one that has fewer. How many a show has is TMDB's
    (show), asked only of a show with an episode or two finished, the newest SEED_SHOWS of those at most; a show not asked of, or
    whose count is not known, does not seed. A show watched too little that they downloaded too seeds as a download (one played with
-   no report, as that). */
+   no report, as that), and one with an episode played part of since as that (`partly`). A title played part of here alone (`share`:
+   rows.ts, partlyOf) seeds by how far (learned:D-PK-5). */
 export async function seeding<T extends Interest>(ask: Ask, items: T[], most = SEED_SHOWS): Promise<T[]> {
   const out: T[] = [];
   let looked = 0;
   for (const item of items) {
     const done = item.eps?.length ?? 0;
-    if (item.type === 'movie' || item.how || done >= SEED_EPISODES) {out.push(item); continue;}
+    if (item.type === 'movie' || item.how || item.share !== undefined || done >= SEED_EPISODES) {out.push(item); continue;}
     if (done && item.tmdb && looked < most) {
       looked++;
       const all = (await show(ask, item.tmdb))?.e;
       if (all && done >= all) {out.push(item); continue;}
     }
     if (item.fetched) out.push({...item, how: item.fetched} as T);
+    else if (item.partly !== undefined) out.push({...item, share: item.partly} as T);
   }
   return out;
 }
@@ -594,13 +596,15 @@ interface Their {
 /* How a title came to seed a row, in its name and its reason: watched, downloaded, or on their watchlist ('saved'). */
 /* A play the app did not report was watched, as far as anyone can tell (learned:D-DL-2): "Because you watched", with no `how`. */
 const because = (item: Interest) => item.how === 'saved' ? `Because ${item.name} is on your watchlist` : `Because you ${item.how === 'downloaded' ? 'downloaded' : 'watched'} ${item.name}`;
-const how = (item: Interest) => item.how && item.how !== 'played' ? {how: item.how} : {};
+const how = (item: Interest) => item.how && item.how !== 'played' ? {how: item.how} : item.share !== undefined ? {how: 'partly' as const} : {};
 /* Everything that could fill this person's places today, in the order they are worked out (the most personal first, so a run
    short of calls still has those), each with what makes it about them (A) and timely (T) (data.ts, Parts; learned:D-PK-1), and why each
    kind with nothing has nothing (Pool). `never`: titles they left out for good, which seed nothing. */
 async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], time: number, never: string[] = []): Promise<{found: Candidate[]; none: Record<string, string>}> {
   const out: Candidate[] = [], seen = their.seen, day = new Date(time).toISOString().slice(0, 10), mmdd = day.slice(5), at = Math.floor(time / 1000), nth = Math.floor(at / DAY);
   const open = (kind: string) => !off.includes(kind);
+  // How much a title of theirs counts towards a row from it: how recent, and for one they played part of, how far (data.ts, partOf).
+  const counts = (item: Interest) => recency(item.at, at) * partOf(item.share);
   // Under a content limit a row the hub fills lists only titles rated for it (limit.ts, fitting), so only those count; one not
   // rated yet is noted for the cron step to look up (rate), and can count at a later pick.
   const fit = (titles: Title[], type: 'movie' | 'series') => their.rated ? titles.filter(title => their.rated!.pass({id: `tmdb:${title.id}`, type, tmdb: title.id}) === true) : titles;
@@ -664,7 +668,7 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
   const becauseOf = async (item: Interest) => {
     const titles = await recommended(ask, item.type, item.tmdb!), left = fit(unseen(titles ?? [], item.type, seen), item.type), tag = tagOf(item);
     if (left.length < ENOUGH) return false;
-    const A = ABOUT_THEM.because(item.how, recency(item.at, at));
+    const A = ABOUT_THEM.because(item.how, counts(item));
     out.push({pick: {kind: 'because', key: `because:${tag}`, name: because(item), type: item.type, serve: `foryou_because_${tag}`, why: {title: item.name, seen: item.at, ...how(item)}, seed: tag, parts: {A: tenth(A)}}, old: turn.includes(item), titles: left.length, quality: mean(left)});
     return true;
   };
@@ -685,7 +689,7 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
     collections.add(about.c[0]);
     const parts = (await series(ask, about.c[0]))?.parts.filter(part => part.d && part.d <= day) ?? [], rest = unseen(parts, 'movie', seen), left = fit(rest, 'movie');
     if (!left.length || rest.length === parts.length) continue;
-    out.push({pick: {kind: 'series', key: `series:${about.c[0]}`, name: `More from ${about.c[1].replace(/ Collection$/, '')}`, type: 'movie', serve: `foryou_series_${about.c[0]}`, why: {title: item.name, seen: item.at, more: left.length, ...how(item)}, seed: tagOf(item), parts: {A: tenth(ABOUT_THEM.series(recency(item.at, at)))}}, titles: left.length, quality: mean(left)});
+    out.push({pick: {kind: 'series', key: `series:${about.c[0]}`, name: `More from ${about.c[1].replace(/ Collection$/, '')}`, type: 'movie', serve: `foryou_series_${about.c[0]}`, why: {title: item.name, seen: item.at, more: left.length, ...how(item)}, seed: tagOf(item), parts: {A: tenth(ABOUT_THEM.series(counts(item)))}}, titles: left.length, quality: mean(left)});
   }
   if (open('pickup')) {
     // Shows last watched more than three weeks ago (within the year) with an episode still to watch: Trakt says so (Up Next), or the
@@ -693,7 +697,7 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
     // Trakt lists needs no call at all, and only the others are asked of TMDB, four of them a day at most (the cap is for the
     // calls, never for how many shows can be in the row). Only a show that was looked up counts towards her genres. What they
     // watched alone: a show downloaded is not one they left partway. A: 30 (theirs, left partway).
-    const left: Item[] = [], shows = seeds.filter(item => !item.how && item.type === 'series' && unhidden(item) && at - item.at > LEFT && at - item.at < 365 * DAY); let looked = 0;
+    const left: Item[] = [], shows = seeds.filter(item => !item.how && item.share === undefined && item.type === 'series' && unhidden(item) && at - item.at > LEFT && at - item.at < 365 * DAY); let looked = 0;
     await readAhead(ask, shows.filter(item => !their.next.has(item.tmdb!)).slice(0, 4).map(item => SHOW_OF(item.tmdb!)));
     for (const item of shows) {
       if (their.next.has(item.tmdb!)) {left.push(item); continue;}
@@ -721,13 +725,13 @@ async function candidates(ask: Ask, their: Their, limit: Limit, off: string[], t
     if (lead) {
       const [id, {name, films: shared}] = lead, left = fit(unseen(starring(await creditsOf(ask, id) ?? [], 'best', at), 'movie', seen), 'movie');
       if (left.length >= ENOUGH) out.push({pick: {kind: 'actor', key: `actor:${id}`, name: `More with ${name}`, type: 'movie', serve: `foryou_actor_${id}`, why: {who: name, had: shared.map(item => item.name), seen: shared[0].at, ...how(shared[0])}, seed: `p${id}`,
-        parts: {A: tenth(ABOUT_THEM.actor(shared.length, recency(shared[0].at, at)))}}, titles: left.length, quality: mean(left)});
+        parts: {A: tenth(ABOUT_THEM.actor(shared.length, counts(shared[0])))}}, titles: left.length, quality: mean(left)});
     }
   }
   // A director's films, by how recent the film of theirs they watched is (A: 35 by it).
   if (open('crew')) for (const [n, item] of films.slice(0, 2).entries()) {
     const [who] = abouts[n]?.d ?? [];
-    if (who && await suggest('crew', String(who[0]), `crew:${who[0]}`, directorRow(who[1], item.name), {why: {title: item.name, seen: item.at, who: who[1], ...how(item)}, seed: tagOf(item)})) scored({A: tenth(ABOUT_THEM.crew(recency(item.at, at)))});
+    if (who && await suggest('crew', String(who[0]), `crew:${who[0]}`, directorRow(who[1], item.name), {why: {title: item.name, seen: item.at, who: who[1], ...how(item)}, seed: tagOf(item)})) scored({A: tenth(ABOUT_THEM.crew(counts(item)))});
   }
   // Something different: a well-liked movie genre none of their latest watching is in, a different one each day. Only once there is
   // watching to tell it from; worked out before the season and Top 10, so a run short of calls still has it. Both genres' searches
@@ -1171,7 +1175,9 @@ async function gathered(env: Env, item: Due, time: number) {
   const {limit} = item.settings, off = offOf(item.settings), never = read<{seed: string}[]>(item.before?.never, []).map(left => left.seed);
   const following = new Set((!off.includes('pickup') ? await upNextOf(env, item.hub, item.person) : []).map(show => show.tmdb ?? 0));
   // Read as far back as DEEP titles, so older watching can seed a row too (a few pages of Trakt history, and every page of MDBList's: rows.ts).
-  const watching = await watchedOf(env, item.hub, item.person, DEEP, undefined, ask.calls), watched: Item[] = watching.items, interest = interestOf(watched, downloads);
+  const watching = await watchedOf(env, item.hub, item.person, DEEP, undefined, ask.calls), watched: Item[] = watching.items;
+  // What they played part of here seeds picks too, by how far (rows.ts, partlyOf; learned:D-PK-5).
+  const interest = interestOf(watched, downloads, partlyOf(watching.here.plays));
   // A long MDBList list never read whole yet: the next runs read on, and they are picked for once it is (rows.ts, fromMdblist).
   if (watching.unfinished) return 'reading' as const;
   // An account of theirs that has never answered: what they watched is not known, so they are passed over (gather) and tried again.

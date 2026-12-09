@@ -4327,30 +4327,36 @@ test('a pick the hub fills comes from its own id, less what was watched, and und
   const bens = catalogsOf('Ben').find(item => item.id === 'custom.aiohub_rows.all.history');
   if (bens) assert.deepEqual((await (await fetch(bens.sourceUrl.replace('/catalog/all/history.json', '/catalog/movie/foryou_because_m27205.json'))).json()).metas, []);
 });
-/* The day's candidates are the score's to choose from (learned:D-PK-4): the series of each of her four newest films is one, with no
-   cap a day, unless it would be an empty row. */
-test('a film series with nothing left to show is no candidate, and no cap a day keeps another series of hers out', async () => {
+/* The day's candidates are the score's to choose from (learned:D-PK-4, D-PK-5): the series of each of her four newest films is one,
+   with no cap a day, unless it would be an empty row; a film she played part of seeds as watched, by how far she got. */
+test('a film series with nothing left to show is no candidate, and no cap a day keeps another series of hers out; a film played part of seeds as watched, by how far, and a peek seeds nothing', async () => {
   const hubId = sql('SELECT id FROM hubs')[0].id, time = DEC + 100 * MIN, was = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').settings;
   const film = collection => ({belongs_to_collection: collection ? {id: collection} : null, genres: [], credits: {crew: [], cast: []}});
   const series = (name, ...parts) => ({name, parts: parts.map(([id, release_date]) => ({id, title: `Part ${id}`, release_date, vote_average: 7, vote_count: 5000}))});
-  // Three films she watched here in the last hour, newest first: Solo (its series has nothing else out yet), Duo and Trio (each a
-  // series with more out).
+  // Four films she played here in the last hour, newest first: Solo (its series has nothing else out yet), Duo and Trio (each a
+  // series with more out), and Halfway, played to half; a little before them, Peek, played to a fifth (a peek).
   const ADDED = {'movie/9801': film(9800), 'collection/9800': series('Solo Collection', [9801, '2025-05-01'], [9802, '2027-06-01']), 'movie/9811': film(9810), 'collection/9810': series('Duo Collection', [9811, '2020-05-01'], [9812, '2022-05-01']),
-    'movie/9821': film(9820), 'collection/9820': series('Trio Collection', [9821, '2019-05-01'], [9822, '2021-05-01'], [9823, '2023-05-01'])};
+    'movie/9821': film(9820), 'collection/9820': series('Trio Collection', [9821, '2019-05-01'], [9822, '2021-05-01'], [9823, '2023-05-01']),
+    'movie/9831': film(0), 'movie/9831/recommendations': {results: films(9840, 10)}, 'movie/9851': film(0), 'movie/9851/recommendations': {results: films(9860, 10)}};
   Object.assign(TMDB, ADDED);
   const play = (id, title, ago, share) => `('${hubId}', 'ada', '${pack('movie', `tt88${id}`)}', '${title}', 'Movie', ${6000 * share}, 6000, 'Strand · Mac', 0, ${Math.floor(time / 1000) - ago}, '', '{"movie":{"ids":{"tmdb":${id},"imdb":"tt88${id}"}}}')`;
-  const TITLES = "('Solo', 'Duo', 'Trio')", pickAt = async at => {
+  const TITLES = "('Solo', 'Duo', 'Trio', 'Halfway', 'Peek')", pickAt = async at => {
     sql("UPDATE foryou SET day = '' WHERE person = 'ada'");
     for (let n = 0; n < 30 && sql("SELECT day FROM foryou WHERE person = 'ada'")[0]?.day !== '2026-12-01'; n++) {await cron(at + n * MIN); await idle();}
     assert.equal(sql("SELECT day FROM foryou WHERE person = 'ada'")[0]?.day, '2026-12-01');
     return JSON.parse(sql("SELECT pool FROM pick_days WHERE person = 'ada' AND day = '2026-12-01'")[0].pool);
   };
-  sql(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, ids) VALUES ${[play(9801, 'Solo', 600, 1), play(9811, 'Duo', 1200, 1), play(9821, 'Trio', 1800, 1)].join(', ')}`);
+  sql(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, ids) VALUES ${[play(9801, 'Solo', 600, 1), play(9811, 'Duo', 1200, 1), play(9821, 'Trio', 1800, 1), play(9831, 'Halfway', 2400, 0.5), play(9851, 'Peek', 3000, 0.2)].join(', ')}`);
   try {
-    await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('series')}}));
+    await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('series', 'because')}}));
     const pool = await pickAt(time);
     // Solo makes no row, so it is no candidate; Duo and Trio each are, the two after it (no "two series a day, the newest first").
     assert.deepEqual(pool.filter(pick => pick.kind === 'series').map(pick => pick.key).sort(), ['series:9810', 'series:9820'], JSON.stringify(pool.map(pick => pick.key)));
+    // Halfway seeds Because you watched, its A at 0.69 of a finished film's (half at a quarter, all of it at 90%): 35 × 0.69 just after.
+    // Peek, at a fifth, seeds nothing.
+    const half = pool.find(pick => pick.key === 'because:m9831');
+    assert.ok(half && half.name === 'Because you watched Halfway' && half.why.how === 'partly' && half.parts.A > 23.9 && half.parts.A <= 24.3, JSON.stringify(half));
+    assert.ok(!pool.some(pick => pick.key === 'because:m9851'), JSON.stringify(pool.map(pick => pick.key)));
   } finally {
     sql(`DELETE FROM plays WHERE person = 'ada' AND title IN ${TITLES}`); for (const key of Object.keys(ADDED)) delete TMDB[key];
     await setPerson('ada', () => ({settings: was})); await pickAt(time + 40 * MIN); await settle(time + 75 * MIN);
