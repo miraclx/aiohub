@@ -1261,6 +1261,28 @@ const gateSource = (origin: string, says: Says) => ({Protocol: 'Http', Id: GATE_
   SupportsDirectStream: true, SupportsDirectPlay: true, SupportsProbing: false, RequiresOpening: false, RequiresClosing: false, RequiresLooping: false, VideoType: 'VideoFile', MediaAttachments: [],
   Formats: [], RequiredHttpHeaders: {}, MediaStreams: gateStreams(says), DefaultAudioStreamIndex: 1});
 const GATE_PLAYS = new Set(['Movie', 'Episode', 'Video', 'MusicVideo']);
+/* Watching together is exclusive (owner, 9 Dec; learned:D-WT-1): while a session's play is live (moved in the last LIVE seconds and not
+   stopped), someone in it, the starter included, who asks to play a different title, on any device, gets the gate's version alone, saying
+   whom they are watching with and that leaving lets them play something else. The same title (a show's other episodes too) goes on as
+   usual, counted once (shared); so does anything from the screen playing the session's play (the next episode, a title it moves on to).
+   Nothing is held back once that play has stopped or gone quiet, the session is over, or they left it. Only a title's versions or file
+   are answered so (gateFor); browsing goes on. One read of their session per ask, none while they are in none (sessionOf, quick). */
+const LIVE = 300;
+async function apart(env: Env, hub: string, seat: Seat, lower: string): Promise<Says | null> {
+  const asked = GATE_ANSWER.test(lower) ? /items\/([\w-]{1,80})\//.exec(lower)?.[1] : (file => file?.[1] ?? file?.[2])(FETCH.exec(lower));
+  if (!asked) return null;
+  const session = await sessionOf(env, hub, seat.person, now(), true), time = now();
+  if (!session?.lead_item || session.lead_stopped || time - Math.max(session.moved, session.lead_at) > LIVE) return null;
+  if ((session.lead_person === seat.person && session.lead_on === seat.on) || sameId(asked, session.lead_item)) return null;
+  const mine = unpacked(asked), theirs = unpacked(session.lead_item);
+  if (mine && theirs && mine.id === theirs.id) return null;
+  // (Whoever plays it left, or nobody else is left in it: nothing to keep in step with.)
+  const members = inIt(await membersOf(env, session.id)), others = members.filter(person => person !== seat.person);
+  if (!members.includes(session.lead_person!) || !others.length) return null;
+  const names = (await env.DB.prepare('SELECT name FROM people WHERE hub = ?1 AND id IN (SELECT value FROM json_each(?2)) ORDER BY name').bind(hub, JSON.stringify(others)).all<{name: string}>()).results.map(row => row.name);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? 'others';
+  return {lines: [`You’re watching together with ${list}.`, 'Leave the session to play something else.'], video: `Watching together with ${list}`, audio: 'Leave the session to play something else', clip: CLIPS[GATE_CLIP]};
+}
 /* A paused (or spent) person's answer from their server: a title's own details (`details`), if it is something that plays, offers the
    gate's version alone; versions anywhere else (a list) are taken out. A show, a season or a folder is left with none. */
 function gated(value: unknown, origin: string, says: Says, details = false): unknown {
@@ -1736,6 +1758,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const ownSpent = !!seat && !seat.paused && await past(env, hub, seat.person, seat.limit), hubSpent = !!seat && !seat.paused && await hubPast(env, hub, seat.cap), over = ownSpent || hubSpent;
   if (seat) {countAs(request, hub, seat.app); charge(request, hub, seat.person, exact(seat.limit, ownSpent)); whole(request, exact(seat.cap, hubSpent));}
   const says = seat?.paused ? PAUSED : over ? spent(zoneOf(request, env)) : null;
+  // Watching together, one play at a time (apart): another title asked to play while the session's play is live meets the gate too.
+  const elsewhere = seat && !says ? await apart(env, hub, seat, lower) : null;
   // Who asked, for the copy owner's own request log at Cloudflare, which blanks sign-ins and ids itself: the person's id within
   // the hub (people.id) and nothing else, never a sign-in, key, hub code, device or address. One line a request, from what is
   // already known. (PRIVACY.md, Where it lives.)
@@ -1744,6 +1768,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     if (lower === '/sessions/logout') {seats.delete(id); await env.DB.prepare('DELETE FROM devices WHERE id = ?').bind(id).run(); return new Response(null, {status: 204, headers: CORS});}
     // Paused, or past today's limit: the gate (see gateFor), answered here, before anything is noted or asked of their server.
     if (says) {const gate = gateFor(url, lower, says); if (gate) return gate;}
+    if (elsewhere) {const gate = gateFor(url, lower, elsewhere); if (gate) return gate;}
     // The gate's version played from an app still holding it after the pause (or the day) ended: the clip again, never their server.
     if (sameId(MEDIASOURCEID(url), GATE_ID) && FETCH.exec(lower)?.[1]) return new Response(null, {status: 302, headers: {...CORS, 'cache-control': 'no-store', location: url.origin + GATE_CLIP}});
     if (seat.kind === VIA && AIOM_PRIVATE.test(lower)) return json(403, {Message: 'Not available here'});
