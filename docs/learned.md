@@ -561,6 +561,23 @@ limits, NT notifications, ST the manager's Status page) and a number. Confidence
 - Code: `worker/requests.ts` (hubPast, hubUsed, whole, HUB), `worker/front.ts` (hubSpent), `worker/api.ts` (hubExtra, needsNow),
   `worker/needs.ts`, `src/data.ts` (hubReached), `src/pages.tsx` (HubReached)
 
+### D-CO-2 When the day starts again is said as a length of time, everywhere
+- Decided: 9 Dec, by the owner (on Today's "Starts again at 1:00 AM.").
+- Reason: a clock time needs the reader's time zone, which the hub knows for the site but not surely for an app or a notification,
+  so the same reset was said three ways ("1:00 AM", "Back after midnight", "midnight UTC"). How long until it reads the same
+  wherever it is read.
+- Rule: the reset (00:00 UTC: the budget, every daily limit, the site's allowance, the database's reads) is said as how long until
+  it, in one helper (src/data.ts, inAbout and untilReset): "in under an hour" below 60 minutes, then to the nearest hour ("in about
+  an hour", "in about 6 hours"). Today: "Starts again in about 2 hours."; Needs a look and its notification: "The hub reached today's
+  budget. Plays start again in about 2 hours."; the busy day and the database lines: "If it runs out, apps stop until the day starts
+  again, in about 2 hours."; the daily limit's hint and Today's foot: "nothing new plays until the day starts again, in about 2
+  hours"; the site once the allowance is used up: "Apps work again in about 2 hours."; the apps' gate: "Back in about 2 hours.". A
+  member's own notification already said it so (D-NT-2). The site's lines are worked out as the page draws, and Status draws again
+  every 30 seconds, so they stay current; a notification says it as of when it was sent.
+- Code: `src/data.ts` (inAbout, untilReset, hubReached, busySaid, readsSaid), `src/live.ts` (resetIn, usedUp, busyLine),
+  `src/pages.tsx` (Today, HubReached), `src/settings.tsx` (DailyLimit), `worker/front.ts` (spent), `worker/api.ts` (needsNow),
+  `worker/members.ts`
+
 ## Failover
 
 ### D-FO-1 Tiered readiness: the place on the list is the role

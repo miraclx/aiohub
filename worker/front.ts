@@ -5,7 +5,7 @@
 // untouched, so video and artwork go straight from the device to where they are kept and never through here. (Some
 // poster links point at the AIOStreams host's public image cache; they carry no sign-in.)
 // Taking a token away (sign-out, pause) reaches every running copy of the Worker within about twenty seconds.
-import {FINISHED_AT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, SUBTITLE_MODES, slug} from '../src/data';
+import {FINISHED_AT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, SUBTITLE_MODES, inAbout, slug, untilReset} from '../src/data';
 import type {SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED} from './finished';
@@ -1038,22 +1038,18 @@ async function withSkips(env: Env, ctx: ExecutionContext, id: string, url: URL, 
    Neue, #0f1113, matched to its frame), about 45 KB. The bit rates below are what ffprobe says of each; made again, they are read again. */
 const PLAYS = /\/playbackinfo|\/mediasources|\/download|^\/(videos|audio)\//;
 /* What the gate says: in the version's name (two lines), the video track's and the audio track's names, and a refusal's message.
-   Paused: the words above. Past today's limit (requests.ts, limitOf): that, and when it starts again, in the time where the request
-   came from (its time zone, as Cloudflare places it), else after midnight; its clip says "Today's limit is reached. Try again later."
-   (the manager may add to it before then). `clip`: which, with its bit rates (video, audio, whole). */
+   Paused: the words above. Past today's limit (requests.ts, limitOf): that, and how long until it starts again ("Back in about 2
+   hours": src/data.ts, inAbout), the same wherever the app is; its clip says "Today's limit is reached. Try again later." (the manager
+   may add to it before then). `clip`: which, with its bit rates (video, audio, whole). */
 interface Clip {path: string; video: number; audio: number; whole: number}
 interface Says {lines: [string, string]; video: string; audio: string; clip: Clip}
 export const GATE_CLIP = '/api/gate.mp4', LIMIT_CLIP = '/api/limit.mp4';
 const CLIPS: Record<string, Clip> = {[GATE_CLIP]: {path: GATE_CLIP, video: 36943, audio: 2279, whole: 45954}, [LIMIT_CLIP]: {path: LIMIT_CLIP, video: 36319, audio: 2279, whole: 45330}};
 const PAUSED: Says = {lines: ['Not playing right now.', 'Try again later.'], video: 'Not playing right now', audio: 'Try again later', clip: CLIPS[GATE_CLIP]};
-function spent(zone: string): Says {
-  const at = new Date(), next = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1));
-  let back = 'Back after midnight';
-  if (zone) {try {back = `Back at ${next.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit', timeZone: zone}).replace(/\s/g, ' ')}`;} catch {/* a zone this runtime does not know */}}
+function spent(): Says {
+  const back = `Back ${inAbout(untilReset(Date.now() / 1000))}`;
   return {lines: ['Today’s limit is reached.', `${back}.`], video: 'Today’s limit is reached', audio: back, clip: CLIPS[LIMIT_CLIP]};
 }
-/* The time zone a request came from; the test run says it in a header (x-test-zone), never this machine's own. */
-const zoneOf = (request: Request, env: Env) => (env.TEST_WHERE === '1' ? request.headers.get('x-test-zone') : (request.cf as {timezone?: string} | undefined)?.timezone) ?? '';
 /* A clip (`path`: GATE_CLIP or LIMIT_CLIP), with a part of it when a part is asked for (Range: bytes=a-b, a-, -n), as players that stream
    mp4 expect. */
 export const isClip = (path: string) => path in CLIPS;
@@ -1559,7 +1555,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // at its daily budget (the cap: requests.ts, hubPast) gates everyone on it the same way, whatever is left of their own.
   const ownSpent = !!seat && !seat.paused && await past(env, hub, seat.person, seat.limit), hubSpent = !!seat && !seat.paused && await hubPast(env, hub, seat.cap), over = ownSpent || hubSpent;
   if (seat) {countAs(request, hub, seat.app); charge(request, hub, seat.person, exact(seat.limit, ownSpent)); whole(request, exact(seat.cap, hubSpent));}
-  const says = seat?.paused ? PAUSED : over ? spent(zoneOf(request, env)) : null;
+  const says = seat?.paused ? PAUSED : over ? spent() : null;
   // Who asked, for the copy owner's own request log at Cloudflare, which blanks sign-ins and ids itself: the person's id within
   // the hub (people.id) and nothing else, never a sign-in, key, hub code, device or address. One line a request, from what is
   // already known. (PRIVACY.md, Where it lives.)

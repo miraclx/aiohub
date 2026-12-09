@@ -287,9 +287,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   pressed; it goes at the reset (00:00 UTC) and reaches their apps within twenty seconds. It is said in place ("Added 800 for today:
   8,460 of 8,800 used") and the button is then Add 10% more; the Reached line leaves Needs a look once they are under their limit.
 - **The daily budget is a cap.** The most the hub uses in a day: once it is reached, nothing new plays for anyone until the reset,
-  with the same version and clip as past a limit; browsing still works. Needs a look says "The hub reached today's budget. Plays wait
-  until 1:00 AM.", with Add 10% today for the hub (a tenth of the budget, for today only, as often as pressed, said in place as a
+  with the same version and clip as past a limit; browsing still works. Needs a look says "The hub reached today's budget. Plays start
+  again in about 2 hours.", with Add 10% today for the hub (a tenth of the budget, for today only, as often as pressed, said in place as a
   person's is). No budget, no cap.
+- **When the day starts again** (00:00 UTC, for the budget, every daily limit and the site's allowance) is said as how long until
+  then, never a clock time, everywhere it is said: the site, the apps and notifications ("in under an hour", "in about an hour", "in
+  about 6 hours", to the nearest hour; learned:D-CO-2).
 - **People** says where each person is in plain words ("Hasn't joined yet", "Watched today · 6 h this week", "Past today's
   limit", "Left"), with a green dot while they are watching. Each person's own Activity opens with their week.
 - **Theme and accent.** Each person picks their own, under You.
@@ -408,14 +411,14 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   reporting plays. Check it’s up to date.". Each at most once a day; never while paused or after leaving. Their manager sees on their
   Settings only on how many devices they have them on ("On 2 devices", or "Off"). For the manager, one line when the hub acted by itself or needs the manager, the same one at most once in six hours:
   servers named and people counted. And one line for each new line under Needs a look, naming the person ("Ada: Reached today's
-  limit."), or the hub's own ("The hub reached today's budget. Plays wait until midnight UTC."), sent once: not again while it stays, nor within a day of going.
+  limit."), or the hub's own ("The hub reached today's budget. Plays start again in about 2 hours."), sent once: not again while it stays, nor within a day of going.
   Besides the lines above: a person's app that stopped reporting plays ("Banks: Strand on Mac hasn't reported plays since 17 Nov.
   Ask them to check Strand is up to date.": plays it did not report on 3 days or more of the last week, and no report from it in that
   week; until it reports again); old setups on a server still there after 30 days ("Old setups on Viren couldn't be removed yet. The
   hub keeps trying weekly; your keys may still be there."); "No backup downloaded in 30 days."; and a busy day, past 60% of the
   site's allowance, once a day (the bar on People says it on the page, so it is not a Needs a look line); and the hub's database past 70%
   of the rows it may read today on the Free plan ("The hub's database has used 72% of what it may read today. If it runs out, apps and
-  this site stop until midnight UTC."), on top of Needs a look and told once a day. The hub looks every quarter hour at most, and only while
+  this site stop until the day starts again, in about 2 hours."), on top of Needs a look and told once a day. The hub looks every quarter hour at most, and only while
   notifications are on (a device, or an address); its first look notes what is there already. Background work has a line, Telling you what needs a look. Never what anyone
   watches. An address kept before codes were asked for keeps working.
 - **AIOStreams can't hold up Home.** A sync sends Home changes to AIOMetadata whether or not AIOStreams answers.
@@ -460,7 +463,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   12.4 GB") sit behind one quiet ⋯ at the end of the line, which stays one line: hovered, they show in a small card over the page,
   moving nothing; pressed (or tapped), they unfold on their own line under it, and pressed again they fold.
 - **Today**, under Hub, Status: "What the hub has used today, and the most it may use." On top, "About 4,200 of 30,000 used today"
-  (without a budget, "About 4,200 today") with its bar and "Starts again at 1:00 AM."; then by person, each against their own limit (Add 10% today
+  (without a budget, "About 4,200 today") with its bar and "Starts again in about 2 hours."; then by person, each against their own limit (Add 10% today
   beside anyone near it or past it), then by app; at the foot, the daily budget and the daily limit each person starts with. Until
   "Show everyone, apps and the budget" is pressed, only those near their limit or past it are listed, and nothing else; near its budget or past it, all of it shows.
   A busy day is said on People once it passes about 60% of `DAILY_REQUESTS`, or of the free plan's 100,000 while it is unset.
