@@ -261,29 +261,107 @@ interface Found {now: number; to?: number; older?: number; oldest?: number; sitt
 const linesOf = (found: Found, code: string, old = false) => [...found.sittings.map(row => told(row, found.now, code, found.sittings, old)), ...(found.downloads ?? []).map(row => downloaded(row, found.now, code, old)), ...(found.unreported ?? []).map(row => unreported(row, found.now, code, old)), ...(found.watchlist ?? []).map(row => tappedLine(row, found.now, code, old)), ...(found.signins ?? []).map(row => signedIn(row, found.now, old))].filter((play): play is Play => !!play).sort((a, b) => (b.stamp ?? 0) - (a.stamp ?? 0));
 /* A date in brief: "23 Nov". */
 const dated = (seconds: number) => new Date(seconds * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short'});
+/* Whose the hub's Activity shows (learned:D-AC-2, owner 9 Dec): one pick of groups and people, everyone in any of them once; nothing
+   picked, Everyone. A picked group is whoever is in it now, so someone added to it later shows without picking again. */
+type Pick = {kind: 'person' | 'group'; id: string};
+const showOf = (picked: Pick[]) => picked.map(item => `${item.kind}:${encodeURIComponent(item.id)}`).join(',');
+/* The address keeps it: #/activity?show=group:<id>,person:<id>; the older #/activity/person/<id> and #/activity/group/<id> still read. */
+export function pickedOf(hash: string): Pick[] {
+  const [path, query = ''] = hash.replace(/^#\/?/, '').split('?'), parts = path.split('/').filter(Boolean);
+  if (parts[0] !== 'activity') return [];
+  if ((parts[1] === 'person' || parts[1] === 'group') && parts[2]) return [{kind: parts[1], id: decodeURIComponent(parts[2])}];
+  return (new URLSearchParams(query).get('show') ?? '').split(',').flatMap(one => {
+    const at = one.indexOf(':'), kind = one.slice(0, at), id = one.slice(at + 1);
+    return (kind === 'person' || kind === 'group') && id ? [{kind, id} as Pick] : [];
+  });
+}
+const addressOf = (picked: Pick[]) => `#/activity${picked.length ? `?show=${showOf(picked)}` : ''}`;
+/* A pick as the hub has it now: none it does not have, each once, and someone in a picked group folded into it (their own chip goes). */
+function tidy(picked: Pick[], hub: Hub): Pick[] {
+  const groups = new Set(picked.filter(item => item.kind === 'group' && hub.groups.some(group => group.id === item.id)).map(item => item.id)), seen = new Set<string>();
+  return picked.filter(item => {
+    const key = `${item.kind}:${item.id}`; if (seen.has(key)) return false; seen.add(key);
+    if (item.kind === 'group') return groups.has(item.id);
+    const person = hub.people.find(one => one.id === item.id); return !!person && !groups.has(person.groupId);
+  });
+}
+/* "Ada", "Ada and Ben", "Ada, Ben and Cy". */
+const andOf = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
+/* The Show control. Closed: Everyone, or a chip for each pick (pressed, it goes), then + Add and Clear; on a phone it says how many are
+   picked and the chips wrap under it. Open: a search, then the groups (how many are in each) and the people, each with a tick box. While
+   a group is picked, its people show ticked and greyed, "in" it, and cannot be ticked on their own: to see only some of a group, unpick
+   it and pick them. With one group there is nothing to pick it for (it is Everyone): only people are listed. */
+function ShowPick({hub, picked, onChange}: {hub: Hub; picked: Pick[]; onChange: (picked: Pick[]) => void}) {
+  const [open, setOpen] = useState(false), [find, setFind] = useState(''), box = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => {if (!box.current?.contains(event.target as Node)) setOpen(false);};
+    const key = (event: KeyboardEvent) => {if (event.key === 'Escape') {setOpen(false); opener.current?.focus();}};
+    addEventListener('pointerdown', away); addEventListener('keydown', key);
+    return () => {removeEventListener('pointerdown', away); removeEventListener('keydown', key);};
+  }, [open]);
+  const nameOf = (item: Pick) => (item.kind === 'group' ? hub.groups : hub.people).find(one => one.id === item.id)?.name ?? '';
+  const isPicked = (kind: Pick['kind'], id: string) => picked.some(item => item.kind === kind && item.id === id);
+  const toggle = (item: Pick) => onChange(isPicked(item.kind, item.id) ? picked.filter(other => other.kind !== item.kind || other.id !== item.id) : tidy([...picked, item], hub));
+  const opens = (event: {currentTarget: HTMLButtonElement}) => {opener.current = event.currentTarget; if (open) setOpen(false); else {setFind(''); setOpen(true);}};
+  const match = (name: string) => name.toLowerCase().includes(find.trim().toLowerCase());
+  const groups = hub.groups.length > 1 ? hub.groups.filter(group => match(group.name)) : [], people = hub.people.filter(person => match(person.name));
+  const count = (id: string) => {const n = hub.people.filter(person => person.groupId === id).length; return n === 0 ? 'Nobody yet' : n === 1 ? '1 person' : `${n} people`;};
+  return <div className={`show-pick${picked.length ? ' some' : ''}`} ref={box}>
+    <button type="button" className="show-open" aria-expanded={open} aria-label={`Show: ${picked.length ? andOf(picked.map(nameOf)) : 'Everyone'}`} onClick={opens}>{picked.length ? `${picked.length} picked` : 'Everyone'}</button>
+    {!!picked.length && <div className="show-chips">
+      {picked.map(item => <button key={`${item.kind}:${item.id}`} type="button" className="show-chip" aria-label={`Remove ${nameOf(item)}`} onClick={() => onChange(picked.filter(other => other !== item))}>{nameOf(item)}<span aria-hidden="true">×</span></button>)}
+      <button type="button" className="show-add" aria-expanded={open} onClick={opens}>+ Add</button>
+      <button type="button" className="show-clear" onClick={() => onChange([])}>Clear</button>
+    </div>}
+    {open && <div className="show-panel" role="dialog" aria-label="Show">
+      <input type="search" autoFocus placeholder="Search people and groups…" aria-label="Search people and groups" value={find} onChange={event => setFind(event.target.value)}/>
+      {!!groups.length && <><h3>Groups</h3><ul>{groups.map(group => <li key={group.id}><label>
+        <input type="checkbox" checked={isPicked('group', group.id)} onChange={() => toggle({kind: 'group', id: group.id})}/><span className="show-name">{group.name}</span><small>{count(group.id)}</small></label></li>)}</ul></>}
+      {!!people.length && <><h3>People</h3><ul>{people.map(person => {
+        const within = isPicked('group', person.groupId) ? hub.groups.find(group => group.id === person.groupId)?.name : undefined;
+        return <li key={person.id}><label className={within ? 'within' : undefined}>
+          <input type="checkbox" checked={!!within || isPicked('person', person.id)} disabled={!!within} onChange={() => toggle({kind: 'person', id: person.id})}/><Avatar name={person.name} size={24}/><span className="show-name">{person.name}</span>{within && <small>in {within}</small>}</label></li>;
+      })}</ul></>}
+      {!groups.length && !people.length && <p className="muted small">Nothing matches “{find.trim()}”.</p>}
+    </div>}
+  </div>;
+}
 export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toast, live}: {hub: Hub; personId?: string; groupId?: string; pick?: boolean; toast: Toast; live: Live}) {
   const [title, setTitle] = useState<string | null>(null), [real, setReal] = useState<Play[]>([]), [turn, setTurn] = useState(0), [noted, setNoted] = useState<{now: number; sittings: Noted[]}>({now: 0, sittings: []});
-  // Whose lines (learned:D-AC-2): a person's or a group's own tab, else on the hub's Activity what the address names
-  // (#/activity/person/<id>, #/activity/group/<id>), so Back and a reload keep it. The Worker reads that scope alone (worker/api.ts).
-  const [parts] = useRoute(), routed = pick && parts[0] === 'activity' && (parts[1] === 'person' || parts[1] === 'group') && parts[2] ? {kind: parts[1], id: parts[2]} : null;
-  const personId = tabPerson ?? (routed?.kind === 'person' ? routed.id : undefined), groupId = tabGroup ?? (routed?.kind === 'group' ? routed.id : undefined);
-  const asked = (before?: number) => `/api/activity${[before ? `before=${before}` : '', personId ? `person=${encodeURIComponent(personId)}` : groupId ? `group=${encodeURIComponent(groupId)}` : ''].filter(Boolean).reduce((all, part, n) => `${all}${n ? '&' : '?'}${part}`, '')}`;
-  // One the hub does not have (removed, or mistyped): Everyone.
-  useEffect(() => {if (routed && !(routed.kind === 'person' ? hub.people : hub.groups).some(item => item.id === routed.id)) location.replace('#/activity');}, [routed?.kind, routed?.id]);
+  // Whose lines (learned:D-AC-2): a person's or a group's own tab, else on the hub's Activity what is picked (ShowPick). The address
+  // keeps the pick (addressOf), replaced as it changes, so Back from elsewhere and a reload keep it without a history entry per tick;
+  // a new address (the Activity link, Back) is read again. The Worker reads that scope alone, in one request (worker/api.ts).
+  const [parts] = useRoute(), [chosen, setChosen] = useState<Pick[]>(() => pick ? pickedOf(location.hash) : []);
+  useEffect(() => {if (pick) setChosen(pickedOf(location.hash));}, [parts]);
+  // As the hub has it now (one it does not have, removed or mistyped, goes), and the address said that way (an older one too).
+  const picked = pick ? tidy(chosen, hub) : [], address = addressOf(picked);
+  useEffect(() => {if (pick && /^#\/?activity(?:[/?]|$)/.test(location.hash) && location.hash !== address) history.replaceState(history.state, '', address);}, [address]);
+  const choose = (next: Pick[]) => setChosen(tidy(next, hub));
+  const pickedPeople = picked.filter(item => item.kind === 'person').map(item => item.id), pickedGroups = tabGroup ? [tabGroup] : picked.filter(item => item.kind === 'group').map(item => item.id);
+  // One person picked alone reads as their own Activity (their week first, no names on the lines).
+  const personId = tabPerson ?? (picked.length === 1 && pickedPeople.length ? pickedPeople[0] : undefined), groupId = tabGroup;
+  // Whose lines show: everyone in any group picked (as each is now) and everyone picked, once; null, everyone.
+  const shownIds = tabPerson ? new Set([tabPerson]) : pickedGroups.length || pickedPeople.length ? new Set(hub.people.filter(item => pickedPeople.includes(item.id) || pickedGroups.includes(item.groupId)).map(item => item.id)) : null;
+  const scopeOf = tabPerson ? `person=${encodeURIComponent(tabPerson)}` : groupId ? `group=${encodeURIComponent(groupId)}` : picked.length ? `show=${showOf(picked)}` : '';
+  const asked = (before?: number) => `/api/activity${[before ? `before=${before}` : '', scopeOf].filter(Boolean).reduce((all, part, n) => `${all}${n ? '&' : '?'}${part}`, '')}`;
   // Earlier weeks, each as it was loaded (`to`: its last moment), and where the next one ends or when the earliest kept is from.
   const [earlier, setEarlier] = useState<{to: number; plays: Play[]}[]>([]), [next, setNext] = useState<{older?: number; oldest?: number}>({}), [loading, setLoading] = useState(false);
-  const busy = useRef(false), sentinel = useRef<HTMLDivElement>(null);
+  const busy = useRef(false), sentinel = useRef<HTMLDivElement>(null), scopeNow = useRef(scopeOf);
+  scopeNow.current = scopeOf;
   useEffect(() => {
     let on = true;
     void live.call<Found>('GET', asked()).then(found => {if (on) {setNoted(found); setReal(linesOf(found, hub.code)); setEarlier([]); setNext({older: found.older, oldest: found.oldest}); if (turn) toast('Up to date');}}, (error: Error) => toast(error.message, true));
     return () => {on = false;};
-  }, [live, turn, personId, groupId]);
+  }, [live, turn, scopeOf]);
   // The week before what is shown, once the reader reaches the end (the observer, below) or presses Show earlier: a week at a time,
   // the week default a page's size, not how long anything is kept (learned:D-AC-1).
   const loadEarlier = () => {
     if (!next.older || busy.current) return;
     busy.current = true; setLoading(true);
-    void live.call<Found>('GET', asked(next.older)).then(found => {setEarlier(weeks => [...weeks, {to: found.to ?? next.older!, plays: linesOf(found, hub.code, true)}]); setNext({older: found.older, oldest: found.oldest});}, (error: Error) => toast(error.message, true))
+    // A week asked for before the pick changed is not the new pick's.
+    const was = scopeOf;
+    void live.call<Found>('GET', asked(next.older)).then(found => {if (scopeNow.current !== was) return; setEarlier(weeks => [...weeks, {to: found.to ?? next.older!, plays: linesOf(found, hub.code, true)}]); setNext({older: found.older, oldest: found.oldest});}, (error: Error) => toast(error.message, true))
       .finally(() => {busy.current = false; setLoading(false);});
   };
   useEffect(() => {
@@ -293,14 +371,13 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
     watch.observe(at);
     return () => watch.disconnect();
   }, [next.older, loading]);
-  const scope = groupId;
   const person = (id: string) => hub.people.find(item => item.id === id);
   // A sign-in of several people keeps only those shown: filtered to one person, only their own sign-ins are left.
   const only = (play: Play, keep: (id: string) => boolean): Play[] => {
     if (!play.people) return keep(play.personId) ? [play] : [];
     const people = play.people.filter(keep); return people.length ? [{...play, people, personId: people[0]}] : [];
   };
-  const ours = (list: Play[]) => list.flatMap(play => only(play, id => !!person(id))), shownOf = (list: Play[]) => list.flatMap(play => only(play, id => (!personId || id === personId) && (!scope || person(id)!.groupId === scope)));
+  const ours = (list: Play[]) => list.flatMap(play => only(play, id => !!person(id))), shownOf = (list: Play[]) => list.flatMap(play => only(play, id => !shownIds || shownIds.has(id)));
   const plays = shownOf(ours(real)), before = earlier.map(week => ({to: week.to, plays: shownOf(ours(week.plays))}));
   const all = ours([...real, ...earlier.flatMap(week => week.plays)]);
   const name = (id: string) => person(id)?.name ?? '';
@@ -310,28 +387,23 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
   // How many devices one profile is playing on right now. Shown plainly; the manager decides what it means.
   const atOnce = (id: string) => new Set(now.filter(play => play.personId === id).map(play => play.on)).size;
   /* Whose line it is: their name leads the line, in the text colour, and their initial sits on the poster's corner in their own
-     colour (sign-ins aside: their picture slot is the person already). Filtered to one person (their own view, or a group of
-     one), both are left out: every line is theirs. */
-  const alone = !!personId || (!!scope && hub.people.filter(item => item.groupId === scope).length === 1);
+     colour (sign-ins aside: their picture slot is the person already). Filtered to one person (their own view, or a pick that comes
+     to one), both are left out: every line is theirs. */
+  const alone = !!personId || shownIds?.size === 1;
   const text = (play: typeof plays[number]) => play.people ? <Together people={play.people} name={name} plain={alone}/> : alone ? play.detail : <><Whose id={play.personId} name={name(play.personId)}/> · {play.detail}</>;
   const badge = (play: typeof plays[number]) => !alone && !play.signin && <Face id={play.personId} className="whose-badge"><Avatar name={name(play.personId)} size={16}/></Face>;
   // A sign-in's picture is the person (several people's: nobody's in particular).
   const face = (play: typeof plays[number]) => {const several = !!play.people && play.people.length > 1, tile = <Avatar name={several ? '' : name(play.personId)} size={30} tile/>; return alone || several ? tile : <Face id={play.personId}>{tile}</Face>;};
   const head = <div className="activity-bar">
-    {/* Up to three groups fit as buttons; more go in a list, so Refresh always stays in view. */}
-    {/* Everyone, each group's people under it with "All of" the group first (one group: its people alone), in People's order. */}
-    {pick && hub.people.length > 1 ? <select aria-label="Show" value={personId ? `person/${personId}` : groupId ? `group/${groupId}` : ''} onChange={event => {location.hash = event.target.value ? `#/activity/${event.target.value}` : '#/activity';}}>
-      <option value="">Everyone</option>
-      {hub.groups.length > 1 ? hub.groups.map(group => <optgroup key={group.id} label={group.name}><option value={`group/${group.id}`}>All of {group.name}</option>{hub.people.filter(item => item.groupId === group.id).map(item => <option key={item.id} value={`person/${item.id}`}>{item.name}</option>)}</optgroup>)
-        : hub.people.map(item => <option key={item.id} value={`person/${item.id}`}>{item.name}</option>)}
-    </select> : <span/>}
+    {pick && hub.people.length > 1 ? <ShowPick hub={hub} picked={picked} onChange={choose}/> : <span/>}
     <button type="button" className="ghost small" onClick={() => setTurn(turn + 1)}>Refresh</button>
   </div>;
   // One line of the feed, this week's or an earlier one's.
   const entry = (play: Play) => <li key={play.id}>
     {/* The title's picture everywhere, with whose it is on its corner (badge, above). */}<span className="thumb">{play.signin ? face(play) : play.art ? <Picture url={play.art}/> : <Posters seed={play.title}/>}{badge(play)}</span>
     <div>{play.signin ? <strong className="title">{play.title}</strong> : <button type="button" className="title" onClick={() => setTitle(play.title)}>{play.title}</button>}<small>{text(play)}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version} subtitles={play.subtitles}/></div><time>{play.when}</time>{play.parts && <Bar play={play}/>}</li>;
-  const nobody = !!groupId && !hub.people.some(item => item.groupId === groupId), group = hub.groups.find(item => item.id === groupId)?.name ?? '';
+  // Only groups picked, with nobody in any of them.
+  const nobody = !!shownIds && !shownIds.size, group = andOf(pickedGroups.map(id => hub.groups.find(item => item.id === id)?.name ?? ''));
   if (!plays.length && !before.some(week => week.plays.length) && !next.older) return <section>{head}<p className="empty">{nobody ? `Nobody is in ${group} yet.` : `Nothing watched yet. It shows up here once ${personId && name(personId) ? name(personId) : 'someone'} presses play.`}</p></section>;
   return <section>
     {head}
