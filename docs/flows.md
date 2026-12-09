@@ -90,7 +90,8 @@ it took. A source that fails is asked again after 60 seconds.
 **Kept:** row pages by hub, person and row, until read again (Trakt's, or Trakt is disconnected). Copies by hub, person, request and app,
 3 days after an app last used them, 150 a person and 8 MB (less when many people use a hub: the site's 300 MB, `KEPT_MB`, shared among those
 who did something in 3 days), of which pages past Home at most 60 and a third, going first when it is full; 1.8 MB each at most, without
-a version's address or tracks; a page past Home written only when it changed, or 6 hours on; only for requests whose every name and
+a version's address or tracks (an answer longer than that as it came, or with versions longer than twice that, is not kept, and nothing
+is done to it to keep it); a page past Home written only when it changed, or 6 hours on; only for requests whose every name and
 value is known, with marks where the hub's address and the person's id go. An empty answer, or fewer libraries, replaces one
 only when it comes again a minute later. Times above for the rest, in memory.
 

@@ -56,7 +56,7 @@
    - Each person's are a few: at most DOWN_COPIES and a third of their share of bytes, the ones used longest ago going; and
      theirs go before any of their Home's when the share is full. */
 import type {Env} from './util';
-import {FIVE_MINUTES, MOUNT, borrowed, firstIn, hex, inTurn, now, outward, serverIdFor, sha, swap, unseal} from './util';
+import {FIVE_MINUTES, MOUNT, borrowed, firstIn, hex, inTurn, now, outwardPairs, serverIdFor, sha, swapAll, unseal} from './util';
 import {EMPTY, OWN_LISTS, customId, ownCatalog} from './rows';
 import {everybodys} from './native';
 import {NODES} from '../src/graph';
@@ -234,22 +234,28 @@ export async function standIn(env: Env, ticket: Ticket, was: Look, why = 0, firs
   return got?.body ?? null;
 }
 /* A copy as the app gets it: exactly the bytes the answer itself would have been (front.ts). */
-export const filled = (body: string, base: string, jf: string) => swap(body, [[BASE, base], [PERSON, jf]]);
+export const filled = (body: string, base: string, jf: string) => swapAll(body, [[BASE, base], [PERSON, jf]]);
 /* An answer as it is kept, without the setup's id and address. null: one that is not kept at all, as it holds a sign-in, or is a
-   show's seasons or episodes or a playlist (a show can be asked for under an id that does not say what it is). */
+   show's seasons or episodes or a playlist (a show can be asked for under an id that does not say what it is), or is longer than one
+   copy may be (MOST): that is seen to first, before anything is done to it, as its length in characters is never more than its bytes.
+   One with versions to take out is read whole for that only up to STRIP_MOST: an unpaged episode list of a long show, with versions,
+   can be over 10 MB, and read into objects it took a request past its memory (learned:L-CF-03). */
+const STRIP_MOST = 2 * MOST;
 export function bared(text: string, ticket: Ticket, seat: {base: string; upId: string; up: string}, server: string, streams: string): string | null {
   // A page past Home: a show's seasons and episodes are what it is, and its versions are taken out (see the top). Never live TV or a playlist.
-  if (ticket.kind && /"Media(Sources|Streams)"/.test(text)) {const plain = versionless(text); if (plain === null) return null; text = plain;}
+  const versions = !!ticket.kind && /"Media(Sources|Streams)"/.test(text);
+  if (text.length > (versions ? STRIP_MOST : MOST)) return null;
+  if (versions) {const plain = versionless(text); if (plain === null || plain.length > MOST) return null; text = plain;}
   const never = ticket.kind ? /"Type":"(Program|TvChannel|Playlist)"/ : ticket.ask.startsWith('/Shows/Upcoming') ? null : /"Type":"(Season|Episode|Program|TvChannel|Playlist)"/;
   if ((seat.up && text.includes(seat.up)) || text.includes('{{aiohub:') || never?.test(text)) return null;
-  return swap(outward(swap(text, [[seat.base, BASE]]), seat.upId, PERSON, server, false), [[seat.upId, PERSON], [streams + MOUNT, BASE]]);
+  return swapAll(text, [[seat.base, BASE], ...outwardPairs(seat.upId, PERSON, server, false), [seat.upId, PERSON], [streams + MOUNT, BASE]]);
 }
 
 /* An answer without its versions and their tracks, wherever they are; null for one that is not JSON. (Read only for an answer that
-   has them: a show's episodes can be a megabyte.) */
+   has them: a show's episodes can be megabytes. Left out as it is written again, with no second copy of it made: on 1,500 episodes
+   with versions, 13 MB, two thirds of the time and memory of copying it first.) */
 function versionless(text: string): string | null {
-  const strip = (value: unknown): unknown => Array.isArray(value) ? value.map(strip) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([name]) => name !== 'MediaSources' && name !== 'MediaStreams').map(([name, item]) => [name, strip(item)])) : value;
-  try {return JSON.stringify(strip(JSON.parse(text)));} catch {return null;}
+  try {return JSON.stringify(JSON.parse(text), (name, value) => name === 'MediaSources' || name === 'MediaStreams' ? undefined : value);} catch {return null;}
 }
 
 /* ---------- keeping it ---------- */

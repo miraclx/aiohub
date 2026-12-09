@@ -424,7 +424,10 @@ limits) and a number. Confidence: measured
   marks' keys, the sets of libraries); a promise another request may have begun, to share one call among requests that come
   together, is waited for a bounded time (util.ts, borrowed) and the request then does the work itself, its own becoming the shared
   one; and a "this is under way" note held for another request is let go after a while. ([development.md](development.md), What a
-  running copy keeps.)
+  running copy keeps.) A long answer's size is seen to before anything is done to keep a copy of it, and its addresses and ids are
+  rewritten in one pass: on the work of one request with an unpaged list of 1,500 episodes (measured offline on the Worker's own
+  functions, before and after), 3.7 MB plain from 21 ms and a 44 MB peak to 7 ms and 7 MB, 13 MB with versions from 99 ms and 145 MB
+  to 23 ms and 25 MB, the answer byte for byte the same.
 - Code: `worker/front.ts` (rightFirst, lookUp, fetched), `worker/util.ts` (borrowed, vaultKey), `worker/kept.ts` (ownViews,
   sharedViews, together, movedNow), `worker/search.ts` (wordsKept, warm, keyOf, searchFor), `worker/trakt.ts` (read, deliver),
   `worker/servers.ts` (mark), `worker/rows.ts` (openedBy)
