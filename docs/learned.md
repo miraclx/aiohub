@@ -401,6 +401,40 @@ limits, ST the manager's Status page) and a number. Confidence: measured
 - Led to: the flag in `wrangler.jsonc`, so every copy, and every new one, has it. Nobody setting a refresh address needs to know.
 - Code: `wrangler.jsonc`, `worker/notice.ts`
 
+### L-CF-03 A request cut off at a limit leaves what it began dead for every other request
+- Tags: cloudflare, cost
+- Seen: 7 Dec, 17:30 to 22:30 (Workers logs: 10,257 events, 6,458 invocations, 46 of them failed, 3 members' apps and the manager's
+  page). 26 invocations were stopped at the Free plan's 10 ms CPU limit (9 to 15 ms CPU each), in two short windows (18:52, and
+  19:10 to 19:15), while 930 requests that evening went past 10 ms and passed, and the same person's identical requests had passed an
+  hour before: the limit is enforced at Cloudflare's discretion. Right after the 19:10 kills, 16 requests of one person for a
+  title's details answered 502, each logging "This promise was created by a request that has since ended, so it can never settle":
+  the look-up that orders a title's versions (front.ts, lookUp) was kept in a module-level map as the promise of the request that
+  began it, an hour, and that request had been cut off. A later request awaiting it got that rejection, uncaught, and the whole
+  answer failed with it; it stopped by 19:13 (most likely that running copy was replaced). At 21:11 to 21:16, 4 invocations of an
+  unpaged `/Shows/{id}/Episodes` from one app (one kept that minute was an ordinary show, about 200 KB), while another person paged a
+  show of 1,200 or more episodes at the same moment, ran out of the 128 MB memory limit, which requests running together share (415 to 1,470
+  ms CPU): the whole list was held and rewritten as whole texts several times in one request, and parsed and serialized again to keep
+  a copy that its size then ruled out.
+- Evidence: the Workers logs of that evening (sanitized), and the code at the deployed versions; kept privately under this id. None of
+  the day's deploys touched the code involved. Not reproducible locally as a kill (the local runtime enforces no CPU limit): the
+  rejection is reproduced by a test that leaves such a promise where a later request finds it.
+- Confidence: measured (logs, all 46 failures); why the CPU limit was enforced in those windows alone: unknown.
+- Led to: what the hub adds to an answer on its own account (the order of a title's versions) never fails the answer: a look-up that
+  fails is one that found nothing, and the versions come in the server's order. What a running copy keeps from one request for the
+  next is an answer once it came, never the promise of one (a look-up's facts, the TMDB key, the vocabulary, the vault's and the
+  marks' keys, the sets of libraries); a promise another request may have begun, to share one call among requests that come
+  together, is waited for a bounded time (util.ts, borrowed) and the request then does the work itself, its own becoming the shared
+  one; and a "this is under way" note held for another request is let go after a while. ([development.md](development.md), What a
+  running copy keeps.) A long answer's size is seen to before anything is done to keep a copy of it, and its addresses and ids are
+  rewritten in one pass: on the work of one request with an unpaged list of 1,500 episodes (measured offline on the Worker's own
+  functions, before and after), 3.7 MB plain from 21 ms and a 44 MB peak to 7 ms and 7 MB, 13 MB with versions from 99 ms and 145 MB
+  to 23 ms and 25 MB, the answer byte for byte the same. And what the app is told when the hub itself fails a request no longer
+  blames the server behind it ("The server behind this hub did not answer", which all 16 of these said): "Something went wrong here.
+  Try again in a moment."
+- Code: `worker/front.ts` (rightFirst, lookUp, fetched), `worker/util.ts` (borrowed, vaultKey), `worker/kept.ts` (ownViews,
+  sharedViews, together, movedNow), `worker/search.ts` (wordsKept, warm, keyOf, searchFor), `worker/trakt.ts` (read, deliver),
+  `worker/servers.ts` (mark), `worker/rows.ts` (openedBy), `worker/index.ts`
+
 ### L-CO-01 What an hour of watching costs in requests
 - Tags: cost, players
 - Seen: about 350 requests an hour of watching on Strand or Nuvio, about 620 on Odin. An Odin left open overnight sent about
