@@ -5,8 +5,8 @@
 // untouched, so video and artwork go straight from the device to where they are kept and never through here. (Some
 // poster links point at the AIOStreams host's public image cache; they carry no sign-in.)
 // Taking a token away (sign-out, pause) reaches every running copy of the Worker within about twenty seconds.
-import {CERTS, FINISHED_AT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, SUBTITLE_MODES, inAbout, slug, untilReset} from '../src/data';
-import type {SubtitleMode} from '../src/data';
+import {AUDIO_MODES, CERTS, FINISHED_AT, LANGUAGES, MARKS, NEAR_END, PAUSED_HEARD, PAUSED_MOST, SUBTITLE_MODES, inAbout, slug, untilReset} from '../src/data';
+import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {FINISHED} from './finished';
 import {uncued} from './cue';
@@ -86,7 +86,7 @@ interface Answer {AccessToken: string; User: {Id: string; Name?: string}; Sessio
 // limit: the daily limit that applies to them, 0 for none (requests.ts: their share of the hub's budget; read with the seat, so a change reaches their apps
 // within twenty seconds, as a pause does).
 // from: a person's setup kept ready on another listed Home server, answering while the one in use fails (readyFor, below): that server's host.
-interface Seat {setup: string; limit: number; cap: number; hub: string; person: string; subs: string[]; audio: string[]; mode: SubtitleMode; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean; from?: string}
+interface Seat {setup: string; limit: number; cap: number; hub: string; person: string; subs: string[]; audio: string[]; mode: SubtitleMode; sound: AudioMode; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean; from?: string}
 // Kept for a few seconds per running copy of the Worker, so a page of posters is one lookup, not fifty.
 // homes: with a Home list (api.ts, setHomes), every Home server of the hub, the one in use first, then the list in order: each person's
 // setup is kept ready on each but the one it is on (readyFor). The one in use too, as what a running copy read may be a switch old.
@@ -193,15 +193,15 @@ async function mint(env: Env, hub: string, person: string, jf: string, upstream:
    leave; their apps are signed out then, so this holds only for a seat a running copy still remembers): the gate alone (gateFor). */
 async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
   const known = seats.get(id); if (known && known.hub === hub && Date.now() - known.at < REMEMBER) return known;
-  const row = await env.DB.prepare("SELECT d.person, d.seen, d.app, d.name, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, coalesce(json_extract(p.data, '$.settings.languages'), json_extract(g.data, '$.settings.languages'), json_extract(h.data, '$.defaults.languages')) AS audio, coalesce(json_extract(p.data, '$.settings.subtitleMode'), json_extract(g.data, '$.settings.subtitleMode'), json_extract(h.data, '$.defaults.subtitleMode')) AS mode, p.paused OR p.left_at > 0 OR coalesce(json_extract(g.data, '$.paused'), 0) AS paused, p.jf, s.value, m.value AS via, (SELECT substr(q.value, 4, 16) FROM secrets q WHERE q.hub = d.hub AND q.owner = d.person AND q.kind = 'aiom') AS setup, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ?")
-    .bind(LINK, VIA, id, hub).first<{person: string; seen: number; app: string; name: string; own: number | null; shared: number | null; whole: number | null; budget: number | null; subs: string | null; audio: string | null; mode: string | null; paused: number; jf: string; value: string | null; via: string | null; setup: string | null; trakt: number; synced: number}>();
+  const row = await env.DB.prepare("SELECT d.person, d.seen, d.app, d.name, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, coalesce(json_extract(p.data, '$.settings.languages'), json_extract(g.data, '$.settings.languages'), json_extract(h.data, '$.defaults.languages')) AS audio, coalesce(json_extract(p.data, '$.settings.subtitleMode'), json_extract(g.data, '$.settings.subtitleMode'), json_extract(h.data, '$.defaults.subtitleMode')) AS mode, coalesce(json_extract(p.data, '$.settings.audioMode'), json_extract(g.data, '$.settings.audioMode'), json_extract(h.data, '$.defaults.audioMode')) AS sound, p.paused OR p.left_at > 0 OR coalesce(json_extract(g.data, '$.paused'), 0) AS paused, p.jf, s.value, m.value AS via, (SELECT substr(q.value, 4, 16) FROM secrets q WHERE q.hub = d.hub AND q.owner = d.person AND q.kind = 'aiom') AS setup, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ?")
+    .bind(LINK, VIA, id, hub).first<{person: string; seen: number; app: string; name: string; own: number | null; shared: number | null; whole: number | null; budget: number | null; subs: string | null; audio: string | null; mode: string | null; sound: string | null; paused: number; jf: string; value: string | null; via: string | null; setup: string | null; trakt: number; synced: number}>();
   seats.delete(id); if (!row) return null;
   // A device signed in before its person's sign-in changed (moved to their own AIOMetadata setup, renamed) has no session there
   // yet: one is made now, so the app carries on without being signed out.
   const kind = row.via ? VIA : 'upstream', upstream = await unseal<Upstream>(env, `${hub}/${row.person}/${kind}`, row.via ?? row.value);
   const answer = upstream?.auth ? JSON.parse(upstream.auth) as Answer : upstream ? await mint(env, hub, row.person, row.jf, upstream, kind) : null;
   if (!answer) return null;
-  const budget = budgetOf(env, row.budget), seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budget), cap: budget, hub, person: row.person, subs: languagesOf(row.subs), audio: languagesOf(row.audio), mode: modeOf(row.mode), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
+  const budget = budgetOf(env, row.budget), seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budget), cap: budget, hub, person: row.person, subs: languagesOf(row.subs), audio: languagesOf(row.audio), mode: modeOf(row.mode), sound: soundOf(row.sound), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
   if (seats.size > 2000) seats.clear(); seats.set(id, seat); return seat;
 }
 /* Home per request (docs/failover.md, step 5). A person's setup kept ready on each other listed Home server (native.ts, homesReady:
@@ -578,7 +578,7 @@ async function seatFor(env: Env, hub: string, person: string, on: string, app: s
   const kind = row.via ? VIA : 'upstream', upstream = await unseal<Upstream>(env, `${hub}/${person}/${kind}`, row.via ?? row.value);
   const answer = upstream?.auth ? JSON.parse(upstream.auth) as Answer : upstream ? await mint(env, hub, person, row.jf, upstream, kind) : null;
   if (!answer) return null;
-  const seat: Seat = {setup: '', limit: 0, cap: 0, hub, person, subs: [], audio: [], mode: modeOf(null), jf: row.jf, paused: false, seen: now(), up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on, app,
+  const seat: Seat = {setup: '', limit: 0, cap: 0, hub, person, subs: [], audio: [], mode: modeOf(null), sound: soundOf(null), jf: row.jf, paused: false, seen: now(), up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on, app,
     base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
   if (countedSeats.size > 500) countedSeats.clear(); countedSeats.set(key, {seat, at: Date.now()}); return seat;
 }
@@ -1366,7 +1366,7 @@ function factsFor(seat: Seat, item: string, playback: boolean): Promise<Facts | 
   // The show's list is kept, and so is what it says of each episode asked for (working that out takes a couple of milliseconds
   // on a show of a thousand episodes).
   if (kind === 4) return lookUp(seat, `e:${item.toLowerCase()}`, () => lookUp(seat, show, async () => ((await ask(`/Shows/${encodeURIComponent(show)}/Episodes?UserId=${encodeURIComponent(seat.upId)}`)) as {Items?: Listed[]} | null)?.Items
-    ?.map(({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate}) => ({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate})) ?? null)
+    ?.map(({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate, OriginalLanguage}) => ({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate, OriginalLanguage})) ?? null)
     .then(list => list ? episodeFacts(list, item) : null));
   if (!playback || kind === 2) return undefined;
   // A film's details usually pass through here just before a play, and leave its facts behind (rightFirst), so this call is made
@@ -1391,10 +1391,10 @@ function kinOf(env: Env, seat: Seat, item: string): Promise<Kin | null> | undefi
     if (!name) return null;
     const packed = unpacked(title), id = Number(packed?.id.startsWith('tmdb:') ? packed.id.slice(5) : it?.ProviderIds?.Tmdb) || 0, key = id ? await getSecret<string>(env, seat.hub, HUB_OWNER, 'key:tmdb') : null;
     const got = key ? await fetch(`${env.TMDB_API ?? 'https://api.themoviedb.org/3'}/search/${kind === 1 ? 'movie' : 'tv'}?query=${encodeURIComponent(name)}&api_key=${encodeURIComponent(key)}`, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}})
-      .then(answer => answer.ok ? answer.json() : null).catch(() => null) as {results?: {id?: number; name?: string; title?: string; original_name?: string; original_title?: string; vote_count?: number}[]} | null : null;
+      .then(answer => answer.ok ? answer.json() : null).catch(() => null) as {results?: {id?: number; name?: string; title?: string; original_name?: string; original_title?: string; original_language?: string; vote_count?: number}[]} | null : null;
     if (!Array.isArray(got?.results)) return {title: name, names: [], others: null};
     const self = got.results.find(work => work.id === id), names = [self?.name ?? self?.title, self?.original_name ?? self?.original_title].filter((text): text is string => !!text);
-    const kin: Kin = {title: name, names, others: got.results.filter(work => work.id !== id && (work.vote_count ?? 0) >= 3).map(work => ({name: work.name ?? work.title ?? '', original: work.original_name ?? work.original_title ?? '', votes: work.vote_count ?? 0}))};
+    const kin: Kin = {title: name, names, ...(typeof self?.original_language === 'string' && self.original_language ? {language: self.original_language.slice(0, 20)} : {}), others: got.results.filter(work => work.id !== id && (work.vote_count ?? 0) >= 3).map(work => ({name: work.name ?? work.title ?? '', original: work.original_name ?? work.original_title ?? '', votes: work.vote_count ?? 0}))};
     const tidy = Math.random() < 0.02 ? [env.DB.prepare("DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind LIKE 'kin:%' AND at < ?").bind(seat.hub, TMDB_OWNER, now() - KEEP_KIN)] : [];
     await env.DB.batch([env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(seat.hub, TMDB_OWNER, KIN(title), now(), JSON.stringify(kin)), ...tidy]).catch(() => null);
     return kin;
@@ -1533,6 +1533,65 @@ function trackSaid(track: Track, code: string) {
   if (language) name = name.replace(new RegExp(`^${language.replace(/[^a-z]/gi, '')}\\b`, 'i'), '');
   name = name.replace(/[([](forced|default)[)\]]/gi, '').replace(/^[\s\-–:·|,]+|[\s\-–:·|,]+$/g, '').replace(/^[([](.*)[)\]]$/, '$1').trim().slice(0, 40);
   return [language, name || (forcedOnly(track) ? 'forced lines' : '')].filter(Boolean).join(' · ') || 'a track with no language';
+}
+/* Audio (src/settings.tsx; the owner, 9 Dec 2026): the track each version starts with (DefaultAudioStreamIndex), picked before its
+   subtitle (startingSubtitles reads it), by the person's choice, inherited like Subtitles:
+   - Original language (the default): the first track in the title's original language (originalFor), else the file's default as their
+     server gave it (AIOMetadata 4.2.3 gives every version track 1: streams.ts, mediaSourceFor);
+   - My language when there is one: the first track in one of their audio languages, theirs in their order, else Original's choice;
+   - The file's default: as their server gave it.
+   Languages are matched by meaning, whatever the form: "ja", "jpn" and "ja-JP" are one (sameLanguage). Versions are never moved here. A
+   version with fewer than two audio tracks, or none in the language, is left as it came; so is any version when nothing says the
+   title's original language. */
+const AUDIO_SAID: Record<string, string> = {cn: 'zh'};
+const soundOf = (saved: string | null): AudioMode => AUDIO_MODES.includes(saved as AudioMode) ? saved as AudioMode : 'original';
+// One code per language: the table's own group first (LANGUAGES: "pob" is Portuguese), else the code as a locale names it ("jpn", "fre"
+// and "ja-JP" are "ja"); TMDB's "cn" (Cantonese) is taken as Chinese, the language its tracks are labelled in. '' for none.
+export function languageKey(code: unknown): string {
+  const plain = String(code ?? '').trim().toLowerCase().split(/[-_]/)[0];
+  if (!plain || plain === 'und' || plain === 'mul' || plain === 'zxx' || !/^[a-z]{2,3}$/.test(plain)) return '';
+  const listed = LANGUAGES.find(one => one.tracks.includes(plain));
+  if (listed) return listed.name.toLowerCase();
+  if (AUDIO_SAID[plain]) return languageKey(AUDIO_SAID[plain]);
+  try {const canonical = Intl.getCanonicalLocales(plain)[0]?.toLowerCase().split('-')[0] ?? plain; const again = LANGUAGES.find(one => one.tracks.includes(canonical)); return again ? again.name.toLowerCase() : canonical;} catch {return plain;}
+}
+export const sameLanguage = (a: unknown, b: unknown) => {const one = languageKey(a); return !!one && one === languageKey(b);};
+export function audioPick(source: {MediaStreams?: unknown; DefaultAudioStreamIndex?: unknown}, sound: AudioMode, original: string, mine: string[]): number | undefined {
+  if (sound === 'file' || !Array.isArray(source.MediaStreams)) return undefined;
+  const audios = (source.MediaStreams as Track[]).filter(track => track?.Type === 'Audio' && typeof track.Index === 'number');
+  if (audios.length < 2) return undefined;
+  const first = original ? audios.find(track => sameLanguage(track.Language, original)) : undefined;
+  if (sound === 'mine') {
+    const keys = mine.map(languageKey).filter(Boolean), rank = (track: Track) => {const at = keys.indexOf(languageKey(track.Language)); return at < 0 ? keys.length : at;};
+    const theirs = audios.filter(track => rank(track) < keys.length).sort((a, b) => rank(a) - rank(b))[0];
+    if (theirs) return theirs.Index as number;
+  }
+  return first?.Index as number | undefined;
+}
+// Whether any version has a choice of audio to make: else nothing is waited for.
+const choosable = (text: string) => {
+  let answer: {MediaSources?: unknown}; try {answer = JSON.parse(text);} catch {return false;}
+  return Array.isArray(answer?.MediaSources) && (answer.MediaSources as {MediaStreams?: unknown}[]).some(source => Array.isArray(source?.MediaStreams) && (source.MediaStreams as Track[]).filter(track => track?.Type === 'Audio').length > 1);
+};
+/* The title's original language: as the answer itself says it (a title's details), else as their server's item says it (the facts looked
+   up beside the request: factsFor), else TMDB's (kinOf), waiting LATE_FACTS at most for both together, as rightFirst does. '' for none. */
+async function originalFor(text: string, facts: Promise<Facts | null> | undefined, kin: Promise<Kin | null> | undefined): Promise<string> {
+  try {const own = (JSON.parse(text) as {OriginalLanguage?: unknown}).OriginalLanguage; if (typeof own === 'string' && own.trim()) return own.trim();} catch {/* not an answer */}
+  const late = new Promise<null>(done => setTimeout(() => done(null), LATE_FACTS));
+  const known = facts ? await Promise.race([facts.catch(() => null), late]) : null;
+  if (known?.original) return known.original;
+  return (kin ? await Promise.race([kin.catch(() => null), late]) : null)?.language ?? '';
+}
+function startingAudio(text: string, seat: Pick<Seat, 'audio' | 'sound'>, original: string) {
+  let answer: {MediaSources?: unknown}; try {answer = JSON.parse(text);} catch {return text;}
+  if (!Array.isArray(answer?.MediaSources)) return text;
+  let changed = false;
+  for (const source of answer.MediaSources as Record<string, unknown>[]) {
+    if (!source || typeof source !== 'object') continue;
+    const at = audioPick(source, seat.sound, original, seat.audio);
+    if (at !== undefined && at !== source.DefaultAudioStreamIndex) {source.DefaultAudioStreamIndex = at; changed = true;}
+  }
+  return changed ? JSON.stringify(answer) : text;
 }
 function startingSubtitles(text: string, seat: Pick<Seat, 'subs' | 'audio' | 'mode'>) {
   if (seat.mode === 'file') return text;
@@ -2168,8 +2227,13 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // The versions AIOStreams gave through their own setup, counted for the Servers card (servers.ts, countStreams), as they came.
   if (asked && live?.kind === VIA && !says && request.method !== 'HEAD' && asked[2]?.toLowerCase() === '/playbackinfo' && upstream.status === 200 && type.includes('json')) ctx.waitUntil(logged('streamed', countStreams(env, hub, asked[1], text)));
   if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts, kin, asked[2]?.toLowerCase() === '/playbackinfo' ? got => ctx.waitUntil(logged('noteSubtitles', noteSubtitles(env, live!.hub, live!.person, got))) : undefined);
-  // The subtitle each version starts with, and the user an app reads, by the person's Subtitles (subtitled, above).
-  if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = startingSubtitles(namedTracks(text), live);
+  // The audio each version starts with, by the person's Audio (startingAudio, above), then the subtitle, which goes by that audio, and the
+  // user an app reads, by their Subtitles (subtitled, above).
+  if (asked && live && !says && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) {
+    text = namedTracks(text);
+    if (live.sound !== 'file' && choosable(text)) text = startingAudio(text, live, await originalFor(text, facts, kin));
+    text = startingSubtitles(text, live);
+  }
   if (live && request.method === 'GET' && upstream.status === 200 && type.includes('json') && USER.test(lower)) text = subtitled(text, live);
   // Each version's size, as the app was given it, for how far a download of it got, and each said in brief for Activity (see sized).
   if (asked && live && !says && upstream.status === 200 && type.includes('json') && (text.includes('"Size"') || text.includes('"MediaStreams"'))) {const given = text; ctx.waitUntil(logged('sized', sized(env, live, asked[1], given)));}

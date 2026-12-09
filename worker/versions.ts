@@ -37,15 +37,18 @@
 
 /* What is known of the title asked for. `runtime` in minutes (0: not known); `years` the first and last year it aired (a film: its
    year twice); `name` the show's or film's name, `own` this episode's title, `others` the show's other episode titles, all plain.
-   `number` this episode's number in its season, `episode` its title in words (brackets kept), `title` the name as it came. */
-export interface Facts {runtime: number; years: [number, number] | null; name: string; own: string; others: string[]; film?: boolean; number?: number; episode?: string; title?: string}
+   `number` this episode's number in its season, `episode` its title in words (brackets kept), `title` the name as it came.
+   `original`: the title's original language as their server names it (AIOMetadata's OriginalLanguage, from TMDB), for the audio a version
+   starts with (front.ts, startingAudio); '' when it says none. */
+export interface Facts {runtime: number; years: [number, number] | null; name: string; own: string; others: string[]; film?: boolean; number?: number; episode?: string; title?: string; original?: string}
 /* What TMDB has under the title's own name (front.ts, kinOf): `title` the show's or film's own name on the person's server (its
    item, not an episode's SeriesName, which can carry a year or a country), `names` its own names on TMDB (name and original),
-   `others` the other works its first page lists with 3 votes or more (null: TMDB did not answer). */
+   `others` the other works its first page lists with 3 votes or more (null: TMDB did not answer). `language`: its original language on
+   TMDB (two letters), where their server's item said none (front.ts, originalFor). */
 export interface Work {name: string; original?: string; votes: number}
-export interface Kin {title: string; names: string[]; others: Work[] | null}
+export interface Kin {title: string; names: string[]; others: Work[] | null; language?: string}
 export interface Source {Id?: string; Name?: string; Path?: string; RunTimeTicks?: number; [field: string]: unknown}
-export interface Listed {Id?: string; Type?: string; Name?: string; SeriesName?: string; ParentIndexNumber?: number; IndexNumber?: number; RunTimeTicks?: number; PremiereDate?: string; ProductionYear?: number}
+export interface Listed {Id?: string; Type?: string; Name?: string; SeriesName?: string; ParentIndexNumber?: number; IndexNumber?: number; RunTimeTicks?: number; PremiereDate?: string; ProductionYear?: number; OriginalLanguage?: string | null}
 
 /* Words only: no accents, no punctuation, lower case, one space between words and one at each end, so a whole word or phrase is
    found with includes(' word '). "It's" and "It_s" both read "its". */
@@ -54,6 +57,8 @@ const titled = (name = '') => plain(name.replace(/\(.*?\)/g, ' '));
 const minutes = (ticks: unknown) => Number(ticks) > 0 ? Number(ticks) / 6e8 : 0;
 const yearOf = (item: Listed) => Number(item.PremiereDate?.slice(0, 4)) || Number(item.ProductionYear) || 0;
 // Ids are compared without case or dashes: some apps send them without dashes.
+// A title's original language as their server names it (AIOMetadata 4.2.3: items.ts, originalLanguage), '' for none.
+const originalOf = (item: Listed) => typeof item.OriginalLanguage === 'string' ? item.OriginalLanguage.trim().slice(0, 20) : '';
 export const sameId = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' && !!a && a.toLowerCase().replace(/-/g, '') === b.toLowerCase().replace(/-/g, '');
 
 /* An episode's facts from its show's episode list as the server numbers it (GET /Shows/{show}/Episodes): this episode's running
@@ -65,13 +70,13 @@ export function episodeFacts(items: Listed[], item: string, show = ''): Facts | 
   const mine = titled(own.Name), name = plain(own.SeriesName || show);
   // Titles of six letters or more, none that is part of the show's own name, and none the same as this one.
   const others = [...new Set(items.filter(episode => episode !== own).map(episode => titled(episode.Name)))].filter(other => other.trim().length >= 6 && other !== mine && !name.includes(other));
-  return {runtime: minutes(own.RunTimeTicks), years: aired.length ? [Math.min(...aired), Math.max(...aired)] : null, name, own: mine, others, number: Number(own.IndexNumber) || 0, episode: plain(own.Name ?? ''), title: own.SeriesName || show};
+  return {runtime: minutes(own.RunTimeTicks), years: aired.length ? [Math.min(...aired), Math.max(...aired)] : null, name, own: mine, others, number: Number(own.IndexNumber) || 0, episode: plain(own.Name ?? ''), title: own.SeriesName || show, original: originalOf(own)};
 }
 /* A title's facts from its own details: a film's running time, year and name. An episode seen alone has no show years or other
    titles here (they need its show's list), so only its length and title are judged. */
 export function itemFacts(item: Listed): Facts | null {
-  if (item.Type === 'Movie') {const year = yearOf(item); return {runtime: minutes(item.RunTimeTicks), years: year > 1900 ? [year, year] : null, name: plain(item.Name ?? ''), own: '', others: [], film: true, title: item.Name ?? ''};}
-  if (item.Type === 'Episode') return {runtime: minutes(item.RunTimeTicks), years: null, name: plain(item.SeriesName ?? ''), own: titled(item.Name), others: [], number: Number(item.IndexNumber) || 0, episode: plain(item.Name ?? ''), title: item.SeriesName ?? ''};
+  if (item.Type === 'Movie') {const year = yearOf(item); return {runtime: minutes(item.RunTimeTicks), years: year > 1900 ? [year, year] : null, name: plain(item.Name ?? ''), own: '', others: [], film: true, title: item.Name ?? '', original: originalOf(item)};}
+  if (item.Type === 'Episode') return {runtime: minutes(item.RunTimeTicks), years: null, name: plain(item.SeriesName ?? ''), own: titled(item.Name), others: [], number: Number(item.IndexNumber) || 0, episode: plain(item.Name ?? ''), title: item.SeriesName ?? '', original: originalOf(item)};
   return null;
 }
 

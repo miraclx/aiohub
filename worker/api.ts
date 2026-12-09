@@ -3,7 +3,7 @@
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import {ACCENTS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, untilReset} from '../src/data';
-import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
+import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, WAS, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, slug, traktRows} from '../src/data';
 import type {Addon, Hub, Overrides, Row, Settings} from '../src/data';
 import {challenge, created, firstUse, signed} from './passkeys';
 import type {Scope} from './passkeys';
@@ -102,6 +102,8 @@ const CHECK: {[K in keyof Settings]-?: (value: unknown) => Settings[K]} = {
   subtitles: value => list(value, 30, 40, 'Subtitles'), skip: flag,
   // When subtitles come on (data.ts, SUBTITLE_MODES): told to the apps in the user they read (front.ts, subtitled).
   subtitleMode: value => oneOf(value, SUBTITLE_MODES, 'Subtitles'),
+  // Which audio track each version starts with (data.ts, AUDIO_MODES; front.ts, startingAudio).
+  audioMode: value => oneOf(value, AUDIO_MODES, 'Audio'),
   limit: value => oneOf(value, ['all', 'teen', 'kids'] as const, 'Content limit'),
   // Watched titles: kept as the switch it grew from, with 'shown' beside it (data.ts, storedWatched); a choice sent by its name is kept so too.
   hideWatched: value => typeof value === 'boolean' || value === 'shown' ? value : storedWatched(oneOf(value, WATCHED, 'Watched titles')),
@@ -123,7 +125,7 @@ const CHECK: {[K in keyof Settings]-?: (value: unknown) => Settings[K]} = {
   formatter: value => labelNamed(value) ?? (!value || typeof value !== 'object' || Array.isArray(value) ? bad(400, 'Stream label is not valid')
     : {name: text((value as Record<string, unknown>).name, 20_000, 'Stream label'), description: text((value as Record<string, unknown>).description, 20_000, 'Stream label'), ...((value as Record<string, unknown>).custom === true ? {custom: true as const} : {})}),
 };
-const LATER = new Set<keyof Settings>(['ageBadge', 'subtitleMode', 'dailyShare', 'forYouKinds', 'forYouOff', 'forYouOn', 'forYouOrder', 'forYouBecause']);
+const LATER = new Set<keyof Settings>(['ageBadge', 'subtitleMode', 'audioMode', 'dailyShare', 'forYouKinds', 'forYouOff', 'forYouOn', 'forYouOrder', 'forYouBecause']);
 function cleanSettings(value: unknown, whole: boolean): Overrides {
   if (!value || typeof value !== 'object' || Array.isArray(value)) bad(400, 'Settings are not valid');
   const out: Record<string, unknown> = {};

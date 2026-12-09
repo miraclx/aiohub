@@ -69,6 +69,11 @@ export const storedWatched = (value: Watched): boolean | 'shown' => value === 's
    their language (Smart, the default), always, only forced lines (OnlyForced), never (None), or as the file says (Default). */
 export const SUBTITLE_MODES = ['smart', 'always', 'forced', 'never', 'file'] as const;
 export type SubtitleMode = typeof SUBTITLE_MODES[number];
+/* Which audio track each version starts with (src/settings.tsx, Audio; worker/front.ts, startingAudio): the title's original language
+   ('original', the default: the owner, 9 Dec 2026), one of the person's audio languages when the file has one ('mine'), else the
+   original's choice, or the file's own default track ('file'). Subtitles then go by the track chosen. */
+export const AUDIO_MODES = ['original', 'mine', 'file'] as const;
+export type AudioMode = typeof AUDIO_MODES[number];
 /* The language subtitles are wanted in, as the apps are told it (SubtitleLanguagePreference): the first subtitle language, else the first
    audio one; '' for none. */
 export const subtitleLanguage = (settings: {subtitles?: string[]; languages?: string[]}) => settings.subtitles?.[0] ?? settings.languages?.[0] ?? '';
@@ -77,6 +82,8 @@ export interface Settings {
   subtitles: string[]; skip: boolean;
   // When subtitles come on (SUBTITLE_MODES), inherited like the rest; missing everywhere: 'smart'.
   subtitleMode?: SubtitleMode;
+  // Which audio track each version starts with (AUDIO_MODES), inherited like the rest; missing everywhere: 'original'.
+  audioMode?: AudioMode;
   limit: 'all' | 'teen' | 'kids'; hideWatched: boolean | 'shown'; spoilers: boolean; unreleased: boolean; posters: 'better' | 'plain'; ageBadge?: boolean;
   debrid: string; sources: string[]; formatter: Label;
   // The daily limit: a share of the hub's daily budget (Hub's dailyBudget), in whole percent from 5 to 100 in steps of 5
@@ -1262,7 +1269,7 @@ export const defaultAddons = (): Addon[] => [
 ];
 export const defaultSettings = (): Settings => ({
   quality: 'balanced', maxSizeGb: 25, languages: ['English'], cachedFirst: true, search: 'balanced',
-  subtitles: ['English'], subtitleMode: 'smart', skip: true,
+  subtitles: ['English'], subtitleMode: 'smart', audioMode: 'original', skip: true,
   limit: 'all', hideWatched: false, spoilers: false, unreleased: true, posters: 'better', ageBadge: false, dailyShare: 40,
   debrid: 'TorBox', sources: ['library', 'torrentio', 'comet', 'meteor'], formatter: 'standard', forYouOff: [], forYouOrder: [],
 });
