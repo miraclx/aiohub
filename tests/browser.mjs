@@ -1707,6 +1707,7 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   await sure.getByRole('button', {name: 'Remove'}).click(); await toast(guest).filter({hasText: 'Removed from your history'}).waitFor(); await mine.waitFor({state: 'detached'});
   assert.deepEqual(sqlLocal("SELECT person FROM sittings WHERE item = 'tg-m'")[0].results, [{person: 'wren'}]);
   sqlLocal(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM together_plays WHERE hub = '${hubId}'; DELETE FROM sittings WHERE item = 'tg-m'; DELETE FROM plays WHERE item = 'tg-m'; UPDATE people SET together_open = 0 WHERE hub = '${hubId}'`);
+  await owner.goto(BASE + '/#/activity'); await owner.locator('.show-open').waitFor();
 }
 // Whose (learned:D-AC-2, owner 9 Dec): one pick of groups and people. Open: a search, the groups (how many in each), then the people,
 // each with a tick box. A picked group's people show ticked, greyed and "in" it, and cannot be ticked alone; someone picked and then their
