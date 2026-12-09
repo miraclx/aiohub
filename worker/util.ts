@@ -191,6 +191,17 @@ export const plain = (error: unknown) => String((error as {message?: unknown} | 
 /* Work done after the answer, which must never fail the request: what goes wrong in it is logged by what was being done, and
    nothing that says for whom. */
 export const logged = (what: string, work: Promise<unknown>) => work.catch(error => console.error(what, plain(error)));
+/* What one request may keep for the next ones in a running copy of the Worker, and what it may not (learned:L-CF-03): a promise is the
+   request's that made it, and once that request is cut off (at its CPU or memory limit) one still pending rejects in every other
+   request ("This promise was created by a request that has since ended, so it can never settle") or never settles; nor does any
+   `.then` or `.finally` of its own run that would have tidied up after it. So what is kept is an answer once it came. A promise
+   another request may have begun (several asking the same at once, one call) is waited for through borrowed: `wait` ms at most,
+   {value} when it came, undefined when it failed or did not come in time, and the request does the work itself. */
+export function borrowed<T>(work: Promise<T>, wait: number): Promise<{value: T} | undefined> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const late = new Promise<undefined>(done => {timer = setTimeout(() => done(undefined), Math.max(0, wait));});
+  return Promise.race([work.then(value => ({value}), () => undefined), late]).finally(() => clearTimeout(timer));
+}
 // (A chunk at a time: spread whole, a large value, a backup's page, is more arguments than a call takes.)
 export const b64 = (bytes: Uint8Array) => {let text = ''; for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000)); return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');};
 export const unb64 = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -235,11 +246,14 @@ export async function checkPassword(password: string, stored: string) {
 }
 
 /* The vault: every stored secret is encrypted, and tied to the place it was stored for so it cannot be moved to another record. */
-let vault: Promise<CryptoKey> | undefined, vaultFor = '';
-function vaultKey(env: Env) {
+/* (The key is kept once made, never its making: a request cut off while making it would leave every later secret read of this running
+   copy waiting on it. learned:L-CF-03) */
+let vault: {key: CryptoKey; of: string} | undefined;
+async function vaultKey(env: Env) {
   if (!env.VAULT_KEY) throw new Error('VAULT_KEY is not set');
-  if (!vault || vaultFor !== env.VAULT_KEY) {vaultFor = env.VAULT_KEY; vault = crypto.subtle.digest('SHA-256', enc.encode(env.VAULT_KEY)).then(raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']));}
-  return vault;
+  if (vault?.of === env.VAULT_KEY) return vault.key;
+  const of = env.VAULT_KEY, key = await crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', enc.encode(of)), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  vault = {key, of}; return key;
 }
 /* Bytes sealed as they are (the IV, then what was sealed), for what is kept as bytes: a copy of someone's history (history.ts). */
 export async function sealBytes(env: Env, where: string, bytes: Uint8Array) {

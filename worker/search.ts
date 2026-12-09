@@ -32,7 +32,7 @@
 import {defaultSettings} from '../src/data';
 import type {Settings} from '../src/data';
 import type {Env} from './util';
-import {getSecret, now, sha} from './util';
+import {borrowed, getSecret, now, sha} from './util';
 import {packed} from './here';
 import {TMDB_OWNER, askFor, peekAnswer, readAhead} from './foryou';
 import {ratedBy, ratingsOf} from './limit';
@@ -335,16 +335,26 @@ async function wordsFresh(env: Env, key: string): Promise<Words | null> {
 /* The vocabulary, read by each running copy behind its first request from a person's app (warm); a search that comes before it
    is read waits for that one read (shared), not for TMDB. Older than a week, or never made: made anew behind, with the hub's own
    TMDB key (a search meanwhile with none at all is AIOMetadata's). A try that did not end with one is made again in ten minutes,
-   an old one renewed in an hour. */
-let vocabulary: {voc: Vocabulary; at: number} | null = null, warming = false, again = 0, reading: Promise<void> | null = null;
-const wordsKept = (env: Env) => reading ??= (async () => {
-  const row = await env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(SITE, TMDB_OWNER, WORDS).first<{items: string}>();
-  let kept: Words | null = null; try {kept = row ? JSON.parse(row.items) as Words : null;} catch {kept = null;}
-  if (kept?.gm && !vocabulary) vocabulary = {voc: vocabularyOf(kept), at: kept.at};
-})().catch(() => undefined).finally(() => {reading = null;});
+   an old one renewed in an hour. What is kept between requests is the vocabulary once read; the read under way another request began
+   is waited for READING from its start at most (borrowed, util.ts: that request may have been cut off, learned:L-CF-03), then this
+   request reads for itself; and `warming` (when a renewal began) holds others off WARMING at most, should it never end. */
+const READING = 5000, WARMING = 60_000;
+let vocabulary: {voc: Vocabulary; at: number} | null = null, warming = 0, again = 0, reading: {at: number; read: Promise<void>} | null = null;
+async function wordsKept(env: Env) {
+  const under = reading, time = Date.now();
+  if (under && time - under.at < READING && await borrowed(under.read, under.at + READING - time)) return;
+  if (vocabulary) return;
+  const read: Promise<void> = (async () => {
+    const row = await env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(SITE, TMDB_OWNER, WORDS).first<{items: string}>();
+    let kept: Words | null = null; try {kept = row ? JSON.parse(row.items) as Words : null;} catch {kept = null;}
+    if (kept?.gm && !vocabulary) vocabulary = {voc: vocabularyOf(kept), at: kept.at};
+  })().catch(() => undefined).finally(() => {if (reading?.read === read) reading = null;});
+  reading = {at: time, read};
+  await read;
+}
 export function warm(env: Env, ctx: ExecutionContext, hub: string) {
-  if (warming || Date.now() < again || (vocabulary && now() - vocabulary.at <= WEEK)) return;
-  warming = true;
+  if (Date.now() - warming < WARMING || Date.now() < again || (vocabulary && now() - vocabulary.at <= WEEK)) return;
+  warming = Date.now();
   ctx.waitUntil((async () => {
     if (!vocabulary) await wordsKept(env);
     if (vocabulary && now() - vocabulary.at <= WEEK) return;
@@ -352,7 +362,7 @@ export function warm(env: Env, ctx: ExecutionContext, hub: string) {
     if (!words) return;
     await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(SITE, TMDB_OWNER, WORDS, words.at, JSON.stringify(words)).run();
     vocabulary = {voc: vocabularyOf(words), at: words.at};
-  })().catch(() => null).finally(() => {warming = false; again = Date.now() + (vocabulary ? 3600_000 : 600_000);}));
+  })().catch(() => null).finally(() => {warming = 0; again = Date.now() + (vocabulary ? 3600_000 : 600_000);}));
 }
 
 /* ---------- a search from an app ---------- */
@@ -388,23 +398,24 @@ async function wishesOf(env: Env, hub: string, person: string) {
   const ratings = settings.limit !== 'all' ? (await ratingsOf(env, hub, person).all<{kind: string; items: string}>()).results : [];
   return {limit: settings.limit, unreleased: settings.unreleased !== false, ratings};
 }
-/* The hub's TMDB key, read ten minutes per running copy. */
-const keys = new Map<string, {at: number; key: Promise<string>}>();
-function keyOf(env: Env, hub: string) {
+/* The hub's TMDB key, read ten minutes per running copy: the key once read, never the read (learned:L-CF-03). (One that could not be
+   read is read again next time.) */
+const keys = new Map<string, {at: number; key: string}>();
+async function keyOf(env: Env, hub: string) {
   const known = keys.get(hub);
   if (known && Date.now() - known.at < KEEP) return known.key;
+  const key = (await getSecret<string>(env, hub, '#hub', 'key:tmdb')) ?? '';
   if (keys.size > 500) keys.clear();
-  const key = getSecret<string>(env, hub, '#hub', 'key:tmdb').then(got => got ?? '');
-  // (One that could not be read is read again next time.)
-  key.catch(() => {if (keys.get(hub)?.key === key) keys.delete(hub);});
   keys.set(hub, {at: Date.now(), key}); return key;
 }
 
 /* What TMDB said for a search, kept KEEP per running copy by hub, person and words (hashed): a search typed letter by letter, or
    asked by an app twice at once (Nuvio asks for films and shows apart, each twice), asks once. `waiting`: the devices that asked
-   for it (their `newest` key); once none of them wants it any more it is let go (`gone`): it asks nothing more and is not kept. */
+   for it (their `newest` key); once none of them wants it any more it is let go (`gone`): it asks nothing more and is not kept.
+   A plan another request made is waited for PLANNING from its start at most (borrowed, util.ts: that request may have been cut
+   off, learned:L-CF-03); one that fails or does not come so is let go, this search is their server's, and the next makes its own. */
 interface Plan {at: number; plan: Promise<{list: Title[]; how: string} | null>; waiting: Set<string>; gone: boolean}
-const plans = new Map<string, Plan>();
+const plans = new Map<string, Plan>(), PLANNING = 15_000;
 // The newest words searched from each device (suggestions and searches apart), in the order the requests came (`n`): a search
 // still going for older words is let go (the app has moved on). Put back at the end when it changes, so the oldest come first and
 // go once KEEP old, at every search.
@@ -438,8 +449,9 @@ export async function searchFor(env: Env, ctx: ExecutionContext, who: Searcher, 
   if (!vocabulary) await wordsKept(env);
   if (!vocabulary) return null;
   // (Nothing waited for between looking for a plan and keeping one, so requests that come together share one.)
-  let kept = plans.get(id);
+  let kept = plans.get(id), own = false;
   if (!kept || kept.gone || time - kept.at > KEEP) {
+    own = true;
     const made: Plan = kept = {at: time, waiting: new Set([asking]), gone: false, plan: Promise.resolve(null)}, wiki = env.WIKIPEDIA ?? 'https://en.wikipedia.org';
     // Asked for only while a device that asked still wants it; Wikipedia only once none of them has searched again for IDLE.
     const fetcher = async (url: string) => {
@@ -454,7 +466,7 @@ export async function searchFor(env: Env, ctx: ExecutionContext, who: Searcher, 
     if (plans.size > 500) plans.clear();
     renewed(plans, id, made);
   } else kept.waiting.add(asking);
-  const [plan, wish] = await Promise.all([kept.plan, wishing]);
+  const shared = kept, [plan, wish] = await Promise.all([own ? shared.plan : borrowed(shared.plan, shared.at + PLANNING - time).then(got => {if (got) return got.value; if (plans.get(id) === shared) plans.delete(id); return null;}), wishing]);
   if (!plan || !wish) return null;
   // Not out yet, with "Hide unreleased titles" on: a film of the last UNRELEASED days counts as out once the day it came out to
   // watch at home has come, as the hub keeps it (ahead.ts; read for those alone, never asked for here).

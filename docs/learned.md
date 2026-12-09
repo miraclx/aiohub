@@ -419,8 +419,15 @@ limits) and a number. Confidence: measured
   rejection is reproduced by a test that leaves such a promise where a later request finds it.
 - Confidence: measured (logs, all 46 failures); why the CPU limit was enforced in those windows alone: unknown.
 - Led to: what the hub adds to an answer on its own account (the order of a title's versions) never fails the answer: a look-up that
-  fails is one that found nothing, and the versions come in the server's order.
-- Code: `worker/front.ts` (rightFirst)
+  fails is one that found nothing, and the versions come in the server's order. What a running copy keeps from one request for the
+  next is an answer once it came, never the promise of one (a look-up's facts, the TMDB key, the vocabulary, the vault's and the
+  marks' keys, the sets of libraries); a promise another request may have begun, to share one call among requests that come
+  together, is waited for a bounded time (util.ts, borrowed) and the request then does the work itself, its own becoming the shared
+  one; and a "this is under way" note held for another request is let go after a while. ([development.md](development.md), What a
+  running copy keeps.)
+- Code: `worker/front.ts` (rightFirst, lookUp, fetched), `worker/util.ts` (borrowed, vaultKey), `worker/kept.ts` (ownViews,
+  sharedViews, together, movedNow), `worker/search.ts` (wordsKept, warm, keyOf, searchFor), `worker/trakt.ts` (read, deliver),
+  `worker/servers.ts` (mark), `worker/rows.ts` (openedBy)
 
 ### L-CO-01 What an hour of watching costs in requests
 - Tags: cost, players

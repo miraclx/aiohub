@@ -1470,6 +1470,25 @@ test('the right file first, with TMDB and her languages: another show’s longer
   assert.deepEqual(await offered(kingdom.episode), VERSIONS.get(kingdom.episode).sources); await settle(() => searches() - before === 2);
   assert.equal(searches() - before, 2); assert.deepEqual(kinRow(kingdom), []);
 });
+// A look-up of a title's facts or TMDB names left in this running copy by a request that was cut off (learned:L-CF-03): it rejects in
+// every later request ("This promise was created by a request that has since ended"), and kept an hour it failed every answer for
+// that person and title (502). Never now: the request looks up itself, the versions come arranged as ever, and what it found is kept,
+// so the next request asks nothing (front.ts, lookUp, rightFirst; the test's x-test-dead leaves such a look-up for each key).
+test('a look-up left by a request that was cut off fails no answer: the title is looked up again in the request, its versions come arranged, and what was found is kept for the next', async () => {
+  const offered = (id, headers = {}) => raw(`/Items/${id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf}), headers});
+  const files = got => JSON.parse(got.text).MediaSources.map(source => fileOf(source.Path)), dark = KIN_SHOWS.Dark, lists = () => versionsSeen.shows.filter(id => id === dark.id).length;
+  for (const time of [1, 2]) {
+    const before = lists(), got = await offered(dark.episode, {'x-test-dead': '1'});
+    assert.equal(got.status, 200, `time ${time}: ${got.text.slice(0, 200)}`);
+    assert.deepEqual(files(got), ['Dark.S01E02.1080p.NF.WEB-DL.mkv', 'Dark.S01E02.German.1080p.WEB.mkv', 'Home.Before.Dark.S01E02.1080p.WEB.mkv'], `time ${time}`);
+    assert.equal(lists() - before, 1, `time ${time}: the show's episodes asked for again`);
+  }
+  const before = lists(), again = await offered(dark.episode);
+  assert.equal(again.status, 200); assert.equal(files(again)[0], 'Dark.S01E02.1080p.NF.WEB-DL.mkv'); assert.equal(lists() - before, 0, 'kept');
+  // A film's versions (its details looked up for a play) the same.
+  const film = await offered(FILM_CASE.id, {'x-test-dead': '1'});
+  assert.equal(film.status, 200, film.text.slice(0, 200)); assert.equal(files(film)[0], FILM_CASE.versions[FILM_CASE.first][0]);
+});
 /* The right file first, by the 4 Dec 2026 versions study (worker/versions.ts, reasons): its recorded lists, as its own code read
    them (tests/versions-study.json.gz: the 114 titles it was worked out on, the 65 fresh ones it was checked on, and the 54 titles
    of the subtitles study). No hub is needed: these call versions.ts as it is. */
