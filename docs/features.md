@@ -151,6 +151,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   out, and the Servers card says so. One key is the whole hub's daily allowance (7,200 lookups on a free key). The add-on's own cue at
   the start of each file (its name, version and a supporter's note) is taken out on the way to the apps; the translator's lines are
   left exactly as they are, and Sources links to the add-on's page for anyone who wants to support it.
+- **Which audio plays**, under Playback, Audio: Original language (the default), My language when there is one, or The file's
+  default; for a person, a group or the whole hub. Each version of a title starts on that track: the language the title was made in
+  (Japanese for most anime), else the file's default; or the first of the person's audio languages the file has, else the original
+  language. Versions stay in their order. The subtitle each version starts with then goes by that audio: Japanese audio with "When the
+  audio isn't in your language" starts with English subtitles, an English dub starts with none. Some apps keep a choice of their own.
 - **When subtitles come on**, under Playback, Subtitles: "When the audio isn't in your language" (the default), Always, Only forced
   lines, Never, or As the file says; for a person, a group or the whole hub. The apps are told it with the person's language, and
   each version of a title starts with the subtitle it calls for. Some apps keep a choice of their own (Players, Subtitles on or off).
@@ -160,7 +165,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Skip credits on films.** When their AIOMetadata has no markers for a film, the hub asks IntroDB for its end credits. The
   server's own markers always win, and shows are left to it.
 - **Playback settings**, under Playback: Quality (Data saver, Balanced, Best), Largest file, Audio languages, Instant streams
-  first, How long to look, Subtitles, Subtitle languages, Hide episode spoilers, Hide unreleased titles, Posters (Better Posters, an age rating).
+  first, How long to look, Audio, Subtitles, Subtitle languages, Hide episode spoilers, Hide unreleased titles, Posters (Better Posters, an age rating).
 - **Skip buttons** for intros, recaps and credits where marked: one switch for the whole hub, under the hub's Playback.
 - **Stream labels**, under Sources: Standard, Full or Compact, each shown with example streams, or Custom on the hub or a group.
   Standard and Compact start with how soon it plays (⚡ ⏳ ☁️) and the picture (🔥 4K to 💩 below 720p).

@@ -69,6 +69,16 @@ const TITLES = {
   // version in Japanese, one dubbed in English.
   'film-anime': {Name: 'Blue Lantern', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: ['jpn', 'eng'].map(audio => ({Id: `anime-${audio}`, Name: audio.toUpperCase(), Path: `https://streams.example/anime-${audio}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', DefaultAudioStreamIndex: 0, DefaultSubtitleStreamIndex: null,
     MediaStreams: [{Type: 'Audio', Index: 0, Language: audio}, {Type: 'Subtitle', Index: 1, Language: 'eng', IsForced: true, Title: 'English - Full (Forced)'}, {Type: 'Subtitle', Index: 2, Language: 'eng', IsForced: false, Title: 'English - Signs-Songs'}]}))},
+  // A film made in Japanese (its server says "ja"; the tracks say "jpn" and "ja"), for the audio each version starts with (worker/front.ts,
+  // startingAudio) and the subtitle that follows it: one version with English and Japanese audio, English signs and songs and full
+  // English lines; an English dub with full English lines; one in Italian and French with English lines (the file starts on French);
+  // and one with English and Japanese audio, the Japanese track labelled with two letters. Their server gives each its track 1, or the
+  // file's own, as AIOMetadata does. The same again with no original language said (film-audio-unsaid).
+  ...Object.fromEntries([['film-audio', 'ja', 'aud'], ['film-audio-unsaid', null, 'aun']].map(([id, original, v]) => [id, {Name: original ? 'Harbor Moon' : 'Harbor Moon Again', Type: 'Movie', RunTimeTicks: 5400 * 1e7, OriginalLanguage: original, MediaSources: [
+    {Id: `${v}-dual`, Name: 'DUAL', DefaultAudioStreamIndex: 1, MediaStreams: [{Type: 'Video', Index: 0}, {Type: 'Audio', Index: 1, Language: 'eng'}, {Type: 'Audio', Index: 2, Language: 'jpn'}, {Type: 'Subtitle', Index: 3, Language: 'eng', Title: 'English - Signs & Songs'}, {Type: 'Subtitle', Index: 4, Language: 'eng', Title: 'English - Full'}]},
+    {Id: `${v}-dub`, Name: 'DUB', DefaultAudioStreamIndex: 1, MediaStreams: [{Type: 'Video', Index: 0}, {Type: 'Audio', Index: 1, Language: 'eng'}, {Type: 'Subtitle', Index: 2, Language: 'eng'}]},
+    {Id: `${v}-other`, Name: 'OTHER', DefaultAudioStreamIndex: 2, MediaStreams: [{Type: 'Video', Index: 0}, {Type: 'Audio', Index: 1, Language: 'ita'}, {Type: 'Audio', Index: 2, Language: 'fre'}, {Type: 'Subtitle', Index: 3, Language: 'eng'}]},
+    {Id: `${v}-ja`, Name: 'JA', DefaultAudioStreamIndex: 1, MediaStreams: [{Type: 'Video', Index: 0}, {Type: 'Audio', Index: 1, Language: 'eng'}, {Type: 'Audio', Index: 2, Language: 'ja'}]}].map(source => ({...source, Path: `https://streams.example/${source.Id}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', DefaultSubtitleStreamIndex: null}))}])),
   'film-gate': {Name: 'Lantern Road', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: ['1080p', '2160p'].map((name, n) => ({Id: `src${n}0000000000000000000000000000`, Name: name, Path: `https://streams.example/${n}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}))},
 };
 http.createServer(async (request, answer) => {
@@ -2512,6 +2522,57 @@ test('subtitles, per person and inherited: the user every app reads (signing in,
 
   await person(() => back.person); await group(() => back.group); await everyone(() => back.hub);
   for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE device = 'subs-${n}'`);
+});
+test('audio, per person and inherited: each version starts on the title’s original language (the default), on theirs when the file has it, or on the file’s own; the subtitle follows the audio chosen; versions stay in their order', async () => {
+  const at = `/h/${hub.code}`;
+  let devices = 0;
+  const signIn = async () => {const device = `audio-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'Ada L', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
+  const ask = async (app, path, method = 'GET', body) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: app.auth}, body: body === undefined ? undefined : JSON.stringify(body)}); return {status: got.status, body: await got.json().catch(() => null)};};
+  // Each version: [the audio it starts with, the subtitle it starts with], and the order they came in.
+  const starts = async (app, item = 'film-audio') => {const got = await ask(app, `/Items/${item}/PlaybackInfo?UserId=${app.me}`, 'POST', {DeviceProfile: {}}); assert.equal(got.status, 200); assert.deepEqual(got.body.MediaSources.map(source => source.Name), ['DUAL', 'DUB', 'OTHER', 'JA'], 'never moved'); return Object.fromEntries(got.body.MediaSources.map(source => [source.Name, [source.DefaultAudioStreamIndex, source.DefaultSubtitleStreamIndex]]));};
+  const state = async () => (await owner('GET', '/api/state')).body.hub;
+  const person = async change => {const p = (await state()).people.find(one => one.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: change(p.settings), can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v})).status, 200);};
+  const group = async change => {const p = (await state()).people.find(one => one.id === 'ada'), g = (await state()).groups.find(one => one.id === p.groupId); assert.equal((await owner('PUT', `/api/groups/${g.id}`, {name: g.name, rows: g.rows, settings: change(g.settings), paused: !!g.paused, v: g.v})).status, 200);};
+  const everyone = async change => {const h = await state(); assert.equal((await owner('PUT', '/api/hub', {...h, defaults: change(h.defaults), order: h.groups.map(one => one.id), v: h.v})).status, 200);};
+  const without = (...keys) => settings => {const rest = {...settings}; for (const key of keys) delete rest[key]; return rest;};
+  // (As the tests before left them, put back at the end.)
+  const had = await state(), hers = had.people.find(one => one.id === 'ada'), hersGroup = had.groups.find(one => one.id === hers.groupId);
+  const back = {person: hers.settings, group: hersGroup.settings, hub: had.defaults};
+  await person(without('audioMode', 'subtitleMode', 'subtitles', 'languages')); await group(without('audioMode', 'subtitleMode', 'subtitles', 'languages'));
+  await everyone(defaults => ({...without('audioMode', 'subtitleMode')(defaults), subtitles: ['English'], languages: ['English']}));
+  const app = await signIn();
+
+  // Nothing set anywhere: the original language, Japanese ("ja" said, "jpn" and "ja" on the tracks). Subtitles on When the audio isn't in
+  // your language: Japanese audio gets the full English lines; the English dub, with no Japanese track, keeps its own and gets none (it has
+  // no forced lines); Italian and French, with no Japanese, keep the file's French and get English lines.
+  assert.deepEqual(await starts(app), {DUAL: [2, 4], DUB: [1, -1], OTHER: [2, 3], JA: [2, null]});
+  // A title's details carry its versions too: the same choice there.
+  const details = await ask(app, `/Users/${app.me}/Items/film-audio`); assert.equal(details.status, 200);
+  assert.deepEqual(details.body.MediaSources.map(source => source.DefaultAudioStreamIndex), [2, 1, 2, 2]);
+  // No original language said anywhere (their server, TMDB): every version as the file has it, and its subtitle by that audio.
+  assert.deepEqual(await starts(app, 'film-audio-unsaid'), {DUAL: [1, 3], DUB: [1, -1], OTHER: [2, 3], JA: [1, null]});
+  // A choice the page offers and nothing else.
+  {const p = (await state()).people.find(one => one.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: {...p.settings, audioMode: 'dubbed'}, can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v})).status, 400);}
+
+  // The hub's choice, then her group's, then her own: the nearest wins, and reaches the app she is signed in on.
+  // My language when there is one: English where the file has it, and the subtitles go by English audio (the signs and songs, else none);
+  // where it has no English, the original's choice (no Japanese either: the file's French).
+  await everyone(defaults => ({...defaults, audioMode: 'mine'})); assert.deepEqual(await starts(app), {DUAL: [1, 3], DUB: [1, -1], OTHER: [2, 3], JA: [1, null]});
+  // Her languages in her order: Japanese first, then English.
+  await person(settings => ({...settings, languages: ['Japanese', 'English']})); assert.deepEqual(await starts(app), {DUAL: [2, 4], DUB: [1, -1], OTHER: [2, 3], JA: [2, null]});
+  // With no audio languages of hers or above, the original's choice.
+  await person(settings => ({...settings, languages: []})); await everyone(defaults => ({...defaults, languages: []}));
+  assert.deepEqual((await starts(app)).DUAL, [2, 4]);
+  await person(settings => without('languages')(settings)); await everyone(defaults => ({...defaults, languages: ['English']}));
+  // The file's default, set on her group: as their server gave it.
+  await group(settings => ({...settings, audioMode: 'file'})); assert.deepEqual(await starts(app), {DUAL: [1, 3], DUB: [1, -1], OTHER: [2, 3], JA: [1, null]});
+  // Her own: the original language again, over her group's.
+  await person(settings => ({...settings, audioMode: 'original'})); assert.deepEqual(await starts(app), {DUAL: [2, 4], DUB: [1, -1], OTHER: [2, 3], JA: [2, null]});
+  // And the subtitle mode still decides on its own: Always gives the full lines on English audio too.
+  await person(settings => ({...settings, audioMode: 'mine', subtitleMode: 'always'})); assert.deepEqual(await starts(app), {DUAL: [1, 4], DUB: [1, 2], OTHER: [2, 3], JA: [1, null]});
+
+  await person(() => back.person); await group(() => back.group); await everyone(() => back.hub);
+  for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE device = 'audio-${n}'`);
 });
 test('the hub’s daily budget is a cap: at it, everyone’s new plays wait for the reset, whatever is left of their own share, browsing still answers; Add 10% today for the hub lets plays through; the reset clears it; no budget, no cap', async () => {
   sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});

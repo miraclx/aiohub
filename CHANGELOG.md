@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-09
 
+- Audio (owner, 9 and 10 Dec), under Playback beside Subtitles, for the hub, a group or a person: Original language (the default),
+  My language when there is one, or The file's default. Each version of a title starts on that track (the language the title was made
+  in, else the file's default; or the person's own language where the file has it, else the original), and its subtitle is then
+  picked for that audio: Japanese audio starts with English subtitles on "When the audio isn't in your language", an English dub with
+  none. Versions stay in their order. Nothing saved changes; where nothing is set, Original language applies. learned:D-AU-1.
 - Watch together (owner, 9 Dec): on your own page, under You, pick people of your hub and press Start. Each is asked on their devices and
   joins from their page; you hear who joined. While it runs, a slim bar at the top of every page says whom you're watching with, with
   Leave or End. The first play in it counts for everyone who joined, whoever presses play and whatever title, from the start even for
