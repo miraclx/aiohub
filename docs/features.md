@@ -210,11 +210,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   change anything for itself. A person or a group can be copied with Make a copy. A hub has no set number of people.
 - **Signing in.** Phones and laptops: the hub address, their name and an app password, on their Devices page. TVs: Quick Connect,
   a six-digit code they approve on the site. The site: their password, or a passkey (fingerprint, face, screen lock).
-- **Signed in on.** Under You for a person, on their Settings for their manager, and on the manager's own account: every sign-in to the
-  site still on, as its browser and device ("Safari on iPhone · Home Screen app", "Chrome on Mac"), when it was last used ("Last used
+- **Signed in on.** Under You for a person, and on the manager's own account: every sign-in to the site still on, as its browser and device ("Safari on iPhone · Home Screen app", "Chrome on Mac"), when it was last used ("Last used
   today", "3 days ago") and whether notifications are on there. Sign out on one ends it (and its notifications),
-  after asking; Sign out everywhere else (for a person's manager, Sign them out everywhere) ends the rest. This device says so and is
-  signed out with the page's own button. A sign-in lasts 30 days (learned:D-PE-2).
+  after asking; Sign out everywhere else ends the rest. This device says so and is signed out with the page's own button. A person's
+  sign-ins are theirs alone: their manager sees on their Settings only on how many devices they have notifications on ("Notifications
+  · On 2 devices", or "Off"), never where they are signed in. A sign-in lasts 30 days (learned:D-PE-2).
 - **Their page is theirs.** A person's page always asks for their own password or passkey, the manager's browser included. Once
   they have joined, only they connect or disconnect their accounts and turn their syncs on.
 - **Forgotten password.** The manager can reset a person's password (and passkeys) from their Settings. Reset makes a new invite
@@ -391,8 +391,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   **Members** turn them on under You (offered once after joining too: "Turn on notifications on this device?", with Not now), and get
   their own (learned:D-NT-2), each with a switch on each device: "You’ve used 80% of today’s limit." (from 80%), "You’ve reached today’s
   limit. Plays start again in about 6 hours." (how long, never a clock time), "Trakt needs you to sign in again.", and "Strand stopped
-  reporting plays. Check it’s up to date.". Each at most once a day; never while paused or after leaving. Their manager sees under Signed
-  in on where they have them on ("Notifications on 2 devices"). For the manager, one line when the hub acted by itself or needs the manager, the same one at most once in six hours:
+  reporting plays. Check it’s up to date.". Each at most once a day; never while paused or after leaving. Their manager sees on their
+  Settings only on how many devices they have them on ("On 2 devices", or "Off"). For the manager, one line when the hub acted by itself or needs the manager, the same one at most once in six hours:
   servers named and people counted. And one line for each new line under Needs a look, naming the person ("Ada: Reached today's
   limit."), or the hub's own ("The hub reached today's budget. Plays wait until midnight UTC."), sent once: not again while it stays, nor within a day of going.
   Besides the lines above: a person's app that stopped reporting plays ("Banks: Strand on Mac hasn't reported plays since 17 Nov.

@@ -807,6 +807,13 @@ await guest.getByLabel('Password', {exact: true}).filter({hasText: password}).wa
   await mine.getByRole('switch', {name: 'Nearing your daily limit'}).click(); await toast(guest).filter({hasText: 'Turned off for this device'}).waitFor();
   await guest.waitForFunction(() => document.querySelector('[role=switch][aria-label="Nearing your daily limit"]')?.getAttribute('aria-checked') === 'false');
   assert.equal(sqlLocal("SELECT off FROM pushes WHERE person = 'ada'")[0].results[0].off, '["near"]');
+  // Her manager's view of her: on how many devices she has them on, and nothing of where she is signed in (docs/vision.md, 7).
+  {
+    const was = owner.url(); await owner.goto(BASE + '/#/person/ada/settings'); await owner.reload();
+    await owner.locator('.setting', {hasText: 'Notifications'}).locator('.their-notifications').getByText('On one device', {exact: true}).waitFor();
+    assert.equal(await owner.locator('section.signins').count(), 0); assert.equal(await owner.getByText('Signed in on').count(), 0); assert.equal(await owner.getByText(/Last used|This device/).count(), 0);
+    await owner.goto(was); await owner.reload();
+  }
   await mine.getByRole('switch', {name: 'Notifications on this device'}).click(); await toast(guest).filter({hasText: 'Notifications are off for this device'}).waitFor();
   assert.equal(sqlLocal("SELECT count(*) AS n FROM pushes WHERE person = 'ada'")[0].results[0].n, 0);
   await guest.evaluate(() => {for (const key of Object.keys(localStorage)) if (key.startsWith('test-push')) localStorage.removeItem(key);});

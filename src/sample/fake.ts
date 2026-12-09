@@ -150,7 +150,8 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   if (first === 'people' && third) {
     const who = person(), key = `${method} /api/people/${second}/${[third, fourth].filter(Boolean).join('/')}`, kept = s.answers[second]?.[key] ?? s.answers.owner[key];
     // Where they are signed in to the site: this browser, and a phone (worker/api.ts, signinsOf). Signing one out is taken.
-    if (third === 'signins') return method === 'GET' ? {signins: signedIn(as === who.id, false)} : {};
+    if (third === 'signins') return as !== who.id ? bad(403, `Only ${who.name} can see where they are signed in.`) : method === 'GET' ? {signins: signedIn(true, true)} : {};
+    if (third === 'notifications') return {devices: as === who.id && hub.push?.here ? 1 : 0};
     switch (at) {
       case 'GET people/:id/signin': return signin(who.id, who.name);
       case 'GET people/:id/because': return kept ?? {because: {}};

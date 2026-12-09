@@ -20,7 +20,7 @@ import {offered, open as openBackup, seal as sealBackup, strong} from './backup'
 import type {Backup} from './backup';
 import {Avatar, Confirm, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, fail, goingOf, showGoing} from './ui';
 import type {Going, Toast} from './ui';
-import {PushOffer, SignedInOn, ThisDevice} from './push';
+import {PushOffer, SignedInOn, TheirNotifications, ThisDevice} from './push';
 
 /* `live`: the hub behind the page (src/live.ts). */
 export interface PageProps {hub: Hub; go: (to: string) => void; update: (change: (hub: Hub) => void) => void; toast: Toast; live: Live}
@@ -921,8 +921,6 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
     {tab === 'settings' && <section>
       <h3 className="sub first">Invite</h3>
       <Invite page={page} person={person}/>
-      {/* Where they are signed in to the site (src/push.tsx), and whether notifications are on there (while members get any: MEMBER_KINDS). */}
-      {person.joined && <SignedInOn live={live} toast={toast} at={`/api/people/${encodeURIComponent(id)}/signins`} them={person.name} notifications={MEMBER_KINDS.length > 0}/>}
       <h3 className="sub">{person.name} can</h3>
       <div className="card settings">
         <Setting title="Arrange their Home" hint="Reorder rows and turn them on or off."><Switch label="Arrange their Home" checked={person.can.arrange} onChange={value => edit(target => {target.can.arrange = value; if (!value) target.can.add = false;}, 'Saved')}/></Setting>
@@ -934,6 +932,8 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
       </div>
       <h3 className="sub">Profile</h3>
       <div className="card settings">
+        {/* On how many devices they have notifications on: a count, never where they are signed in (src/push.tsx). */}
+        {person.joined && MEMBER_KINDS.length > 0 && <TheirNotifications live={live} id={id}/>}
         <Setting title="Name"><NameField label="Name" value={person.name} onSave={value => edit(target => {target.name = value;}, 'Renamed')}/></Setting>
         {hub.groups.length > 1 && <Setting title="Group" hint="Moving keeps their own changes and follows the new group for the rest."><select aria-label="Group" value={person.groupId} onChange={event => edit(target => {target.groupId = event.target.value;}, 'Moved')}>{hub.groups.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Setting>}
         {person.joined && <Setting title="Forgotten password" hint={`Makes a new invite link, through which ${person.name} chooses a new password for their page. The old link stops working.${person.passkeys ? ` Their ${person.passkeys === 1 ? 'passkey is' : `${person.passkeys} passkeys are`} removed too.` : ''} Their apps stay signed in.`}><button type="button" className="ghost small" onClick={() => void live.call('POST', `/api/people/${id}/reset`, {}).then(() => live.reload()).then(() => toast('Send them the new link above. They choose a new password with it.'), fail(toast))}>Reset</button></Setting>}

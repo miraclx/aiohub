@@ -21,8 +21,9 @@ Newest first. Dates are the commit dates on `main`.
   reporting plays, each with a switch on each device, each at most once a day, never while paused or after leaving. Worked out in the
   same look as the manager's Needs a look lines, reading nothing more. One list is the gate (src/data.ts, MEMBER_KINDS). learned:D-NT-2.
 - Sign-ins to the site are recorded: when each began and was last used (written at most once an hour), its browser and device in short
-  ("Safari on iPhone · Home Screen app"), never an address or the whole user agent. Signed in on, on the account page, under You, and on a
-  person's Settings for their manager, lists them with Sign out for each and Sign out everywhere else; ended sign-ins are deleted daily.
+  ("Safari on iPhone · Home Screen app"), never an address or the whole user agent. Signed in on, on the account page and under You, lists
+  them with Sign out for each and Sign out everywhere else; a person's are theirs alone (their manager sees on their Settings only on how
+  many devices they have notifications on). Ended sign-ins are deleted daily.
   learned:D-PE-2. Migration 0088 (sessions gain four columns; pushes, a new table, and a trigger that takes a device with its sign-in).
 
 - Hub, Status is quiet when all is well and opens where something isn't (owner; learned:D-ST-1). Today and the daily budget are one

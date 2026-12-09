@@ -785,12 +785,15 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     }
     if (request.method === 'DELETE' && rest) {await env.DB.prepare(`DELETE FROM person_passkeys WHERE hub = ?1 AND person = ?2 AND ${BY_ID('person_passkeys', 'hub = ?1 AND person = ?2', '?3')}`).bind(hub, id, rest).run(); return {};}
   }
-  // Their sign-ins to the site (signinsOf): seen and ended by them and by their manager, one at a time or all but the one asking. Whether
-  // notifications are on at each is theirs to see, and their manager's only once the hub has anything to notify them of (MEMBER_KINDS).
+  // Their sign-ins to the site (signinsOf): theirs alone to see and end, one at a time or all but the one asking, never their manager's
+  // (docs/vision.md, 7: their sign-ins reach nobody else). Whether notifications are on at each, while the hub has anything to tell them.
   if (action === 'signins') {
-    if (request.method === 'GET' && !rest) return {signins: await signinsOf(env, who, {hub, person: id}, who.person === id || MEMBER_KINDS.length > 0)};
+    if (who.person !== id) bad(403, `Only ${row.name} can see where they are signed in.`);
+    if (request.method === 'GET' && !rest) return {signins: await signinsOf(env, who, {hub, person: id}, MEMBER_KINDS.length > 0)};
     if (request.method === 'DELETE') {await signOut(env, who, {hub, person: id}, rest); return {};}
   }
+  // On how many devices they have notifications on: a count, for their manager's view of them (and theirs). Nothing of which devices.
+  if (action === 'notifications' && request.method === 'GET') return {devices: (await env.DB.prepare('SELECT count(DISTINCT p.ref) AS n FROM pushes p JOIN sessions s ON s.id = p.session AND s.expires > ? WHERE p.hub = ? AND p.person = ?').bind(now(), hub, id).first<{n: number}>())?.n ?? 0};
   const signin = await getSecret<SignIn>(env, hub, id, 'signin') ?? bad(500, 'Sign-in details are missing');
   // One rule for who sets a sync switch of this person's (there are three). They do, from their own page. Their manager
   // does only while they have not joined (`joined`: they chose a password of their own through their invite link, so they have

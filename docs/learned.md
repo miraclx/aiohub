@@ -602,7 +602,7 @@ limits, NT notifications, ST the manager's Status page) and a number. Confidence
   two once while they stay. Never while they are paused or after they left. Not to be added: anything about being paused by the manager
   (pausing stays neutral), about being brought back after leaving, or about what is out or new to watch (tracker apps do that).
   They are offered under You (Turn on notifications) and once after joining ("Turn on notifications on this device?", Not now puts it
-  away on that device); their manager sees on their page where notifications are on and on how many devices.
+  away on that device); their manager sees on their page only on how many devices notifications are on, never which (learned:D-PE-2).
 - Code: `worker/members.ts`, `worker/needs.ts`, `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS), `src/push.tsx` (ThisDevice, PushOffer)
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../PRIVACY.md), Notifications.
 
@@ -613,8 +613,9 @@ limits, NT notifications, ST the manager's Status page) and a number. Confidence
 - Reason: nobody could see where their page, or the manager's account, was signed in, or end one sign-in without changing the password.
 - Rule: each sign-in keeps when it began, when it was last used (written at most once an hour, to keep writes low), a short label of its
   browser and device ("Safari on iPhone", from the user agent; the user agent itself is not kept) and whether the page said it is an
-  installed app. Never an IP address. Listed under You for a member and on their page's Settings for their manager, and on the
-  manager's account for their own: label, last used, whether notifications are on there, and Sign out for each but this device, which ends it and its notifications; and Sign out everywhere else. Sign-ins whose
+  installed app. Never an IP address. Listed under You for a member, theirs alone (owner, 9 Dec; docs/vision.md, 7: their sign-ins
+  never reach anyone else: their manager is told only on how many devices notifications are on, a count, and can neither list nor end
+  their sign-ins; Reset still ends them all), and on the manager's account for their own: label, last used, whether notifications are on there, and Sign out for each but this device, which ends it and its notifications; and Sign out everywhere else. Sign-ins whose
   30 days are over are deleted daily.
 - Code: `worker/api.ts` (whoIs, newSession, signinsOf, signOut), `worker/forget.ts`, `src/push.tsx` (SignedInOn), `migrations/0088_signins_push.sql`
 - Home: [features.md](features.md), People and limits; [PRIVACY.md](../PRIVACY.md), What a hub keeps.

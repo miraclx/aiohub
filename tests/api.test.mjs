@@ -1847,7 +1847,7 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   assert.equal((await laptop.ask('POST', '/api/signout', {})).status, 200); assert.equal(sql(`SELECT count(*) AS n FROM pushes WHERE session = '${laptop.id}'`)[0].n, 0);
   sql(`DELETE FROM sessions WHERE id IN ('${tablet.id}', '${again.id}')`); assert.equal((await owner('DELETE', '/api/push')).status, 200); assert.equal(sql('SELECT count(*) AS n FROM pushes')[0].n, 0);
 });
-test('sign-ins to the site recorded: when each began and was last used (written once an hour at most), its browser and device in short and whether it is an installed app, never an address or the whole user agent; listed for the person and their manager, with whether notifications are on there; one signed out, or all but this one, takes its notifications along', async () => {
+test('sign-ins to the site recorded: when each began and was last used (written once an hour at most), its browser and device in short and whether it is an installed app, never an address or the whole user agent; listed for the person alone, with whether notifications are on there (their manager told only on how many devices notifications are on); one signed out, or all but this one, takes its notifications along', async () => {
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, account = sql(`SELECT owner FROM hubs WHERE id = '${hubId}'`)[0].owner, now = () => Math.floor(Date.now() / 1000);
   assert.deepEqual(sql('PRAGMA table_info(sessions)').map(column => column.name), ['id', 'account', 'hub', 'person', 'expires', 'started', 'used', 'label', 'app'], 'nothing more: no address, no user agent');
   // Signing in notes when, the browser and device, and whether the page said it was opened as an installed app.
@@ -1865,17 +1865,20 @@ test('sign-ins to the site recorded: when each began and was last used (written 
   assert.deepEqual({...iphone, started: 0, used: 0}, {id: made.id.slice(0, 16), label: 'Safari on iPhone', app: true, started: 0, used: 0, here: true, push: true});
   assert.ok(mine.some(one => one.id === old.id.slice(0, 16) && one.label === 'Chrome on Mac' && one.push === false && !one.here)); assert.ok(mine.every(one => /^[0-9a-f]{16}$/.test(one.id)));
   assert.ok(!JSON.stringify(mine).includes(made.id) && !JSON.stringify(mine).includes(old.id), 'a short handle, never a session’s id');
-  // Their manager sees the same, with where notifications are on (members have kinds of their own: MEMBER_KINDS); nobody else sees them.
-  const seen = (await owner('GET', '/api/people/ada/signins')).body.signins; assert.deepEqual(seen.map(one => one.id).sort(), mine.map(one => one.id).sort());
-  assert.ok(seen.every(one => 'push' in one && !one.here)); assert.equal(seen.find(one => one.id === made.id.slice(0, 16)).push, true);
+  // Their sign-ins are theirs alone (docs/vision.md, 7): their manager can neither list nor end them, and is told only on how many devices
+  // notifications are on, a count; nobody else is told anything.
+  const refused = await owner('GET', '/api/people/ada/signins'); assert.equal(refused.status, 403); assert.ok(!JSON.stringify(refused.body).includes('iPhone') && !JSON.stringify(refused.body).includes('Mac'));
+  assert.equal((await owner('DELETE', `/api/people/ada/signins/${old.id.slice(0, 16)}`)).status, 403); assert.equal((await owner('DELETE', '/api/people/ada/signins')).status, 403); assert.equal((await old.ask('GET', '/api/state')).status, 200);
+  assert.deepEqual((await owner('GET', '/api/people/ada/notifications')).body, {devices: 1}); assert.deepEqual((await phone('GET', '/api/people/ada/notifications')).body, {devices: 1});
+  assert.equal((await phone('GET', '/api/people/ben/notifications')).status, 403); assert.equal((await stranger('GET', '/api/people/ada/notifications')).status, 401);
   assert.equal((await phone('GET', '/api/people/ben/signins')).status, 403); assert.equal((await stranger('GET', '/api/people/ada/signins')).status, 401);
   // The manager's own, with where notifications are on.
   const desk = madeSignIn({account, label: 'Firefox on Windows'}), own = (await owner('GET', '/api/account/signins')).body.signins;
   assert.ok(own.some(one => one.here && one.push === false)); assert.ok(own.some(one => one.id === desk.id.slice(0, 16) && one.label === 'Firefox on Windows' && !one.here));
   assert.equal((await guest('GET', '/api/account/signins')).status, 403);
   // Signed out one at a time (its handle): that one must sign in again, and its notifications went with it. Not this one: Sign out does that.
-  assert.equal((await owner('DELETE', `/api/people/ada/signins/${made.id.slice(0, 16)}`)).status, 200); assert.equal((await phone('GET', '/api/state')).status, 401);
-  assert.equal(sql(`SELECT count(*) AS n FROM pushes WHERE session = '${made.id}'`)[0].n, 0);
+  assert.equal((await old.ask('DELETE', `/api/people/ada/signins/${made.id.slice(0, 16)}`)).status, 200); assert.equal((await phone('GET', '/api/state')).status, 401);
+  assert.equal(sql(`SELECT count(*) AS n FROM pushes WHERE session = '${made.id}'`)[0].n, 0); assert.deepEqual((await owner('GET', '/api/people/ada/notifications')).body, {devices: 0});
   assert.equal((await old.ask('DELETE', `/api/people/ada/signins/${old.id.slice(0, 16)}`)).status, 400); assert.equal((await old.ask('GET', '/api/state')).status, 200);
   assert.equal((await owner('DELETE', `/api/account/signins/${desk.id.slice(0, 16)}`)).status, 200); assert.equal((await desk.ask('GET', '/api/state')).status, 401);
   // All of theirs but this one.
