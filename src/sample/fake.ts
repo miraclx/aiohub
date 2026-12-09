@@ -85,7 +85,7 @@ const bad = (status: number, message: string): never => {throw new Bad(status, m
 const WORDS = ['maple', 'river', 'copper', 'lantern', 'meadow', 'harbor', 'ember', 'willow', 'pebble', 'comet'];
 const password = (seed: string) => {const h = hash(seed); return `${WORDS[h % 10]}-${WORDS[(h >>> 4) % 10]}-${WORDS[(h >>> 8) % 10]}-${10 + (h >>> 12) % 90}`;};
 const linked = (hub: Any, token: unknown) => hub.people.find((item: Any) => signin(item.id, item.name).link.endsWith(`/join/${String(token)}`));
-const signin = (id: string, name: string) => now().answers.owner[`GET /api/people/${id}/signin`] ??= {username: name, password: password(`${id}${now().n++}`), pin: String(100000 + hash(id) % 900000), link: `{site}#/join/sample-${id}`};
+const signin = (id: string, name: string) => now().answers.owner[`GET /api/people/${id}/signin`] ??= {username: name, password: password(`${id}${now().n++}`), link: `{site}#/join/sample-${id}`};
 const newLink = (id: string, name: string) => {signin(id, name).link = `{site}#/join/sample-${id}-${now().n++}`;};
 /* What a person's own view of the hub is: their manager's, less what only a manager is given (worked out from the recording). */
 function mine(id: string) {
@@ -216,7 +216,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
     const {v: _, ...sent} = body, at = hub.people.findIndex((item: Any) => item.id === second);
     if (at >= 0) {Object.assign(hub.people[at], sent, {v: (hub.people[at].v ?? 0) + 1}); return {v: hub.people[at].v};}
     // Someone new: as the hub makes them, not joined yet and with sign-in details of their own.
-    hub.people.push({ready: true, history: null, listsName: '', moving: null, listsKept: false, played: false, matching: null, hearts: null, id: second, joined: false, paused: false, pin: null, password: '', devices: [], ...sent, v: 1});
+    hub.people.push({ready: true, history: null, listsName: '', moving: null, listsKept: false, played: false, matching: null, hearts: null, id: second, joined: false, paused: false, password: '', devices: [], ...sent, v: 1});
     signin(second, String(sent.name)); return {v: 1};
   }
   if (first === 'people' && second && method === 'DELETE') {hub.people = hub.people.filter((item: Any) => item.id !== second); delete s.answers.owner[`GET /api/people/${second}/signin`]; return {};}

@@ -152,7 +152,10 @@ interface HubRow {id: string; code: string; owner: string; data: string; version
 interface GroupRow {id: string; name: string; data: string; version: number}
 interface PersonRow {id: string; grp: string; name: string; data: string; joined: number; paused: number; version: number; created?: number; left_at?: number}
 interface DeviceRow {ref: string; person: string; app: string; name: string; seen: number; place: string; net: string}
-interface SignIn {password: string; pin: string | null}
+/* A person's sign-in for their player apps, kept sealed (secrets 'signin'). Ones kept before 9 Dec 2026 also hold a six-digit `pin`, made
+   for every person and never asked for at sign-in: it is gone (the owner, 9 Dec), never read or sent, and dropped as each is next written;
+   what is stored is never rewritten just to remove it. */
+interface SignIn {password: string}
 const TRAKT_ROWS = [...PICKABLE], HERE = 6 * 3600;
 const cleanPicks = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).filter(([id, on]) => (pickable(id) || !!WAS[id]) && typeof on === 'boolean')) as Record<string, boolean> : undefined;
 
@@ -180,7 +183,7 @@ const personDto = (row: PersonRow, devices: DeviceRow[], ready: boolean, history
   ready, history, listsName, moving, listsKept, played, matching, hearts, ...(fetched ? {fetched} : {}),
   id: row.id, name: row.name, groupId: row.grp, joined: !!row.joined, paused: !!row.paused, ...(row.left_at ? {left: row.left_at} : {}), ...(JSON.parse(row.data) as PersonData), v: row.version,
   // Sign-in details are never part of what a page loads; they are asked for one person at a time.
-  pin: null, password: '', devices: devices.filter(device => device.person === row.id).map(device => ({id: device.ref, app: device.app || 'Player app', name: device.name || 'A device', seen: ago(device.seen), place: device.place, net: device.net})),
+  password: '', devices: devices.filter(device => device.person === row.id).map(device => ({id: device.ref, app: device.app || 'Player app', name: device.name || 'A device', seen: ago(device.seen), place: device.place, net: device.net})),
 });
 
 /* ---------- who is asking ---------- */
@@ -409,7 +412,7 @@ async function leftState(env: Env, who: Who & {person: string}) {
   const row = mine.results[0] as {id: string; grp: string; name: string; theme: string; accent: string; left_at: number} | undefined;
   if (!row) return null;
   return {role: 'person', personId: row.id, hub: {name: '', serverName: '', code: who.hub.code, hostUrl: '', metaUrl: '', missing: [], services: [], addons: [], defaults: {}, rows: [], v: who.hub.version, manager: !!who.manager, groups: [],
-    people: [{id: row.id, name: row.name, groupId: row.grp, joined: true, left: row.left_at, trakt: false, lists: false, rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, pin: null, password: '', devices: []}],
+    people: [{id: row.id, name: row.name, groupId: row.grp, joined: true, left: row.left_at, trakt: false, lists: false, rows: null, settings: {}, can: {arrange: false, add: false, playback: false}, password: '', devices: []}],
     me: {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', ...lookOf(row), passkeys: []}}};
 }
 async function state(env: Env, who: Who) {
@@ -715,7 +718,7 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
     if (await env.DB.prepare('SELECT 1 FROM people WHERE hub = ? AND login = ?').bind(hub, slug(name)).first()) bad(409, TAKEN);
     await env.DB.batch([
       env.DB.prepare("INSERT INTO people (hub, id, grp, name, login, data, jf, invite, created, theme) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'auto')").bind(hub, cleanId(id), grp, name, slug(name), JSON.stringify(data), newId(), await sha(invite), now()),
-      await putSecret(env, hub, id, 'signin', {password: newPassword(), pin: newPin()} satisfies SignIn), await putSecret(env, hub, id, 'invite', invite),
+      await putSecret(env, hub, id, 'signin', {password: newPassword()} satisfies SignIn), await putSecret(env, hub, id, 'invite', invite),
     ]);
     return {v: 1};
   }
@@ -824,7 +827,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   const theirs = (what: 'sync' | 'accounts' = 'sync') => {if (who.person !== id && row.joined) bad(403, `${row.name} manages their own ${what}.`);};
   if (action === 'signin' && request.method === 'GET') {
     const invite = await getSecret<string>(env, hub, id, 'invite');
-    return {username: row.name, password: signin.password, pin: signin.pin, link: invite ? inviteLink(origin, invite) : ''};
+    return {username: row.name, password: signin.password, link: invite ? inviteLink(origin, invite) : ''};
   }
   if (action === 'mdblist') {
     // A person's own MDBList key: it is what records their plays and knows what they have watched. Checked with MDBList, kept in the vault.
@@ -1161,7 +1164,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   if (action === 'leave' && request.method === 'POST') {
     if (who.person !== id || who.manager) bad(403, `Only ${row.name} can leave the hub, from their own page.`);
     await env.DB.batch([env.DB.prepare('UPDATE people SET left_at = ? WHERE hub = ? AND id = ? AND left_at = 0').bind(now(), hub, id),
-      await putSecret(env, hub, id, 'signin', {...signin, password: newPassword()}), env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id),
+      await putSecret(env, hub, id, 'signin', {password: newPassword()} satisfies SignIn), env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id),
       env.DB.prepare('DELETE FROM quick WHERE hub = ? AND person = ?').bind(hub, id), ...marks(env, 'left', {hub, person: id})]);
     forgetSeats(hub, id); return {};
   }
@@ -1175,7 +1178,7 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   if (action === 'rotate' && request.method === 'POST') {
     // A fresh player-app password. Every app is signed out; the person's own page is untouched.
     const password = newPassword();
-    await env.DB.batch([await putSecret(env, hub, id, 'signin', {...signin, password}), env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id)]);
+    await env.DB.batch([await putSecret(env, hub, id, 'signin', {password} satisfies SignIn), env.DB.prepare('DELETE FROM devices WHERE hub = ? AND person = ?').bind(hub, id)]);
     return {password};
   }
   if (action === 'password' && request.method === 'POST' && who.person) {
