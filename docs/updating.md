@@ -35,5 +35,5 @@ needed.
 
 ## Checking it worked
 
-Open the site, go to Hub, Health, Background work. Every job should show a recent run within ten minutes of the
+Open the site, go to Hub, Status, Background work. Every job should show a recent run within ten minutes of the
 deploy.

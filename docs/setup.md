@@ -88,7 +88,7 @@ Only the client ID is needed. Each person then connects their own Trakt account 
 
 ### Use your own servers
 
-Under Hub, Health, Servers you can point the hub at your own AIOStreams and AIOMetadata servers at any time. To change what a
+Under Hub, Status, Servers you can point the hub at your own AIOStreams and AIOMetadata servers at any time. To change what a
 new hub starts with, see [Settings](configuration.md).
 
 ### Use your own domain

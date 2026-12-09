@@ -286,7 +286,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 - **Health and General.** The hub's tabs are Home, Playback, Sources, Health and General. Health is how it all stands: Needs a look on
   top (the hub, people and servers in one card), the Servers lists, Notifications, Background work and Today. General is the hub's own settings:
   its name, the daily budget, backups, the refresh address and Advanced.
-- **Servers card**, under Hub, Health: "Your hub stands on two outside services, each with a list." A list for each side, Home and
+- **Servers card**, under Hub, Status: "Your hub stands on two outside services, each with a list." A list for each side, Home and
   posters (AIOMetadata) and Streams (AIOStreams), the same shape, and the place is the role: the top one is live; the first server under
   it that is not failing is the next in line, the only one kept ready ("Next in line · Getting ready: 7 of 12", "Next in line · Ready");
   everything further down is "Standing by", with nothing made there. A server whose checks failed twice in a row, or that failed as the
@@ -304,7 +304,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   its name, then its address, uptime and whether it is on your list; those that can't be used with the hub are behind one line ("3 more
   can't be used with your hub"). A change to either list, or to the live server, reaches the apps through the running copy that saved it
   at once, and the others within the minute.
-- **Refresh address**, under Hub, Health, below Notifications: "Tells a refresher tool to reload people's apps when Home changes", with how the last call
+- **Refresh address**, under Hub, Status, below Notifications: "Tells a refresher tool to reload people's apps when Home changes", with how the last call
   went and when: "On · host · Last called 6:06 PM"; "Called at 10:54 AM. The refresher says something needs a look on its own page."
   (amber: it took the call, with trouble of its own); "Tried at 10:54 AM and it didn't go through."; or, when the refresher answered
   404, "The refresher didn't recognise this address. Use its ping address (it ends in /ping/…).", with Change as the one action. Then
@@ -358,7 +358,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   seconds) is asked of the person's setup kept ready on the next listed server, with the same ids, and its answer shown as the hub's:
   a Home, a title, its versions, play. The hub's kept copies stand in first. Reports, ticks and other changes stay with the server in
   use. The hub signs in there the first time it is needed and keeps that sign-in. The server in use is still counted as failing.
-- **Notifications.** A card of its own under Hub, Health, below the Servers lists, off until set up. With ntfy, step by step: install it, subscribe to a topic the
+- **Notifications.** A card of its own under Hub, Status, below the Servers lists, off until set up. With ntfy, step by step: install it, subscribe to a topic the
   page makes (long and random, with a link and one for the app), press Send me a code, and type back the six digits that arrive.
   Any other address (a Discord or Slack webhook, or anything that takes a line of text) the same way: paste, Send a code, type it
   back. Nothing is kept, and nothing but the code is sent, until then; wrong codes are limited like passwords. Send a test, Change
@@ -395,11 +395,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
 
 ## For the manager
 
-- **Needs a look**, on top of People and of Hub, Health (with the servers' lines there), only when there is something to do: Trakt or
+- **Needs a look**, on top of People and of Hub, Status (with the servers' lines there), only when there is something to do: Trakt or
   MDBList to sign in to again, a sync not going through, history not in for a day, a profile no app can sign in to, a paused player
   using requests, someone who reached today's limit (with Add 10% today), someone who left the hub (with Bring back and Remove), and
   first, the hub at its daily budget (with Add 10% today for the hub). One rule for the page and for the notifications that tell of each new line.
-- **Background work**, under Hub, Health: how it all stands, and every job the hub runs by itself in three groups, each with
+- **Background work**, under Hub, Status: how it all stands, and every job the hub runs by itself in three groups, each with
   when it last ran, when it runs next and how far it is ("4 of 11 Homes"). It names a ready-made list gone or nearly empty.
   Above the jobs, what yesterday meant ("Background work kept up yesterday, with room to spare.", "only just kept up", or "fell behind
   yesterday: syncs and rows came later.", the runs that had work on hover); in its place, when it is falling behind: "The background work is falling behind: it had work in 8 of every 10 runs for 3 days.
@@ -410,7 +410,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](conf
   opens that person's own Activity. Each device is said in short ("Strand · MacBook Pro", without
   its owner's name, at most 18 characters; the full name on hover). Where it was and which version played ("Lagos · 1080p ·
   12.4 GB") sit behind one quiet ⋯ at the end of the line, unfolding it in place when pressed or hovered.
-- **Daily budget**, under Hub, General, with Today under Hub, Health: today's requests by app and by person against the budget, and when it starts again. With
+- **Daily budget**, under Hub, General, with Today under Hub, Status: today's requests by app and by person against the budget, and when it starts again. With
   A busy day is said on People once it passes about 60% of `DAILY_REQUESTS`, or of the free plan's 100,000 while it is unset.
   On the Free plan Today also says how much the hub's database has read today, of the 5,000,000 rows it may (every hub on this copy
   together, counted by the Worker as it goes: a little under the plan's own count); past 70% that is a Needs a look line too.
