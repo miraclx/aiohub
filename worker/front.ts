@@ -1272,7 +1272,7 @@ async function apart(env: Env, hub: string, seat: Seat, lower: string): Promise<
   const asked = GATE_ANSWER.test(lower) ? /items\/([\w-]{1,80})\//.exec(lower)?.[1] : (file => file?.[1] ?? file?.[2])(FETCH.exec(lower));
   if (!asked) return null;
   const session = await sessionOf(env, hub, seat.person, now(), true), time = now();
-  if (!session?.lead_item || session.lead_stopped || time - Math.max(session.moved, session.lead_at) > LIVE) return null;
+  if (!session?.lead_item || session.lead_stopped || time - session.moved > LIVE) return null;
   if ((session.lead_person === seat.person && session.lead_on === seat.on) || sameId(asked, session.lead_item)) return null;
   const mine = unpacked(asked), theirs = unpacked(session.lead_item);
   if (mine && theirs && mine.id === theirs.id) return null;
