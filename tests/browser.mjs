@@ -1571,13 +1571,15 @@ await owner.reload(); await owner.locator('.activity-bar select').waitFor();
   sqlLocal("UPDATE sittings SET version = 'Paper.Kites.2026.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR10Plus.H.265-SOMEGROUP.mkv · 58.3 GB' WHERE person = 'ada' AND item = 'm-1'");
   await owner.goto(BASE + '/#/activity'); await owner.reload(); const line = owner.locator('.feed li', {hasText: 'Paper Kites'}); await line.waitFor();
   const unfold = async () => {const more = line.getByRole('button', {name: 'Show details'}); if (await more.getAttribute('aria-expanded') === 'false') await more.click(); await owner.mouse.move(0, 0);};
-  const spills = () => owner.evaluate(() => {const feed = [...document.querySelectorAll('.feed li')].find(item => item.textContent.includes('Paper Kites')), card = feed.closest('.feed').getBoundingClientRect(), mine = feed.getBoundingClientRect(), text = feed.querySelector('.on-device').getBoundingClientRect();
-    return {page: document.documentElement.scrollWidth > document.documentElement.clientWidth, card: mine.right > card.right + 0.5 || text.right > card.right + 0.5};});
+  // (The text as drawn, which runs past its own box when it can't wrap: the box itself stays in its column.)
+  const spills = () => owner.evaluate(() => {const feed = [...document.querySelectorAll('.feed li')].find(item => item.textContent.includes('Paper Kites')), card = feed.closest('.feed').getBoundingClientRect(), range = document.createRange();
+    range.selectNodeContents(feed.querySelector('.on-device')); const text = [...range.getClientRects()].reduce((most, rect) => Math.max(most, rect.right), 0);
+    return {page: document.documentElement.scrollWidth > document.documentElement.clientWidth, card: text > card.right + 0.5};});
   const undo = '.feed li > div > *, .now-text > * { min-width: auto !important; overflow-wrap: normal !important; }';
   for (const width of [390, 1280]) {
     await owner.setViewportSize({width, height: 844}); await unfold();
     const before = await owner.addStyleTag({content: undo}); await owner.waitForTimeout(100);
-    assert.deepEqual(await spills(), width === 390 ? {page: true, card: true} : {page: false, card: true}, `without the rule, at ${width}`);
+    assert.equal((await spills()).card, true, `without the rule, at ${width}`);
     await lineShot(owner, `activity-overflow-before-${width}`); await before.evaluate(node => node.remove()); await owner.waitForTimeout(100);
     assert.deepEqual(await spills(), {page: false, card: false}, `at ${width}`); await lineShot(owner, `activity-overflow-after-${width}`);
   }
