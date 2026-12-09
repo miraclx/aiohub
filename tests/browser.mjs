@@ -2083,7 +2083,8 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
     for (let i = 0; i < 100 && !toOwner().length; i++) await new Promise(done => setTimeout(done, 50));
     await new Promise(done => setTimeout(done, 300)); assert.equal(toOwner().length, 1, 'one, at once');
     const {key} = await (await owner.request.get(BASE + '/api/push/key')).json(), kept = await owner.evaluate(() => [localStorage.getItem('test-push-key'), localStorage.getItem('test-push-sw')]);
-    assert.deepEqual(kept, [key, '/sw.js'], 'subscribed with the site’s key, through the site’s service worker'); assert.equal(held(), 1); assert.deepEqual((await shownHub()).push, {devices: 1, here: true});
+    assert.deepEqual(kept, [key, '/sw.js'], 'subscribed with the site’s key, through the site’s service worker'); assert.equal(held(), 1);
+    const {last: sentAt, ...shownPush} = (await shownHub()).push; assert.deepEqual(shownPush, {devices: 1, here: true}); assert.ok(sentAt > 0, 'the one sent at once counts as its last');
     if (shots) await card.screenshot({path: `${shots}/real-16h-push-on.png`});
     notifications.length = 0; await device.getByRole('button', {name: 'Send a test'}).click(); await toast(owner).filter({hasText: 'Sent. It should show up here in a moment.'}).waitFor();
     assert.deepEqual(notifications.map(one => one.url), ['/notify/fcm.googleapis.com/fcm/send/browser-owner']);
