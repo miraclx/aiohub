@@ -1811,13 +1811,18 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   // The manager's lines go to their devices (worker/failover.ts, send): a new line under Needs a look (worker/needs.ts), as it is said,
   // opening Hub, Status, kept a day by the push service for a device that is off. The first look notes what is there and sends nothing.
   const ada = sql("SELECT name FROM people WHERE id = 'ada'")[0].name, step = async () => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs`, {method: 'POST'})).status, 200);
+  // (The phone held twice, as two sign-ins racing could leave it: each kept as made, so each could be read. Told once all the same.)
+  const first = sql(`SELECT * FROM pushes WHERE session IN (SELECT session FROM pushes WHERE person = '#hub')`)[0], twice = madeSignIn({account});
+  assert.equal((await twice.ask('PUT', '/api/push', phone.json)).status, 200);
+  sql(`INSERT INTO pushes (session, hub, person, ref, value, made, off, sent, result) VALUES ('${first.session}', '${first.hub}', '#hub', '${first.ref}', '${first.value}', ${first.made}, '[]', ${first.sent}, ${first.result === null ? 'NULL' : `'${first.result}'`})`);
+  assert.equal(sql(`SELECT count(*) AS n FROM pushes WHERE ref = '${first.ref}'`)[0].n, 2);
   sql(`DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'`); from = pushed().length; await step(); assert.equal(pushed().length, from, 'the first look sends nothing');
   try {
     sql(`UPDATE people SET left_at = unixepoch() WHERE hub = '${hubId}' AND id = 'ada'; UPDATE rows_cache SET at = at - 1000 WHERE hub = '${hubId}' AND kind = 'needs'`); await step();
     const told = pushed().slice(from).map(one => ({one, said: JSON.parse(opened(one.body, phone).text)})).filter(({said}) => said.body.endsWith('left the hub.'));
     assert.equal(told.length, 1); assert.deepEqual(told[0].said, {title: 'It needs you', body: `${ada} left the hub.`, open: '#/hub/status'});
     assert.deepEqual([told[0].one.headers.ttl, told[0].one.headers.urgency], ['86400', 'high']); vapidOf(told[0].one.headers.authorization, key, 'https://fcm.googleapis.com');
-  } finally {sql(`UPDATE people SET left_at = 0 WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'`);}
+  } finally {sql(`UPDATE people SET left_at = 0 WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'; DELETE FROM sessions WHERE id = '${twice.id}'`);}
   // A device its push service no longer has (410, as for one that dropped it) is forgotten at the first send; one busy (429) is kept.
   const tablet = madeSignIn({account}), gone = deviceFor('tablet-gone'), busy = deviceFor('laptop-busy'), laptop = madeSignIn({account});
   assert.equal((await tablet.ask('PUT', '/api/push', gone.json)).status, 200); assert.equal((await laptop.ask('PUT', '/api/push', busy.json)).status, 200);
